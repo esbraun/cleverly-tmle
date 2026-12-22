@@ -47,8 +47,10 @@ import numpy as np
 from .._continuous_survival_family import is_continuous_survival, refuse_continuous_survival
 from .._refusal import Refusal, RefusalReason
 from .._summary import Detail, Summary, check_detail
+from .._support import outcome_conditions
 from .._trial_family import refuse_augmented_trial
 from .._typing import BoolArray, FloatArray
+from .._warnings import suppressed
 from ..data.known_mechanism import divides_by_declaration, moved_known_values_refusal
 from ..data.validate import MISSING_OUTCOME_DECLARATION
 from ..data.weighting import (
@@ -63,7 +65,7 @@ from ..estimators._nuisance import KnownPropensity
 from ..estimators.composite import composite_state
 from ..estimators.direct_effect import targeted_rows
 from ..estimators.targeting import build_submodel
-from ..exceptions import CapabilityError, DataError
+from ..exceptions import CapabilityError, DataError, OutcomeTailWarning
 from ..inference.influence import median_estimates
 from ..riesz._refusals import DIRECT_NO_PROPENSITY
 from ..targets import TARGETS, parameter_stem
@@ -1548,6 +1550,8 @@ def truncation_refusal(result: TMLEResult, mechanism: bool | None = None) -> Ref
     return None
 
 
+# The parent fit already warned. Retargeting each draw or grid point is internal.
+@suppressed(OutcomeTailWarning)
 def truncation_curve(
     result: TMLEResult,
     bounds: Any = None,
@@ -1762,21 +1766,20 @@ def truncation_curve(
         # a reported estimate that came from R -- and the difference between the two curves
         # would read as sensitivity to the bound. Costs R times the sweep, which is still a
         # fraction of one refit.
-        estimates = median_estimates(
-            [
-                estimator.retarget(
-                    result.data,
-                    repeat.nuisance,
-                    estimands=names,
-                    intermediate_value=result.intermediate_value,
-                    g_bounds=None if mechanism else pair,
-                    g_bounds_conditional=None if mechanism else pair,
-                    nuisance_bound=lower if mechanism else None,
-                    conditions=result.config.support_conditions,
-                )[0]
-                for repeat in result.repeats
-            ],
-        )
+        retargeted = [
+            estimator.retarget(
+                result.data,
+                repeat.nuisance,
+                estimands=names,
+                intermediate_value=result.intermediate_value,
+                g_bounds=None if mechanism else pair,
+                g_bounds_conditional=None if mechanism else pair,
+                nuisance_bound=lower if mechanism else None,
+                conditions=result.config.support_conditions,
+            )
+            for repeat in result.repeats
+        ]
+        estimates = median_estimates([draw[0] for draw in retargeted])
         # The fit's arm leverage correction, at the counts this bound gives (X151-F5), so the
         # row at the fitted bound reports the fit's interval.
         estimates = estimator._retarget_leverage(
@@ -1785,6 +1788,7 @@ def truncation_curve(
             g_bounds=None if mechanism else pair,
             g_bounds_conditional=None if mechanism else pair,
             nuisance_bound=lower if mechanism else None,
+            fluctuations=[draw[1] for draw in retargeted],
         )
         # A retarget of `ey` answers every arm, and a fit narrowed to one arm asked for
         # one row. Dropping the extra names is the ordinary case; missing a requested one
@@ -1834,8 +1838,14 @@ def truncation_curve(
                     # The retarget classified the swept fit again, so an experimental
                     # configuration keeps its label and the sentence that names the condition.
                     **(
-                        {"support": "experimental", "support_reason": estimate.support.reason}
+                        {"support": "experimental"}
                         if estimate.support.label == "experimental"
+                        else {}
+                    ),
+                    **(
+                        {"support_reason": estimate.support.reason}
+                        if estimate.support.label == "experimental"
+                        or outcome_conditions(estimate.support.reason)
                         else {}
                     ),
                 }

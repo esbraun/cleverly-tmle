@@ -1,5 +1,14 @@
 # Learned-rule value inside baseline strata
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on the scale that fits each estimate.
+Recomputing the committed bounded level intervals on the range-logit scale turns no passing
+coverage-gated verdict red. A MOVER contrast interval is built from those level intervals and is
+asymptotically the Wald interval, and the skew-t interval uses a t quantile and a skew term of
+order 1/n, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the interval of the fold-evaluated learned-rule value when the fit declares
 baseline strata. The estimator is `TMLE(learned_rule=LearnedRule(), cross_fit=True, n_folds=5,
 cv_evaluation=True, targeting_scheme="pooled", g_bounds="auto", simultaneous=False)` fitted with

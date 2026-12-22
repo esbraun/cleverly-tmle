@@ -849,6 +849,26 @@ def delta_method(
         raise ValueError(f"got {psi.shape[0]} estimate(s) but {curves.shape[1]} influence curve(s)")
 
     value = _scalar_value(function, psi)
+    grad = _delta_gradient(function, psi, gradient=gradient, step=step)
+    return value, np.asarray(curves @ grad, dtype=float)
+
+
+def _delta_gradient(
+    function: Callable[[FloatArray], float],
+    estimates: Sequence[float] | FloatArray,
+    *,
+    gradient: Callable[[FloatArray], FloatArray] | None = None,
+    step: float = 1e-6,
+) -> FloatArray:
+    """The gradient :func:`delta_method` applies: ``gradient`` at the estimates, or central
+    differences of ``function``.
+
+    Raises
+    ------
+    ValueError
+        If the gradient's length differs from the estimates'.
+    """
+    psi = np.asarray(estimates, dtype=float)
     if gradient is not None:
         grad = np.asarray(gradient(psi), dtype=float).reshape(-1)
     else:
@@ -858,10 +878,10 @@ def delta_method(
             forward, backward = psi.copy(), psi.copy()
             forward[j] += h
             backward[j] -= h
-            # The value check above admits a shape-(1,) return, which float() refuses.
+            # The value check admits a shape-(1,) return, which float() refuses.
             upper = np.asarray(function(forward), dtype=float).reshape(-1)[0]
             lower = np.asarray(function(backward), dtype=float).reshape(-1)[0]
             grad[j] = (float(upper) - float(lower)) / (2.0 * h)
     if grad.shape[0] != psi.shape[0]:
         raise ValueError(f"gradient has length {grad.shape[0]}, expected {psi.shape[0]}")
-    return value, np.asarray(curves @ grad, dtype=float)
+    return grad

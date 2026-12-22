@@ -1245,7 +1245,7 @@ def test_a_blocked_wave_puts_the_complete_rerun_in_the_sidecar(wave: Wave) -> No
         assert any(column.startswith("diagnostic_") for column in header.split(",")), name
     # A file copied as is stays the rerun's file, even with its recorded hash rewritten.
     copied = wave.study / band_rerun.SIDECAR / "complete-summary.csv"
-    copied.write_text("check\n")
+    copied.write_bytes(b"check\n")
     record["sha256"]["complete-summary.csv"] = band_rerun.digest(b"check\n")
     (wave.study / band_rerun.SIDECAR / "record.json").write_bytes(band_rerun.json_bytes(record))
     assert band_rerun.validate_sidecar(wave.study, wave.plan) == [

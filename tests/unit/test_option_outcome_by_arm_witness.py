@@ -41,6 +41,7 @@ from scipy.special import expit
 
 from cleverly.estimators import TMLE
 from tests.studies import _option_by_arm_law as law
+from tests.unit.test_outcome_tail import BINARY, BOUNDED, UNBOUNDED
 
 nuisance_module = importlib.import_module("cleverly.estimators._nuisance")
 tmle_module = importlib.import_module("cleverly.estimators.tmle")
@@ -278,7 +279,15 @@ class TestTheSupportRow:
     def test_a_per_arm_fit_reads_its_t53_row(self, setting: str, row: str) -> None:
         frame = law.draw(law.SETTINGS[setting].law, 400, 0)
         for estimate in law.fit(frame, setting).estimates.values():
-            assert (estimate.support.label, estimate.support.row) == ("supported", row)
+            condition = {"binary": BINARY, "bounded": BOUNDED, "continuous": UNBOUNDED}[
+                row.split(".")[-1]
+            ]
+            expected = "experimental" if condition == UNBOUNDED else "supported"
+            assert (estimate.support.label, estimate.support.row) == (expected, row)
+            assert estimate.support.reason.count(condition) == 1
+            assert estimate.support.limits == next(
+                r.limits for r in support_module.registered_rows() if r.id == row
+            )
             assert any("option-outcome-by-arm" in limit for limit in estimate.support.limits)
 
     def test_the_same_fit_without_the_option_reads_t01(self) -> None:
@@ -294,6 +303,14 @@ class TestTheSupportRow:
         support = law.fit(law.draw("LB", 400, 0), "binary_in_sample")["ate"].support
         assert (support.label, support.row) == ("experimental", None)
         assert "outcome_by_arm=True" in support.reason
+        assert BINARY in support.reason
+        continuous = law.fit(
+            law.draw(law.SETTINGS["continuous_in_sample"].law, 400, 0), "continuous_in_sample"
+        )["ate"].support
+        assert (continuous.label, continuous.row) == ("experimental", None)
+        assert "outcome_by_arm=True" in continuous.reason
+        assert continuous.reason.startswith("No registered study covers this configuration.")
+        assert continuous.reason.count(UNBOUNDED) == 1
 
     def test_the_effect_modification_axis_measures_the_per_arm_fit(self) -> None:
         """The reversal: ``T49`` is the per-arm projection, and a pooled one has its own row.

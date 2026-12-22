@@ -123,12 +123,19 @@ Adjusted for:  discharge_risk,
 Method:        targeted maximum
                likelihood (TMLE)
 ==============================================================================
-      estimate   std. error           95% CI    p-value
+      estimate   std. error           95% CI    p-value   support
 ------------------------------------------------------------------------------
-ate      1.513        0.046   [1.422, 1.603]    <0.0001
+ate      1.513        0.046   [1.422, 1.604]    <0.0001   experimental
 ==============================================================================
 Notes:
-[1] The interval of ate is widened on the side where a skewed outcome makes
+[1] This fit has a feature the validation study of its kind does not cover, so
+    cleverly marks ate experimental. ate: No outcome bounds were declared.
+    Rare costs or other extreme outcomes may be absent from this sample. The
+    interval can miss the target even when observed skew is small. Check the
+    outcome tails against independent evidence before relying on this
+    interval. The numbers are computed as for a validated fit; read the
+    interval with more caution. The full summary gives the reason.
+[2] The interval of ate is widened on the side where a skewed outcome makes
     misses more likely, so it need not be centred on the estimate. Its t
     distribution has 250 or more degrees of freedom, so it is close to the
     normal one. The p-value is the level at which the interval would just
@@ -140,10 +147,11 @@ offer, compared with no patient. The `estimate` is on the scale of the outcome, 
 The `std. error` measures how much the estimate would move from sample to sample, and the `p-value`
 tests whether the effect is zero. The `95% CI` is the 95% confidence interval: a range built so
 that, if the analysis were repeated on many new samples, about 95 in 100 such ranges would contain
-the true effect. That holds in large samples when the models are reasonably accurate.
+the true effect. This approximation needs accurate enough models and enough data
+to represent extreme scores.
 
 In words a manager can follow: offering navigation raised the mean score by about 1.5 points, and
-the data are consistent with an effect between 1.42 and 1.60 points. That sentence is causal only if
+the experimental interval runs from 1.42 to 1.60 points. That sentence is causal only if
 the adjusted covariates include everything that drove both the offer and the score, and no data can
 check that. [Sensitivity analysis](sensitivity.md) asks how strong a missing one would have to be.
 
@@ -170,9 +178,8 @@ the cap changes some patients' weights, a note says so; no such note prints here
 no patient.
 
 Numbered notes follow the table, and they appear only when something changes how to read a number,
-with any warning first; a summary with no notes has nothing to flag. The quickstart's note says its
-interval is widened on the side a skewed outcome misses on. A note can also say that an estimate is
-experimental (see [the support label](#read-the-support-label) below), or that a row has no interval
+with any warning first. The quickstart's first note explains why the interval is experimental.
+The second describes how skew affects its width. A note can also say that a row has no interval
 and why: where the effective number of clusters is the reason, the note gives that number.
 `summary(detail="full")` adds the assumptions under which the effect can be read as caused by the
 treatment, one per line, and the settings that change how to read the numbers, such as the limits on
@@ -227,8 +234,8 @@ estimate's interval leans on few rows (`SparseInfluenceWarning`).
 
 ### Read the support label
 
-Every estimate carries a support label, `supported` or `experimental`. It answers one question: has
-a simulation study checked the coverage of this kind of interval for this kind of fit? Coverage is
+Every estimate carries a support label, `supported` or `experimental`. For intervals it says whether
+simulation evidence applies under the stated conditions. Coverage is
 the share of intervals that hold the true value across many simulated data sets; a 95% interval
 should cover about 95% of the time. The package keeps a fixed list of the setups its simulation
 studies checked, each one a combination of method, kind of treatment and data, and question. You do
@@ -244,8 +251,19 @@ study checked this setup, or a stated condition applies, such as too few cluster
 rows), fewer clusters than the study drew, clusters more unequal in size than the study drew
 (one cluster much larger than the rest; a study run on equal clusters covers only equal
 clusters), or a correction step that stopped before it solved its equation (`result.diagnostics.score_equations()`
-fails). The label carries the reason. The quickstart's `ate` reads `supported`, with no extra
-conditions.
+fails). The label carries the reason. The quickstart's `ate` reads `experimental` because the score has
+[no declared bounds](inference.md#when-rare-outcomes-are-missing).
+
+Read a bootstrap interval's own label in `estimate.bootstrap.support.label`.
+For a [two-sided percentile interval](../technical-reference/inference.md#bootstrap), a covered fit
+also needs 95% confidence and 200 usable refits out of exactly 200 requested.
+Compare `bootstrap_n_usable` with `bootstrap_n_requested` in `result.to_frame()`.
+Even if `bootstrap_n_failed` is zero, a refit can lack a finite value for this estimate.
+Read `bootstrap_support_reason` for the explanation.
+
+An `experimental` bootstrap can still show an interval beside a `supported` usual interval.
+If the table says `percentile range (diagnostic)`, use the range to describe how much the
+refits vary. It gives no confidence limits for the effect.
 
 A `supported` label does not check your models for the outcome and the treatment. You choose them,
 and the interval assumes their predictions get close to the truth fast enough as the sample grows.
@@ -254,16 +272,15 @@ whose checks include how well those models predict rows they were not fitted on.
 predicts poorly can make a `supported` interval wrong. [Choosing and checking
 learners](methods-learners.md#choosing-and-checking-learners) lists the checks.
 
-An `experimental` label does not mean the estimate is wrong. It means no simulation has checked the
-number you read: the interval, a band over several estimates ([bands](inference.md#bands-that-cover-several-estimates-at-once)), or a value computed
-from other estimates, such as a ratio. Report such an estimate with a plain caveat, such as "no
-simulation study has checked this interval for this kind of analysis". [Run a coverage study of your
+An `experimental` label does not mean the estimate is wrong. Report the reason
+alongside the interval. For example, "A study measured this method on a bounded score.
+For our costs, the sample might omit rare large payments." [Run a coverage study of your
 own setup](inference.md#run-a-coverage-study-of-your-own-setup) shows how to check it yourself. A `supported`
 label says how the interval behaved in simulations; it does not show that the effect is causal.
 
 Read the label with `result["ate"].support.label`, or in the `support` column of
-`result.to_frame()`. The summary prints a `support` column and a note only when an estimate is
-experimental. [Where the label appears](#where-the-label-appears) lists every place, and the
+`result.to_frame()`. The summary adds a `support` column when any estimate is experimental.
+Even a supported interval can carry a note about the possible outcome values. [Where the label appears](#where-the-label-appears) lists every place, and the
 [validation grid](../technical-reference/method-evidence/validation-grid.md) lists the studies
 behind the labels.
 
@@ -273,18 +290,20 @@ behind the labels.
 
 | place | what it shows |
 | --- | --- |
-| `repr(estimate)` | the word `experimental` after the interval, as in `ParameterEstimate(ate=1.51, 95% CI [1.23, 1.78], experimental, n=200)` |
+| `repr(estimate)` | `experimental` for an experimental estimate and a short reminder such as `rare costs possible` when an outcome assumption applies |
 | `result.summary()` | a `support` column, only when an estimate is experimental, and an `experimental` note below the table that says in plain words why. `summary(detail="full")` prints each reason under Settings |
 | `estimate.support` | a `Support` record with `label`, `reason`, `evidence`, `row` (the support entry) and `limits` |
-| `estimate.to_dict()` and `result.to_frame()` | `support` on every row. An experimental row adds `support_reason` and `support_evidence`. A row with limits adds `support_limits` |
+| `estimate.to_dict()` and `result.to_frame()` | `support` on every row. An experimental row adds `support_reason` and `support_evidence`. A supported row with an outcome assumption also includes `support_reason`. A row with limits adds `support_limits` |
 | `estimate.bootstrap.support` and `bootstrap_support` | the label of the percentile interval, which a support entry can cover apart from the usual interval built from the standard error (the Wald interval) |
-| `result.simultaneous.support` | the label of the band |
+| `result.simultaneous.support` | the label of the band that covers several estimates at once. It can read `experimental` where every estimate reads `supported` |
+| `simultaneous_support` in `result.to_frame()`, `band_support` in the dose-response table and in `curve()` tables | the same band label, beside the band's limits. `_reason`, `_evidence` and `_limits` columns follow it |
 | `result.config.support_key` | the key that matched the fit to a support entry. `result.save()` and `cleverly.load()` keep it with every label |
 
 The `evidence` of a `supported` estimate holds the short names of its studies. The `evidence` of an
-experimental estimate holds the ids of the [roadmap](../roadmap.md) items, such as `X54`, that would
-supply the missing evidence. The reason of an experimental label names the support entry it read,
-such as `T01.continuous`.
+experimental estimate can hold the ids of the [roadmap](../roadmap.md) items, such as `X54`, that would
+supply the missing evidence. Read `estimate.support.row` to see the matched entry. In the quickstart
+it is `T01.continuous`, and `estimate.support.reason` explains why the study does not settle
+whether the interval covers the effect for a score with no declared range.
 
 ### Labels of ratios and other derived estimates
 

@@ -871,8 +871,24 @@ def test_a_full_dose_cell_holds_every_slot(monkeypatch: pytest.MonkeyPatch) -> N
     with captured_targets() as calls, captured("mtp_inputs") as inputs:
         result = fit(law, {"up": policy("continuous", "up")}, "continuous")
     np.testing.assert_array_equal(inputs[0].full, [[False], [True]])
-    for state in _final_states(calls):
-        np.testing.assert_array_equal(state.hazards[:, 1].sum(axis=-1), 1.0)
+    states = _final_states(calls)
+    assert states
+    for state in states:
+        assert state.full is not None and np.all(state.full[..., 1, :])
+        assert np.all(state.survival[:, 0] > 0.0)
+        np.testing.assert_array_equal(state.survival[:, 1], 0.0)
+        # Each cause rounds separately, so the exact split can sum one ulp away from one.
+        expo = np.exp(state.logits)[:, 1]
+        total = expo[..., 0] + expo[..., 1]
+        assert np.all(np.isfinite(total) & (total > 0.0))
+        expected = expo / total[..., None]
+        actual = state.hazards[:, 1]
+        np.testing.assert_array_equal(actual, expected)
+        np.testing.assert_array_equal(actual.sum(axis=-1), expected.sum(axis=-1))
+
+    equal = hazard_module.HazardState(np.zeros((1, 1, 1, 2)), full=np.array([[True]]))
+    np.testing.assert_array_equal(equal.hazards.sum(axis=-1), 1.0)
+    np.testing.assert_array_equal(equal.survival, 0.0)
     record = result.fits["up, death @ t=2"].hazard
     assert record.converged and record.n_iter < 200
     for cause, code in (("relapse", 1), ("death", 2)):

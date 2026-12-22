@@ -579,16 +579,21 @@ class _RLoss:
         self.scale = scale[self.usable - k]
         keep = self.usable - k
         full, cross, linear = moments.shifted(parts, factor, self.ku)
+        # Integer indexing copies the square. Release its source before the Schur
+        # correction so only three dense squares coexist during subtraction.
+        selected = full[np.ix_(keep, keep)]
+        del full
         if k:
             # The exact partialling-out of what the centring left in these rows' span (only
             # rounding, as the moments are centred on it).
             solved = scipy.linalg.cho_solve((factor, False), cross[:, keep])
-            schur = full[np.ix_(keep, keep)] - cross[:, keep].T @ solved
+            schur = selected - cross[:, keep].T @ solved
+            del selected
             linear_kept = linear[keep] - solved.T @ self.fixed_response
         else:
-            schur = full[np.ix_(keep, keep)]
+            schur = selected
+            del selected
             linear_kept = linear[keep]
-        del full
         self.factor = factor
         self.gram = schur / np.outer(self.scale, self.scale) / self.total
         self.linear = linear_kept / self.scale / self.total

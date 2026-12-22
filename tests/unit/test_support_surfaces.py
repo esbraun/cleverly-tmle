@@ -37,6 +37,7 @@ from cleverly.validation import CoverageStudy
 from tests.conftest import linear_in_sample
 from tests.unit._inference_status_support import assert_support_round_trips
 from tests.unit.test_outcome_adaptive_per_arm import binary_frame
+from tests.unit.test_outcome_tail import BINARY
 
 SUPPORTED = Support(label="supported", reason="", evidence=(), row=None, limits=())
 
@@ -77,7 +78,7 @@ tmle_module = importlib.import_module("cleverly.estimators.tmle")
 
 @pytest.fixture
 def always_supported(monkeypatch: pytest.MonkeyPatch, without_sparse_arm_label: None) -> None:
-    """The mutation: every estimate and bootstrap summary reads as supported.
+    """The mutation: every estimate and provisional bootstrap decision reads as supported.
 
     The sparse-arm label (X151-F5) would keep these small clustered fits experimental through
     their inference status, so the mutation also sets the arm support floors to zero.
@@ -100,8 +101,10 @@ class TestEValue:
         summary = row.summary()
         assert summary.note("experimental").kind == "note"
         assert summary.note("experimental").text == plain_support_reason(row.support.reason)
-        settings = row.summary(detail="full").section("Settings").lines
-        assert f"Why experimental: {plain_support_reason(row.support.reason)}" in settings
+        full = row.summary(detail="full")
+        assert " ".join(full.as_text().split()).count(BINARY) == 1
+        detail = plain_support_reason(row.support.reason.replace(BINARY, "").strip())
+        assert detail and f"Why experimental: {detail}" in full.section("Settings").lines
 
     def test_an_experimental_fit_marks_its_e_value(self, clustered: Any) -> None:
         self.check(clustered)
@@ -236,9 +239,19 @@ class TestBootstrapAndBand:
     def test_a_band_at_a_shown_status_is_experimental_and_marked(self) -> None:
         self.check(self.weighted())
 
-    def test_a_support_that_reads_supported_fails(self, always_supported: None) -> None:
+    def test_a_support_that_reads_supported_fails(self) -> None:
+        result = self.weighted()
+        self.check(result)
+        # A provisional grant without a row or with three draws is demoted at attachment.
+        # Mutate only the attached records so the band and every analytic label stay fixed.
+        estimates = {
+            name: replace(estimate, bootstrap=replace(estimate.bootstrap, support=SUPPORTED))
+            for name, estimate in result.estimates.items()
+        }
+        mutated = replace(result, estimates=estimates)
+        assert "bootstrap_experimental" not in mutated.summary().note_codes
         with pytest.raises(AssertionError):
-            self.check(self.weighted())
+            self.check(mutated)
 
     def test_a_band_without_its_support_fails(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setattr(tmle_module, "band_support", lambda *a, **k: SUPPORTED)

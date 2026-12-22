@@ -1,10 +1,20 @@
 # Ordinary learned weighted point-treatment TMLE
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of 25 draws of both versions moves the standard
+errors by factors of 0.999 to 1.004, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates ordinary point-treatment TMLE when fixed observation weights reach the
 nuisance learners. The fit sends the weights to both learner classes. The repeated-sampling
 witness resolves the outcome regression. The study draws 2,000 observations from a selected
 population. The weighted fit targets a uniform population and learns both nuisance regressions
 from each sample.
+
+This evidence about the weighted target leaves the interval on `T07`
+experimental. The continuous outcome has no [declared bounds](../inference.md#rare-outcomes-in-point-tmle).
 
 The selected density of `W1` is `(1 + 0.75 * W1) / 2` on `[-1, 1]`. `W2` is uniform on the
 same interval. The fixed weight `1 / (1 + 0.75 * W1)` recovers the uniform target law.

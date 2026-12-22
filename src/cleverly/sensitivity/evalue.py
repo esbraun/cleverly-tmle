@@ -61,6 +61,7 @@ descriptive sentence.
 from __future__ import annotations
 
 from dataclasses import dataclass, replace
+from itertools import combinations
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
@@ -68,7 +69,13 @@ import numpy as np
 from .._continuous_longitudinal_family import refuse_continuous_longitudinal
 from .._inference_status import status_record
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
-from .._support import UNCLASSIFIED, Support, combine_support, record_refusal_site
+from .._support import (
+    UNCLASSIFIED,
+    Support,
+    combine_support,
+    outcome_conditions,
+    record_refusal_site,
+)
 from .._trial_family import refuse_augmented_trial
 from ..assessment import AssessmentStatus
 from ..data.known_mechanism import divides_by_declaration
@@ -124,11 +131,10 @@ _PER_ARM_CONDITIONS = (
     "and with Z. The E-value is the equal strength of the four associations, two per arm."
 )
 
-#: The request a ``TimeToEvent`` fit answers, named in each of its refusals.
-_TIME_TO_EVENT_FORM = (
-    "On a TimeToEvent fit, pass the two reported risks at one horizon, "
-    "evalue(result, ('risk_regimen[a1 @ t=2]', 'risk_regimen[a0 @ t=2]')), for the E-value "
-    "of their risk ratio (kind='rr'; an odds ratio has no conversion here)."
+#: What a ``TimeToEvent`` request asks for, after the pairs that each of its refusals names.
+_TIME_TO_EVENT_SCOPE = (
+    "The E-value reads the risk ratio of the pair (kind='rr'; an odds ratio has no conversion "
+    "here)."
 )
 
 #: The conditions of the ``TimeToEvent`` risk-ratio E-value, printed beside it.
@@ -138,12 +144,11 @@ _TIME_TO_EVENT_CONDITIONS = (
     "censoring is at random given (A, W), and U does not affect censoring given (A, W)."
 )
 
-#: The request a continuous-time survival fit answers, named in each of its refusals.
-_CONTINUOUS_FORM = (
-    "On a continuous-time survival fit, pass the two arms' risks at one cause and one target "
-    "time, evalue(result, ('cif_regimen[treated, death @ t=2]', "
-    "'cif_regimen[control, death @ t=2]')), for the E-value of their risk ratio."
-)
+#: What a continuous-time survival request asks for, after the same list of pairs.
+_CONTINUOUS_SCOPE = "The E-value reads the risk ratio of the pair."
+
+#: How many of a fit's risk pairs a prompt or a refusal writes out.
+_PAIRS_NAMED = 4
 
 #: What the continuous-time E-value bounds: U confounds the treatment and the event only.
 _CONTINUOUS_CENSORING = (
@@ -365,6 +370,11 @@ class EValue:
             "source_estimand": self.source_estimand,
             "truncated_bound": self.truncated_bound,
             "support": self.support.label,
+            **(
+                {"support_reason": self.support.reason}
+                if outcome_conditions(self.support.reason)
+                else {}
+            ),
             "bias_factor": self.bias_factor,
             "limit_rung": None if self.limit_reading is None else self.limit_reading.rung,
             "limit_licensed": None if self.limit_reading is None else self.limit_reading.licensed,
@@ -578,96 +588,260 @@ def _is_time_to_event(result: Any) -> bool:
     )
 
 
-def _time_to_event_refusal(condition: str) -> _EValueRefusal:
-    """A refusal of a ``TimeToEvent`` E-value request that names the accepted form."""
+@dataclass(frozen=True)
+class _SurvivalRisks:
+    """The risks of a survival fit, and which of its regimens the E-value covers.
+
+    Parameters
+    ----------
+    risks : dict
+        ``name -> (regimen, cause, time)`` of every reported risk, with no contrast.
+    times : tuple
+        Every horizon the fit reports, of a risk or of a contrast.
+    static : frozenset of str
+        The regimens that are static arms.
+    n_regimens : int
+        How many regimens the fit declares.
+    reference : str or None
+        The fit's reference regimen, which an offered pair takes as its denominator.
+    branch : {"time_to_event_rr", "continuous_rr"}
+        The branch a selected pair takes.
+    feature : str
+        The configuration the limit registry reads.
+    scope : str
+        What the request asks for, printed after the pairs.
+    """
+
+    risks: dict[str, tuple[str, str | None, Any]]
+    times: tuple[Any, ...]
+    static: frozenset[str]
+    n_regimens: int
+    reference: str | None
+    branch: _Branch
+    feature: str
+    scope: str
+
+    def static_pair(self, numerator: str, denominator: str) -> bool:
+        """Whether both regimens of a pair are static arms."""
+        return {self.risks[numerator][0], self.risks[denominator][0]} <= self.static
+
+    def candidates(self) -> list[tuple[str, str]]:
+        """Every pair of two regimens' risks at one cause and one horizon, in fit order."""
+        cells: dict[tuple[str | None, Any], list[str]] = {}
+        for name, (_, cause, time) in self.risks.items():
+            cells.setdefault((cause, time), []).append(name)
+        return [
+            (second, first) if self.risks[first][0] == self.reference else (first, second)
+            for names in cells.values()
+            for first, second in combinations(names, 2)
+            if self.risks[first][0] != self.risks[second][0]
+        ]
+
+
+def _survival_risks(result: Any) -> _SurvivalRisks:
+    """Read the risks of a ``TimeToEvent`` or continuous-time survival fit."""
+    from ..survival.result import ContinuousSurvivalResult
+
+    if isinstance(result, ContinuousSurvivalResult):
+        # Every arm of a continuous-time survival fit is static.
+        return _SurvivalRisks(
+            risks=dict(result._risk_index()),
+            times=tuple(result.horizons),
+            static=frozenset(result.arms),
+            n_regimens=len(result.arms),
+            reference=result.arms[0],
+            branch="continuous_rr",
+            feature="continuous_time",
+            scope=_CONTINUOUS_SCOPE,
+        )
+    from ..longitudinal.regimen import Regimen
+
+    index = getattr(result, "parameter_index", None) or {}
+    regimens = result.config.regimens
+    # A separable plan is declared apart from the regimens, and its risks are reported too.
+    plans = {plan.label for plan in (*regimens, *result.config.separable)}
+    return _SurvivalRisks(
+        # A contrast carries the label "a vs b", which names no regimen of the fit.
+        risks={name: key for name, key in index.items() if key[0] in plans},
+        times=tuple(sorted({key[2] for key in index.values()})),
+        static=frozenset(plan.label for plan in regimens if type(plan) is Regimen),
+        n_regimens=len(plans),
+        reference=result.config.reference,
+        branch="time_to_event_rr",
+        feature="time_to_event",
+        scope=_TIME_TO_EVENT_SCOPE,
+    )
+
+
+def _dynamic_refusal(what: str) -> _EValueRefusal:
+    """The stop of an E-value of two regimens that are not both static arms."""
+    return _EValueRefusal(
+        AssessmentStatus.UNAVAILABLE,
+        f"{what}, and the E-value of a regime contrast has no derivation here.",
+        reason=RefusalReason.IMPLEMENTATION_GAP,
+        alternative=NO_ALTERNATIVE,
+        roadmap="F34",
+    )
+
+
+def _pair_refusal(result: Any, numerator: str, denominator: str) -> _EValueRefusal | None:
+    """Why the risk ratio of a well-formed pair has no E-value, or ``None``.
+
+    The status is read before the ratio, because a ratio of two risks that supply no
+    inference can also refuse, and the missing inference is the reason to report.
+    """
+    for name in (numerator, denominator):
+        if not result.estimates[name].supplies_inference:
+            return _refuse(
+                AssessmentStatus.UNAVAILABLE,
+                _evalue_inference_refusal(result.estimates[name].inference),
+            )
+    try:
+        result.ratio(numerator, denominator, kind="rr")
+    except CapabilityError as error:
+        return _refuse(AssessmentStatus.UNAVAILABLE, error.refusal)
+    except ValueError as error:
+        # A risk of 0 has no ratio, which the shared ratio helper reports as a ValueError.
+        return _EValueRefusal(
+            AssessmentStatus.UNAVAILABLE,
+            f"{error}.",
+            reason=RefusalReason.INVALID_DECLARATION,
+            alternative="Report the difference of the two risks.",
+        )
+    return None
+
+
+def _answerable_pairs(
+    result: Any, survival: _SurvivalRisks
+) -> tuple[list[tuple[str, str]], _EValueRefusal | None]:
+    """The pairs an E-value of this fit can read, or why there are none.
+
+    Parameters
+    ----------
+    result : LongitudinalResult or ContinuousSurvivalResult
+        The survival fit.
+    survival : _SurvivalRisks
+        Its risks, from :func:`_survival_risks`.
+
+    Returns
+    -------
+    tuple
+        The pairs as ``(numerator, denominator)`` names, and the refusal when the list is
+        empty.
+    """
+    candidates = survival.candidates()
+    static = [pair for pair in candidates if survival.static_pair(*pair)]
+    if not static and (candidates or len(survival.static) < min(2, survival.n_regimens)):
+        return [], _dynamic_refusal("this fit has no two static regimens to compare")
+    if not static:
+        times = ", ".join(str(time) for time in survival.times)
+        times += "," if len(survival.times) == 1 else ""
+        return [], _EValueRefusal(
+            AssessmentStatus.UNAVAILABLE,
+            "an E-value on a survival fit reads the risk ratio of two regimens at one cause "
+            "and one horizon, and this fit reports no two such risks.",
+            reason=RefusalReason.INVALID_DECLARATION,
+            alternative=(
+                f"Fit again with RegimeMean(regimens, horizons=({times})) as the estimand, "
+                "which reports the risk of each regimen, and declare two static regimens."
+            ),
+        )
+    refusals = [_pair_refusal(result, *pair) for pair in static]
+    pairs = [pair for pair, refused in zip(static, refusals, strict=True) if refused is None]
+    return pairs, None if pairs else refusals[0]
+
+
+def _pairs_named(pairs: list[tuple[str, str]], scope: str) -> str:
+    """The request a survival fit answers, written with its own risks."""
+    if len(pairs) == 1:
+        return f"Pass estimand={pairs[0]!r}. {scope}"
+    named = ", ".join(repr(pair) for pair in pairs[:_PAIRS_NAMED])
+    more = len(pairs) - _PAIRS_NAMED
+    if more > 0:
+        named += f" and {more} more"
+    return f"Pass one of these pairs as estimand=(numerator, denominator): {named}. {scope}"
+
+
+def _malformed_pair(result: Any, survival: _SurvivalRisks, condition: str) -> _EValueRefusal:
+    """Refuse a request that names no pair, and say which pairs this fit answers."""
+    pairs, refused = _answerable_pairs(result, survival)
+    if refused is not None:
+        record = refused.refusal
+        return _EValueRefusal(
+            AssessmentStatus.UNAVAILABLE,
+            f"{condition} Also, {record.condition}",
+            reason=record.reason,
+            alternative=record.alternative,
+            roadmap=record.roadmap,
+        )
     return _EValueRefusal(
         AssessmentStatus.UNAVAILABLE,
         condition,
         reason=RefusalReason.INVALID_DECLARATION,
-        alternative=_TIME_TO_EVENT_FORM,
+        alternative=_pairs_named(pairs, survival.scope),
     )
 
 
-def _select_time_to_event(result: Any, estimand: Any) -> _EValueSelection:
-    """Admit the risk ratio of two static regimens at one horizon of a ``TimeToEvent`` fit."""
-    if not (isinstance(estimand, tuple) and len(estimand) == 2):
-        raise _time_to_event_refusal(
-            "an E-value on a TimeToEvent fit reads the risk ratio of two reported risks at "
-            f"one horizon, and the request names {estimand!r}."
-        )
-    numerator, denominator = (str(name) for name in estimand)
-    index = getattr(result, "parameter_index", None) or {}
-    missing = [name for name in (numerator, denominator) if name not in index]
-    if missing:
-        raise _time_to_event_refusal(
-            f"{missing} are not risks this fit reports; it reports {sorted(index)}."
-        )
-    (first, cause, horizon), (second, cause_b, horizon_b) = index[numerator], index[denominator]
-    if (cause, horizon) != (cause_b, horizon_b) or first == second:
-        raise _time_to_event_refusal(
-            f"{numerator!r} and {denominator!r} are not the risks of two regimens at one "
-            "cause and one horizon."
-        )
-    from ..longitudinal.regimen import Regimen
+def _select_survival(result: Any, estimand: Any) -> _EValueSelection:
+    """Admit the risk ratio of two static regimens at one cause and one horizon.
 
-    plans = {plan.label: plan for plan in result.config.regimens}
-    dynamic = [name for name in (first, second) if type(plans.get(name)) is not Regimen]
-    if dynamic:
-        raise _EValueRefusal(
-            AssessmentStatus.UNAVAILABLE,
-            f"regimens {dynamic} are not static arms, and the E-value of a regime contrast "
-            "has no derivation here.",
-            reason=RefusalReason.IMPLEMENTATION_GAP,
-            alternative=NO_ALTERNATIVE,
-            roadmap="F34",
-        )
-    for name in (numerator, denominator):
-        if not result.estimates[name].supplies_inference:
-            raise _refuse(
-                AssessmentStatus.UNAVAILABLE,
-                _evalue_inference_refusal(result.estimates[name].inference),
-            )
-    return _EValueSelection(
-        numerator, "time_to_event_rr", features=("time_to_event",), versus=denominator
-    )
-
-
-def _select_continuous(result: Any, estimand: Any) -> _EValueSelection:
-    """Admit the risk ratio of the two arms' risks at one cause and time of a continuous fit.
-
-    Every arm of :class:`~cleverly.survival.ContinuousSurvivalTMLE` is static, so the request
-    is the analogue of :func:`_select_time_to_event`.  The pair is checked by
-    :meth:`~cleverly.survival.ContinuousSurvivalResult.ratio`'s own index, and the ratio it
-    returns is what the E-value reads.  No coverage study registers the confidence-limit
-    E-value of this fit, so the limit prints as descriptive.
+    A ``TimeToEvent`` fit holds a baseline decision, so the risk at a horizon is the mean of a
+    binary point-treatment outcome, and a continuous-time survival fit is its analogue. No
+    request is replaced by another: a pair that does not match is refused, and the refusal
+    names the pairs of this fit that do.
     """
-    if not (isinstance(estimand, tuple) and len(estimand) == 2):
+    survival = _survival_risks(result)
+    if estimand is None:
+        pairs, refused = _answerable_pairs(result, survival)
+        if refused is not None:
+            raise refused
         raise _EValueRefusal(
             AssessmentStatus.DEFERRED,
-            "an E-value on a continuous-time survival fit reads the risk ratio of the two "
-            f"arms' risks at one cause and one time, and the request names {estimand!r}.",
+            "an E-value on a survival fit reads the risk ratio of two reported risks at one "
+            "cause and one horizon, so it needs the pair.",
             reason=RefusalReason.INVALID_DECLARATION,
-            alternative=_CONTINUOUS_FORM,
+            alternative=_pairs_named(pairs, survival.scope),
+        )
+    if not (isinstance(estimand, tuple) and len(estimand) == 2):
+        raise _malformed_pair(
+            result,
+            survival,
+            "an E-value on a survival fit reads the risk ratio of two reported risks at one "
+            f"cause and one horizon, and the request names {estimand!r}.",
         )
     numerator, denominator = (str(name) for name in estimand)
-    index = result._risk_index()
-    top, bottom = index.get(numerator), index.get(denominator)
-    if top is None or bottom is None or top[1:] != bottom[1:] or top[0] == bottom[0]:
-        raise _EValueRefusal(
-            AssessmentStatus.UNAVAILABLE,
-            f"{numerator!r} and {denominator!r} are not the two arms' risks at one cause and "
-            "one target time of this fit.",
-            reason=RefusalReason.INVALID_DECLARATION,
-            alternative=_CONTINUOUS_FORM,
+    names = dict.fromkeys((numerator, denominator))
+    contrasts = [
+        name
+        for name in names
+        if name in result.estimates and result.estimates[name].scale in ("difference", "ratio")
+    ]
+    if contrasts:
+        verb = "is a contrast" if len(contrasts) == 1 else "are contrasts"
+        raise _malformed_pair(
+            result,
+            survival,
+            f"{', '.join(map(repr, contrasts))} {verb} of two regimens, not the risk of one.",
         )
-    for name in (numerator, denominator):
-        if not result.estimates[name].supplies_inference:
-            raise _refuse(
-                AssessmentStatus.UNAVAILABLE,
-                _evalue_inference_refusal(result.estimates[name].inference),
-            )
+    missing = [name for name in names if name not in survival.risks]
+    if missing:
+        raise _malformed_pair(result, survival, f"{missing} are not risks this fit reports.")
+    (first, *cell), (second, *cell_b) = survival.risks[numerator], survival.risks[denominator]
+    if cell != cell_b or first == second:
+        raise _malformed_pair(
+            result,
+            survival,
+            f"{numerator!r} and {denominator!r} are not the risks of two regimens at one "
+            "cause and one horizon.",
+        )
+    if not survival.static_pair(numerator, denominator):
+        dynamic = [name for name in (first, second) if name not in survival.static]
+        raise _dynamic_refusal(f"regimens {dynamic} are not static arms")
+    refused = _pair_refusal(result, numerator, denominator)
+    if refused is not None:
+        raise refused
     return _EValueSelection(
-        numerator, "continuous_rr", features=("continuous_time",), versus=denominator
+        numerator, survival.branch, features=(survival.feature,), versus=denominator
     )
 
 
@@ -676,7 +850,7 @@ def _select_evalue(result: TMLEResult, estimand: Any) -> _EValueSelection:
     from ..survival.result import ContinuousSurvivalResult
 
     if isinstance(result, ContinuousSurvivalResult):
-        return _select_continuous(result, estimand)
+        return _select_survival(result, estimand)
     if getattr(result, "assessment_family", None) != "point":
         eliminated = tuple(getattr(getattr(result, "data", None), "eliminated", ()) or ())
         if eliminated:
@@ -690,24 +864,15 @@ def _select_evalue(result: TMLEResult, estimand: Any) -> _EValueSelection:
                 alternative=NO_ALTERNATIVE,
                 roadmap="F16",
             )
-        time_to_event = _is_time_to_event(result)
-        if time_to_event and estimand is not None:
-            return _select_time_to_event(result, estimand)
-        if time_to_event:
-            raise _EValueRefusal(
-                AssessmentStatus.DEFERRED,
-                "an E-value on a TimeToEvent fit reads the risk ratio of two reported risks "
-                "at one horizon; choose them as estimand=(numerator, denominator) from "
-                f"{sorted(getattr(result, 'parameter_index', None) or {})}",
-                reason=RefusalReason.INVALID_DECLARATION,
-            )
+        if _is_time_to_event(result):
+            return _select_survival(result, estimand)
         raise _EValueRefusal(
             AssessmentStatus.UNAVAILABLE,
             "no longitudinal sensitivity derivation is registered for an E-value: the "
             "bounding factor needs a per-period latent law for a sequential g-formula "
             "target (docs/roadmap.md F16 tracks this stop).",
             reason=RefusalReason.IMPLEMENTATION_GAP,
-            alternative=_TIME_TO_EVENT_FORM if time_to_event else NO_ALTERNATIVE,
+            alternative=NO_ALTERNATIVE,
             roadmap="F16",
         )
     if not result.data.has_arms:

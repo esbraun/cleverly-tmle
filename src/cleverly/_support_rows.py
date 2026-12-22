@@ -56,6 +56,7 @@ __all__ = [
     "SHORTFALLS",
     "STUDIED_G_BOUNDS",
     "STUDIED_POLICY_MAPS",
+    "STUDIED_SHIFT_PAIRS",
     "TAIL_NOTES",
     "T_BAND_CELLS",
     "T_BAND_STUDY",
@@ -63,9 +64,11 @@ __all__ = [
     "TheoryAnchor",
     "default_options",
     "long_row",
+    "measured_shifts",
     "merge_rows",
     "point_row",
     "rows_over",
+    "shift_description",
 ]
 
 BINARY: Final[tuple[str, ...]] = ("binomial",)
@@ -86,6 +89,10 @@ def default_options(engine: str) -> dict[str, Any]:
     every fit that runs the in-sample or unguarded path, and which the stacked rows ``D01``
     to ``D03`` measured against R ``drtmle``.  A default cross-fitted ``DRTMLE`` fit runs
     ``"foldwise"``, and only a row that overrides ``reduced_crossfit`` covers it.
+
+    A row that uses the logistic outcome bound omits ``submodel_alpha`` for the measured
+    value 0.9995. Other measured bounds must be explicit. Paths that never use the
+    bound omit it at every setting.
 
     Parameters
     ----------
@@ -342,6 +349,14 @@ def _t_rows() -> tuple[SupportRow, ...]:
         point_row("T01", ["canonical-tmle"], families=_ALL_ARM, cells=["binary", "continuous"]),
         "outcome",
         {"binary": BINARY, "continuous": CONTINUOUS},
+    )
+    rows[1] = replace(
+        rows[1],
+        limits=(
+            *rows[1].limits,
+            "The canonical continuous study used a bounded Beta outcome "
+            "without declared bounds. It gives no assurance about unseen extremes.",
+        ),
     )
     # The full-refit bootstrap cell is the binary ATE of the in-sample ordinary fit.
     rows[0] = replace(
@@ -2559,6 +2574,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1",),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             cells=["in_sample", "binary_declared_pair", "binary_pipeline"],
         ),
         point_row(
@@ -2566,6 +2582,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1",),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             splitting=("stacked",),
             cells=["cross_fitted"],
         ),
@@ -2574,6 +2591,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1", "P2"),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             treatment=("arms3",),
             cells=["multi_arm"],
         ),
@@ -2582,6 +2600,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1",),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             missing=("outcome",),
             cells=["missing_outcome"],
         ),
@@ -2590,6 +2609,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1",),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             splitting=("stacked",),
             dependence="clustered",
             cells=["cluster_robust"],
@@ -3276,8 +3296,8 @@ ADAPTIVE_LEARNER_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
 #: ``Shift(0.5)``, which the simulation dispatches through ``policy_branches``). A shift's density
 #: ratio carries a Jacobian of one, so no cell of these rows measured the Jacobian term a scale
 #: map adds, or the branch code of a piecewise or declared policy (X156-F8). A ``Shift`` with any
-#: cap and the natural course read as shifts. ``tests/unit/test_policy_map_label.py`` checks the
-#: record against the rows.
+#: cap and the natural course read as shifts. Two rows also check STUDIED_SHIFT_PAIRS.
+#: ``tests/unit/test_policy_map_label.py`` checks the record against the rows.
 STUDIED_POLICY_MAPS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
     {
         **dict.fromkeys(
@@ -3312,6 +3332,78 @@ STUDIED_POLICY_MAPS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         ),
     }
 )
+
+#: The fixed (delta, cap) pairs with interval evidence, beyond the natural course.
+#: These rows restrict both the kind of map and the policies and comparisons within it.
+STUDIED_SHIFT_PAIRS: Final[Mapping[str, tuple[tuple[float, float | None], ...]]] = MappingProxyType(
+    {
+        "T21": ((0.25, None), (0.5, 3.0)),
+        "T-point-shift-learned-density": ((0.5, None), (1.0, None), (0.5, 5.0)),
+    }
+)
+
+
+def shift_description(delta: float, cap: object) -> str:
+    """Describe an additive shift without rounding a near miss to a measured value.
+
+    Parameters
+    ----------
+    delta : float
+        Signed dose increment.
+    cap : object
+        The declared boundary, or ``None`` for an uncapped shift.
+
+    Returns
+    -------
+    str
+        The increment and cap used in the limits and policy-map condition.
+    """
+    amount = f"{delta:+}".removesuffix(".0")
+    boundary = "uncapped" if cap is None else f"with cap {str(cap).removesuffix('.0')}"
+    return f"{amount} {boundary}"
+
+
+def measured_shifts(row_id: str) -> str:
+    """Name the fixed shifts and reference measured on a density row.
+
+    Parameters
+    ----------
+    row_id : str
+        A row in :data:`STUDIED_SHIFT_PAIRS`.
+
+    Returns
+    -------
+    str
+        The sentence listing the measured pairs and their common reference.
+    """
+    shifts = [shift_description(*pair) for pair in STUDIED_SHIFT_PAIRS[row_id]]
+    listed = f"{', '.join(shifts[:-1])} and {shifts[-1]}"
+    return f"{row_id} measured {listed}, each against the natural course."
+
+
+_SHIFT_PAIR_LIMITS: Final[Mapping[str, str]] = {
+    row_id: (
+        f"{measured_shifts(row_id)} Each mean must describe the natural course or a listed "
+        "shift. Each difference must compare a listed shift with the natural course in either "
+        "order. Otherwise every estimate in the fit reads experimental. "
+        f"{evidence}"
+    )
+    for row_id, evidence in {
+        "T21": (
+            "With known density in sample on 320 bins at n = 2,000, Python and R lmtp each "
+            "passed the primary checks for all three means and both differences over 800 "
+            "draws. The separate 4,000-draw calibration on 20 bins checked only the capped "
+            "difference. The row does not require 320 bins."
+        ),
+        "T-point-shift-learned-density": (
+            "The row requires stacked cross-fitting on 40 core bins. The study used three "
+            "folds, but the row allows other fold counts. All four means and three differences "
+            "passed the 1,200-draw primary checks. The 19,600-draw calibration and controls "
+            "checked only differences."
+        ),
+    }.items()
+}
+
 
 #: The limit each row of :data:`STUDIED_POLICY_MAPS` states, by the kinds its studies fitted.
 _POLICY_MAP_LIMITS: Final[Mapping[frozenset[str], str]] = {
@@ -3463,7 +3555,11 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
                     *POLICY_NOTES.get(row.id, ()),
                     *ADAPTIVE_LEARNER_NOTES.get(row.id, ()),
                     *(
-                        (_POLICY_MAP_LIMITS[STUDIED_POLICY_MAPS[row.id]],)
+                        (
+                            _SHIFT_PAIR_LIMITS.get(
+                                row.id, _POLICY_MAP_LIMITS[STUDIED_POLICY_MAPS[row.id]]
+                            ),
+                        )
                         if row.id in STUDIED_POLICY_MAPS
                         else ()
                     ),
@@ -5042,6 +5138,50 @@ _LONG_BOOTSTRAP_UNBANDED: Final[frozenset[Kind]] = _LONG_BOOTSTRAP - {"band"}
 #: The kinds of a row whose cells measured a restricted mean level and its difference.
 _RESTRICTED_DIFFERENCE: Final[frozenset[Kind]] = frozenset({"restricted_mean_difference"})
 _RESTRICTED: Final[frozenset[Kind]] = frozenset({"restricted_mean", "restricted_mean_difference"})
+
+
+@dataclass(frozen=True)
+class _RestrictedCalibration:
+    """A measured restricted mean on a unit grid, with arms in study order."""
+
+    evidence: str
+    cell: str
+    grid: tuple[int, ...]
+    arms: tuple[int, ...]
+    horizon: int = 5
+
+
+_REFIT_EVIDENCE = "full-refit-bootstrap-and-derived-contrasts"
+_FOUR_VISITS = (1, 2, 3, 4)
+
+#: Indexed by fit row, interval and statistic. The four-decision study restricts one
+#: visit beyond the last risk. The held-treatment study stops at the last visit.
+RESTRICTED_CALIBRATIONS: Final[Mapping[tuple[str, str, str], _RestrictedCalibration]] = (
+    MappingProxyType(
+        {
+            ("G14.survival", "wald", "difference"): _RestrictedCalibration(
+                "point-treatment-survival", "rmst_5", (1, 2, 3, 4, 5), (1, 0)
+            ),
+            ("G11.nodes4", "wald", "level"): _RestrictedCalibration(
+                _REFIT_EVIDENCE, "rmst_survival", _FOUR_VISITS, (1,)
+            ),
+            ("G11.nodes4", "wald", "difference"): _RestrictedCalibration(
+                _REFIT_EVIDENCE, "rmst_contrast_survival", _FOUR_VISITS, (1, 0)
+            ),
+            ("G11.nodes4", "percentile", "level"): _RestrictedCalibration(
+                _REFIT_EVIDENCE, "boot_rmst_survival", _FOUR_VISITS, (1,)
+            ),
+            ("G12.nodes4", "wald", "level"): _RestrictedCalibration(
+                _REFIT_EVIDENCE, "rmst_crossfit", _FOUR_VISITS, (1,)
+            ),
+            ("G12.nodes4", "wald", "difference"): _RestrictedCalibration(
+                _REFIT_EVIDENCE, "rmst_contrast_crossfit", _FOUR_VISITS, (1, 0)
+            ),
+        }
+    )
+)
+
+
 _TWO: Final[tuple[str, ...]] = ("2", "2")
 _OUTCOME_KINDS: Final[frozenset[str]] = frozenset(
     {"end_of_study", "survival", "competing", "repeated"}
@@ -5342,7 +5482,7 @@ def long_row(
 def _long_rows() -> tuple[SupportRow, ...]:
     """The longitudinal rows (``G``): ``LTMLE``, ``SDR`` and the sequential baselines."""
     xf = ("cross_fitted",)
-    boot = "full-refit-bootstrap-and-derived-contrasts"
+    boot = _REFIT_EVIDENCE
     rows: list[SupportRow] = [
         long_row(
             "G01",
@@ -5503,6 +5643,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             cells=[
                 "boot_risk2_survival",
                 "boot_risk4_survival",
+                "boot_rmst_survival",
                 "rmst_survival",
                 "rmst_contrast_survival",
             ],
@@ -6803,19 +6944,22 @@ def _structural_rows() -> list[SupportRow]:
     with_five_fold = ("structural-nested-mean", _STRUCTURAL_REPEATED)
     model = (
         "The intervals are valid under the linear structural nested mean model with the "
-        "declared blip features. The study laws satisfy that model.",
+        "declared blip features. The study laws satisfy that model. A G42 match describes "
+        "the fit configuration. Check treatment overlap in your sample and validate your "
+        "learners separately. Even a fit without a positivity warning can lack overlap.",
     )
     limits = (
         *model,
         "Measured with GLM outcome and treatment learners on laws where they are correct, and "
         "with one early-stopped booster on law N. The interval needs nuisance fits that meet "
-        "the rate condition, which the analyst checks; a booster of fixed size kept a bias that "
-        "does not vanish at n = 512,000 in an earlier draft of the study.",
-        "The EconML DynamicDML comparator runs are pending.",
+        "the rate condition, which the analyst checks. A booster of fixed size kept a bias at "
+        "n = 512,000 in an earlier draft of the study.",
+        "The study reports 21 passing paired comparisons with EconML DynamicDML on laws S2, "
+        "S3, K, C and M only. The Markov comparisons are descriptive.",
     )
     single = (
-        "Single-split fits use five or more folds; two-fold single-split intervals "
-        "under-cover (measured).",
+        "Single-split fits use five or more folds. In the few-fold study, single two-fold "
+        "splits under-covered on thin cells.",
     )
     five_fold = (
         "Every estimate was measured with one split of ten folds and of five folds at "

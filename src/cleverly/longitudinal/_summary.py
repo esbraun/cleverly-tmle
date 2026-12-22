@@ -61,6 +61,7 @@ from .regimen import DynamicRegimen, Regimen, _is_mtp, _is_tilt
 from .separable import SeparablePlan, separable_words
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
+    from .data import LongitudinalData
     from .estimator import LongitudinalResult
 
 #: The most covariate names the Adjusted for fact lists before it counts the rest.
@@ -750,7 +751,35 @@ def _in_sample_note(result: LongitudinalResult) -> Note | None:
     )
     if not flexible:
         return None
-    return note("in_sample_flexible", vocabulary.NOTE_TEXTS["in_sample_flexible_longitudinal"])
+    return in_sample_flexible_note(result.estimator, result.data)
+
+
+def in_sample_flexible_note(estimator: Any, data: LongitudinalData) -> Note:
+    """The in-sample note of a longitudinal or blip fit that used a flexible learner.
+
+    Cross-fitting a continuous outcome is refused without a declared ``q_bounds``, so the
+    advice to cross-fit then names it. The node fit of a blip projection is handed the
+    observed range as its ``q_bounds``, and ``_q_bounds_observed`` marks that.
+
+    Parameters
+    ----------
+    estimator : Any
+        The fit's estimator, whose declared ``q_bounds`` is read.
+    data : LongitudinalData
+        The fitted panel.
+
+    Returns
+    -------
+    Note
+        The note.
+    """
+    text = vocabulary.NOTE_TEXTS["in_sample_flexible_longitudinal"]
+    declared = getattr(estimator, "q_bounds", None) is not None and not getattr(
+        estimator, "_q_bounds_observed", False
+    )
+    if data.family != "binomial" and not declared:
+        text = f"{text} {vocabulary.NOTE_TEXTS['in_sample_flexible_bounds']}"
+    return note("in_sample_flexible", text)
 
 
 #: The estimators whose estimate divides by the bounded treatment and censoring

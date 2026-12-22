@@ -1,8 +1,12 @@
 # Few-cluster intervals with the default learner library
 
-**Rerun pending.** These results predate the effective cluster reference and arm leverage correction.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+**Recorded before** the effective cluster reference and arm leverage correction (roadmap fix 6).
+The study is reporting and licenses no support row or label, so the result stands as a record. The
+[recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+It also predates X151's F5 and F18, the smaller sparse-arm leverage correction and the calibrated
+variance propensity: a reporting study that licenses no support row or label (X129).
 
 This study measures the clustered interval on $t_{J-2}$ ([few clusters](../inference.md#few-clusters))
 when every nuisance is fitted by the default learner library: histogram gradient boosting, a

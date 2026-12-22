@@ -114,6 +114,8 @@ class TestW18StatusRouting:
     def test_a_known_mechanism_on_complete_data_reports_inference_for_an_arm_fit(self) -> None:
         assert_reports_inference(_point_fit(known=True))
 
+    # A stochastic regime of a small fit takes the sparse-arm label, not the status under test.
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_known_mechanism_reports_inference_for_a_regime_fit(self) -> None:
         frame = s.law_frame()
         probabilities = np.column_stack([1.0 - s.G_TILDE, s.G_TILDE])[

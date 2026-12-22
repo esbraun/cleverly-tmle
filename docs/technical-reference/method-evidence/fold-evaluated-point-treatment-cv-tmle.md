@@ -1,5 +1,12 @@
 # Fold-evaluated point-treatment CV-TMLE
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of 20 draws of both versions moves the standard
+errors by factors of 0.988 to 1.022, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `cleverly`'s fold-evaluated CV-TMLE report: unstratified ten-fold
 nuisance fitting, one pooled targeting update, equal-fold plug-in evaluation, and the
 cross-validated influence-curve variance. It is separate from the stacked row above because

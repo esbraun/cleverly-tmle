@@ -41,9 +41,9 @@ _PROBE = "reviews/notebook-review/probes/sampling-weights"
 
 #: Each repeated-draw count a reading quotes, keyed by the probe column it counts.
 _PROBE_COUNTS = {
-    "w_covers": 476,
+    "w_covers": 477,
     "u_covers_all": 0,
-    "u_covers_sample": 470,
+    "u_covers_sample": 473,
     "m_covers": 481,
     "lu_always_covers": 55,
     "lu_never_covers": 29,
@@ -55,7 +55,7 @@ UNPRINTED_DECIMALS = {
     "cleverly.datasets.longitudinal.WEIGHTED_SELECTION_PROBABILITIES",
     "two-decisions-heading: 0.9": "the generator's keep chance elsewhere, "
     "cleverly.datasets.longitudinal.WEIGHTED_SELECTION_PROBABILITIES",
-    "0.993": f"spread of the weighted estimates over their mean standard error, 500 draws: "
+    "0.979": f"spread of the weighted estimates over their mean standard error, 500 draws: "
     f"{_PROBE}/summary.log",
 }
 
@@ -163,15 +163,16 @@ def check(namespace: dict[str, Any]) -> None:
     assert namespace["study"].design.weights == "sampling_weight"
     assert "sampling_prob" not in namespace["study"].design.adjustment
 
-    # The weighted fit covers the population effect and reads supported; the unweighted fit,
+    # The weighted fit covers the population effect; the unweighted fit,
     # with the default correction step, covers the interviewed-population effect only.
     weighted = namespace["weighted"]["ate"]
     unweighted = namespace["unweighted"]["ate"]
     assert namespace["plain_method"].targeting == Targeting()
     assert covers(weighted, 1.0) and not covers(weighted, true_effect(interviewed))
     assert covers(unweighted, true_effect(interviewed)) and not covers(unweighted, 1.0)
-    assert weighted.support.label == "supported"
-    assert unweighted.support.label == "supported"
+    for estimate, row in ((weighted, "T07"), (unweighted, "T01.continuous")):
+        assert (estimate.support.label, estimate.support.row) == ("experimental", row)
+        assert "No outcome bounds were declared." in estimate.support.reason
     # The nonzero witness that the weights enter: the two estimates differ by many combined
     # standard errors, which they would not if the weights were dropped.
     joint = np.hypot(weighted.std_error, unweighted.std_error)
@@ -233,7 +234,7 @@ def check(namespace: dict[str, Any]) -> None:
     for column, count in _PROBE_COUNTS.items():
         assert sum(row[column] == "True" for row in probe) == count, column
     summary = (EXAMPLES.parents[1] / _PROBE / "summary.log").read_text(encoding="utf-8")
-    assert "SD/SE 0.993" in summary
+    assert "SD/SE 0.979" in summary
 
 
 def check_refits(namespace: dict[str, Any]) -> None:

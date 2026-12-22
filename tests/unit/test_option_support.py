@@ -23,9 +23,12 @@ from cleverly._summary._estimates import plain_support_reason
 from tests.unit import test_patience as patience_module
 from tests.unit import test_stopping_rule_engines as engines
 from tests.unit import test_stopping_rule_longitudinal as longitudinal
+from tests.unit.test_outcome_tail import BINARY, UNBOUNDED
 
 #: No condition names the option-study roadmap item any more (X76 parts (a) to (f) are done).
 OPTION_STUDIES_ROADMAP = "X76"
+#: The sparse-arm label would mask the option's own reason on the small in-sample fixtures.
+pytestmark = pytest.mark.usefixtures("without_sparse_arm_label")
 REGISTERED_ROWS = support_module.registered_rows()
 
 
@@ -45,9 +48,17 @@ def evidence(result: Any) -> set[str]:
     return {item for e in result.estimates.values() for item in e.support.evidence}
 
 
-def test_the_default_fit_is_supported() -> None:
-    # The witness: a registered row covers the fit without any option.
-    assert labels(point()) == {"supported"}
+def assert_tail_only(result: Any, row: str) -> None:
+    assert rows(result) == {row}
+    assert labels(result) == {"experimental"}
+    registered = next(r for r in REGISTERED_ROWS if r.id == row)
+    for e in result.estimates.values():
+        assert e.support.reason == UNBOUNDED
+        assert e.support.limits == registered.limits
+
+
+def test_only_the_tail_condition_applies_by_default() -> None:
+    assert_tail_only(point(), "T01.continuous")
 
 
 #: The estimands of the ``option-stopping-point`` fits: the ``P1`` family of the ``T52`` rows.
@@ -69,18 +80,34 @@ def test_a_declared_stopping_rule_lands_on_its_t52_row(
     rule: str, targeting: str, walk: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     result = point(stopping=rule, targeting=targeting, estimands=RULE_ESTIMANDS)
-    assert rows(result) == {f"T52.{rule}.{walk}.continuous"}
-    assert labels(result) == {"supported"}
+    assert_tail_only(result, f"T52.{rule}.{walk}.continuous")
+    from cleverly.datasets import make_binary_outcome
+    from cleverly.estimators import TMLE
+    from tests.conftest import linear_in_sample
+
+    binary = (
+        TMLE(**linear_in_sample(stopping=rule, targeting=targeting, estimands=RULE_ESTIMANDS))
+        .fit(make_binary_outcome(n=2000, seed=2)[0], outcome="Y", treatment="A")
+        .single()
+    )
+    assert rows(binary) == {f"T52.{rule}.{walk}.binary"}
+    assert labels(binary) == {"supported"}
+    assert BINARY in binary["ate"].support.reason
     assert OPTION_STUDIES_ROADMAP not in evidence(result)
     # The witness: without the T52 rows the same fit matches no row.
     _without_rows(monkeypatch, "T52.")
     stripped = point(stopping=rule, targeting=targeting, estimands=RULE_ESTIMANDS)
     assert labels(stripped) == {"experimental"} and rows(stripped) == {None}
     reason = stripped.estimates["ate"].support.reason
+    assert reason.startswith("No registered study covers this configuration.")
+    assert reason.count(UNBOUNDED) == 1
     assert f"stopping={rule!r}" in reason
     assert "experimental" in stripped.summary().note_codes
     settings = stripped.summary(detail="full").section("Settings").lines
-    assert any(plain_support_reason(reason) in line for line in settings)
+    assert stripped.summary(detail="full").note("experimental").text.count(UNBOUNDED) == 1
+    assert all(UNBOUNDED not in line for line in settings)
+    other = reason.removesuffix(f" {UNBOUNDED}")
+    assert any(plain_support_reason(other) in line for line in settings)
 
 
 @pytest.mark.parametrize("settings", [{"step_bound": 0.25, "max_iter": 500}, {"iterate": "best"}])
@@ -168,8 +195,7 @@ def test_patience_on_the_greedy_path_is_routed_by_the_key() -> None:
 def test_best_iterate_and_step_bound_keep_the_label_under_relative(
     settings: dict[str, Any],
 ) -> None:
-    result = point(**settings)
-    assert labels(result) == {"supported"}
+    assert_tail_only(point(**settings), "T01.continuous")
 
 
 def test_the_key_alone_keeps_a_rule_fit_off_the_default_row(
@@ -202,7 +228,7 @@ def test_the_key_alone_keeps_a_rule_fit_off_the_default_row(
             if not row.id.startswith("T52.")
         ),
     )
-    assert labels(point(stopping="scaled_var")) == {"supported"}
+    assert_tail_only(point(stopping="scaled_var"), "T01.continuous")
 
 
 @pytest.mark.parametrize(

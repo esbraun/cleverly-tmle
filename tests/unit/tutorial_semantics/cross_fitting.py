@@ -46,11 +46,11 @@ _REFUTATION = "reviews/notebook-review/probes/cross-fitting-refutation"
 #: Decimals the readings write that no stored output prints, each with its source.
 UNPRINTED_DECIMALS = {
     "0.93": f"cross-fitted mean SE over empirical SD, 200 draws: {_PROBE}/summary.log",
-    "0.70": f"in-sample mean SE over empirical SD, 200 draws: {_PROBE}/summary.log",
+    "0.77": f"in-sample mean SE over empirical SD, 200 draws: {_PROBE}/summary.log",
     "-0.0024": f"in-sample mean estimate minus the truth, 200 draws: {_PROBE}/summary.log",
     "0.0003": f"cross-fitted mean estimate minus the truth, 200 draws: {_PROBE}/summary.log",
-    "0.73": f"95% quantile of the in-sample/cross-fitted SE ratio: {_PROBE}/summary.log",
-    "0.68": f"5% quantile of the in-sample/cross-fitted SE ratio: {_PROBE}/summary.log",
+    "0.82": f"95% quantile of the in-sample/cross-fitted SE ratio: {_PROBE}/summary.log",
+    "0.76": f"5% quantile of the in-sample/cross-fitted SE ratio: {_PROBE}/summary.log",
     "0.90": f"5% quantile of the propensity calibration slope: {_PROBE}/summary.log",
     "1.01": f"95% quantile of the propensity calibration slope: {_PROBE}/summary.log",
     "1.9": f"share (0.0188) of the law's true propensity below 0.1: {_PROBE}/truth.log",
@@ -97,14 +97,14 @@ def _assert_unprinted_sources() -> None:
     truth = (ROOT / _PROBE / "truth.log").read_text()
     fits = summary[summary.index("  cross-fitted\n") : summary.index("Step 9,")]
     cross_fitted, in_sample = fits.split("  in-sample\n")[:2]
-    # Estimate and in-sample sections: SE/SD 0.93 and 0.70, bias +0.0003 and -0.0024, coverage 188
-    # and 153 of 200, and the in-sample/cross-fitted SE ratio between 0.68 and 0.73 on 90% of
+    # Estimate and in-sample sections: SE/SD 0.93 and 0.77, bias +0.0003 and -0.0024, coverage 189
+    # and 168 of 200, and the in-sample/cross-fitted SE ratio between 0.76 and 0.82 on 90% of
     # draws.
     assert "bias +0.0003 " in cross_fitted and "SE/SD 0.93" in cross_fitted
-    assert "188 of 200" in cross_fitted
-    assert "bias -0.0024 " in in_sample and "SE/SD 0.70" in in_sample
-    assert "153 of 200" in in_sample
-    assert "in-sample SE / cross-fitted SE, 5% / 50% / 95%: [0.68, 0.71, 0.73]" in summary
+    assert "189 of 200" in cross_fitted
+    assert "bias -0.0024 " in in_sample and "SE/SD 0.77" in in_sample
+    assert "168 of 200" in in_sample
+    assert "in-sample SE / cross-fitted SE, 5% / 50% / 95%: [0.76, 0.79, 0.82]" in summary
     # Check the fit: slope 0.90 to 1.01; fitted tail share under the law's on 196 draws; in-sample
     # minimum ESS ratio above the cross-fitted one on all 200.
     assert "propensity calibration slope, 5% / 50% / 95%: [0.9, 0.96, 1.01]" in summary
@@ -159,17 +159,17 @@ def check(namespace: dict[str, Any]) -> None:
     assert first.config.estimator_name == "stacked CV-TMLE (Levy)"
     assert covers(cross_fitted, truth)
 
-    # In-sample fit: "close" points; the in-sample SE is 0.72 times the cross-fitted one; both
+    # In-sample fit: "close" points; the in-sample SE is 0.81 times the cross-fitted one; both
     # cover, and the truth lies 1.9 in-sample and 1.0 cross-fitted standard errors away.  Each
     # window brackets the narrated decimal.  The coverage claims are the probe's, not this draw's.
     assert dict(namespace["in_sample"].summary().header)["Out-of-fold predictions"] == "no"
     assert abs(in_sample.psi - cross_fitted.psi) < 0.01
-    assert 0.715 <= in_sample.std_error / cross_fitted.std_error < 0.725
+    assert 0.805 <= in_sample.std_error / cross_fitted.std_error < 0.815
     assert covers(in_sample, truth)
-    assert 1.85 <= abs(truth - in_sample.psi) / in_sample.std_error < 1.95
+    assert 1.65 <= abs(truth - in_sample.psi) / in_sample.std_error < 1.75
     assert 0.95 <= abs(truth - cross_fitted.psi) / cross_fitted.std_error < 1.05
 
-    # Navigator teams: points that differ "only because the folds change"; "1.57 times larger".
+    # Navigator teams: points that differ "only because the folds change"; "1.54 times larger".
     # The law is the binary clustered one: its outcome support is known, so the team fits cross-fit
     # without a declared support and the fold count has a split to read.  The team protocol changes
     # only the outcome field, and the cell prints its fingerprint.
@@ -246,9 +246,9 @@ def check(namespace: dict[str, Any]) -> None:
     repeated = namespace["repeated"]
     assert len(repeated.to_frame()) == 1
     assert "median over 3 random splits" in repeated.summary().note("repeated_splits").text
-    draw_estimates = []
+    draw_estimates, fluctuations = [], []
     for draw in repeated.repeats:
-        estimates, _, _ = repeated.estimator._retarget_detailed(
+        estimates, fluctuation, _ = repeated.estimator._retarget_detailed(
             repeated.data,
             draw.nuisance,
             estimands=("ate",),
@@ -256,6 +256,7 @@ def check(namespace: dict[str, Any]) -> None:
             g_bounds_conditional=repeated.config.g_bounds_conditional,
         )
         draw_estimates.append(estimates["ate"])
+        fluctuations.append(fluctuation)
     points = np.asarray([estimate.psi for estimate in draw_estimates])
     centre = float(np.median(points))
     assert repeated["ate"].psi == centre
@@ -273,7 +274,10 @@ def check(namespace: dict[str, Any]) -> None:
     assert np.isclose(combined.variance, expected_variance, rtol=1e-12, atol=0.0)
     # X151-F5: the fit applies the arm leverage correction to the combined estimate, after the
     # median over draws, so the reported variance is the restated median under that correction.
-    leveraged = repeated.estimator._retarget_leverage(repeated, {"ate": combined})["ate"]
+    # The counts read the calibrated chances each draw's curve reads (X151-F18).
+    leveraged = repeated.estimator._retarget_leverage(
+        repeated, {"ate": combined}, fluctuations=fluctuations
+    )["ate"]
     assert leveraged.variance > combined.variance
     assert np.isclose(repeated["ate"].variance, leveraged.variance, rtol=1e-12, atol=0.0)
     mutation_parts = [
@@ -310,17 +314,17 @@ def _check_team_uncertainty(namespace: dict[str, Any]) -> None:
     """The team influence curve and the team robustness value."""
     clustered = namespace["clustered"]
     team = clustered["ate"]
-    # Influence: the printed shares are the figure's curve.  The top 2 of 200 teams carry 0.041
-    # and the top 20 carry 0.296; the Kish count is 111 of 200.  The figure's subtitle names the
+    # Influence: the printed shares are the figure's curve.  The top 2 of 200 teams carry 0.043
+    # and the top 20 carry 0.293; the Kish count is 111 of 200.  The figure's subtitle names the
     # same top-1% share, so the printed companion and the figure read one curve.
     squares = namespace["squares"]
     assert len(squares) == clustered.data.n_clusters == 200
     top2 = float(squares.iloc[:2].sum() / squares.sum())
     top20 = float(squares.iloc[:20].sum() / squares.sum())
-    assert round(top2, 3) == 0.041 and round(top20, 3) == 0.296
+    assert round(top2, 3) == 0.043 and round(top20, 3) == 0.293
     assert top20 > 0.1  # uneven: above an even spread
     subtitle = " ".join(text.get_text() for text in namespace["influence_fig"].texts)
-    assert "the top 1% of clusters (2 of 200) carry 4.1%" in " ".join(subtitle.split())
+    assert "the top 1% of clusters (2 of 200) carry 4.3%" in " ".join(subtitle.split())
     kish = float(namespace["influence_row"]["kish"])
     assert 105 < kish < 115
     assert figure_title(namespace["influence_fig"]) == "Concentration of the uncertainty"
@@ -462,7 +466,7 @@ def check_refits(namespace: dict[str, Any]) -> None:
     # "the subset check is a reading on every point fit"
     assert "The subset test gives no verdict on this fit." in tests["subset"].scope_sentence
     extras = dict(tests["random_common_cause"].extras)
-    assert round(extras["spread across seeds with no noise column (SE units)"], 4) == 0.2002
+    assert round(extras["spread across seeds with no noise column (SE units)"], 4) == 0.2031
     for test in tests.values():
         # "descriptive": neither check has a calibration row that covers this fit.
         assert test.passed is None and test.rung == "L0" and len(test.values) == 5
@@ -473,24 +477,24 @@ def check_refits(namespace: dict[str, Any]) -> None:
     assert round(float(placebo.mean()), 4) == -0.0038
     assert abs(placebo.mean()) < se
     assert round(tests["placebo"].statistic, 4) == -3.1606
-    # Random common cause: a paired shift of -0.158 SE, smaller in size than the 0.2002 SE
+    # Random common cause: a paired shift of -0.160 SE, smaller in size than the 0.2031 SE
     # that new fold seeds give with no noise column.
     shift = (np.asarray(tests["random_common_cause"].values) - original) / se
-    assert round(float(shift.mean()), 3) == -0.158
-    assert round(float(np.std(shift, ddof=1)), 4) == 0.2739
-    assert abs(shift.mean()) < 0.2002
-    # "spread by 0.2739, somewhat more than the 0.2002 a new split alone gives ... about a third
+    assert round(float(shift.mean()), 3) == -0.160
+    assert round(float(np.std(shift, ddof=1)), 4) == 0.2779
+    assert abs(shift.mean()) < 0.2031
+    # "spread by 0.2779, somewhat more than the 0.2031 a new split alone gives ... about a third
     # of a standard error": the refits keep the folds, and a typical refit moves 0.25 to 0.4 SE.
-    assert np.std(shift, ddof=1) > 0.2002
+    assert np.std(shift, ddof=1) > 0.2031
     assert 0.25 < float(np.sqrt(np.mean(shift**2))) < 0.4
     # "the placebo's study used 20 refits where this check runs 5": no row pins a learner (X129).
     assert tests["placebo"].scope_sentence.endswith("This fit differs on replicate count 5.")
-    # Subset: "rho is 0.9328, near 1".  The reference is the sampling SD of a 2100-of-3000
+    # Subset: "rho is 0.9463, near 1".  The reference is the sampling SD of a 2100-of-3000
     # subsample, so it scales the reported SE by sqrt((n/m - 1) n/(n - 1)).
     scatter = float(np.std(tests["subset"].values, ddof=1))
     reference = float(se * np.sqrt((3000 / 2100 - 1) * 3000 / 2999))
-    assert round(reference, 6) == 0.003576
-    assert round(scatter / reference, 4) == 0.9328 == round(tests["subset"].statistic, 4)
+    assert round(reference, 6) == 0.003524
+    assert round(scatter / reference, 4) == 0.9463 == round(tests["subset"].statistic, 4)
 
     # The team plasmode runs at the 400 draws of the equivalence bands, so it prints a verdict.
     # The page's 0.1161 truth is the declared law's, and the estimate is the team fit's.
@@ -508,12 +512,12 @@ def check_refits(namespace: dict[str, Any]) -> None:
 def _check_refutation(namespace: dict[str, Any]) -> None:
     """The refutation prints, read from the stored outputs and committed logs."""
     fold_output = stored_output(NOTEBOOK, "fold-check")
-    assert "spread across seeds with no noise column (SE units): 0.2002" in fold_output
+    assert "spread across seeds with no noise column (SE units): 0.2031" in fold_output
     plasmode_output = stored_output(NOTEBOOK, "team-plasmode")
     assert "400 draws, level L2, verdict passed" in plasmode_output
     assert "true value 0.1161, mean estimate 0.1165" in plasmode_output
     assert "bias      0.0213 in (-0.0767, 0.1193), band (-0.2, 0.2)" in plasmode_output
-    assert "se_ratio  1.0045 in (0.9371, 1.0766), band (0.85, 1.15)" in plasmode_output
+    assert "se_ratio  1.0030 in (0.9358, 1.0751), band (0.85, 1.15)" in plasmode_output
     assert "coverage  0.9475 in (0.9209, 0.9672), band (0.88, 0.99)" in plasmode_output
     _assert_refutation_probe()
 

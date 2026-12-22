@@ -210,6 +210,10 @@ class RieszTMLE(TMLE):
         For another representer or submodel. The method object refuses both first.
     """
 
+    #: The curve reads a Riesz representer, which no derivation calibrates after the fact
+    #: (X151-F18).
+    _calibrates_variance = False
+
     _assessment_method = "riesz_tmle"
     simulated_confounding_replay = False
 

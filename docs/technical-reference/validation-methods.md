@@ -2348,6 +2348,7 @@ The three correction keys refuse the limits when one assumption fails. The point
 The property study of the corrected limits has run. The reported standard error is calibrated in 46
 of 48 positive cells, and the other two read conservative. The
 [study page](method-evidence/omitted-variable-bound-plugin-standard-error.md) states the result.
+**Rerun pending** for the plug-in omitted-variable study.
 
 **Conditions.** The limits inherit the conditions of Theorem 4, and add the conditions in the
 table. The first two conditions have no check.
@@ -3350,9 +3351,11 @@ The selected path depends on the reported contrast and retained artifacts.
 | two-arm contrast on a fit whose status withholds its interval, such as a selector-path or generated-design collaborative fit, or a clustered fit under `"no_cluster_variance_plugin"` ([inference status](inference.md#inference-status)) | report `unavailable`. Each branch reads the estimate's interval or the reference arm's standard error, and this fit supplies neither. The reason of the status follows |
 | any request on a learned-rule fit | report `unavailable` before the estimand is resolved. No E-value of a regime contrast ships, and a learned-rule contrast is not a contrast of two exposure levels. See [F27](../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) |
 | any request on a controlled-direct-effect fit with a discrete treatment, which is such a fit with `intermediate=` | take the path of the same request without the intermediate variable, then invert the per-arm product below. A result that names only the column or only the level reports `unavailable` |
-| a `TimeToEvent` fit without an explicit pair | report `deferred` and name the reported risks |
-| the two arms' risks at one cause and target time of a `ContinuousSurvivalTMLE` fit, `estimand=(numerator, denominator)` | read their risk ratio from `result.ratio(numerator, denominator)` and mark the result exact. No coverage study registers the confidence-limit E-value, so the limit prints as descriptive. Without a pair the row reports `deferred`; two names that are not the arms' risks at one cause and time, or a risk whose status withholds its interval, report `unavailable` ([continuous-time survival](continuous-time-survival.md#restricted-means-ratios-and-the-curve)) |
-| any other longitudinal fit, or a `TimeToEvent` pair with a dynamic regimen or with two horizons | report `unavailable` and name [F16](../roadmap.md#f16-longitudinal-sensitivity-bound-estimation) or [F34](../roadmap.md#f34-e-values-beyond-the-total-population-arm-contrast) |
+| a `TimeToEvent` fit without an explicit pair | report `deferred` and name pairs of its reported risks that the E-value can read: two static regimens at one cause and one horizon, with the fit's reference as the denominator, whose risks supply inference and have a ratio. The report names the first four pairs and counts the rest |
+| a `TimeToEvent` fit that reports no such pair, such as one fitted with `RegimeContrast` | report `unavailable`. When no two regimens share a cause and a horizon, the refusal says to fit again with `RegimeMean` |
+| a `TimeToEvent` pair at two causes or two horizons, or that names a contrast | report `unavailable`, say what was wrong, and name the pairs that this fit answers. No name is replaced by another |
+| the two arms' risks at one cause and target time of a `ContinuousSurvivalTMLE` fit, `estimand=(numerator, denominator)` | read their risk ratio from `result.ratio(numerator, denominator)` and mark the result exact. No coverage study registers the confidence-limit E-value, so the limit prints as descriptive. Without a pair the row reports `deferred` and names pairs, as on a `TimeToEvent` fit; two names that are not the arms' risks at one cause and time, or a risk whose status withholds its interval, report `unavailable` ([continuous-time survival](continuous-time-survival.md#restricted-means-ratios-and-the-curve)) |
+| any other longitudinal fit, or a `TimeToEvent` pair with a dynamic regimen | report `unavailable` and name [F16](../roadmap.md#f16-longitudinal-sensitivity-bound-estimation) or [F34](../roadmap.md#f34-e-values-beyond-the-total-population-arm-contrast) |
 | binomial ATE without exact retarget support or a usable reported baseline | report `unavailable` and name the missing evidence, artifact, or target |
 | several eligible contrasts and no explicit estimand | report `deferred` and name `estimand` in the next step |
 
@@ -3677,8 +3680,13 @@ level $\Gamma / (1 + \Gamma)$ into the tail, where no cell measured the quantile
 regressions. The registry reads each grid value on its own (`MarginalSensitivityRow.limit_licensed`),
 so one grid can print licensed limits at small $\Gamma$ and descriptive limits above 1.5;
 `MarginalSensitivityBounds.descriptive_gammas` lists the descriptive values, and
-`limit_breakdown_licensed` says whether the interval's breakdown $\Gamma$ is a licensed one. Every
-other fit prints its limits as descriptive.
+`limit_breakdown_licensed` says whether the interval's breakdown $\Gamma$ is a licensed one.
+`MarginalSensitivityBounds.studied_gamma` holds the largest measured value, and is `None` on a fit
+that lies outside every row for another reason. Every other fit prints its limits as descriptive.
+
+The summary, the repr, the plot and the combined report print each $\Gamma$ at six significant
+digits. They raise the digits only until distinct values print apart, and until a value above the
+studied $\Gamma$ prints apart from it.
 
 ### Missingness tilt and tipping gamma
 
@@ -4021,10 +4029,13 @@ non-treatment variable, and the placebo dose is a function of the unit's own fra
 position. So `E[Y | A', W] = E[Y | W]` on the pooled placebo law, and every policy contrast is
 exactly 0. A support with constant bounds keeps the plain permutation, bit for bit.
 
-The placebo dose depends on the covariates through the band, so the reading adds one sentence. A
-rejection can also show a treatment model that cannot follow the band. `refute()` draws every
-placebo data set first and runs the refit's own declaration checks on each. A draw that a check
-refuses stops the call before any refit, with the check's reason code. Each checked data set is
+The placebo dose can still depend on the covariates through the band, so the report does not call
+it independent of them. It says how the draw places a dose, which differs between one dose, a
+vector, a panel, and a panel whose doses are constant within clusters. It adds that a rejection can
+also show a treatment model that cannot follow a band.
+
+`refute()` draws every placebo data set first and runs the refit's own declaration checks on each.
+A draw that a check refuses stops the call before any refit, with the check's reason code. Each checked data set is
 then dropped and drawn again, identically, from the recorded generator state at its refit, so
 the test holds one data set at a time. A declared support must therefore be a function of the
 frame it reads: a bound that kept state between calls would give the refit a different placebo
@@ -4032,10 +4043,15 @@ data set from the one the checks passed.
 
 The support check also runs with every row at the smallest and the largest pooled position. On a panel with up to four banded
 nodes, it runs at each combination of the two extremes across the nodes. A regimen with a tuned cap or a fitted policy gets the
-per-draw check only. The banded placebo prints a verdict on the two configurations of the
+per-draw check only.
+
+The banded placebo prints a verdict on the two configurations of the
 [band-rank placebo study](method-evidence/refuter-calibration-band.md). On any other fit it reads
-descriptively. Both rows name the study's own classifier learner, so a banded user fit with another
-learner stays descriptive.
+descriptively. Both cells measured one classifier for the density ratio, a logistic regression on
+quadratic terms and the policy's breaks. The scope does not name the classifier, so a fit inside it
+that uses another one also gets the verdict. That extension holds under the product-rate
+condition, which no cell measured. A ratio of conditional densities is another method rather than
+another classifier, and no cell ran it.
 
 | case | `refute()` | reason code |
 | --- | --- | --- |
@@ -4309,6 +4325,7 @@ Forcing P-mis's propensity to main terms removed its detection, and the plain re
 `U_n` and the jitter, failed 22 and 17 of 120 quadratic-propensity samples. The
 [registered study's page](method-evidence/learner-assessment-reassignment.md) publishes the
 property rows mapped from the run and its primary phase, whose two rows held their margins.
+**Rerun pending** for the reassignment readings.
 
 #### The dose checks
 
@@ -4476,6 +4493,10 @@ mean: a valid estimate with an inexact hazard density was flagged on 62 of 200 d
 the 0.7 rung the ladder rejected upward on 71 of 200 valid `LTMLE` fits. This section states what
 each check computes and the conditions it needs.
 
+A check that refits keeps every warning of its refits, with its count, in
+`LearnerCheck.refit_warnings`, and the call shows one warning for each distinct issue
+(`tests/unit/test_learner_refit_warnings.py`).
+
 **Where each nuisance error enters.** Each estimator's remainder is a sum over nodes of products,
 so a flagged mechanism does not by itself bias the estimate.
 
@@ -4544,15 +4565,26 @@ redraws with $E_L$ ties (Besag's 2004 lecture notes, Section 2.2.1; Fischer and 
 2401.07365v5, eq. (8)). The ties count as losses, so a node the fixed-$M$ test flags at the family
 threshold never stops early, and the sequential and fixed-$M$ flags agree.
 
-A clustered fit reads
-one row per cluster and refuses below 100 clusters. `plan_only=True` builds no default basis: it
-prints each node's $n_t$, the basis's column count $c$ (an upper bound of $\dim B$, which drops
-collinear columns) and $M$, and a bound on the whole call: the basis, its QR and the merge of its
-blocks, $n_t c M$ multiply-adds of projections per level and the redrawn labels, priced at rates
-measured once per session, each over at least a quarter second so a CPU quota throttles it as it throttles
-the call, with a margin of a quarter for machine load. A callable
-`history_basis` is called on each node's rows to read its width, so a full call builds it twice.
-`learners()` warns once, before the first node, when the bound is above ten minutes.
+A clustered fit reads one row per cluster and refuses below 100 clusters. With
+`plan_only=True`, the check skips the default basis and reports each node's $n_t$, the basis
+width $c$ (an upper bound on $\dim B$ after dropping collinear columns), $M$ and a time bound
+for the whole call. The bound includes building and factoring the basis, drawing labels and
+forming residuals, and $M(n_t c + b c^2)$ multiply-adds per nonreference level for projection
+and merging across $b$ row blocks. It allows one millisecond per block and level for the
+observed labels and for each chunk of up to 256 redraws, then adds 25% for changes in load.
+A callable `history_basis` runs on each node's rows to measure its width, so a full call builds
+it twice. `learners()` warns once before the first node if the bound exceeds ten minutes.
+
+The check measures each rate once per process over at least a quarter second to account
+for CPU quotas. In a fresh process, the default basis adds at least one second for four
+measurements. A callable basis supplies its own elapsed time, leaving three rates to measure
+(QR, draws and projections) at a cost of at least 0.75 seconds.
+
+The check times draws and projections
+separately in the order the test runs them, using two blocks of 8,192 rows, 256 redraws and
+33 basis columns. Once either phase reaches a quarter second, each phase finishes its own
+measurement independently. Each needs at least five blocks unless it reaches half a second
+first. A block always runs to completion, so a slow multiplication can exceed that time.
 
 The basis is built and factored in row blocks: a blocked Householder QR (TSQR) of the $n_t \times c$
 basis gives an orthonormal factor held once, and the SVD of its $c \times c$ triangular factor
@@ -5214,18 +5246,38 @@ none, and neither does any refit of a point fit that built one; a fit that built
 unchanged
 (`tests/unit/test_refuter_input_reuse.py`).
 
-**A control the adjustment set determines.** If the control is a function of the adjustment set,
-its adjusted contrast is 0 whatever the confounding, so the test cannot detect bias: the estimate
-and its standard error are both rounding error. The default kind refuses only exact degeneracy
-before any refit: a control equal to an adjustment column, a constant control, or a linear
-residual share below `1e-8`. A control that the adjustment set explains almost entirely but whose
-small residual carries the unmeasured cause still detects the bias, so the default kind applies no
-larger floor. The control fit's Wald test then withholds `z` when its standard error is below
-`1e-8` times the control's standard deviation (or below `1e-8` on a unitless scale, such as a log
-ratio). This covers a nonlinear function that a flexible learner fits exactly, and a control at
-every node of a repeated outcome. `tests/unit/test_negative_control_degenerate.py` holds the
-refusals, the guard, and a control mostly in the adjustment set that must still run and detect
-the bias.
+**A control the adjustment set determines.** If the control is a function of the adjustment set, its
+true adjusted contrast is 0 whatever the confounding. When the control fit also reproduces the
+control exactly, the test cannot detect bias. A fit that misses part of the function can give an
+estimate away from 0. What an exact fit prints depends on the fluctuation:
+
+- With a linear fluctuation, or for a continuous control with no outcome bounds, the estimate and
+  its standard error are both rounding error, and the test withholds `z`.
+- With a logistic fluctuation, for a binary control or a continuous one with outcome bounds, a small
+  residual remains. The estimate is close to 0, but its standard error is as small, so the test
+  prints a `z` of ordinary size, which can pass 1.96 and says nothing about bias.
+
+The default kind refuses only exact degeneracy before any refit: a control equal to an adjustment
+column, a constant control, or a linear residual share below `1e-8`. A control that the adjustment
+set explains almost entirely but whose small residual carries the unmeasured cause still detects the
+bias, so the default kind applies no larger floor. The control fit's Wald test then withholds `z`
+when its standard error is below `1e-8` times the control's standard deviation (or below `1e-8` on a
+unitless scale, such as a log ratio). This covers a control that the fit reproduces to rounding
+error, such as a nonlinear function that a flexible learner fits exactly, or a baseline column copied
+to every node of a repeated outcome. It does not cover the small residual of a logistic fluctuation.
+
+A standard error at rounding scale shows only that `z` is noise. A control that the treatment and
+the adjustment set determine together, such as `2W + 3A` fitted in sample, gives one too, with an
+estimate of 3. So the report reads the estimate before it explains the result:
+
+| distance of the estimate from the no-effect value, over the same scale | what the report says |
+| --- | --- |
+| at most `1e-8` | equal up to rounding, as for a control that the adjustment set determines (on a longitudinal fit, the baseline covariates) and the model fits exactly, so no evidence against bias |
+| above `1e-6` | not at the no-effect value: check whether the control was computed from the treatment |
+| between the two | only that the test reads nothing |
+
+`tests/unit/test_negative_control_degenerate.py` holds the refusals, the guard, the three readings,
+and a control mostly in the adjustment set that must still run and detect the bias.
 
 `negative_control_kind="pre_treatment"` declares a control that precedes the first treatment. The
 form applies to point and longitudinal fits. `refute()` refuses the control in two cases.
@@ -5377,7 +5429,7 @@ raises `TypeError` for `None`, so a descriptive report never reads as a pass.
 | `placebo` on a point fit | t | `L2` on the configurations of the [point refutation study](method-evidence/refuter-calibration-point.md): `TMLE` on a Gaussian and a binary outcome, greedy `CTMLE`, and `DRTMLE` with a declared and an estimated mechanism. Each covers the ATE of two arms, five folds, every outcome recorded and $n \ge 2000$. The cells ran GLM nuisances, and on the binary outcome a depth-2 booster too; another learner is covered under the product-rate condition, which no cell measured |
 | `negative_control_outcome` on a point fit | z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE` with a declared mechanism |
 | `subset` on a point fit | rho | descriptive. The same study registered it on T1, T2 and D1, and the rows were withdrawn: its size there was 0.025 to 0.045, but on another law inside T1's configuration (X130's law L1 with GLM nuisances on its basis columns, a valid pipeline: bias 0.008 SD, SE ratio 0.97, coverage 0.94) it rejected 165 of 1,200 data sets (0.14) at $n = 2000$ and 4000. No scope axis separates the two laws |
-| `placebo` with the band-rank draw | t | `L2` on the PJ1 and LJ1 configurations of the [band-rank placebo study](method-evidence/refuter-calibration-band.md): `TMLE` of the policy `up` on a covariate band, and `LTMLE` with three banded nodes. Each covers a classifier density ratio, five folds and $n \ge 2000$ |
+| `placebo` with the band-rank draw | t | `L2` on the PJ1 and LJ1 configurations of the [band-rank placebo study](method-evidence/refuter-calibration-band.md): `TMLE` of the policy `up` on a covariate band, and `LTMLE` with three banded nodes. Each covers a classifier density ratio, five folds and $n \ge 2000$. The cells ran one classifier, a quadratic logistic regression; another classifier is covered under the product-rate condition, which no cell measured |
 | `placebo`, `subset` on a continuous-time survival fit | t, rho | `L2` on a risk difference of the [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)'s configuration: the default `ContinuousSurvivalTMLE` with two causes, its switched variance, ten folds, $n \ge 1000$, and a target time holding 43% to 79% of the observed events. Its size rule allows 122 rejections in 1,000 trials, a looser tolerance than the other rows, and the subset rule's measured false-alarm rate is 0.076 to 0.093. |
 | `placebo`, `subset`, `random_common_cause`, `negative_control_outcome`, `future_treatment` on any other fit | t, rho, paired shift, z | descriptive until a registered study adds a row |
 
@@ -5721,6 +5773,10 @@ confounding is absent. See [negative controls](../references.md#negative-control
 **Why.** Coverage, bias, and standard-error calibration are claims about repeated sampling. One fit
 contains no information about any of them.
 
+Read each replicate's `support_reason` with its `support` label. For ordinary binary-treatment
+point TMLE, even a supported arm estimate can depend on a [population outcome assumption](inference.md#rare-outcomes-in-point-tmle).
+The study measures coverage on the specified law. Its result does not change that assumption.
+
 **What it tells you.** Three numbers, from
 [`validation/simulation.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/validation/simulation.py).
 
@@ -5821,9 +5877,15 @@ digit runs compared as numbers (`X2` before `X10`), give, for the rows ranked $t
 $\tilde p_{(k)} = \max_{i \le k} B^{-1} \sum_b 1\{\max_{l \ge i} |Z^{(b)}_{(l)}| \ge t_{(i)}\}$,
 then $\min(1, \max(\tilde p_{(k)}, p_{(k)}))$. The floor at the row's own p-value changes a value
 only by Monte Carlo error. Drawing in label order, with ties in $t$ broken in that order too,
-leaves the adjusted p-values unchanged by any reordering of `candidates=`; a draw in fit order
-would hand the same normal vectors to other rows and move them by Monte Carlo error
-(`tests/unit/test_rank_exposures_max_t.py`).
+leaves the adjusted p-values unchanged by any reordering of the rows; a draw in fit order
+would hand the same normal vectors to other rows and move them by Monte Carlo error.
+
+**The listing order.** With seeded learners and a `random_state` on the estimator, which fixes
+its folds, the order of `candidates=` moves no number of the table. A learner can read the position of a column, so under `adjust_for_other_candidates=True`
+the other candidates join each design after `covariates=`, in the same sorted order of their names
+that the draws use. The order of `covariates=` is the caller's and is kept, so changing it can
+move the fit of such a learner. Entries are sorted by adjusted p-value, then by the row's own
+p-value, then by candidate name (`tests/unit/test_rank_exposures_max_t.py`).
 
 The draws are the exact conditional law of the Gaussian-multiplier
 bootstrap of the studentized curves (Chernozhukov, Chetverikov and Kato 2013, Theorem 5.1).

@@ -1,5 +1,14 @@
 # Repeated-outcome longitudinal IPSI
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on the scale that fits each estimate.
+Recomputing the committed bounded level intervals on the range-logit scale turns no passing
+coverage-gated verdict red. A MOVER contrast interval is built from those level intervals and is
+asymptotically the Wald interval, and the skew-t interval uses a t quantile and a skew term of
+order 1/n, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `IPSI` with `outcome=Repeated(["Y1", "Y2", "Y3"])`. A repeated outcome is
 measured at every node and is not absorbing. The parameter is the mean $E[Y_h^{q}]$ at each
 horizon $h$ under each odds tilt $\delta$ of the treatment.

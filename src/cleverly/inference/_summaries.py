@@ -31,6 +31,7 @@ from .._summary import (
     vocabulary,
 )
 from .._summary._cells import number_cell
+from .._support import BINARY_ASSUMPTION, BOUNDS_ASSUMPTION, UNDECLARED_BOUNDS, outcome_conditions
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .bootstrap import BootstrapResult
@@ -143,7 +144,7 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
     Summary
         The summary.
     """
-    from .._summary._estimates import estimates_table, plain_support_reason
+    from .._summary._estimates import additional_support_reason, estimates_table
     from .influence import bootstrap_is_diagnostic
 
     table, notes = estimates_table({estimate.name: estimate}, level=1.0 - estimate.alpha)
@@ -155,6 +156,18 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
     ]
     if estimate.n_clusters != estimate.n:
         header.append((vocabulary.CLUSTERS, count_text(estimate.n_clusters)))
+    if (
+        estimate.bootstrap is not None
+        and estimate.bootstrap.support.label == vocabulary.EXPERIMENTAL
+    ):
+        notes.append(
+            note(
+                "bootstrap_experimental",
+                vocabulary.NOTE_TEXTS["bootstrap_experimental"].format(names=estimate.name)
+                + " "
+                + additional_support_reason(estimate.bootstrap.support.reason),
+            )
+        )
     sections: list[SummarySection] = []
     if detail == "full":
         level = level_text(estimate.alpha)
@@ -181,11 +194,10 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
                     f"Bootstrap SE {spread}; {kind} {level} CI {limits}, from "
                     f"{count_text(summary.n_replicates)} replicates."
                 )
-        if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason:
-            lines.append(
-                f"Why {estimate.name} is experimental: "
-                f"{plain_support_reason(estimate.support.reason)}"
-            )
+        if estimate.support.label == vocabulary.EXPERIMENTAL and (
+            reason := additional_support_reason(estimate.support.reason)
+        ):
+            lines.append(f"Why {estimate.name} is experimental: {reason}")
         sections.append(SummarySection(vocabulary.SECTION_SETTINGS, tuple(lines)))
     return Summary.build(
         title=vocabulary.ESTIMATE_ONE_TITLE.format(name=estimate.name),
@@ -194,6 +206,13 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
         notes=notes,
         sections=sections,
     )
+
+
+_OUTCOME_MARKS = {
+    BINARY_ASSUMPTION: "binary only, unseen costs possible",
+    BOUNDS_ASSUMPTION: "true bounds required",
+    UNDECLARED_BOUNDS: "rare costs possible",
+}
 
 
 def estimate_repr(estimate: ParameterEstimate) -> str:
@@ -227,6 +246,7 @@ def estimate_repr(estimate: ParameterEstimate) -> str:
     mark = (
         [("", vocabulary.EXPERIMENTAL)] if estimate.support.label == vocabulary.EXPERIMENTAL else []
     )
+    mark.extend(("", _OUTCOME_MARKS[text]) for text in outcome_conditions(estimate.support.reason))
     # A long name drops the row count, then the interval, before it can cut the mark.
     for kept in ([*facts, *mark, ("n", estimate.n)], [*facts, *mark], [facts[0], *mark]):
         text = short_repr("ParameterEstimate", kept)
@@ -502,11 +522,15 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
             ),
         ),
     )
-    requested = summary.n_replicates + summary.n_failed
+    from .._summary._estimates import additional_support_reason
+
+    requested = summary.n_requested
     header = [
         (vocabulary.INTERVAL, kind),
         (vocabulary.REPLICATES, count_text(requested)),
-        (vocabulary.FAILED, count_text(summary.n_failed)),
+        (vocabulary.USABLE_REPLICATES, count_text(summary.n_replicates)),
+        (vocabulary.FAILED, count_text(summary.n_failed_refits)),
+        (vocabulary.INTERVAL_LEVEL, f"{summary.level * 100:g}%"),
     ]
     if diagnostic:
         if summary.below_floor:
@@ -526,13 +550,17 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
         ]
     else:
         notes = [note("bootstrap_describes", vocabulary.NOTE_TEXTS["bootstrap_describes_one"])]
-    if summary.n_failed:
-        notes.append(_failed_note(summary.n_failed, requested))
+    if summary.n_failed_refits:
+        notes.append(_failed_note(summary.n_failed_refits, requested))
+    if conditions := outcome_conditions(summary.support.reason):
+        notes.append(note("outcome_assumption", " ".join(conditions)))
     if summary.support.label == vocabulary.EXPERIMENTAL:
         notes.append(
             note(
                 "bootstrap_experimental",
-                vocabulary.NOTE_TEXTS["bootstrap_experimental"].format(names="this row"),
+                vocabulary.NOTE_TEXTS["bootstrap_experimental"].format(names="this row")
+                + " "
+                + additional_support_reason(summary.support.reason),
             )
         )
     sections: list[SummarySection] = []
@@ -572,6 +600,19 @@ def bootstrap_summary_repr(summary: BootstrapSummary) -> str:
     str
         For example ``BootstrapSummary(sd=0.046, percentile [1.42, 1.60], replicates=200)``.
     """
+    if summary.interval == "percentile" and summary.support.label == vocabulary.EXPERIMENTAL:
+        details = [
+            ("", f"experimental percentile {summary.level * 100:.16g}%"),
+            ("", f"{summary.n_replicates} usable of {summary.n_requested} requested"),
+        ]
+        if summary.diagnostic or summary.below_floor:
+            details.append(("", "diagnostic"))
+        if summary._measured is not None:
+            count, alpha = summary._measured
+            details.append(("", f"study {count} at {level_text(alpha)}"))
+        else:
+            details.append(("", "see summary()"))
+        return short_repr("BootstrapSummary", details)
     decimals = decimals_for([summary.std_error])
     low, high = summary.ci
     facts: list[tuple[str, Any]] = [
@@ -643,6 +684,8 @@ def bands_summary(bands: SimultaneousBands, detail: Detail) -> Summary:
     if bands.support.label == vocabulary.EXPERIMENTAL:
         sentences.append(vocabulary.NOTE_TEXTS["bands_experimental"])
     notes = [note("simultaneous_bands", " ".join(sentences))]
+    if conditions := outcome_conditions(bands.support.reason):
+        notes.append(note("outcome_assumption", " ".join(conditions)))
     sections: list[SummarySection] = []
     if detail == "full":
         lines = [

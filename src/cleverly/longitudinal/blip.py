@@ -108,6 +108,7 @@ from ..inference.multiplier import (
     DEFAULT_KIND,
     DEFAULT_N_REPLICATES,
     SimultaneousBands,
+    band_columns,
     band_member,
     check_band_draws,
     check_band_reference,
@@ -1501,6 +1502,7 @@ class BlipProjection:
         inner._keeps_frozen_g_bounds = True
         inner._fold_first = True
         inner._record_support = False
+        inner._q_bounds_observed = self.q_bounds is None and q_bounds is not None
         return inner, sub
 
     def _prefixed(self, data: LongitudinalData, nodes: Sequence[BlipNode]) -> tuple[int, ...]:
@@ -2858,6 +2860,9 @@ class BlipProjectionResult:
             The columns of a point-treatment report, plus ``node``, ``level``, ``feature``
             and ``target``, what the interval is valid for; on a curve outcome also ``cause``
             and ``horizon``.
+            A fit with a simultaneous band adds ``simultaneous_lower``, ``simultaneous_upper``
+            and the label of the band as a whole (``simultaneous_support`` and its ``_reason``,
+            ``_evidence`` and ``_limits``), null on a row the band leaves out.
         """
         rows = [estimate.to_dict() for estimate in self.estimates.values()]
         keys = list(dict.fromkeys(key for row in rows for key in row))
@@ -2880,6 +2885,7 @@ class BlipProjectionResult:
             payload["cause"] = causes
             payload["horizon"] = horizons
         payload["target"] = [self.label for _ in self.estimates]
+        payload.update(band_columns(self.simultaneous, list(self.estimates), "simultaneous"))
         return self.data.frame_like(payload)
 
     def plot(self, **kwargs: Any) -> Any:

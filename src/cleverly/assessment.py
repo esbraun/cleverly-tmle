@@ -65,6 +65,7 @@ from ._continuous_survival_family import (
 from ._declarations import declarations_pass
 from ._inference_status import is_labelled, precedent_status, status_record, supplies_inference
 from ._summary import Detail, Summary, check_detail
+from ._support import outcome_conditions
 from ._trial_family import (
     AUGMENTED_TRIAL_FAMILY,
     augmented_trial_refusal,
@@ -705,9 +706,11 @@ ASSESSMENT_CAPABILITIES: tuple[AssessmentCapability, ...] = (
         status=AssessmentStatus.UNAVAILABLE,
         refusal=Refusal(
             RefusalReason.API_REDIRECTION,
-            "a structural fit records the Super Learner diagnostics of every outcome and "
-            "product-mean regression in its own diagnostics, and builds no held-out nuisance "
-            "report.",
+            "a structural fit builds no held-out nuisance report. Its own diagnostics record the "
+            "inner cross-validated risks of a Super Learner for every outcome and product-mean "
+            "regression, and nothing about the fit of a plain learner, which you compare on "
+            "held-out rows yourself. The count of constant fits covers the classification "
+            "regressions with a fold of one class, and does not check the outcome fits.",
             alternative=(
                 "Read result.structural_diagnostics.learner_diagnostics and "
                 "result.structural_diagnostics.n_constant_fits."
@@ -4795,7 +4798,9 @@ class DiagnosticsFacade(_CapabilityFacade):
         ``plan_only=True`` counts the refits without running them, with the default learner
         library's fits inside them and their time where the cost model prices it. A run whose
         default-library refits take over an hour at best raises one
-        :class:`~cleverly.CostWarning` before the first check. No check certifies a learner.
+        :class:`~cleverly.CostWarning` before the first check. Each check keeps the warnings of
+        its own refits as ``refit_warnings``, and the call shows one warning per distinct issue
+        when the checks have finished. No check certifies a learner.
 
         Parameters
         ----------
@@ -4822,6 +4827,9 @@ class DiagnosticsFacade(_CapabilityFacade):
         CapabilityError
             If the fit is not a TMLE fit (redirected to its TMLE counterpart), its family is a
             later part of X130, or it has a sampling design (two-phase or case-control).
+        Warning
+            If a filter turns a refit warning into an error. The checks have finished by then,
+            and the exception's ``assessment`` attribute holds the report.
         """
         _, kwargs = _single_pass((), kwargs)
         self._bind_arguments("learners", kwargs, partial=False)
@@ -5404,20 +5412,20 @@ def _support_item(
 
 
 def _experimental_note(result: Any) -> str:
-    """The ``; experimental: reason`` clause of a result with experimental estimates, or ``""``."""
+    """The experimental reasons and outcome qualifications of the estimates."""
     estimates = getattr(result, "estimates", None)
     if not estimates:
         return ""
     reasons: list[str] = []
     for estimate in estimates.values():
         support = getattr(estimate, "support", None)
-        if (
-            support is not None
-            and support.label == "experimental"
-            and support.reason not in reasons
-        ):
-            reasons.append(support.reason)
-    return "".join(f"; experimental: {reason}" for reason in reasons)
+        if support is None:
+            continue
+        if support.label == "experimental":
+            reasons.append(f"experimental: {support.reason}")
+        else:
+            reasons.extend(outcome_conditions(support.reason))
+    return "".join(f"; {reason}" for reason in dict.fromkeys(reasons))
 
 
 def _nuisance_item(
@@ -6047,14 +6055,18 @@ def _tipping_item(
 def _marginal_item(
     report: Any, _result: Any, _arguments: Mapping[str, Any] = _NO_ARGUMENTS
 ) -> AssessmentItem:
+    from .sensitivity._summaries import gamma_texts
+
     rows = report.rows
+    texts = gamma_texts(report)
     facts = [
-        f"{report.estimand} bounds at gamma={rows[-1].gamma:g}: "
+        f"{report.estimand} bounds at gamma={texts[rows[-1].gamma]}: "
         f"[{rows[-1].lower:.4g}, {rows[-1].upper:.4g}]",
         f"{len(rows)} gamma value(s)",
     ]
     if report.null is not None:
-        facts.append(f"breakdown gamma {report.breakdown}")
+        breakdown = None if report.breakdown is None else texts[report.breakdown]
+        facts.append(f"breakdown gamma {breakdown}")
     return AssessmentItem("marginal_bounds", AssessmentStatus.COMPLETED, "; ".join(facts))
 
 

@@ -142,6 +142,7 @@ from scipy import stats
 from cleverly.survival import ContinuousSurvivalTMLE, _pit
 from cleverly.survival import diagnostics as survival_diagnostics
 from cleverly.survival.cox import CoxHazard
+from cleverly.survival.result import contrast_name
 from tests.parallel import STUDY_JOBS
 from tests.studies import _survival_calibration_laws as laws
 from tests.studies.evidence import replication
@@ -739,7 +740,9 @@ def primary_rows(
 ) -> list[dict[str, Any]]:
     """The risk difference of one fit of law ``C`` as a primary row."""
     result = fit(scenario, frame, seed)
-    estimate = result[PRIMARY_ESTIMAND]
+    # The published study ID rounds law C's time. The fit uses the declared float.
+    key = contrast_name("ate_regimen", "1", "0", None, TARGET_TIME[scenario])
+    estimate = result[key]
     low, high = (float(value) for value in estimate.ci)
     reference = float(truth_map[PRIMARY_ESTIMAND])
     return [
@@ -757,7 +760,7 @@ def primary_rows(
             "ci_upper": high,
             "inference_scale": "identity",
             "covered": int(low <= reference <= high),
-            "initial_estimate": float(result.initial_estimates[PRIMARY_ESTIMAND]),
+            "initial_estimate": float(result.initial_estimates[key]),
         }
     ]
 

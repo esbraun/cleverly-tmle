@@ -681,8 +681,10 @@ def check_covariates(
     if non_finite.any():
         bad = [names[j] for j in np.flatnonzero(non_finite).tolist()]
         raise DataError(
-            f"covariates {bad} contain missing or non-finite values. Impute them first, or add "
-            "an explicit missingness-indicator column, so the adjustment set stays well defined."
+            f"covariates {bad} contain missing or non-finite values, and the fit needs a "
+            "finite value there. cleverly does not impute these columns, and adding a "
+            "missingness-indicator column leaves their values as they are. How to handle them "
+            "is a choice to make before the fit."
         )
 
     keep = np.ones(matrix.shape[1], dtype=bool)

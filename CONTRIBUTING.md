@@ -19,11 +19,17 @@ The sources are `docs/development/contributing.md` and `docs/development/pull-re
 ## Set up
 
 ```bash
-git clone https://github.com/esbraun/cleverly-tmle.git
+git clone --filter=blob:none --no-checkout https://github.com/esbraun/cleverly-tmle.git
 cd cleverly-tmle
+lean=$(git show origin/main:./.lean-checkout) &&
+  printf '%s\n' "$lean" | git sparse-checkout set --no-cone --stdin
+git checkout main
 uv venv
 uv pip install -e ".[dev,docs]"
 ```
+
+This leaves out the row data of the validation studies, about 3.5 GB. "Keep checkouts small" in
+`docs/development/contributing.md` says how to bring a study's data back. On Windows, use Git Bash.
 
 ## Run the checks
 

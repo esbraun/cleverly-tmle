@@ -308,7 +308,8 @@ def test_a_history_dependent_support_takes_the_band_rank_point_placebo() -> None
         warnings.simplefilter("ignore")
         report = refute(declared, estimand=contrast, tests=("placebo",), n_replicates=3)
     assert len(report["placebo"].values) == 3
-    assert "keeps each unit's declared band" in report["placebo"].detail
+    assert report["placebo"].perturbation == "band_position"
+    assert "in its own row's declared band" in " ".join(report["placebo"].conditions)
     fixed = _fit(frame, "density", treatment_support=Support(-10.0, 10.0)).single()
     assert refute_refusal(fixed, estimand=contrast, tests=("placebo",)) is None
     plain = _fit(frame, "density").single()

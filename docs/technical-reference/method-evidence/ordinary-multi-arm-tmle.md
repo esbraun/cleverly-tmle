@@ -1,5 +1,10 @@
 # Ordinary multi-arm point-treatment TMLE
 
+**Rerun pending.** A paired probe of 300 draws under both versions projects one standard error
+comparison just over its bound after the change.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates ordinary, non-cross-fitted TMLE for a labelled three-arm treatment.
 The canonical comparison uses R [`tmle3`](https://github.com/tlverse/tmle3) at pinned commit
 `ed72f8a`. Both implementations receive identical draws, fit the same intercept-only outcome

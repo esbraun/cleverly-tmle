@@ -154,6 +154,7 @@ SAMPLE: dict[str, dict[str, Any]] = {
         "variance": "policy_weighted",
         "cluster_variance": "jackknife",
         "replicate_variance": "refit",
+        "calibrate_propensity": False,
     },
     "runtime": {
         "random_state": 3,

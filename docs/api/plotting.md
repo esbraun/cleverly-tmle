@@ -15,7 +15,9 @@ The figure itself carries no notes. `cleverly.plotting.notes(fig)` returns what 
 fit may need, such as why an interval is missing or which quantities are descriptive. It also
 says whether the estimate or its band is
 [experimental](../user-guide/reading-output.md#labels-warnings-and-notes), so that its interval
-has no checked coverage. The figure does not mark an experimental result, so read the notes, or
+has no coverage claim. For point TMLE arm estimates, check the notes for
+[assumptions about possible outcomes](../user-guide/inference.md#when-rare-outcomes-are-missing)
+even when the interval is supported. The figure does not mark an experimental result, so read the notes, or
 the result's `summary()`, before you publish a figure. Each function's documentation says what
 its notes cover.
 
@@ -79,7 +81,8 @@ times, with one benchmark mark for each event type.
 calls `zipper`.
 `CurveCalibration.plot()` and `NuisanceModelReport.plot()` call `calibration`,
 `SuperLearnerDiagnostics.plot()` and `CTMLESelection.plot()` call `learners`, and
-`BootstrapResult.plot()` calls `bootstrap`.
+`BootstrapResult.plot()` calls `bootstrap`. Check `notes(fig)` for the outcome assumptions
+on the bootstrap interval or on the replicates in a zipper plot.
 
 `LongitudinalResult.plot()` draws its curve over time with `curve`, or the estimates with
 `forest` when the fit has no curve, `ContinuousSurvivalResult.plot()` draws its risks at the
@@ -107,6 +110,9 @@ more than 20,000 rows draws every k-th row's tick in row order, and the notes sa
 `page`, `balance` draws every covariate above the threshold after weighting even past
 `max_covariates`; with `page`, each page holds exactly `max_covariates` covariates, so every
 covariate can be reached.
+
+You choose and validate the learners. The `learners` plot shows the fit's choices.
+Use the [model checks](../user-guide/methods-learners.md) to assess them.
 
 ## Fits over time and with external data
 
@@ -139,7 +145,9 @@ time point, or whose rows come from a trial and an external source.
 - A continuous-time survival fit draws, in `overlap`, each person's predicted chance of the
   treated arm. Its floor bounds the product of the chance of the arm and the chance of staying in
   follow-up just before a target time, so `overlap(result, censoring=True)` adds that product for
-  each arm, with the floor drawn. `weights` draws, at each target time, the weight that inverts
+  each arm, with the floor drawn. The default is the last target time. Pass `horizon=t` with
+  `censoring=True` to select a time that matches a value in `result.horizons` exactly.
+  `weights` draws, at each target time, the weight that inverts
   that product for each person under the arm they received, or under the other arm with
   `counterfactual=True`. `learners` draws each hazard's and the treatment model's candidates with
   the chosen one marked; a cross-fitted fit keeps the first fold's choices. `calibration` draws

@@ -458,7 +458,7 @@ def test_every_table_is_a_function_of_the_committed_rows() -> None:
 @committed
 @pytest.mark.xfail(
     is_pending("continuous_survival_concrete"),
-    reason="the committed cleverly rows predate a result-determining change "
+    reason="the committed cleverly rows predate a change that gives a reason to rerun "
     "(tests/canonical/reruns-pending.md)",
     raises=AssertionError,
     strict=True,

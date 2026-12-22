@@ -56,6 +56,7 @@ from tests.conftest import linear_in_sample
 from tests.studies.support_cases import CASES, Observed
 from tests.unit._inference_status_support import LONGITUDINAL_N, longitudinal_learners
 from tests.unit.test_longitudinal_markov_order import _panel as markov_panel
+from tests.unit.test_outcome_tail import BINARY, UNBOUNDED
 from tests.unit.test_sequential_design import COLUMNS, multivalue_panel
 
 IN_SAMPLE_FLOOR = CLUSTER_INTERVAL_FLOORS["tmle_in_sample"]
@@ -511,7 +512,7 @@ class TestOptionKeys:
         reason = support_for(moved, "influence_curve").reason
         assert reason == (
             "No registered study covers this configuration. Nearest row: T01.binary "
-            f"(canonical-tmle), differing on {named}."
+            f"(canonical-tmle), differing on {named}. {BINARY}"
         )
 
     def test_an_option_value_with_punctuation_or_no_value_reads_its_bare_name(self) -> None:
@@ -661,23 +662,35 @@ def band_row(key: SupportKey, **kwargs: Any) -> SupportRow:
 class TestBandSupport:
     """A band option the row does not list turns the band experimental, never the fit."""
 
-    @pytest.fixture
-    def classification(self, frame: Any) -> Classification:
-        key, learners = key_of(TMLE(**linear_in_sample()), frame)
-        return classify_key(key, learners, rows=[band_row(key)])
+    @staticmethod
+    def arm_key():
+        # Isolate the multiplier under the same parametric learners on a binary outcome.
+        _, data, _ = t01_binary()
+        return point_key(TMLE(**linear_in_sample()), data, ("ate",))
 
     @staticmethod
-    def supported() -> Support:
-        return Support("supported", "Row RB covers this configuration.", ("study-b",), row="RB")
+    def supported(classification: Classification) -> Support:
+        support = support_for(classification, "influence_curve")
+        assert support.label == "supported" and BINARY in support.reason
+        return support
+
+    @pytest.fixture
+    def classification(self) -> Classification:
+        key, learners = self.arm_key()
+        return classify_key(key, learners, rows=[band_row(key)])
 
     def test_the_default_option_is_supported(self, classification: Classification) -> None:
         """Every row's band cells measured the default band since band-finite-sample."""
-        band = band_support(classification, "influence_curve", [self.supported()])
+        band = band_support(classification, "influence_curve", [self.supported(classification)])
         assert band == band_support(
-            classification, "influence_curve", [self.supported()], options=DEFAULT_BAND_OPTION
+            classification,
+            "influence_curve",
+            [self.supported(classification)],
+            options=DEFAULT_BAND_OPTION,
         )
         assert DEFAULT_BAND_OPTION == ("mammen", "logit", "normal")
         assert band.label == "supported"
+        assert band.reason.count(BINARY) == 1
 
     @pytest.mark.parametrize(
         "option",
@@ -690,7 +703,12 @@ class TestBandSupport:
     def test_an_option_no_study_measures_names_why(
         self, classification: Classification, option: tuple[str, str, str]
     ) -> None:
-        band = band_support(classification, "influence_curve", [self.supported()], options=option)
+        band = band_support(
+            classification,
+            "influence_curve",
+            [self.supported(classification)],
+            options=option,
+        )
         assert band.label == "experimental"
         assert UNMEASURED_BAND_OPTION == "no registered study after band-finite-sample"
         assert UNMEASURED_BAND_OPTION in band.reason
@@ -701,14 +719,19 @@ class TestBandSupport:
     def test_an_unlisted_option_makes_the_band_experimental(
         self, classification: Classification, option: tuple[str, str, str]
     ) -> None:
-        band = band_support(classification, "influence_curve", [self.supported()], options=option)
+        band = band_support(
+            classification,
+            "influence_curve",
+            [self.supported(classification)],
+            options=option,
+        )
         assert band.label == "experimental"
         assert f"multiplier_kind={option[0]!r} with band_scale={option[1]!r}" in band.reason
         # The fit itself keeps its row and its label.
         assert classification.label == "supported"
 
-    def test_a_listed_option_is_supported(self, frame: Any) -> None:
-        key, learners = key_of(TMLE(**linear_in_sample()), frame)
+    def test_a_listed_option_is_supported(self) -> None:
+        key, learners = self.arm_key()
         row = band_row(
             key, band_options=(DEFAULT_BAND_OPTION, ("rademacher", "identity", "normal"))
         )
@@ -716,13 +739,14 @@ class TestBandSupport:
         band = band_support(
             classification,
             "influence_curve",
-            [self.supported()],
+            [self.supported(classification)],
             options=("rademacher", "identity", "normal"),
         )
         assert band.label == "supported"
+        assert band.reason.count(BINARY) == 1
 
-    def test_an_option_shortfall_reads_for_that_option_alone(self, frame: Any) -> None:
-        key, learners = key_of(TMLE(**linear_in_sample()), frame)
+    def test_an_option_shortfall_reads_for_that_option_alone(self) -> None:
+        key, learners = self.arm_key()
         option = ("rademacher", "identity", "normal")
         sentence = "Row RB is red for the Rademacher band: joint coverage 0.91 to 0.94."
         row = band_row(
@@ -731,21 +755,27 @@ class TestBandSupport:
             band_option_shortfalls=((option, sentence),),
         )
         classification = classify_key(key, learners, rows=[row])
-        red = band_support(classification, "influence_curve", [self.supported()], options=option)
+        red = band_support(
+            classification,
+            "influence_curve",
+            [self.supported(classification)],
+            options=option,
+        )
         assert red.label == "experimental"
         assert sentence in red.reason
-        default = band_support(classification, "influence_curve", [self.supported()])
+        default = band_support(classification, "influence_curve", [self.supported(classification)])
         assert default.label == "supported"
 
     def test_the_bootstrap_band_reads_no_multiplier(self, classification: Classification) -> None:
         band = band_support(
             classification,
             "influence_curve",
-            [self.supported()],
+            [self.supported(classification)],
             kind="bootstrap_band",
             options=("normal", "identity", "normal"),
         )
         assert band.label == "supported"
+        assert band.reason.count(BINARY) == 1
 
     def test_every_band_row_lists_the_default_option_at_its_measured_draws(self) -> None:
         from cleverly._support import T_BAND_OPTION
@@ -802,13 +832,13 @@ class TestBandSupport:
             "experimental"
         )
 
-    def test_a_row_without_the_band_gives_one_reason(self, frame: Any) -> None:
+    def test_a_row_without_the_band_also_keeps_the_tail_reason(self, frame: Any) -> None:
         key, learners = key_of(TMLE(**linear_in_sample()), frame)
         classification = classify_key(key, learners, rows=[make_row("R1", key)])
         band = band_support(
             classification, "influence_curve", [], options=("normal", "identity", "normal")
         )
-        assert band.reason == "Row R1 licenses no simultaneous band for this estimate."
+        assert band.reason == f"Row R1 licenses no simultaneous band for this estimate. {UNBOUNDED}"
 
 
 class TestRecordSwitch:
@@ -850,6 +880,8 @@ class TestRecordSwitch:
         assert start["key"]["engine"] == ["tmle"]
         assert start["label"] == "supported"
         assert start["row"] == "T01.continuous"
+        assert on["ate"].support.label == "experimental"
+        assert on["ate"].support.reason == UNBOUNDED
         assert start["subdirectory"] == "fast"
         assert "test_support_key.py" in start["pytest"]
         assert end["statuses"] == ["influence_curve"]
@@ -990,3 +1022,168 @@ class TestRefusalSiteRecord:
         monkeypatch.setenv(RECORD_ENVIRONMENT_VARIABLE, str(tmp_path))
         _support.record_refusal_site("x", RefusalReason.IMPLEMENTATION_GAP, "X1")
         assert [r["record"] for r in read_records(tmp_path)] == ["refusal_site"]
+
+
+@pytest.mark.parametrize(("row", "measured"), [("T01.binary", 0.9995), ("C10.in_sample", 0.995)])
+def test_submodel_alpha_requires_exact_numeric_identity(row: str, measured: float) -> None:
+    from fractions import Fraction
+
+    from cleverly import CollaborativeTMLEMethod, Targeting, TMLEMethod
+
+    assert Targeting().submodel_alpha == TMLE().alpha == 0.9995
+    _, data, _ = t01_binary()
+    method = CollaborativeTMLEMethod(strategy="derivative") if row.startswith("C") else TMLEMethod()
+    engine = CTMLE if row.startswith("C") else TMLE
+    narrow = np.float32(measured)
+    alias = Fraction(measured) + Fraction(1, 2**60)
+    assert float(alias) == measured
+    bounds: list[Any] = [
+        np.float64(measured),
+        np.nextafter(measured, 0),
+        np.nextafter(measured, 1),
+        0.995 if measured == 0.9995 else 0.9995,
+        narrow,
+        float(narrow),
+        alias,
+        0.99999,
+    ]
+    if np.finfo(np.longdouble).nmant > np.finfo(float).nmant:
+        neighbour = np.nextafter(np.longdouble(measured), np.longdouble(1))
+        assert float(neighbour) == measured
+        bounds.append(neighbour)
+    for bound in bounds:
+        exact = Fraction(*bound.as_integer_ratio())
+        shortcut = method.with_overrides(submodel_alpha=bound)
+        nested = replace(method, targeting=Targeting(submodel_alpha=bound))
+        for alpha in (
+            bound,
+            shortcut.estimator_kwargs()["alpha"],
+            nested.estimator_kwargs()["alpha"],
+        ):
+            estimator = engine(
+                **linear_in_sample(alpha=alpha, outcome_learner=LogisticRegression()),
+                **({"strategy": "derivative"} if engine is CTMLE else {}),
+            )
+            result = classify(estimator, data, ("ate",))
+            stored = dict(result.key.options).get("submodel_alpha", 0.9995)
+            assert Fraction(*stored.as_integer_ratio()) == exact
+            if exact == Fraction(measured):
+                assert result.row is not None and result.row.id == row
+            else:
+                record = support_for(result, "influence_curve")
+                assert result.row is None and record.label == "experimental"
+                assert "submodel_alpha" in record.reason
+
+
+def test_submodel_alpha_follows_the_exact_row_and_all_its_kinds() -> None:
+    _, data, _ = t01_binary()
+    key, learners = point_key(TMLE(**linear_in_sample()), data, ("ate",))
+    covered = classify_key(key, learners)
+    assert covered.row is not None and covered.row.id == "T01.binary"
+    options = tuple(sorted((*key.options, ("submodel_alpha", 0.65))))
+    changed = replace(key, options=options)
+    moved = classify_key(changed, learners)
+    assert moved.row is None
+    synthetic = replace(covered.row, key=changed)
+    assert classify_key(changed, learners, rows=[synthetic]).row is synthetic
+    assert classify_key(key, learners, rows=[synthetic]).row is None
+    for result, label in ((covered, "supported"), (moved, "experimental")):
+        status = "influence_curve"
+        ordinary = support_for(result, status)
+        for record in (
+            ordinary,
+            support_for(result, status, kind="derived"),
+            support_for(result, status, kind="bootstrap"),
+            band_support(
+                result, status, [ordinary], options=("mammen", "logit", "t"), draws=10_000
+            ),
+        ):
+            assert record.label == label, record.reason
+            assert ("submodel_alpha" in record.reason) == (label == "experimental")
+
+
+def test_submodel_alpha_is_visible_across_engines_and_ties() -> None:
+    ordinary = next(row for row in POINT_ROWS if row.id == "T01.binary")
+    derivative = next(row for row in POINT_ROWS if row.id == "C10.in_sample")
+    omitted = replace(ordinary.key, engine=derivative.key.engine, family=frozenset({"P1"}))
+    for rows in ([ordinary, derivative], [derivative, ordinary]):
+        result = classify_key(omitted, {}, rows=rows)
+        assert result.nearest == ("C10.in_sample", ("options",))
+        assert "submodel_alpha" in support_for(result, "influence_curve").reason
+    # With a linear update, the row-only bound neither breaks a tie nor warrants a
+    # fallback warning when a different engine wins.
+    options = dict(omitted.options, fluctuation="linear")
+    linear = replace(omitted, options=tuple(sorted(options.items())))
+    other = replace(ordinary, key=replace(ordinary.key, options=linear.options))
+    tied = classify_key(linear, {}, rows=[other, derivative])
+    assert tied.nearest == (ordinary.id, ("engine",))
+    assert "submodel_alpha" not in support_for(tied, "influence_curve").reason
+    foreign = classify_key(derivative.key, {}, rows=[ordinary])
+    assert "submodel_alpha" in support_for(foreign, "influence_curve").reason
+
+
+@pytest.mark.parametrize("row", ["T01.continuous", "T02.binary", "T08", "D01"])
+def test_submodel_alpha_on_measured_routes(row: str) -> None:
+    built = next(case for case in CASES if case.row == row).build()
+    assert not isinstance(built, Observed)
+    estimator, data, names = built
+    original = classify(estimator, data, names)
+    assert original.row is not None and original.row.id == row
+    moved = classify(with_settings(estimator, alpha=0.65), data, names)
+    assert moved.row is None and dict(moved.key.options)["submodel_alpha"] == 0.65
+    assert "submodel_alpha" in support_for(moved, "influence_curve").reason
+
+
+def test_submodel_alpha_on_riesz_one_step_and_mechanism_only_routes() -> None:
+    from cleverly.estimators.iptw import AdaptiveIPTW
+    from cleverly.riesz import AnalyticRepresenter, DirectRiesz
+    from cleverly.riesz.engine import RieszTMLE
+
+    _, data, _ = t01_binary()
+    for estimator in (
+        TMLE(targeting="one_step"),
+        RieszTMLE(representer=AnalyticRepresenter()),
+        RieszTMLE(representer=DirectRiesz()),
+    ):
+        baseline = classify(estimator, data, ("ate",))
+        if isinstance(estimator, RieszTMLE) and isinstance(
+            estimator.representer, AnalyticRepresenter
+        ):
+            assert baseline.row is not None and baseline.row.id == "T02.binary"
+        moved = classify(with_settings(estimator, alpha=0.65), data, ("ate",))
+        assert moved.row is None and dict(moved.key.options)["submodel_alpha"] == 0.65
+        assert "submodel_alpha" in support_for(moved, "influence_curve").reason
+    mechanism = AdaptiveIPTW()
+    mechanism_key = point_key(mechanism, data, ("ate",))
+    assert mechanism_key == point_key(with_settings(mechanism, alpha=0.65), data, ("ate",))
+    derivative = next(row for row in POINT_ROWS if row.id == "C10.in_sample")
+    nearest = classify_key(*mechanism_key, rows=[derivative])
+    assert "submodel_alpha" not in support_for(nearest, "influence_curve").reason
+
+
+def test_linear_targeting_ignores_submodel_alpha_except_live_ep_learning(frame: Any) -> None:
+    estimator = TMLE(**linear_in_sample(fluctuation="linear"))
+    baseline = estimator.fit(frame, outcome="Y", treatment="A").single()
+    other = with_settings(estimator, alpha=0.65).fit(baseline.data).single()
+    assert baseline.config.support_key == other.config.support_key
+    assert baseline["ate"].support == other["ate"].support
+    np.testing.assert_array_equal(baseline["ate"].influence_curve, other["ate"].influence_curve)
+    assert baseline["ate"].psi == other["ate"].psi
+
+
+def test_submodel_alpha_applies_to_live_ep_learning_and_its_retarget_only() -> None:
+    from cleverly.interventions.learned import freeze_learned_rule
+    from tests.unit._learned_rule_support import fit
+    from tests.unit.test_learned_rule_ep import FIXED, ep_rule
+
+    live = fit(fluctuation="linear", alpha=0.65, learned_rule=ep_rule(sieve=FIXED))
+    assert dict(live.config.support_key.options)["submodel_alpha"] == 0.65
+    retargeted, _ = live.estimator.retarget(
+        live.data, live.nuisance, estimands=live.config.estimands
+    )
+    assert retargeted
+    for estimate in retargeted.values():
+        assert "submodel_alpha" in estimate.support.reason
+
+    frozen = fit(fluctuation="linear", alpha=0.65, learned_rule=freeze_learned_rule(live))
+    assert "submodel_alpha" not in dict(frozen.config.support_key.options)

@@ -26,8 +26,9 @@ explicitly models missingness; a missing adjustment or treatment value is not si
 
 ### Column names and text columns
 
-Name every column with a string. A frame built as `pd.DataFrame(array)` has integer labels, which
-are refused with the fix: `frame.columns = frame.columns.astype(str)`. A role that takes several
+Name every column that has a role with a string. A frame built as `pd.DataFrame(array)` has integer
+labels, which are refused in a role with the fix: `frame.columns = frame.columns.astype(str)`. A
+column with no role may keep any label. A role that takes several
 columns, such as `adjustment` or `strata`, reads one string as one column.
 
 An adjustment column whose dtype is not numeric is read as a set of categories. Each category but
@@ -130,6 +131,11 @@ study = CausalStudy(
   a small pilot. A continuous outcome, declared or read, needs its known range (`q_bounds`) for a
   cross-fitted fit, as the opening section says. A declared `"binomial"` checks that the recorded
   outcomes are 0 or 1.
+
+  For point TMLE arm means and contrasts with two treatment choices,
+  interval support requires that no other outcome is possible in the population. The
+  [outcome warning](inference.md#when-rare-outcomes-are-missing) applies whether you specify
+  the binary type or let the fit infer it.
 - `intermediate` and explicit missingness roles activate supported controlled-direct-effect and
   missing-outcome compositions. The intermediate takes two values, in any coding (0/1, 1/2,
   strings); a controlled direct effect names the value to hold in that coding. The next section
@@ -177,10 +183,14 @@ trial = CausalStudy(
 - For the effect on the treated (ATT) or on the controls (ATC), pass
   `conditional_form="known_score"` to `TMLE` or `Targeting`. It averages the effect over every
   unit, weighted by its declared chance of being in the treated (or control) arm, instead of over
-  the units that landed there. With an outcome learner close to the truth, its interval is
-  no wider than the default, and narrower when the effect varies with the covariates. It answers the
-  question for the treated population; for the treated units actually in this sample, keep the
-  default.
+  the units that landed there. When the outcome model converges to the truth, this can improve
+  precision in large samples if the effect varies with the covariates.
+  For the ATT, this targets the treated population. For the
+  treated units actually in this sample, keep the default.
+
+  Knowing the assignment chances cannot rule out
+  [rare outcomes](inference.md#when-rare-outcomes-are-missing). With two treatment
+  choices and a continuous outcome without declared bounds, the interval reads experimental.
 
 [Known treatment mechanism](../technical-reference/point-treatment-tmle.md#known-treatment-mechanism)
 gives the forms, the curves and the refusals. `LongitudinalTreatment` takes the same declaration
@@ -684,16 +694,20 @@ regression models that may be wrong, because only the refit counts the uncertain
 add. Keep the default for cross-fitted or machine-learning fits
 ([replicate weights](../technical-reference/replicate-weights.md#when-to-choose-the-refit)).
 
-The validation study of replicate fits, `replicate-weight-tmle`, supports the arm means and the ATE
-of `TMLE` with a continuous outcome, fixed weights, the outcome model fitted separately in each
-arm (`outcome_by_arm=True`) and at least 15 design degrees of freedom.
+The [replicate-weight study](../technical-reference/replicate-weights.md#validation) measured
+arm means and the ATE with fixed weights, a separate outcome model for each arm
+(`outcome_by_arm=True`) and a continuous outcome. For these point TMLE intervals, support
+requires that setup, cross-fitting with known bounds (`q_bounds`), the default variance
+and at least 15 design degrees of freedom. The study checked BRR, Fay, JKn, JK1 and bootstrap replicates on that route.
+On the study design the bootstrap needs more than 15 strata to reach that many degrees of freedom.
 
-An in-sample fit is supported on an unbounded continuous outcome, and a cross-fitted fit on a
-continuous outcome with declared bounds (`q_bounds`). A binary outcome reads experimental.
+The study also measured BRR, Fay and JKn in sample by both variance methods, and the
+bootstrap by the default method. Those fits lacked declared bounds, so their intervals read
+[experimental](inference.md#when-rare-outcomes-are-missing). A binary outcome also reads
+experimental because the [study](../technical-reference/replicate-weights.md#validation)
+measured continuous outcomes only.
 
-The default variance is supported on BRR, Fay, JKn and bootstrap replicates, in sample or
-cross-fitted, and on JK1 cross-fitted only. The bootstrap needs more than 15 strata to reach that df. The refit is
-supported in sample on BRR, Fay and JKn. A second study, `replicate-weight-ltmle`, supports
+A second study, `replicate-weight-ltmle`, supports
 `LTMLE` over time in sample on BRR and JKn by either variance, with fixed weights, no dropout, two
 yes-or-no treatment decisions, a yes-or-no outcome at the end and fixed treatment plans.
 Other replicate fits read experimental

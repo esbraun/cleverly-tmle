@@ -914,6 +914,10 @@ class TestTheoryAndOptions:
         assert "g_bounds" not in OPTION_ALLOWLIST
 
 
+# The fixture's calibrated arm count (about 157) sits just under the in-sample arm floor of 160,
+# which would label the fit before the cluster threshold is read; this class's subject is the
+# threshold, so it reads the fitted mechanism (X151-F18).
+@pytest.mark.usefixtures("without_propensity_calibration")
 class TestTheClusteredInSampleRowAtTheThreshold:
     """X182-F8: an in-sample clustered fit keeps its label across the 40-cluster threshold.
 
@@ -1034,3 +1038,87 @@ class TestTheClusteredInSampleRowAtTheThreshold:
 def test_the_counts() -> None:
     kinds = Counter(row.id[0] for row in ALL_ROWS)
     assert kinds["T"] > 0 and kinds["D"] > 0 and kinds["C"] > 0 and kinds["G"] > 0
+
+
+def test_only_derivative_rows_measure_a_nondefault_submodel_alpha() -> None:
+    assert {
+        row.id: dict(row.key.options)["submodel_alpha"]
+        for row in POINT_ROWS
+        if "submodel_alpha" in dict(row.key.options)
+    } == {
+        f"C10.{cell}": 0.995
+        for cell in ("in_sample", "stacked", "multi_arm", "missing_outcome", "clustered")
+    }
+
+
+@pytest.mark.parametrize(
+    "case", [c for c in CASES if c.row.startswith(("C09.", "C10."))], ids=case_id
+)
+def test_collaborative_submodel_alpha_is_specific_to_the_strategy(
+    case: RowCase, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cleverly._support import support_for
+    from cleverly.estimators import CTMLE
+
+    result = classified(case)
+    row = result.row
+    assert row is ROWS[case.row]
+    measured = dict(result.key.options).get("submodel_alpha")
+    if case.row.startswith("C09."):
+        assert measured is None
+        assert row.kinds == {"point"}
+        point = support_for(result, "working_mechanism_plugin")
+        assert point.label == "supported" and case.slug in point.evidence
+        assert "withheld" in " ".join(point.limits)
+        assert support_for(result, "influence_curve").label == "experimental"
+        alternatives = (0.995,)
+    else:
+        assert measured == 0.995
+        assert row.kinds == (
+            {"point", "wald", "derived"} if case.row == "C10.multi_arm" else {"point", "wald"}
+        )
+        for kind in row.kinds:
+            record = support_for(result, "influence_curve", kind=kind)
+            assert record.label == "supported" and case.slug in record.evidence
+        if case.row == "C10.in_sample":
+            assert "ctmle-derivative-coverage-draws" in " ".join(row.limits)
+        if case.row == "C10.clustered":
+            assert "100 clusters" in " ".join(row.limits) and "1.00 times" in " ".join(row.limits)
+        alternatives = (None, 0.9995)
+
+    # Substitute only the constructor used by this case, including captured sequence fits.
+    from tests.studies import canonical_ctmle_derivative, canonical_ctmle_sequences
+
+    module = (
+        canonical_ctmle_sequences if case.row.startswith("C09.") else canonical_ctmle_derivative
+    )
+    for bound in alternatives:
+
+        def changed(*, alpha: Any = None, bound: Any = bound, **kwargs: Any) -> Any:
+            assert alpha == measured
+            if bound is not None:
+                kwargs["alpha"] = bound
+            return CTMLE(**kwargs)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(module, "CTMLE", changed)
+            moved = classified(case)
+        assert dict(moved.key.options).get("submodel_alpha") == (0.995 if bound == 0.995 else None)
+        assert moved.row is None
+        record = support_for(moved, "influence_curve")
+        assert record.label == "experimental" and not record.evidence
+        assert "submodel_alpha" in record.reason
+
+
+def test_derivative_bound_does_not_override_cluster_limits() -> None:
+    built = next(c for c in CASES if c.row == "C10.clustered").build()
+    assert not isinstance(built, Observed)
+    estimator, _, names = built
+    fewer = frame(clusters=99, n=1980)
+    unequal = frame(clusters=100, n=2000)
+    unequal.loc[0, "cluster"] = unequal["cluster"].iloc[-1]
+    for sample in (fewer, unequal):
+        _, data, _ = _build(estimator, sample, names)
+        result = classify(estimator, data, names)
+        assert dict(result.key.options)["submodel_alpha"] == 0.995
+        assert result.row is None

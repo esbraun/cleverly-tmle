@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING, Any
 
 from .._assessment_cache import _cached
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
+from .._warnings import suppressed
 from ..estimators.direct_effect import declares_intermediate
-from ..exceptions import CapabilityError
+from ..exceptions import CapabilityError, OutcomeTailWarning
 from ..inference.influence import ParameterEstimate, median_estimates
 from ..targets.base import arm_alias, stratum_alias
 from ._parameters import arm_parameter_keys
@@ -24,6 +25,8 @@ DERIVED_METHODS: frozenset[str] = frozenset(
 )
 
 
+# The parent fit already warned. Retargeting each draw or grid point is internal.
+@suppressed(OutcomeTailWarning)
 def _derived_risk_ratio(
     result: TMLEResult, source_estimand: str, keys: dict[str, Any] | None = None
 ) -> ParameterEstimate:
@@ -46,8 +49,9 @@ def _derived_risk_ratio(
 
     def compute() -> ParameterEstimate:
         reports = []
+        draws = []
         for repeat in result.repeats:
-            estimates, _ = result.estimator.retarget(
+            estimates, fluctuations = result.estimator.retarget(
                 result.data,
                 repeat.nuisance,
                 estimands=("rr",),
@@ -61,13 +65,16 @@ def _derived_risk_ratio(
                 intermediate_value=result.intermediate_value,
             )
             reports.append(estimates)
-        # The fit's arm leverage correction, at the fit's bounds (X151-F5).
+            draws.append(fluctuations)
+        # The fit's arm leverage correction, at the fit's bounds (X151-F5), with the counts
+        # reading the variance propensity the retargeted curves read (X151-F18).
         combined = result.estimator._retarget_leverage(
             result,
             median_estimates(reports),
             g_bounds=result.config.g_bounds,
             g_bounds_conditional=result.config.g_bounds_conditional,
             nuisance_bound=result.config.missingness_bound,
+            fluctuations=draws,
         )
         if alias not in combined:
             raise CapabilityError(

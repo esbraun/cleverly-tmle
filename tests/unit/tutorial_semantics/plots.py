@@ -42,8 +42,12 @@ def _check_estimate(namespace: dict[str, Any]) -> None:
     assert estimates.loc["weighting only", ["ci_lower", "ci_upper"]].isna().all()
     assert estimates.loc["TMLE", ["ci_lower", "ci_upper"]].notna().all()
     assert weighting["ate"].support.label == "experimental"
-    # The overlap is mild enough that the main fit reads as supported.
-    assert result["ate"].support.label == "supported"
+    main = result["ate"].support
+    assert (main.label, main.row) == ("experimental", "T01.continuous")
+    assert "No outcome bounds were declared." in main.reason
+    notes = namespace["plotting"].notes(namespace["forest_fig"])
+    assert any("TMLE: experimental. No outcome bounds were declared." in note for note in notes)
+    assert any("weighting only: experimental." in note for note in notes)
     assert figure_title(namespace["forest_fig"]) == "Estimates and intervals"
 
 

@@ -26,13 +26,33 @@ $$
 
 where $\Lambda_j$ is the cause-specific cumulative hazard and $S$ the product limit of the summed
 hazards. The fit reports every $\psi_{a,j,t}$, the risk differences $\psi_{1,j,t} - \psi_{0,j,t}$
-and the risk ratios. With one cause the names read `risk_regimen[arm @ t=...]`, and with several
-`cif_regimen[arm, cause @ t=...]`.
+and, when both risks are positive, the risk ratios. With one cause the names read
+`risk_regimen[arm @ t=...]`, and with several `cif_regimen[arm, cause @ t=...]`.
 
 $\psi_{a,j,t}$ is the counterfactual risk under four conditions: consistency, no unmeasured
 confounder of $A$ given $L$, censoring independent of the event times given $(A, L)$, and
 positivity, $\pi(a \mid L)\, S_c(t^- \mid a, L) > 0$, with $\pi$ the treatment probability and
 $S_c$ the censoring survival. No data check verifies the first three.
+
+## Selecting an estimate by time
+
+For a fit with `horizons=(1209600, 1209601)` in seconds, select the later time numerically.
+Each row's `parameter` is the key of its stored risk or risk difference, even when
+`scale="survival"` transforms the values in the frame.
+
+```python
+later = result.curve(times=[1209601])
+estimates = [result[key] for key in later["parameter"]]
+```
+
+Each time in a key preserves the exact floating-point value, including a restricted horizon.
+For example, the keys end in `@ t=1209600]` and `@ t=1209601]`. Choose arm and cause labels
+that give unique keys. The fit raises `ValueError` if two stored estimates would share a name,
+as when the arm and cause pairs `("a, b", "c")` and `("a", "b, c")` both read `a, b, c`.
+
+For `overlap(result, censoring=True, horizon=1209601)`, the time must match a declared risk
+time exactly. Omitting `horizon` selects the last time. In `calibration(result, horizon=1)`,
+the argument is the zero-based index of the second time.
 
 ## Initial fits
 
@@ -562,8 +582,19 @@ The result reads only targeted estimates and smooth functions of them:
 | `rmst(arm, tau, versus=)` | $\mathrm{RMST}_a(\tau)$, or the difference of the two arms' |
 | `ratio(numerator, denominator, kind=, view=)` | the risk ratio or odds ratio of the two arms' risks at one cause and time, on the log scale; `view="survival"` takes the ratio of $1 - F$ on a fit with one event type |
 | `contrast(function, names)` | a smooth function of reported estimates by the delta method |
-| `curve(scale=, times=)` | the risks and risk differences at the target times, with the band columns when the fit has one; `scale="survival"` reports $1 - F$ on a fit with one event type |
-| `to_dict()` | every estimate's record, the selected models, the walk's record and the settings, ready for JSON |
+| `curve(scale=, times=)` | the risks and risk differences at the target times, with [the band's limits and label](inference.md#simultaneous-bands) when the fit has one; `scale="survival"` reports $1 - F$ on a fit with one event type |
+| `to_dict()` | every estimate's record, the selected models, the walk's record, the settings, and each band with its limits and label, ready for JSON |
+
+The result stores risk ratios with the reference arm in the denominator, restricted means and
+their differences from the reference. Other ratios and reversed restricted differences are
+computed on request. Their default labels start with `derived:` if the usual label could also
+name another comparison or restricted mean, even one the fit omitted. The prefix precedes a
+tuple giving the measure, both arms in order, the cause (or `None`) and the time as text.
+
+Use `ratio(..., name=...)` to label the returned estimate. This creates no lookup key and raises
+`ValueError` if the label names a different stored estimate. In either direction, a risk ratio
+against the reference carries the stored pair's support when available. Otherwise the result
+combines the ratio's support with that of both inputs.
 
 An RMTL and an RMST carry the bounds $(0, \tau)$, and their differences $(-\tau, \tau)$. A
 level's interval is the range-logit interval on $(0, \tau)$ of [small-sample
@@ -629,6 +660,7 @@ study's size rule tolerates more than the 17-of-200 rule does (no more than 122 
 trials), and the subset rule's measured false-alarm rate is 0.076 to 0.093, against a nominal 0.05.
 Every other reading, and every reading on another fit, prints its numbers without a verdict.
 
+You choose and validate the learners. A support label does not certify them.
 `result.diagnostics.learners()` reads the fit's learners: the calibration slopes, the history
 test of the propensity, drift, the overfit gap, the swaps and the subsample ladder
 ([learner checks on the remaining families](validation-methods.md#refutation-operations)). The propensity enters the remainder only
@@ -1092,9 +1124,9 @@ rebuilds the first four columns from the code.
 
 The rows on an arm's first event of a cause, on an arm's follow-up, on an infinite jump, on an
 underflowing received-arm survival, on a non-finite initial curve, on a library with no
-finite cross-validated loss, on a sample with no event or an empty arm, on the fold count and on
-a missing column read the drawn data, not the request, so they raise
-`DataError` before any nuisance is fitted, and a repeated-sampling study records such
+finite cross-validated loss, on a sample with no event or an empty arm, on the fold count, on
+a missing column and on a text or category covariate read the drawn data, not the request, so they
+raise `DataError` before any nuisance is fitted, and a repeated-sampling study records such
 a draw as a lost replicate. The withheld bootstrap warns and returns the fit, and `n_bootstrap=`,
 `bootstrap_interval=`, an empty `baseline` or a setting in the last row set wrongly raises
 `ValueError` (at construction, or at fit for `baseline`). The other rows raise

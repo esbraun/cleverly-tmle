@@ -54,6 +54,7 @@ from tests.conftest import linear_in_sample
 from tests.unit._inference_status_support import assert_shows_interval
 from tests.unit.test_event_free_node import CONSTANT_NODE
 from tests.unit.test_longitudinal_cluster_status import fit_competing
+from tests.unit.test_outcome_tail import BINARY, UNBOUNDED
 
 GOLDEN = json.loads(
     (Path(__file__).parent / "golden" / "rm42b" / "origin_main.json").read_text(encoding="utf-8")
@@ -80,7 +81,7 @@ def assert_repr_reads_the_golden(estimate: Any, golden_repr: str) -> None:
         low, high = (f"{reread[0]:.4f}", f"{reread[1]:.4f}")
     shown = re.match(
         rf"ParameterEstimate\({re.escape(name)}=(\S+), {re.escape(level)}% CI "
-        r"\[(\S+), (\S+)\], (?:experimental, )?n=",
+        r"\[(\S+), (\S+)\], (?:experimental, )?(?:rare costs possible, )?n=",
         repr(estimate),
     )
     assert shown is not None, repr(estimate)
@@ -291,24 +292,26 @@ def assert_numbers_equal(actual: dict[str, Any], golden: dict[str, Any]) -> None
 
 
 @pytest.mark.usefixtures("without_arm_leverage")
+@pytest.mark.usefixtures("without_propensity_calibration")
 class TestAGoldenCopy:
     """The golden copies predate the arm leverage correction (X151-F5), which these fits omit."""
 
-    def test_a_supported_fit_is_unmarked(self) -> None:
+    def test_the_continuous_qualification_changes_no_number(self) -> None:
         result = golden_fit("canonical")
         golden = GOLDEN["canonical"]
         estimate = result["ate"]
-        assert estimate.support.label == "supported"
+        assert estimate.support.label == "experimental"
         assert estimate.support.row == "T01.continuous"
+        assert estimate.support.reason == UNBOUNDED
         assert_golden_summary(result, "canonical")
         summary = result.summary(detail="full")
-        assert "support" not in summary.table("estimates").columns
-        assert "experimental" not in summary.note_codes
+        assert "support" in summary.table("estimates").columns
+        assert "experimental" in summary.note_codes
         assert_repr_reads_the_golden(estimate, golden["repr"])
-        assert "experimental" not in repr(estimate)
+        assert "experimental" in repr(estimate)
         assert_numbers_equal(estimate.to_dict(), golden_under_skew(result, golden["to_dict"]))
         frame = result.to_frame()
-        assert list(frame["support"]) == ["supported"] * len(frame)
+        assert list(frame["support"]) == ["experimental"] * len(frame)
         rows = [
             golden_under_skew(result, dict(zip(golden["frame"], values, strict=True)))
             for values in zip(*golden["frame"].values(), strict=True)
@@ -326,15 +329,40 @@ class TestAGoldenCopy:
     def test_deleting_the_row_turns_the_label_experimental(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The mutation control: with no row the label, the column and the note appear."""
+        """Deleting the row adds an independent cause alongside the tail warning."""
         monkeypatch.setattr(_support, "registered_rows", lambda: ())
         result = golden_fit("canonical")
-        assert result["ate"].support.label == "experimental"
+        support = result["ate"].support
+        assert (support.label, support.row) == ("experimental", None)
+        assert support.reason == f"No registered study covers this configuration. {UNBOUNDED}"
         summary = result.summary()
         assert "support" in summary.table("estimates").columns
         assert "experimental" in summary.note_codes
         assert repr(result["ate"]).count(", experimental") == 1
         assert_repr_reads_the_golden(result["ate"], GOLDEN["canonical"]["repr"])
+
+    def test_a_supported_binary_fit_is_unmarked_until_its_row_is_deleted(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        frame = make_binary_outcome(n=2000, seed=2)[0]
+        result = TMLE(**linear_in_sample()).fit(frame, outcome="Y", treatment="A").single()
+        estimate = result["ate"]
+        assert (estimate.support.label, estimate.support.row) == ("supported", "T01.binary")
+        assert BINARY in estimate.support.reason
+        summary = result.summary(detail="full")
+        assert "support" not in summary.table("estimates").columns
+        assert "experimental" not in summary.note_codes
+        assert "experimental" not in repr(estimate)
+        assert set(result.to_frame()["support"]) == {"supported"}
+
+        monkeypatch.setattr(_support, "registered_rows", lambda: ())
+        stripped = TMLE(**linear_in_sample()).fit(frame, outcome="Y", treatment="A").single()
+        support = stripped["ate"].support
+        assert (support.label, support.row) == ("experimental", None)
+        assert support.reason == f"No registered study covers this configuration. {BINARY}"
+        assert "support" in stripped.summary().table("estimates").columns
+        assert "experimental" in stripped.summary().note_codes
+        assert repr(stripped["ate"]).count(", experimental") == 1
 
     @pytest.mark.parametrize("clusters", [10, 20, 39, 40])
     def test_cluster_counts_from_ten_move_no_number(
@@ -395,10 +423,12 @@ class TestTheLabelAtEverySurface:
             "experimental"
         ] * 5
         assert "experimental" in summary.note_codes
-        reason = plain_support_reason(estimate.support.reason)
-        assert any(
-            reason in line for line in point.summary(detail="full").section("Settings").lines
-        )
+        full = point.summary(detail="full")
+        assert full.note("experimental").text.count(UNBOUNDED) == 1
+        settings = full.section("Settings").lines
+        assert all(UNBOUNDED not in line for line in settings)
+        reason = plain_support_reason(estimate.support.reason.replace(UNBOUNDED + " ", ""))
+        assert any(reason in line for line in settings)
         row = estimate.to_dict()
         assert row["support"] == "experimental"
         assert row["support_reason"] == estimate.support.reason
@@ -813,8 +843,136 @@ class TestAContinuousDoseMSMLicensesTheInterval:
                 "The interval is calibrated at n = 8,000" in limit for limit in support.limits
             )
 
-    def test_the_binary_arm_twin_still_reads_supported(self) -> None:
+    # The in-sample binary fit's arms sit under the in-sample floor, so the MSM composition's
+    # sparse-arm label (X151-F5 0.2.12, I10) would mask the row this test reads.
+    @pytest.mark.usefixtures("without_sparse_arm_label")
+    def test_the_binary_arm_twin_reads_supported_with_the_arm_floors_lifted(self) -> None:
         result = self._fit("identity", dose=False)
         for name in result:
             assert result[name].support.label == "supported", name
             assert "Row T17 covers this configuration" in result[name].support.reason
+
+    def test_the_shipped_binary_arm_twin_takes_the_sparse_arm_label(self) -> None:
+        """The shipped fit of the twin above: its arms sit under the in-sample floor, so the MSM
+        composition reads ``sparse_arm_plugin`` with the uncorrected-arm reason (I10)."""
+        from cleverly._inference_status import SPARSE_ARM_STATUS
+        from cleverly.estimators._arm_leverage import UNCORRECTED_ARM_REASON
+
+        result = self._fit("identity", dose=False)
+        assert len(result) > 0
+        for name in result:
+            assert result[name].inference == SPARSE_ARM_STATUS, name
+            assert UNCORRECTED_ARM_REASON in result[name].support.reason, name
+
+
+def test_binary_submodel_alpha_changes_interval_and_support() -> None:
+    from cleverly import ATE, CausalStudy, PointTreatment, Targeting, TMLEMethod
+
+    rng = np.random.default_rng(712)
+    x = rng.normal(size=(1000, 2))
+    a = rng.binomial(1, 1 / (1 + np.exp(-0.3 * x[:, 0])))
+    y = rng.binomial(1, 1 / (1 + np.exp(-0.4 * x[:, 1] - 0.3 * a)))
+    frame = pd.DataFrame(x, columns=["x0", "x1"]).assign(A=a, Y=y)
+    study = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("x0", "x1"))
+    ).identify(ATE(reference=0))
+
+    def fit(**kwargs: Any) -> Any:
+        return study.estimate(
+            outcome_learner=LogisticRegression(C=np.inf),
+            treatment_learner=LogisticRegression(C=np.inf),
+            cross_fit=False,
+            random_state=712,
+            g_bounds=kwargs.pop("g_bounds", (0.01, 0.99)),
+            **kwargs,
+        )
+
+    default = fit()
+    clipped = fit(submodel_alpha=0.65)
+    assert default["ate"].support.label == "supported"
+    assert default["ate"].support.row == "T01.binary"
+    assert "canonical-tmle" in default["ate"].support.evidence
+    nested = TMLEMethod(targeting=Targeting(submodel_alpha=0.9995))
+    for same in (fit(submodel_alpha=0.9995), fit(method=nested)):
+        assert same.config.support_key == default.config.support_key
+        assert same["ate"].support == default["ate"].support
+        assert same["ate"].ci == default["ate"].ci
+        assert same["ate"].psi == default["ate"].psi
+
+    assert clipped.config.targeting_spec.alpha == 0.65
+    initial = clipped.nuisance.outcome.observed
+    assert initial.min() < 0.35 and initial.max() > 0.65
+    direct = (
+        TMLE(
+            outcome_learner=LogisticRegression(C=np.inf),
+            treatment_learner=LogisticRegression(C=np.inf),
+            cross_fit=False,
+            random_state=712,
+            g_bounds=(0.01, 0.99),
+            alpha=0.65,
+        )
+        .fit(default.data)
+        .single()
+    )
+    estimate = clipped["ate"]
+    assert estimate.ci == pytest.approx(direct["ate"].ci)
+    assert estimate.psi == pytest.approx(direct["ate"].psi)
+    assert abs(estimate.ci[0] - default["ate"].ci[0]) > 1e-5
+    assert estimate.supplies_inference
+    assert estimate.support.label == "experimental"
+    assert estimate.support.row is None and not estimate.support.evidence
+    assert "options (submodel_alpha)" in estimate.support.reason
+    for report in (clipped.summary(), clipped.summary(detail="full")):
+        summary = str(report)
+        assert "experimental" in summary.lower() and "submodel_alpha" in summary
+    from cleverly.estimators.serialize import dumps, loads
+
+    assert loads(dumps(clipped))["ate"].support == estimate.support
+    sweep = clipped.diagnostics.truncation_curve([0.01, 0.2]).to_frame()
+    assert set(sweep["support"]) == {"experimental"}
+    assert sweep["support_reason"].str.contains("submodel_alpha").all()
+
+    truncated = fit(g_bounds=(0.35, 0.65))["ate"]
+    assert truncated.support.label == "experimental" and "g_bounds" in truncated.support.reason
+    wider = fit(alpha=0.01)["ate"]
+    assert wider.ci[0] < default["ate"].ci[0]
+    for control in (truncated, wider):
+        assert "submodel_alpha" not in control.support.reason
+
+
+@pytest.mark.parametrize("fluctuation", ["logistic", "linear"])
+def test_public_derivative_submodel_alpha(fluctuation: Any) -> None:
+    from cleverly import ATE, CausalStudy, CollaborativeTMLEMethod, PointTreatment
+    from tests.studies import canonical_ctmle_derivative as derivative
+    from tests.studies.support_cases import frame
+
+    study = CausalStudy(
+        frame(500), design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+    ).identify(ATE(reference=0))
+    bounds = (0.995, 0.9995) if fluctuation == "logistic" else (0.995, 0.65)
+    for alpha in bounds:
+        result = study.estimate(
+            method=CollaborativeTMLEMethod(
+                strategy="derivative", lambdas=derivative.declared_pair()
+            ),
+            fluctuation=fluctuation,
+            submodel_alpha=alpha,
+            cross_fit=False,
+            g_bounds=derivative.laws.G_BOUNDS,
+            outcome_learner=derivative.outcome_learner(),
+            treatment_learner=LogisticRegression(max_iter=1000),
+            random_state=0,
+        )
+        record = result["ate"].support
+        mismatch = fluctuation == "logistic" and alpha != 0.995
+        if fluctuation == "linear":
+            assert record.label == "experimental" and record.row is None and not record.evidence
+            assert "fluctuation" in record.reason and "submodel_alpha" not in record.reason
+        elif alpha == 0.995:
+            assert record.label == "supported" and record.row == "C10.in_sample"
+            assert "ctmle-derivative" in record.evidence
+        else:
+            assert record.label == "experimental" and record.row is None and not record.evidence
+            assert "submodel_alpha" in record.reason
+        for report in (result.summary(), result.summary(detail="full")):
+            assert ("submodel_alpha" in str(report)) == mismatch

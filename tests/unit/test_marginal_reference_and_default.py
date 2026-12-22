@@ -64,6 +64,9 @@ def test_a_normal_quantile_is_the_mutation_the_witness_sees(monkeypatch: Any) ->
     assert not np.isclose(row.lower - row.lower_limit, t * row.lower_std_error, rtol=1e-6)
 
 
+# The calibrated weights put an arm of this fit under the sparse-arm floor, and the bound refuses
+# a labelled estimate before the reference under test is read.
+@pytest.mark.usefixtures("without_propensity_calibration")
 def test_the_normal_reference_holds_at_the_threshold_and_without_clusters() -> None:
     fit = _clustered(400, 10)  # 40 clusters, the threshold: the normal cluster reference
     assert fit.estimates["ate"].reference_df is None

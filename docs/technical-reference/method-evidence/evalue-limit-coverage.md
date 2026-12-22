@@ -1,5 +1,12 @@
 # E-value limit coverage
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of 20 draws of both versions moves the standard
+errors by factors of 0.997 to 1.005, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the coverage of the risk-ratio intervals that two part G E-value limits map.
 An E-value limit is a monotone map of its risk-ratio limit, so the coverage of that interval is the
 claim. Each part G configuration resolves its limit through the evidence registry with the

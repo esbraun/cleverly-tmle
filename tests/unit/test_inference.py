@@ -1594,6 +1594,9 @@ class TestTheInferenceStatus:
             ci_one_sided_upper=1.6,
             n_replicates=20,
             n_failed=0,
+            n_failed_refits=0,
+            n_requested=20,
+            level=0.95,
             draws=np.linspace(0.9, 1.7, 20),
         )
         inferential, diagnostic = self._pair(bootstrap=summary)

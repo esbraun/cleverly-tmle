@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import pathlib
 import tracemalloc
+from decimal import Decimal, localcontext
 from typing import Any
 
 import numpy as np
@@ -96,29 +97,40 @@ def test_collinear_unpenalized_columns_refuse_as_before(
 
 
 def _exact_gram(x: np.ndarray, m: np.ndarray, r: np.ndarray, k: int) -> tuple[Any, Any]:
-    """``G`` and ``b`` in long double: the penalized columns, residualized on the weighted
-    unpenalized span and scaled by the weighted standard deviation."""
-    xl, ml, rl = (np.asarray(v, dtype=np.longdouble) for v in (x, m, r))
-    w = ml**2
-    total = w.sum()
-    fixed, penalized = xl[:, :k], xl[:, k:]
-    if k == 1:
-        centred = penalized - (w @ penalized) / total
-    else:
-        arm = fixed[:, 1] != 0.0
-        centred = penalized.copy()
-        for side in (arm, ~arm):
-            centred[side] -= (w[side] @ penalized[side]) / w[side].sum()
-    mean = (w @ penalized) / total
-    scale = np.sqrt((w @ (penalized - mean) ** 2) / total)
-    z = centred * ml[:, None] / scale
-    y = rl
-    if k == 2:
-        # Remove the response's component in the span of m * [1, A].
-        span = fixed * ml[:, None]
-        coef = np.linalg.lstsq(span.astype(float), r, rcond=None)[0]
-        y = rl - span @ np.asarray(coef, dtype=np.longdouble)
-    return (z.T @ z / total).astype(float), (z.T @ y / total).astype(float)
+    """Residualize within groups, keeping the global population scale of each column."""
+    # The large offsets require more precision than some platforms' long double offers.
+    with localcontext() as context:
+        context.prec = 60
+        rows = range(len(m))
+        multiplier = [Decimal.from_float(float(v)) for v in m]
+        response = [Decimal.from_float(float(v)) for v in r]
+        weight = [v * v for v in multiplier]
+        total = sum(weight, Decimal(0))
+        groups = [list(rows)] if k == 1 else [[i for i in rows if x[i, 1] == a] for a in (0, 1)]
+        columns = [[Decimal.from_float(float(v)) for v in col] for col in x[:, k:].T]
+        scales = []
+        for col in columns:
+            mean = sum(weight[i] * col[i] for i in rows) / total
+            scales.append((sum(weight[i] * (col[i] - mean) ** 2 for i in rows) / total).sqrt())
+
+        # The fixed span is m times a constant in each group. Project it out of both
+        # the response and the weighted design before computing any cross-products.
+        for group in groups:
+            mass = sum(weight[i] for i in group)
+            slope = sum(multiplier[i] * response[i] for i in group) / mass
+            for i in group:
+                response[i] -= multiplier[i] * slope
+            for col, scale in zip(columns, scales, strict=True):
+                centre = sum(weight[i] * col[i] for i in group) / mass
+                for i in group:
+                    col[i] = multiplier[i] * (col[i] - centre) / scale
+
+        def moment(left: list[Decimal], right: list[Decimal]) -> float:
+            return float(sum(left[i] * right[i] for i in rows) / total)
+
+        gram = np.array([[moment(u, v) for v in columns] for u in columns])
+        linear = np.array([moment(u, response) for u in columns])
+        return gram, linear
 
 
 def _offset_problem(seed: int, n: int, k: int, noise: float) -> tuple[Any, Any, Any]:
@@ -273,10 +285,26 @@ def test_the_scoring_of_identical_solutions_decides_the_tie(
     chosen = atmle.select_working_model(x, m, r, 1, inner)
     tied = np.flatnonzero(chosen.risk == chosen.risk.min())
     assert tied.size >= 2 and tied[0] == 0
+    assert chosen.penalty == chosen.grid[0]
+
+    # Equal positive fold losses and a power-of-two row count preserve a one-ulp
+    # change through summation and division. The marker varies only between folds.
+    inner = np.arange(128) % 2
+    m = np.ones(128)
+    x = np.column_stack([m, inner, np.tile([1, 1, -1, -1], 32)])
+    r = 2.0 * inner - 1.0
+    chosen = atmle.select_working_model(x, m, r, 1, inner)
+    assert chosen.grid[0] > 0.0
+    assert chosen.risk[0] == chosen.risk[1] == chosen.risk.min()
+    assert chosen.penalty == chosen.grid[0]
     shipped = atmle._held_out_loss
+    losses = []
 
     def unequal(columns: Any, multiplier: Any, response: Any, path: list[Any]) -> Any:
         loss = shipped(columns, multiplier, response, path).copy()
+        assert np.ascontiguousarray(path[0]).tobytes() == np.ascontiguousarray(path[1]).tobytes()
+        assert loss[0] == loss[1] > 0.0
+        losses.append(loss[0])
         seen: set[bytes] = set()
         for index, coef in enumerate(path):
             key = np.ascontiguousarray(coef).tobytes()
@@ -287,7 +315,10 @@ def test_the_scoring_of_identical_solutions_decides_the_tie(
 
     monkeypatch.setattr(atmle, "_held_out_loss", unequal)
     mutated = atmle.select_working_model(x, m, r, 1, inner)
-    assert int(np.flatnonzero(mutated.grid == mutated.penalty)[0]) != int(tied[0])
+    assert len(losses) == 2 and losses[0] == losses[1]
+    assert mutated.risk[0] == chosen.risk[0]
+    assert mutated.risk[1] == np.nextafter(chosen.risk[1], -np.inf)
+    assert int(np.flatnonzero(mutated.grid == mutated.penalty)[0]) == 1
 
 
 # ---------------------------------------------------------------- 5. path solver

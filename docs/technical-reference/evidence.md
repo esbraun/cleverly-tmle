@@ -26,6 +26,10 @@ that makes it more than a document is the third check: the *oracle law* column m
 the law whose `functional` really has the branch, read through the same `oracle_for` the coverage
 gate uses. A row cannot claim an oracle the laws do not provide.
 
+Even an exact identity at the true nuisance functions leaves open how well you estimate them
+in your population. You choose the learners and [validate them on your data](nuisance-learners.md#checks-of-one-fits-learners).
+A support label gives no guarantee of predictive accuracy.
+
 ## The instruments
 
 | kind | what it is | what it cannot see |
@@ -105,7 +109,7 @@ the stratified variance in expectation, and the prevalence term against a Monte 
 prevalence, with an uncentred direction and a dropped $a_0$ as controls. The gated
 [two-phase study](method-evidence/two-phase-tmle.md) and
 [case-control study](method-evidence/case-control-known-prevalence.md) pass every primary row and
-property cell, and back the support rows `T-two-phase-tmle` and `T-case-control`. **Rerun pending** for two-phase TMLE.
+property cell, and back the support rows `T-two-phase-tmle` and `T-case-control`. **Rerun pending** for two-phase TMLE and the case-control TMLE.
 
 The registered [ordinary weighted longitudinal
 study](method-evidence/ordinary-weighted-end-of-study-longitudinal-tmle.md) and [cross-fitted
@@ -141,6 +145,7 @@ registered repeated-sampling records for [ordinary TMLE](method-evidence/ordinar
 [DR-TMLE](method-evidence/multi-arm-dr-tmle.md),
 [outcome-adaptive C-TMLE](method-evidence/outcome-adaptive-multi-arm-c-tmle.md), and
 [selector C-TMLE](method-evidence/selector-based-multi-arm-c-tmle.md).
+**Rerun pending** for the ordinary multi-arm TMLE.
 
 The per-arm outcome-adaptive design has its own record,
 [outcome-adaptive per-arm C-TMLE](method-evidence/outcome-adaptive-per-arm-c-tmle.md), for the
@@ -151,6 +156,7 @@ The per-arm design with `ParametricOutcome` and `ParametricMechanism` has a thir
 which measures its interval in sample. The cross-fitted and repeated forms of that interval have a
 fourth record,
 [per-arm C-TMLE with a parametric outcome, cross-fitted](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric-crossfit.md).
+**Rerun pending** for the parametric per-arm C-TMLE.
 
 Three arms, known observation weights, the targets `ey_obs`, `par` and `paf`, and the simultaneous
 band of that fit have a fifth record,
@@ -220,7 +226,7 @@ its instruments and what each one cannot see.
 | the [baseline-strata study](method-evidence/stratified-point-treatment-tmle.md) | bias, coverage, SE calibration and efficiency of each stratum parameter against an exact law, the band across strata, double robustness, and a stratum-targeting control. It pairs the arm means and the ATE with R `tmle3` `tmle_stratified` | ATT, ATC and PAR against a comparator, weights, clusters, missing outcomes, multi-arm treatment, and flexible learners |
 | the [stratified incremental MSM study](method-evidence/stratified-incremental-msm.md) | bias, coverage and SE calibration of the stratified incremental, logit-MSM, stacked natural-course and dose-MSM targets against exact laws (the dose MSM interval at n = 8,000), the incremental band, both targeting-necessity pairs, the robustness of the stratum MSM and of the dose slopes under a wrong outcome model, and agreement with R `npcausal` on each stratum subset | cross-fitted incremental and MSM fits, and a dose MSM interval below n = 8,000 |
 | the [stratified identity-link MSM study](method-evidence/stratified-msm-identity.md) | bias, coverage, SE calibration and efficiency of each stratum coefficient against an exact bounded-outcome law, and agreement with R `tmle3` `Param_MSM` on each stratum subset | cross-fitted fits and linked MSMs |
-| the [stratified DR-TMLE study](method-evidence/stratified-dr-tmle.md) | bias, coverage, SE calibration and efficiency of the marginal and stratum ATEs against exact quadrature truths, double robustness under four nuisance configurations, and agreement with R `drtmle` on each stratum subset | other guards, reductions and missing-data routes, which the exact-law tests cover |
+| the [stratified DR-TMLE study](method-evidence/stratified-dr-tmle.md) | bias, coverage, SE calibration and efficiency of the marginal and stratum ATEs against exact quadrature truths, double robustness under four nuisance configurations, and agreement with R `drtmle` on each stratum subset | other guards, reductions and missing-data routes, which the exact-law tests cover. **Rerun pending** for stratified DR-TMLE. |
 | `tests/unit/test_stratified_incremental_exact.py` | each stratum's outcome and mechanism blocks are zero, and each stratum curve is Kennedy's Theorem 2 curve at the targeted pair; the pooled fit equals the subset fits. Four replacement mutations fail it: a marginal mechanism column, a marginal outcome column, no mass in the un-scaling, and no mass in the embedding | the truth; a stratum curve away from the targeted pair |
 | `tests/unit/test_stratified_msm_exact.py` | linked stratum coefficients and curves equal the expanded-design MSM, the curve equals a complex-step Gateaux derivative of $\beta_s$, the marginal record equals the unstratified fit bit for bit, and the stratum rank rule refuses before any learner. Two mutations fail it: blocks at the marginal coefficients, and the marginal fluctuation's regression in the stratum estimates | coverage; a nonuniform projection weight with strata |
 | `tests/unit/test_stratified_continuous_msm_exact.py` | identity and logit dose coefficients equal the expanded-design dose MSM; a marginal column fails it | the dose truth, because the oracle is the shipped path |
@@ -327,6 +333,7 @@ pairing, the same-row covariance, the band, and the held-out scale. The register
 [stacked arm-indexed missing-outcome study](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md)
 adds repeated-sampling evidence. It also compares R `tmle` 2.1.1 with the same stitched nuisance
 predictions.
+**Rerun pending** for the missing-outcome CV-TMLE.
 
 The randomized missing-outcome DR-TMLE surface is likewise an estimator variant over those
 registered targets. Its acceptance evidence is Díaz & van der Laan (2017), §2.1, equation (6),
@@ -490,8 +497,10 @@ and `outcome_by_arm=` the registered study
 [per-arm outcome regressions on point TMLE](method-evidence/option-outcome-by-arm.md). The
 stopping rules `stopping="scaled_var"` and `"sample_size"` have the registered studies
 [stopping rules on point TMLE](method-evidence/option-stopping-point.md) and
-[stopping rules on LTMLE](method-evidence/option-stopping-ltmle.md), which back rows `T52` and
-`G55`. A fluctuation coefficient is
+[stopping rules on LTMLE](method-evidence/option-stopping-ltmle.md), which measured rows `T52` and
+`G55`. On point TMLE the continuous in-sample rows of `T52` and `T53` lack declared bounds,
+so their intervals read [experimental](inference.md#rare-outcomes-in-point-tmle).
+A fluctuation coefficient is
 zero at the truth, so an exact-law check cannot see a stopping rule or a step. Each option
 therefore rests on a hand computation, a nonzero witness and a deliberate-mutation control. The
 Python tests below gate the change.
@@ -669,7 +678,7 @@ computation, and each row names the instruments that check it.
 | ratio contrasts, longitudinal: `LongitudinalResult.ratio` | two `ey_regimen`, `risk_regimen` or `cif_regimen` levels | `tests/unit/test_contrast_conveniences.py` on the end-of-study, survival and competing exact laws; the ratio cells of the [full-refit bootstrap study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md) | a survival view that forgot the complement; a cause swap; the survival odds ratio as the reciprocal of the risk odds ratio | a ratio as a fit-time estimand, and bands over derived ratios |
 | Wald test at a declared null: `wald_test` | one estimate and its standard error | `tests/unit/test_contrast_conveniences.py` against the longhand statistic on every scale; `wald_test().pvalue == pvalue` on every estimate | a ratio-scale test that does not log the null | one-sided tests, and a joint chi-square test |
 | transformed contrast: `contrast(transform=)` | a smooth function of estimates and a monotone map | `tests/unit/test_contrast_conveniences.py` against the `drtmle` 1.1.2 list-contrast arithmetic, and bit identity of `Transform.log()` with `scale="ratio"` | a dropped slope; an interval mapped back with the forward map; a decreasing map without the sort; a band without the inverse map | the coverage of a user transform. The user's transform defines that estimand |
-| RMST and RMTL: `rmst`, `rmtl`, and the stored restricted means of `restricted_horizons=` on `RegimeMean` and `RegimeContrast` | the risks or cause-specific incidences below the horizon | the enumeration truth of `tests/studies/survival_grid_law.py` on its weighted support, and the two-node survival and competing laws, in `tests/unit/test_contrast_conveniences.py`; the RMST cells of the [full-refit bootstrap study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md), which license rows `G11.nodes4` and `G12.nodes4`, and cell `rmst_5` of the [point-treatment survival study](method-evidence/point-treatment-survival.md), which licenses the difference on `G14.survival`; `tests/unit/test_restricted_mean_estimand.py` for the study route: the exact law, stored equals computed, study and engine parity, the truncation replay and each refusal | off-by-one horizon ranges; a dropped cause in the competing RMST; unit spacing on an unequal grid, in `tests/unit/test_time_to_event_input.py`; a shifted spacing, a reversed `versus`, a swapped cause, a stored $\tau$ in place of the node index, a skipped replay rebuild and a removed support kind, in `tests/unit/test_restricted_mean_estimand.py` | the RMST of a continuous event time on a grid, which is the RMST of its grid ceiling |
+| RMST and RMTL: `rmst`, `rmtl`, and the stored restricted means of `restricted_horizons=` on `RegimeMean` and `RegimeContrast` | the risks or cause-specific incidences below the horizon | the enumeration truth of `tests/studies/survival_grid_law.py` on its weighted support, and the two-node survival and competing laws, in `tests/unit/test_contrast_conveniences.py`; at restriction 5 on the unit grid, the [full-refit bootstrap study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md) measured Wald intervals for always 1 and always 1 minus always 0 on `G11.nodes4` and `G12.nodes4`, and the percentile interval for always 1 on `G11.nodes4`. The [point-treatment survival study](method-evidence/point-treatment-survival.md) measured the Wald difference alone (`rmst_5`, static arm 1 minus arm 0 on `G14.survival`); `tests/unit/test_restricted_mean_estimand.py` for the study route: the exact law, stored equals computed, study and engine parity, the truncation replay and each refusal | off-by-one horizon ranges; a dropped cause in the competing RMST; unit spacing on an unequal grid, in `tests/unit/test_time_to_event_input.py`; a shifted spacing, a reversed `versus`, a swapped cause, a stored $\tau$ in place of the node index, a skipped replay rebuild and a removed support kind, in `tests/unit/test_restricted_mean_estimand.py` | the RMST of a continuous event time on a grid, which is the RMST of its grid ceiling |
 | E-value configurations of X82 part G: `evalue` on a controlled direct effect, a stratum contrast, a standardized contrast with a response mechanism, a derived `CTMLE` or `DRTMLE` ratio, and a `TimeToEvent` pair | a reported, retargeted or converted risk ratio | `tests/unit/test_evalue_part_g.py`: two finite laws for the per-arm product; equality of each derived ratio with the requested `rr` of the same fit; the stratum's own rows; the sample moments when every outcome is observed; equality with `ratio` on a `TimeToEvent` fit | one per-arm factor, the treated factor squared, an inversion without the square root, one root on an odds ratio, the whole-sample scale in a stratum, the respondents' scale, the method gate before part G, and a registry row for another configuration | the coverage of each confidence limit, which prints as descriptive until a registered study covers it |
 | step-down max-T adjustment of `rank_exposures` (`adjustment="max_t"`, the default) | the rows' p-values and the correlation of their influence curves, one fit per candidate | `tests/unit/test_rank_exposures_max_t.py`: a brute-force step-down on the same draws, the bivariate normal against scipy, and the identity correlation against the Šidák step-down; the identity gate of `tests/studies/variable_importance.py`, which on every study replicate recomputes the step-down by its own loop and the Benjamini-Hochberg values by a rank loop; the registered [`variable-importance` study](method-evidence/variable-importance.md), which measures the family-wise error rate (CCK 2013, Theorem 5.1; van der Laan, Dudoit and Pollard 2004, Theorems 1, 3 and 6, with the studentization and the p-to-quantile step as derivations) | a hand-built witness on which the step-down without the running maximum, without the floor and as a single step each fail; an identity correlation fails on a correlated frame; a clustered fit fails without the cluster-sum correlation | Benjamini-Hochberg's false discovery rate, which no theorem covers here and which reads experimental; configurations outside the study's |
 | C-TMLE logistic plug-in diagnostic: `logistic_plugin` | a selector `CTMLE` fit | `tests/unit/test_ctmle_logistic_plugin.py`: a numpy transcription of `calc_varIC`, and R `ctmle`'s own `calc_varIC` on one fit's inputs in `tests/canonical/ctmle_logistic_plugin` | the term at a constant-outcome fit against the complex-step derivative; a flipped sign, a dropped inverse and a dropped intercept | a coverage claim. The status stays `working_mechanism_plugin` |
@@ -723,7 +732,7 @@ pipelines and a detection rate on misspecified ones.
 | `tests/unit/test_reassignment.py`, truths and identities (T1, T2, T4) | each shipped target's truth as a finite sum, with a sign or population mutation that fails; the first-order identities of the levels and the ATE and the estimating-equation expectations of the ATT and ATC by exact enumeration over the draws; a large simulation of the risk ratio, odds ratio and ATT remainder with a sign witness; `E[sum D*^2] / n^2 = V_c + U_n` for the levels and the ATE, and the ATT's first-order gap in closed form; an end-to-end recomputation of `U_n` from each refit's nuisance fits, with `b` far from zero and two mutations that move it; the bias and ratio intervals with and without `U_n`, and the coverage jitter | the false-fail and detection rates on real pipelines |
 | `tests/unit/test_reassignment.py`, law and verdict (T3, T5 to T8) | the leak witness of an in-sample propensity, the draws from a known mechanism, the selection by out-of-fold log loss with the tie rule, every refusal with its text, and the fail-only verdict: `passed` is `False` or `None`, a reading carries a verdict only where a registry row covers the fit, at the declared bands and exactly 400 draws, the blind note, `bool()` refusing a fail-only report, the learner check's `flagged`, the planned refits and a checkpoint resume | as above |
 | the pilot's committed rows (`tests/canonical/reassignment_pilot`, recomputed by `tests/unit/test_reassignment_pilot.py`) | that the readings separated a misspecified pipeline from valid ones for continuous and binary outcomes, and that the standard-error ratio separated an in-sample pipeline whose SE is too small; the registered study replaced it as the source of the registry rows | rates at the registered study's counts; any fit outside the rows' scope, such as DRTMLE, C-TMLE, the ATT, ATC, levels and ratios; laws other than the two pilot laws |
-| the [registered study](method-evidence/learner-assessment-reassignment.md) (`tests/studies/learner_assessment_reassignment.py`, its rows in `tests/canonical/learner_assessment_reassignment/run`, recomputed by `tests/unit/test_learner_assessment_reassignment_run.py`; the design in `tests/unit/test_learner_assessment_reassignment_design.py`) | the user-visible false fails of valid witnesses at each gated size against caps that hold a family-wise level of 0.95 at a 2% rate, detection of a misspecified pipeline, the SE-ratio verdict, and two controls that must fail; every rule held as declared, and its arms are the cells of the nine non-exact `reassignment` registry rows, whose scope the test checks lies inside them | a fit outside the rows' scope: a continuous outcome outside 1,000 to 4,000 rows or with more than six covariates per 4,000 rows above 1,000 rows, a binary one at any size but 4,000 or with fewer than 565 events or non-events in an arm, DRTMLE, C-TMLE, the ATT, ATC, levels and ratios; laws other than L1 and L2 |
+| the [registered study](method-evidence/learner-assessment-reassignment.md) (`tests/studies/learner_assessment_reassignment.py`, its rows in `tests/canonical/learner_assessment_reassignment/run`, recomputed by `tests/unit/test_learner_assessment_reassignment_run.py`; the design in `tests/unit/test_learner_assessment_reassignment_design.py`) | the user-visible false fails of valid witnesses at each gated size against caps that hold a family-wise level of 0.95 at a 2% rate, detection of a misspecified pipeline, the SE-ratio verdict, and two controls that must fail; every rule held as declared, and its arms are the cells of the nine non-exact `reassignment` registry rows, whose scope the test checks lies inside them | a fit outside the rows' scope: a continuous outcome outside 1,000 to 4,000 rows or with more than six covariates per 4,000 rows above 1,000 rows, a binary one at any size but 4,000 or with fewer than 565 events or non-events in an arm, DRTMLE, C-TMLE, the ATT, ATC, levels and ratios; laws other than L1 and L2. **Rerun pending** for the reassignment readings. |
 
 ## Inverse-weight calibration and the balance bands
 
@@ -781,6 +790,7 @@ Two reporting-policy studies extend the clustered evidence. The
 uniform on 2 to 18, with the size in the outcome. It measures the row-weighted and the
 cluster-average estimands, the stacked and DR-TMLE pairs, a fold-evaluated pair at 40 equal
 clusters in 10 folds on $t_{30}$, and the cluster-mean rule of R `tmle`.
+**Rerun pending** for unequal clusters.
 
 The [few-cluster study](method-evidence/clustered-few-cluster-tmle.md) measures the
 $t$ reference at 10, 20 and 30 clusters on five fits (in-sample `LTMLE` from 20), and pairs in-sample `LTMLE` with R `ltmle`
@@ -795,7 +805,7 @@ for the two arm means, and
 point-treatment estimate kind, which also raised three point ATE floors to 9. The
 [in-sample study](method-evidence/clustered-in-sample-tmle.md) measures in-sample `TMLE` of a
 binary outcome on the normal reference at 40, 60 and 100 clusters, for the arm means, the ATE and
-both ratios. **Rerun pending** for few-cluster TMLE.
+both ratios. **Rerun pending** for few-cluster TMLE and the few-cluster floors.
 
 ## What this table says is missing
 

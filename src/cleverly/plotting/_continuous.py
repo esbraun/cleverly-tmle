@@ -16,6 +16,7 @@ from typing import TYPE_CHECKING, Any, NamedTuple
 
 import numpy as np
 
+from .._survival_time import time_token
 from . import _core
 from ._overlap import Limit, _mirror
 
@@ -129,9 +130,9 @@ def _target_index(result: ContinuousSurvivalResult, horizon: float | None) -> in
         return int(times.size - 1)
     if isinstance(horizon, bool) or not isinstance(horizon, (int, float)):
         raise DataError(f"horizon= takes one of the fit's target times; got {horizon!r}")
-    match = np.flatnonzero(np.isclose(times, float(horizon), rtol=1e-12, atol=0.0))
+    match = np.flatnonzero(times == float(horizon))
     if not match.size:
-        held = [f"{t:g}" for t in times]
+        held = [time_token(t) for t in times]
         raise DataError(f"the fit has no target time {horizon!r}; it has {held}")
     return int(match[0])
 
@@ -201,7 +202,9 @@ def overlap(
                 bounds=[limit],
             )
             axis.set_ylabel("Share of units")
-            axis.set_xlabel(f"Probability of {label} and staying uncensored just before {time:g}")
+            axis.set_xlabel(
+                f"Probability of {label} and staying uncensored just before {time_token(time)}"
+            )
     _core.header(
         axes[0],
         "Predicted probability of treatment, by arm",
@@ -216,10 +219,10 @@ def overlap(
     if censoring:
         found.append(
             f"The lower panels draw, for the units given each arm, that product just before "
-            f"target time {time:g}, before the floor ({floor:.3g}); the share below the floor "
-            "is printed at its foot. It counts every unit given the arm, followed to that time "
-            "or not, so it differs from result.record.bounded_share, which counts the times "
-            "each unit was followed."
+            f"target time {time_token(time)}, before the floor ({floor:.3g}); the share below "
+            "the floor is printed at its foot. It counts every unit given the arm, followed to "
+            "that time or not, so it differs from result.record.bounded_share, which counts "
+            "the times each unit was followed."
         )
     _core.add_notes(axes[-1], found)
     return fig
@@ -348,7 +351,7 @@ def weights(
     low, high = top.get_ylim()
     top.set_ylim(low / (1.25 if count > 1 else 1.0), max(high, limit * 1.6))
     top.set_xticks(list(slots))
-    top.set_xticklabels([f"{t:g}" for t in times])
+    top.set_xticklabels([time_token(t) for t in times])
     top.set_xlim(-0.7, len(times) - 0.3)
     top.set_xlabel(time_label)
     which = "it did not receive" if counterfactual else "it received"
@@ -609,10 +612,10 @@ def _pit_notes(readings: Sequence[Any]) -> list[str]:
         "the curve's value. Under a calibrated curve, and censoring independent of the event "
         "times given treatment and covariates, every bin's expected mass is its width, drawn "
         "as the uniform line.",
-        f"The curves are tested up to {first.last:g}, the last target time or restricted "
-        f"horizon; a row followed past {first.grid_end:g}, the last observed time there, is "
-        "read as censored at it, and in the censoring run so is a censoring at "
-        f"{first.last:g}, which the censoring fit stops short of.",
+        f"The curves are tested up to {time_token(first.last)}, the last target time or restricted "
+        f"horizon; a row followed past {time_token(first.grid_end)}, the last observed time "
+        "there, is read as censored at it, and in the censoring run so is a censoring at "
+        f"{time_token(first.last)}, which the censoring fit stops short of.",
         "The low bins are merged, from the lowest up, until each group holds enough observed "
         "occurrences for the test; shaded spans are merged groups, and the test compares each "
         "group's mass with its width.",
@@ -755,7 +758,7 @@ def _risk_figure(
     if not 0 <= int(horizon) < len(times):
         raise _invalid(
             f"horizon={horizon!r} is out of range: the fit has {len(times)} target times "
-            f"({', '.join(f'{t:g}' for t in times)}), indexed from 0"
+            f"({', '.join(time_token(t) for t in times)}), indexed from 0"
         )
     time = times[int(horizon)]
     chosen = [table for table in tables if table.horizon == time]
@@ -773,7 +776,7 @@ def _risk_figure(
         fig, axes = _core.new_figure(1, ncols=len(chosen), figsize=(4.2 * len(chosen) + 0.6, 4.8))
     for axis, table in zip(axes, chosen, strict=True):
         _risk_panel(axis, table)
-    subtitle = f"Risk by time {time:g}, binned at the deciles of the predicted risk"
+    subtitle = f"Risk by time {time_token(time)}, binned at the deciles of the predicted risk"
     found = [
         "Each point is a bin of rows at the deciles of their predicted risk; its area shows "
         "the rows. The observed risk weighs each event at or before the target time by one "

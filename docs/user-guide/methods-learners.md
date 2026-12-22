@@ -358,7 +358,9 @@ groups. A method object makes the normalized configuration serializable and revi
 and the fits that use it.
 
 The groups also hold settings that only some estimators read. `Inference` takes
-`bootstrap_interval=`, `variance=` and `cluster_variance=`, and `Runtime` takes
+`bootstrap_interval=`, `variance=`, `cluster_variance=` and, for `TMLE`,
+`calibrate_propensity=` ([treatment groups with few effective
+rows](inference.md#treatment-groups-with-few-effective-rows)). `Runtime` takes
 `max_memory_bytes=`, the memory limit the fit checks before it fits anything. A fit with exact event
 times also reads `ModelSpec(hazard_library=..., censoring_library=...)`, the candidate models for
 each hazard, and `Targeting(norm=...)`, the size measure its update steps use. Each has a keyword
@@ -543,6 +545,7 @@ ran the subsample ladder and the drift check on data sets of 1,000 rows from one
 pipelines whose behaviour was known
 ([the study](../technical-reference/method-evidence/learner-assessment-point.md)). It confirms
 that both compute what they claim, and it measured how often each one fires on each pipeline.
+**Rerun pending** for the learner readings.
 
 The subsample ladder at 70% rejected the standard error on 44% and 45% of the data sets of two
 pipelines that work. It rejected on every data set of a pipeline that fits and scores its outcome
@@ -581,6 +584,12 @@ report = tmle.diagnostics.learners(checks=("calibration", "overfit_gap"), random
 gap = report["overfit_gap"].values
 plan = tmle.diagnostics.learners(plan_only=True)  # counts the refits of the default checks
 ```
+
+A refit can repeat a warning of the original fit, such as a policy that moves some rows past the
+largest observed dose. The call shows one warning for each distinct problem after the last check,
+with its count, and each check keeps every message in `refit_warnings`. If your warning filters
+turn such a warning into an error, it is raised only once the checks have finished, and the
+exception's `assessment` attribute holds the report.
 
 On a dose fit two more checks read the treatment model, and they run by default. The density
 check asks whether the fitted dose density is calibrated given the covariates: for each row it
@@ -872,6 +881,7 @@ treatment models it chooses from. In
 of each working pipeline it was checked on, and failed a pipeline with a wrong outcome model in 27
 to 30 of 30 samples
 ([refutation operations](../technical-reference/validation-methods.md#refutation-operations), "The reassignment plasmode").
+**Rerun pending** for the reassignment readings.
 
 ## One network for every time point
 
@@ -1112,7 +1122,13 @@ gives every message and the audit behind it.
 A cross-fitted fit of a continuous outcome needs a declared `Targeting(q_bounds=(lower, upper))`
 equal to the outcome's known support. With `q_bounds=None` the scale would come from every observed
 outcome, held-out rows included. The fit is refused before any learner. Declare the support, or fit
-in sample with `CrossFitting(enabled=False)`. Never read the interval off the sample.
+in sample with `CrossFitting(enabled=False)`. Never use the observed range
+as population bounds.
+
+For ordinary TMLE with two treatment choices, the in-sample interval
+for an arm mean or contrast without declared continuous bounds reads
+[experimental](inference.md#when-rare-outcomes-are-missing). Selecting `gaussian` tells
+the fit to use regression. It cannot tell you whether the population has normal errors.
 
 The outcome model of a continuous outcome must be a regression model, such as `LinearRegression()`
 or `CatBoostRegressor()`. A classifier would predict one of the observed outcome values rather
@@ -1233,8 +1249,13 @@ finite-sample estimating procedure and should be reported with support diagnosti
 narrower than both the bound the fit's studies ran and `"auto"` at the fit's sample size makes
 the fit experimental. Such a bound truncates the propensity inside the range of its true values,
 which leaves a first-order remainder that the interval does not include, so the estimate is no
-longer doubly robust. The support label names the bound. The logistic
-submodel bound, `submodel_alpha`, is separate from the confidence interval's `alpha`.
+longer doubly robust. The support label names the bound.
+
+For ordinary point-treatment TMLE, keep `submodel_alpha=0.9995` to match the study. The logistic
+correction keeps outcome predictions between 0.0005 and 0.9995 on a scale from 0 to 1.
+The linear correction ignores this setting. [Derivative C-TMLE](../technical-reference/method-evidence/ctmle-derivative.md#what-was-compared)
+used `submodel_alpha=0.995`, so leaving the default makes that result experimental.
+Use `g_bounds` to limit treatment probabilities and `alpha` to choose the confidence level.
 
 Five of the `Targeting` settings choose how the targeting step runs or how its result is
 summarized. Each default runs the shipped step. The [settings reference](settings.md) lists all
@@ -1242,7 +1263,7 @@ summarized. Each default runs the shipped step. The [settings reference](setting
 
 | option | what it chooses |
 | --- | --- |
-| `stopping="scaled_var"` or `"sample_size"` | the `tmle3` rule that decides the score equation is solved. The adjustment can stop with a small error left over, so each interval and band built from the fit's estimates is widened by the leftover amount it carries, to keep its coverage. The bootstrap is refused under these rules, because nothing bounds what the leftover does to it. The result prints the leftover in standard errors |
+| `stopping="scaled_var"` or `"sample_size"` | the `tmle3` rule that decides the score equation is solved. The adjustment can stop with a small error left over, so each interval and band built from the fit's estimates is widened by the leftover amount it carries, to account for that error. The bootstrap is refused under these rules, because nothing bounds what the leftover does to it. The result prints the leftover in standard errors |
 | `step_bound=` and `step_search=` | the longest step of one iteration, and whether a line search sets its length |
 | `iterate="best"` | the iterate of smallest score norm, in place of the last |
 | `conditional_form="known_score"` | on a design that declares `treatment_probabilities=`, the ATT and ATC average every unit's effect weighted by its declared chance of the conditioning arm, which is the efficient form when those chances are known ([declare the design](data-design.md)) |
@@ -1250,8 +1271,9 @@ summarized. Each default runs the shipped step. The [settings reference](setting
 `ModelSpec(outcome_by_arm=True)` fits one outcome regression for each treatment arm.
 `PointTreatment(treatment_adjustment=[...])` lets the treatment mechanism read a subset of the
 adjustment set. That declaration restricts the statistical model. A simulation study checked
-each of these two settings for the means, the ATE, the risk ratio and the odds ratio, so a fit
-like the ones it ran prints `supported`. The same setting with the ATT or the ATC prints
+each of these two settings for the means, the ATE, the risk ratio and the odds ratio.
+For separate regressions by arm and for either stopping rule above, intervals for a continuous
+outcome without declared bounds still print `experimental`. The same setting with the ATT or the ATC prints
 `experimental`.
 `CollaborativeTMLEMethod(patience=p)` stops the scoring of the candidate path early, and a fit
 that sets it prints `experimental`.

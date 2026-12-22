@@ -268,6 +268,11 @@ def truncation(
         from .._summary._estimates import plain_support_reason
 
         found.append(f"{chosen}: experimental. {plain_support_reason(experimental[0])}")
+    else:
+        from .._support import outcome_conditions
+
+        for text in outcome_conditions(str(reasons[0])):
+            found.append(f"{chosen}: {text}")
     if not has_ci:
         found.append(
             "No interval is drawn: the fit's inference status supplies none, so the curve "
@@ -370,19 +375,25 @@ def _breakdowns(bounds: Any, level: float) -> str:
     smaller gamma, or on a grid where the range never does. Both are named, as the printed
     summary's breakdown table names both.
     """
-    last = max(row.gamma for row in bounds.rows)
+    from ..sensitivity._summaries import gamma_texts
+
+    texts = gamma_texts(bounds)
+    last = texts[max(row.gamma for row in bounds.rows)]
     interval = f"its {_core.level_text(level)} interval"
     range_at, limit_at = bounds.breakdown, bounds.limit_breakdown
     if range_at is None and limit_at is None:
-        return f"range and {interval} clear of no effect up to gamma = {last:g}"
+        return f"range and {interval} clear of no effect up to gamma = {last}"
     if range_at is None:
         return (
-            f"range clear of no effect up to gamma = {last:g}; {interval} reaches it at "
-            f"gamma = {limit_at:g}"
+            f"range clear of no effect up to gamma = {last}; {interval} reaches it at "
+            f"gamma = {texts[limit_at]}"
         )
     if limit_at is None:  # pragma: no cover - the interval holds the range
-        return f"range reaches no effect at gamma = {range_at:g}"
-    return f"range reaches no effect at gamma = {range_at:g}, {interval} at gamma = {limit_at:g}"
+        return f"range reaches no effect at gamma = {texts[range_at]}"
+    return (
+        f"range reaches no effect at gamma = {texts[range_at]}, {interval} at "
+        f"gamma = {texts[limit_at]}"
+    )
 
 
 # ----------------------------------------------------------------------- missingness tilt

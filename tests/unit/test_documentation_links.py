@@ -43,6 +43,11 @@ import pytest
 
 from cleverly.exceptions import Refusal
 from tests.documents import DOCUMENTS, NOTEBOOKS, ROOT
+from tests.studies.evidence.checkout import omitted
+
+#: Study files a lean checkout leaves out: committed, so a link to one is sound. Empty in a full
+#: checkout, CI's included.
+LEFT_OUT = frozenset(omitted(ROOT))
 
 #: Every Python file that may carry a cross-reference in a docstring or comment.  These are not
 #: link *destinations* -- nothing anchors into a module -- but they are link *sources*, and a
@@ -378,7 +383,7 @@ def test_every_repository_source_link_resolves(path: Path) -> None:
     broken = [
         target
         for target in repository_targets(path.read_text(encoding="utf-8"))
-        if not (ROOT / target).exists()
+        if not (ROOT / target).exists() and target not in LEFT_OUT
     ]
     assert not broken, (
         f"{path.relative_to(ROOT)}: no such path in this repository: {broken}. "
@@ -610,7 +615,7 @@ def missing_cited_paths(page: Path, relative: str) -> tuple[int, list[str]]:
             if PLACEHOLDER.search(cited) or (relative, cited) in CITED_PATH_EXEMPTIONS:
                 continue
             checked += 1
-            if not (ROOT / cited).exists():
+            if not (ROOT / cited).exists() and cited not in LEFT_OUT:
                 missing.append(f"{number}: {cited}")
     return checked, missing
 

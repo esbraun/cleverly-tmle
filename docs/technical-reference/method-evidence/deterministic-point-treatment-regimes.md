@@ -1,5 +1,18 @@
 # Ordinary deterministic point-treatment regimes
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on the scale that fits each estimate.
+Recomputing the committed bounded level intervals on the range-logit scale turns no passing
+coverage-gated verdict red. A MOVER contrast interval is built from those level intervals and is
+asymptotically the Wald interval, and the skew-t interval uses a t quantile and a skew term of
+order 1/n, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+It also predates X151's F5 and F18, the smaller sparse-arm leverage correction and the calibrated
+variance propensity: a paired probe of one draw of both versions moves the standard errors by
+factors of 0.994 to 1.002, and no passing verdict turns red when the committed rows are rescaled
+by them.
+
 This study validates ordinary static and covariate-dependent deterministic regimes. It compares
 `cleverly` with pinned R `lmtp` 1.5.4 on identical binary-outcome samples and exact treatment
 probabilities. The dynamic rule assigns both arms and differs from either static endpoint.

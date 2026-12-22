@@ -8,6 +8,12 @@ confounder have to be to change the conclusion? A robust result is one that only
 confounder could overturn. It does not show that no such confounder exists; whether one that strong
 is plausible is your judgement about the subject.
 
+Keep the interval's [outcome assumptions](../technical-reference/inference.md#rare-outcomes-in-point-tmle)
+with any sensitivity result based on it. For example, a large E-value for an interval endpoint
+cannot rule out missing a rare cost in the sample. Read the outcome condition in the
+E-value summary notes. The full summary lists any further reasons for an experimental label
+under Settings.
+
 A sensitivity analysis differs from a [refutation](refutation.md) test, which checks that the analysis recovers a known answer on changed
 data and says nothing about a variable the data do not hold.
 
@@ -65,7 +71,7 @@ print(quick.summary())
 ```
 
 ```text
-effect 1.463, 95% CI [1.338, 1.588]
+effect 1.463, 95% CI [1.336, 1.590]
 ```
 
 `run_all()` runs every analysis that needs no new model fit, and lists the rest under `on request`.
@@ -124,7 +130,7 @@ print(bounds.summary())
 ```text
       estimate            range   95% one-sided limits
 ------------------------------------------------------------------------------
-ate      1.463   [1.359, 1.566]         [1.254, 1.671]
+ate      1.463   [1.359, 1.566]         [1.253, 1.673]
 ==============================================================================
 Robustness value
             robustness value
@@ -168,7 +174,7 @@ Question:   how far left-out            Outcome-side strength:    0.995 (cf_y)
 ...
       estimate            range   95% one-sided limits
 ------------------------------------------------------------------------------
-ate      1.463   [1.205, 1.721]         [1.099, 1.827]
+ate      1.463   [1.205, 1.721]         [1.097, 1.829]
 ```
 
 `W1` explains almost all the outcome variation the others leave (0.995) but adds little to
@@ -194,7 +200,7 @@ print(evalue.summary())
                              risk ratio    E-value
 ------------------------------------------------------------------------------
 estimate                          1.998       3.41
-95% limit nearest the null        1.884       3.17
+95% limit nearest the null        1.882       3.17
 ```
 
 The `risk ratio` column is the effect itself on the risk-ratio scale. On a continuous outcome, as
@@ -229,9 +235,9 @@ print(odds_bounds.summary())
 ```text
 gamma      lower      upper   95% interval for the range
 ------------------------------------------------------------------------------
-1          1.463      1.463               [1.338, 1.588]
-1.5        1.133      1.790               [1.005, 1.916]
-2          0.907      2.013               [0.776, 2.143]
+1          1.463      1.463               [1.337, 1.588]
+1.5        1.133      1.790               [1.004, 1.917]
+2          0.907      2.013               [0.776, 2.144]
 ...
 Warnings:
 [1] No validation study licenses the interval for the range for this kind of
@@ -248,6 +254,13 @@ of 0.78 to 2.14, which no simulation study has checked for this kind of analysis
 sensitivity model
 bounds](../technical-reference/validation-methods.md#marginal-sensitivity-model-bounds) gives the
 fits it covers, its conditions and each refusal.
+
+The bounds stop with an error when the fit's estimate carries a warning that its weights rest on
+few effective rows of one arm. The fit counts those rows at a [calibrated treatment
+probability](../technical-reference/inference.md#calibrated-variance-propensity), which can put an
+arm under the limit when the fitted probability would not. So a small fit can refuse these bounds
+although its overlap table looks acceptable. More rows in the thin arm, or a population where both
+treatments are common, removes the refusal.
 
 On a continuous outcome the bounds fit a quantile regression for each arm and each `gamma`, so on
 large data they take many times as long as the fit. To control that cost, pass a
@@ -447,9 +460,13 @@ The E-value row records the estimate it read, such as `estimand="ate"`, so the c
 again. When the E-value comes from a ratio the package derived, the row may record that ratio's
 name, such as `rr`. When it comes from an odds ratio by default, the row keeps `estimand=None`,
 because naming the odds ratio would switch the E-value to an approximate conversion. Either way, the
-returned E-value names the estimate it read in `source_estimand`. On a `TimeToEvent` fit, name two
+returned E-value names the estimate it read in `source_estimand`.
+
+On a `TimeToEvent` fit, name two
 reported risks at one time point, numerator first: `result.sensitivity.evalue(("risk_regimen[a1 @
-t=2]", "risk_regimen[a0 @ t=2]"))`.
+t=2]", "risk_regimen[a0 @ t=2]"))`. Called with no name, it lists pairs of that fit you can use. A
+fit that reports only the difference of two plans has no risks to name, so estimate `RegimeMean`
+for both plans first.
 
 ### When outcomes are missing
 

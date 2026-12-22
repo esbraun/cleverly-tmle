@@ -1,5 +1,12 @@
 # Per-arm outcome regressions on point TMLE
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.996 to 1.023, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates point `TMLE` fitted with `outcome_by_arm=True`, which fits one outcome
 regression per treatment arm on that arm's rows and the covariates alone. The estimand and the
 targeting step do not change: the per-arm predictions form $\bar Q(a, W)$, and the fit is
@@ -163,7 +170,9 @@ from the committed results and checked at the precision printed.
 - **No measured benefit.** The pooled fit is reported beside the per-arm fit and is unbiased
   under the correct mechanism here; the study claims the interval of the per-arm fit, not an
   advantage over the pooled one.
-- **Arm means, the ATE, and their ratios.** The `T53` rows cover families P1 and P2. The ATT,
+- **Arm means, the ATE, and their ratios.** The `T53` rows measure families P1 and P2.
+  Intervals on `T53.in_sample.continuous` read experimental without
+  [declared bounds](../inference.md#rare-outcomes-in-point-tmle). The ATT,
   ATC, population attributable quantities, DR-TMLE, C-TMLE, more than two arms and weights with
   the option read experimental.
 - **No comparator.** No maintained implementation reports this interval.

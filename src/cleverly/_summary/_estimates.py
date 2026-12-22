@@ -23,6 +23,7 @@ from .._inference_status import (
     is_labelled,
     status_record,
 )
+from .._support import UNDECLARED_BOUNDS, outcome_conditions
 from ..inference.influence import ParameterEstimate, spread_name
 from ..inference.replicate import replicate_reference_note
 from . import Cell, Note, SummaryTable, note, vocabulary
@@ -125,6 +126,13 @@ def without_roadmap(text: str) -> str:
     """
     text = _ROADMAP_PAREN.sub("", _ROADMAP_SENTENCE.sub("", text))
     return _ROADMAP_PART.sub(_later_work, text).strip()
+
+
+def additional_support_reason(reason: str) -> str:
+    """The detailed reason beyond the outcome conditions already in the estimates notes."""
+    for text in outcome_conditions(reason):
+        reason = reason.replace(text, "")
+    return plain_support_reason(reason.strip())
 
 
 def plain_support_reason(reason: str) -> str:
@@ -399,6 +407,11 @@ def estimates_table(
                     )
                 )
         notes.append(note("no_inference", " ".join(sentences)))
+    qualifications: dict[str, list[str]] = {}
+    for name, estimate in items:
+        for text in outcome_conditions(estimate.support.reason):
+            qualifications.setdefault(text, []).append(name)
+    tail = qualifications.pop(UNDECLARED_BOUNDS, [])
     if experimental:
         sentences = []
         shown: dict[str, list[str]] = {}
@@ -416,7 +429,7 @@ def estimates_table(
                 )
                 sentences.append(f"{_names(names)}: {status_record(status).plain_reason}{counts}")
                 continue
-            # Each estimate's own floor and, when no study measured it, the reason (X54 (l)).
+            # Each estimate's own floor and, when no study sets it, the reason (X54 (l)).
             floors: dict[tuple[int | None, str | None], list[str]] = {}
             for name in names:
                 key = (estimates[name].estimand_floor, estimates[name].floor_reason)
@@ -433,6 +446,10 @@ def estimates_table(
             # A long list that names every row says less than "every row".
             listed = vocabulary.EVERY_ROW if len(names) == len(items) > 3 else _names(names)
             sentences.append(vocabulary.EXPERIMENTAL_REASONS[kind].format(names=listed))
+        if any("submodel_alpha" in estimates[name].support.reason for name in experimental):
+            sentences.append(vocabulary.SUBMODEL_ALPHA_NOTE)
+        if tail:
+            sentences.append(f"{_names(tail)}: {UNDECLARED_BOUNDS}")
         with_interval = any(inferential[name] for name in experimental)
         sentences.append(
             vocabulary.NOTE_TEXTS["experimental"].format(
@@ -440,6 +457,9 @@ def estimates_table(
             )
         )
         notes.append(note("experimental", " ".join(sentences)))
+    if qualifications:
+        text = " ".join(f"{_names(names)}: {body}" for body, names in qualifications.items())
+        notes.append(note("outcome_assumption", text))
     ratio = [
         name for name, estimate in items if estimate.scale == "ratio" and estimate.transform is None
     ]

@@ -37,7 +37,9 @@ import numpy as np
 from .._continuous_survival_family import is_continuous_survival
 from .._inference_status import supplies_inference
 from .._reruns_pending import pending_limits
+from .._summary import distinct_texts
 from .._support import _in_sample_learners, donsker
+from .._survival_time import time_token
 from .._trial_family import refuse_augmented_trial
 from ..data.known_mechanism import divided_treatment_at, divides_by_declaration
 
@@ -655,11 +657,11 @@ def continuous_survival_configuration(result: Any, estimand: str) -> FitConfigur
     data = result.data
     estimate = result[estimand]
     n = int(result.n)
-    k = next(
-        index for index, time in enumerate(result.horizons) if estimand.endswith(f"t={time:g}]")
-    )
-    time = float(result.horizons[k])
     stem = parameter_stem(estimand)
+    times = (
+        result.restricted_horizons if stem in ("rmtl_regimen", "rmst_regimen") else result.horizons
+    )
+    time = next(t for t in times if estimand.endswith(f" @ t={time_token(t)}]"))
     kind = "risk" if stem in ("risk_regimen", "cif_regimen") else stem
     T = np.asarray(data.time, dtype=float)
     D = np.asarray(data.event, dtype=int)
@@ -924,6 +926,24 @@ def _within(value: float | None, bounds: tuple[float, float]) -> bool:
     return value is not None and bounds[0] <= value <= bounds[1]
 
 
+def exceeds_studied(strength: float, limit: float) -> bool:
+    """Whether a sensitivity strength lies above the largest one a study measured.
+
+    Parameters
+    ----------
+    strength : float
+        The strength of the reading.
+    limit : float
+        The largest measured strength.
+
+    Returns
+    -------
+    bool
+        ``False`` also for a strength that differs from ``limit`` by rounding only.
+    """
+    return strength > limit * (1.0 + 1e-9)
+
+
 @dataclass(frozen=True)
 class CalibrationScope:
     """The configurations a rule's calibration cells covered.
@@ -1133,14 +1153,12 @@ class CalibrationScope:
             fit.observed_share, self.observed_share_range
         ):
             found.append(f"observed share {fit.observed_share!r}")
-        if self.strength_max is not None and (
-            fit.strength is None or fit.strength > self.strength_max * (1.0 + 1e-9)
-        ):
-            found.append(
-                "strength None (no single strength)"
-                if fit.strength is None
-                else f"strength {fit.strength:.4g} (above {self.strength_max:.4g})"
-            )
+        if self.strength_max is not None:
+            if fit.strength is None:
+                found.append("strength None (no single strength)")
+            elif exceeds_studied(fit.strength, self.strength_max):
+                texts = distinct_texts((fit.strength, self.strength_max), digits=4)
+                found.append(f"strength {texts[fit.strength]} (above {texts[self.strength_max]})")
         return found
 
     def mismatch(self, fit: FitConfiguration | None) -> str | None:
@@ -1674,7 +1692,7 @@ _BAND_CELLS: Final[
         0.001,
         None,
         "TMLE of a capped +0.5 dose shift against the natural course on the study's law P, "
-        "an OLS outcome and a classifier density ratio",
+        "an OLS outcome and a classifier density ratio from a quadratic logistic regression",
     ),
     "LJ1": (
         "LTMLE",
@@ -1686,7 +1704,8 @@ _BAND_CELLS: Final[
         0.002,
         688,
         "LTMLE of a +0.25 dose shift at each of three nodes on the study's pricing-shaped law "
-        "L, logistic GLM nuisances and a classifier density ratio",
+        "L, logistic GLM nuisances and a classifier density ratio from a quadratic logistic "
+        "regression",
     ),
 }
 
@@ -1722,8 +1741,9 @@ def _band_rows() -> tuple[VerdictEvidence, ...]:
                 ),
                 sentence=(
                     f"Calibrated against gross miscalibration at n = 2,000 with a band-rank "
-                    f"placebo: {fit}, five-fold cross-fitting. A rule with true size 0.15 "
-                    "fails this check with probability above 0.97."
+                    f"placebo: {fit}, five-fold cross-fitting. Another classifier is covered "
+                    "under the product-rate condition, which no cell measured. A rule with true "
+                    "size 0.15 fails this check with probability above 0.97."
                 ),
                 study=(
                     _BAND_STUDY,
@@ -3356,7 +3376,7 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
     ):
         found.append("a share of observed events, censorings or visits outside the measured range")
     if scope.strength_max is not None and (
-        fit.strength is None or fit.strength > scope.strength_max * (1.0 + 1e-9)
+        fit.strength is None or exceeds_studied(fit.strength, scope.strength_max)
     ):
         found.append(
             "no single sensitivity strength"

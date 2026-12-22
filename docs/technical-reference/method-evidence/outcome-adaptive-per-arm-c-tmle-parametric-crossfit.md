@@ -1,5 +1,12 @@
 # Cross-fitted outcome-adaptive per-arm C-TMLE with a parametric outcome
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.979 to 1.003, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the interval of
 `CTMLE(strategy="oat", oat_design="per_arm", cross_fit=True, n_folds=5)` with `ParametricOutcome`
 and `ParametricMechanism`. The fit is an exact V-fold stacked Z-estimator. Each fold fits one

@@ -811,9 +811,9 @@ def check_refits(namespace: dict[str, Any]) -> None:
     # "From month 2 on, the donor is one of the 5 subscribers whose previous-month value is nearest"
     # and "The placebo prices therefore still depend on engagement through the band".
     note = summary.note("test_placebo").text
-    assert "The placebo dose keeps each unit's declared band" in note
+    assert "takes a donor's position in the band and is placed there in the band read on" in note
     assert "one of the 5 donors whose previous value is nearest" in note
-    assert "so the placebo dose depends on the covariates through the band" in note
+    assert "so the dose can still depend on the covariates through the band" in note
     placebo = report["placebo"]
     values = np.asarray(placebo.values)
     assert len(values) == 10

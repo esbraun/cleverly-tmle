@@ -688,3 +688,60 @@ def test_the_preview_counts_every_bootstrap_replicate(monkeypatch: pytest.Monkey
     )
     dropped = _planned_and_realized(estimator, frame)
     assert dropped.plan.total_candidate_fits < sum(dropped.class_wide.values())
+
+
+def test_close_horizons_keep_separate_bootstrap_draws_and_bands() -> None:
+    frame = _frame()
+    frame.loc[frame.index[frame.event == 1][0], "time"] = 1.000001
+    fit = _fit(
+        frame,
+        ContinuousSurvivalTMLE(
+            [1, 1.000001], cross_fit=False, random_state=3, simultaneous=True, n_multiplier=200
+        ),
+    )
+    names = [
+        f"{head}_regimen[{arm}, {cause} @ t={t}]"
+        for head, arm in (("cif", "0"), ("cif", "1"), ("ate", "1 vs 0"))
+        for cause in ("1", "2")
+        for t in ("1", "1.000001")
+    ]
+    assert set(fit.simultaneous.bands) == set(names)
+    # Every draw has the same absolute studentized deviation for a given key.
+    # The last difference drives the supremum. Ratios must stay outside the band.
+    all_names = names + [key for key in fit if key.startswith("rr_")]
+    assert len(all_names) == 16
+    shifts = {key: 0.001 * i for i, key in enumerate(all_names, start=1)}
+    signs = np.tile([-1, 1], 12)
+    outcomes = [
+        ({key: (fit[key].psi + sign * delta, 0.01) for key, delta in shifts.items()}, None)
+        for sign in signs
+    ]
+    out = result_module.attach_bootstrap(
+        fit, outcomes, interval="percentile", simultaneous=True, alpha=0.05, cross_fitted=False
+    )
+    for key, delta in shifts.items():
+        point = fit[key].psi
+        np.testing.assert_allclose(out.bootstrap.draws[key], point + signs * delta)
+        assert out[key].bootstrap.ci == pytest.approx((point - delta, point + delta))
+    assert set(out.bootstrap_band.bands) == set(names)
+    assert out.bootstrap_band.critical_value == pytest.approx(1.2)
+    for key in names:
+        point = fit[key].psi
+        half = 1.2 * fit[key].std_error
+        assert out.bootstrap_band.bands[key] == pytest.approx((point - half, point + half))
+
+
+def test_complete_200_draws_do_not_license_continuous_survival(in_sample: Any) -> None:
+    plain = result_module.replace(in_sample, bootstrap=None, bootstrap_status=None)
+    outcomes = [
+        ({name: (item.psi + i / 10000, item.std_error) for name, item in plain.items()}, None)
+        for i in range(200)
+    ]
+    result = result_module.attach_bootstrap(
+        plain, outcomes, interval="percentile", simultaneous=True, alpha=0.05, cross_fitted=False
+    )
+    for estimate in result.values():
+        assert estimate.bootstrap.n_replicates == 200
+        assert estimate.bootstrap.support.label == "experimental"
+        assert estimate.bootstrap.support.reason == result_module.IN_SAMPLE_BOOTSTRAP_REASON
+    assert result.bootstrap_band.support.label == "experimental"

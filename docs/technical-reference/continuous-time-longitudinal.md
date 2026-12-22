@@ -10,6 +10,20 @@ that study measures (see [Labels](#labels)). With a treatment fixed at baseline,
 [continuous-time survival](continuous-time-survival.md); on a time grid, use the
 [longitudinal TMLE](longitudinal-tmle.md#survival-and-competing-risks).
 
+Regime labels must be distinct after conversion to strings. For example, using both `1` and
+`"1"` raises `MethodConfigurationError` even with a different reference. Choose regime and
+cause labels that give unique parameter names. For `horizons=(1209600, 1209601)`,
+`result.curve(times=[1209601])` selects just the later time. Each row's `parameter` gives the key
+for `result[parameter]`. The [same naming rules](continuous-time-survival.md#selecting-an-estimate-by-time)
+apply to both continuous-time fits.
+
+For each other regime the result stores its risk difference from the reference and, when both
+risks are positive, its risk ratio over the reference. Other ratios, including those between
+two non-reference regimes, are computed on request. Their default labels start with `derived:`
+when another comparison could have the same name. A custom `ratio(..., name=...)` labels the
+returned estimate only and raises `ValueError` if it names a different stored estimate.
+Reversing a stored risk ratio preserves that pair's support, even with a custom label.
+
 ## Data
 
 The fit reads one row per interval between visits (`ContinuousLongitudinalData.from_frame`). A
@@ -231,7 +245,9 @@ Each estimate reads the influence-curve variance $P_n \hat D^2 / n$ (Rytgaard et
 display (27)) and a Wald interval, on the logit scale for a risk. The switched variance of the
 baseline engine does not carry over: its predictable variation of the covariate term needs the
 law of $L(s)$, which this method does not model. A ratio reads the delta method on the log
-scale. `simultaneous=True` adds a sup-t band over every risk and risk difference.
+scale. `simultaneous=True` adds a sup-t band over every risk and risk difference. `curve()`, `to_frame()`
+and `to_dict()` carry its limits and its label
+([the band's columns](inference.md#simultaneous-bands)).
 
 ## Labels
 
@@ -281,6 +297,7 @@ The diagnostics read `record` and refit nothing:
 `cleverly.survival.longitudinal_diagnostics`, and `tests/unit/test_continuous_longitudinal.py`
 checks each against the record.
 
+You choose and validate the learners. A support label does not certify them.
 `result.diagnostics.learners()` runs the calibration slope and a per-visit history test of the
 treatment mechanism on the units deciding at each visit, with no refit; it reads
 `record.treatment_rows`, the decision-visit rows of the treatment model at the largest cap with

@@ -1412,7 +1412,7 @@ def _rebuilt(
         getattr(estimate, name) is not None for name in ("policy", "node", "jackknife", "switched")
     ):
         raise CapabilityError.from_refusal(OPTION_REFUSAL)
-    return make_estimate(
+    rebuilt = make_estimate(
         estimate.name,
         estimate.psi,
         np.asarray(curve, dtype=float),
@@ -1431,6 +1431,7 @@ def _rebuilt(
         outcome_family=estimate.outcome_family,
         range_interval=estimate.range_interval,
     )
+    return replace(rebuilt, propensity_calibration=estimate.propensity_calibration)
 
 
 def _mapped(
@@ -1713,7 +1714,8 @@ def fit_two_phase(estimator: TMLE, data: CausalData) -> TMLEResult:
 
     1. the sampling probability, declared or fitted on the cohort, bounded below by
        ``sampling_bounds`` on the rows not certain;
-    2. the first pass, the point TMLE at weights :math:`C / \\pi_n`;
+    2. the first pass, the point TMLE at weights :math:`C / \\pi_n`, whose curves read the
+       fitted propensity (``calibrate_propensity`` applies to the second pass only);
     3. a basis of its full-data curves (pivoted QR on phase-two rows, with the arm curves of
        every estimate with components), each regressed on :math:`V` by
        ``phase_one_learner``;
@@ -1747,6 +1749,10 @@ def fit_two_phase(estimator: TMLE, data: CausalData) -> TMLEResult:
     free = ~record.certain
     folds, seed = cohort_folds(estimator, data)
     engine = _design_engine(estimator, folds, seed)
+    # The first pass's curves build the sampling tilt, and so the weights of the second pass and
+    # its point estimate. They read the fitted propensity: the calibrated one is for a variance.
+    first_engine = copy.copy(engine)
+    first_engine._calibrates_variance = False
     lower = sampling_lower_bound(estimator, n)
     sampling_diagnostics: Any = None
     # Under ``keep_learners=True`` every learner of the fit files into one draw on the
@@ -1768,9 +1774,9 @@ def fit_two_phase(estimator: TMLE, data: CausalData) -> TMLEResult:
         initial = np.where(free, np.clip(initial, lower, UPPER_BOUND), 1.0)
         user = record.user_weights
 
-        with _as_engine(engine, "first-pass"):
+        with _as_engine(first_engine, "first-pass"):
             first = _first_pass(
-                engine, data.with_weights(indicator * user / initial, estimated=False)
+                first_engine, data.with_weights(indicator * user / initial, estimated=False)
             )
         entries = _entries(first.estimates)
         full = np.column_stack(

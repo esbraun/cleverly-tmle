@@ -46,7 +46,7 @@ _ARMS3_STEMS: Final[dict[str, str]] = {
     "or": "arms3_or",
 }
 OUTSIDE: Final[str] = "outside the measured magnitudes"
-NO_STUDY: Final[str] = "no study"
+NO_STUDY: Final[str] = "no floor study"
 
 Kind = tuple[str | None, str | None, float | None]
 

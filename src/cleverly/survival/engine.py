@@ -31,6 +31,7 @@ import numpy as np
 from .._cost_check import cost_checked
 from .._refusal import NO_ALTERNATIVE, RefusalReason
 from .._support import Support, donsker
+from .._survival_time import time_token as _time_text
 from .._typing import FloatArray, IntArray
 from .._warnings import records_fit
 from .._warnings import suppressed as _suppressed
@@ -145,10 +146,6 @@ SURVIVAL_UNDERFLOW: Final = _targeting.SURVIVAL_UNDERFLOW
 OFF_GRID_TIMES: Final = 100
 
 
-def _time_text(t: float) -> str:
-    return f"{t:g}"
-
-
 def _names(labels: Sequence[str]) -> str:
     quoted = [repr(label) for label in labels]
     return quoted[0] if len(quoted) == 1 else ", ".join(quoted[:-1]) + " and " + quoted[-1]
@@ -220,10 +217,9 @@ def jump_bound_text(
         for a, count in enumerate(per_arm)
         if count
     ]
-    pair = "pair" if total == 1 else "pairs"
     text = (
         f"The initial hazard fit put a combined jump of one or more at {total} (unit, arm) "
-        f"{pair}: {', '.join(parts)}. Under a Cox model a unit's jump is its risk score times "
+        f"pair(s): {', '.join(parts)}. Under a Cox model a unit's jump is its risk score times "
         "the events at that time over the summed scores of everyone at risk, so with distinct "
         "event times it reaches one only where the model extrapolates: usually at the unit's "
         "counterfactual arm, for covariates outside the range that arm's units cover. That is "
@@ -1083,7 +1079,7 @@ class ContinuousSurvivalTMLE:
     ) -> Any:
         """The validated container :meth:`fit` builds from a frame."""
         from ..utils.frames import as_frame, backend_of
-        from .data import ContinuousSurvivalData
+        from .data import ContinuousSurvivalData, baseline_matrix
 
         if isinstance(baseline, str):
             raise ValueError("baseline names at least one covariate column, as a list")
@@ -1096,15 +1092,13 @@ class ContinuousSurvivalTMLE:
         missing = [f"{role} {name!r}" for role, name in names if name not in frame.columns]
         if missing:
             raise DataError(f"the data have no column for {', '.join(missing)}")
+        L = baseline_matrix(frame, baseline)
         T = frame[time].to_numpy().astype(float)
         D_raw = frame[event].to_numpy().astype(float)
         if not np.all(np.isfinite(T)) or np.any(T <= 0):
             raise DataError("every follow-up time is a positive finite number")
         if not np.all(np.isfinite(D_raw)) or np.any(D_raw < 0) or np.any(D_raw % 1):
             raise DataError("every event code is a non-negative integer, 0 for censored")
-        L = np.column_stack([frame[name].to_numpy().astype(float) for name in baseline])
-        if not np.all(np.isfinite(L)):
-            raise DataError("baseline covariates are finite numbers")
         container = ContinuousSurvivalData(
             T,
             D_raw.astype(int),

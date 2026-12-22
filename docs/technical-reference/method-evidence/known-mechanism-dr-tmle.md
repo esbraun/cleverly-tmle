@@ -1,5 +1,11 @@
 # DR-TMLE on a declared known treatment mechanism
 
+**Recorded before** X151's F5, the smaller sparse-arm leverage correction. A paired probe of one
+draw of both versions moves the standard errors by factors of 0.999 to 1.000, and no passing
+verdict turns red when the committed rows are rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates complete-data `DRTMLE` on data that declares its treatment mechanism. The
 fit is Benkeser et al. (2017), Theorem 1, at the degenerate estimator $g_n = g_0$. The branch
 $g = g_0$ of the theorem's hypothesis holds by declaration. The section

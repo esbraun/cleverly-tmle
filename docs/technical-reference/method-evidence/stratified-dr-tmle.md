@@ -1,5 +1,10 @@
 # DR-TMLE with baseline strata
 
+**Rerun pending.** Its red standard error comparison in stratum 2 rests on a larger sparse-arm
+leverage correction than the package now applies.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates `DRTMLE(guard=("Q", "g"))` with baseline strata, `strata=["V"]`. The fit
 solves every equation of the doubly robust alternation with one block per stratum. It fits every
 reduced regression inside each stratum. Each stratum's estimate is then the DR-TMLE of the law

@@ -1,5 +1,12 @@
 # Known-score ATT and ATC on point TMLE
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.993 to 1.000, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates point `TMLE` fitted with `conditional_form="known_score"` on data that
 declares its treatment mechanism. With $g_0$ known, the ATT is the plug-in
 $P_n\{g_0(1 \mid W)\tau^*(W)\}/P_n g_0(1 \mid W)$, the ATC weights by $g_0(0 \mid W)$, and the
@@ -183,7 +190,9 @@ from the committed results and checked at the precision printed.
 - **The population ATT.** The known-score form estimates the ATT of the population the declared
   mechanism describes. For the effect among the treated units in this sample, the arm-mean form is
   the natural estimator.
-- **Families P3 only.** The `T55` rows cover the ATT and ATC. The option leaves every other
+- **Families P3 only.** The `T55` rows measure the ATT and ATC. Intervals on `T55.in_sample`
+  read experimental because the continuous fit lacks [declared bounds](../inference.md#rare-outcomes-in-point-tmle).
+  The option leaves every other
   estimand unchanged.
 - **No comparator.** No maintained implementation reports this estimator with its own curve.
 - **No weights, clusters, strata or missing outcomes.** Each is a separate composition and reads

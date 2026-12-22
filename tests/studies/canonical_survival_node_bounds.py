@@ -84,6 +84,7 @@ import pandas as pd
 from sklearn.base import BaseEstimator, ClassifierMixin
 from sklearn.linear_model import LogisticRegression
 
+from cleverly._inference_status import SPARSE_ARM_STATUS
 from cleverly.exceptions import DataError
 from cleverly.longitudinal import LTMLE
 from tests.parallel import STUDY_JOBS
@@ -260,7 +261,9 @@ def refuse_constant_nodes(model: str, result: Any) -> None:
                 f"{name} reads a constant node and adds the boundary-node supplement, not the "
                 "influence curve alone (constant_node_plugin before X54 part (i))"
             )
-        if status != "influence_curve":
+        # The sparse-arm label (X151-F5) keeps the influence curve and its interval, so it is
+        # admitted. The registered draws' counts are far above its floor.
+        if status not in ("influence_curve", SPARSE_ARM_STATUS):
             raise DataError(
                 f"{name} reports the inference status {status!r}, not the influence curve"
             )
