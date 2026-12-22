@@ -98,6 +98,7 @@ from ..inference.multiplier import (
     DEFAULT_KIND,
     DEFAULT_N_REPLICATES,
     SimultaneousBands,
+    band_columns,
     band_member,
     check_band_draws,
     check_band_reference,
@@ -4361,6 +4362,9 @@ class StructuralNestedMeanResult:
             The columns of a point-treatment report, plus ``kind`` (``blip``, ``reference``,
             ``level`` or ``contrast``) and ``model``, the structural condition under which the
             interval is valid.
+            A fit with a simultaneous band adds ``simultaneous_lower``, ``simultaneous_upper``
+            and the label of the band as a whole (``simultaneous_support`` and its ``_reason``,
+            ``_evidence`` and ``_limits``), null on a row the band leaves out.
         """
         rows = [estimate.to_dict() for estimate in self.estimates.values()]
         keys = list(dict.fromkeys(key for row in rows for key in row))
@@ -4372,6 +4376,7 @@ class StructuralNestedMeanResult:
         }
         payload["kind"] = [self.kinds[name] for name in self.estimates]
         payload["model"] = [self.label for _ in self.estimates]
+        payload.update(band_columns(self.simultaneous, list(self.estimates), "simultaneous"))
         return self.data.frame_like(payload)
 
     def summary(self, *, detail: Detail = "short") -> Summary:

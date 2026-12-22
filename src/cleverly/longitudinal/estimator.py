@@ -238,6 +238,7 @@ from ..inference.multiplier import (
     DEFAULT_KIND,
     DEFAULT_N_REPLICATES,
     SimultaneousBands,
+    band_columns,
     band_member,
     check_band_draws,
     check_band_reference,
@@ -3739,6 +3740,13 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                 ``"level"`` or ``"difference"``, as :meth:`to_frame` reports it.
             ``view``
                 ``"risk"``, ``"survival"`` or ``"mean"``, the view the caller requested.
+            ``band_lower``, ``band_upper``
+                The simultaneous band under the requested view, on a fit that holds one. Null
+                on a row the band leaves out.
+            ``band_support``
+                The label of the band as a whole, which can differ from the row's ``support``.
+                ``band_support_reason``, ``band_support_evidence`` and ``band_support_limits``
+                give its reason, evidence and limits.
         """
         repeated = self.data.is_repeated
         if scale is None:
@@ -3879,6 +3887,17 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     rows[column].append(number if withheld else np.nan)
             rows["scale"].append(estimate.scale)
             rows["view"].append(scale)
+        if self.simultaneous is not None:
+            shown = dict(self.simultaneous.bands)
+            if scale == "survival":
+                # The same two maps the intervals take: a level's complement, a contrast's sign.
+                shown = {
+                    name: (1.0 - high, 1.0 - low)
+                    if self.estimates[name].scale == "level"
+                    else (-high, -low)
+                    for name, (low, high) in shown.items()
+                }
+            rows.update(band_columns(self.simultaneous, rows["parameter"], "band", shown))
         return self.data.frame_like(rows)
 
     def _time_of(self, horizon: int) -> int | float:
@@ -4051,6 +4070,10 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         dataframe
             One row per reported parameter, in the backend the data arrived in.  A fit with
             a time grid adds a ``time`` column, the grid time of each parameter's horizon.
+            A fit with a simultaneous band adds ``simultaneous_lower``, ``simultaneous_upper``
+            and the label of the band as a whole (``simultaneous_support`` and its ``_reason``,
+            ``_evidence`` and ``_limits``), null on a row the band leaves out.
+            ``result.bootstrap_band`` holds the bootstrap band, which these columns do not show.
         """
         rows = [estimate.to_dict() for estimate in self.estimates.values()]
         # A parameter status, such as a constant-node risk, gives its row the plug-in column
@@ -4075,6 +4098,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                 else None
                 for name in self.estimates
             ]
+        payload.update(band_columns(self.simultaneous, list(self.estimates), "simultaneous"))
         return self.data.frame_like(payload)
 
     def summary(self, *, detail: Detail = "short") -> Summary:

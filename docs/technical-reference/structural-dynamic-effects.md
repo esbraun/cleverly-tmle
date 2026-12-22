@@ -391,7 +391,8 @@ splits were supplied as frozen folds; the rows cover splits the fit draws."
 
 The reason of the label names the nearest row and the axes that differ. The summary prints a
 `support` column, one `experimental:` note for each distinct reason, and the marker
-`[experimental]` after the band. The frame carries `support` and `support_reason`. The label
+`[experimental]` after the band. The frame carries `support` and `support_reason`, and the band's own label in
+`simultaneous_support` and its reason. The label
 survives `save()` and `load()`, and so does the key in `config.support_key`.
 
 The label is separate from the status. A status that shows its interval adds its own reason to the

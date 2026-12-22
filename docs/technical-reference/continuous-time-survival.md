@@ -582,8 +582,8 @@ The result reads only targeted estimates and smooth functions of them:
 | `rmst(arm, tau, versus=)` | $\mathrm{RMST}_a(\tau)$, or the difference of the two arms' |
 | `ratio(numerator, denominator, kind=, view=)` | the risk ratio or odds ratio of the two arms' risks at one cause and time, on the log scale; `view="survival"` takes the ratio of $1 - F$ on a fit with one event type |
 | `contrast(function, names)` | a smooth function of reported estimates by the delta method |
-| `curve(scale=, times=)` | the risks and risk differences at the target times, with the band columns when the fit has one; `scale="survival"` reports $1 - F$ on a fit with one event type |
-| `to_dict()` | every estimate's record, the selected models, the walk's record and the settings, ready for JSON |
+| `curve(scale=, times=)` | the risks and risk differences at the target times, with [the band's limits and label](inference.md#simultaneous-bands) when the fit has one; `scale="survival"` reports $1 - F$ on a fit with one event type |
+| `to_dict()` | every estimate's record, the selected models, the walk's record, the settings, and each band with its limits and label, ready for JSON |
 
 The result stores risk ratios with the reference arm in the denominator, restricted means and
 their differences from the reference. Other ratios and reversed restricted differences are

@@ -544,7 +544,18 @@ def test_the_tidy_frame_uses_the_same_column_names_as_a_point_treatment_fit(
     """
     result, _ = fitted
     frame = result.to_frame()
-    assert set(frame.columns) == set(result["ey_regimen[always]"].to_dict())
+    band = {
+        f"simultaneous_{part}"
+        for part in (
+            "lower",
+            "upper",
+            "support",
+            "support_reason",
+            "support_evidence",
+            "support_limits",
+        )
+    }
+    assert set(frame.columns) == set(result["ey_regimen[always]"].to_dict()) | band
     assert {"estimand", "psi", "std_err", "ci_lower", "ci_upper", "p_value"} <= set(frame.columns)
     row = dict(zip(frame.columns, frame.to_numpy()[0], strict=True))
     assert row["psi"] == pytest.approx(result.psi("ey_regimen[always]"))
