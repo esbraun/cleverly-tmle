@@ -397,7 +397,7 @@ def test_sparse_arm_restamp_keeps_both_reasons() -> None:
 
 
 def test_labelled_arms_keep_their_target_through_derived_bootstrap() -> None:
-    from cleverly._support import classify
+    from cleverly._support import BINARY_ASSUMPTION, classify
     from cleverly.inference.bootstrap import BootstrapResult
     from cleverly.inference.results import attach_bootstrap
 
@@ -430,10 +430,18 @@ def test_labelled_arms_keep_their_target_through_derived_bootstrap() -> None:
     risk = fitted.ratio(top, bottom)
     assert risk.support.label == "supported"
     assert risk.bootstrap.support.label == "experimental"
-    for estimate in fitted.estimates.values():
-        reason = estimate.bootstrap.support.reason
-        assert reason in odds.bootstrap.support.reason
-        assert reason in risk.bootstrap.support.reason
+    assert OR_REASON not in risk.bootstrap.support.reason
+    # The combined reason keeps one binary qualification after all target restrictions.
+    prohibition = f"Row {row.id} licenses no bootstrap interval for this estimate."
+    for name, estimate in fitted.estimates.items():
+        parent = estimate.bootstrap.support
+        assert parent.label == "experimental"
+        assert parent.reason == f"{prohibition} {BINARY_ASSUMPTION}"
+        counts = f"{name} has 200 usable refits out of 200 requested at 95% confidence."
+        for derived in (odds, risk):
+            reason = derived.bootstrap.support.reason
+            assert f"{counts} {prohibition}" in reason
+            assert reason.count(BINARY_ASSUMPTION) == 1
 
 
 def test_the_registered_rows_are_the_declared_rows() -> None:
