@@ -1466,7 +1466,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "T10.fold_evaluated",
         ("wald_t",),
         LIMIT,
-        "X151-F5: the fold-evaluated t interval with a cluster covariate is conservative after the sparse-arm leverage correction: coverage 0.9593 to 0.9741, SE ratio 1.0486 to 1.1106",
+        "X151-F5: the fold-evaluated t interval with a cluster covariate is conservative after the sparse-arm leverage correction: coverage 0.9541 to 0.9698, SE ratio 1.0184 to 1.0786",
         "",
     ),
     (

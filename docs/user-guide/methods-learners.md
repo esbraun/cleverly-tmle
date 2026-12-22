@@ -881,7 +881,6 @@ treatment models it chooses from. In
 of each working pipeline it was checked on, and failed a pipeline with a wrong outcome model in 27
 to 30 of 30 samples
 ([refutation operations](../technical-reference/validation-methods.md#refutation-operations), "The reassignment plasmode").
-**Rerun pending** for the reassignment readings.
 
 ## One network for every time point
 

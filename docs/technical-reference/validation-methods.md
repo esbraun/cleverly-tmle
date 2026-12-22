@@ -4324,7 +4324,6 @@ Forcing P-mis's propensity to main terms removed its detection, and the plain re
 `U_n` and the jitter, failed 22 and 17 of 120 quadratic-propensity samples. The
 [registered study's page](method-evidence/learner-assessment-reassignment.md) publishes the
 property rows mapped from the run and its primary phase, whose two rows held their margins.
-**Rerun pending** for the reassignment readings.
 
 #### The dose checks
 

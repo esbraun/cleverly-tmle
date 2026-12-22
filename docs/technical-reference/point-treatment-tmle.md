@@ -2337,7 +2337,6 @@ the fold-evaluated point carries a ratio bias of order $V/J$, and the stacked po
 at 200 clusters in 5 folds the [unequal-size study](method-evidence/clustered-unequal-cv-tmle.md)
 measured 0.13 and 0.02 empirical SDs for the arm-indexed fit it read before `cv_evaluation=True`
 refused such clusters ([clusters of unequal mass](cv-tmle.md#clusters-of-unequal-mass)).
-**Rerun pending** for unequal clusters.
 
 The registered [stacked study](method-evidence/learned-rule-stacked.md) calibrates the stacked
 learned-rule interval at nominal n = 2,000 with ten folds and the RM30 logistic learners, in
