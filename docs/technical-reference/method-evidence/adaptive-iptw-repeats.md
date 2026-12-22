@@ -170,7 +170,7 @@ Five rows of `cleverly._support_rows` cite this study. Each needs `cross_fit=Tru
 `repeats` above 1, the splitting `("stacked", "repeated")`, and a fixed-basis reduced regression.
 Each names the open $\epsilon$-path condition of S5 in
 [AdaptiveIPTW](../adaptive-iptw.md#contract), and states that the median was measured at five
-draws. The key holds neither the fold count nor the repeat count.
+draws. A row covers ten folds and an odd number of splits, five or more.
 
 | row | configuration | kinds | cells |
 | --- | --- | --- | --- |

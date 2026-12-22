@@ -958,9 +958,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "The study measures unweighted rows with pooled targeting and no id, at ten "
                 "folds and repeats=5. A fit with weights, fold targeting or clusters at "
                 "repeats above 1 matches no row and is experimental, and clusters refuse.",
-                "The key holds neither the fold count nor the repeat count, so a fit at "
-                "another repeat count reads supported on the linearity argument, which covers "
-                "any fixed repeat count, and no cell measures it.",
+                "A fit that averages more than five splits rests on the linearity argument, "
+                "which covers any fixed number of splits, and no cell measures it.",
                 "The band cannot separate the declared variance from the mean of the split "
                 "variances, which was 1.2% to 1.6% higher in the pilot. The formula and the "
                 "per-split truth rest on the unit witnesses.",
@@ -1027,8 +1026,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "data, no id and repeats=1. The regime means and their contrasts, which the "
         "construction also reports, are not measured and match no row.",
         "Measured at n = 1,000 with 5 folds and three strata whose smallest share is 0.2, so "
-        "about 200 rows and about 17 treated rows per stratum-fold. The key holds neither the "
-        "fold count nor the stratum shares. With 10 folds at n = 500 the fit refuses about 14% "
+        "about 200 rows and about 17 treated rows per stratum-fold. The key does not hold "
+        "the stratum shares. With 10 folds at n = 500 the fit refuses about 14% "
         "of samples for an empty stratum-fold arm, and that refusal is an error, never a silent "
         "estimate. More folds or smaller strata leave fewer rows per fold plug-in and were not "
         "measured.",
@@ -1192,7 +1191,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "the RM30 logistic learners, in three settings: equal folds on rows, a known weight, "
         "and 200 clusters. Strata, fold targeting, a rule-learner loss, repeats above 1 and "
         "weights with clusters under the stacked report match no row. The key holds neither "
-        "the fold count, the sample size nor the learner, so another n, V or learner reads "
+        "the sample size nor the learner, so another n or learner reads "
         "supported and was not measured.",
         "The target is data-adaptive: sum_v (W_v/W) Psi_{d_v}(P0), each fold weighted by its "
         "share of the rows (of the weight mass under weights=). At unequal folds it is not the "
@@ -1351,8 +1350,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "Static(1) and Static(0) at n = 2,000 with 10 equal folds, repeats=1, pooled "
         "targeting, the RM30 interaction logistic outcome model and a correct logistic "
         "treatment model fitted by maximum likelihood, on two RM30 laws. Binary outcome and "
-        "treatment, iid rows, no weights. The key holds neither n, the fold count nor the "
-        "learner, so another n, V or learner reads supported and was not measured.",
+        "treatment, iid rows, no weights. The key holds neither n nor the "
+        "learner, so another n or learner reads supported and was not measured.",
         "The key also covers compositions no cell measured: reference= naming the learned "
         "rule (sign-flipped contrasts), known dynamic Rule regimes and more than two known "
         "regimes. Each rests on the unit witnesses W-c1 and W-c2 and the linearity argument, as "
@@ -1436,8 +1435,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "likelihood, on two RM30 laws, in two fits per draw: beside Static(0), coin (treat "
         "with probability 0.5), offer (treat with probability 0.5 where W1 > 0) and "
         "NaturalCourse(), and beside NaturalCourse() alone. Binary outcome and treatment, iid "
-        "rows, no weights. The key holds neither n, the fold count, the learner nor the "
-        "density, so another n, V, learner or known density reads supported and was not "
+        "rows, no weights. The key holds neither n, the learner nor the "
+        "density, so another n, learner or known density reads supported and was not "
         "measured.",
         "The primary tests (1,600 draws, all eleven parameters) read coverage 0.939 to 0.955, "
         "SE ratios 0.974 to 1.035 and standardized biases -0.018 to +0.029. The necessity pair "
@@ -3596,10 +3595,9 @@ _AI_NO_REPEAT_COMPARATOR: Final[str] = (
 )
 _AI_REPEATS: Final[str] = (
     "The report is the median of the draws with the within-plus-between variance, measured at "
-    "repeats=5. The key holds neither the fold count nor the repeat count, so a fit at another "
-    "repeat count matches the row on the argument for any fixed count, and no cell measures "
-    "it. A repeated fit with weights, clusters, strata or missing data matches no row and is "
-    "experimental."
+    "repeats=5. A fit with a larger odd number of splits rests on the argument for any fixed "
+    "number, and no cell measures it. A repeated fit with weights, clusters, strata or missing "
+    "data matches no row and is experimental."
 )
 _AI_LEARNERS: Final[str] = (
     "The row covers a fixed-basis reduced regression, whose score the interval stacks, and "
@@ -7557,8 +7555,8 @@ def _learned_regimen_rows() -> tuple[SupportRow, ...]:
                 "The interval targets the stacked value of the fit's own learned rule pairs, "
                 "sum_v (n_v / n) Psi_{d_nv}(P_0), not the value of the optimal pair.",
                 "The study measures one law at n = 2,000 with ten folds, two binary treatment "
-                "nodes, censoring at each node and an end-of-study binary outcome. Neither n nor "
-                "the fold count is in the key, so another n, another fold count or another law "
+                "nodes, censoring at each node and an end-of-study binary outcome. The key does "
+                "not hold n, so another n or another law "
                 "reads supported and rests on the theory alone.",
                 "The treatment and censoring models are correct main-terms logistic models in "
                 "every cell, and coverage rests on them: the curve omits the treatment "
@@ -7602,8 +7600,8 @@ def _learned_regimen_rows() -> tuple[SupportRow, ...]:
                 "sequences, sum_v (n_v / n) Psi_{d_nv}(P_0), not the value of the optimal "
                 "sequence.",
                 "The study measures one law at n = 3,200 with ten folds, three binary treatment "
-                "nodes, censoring at each node and an end-of-study binary outcome. Neither n nor "
-                "the fold count is in the key, so another n, another fold count or another "
+                "nodes, censoring at each node and an end-of-study binary outcome. The key does "
+                "not hold n, so another n or another "
                 "three-node law reads supported and rests on the theory alone. Four or more "
                 "nodes match no row and read experimental.",
                 "In the parent study's cells the treatment and censoring models are correct "

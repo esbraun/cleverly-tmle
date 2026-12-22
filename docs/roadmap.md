@@ -1188,10 +1188,9 @@ without the $1/P_{n,v}(S=s)$ normalisation, and the marginal curve without its s
 rows `T40` cover such a fit with `repeats=1` and pointwise intervals, so it reads supported.
 
 The regime means and their contrasts, `repeats` above 1 and the simultaneous band of a stratified
-fold-evaluated fit run and read experimental, because no cell measures them. The key holds
-neither the learner class, the fold count nor the stratum shares, so a fit with flexible
-learners, more folds or smaller strata reads supported, and the rows state the measured setting
-as limits.
+fold-evaluated fit run and read experimental, because no cell measures them. The key holds neither
+the learner class nor the stratum shares, so a fit with flexible learners or smaller strata reads
+supported, and the rows state the measured setting as limits.
 
 The learned-rule value of [X11](#x11-learned-policy-follow-ups) with strata has its own gated
 [study](technical-reference/method-evidence/learned-rule-strata.md), whose rows `T41` cover the

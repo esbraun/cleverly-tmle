@@ -6,7 +6,7 @@ outcome or a bounded one (plan 13.1, D6). The support rows ``C11.stacked`` and `
 cover the binary cells the study ``ctmle-oat-per-arm-parametric-crossfit`` measures: ``n_folds=5``
 and ``repeats`` in ``{1, 3}``. Another admitted fit reports its interval labelled
 ``"experimental"``. A fold or repeat count outside the study meets a preflight condition, because
-the support key holds neither count.
+the key's argument for more folds and more splits does not reach the stacked variance.
 """
 
 from __future__ import annotations
@@ -215,7 +215,7 @@ class TestTheSupportLabel:
             assert low < result[name].psi < high
 
     def test_another_fold_count_is_experimental_with_its_interval(self) -> None:
-        """The key holds no fold count, so the preflight condition labels the fit."""
+        """The row covers more folds, so the preflight condition labels the fit."""
         result = _fit(n_folds=10, estimands=("ey0", "ey1", "ate"))
         for name in ("ey0", "ey1", "ate"):
             support = result[name].support

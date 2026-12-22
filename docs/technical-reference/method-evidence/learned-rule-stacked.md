@@ -269,7 +269,7 @@ the committed results and checked at the precision printed.
 | limitation | what it means for use |
 | --- | --- |
 | There is no cross-implementation evidence | R `polle`'s Algorithm 4 is the construction's source, not a pinned comparator. The row rests on accuracy against the truth and on the theory properties |
-| One size, ten folds and one learner class | The study fits nominal n = 2,000 with 10 folds, `repeats=1`, pooled targeting, complete data and the RM30 logistic learners, with the plug-in rule. The support key holds neither the size, the fold count nor the learner, so another n, V or learner reads supported and was not measured |
+| One size, ten folds and one learner class | The study fits nominal n = 2,000 with 10 folds, `repeats=1`, pooled targeting, complete data and the RM30 logistic learners, with the plug-in rule. The support key holds neither the size nor the learner, so another n or learner reads supported and was not measured |
 | Compositions that were not measured | Strata, fold targeting, a rule-learner loss, `repeats` above 1 and weights with clusters under the stacked report match no row and read experimental |
 | A data-adaptive target that weights folds by their share | The target weights each fold by its share of the rows, or of the weight mass under `weights=`, so at unequal folds it is not the fold-evaluated target. The calibration verdicts cannot tell the two targets apart in these cells. The weighting rests on the unit witnesses and the harness's fold-weight check |
 | The stacked variance can sit below the fold-evaluated second moment | The cross term can be negative. Here it moved the SE by under 0.1%, which the study cannot resolve. The terms scale as $V/n$ and were not measured at a smaller n or a larger V |

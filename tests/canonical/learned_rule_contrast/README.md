@@ -62,7 +62,7 @@ experimental.
   fitted by maximum likelihood. A known `g` and a super-learner `g` are not measured.
 - The stacked report was measured at ten equal folds without weights, where its point is the
   fold-evaluated one. Unequal folds and weighted fits under the stacked report are not measured.
-- Both rows' keys also cover fold counts other than 10, `reference=` naming the learned rule,
+- Both rows' keys also cover `reference=` naming the learned rule,
   known dynamic `Rule` regimes and more than two known regimes. None is measured; each rests on
   the unit witnesses and the linearity argument.
 - The necessity pair reads the contrast against `Static(0)` only; quote why.

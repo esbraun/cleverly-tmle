@@ -135,8 +135,7 @@ PROPERTY_CELLS = {
 #: sanity); the ``interval_calibration`` verdicts, the positive and both controls; the
 #: ``conservative_coverage`` verdicts, the positive and its control; the ``targeting_necessity``
 #: verdicts of both labels (``squared_w1`` and ``two_node``); and the ``fold_locality`` verdicts.
-#: Neither ``n`` nor the fold count is in the key, so the limits must name ten folds and
-#: n = 2,000.
+#: The key holds the fold count and not ``n``, so the limits must name n = 2,000.
 #:
 #: The row would not cover a continuous outcome with ``q_bounds=``, declared node bounds,
 #: ``ratio_trim=``, an uncensored panel or a known mechanism (admitted experimental and keyed
