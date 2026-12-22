@@ -5234,19 +5234,24 @@ unchanged
 (`tests/unit/test_refuter_input_reuse.py`).
 
 **A control the adjustment set determines.** If the control is a function of the adjustment set, its
-true adjusted contrast is 0 whatever the confounding. When a control fit with no outcome bounds also
-reproduces the control exactly, the estimate and its standard error are both rounding error, and the
-test cannot detect bias. A fit that misses part of the function can give an estimate away from 0.
-With outcome bounds, as on every cross-fitted fit of a continuous control, the fluctuation leaves a
-small residual, so an exact fit prints a `z` near 0 that says nothing about bias.
+true adjusted contrast is 0 whatever the confounding. When the control fit also reproduces the
+control exactly, the test cannot detect bias. A fit that misses part of the function can give an
+estimate away from 0. What an exact fit prints depends on the fluctuation:
+
+- With a linear fluctuation, or for a continuous control with no outcome bounds, the estimate and
+  its standard error are both rounding error, and the test withholds `z`.
+- With a logistic fluctuation, for a binary control or a continuous one with outcome bounds, a small
+  residual remains. The estimate is close to 0, but its standard error is as small, so the test
+  prints a `z` of ordinary size, which can pass 1.96 and says nothing about bias.
 
 The default kind refuses only exact degeneracy before any refit: a control equal to an adjustment
 column, a constant control, or a linear residual share below `1e-8`. A control that the adjustment
 set explains almost entirely but whose small residual carries the unmeasured cause still detects the
 bias, so the default kind applies no larger floor. The control fit's Wald test then withholds `z`
 when its standard error is below `1e-8` times the control's standard deviation (or below `1e-8` on a
-unitless scale, such as a log ratio). This covers a nonlinear function that a flexible learner fits
-exactly with no outcome bounds, and a control at every node of a repeated outcome.
+unitless scale, such as a log ratio). This covers a control that the fit reproduces to rounding
+error, such as a nonlinear function that a flexible learner fits exactly, or a baseline column copied
+to every node of a repeated outcome. It does not cover the small residual of a logistic fluctuation.
 
 A standard error at rounding scale shows only that `z` is noise. A control that the treatment and
 the adjustment set determine together, such as `2W + 3A` fitted in sample, gives one too, with an
