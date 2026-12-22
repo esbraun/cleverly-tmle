@@ -144,14 +144,15 @@ SPARSE_ARM_WIDENED: Final = (
 )
 SPARSE_ARM_UNCORRECTED: Final = (
     "The inverse-propensity weights behind this estimate sit on few effective rows of one "
-    "treatment arm, or mostly on one row or cluster, so cleverly marks its interval experimental. "
-    "Its standard error carries no correction for the leverage of those rows."
+    "treatment arm, or mostly on one row or cluster, so cleverly marks its interval experimental: "
+    "no validation study supports it there. Its standard error carries no correction for the "
+    "leverage of those rows."
 )
 SPARSE_ARM_OWN_VARIANCE: Final = (
     "The inverse-propensity weights behind this estimate sit on few effective rows of one "
-    "treatment arm, or mostly on one row or cluster, so cleverly marks its interval experimental. "
-    "It keeps its jackknife or replicate-weight standard error, without a separate correction for "
-    "the leverage of those rows."
+    "treatment arm, or mostly on one row or cluster, so cleverly marks its interval experimental: "
+    "no validation study supports it there. It keeps its jackknife or replicate-weight standard "
+    "error, without a separate correction for the leverage of those rows."
 )
 SPARSE_ARM_UNCOUNTED: Final = (
     "This fit has no count of the effective rows behind its inverse-propensity weights, so "

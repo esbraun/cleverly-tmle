@@ -19,6 +19,7 @@ import math
 import re
 import warnings
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -50,9 +51,7 @@ from cleverly.estimators._arm_leverage import (
     UNCORRECTED_ARM_REASON,
     ArmCount,
     label_sparse_arms,
-    uncorrected_arm_note,
     with_arm_leverage,
-    with_sparse_note,
 )
 from cleverly.estimators.dose_response import _pair_support, dose_response_support
 from cleverly.estimators.mediation import mediation_support
@@ -60,6 +59,7 @@ from cleverly.inference.influence import ArmLeverage
 from cleverly.inference.results import ratio_contrast, smooth_contrast
 from cleverly.interventions import Incremental
 from cleverly.learners import SuperLearner
+from cleverly.longitudinal import estimator as longitudinal_estimator
 from cleverly.utils.bounds import resolve_g_bounds
 from cleverly.utils.text import distinct_texts
 from tests.conftest import FAST_KWARGS
@@ -732,6 +732,13 @@ class TestSparseArmCases:
         ]:
             assert estimate.leverage is not None and not estimate.leverage.scales_variance
             assert plain_status_reason(estimate) == vocabulary.SPARSE_ARM_OWN_VARIANCE
+        # A longitudinal estimate holds its jackknife record and no arm leverage record.
+        for estimate in result.estimates.values():
+            bare = replace(estimate, inference=SPARSE_ARM_STATUS, leverage=None)
+            assert bare.jackknife is not None
+            assert plain_status_reason(bare) == vocabulary.SPARSE_ARM_OWN_VARIANCE
+            refitted = replace(bare, jackknife=None)
+            assert plain_status_reason(refitted) == vocabulary.SPARSE_ARM_UNCORRECTED
 
     @staticmethod
     @functools.cache
@@ -806,9 +813,9 @@ class TestSparseArmCases:
     @pytest.mark.parametrize(("count", "counted"), [(19.6, True), (math.nan, False)])
     def test_a_replayed_history_label(self, count: float, counted: bool) -> None:
         estimate, _ = self._classified()
-        note = uncorrected_arm_note(count, 20.0, "rows")
-        assert note is not None
-        reason = with_sparse_note(estimate, note, counted=counted).support.reason
+        draw: Any = {"ate": (SimpleNamespace(effective_n=count),)}
+        out = longitudinal_estimator._replayed_history_labels({"ate": estimate}, [draw], "tmle")
+        reason = out["ate"].support.reason
         assert (self.MEASURED in reason) is counted
         assert (ARM_COUNT_UNAVAILABLE_REASON in reason) is not counted
         assert ("about 19.6 (floor 20)" in reason) is counted

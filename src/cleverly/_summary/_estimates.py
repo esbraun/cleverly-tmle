@@ -158,6 +158,8 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
     if estimate.inference == SPARSE_ARM_STATUS:
         if ARM_COUNT_UNAVAILABLE_REASON in estimate.support.reason:
             return vocabulary.SPARSE_ARM_UNCOUNTED
+        if estimate.jackknife is not None or estimate.replicate is not None:
+            return vocabulary.SPARSE_ARM_OWN_VARIANCE
         if estimate.leverage is not None:
             if estimate.leverage.scales_variance:
                 return vocabulary.SPARSE_ARM_WIDENED
