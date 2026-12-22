@@ -649,8 +649,9 @@ least $k_{\mathrm{eff}}$: its feature values, the contrast, the rows that decide
 the share of each estimate's variance that those rows hold. The deciding rows are the fewest groups
 (one cell at one level) whose shares of $v^\top J^+ v$ pass three quarters. A group of $n$ rows holds the
 share $n a^2 / v^\top J^+ v$, where $a = v^\top J^+ (\phi_c \otimes (e_l - p_c))$. With additive features they can lie
-in another cell than the one the contrast names. When
-$k_{\mathrm{eff}}$ is below 10 (`THIN_CELL_INFORMATION`, twice the floor) the fit raises a
+in another cell than the one the contrast names.
+
+When $k_{\mathrm{eff}}$ is below 10 (`THIN_CELL_INFORMATION`, twice the floor) the fit raises a
 `PositivityWarning` that names the cell and the estimates that take more than half of their
 variance from it. An earlier blip can rest on a later cell: with $A_2 = 0$ rare at $A_1 = 1$ the blip
 of $A_1$ does and the contrast of always against never does not, and with $A_2 = 1$ rare it is the

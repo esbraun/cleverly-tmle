@@ -179,7 +179,9 @@ or a transformed contrast (normal reference on its own scale), an estimate whose
 not recorded, and every clustered estimate, whose reference is [Few clusters](#few-clusters). The
 point-treatment TMLE family (`TMLE`, `DRTMLE`, `CTMLE` and the composite missing-data fit) and the
 longitudinal estimators attach `bounds` to their means; `IPTW` and `ATMLE` attach none, so for a
-binary outcome their intervals stay on the identity scale.
+binary outcome their intervals stay on the identity scale. `StructuralNestedMean` attaches none either.
+On an independent binary outcome its estimates read a Student $t$ at $\max(\nu, 5)$ on the identity scale
+([the leverage correction](structural-dynamic-effects.md#the-leverage-correction)).
 
 Two cases report no interval, no p-value and no standard error
 ([Inference status](#inference-status)):
