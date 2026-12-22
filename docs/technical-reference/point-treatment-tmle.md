@@ -3236,9 +3236,9 @@ every fit, so the cause is the ratio and not the formula.
 The registered [learned-density study](method-evidence/point-shift-learned-density.md) fits a
 regularized booster (`max_depth=2`, `learning_rate=0.05`, `max_iter=200`,
 `l2_regularization=1.0`) with a degree-2 least-squares outcome model on 1,200 draws of the same
-law. For the `+1.0` shift the in-sample SE ratio is 0.8025 with coverage 0.8967, the cross-fitted
-SE ratio 1.0382 with coverage 0.9583 under a declared outcome range, and the exact density fitted
-in sample 0.9570.
+law. For the `+1.0` shift the in-sample learned density gave an SE ratio of 0.8025 with
+coverage 0.8967. With cross-fitting and a declared outcome range, the SE ratio was 1.0382
+with coverage 0.9583. The in-sample exact-density SE ratio was 0.9570.
 
 The study used three folds and a correctly specified
 outcome regression. The learned row requires stacked cross-fitting and 40 core bins, while
