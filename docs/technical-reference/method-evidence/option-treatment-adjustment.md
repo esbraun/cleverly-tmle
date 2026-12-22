@@ -22,7 +22,7 @@ repeated-sampling properties.
 | law | covariates, mechanism and outcome | fits |
 | --- | --- | --- |
 | LDA | $W_1, W_2, Z$ independent standard normal; $g_0 = \operatorname{expit}(0.5 W_1 - 0.5 W_2)$; $\operatorname{logit} \bar Q_0 = -0.3 + 0.6 A + 0.7 W_1 + 0.4 W_2 + 0.8 Z$. The restriction $W_g = (W_1, W_2)$ holds | unpenalized logistic GLMs by Newton: the outcome on $(A, W_1, W_2, Z)$, the treatment on $(W_1, W_2)$. Both fits request the arm means and the ATE at n = 2,000, one in sample and one stacked over the default folds |
-| LDB | the same covariates; $g_0 = \operatorname{expit}(0.5 W_1 - 0.5 W_2 + Z)$; $\operatorname{logit} \bar Q_0 = -0.3 + 0.6 A + 0.7 W_1 + 0.4 W_2$. The restriction fails | the declared fit with the outcome GLM plus the constructed logit error $n^{-1/4} Z$, which converges at $n^{-1/4}$; the same outcome fit with $g$ on all three covariates and no declaration; and the declared fit with the correct outcome GLM; at n = 1,000, 4,000 and 16,000 |
+| LDB | the same covariates; $g_0 = \operatorname{expit}(0.5 W_1 - 0.5 W_2 + Z)$; $\operatorname{logit} \bar Q_0 = -0.3 + 0.6 A + 0.7 W_1 + 0.4 W_2$. The restriction fails | At n = 1,000, 4,000 and 16,000, both fits add $n^{-1/4} Z$ to the outcome GLM logit. One uses the declared subset for $g$. The other fits $g$ on all three covariates without a declaration. At n = 2,000, the declared fit uses the correct outcome GLM without the added error |
 
 The primary analysis tests accuracy in sample for all three estimates and reports coverage
 and standard error ratios for each. The calibration tests score only the ATE in both modes.
