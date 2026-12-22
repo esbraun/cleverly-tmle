@@ -261,11 +261,11 @@ def test_the_rows_state_the_first_deciding_look_and_the_final_figures(run) -> No
     mine = rows.loc[rows["cell"] == positive.name]
     error = mine["estimate"] - mine["truth"]
     assert positive["all_draw_coverage"] == pytest.approx(mine["covered"].sum() / 180)
-    assert positive["empirical_se"] == pytest.approx(error.std(), rel=1e-5)
-    assert positive["se_ratio"] == pytest.approx(mine["std_error"].mean() / error.std(), rel=1e-5)
+    assert positive["empirical_se"] == pytest.approx(error.std(), rel=1e-4)
+    assert positive["se_ratio"] == pytest.approx(mine["std_error"].mean() / error.std(), rel=1e-4)
     iid = rows.loc[rows["cell"] == control.name, "std_error"]
     assert control["paired_se_ratio"] == pytest.approx(
-        iid.mean() / mine["std_error"].mean(), rel=1e-5
+        iid.mean() / mine["std_error"].mean(), rel=1e-4
     )
     # The bounds that decided are the 120-draw ones, on the first draws alone.
     early = error[mine["replicate"].to_numpy() < 120]
@@ -514,6 +514,7 @@ def test_each_study_registers_the_rule_its_cells_and_its_modules(
     from tests.unit.test_study_provenance import study_specific_imports
 
     built = study._study()
+    assert pf.undeclared_verdict_writers(properties) == []
     assert pf.rule_for(record.FAMILY, properties) is record.SEQUENTIAL_RULE
     assert built.property_cells == {record.FAMILY: record.published_cells(spec)}
     grouped = [cell for group in properties.PROPERTY_GROUPS[record.FAMILY] for cell in group]

@@ -97,9 +97,13 @@ FILES: Final[tuple[str, ...]] = (
     TIMING,
     RUN,
 )
-#: The significant digits of a published figure and of a published bound.
-FIGURE_DIGITS: Final[int] = 6
-BOUND_DIGITS: Final[int] = 10
+#: The significant digits of a published figure and of a published bound, which hold S-l2's 300,000
+#: rows under GitHub's 100 MB. A verdict is read before the rounding, and
+#: :func:`verdict_differences` checks that the rounded bounds give it too.
+FIGURE_DIGITS: Final[int] = 5
+BOUND_DIGITS: Final[int] = 8
+#: The columns published at :data:`BOUND_DIGITS`.
+BOUNDS: Final[frozenset[str]] = frozenset({*BOUND_COLUMNS.values(), "lost_share_bound"})
 
 #: The floor each family shipped for its measured contrast before S-l2 and S-l3 registered: the
 #: lowest count a key's floor can take.
@@ -388,11 +392,10 @@ def key_summary(files: looks_.KeyFiles, *, looks: Sequence[int] = seq.LOOKS) -> 
         if both != (record["decision"] == seq.PASS):
             raise ValueError(f"{cell}: its rows read {both}, its look {record['decision']}")
         out += rows
-    bounds = set(BOUND_COLUMNS.values()) | {"lost_share_bound"}
     return pd.DataFrame(
         [
             {
-                name: _rounded(value, BOUND_DIGITS if name in bounds else FIGURE_DIGITS)
+                name: _rounded(value, BOUND_DIGITS if name in BOUNDS else FIGURE_DIGITS)
                 if isinstance(value, float)
                 else value
                 for name, value in row.items()
@@ -591,7 +594,8 @@ def combine(
         When a key is unfinished or unknown.
     ValueError
         When the keys' stamps differ (:func:`_stamps`), a key's stored decisions are not its
-        moments', or a declared row is missing or repeated.
+        moments', a declared row is missing or repeated, or a verdict is not
+        :data:`SEQUENTIAL_RULE`'s reading of its row.
     """
     root = Path(output)
     wanted = {designs.key_label(key): key for key in keys or designs.keys(spec)}
@@ -634,6 +638,8 @@ def combine(
     }
     summary = out[PROPERTIES]
     _check_cells(summary, _declared_rows(wanted.values(), spec, gates))
+    if wrong := verdict_differences(summary):
+        raise ValueError(wrong[0])
     out[UNREADABLE] = unreadable_rows(summary)
     return out, stamp
 
@@ -720,10 +726,11 @@ def _frames_differ(left: pd.DataFrame, right: pd.DataFrame, by: list[str]) -> li
     for column in left:
         a, b = left[column], right[column]
         if pd.api.types.is_float_dtype(a) or pd.api.types.is_float_dtype(b):
+            digits = BOUND_DIGITS if column in BOUNDS else FIGURE_DIGITS
             same = np.isclose(
                 pd.to_numeric(a).to_numpy(dtype=float, na_value=math.nan),
                 pd.to_numeric(b).to_numpy(dtype=float, na_value=math.nan),
-                rtol=2.0 * 10.0 ** (1 - FIGURE_DIGITS), atol=1e-9, equal_nan=True,
+                rtol=2.0 * 10.0 ** (1 - digits), atol=1e-9, equal_nan=True,
             )  # fmt: skip
         else:
             same = (a == b).to_numpy()
