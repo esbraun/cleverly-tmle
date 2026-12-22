@@ -54,6 +54,7 @@ from tests.conftest import linear_in_sample
 from tests.unit._inference_status_support import assert_shows_interval
 from tests.unit.test_event_free_node import CONSTANT_NODE
 from tests.unit.test_longitudinal_cluster_status import fit_competing
+from tests.unit.test_outcome_tail import BINARY, UNBOUNDED
 
 GOLDEN = json.loads(
     (Path(__file__).parent / "golden" / "rm42b" / "origin_main.json").read_text(encoding="utf-8")
@@ -80,7 +81,7 @@ def assert_repr_reads_the_golden(estimate: Any, golden_repr: str) -> None:
         low, high = (f"{reread[0]:.4f}", f"{reread[1]:.4f}")
     shown = re.match(
         rf"ParameterEstimate\({re.escape(name)}=(\S+), {re.escape(level)}% CI "
-        r"\[(\S+), (\S+)\], (?:experimental, )?n=",
+        r"\[(\S+), (\S+)\], (?:experimental, )?(?:rare costs possible, )?n=",
         repr(estimate),
     )
     assert shown is not None, repr(estimate)
@@ -295,21 +296,22 @@ def assert_numbers_equal(actual: dict[str, Any], golden: dict[str, Any]) -> None
 class TestAGoldenCopy:
     """The golden copies predate the arm leverage correction (X151-F5), which these fits omit."""
 
-    def test_a_supported_fit_is_unmarked(self) -> None:
+    def test_the_continuous_qualification_changes_no_number(self) -> None:
         result = golden_fit("canonical")
         golden = GOLDEN["canonical"]
         estimate = result["ate"]
-        assert estimate.support.label == "supported"
+        assert estimate.support.label == "experimental"
         assert estimate.support.row == "T01.continuous"
+        assert estimate.support.reason == UNBOUNDED
         assert_golden_summary(result, "canonical")
         summary = result.summary(detail="full")
-        assert "support" not in summary.table("estimates").columns
-        assert "experimental" not in summary.note_codes
+        assert "support" in summary.table("estimates").columns
+        assert "experimental" in summary.note_codes
         assert_repr_reads_the_golden(estimate, golden["repr"])
-        assert "experimental" not in repr(estimate)
+        assert "experimental" in repr(estimate)
         assert_numbers_equal(estimate.to_dict(), golden_under_skew(result, golden["to_dict"]))
         frame = result.to_frame()
-        assert list(frame["support"]) == ["supported"] * len(frame)
+        assert list(frame["support"]) == ["experimental"] * len(frame)
         rows = [
             golden_under_skew(result, dict(zip(golden["frame"], values, strict=True)))
             for values in zip(*golden["frame"].values(), strict=True)
@@ -327,15 +329,40 @@ class TestAGoldenCopy:
     def test_deleting_the_row_turns_the_label_experimental(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The mutation control: with no row the label, the column and the note appear."""
+        """Deleting the row adds an independent cause alongside the tail warning."""
         monkeypatch.setattr(_support, "registered_rows", lambda: ())
         result = golden_fit("canonical")
-        assert result["ate"].support.label == "experimental"
+        support = result["ate"].support
+        assert (support.label, support.row) == ("experimental", None)
+        assert support.reason == f"No registered study covers this configuration. {UNBOUNDED}"
         summary = result.summary()
         assert "support" in summary.table("estimates").columns
         assert "experimental" in summary.note_codes
         assert repr(result["ate"]).count(", experimental") == 1
         assert_repr_reads_the_golden(result["ate"], GOLDEN["canonical"]["repr"])
+
+    def test_a_supported_binary_fit_is_unmarked_until_its_row_is_deleted(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        frame = make_binary_outcome(n=2000, seed=2)[0]
+        result = TMLE(**linear_in_sample()).fit(frame, outcome="Y", treatment="A").single()
+        estimate = result["ate"]
+        assert (estimate.support.label, estimate.support.row) == ("supported", "T01.binary")
+        assert BINARY in estimate.support.reason
+        summary = result.summary(detail="full")
+        assert "support" not in summary.table("estimates").columns
+        assert "experimental" not in summary.note_codes
+        assert "experimental" not in repr(estimate)
+        assert set(result.to_frame()["support"]) == {"supported"}
+
+        monkeypatch.setattr(_support, "registered_rows", lambda: ())
+        stripped = TMLE(**linear_in_sample()).fit(frame, outcome="Y", treatment="A").single()
+        support = stripped["ate"].support
+        assert (support.label, support.row) == ("experimental", None)
+        assert support.reason == f"No registered study covers this configuration. {BINARY}"
+        assert "support" in stripped.summary().table("estimates").columns
+        assert "experimental" in stripped.summary().note_codes
+        assert repr(stripped["ate"]).count(", experimental") == 1
 
     @pytest.mark.parametrize("clusters", [10, 20, 39, 40])
     def test_cluster_counts_from_ten_move_no_number(
@@ -396,10 +423,12 @@ class TestTheLabelAtEverySurface:
             "experimental"
         ] * 5
         assert "experimental" in summary.note_codes
-        reason = plain_support_reason(estimate.support.reason)
-        assert any(
-            reason in line for line in point.summary(detail="full").section("Settings").lines
-        )
+        full = point.summary(detail="full")
+        assert full.note("experimental").text.count(UNBOUNDED) == 1
+        settings = full.section("Settings").lines
+        assert all(UNBOUNDED not in line for line in settings)
+        reason = plain_support_reason(estimate.support.reason.replace(UNBOUNDED + " ", ""))
+        assert any(reason in line for line in settings)
         row = estimate.to_dict()
         assert row["support"] == "experimental"
         assert row["support_reason"] == estimate.support.reason

@@ -44,6 +44,7 @@ from typing import Any
 import numpy as np
 from scipy import integrate, stats
 
+from .._survival_time import time_token
 from .._typing import Backend
 from ..protocol import StudyProtocol
 from ..utils.frames import frame_from_dict
@@ -150,6 +151,9 @@ def exact_readmission_truth(
         (``rmst_regimen[...]``) for each plan and their difference.  With ``death_prevented``
         the keys are ``risk_regimen[...]``, ``ate_regimen[...]`` and ``rr_regimen[...]`` with
         no event name, and ``restricted_horizons`` must be empty.
+        Each key preserves the exact floating-point time in months, even for adjacent
+        horizons. For a fit with the same plans, events and times, use the ``parameter``
+        from a row of ``result.curve(times=[t])`` to look up ``truth[parameter]``.
 
     Examples
     --------
@@ -167,38 +171,40 @@ def exact_readmission_truth(
             raise ValueError("death_prevented has no restricted means")
         for t in times:
             for arm, code in EXACT_ARMS.items():
-                out[f"risk_regimen[{arm} @ t={t:g}]"] = _readmission_without_death(code, t)
-            treated = out[f"risk_regimen[offered @ t={t:g}]"]
-            control = out[f"risk_regimen[{_REFERENCE} @ t={t:g}]"]
-            out[f"ate_regimen[{_CONTRAST} @ t={t:g}]"] = treated - control
-            out[f"rr_regimen[{_CONTRAST} @ t={t:g}]"] = treated / control
+                out[f"risk_regimen[{arm} @ t={time_token(t)}]"] = _readmission_without_death(
+                    code, t
+                )
+            treated = out[f"risk_regimen[offered @ t={time_token(t)}]"]
+            control = out[f"risk_regimen[{_REFERENCE} @ t={time_token(t)}]"]
+            out[f"ate_regimen[{_CONTRAST} @ t={time_token(t)}]"] = treated - control
+            out[f"rr_regimen[{_CONTRAST} @ t={time_token(t)}]"] = treated / control
         return out
     for arm, code in EXACT_ARMS.items():
         for cause_code, cause in EXACT_CAUSES.items():
             for t in times:
-                out[f"cif_regimen[{arm}, {cause} @ t={t:g}]"] = _risk(code, cause_code, t)
+                out[f"cif_regimen[{arm}, {cause} @ t={time_token(t)}]"] = _risk(code, cause_code, t)
     for cause in EXACT_CAUSES.values():
         for t in times:
-            treated = out[f"cif_regimen[offered, {cause} @ t={t:g}]"]
-            control = out[f"cif_regimen[{_REFERENCE}, {cause} @ t={t:g}]"]
-            out[f"ate_regimen[{_CONTRAST}, {cause} @ t={t:g}]"] = treated - control
-            out[f"rr_regimen[{_CONTRAST}, {cause} @ t={t:g}]"] = treated / control
+            treated = out[f"cif_regimen[offered, {cause} @ t={time_token(t)}]"]
+            control = out[f"cif_regimen[{_REFERENCE}, {cause} @ t={time_token(t)}]"]
+            out[f"ate_regimen[{_CONTRAST}, {cause} @ t={time_token(t)}]"] = treated - control
+            out[f"rr_regimen[{_CONTRAST}, {cause} @ t={time_token(t)}]"] = treated / control
     for tau in restricted:
         for arm, code in EXACT_ARMS.items():
             lost = 0.0
             for cause_code, cause in EXACT_CAUSES.items():
                 value = _time_lost(code, cause_code, tau)
-                out[f"rmtl_regimen[{arm}, {cause} @ t={tau:g}]"] = value
+                out[f"rmtl_regimen[{arm}, {cause} @ t={time_token(tau)}]"] = value
                 lost += value
-            out[f"rmst_regimen[{arm} @ t={tau:g}]"] = tau - lost
+            out[f"rmst_regimen[{arm} @ t={time_token(tau)}]"] = tau - lost
         for cause in EXACT_CAUSES.values():
-            out[f"rmtl_regimen[{_CONTRAST}, {cause} @ t={tau:g}]"] = (
-                out[f"rmtl_regimen[offered, {cause} @ t={tau:g}]"]
-                - out[f"rmtl_regimen[{_REFERENCE}, {cause} @ t={tau:g}]"]
+            out[f"rmtl_regimen[{_CONTRAST}, {cause} @ t={time_token(tau)}]"] = (
+                out[f"rmtl_regimen[offered, {cause} @ t={time_token(tau)}]"]
+                - out[f"rmtl_regimen[{_REFERENCE}, {cause} @ t={time_token(tau)}]"]
             )
-        out[f"rmst_regimen[{_CONTRAST} @ t={tau:g}]"] = (
-            out[f"rmst_regimen[offered @ t={tau:g}]"]
-            - out[f"rmst_regimen[{_REFERENCE} @ t={tau:g}]"]
+        out[f"rmst_regimen[{_CONTRAST} @ t={time_token(tau)}]"] = (
+            out[f"rmst_regimen[offered @ t={time_token(tau)}]"]
+            - out[f"rmst_regimen[{_REFERENCE} @ t={time_token(tau)}]"]
         )
     return out
 

@@ -81,7 +81,8 @@ assessment reads.
 The figure shows no caveats; `notes(fig)` returns them. They say what a reader of that fit needs,
 such as why an interval is missing or which numbers only describe the data. They also say when the
 estimate or its band is *experimental*: no simulation study covers a fit like it, or a condition
-such as too few clusters applies, so its interval has no checked coverage. The figure itself does
+such as too few clusters applies. Include the [outcome assumption](inference.md#when-rare-outcomes-are-missing)
+with a point TMLE estimate when the notes give one, even for a supported interval. The figure itself does
 not mark this, so read `notes(fig)` or the result's `summary()` before you share a figure, as
 [read the support label](reading-output.md#read-the-support-label) explains.
 

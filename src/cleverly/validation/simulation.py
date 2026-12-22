@@ -49,6 +49,7 @@ from .._inference_status import (
 )
 from .._saved_version import warn_on_version_mismatch
 from .._summary import Detail, Summary
+from .._support import outcome_conditions
 from .._typing import FloatArray
 from .._version import __version__
 from .._warnings import suppressed as _suppressed
@@ -119,8 +120,8 @@ class ReplicationRecord:
     support : {"supported", "experimental"}
         The support label of the replicate's estimate.
     support_reason : str
-        Why an experimental estimate is experimental, from its support record; empty for a
-        supported one.
+        The reason for experimental support. For a supported estimate, the outcome
+        conditions on its interval, or an empty string if none apply.
     """
 
     replicate: int
@@ -998,7 +999,7 @@ class CoverageStudy:
                         support_reason=(
                             str(estimate.support.reason)
                             if estimate.support.label == "experimental"
-                            else ""
+                            else " ".join(outcome_conditions(estimate.support.reason))
                         ),
                     )
                 )

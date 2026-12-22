@@ -66,6 +66,18 @@ def _reset_fit_counters() -> None:
         support.Counting.calls = 0
 
 
+@pytest.fixture(autouse=True)
+def _empty_support_classifications() -> None:
+    """Start every test with no stored support classification (``_support.classify_key``).
+
+    The store lives for the process, so without this a test's result could depend on which
+    tests ran before it on the same xdist worker.
+    """
+    from cleverly import _support
+
+    _support._CLASSIFIED.clear()
+
+
 def _check_source_matches_checkout() -> None:
     """Refuse to run these tests against a *different* checkout's ``src/cleverly``.
 

@@ -26,7 +26,14 @@ from .._inference_status import (
     cluster_interval_floor,
     precedent_status,
 )
-from .._support import Classification, Kind, combine_support, interval_floor, support_for
+from .._support import (
+    Classification,
+    Kind,
+    combine_support,
+    interval_floor,
+    outcome_conditions,
+    support_for,
+)
 from .._typing import FloatArray, IntArray
 from ..exceptions import CapabilityError, RefusalReason
 from .bootstrap import BootstrapInterval, BootstrapResult, bca_acceleration
@@ -2061,7 +2068,7 @@ def attach_bootstrap(
             reason = (
                 f"{support.reason} {experimental_reason}"
                 if estimate.support.label == "experimental" and support.reason
-                else experimental_reason
+                else " ".join([experimental_reason, *outcome_conditions(support.reason)])
             )
             support = replace(support, reason=reason)
         return replace(

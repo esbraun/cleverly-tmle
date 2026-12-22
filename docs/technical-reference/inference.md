@@ -1,11 +1,45 @@
 # How every method reports uncertainty
 
-Each estimator reports a point estimate and an influence curve, and every interval on this page is
-built from that curve. The intervals are valid where the estimator is asymptotically linear with
-the curve it reports. Each method entry defines its curve and states the conditions the curve
-requires.
+Large-sample interval validity requires more than an asymptotically linear estimator. For
+independent rows the usual argument needs a nondegenerate, square-integrable influence curve
+and consistent variance estimation. Even then the normal approximation can be poor at the
+observed sample size.
 
-This page describes what happens to the curve after that, once for all of them.
+## Rare outcomes in point TMLE
+
+For ordinary point `TMLE` with binary treatment, the following conditions apply to arm means
+and their contrasts, including ATT, ATC and population attributable effects (families P1 to P4).
+They apply with weights, clustering or known assignment probabilities. They affect the support
+of an interval, including a bootstrap interval or band, without changing the estimate, standard
+error, interval, p-value or inference status.
+
+- For continuous outcomes without declared bounds, the interval reads `experimental` even on
+  a matching study row. The padded sample range sets the numerical scale. Cross-fitting requires
+  declared bounds. The `gaussian` family specifies how to fit the outcome and cannot establish
+  normality.
+- With declared `q_bounds`, support requires true finite population bounds fixed independently
+  of the data, a matching study row for the interval and all its other conditions. Even a true
+  upper bound can leave a sample too small to include a rare cost.
+- Binary support assumes the population outcome takes only 0 and 1. This applies whether the
+  analyst declared the family or the fit inferred it. If any other value is possible, neither
+  the binary interval nor its label applies.
+
+Consider a randomized treatment with an effect of $-0.75$ and Gaussian errors. Independently
+add 1,000 to each treated outcome with probability 0.001. The effect is now $+0.25$. Given
+$m$ treated units, with probability $0.999^m$ (about 0.368 at $m=1000$) the observations are
+identical to those before the addition. The estimated skew and every bootstrap sample then
+lack the very observations that change the sign.
+
+Starting instead with binary risks 0.65
+under control and 0.40 under treatment changes the effect from $-0.25$ to $+0.75$ and can
+still leave only zeros and ones in the data. See `tests/unit/test_outcome_tail.py`.
+
+The [canonical study](method-evidence/canonical-point-treatment-tmle.md) used a bounded Beta
+outcome fitted without declared bounds (`T01.continuous`). The
+[asymmetric interval study](method-evidence/asymmetric-wald-intervals.md) checked particular
+skewed distributions, including a lognormal arm mean. Neither experiment establishes coverage
+for unseen extremes. A known assignment probability can eliminate the product remainder of
+the ATE estimator while leaving this sampling problem intact.
 
 ## Influence-curve variance
 
@@ -724,6 +758,7 @@ rename a number on a non-inferential status.
 The bootstrap spread is the sample standard deviation of the replicate estimates. A standard error
 is an inference claim, so a non-inferential status publishes that number as `bootstrap_sd`, which
 `summary()` labels `bootstrap SD (diagnostic)`.
+
 `BootstrapSummary.diagnostic` is `True` when the bootstrap columns take the diagnostic names. A
 bootstrap is a diagnostic when its estimate supplies no inference, when the fit reads fewer
 clusters than the fit's interval floor ([Clusters](#clusters)), or when the summary says so. The cluster
@@ -731,10 +766,12 @@ count decides the second case, so a fit with estimated weights and few clusters 
 too. `BootstrapSummary.below_floor` records it. `bootstrap_is_diagnostic` in
 `inference/influence.py` applies the rule, and `bootstrap_column` names the column. A C-TMLE
 bootstrap sets the field, because no reviewed theorem covers a selector path.
-`BootstrapSummary.support` records whether a support row lists the `bootstrap` kind for the fit.
-A bootstrap interval with no such row keeps the inferential names and carries the label
-`experimental`. The `to_dict()` key `bootstrap_support` and the `[experimental]` marker on the
-`percentile <level> CI` column show it. A derived bootstrap takes the combined support of its inputs.
+
+`BootstrapSummary.support` records the decision for the bootstrap interval. A matching row
+must cover the `bootstrap` kind for the requested parameter families. The `to_dict()` key
+`bootstrap_support` gives the label. The point TMLE summary names experimental bootstrap
+intervals in a note. A derived bootstrap takes the combined support of its inputs.
+
 `BootstrapSummary` keeps the field names `std_error` and `ci` at every status. Its fields describe
 the replicate distribution, and the status decides only the published name.
 `TestTheBootstrapPublishesUnderTheStatusName` in
@@ -1353,8 +1390,9 @@ band draws from the refitted covariance through its symmetric square root. `band
 puts each critical value on the estimate's design df. A fit reports no default band, as a
 clustered fit with a t reference does.
 
-Study [`replicate-weight-tmle`](method-evidence/replicate-weight-tmle.md) supports the point
-`TMLE` arm means and ATE on the configurations its support rows (`T59`) name, and study
+Study [`replicate-weight-tmle`](method-evidence/replicate-weight-tmle.md) supports intervals for point
+`TMLE` arm means and the ATE on the stacked linearized `T59` rows with declared bounds. The
+in-sample linearized and refit rows lack declared bounds and their intervals read experimental. Study
 [`replicate-weight-ltmle`](method-evidence/replicate-weight-ltmle.md) supports in-sample `LTMLE`
 regimen means and their difference on the configurations of rows `G67`
 ([replicate weights](replicate-weights.md#validation)); every other replicate fit reads
@@ -1541,11 +1579,13 @@ a data-adaptive nuisance.
 
 A support row lists the `bootstrap` kind when a registered cell measured the percentile interval
 for that configuration. The rows `T01.binary`, `T31`, `G01`, `G11.nodes4`, `T49.in_sample` and
-`T50.in_sample` list it. A bootstrap
-on any other fit keeps the interval names and carries the label `experimental`.
+`T50.in_sample` list it. On `T01.binary`, bootstrap support requires a request confined to
+arm means and the ATE (family P1). Adding a risk ratio (P2) makes the bootstrap experimental
+for both parameters, even when the ordinary intervals are supported
+(`tests/unit/test_support_review_fixes.py`).
 
-This covers a
-cross-fitted point fit, whose replicates redraw the split; its label carries the reason that names
+The experimental label also applies to a cross-fitted point fit, whose replicates redraw
+the split. Its label carries the reason that names
 [F2](../roadmap.md#f2-targeted-bootstrap-inference). That includes the cross-fitted projection
 coefficients of a `ConditionalContrast` fit, whose in-sample bootstrap the
 [projection-compositions study](method-evidence/projection-compositions.md) measured. It also

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
+from .._survival_time import time_token
 from ..estimators._point_summary import _warning_notes
 from ..survival.engine import OFF_GRID_TIMES
 from ..survival.result import BOOTSTRAP_FAILURE_SHARE
@@ -15,7 +16,7 @@ __all__ = ["continuous_survival_summary"]
 
 
 def _times(horizons: tuple[float, ...]) -> str:
-    return ", ".join(f"{t:g}" for t in horizons)
+    return ", ".join(time_token(t) for t in horizons)
 
 
 def _model(selection: Any) -> str:

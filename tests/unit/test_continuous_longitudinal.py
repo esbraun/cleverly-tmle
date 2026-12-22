@@ -8,12 +8,15 @@ from __future__ import annotations
 
 import json
 import warnings
+from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 
+from cleverly._support import combine_support
 from cleverly.exceptions import (
     CapabilityError,
     DataError,
@@ -1226,3 +1229,158 @@ def test_the_segment_design_read_by_rows_is_the_built_design(
     for rows in (np.arange(visits.size), rng.permutation(visits.size)[:37], np.array([], int)):
         np.testing.assert_array_equal(source[rows], built[rows])
         np.testing.assert_array_equal(source[rows, :1], built[rows, :1])
+
+
+@pytest.mark.parametrize("reference", [None, "z"])
+def test_regime_labels_are_distinct_after_string_conversion(reference: str | None) -> None:
+    regimes: Any = {1: 0, "1": 1, "z": 0}
+    with pytest.raises(MethodConfigurationError, match=r"duplicate.*'1'.*strings"):
+        ContinuousLongitudinalTMLE([10.0], regimens=regimes, reference=reference)
+
+
+def _named_regimes(result: Any, arms: tuple[str, ...], reference: str) -> Any:
+    """Give each input slot a unique risk and a distinct follower shortfall."""
+    est = ContinuousLongitudinalTMLE(
+        [10.0], regimens={a: i % 2 for i, a in enumerate(arms)}, reference=reference
+    )
+    slots = range(len(arms))
+    record = replace(
+        result.record,
+        regimes=arms,
+        initial_psi=tuple(0.05 * (i + 1) for i in slots),
+        followers_at_last=tuple(i + 1 for i in slots),
+        caps=(4,) * len(arms),
+        past_cap_share=((0.0,),) * len(arms),
+    )
+    fit = SimpleNamespace(
+        est=est, data=result.data, causes={1: "event"}, seed=0, folds=np.zeros(result.n)
+    )
+    psis = [np.array([0.1 * (i + 1)]) for i in slots]
+    curves = [np.random.default_rng(i).normal(size=(result.n, 1)) for i in slots]
+    return labels.build_result(fit, psis, curves, record, jump_bounded=False)
+
+
+def test_reference_permutation_keeps_the_initial_slots(result: Any) -> None:
+    fit = _named_regimes(result, ("b", "z", "c"), "z")
+    assert fit.arms == ("z", "b", "c")
+    for arm, initial in (("b", 0.05), ("z", 0.10), ("c", 0.15)):
+        key = f"risk_regimen[{arm} @ t=10]"
+        assert fit.initial_estimates[key] == pytest.approx(initial)
+        assert fit[key].psi == pytest.approx(2 * initial)
+        if arm != "z":
+            key = f"ate_regimen[{arm} vs z @ t=10]"
+            assert fit.initial_estimates[key] == pytest.approx(initial - 0.10)
+            assert fit[key].psi == pytest.approx(2 * initial - 0.20)
+
+
+def test_duplicate_longitudinal_contrasts_refuse(result: Any, monkeypatch: Any) -> None:
+    monkeypatch.setattr(labels, "contrast_name", lambda *args: "collision")
+    with pytest.raises(ValueError, match="Duplicate survival parameter 'collision'"):
+        _named_regimes(result, ("b", "z", "c"), "z")
+
+
+def test_a_reverse_ratio_reads_only_its_own_pair_support(result: Any) -> None:
+    fit = _named_regimes(result, ("a", "b vs a", "a vs b"), "a")
+    ref = "risk_regimen[a @ t=10]"
+    first = "risk_regimen[b vs a @ t=10]"
+    second = "risk_regimen[a vs b @ t=10]"
+    left = fit["rr_regimen[b vs a vs a @ t=10]"]
+    right = fit["rr_regimen[a vs b vs a @ t=10]"]
+    assert left.support.reason != right.support.reason
+    for risk, stored in ((first, left), (second, right)):
+        for top, bottom in ((risk, ref), (ref, risk)):
+            for name in (None, "custom"):
+                derived = fit.ratio(top, bottom, name=name)
+                assert derived.psi == pytest.approx(fit[top].psi / fit[bottom].psi)
+                assert derived.support == stored.support
+                if name:
+                    assert derived.name == name
+    reverse = fit.ratio(ref, first)
+    assert reverse.name.startswith("derived:") and reverse.name not in fit
+    assert fit.ratio(second, ref).name == right.name
+    assert fit.ratio(second, ref, name=right.name).name == right.name
+    with pytest.raises(ValueError, match="stored"):
+        fit.ratio(ref, first, name=right.name)
+    assert fit[right.name] is right
+
+
+def test_derived_ratios_distinguish_both_orders_even_without_a_stored_pair(result: Any) -> None:
+    fit = _named_regimes(result, ("z", "a", "b vs a", "a vs b"), "z")
+    for view in ("risk", "survival"):
+        for kind in ("rr", "or"):
+            names = set()
+            for x, y in (("a", "b vs a"), ("a vs b", "a")):
+                top, bottom = (f"risk_regimen[{arm} @ t=10]" for arm in (x, y))
+                derived = fit.ratio(top, bottom, kind=kind, view=view)
+                assert derived.name.startswith("derived:") and derived.name not in fit
+                names.add(derived.name)
+                assert derived.support == combine_support(
+                    [fit._ratio_support, fit[top].support, fit[bottom].support]
+                )
+                a, b = fit[top].psi, fit[bottom].psi
+                if view == "survival":
+                    a, b = 1 - a, 1 - b
+                if kind == "or":
+                    a, b = a / (1 - a), b / (1 - b)
+                assert derived.psi == pytest.approx(a / b)
+            assert len(names) == 2
+
+
+def test_nonreference_ratio_cannot_borrow_a_stored_reason(result: Any) -> None:
+    fit = _named_regimes(result, ("a", "b", "b vs a", "a vs a"), "a")
+    top, bottom = "risk_regimen[b @ t=10]", "risk_regimen[a vs a @ t=10]"
+    stored = fit["rr_regimen[b vs a vs a @ t=10]"]
+    expected = combine_support([fit._ratio_support, fit[top].support, fit[bottom].support])
+    assert expected.reason != stored.support.reason
+    for name in (None, "custom"):
+        derived = fit.ratio(top, bottom, name=name)
+        assert derived.name != stored.name
+        assert derived.support == expected
+        assert derived.psi == pytest.approx(0.5)
+
+
+def test_adjacent_longitudinal_targets_keep_levels_and_bands(
+    frame: pd.DataFrame, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Put a failure exactly at the second horizon so that the two initial risks differ.
+    data = frame.copy()
+    time = data.loc[(data.stop > 9) & (data.stop < 11) & (data.event == 1), "stop"].iloc[0]
+    data.loc[data.stop == time, "stop"] = 10.000001
+    built = []
+    original = labels.make_estimate
+
+    def capture(*args: Any, **kwargs: Any) -> Any:
+        estimate = original(*args, **kwargs)
+        built.append(estimate)
+        return estimate
+
+    with monkeypatch.context() as patch:
+        patch.setattr(labels, "make_estimate", capture)
+        fit = _fit(data, horizons=(10.0, 10.000001), simultaneous=True, max_iter=1)
+    assert len(built) == 16
+    curve = fit.curve()
+    assert len(fit) == 16
+    assert len(curve) == curve.parameter.nunique() == 12
+    assert set(fit.simultaneous.bands) == set(curve.parameter) == set(fit.initial_estimates)
+    initial = np.asarray(fit.record.initial_psi).reshape(2, 2, 2)
+    for j, cause in enumerate(("1", "2")):
+        for k, t in enumerate(("10", "10.000001")):
+            top, bottom = (f"cif_regimen[{arm}, {cause} @ t={t}]" for arm in ("always", "never"))
+            diff = f"ate_regimen[always vs never, {cause} @ t={t}]"
+            rr = f"rr_regimen[always vs never, {cause} @ t={t}]"
+            index = 2 * j + k
+            assert fit[bottom] is built[index]
+            assert fit[top] is built[4 + index]
+            assert fit[diff] is built[8 + 2 * index]
+            assert fit[rr] is built[9 + 2 * index]
+            assert fit.initial_estimates[top] == initial[0, j, k]
+            assert fit.initial_estimates[bottom] == initial[1, j, k]
+            assert fit.initial_estimates[diff] == pytest.approx(initial[0, j, k] - initial[1, j, k])
+            assert fit[diff].psi == pytest.approx(fit[top].psi - fit[bottom].psi)
+            assert fit[rr].psi == pytest.approx(fit[top].psi / fit[bottom].psi)
+            assert fit.ratio(top, bottom).psi == pytest.approx(fit[rr].psi)
+            for key in (top, bottom, diff):
+                (row,) = curve.loc[curve.parameter == key].itertuples()
+                assert (row.time, row.cause, row.psi) == (float(t), cause, fit[key].psi)
+                assert (row.band_lower, row.band_upper) == fit.simultaneous.bands[key]
+    assert np.any(initial[:, 0, 1] > initial[:, 0, 0])

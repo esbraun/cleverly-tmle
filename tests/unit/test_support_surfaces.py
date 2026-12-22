@@ -37,6 +37,7 @@ from cleverly.validation import CoverageStudy
 from tests.conftest import linear_in_sample
 from tests.unit._inference_status_support import assert_support_round_trips
 from tests.unit.test_outcome_adaptive_per_arm import binary_frame
+from tests.unit.test_outcome_tail import BINARY
 
 SUPPORTED = Support(label="supported", reason="", evidence=(), row=None, limits=())
 
@@ -100,8 +101,10 @@ class TestEValue:
         summary = row.summary()
         assert summary.note("experimental").kind == "note"
         assert summary.note("experimental").text == plain_support_reason(row.support.reason)
-        settings = row.summary(detail="full").section("Settings").lines
-        assert f"Why experimental: {plain_support_reason(row.support.reason)}" in settings
+        full = row.summary(detail="full")
+        assert " ".join(full.as_text().split()).count(BINARY) == 1
+        detail = plain_support_reason(row.support.reason.replace(BINARY, "").strip())
+        assert detail and f"Why experimental: {detail}" in full.section("Settings").lines
 
     def test_an_experimental_fit_marks_its_e_value(self, clustered: Any) -> None:
         self.check(clustered)

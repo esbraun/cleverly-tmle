@@ -98,8 +98,9 @@ Prove a default with the A/B replay.
 committed rows are not the gate, because they drift across platforms in the last bits.
 `tests/unit/test_replay_committed.py` tests the tool. Plumbing tests such as
 `tests/unit/test_stopping_rule.py::TestPlumbing` assert that a written-out default gives the same
-fit as an omitted option. *Reconsider when* a change moves a default on purpose. Then regenerate
-the studies it moves, in the same change.
+fit as an omitted option. *Reconsider when* a change moves a default on purpose. Then classify the
+studies it reaches under [When a study reruns](development/method-benchmarking.md#when-a-study-reruns),
+in the same change.
 
 ### A seeded fit is a function of its data and seed
 

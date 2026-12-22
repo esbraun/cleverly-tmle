@@ -13,6 +13,8 @@ from __future__ import annotations
 import json
 import math
 import shutil
+import subprocess
+import sys
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
@@ -89,7 +91,7 @@ def test_the_rows_hash_to_the_record() -> None:
 
 def test_a_tampered_row_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     # The copy stands in for the committed run. Untouched, it hashes to the record and maps;
-    # one moved reading, read through a symlink to the same directory, is refused.
+    # one moved reading, read through an alias of the same directory, is refused.
     out = _mutable_run(tmp_path)
     monkeypatch.setattr(record, "RUN", out)
     properties.run_rows(out)
@@ -99,7 +101,17 @@ def test_a_tampered_row_is_refused(tmp_path: Path, monkeypatch: pytest.MonkeyPat
 
     _rewrite(out / "L1-1000-P-ok2.jsonl", moved, 1)
     alias = tmp_path / "alias"
-    alias.symlink_to(out, target_is_directory=True)
+    try:
+        alias.symlink_to(out, target_is_directory=True)
+    except OSError as exc:
+        if sys.platform != "win32" or exc.winerror != 1314:
+            raise
+        # Without symlink privilege, a directory junction still requires resolving the
+        # alias to recognize the committed run. Keep all paths out of the command.
+        subprocess.run(
+            ["cmd.exe", "/d", "/c", "mklink", "/J", "alias", "run"], cwd=tmp_path, check=True
+        )
+    assert alias != out and alias.resolve() == out.resolve()
     with pytest.raises(RuntimeError, match="do not hash to RUN_ROWS_SHA256"):
         properties.run_rows(alias)
 

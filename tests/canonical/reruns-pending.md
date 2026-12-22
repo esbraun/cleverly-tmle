@@ -1,8 +1,10 @@
 # Reruns pending
 
-A result-determining change normally lands with the regeneration of every study it moves. When
-the owner allows the code to merge first, the moved studies' committed artifacts describe a fit
-the library no longer runs. This ledger names each of them until its regeneration lands.
+A change that gives a study a
+[reason to rerun](../../docs/development/method-benchmarking.md#when-a-study-reruns) normally lands
+with that study's regeneration. When the owner allows the code to merge first, this ledger names
+each such study until its regeneration lands. A study that a change only moves, with no reason to
+rerun, goes in [`recorded-before.md`](recorded-before.md) instead.
 
 Each row pins the `manifest.json` of the run that predates the change, by its sha256. The row
 is a gate, checked by `tests/unit/test_reruns_pending.py`:

@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING, Any
 
 from .._assessment_cache import _cached
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
+from .._warnings import suppressed
 from ..estimators.direct_effect import declares_intermediate
-from ..exceptions import CapabilityError
+from ..exceptions import CapabilityError, OutcomeTailWarning
 from ..inference.influence import ParameterEstimate, median_estimates
 from ..targets.base import arm_alias, stratum_alias
 from ._parameters import arm_parameter_keys
@@ -24,6 +25,8 @@ DERIVED_METHODS: frozenset[str] = frozenset(
 )
 
 
+# The parent fit already warned. Retargeting each draw or grid point is internal.
+@suppressed(OutcomeTailWarning)
 def _derived_risk_ratio(
     result: TMLEResult, source_estimand: str, keys: dict[str, Any] | None = None
 ) -> ParameterEstimate:

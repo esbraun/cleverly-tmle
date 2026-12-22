@@ -187,6 +187,7 @@ categorized API tables.
    cleverly.CostWarning
    cleverly.InSampleLearnerWarning
    cleverly.MonteCarloWarning
+   cleverly.OutcomeTailWarning
    cleverly.ParameterSpaceWarning
    cleverly.PositivityWarning
    cleverly.SparseInfluenceWarning

@@ -79,8 +79,6 @@ HEAVY: dict[str, int] = {
     "tests/unit/test_few_cluster_adaptive_design.py::test_the_l2_truth_agrees_across_resolutions": (
         4871
     ),
-    "tests/unit/test_few_cluster_floor_design.py::"
-    "test_the_committed_runs_reproduce_the_shipped_floors": 3747,
     "tests/unit/test_band_rerun.py::test_the_post_fit_path_publishes_the_committed_bytes[": 3486,
     "tests/unit/test_band_scale.py::"
     "test_every_committed_band_row_is_its_statistic_inside_its_critical_value": 3458,

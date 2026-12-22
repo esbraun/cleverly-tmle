@@ -346,7 +346,7 @@ def _owners() -> Iterator[tuple[str, str]]:
                 if isinstance(item, ast.FunctionDef) and item.name == "__init__":
                     names = {arg.arg for arg in [*item.args.args, *item.args.kwonlyargs]}
                     if "n_jobs" in names:
-                        yield str(path.relative_to(SRC)), node.name
+                        yield path.relative_to(SRC).as_posix(), node.name
 
 
 #: Classes whose ``n_jobs`` is not a fit's: the ensemble's own fan-out, and the study runner.

@@ -62,7 +62,6 @@ from __future__ import annotations
 
 import argparse
 import itertools
-import resource
 import time
 import warnings
 from collections.abc import Collection, Sequence
@@ -150,6 +149,8 @@ def feasibility_seed() -> int:
 
 
 def _peak_mb() -> float:
+    import resource
+
     return float(resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024.0)
 
 

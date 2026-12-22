@@ -24,7 +24,9 @@ from cleverly.inference import make_estimate
 from cleverly.plotting import _core
 from cleverly.plotting._strips import strip_figure
 from cleverly.validation import CoverageStudy
+from tests.conftest import linear_in_sample
 from tests.unit._plotting_checks import assert_style, assert_text_inside
+from tests.unit.test_outcome_tail import BINARY, BOUNDED, UNBOUNDED, _binary_twins, _continuous
 
 N_ROWS = 40
 
@@ -142,7 +144,7 @@ class TestIntervalLimitsOnTheRecords:
             half = stats.norm.ppf(1 - record.alpha / 2) * record.std_error
             assert record.lower <= record.estimate - half
             assert record.upper >= record.estimate + half
-            assert record.support == "supported" and record.support_reason == ""
+            assert record.support == "experimental" and record.support_reason == UNBOUNDED
         # Every replicate is refitted from its seed: containment alone would also pass a
         # percentile interval wider than the Wald body.
         for record in real.replications:
@@ -152,8 +154,49 @@ class TestIntervalLimitsOnTheRecords:
             assert (record.lower, record.upper) == pytest.approx(estimate.ci, rel=1e-10)
         fig = plotting.zipper(real)
         assert fig.axes[1].get_xlabel().splitlines()[0] == "Average effect"
-        assert "experimental" not in _core.note_text(fig)
+        assert "ate: experimental estimates." in _core.note_text(fig)
+        assert _core.note_text(fig).count(UNBOUNDED) == 1
         _close(fig)
+
+
+@pytest.mark.parametrize("condition", [BINARY, BOUNDED])
+def test_outcome_notes_on_supported_and_mixed_records(condition: str) -> None:
+    frame = _binary_twins()[0]
+    options: dict[str, Any] = {}
+    if condition == BOUNDED:
+        frame, _ = _continuous(10, 0)
+        frame = frame.assign(Y=np.tanh(frame.Y))
+        options = {"cross_fit": True, "q_bounds": (-1, 1)}
+    study = CoverageStudy(
+        dgp=lambda n, seed: (frame, {"ate": 0.0}),
+        estimator=lambda: TMLE(**linear_in_sample(estimands=("ate",), **options)),
+        n=len(frame),
+        n_replicates=3,
+        seed=1,
+    ).run()
+    for record in study.replications:
+        assert record.support == "supported"
+        assert record.support_reason == condition
+    fig = plotting.zipper(study)
+    assert "experimental" not in _core.note_text(fig)
+    assert _core.note_text(fig).count(condition) == 1
+    _close(fig)
+    first, *rest = study.replications
+    mixed = dataclasses.replace(
+        study,
+        replications=(
+            dataclasses.replace(
+                first, support="experimental", support_reason="Other cause. " + UNBOUNDED
+            ),
+            *rest,
+        ),
+        summaries={"ate": dataclasses.replace(study.summaries["ate"], support="experimental")},
+    )
+    fig = plotting.zipper(mixed)
+    notes = _core.note_text(fig)
+    assert "ate: experimental estimates. Other cause." in notes
+    assert notes.count(condition) == notes.count(UNBOUNDED) == 1
+    _close(fig)
 
 
 class TestTheZipper:
@@ -341,6 +384,7 @@ class TestTheHonestyRules:
             seed=2,
         ).run()
         assert study.summaries["rd"].support == "supported"
+        assert all(not record.support_reason for record in study.replications)
         fig = plotting.zipper(study)
         assert "experimental" not in _core.note_text(fig)
         _close(fig)

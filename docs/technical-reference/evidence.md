@@ -490,8 +490,10 @@ and `outcome_by_arm=` the registered study
 [per-arm outcome regressions on point TMLE](method-evidence/option-outcome-by-arm.md). The
 stopping rules `stopping="scaled_var"` and `"sample_size"` have the registered studies
 [stopping rules on point TMLE](method-evidence/option-stopping-point.md) and
-[stopping rules on LTMLE](method-evidence/option-stopping-ltmle.md), which back rows `T52` and
-`G55`. A fluctuation coefficient is
+[stopping rules on LTMLE](method-evidence/option-stopping-ltmle.md), which measured rows `T52` and
+`G55`. On point TMLE the continuous in-sample rows of `T52` and `T53` lack declared bounds,
+so their intervals read [experimental](inference.md#rare-outcomes-in-point-tmle).
+A fluctuation coefficient is
 zero at the truth, so an exact-law check cannot see a stopping rule or a step. Each option
 therefore rests on a hand computation, a nonzero witness and a deliberate-mutation control. The
 Python tests below gate the change.

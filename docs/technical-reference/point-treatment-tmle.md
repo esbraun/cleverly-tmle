@@ -1030,8 +1030,12 @@ one-step walk a `scaled_var` residual reaches 0.01 SE on 0.854 (binary) and 0.99
 draws. With every threshold eight times larger, so that the rule binds hard, the plain interval
 of the mean under treatment covers 0.837 and the widened one 0.977.
 
-The support rows `T52` cover these fits; a rule with `step_bound=` or `iterate="best"` reads
-`experimental`. The committed rows record the identity interval. Read under the logit interval
+The `T52` rows record these measurements. The binary rows can support intervals for genuinely
+binary outcomes. The continuous rows lack declared bounds, so their intervals read
+[experimental](inference.md#rare-outcomes-in-point-tmle). A rule with `step_bound=` or `iterate="best"` reads
+`experimental`.
+
+The committed rows record the identity interval. Read under the logit interval
 of a binary mean, they move no verdict (`tests/canonical/interval-audit-screen.csv`). A refit of
 the committed draws under MOVER and the skew-widened $t$ moves none either
 (`tests/canonical/asymmetric-audit-screen.csv`, with the refits in
@@ -1264,9 +1268,11 @@ few rows to learn from.
 **Evidence.** The registered study
 [`option-outcome-by-arm`](method-evidence/option-outcome-by-arm.md) measures the interval of the
 per-arm fit in sample and stacked, on binary, continuous and bounded outcomes, and a
-double-robustness pair with per-arm intercepts. The support rows `T53.in_sample.*` and
-`T53.stacked.*` cover a per-arm fit of the means, the ATE, the risk ratio and the odds ratio;
-a per-arm fit of the ATT or the ATC reads `experimental`. No study cell can show that the option was honoured: with the correct mechanism the pooled fit
+double-robustness pair with per-arm intercepts. For the means, ATE, risk ratio and odds ratio,
+`T53.in_sample.binary` and the stacked binary and bounded rows can support intervals. The
+interval on `T53.in_sample.continuous` reads experimental without declared bounds. A per-arm fit of the ATT or the ATC reads `experimental`.
+
+No study cell can show that the option was honoured: with the correct mechanism the pooled fit
 is also unbiased in the exact-law limit, with an SE ratio of 1.0001 (binary) and 1.0010
 (bounded), so every cell would read the same if the option were ignored. The pooled rows are
 reported for comparison and are not evidence that the option helps. The per-arm fit is more
@@ -1630,7 +1636,10 @@ question. Without a declared mechanism the option is refused: the weighting term
 first-order error of $g_n$, which the curve omits. `tests/unit/test_known_score_att.py` checks the
 curve against the numerical Gateaux derivative of the fixed-$g_0$ functional on the binary,
 weighted, three-arm, missing-outcome and controlled-direct-effect laws, and the variance gain
-exactly. The registered [known-score ATT study](method-evidence/known-score-att.md) measures it.
+exactly. In the [known-score ATT study](method-evidence/known-score-att.md), the continuous
+in-sample row (`T55.in_sample`) lacks declared bounds. Its intervals read experimental even
+with the correct assignment probabilities. The binary and stacked bounded rows retain their
+[population outcome conditions](inference.md#rare-outcomes-in-point-tmle).
 
 **Incremental interventions.** With $g_0$ known, $q_\delta(g_0)=\delta g_0/(\delta g_0+1-g_0)$ is
 a known stochastic regime. With $K$ levels it is $q_\delta(a\mid W)=\delta_a g_0(a\mid W)/D_\delta(W)$. The model with a known mechanism has no mechanism scores, so the

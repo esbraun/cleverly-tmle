@@ -625,6 +625,7 @@ AREAS: tuple[Area, ...] = (
         "continuous-time survival",
         (
             S + "survival/*",
+            S + "_survival_time.py",
             S + "_continuous_survival_family.py",
             S + "sensitivity/_simulated_confounding_continuous.py",
             S + "validation/_continuous_survival_refute.py",

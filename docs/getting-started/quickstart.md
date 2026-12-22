@@ -187,18 +187,18 @@ gives both constructions. The probability limits are [0.01471, 0.9853]. The pack
 the score to between 0 and 1 for the adjustment step and maps the estimate back.
 :::
 
-The `support` column of `result.to_frame()` says whether the package's own simulation studies cover
-a fit set up like this one. `supported` means they do. `experimental` means they do not, or a
-condition the summary's notes name, such as few clusters (groups of related rows), applies; the estimate is computed the same
-way, but no study backs its interval, so report it with that caveat.
+The `support` column reads `experimental`. The score has no declared bounds, so the fit
+raises `OutcomeTailWarning`. Even a sample with little skew can miss rare extremes.
+Here we know how the scores were generated. On real data, check independent records for
+[rare outcomes](../user-guide/inference.md#when-rare-outcomes-are-missing) before relying
+on the interval.
 
 ```python
 print(result.to_frame()[["estimand", "psi", "ci_lower", "ci_upper", "support"]])
 ```
 
-This fit reads `supported`. [Read the support
-label](../user-guide/reading-output.md#read-the-support-label) says how to find the study behind
-a label.
+The [support label](../user-guide/reading-output.md#read-the-support-label) explains which
+study the fit matches and why the label can still read `experimental`.
 
 ## Check the fit and its sensitivity
 
@@ -212,9 +212,8 @@ print(assessment.summary())
 ```
 
 Nothing needs attention: the only pass-or-fail check, equations solved, passed. TMLE's adjustment
-step is built to make its estimating equations hold, which makes its interval valid in large
-samples; if they failed, the interval could not be trusted. Passing does not show that either
-helper model is right.
+step is built to make its estimating equations hold. If they failed, the interval could
+not be trusted. Passing cannot show that either model is correct.
 
 The overlap row says no patient's offer chance reached a limit, so the
 estimate does not lean on the bounds. The Not run table lists the checks the default call skips;
@@ -265,7 +264,7 @@ figures.
 | the true effect of the simulation | this estimate is 0.013 from it | how the interval behaves over repeated samples |
 | equations solved, `result.diagnostics.score_equations()` | the adjustment step solved the efficient influence-curve equation | that either helper model is correct |
 | overlap, `result.diagnostics.support()` | no patient's fitted offer chance reaches a bound, and the effective sample size (what the weighted data are worth in equally weighted patients) is above 97% of each arm | overlap in the whole population |
-| the [canonical point-treatment TMLE study](../technical-reference/method-evidence/canonical-point-treatment-tmle.md), behind this fit's `supported` label | the symmetric normal interval covers the true ATE in 94.81% of 1,600 replications at n = 1,000, with linear and logistic helper models and no cross-fitting. The printed interval contains that symmetric interval, because it only widens it | coverage on this simulation. The study's outcome has a bounded range and an effect that varies |
+| the [canonical point-treatment TMLE study](../technical-reference/method-evidence/canonical-point-treatment-tmle.md) | the ATE interval covers the true effect in 94.94% of draws on a bounded continuous outcome with a varying effect | coverage for this unbounded score |
 | the [asymmetric interval study](../technical-reference/method-evidence/asymmetric-wald-intervals.md) | the skew-widened t interval keeps close to 95% coverage for subgroup estimates of skewed and symmetric continuous outcomes | coverage on this simulation |
 | the omitted-variable sensitivity analysis | the confounder strength that would move the estimate to zero | whether such a confounder exists |
 
@@ -284,9 +283,8 @@ sampled population, and the offer, not completed navigation.
 The four conditions hold here because the data were simulated that way; on real data each needs an
 argument from how the program ran. The ATE is an average, so it says nothing about which patients
 gain most, and it belongs to this population. One simulated sample also cannot show that the
-interval covers the truth 95% of the time. The package's evidence for that comes from its
-simulation studies, listed in the last Details block above, and none of them uses an unbounded
-score like this one.
+interval covers the truth 95% of the time. The studies above measured other outcomes.
+Report this interval as experimental because no bounds were declared.
 
 ## On your own data
 
@@ -294,16 +292,17 @@ On your own data the true models are unknown, so keep the default out-of-fold fi
 (cross-fitting: each row's prediction comes from models fitted without it) and use flexible
 models. What else you need depends on the outcome.
 
-- A yes/no outcome needs nothing more.
+- For a yes/no outcome, verify that only 0 and 1 are possible. The fit warns even when you
+  specify this yourself because the sample alone cannot establish it.
 - A continuous outcome with a range you can state from how it is measured needs that range, such
   as `q_bounds=(0, 100)` for a 0-to-100 score, passed to `estimate()`. Reading the range off the
   data instead would let the held-out rows shape the models that predict them, which breaks the
-  separation cross-fitting relies on, so the package refuses the fit
+  separation cross-fitting relies on, so the package refuses cross-fitting without declared bounds
   ([fold and outcome-scale rules](../technical-reference/cv-tmle.md#fold-and-outcome-scale-rules)).
-- A continuous outcome with no such range, like this page's score, has no cross-fitted route. Fit
-  it on every row, as this page does, with simple models such as linear and logistic regressions,
-  because the interval of an in-sample fit is valid only for such models. If the assessment's
-  outcome and treatment models row flags a problem, report the interval with more caution.
+- A continuous outcome with no such range, like this page's score, has no cross-fitted route.
+  For an in-sample fit, use simple models you can justify and check them with
+  [the learner checks](../user-guide/methods-learners.md#choosing-and-checking-learners).
+  Report the experimental label and check independent records for rare extremes.
 
 A yes/no outcome, such as a successful transition, looks like this:
 
@@ -328,8 +327,7 @@ print(binary_result.summary())
 ```
 
 The summary's header says the predictions came from 10 folds, and the `ate` row says the offer
-raises the chance of a successful transition by about 22 percentage points, with its interval. Any
-scikit-learn model fits either slot. When you leave out both learners, the package
+raises the chance of a successful transition by about 22 percentage points, with its interval. Both slots here need models that predict probabilities. When you leave out both learners, the package
 combines three scikit-learn models (gradient boosting, a random forest and a lasso), weighted by
 how well each predicts on held-out folds. The first print, `planned_fits`, counts that work before
 you start: 360 candidate fits for this question, which often take half a minute to two minutes
@@ -340,14 +338,15 @@ you start: 360 candidate fits for this question, which often take half a minute 
 ### Why TMLE with these settings
 
 TMLE fits the outcome model, then updates it with a term built from the treatment model, so that
-the estimate solves the efficient influence-curve equation. Its interval is valid in large samples
-under three conditions: overlap holds, the helper models converge fast enough, and either the
-models are simple enough (a Donsker class, which includes parametric models) or the fit is
-cross-fitted. [Point-treatment TMLE](../technical-reference/point-treatment-tmle.md) states the
-conditions. On this page `make_linear_ate` draws the score from a linear model and the offer from a
-logistic model, so `LinearRegression()` and the unpenalized `LogisticRegression(C=np.inf)` are
-correctly specified, and an in-sample fit keeps the interval valid. The score has no known range,
-so the cross-fitted route, which needs `q_bounds`, is not available.
+the estimate solves the efficient influence-curve equation. Large-sample inference requires
+overlap, sufficiently fast convergence of the helper models, control of overfitting and a
+well-estimated, finite, positive variance.
+
+Here the linear and logistic models match the
+simulation and are simple enough to fit on every row. The simulated score has normal errors.
+That knowledge comes from the simulation, independently of the sample. The score has no fixed
+range, so the cross-fitted route, which needs `q_bounds`, is unavailable. See
+[rare outcomes in point TMLE](../technical-reference/inference.md#rare-outcomes-in-point-tmle).
 
 ### Other methods for the same question
 

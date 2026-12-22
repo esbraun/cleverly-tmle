@@ -435,13 +435,16 @@ option then matches only a row whose study declared it. Those are the `condition
 
 When the nearest row differs on options, the reason names each differing option, with
 the fit's value when that value is a word, an integer, a truth value or `None`. Each key value
-and the reason are checked in `tests/unit/test_support_key.py`.
+and the reason are checked in `tests/unit/test_support_key.py`. The
+[population outcome conditions](inference.md#rare-outcomes-in-point-tmle) apply even on
+a matching row. `OutcomeTailWarning` flags an interval with no declared continuous bounds
+or one that assumes a binary outcome. Neither case refuses the fit.
 
 | option | supported on | runs as experimental | keeps the label of the fit | roadmap |
 | --- | --- | --- | --- | --- |
-| `stopping=` | `"scaled_var"` and `"sample_size"` on the `T52` rows ([study](method-evidence/option-stopping-point.md)) and the `G55` rows ([study](method-evidence/option-stopping-ltmle.md)) | a rule outside those rows, for example with `step_bound=`, `iterate="best"`, a learned regimen or a one-step end-of-study `LTMLE` walk | `"relative"` | none |
+| `stopping=` | `"scaled_var"` and `"sample_size"` on the binary `T52` rows ([study](method-evidence/option-stopping-point.md)) and the `G55` rows ([study](method-evidence/option-stopping-ltmle.md)) | the continuous `T52` intervals without declared bounds and a rule outside those rows, for example with `step_bound=`, `iterate="best"`, a learned regimen or a one-step end-of-study `LTMLE` walk | `"relative"` | none |
 | `iterate=`, `step_bound=` | the rows of the fit without them | never on their own | under `stopping="relative"` the walk stops only at the solution of the score equation, to `tol` | none |
-| `outcome_by_arm=` | `True` on the `T53` rows ([study](method-evidence/option-outcome-by-arm.md)) | `True` outside those rows, for example for the ATT or the ATC | `False` | none |
+| `outcome_by_arm=` | `True` on the binary and stacked bounded `T53` rows ([study](method-evidence/option-outcome-by-arm.md)) | `T53.in_sample.continuous` intervals without declared bounds and `True` outside the measured rows, for example for the ATT or the ATC | `False` | none |
 | `patience=` | `"greedy"` on the `C12.greedy` row ([study](method-evidence/option-patience.md)) | `"greedy"` outside that row, and every value on `"ordered"`, `"discrete"`, `"lasso"` and `"learners"`. On a pre-ordered strategy the label is permanent: the order is fixed before any risk is read, so the counter can stop before a candidate the outcome regression needs, at every sample size | `None` | none |
 | `treatment_adjustment=` | a declared subset on the `T54` rows ([study](method-evidence/option-treatment-adjustment.md)) | a declared subset outside those rows | the whole adjustment set | none |
 

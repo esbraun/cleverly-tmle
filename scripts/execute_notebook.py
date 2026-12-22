@@ -96,9 +96,8 @@ def _merged_streams(outputs: Any) -> list[Any]:
 
     The kernel flushes one ``print`` as however many stream messages its I/O thread happens to
     send, so two runs of the same cell can store the same text in a different number of chunks.
-    Only a run of adjacent same-name streams merges.  A display between two prints, or a switch
-    from ``stdout`` to ``stderr``, stays a boundary, because that order is part of what a reader
-    sees.  Stream text is a string here, because :func:`nbformat.read` rejoins stored lines.
+    After :func:`_streams_last` moves warnings aside, a display between two prints still separates
+    them.  Stream text is a string here, because :func:`nbformat.read` rejoins stored lines.
     """
     merged: list[Any] = []
     for output in outputs:
@@ -145,16 +144,16 @@ def comparable_outputs(notebook: Any) -> dict[str, list[str]]:
     an estimate, and so is the ``text/plain`` figure repr stored beside an image, whose pixel
     size follows the platform's ``figure.dpi``.  A kernel's cell file name in a warning is
     masked.  Stream text and every non-image MIME payload remain, including HTML and JSON tables
-    that a documentation build can publish.  Adjacent same-name streams merge first, as
-    :func:`_merged_streams` explains, and before the wall-clock mask so that a clock split across
-    two chunks is still masked.
+    that a documentation build can publish.  Move ``stderr`` last before merging adjacent streams
+    so a warning cannot split a printed table.  Merge before masking the wall clock so a clock
+    split across two chunks is still masked.
     """
     collected: dict[str, list[str]] = {}
     for cell in notebook["cells"]:
         if cell["cell_type"] != "code":
             continue
         outputs = []
-        for output in _streams_last(_merged_streams(cell.get("outputs", ()))):
+        for output in _merged_streams(_streams_last(cell.get("outputs", []))):
             comparable: dict[str, Any] = {"output_type": output.get("output_type")}
             if "name" in output:
                 comparable["name"] = output["name"]

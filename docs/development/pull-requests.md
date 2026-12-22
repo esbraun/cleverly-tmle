@@ -110,9 +110,11 @@ the reviewer which file to read first.
 For an evidence pull request, name the artifacts that moved and the artifacts that stayed
 byte-identical. A regeneration that changes nothing is a result, and it belongs in the body.
 
-For an implementation pull request, name every registered study that evaluates the changed path.
-Give the regeneration command for each selected study. State why no study applies when the change
-cannot affect a fitted result.
+For an implementation pull request, classify every registered study on the changed path as
+rerun, stands or unaffected
+([choose affected studies](testing-strategy.md#choose-affected-studies)). Give the reason and the
+regeneration command for each rerun study, and the judgement for each study that stands. State why
+no study applies when the change cannot affect a fitted result.
 
 ## What CI runs on your pull request
 
