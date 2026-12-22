@@ -2829,12 +2829,15 @@ term ($\kappa = 0$). It ran under a rule corrected after the draws were read, wi
 departures disclosed in the plans repository (`rows/X151/fixes/F5/v0212/diagnosis-5c.md`); the
 registered rule's own fallback picked the same constants.
 
-The `sparse-arm-support` study registered for X151-F5 pins every constant
-(`tests/canonical/sparse_arm_support/`, X151-F5). It and the development runs left four gaps that
-X151 owns: the ATT (and so the ATC) just above the floor in the steep-tail and mixture
+The registered `sparse-arm-support` study pins every constant
+(`tests/canonical/sparse_arm_support/`). Its first record and the development runs left four gaps
+that X151 owns: the ATT (and so the ATC) just above the floor in the steep-tail and mixture
 families (X151-F15), the steepest propensity tails (X151-F16), the cells at the floor itself
 (X151-F17), and supported ATE and treated-mean intervals at n = 8,000 on a law with 120 sparse
-strata, which covered 0.913 to 0.919 (X151-F18).
+strata, which covered 0.913 to 0.919 (X151-F18). The [calibrated variance
+propensity](technical-reference/inference.md#calibrated-variance-propensity) of release 0.2.12
+answers X151-F18, and revision F18 of the study gates that law.
+<!-- X151-F18-STEP7-RESULT: state whether X151-F18 closes and which gaps stay open. -->
 
 The correction is derived to first order in $1/c$, the summed squared leverage of the
 fluctuation. In the development pilot of X151-F5 it lifted the pooled cross-fitted coverage above

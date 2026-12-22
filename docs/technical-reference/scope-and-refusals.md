@@ -845,10 +845,10 @@ learner that counts its fits, and the admitted fit at the prediction.
 
 ### Engine settings on a method object
 
-`Inference(bootstrap_interval=, variance=, cluster_variance=)`, `Runtime(max_memory_bytes=)`,
-`ModelSpec(hazard_library=, censoring_library=)` and `Targeting(norm=)`, and their shortcuts of the
-same name on `estimate()`, pass to the estimator the study builds. A method declaration either
-changes that estimator's request or raises a `CleverlyError` before any learner fits
+`Inference(bootstrap_interval=, variance=, cluster_variance=, calibrate_propensity=)`,
+`Runtime(max_memory_bytes=)`, `ModelSpec(hazard_library=, censoring_library=)` and
+`Targeting(norm=)`, and their shortcuts of the same name on `estimate()`, pass to the estimator the
+study builds. A method declaration either changes that estimator's request or raises a `CleverlyError` before any learner fits
 ([architecture invariants](../architecture-invariants.md)). The estimator's own refusals of these
 settings stand, such as the in-sample point-TMLE cluster jackknife and the policy-weighted refusals of
 [the interval under heavy cumulative density ratios](longitudinal-tmle.md#the-interval-under-heavy-cumulative-density-ratios).
@@ -859,6 +859,8 @@ settings stand, such as the in-sample point-TMLE cluster jackknife and the polic
 | `variance=` on a point-treatment fit | translation | `MethodConfigurationError`, `api_redirection` | a point fit reports the influence-curve variance and takes no variance choice |
 | `bootstrap_interval="bca"` on a point-treatment fit | translation | `MethodConfigurationError`, `api_redirection` | the point bootstrap reports the percentile interval only |
 | `max_memory_bytes=` on a point fit other than `DoseResponseTMLE` or a `TMLE` of a single binary or categorical treatment or of a continuous-dose MSM, or a baseline, on either route | method construction (baselines), translation, or engine construction and fit | `MethodConfigurationError`, `invalid_declaration` | only `LTMLE`, `SDR`, `IPSI`, `SurvivalDRTMLE`, `SurvivalCTMLE` (its own selection model, X169-F2), `ContinuousSurvivalTMLE`, the adaptive TMLE (`AdaptiveTMLEMethod`), `BlipProjection`, `StructuralNestedMean`, the point-treatment `TMLE` and the Riesz-representer TMLE (`RieszTMLE`, [memory](riesz-tmle.md#memory)) predict a fit's peak memory against a budget. The point `TMLE` check ([memory](point-treatment-tmle.md#memory)) covers a binary or categorical treatment and a continuous-dose MSM with no policy, its quadrature arrays included; `CTMLE`, `DRTMLE`, `AdaptiveIPTW` and the EP learner refuse the budget, and so does a `TMLE` fit of a vector treatment, of any other continuous treatment (whose density table and density-ratio stacks the model does not count), with `learned_rule=` or on a two-phase or case-control sample, each by name. `DoseResponseTMLE` budgets the memory of its density fit and its quadrature nodes ([DoseResponseTMLE refusals](#doseresponsetmle-refusals)), and a study passes `Runtime(max_memory_bytes=)` to it for a dose-response curve. A point fit on the binned density route, `DoseResponseTMLE` among them, also counts the density's pooled hazard design against the memory available and refuses a design that does not fit, a check that takes no budget and says so ([the memory of the density route](longitudinal-tmle.md#modified-treatment-policies-at-a-node)). `targeting_curve(max_memory_bytes=)` is a separate budget |
+| `calibrate_propensity=False` on a longitudinal fit | translation | `MethodConfigurationError` | only a point-treatment `TMLE` or `DRTMLE` calibrates the propensity its variance reads |
+| `calibrate_propensity=False` on `RieszTMLEMethod` | construction | `MethodConfigurationError` | the Riesz engine fits no treatment mechanism, so the setting would be ignored |
 | `hazard_library=`, `censoring_library=` or `norm=` on a fit that is not `TimeToEvent(grid="continuous")` | translation | `MethodConfigurationError`, `invalid_declaration` | they configure the continuous-time one-step TMLE |
 | `variance="switched"` on a binned longitudinal fit; `variance="policy_weighted"` on a continuous-time fit | translation | `MethodConfigurationError`, `invalid_declaration` | each value belongs to the other estimator |
 | `variance="policy_weighted"` with cross-fitting on a study | translation | `MethodConfigurationError`, `api_redirection` | the variance needs fold-wise variance regressions, which no registered study measures. The alternative is `cross_fit=False` |

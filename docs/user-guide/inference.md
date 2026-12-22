@@ -262,20 +262,28 @@ patients and with navigator teams as the units.
 
 ### Treatment groups with few effective rows
 
-When the model of who receives each treatment (the propensity model) puts a treatment group's weight on a few rows, a TMLE interval for that
-group's mean, or for an effect that reads it, is widened for the leverage of those rows and read
-from a t distribution. Below a floor of effective rows the estimate is labelled `experimental`
-(`sparse_arm_plugin`), and the note under the table says so. An estimate whose weight is not
-one treatment group's, such as a learned rule, a stochastic policy, a marginal structural model,
-or an `LTMLE`, `SDR` or longitudinal `IPSI` fit, is not widened, but it takes the same label below
-the floor. The widening and its floors are
-provisional: they were chosen on development simulations, and no registered study has validated
-them yet, so read an interval close to the floor with care. With few clusters the widening is
-conservative: under the earlier widening the registered studies measured such intervals about 10%
-to 30% wider than needed, and release 0.2.12's narrower widening still reads some of them wide
-with six or fewer clusters.
+When the model of who receives each treatment (the propensity model) puts a treatment group's
+weight on a few rows, a TMLE interval for that group's mean, or for an effect that reads it, is
+widened for the leverage of those rows and read from a t distribution. Below a floor of effective
+rows the estimate is labelled `experimental` (`sparse_arm_plugin`), and the note under the table
+says so. An estimate whose weight is not one treatment group's, such as a learned rule, a
+stochastic policy, a marginal structural model, or an `LTMLE`, `SDR` or longitudinal `IPSI` fit, is
+not widened, but it takes the same label below the floor.
+
+TMLE and `DRTMLE` also correct for a treatment model that overstates a small chance of treatment. In
+a large part of the sample where few people were treated, a penalized model tends to do that, and
+the standard error then comes out too short. So the standard error, and only that, reads
+probabilities adjusted to match the share of people treated. The estimate does not change.
+`calibrate_propensity=False` switches the adjustment off, and the fit then reads `experimental`.
+
+The widening and its floors were chosen on development simulations and checked in a separate
+simulation study, so read an interval close to the floor with care. With six or fewer clusters some
+intervals are still wider than they need to be, and the interval for the effect on the treated with
+three treatment groups is slightly narrow: its standard error is about 2% to 3% too small.
 [Arm leverage correction](../technical-reference/inference.md#arm-leverage-correction) gives the
-factor, the floors and what the development runs measured.
+factor, the floors and the limits of the study, and [Calibrated variance
+propensity](../technical-reference/inference.md#calibrated-variance-propensity) gives the adjustment
+and the fits it does not reach.
 
 ### Bands that cover several estimates at once
 

@@ -1001,9 +1001,10 @@ never read the curve and the counts at different propensities. Under `g_bounds="
 calibrated values are clipped neither before nor after calibration (only capped below one); a
 numeric bound clips both the raw fit, as before, and the calibrated values. The calibrated curve is
 shifted to the sample mean of the curve at the raw propensity (fold by fold on a fold-targeted
-fit), never centred to zero, because a fold-targeted fit's curve keeps its fold means. `tests/unit/test_propensity_calibration.py` holds
-these (U7, U9). The default moves recorded intervals on purpose, so its studies are regenerated in
-the change that ships it.
+fit), never centred to zero, because a fold-targeted fit's curve keeps its fold means.
+`tests/unit/test_propensity_calibration.py` holds these (U7, U9). The default moves recorded
+intervals on purpose. `tests/canonical/reruns-pending.md` and `tests/canonical/recorded-before.md`
+name the committed runs that predate it.
 
 Sensitivity analyses operate on one named parameter or contrast. Resolve its arms from structured
 parameter metadata, not string splitting, and preserve the distinction between assumptions shared

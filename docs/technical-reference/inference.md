@@ -279,14 +279,14 @@ is $(n + S)^2/(n + Q)$.
 
 Before release 0.2.12 the variance factor was the first-order $m = 1 + (2 + b)/c$ at the smaller
 count over the estimate's arms, with no further degrees-of-freedom cap. Release 0.2.12 ships a
-factor derived from the fluctuation itself, under the switch `ARM_LEVERAGE_EXACT`, which is on;
-with it off the first-order factor returns. The derived factor, the count floor, the residual
+factor derived from the fluctuation itself, under the switch `ARM_LEVERAGE_EXACT`, which is on.
+With it off the first-order factor returns. The derived factor, the count floor, the residual
 shares and the cap below are what the switch turns on.
 
 The 0.2.12 selection (X151-F5) chose its constants under a rule corrected after the draws were
-read. Its disclosure (`rows/X151/fixes/F5/v0212/diagnosis-5c.md` in the plans repository,
-departures D-1 to D-6) lists six post-hoc departures; the registered rule's own fallback picked the
-same constants.
+read, with six post-hoc departures. The registered rule's own fallback picked the same constants.
+[F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) says where the
+departures are listed.
 
 For an arm with clever covariate $h_i$ (such as $1/\hat g_a(W_i)$) and observation weights $w_i$,
 write
@@ -381,46 +381,68 @@ ATT's on the arm-flipped fit (`tests/unit/test_arm_leverage.py`),
 and the selection, which reads ATT laws, sets one floor for both. A clustered ATT or ATC
 inherits the same floor; no selection measured it there.
 
-A development selection on simulated laws with declared learners chose the allowance, the clustered
-term and both floors: the smallest allowance and cross-fitted floor whose corrected intervals met the
-per-cell and pooled coverage bars, and the smallest in-sample rung of $20 \times 2^k$ that met them in
-sample, and D7 chose the ATT and ATC floor. In the measured laws a parsimonious, correctly
+For release 0.2.11, development selections on simulated laws with declared learners chose the
+smallest allowance and cross-fitted floor whose corrected intervals met the per-cell and pooled
+coverage bars, the smallest in-sample rung of $20 \times 2^k$ that met them in sample, and the ATT
+and ATC floor (D7). The 0.2.12 selection kept all four on the derived factor and the calibrated
+propensity. Its rule returned 40 in sample and 20 for the ATT, and the higher values stay as
+declared calls. In the measured laws a parsimonious, correctly
 specified propensity learner, or an unpenalized one, restored coverage on its own; that is a hint,
 not a guarantee for another law.
 
-The `sparse-arm-support` study registered for X151-F5 pins every constant above
-([F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor)). On fresh
-seeds it ran 172,400 replicates with no errors, on cross-fitted and in-sample fits, the default
-learner library and n = 8,000 cells; the last two are reported, not gated. Under the amended
-wrong-arm control described below its gates passed; as registered, its mutations gate failed.
-Calibration and coverage were read on supported fits,
-and pooled coverage on the bands just above each floor and on the clustered stratum. The ATT was
-read on eight ATT laws, as a pooled band and per cell, and the share above the floor on equal-size
-cluster designs. The record is `tests/canonical/sparse_arm_support/`; its tests check the verdict
-and that the recorded constants are the library's.
+The registered `sparse-arm-support` study measures the interval as it ships, and its tests hold
+the recorded constants to the library's. Its revision F18 reruns every cell on fresh seeds under
+the calibrated variance and the constants above. It declares 194,000 replicates over 51 cells.
 
-One mutation control, the arm-mean count read
-from the wrong arm, did not fire as registered, because it pooled fits the shipped rule already
-supports; it fires on the fits it newly supports (coverage 0.897), the reading the ATT weight
-control uses, and the registered summary is kept beside the amended one.
+- **Gated:** calibration and coverage on supported fits, pooled coverage in the bands just above
+  each floor and on the clustered stratum, the ATT pooled and per cell on eight ATT laws, and the
+  share of fits above the floor on equal-size cluster designs. The gated cells include cross-fitted
+  and in-sample fits, a law with 120 sparse covariate strata at n = 8,000 (unclustered, clustered,
+  with an outcome model that omits the strata, and with 30 noise covariates in the propensity), and
+  a 60-stratum law at n = 4,000.
+- **Reported, not gated:** the default learner library, the in-sample n = 8,000 cell, n = 32,000,
+  `DRTMLE` on the 120-stratum law, and the ATT with three arms.
+- **Mutation controls:** each counted control must fire, among them the interval
+  with neither the factor nor the calibration, the interval at the fitted propensity, and an
+  identity calibration.
 
-Fits just above a floor still cover under the bar in some law families, and those readings are
-reported as limits, not claimed. The ATT (and so the ATC) in the steep-tail and mixture families
-read under the bar at 24 (X151-F15, X151-F16), and the ATE and treated mean on the steepest tails read 0.906 to 0.915
-(X151-F16). The cells at the floor itself are reported only (X151-F17).
+The record is `tests/canonical/sparse_arm_support/`.
+<!-- X151-F18-STEP7-RESULT: replace this comment with the verdict and the headline readings. -->
 
-At n = 8,000 on a law with 120 sparse covariate strata, supported ATE and treated-mean intervals
-with counts well above 20 covered 0.913 to 0.919, with an SE ratio near 0.87 (X151-F18). The
-shortfall comes from the propensity fit where a small, fixed number of treated rows (about 36
-here) sits in a large low-propensity region. A penalized propensity model (here scikit-learn's
-default L2 penalty) overstates the propensity there, and out-of-fold noise in the fitted
-propensity can add to the shortfall. The influence-curve variance inherits both errors.
+The study leaves these limits, which the declaration states before the run:
 
-With the true propensity, the same fits covered 0.940 to 0.948. The count behind the support
-label is computed from the same fitted propensity and cannot detect this. So a supported interval
-can be short when few treated rows inform a large low-propensity region.
-[Calibrated variance propensity](#calibrated-variance-propensity) is the remedy that
-`TMLE` and `DRTMLE` apply by default.
+- **The ATT with three arms.** On 3,000 development draws the contrast of one arm against the
+  control read an SE ratio of 0.976 with coverage 0.944, and an earlier block of 600 read 0.971.
+  Read a three-arm ATT interval as about 2% to 3% short in its standard error.
+- **In-sample fits.** The floor stays at 160. A floor of 40 passed one development block and failed
+  the held-out one, where three-arm in-sample means read an SE ratio of 0.874. No fit of the
+  in-sample n = 8,000 cell reaches 160 in development, so those fits are labelled.
+- **Six or fewer clusters.** The interval stays too wide there, as an accepted exception.
+- **Outcome-adaptive per-arm C-TMLE.** The ATE interval of the parametric pair on the cubic-outcome
+  law stays over-wide: its SE ratio was 1.068 in the registered study and 1.025 on development
+  draws under the new constants, and it is not expected to clear its bound of 1.07 at the 99%
+  upper end. `X151-F5` keeps the cell in the [red-cell ledger](method-evidence/red-cells.md).
+- **The factor alone.** With the calibration in place, removing only the leverage factor is
+  no longer expected to fail a coverage gate, so the study reports that reading and gates on none. The factor's own evidence is exact: the trace expectations in
+  `tests/unit/test_arm_leverage_derived.py`.
+
+The record that revision F18 replaces ran the release 0.2.11 interval. In it, fits just above a
+floor covered under the bar in some law families: the ATT (and so the ATC) in the steep-tail and
+mixture families (X151-F15, X151-F16), and the ATE and treated mean on the steepest tails, at 0.906
+to 0.915 (X151-F16). The cells at the floor itself are reported only (X151-F17).
+
+At n = 8,000 on the 120-stratum law, supported ATE and treated-mean intervals of that release, with
+counts well above 20, covered 0.913 to 0.919, with an SE ratio near 0.87 (X151-F18). The shortfall
+comes from the propensity fit where a small, fixed number of treated rows (about 36 here) sits in a
+large low-propensity region. A penalized propensity model (here scikit-learn's default L2 penalty)
+overstates the propensity there, and out-of-fold noise in the fitted propensity can add to the
+shortfall. An influence-curve variance at the fitted propensity inherits both errors.
+
+With the true propensity, the same fits covered 0.940 to 0.948. The count behind the support label
+was computed from the same fitted propensity and could not detect this.
+[Calibrated variance propensity](#calibrated-variance-propensity) is the remedy that `TMLE` and
+`DRTMLE` apply by default. A method or estimand that section lists as reading the fitted mechanism
+can still give a short interval when few treated rows inform a large low-propensity region.
 
 The clustered ATT stays experimental on every estimand. No registered study measures it where the
 treatment varies within clusters (X151-F4), and the correction does not change that label.
@@ -433,11 +455,10 @@ clusters and 1.09 at 30, and coverage read 0.96 to 0.98. A few unclustered cells
 of excess, an SE ratio up to 1.2 on the case-control design and in the learner-assessment study.
 
 These cells stay published red under the `X151-F5` owner of the
-[red-cell ledger](method-evidence/red-cells.md). The derived factor, its residual shares and the
-weighted count replace the two conservative bounds that caused part of that excess. The clustered
-shape, $\kappa$, the degrees-of-freedom cap's scope and the floors are re-selected for release
-0.2.12 on the calibrated variance propensity, and the regenerated studies re-read these cells.
-Until then read an interval there as valid but wider than it needs to be.
+[red-cell ledger](method-evidence/red-cells.md). In release 0.2.12 the derived factor, its residual
+shares and the weighted count replace the two conservative bounds that caused part of that excess,
+and the clustered term is gone. The committed runs of those studies predate that change. Read an
+interval there as valid but wider than it needs to be until they are rerun.
 
 The correction runs where `TMLE` assembles a point-treatment report, so `DRTMLE`, `CTMLE`,
 `AdaptiveIPTW` and `RieszTMLE`, which report through it, take it too, and so do stratified,
@@ -511,7 +532,10 @@ clusters on a clustered fit). On each level set $L$ the variance uses
 $g^v_a = \tilde g_a \sum_{i \in L, A_i = a} (w_i/\tilde g_{a,i}) / \sum_{i \in L} w_i$, where
 $\tilde g_a$ is the bounded fit that targeting reads. So $\sum_{i \in L} w_i 1(A_i = a)/g^v_{a,i}$
 equals $\sum_{i \in L} w_i$: the inverse weights balance on every level set, and inside a level set
-they keep the shape of $1/\tilde g_a$.
+they keep the shape of $1/\tilde g_a$. The balance property of level sets is that of
+[van der Laan et al.](../references.md#calibration-of-prediction-models); their estimator, which
+targets with the calibrated weights, is a different one, and no theorem of theirs covers this
+interval.
 
 The reason is the shortfall above. In a large low-propensity region with few treated rows the
 targeted estimate reweights those rows among themselves, so it reads the shape of $\hat g_a$ there
@@ -545,6 +569,7 @@ $\hat g_a$, and its two correction terms keep their own fits. A target registere
 covariate before this shift; the built-in targets apply it, and a custom one applies it through
 `TargetContext.aligned`.
 
+`ParameterEstimate.propensity_calibration` records the calibration an estimate read, and
 `to_frame()` carries `propensity_calibration_shift`, the variance at the calibrated propensity over
 the variance at the fitted one, and `propensity_calibration_max_weight`, the largest calibrated
 inverse weight on a row of its own arm times the `"auto"` bound, which is above one when the
@@ -559,8 +584,8 @@ read the calibrated counts.
 The missingness tilt and the truncation sweep read the calibrated propensity, so each reproduces
 the reported interval at the fit's own setting. The minimum row count is 20. A development
 selection (D-F18-2) chose it from 1, 5, 10 and 20: every candidate met its coverage and SE/SD
-bars, and 20 gave the narrowest interval. It is provisional until the registered
-`sparse-arm-support` revision measures it.
+bars, and 20 gave the narrowest interval. The registered `sparse-arm-support` study runs at 20
+([Arm leverage correction](#arm-leverage-correction)).
 
 ## Covariance rules
 

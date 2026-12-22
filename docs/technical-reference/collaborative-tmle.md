@@ -489,7 +489,9 @@ $P_n \frac{d}{dh} D^* = 0$ resolves each discrepancy.
 
 **The interval rests on the ordinary TMLE result.** C-TMLE0 selects nothing collaboratively, so
 the F18 boundary does not apply. The status is the TMLE status: `influence_curve`, or
-`few_cluster_plugin` as for `TMLE`.
+`few_cluster_plugin` as for `TMLE`. The curve reads the mechanism the sequence selected, and
+`calibrate_propensity=` has no effect on any C-TMLE fit ([calibrated variance
+propensity](inference.md#calibrated-variance-propensity)).
 
 | item | content |
 | --- | --- |

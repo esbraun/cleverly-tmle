@@ -223,6 +223,13 @@ include. A bound at least as wide, such as a lower bound below `0.01` or any pai
 whose bound moves diagnostics only, a direct representer, and a fit whose every factor is declared
 known keep it at any bound.
 
+An estimate that reads a regimen few rows follow through every time takes the `sparse_arm_plugin`
+label and keeps its interval. The count is the Kish count of the followers' weights $w/\prod g$
+at the final node, the smallest over the regimens the estimate reads and the draws, against
+`ARM_SUPPORT_FLOOR` (20) with or without cross-fitting. The leverage factor of the point-treatment
+fit is not applied, because it is not derived for a sequential recursion ([arm
+leverage correction](inference.md#arm-leverage-correction)).
+
 `res.diagnostics.learners()` reads each node's treatment, censoring and regression models
 through their effect on the estimate: per-node calibration slopes, the history test of each
 binary or categorical node mechanism, the coverage and balance checks of a continuous node, and
