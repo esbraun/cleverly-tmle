@@ -342,6 +342,7 @@ from ..interventions.learned import (
 )
 from ..interventions.policy import (
     JointPolicy,
+    _policy_records,
     classifier_step_counts,
     declares_fitted,
     policy_branches,
@@ -7898,6 +7899,12 @@ class TMLE:
                     level: tuned.finish(evaluated, probes, data, reference)
                     for level, probes in estimates.outcome_probes_by_level.items()
                 },
+            )
+        if estimates.policies is not None and "density" in estimates.diagnostics:
+            # Only now are expanded fitted maps back in their declared arm order.
+            estimates = replace(
+                estimates,
+                policies=replace(estimates.policies, _map_records=_policy_records(self.policies)),
             )
         # Evaluated once and carried with the fits, so that every reuse -- retarget, and
         # so the truncation curve, the MNAR tilt, the omitted-variable bound -- targets
