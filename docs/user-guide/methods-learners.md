@@ -895,16 +895,17 @@ to 30 of 30 samples
 
 ## One network for every time point
 
-On data over time, `LTMLE` can replace its chain of per-time-point regressions with one
-transformer network per fold, the Deep LTMLE joint learner. The network reads each person's
-history in time order and predicts, at every time point, the treatment probability, the
-censoring probability and the expected outcome under each regimen. `cleverly` then corrects
-those predictions with its usual targeting step. It needs the optional extra
-(`pip install cleverly[torch]`). A fit with the network alone is marked experimental: in the
-package's simulation its standard error came out 8 to 16% too large on average, so its intervals
-were wider than needed and covered the truth 95.4 to 96.4% of the time
-([the Deep LTMLE joint learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
-The stacked fit described below is supported on a cross-fitted survival panel of five time points.
+On data over time, `LTMLE` can replace its chain of per-time-point regressions with one transformer
+network per fold, the Deep LTMLE joint learner. The network reads each person's history in time
+order and predicts, at every time point, the treatment probability, the censoring probability and
+the expected outcome under each regimen. `cleverly` then corrects those predictions with its usual
+targeting step. It needs the optional extra (`pip install cleverly[torch]`). A fit with the network
+alone is marked experimental: in the package's simulation its standard error came out 8 to 16% too
+large on average, so its intervals were wider than needed and covered the truth 95.4 to 96.4% of the
+time ([the Deep LTMLE joint
+learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)). The stacked fit
+described below is supported on a cross-fitted survival panel of five time points, for always and
+never treating at times 3 to 5.
 
 Pass a `TDTransformer` as `joint_learner=`. Its keywords set the network's size and training,
 and the hooks take functions that build PyTorch objects. A function, not a built object, is

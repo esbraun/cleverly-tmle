@@ -576,6 +576,10 @@ EXPERIMENTAL_REASONS: Final[Mapping[str, str]] = MappingProxyType(
             "The validation study of this kind of fit covers other outcome types or another "
             "kind of interval, so cleverly marks {names} experimental."
         ),
+        "target": (
+            "cleverly marks {names} experimental, because the validation study of this kind of "
+            "fit measured other estimates."
+        ),
         "condition": (
             "This fit has a feature the validation study of its kind does not cover, so "
             "cleverly marks {names} experimental."

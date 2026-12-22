@@ -29,7 +29,7 @@ import pathlib
 import warnings
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from typing import Any
+from typing import Any, cast
 from unittest import mock
 
 import numpy as np
@@ -54,7 +54,17 @@ from cleverly.interventions.learned import LearnedRule
 from cleverly.msm import MSM
 from cleverly.targets import resolve_estimands
 
-__all__ = ["CASES", "Observed", "RowCase", "capture", "case_key", "classification", "frame"]
+__all__ = [
+    "CASES",
+    "Observed",
+    "RowCase",
+    "capture",
+    "case_key",
+    "classification",
+    "frame",
+    "resolved_plans",
+    "study_fit",
+]
 
 Built = tuple[Any, CausalData, tuple[str, ...]]
 
@@ -210,6 +220,78 @@ def capture(run: Callable[[], Any]) -> Observed:
             except _Reached as reached:
                 return reached.observed
     raise RuntimeError("the study's fit returned without reaching the support classifier")
+
+
+class _Stopped(BaseException):
+    """Raised inside a study's fit once it holds what a caller of :func:`_run_until` reads."""
+
+    def __init__(self, value: Any) -> None:
+        super().__init__()
+        self.value = value
+
+
+def _run_until(case: RowCase, target: Any, attribute: str, replacement: Any) -> Any:
+    """Run the study's fit of a longitudinal case until ``replacement`` raises :class:`_Stopped`."""
+
+    def run_through(run: Callable[[], Any]) -> Any:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            with mock.patch.object(target, attribute, replacement):
+                run()
+        raise RuntimeError(f"the study's fit of {case.row} returned without stopping")
+
+    with mock.patch(f"{__name__}.capture", run_through):
+        try:
+            case.build()
+        except _Stopped as stopped:
+            return stopped.value
+    raise RuntimeError(f"the case of {case.row} builds no longitudinal fit")
+
+
+def resolved_plans(case: RowCase) -> tuple[Any, tuple[Any, ...]]:
+    """The analysis panel and the resolved plans of a longitudinal case, without a fit.
+
+    Parameters
+    ----------
+    case : RowCase
+        A case whose ``build`` runs a study's own longitudinal fit function.
+
+    Returns
+    -------
+    tuple
+        The panel and the plans, as the support classifier receives them.
+    """
+
+    def at_longitudinal(estimator: Any, data: Any, **settings: Any) -> None:
+        raise _Stopped((data, tuple(settings["plans"])))
+
+    module = importlib.import_module("cleverly.longitudinal.estimator")
+    return cast(
+        "tuple[Any, tuple[Any, ...]]",
+        _run_until(case, module, "classify_longitudinal_fit", at_longitudinal),
+    )
+
+
+def study_fit(case: RowCase) -> tuple[Any, Any, dict[str, Any]]:
+    """The unfitted estimator of a longitudinal case, its data and its ``fit`` settings.
+
+    Parameters
+    ----------
+    case : RowCase
+        A case whose ``build`` runs a study's own longitudinal fit function.
+
+    Returns
+    -------
+    tuple
+        The estimator, the data and the settings, so ``estimator.fit(data, **settings)`` is the
+        first fit the study's function runs.
+    """
+    engine = importlib.import_module("cleverly.longitudinal.estimator")._SequentialEstimator
+
+    def at_fit(self: Any, data: Any, **settings: Any) -> None:
+        raise _Stopped((self, data, settings))
+
+    return cast("tuple[Any, Any, dict[str, Any]]", _run_until(case, engine, "fit", at_fit))
 
 
 # ----------------------------------------------------------------------------- data

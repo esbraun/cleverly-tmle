@@ -244,7 +244,8 @@ should cover about 95% of the time. The package keeps a fixed list of the setups
 studies checked, each one a combination of method, kind of treatment and data, and question. You do
 not request the label, and no argument turns it off.
 
-A `supported` label means that a simulation study checked a setup like your fit and passed. The
+A `supported` label means that a simulation study checked this estimate in a setup like your fit and
+passed. The
 label names the study, and `result["ate"].support.limits` lists any conditions the study set, such
 as the smallest number of rows. Limits may also say which models the study used, as information
 about the study, not as a condition on your fit.
@@ -254,7 +255,10 @@ study checked this setup, or a stated condition applies, such as too few cluster
 rows), fewer clusters than the study drew, clusters more unequal in size than the study drew
 (one cluster much larger than the rest; a study run on equal clusters covers only equal
 clusters), or a correction step that stopped before it solved its equation (`result.diagnostics.score_equations()`
-fails). The label carries the reason. The quickstart's `ate` reads `experimental` because the score has
+fails). The label carries the reason. On a risk curve, one fit can hold both labels: the study
+may have measured
+[some of the fit's estimates and not others](#why-a-difference-can-be-supported-and-its-risks-not).
+The quickstart's `ate` reads `experimental` because the score has
 [no declared bounds](inference.md#when-rare-outcomes-are-missing).
 
 Read a bootstrap interval's own label in `estimate.bootstrap.support.label`.
@@ -308,11 +312,41 @@ supply the missing evidence. Read `estimate.support.row` to see the matched entr
 it is `T01.continuous`, and `estimate.support.reason` explains why the study does not settle
 whether the interval covers the effect for a score with no declared range.
 
+### Why a difference can be supported and its risks not
+
+A fit of [event risks over time](survival.md), or of an outcome measured at each time, reports each
+plan's result and the difference between plans, at every check time. Many simulation studies
+measured only some of these, often the difference at the last check. On such a fit the difference
+reads `supported` and the two risks it is built from read `experimental`. The difference does not
+vouch for the risks: a bias that both plans share cancels when one is subtracted from the other, and
+stays in each risk.
+
+The label compares each risk or difference with what the study measured: the plans, the kind of
+event and the check time. Plans are matched by what they do, not by the names you give them, so
+"always treat" under any name matches the study's plan that always treats. A few rules decide the
+close cases.
+
+- `a - b` reads as `b - a` does, because reversing a difference only flips its sign.
+- A check time between two that the study measured counts as measured. One before the first or
+  after the last does not.
+- A plan that reads the data, such as "treat if the score is high", matches the study's plan of the
+  same kind, whatever column it reads. The label's `limits` name the plan that the study used.
+- When a fit reports no interval, the label describes the estimate itself, which can still read
+  `supported`.
+
+The reason in `estimate.support.reason` lists what the study measured. One group of fits does not
+follow these rules yet: for one outcome at the end of follow-up, after several treatment decisions,
+the label still describes the setup alone. The [technical
+reference](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers) gives
+what each study measured.
+
 ### Labels of ratios and other derived estimates
 
 A derived estimate, computed from other estimates, such as a ratio or a contrast, is `supported`
 only when its support entry lists derived estimates (the `derived` kind) and every input is
-`supported`. A restricted mean (the average time free of the event up to a set horizon) read from a
+`supported`. For risks over time the study must have measured that ratio itself: a study of the
+ratio at the last check covers it there, even where the two risks alone read `experimental`. A
+restricted mean (the average time free of the event up to a set horizon) read from a
 grid of check times needs its own kind instead. There is one kind for a single treatment plan's mean
 and one for a difference of two plans, since a study that checked the difference does not check
 each plan's mean.

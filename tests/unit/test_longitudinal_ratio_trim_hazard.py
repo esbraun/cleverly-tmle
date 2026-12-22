@@ -986,8 +986,10 @@ def test_a_trimmed_held_fit_reads_its_support_row(frame: pd.DataFrame) -> None:
     is narrower, so it keeps the row and reads experimental for the truncation (X182-F5).
     """
     result = law.fit_held(frame, g_bounds=(0.01, 1.0))
+    # The study scored the two plans' risks at the last visit alone.
+    supported = {n for n, e in result.estimates.items() if e.support.label == "supported"}
+    assert supported == {"risk_regimen[always @ t=3]", "risk_regimen[half @ t=3]"}
     for estimate in result.estimates.values():
-        assert estimate.support.label == "supported"
         assert "G65.iterative.in_sample" in estimate.support.reason
     for estimate in law.fit_held(frame).estimates.values():
         assert estimate.support.label == "experimental"

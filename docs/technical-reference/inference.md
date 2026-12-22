@@ -1826,6 +1826,10 @@ A support row lists the `bootstrap` kind when a registered cell measured the per
 for that configuration. The rows `T01.binary`, `T31`, `G01`, `G11.nodes4`, `T49.in_sample` and
 `T50.in_sample` list it. The [known treatment study](method-evidence/known-treatment-mechanism.md)
 covers `T31`. Each row also requires the [measured percentile settings](#bootstrap).
+
+On `G11.nodes4` the cells scored the always-1 risk at visits 2 and 4, so other risks and every
+difference keep an experimental percentile interval
+([targets](longitudinal-tmle.md#which-estimates-a-support-row-covers)).
 On `T01.binary`, bootstrap support requires a request confined to
 arm means and the ATE (family P1). Adding a risk ratio (P2) makes the bootstrap experimental
 for both parameters, even when the ordinary intervals are supported
