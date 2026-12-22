@@ -799,6 +799,7 @@ def _sparse_support(
         classification,
         status,
         estimate.reference_df,
+        estimand=estimate.name,
         shown_reasons={SPARSE_ARM_STATUS: shown},
     )
     if classification is None:
