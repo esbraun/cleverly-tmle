@@ -61,7 +61,7 @@ from ..inference.influence import (
     stamp_inference,
     with_precedent_status,
 )
-from ..inference.multiplier import SimultaneousBands
+from ..inference.multiplier import SimultaneousBands, band_columns
 from ..inference.results import (
     RatioKind,
     RepeatSpread,
@@ -1508,6 +1508,13 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         A projection fit with ``repeats`` above 1 adds ``se_without_displacement``
         (:attr:`se_without_displacement`).
 
+        A fit with a simultaneous band adds ``simultaneous_lower`` and ``simultaneous_upper``,
+        and the label of the band as a whole in ``simultaneous_support``,
+        ``simultaneous_support_reason``, ``simultaneous_support_evidence`` and
+        ``simultaneous_support_limits``. That label can be ``experimental`` where the row's own
+        ``support`` is ``supported``. The columns are null on a row the band leaves out, and
+        absent on a fit with no band.
+
         Returns
         -------
         dataframe
@@ -1522,14 +1529,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     keys.append(key)
         for key in keys:
             payload[key] = [row.get(key, None) for row in rows]
-        if self.simultaneous is not None:
-            bands = self.simultaneous.bands
-            payload["simultaneous_lower"] = [
-                bands.get(name, (None, None))[0] for name in self.estimates
-            ]
-            payload["simultaneous_upper"] = [
-                bands.get(name, (None, None))[1] for name in self.estimates
-            ]
+        payload.update(band_columns(self.simultaneous, list(self.estimates), "simultaneous"))
         without = self.se_without_displacement
         if without:
             # Only on a repeated projection fit, which also prints it in the summary.

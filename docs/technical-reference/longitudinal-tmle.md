@@ -422,6 +422,10 @@ On a fit whose status supplies no inference, `incidence_total()` names its `std_
 `to_frame()` does, and it adds an `inference` column
 ([inference status](inference.md#inference-status)).
 
+On a fit with a simultaneous band, `to_frame()` adds the band's limits and label under the prefix
+`simultaneous`, and `curve()` adds them under `band`, on the requested view
+([the band's columns](inference.md#simultaneous-bands)).
+
 Two vocabularies describe a row of the curve. Each vocabulary gets its own column.
 
 | column | values | what it says |

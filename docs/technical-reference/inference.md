@@ -1336,6 +1336,28 @@ says why each choice holds, and `tests/unit/test_band_defaults.py` pins every si
 projection curve's band (`ProjectionCurve.band()`, `TMLEResult.effect_curve()`) is a different
 object and keeps the Rademacher multiplier at 1,000 draws.
 
+The result tables below print the band's own label beside its limits, because that label can differ
+from the label of a row's estimate. `to_frame()` of a point-treatment, longitudinal, blip,
+structural or continuous-time result names the columns with the prefix `simultaneous`. The
+dose-response frame and the `curve()` tables of the longitudinal and continuous-time results use
+the prefix `band`. A targeting curve is the exception: its table prints `band_lower` and
+`band_upper` with a `status` for each row only, and no label for the band.
+
+| column, after the prefix | content |
+| --- | --- |
+| `_lower`, `_upper` | the limits, matched to the row by estimand name; `curve()` maps them to the requested view as it maps the interval |
+| `_support` | the label of the whole band, `result.simultaneous.support.label` or `result.band.support.label` |
+| `_support_reason` | the full reason, for a supported band too |
+| `_support_evidence`, `_support_limits` | the evidence and the stated limits, each joined by `;` |
+
+`_support` is null on a row the band leaves out, such as a parameter whose interval is withheld. A
+fit with no band has none of the columns. They describe the multiplier band: a bootstrap band stays
+in `result.bootstrap_band`. `SimultaneousBands.to_frame()` carries the same label without a prefix.
+`tests/unit/test_band_exports.py` checks each table against its band, and
+`tests/unit/test_continuous_survival_functionals.py` checks the limits in the continuous-time
+`curve()`. For the point, longitudinal
+and dose frames it repeats the check after a save and load and after a round trip through CSV.
+
 A band reads `supported` only when the fit's support row lists the band kind and a registered band
 cell measured the band for that row. `BAND_CELLS` in
 [`_support_rows.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/_support_rows.py)

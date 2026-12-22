@@ -280,7 +280,7 @@ risk ratio of the two arms beside each difference, under `rr_regimen[...]`, and 
 
 | call | what it gives |
 | --- | --- |
-| `curve()` | the risks and their differences with intervals for each kind of event and time |
+| `curve()` | the risks and their differences with intervals for each kind of event and time, and the band with its label when the fit has one |
 | `contrast(function, names)` | any smooth function of reported estimates, with its interval; it always reads `experimental` |
 | `to_frame()`, `to_dict()` | every estimate as a table or a dictionary |
 
