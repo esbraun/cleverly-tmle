@@ -174,12 +174,18 @@ _STRATA_OR_DEGF: Final[str] = (
     "constant column for an unstratified design), or declare degf=."
 )
 
-_ADJUSTED_FAY: Final[str] = (
-    "The Fay replicate weights of column {col} were adjusted within the replicate (calibration, "
-    "post-stratification or non-response), so a row's factor can cross 1 and the up-weighting "
-    "pattern no longer identifies its PSU or the design degrees of freedom. Pass id= with the "
-    "PSU or variance pseudo-PSU, and degf= from the agency's documentation."
+_FAY_PATTERN: Final[str] = (
+    "type='Fay' with rho={rho:g} multiplies each full-sample weight by {rho:g} or {high:g}, and in "
+    "column {col} some row's replicate weight does not match exactly one of the two. Check "
+    "columns=, type= and rho= against the agency's documentation first. Only if it documents Fay "
+    "weights that were adjusted within the replicate (calibration, post-stratification or "
+    "non-response), whose pattern does not identify the PSUs or the design degrees of freedom, "
+    "also pass {missing}."
 )
+
+_FAY_ID: Final[str] = "id= (cluster= on a study design) with the PSU or variance pseudo-PSU"
+
+_FAY_DEGF: Final[str] = "degf= from that documentation"
 
 _SPLIT_GROUP: Final[str] = (
     "Rows of PSU {g} are set to zero in different replicates ({col} zeroes {a} of its {k} "
@@ -913,7 +919,17 @@ def resolve_replicates(
                 worst = next(
                     r for r in range(R) if fay_adjusted(w, x[:, [r]], rho, design.combined)[0]
                 )
-                raise _refuse(_ADJUSTED_FAY.format(col=design.columns[worst]))
+                missing = [_FAY_ID] if cluster is None else []
+                if design.degf is None:
+                    missing.append(_FAY_DEGF)
+                raise _refuse(
+                    _FAY_PATTERN.format(
+                        col=repr(design.columns[worst]),
+                        rho=rho,
+                        high=2.0 - rho,
+                        missing=" and ".join(missing),
+                    )
+                )
         else:
             indicator = up
 

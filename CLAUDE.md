@@ -79,10 +79,12 @@ gives the commands.
   `tests/ci-budget.json`.
   [CI tiers and the time budget](docs/development/testing-strategy.md#ci-tiers-and-the-time-budget)
   gives the rules.
-- CI runs on a shared pool of about 20 runners. A pull request runs the cut-down `pr` profile; the
-  full interpreter matrix and the whole property differential run on `main` every four hours, and
-  a red run there opens a `Red main` issue. Label a pull request `full-ci` when its change can
-  differ by interpreter or dependency version.
+- CI runs on a shared pool of about 20 runners. A pull request runs the cut-down `pr` profile:
+  the fast tests, and the heavy re-checks of only the studies it changes. The full interpreter
+  matrix and the whole property differential run on `main` daily, and every cell of the largest
+  studies weekly. A red or overdue run there opens a `Red main` issue. Label a pull request
+  `full-ci` when its change can differ by interpreter or dependency version, or edits shared
+  evidence code or library code that study summaries call.
   [CI profiles and the runner budget](docs/development/testing-strategy.md#ci-profiles-and-the-runner-budget)
   gives the policy, including how to keep runs few.
 - The `slow` marker holds only the tutorial notebooks' refit cells. After a notebook or callback

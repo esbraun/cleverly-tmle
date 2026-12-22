@@ -68,7 +68,7 @@ runs `pytest -m study` with `CLEVERLY_REQUIRE_STUDY=1`. Run the tier locally aft
 
 Some studies' property checks are too large for the fast tier to run on every cell. The declared
 run of `few-cluster-arm-means` holds about 29 million rows, and one summary of them takes about
-9 GB and 40 minutes. The failure accounting of `omitted-variable-bound-plugin-se` took eight
+9 GB and 50 minutes on one thread. The failure accounting of `omitted-variable-bound-plugin-se` took eight
 minutes of a CI shard. `VERIFICATION_BUDGETS` in `tests/studies/evidence/verification.py` lists
 such studies. For each one, the fast tier reads and recomputes a fixed set of whole cell groups,
 chosen from the committed `properties.csv`:
@@ -91,13 +91,23 @@ summary publishes every declared cell.
 
 These tests carry the `verification` marker. The `verification` workflow
 (`.github/workflows/verification.yml`) runs them on every cell of each budgeted study, with
-`CLEVERLY_VERIFY_ALL_CELLS=1`. It runs on a pull request that touches a budgeted study's
-artifacts or modules or the shared evidence code, and by hand (`workflow_dispatch`). To run it locally, use this command:
+`CLEVERLY_VERIFY_ALL_CELLS=1`. It runs at these times:
+
+- on a pull request that changes a budgeted study's artifacts or modules;
+- weekly on `main`, when the library, the shared evidence code or a dependency changed since the
+  last green run;
+- by hand, with `gh workflow run verification.yml --ref main`.
+
+A release needs a green run on the commit it tags. To run it locally, use this command:
 
 ```bash
-CLEVERLY_VERIFY_ALL_CELLS=1 pytest -q -n 0 -m verification \
+CLEVERLY_VERIFY_ALL_CELLS=1 CLEVERLY_VERDICT_THREADS=4 pytest -q -n 0 -m verification \
   tests/unit/test_method_evidence.py tests/unit/test_interval_audit.py
 ```
+
+`CLEVERLY_VERDICT_THREADS` sets how many threads draw the bootstrap intervals, and how many
+processes compute the failure accounting. Each cell has its own seed, so the result does not
+depend on it.
 
 In that mode `tests/conftest.py` deselects the marked tests of every other study. To budget a
 new study, add a `VerificationBudget` to `VERIFICATION_BUDGETS` rather than to the property
@@ -164,30 +174,46 @@ three profiles, and a pull request no longer runs every interpreter.
 
 | profile | when it runs | what it adds or leaves out | runner-minutes |
 | --- | --- | --- | --- |
-| `pr` | each push to a pull request that is not a draft | the `every` tier on 3.11 only; the property differential only when the change touches its summary path | about 440, and about 400 more when the differential runs |
+| `pr` | each push to a pull request that is not a draft | the `every` tier on 3.11 only; the property differential of the studies the change edits | about 440, more when the change edits a study |
 | `push` | each push to `main` | the `pr` jobs on the merged commit, without the property differential | about 440 |
-| `full` | every four hours on `main`, by hand, or on a pull request labelled `full-ci` | the `every` tier on 3.11, 3.12, and 3.13 with the newest releases, and the whole property differential | about 1,300 |
+| `full` | daily on `main`, by hand, or on a pull request labelled `full-ci` | the `every` tier on 3.11, 3.12, and 3.13 with the newest releases, and the whole property differential | about 1,300 |
 
-The `push` run catches two merges that each passed alone and fail together. The scheduled `full`
-run skips a commit that already had one. GitHub may drop a scheduled run when its runners are
-busy, so a push to `main` also starts a `full` run when none has started there in four hours.
-The latest commit on `main` gets a full run within about four hours of the last merge. When a `push` or `full` run on `main` fails, the `report-main` job
-opens an issue titled `Red main: ci push run` or `Red main: ci full run`, or comments on the open
-one, and the next green run of that profile closes it. Red `main` is a bug: fix it before feature
-or study work.
+A pull request verifies the library and the studies it changes. A study is changed when the
+pull request edits its artifacts, a module under `tests/` that its manifest records or that its
+runner or property module imports, or its clause bindings (`tests/studies/evidence/ci_scope.py`). These are not a
+change to a study: `src/cleverly`, `tests/studies/evidence/`, `tests/conftest.py`, and data that a
+study reads from outside its own artifact directory, such as a pilot's table. The fast
+tests still recompute every study's published verdicts on every pull request, so a library change
+that moves one fails there. The whole property differential and the every-cell recomputation of the
+[budgeted studies](#studies-verified-on-a-subset) run on `main`.
+
+| run on `main` | when | why that often |
+| --- | --- | --- |
+| `push` | each merge | it catches two merges that each passed alone and fail together |
+| `full` | daily, skipped when the commit already had one | from 15 to 21 December 2026 it found a failure that only the newest releases showed; a day holds about ten merges to trace a failure through, and a week about 65 |
+| `verification` | weekly, skipped when nothing it reads changed | from July to December 2026 it failed twice, and the fast tests failed on both faults too |
+
+GitHub may drop a scheduled run when its runners are busy. A push to `main` therefore starts a
+`full` run when none has started there in 26 hours, and that run replaces the push's own.
+
+When a run on `main` fails or times out, it opens an issue titled `Red main: ci push run`, `Red
+main: ci full run` or `Red main: verification run`, or comments on the open one. A `ci` run on
+`main` also opens the third when no `verification` run has passed in 8 days. The next green run of
+that kind closes the issue, and a green `full` run of the newest commit closes the `push` issue
+too. Red `main` is a bug: fix it before feature or study work.
 
 Some failures now show only after a merge: a difference between interpreters, a new release of a
-dependency, and a property verdict moved by a library module outside the differential's scope.
-Run the `full` profile before the merge when your change is likely to cause one. That covers a
-change to `requires-python`, a dependency floor or `uv.lock`, the packaging, and a change to
-library code that study summaries call. Add the `full-ci` label to the pull request
-(`.github/workflows/full-ci-label.yml` starts the run), or start it yourself:
+dependency, and a change to shared code that moves the property differential of a study the pull
+request did not edit. Run the `full` profile before the merge when your change is likely to cause
+one. That covers a change to `requires-python`, a dependency floor or `uv.lock`, the packaging, the
+shared evidence code, and library code that study summaries call. Add the `full-ci` label to the
+pull request (`.github/workflows/full-ci-label.yml` starts the run), or start it yourself:
 
 ```text
 gh workflow run ci.yml --ref <branch> -f profile=full
 ```
 
-A release needs a green `full` run on the commit it tags.
+A release needs a green `full` run and a green `verification` run on the commit it tags.
 
 The pool is shared, so a run costs every other open pull request time. Keep CI for the merge
 signal:

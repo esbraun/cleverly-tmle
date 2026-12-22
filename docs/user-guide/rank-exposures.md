@@ -93,7 +93,10 @@ procedure computes.
 `covariates=` lists the columns every fit adjusts for. By default each candidate's fit also adjusts
 for the other candidates (`adjust_for_other_candidates=True`). That answers "what if we change
 exercise, with diet and smoking as they are", and the `adjustment_set` column of `to_frame()`
-shows what each row adjusted for.
+shows what each row adjusted for. The other candidates follow your `covariates=` in the sorted
+order of their names, with numbers read as numbers (`X2` before `X10`). Some learners, such as
+trees that try a random subset of columns, read the position of a column, so a fixed order keeps
+their fits the same however you list the candidates. Your order of `covariates=` is kept.
 
 Set `adjust_for_other_candidates=False` when one candidate can cause another, or is itself
 caused by the outcome. Adjusting for a column that sits on the path from a candidate to the
@@ -114,10 +117,13 @@ The adjustment is a *step-down max-T* (`adjustment="max_t"`, the default). Every
 uses the same rows, so the estimates move together. The adjustment measures how strongly they move
 together from each fit's per-row contributions to its estimate, then simulates 10,000 sets of test
 statistics with that pattern and no real effects (`multiplier_draws=`, seeded by
-`multiplier_seed=0`, so a rerun gives the same p-values, whatever order the candidates are
-listed in). A row's adjusted p-value is the share of
+`multiplier_seed=0`). With seeded learners and a `random_state=` on the estimator, which
+fixes its folds, a rerun gives the same estimates, intervals and p-values, whatever order the
+candidates are listed in. A row's adjusted p-value is the share of
 those simulated sets whose largest statistic, among the rows not yet called significant, reaches
-the row's own. The guarantee is a large-sample one: it holds as the number of people grows, with the
+the row's own.
+
+The guarantee is a large-sample one: it holds as the number of people grows, with the
 list of candidates fixed, when each candidate's own test is correct. Because the p-values come from
 a simulation, they carry a small random error, about 0.002 near 0.05 with 10,000 draws, and
 another `multiplier_seed` can move them by that much.

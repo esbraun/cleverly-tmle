@@ -546,8 +546,12 @@ def bootstrap_line(estimate: ParameterEstimate) -> str:
     label = bootstrap_column("bootstrap se", estimate.inference, bootstrap_is_diagnostic(estimate))
     spread = f"{label} {summary.std_error:.4g}  "
     interval = BOOTSTRAP_INTERVAL_LABELS[summary.interval]
+    from .._summary._estimates import plain_support_reason
+
+    marker = ""
+    if summary.support.label == "experimental":
+        marker = f" [experimental] {plain_support_reason(summary.support.reason)}"
     if label == "bootstrap se":
-        marker = " [experimental]" if summary.support.label == "experimental" else ""
         return f"{spread}{interval} CI [{low:.5g}, {high:.5g}]{marker}"
     # A bootstrap interval is a confidence interval, and this estimate reports none. The
     # same two numbers are printed as a range under the diagnostic framing, rather than
@@ -560,7 +564,7 @@ def bootstrap_line(estimate: ParameterEstimate) -> str:
         note = BOUNDARY_NODE_BOOTSTRAP_NOTE
     else:
         note = DIAGNOSTIC_BOOTSTRAP_NOTE
-    return f"{spread}{interval} range [{low:.5g}, {high:.5g}] ({note})"
+    return f"{spread}{interval} range [{low:.5g}, {high:.5g}]{marker} ({note})"
 
 
 @dataclass(frozen=True)
@@ -2684,7 +2688,10 @@ class ParameterEstimate:
         ``bootstrap_std_err``, ``bootstrap_ci_lower`` and ``bootstrap_ci_upper``. The bootstrap
         columns take the same diagnostic names when :func:`bootstrap_is_diagnostic` is
         ``True``. A fit with a bootstrap adds ``bootstrap_support``, the label of the bootstrap
-        summary. A transformed estimate adds ``transform`` and ``transform_psi``, the estimate
+        summary. Percentile rows add ``bootstrap_support_reason``, ``bootstrap_n_requested``,
+        ``bootstrap_n_usable``, ``bootstrap_n_failed`` (refits that raised) and
+        ``bootstrap_level`` (a fraction). A transformed estimate adds
+        ``transform`` and ``transform_psi``, the estimate
         on the transform's scale. ``interval_scale`` names the scale the interval is formed on
         (:attr:`interval_scale`). An estimate with a Student t reference adds ``reference_df``,
         and its bootstrap columns take the diagnostic names. An estimate under the leverage
@@ -2790,6 +2797,12 @@ class ParameterEstimate:
                 row[bootstrap_column(key, self.inference, diagnostic)] = value
             row["bootstrap_support"] = self.bootstrap.support.label
             row["bootstrap_interval"] = self.bootstrap.interval
+            if self.bootstrap.interval == "percentile":
+                row["bootstrap_support_reason"] = self.bootstrap.support.reason
+                row["bootstrap_n_requested"] = self.bootstrap.n_requested
+                row["bootstrap_n_usable"] = self.bootstrap.n_replicates
+                row["bootstrap_n_failed"] = self.bootstrap.n_failed_refits
+                row["bootstrap_level"] = self.bootstrap.level
             if self.bootstrap.interval == "bca":
                 row["bootstrap_z0"] = self.bootstrap.z0
                 row["bootstrap_acceleration"] = self.bootstrap.acceleration
@@ -2916,6 +2929,15 @@ class BootstrapSummary:
         nonfinite, or out-of-domain derived values.
     draws : ndarray
         The finite replicate estimates.
+    n_requested : int
+        Number of full refits requested.
+    n_failed_refits : int
+        Refits that raised. Subtract this and the usable count from the request
+        to count successful refits without a finite value for this target.
+    level : float
+        Confidence level of the two-sided limits, as a fraction.
+    _measured : tuple of int and float or None, default=None
+        Requested count and alpha for an otherwise eligible percentile interval.
     diagnostic : bool, default=False
         Whether the fit declares the bootstrap interval a diagnostic. ``True`` publishes
         the columns under their diagnostic names, through :func:`bootstrap_column`, at every
@@ -2934,8 +2956,9 @@ class BootstrapSummary:
         when ``below_floor`` is ``False``.
     support : Support, default=UNCLASSIFIED
         Whether a registered row measures the interval of the fit that produced it. A row
-        that lists the interval's kind (``bootstrap`` or ``bootstrap_bca``) makes it
-        ``supported``. Every other fit that publishes the interval makes it ``experimental``.
+        must list the interval's kind (``bootstrap`` or ``bootstrap_bca``). Two-sided
+        percentile support also requires a 95% interval and all 200 requested refits
+        to succeed and give finite estimates. One-sided limits are descriptive.
     interval : {"percentile", "bca"}, default="percentile"
         Which interval ``ci`` and the one-sided limits are: the ``np.quantile`` percentile
         limits, or the bias-corrected and accelerated limits of
@@ -2954,6 +2977,10 @@ class BootstrapSummary:
     n_replicates: int
     n_failed: int
     draws: FloatArray
+    n_requested: int
+    n_failed_refits: int
+    level: float
+    _measured: tuple[int, float] | None = None
     diagnostic: bool = False
     boundary_node: bool = False
     below_floor: bool = False

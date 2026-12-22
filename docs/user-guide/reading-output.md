@@ -254,6 +254,17 @@ clusters), or a correction step that stopped before it solved its equation (`res
 fails). The label carries the reason. The quickstart's `ate` reads `experimental` because the score has
 [no declared bounds](inference.md#when-rare-outcomes-are-missing).
 
+Read a bootstrap interval's own label in `estimate.bootstrap.support.label`.
+For a [two-sided percentile interval](../technical-reference/inference.md#bootstrap), a covered fit
+also needs 95% confidence and 200 usable refits out of exactly 200 requested.
+Compare `bootstrap_n_usable` with `bootstrap_n_requested` in `result.to_frame()`.
+Even if `bootstrap_n_failed` is zero, a refit can lack a finite value for this estimate.
+Read `bootstrap_support_reason` for the explanation.
+
+An `experimental` bootstrap can still show an interval beside a `supported` usual interval.
+If the table says `percentile range (diagnostic)`, use the range to describe how much the
+refits vary. It gives no confidence limits for the effect.
+
 A `supported` label does not check your models for the outcome and the treatment. You choose them,
 and the interval assumes their predictions get close to the truth fast enough as the sample grows.
 The reason of a `supported` interval from most methods says so and points to `result.assess()`,
@@ -284,7 +295,8 @@ behind the labels.
 | `estimate.support` | a `Support` record with `label`, `reason`, `evidence`, `row` (the support entry) and `limits` |
 | `estimate.to_dict()` and `result.to_frame()` | `support` on every row. An experimental row adds `support_reason` and `support_evidence`. A supported row with an outcome assumption also includes `support_reason`. A row with limits adds `support_limits` |
 | `estimate.bootstrap.support` and `bootstrap_support` | the label of the percentile interval, which a support entry can cover apart from the usual interval built from the standard error (the Wald interval) |
-| `result.simultaneous.support` | the label of the band |
+| `result.simultaneous.support` | the label of the band that covers several estimates at once. It can read `experimental` where every estimate reads `supported` |
+| `simultaneous_support` in `result.to_frame()`, `band_support` in the dose-response table and in `curve()` tables | the same band label, beside the band's limits. `_reason`, `_evidence` and `_limits` columns follow it |
 | `result.config.support_key` | the key that matched the fit to a support entry. `result.save()` and `cleverly.load()` keep it with every label |
 
 The `evidence` of a `supported` estimate holds the short names of its studies. The `evidence` of an

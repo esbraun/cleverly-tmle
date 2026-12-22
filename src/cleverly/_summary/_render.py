@@ -6,6 +6,7 @@ import html
 import math
 import re
 import textwrap
+from collections.abc import Iterable
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
@@ -82,6 +83,31 @@ def number_text(value: Any, decimals: int) -> str:
     if float(text) == 0.0:
         text = f"{0.0:.{decimals}f}"
     return text
+
+
+def distinct_texts(values: Iterable[float], digits: int = 6) -> dict[float, str]:
+    """The text of each value, at the fewest digits that print distinct values apart.
+
+    Parameters
+    ----------
+    values : iterable of float
+        The finite values one table or sentence prints together.
+    digits : int, default=6
+        The significant digits to start from. They rise only while two values share a text.
+
+    Returns
+    -------
+    dict
+        The text of each distinct value.
+    """
+    chosen = {float(value) for value in values}
+    texts: dict[float, str] = {}
+    # 17 significant digits give every float its own text.
+    for count in range(digits, 18):
+        texts = {value: f"{value:.{count}g}" for value in chosen}
+        if len(set(texts.values())) == len(chosen):
+            break
+    return texts
 
 
 def pvalue_text(value: Any) -> str:

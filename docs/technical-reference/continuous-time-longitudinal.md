@@ -245,7 +245,9 @@ Each estimate reads the influence-curve variance $P_n \hat D^2 / n$ (Rytgaard et
 display (27)) and a Wald interval, on the logit scale for a risk. The switched variance of the
 baseline engine does not carry over: its predictable variation of the covariate term needs the
 law of $L(s)$, which this method does not model. A ratio reads the delta method on the log
-scale. `simultaneous=True` adds a sup-t band over every risk and risk difference.
+scale. `simultaneous=True` adds a sup-t band over every risk and risk difference. `curve()`, `to_frame()`
+and `to_dict()` carry its limits and its label
+([the band's columns](inference.md#simultaneous-bands)).
 
 ## Labels
 

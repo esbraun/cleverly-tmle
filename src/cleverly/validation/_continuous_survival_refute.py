@@ -470,6 +470,7 @@ def continuous_survival_refute(
                     mean_kind=mean_kind,
                     unit=unit,
                     is_ratio=is_ratio,
+                    nodes=False,
                 )
             )
         else:  # subset; the rules admit no other test

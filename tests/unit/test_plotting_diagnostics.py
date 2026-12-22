@@ -708,6 +708,39 @@ def test_v17_bootstrap_carries_its_experimental_label(result: Any) -> None:
     assert "experimental" not in supported
 
 
+@pytest.mark.parametrize("requested", [3, 200])
+def test_v17_percentile_evidence_changes_the_note_only_on_the_fit(requested: int) -> None:
+    fit = _fit(
+        _binary_frame(n=1000), cross_fit=False, n_bootstrap=requested, simultaneous=False, n_jobs=1
+    )
+    summary = fit["ate"].bootstrap
+    assert summary.n_replicates == requested
+    assert summary.support.row == "T01.binary"
+    assert summary.support.label == ("experimental" if requested == 3 else "supported")
+    attached = bootstrap(fit)
+    bare = bootstrap(fit.bootstrap, name="ate")
+    note = _core.note_text(attached)
+    if requested == 3:
+        assert "ate: the bootstrap interval is experimental" in note
+        assert "3 usable" in note and "200" in note and "95%" in note
+    else:
+        assert "experimental" not in note
+    assert "experimental" not in _core.note_text(bare)
+    for fig in (attached, bare):
+        assert "Descriptive" in _core.note_text(fig)
+        assert _markers(fig.axes[0]) == pytest.approx(list(summary.ci))
+
+    def histogram(fig: Any) -> list[tuple[float, float, float]]:
+        return [
+            (bar.get_x(), bar.get_width(), bar.get_height())
+            for bar in fig.axes[0].patches
+            if bar.get_gid() == "cleverly-bootstrap-histogram"
+        ]
+
+    assert histogram(bare)
+    np.testing.assert_allclose(histogram(attached), histogram(bare))
+
+
 def test_v17_a_diagnostic_bootstrap_is_named_a_range(result: Any) -> None:
     """A declared diagnostic bootstrap prints an SD and a range, as the summary does.
 

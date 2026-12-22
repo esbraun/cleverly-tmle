@@ -342,9 +342,11 @@ def _index(frame: Any, unit: str, time: str, times: Sequence[Any] | None) -> _Pa
     if np.any(counts > 1):
         first = int(np.flatnonzero(counts > 1)[0])
         raise DataError(
-            f"{int((counts > 1).sum())} (unit, decision time) pair(s) appear on more than one "
-            f"row; the first is unit {_label(unit_labels[first // n_times])!r} at "
-            f"{grid[first % n_times]!r}. A long panel holds one row per unit and decision time"
+            f"{int((counts > 1).sum())} (unit, decision time) pair(s) of columns {unit!r} and "
+            f"{time!r} appear on more than one row; the first is unit "
+            f"{_label(unit_labels[first // n_times])!r} at {grid[first % n_times]!r}. A long "
+            "panel holds one row per unit and decision time. If two units share a label in "
+            f"{unit!r}, for example in different clusters, give each its own label first"
         )
     present = (counts > 0).reshape(n_units, n_times)
     first_node = np.argmax(present, axis=1)

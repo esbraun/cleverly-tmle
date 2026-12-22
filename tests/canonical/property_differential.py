@@ -41,14 +41,14 @@ threshold of another.  :data:`BINDINGS` names one perturbation for each subject 
 
 The RM39b2 remediation measured the pass at 5,797 cases, about 6,400 CPU-seconds and about 30
 minutes on four workers, against a fast-tier budget of about 120 seconds.  So it runs as the
-``property-differential`` job of ``.github/workflows/ci.yml`` on every pull request that touches
-``tests/studies/``, ``tests/canonical/``, ``src/cleverly/``, ``pyproject.toml``, ``uv.lock`` or
-the workflow.  Its file name is not a test file name, so the fast tier does not collect it.  By
-November 2026 it held 9,858 cases and about 30,700 CPU-seconds, over two hours on one runner, so
-the job runs in parts on several runners: :data:`PART_ENV` selects a part, and :func:`parts`
-gives each worker group to exactly one part.  The cases of a subject run in :func:`shards`
-worker groups of about :data:`SHARD_COST` work each, each kind in the group that
-:func:`shard_of` names, so that a large subject's thousand kinds do not queue on one worker.
+``property-differential`` job of ``.github/workflows/ci.yml``.  Its file name is not a test file
+name, so the fast tier does not collect it.  In December 2026 its timed groups took about 81,000 CPU-seconds,
+about 40% of a full CI run, so the job runs in parts on several runners: :data:`PART_ENV` selects
+a part, and :func:`parts` gives each worker group to exactly one part.  A pull request runs the
+subjects of the studies it changes (:func:`changed_subjects`), and the ``full`` profile runs every
+subject on ``main``.  The cases of a subject run in :func:`shards` worker groups of about
+:data:`SHARD_COST` work each, each kind in the group that :func:`shard_of` names, so that a large
+subject's thousand kinds do not queue on one worker.
 ``tests/unit/test_method_evidence.py`` checks that :data:`SUBJECTS` lists every committed
 study, and that :data:`BINDINGS` names only subjects, perturbations and clauses that exist.
 
@@ -56,6 +56,7 @@ Usage::
 
     pytest -q -n auto --dist loadgroup tests/canonical/property_differential.py
     PROPERTY_DIFFERENTIAL_PART=1/4 pytest -q -n auto --dist loadgroup tests/canonical/property_differential.py
+    python -m tests.canonical.property_differential --scope origin/main
     python -m tests.canonical.property_differential --bindings DIR --subjects SLUG ...
     python -m tests.canonical.property_differential --write DIR
 """
@@ -66,13 +67,15 @@ import argparse
 import dataclasses
 import functools
 import importlib
+import io
 import json
 import math
 import os
+import subprocess
 import sys
 import time
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from types import ModuleType
 from typing import Any
@@ -85,7 +88,7 @@ from scipy.stats import norm
 
 from cleverly._support_rows import EXEMPT_STUDIES
 from tests import ci_timings
-from tests.studies.evidence import property_failures
+from tests.studies.evidence import ci_scope, property_failures
 from tests.studies.evidence.manifest import (
     read_rows,
     row_count,
@@ -94,7 +97,7 @@ from tests.studies.evidence.manifest import (
     row_schema,
 )
 from tests.studies.evidence.property_verdicts import DIAGNOSTIC_ROLE
-from tests.studies.evidence.registry import StudyRecord, registered
+from tests.studies.evidence.registry import ROOT, StudyRecord, registered
 
 #: The bootstrap count of every differential summary (rev 3 R3-2).
 DIFFERENTIAL_BOOTSTRAP = property_failures.DIFFERENTIAL_BOOTSTRAP
@@ -167,6 +170,99 @@ SHARD_COST = 25_000_000
 #: ``N``, counted from one.  Unset, a run holds every group.  :func:`part_of` assigns each
 #: group to exactly one part, so the parts of one ``N`` hold every case between them.
 PART_ENV = "PROPERTY_DIFFERENTIAL_PART"
+
+#: The subjects a run holds, separated by commas: on a pull request, those of the studies it
+#: changes (:func:`changed_subjects`).  Unset, a run holds every subject.
+SUBJECTS_ENV = "PROPERTY_DIFFERENTIAL_SUBJECTS"
+
+#: The CPU-seconds one part should hold, about 40 minutes on a four-core runner.  A part of 75
+#: to 81 minutes was a pull request's slowest job when seven parts held every subject
+#: (2026-12-22), and the time of one part differs by half between runners.
+PART_SECONDS = 10_000
+
+#: The files whose change is a change to the differential itself, which runs every subject.
+INSTRUMENT_PATHS = ("tests/canonical/property_differential.py",)
+
+
+def selected() -> tuple[str, ...]:
+    """The subjects this run holds, under :data:`SUBJECTS_ENV`, in the order of :data:`SUBJECTS`.
+
+    Returns
+    -------
+    tuple of str
+        Every subject when the variable is unset or empty.
+
+    Raises
+    ------
+    ValueError
+        When it names something that is not a subject, which would otherwise pass unchecked.
+    """
+    named = {name for name in os.environ.get(SUBJECTS_ENV, "").split(",") if name}
+    unknown = sorted(named - set(SUBJECTS))
+    if unknown:
+        raise ValueError(f"{SUBJECTS_ENV} names no subject: {unknown}")
+    return tuple(subject for subject in SUBJECTS if not named or subject in named)
+
+
+def changed_subjects(changed: Iterable[str], rows: Iterable[str] = ()) -> tuple[str, ...]:
+    """The subjects of the studies a change edits.
+
+    Parameters
+    ----------
+    changed : Iterable of str
+        The repository-relative changed paths.
+    rows : Iterable of str
+        The subjects whose rows of :data:`BINDINGS` or :data:`REASONS` changed.
+
+    Returns
+    -------
+    tuple of str
+        Every subject when the change edits the differential itself (:data:`INSTRUMENT_PATHS`).
+        Otherwise each subject in ``rows``, and each one whose study's own paths
+        (:func:`~tests.studies.evidence.ci_scope.own_paths`) the change touches.
+    """
+    changed, rows = list(changed), set(rows)
+    if ci_scope.touches(changed, INSTRUMENT_PATHS):
+        return SUBJECTS
+    out = []
+    for subject in SUBJECTS:
+        module, record = subject_of(subject)
+        paths = [*ci_scope.own_paths(record), f"{module.__name__.replace('.', '/')}.py"]
+        if subject in rows or ci_scope.touches(changed, paths):
+            out.append(subject)
+    return tuple(out)
+
+
+def _changed_rows(base: str) -> set[str]:
+    """The subjects whose binding or reason rows differ from those of the commit ``base``."""
+    out: set[str] = set()
+    for path, columns in ((BINDINGS, BINDING_COLUMNS), (REASONS, REASON_COLUMNS)):
+        name = path.relative_to(ROOT).as_posix()
+        shown = subprocess.run(
+            ["git", "show", f"{base}:{name}"], cwd=ROOT, capture_output=True, text=True, check=True
+        )
+        out |= _moved_subjects(shown.stdout, path.read_text(encoding="utf-8"), columns)
+    return out
+
+
+def _moved_subjects(before: str, after: str, columns: tuple[str, ...]) -> set[str]:
+    """The subjects of the rows that only one of two CSV texts holds."""
+    old, new = (
+        set(
+            pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
+            .loc[:, list(columns)]
+            .itertuples(index=False, name=None)
+        )
+        for text in (before, after)
+    )
+    return {row[0] for row in old ^ new}
+
+
+def part_count(subjects: Iterable[str]) -> int:
+    """How many parts of about :data:`PART_SECONDS` the subjects fill; zero for no subject."""
+    held = set(subjects)
+    seconds = sum(cost for group, cost in group_costs().items() if group.rpartition("#")[0] in held)
+    return math.ceil(seconds / PART_SECONDS)
 
 
 @functools.cache
@@ -324,7 +420,8 @@ def parts(count: int) -> dict[str, int]:
     """
     if count < 1:
         raise ValueError(f"{PART_ENV} needs at least one part, not {count}")
-    costs = group_costs()
+    held = set(selected())
+    costs = {g: cost for g, cost in group_costs().items() if g.rpartition("#")[0] in held}
     out = ci_timings.balance(costs, count, costs, 0.0)
     timings = os.environ.get(ci_timings.TIMINGS_ENV, "").strip()
     part = os.environ.get(PART_ENV, "").strip()
@@ -339,7 +436,7 @@ def parts(count: int) -> dict[str, int]:
 
 
 def part_of(group: str) -> bool:
-    """Whether this run holds a worker group, under :data:`PART_ENV`.
+    """Whether this run holds a worker group, under :data:`SUBJECTS_ENV` and :data:`PART_ENV`.
 
     Parameters
     ----------
@@ -349,8 +446,11 @@ def part_of(group: str) -> bool:
     Returns
     -------
     bool
-        True when :data:`PART_ENV` is unset or names the group's part.
+        True when :func:`selected` holds the group's subject, and :data:`PART_ENV` is unset or
+        names the group's part.
     """
+    if group.rpartition("#")[0] not in selected():
+        return False
     value = os.environ.get(PART_ENV, "").strip()
     if not value:
         return True
@@ -1245,7 +1345,7 @@ def _by_kind(subject: str, *values: Any, kind: str = "none") -> list[Any]:
 def _subject_kinds() -> list[Any]:
     return [
         case
-        for subject in SUBJECTS
+        for subject in selected()
         for kind in KINDS
         for case in _by_kind(subject, kind, kind=kind)
     ]
@@ -1254,14 +1354,14 @@ def _subject_kinds() -> list[Any]:
 def _subject_shards() -> list[Any]:
     return [
         case
-        for subject in SUBJECTS
+        for subject in selected()
         for shard in range(shards(subject))
         for case in _param(subject, shard, group=group_name(subject, shard))
     ]
 
 
 def _by_subject() -> list[Any]:
-    return [case for subject in SUBJECTS for case in _by_kind(subject)]
+    return [case for subject in selected() for case in _by_kind(subject)]
 
 
 def test_the_rules_agree_with_the_study_on_each_perturbation(subject: str, kind: str) -> None:
@@ -1617,8 +1717,26 @@ def _write(directory: Path) -> int:
     return 0
 
 
+def _print_scope(base: str | None) -> None:
+    """Print the CI job's ``subjects=`` and ``parts=``, of the change since ``base`` or of all."""
+    if base is None:
+        subjects = SUBJECTS
+    else:
+        listed = subprocess.run(
+            ["git", "diff", "--name-only", "--no-renames", base, "HEAD"],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        subjects = changed_subjects(listed.stdout.splitlines(), _changed_rows(base))
+    # Every subject is the empty selection, so the variable stays short.
+    print(f"subjects={'' if subjects == SUBJECTS else ','.join(subjects)}")
+    print(f"parts={json.dumps(list(range(1, part_count(subjects) + 1)))}")
+
+
 def main(argv: list[str] | None = None) -> int:
-    """Search the subjects for clause-binding witnesses, or write the table from a search.
+    """Print the CI job's scope, search the subjects for clause-binding witnesses, or write the table from a search.
 
     Parameters
     ----------
@@ -1634,9 +1752,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--bindings", type=Path, help="search and write one JSON per subject")
     parser.add_argument("--subjects", nargs="*", default=None, help="the subjects to search")
     parser.add_argument("--write", type=Path, help="write clause-bindings.csv from a search")
+    parser.add_argument(
+        "--scope", metavar="BASE", help="print the subjects and parts of the change since BASE"
+    )
+    parser.add_argument("--every", action="store_true", help="print the parts of every subject")
     arguments = parser.parse_args(argv)
     if arguments.write is not None:
         return _write(arguments.write)
+    if arguments.every or arguments.scope is not None:
+        _print_scope(arguments.scope)
+        return 0
     if arguments.bindings is None:
         parser.error("give --bindings DIR or --write DIR")
     arguments.bindings.mkdir(parents=True, exist_ok=True)

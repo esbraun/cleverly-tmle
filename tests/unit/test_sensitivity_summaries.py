@@ -267,7 +267,9 @@ def test_the_marginal_coverage_sentence_needs_a_licence() -> None:
     )
     named = summary.note("limits_descriptive_gamma").text
     assert named == TEXTS["limits_descriptive_gamma"].format(
-        what="interval for the range", gammas=", ".join(f"{value:.10g}" for value in grid[1:])
+        what="interval for the range",
+        gammas=", ".join(f"{value:g}" for value in grid[1:]),
+        measured="smaller gamma",
     )
     assert "limits_descriptive" not in summary.note_codes
 
@@ -310,6 +312,20 @@ def test_the_breakdown_row_marks_a_descriptive_gamma() -> None:
     assert early.limit_breakdown == 1.5
     assert early.limit_breakdown_licensed
     assert "(descriptive)" not in str(early.summary())
+
+
+def test_the_tilt_prints_two_close_gammas_apart() -> None:
+    """X304: the gamma column raises its digits only when two values would share a text."""
+    tilt = built("tilt")
+
+    def column(shown: Any) -> list[str]:
+        return [row[0].text.rstrip("*") for row in shown.summary().tables[0].rows]
+
+    assert column(tilt) == ["-1", "0", "1"]
+    payload = dict(tilt.rows)
+    payload["gamma"] = tuple(1.000001 if g == -1.0 else g for g in payload["gamma"])
+    close = dataclasses.replace(tilt, rows=type(tilt.rows)(payload.items()))
+    assert column(close) == ["1.000001", "0", "1"]
 
 
 def test_the_tilt_claims_an_interval_only_where_it_retargets() -> None:
