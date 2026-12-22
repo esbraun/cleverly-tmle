@@ -24,6 +24,7 @@ from cleverly.validation._interpretation import (
     check_scope_containment,
     resolve,
 )
+from cleverly.validation.refute import RefutationTest
 from tests.studies import refuter_calibration_band as study
 
 ARTIFACTS = study.STUDY.artifacts
@@ -158,7 +159,7 @@ def test_a_wider_row_fails_containment(axis: str, widened: frozenset[object]) ->
         assert check_scope_containment(smaller, _cells())
 
 
-def _pj1_placebo(n: int) -> bool | None:
+def _pj1_placebo(n: int) -> RefutationTest:
     frame = study.draw_point(n, seed=7)
     result = study.fit_cell("PJ1", frame, seed=8)
     with warnings.catch_warnings():
@@ -170,13 +171,18 @@ def _pj1_placebo(n: int) -> bool | None:
             n_replicates=study.REFITS,
             random_state=11,
         )
-    return report["placebo"].passed
+    return report["placebo"]
 
 
 def test_a_covered_fit_gets_a_verdict_and_a_smaller_one_does_not() -> None:
     # PJ1's configuration at the calibrated n prints a verdict. Below n_min it is descriptive.
-    assert _pj1_placebo(2000) is not None
-    assert _pj1_placebo(1500) is None
+    covered, smaller = _pj1_placebo(2000), _pj1_placebo(1500)
+    assert covered.passed is not None
+    assert smaller.passed is None
+    # X265: a verdict's reading says that the dose follows the band, not that it is independent.
+    for test in (covered, smaller):
+        assert "independent of covariates" not in test.scope_sentence
+        assert "can still depend on the covariates through the band" in test.scope_sentence
 
 
 @pytest.mark.parametrize("cell", ["PJ1", "LJ1"])

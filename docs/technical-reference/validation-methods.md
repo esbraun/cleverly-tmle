@@ -4021,10 +4021,13 @@ non-treatment variable, and the placebo dose is a function of the unit's own fra
 position. So `E[Y | A', W] = E[Y | W]` on the pooled placebo law, and every policy contrast is
 exactly 0. A support with constant bounds keeps the plain permutation, bit for bit.
 
-The placebo dose depends on the covariates through the band, so the reading adds one sentence. A
-rejection can also show a treatment model that cannot follow the band. `refute()` draws every
-placebo data set first and runs the refit's own declaration checks on each. A draw that a check
-refuses stops the call before any refit, with the check's reason code. Each checked data set is
+The placebo dose can still depend on the covariates through the band, so the report does not call
+it independent of them. It says how the draw places a dose, which differs between one dose, a
+vector, a panel, and a panel whose doses are constant within clusters. It adds that a rejection can
+also show a treatment model that cannot follow a band.
+
+`refute()` draws every placebo data set first and runs the refit's own declaration checks on each.
+A draw that a check refuses stops the call before any refit, with the check's reason code. Each checked data set is
 then dropped and drawn again, identically, from the recorded generator state at its refit, so
 the test holds one data set at a time. A declared support must therefore be a function of the
 frame it reads: a bound that kept state between calls would give the refit a different placebo

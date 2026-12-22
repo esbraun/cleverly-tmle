@@ -1069,6 +1069,11 @@ REFUTATION_PURPOSES: Final[Mapping[str, str]] = MappingProxyType(
             "cleverly adds a column of pure noise to the adjustment set, so the estimate "
             "should barely move."
         ),
+        "placebo_band_position": (
+            "cleverly replaces the treatment with placebo doses that keep to their declared "
+            "bands and do not read the outcome, so the treatment has no effect and the estimate "
+            "should be about {null}."
+        ),
         "subset": (
             "cleverly refits on random subsamples of the rows. If the standard error is "
             "right, the refits spread about as much as the expected SD."

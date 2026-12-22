@@ -23,7 +23,7 @@ from sklearn.linear_model import LinearRegression
 from cleverly.data import CausalData
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError, DataError, RefusalReason
-from cleverly.interventions import Shift, Support
+from cleverly.interventions import JointPolicy, Shift, Support
 from cleverly.interventions import policy as policy_module
 from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, DynamicRegimen, LongitudinalData, StructuralNestedMean
@@ -743,6 +743,156 @@ def test_the_longitudinal_placebo_runs_on_a_band_that_reads_the_history() -> Non
     assert len(test.values) == 3
     assert test.passed is None
     assert BAND_SENTENCE in test.detail
+
+
+# ------------------------------------------------------------------ what the report says (X265)
+
+#: What an unbanded placebo says, and a banded one must not: its dose reads the band.
+INDEPENDENT = "independent of covariates"
+DEPENDS = "the dose can still depend on the covariates through the band"
+REGIMEN_CONTRAST = "ate_regimen[up at 2 vs natural]"
+
+
+def _panel_fit(supports: Any, frame: pd.DataFrame, **columns: Any) -> Any:
+    regimens = {"natural": NATURAL, "up at 2": DynamicRegimen("up at 2", (NATURAL, INSIDE))}
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return LTMLE(regimens, reference="natural", **law.panel_learners()).fit(
+            frame, continuous_treatment=supports, **{**law.PANEL, **columns}
+        )
+
+
+def _band() -> Support:
+    return Support(0.0, law.upper)
+
+
+def _point_banded() -> Any:
+    return _fit(law.point_frame(), "density", treatment_support=_band()).single()
+
+
+def _vector_banded() -> Any:
+    """Two doses, of which only the first has a band that is a function."""
+    frame = _vector_frame()
+    frame["Y"] = (frame["Y"] > 1.0).astype(float)
+    natural, raised = (
+        JointPolicy(name, components={"D1": shift, "D2": Shift(0.0, cap=None)}, policy_kind="known")
+        for name, shift in (("natural", Shift(0.0, cap=None)), ("raised", Shift(0.1, cap=0.9)))
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return (
+            TMLE(policies=[natural, raised], ratio="density", **law.point_learners())
+            .fit(
+                frame,
+                outcome="Y",
+                treatment=["D1", "D2"],
+                covariates=["W"],
+                continuous_treatment=["D1", "D2"],
+                treatment_support={"D1": VECTOR_SUPPORTS["D1"]},
+            )
+            .single()
+        )
+
+
+def _clustered_banded() -> Any:
+    frame = _cluster_frame()
+    frame["Y"] = (frame["Y"] > 0.0).astype(float)
+    return _panel_fit(CLUSTER_SUPPORTS, frame, time_varying=[[], []], id="id")
+
+
+def _placebo_report(result: Any, estimand: str, **options: Any) -> Any:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return refute(
+            result,
+            estimand=estimand,
+            tests=("placebo",),
+            **{"n_replicates": 3, "random_state": 1, **options},
+        )
+
+
+def _texts(report: Any) -> dict[str, str]:
+    """Every text of a placebo report, with the summaries' line breaks removed."""
+    test = report["placebo"]
+    return {
+        "detail": test.detail,
+        "scope": test.scope_sentence,
+        "conditions": " ".join(test.conditions),
+        "short": " ".join(str(report.summary()).split()),
+        "full": " ".join(str(report.summary(detail="full")).split()),
+    }
+
+
+@pytest.mark.parametrize(
+    ("fit", "estimand", "options", "mechanism"),
+    [
+        (_point_banded, CONTRAST, {}, "from a shuffle of the recorded positions"),
+        (
+            _point_banded,
+            CONTRAST,
+            {"placebo_mode": "draw"},
+            "from a random draw of the recorded positions",
+        ),
+        (
+            _vector_banded,
+            "ate_policy[raised vs natural]",
+            {},
+            "The other components take the donor's values",
+        ),
+        (
+            lambda: _panel_fit({"A1": _band(), "A2": _band()}, law.panel_frame()),
+            REGIMEN_CONTRAST,
+            {},
+            "in the band read on its own placebo history",
+        ),
+        (
+            lambda: _panel_fit({"A1": None, "A2": _band()}, law.panel_frame()),
+            REGIMEN_CONTRAST,
+            {},
+            "The other nodes take a donor's recorded value",
+        ),
+        (
+            _clustered_banded,
+            REGIMEN_CONTRAST,
+            {},
+            "each cluster takes a donor cluster's position in the band",
+        ),
+    ],
+    ids=["permute", "draw", "vector", "panel", "mixed panel", "clustered panel"],
+)
+def test_a_banded_placebo_says_how_its_dose_reads_the_covariates(
+    fit: Any, estimand: str, options: dict[str, Any], mechanism: str
+) -> None:
+    report = _placebo_report(fit(), estimand, **options)
+    assert report["placebo"].perturbation == "band_position"
+    texts = _texts(report)
+    for name, text in texts.items():
+        assert INDEPENDENT not in text, name
+        assert "shuffled or independently drawn copy" not in text, name
+    for name in ("scope", "conditions", "short", "full"):
+        assert DEPENDS in texts[name], name
+        assert mechanism in texts[name], name
+    assert "placebo doses that keep to their declared bands" in texts["short"]
+
+
+def test_an_unbanded_placebo_keeps_its_sentence() -> None:
+    report = _placebo_report(_fit(law.point_frame(), "density").single(), CONTRAST)
+    assert report["placebo"].perturbation == "treatment"
+    texts = _texts(report)
+    for name in ("scope", "conditions", "short", "full"):
+        assert INDEPENDENT in texts[name], name
+        assert DEPENDS not in texts[name], name
+    assert "shuffled or independently drawn copy" in texts["short"]
+
+
+def test_the_nearest_donor_line_names_only_the_nodes_it_is_true_of() -> None:
+    """Node 1 has no previous value, so a band there alone gives no nearest donor."""
+    first = _panel_fit({"A1": _band(), "A2": None}, law.panel_frame())
+    assert "nearest" not in _placebo_report(first, REGIMEN_CONTRAST)["placebo"].detail
+    both = _panel_fit({"A1": _band(), "A2": _band()}, law.panel_frame())
+    detail = _placebo_report(both, REGIMEN_CONTRAST)["placebo"].detail
+    assert "At A2 the kernel draws the position from one of the" in detail
+    assert "with the position in the band in place of the dose" in detail
 
 
 # ------------------------------------------------------------------ structural fits

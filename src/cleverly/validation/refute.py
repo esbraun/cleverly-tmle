@@ -576,6 +576,11 @@ class RefutationTest:
         plan A3 section 2.4). Its :attr:`passed` is ``False`` or ``None``, and ``None``
         then means that no reading is confidently outside its band, not that the test is a
         description.
+    perturbation : str or None
+        What the test changed, where one test has two forms. The placebo records
+        ``"treatment"`` when it replaced the treatment, and ``"band_position"`` when it moved
+        each dose's position within a declared band that is a function. ``None`` on every other
+        test, and when the record does not say.
     """
 
     name: str
@@ -609,6 +614,7 @@ class RefutationTest:
     evidence: str = ""
     withheld: str = ""
     fail_only: bool = False
+    perturbation: Literal["treatment", "band_position"] | None = None
 
     @property
     def verdict(self) -> str:
@@ -4978,13 +4984,23 @@ def _plugin_reference_clause(status: InferenceStatus) -> str:
     )
 
 
-def _placebo_conditions(clauses: str) -> tuple[str, ...]:
-    """The conditions a placebo reading carries: the shared sentence, then the clauses its
-    detail appends for this fit's design, as one sentence-ended string."""
+def _placebo_conditions(sentence: str, clauses: str) -> tuple[str, ...]:
+    """The conditions a placebo reading carries: its sentence, then the clauses its detail
+    appends for this fit's design, as one sentence-ended string."""
     extra = clauses.lstrip(". ").strip()
     if not extra:
-        return (_PLACEBO_SENTENCE,)
-    return (_PLACEBO_SENTENCE, extra if extra.endswith(".") else extra + ".")
+        return (sentence,)
+    return (sentence, extra if extra.endswith(".") else extra + ".")
+
+
+def _banded_placebo_sentence(mechanism: str) -> str:
+    """:data:`_PLACEBO_SENTENCE` for a band-rank placebo, whose dose is not independent of the
+    covariates. ``mechanism`` says how the draw places a dose."""
+    return (
+        "This reads whether the estimator returns the null when the placebo treatment has no "
+        f"effect on the outcome. {mechanism}. It does not test the effect, and it says nothing "
+        "about confounding in your data."
+    )
 
 
 _PLACEBO_SENTENCE = (
@@ -5058,6 +5074,7 @@ def _placebo_record(
     withheld: str,
     status: InferenceStatus,
     level_reference: float | None = None,
+    mechanism: str | None = None,
 ) -> RefutationTest:
     """The placebo record every family's loop builds from its refits and reading.
 
@@ -5065,8 +5082,10 @@ def _placebo_record(
     conditions. The verdict prints only where ``resolution`` licenses it. A learned-rule level
     at a level of the intermediate passes its estimated ``level_reference``: the expectation
     names it as estimated, and the record prints no p-value, because the reading states no
-    reference law for its ``t``.
+    reference law for its ``t``. ``mechanism`` is the draw of a band-rank placebo, and ``None``
+    when the placebo treatment is independent of the covariates.
     """
+    sentence = _PLACEBO_SENTENCE if mechanism is None else _banded_placebo_sentence(mechanism)
     passed: bool | None = None
     if reading is not None and resolution.licensed:
         passed = not reading.rejects
@@ -5087,8 +5106,8 @@ def _placebo_record(
         standard_errors=tuple(se for _, se in fits),
         mean_kind=mean_kind,
         rung=resolution.rung,
-        scope_sentence=f"{_PLACEBO_SENTENCE} {resolution.sentence}",
-        conditions=_placebo_conditions(detail[plain_length:]),
+        scope_sentence=f"{sentence} {resolution.sentence}",
+        conditions=_placebo_conditions(sentence, detail[plain_length:]),
         evidence=resolution.plain,
         withheld=withheld if resolution.licensed else "",
         statistic=None if reading is None else reading.t,
@@ -5097,6 +5116,7 @@ def _placebo_record(
         extras=()
         if reading is None or reading.scale_ratio is None
         else ((f"mean {_reported_spread(status)} over SD of the draws", reading.scale_ratio),),
+        perturbation="treatment" if mechanism is None else "band_position",
     )
 
 
@@ -7197,7 +7217,11 @@ def _refute_fit(
                     "exact, so the t reference does not hold"
                 )
             elif reading is None:
-                placebo_withheld = "one shuffled copy has no spread"
+                placebo_withheld = (
+                    "one shuffled copy has no spread"
+                    if bands is None
+                    else "one placebo draw has no spread"
+                )
             mean = float(np.exp(np.mean(np.log(values)))) if is_ratio else float(np.mean(values))
             if computed and np.isnan(placebo_null):
                 detail = (
@@ -7243,22 +7267,30 @@ def _refute_fit(
                     ". The weight and the design separate the arm from the covariates, so the "
                     "coefficient is exactly 0 under the placebo law"
                 )
+            kernel_words = "observed treatments"
+            if panel and bands is not None:
+                kernel_words += (
+                    ", with the position in the band in place of the dose at each node whose "
+                    "band is a function,"
+                )
             if longitudinal:
                 detail += (
                     ". Each trajectory is drawn from a first-order Markov kernel of the "
-                    "observed treatments and masked by the observed at-risk pattern"
+                    f"{kernel_words} and masked by the observed at-risk pattern"
                 )
             if structural:
                 detail += (
                     ". Each trajectory is drawn from a first-order Markov kernel of the "
-                    "observed treatments, so every blip and every regimen contrast is "
+                    f"{kernel_words.rstrip(',')}, so every blip and every regimen contrast is "
                     "exactly 0 on the placebo law"
                 )
             if bands is not None:
                 detail += f". {BAND_SENTENCE}"
-                if panel:
+                nearest = bands.nearest_nodes() if isinstance(bands, PanelBands) else ()
+                if nearest:
+                    names = ", ".join(str(data.treatment_names[time - 1]) for time in nearest)
                     detail += (
-                        ". At each banded node the kernel draws the position from one of the "
+                        f". At {names} the kernel draws the position from one of the "
                         f"{NEAREST_DONORS} donors whose previous value is nearest"
                     )
             if _declares_known_treatment(data) and longitudinal and _placebo_law(data) == "sample":
@@ -7287,6 +7319,7 @@ def _refute_fit(
                     withheld=placebo_withheld,
                     status=status,
                     level_reference=level_reference,
+                    mechanism=None if bands is None else bands.mechanism(placebo_mode),
                 )
             )
 
