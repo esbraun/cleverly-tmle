@@ -45,7 +45,7 @@ from .._inference_status import (
     precedent_status,
     supplies_inference,
 )
-from .._support import Classification, Support, support_for
+from .._support import UNCLASSIFIED, Classification, Support, support_for
 from .._typing import BoolArray, FloatArray
 from ..data.causal_data import CausalData
 from ..fluctuation.iterative import InitialFit
@@ -74,7 +74,9 @@ __all__ = [
     "label_sparse_arms",
     "regime_counts",
     "sparse_arm_floor",
+    "uncorrected_arm_note",
     "with_arm_leverage",
+    "with_sparse_note",
 ]
 
 #: The reason an estimate takes the sparse-arm label without the correction: its estimand is not
@@ -942,6 +944,70 @@ def with_arm_leverage(
     return out
 
 
+def uncorrected_arm_note(count: float, floor: float, what: str) -> str | None:
+    """Why a composition of ``count`` takes the sparse-arm label, or ``None`` at the floor or above.
+
+    Parameters
+    ----------
+    count : float
+        The smallest count, ``nan`` when none can be read.
+    floor : float
+        The floor it is read against.
+    what : str
+        What the count counts.
+
+    Returns
+    -------
+    str or None
+        The reason text, or ``None`` when the estimate takes no label.
+    """
+    if math.isnan(count):
+        return f"{UNCORRECTED_ARM_REASON} No count of {what} can be read."
+    if count < floor:
+        return (
+            f"{UNCORRECTED_ARM_REASON} The smallest count of {what} is about {count:.0f} "
+            f"(floor {floor:.0f})."
+        )
+    return None
+
+
+def with_sparse_note(estimate: ParameterEstimate, note: str) -> ParameterEstimate:
+    """``estimate`` under the sparse-arm label, its support built on the one it carries.
+
+    The replay of a longitudinal fit reads it: the result keeps each estimate's support and not
+    the classification that :func:`label_sparse_arms` reads.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        The estimate, with its support before the label.
+    note : str
+        The reason of :func:`uncorrected_arm_note`.
+
+    Returns
+    -------
+    ParameterEstimate
+        The labelled estimate, or ``estimate`` when its status withholds the interval.
+    """
+    status = precedent_status([estimate.inference, SPARSE_ARM_STATUS])
+    if not supplies_inference(status):
+        return estimate
+    support = estimate.support
+    if support != UNCLASSIFIED:
+        record = STATUS_RECORDS[SPARSE_ARM_STATUS]
+        assert record.shown_reason is not None and record.reopened_by is not None
+        kept = support.label == "experimental"
+        support = replace(
+            support,
+            label="experimental",
+            reason=" ".join([*([support.reason] if kept else []), record.shown_reason, note]),
+            evidence=tuple(
+                dict.fromkeys([*(support.evidence if kept else ()), record.reopened_by])
+            ),
+        )
+    return replace(estimate, inference=status, support=support)
+
+
 def label_sparse_arms(
     estimates: Mapping[str, ParameterEstimate],
     names: Iterable[str],
@@ -983,14 +1049,8 @@ def label_sparse_arms(
         The report, labelled where the count is under the floor.
     """
     out = dict(estimates)
-    if math.isnan(count):
-        note = f"{UNCORRECTED_ARM_REASON} No count of {what} can be read."
-    elif count < floor:
-        note = (
-            f"{UNCORRECTED_ARM_REASON} The smallest count of {what} is about {count:.0f} "
-            f"(floor {floor:.0f})."
-        )
-    else:
+    note = uncorrected_arm_note(count, floor, what)
+    if note is None:
         return out
     for name in names:
         if name in out and supplies_inference(out[name].inference):

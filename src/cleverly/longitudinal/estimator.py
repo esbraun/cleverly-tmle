@@ -165,7 +165,11 @@ from ..data.known_mechanism import (
     unweighted_tilt_refusal,
 )
 from ..estimators import _arm_leverage
-from ..estimators._arm_leverage import label_sparse_arms
+from ..estimators._arm_leverage import (
+    label_sparse_arms,
+    uncorrected_arm_note,
+    with_sparse_note,
+)
 from ..exceptions import (
     CapabilityError,
     CleverlyError,
@@ -5133,6 +5137,20 @@ def _unreported_readers(
 _SPARSE_HISTORY_ENGINES = frozenset({"tmle", "sdr", "ipsi"})
 
 
+#: What :func:`_history_count` counts, for the reason text of the label.
+_HISTORY_ROWS = "rows that follow a treatment history it reads, weighted by w / prod g"
+
+
+def _history_count(fits: Iterable[RegimenFit]) -> float | None:
+    """The smallest history count of ``fits``, ``nan`` when one is undefined, ``None`` for none."""
+    # A history no row follows reads 0, below the floor; an undefined count (nan) reads as
+    # no count, which is labelled too.
+    counts = [max(float(fit.effective_n), 0.0) for fit in fits]
+    if not counts:
+        return None
+    return math.nan if any(math.isnan(count) for count in counts) else min(counts)
+
+
 def sparse_history_labels(
     estimates: Mapping[str, ParameterEstimate],
     contributors: Sequence[Mapping[str, tuple[RegimenFit, ...]]],
@@ -5165,21 +5183,17 @@ def sparse_history_labels(
     """
     out = dict(estimates)
     for name in estimates:
-        # A history no row follows reads 0, below the floor; an undefined count (nan) reads as
-        # no count, which is labelled too.
-        counts = [
-            max(float(fit.effective_n), 0.0) for draw in contributors for fit in draw.get(name, ())
-        ]
-        if not counts:
+        count = _history_count(fit for draw in contributors for fit in draw.get(name, ()))
+        if count is None:
             continue
         out = label_sparse_arms(
             out,
             (name,),
-            math.nan if any(math.isnan(c) for c in counts) else min(counts),
+            count,
             # Read at call time, as the cross-sectional floor is, so a test can lift it.
             _arm_leverage.ARM_SUPPORT_FLOOR,
             classification,
-            what="rows that follow a treatment history it reads, weighted by w / prod g",
+            what=_HISTORY_ROWS,
         )
     return out
 
@@ -14350,14 +14364,68 @@ def _refit_bound(
             {name: replayed[name] for name in result.estimates}, result.data.replicates
         )
     reason = _replay_truncation(result, recipe.estimator, bounds)
+    # The draw's records are the fit's before the sparse-history label, which the row counts of
+    # this replay decide below.
+    estimates = {
+        name: _with_support_of(
+            replayed[name], draw.estimates.get(name, result.estimates[name]), reason
+        )
+        for name in result.estimates
+    }
+    if result.n_repeats == 1:
+        labelled = _replayed_history_labels(estimates, [contributors], recipe.estimator)
+        if bounds == result.config.g_bounds and any(draw is kept for kept in result.repeats):
+            # The fit wrote its label's reason from its classification, which the result does
+            # not keep, so the fitted bound takes the fit's text. ``_fitted_replay_matches``
+            # compares the status and the counts behind it.
+            labelled = {
+                name: replace(estimate, support=result.estimates[name].support)
+                if estimate is not estimates[name]
+                else estimate
+                for name, estimate in labelled.items()
+            }
+        estimates = labelled
     return _BoundReplay(
-        estimates={
-            name: _with_support_of(replayed[name], result.estimates[name], reason)
-            for name in result.estimates
-        },
+        estimates=estimates,
         fits=fits,
         msm_fits=msm_fits,
         contributors={name: contributors[name] for name in result.estimates},
+    )
+
+
+def _replayed_history_labels(
+    estimates: Mapping[str, ParameterEstimate],
+    contributors: Sequence[Mapping[str, tuple[RegimenFit, ...]]],
+    engine: str,
+) -> dict[str, ParameterEstimate]:
+    """:func:`sparse_history_labels` of a replay, from the row counts of the replayed fits.
+
+    The label of a curve point is its own bound's: a bound that moves a history's count across
+    the floor adds or removes the label.
+    """
+    out = dict(estimates)
+    if engine not in _SPARSE_HISTORY_ENGINES:
+        return out
+    for name, estimate in estimates.items():
+        count = _history_count(fit for draw in contributors for fit in draw.get(name, ()))
+        if count is None:
+            continue
+        note = uncorrected_arm_note(count, _arm_leverage.ARM_SUPPORT_FLOOR, _HISTORY_ROWS)
+        if note is not None:
+            out[name] = with_sparse_note(estimate, note)
+    return out
+
+
+def _curve_estimates(
+    result: LongitudinalResult, replays: Sequence[_BoundReplay]
+) -> dict[str, ParameterEstimate]:
+    """One curve point's estimates: the replay, or the labelled median over the draws' replays."""
+    if len(replays) == 1:
+        return replays[0].estimates
+    return _replayed_history_labels(
+        median_estimates(with_precedent_status([replay.estimates for replay in replays])),
+        [replay.contributors for replay in replays],
+        result.repeats[0].replay_recipe.estimator,
     )
 
 
@@ -14739,12 +14807,7 @@ def _ratio_trim_curve(
                 )
                 draws.append(replace(draw, mechanism=replace(untrimmed, ratio_trims=trims)))
             replays = [_refit_bound(result, draw, fitted_bounds) for draw in draws]
-        if len(replays) == 1:
-            estimates = replays[0].estimates
-        else:
-            estimates = median_estimates(
-                with_precedent_status([replay.estimates for replay in replays])
-            )
+        estimates = _curve_estimates(result, replays)
         for name in reported:
             shares = [
                 draw.mechanism.ratio_trims[fit.regimen.label].trimmed_share
@@ -14957,12 +15020,7 @@ def longitudinal_truncation_curve(
             if (lower, upper) == fitted_bounds
             else [_refit_bound(result, draw, (lower, upper)) for draw in result.repeats]
         )
-        if len(replays) == 1:
-            estimates = replays[0].estimates
-        else:
-            estimates = median_estimates(
-                with_precedent_status([replay.estimates for replay in replays])
-            )
+        estimates = _curve_estimates(result, replays)
         counts: dict[str, tuple[int, int]] = dict.fromkeys(reported, (0, 0))
         for draw, replay in zip(result.repeats, replays, strict=True):
             # Once per bound and draw rather than once per estimand: the masks are a
