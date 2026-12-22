@@ -40,6 +40,7 @@ from __future__ import annotations
 
 import copy
 import math
+import re
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
@@ -49,7 +50,10 @@ import numpy as np
 from scipy.stats import norm
 from scipy.stats import t as student_t
 
+from .._cost_check import _user_stacklevel
 from .._summary import Cell, Detail, Summary, SummaryTable, check_detail, note, vocabulary
+from .._warnings import FitWarning, collected, muted, recording
+from .._warnings import warn as _warn
 from ..exceptions import CapabilityError
 from ..learners._training_share import _TrainingShare, padding_record
 from ..utils.frames import frame_from_dict
@@ -149,6 +153,10 @@ class LearnerCheck:
         every check reports a confident fail or nothing.
     detail : tuple of str
         More lines for ``summary(detail="full")``.
+    refit_warnings : tuple of FitWarning
+        The package warnings the check's refits raised, one record per distinct message with
+        its count. The refits do not show them one by one: the call shows one warning per
+        distinct issue at the end.
     """
 
     name: str
@@ -161,6 +169,7 @@ class LearnerCheck:
     values: Mapping[str, float] = field(default_factory=dict)
     flagged: bool | None = None
     detail: tuple[str, ...] = ()
+    refit_warnings: tuple[FitWarning, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -2872,7 +2881,14 @@ def learner_assessment(
     Returns
     -------
     LearnerAssessment
-        The checks.
+        The checks. Each one's ``refit_warnings`` holds what its refits raised, and the call
+        shows one warning per distinct issue after the last check.
+
+    Raises
+    ------
+    Warning
+        When a filter turns one of those warnings into an error. The call has finished by then,
+        and the exception holds the report as its ``assessment`` attribute.
     """
     from . import _learner_families as families
     from . import _learner_longitudinal as longitudinal
@@ -2885,19 +2901,29 @@ def learner_assessment(
     if routed is not None:
         # A conditional effect curve: the checks read the fit whose nuisances it read.
         fit, line = routed
-        report = learner_assessment(
-            fit,
-            checks,
-            estimand=families.curve_estimand(fit) if estimand is None else estimand,
-            alternatives=alternatives,
-            random_state=random_state,
-            plan_only=plan_only,
-            density_points=density_points,
-            coverage_basis=coverage_basis,
-            balance_functions=balance_functions,
-            history_basis=history_basis,
-        )
-        return replace(report, route=line.format(name=report.estimand))
+
+        def routed_report(report: LearnerAssessment) -> LearnerAssessment:
+            return replace(report, route=line.format(name=report.estimand))
+
+        try:
+            report = learner_assessment(
+                fit,
+                checks,
+                estimand=families.curve_estimand(fit) if estimand is None else estimand,
+                alternatives=alternatives,
+                random_state=random_state,
+                plan_only=plan_only,
+                density_points=density_points,
+                coverage_basis=coverage_basis,
+                balance_functions=balance_functions,
+                history_basis=history_basis,
+            )
+        except Warning as error:
+            finished = getattr(error, "assessment", None)
+            if finished is not None:
+                error.assessment = routed_report(finished)  # type: ignore[attr-defined]
+            raise
+        return routed_report(report)
     is_longitudinal = longitudinal.is_longitudinal(result)
     is_mediation = families.is_mediation(result)
     is_survival = families.is_continuous_survival(result)
@@ -3000,38 +3026,33 @@ def learner_assessment(
     )
     if not plan_only:
         _learner_cost.warn_if_long(result, prices)
-    for name in ALL_CHECKS:
-        if name not in requested:
-            continue
+
+    def run(name: str) -> LearnerCheck:
         status = (
             longitudinal.refit_refusal(result, name, estimand)
             if is_longitudinal and name in ("overfit_gap", "drift", "swaps", "subsample")
             else None
         )
         if name == "calibration":
-            found.append(_calibration_check(result, estimand))
+            return _calibration_check(result, estimand)
         elif is_cl and name == HISTORY_CHECK:
-            found.append(
-                families.cl_history_check(
-                    result,
-                    seed_of[name],
-                    plan_only,
-                    basis=history_basis,
-                    would_show=_HISTORY_WOULD_SHOW,
-                    cannot_show=_POINT_HISTORY_CANNOT_SHOW,
-                )
+            return families.cl_history_check(
+                result,
+                seed_of[name],
+                plan_only,
+                basis=history_basis,
+                would_show=_HISTORY_WOULD_SHOW,
+                cannot_show=_POINT_HISTORY_CANNOT_SHOW,
             )
         elif is_atmle and name == HISTORY_CHECK:
-            found.append(
-                families.atmle_history_check(
-                    result,
-                    seed_of[name],
-                    plan_only,
-                    basis=history_basis,
-                    measured=_ATMLE_HISTORY_MEASURED,
-                    would_show=_POINT_HISTORY_WOULD_SHOW,
-                    cannot_show=_POINT_HISTORY_CANNOT_SHOW,
-                )
+            return families.atmle_history_check(
+                result,
+                seed_of[name],
+                plan_only,
+                basis=history_basis,
+                measured=_ATMLE_HISTORY_MEASURED,
+                would_show=_POINT_HISTORY_WOULD_SHOW,
+                cannot_show=_POINT_HISTORY_CANNOT_SHOW,
             )
         elif (
             is_atmle
@@ -3039,27 +3060,23 @@ def learner_assessment(
             and not families.atmle_has_working_models(result)
         ):
             # R-D7: no working models to hold, so no frozen refit.
-            found.append(
-                LearnerCheck(
-                    name=name,
-                    status="refused",
-                    measured="Refits of the fit.",
-                    reading=families.NO_STORED_ESTIMATOR,
-                    would_show="",
-                    cannot_show="",
-                )
+            return LearnerCheck(
+                name=name,
+                status="refused",
+                measured="Refits of the fit.",
+                reading=families.NO_STORED_ESTIMATOR,
+                would_show="",
+                cannot_show="",
             )
         elif is_blip and name == HISTORY_CHECK:
-            found.append(
-                families.blip_history_check(
-                    result,
-                    seed_of[name],
-                    plan_only,
-                    basis=history_basis,
-                    measured=_HISTORY_MEASURED,
-                    would_show=_HISTORY_WOULD_SHOW,
-                    cannot_show=longitudinal.HISTORY_CANNOT_SHOW,
-                )
+            return families.blip_history_check(
+                result,
+                seed_of[name],
+                plan_only,
+                basis=history_basis,
+                measured=_HISTORY_MEASURED,
+                would_show=_HISTORY_WOULD_SHOW,
+                cannot_show=longitudinal.HISTORY_CANNOT_SHOW,
             )
         elif (
             is_mediation
@@ -3067,178 +3084,163 @@ def learner_assessment(
             and getattr(result, "estimator", None) is None
         ):
             # R-D3: a mediation artifact written before its estimator was stored.
-            found.append(
-                LearnerCheck(
-                    name=name,
-                    status="refused",
-                    measured="Refits of the fit.",
-                    reading=families.NO_STORED_ESTIMATOR,
-                    would_show="",
-                    cannot_show="",
-                )
+            return LearnerCheck(
+                name=name,
+                status="refused",
+                measured="Refits of the fit.",
+                reading=families.NO_STORED_ESTIMATOR,
+                would_show="",
+                cannot_show="",
             )
         elif is_cl and name in ("overfit_gap", "drift", "swaps", "subsample"):
             # R-D2: every refit check needs the node-pass replay X105 (d) plans.
-            found.append(
-                LearnerCheck(
-                    name=name,
-                    status="refused",
-                    measured="Refits of the fit.",
-                    reading=families.CL_REFIT_REFUSAL,
-                    would_show="",
-                    cannot_show="",
-                )
+            return LearnerCheck(
+                name=name,
+                status="refused",
+                measured="Refits of the fit.",
+                reading=families.CL_REFIT_REFUSAL,
+                would_show="",
+                cannot_show="",
             )
         elif name == HISTORY_CHECK and is_mediation:
-            found.append(
-                families.mediation_history_check(
-                    result,
-                    seed_of[name],
-                    plan_only,
-                    basis=history_basis,
-                    measured=_MEDIATION_HISTORY_MEASURED,
-                    would_show=_POINT_HISTORY_WOULD_SHOW,
-                    cannot_show=_POINT_HISTORY_CANNOT_SHOW,
-                )
+            return families.mediation_history_check(
+                result,
+                seed_of[name],
+                plan_only,
+                basis=history_basis,
+                measured=_MEDIATION_HISTORY_MEASURED,
+                would_show=_POINT_HISTORY_WOULD_SHOW,
+                cannot_show=_POINT_HISTORY_CANNOT_SHOW,
             )
         elif name == HISTORY_CHECK and is_survival:
-            found.append(
-                families.cs_history_check(
-                    result,
-                    seed_of[name],
-                    plan_only,
-                    basis=history_basis,
-                    measured=_CS_HISTORY_MEASURED,
-                    would_show=_POINT_HISTORY_WOULD_SHOW,
-                    cannot_show=_POINT_HISTORY_CANNOT_SHOW,
-                )
+            return families.cs_history_check(
+                result,
+                seed_of[name],
+                plan_only,
+                basis=history_basis,
+                measured=_CS_HISTORY_MEASURED,
+                would_show=_POINT_HISTORY_WOULD_SHOW,
+                cannot_show=_POINT_HISTORY_CANNOT_SHOW,
             )
         elif name == "subsample" and is_survival:
-            found.append(
-                families.cs_ladder_check(
-                    result, estimand, seed_of[name], plan_only, planned=_subsample_planned
-                )
+            return families.cs_ladder_check(
+                result, estimand, seed_of[name], plan_only, planned=_subsample_planned
             )
         elif name == "subsample" and families.design_thinning(result.data) is not None:
-            found.append(
-                families.design_ladder_check(
-                    result, estimand, seed_of[name], plan_only, planned=_subsample_planned
-                )
+            return families.design_ladder_check(
+                result, estimand, seed_of[name], plan_only, planned=_subsample_planned
             )
         elif name == "subsample" and (is_mediation or is_blip or is_atmle):
-            found.append(
-                families.mediation_ladder_check(
-                    result, estimand, seed_of[name], plan_only, planned=_subsample_planned
-                )
+            return families.mediation_ladder_check(
+                result, estimand, seed_of[name], plan_only, planned=_subsample_planned
             )
         elif name == HISTORY_CHECK and not is_longitudinal:
-            found.append(
-                families.point_history_check(
-                    result,
-                    seed_of[name],
-                    plan_only,
-                    basis=history_basis,
-                    measured=_POINT_HISTORY_MEASURED,
-                    would_show=_POINT_HISTORY_WOULD_SHOW,
-                    cannot_show=_POINT_HISTORY_CANNOT_SHOW,
-                )
+            return families.point_history_check(
+                result,
+                seed_of[name],
+                plan_only,
+                basis=history_basis,
+                measured=_POINT_HISTORY_MEASURED,
+                would_show=_POINT_HISTORY_WOULD_SHOW,
+                cannot_show=_POINT_HISTORY_CANNOT_SHOW,
             )
         elif name == HISTORY_CHECK:
-            found.append(
-                longitudinal.history_check(
-                    result,
-                    estimand,
-                    seed_of[name],
-                    plan_only,
-                    basis=history_basis,
-                    measured=_HISTORY_MEASURED,
-                    would_show=_HISTORY_WOULD_SHOW,
-                )
+            return longitudinal.history_check(
+                result,
+                estimand,
+                seed_of[name],
+                plan_only,
+                basis=history_basis,
+                measured=_HISTORY_MEASURED,
+                would_show=_HISTORY_WOULD_SHOW,
             )
         elif name == "density" and is_longitudinal:
-            found.append(
-                longitudinal.density_check(
-                    result,
-                    seed_of[name],
-                    plan_only,
-                    basis=coverage_basis,
-                    measured=_DENSITY_MEASURED_NODES,
-                    would_show=_DENSITY_WOULD_SHOW,
-                )
+            return longitudinal.density_check(
+                result,
+                seed_of[name],
+                plan_only,
+                basis=coverage_basis,
+                measured=_DENSITY_MEASURED_NODES,
+                would_show=_DENSITY_WOULD_SHOW,
             )
         elif name == "ratio_balance" and is_longitudinal:
-            found.append(
-                longitudinal.balance_check(
-                    result,
-                    plan_only,
-                    functions=balance_functions,
-                    measured=_BALANCE_MEASURED_NODES,
-                    would_show=_BALANCE_WOULD_SHOW,
-                )
+            return longitudinal.balance_check(
+                result,
+                plan_only,
+                functions=balance_functions,
+                measured=_BALANCE_MEASURED_NODES,
+                would_show=_BALANCE_WOULD_SHOW,
             )
         elif name in DOSE_CHECKS and (is_mediation or is_survival or is_cl or is_blip or is_atmle):
-            found.append(
-                LearnerCheck(
-                    name=name,
-                    status="refused",
-                    measured="",
-                    reading="Refused: this fit has no continuous dose.",
-                    would_show="",
-                    # A refused single-fit check names what it cannot show, as Part C's do.
-                    cannot_show=COVERAGE_CANNOT_SHOW if name == "density" else BALANCE_CANNOT_SHOW,
-                )
+            return LearnerCheck(
+                name=name,
+                status="refused",
+                measured="",
+                reading="Refused: this fit has no continuous dose.",
+                would_show="",
+                # A refused single-fit check names what it cannot show, as Part C's do.
+                cannot_show=COVERAGE_CANNOT_SHOW if name == "density" else BALANCE_CANNOT_SHOW,
             )
         elif name == "density":
-            found.append(
-                _density_check(
-                    result, seed_of[name], plan_only, points=density_points, basis=coverage_basis
-                )
+            return _density_check(
+                result, seed_of[name], plan_only, points=density_points, basis=coverage_basis
             )
         elif name == "ratio_balance":
-            found.append(_balance_check(result, plan_only, functions=balance_functions))
+            return _balance_check(result, plan_only, functions=balance_functions)
         elif status is not None:
-            found.append(
-                LearnerCheck(
-                    name=name,
-                    status="refused",
-                    measured="Refits of the fit.",
-                    reading=status,
-                    would_show="",
-                    cannot_show="",
-                )
+            return LearnerCheck(
+                name=name,
+                status="refused",
+                measured="Refits of the fit.",
+                reading=status,
+                would_show="",
+                cannot_show="",
             )
         elif precomputed is not None:
-            found.append(
-                LearnerCheck(
-                    name=name,
-                    status="refused",
-                    measured="Refits of the fit.",
-                    reading=f"Refused before any refit: {precomputed}",
-                    would_show="",
-                    cannot_show="",
-                )
+            return LearnerCheck(
+                name=name,
+                status="refused",
+                measured="Refits of the fit.",
+                reading=f"Refused before any refit: {precomputed}",
+                would_show="",
+                cannot_show="",
             )
         elif name == "overfit_gap":
-            found.append(_overfit_gap_check(result, estimand, seed_of[name], plan_only))
+            return _overfit_gap_check(result, estimand, seed_of[name], plan_only)
         elif name == "drift":
-            found.append(_drift_check(result, estimand, seed_of[name], plan_only))
+            return _drift_check(result, estimand, seed_of[name], plan_only)
         elif name == "swaps":
-            found.append(_swaps_check(result, estimand, seed_of[name], alternatives, plan_only))
+            return _swaps_check(result, estimand, seed_of[name], alternatives, plan_only)
         elif name == "subsample":
-            found.append(
-                _subsample_check(result, estimand=estimand, seed=seed_of[name], plan_only=plan_only)
+            return _subsample_check(
+                result, estimand=estimand, seed=seed_of[name], plan_only=plan_only
             )
         else:
-            found.append(
-                _reassignment_check(
-                    result,
-                    estimand=estimand,
-                    seed=seed_of[name],
-                    plan_only=plan_only,
-                    n_replicates=n_replicates,
-                    law=reassignment,
-                )
+            return _reassignment_check(
+                result,
+                estimand=estimand,
+                seed=seed_of[name],
+                plan_only=plan_only,
+                n_replicates=n_replicates,
+                law=reassignment,
             )
+
+    caught: list[tuple[str, tuple[FitWarning, ...]]] = []
+    try:
+        for name in ALL_CHECKS:
+            if name not in requested:
+                continue
+            with collected() as records, recording(), muted():
+                try:
+                    ran = run(name)
+                finally:
+                    caught.append((name, tuple(records)))
+            found.append(replace(ran, refit_warnings=caught[-1][1]))
+    except BaseException:
+        # No report will hold what was caught, so it is shown now. The check's own exception is
+        # the one that leaves, also when a filter turns these warnings into errors.
+        _show_check_warnings(caught, held=False)
+        raise
     if is_atmle:
         # Every ATMLE refit holds the fit's working models (plan 1.2.5).
         found = [
@@ -3264,7 +3266,7 @@ def learner_assessment(
     cost, _ = _learner_cost.statement(result, _learner_cost.call_record(prices), own=own)
     cost = cost.replace("Its refits", "The checks' refits", 1)
     original = result[estimand]
-    return LearnerAssessment(
+    report = LearnerAssessment(
         estimand=estimand,
         estimate=float(original.psi),
         std_error=float(original.plugin_std_error),
@@ -3276,6 +3278,78 @@ def learner_assessment(
         backend=getattr(getattr(result, "data", None), "backend", None),
         cost=cost or None,
     )
+    raised = _show_check_warnings(caught, held=True)
+    if raised is not None:
+        raised.assessment = report  # type: ignore[attr-defined]
+        raise raised
+    return report
+
+
+#: A number of a warning message, or a span whose numbers name something. The spans come first,
+#: so a number inside one is not matched on its own: a quoted name, a name with brackets such as
+#: ``risk_regimen[a1 @ t=2]``, a noun that numbers one of several things, and a target time.
+_NUMBER: Final = r"[-+]?\d[\d,]*(?:\.\d+)?(?:[eE][-+]?\d+)?"
+_NAMING_OR_NUMBER: Final = re.compile(
+    r"(?P<name>(?<!\w)'[^'\n]*'(?!\w)"
+    r"|\"[^\"\n]*\"|`[^`\n]*`"
+    r"|\w+\[[^\]\n]*\]"
+    r"|\b(?:horizon|node|fold|arm|component|bin|time)s?\s*[=:]?\s*" + _NUMBER + r"(?!\w)"
+    r"|@\s*t\s*=\s*" + _NUMBER + r")"
+    r"|(?<![\w.])" + _NUMBER + r"(?!\w)",
+    re.IGNORECASE,
+)
+
+
+def _issue(record: FitWarning) -> tuple[str, str]:
+    """What one warning is about: its category, and its message without measured numbers.
+
+    Refits of one problem raise messages that differ in the numbers they measured. A number
+    that names a policy, an arm or a horizon is kept, so two of those stay two issues.
+    """
+    masked = _NAMING_OR_NUMBER.sub(lambda found: found["name"] or "#", record.message)
+    return record.category, masked
+
+
+def _show_check_warnings(
+    caught: Sequence[tuple[str, tuple[FitWarning, ...]]], *, held: bool
+) -> Warning | None:
+    """Show one warning for each distinct issue that the checks' refits raised.
+
+    Parameters
+    ----------
+    caught : sequence of tuple
+        Each check's name with its records, in run order.
+    held : bool
+        Whether a report holds the records, which the warning then points to.
+
+    Returns
+    -------
+    Warning or None
+        The first warning that the caller's filters turned into an error, after every issue
+        was tried.
+    """
+    issues: dict[tuple[str, str], list[tuple[str, FitWarning]]] = {}
+    for name, records in caught:
+        for record in records:
+            issues.setdefault(_issue(record), []).append((name, record))
+    raised: Warning | None = None
+    for (category, _), entries in issues.items():
+        names = list(dict.fromkeys(name for name, _ in entries))
+        first = entries[0][1]
+        distinct = len({record.message for _, record in entries})
+        text = (
+            f"the refits of the {' and '.join(names)} check{'s' if len(names) > 1 else ''} "
+            f"raised {category} {sum(record.count for _, record in entries)} time(s)"
+            + (f", in {distinct} messages that differ in their numbers" if distinct > 1 else "")
+            + f"; the first: {first.message.rstrip('. ')}."
+        )
+        if held:
+            text += " Every record is in the check's refit_warnings."
+        try:
+            _warn(text, first.kind or UserWarning, stacklevel=_user_stacklevel())
+        except Warning as error:
+            raised = raised or error
+    return raised
 
 
 def _refit_refused_up_front(

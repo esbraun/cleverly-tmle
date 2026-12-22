@@ -101,7 +101,8 @@ from .._continuous_survival_family import is_continuous_survival
 from .._inference_status import InferenceStatus, supplies_inference
 from .._summary import Detail, Summary, check_detail
 from .._trial_family import augmented_trial_refusal, is_augmented_trial, refuse_augmented_trial
-from .._warnings import FitWarning, collected, muted, recording
+from .._warnings import FitWarning, collected, muted, mutes, recording
+from .._warnings import merge as merge_records
 from .._warnings import warn as _package_warn
 from ..data.known_mechanism import known_score_fit
 from ..estimators.direct_effect import declares_intermediate
@@ -6777,7 +6778,11 @@ def refute(
                 )
     finally:
         records = tuple(caught)
-        _show_refit_warnings(records)
+        if mutes():
+            # A caller that collects its own refits' warnings gets the records themselves.
+            merge_records(records, foreign=True)
+        else:
+            _show_refit_warnings(records)
     return replace(report, refit_warnings=records)
 
 

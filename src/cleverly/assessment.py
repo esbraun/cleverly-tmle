@@ -4796,7 +4796,9 @@ class DiagnosticsFacade(_CapabilityFacade):
         ``plan_only=True`` counts the refits without running them, with the default learner
         library's fits inside them and their time where the cost model prices it. A run whose
         default-library refits take over an hour at best raises one
-        :class:`~cleverly.CostWarning` before the first check. No check certifies a learner.
+        :class:`~cleverly.CostWarning` before the first check. Each check keeps the warnings of
+        its own refits as ``refit_warnings``, and the call shows one warning per distinct issue
+        when the checks have finished. No check certifies a learner.
 
         Parameters
         ----------
@@ -4823,6 +4825,9 @@ class DiagnosticsFacade(_CapabilityFacade):
         CapabilityError
             If the fit is not a TMLE fit (redirected to its TMLE counterpart), its family is a
             later part of X130, or it has a sampling design (two-phase or case-control).
+        Warning
+            If a filter turns a refit warning into an error. The checks have finished by then,
+            and the exception's ``assessment`` attribute holds the report.
         """
         _, kwargs = _single_pass((), kwargs)
         self._bind_arguments("learners", kwargs, partial=False)
