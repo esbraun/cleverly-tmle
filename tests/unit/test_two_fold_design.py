@@ -61,6 +61,26 @@ def test_the_finite_truths_are_the_g_formula(law: str) -> None:
     np.testing.assert_allclose(list(truth.values()), [always, always - never], atol=1e-10)
 
 
+@pytest.mark.parametrize("law", ["S", "present"])
+def test_the_finite_static_curve_is_the_closed_form(law: str) -> None:
+    """The complex-step curve of ``E[Y]`` under "always" against its sequential formula."""
+    t = laws.TABLES[law]
+    mean = _finite_mean(law, 1)
+    expected = []
+    for w, a1, c1, l2, a2, c2, y in laws.present.SUPPORT:
+        q2 = [t["Q"][w, 1, level, 1] for level in (0, 1)]
+        q1 = (1.0 - t["P_L2"][w, 1]) * q2[0] + t["P_L2"][w, 1] * q2[1]
+        value = q1 - mean
+        if a1 == 1 and c1 == 1:
+            cumulative = t["G1"][w] * t["C1"][w, 1]
+            value += (q2[l2] - q1) / cumulative
+            if a2 == 1 and c2 == 1:
+                value += (y - q2[l2]) / (cumulative * t["G2"][w, 1, l2] * t["C2"][w, 1, l2, 1])
+        expected.append(value)
+    found = laws._finite_curve(law, "ey_regimen[always]")
+    np.testing.assert_allclose(found, expected, atol=1e-10)
+
+
 def test_the_continuous_conditionals_redraw_the_generator() -> None:
     """The copied conditionals give the generator's own frame from the generator's own seed."""
     n = 4_000
@@ -140,6 +160,7 @@ def _made(
     seed: int = 1,
     exploding: float = 0.0,
     estimands: int = 2,
+    noise: float = 0.02,
 ) -> study.Draws:
     """Fabricated draws: ten folds N(0, 1) with SE 1; K folds add split noise and a shift."""
     rng = np.random.default_rng(seed)
@@ -147,8 +168,8 @@ def _made(
     psi, se, covered = {}, {}, {}
     for folds, splits in ((10, 1), (5, 1), (2, 5)):
         extra = 0.0 if folds == 10 else excess
-        noise = rng.standard_normal((size, splits, estimands)) * math.sqrt(extra + 0.02)
-        psi[folds] = common + noise + (0.0 if folds == 10 else shift)
+        split = rng.standard_normal((size, splits, estimands)) * math.sqrt(extra + noise)
+        psi[folds] = common + split + (0.0 if folds == 10 else shift)
         se[folds] = np.where(rng.random((size, splits, 1)) < exploding, 30.0, 1.0) * np.ones(
             estimands
         )
@@ -285,48 +306,21 @@ def _interval(ratio: tuple[float, float], low: float) -> study.Interval99:
 
 
 @pytest.mark.parametrize(
-    ("ratio", "low", "conservative", "ten", "reading"),
+    ("ratio", "low", "ten", "reading"),
     [
-        ((0.97, 1.03), 0.94, False, None, "calibrated"),
-        ((1.03, 1.09), 0.94, True, None, "conservative"),
-        ((1.03, 1.09), 0.94, False, None, "over_conservative"),
-        ((1.08, 1.14), 0.96, True, None, "over_conservative"),
-        ((0.91, 0.96), 0.93, False, None, "n_defect"),
-        ((0.97, 1.03), 0.91, False, None, "n_defect"),
-        ((0.91, 0.96), 0.93, False, "calibrated", "k_effect"),
-        ((0.91, 0.96), 0.93, True, "conservative", "k_effect"),
-        ((0.91, 0.96), 0.93, False, "n_defect", "n_defect"),
+        ((0.97, 1.03), 0.94, None, "calibrated"),
+        ((1.03, 1.09), 0.94, None, "over_conservative"),
+        ((0.91, 0.96), 0.93, None, "n_defect"),
+        ((0.97, 1.03), 0.91, None, "n_defect"),
+        ((0.91, 0.96), 0.93, "calibrated", "k_effect"),
+        ((0.91, 0.96), 0.93, "over_conservative", "k_effect"),
+        ((0.91, 0.96), 0.93, "n_defect", "n_defect"),
     ],
 )
 def test_the_calibration_table(
-    ratio: tuple[float, float], low: float, conservative: bool, ten: Any, reading: str
+    ratio: tuple[float, float], low: float, ten: Any, reading: str
 ) -> None:
-    found = study.calibration_reading(
-        _interval(ratio, low), conservative=conservative, ten_folds=ten
-    )
-    assert found == reading
-
-
-def test_a_conservative_reading_admits_an_se_ratio_of_1_05_and_not_1_10() -> None:
-    """The chance at each true SE ratio that ``blip:ad``'s 24,000 draws read each line.
-
-    The declared conservative reading admits a ratio of 1.05 always and one of 1.10 never.
-    """
-    size = study.LOOKS["blip:ad"][1]
-    found = {}
-    for ratio in (1.0, 1.05, 1.10):
-        readings = []
-        for seed in range(40):
-            rng = np.random.default_rng([11, seed])
-            error = rng.standard_normal((size, 1, 1))
-            draws = study.Draws(np.zeros(1), {10: error}, {10: np.full_like(error, ratio)},
-                                {10: (np.abs(error) <= 1.959964 * ratio).astype(float)})  # fmt: skip
-            interval = study.calibration(draws, 10, [seed], **FAST)[0]
-            readings.append(study.calibration_reading(interval, conservative=True))
-        found[ratio] = {r: readings.count(r) / 40 for r in set(readings)}
-    assert found[1.0] == {"calibrated": 1.0}
-    assert found[1.05].get("calibrated", 0.0) + found[1.05].get("conservative", 0.0) == 1.0
-    assert found[1.10] == {"over_conservative": 1.0}
+    assert study.calibration_reading(_interval(ratio, low), ten_folds=ten) == reading
 
 
 def _states() -> list[study.CellState]:
@@ -405,6 +399,21 @@ def test_a_first_verdict_stands_and_a_cell_stops_only_when_every_gate_has_one() 
     assert study.settled(study.Look(passed, None))
     assert not study.settled(study.Look({**passed, ("excess", 2): "defect"}, "undetermined"))
     assert study.settled(study.Look({**passed, ("excess", 2): "undetermined"}, None), folds=(5,))
+
+
+def test_a_kept_defect_has_its_clause_read_on_every_draw() -> None:
+    """A last look without the defect of the first still reads the clause, on all the draws."""
+    passed: dict[tuple[str, int], Any] = {(g, k): "pass" for g in study.GATES for k in (2, 5)}
+    first = study.Look({**passed, ("excess", 2): "defect"}, "undetermined")
+    clean = _made(20_000)
+    assert study.read_look(clean, 0.008, [3], **FAST).clause is None
+    last = study.read_look(clean, 0.008, [3], due=study.clause_due(first), **FAST)
+    assert last.gates["excess", 2] == "pass"
+    kept = study.keep_first(first, last)
+    assert (kept.gates["excess", 2], kept.clause) == ("defect", "covers")
+    assert study.outcome([study.CellState(kept.gates, kept.clause)]).two_folds == "k_sensitivity"
+    stopped = study.keep_first(first, study.Look({("excess", 5): "pass"}, None))
+    assert stopped.clause == "undetermined"
 
 
 @pytest.mark.parametrize(
@@ -496,8 +505,12 @@ def test_the_driver_plans_the_declared_draws(tmp_path: Any) -> None:
     reading = tmp_path / "reading.json"
     cells = {f"{e}:cs": {"next_folds": []} for e in laws.ESTIMATORS}
     cells["sdr:cs"] = {"next_folds": [10, 5]}
-    reading.write_text(json.dumps({"cells": cells, "outcomes": {}}))
+    reading.write_text(json.dumps({"cells": cells, "outcomes": {}, "instrument_holds": True}))
     assert run.plan(_args(look=2, reading=reading)) == [("sdr:cs", 12_000, 48_000, (10, 5))]
+    reading.write_text(json.dumps({"cells": cells, "outcomes": {}, "instrument_holds": False}))
+    for stage in ({"look": 2}, {"stream": "conditional"}):
+        with pytest.raises(SystemExit, match="controls do not all"):
+            run.plan(_args(reading=reading, **stage))
     with pytest.raises(SystemExit, match="needs --reading"):
         run.plan(_args(look=2))
     with pytest.raises(SystemExit, match="only a smoke"):
@@ -518,45 +531,156 @@ def test_the_driver_fits_a_draw_of_every_fast_cell(name: str) -> None:
         assert (found[np.isfinite(found)] < 6.0).all()
 
 
-def _fabricated(name: str, stop: int, excess: float, start: int = 0) -> pd.DataFrame:
-    """The gated rows of a cell with N(0, 1) errors, a unit SE and ``excess`` at two folds."""
+def test_a_sample_that_cannot_be_split_is_a_failed_fit(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The pilot's draw 31 of ``blip:ad`` leaves one member of a class to a training half.
+
+    The library refuses it with a plain ``ValueError``.  The driver records that and nothing else
+    of the kind.
+    """
+    seeds = {0: 795595086, 2: 1453534123}
+    monkeypatch.setattr(study, "seed", lambda stream, cell, draw, folds=0, split=0: seeds[folds])
+    monkeypatch.setattr(study, "FITS", ((2, 0),))
+    rows = pd.DataFrame(run.draw_rows("smoke", "blip:ad", 31, (2,)))
+    assert rows["error"].str.contains("cannot cross-fit: the rarer class").all()
+    assert rows["se"].isna().all()
+
+    def broken(*args: Any) -> None:
+        raise ValueError("another refusal")
+
+    monkeypatch.setattr(laws, "fit", broken)
+    with pytest.raises(ValueError, match="another refusal"):
+        run.draw_rows("smoke", "blip:ad", 31, (2,))
+
+
+def _fabricated(
+    name: str,
+    stop: int,
+    excess: float,
+    start: int = 0,
+    fits: Any = study.FITS,
+    seed: int = 21,
+) -> pd.DataFrame:
+    """The rows of a cell with N(0, 1) errors, a unit SE and ``excess`` at two folds.
+
+    A second ten-fold split has the noise that two fits of one sample differ by.
+    """
     names = list(laws.truths(laws.CELLS[name]))
-    made = _made(stop, excess=excess, seed=21, estimands=len(names))
+    made = _made(stop, excess=excess, seed=seed, estimands=len(names), noise=0.005)
+    psi10 = made.psi[10] + np.random.default_rng(seed + 1).standard_normal(
+        (stop, 2, len(names))
+    ) * [[0.0], [0.1]]
+    psi = {**made.psi, 10: psi10}
     out = []
-    for folds, split in study.FITS:
+    for folds, split in fits:
         for j, estimand in enumerate(names):
-            psi, se = made.psi[folds][start:, split, j], made.se[folds][start:, split, j]
+            values = psi[folds][start:, min(split, psi[folds].shape[1] - 1), j]
             out.append(pd.DataFrame({
                 "cell": name, "draw": np.arange(start, stop), "folds": folds, "split": split,
-                "estimand": estimand, "psi": psi, "se": se, "lo": psi - 1.96 * se,
-                "hi": psi + 1.96 * se, "truth": 0.0, "oracle": 0.0, "realized": folds, "error": "",
+                "estimand": estimand, "psi": values, "se": 1.0, "lo": values - 1.96,
+                "hi": values + 1.96, "truth": 0.0, "oracle": 0.0, "realized": folds, "error": "",
                 "seconds": 0.1, "described": "",
             }))  # fmt: skip
     return pd.concat(out, ignore_index=True)
 
 
-def test_the_reading_stops_a_clean_cell_and_sends_an_open_one_on(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(study, "bootstrap", study.gaussian)
-    monkeypatch.setitem(study.LOOKS, "tmle:cs", (3_000, 6_000))
-    monkeypatch.setattr(study, "RESAMPLES", 2_000)
-    for function in (study.read_look, study.calibration, study.ordering_rejects):
+@pytest.fixture
+def quick(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The reading with the normal stand-in for the bootstrap and small looks."""
+    for function in (
+        study.read_look, study.read_control, study.calibration, study.ordering_rejects,
+    ):  # fmt: skip
         monkeypatch.setitem(function.__kwdefaults__, "sampler", study.gaussian)
         monkeypatch.setitem(function.__kwdefaults__, "resamples", 2_000)
+    for name in study.LOOKS:
+        monkeypatch.setitem(study.LOOKS, name, (3_000, 6_000))
+    for name in study.REPORTED:
+        monkeypatch.setitem(study.REPORTED, name, 500)
+
+
+@pytest.mark.usefixtures("quick")
+def test_the_reading_stops_a_clean_cell_and_sends_an_open_one_on() -> None:
     clean = run.read_cell("tmle:cs", _fabricated("tmle:cs", 3_000, 0.0), stopped=False)
     assert clean["done"]
     assert clean["next_folds"] == []
     assert clean["worst_calibration"] == "calibrated"
     assert study.outcome([run.cell_state(clean)]).two_folds == "no_k_defect"
-    json.dumps(clean)
     opening = _fabricated("tmle:cs", 6_000, 0.04)
     first = run.read_cell("tmle:cs", opening[opening["draw"] < 3_000], stopped=False)
     assert first["next_folds"] == [10, 5, 2]
     last = run.read_cell("tmle:cs", opening, stopped=False)
     assert last["done"]
     assert last["draws"] == {"10": 6_000, "5": 6_000, "2": 6_000}
-    with pytest.raises(SystemExit, match="does not hold every draw"):
-        run.read_cell("tmle:cs", opening[opening["draw"] != 17], stopped=False)
+    # An estimator already on ``k_defect`` goes on at ten and five folds only.
+    stopped = run.read_cell("tmle:cs", opening[opening["draw"] < 3_000], stopped=True)
+    assert stopped["next_folds"] == [10, 5]
+    rest = opening[(opening["draw"] < 3_000) | (opening["folds"] != 2)]
+    stopped = run.read_cell("tmle:cs", rest, stopped=True)
+    assert stopped["draws"] == {"10": 6_000, "5": 6_000, "2": 3_000}
     with pytest.raises(SystemExit, match="drawn again"):
         run.read_cell("tmle:cs", _fabricated("tmle:cs", 6_000, 0.0), stopped=False)
+
+
+@pytest.mark.usefixtures("quick")
+@pytest.mark.parametrize("missing", ["draw == 17", "folds == 2 and split >= 3", "folds == 5",
+                                     "folds == 10 and draw == 5"])  # fmt: skip
+def test_the_reading_refuses_a_missing_fit(missing: str) -> None:
+    rows = _fabricated("tmle:cs", 3_000, 0.0)
+    with pytest.raises(SystemExit, match="does not hold every fit"):
+        run.read_cell("tmle:cs", rows.query(f"not ({missing})"), stopped=False)
+    rows.loc[rows["folds"] == 2, "se"] = np.nan
+    with pytest.raises(SystemExit, match="design bug"):
+        run.read_cell("tmle:cs", rows, stopped=False)
+
+
+@pytest.mark.usefixtures("quick")
+def test_a_whole_reading_from_files(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Control, gated, reported and conditional inputs through the ``read`` stage."""
+    here = {"code": {"src": "a"}, "tree": "", "libraries": {}, "lock": "l"}
+    monkeypatch.setattr(run, "_environment", lambda: here)
+
+    def write(stream: str, parts: list[pd.DataFrame], **changes: Any) -> Any:
+        directory = tmp_path / f"{stream}-{len(list(tmp_path.iterdir()))}"
+        (directory / "chunks").mkdir(parents=True)
+        for index, part in enumerate(parts):
+            part.to_parquet(directory / "chunks" / f"{index}.parquet")
+        key = {"stream": stream, "smoke": False, **here, **changes}
+        (directory / "run.json").write_text(json.dumps({"key": key}))
+        (directory / "done.json").write_text("{}")
+        return directory
+
+    def read(*inputs: Any) -> dict[str, Any]:
+        output = tmp_path / "out"
+        run.read(argparse.Namespace(inputs=list(inputs), output=output))
+        return dict(json.loads((output / "reading.json").read_text()))
+
+    cells = list(dict.fromkeys(c.cell for c in study.CONTROLS.values()))
+    control = write("control", [
+        _fabricated(name, 14_000, 0.10 if name == "sdr:present" else 0.0, seed=40 + i,
+                    fits=[fit[:2] for fit in run._fits("control", (), name)])
+        for i, name in enumerate(cells)
+    ])  # fmt: skip
+    gated = write("gated", [
+        _fabricated(name, 3_000, 0.25 if name == "sdr:cs" else 0.0, seed=60 + i)
+        for i, name in enumerate(study.LOOKS)
+    ])  # fmt: skip
+    reported = write("reported", [_fabricated(n, 500, 0.0) for n in study.REPORTED])
+    repeated = _fabricated("sdr:cs", 3_000, 0.0, fits=[(2, 0)], seed=61).assign(split=11)
+    found = read(control, gated, reported, write("conditional", [repeated]))
+    assert found["instrument_holds"], found["controls"]
+    lines = {estimator: line["two_folds"] for estimator, line in found["outcomes"].items()}
+    assert lines == {**dict.fromkeys(laws.ESTIMATORS, "no_k_defect"), "sdr": "k_defect"}
+    assert set(found["reported"]) == set(study.REPORTED)
+    assert set(found["conditional"]) == {"sdr:cs"}
+    assert run.plan(_args(stream="conditional", reading=tmp_path / "out" / "reading.json")) == [
+        ("sdr:cs", 0, 3_000, (2,))
+    ]
+    # Without a control, or with one that fails, no outcome is written.
+    held = read(gated)
+    assert (held["instrument_holds"], held["outcomes"]) == (False, {})
+    with pytest.raises(SystemExit, match="fit twice"):
+        read(control, control)
+    with pytest.raises(SystemExit, match="different code"):
+        read(control, write("gated", [], code={"src": "b"}))
+    monkeypatch.setattr(run, "_environment", lambda: {**here, "code": {"src": "c"}})
+    with pytest.raises(SystemExit, match="not the one that drew"):
+        read(control)

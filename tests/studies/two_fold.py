@@ -11,7 +11,8 @@ declaration states, and ``tests/unit/test_two_fold_design.py`` recomputes them.
 
 **Fits.**  Every draw is fitted at ten folds (one split), five folds (one split) and two folds
 (five splits, averaged within the draw).  Each fit has its own named seed, so the arms share the
-draw and not a partition.
+draw and not a partition.  Seeds have 31 bits, so a pair of draws in a large cell may share one by
+chance.
 
 **The measure.**  With :math:`z = (\hat\psi - \psi) / \widehat{SE}`,
 
@@ -49,11 +50,35 @@ plan's table.  The design test enumerates the states.
 
 **Controls** (:data:`CONTROLS`) run on their own streams and are read once at
 :data:`CONTROL_LEVEL`.  A control that does not return its declared verdict means the instrument
-failed, and the study decides nothing until that is diagnosed.
+failed, and the study decides nothing until that is diagnosed: the driver writes no outcome.
 
 **Red cells.**  A defect is a finding that goes to the owner with its coverage numbers.  It is not a
 red cell to repair by a rerun.  A failed control, a cell that measured the wrong thing, or a fit
 that realized another fold count is a design bug: fix it and declare the study again on new seeds.
+
+**Calibration expected.**  The sizing's right method has an SE ratio of 1, and some shipped
+intervals do not at n = 500.  Pilot ratios below use the exact curve as a control variate.
+
+- ``ltmle:cs`` (1.074 and 1.058) and ``sdr:cs`` (1.055 and 1.063) will probably read
+  *over_conservative* on at least one estimand.  At n = 2,000 the ratios fall to 1.00 to 1.02, so
+  this is a finite-sample excess of the saturated fit and no defect was found.
+- ``tmle:ad`` (1.050) may read *over_conservative* at its first look.
+- ``blip:cs`` covers 0.88 to 0.94 with an SE ratio near 1, and its A1 coefficients will probably
+  read *n_defect*.  The coverage rises with n and does not depend on the fold count.
+- Every other cell has a ten-fold ratio of 0.98 to 1.04 and should read *calibrated* there.  Two
+  folds may add *k_effect*, which is what the study is for.
+
+Such a reading leaves every K gate as it is.  It withholds the n = 500 claim from that estimator's
+rows, which keep their own registered sample size.  An *n_defect* or *k_effect* whose 99% SE-ratio
+interval contains 1, whose coverage interval reaches 0.95 and whose diagnosis finds no defect is a
+finite-sample red.  It goes to the roadmap's red-cell owners with its numbers.  Any other is a
+defect suspect and is diagnosed before the study registers.  The pilot's diagnosis of
+``blip:cs`` above stands for a reading that agrees with it.
+
+**Publication.**  The study registers as :data:`PUBLICATION_POLICY` once every estimator has an
+outcome.  A cell with more than :data:`FAILURE_BOUND` of its fits withheld or failed licenses no
+row.  The record holds the per-fit rows of every stream, ``reading.json`` and this declaration's
+gates, and it adds no gate.
 """
 
 from __future__ import annotations
@@ -73,7 +98,7 @@ from tests.studies import two_fold_laws as laws
 SLUG = "two-fold-single-split"
 
 #: The named seed streams.  Every seed is ``SeedSequence([root, cell, draw, role, folds, split])``,
-#: so no two streams, cells or fits share a seed, and all keys have one length.
+#: so no two streams, cells or fits share a key, and all keys have one length.
 GATED_SEED, CONTROL_SEED, SMOKE_SEED = 2026122201, 2026122202, 2026122203
 STREAMS: dict[str, int] = {"gated": GATED_SEED, "control": CONTROL_SEED, "smoke": SMOKE_SEED}
 #: The root of the reading's own generators: the bootstrap and the pseudo-splits.
@@ -117,21 +142,16 @@ LOOKS: dict[str, tuple[int, int]] = {
 #: The draws of each reported cell: the present-law stress cells and the known-mechanism cells.
 REPORTED = {name: 12_000 for name in laws.CELLS if name not in LOOKS}
 
-#: The cells whose calibration may read *conservative*.
-#:
-#: In the pilot the blip's mean standard error ran 2% to 9% above the error's SD at ten folds.
-#: Refits on 80 further draws with law N's exact nuisances put in role by role found no defect in
-#: the curve: with all four exact, the mean SE is 0.98 of both the exact curve's SD and the
-#: error's.  Learned nuisances raise the estimated curve's variance, most of it through the
-#: treatment probabilities, by more than they raise the error's.
-CONSERVATIVE: frozenset[str] = frozenset({"blip:ad"})
+#: How the results register: a defect here is a finding about the fold count and is published.
+PUBLICATION_POLICY = "reporting"
+#: The largest share of fits that may fail: a failed fit counts as withheld.
+FAILURE_BOUND = WITHHELD_SHARE
 
 Verdict = Literal["pass", "defect", "undetermined"]
 Clause = Literal["covers", "under_covers", "undetermined"]
-Calibration = Literal["calibrated", "conservative", "over_conservative", "k_effect", "n_defect"]
+Calibration = Literal["calibrated", "over_conservative", "k_effect", "n_defect"]
 CALIBRATION_ORDER: tuple[Calibration, ...] = (
     "calibrated",
-    "conservative",
     "over_conservative",
     "k_effect",
     "n_defect",
@@ -446,10 +466,15 @@ def read_look(
     level: float,
     seeds: Sequence[int],
     *,
+    due: bool = False,
     sampler: Sampler = bootstrap,
     resamples: int = RESAMPLES,
 ) -> Look:
-    """Read every K gate of one cell on ``draws`` at one-sided ``level``."""
+    """Read every K gate of one cell on ``draws`` at one-sided ``level``.
+
+    ``due`` reads the coverage clause also when this look finds no two-fold ``excess`` or
+    ``shift`` defect, because an earlier look did and its verdict stands.
+    """
     gates: dict[tuple[str, int], Verdict] = {}
     clause: Clause | None = None
     numbers: dict[str, Any] = {"draws": draws.size, "level": level}
@@ -471,21 +496,30 @@ def read_look(
             "coverage": point.coverage.tolist(),
             "blowup": blowup_counts(draws, folds),
         }
-        if folds == 2 and "defect" in (gates["excess", 2], gates["shift", 2]):
+        if folds == 2 and (due or "defect" in (gates["excess", 2], gates["shift", 2])):
             clause = coverage_clause(sampled.loss, sampled.coverage, level)
     return Look(gates, clause, numbers)
 
 
+def clause_due(look: Look) -> bool:
+    """Whether the look found a two-fold ``excess`` or ``shift`` defect."""
+    return "defect" in (look.gates.get(("excess", 2)), look.gates.get(("shift", 2)))
+
+
 def keep_first(first: Look, last: Look) -> Look:
-    """The cell's state after both looks: a verdict of the first look stands."""
+    """The cell's state after both looks: a verdict of the first look stands.
+
+    ``last`` is read with ``due=clause_due(first)``.  A last look without two-fold fits has no
+    clause, so the first one stands.
+    """
     gates = {
         key: first.gates.get(key, "undetermined")
         if first.gates.get(key, "undetermined") != "undetermined"
         else last.gates.get(key, "undetermined")
         for key in {**first.gates, **last.gates}
     }
-    settled = first.clause in ("covers", "under_covers")
-    return Look(gates, first.clause if settled else last.clause, last.numbers)
+    stands = first.clause in ("covers", "under_covers") or last.clause is None
+    return Look(gates, first.clause if stands else last.clause, last.numbers)
 
 
 def settled(look: Look, *, folds: Sequence[int] = (2, 5)) -> bool:
@@ -493,8 +527,7 @@ def settled(look: Look, *, folds: Sequence[int] = (2, 5)) -> bool:
     if any(look.gates.get((gate, k), "undetermined") == "undetermined"
            for gate in GATES for k in folds):  # fmt: skip
         return False
-    due = 2 in folds and "defect" in (look.gates["excess", 2], look.gates["shift", 2])
-    return not due or look.clause in ("covers", "under_covers")
+    return 2 not in folds or not clause_due(look) or look.clause in ("covers", "under_covers")
 
 
 # ------------------------------------------------------------ calibration and side checks
@@ -548,7 +581,7 @@ def calibration(
 
 
 def calibration_reading(
-    interval: Interval99, *, conservative: bool, ten_folds: Calibration | None = None
+    interval: Interval99, *, ten_folds: Calibration | None = None
 ) -> Calibration:
     """The first line that holds of the plan's calibration table.
 
@@ -556,8 +589,6 @@ def calibration_reading(
     ----------
     interval : Interval99
         The estimand's intervals at one fold count.
-    conservative : bool
-        Whether the cell declares the conservative reading.
     ten_folds : str or None, default None
         The same estimand's reading at ten folds, for a reading at two or five folds.  ``None``
         reads ten folds itself.
@@ -566,11 +597,9 @@ def calibration_reading(
     low, high = interval.ratio_low, interval.ratio_high
     if covers and low >= RATIO_BAND[0] and high <= RATIO_BAND[1]:
         return "calibrated"
-    if covers and conservative and 1.0 < low <= RATIO_BAND[1]:
-        return "conservative"
     if covers and high > RATIO_BAND[1]:
         return "over_conservative"
-    if ten_folds in ("calibrated", "conservative", "over_conservative"):
+    if ten_folds in ("calibrated", "over_conservative"):
         return "k_effect"
     return "n_defect"
 
@@ -722,7 +751,7 @@ def outcome(cells: Sequence[CellState], *, design_bug: bool = False) -> Outcome:
         five,
         reading,
         extends,
-        extends is not None and reading in ("calibrated", "conservative"),
+        extends is not None and reading == "calibrated",
     )
 
 

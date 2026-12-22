@@ -24,7 +24,7 @@ stage        what it does
 ``read``     checks that the inputs were drawn on one commit and that the draws are complete, reads
              every look (:func:`tests.studies.two_fold.read_look`) and writes ``reading.json``: the
              controls, each cell's state and its next look, and the outcome of each estimator
-             whose cells are done.  It fits nothing.
+             whose cells are done, if every control returned its verdict.  It fits nothing.
 ===========  =====================================================================================
 
 ``--stream reported`` draws the present-law and known-mechanism cells.  ``--stream conditional``
@@ -37,6 +37,7 @@ own, with no guard.  ``read`` never reads a smoke.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -63,6 +64,12 @@ STREAMS = ("gated", "control", "reported", "conditional", "smoke")
 #: cells and splits that no gated fit uses.
 _SEEDS = {"gated": "gated", "control": "control", "reported": "gated", "conditional": "gated",
           "smoke": "smoke"}  # fmt: skip
+#: What decides a number outside ``src`` and ``tests/studies``: the finite laws and the pilot rows,
+#: from which the pseudo-splits are drawn.
+_ALSO_READ = ("tests/discrete_law*.py", "tests/canonical/two_fold/pilot")
+#: The refusal of a sample whose rarer class cannot fill two folds.  It is a property of the draw,
+#: so the fit is recorded as failed, although it is a plain ``ValueError`` of the library.
+_UNSPLITTABLE = "cannot cross-fit:"
 #: The split number that seeds the repeated fit of the conditional stage.
 _REPEATED_SPLIT = 11
 
@@ -75,9 +82,11 @@ def chunk_draws(cell: str) -> int:
 # ----------------------------------------------------------------------------------- draw
 
 
-def _fits(stream: str, folds: Sequence[int]) -> list[tuple[int, int, int]]:
+def _fits(stream: str, folds: Sequence[int], name: str = "") -> list[tuple[int, int, int]]:
     """``(folds, split, repeats)`` of every fit of one draw."""
     if stream == "control":
+        if name == "sdr:present":
+            return [(k, split, 1) for k, split in study.FITS if k in (2, 10)]
         return [(k, split, 1) for k, split in study.CONTROL_FITS]
     if stream == "conditional":
         return [(2, _REPEATED_SPLIT, study.CONDITIONAL_REPEATS)]
@@ -90,11 +99,8 @@ def draw_rows(stream: str, name: str, draw: int, folds: Sequence[int]) -> list[d
     named = _SEEDS[stream]
     sample = laws.draw(cell.law, study.seed(named, name, draw))
     truths, exact = laws.truths(cell), laws.oracle(cell, sample)
-    fits = _fits(stream, folds)
-    if name == "sdr:present" and stream == "control":
-        fits = [(k, split, 1) for k, split in study.FITS if k in (2, 10)]
     rows = []
-    for k, split, repeats in fits:
+    for k, split, repeats in _fits(stream, folds, name):
         clock = time.process_time()
         described: dict[str, float] = {}
         error, realized = "", 0
@@ -111,7 +117,7 @@ def draw_rows(stream: str, name: str, draw: int, folds: Sequence[int]) -> list[d
                 elif cell.estimator in laws.SEQUENTIAL:
                     described = laws.finite_shares(cell, result, sample.frame)
         except Exception as raised:
-            if not recordable(raised):
+            if not recordable(raised) and not str(raised).startswith(_UNSPLITTABLE):
                 raise
             seconds = time.process_time() - clock
             error = f"{type(raised).__name__}: {raised}"[:300]
@@ -182,6 +188,8 @@ def plan(args: argparse.Namespace) -> list[tuple[str, int, int, tuple[int, ...]]
     if args.reading is None:
         raise SystemExit("refused: this stage needs --reading")
     reading = json.loads(Path(args.reading).read_text())
+    if not reading["instrument_holds"]:
+        raise SystemExit("refused: the reading's controls do not all return their verdicts")
     if args.stream == "conditional":
         lines = {e: found["two_folds"] for e, found in reading["outcomes"].items()}
         wanted = [e for e, line in lines.items()
@@ -202,10 +210,13 @@ def _environment() -> dict[str, Any]:
     import catboost
 
     root = Path(__file__).resolve().parents[2]
+    also = floor_run._git("ls-files", "-s", "--", *_ALSO_READ)
     return {
-        "code": {path: floor_run._git("rev-parse", f"HEAD:{path}")
-                 for path in ("src", "tests/studies")},
-        "tree": floor_run._tree_state(),
+        "code": {**{path: floor_run._git("rev-parse", f"HEAD:{path}")
+                    for path in ("src", "tests/studies")},
+                 "also": hashlib.sha256(also.encode()).hexdigest()},
+        "tree": floor_run._tree_state()
+        + floor_run._git("status", "--porcelain", "--", *_ALSO_READ),
         "libraries": {**floor_run._libraries(), "catboost": catboost.__version__},
         "lock": floor_run._hash(root / "uv.lock"),
     }  # fmt: skip
@@ -256,9 +267,14 @@ def _load(inputs: Sequence[Path]) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
         keys.append(key)
         for path in sorted((directory / "chunks").glob("*.parquet")):
             frames.append(pd.read_parquet(path).assign(stream=key["stream"]))
+    here = _environment()
     for field in ("code", "tree", "libraries", "lock"):
         if any(key[field] != keys[0][field] for key in keys):
             raise SystemExit(f"refused: the inputs were drawn on different {field}")
+        if field in ("code", "tree") and here[field] != keys[0][field]:
+            raise SystemExit(
+                f"refused: this checkout's {field} is not the one that drew the inputs"
+            )
     rows = pd.concat(frames, ignore_index=True)
     if rows.duplicated(["stream", "cell", "draw", "folds", "split", "estimand"]).any():
         raise SystemExit("refused: the inputs hold a fit twice")
@@ -268,13 +284,28 @@ def _load(inputs: Sequence[Path]) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
     return rows, keys
 
 
-def _complete(rows: pd.DataFrame, first: int, stop: int, name: str) -> pd.DataFrame:
-    """The rows of draws ``first`` to ``stop``, or a refusal when one is missing."""
+def _complete(
+    rows: pd.DataFrame, first: int, stop: int, name: str, fits: Sequence[tuple[int, int]]
+) -> pd.DataFrame:
+    """The rows of draws ``first`` to ``stop``, or a refusal when a declared fit is missing.
+
+    ``fits`` are the ``(folds, split)`` that each draw must hold for every estimand of the cell
+    ``name``, and no others.
+    """
     part = rows[(rows["draw"] >= first) & (rows["draw"] < stop)]
-    counts = part.groupby("draw").size()
-    if len(counts) != stop - first or counts.nunique() != 1:
-        raise SystemExit(f"refused: {name} does not hold every draw of {first} to {stop}")
+    counts = part.groupby(["folds", "split", "estimand"])["draw"].nunique()
+    declared = {(*fit, e) for fit in fits for e in laws.truths(laws.CELLS[name])}
+    if set(counts.index) != declared or (counts != stop - first).any():
+        raise SystemExit(f"refused: {name} does not hold every fit of draws {first} to {stop}")
+    reports = part["se"].notna().groupby(part["folds"]).any()
+    if not reports.all():
+        raise SystemExit(f"refused: no fit of {name} reports at {list(reports.index[~reports])} "
+                         "folds, which is a design bug")  # fmt: skip
     return part
+
+
+def _declared_fits(folds: Sequence[int]) -> list[tuple[int, int]]:
+    return [fit for fit in study.FITS if fit[0] in folds]
 
 
 def _oracle(rows: pd.DataFrame, names: Sequence[str]) -> np.ndarray:
@@ -293,7 +324,7 @@ def read_cell(name: str, rows: pd.DataFrame, *, stopped: bool) -> dict[str, Any]
     names = list(laws.truths(laws.CELLS[name]))
     seeds = [study.READING_SEED, list(laws.CELLS).index(name)]
     first, last = study.LOOKS[name]
-    opening = study.from_rows(_complete(rows, 0, first, name), names)
+    opening = study.from_rows(_complete(rows, 0, first, name, study.FITS), names)
     looks = [study.read_look(opening, study.LEVELS[0], [*seeds, 1])]
     needed = (5,) if stopped else (2, 5)
     done = study.settled(looks[0], folds=needed)
@@ -306,19 +337,19 @@ def read_cell(name: str, rows: pd.DataFrame, *, stopped: bool) -> dict[str, Any]
         folds = (10, 5) if stopped else (10, 5, 2)
         if set(more["folds"]) != set(folds):
             raise SystemExit(f"refused: {name} went on at folds {set(more['folds'])}, not {folds}")
-        _complete(more, first, last, name)
+        _complete(more, first, last, name, _declared_fits(folds))
         whole = rows if not stopped else rows[rows["folds"] != 2]
         draws = study.from_rows(whole, names)
         two = opening if stopped else draws
-        looks.append(study.read_look(draws, study.LEVELS[1], [*seeds, 2]))
+        due = study.clause_due(looks[0])
+        looks.append(study.read_look(draws, study.LEVELS[1], [*seeds, 2], due=due))
         state = study.keep_first(*looks)
         done = True
     at = {10: draws, 5: draws, 2: two}
-    declared = name in study.CONSERVATIVE
     intervals = {k: study.calibration(d, k, [*seeds, 3]) for k, d in at.items()}
-    ten = [study.calibration_reading(i, conservative=declared) for i in intervals[10]]
+    ten = [study.calibration_reading(i) for i in intervals[10]]
     readings = {10: ten} | {
-        k: [study.calibration_reading(i, conservative=declared, ten_folds=t)
+        k: [study.calibration_reading(i, ten_folds=t)
             for i, t in zip(intervals[k], ten, strict=True)]
         for k in (5, 2)
     }  # fmt: skip
@@ -384,7 +415,8 @@ def read_controls(rows: pd.DataFrame) -> dict[str, Any]:
         if not len(part):
             continue
         names = list(laws.truths(laws.CELLS[control.cell]))
-        drawn = study.from_rows(_complete(part, 0, control.draws, name), names)
+        fits = [(k, split) for k, split, _ in _fits("control", (), control.cell)]
+        drawn = study.from_rows(_complete(part, 0, control.draws, control.cell, fits), names)
         seeds = [study.READING_SEED, 100, index]
         if control.cell != "sdr:present":
             pool = study.deviation_pool(sizing.pilot(control.cell))
@@ -403,7 +435,7 @@ def read_reported(rows: pd.DataFrame) -> dict[str, Any]:
     out: dict[str, Any] = {}
     for name, part in rows.groupby("cell"):
         names = list(laws.truths(laws.CELLS[name]))
-        draws = study.from_rows(_complete(part, 0, study.REPORTED[name], name), names)
+        draws = study.from_rows(_complete(part, 0, study.REPORTED[name], name, study.FITS), names)
         seeds = [study.READING_SEED, list(laws.CELLS).index(name)]
         out[name] = {
             "numbers": study.read_look(draws, study.CONTROL_LEVEL, [*seeds, 1]).numbers,
@@ -424,13 +456,13 @@ def read_conditional(rows: pd.DataFrame, gated: pd.DataFrame) -> dict[str, Any]:
         names = list(laws.truths(laws.CELLS[name]))
         stop = study.LOOKS[name][0]
         ten = gated[(gated["cell"] == name) & (gated["folds"] == 10)]
-        pair = pd.concat([_complete(ten, 0, stop, name),
-                          _complete(part.assign(split=0), 0, stop, name)])  # fmt: skip
+        pair = pd.concat([_complete(ten, 0, stop, name, [(10, 0)]),
+                          _complete(part.assign(split=0), 0, stop, name, [(2, 0)])])  # fmt: skip
         draws = study.from_rows(pair, names)
         seeds = [study.READING_SEED, list(laws.CELLS).index(name)]
         look = study.read_look(draws, study.CONTROL_LEVEL, [*seeds, 5])
         found = study.calibration(draws, 2, [*seeds, 6])
-        readings = [study.calibration_reading(i, conservative=False) for i in found]
+        readings = [study.calibration_reading(i) for i in found]
         out[name] = {
             "gates": {gate: look.gates[gate, 2] for gate in study.GATES},
             "numbers": look.numbers,
@@ -468,14 +500,15 @@ def read(args: argparse.Namespace) -> None:
         if all(found is not None and found["done"] for found in mine):
             outcomes[estimator] = vars(study.outcome([cell_state(f) for f in mine if f]))
     missing = [name for name in study.CONTROLS if name not in controls]
+    holds = not missing and all(c["as_declared"] for c in controls.values())
     record = {
         "study": study.SLUG,
         "environment": {k: keys[0][k] for k in ("code", "tree", "libraries", "lock")},
         "controls": controls,
         "controls_missing": missing,
-        "instrument_holds": not missing and all(c["as_declared"] for c in controls.values()),
+        "instrument_holds": holds,
         "cells": cells,
-        "outcomes": outcomes,
+        "outcomes": outcomes if holds else {},
         "reported": read_reported(streams["reported"]) if len(streams["reported"]) else {},
         "conditional": (
             read_conditional(streams["conditional"], gated) if len(streams["conditional"]) else {}
@@ -489,7 +522,8 @@ def read(args: argparse.Namespace) -> None:
               "done" if found["done"] else f"next look at folds {found['next_folds']}")  # fmt: skip
     print("controls as declared:", sum(c["as_declared"] for c in controls.values()),
           "of", len(study.CONTROLS))  # fmt: skip
-    print("outcomes:", {e: found["two_folds"] for e, found in outcomes.items()})
+    print("outcomes:", {e: found["two_folds"] for e, found in outcomes.items()}
+          if holds else "none, because a control is missing or failed")  # fmt: skip
 
 
 def main(argv: Sequence[str] | None = None) -> None:

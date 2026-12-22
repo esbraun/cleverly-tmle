@@ -61,8 +61,8 @@ def population(draws: study.Draws, excess: float | None) -> study.Draws:
 
     Every error is recentred at its fold count's mean.  Each estimand's standard errors are
     rescaled so that the ten-fold SE ratio is 1, then the two-fold and five-fold errors are
-    rescaled so that their excess is ``excess`` on these draws.  Each interval keeps its own
-    critical value.
+    rescaled so that their excess is ``excess`` on these draws.  Every interval is the normal
+    one, ``|z| <= 1.96``.
     """
     if excess is None:
         return draws
@@ -147,23 +147,23 @@ def simulate_cell(
             last = last.without(2)
         else:
             two_fold_draws = looks[1]
-        look = study.keep_first(look, study.read_look(last, study.LEVELS[1], [*seed, 2], **options))
+        due = study.clause_due(look)
+        second = study.read_look(last, study.LEVELS[1], [*seed, 2], due=due, **options)
+        look = study.keep_first(look, second)
     readings: list[study.Calibration] = []
-    declared = cell in study.CONSERVATIVE
     folds_at: dict[int, study.Draws] = {10: last, 5: last, 2: last if 2 in last.psi else drawn}
     read_at = {
         k: d if intervals is None else _recount(intervals, d.counts) for k, d in folds_at.items()
     }
     ten = [
-        study.calibration_reading(i, conservative=declared)
+        study.calibration_reading(i)
         for i in study.calibration(read_at[10], 10, [*seed, 3], **options)
     ]
     readings += ten
     for folds in (5, 2):
         found = study.calibration(read_at[folds], folds, [*seed, 3], **options)
         readings += [
-            study.calibration_reading(i, conservative=declared, ten_folds=t)
-            for i, t in zip(found, ten, strict=True)
+            study.calibration_reading(i, ten_folds=t) for i, t in zip(found, ten, strict=True)
         ]
     state = study.CellState(
         look.gates,
@@ -269,9 +269,7 @@ def size(
     tasks = [(e, i, simulations, looks) for i in range(len(TARGETS) + 1) for e in laws.ESTIMATORS]
     with ProcessPoolExecutor(jobs) as pool:
         found = list(pool.map(_simulate_estimator, tasks))
-        chances = dict(
-            pool.map(_control_chance, [(n, max(simulations // 4, 20)) for n in study.CONTROLS])
-        )
+        chances = dict(pool.map(_control_chance, [(n, simulations) for n in study.CONTROLS]))
     controls = math.prod(chances.values())
     family = {}
     for scenario in dict.fromkeys(f["scenario"] for f in found):
