@@ -389,21 +389,21 @@ that give them meaning. So one study measures both, and their labels agree. Neit
 calibration row, so their effects on the ratio scale read `experimental`, with a reason that names
 the missing row; the blocks of that fit are measured and read `supported`. Law S's ratios do not
 license them, because its fit has regressions, and an influence-curve term, for $Z$ that a fit
-without $Z$ drops. A quantity derived from the
-estimates reads `experimental` unless a study measures it: `result.ratio()` of two blocks keeps
-the label only where it equals a calibrated ratio (the interventional
-effects of a binary outcome with $Z$), and an odds ratio, a continuous-outcome ratio and
-any `result.contrast()`, such as the proportion mediated, read `experimental`, even one that
+without $Z$ drops.
+
+A quantity derived from the estimates reads `experimental` unless a study measures it:
+`result.ratio()` of two blocks keeps the label only where it equals a calibrated ratio (the
+interventional effects of a binary outcome with $Z$), and an odds ratio, a continuous-outcome ratio
+and any `result.contrast()`, such as the proportion mediated, read `experimental`, even one that
 equals a reported effect. `ratio_contrast` and `smooth_contrast` of `cleverly.inference.results`
-follow the same rule on these estimates. The registered study
-validates the interval with correctly specified nuisances, so the label claims an interval that
-holds under the rate conditions of [Rate conditions](#rate-conditions) for the static effects and
-of [Robustness and rate conditions](#robustness-and-rate-conditions) for the incremental effects,
-which a user checks for their own learners. The studies ran `g_bounds="auto"`, so a lower bound
-above `"auto"` at the fit's sample size reads `experimental`: it truncates $g$ (for the
-incremental effects, $h$ and $r$) inside its range
-and leaves a first-order remainder the interval does not include. Any other
-configuration reads `experimental` with each reason.
+follow the same rule on these estimates. The registered study validates the interval with correctly
+specified nuisances, so the label claims an interval that holds under the rate conditions of [Rate
+conditions](#rate-conditions) for the static effects and of [Robustness and rate
+conditions](#robustness-and-rate-conditions) for the incremental effects, which a user checks for
+their own learners. The studies ran `g_bounds="auto"`, so a lower bound above `"auto"` at the fit's
+sample size reads `experimental`: it truncates $g$ (for the incremental effects, $h$ and $r$) inside
+its range and leaves a first-order remainder the interval does not include. Any other configuration
+reads `experimental` with each reason.
 
 ## Differences from `medoutcon` and `medshift`
 

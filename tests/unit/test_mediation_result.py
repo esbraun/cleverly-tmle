@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy.special import expit
+from sklearn.linear_model import LinearRegression
 
 import cleverly
 from cleverly import AssessmentStatus, InterventionalMediation, ParameterKey
@@ -235,7 +236,14 @@ def test_derived_estimates_read_experimental_where_no_study_measures_them() -> N
     by_ratio = natural.ratio("ey_med[a=1,m=1]", "ey_med[a=0,m=0]")
     assert by_ratio.psi == pytest.approx(natural["nte_rr"].psi, rel=1e-12)
     assert by_ratio.support.label == natural["nte_rr"].support.label == "experimental"
-    assert "ratio calibration row" in by_ratio.support.reason
+    # The reason names the functional, the outcome, the scale and the design of this fit.
+    gap = (
+        "No registered study measures {} mediation effects of a {} outcome on the ratio scale {} a "
+        "mediator-outcome confounder: no registered law of that configuration has a ratio "
+        "calibration row."
+    )
+    assert gap.format("natural", "binary", "without") in by_ratio.support.reason
+    assert by_ratio.support.evidence == ("X5",)
 
     result = _result()
     # Law S calibrates the interventional effects on the ratio scale: a block ratio stays.
@@ -254,7 +262,10 @@ def test_derived_estimates_read_experimental_where_no_study_measures_them() -> N
         key=lambda name: -continuous[name].psi,
     )[:2]
     assert continuous[bottom].psi > 0
-    assert continuous.ratio(top, bottom).support.label == "experimental"
+    ratio = continuous.ratio(top, bottom)
+    assert ratio.support.label == "experimental"
+    assert gap.format("interventional", "continuous", "with") in ratio.support.reason
+    assert ratio.support.evidence == ("X5",)
 
 
 def test_an_incremental_block_ratio_reads_experimental() -> None:
@@ -278,6 +289,35 @@ def test_an_incremental_block_ratio_reads_experimental() -> None:
     assert result["ey_med_ipsi[odds x2]"].support.label == "supported"
     ratio = result.ratio("ey_med_ipsi[odds x2]", "ey_med_ipsi[natural]")
     assert ratio.support.label == "experimental"
+    assert "incremental mediation effects of a binary outcome on the ratio scale with a" in (
+        ratio.support.reason
+    )
+
+
+@pytest.mark.parametrize("confounder", [True, False])
+def test_a_continuous_incremental_fit_names_its_own_design(confounder: bool) -> None:
+    """X224: the label is the same with and without ``Z``, so the reason must show the design."""
+    from cleverly import CausalStudy, IncrementalMediation, MediatedTreatment
+    from cleverly.interventions import Incremental
+
+    study = CausalStudy(
+        sweep._mediation_frame(continuous=True, confounder=confounder),
+        design=MediatedTreatment(
+            outcome="Y",
+            treatment="A",
+            mediators=("M1", "M2"),
+            adjustment=("W",),
+            intermediate_confounder="Z" if confounder else None,
+        ),
+    )
+    learners = {**sweep._mediation_learners(), "outcome_learner": LinearRegression()}
+    result = study.identify(IncrementalMediation([Incremental(2.0)])).estimate(
+        **learners, n_folds=2, random_state=0, q_bounds=(-3.0, 3.0)
+    )
+    design = f"{'with' if confounder else 'without'} a mediator-outcome confounder yet."
+    for estimate in result.estimates.values():
+        assert estimate.support.label == "experimental"
+        assert design in estimate.support.reason
 
 
 def _positivity_frame(steep: float) -> Any:

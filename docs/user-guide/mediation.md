@@ -171,12 +171,14 @@ a yes/no outcome, as differences. When you declare a confounder, so do the inter
 a yes/no outcome as risk ratios, and those of a bounded continuous outcome as differences. For a
 bounded continuous outcome the study checked the interval with correct models only. The label does
 not look at your models: the registered study validates the interval with correct models, so the
-claim holds only when yours are close enough. An in-sample fit, a treatment with three or more
-levels, the natural and incremental effects of a continuous outcome and the natural effects as
-ratios (`nde_rr` and its siblings) read `experimental`. Without a confounder, so do the
-interventional effects as ratios (`ide_rr` and its siblings) or of a continuous outcome, because no
-study measured them in that design. A fixed `g_bounds` above the `"auto"` value reads `experimental`
-too, because it truncates the treatment probabilities inside their range.
+claim holds only when yours are close enough.
+
+An in-sample fit, a treatment with three or more levels, the natural and incremental effects of a
+continuous outcome and the natural effects as ratios (`nde_rr` and its siblings) read
+`experimental`. Without a confounder, so do the interventional effects as ratios (`ide_rr` and its
+siblings) or of a continuous outcome, because no study measured them in that design. A fixed
+`g_bounds` above the `"auto"` value reads `experimental` too, because it truncates the treatment
+probabilities inside their range.
 
 A quantity you derive from the estimates with `result.contrast()` reads `experimental`, and so
 does a `result.ratio()` unless it equals a ratio a study calibrated. When many rows have a fitted
