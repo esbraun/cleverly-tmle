@@ -135,17 +135,16 @@ derivative of the share mixture with the stratum estimates held fixed. Its contr
 the global share, which leaves a nonzero curve mean, drop the share, and use the unstratified
 fold weights.
 
-The registered [stratified fold-evaluated study](method-evidence/fold-evaluated-strata.md) calibrates
-the interval of the arm means and the ATE at n = 1,000 with five folds and three strata, on a
-bounded and a binary outcome, rows only and with a known weight. Such a fit with `repeats=1` and
-pointwise intervals reads supported. A regime mean or contrast, `repeats` above 1 and the
+The registered [stratified fold-evaluated study](method-evidence/fold-evaluated-strata.md)
+calibrates the interval of the arm means and the ATE at n = 1,000 with five folds and three strata,
+on a bounded and a binary outcome, rows only and with a known weight. Such a fit with `repeats=1`
+and pointwise intervals reads supported. A regime mean or contrast, `repeats` above 1 and the
 simultaneous band read experimental, because no cell measures them
-([X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata)). The key holds neither the
-fold count nor the stratum shares, so the row's limits state the measured size: about 17 treated
-rows per stratum-fold. With more folds or smaller strata a validation fold can lose a stratum-arm,
-and the fit then refuses with a `DataError`. On a binary outcome with few events in one
-stratum-arm the Wald interval of that stratum under-covers, and the stacked stratified fit does
-alike.
+([X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata)). The key holds the five folds
+and not the stratum shares, so the row's limits state the measured size: about 17 treated rows per
+stratum-fold. With more folds or smaller strata a validation fold can lose a stratum-arm, and the
+fit then refuses with a `DataError`. On a binary outcome with few events in one stratum-arm the Wald
+interval of that stratum under-covers, and the stacked stratified fit does alike.
 
 The registered [learned-rule strata study](method-evidence/learned-rule-strata.md) calibrates the
 learned-rule value inside each stratum and marginally under the same construction, with the
@@ -797,8 +796,28 @@ reads `experimental`. The reason names both counts: "The fit's split has 5 folds
 study measured no fewer than 10." The label says that no registered cell measured the fit's fold
 count. It does not say that the interval under-covers.
 
+Five labels come from their own functions and not from a support row, and each has its own floor. A
+cross-fitted fit below the floor reads `experimental`, and the reason names both counts. The same
+argument covers more folds, because each of these fits pools its rows.
+
+| label | fewest folds | constant |
+| --- | --- | --- |
+| [a mediation fit](mediation.md) | 10 | `MEDIATION_MEASURED_FOLDS` |
+| [a dose-response fit](dose-response.md) | 5 | `DOSE_RESPONSE_MEASURED_FOLDS` |
+| [an assessment of an external score](conditional-effects.md) | 10 | `SCORE_MEASURED_FOLDS` |
+| [a targeting curve](conditional-effects.md) | 10 | `TARGETING_MEASURED_FOLDS` |
+| [an EP curve](conditional-effects.md) | 5 | `EP_MEASURED_FOLDS` |
+
+The [continuous-time survival labels](continuous-time-survival.md) cover the default `n_folds=10`
+alone, and [`rank_exposures`](validation-methods.md) covers exactly 5 folds.
+
 A row whose cells ran at more than one count takes, for each claim the label makes, the smallest
 count of a passing cell that carries the claim, and then the largest of these over the claims.
+
+The number of splits a frozen refit combines is the number of distinct partitions among its frozen
+folds, so copies of one split read as one split. Frozen splits of different fold counts match no
+row.
+
 `tests/unit/test_support_fold_axis.py` checks the comparisons, their mutations and the realized
 counts, and `tests/unit/test_support_rows.py` checks that a fit of each row's own study realizes the
 row's count.

@@ -83,6 +83,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 __all__ = [
     "EP_INTERVAL_REFUSAL",
     "EP_MEASURED",
+    "EP_MEASURED_FOLDS",
     "EP_MEASURED_SCHEDULE_N",
     "EP_RATIO_LEARNER_API_REFUSAL",
     "INNER_FOLDS",
@@ -787,6 +788,11 @@ EP_MEASURED: dict[tuple[str, str, str], dict[str, str]] = {
     ("log_ratio", "schedule", "curve"): {"binary": "ep-crr"},
 }
 
+#: The outer folds of every cell of the three studies. The debiasing regression pools the rows, so
+#: more folds only train each nuisance on more rows, and a fit of this many folds or more reads
+#: the table; one of fewer reads experimental.
+EP_MEASURED_FOLDS: int = 5
+
 #: The sample sizes at which the registered studies ran the declared schedule (``ep-cate`` and
 #: ``ep-crr`` gate the curve at 1,000 and 4,000 and read it at 2,000).
 EP_MEASURED_SCHEDULE_N: tuple[int, ...] = (1_000, 2_000, 4_000)
@@ -848,6 +854,7 @@ def ep_status(
     clustered: bool,
     missing: bool,
     by_arm: bool,
+    n_folds: int,
     arms: int,
     known_mechanism: bool,
     measured_rule: bool,
@@ -879,6 +886,9 @@ def ep_status(
         Whether the fit has missing outcomes.
     by_arm : bool
         Whether the outcome regression is fitted per arm (``outcome_by_arm=True``).
+    n_folds : int
+        The realized outer folds of the nuisance fit's split, ``1`` for an in-sample fit. Below
+        :data:`EP_MEASURED_FOLDS` the fit reads ``experimental``.
     arms : int
         The number of treatment arms.
     known_mechanism : bool
@@ -927,6 +937,15 @@ def ep_status(
         reasons.append(
             "The fit pools the arms in one outcome regression, and the registered EP studies "
             "measure one outcome regression per arm (outcome_by_arm=True)."
+        )
+    if n_folds < 2:
+        reasons.append(
+            "The nuisances are fitted in sample, and the registered EP studies cross-fit."
+        )
+    elif n_folds < EP_MEASURED_FOLDS:
+        reasons.append(
+            f"The fit's split has {n_folds} folds; the registered EP studies measured no fewer "
+            f"than {EP_MEASURED_FOLDS}."
         )
     if mode != "cv" and not declared_learner and (scale, mode, target) not in EP_MEASURED:
         if scale == "log_ratio" and mode == "fixed":
@@ -2029,6 +2048,7 @@ class EPEstimator:
             clustered=data.cluster is not None,
             missing=bool(np.any(np.asarray(data.observed) < 0.5)),
             by_arm=bool(self.tmle_kwargs.get("outcome_by_arm", False)),
+            n_folds=int(fit.nuisance.folds.n_folds),
             arms=int(data.n_arms),
             known_mechanism=divides_by_declaration(data),
             measured_rule=self.mode != "schedule" or follows_measured_schedule(self.sieve, data.n),

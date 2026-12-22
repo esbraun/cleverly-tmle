@@ -338,6 +338,7 @@ class TestOtherLabels:
             "clustered": False,
             "missing": False,
             "by_arm": True,
+            "n_folds": 5,
             "arms": 2,
             "known_mechanism": False,
         }
@@ -352,7 +353,7 @@ class TestOtherLabels:
             "clusters": None,
             "missing": False,
             "arms": 2,
-            "cross_fitted": True,
+            "n_folds": 10,
         }
         single, _ = score_assessment_support(**configuration)
         assert single.label == "supported"

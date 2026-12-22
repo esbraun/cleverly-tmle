@@ -293,21 +293,23 @@ declared baseline column, and a projection on the subgroup indicators with no in
 gives each subgroup's average as a coefficient. A subgroup of a continuous modifier needs a
 derived column.
 
-An EP fit reads `supported` only in a composition a registered study measured on the fit's
-outcome type (`EP_MEASURED` in `cleverly/estimators/ep.py`, which names the study for each
-outcome type): the declared schedule the studies ran,
-$k(n) = 3 + \lfloor\log_2(n/1000)\rfloor$ (`measured_schedule`; a schedule reads it when it gives
-the same size at $n = 1{,}000$, $2{,}000$, $4{,}000$ and at the fit's $n$), with `model=None` on
-the difference scale on a continuous outcome (`ep-cate`) or a binary one
-([`ep-outcome-types`](method-evidence/ep-outcome-types.md)), or on the log-ratio scale on a
-binary outcome (`ep-crr`); or a fixed size with `model=` declared on the difference scale on a
-binary outcome (`ep-cate`'s `ep_fixed_obs_4k` cells) or a continuous one (`ep-outcome-types`).
-Each runs one outcome regression per arm, two arms, an estimated mechanism and no weights,
-clusters or missing outcomes. The studies ran `Sieve.default`'s additive cosines (and `Linear`
-at a fixed size) on continuous modifiers at 1,000 to 4,000 rows. As in the projection's rows,
-the sieve family, the modifiers, the law and $n$ are not in the key: another family (`BSpline`,
-`Tensor`, `Indicators`), law or $n$ reads `supported` and rests on the theory alone, and the
-reason says so.
+An EP fit reads `supported` only in a composition a registered study measured on the fit's outcome
+type (`EP_MEASURED` in `cleverly/estimators/ep.py`, which names the study for each outcome type):
+the declared schedule the studies ran, $k(n) = 3 + \lfloor\log_2(n/1000)\rfloor$
+(`measured_schedule`; a schedule reads it when it gives the same size at $n = 1{,}000$, $2{,}000$,
+$4{,}000$ and at the fit's $n$), with `model=None` on the difference scale on a continuous outcome
+(`ep-cate`) or a binary one ([`ep-outcome-types`](method-evidence/ep-outcome-types.md)), or on the
+log-ratio scale on a binary outcome (`ep-crr`); or a fixed size with `model=` declared on the
+difference scale on a binary outcome (`ep-cate`'s `ep_fixed_obs_4k` cells) or a continuous one
+(`ep-outcome-types`). Each runs one outcome regression per arm, two arms, an estimated mechanism and
+no weights, clusters or missing outcomes. Every cell ran 5 outer folds, so a fit whose split has
+fewer reads `experimental` and names both counts (`EP_MEASURED_FOLDS`); the debiasing regression
+pools the rows, so more folds keep the label
+([why](cv-tmle.md#the-fold-count-in-the-support-label)). The studies ran `Sieve.default`'s additive
+cosines (and `Linear` at a fixed size) on continuous modifiers at 1,000 to 4,000 rows. As in the
+projection's rows, the sieve family, the modifiers, the law and $n$ are not in the key: another
+family (`BSpline`, `Tensor`, `Indicators`), law or $n$ reads `supported` and rests on the theory
+alone, and the reason says so.
 
 A continuous outcome on the log-ratio scale reads `experimental`: `ep-outcome-types` declared and
 piloted it and did not run it, because its pilot read EP well above the oracle on the complex laws
@@ -535,17 +537,19 @@ not bound the fits or the pooled fluctuation. The curve's own ATE fit runs no
 available now and not this budget; `tests/unit/test_point_memory_guard.py` runs both routes with
 that reading at one byte.
 
-**Guards.** A grid point with fewer than 50 rows in its top fraction (`TARGETING_MIN_TOP_ROWS`,
-a declared guard with no source) keeps its point and withholds its interval and the band; 50 to
-199 rows read `experimental`, because the study calibrates no interval with fewer than 200 top
-rows. Weights, clusters, missing outcomes and a multi-arm pair are
-computed and read `experimental`; fewer than 40 clusters withhold the intervals. A row whose
-half-sample draws do not vary (SE at most $10^{-12}$, as for every TOC of a score that ties all
-rows) withholds its interval rather than report a width of rounding. With weights, every rank
-weight reads the row mass normalised to mean one, so the weighted AUTOC is defined in those
-units. The status reads the configuration and the top-fraction rows only: the learners, the
-number of folds and $n$ are not checked against the study's cells, and an area row carries no
-size guard of its own.
+**Guards.** A grid point with fewer than 50 rows in its top fraction (`TARGETING_MIN_TOP_ROWS`, a
+declared guard with no source) keeps its point and withholds its interval and the band; 50 to 199
+rows read `experimental`, because the study calibrates no interval with fewer than 200 top rows.
+Weights, clusters, missing outcomes and a multi-arm pair are computed and read `experimental`; fewer
+than 40 clusters withhold the intervals. A row whose half-sample draws do not vary (SE at most
+$10^{-12}$, as for every TOC of a score that ties all rows) withholds its interval rather than
+report a width of rounding. With weights, every rank weight reads the row mass normalised to mean
+one, so the weighted AUTOC is defined in those units.
+
+The status reads the configuration, the folds of the ATE fit and the top-fraction rows. A
+cross-fitted ATE fit with fewer than 10 folds, the count every cell ran, reads `experimental` and
+names both counts (`TARGETING_MEASURED_FOLDS`). The learners and $n$ are not checked against the
+study's cells, and an area row carries no size guard of its own.
 
 **Status.** The registered [targeting-curves study](method-evidence/targeting-curves.md)
 ran 6,000 replicates per cell at $n = 2{,}000$ (800 at $n = 1{,}000$ for the band's power), the
@@ -558,8 +562,8 @@ slope. The one red cell is the reporting row, the paired TOC(0.1) difference: SE
 oracle computation predicted, and both lower ends clear its one-sided gate.
 
 A curve reads `supported` when its configuration is one a cell measured, with a binary
-treatment, iid unweighted rows, complete outcomes, one split and cross-fitted nuisances
-(`TARGETING_MEASURED` in `cleverly.targeting_curves`):
+treatment, iid unweighted rows, complete outcomes, one split and nuisances cross-fitted on 10
+folds or more (`TARGETING_MEASURED` in `cleverly.targeting_curves`):
 
 | configuration | cells |
 | --- | --- |
@@ -1053,7 +1057,8 @@ replications at equal risks and in 0.896 at the declared difference. Under a dec
 outcome regression every TMLE risk difference stays within 0.11 SD of the truth, while the
 untargeted plug-in misses by 4 to 49 SD. An estimate of `assess_score` reads `supported` when
 its configuration is one a group measured, with a binary treatment, iid unweighted rows,
-complete outcomes, cross-fitted nuisances and a fluctuation settled on the full span:
+complete outcomes, nuisances cross-fitted on 10 folds or more and a fluctuation settled on the
+full span:
 
 | scale, outcome, mechanism | single-score rows | paired row |
 | --- | --- | --- |
@@ -1062,12 +1067,14 @@ complete outcomes, cross-fitted nuisances and a fluctuation settled on the full 
 | difference, continuous, estimated | `paired_cont_2k` | `paired_cont_2k`, `equal_cont_2k`, `power_cont_2k` |
 | log ratio, binary, estimated | `single_crr_4k`, `paired_crr_4k` | `paired_crr_4k` |
 
-`cleverly.effect_curves.SCORE_ASSESSMENT_MEASURED` and `SCORE_PAIRED_MEASURED` hold the table,
-and `tests/unit/test_score_assessment_tmle.py` checks that every group it names ran and passed.
-The difference-scale groups of `score-assessment` run at n = 2,000 and the log-ratio groups at
-4,000: at 2,000 rows the pilot's SE ratio of 1.047, the best-constant term plus an unexplained
-excess, predicted that no replication count up to 50,000 meets the calibration rule, and no
-interval was measured there. The study page gives that term's measured size, the reduced-span
+`cleverly.effect_curves.SCORE_ASSESSMENT_MEASURED` and `SCORE_PAIRED_MEASURED` hold the table, and
+`tests/unit/test_score_assessment_tmle.py` checks that every group it names ran and passed. Every
+cross-fitted group ran 10 folds (`SCORE_MEASURED_FOLDS`). An assessment on an ATE fit whose split
+has fewer reads `experimental` and names both counts, under any composition below but the in-sample
+one, which has no split. The difference-scale groups of `score-assessment` run at n = 2,000 and the
+log-ratio groups at 4,000: at 2,000 rows the pilot's SE ratio of 1.047, the best-constant term plus
+an unexplained excess, predicted that no replication count up to 50,000 meets the calibration rule,
+and no interval was measured there. The study page gives that term's measured size, the reduced-span
 counts, and the limits of what the study can see.
 
 Weights, clusters, missing outcomes, a pair of arms of a multi-arm treatment, an ATE fit without

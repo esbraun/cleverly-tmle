@@ -242,14 +242,13 @@ boosted = effect.estimate(
 ```
 
 The status line of `curve.summary()` reads `supported` for a fit like the one the EP simulation
-studies ran: the rule they used for the number of functions, 3 + floor(log2(n / 1000)) per
-modifier (3, 4 and 5 at 1,000, 2,000 and 4,000 rows; `measured_schedule` above), one outcome model
-per arm
-(`outcome_by_arm=True`), two arms, an estimated treatment model and no weights, clusters or missing
-outcomes. The curve's studies drew both a continuous and a binary outcome on the difference scale,
-and a binary one on the log-ratio scale. Any other rule, a fixed number among them, reads `experimental`. The method's
-theory backs that label only under the paper's conditions on the models and the rule, which you
-have to judge.
+studies ran: the rule they used for the number of functions, 3 + floor(log2(n / 1000)) per modifier
+(3, 4 and 5 at 1,000, 2,000 and 4,000 rows; `measured_schedule` above), one outcome model per arm
+(`outcome_by_arm=True`), five or more cross-fitting folds (the default is ten), two arms, an
+estimated treatment model and no weights, clusters or missing outcomes. The curve's studies drew
+both a continuous and a binary outcome on the difference scale, and a binary one on the log-ratio
+scale. Any other rule, a fixed number among them, reads `experimental`. The method's theory backs
+that label only under the paper's conditions on the models and the rule, which you have to judge.
 
 A fit outside that setting reads `experimental`. That covers the default, a number chosen by
 cross-validation, and a final learner you supply, which the theory does not cover. It also covers a
@@ -411,15 +410,16 @@ carries no interval, which does not withhold the band
 ([targeting curves](../technical-reference/conditional-effects.md#targeting-curves)).
 :::
 
-Each row of the result is labelled `supported` or `experimental`, and the `status_reason` column
-of `gain.to_frame()` says why. A row reads `supported` when a
-[simulation study](../technical-reference/method-evidence/targeting-curves.md) checked its
-setting and its intervals covered at close to 95%. That setting is a two-arm treatment, the default
-cross-fitting, rows without weights, clusters or missing outcomes, and at least 200 rows in the
-top group. The score comes from other data for a continuous or a binary outcome, or from the
+Each row of the result is labelled `supported` or `experimental`, and the `status_reason` column of
+`gain.to_frame()` says why. A row reads `supported` when a [simulation
+study](../technical-reference/method-evidence/targeting-curves.md) checked its setting and its
+intervals covered at close to 95%. That setting is a two-arm treatment, cross-fitting with at least
+ten folds (the default), rows without weights, clusters or missing outcomes, and at least 200 rows
+in the top group. The score comes from other data for a continuous or a binary outcome, or from the
 half-and-half split for a continuous outcome. Known treatment probabilities
-(`treatment_probabilities=`) were checked with a score from other data and a continuous outcome. The difference between two scores was checked for a continuous outcome
-only, and its interval at 10% came out a little wide: it covered 96% of the time.
+(`treatment_probabilities=`) were checked with a score from other data and a continuous outcome. The
+difference between two scores was checked for a continuous outcome only, and its interval at 10%
+came out a little wide: it covered 96% of the time.
 
 ## Other settings for the coefficients
 

@@ -1066,7 +1066,7 @@ def test_a_known_mechanism_is_read_from_the_data_and_divides_the_clever_covariat
         clustered=False,
         missing=False,
         arms=2,
-        cross_fitted=True,
+        n_folds=10,
     ) == ("supported", ())
     # 1,200 rows put 120 in the top tenth, below the 200 the study calibrates at.
     first = curve.rows("toc")[0]
@@ -1112,7 +1112,9 @@ def test_an_area_on_a_continuous_score_with_atoms_is_experimental() -> None:
         ({"clustered": True}, "clusters"),
         ({"missing": True}, "missing"),
         ({"arms": 3}, "multi_arm"),
-        ({"cross_fitted": False}, "not_cross_fitted"),
+        ({"n_folds": 1}, "not_cross_fitted"),
+        ({"n_folds": 2}, "fold_count"),
+        ({"n_folds": 9}, "fold_count"),
         ({"outcome": "binary", "route": "split"}, "unmeasured"),
         ({"known_mechanism": True, "outcome": "binary"}, "unmeasured"),
     ],
@@ -1126,7 +1128,7 @@ def test_each_departure_reads_experimental(changes: dict[str, Any], code: str) -
         "clustered": False,
         "missing": False,
         "arms": 2,
-        "cross_fitted": True,
+        "n_folds": 10,
     }
     assert tc.targeting_status(**base) == ("supported", ())
     status, codes = tc.targeting_status(**{**base, **changes})
@@ -1139,7 +1141,7 @@ _MEASURED_BASE: dict[str, Any] = {
     "clustered": False,
     "missing": False,
     "arms": 2,
-    "cross_fitted": True,
+    "n_folds": 10,
 }
 
 
@@ -1181,7 +1183,7 @@ def test_every_configuration_outside_the_study_reads_unmeasured(
     )
 
 
-def _in_scope_curve(*, n: int, binary: bool = False) -> Any:
+def _in_scope_curve(*, n: int, binary: bool = False, **settings: Any) -> Any:
     """An external pair of scores on a cross-fitted ATE fit, as cell H (or B) measures them."""
     rng = np.random.default_rng(11)
     w = rng.uniform(-1, 1, (n, 2))
@@ -1215,7 +1217,36 @@ def _in_scope_curve(*, n: int, binary: bool = False) -> Any:
             n_half_samples=20,
             random_state=0,
             **learners,
+            **settings,
         )
+
+
+@pytest.mark.parametrize(("folds", "label"), [(9, "experimental"), (10, "supported")])
+def test_the_fold_count_of_the_ate_fit_reaches_the_label(folds: int, label: str) -> None:
+    """One fold short of the study's count reads experimental on every row, with both numbers."""
+    assert tc.TARGETING_MEASURED_FOLDS == 10
+    curve = _in_scope_curve(n=2_000, n_folds=folds)
+    shortfall = (
+        "the ATE fit's split has 9 folds, and the study of these curves measured no fewer than 10"
+    )
+    expected = shortfall if label == "experimental" else ""
+    assert (curve.status, curve.status_reason) == (label, expected)
+    assert set(curve.estimates["status"]) == {label}
+    assert all(shortfall in text or not expected for text in curve.estimates["status_reason"])
+
+
+def test_the_fold_floor_is_the_study_count() -> None:
+    """No group of the study sets ``n_folds``, so every cell ran the default."""
+    from cleverly.methods import TMLEMethod
+    from tests.studies import targeting_curves as study
+
+    counts = {
+        TMLEMethod()
+        .with_overrides(**study.learners(group, study.law_of(group)))
+        .estimator_kwargs()["n_folds"]
+        for group in study.GROUPS
+    }
+    assert counts == {tc.TARGETING_MEASURED_FOLDS}
 
 
 def test_a_measured_curve_reads_supported_where_its_rows_are_measured() -> None:

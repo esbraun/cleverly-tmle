@@ -926,7 +926,7 @@ _MEASURED_FLAGS = {
     "clusters": None,
     "missing": False,
     "arms": 2,
-    "cross_fitted": True,
+    "n_folds": 10,
 }
 
 
@@ -954,7 +954,8 @@ def test_t14_each_measured_configuration_reads_supported_with_its_studies(
         ({"clusters": 39}, "fewer than 40 clusters"),
         ({"missing": True, "scale": "log_ratio"}, "missing outcomes"),
         ({"arms": 3, "scale": "log_ratio"}, "multi-arm"),
-        ({"cross_fitted": False, "scale": "log_ratio"}, "not cross-fitted"),
+        ({"n_folds": 1, "scale": "log_ratio"}, "not cross-fitted"),
+        ({"n_folds": 9}, "split has 9 folds, and the studies of the score assessment measured"),
         ({"reduced_span": True, "scale": "log_ratio"}, "collinear direction"),
         ({"outcome": "continuous", "scale": "log_ratio"}, "measures this configuration"),
         ({"known_mechanism": True, "scale": "log_ratio"}, "measures this configuration"),
@@ -1003,7 +1004,7 @@ def test_t14_a_fitted_assessment_carries_its_support_on_every_row() -> None:
     assert assessment.compared.status == "experimental"
 
 
-def _trial_effect(scale: str) -> Any:
+def _trial_effect(scale: str, **settings: Any) -> Any:
     """A binary trial with the mechanism declared known, cross-fitted, iid and unweighted."""
     rng = np.random.default_rng(7)
     n = 600
@@ -1035,7 +1036,59 @@ def _trial_effect(scale: str) -> Any:
             outcome_learner=LogisticRegression(),
             treatment_learner=LogisticRegression(),
             random_state=0,
+            **settings,
         )
+
+
+@pytest.mark.parametrize(("folds", "label"), [(9, "experimental"), (10, "supported")])
+def test_x310_the_fold_count_of_the_ate_fit_reaches_the_label(folds: int, label: str) -> None:
+    """One fold short of the studies' count reads experimental, with both numbers."""
+    assert ec.SCORE_MEASURED_FOLDS == 10
+    assessment = _trial_effect("difference", n_folds=folds)
+    assert assessment.status == label
+    shortfall = (
+        "the ATE fit's split has 9 folds, and the studies of the score assessment measured no "
+        "fewer than 10"
+    )
+    assert assessment.status_reason == (shortfall if label == "experimental" else "")
+    for _, _, estimate in assessment.rows():
+        assert estimate.support.label == label
+        assert (shortfall[1:] in estimate.support.reason) is (label == "experimental")
+
+
+@pytest.mark.parametrize("code", ["weights", "clusters", "missing", "multi_arm"])
+def test_x310_a_lifted_composition_does_not_lift_the_fold_count(code: str) -> None:
+    single, pair = _base_support(**_COMPOSITIONS[code], n_folds=9)
+    assert single.label == pair.label == "experimental"
+    assert single.reason == (
+        "The ATE fit's split has 9 folds, and the studies of the score assessment measured no "
+        "fewer than 10."
+    )
+
+
+def test_x310_the_fold_floor_is_the_studies_count() -> None:
+    """No cross-fitted group of the three studies sets ``n_folds``, so each ran the default."""
+    from cleverly.methods import TMLEMethod
+    from tests.studies import (
+        conditional_projection,
+        score_assessment,
+        score_assessment_compositions,
+    )
+
+    assess = conditional_projection.learners(
+        next(g for g in conditional_projection.GROUPS if g.label == "assess_score_2k")
+    )
+    settings = [assess]
+    settings += [score_assessment.learners(group) for group in score_assessment.GROUPS]
+    settings += [
+        score_assessment_compositions.learners(group)
+        for group in score_assessment_compositions.GROUPS
+        if group.cross_fit
+    ]
+    counts = {
+        TMLEMethod().with_overrides(**chosen).estimator_kwargs()["n_folds"] for chosen in settings
+    }
+    assert counts == {ec.SCORE_MEASURED_FOLDS}
 
 
 def test_t14_a_fitted_known_mechanism_reads_its_own_configuration() -> None:
@@ -1062,7 +1115,7 @@ _COMPOSITIONS = {
     "clusters": {"clusters": 800},
     "missing": {"missing": True},
     "multi_arm": {"arms": 3},
-    "not_cross_fitted": {"cross_fitted": False},
+    "not_cross_fitted": {"n_folds": 1},
 }
 
 

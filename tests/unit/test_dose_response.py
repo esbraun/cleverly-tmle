@@ -32,6 +32,7 @@ from cleverly.estimators.dose_response import (
     DOSE_RESPONSE_BAND_MEASURED,
     DOSE_RESPONSE_KERNEL,
     DOSE_RESPONSE_MEASURED,
+    DOSE_RESPONSE_MEASURED_FOLDS,
     DOSE_RESPONSE_STUDY,
     DoseResponseTMLE,
     dose_response_support,
@@ -312,8 +313,7 @@ def _fit(frame: pd.DataFrame, curve: DoseResponse, **kwargs: object):  # type: i
         outcome_learner=LogisticRegression(max_iter=1000),
         treatment_learner=LogisticRegression(max_iter=1000),
         random_state=0,
-        n_folds=5,
-        **kwargs,  # type: ignore[arg-type]
+        **{"n_folds": 5, **kwargs},  # type: ignore[arg-type]
     ).fit(frame, outcome="Y", treatment="A", covariates=["W"])
 
 
@@ -434,6 +434,19 @@ def test_the_band_reads_its_measured_cell() -> None:
     assert bool(cell["passed"])
     band = study.estimator("binary")
     assert band.n_replicates == DOSE_RESPONSE_BAND_DRAWS
+
+
+@pytest.mark.parametrize(("folds", "label"), [(4, "experimental"), (5, "supported")])
+def test_the_realized_fold_count_reaches_the_label(folds: int, label: str) -> None:
+    """One fold short of the study's count reads experimental, with both numbers (X310)."""
+    assert DOSE_RESPONSE_MEASURED_FOLDS == 5
+    interior = dataclasses.replace(FIT_CURVE, doses=(2.0, 2.5, 3.0))
+    result = _fit(_sample(600, 4), interior, n_folds=folds)
+    supports = [*(e.support for e in result.estimates.values()), result.band.support]
+    assert {support.label for support in supports} == {label}
+    shortfall = "The fit's split has 4 folds; the registered dose-response study measured no fewer"
+    for support in supports:
+        assert (f"{shortfall} than 5." in support.reason) is (label == "experimental")
 
 
 def test_an_in_sample_fit_reads_experimental() -> None:

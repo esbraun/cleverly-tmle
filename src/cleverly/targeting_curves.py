@@ -61,6 +61,7 @@ __all__ = [
     "TARGETING_ATOM_SHARE",
     "TARGETING_BOOTSTRAP_REFUSAL",
     "TARGETING_MEASURED",
+    "TARGETING_MEASURED_FOLDS",
     "TARGETING_MEASURED_TOP_ROWS",
     "TARGETING_MIN_CLUSTERS",
     "TARGETING_MIN_TOP_ROWS",
@@ -146,13 +147,20 @@ _ZERO_SPREAD: Final = 1e-10
 #: The configurations the registered ``targeting-curves`` study measures, each with the cell
 #: that measures it, keyed by ``(route, outcome, mechanism)``.  A configuration outside this
 #: table, or any departure from binary treatment, iid unweighted rows, complete outcomes, one
-#: split and cross-fitted nuisances, reads experimental.
+#: split and nuisances cross-fitted on :data:`TARGETING_MEASURED_FOLDS` folds or more, reads
+#: experimental.
 TARGETING_MEASURED: Final[Mapping[tuple[str, str, str], str]] = {
     ("external", "continuous", "estimated"): "H, C, N, P",
     ("external", "binary", "estimated"): "B, U, D",
     ("external", "continuous", "known"): "K",
     ("split", "continuous", "estimated"): "S",
 }
+
+#: The folds of every cell of the ``targeting-curves`` study, whose ATE fits keep the default
+#: count. The fluctuation is pooled over the rows, so more folds only train each nuisance on more
+#: rows, and a curve on an ATE fit of this many folds or more reads the table; one on fewer reads
+#: experimental.
+TARGETING_MEASURED_FOLDS: Final[int] = 10
 
 #: The one configuration whose paired difference of two scores the study measures (cell C, on
 #: cell H's fits).  A difference row of any other configuration reads experimental.
@@ -175,6 +183,10 @@ REASONS: Final[Mapping[str, str]] = {
     "missing": "missing outcomes: the scores divide by the response mechanism, with no study",
     "multi_arm": "a pair of arms of a multi-arm treatment, with no study",
     "not_cross_fitted": "the ATE fit is not cross-fitted, which no study measures",
+    "fold_count": (
+        "the ATE fit's split has {folds} folds, and the study of these curves measured no fewer "
+        "than {measured_folds}"
+    ),
     "few_rows": "fewer than {floor} rows in the top fraction, which the study does not measure",
     "tied_cut": (
         "the cut falls inside a tied block of the score: the interval is valid when the "
@@ -871,7 +883,7 @@ def targeting_status(
     clustered: bool,
     missing: bool,
     arms: int,
-    cross_fitted: bool,
+    n_folds: int,
 ) -> tuple[str, tuple[str, ...]]:
     """The configuration's support label and its reasons.
 
@@ -895,8 +907,9 @@ def targeting_status(
         Whether some outcomes are missing.
     arms : int
         The number of treatment arms.
-    cross_fitted : bool
-        Whether the ATE fit cross-fitted its nuisances.
+    n_folds : int
+        The realized folds of the ATE fit's split, ``1`` for an in-sample fit. Below
+        :data:`TARGETING_MEASURED_FOLDS` the curve reads ``experimental``.
 
     Returns
     -------
@@ -912,7 +925,8 @@ def targeting_status(
         (clustered, "clusters"),
         (missing, "missing"),
         (arms > 2, "multi_arm"),
-        (not cross_fitted, "not_cross_fitted"),
+        (n_folds < 2, "not_cross_fitted"),
+        (2 <= n_folds < TARGETING_MEASURED_FOLDS, "fold_count"),
     ):
         if flag:
             reasons.append(code)
@@ -923,8 +937,11 @@ def _configuration(route: str, outcome: str, known_mechanism: bool) -> tuple[str
     return (route, outcome, "known" if known_mechanism else "estimated")
 
 
-def _reason_text(code: str) -> str:
-    return REASONS[code].format(floor=TARGETING_MEASURED_TOP_ROWS)
+def _reason_text(code: str, n_folds: int = 1) -> str:
+    """The text of a reason code; only ``"fold_count"`` reads ``n_folds``."""
+    return REASONS[code].format(
+        floor=TARGETING_MEASURED_TOP_ROWS, folds=n_folds, measured_folds=TARGETING_MEASURED_FOLDS
+    )
 
 
 def _worst(statuses: Sequence[str]) -> str:
@@ -1425,6 +1442,7 @@ def targeting_fit(
     few_clusters = clustered and n_units < TARGETING_MIN_CLUSTERS
     outcome = "binary" if getattr(data, "family", "") == "binomial" else "continuous"
     known_mechanism = divides_by_declaration(data)
+    n_folds = int(fit.nuisance.folds.n_folds)
     config_status, config_codes = targeting_status(
         route=route,
         outcome=outcome,
@@ -1433,13 +1451,14 @@ def targeting_fit(
         clustered=clustered,
         missing=bool(not np.all(np.asarray(data.observed, dtype=bool))),
         arms=len(tuple(fit.nuisance.arms)),
-        cross_fitted=bool(getattr(fit.config, "cross_fit", True)),
+        n_folds=n_folds,
     )
+    config_reasons = tuple(_reason_text(code, n_folds) for code in config_codes)
     z = reference_quantile(float(alpha))
     builder = _TargetingRows(
         z=z,
         alpha=float(alpha),
-        config_codes=config_codes,
+        config_reasons=config_reasons,
         few_clusters=few_clusters,
         scale=float(np.max(np.abs(targeted.targeted))) if targeted.targeted.size else 1.0,
     )
@@ -1473,9 +1492,7 @@ def targeting_fit(
     ate = plug_ins[names[0]][("ate", 1.0)]
     statuses = list(builder.columns["status"])
     status = _worst([*statuses, config_status])
-    reasons = list(
-        dict.fromkeys([*(_reason_text(code) for code in config_codes), *builder.reasons])
-    )
+    reasons = list(dict.fromkeys([*config_reasons, *builder.reasons]))
     return TargetingCurve(
         score=names[0],
         compare=names[1] if len(names) == 2 else None,
@@ -1579,7 +1596,7 @@ class _TargetingRows:
         *,
         z: float,
         alpha: float,
-        config_codes: tuple[str, ...],
+        config_reasons: tuple[str, ...],
         few_clusters: bool,
         scale: float = 1.0,
     ) -> None:
@@ -1587,7 +1604,7 @@ class _TargetingRows:
         self.zero_spread = _ZERO_SPREAD * max(float(scale), np.finfo(float).tiny)
         self.z = z
         self.alpha = alpha
-        self.config_codes = config_codes
+        self.config_reasons = config_reasons
         self.few_clusters = few_clusters
         self.columns: dict[str, list[Any]] = {column: [] for column in COLUMNS}
         self.reasons: list[str] = []
@@ -1630,10 +1647,10 @@ class _TargetingRows:
         texts = [_reason_text(code) for code in row_codes]
         if withheld is not None:
             texts.append(withheld)
-        texts += [_reason_text(code) for code in self.config_codes]
-        status = "experimental" if (row_codes or self.config_codes or withheld) else "supported"
+        texts += self.config_reasons
+        status = "experimental" if (row_codes or self.config_reasons or withheld) else "supported"
         if withheld is not None and withheld.startswith("no interval: TOC(1)"):
-            status = "experimental" if (row_codes or self.config_codes) else "supported"
+            status = "experimental" if (row_codes or self.config_reasons) else "supported"
         values = {
             "score": score,
             "quantity": quantity,
