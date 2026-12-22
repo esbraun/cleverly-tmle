@@ -1,10 +1,5 @@
 # The case-control TMLE with a known prevalence at 500 cases
 
-**Rerun pending.** Its over-wide rows rest on a larger sparse-arm leverage correction than the
-package now applies.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This record publishes the primary reading of the [gated study](case-control-known-prevalence.md)
 at 500 cases per sample: the same population, the same three designs and the same verdicts, on its
 own seeds. It publishes under the `reporting` policy, so a red verdict would gate nothing, and it
@@ -45,9 +40,12 @@ zero-row equivalence artifact records the absence of a comparator.
 
 ## Result
 
-Every primary verdict passed (12 of 12), and no fit failed. Coverage runs from 0.9433 to 0.9617
-and the SE ratio from 0.9645 to 1.0277. The largest standardized bias is 0.1490, on design I's
+Every primary verdict passed (12 of 12), and no fit failed. Coverage runs from 0.9500 to 0.9808
+and the SE ratio from 1.0083 to 1.0878. The largest standardized bias is 0.1490, on design I's
 `ey1` at one control per case, inside the 0.25 margin.
+
+The committed run is a rerun at release 0.2.12, on the same draws. Every point estimate is
+unchanged, and the matched design's risk ratio, which the previous run read as too wide, passes.
 
 The readings do not show the items in this list.
 

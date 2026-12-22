@@ -580,7 +580,7 @@ under the study's conditions: equal cluster sizes, equal folds of 2 to 6 cluster
 
 At 2 training clusters the cells pass too, but a control fails there: with the variance cut by 36
 percent, the interval on the covariate law still covers 0.93, inside the band. So the study cannot
-show that a wrong variance would be seen at 2, and the floor stays at 4. 5.5% of the `equal10` draws
+show that a wrong variance would be seen at 2, and the floor stays at 4. Of the `equal10` draws, 5.5%
 withhold their interval there. The intervals are wide at few training clusters: the ratio of the mean
 squared SE to the variance of the estimates reads 1.7 to 2.6 at 2 training clusters, 1.3 to 1.5 at 4,
 and 1.06 to 1.11 at 24.

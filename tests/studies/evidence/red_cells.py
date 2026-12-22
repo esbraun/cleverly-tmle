@@ -1221,6 +1221,13 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "interval_calibration/binary_unbalanced_atc_lower__correctly_specified",
             "interval_calibration/binary_unbalanced_atc_upper__correctly_specified",
         ),
+        *_keys(
+            "case-control-known-prevalence",
+            "property",
+            "interval_calibration/case_control_design_i_j1_ey0__gated",
+            "interval_calibration/case_control_design_i_j1_rr__gated",
+            "interval_calibration/case_control_design_i_j3_ey0__gated",
+        ),
     ),
     # The same re-run.  C-TMLE does not calibrate; the fits that widen this cell sit at the
     # leverage factor held at 3 and carry the sparse-arm label.
@@ -1242,18 +1249,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "canonical-stratified-drtmle",
             "paired",
             "stratified_both_correct/ate[V=2]",
-        ),
-        *_keys(
-            "case-control-known-prevalence",
-            "property",
-            "interval_calibration/case_control_design_ii_j2_ate__gated",
-            "interval_calibration/case_control_design_ii_j2_ey1__gated",
-            "interval_calibration/case_control_design_ii_j2_rr__gated",
-        ),
-        *_keys(
-            "case-control-known-prevalence-small",
-            "truth",
-            "cleverly-case-control/design_ii_j2/case_control: rr",
         ),
         *_keys(
             "clustered-unequal-cvtmle",

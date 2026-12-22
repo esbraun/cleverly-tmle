@@ -1,10 +1,5 @@
 # The case-control TMLE with a known prevalence
 
-**Rerun pending.** Its over-wide cells rest on a larger sparse-arm leverage correction than the
-package now applies.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study measures the interval of `TMLE` on a case-control sample whose population prevalence
 is known. Design I draws cases and controls independently, the fit weights each control by
 $q_0 / ((1 - q_0) J)$ for $J$ controls per case, and the variance is centred within each outcome
@@ -34,7 +29,7 @@ zero-row equivalence artifact records the absence of a comparator.
 | primary | 1,200 samples per design, the primary arm. The framework defaults: the 99% Student bias interval inside 0.25 SD, the lower end of the 99% Clopper-Pearson coverage interval at or above 0.90, and the SE-ratio interval inside 0.80 to 1.20 |
 | property draws | 3,600 per design, every arm of the design on each sample |
 | seeds | `seed=20271721` and `resampling_seed=20271722` |
-| policy | `reporting`: the X151 F1+F5 regeneration left the three matched two-control `interval_calibration` cells (ATE, treated mean, RR) over-wide, owned by `X151-F5` |
+| policy | `reporting`: three design-I `interval_calibration` cells read too wide, owned by `X315-calibrated-variance` |
 
 The calibration count was sized at target from a 2,000-draw pilot per design
 (`tests/studies/case_control_known_prevalence_pilot.py`), which confirmed no departure, and stayed
@@ -141,27 +136,40 @@ the record under `reporting` with the owner `X7-case-control-finite-sample`.
 
 ## Result
 
-Every primary verdict (12 of 12), every `interval_calibration` verdict and every `design_bias`
-verdict passed (52 gated property cells, beside 8 reported ones), and every control failed as
-designed, so the reading added the support rows `T-case-control.design-i` and
-`T-case-control.design-ii`. No fit failed, in the primary or the property draws. The twelve gated
-calibration cells read SE ratios of 0.9922 to 1.0157 and coverage of 0.9419 to 0.9522.
+Every primary verdict (12 of 12) and every `design_bias` verdict passed, and every control failed as
+designed. Of the 12 gated calibration cells, 9 pass and 3 read too wide. No fit failed, in the
+primary or the property draws. The first run passed all 52 gated cells and added the support rows
+`T-case-control.design-i` and `T-case-control.design-ii`.
+
+The committed run is a rerun at release 0.2.12, on the same draws. Every point estimate is
+unchanged. The three matched-design cells that the previous run read as too wide now pass. Three
+design-I cells moved the other way: the mean under no treatment at one and at three controls per
+case, and the risk ratio at one. Their SE ratios are 1.0647, 1.0507 and 1.0436, with upper ends
+of 1.0975, 1.0837 and 1.0760 against 1.07, and their coverage is 0.9569 to 0.9614. The intervals
+are slightly wider than they need to be, and none is too short.
+
+The cause is the calibrated propensity that the variance now reads. On 40
+[refitted draws](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x315_calibrated_variance/reading.csv)
+of the design with one control per case, the calibration widens the standard error of the mean under
+no treatment by 6 percent, and it leaves the mean under treatment within 1 percent. The
+[red-cell ledger](red-cells.md) holds the three cells under `X315-calibrated-variance`, and both
+support rows stay.
 
 | reading | value | source |
 | --- | --- | --- |
-| calibration SE ratio, design I | 0.9922 to 1.0157 | `properties.csv` |
-| calibration SE ratio, design II | 1.0026 to 1.0126 | `properties.csv` |
-| primary coverage, every design and target | 0.9367 to 0.9600 | `performance-tests.csv` |
-| primary SE ratio, every design and target | 0.9802 to 1.0301 | `performance-tests.csv` |
+| calibration SE ratio, design I | 0.9961 to 1.0647 | `properties.csv` |
+| calibration SE ratio, design II | 1.0130 to 1.0264 | `properties.csv` |
+| primary coverage, every design and target | 0.9367 to 0.9675 | `performance-tests.csv` |
+| primary SE ratio, every design and target | 0.9803 to 1.0875 | `performance-tests.csv` |
 
 ### What the controls show
 
-Each shrunken-SE control reads an SE ratio of 0.6946 to 0.7110, and each noise control 0.7028 to
-0.7216, so all 24 intervals end below 0.93. On design I the i.i.d.-row variance is too large by
-$q_0^2 m_1^2 / n_1 + (1 - q_0)^2 m_0^2 / n_0$, and its `ey1` cells read 1.5567 and 1.7223 and its
-`ey0` cells 1.1266 and 1.1624, each interval above 1.07. Its `ate` and `rr` cells, predicted at
+Each shrunken-SE control reads an SE ratio of 0.6973 to 0.7453, and each noise control 0.7064 to
+0.7599, so all 24 intervals end below 0.93. On design I the i.i.d.-row variance is too large by
+$q_0^2 m_1^2 / n_1 + (1 - q_0)^2 m_0^2 / n_0$, and its `ey1` cells read 1.5486 and 1.7180 and its
+`ey0` cells 1.1973 and 1.1964, each interval above 1.07. Its `ate` and `rr` cells, predicted at
 1.056 to 1.067 and 1.00, are reported. Design II at its own weights read as independent rows
-drops the within-set covariances; its reported ratios run from 1.0173 on `rr` to 1.1316 on `ey1`,
+drops the within-set covariances. Its reported ratios run from 1.0314 on `rr` to 1.1382 on `ey1`,
 and the gated design-II positive detects the same defect.
 
 The unweighted arm of design I is biased on every target, from 0.0805 on the design-I $J = 3$ ATE
@@ -269,6 +277,7 @@ from the committed results and checked at the precision printed.
 | --- | --- |
 | There is no cross-implementation evidence | No package fits this estimator with this variance. The rows rest on accuracy against the known truth and on the property cells |
 | The prevalence is declared exactly | Every fit declared $q_0$ or $q_0(1 \mid m)$ with `prevalence_se = 0`. An estimated prevalence adds a term to the curve that no cell measured. The rows key the exact value, so a design-I fit with `prevalence_se > 0` reads `experimental` |
+| Slightly wide intervals in design I | The interval of the mean under no treatment, and of the risk ratio at one control per case, is about 4 to 6 percent wider than the spread of the estimate |
 | One population and one size | The study fits one logistic population at 2,000 cases. The support key holds neither, so another case-control fit with the same keys reads `supported` on this evidence |
 | 2,000 matched sets | The design-II row covers a matched fit only with 2,000 matched sets or more, the count its cells drew, and sets no more unequal than they drew; a smaller matched study reads `experimental` (X182-F13, F14) |
 | Correct models | The outcome and treatment models were correct for the law. The rows name no learner, and a fit with other models matches them on this evidence alone |

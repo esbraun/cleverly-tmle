@@ -108,8 +108,8 @@ all-certain cohort to the ordinary fit. `tests/unit/test_case_control.py` checks
 the stratified variance in expectation, and the prevalence term against a Monte Carlo over the
 prevalence, with an uncentred direction and a dropped $a_0$ as controls. The gated
 [two-phase study](method-evidence/two-phase-tmle.md) and
-[case-control study](method-evidence/case-control-known-prevalence.md) pass every primary row and
-property cell, and back the support rows `T-two-phase-tmle` and `T-case-control`. **Rerun pending** for two-phase TMLE and the case-control TMLE.
+[case-control study](method-evidence/case-control-known-prevalence.md) pass every primary row, and
+every property cell except three design-I interval cells that read slightly too wide. They back the support rows `T-two-phase-tmle` and `T-case-control`. **Rerun pending** for two-phase TMLE.
 
 The registered [ordinary weighted longitudinal
 study](method-evidence/ordinary-weighted-end-of-study-longitudinal-tmle.md) and [cross-fitted

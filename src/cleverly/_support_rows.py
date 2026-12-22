@@ -4986,8 +4986,9 @@ _CASE_CONTROL_LIMITS: Final[str] = (
     "for the arm means, the ATE and the risk ratio, with logistic outcome and treatment "
     "models on the covariates and the band's indicators, and a prevalence declared exactly "
     "(prevalence_se = 0). Design I at one and three controls per case, design II at two "
-    "controls matched per case. An estimated prevalence (prevalence_se > 0) is not measured "
-    "here."
+    "controls matched per case. In design I the interval of the mean under no treatment and of "
+    "the risk ratio is slightly conservative, with SE ratios up to 1.06. An estimated prevalence "
+    "(prevalence_se > 0) is not measured here."
 )
 
 
@@ -9210,8 +9211,8 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     "few-cluster-fold-variance": (
         "It measures the centred fold cluster variance of cross-fitted TMLE to set "
         "MINIMUM_FOLD_TRAINING_CLUSTERS, below which an estimate takes few_cluster_plugin. Its "
-        "red rows, held by X54-training-floor, are cells at 2 training clusters, below the "
-        "floor. No support row was declared before the run, so the study licenses none and "
+        "two red rows are deflated controls at 2 training clusters, below the floor, where a "
+        "variance made too small still covers. No support row was declared before the run, so the study licenses none and "
         "moves no label."
     ),
     "few-cluster-floor-tmle": (

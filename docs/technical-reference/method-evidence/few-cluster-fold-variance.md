@@ -11,7 +11,7 @@ policy is `reporting`. The study was rerun at release 0.2.12, on the same draws,
 sparse-arm leverage correction. Every point estimate is unchanged. Every positive cell now passes, and
 two deflated controls at 2 training clusters no longer fail. The
 [red-cell ledger](red-cells.md) lists those two under `X151-F5`. `MINIMUM_FOLD_TRAINING_CLUSTERS`
-keeps the floor of 4, because no control works at 2 on one law.
+keeps the floor of 4, because the deflated control does not work at 2 on `cluster_covariate`.
 
 | part | what it is | status |
 | --- | --- | --- |
@@ -163,9 +163,11 @@ the centred fold cluster variance. [0/0 external comparisons; the row rests on t
 
 Every IID control sees the cluster effect. Every deflated control fails the positive rule from 4
 training clusters. At 2 training clusters on `cluster_covariate` the deflated interval still covers
-0.932 and 0.933, inside the band, so the rule cannot see a variance 36 percent too small there. The positive rule gates the variance
-ratio's lower end only. With an estimated propensity on few training clusters, a few draws report
-an SE of tens of SDs of the estimate and carry the mean squared SE. The coverage band's upper leg
+0.932 and 0.933, inside the band, so the rule cannot see a variance 36 percent too small there. The
+margin at 4 is thin: the estimated `cluster_covariate__v2_j8` control fails with its lower end at
+0.9197, against 0.92. The positive rule gates the variance ratio's lower end only. With an
+estimated propensity on few training clusters, a few draws report an SE of up to 6.5 SDs of the
+estimate and carry the mean squared SE. The coverage band's upper leg
 still gates a variance too large on typical draws.
 
 ## The declared route
@@ -181,7 +183,8 @@ summary to each configuration's route, and the design test recomputes it.
 The declared rule needs a working control in every cell, so the rerun licenses no change of the floor.
 From 4 training clusters every positive cell passes and every control works in both configurations.
 That is the range the shipped floor of 4 admits, so the floor stays. The two controls fail because the
-interval on 2 degrees of freedom is wide: the undeflated cells read SE ratios of 1.18 and 1.23.
+standard error is too large at 2 training clusters: the undeflated cells read SE ratios of 1.18
+and 1.23, so a deflated one still covers.
 
 The pilot predicted reds at 2 training clusters in both configurations and at `equal10__v2_j8` with
 the propensity known (`PREDICTED_RED`). In the first run `cluster_covariate__v2_j4` and
@@ -192,7 +195,7 @@ prediction is recorded as made. No rule, threshold or floor changed after the ve
 
 These readings carry no verdict.
 
-- The variance ratio is above 1 in every positive cell and falls with the training count. At 2
+- The variance ratio is above 1 in every positive cell. It is largest at 2 training clusters and smallest at 24. At 2
   training clusters it reads 1.91 on the covariate law and 2.59 on `equal10` with the propensity
   estimated, and at 24 it reads 1.06 and 1.11.
 - At 2 training clusters 443 of the 8,000 `equal10` draws (5.5%) withhold their interval. All-draw

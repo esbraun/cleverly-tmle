@@ -18,8 +18,8 @@ label.
 
 The study was rerun at release 0.2.12, on the same draws, with the smaller sparse-arm leverage
 correction and the calibrated variance propensity. Every point estimate is unchanged. Of 96 property
-cells red in the run before it, 52 pass now and none is newly red. Every interval cell passes from 6 clusters.
-The reds that remain above 5 clusters are too wide, not too short, and the
+cells red in the run before it, 52 pass now and none is newly red. Every interval cell passes from
+6 clusters. The reds that remain above 5 clusters are too wide, not too short, and the
 [red-cell ledger](red-cells.md) lists them under `X151-F5`. The shipped floor of 9 and the jackknife
 option stay as they are.
 
@@ -549,7 +549,7 @@ rerun. The interval itself covers 0.946 to 0.974 at those counts, so the wide in
 shortfall raise that reading, and the shipped floor stays.
 
 At 4 clusters the five-covariate estimated fit loses 546 of its 4,000 draws to a singular or separated
-GLM and covers 0.737 of all draws, and at 5 it loses 106 and reads an SE ratio of 1.274. Those reds,
+GLM and covers 0.737 of all draws, and at 5 it loses 106, so its worst-case accounting fails. Those reds,
 and the controls at 4 clusters, lie below the floor under `X54-cluster-floor` or `X151-F5`. The
 fixed-bounds arm passes at every count from 6, so the reading holds for fixed bounds at least as wide
 as `(0.01, 0.99)` as well as for `"auto"`.
@@ -563,8 +563,9 @@ as `(0.01, 0.99)` as well as for `"auto"`.
 
 The declared rule read (C) admissible from 10 clusters in the first run, its first count with two
 clusters in every fold. In the rerun (C) falls short of an (A) that covers above nominal: (C) itself
-covers 0.939 to 0.957 at those counts. It does not re-decide (A) against Wang et al.'s inflation (B): the stacked part (c)
-result of `few-cluster-floor-tmle` stands, so the package keeps (A). No support row lists the
+covers 0.939 to 0.957 at those counts. So the declared rule no longer finds (C) admissible, and the
+option rests on the first run and on (C)'s own coverage. The rerun does not re-decide (A) against
+Wang et al.'s inflation (B): the stacked part (c) result of `few-cluster-floor-tmle` stands, so the package keeps (A). No support row lists the
 jackknife, so its intervals carry the experimental label. Below 10 clusters no cell measured it,
 and a stacked fit refuses it with code `inference_gap`. Under `"auto"` each leave-one-cluster-out
 refit resolves the bound from its own row count, as the shipped estimator does, and the candidate
