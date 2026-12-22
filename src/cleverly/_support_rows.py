@@ -8913,8 +8913,9 @@ def _measured_targets() -> dict[str, tuple[MeasuredTarget, ...]]:
     """The targets each longitudinal row's studies scored, by row id.
 
     A target is listed when a gated check scored it on a fit that reaches the row, and it
-    passed or the row states its shortfall. ``tests/unit/test_measured_targets.py`` reads the
-    committed artifacts and fails on a target no check scored.
+    passed or the row states its shortfall.
+    ``tests/unit/test_measured_target_inventory.py`` reads the committed artifacts and fails on a
+    target no check scored.
     """
     # A rule that treats everyone at the first decision is the always plan at visit 1.
     two_visits = (

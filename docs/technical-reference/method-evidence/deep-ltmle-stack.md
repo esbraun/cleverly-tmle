@@ -175,13 +175,13 @@ At the risk difference by node 5 the arms read, in SD: `JI` 0.52, `JSm` 0.51, `J
 
 ## Support label
 
-The row `G68` of `cleverly._support_rows` covers `LTMLE(joint_learner=...,
-joint_initial="stack")`, cross-fitted, on a censored five-node survival fit of static regimens.
-The key holds the options `("joint_learner", "deep_ltmle")` and `("joint_initial", "stack")`
-and no network setting, so another network or recursion library keeps the row. The row licenses
-the point estimate and the Wald interval of the always and never risks and their difference at
-visits 3 to 5 ([targets](../longitudinal-tmle.md#which-estimates-a-support-row-covers)), and its limits state the conservative SE at the
-always-treat risks and the bias of the five-step risk difference.
+The row `G68` of `cleverly._support_rows` covers `LTMLE(joint_learner=..., joint_initial="stack")`,
+cross-fitted, on a censored five-node survival fit of static regimens. The key holds the options
+`("joint_learner", "deep_ltmle")` and `("joint_initial", "stack")` and no network setting, so
+another network or recursion library keeps the row. The row licenses the point estimate and the Wald
+interval of the always and never risks and their difference at visits 3 to 5
+([targets](../longitudinal-tmle.md#which-estimates-a-support-row-covers)), and its limits state the
+conservative SE at the always-treat risks and the bias of the five-step risk difference.
 `tests/studies/evidence/support_dispositions.py` holds the disposition of each red row.
 
 A joint fit with the network's initial alone matches no row and stays `experimental`: the part (c)

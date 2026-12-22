@@ -312,10 +312,11 @@ whether the interval covers the effect for a score with no declared range.
 ### Why a difference can be supported and its risks not
 
 A fit of [event risks over time](survival.md), or of an outcome measured at each time, reports each
-plan's result and the difference between plans, at every check time. Many simulation studies measured only some of these, often the
-difference at the last check. On such a fit the difference reads `supported` and the two risks it
-is built from read `experimental`. The difference does not vouch for the risks: a bias that both
-plans share cancels when one is subtracted from the other, and stays in each risk.
+plan's result and the difference between plans, at every check time. Many simulation studies
+measured only some of these, often the difference at the last check. On such a fit the difference
+reads `supported` and the two risks it is built from read `experimental`. The difference does not
+vouch for the risks: a bias that both plans share cancels when one is subtracted from the other, and
+stays in each risk.
 
 The label compares each risk or difference with what the study measured: the plans, the kind of
 event and the check time. Plans are matched by what they do, not by the names you give them, so
@@ -332,9 +333,9 @@ close cases.
 
 The reason in `estimate.support.reason` lists what the study measured. One group of fits does not
 follow these rules yet: for one outcome at the end of follow-up, after several treatment decisions,
-the label still describes the setup alone. The
-[technical reference](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers)
-gives what each study measured.
+the label still describes the setup alone. The [technical
+reference](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers) gives
+what each study measured.
 
 ### Labels of ratios and other derived estimates
 

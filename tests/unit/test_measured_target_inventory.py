@@ -108,6 +108,7 @@ _FIVE = "ate_regimen[arm1 vs arm0 @ t=5]"
 _DEATH = "ate_regimen[arm1 vs arm0, death @ t=4]"
 _ARM0 = "risk_regimen[arm0 @ t=5]"
 _RULE = "treat then treat after an outcome"
+_CONTINUE = "treat then continue if l2 positive"
 
 #: The property cells that carry a declaration no primary scored:
 #: ``row -> (study, family/cell, estimand, interval)``.
@@ -268,15 +269,221 @@ CELLS: dict[str, tuple[tuple[str, str, str, TargetInterval], ...]] = {
     },
 }
 
+#: The other calibration cells of the same studies: ``(study, family/cell pattern, row, estimand)``.
+#: They score a target that a primary scored too, so they carry no declaration alone, but a red
+#: one still needs its shortfall stated.
+REPEATED: tuple[tuple[str, str, str, str], ...] = (
+    *(
+        (f"canonical-ltmle-survival{suffix}", f"interval_calibration/{stem}__.*", row, estimand)
+        for suffix, row in (("", "G11"), ("-crossfit", "G12"))
+        for stem, estimand in (
+            (r"static_t(\d)", r"ate_regimen[always vs never @ t=\1]"),
+            (r"dynamic_t(\d)", rf"ate_regimen[{_CONTINUE} vs never @ t=\1]"),
+        )
+    ),
+    *(
+        (f"canonical-ltmle-competing{suffix}", f"interval_calibration/{stem}__.*", row, estimand)
+        for suffix, row in (("", "G13.in_sample"), ("-crossfit", "G13.cross_fitted"))
+        for stem, estimand in (
+            ("death_static_t2", "ate_regimen[always vs never, death @ t=2]"),
+            ("relapse_dynamic_t2", "ate_regimen[continue_if_l2 vs never, relapse @ t=2]"),
+        )
+    ),
+    ("deep-ltmle-stack", r".*/ate_t(\d)__.*", "G68", r"ate_regimen[always vs never @ t=\1]"),
+    ("deep-ltmle-stack", r".*/risk_(\w+)_t(\d)__.*", "G68", r"risk_regimen[\1 @ t=\2]"),
+    (
+        "eliminated-competing-events",
+        ".*/hazard_a1_t3__.*",
+        "G48.hazard",
+        "ate_regimen[a1 vs a0 @ t=3]",
+    ),
+    (
+        "eliminated-competing-events",
+        ".*/ltmle_always_t2__.*",
+        "G48.in_sample",
+        "ate_regimen[always vs never @ t=2]",
+    ),
+    *(
+        ("hazard-mtp", f".*/{fit}_{stem}__.*", row, f"{estimand} @ t={visit}]")
+        for fit, row, visit in (
+            ("levels", "G61.levels", 5),
+            ("gaussian_density", "G61.density", 5),
+            ("untruncated_density", "G61.density", 5),
+            ("gaussian_classifier", "G61.classifier", 5),
+            ("vector", "G61.vector", 1),
+        )
+        for stem, estimand in (
+            ("contrast", "ate_regimen[shift vs natural"),
+            ("risk", "risk_regimen[shift"),
+        )
+    ),
+    *(
+        ("hazard-multinode", f".*/{fit}_{stem}__.*", row, f"{estimand} @ t={visit}]")
+        for fit, row, visit in (("base", "G62.three_node", 3), ("four", "G62.four_node", 4))
+        for stem, estimand in (
+            ("contrast", "ate_regimen[always vs never"),
+            ("(rule|policy|stay)", r"risk_regimen[\1"),
+        )
+    ),
+    *(
+        ("hazard-time-varying", f".*/{stem}__.*", row, estimand)
+        for stem, row, estimand in (
+            ("one_cause_contrast", "G63.held.in_sample", "ate_regimen[always vs never @ t=5]"),
+            ("one_cause_risk", "G63.held.in_sample", "risk_regimen[always @ t=5]"),
+            (
+                "competing_contrast",
+                "G63.held.competing",
+                "ate_regimen[always vs never, relapse @ t=4]",
+            ),
+            ("competing_risk", "G63.held.competing", "cif_regimen[always, relapse @ t=4]"),
+            ("three_arm_contrast", "G63.held.mtp", "ate_regimen[up vs natural @ t=5]"),
+            ("three_arm_risk", "G63.held.mtp", "risk_regimen[up @ t=5]"),
+        )
+    ),
+    *(
+        (_NODES, f".*/multinode_{stem}__.*", "G63.multinode.in_sample", estimand)
+        for stem, estimand in (
+            ("contrast", "ate_regimen[always vs never @ t=3]"),
+            ("(rule|policy)", r"ate_regimen[\1 vs never @ t=3]"),
+            ("risk", "risk_regimen[always @ t=3]"),
+        )
+    ),
+    ("isotonic-binding", ".*/projected_t1__.*", "G31.isotonic", "risk_regimen[never @ t=1]"),
+    *(
+        (
+            "longitudinal-incremental-dropout",
+            f".*/survival_contrast_x2_h3{suffix}__.*",
+            row,
+            "ate_regimen[odds x2 vs natural course @ t=3]",
+        )
+        for suffix, row in (
+            ("", "G34.survival.cross_fitted"),
+            ("_in_sample", "G34.survival.in_sample"),
+        )
+    ),
+    (
+        "longitudinal-repeated-crossfit",
+        ".*/s_contrast_h2__.*",
+        "G44.law_s",
+        "ate_regimen[always vs never @ t=2]",
+    ),
+    *(
+        (_IPSI, rf".*/ipsi_{odds}_t(\d)__{folds}", row, rf"{estimand} @ t=\1]")
+        for folds, row in (("in_sample", "G37.in_sample"), ("crossfit", "G37.cross_fitted"))
+        for odds, estimand in (
+            ("0.5", "ey_regimen[odds x0.5"),
+            ("1.0", "ey_regimen[natural course"),
+            ("2.0", "ey_regimen[odds x2"),
+            ("0.5_vs_1.0", "ate_regimen[odds x0.5 vs natural course"),
+            ("2.0_vs_1.0", "ate_regimen[odds x2 vs natural course"),
+        )
+    ),
+    *(
+        (study, rf".*/{stem}_t(\d)__{fits}", row, rf"{estimand} @ t=\1]")
+        for study, fits, row in (
+            ("longitudinal-repeated-outcome", "estimated_mechanisms", "G27"),
+            (_SDR, "in_sample", "G38.in_sample"),
+            (_SDR, "crossfit(?:_boosted)?", "G38.cross_fitted"),
+        )
+        for stem, estimand in (
+            ("never", "ey_regimen[never"),
+            ("always", "ey_regimen[always"),
+            ("rule", f"ey_regimen[{_RULE}"),
+            ("always_vs_never", "ate_regimen[always vs never"),
+            ("rule_vs_never", f"ate_regimen[{_RULE} vs never"),
+        )
+    ),
+    ("option-stopping-ltmle", ".*/l4_sv_one_step__.*", "G55.scaled_var.survival", _FIVE),
+    *(
+        ("parametric-gformula", f".*/nice_g3_{stem}__.*", "G29.g3", estimand)
+        for stem, estimand in (
+            ("contrast_h4", "ate_regimen[treat_all_4 vs treat_none_4, relapse @ t=4]"),
+            (r"(relapse|death)_h(\d)", r"cif_regimen[treat_all_4, \1 @ t=\2]"),
+        )
+    ),
+    *(
+        (study, ".*/survival_t5__.*", row, _FIVE)
+        for study, row in (
+            (_X13, "G14.survival"),
+            ("point-treatment-survival-crossfit", "G17.survival"),
+            ("point-survival-hazard", "G30.survival"),
+            (_X11B, "G31.survival"),
+            (_X11B_FOLDS, "G32.survival"),
+        )
+    ),
+    (_X13, ".*/competing_t4__.*", "G14.competing", _DEATH),
+    ("point-survival-hazard", ".*/competing_t4__.*", "G30.competing", _DEATH),
+    (
+        "point-treatment-survival-crossfit",
+        ".*/three_arm_t3__.*",
+        "G17.three_arm",
+        "ate_regimen[arm2 vs arm0 @ t=3]",
+    ),
+    *(
+        ("point-treatment-survival-policies", f".*/{stem}_t5__.*", row, estimand)
+        for stem, row, estimand in (
+            ("policy", "G18.stochastic", "ate_regimen[baseline policy vs natural course @ t=5]"),
+            ("mtp", "G18.policy", "ate_regimen[baseline minus one vs natural course @ t=5]"),
+        )
+    ),
+    (
+        "separable-effects",
+        ".*/in_sample_sde_relapse_t3__.*",
+        "G49.in_sample",
+        "ate_regimen[sep10 vs a0, relapse @ t=3]",
+    ),
+    (
+        "separable-effects",
+        ".*/cross_fitted_sep01_death_t3__.*",
+        "G49.cross_fitted",
+        "cif_regimen[sep01, death @ t=3]",
+    ),
+    ("survival-dr-tmle", ".*/both_rd__.*", "G51.estimated", "ate_regimen[a1 vs a0 @ t=5]"),
+    *(
+        ("survival-node-bounds", f".*/{model}_{stem}__.*", f"G45.{model}", estimand)
+        for model in ("mean_model", "hazard_model")
+        for stem, estimand in (("rd5", _FIVE), ("f5_arm1", "risk_regimen[arm1 @ t=5]"))
+    ),
+)
+
+#: The calibration cells of these studies that score no target of a declaring row, and why.
+ELSEWHERE: tuple[tuple[str, str, str], ...] = (
+    (_BOOT, ".*/(boot_(ate|ey)_.*|(or|rr)_end_of_study__.*)", "end-of-study and point rows"),
+    (_BOOT, ".*/(boot_)?rmst_.*", "restricted means, which have their own calibration table"),
+    (_X13, ".*/rmst_5__.*", "restricted means, which have their own calibration table"),
+    ("hazard-multinode", ".*/msm_.*", "working-model coefficients"),
+    (
+        "longitudinal-incremental-dropout",
+        ".*/(mean_x2|dropout_|msm_|weighted_).*",
+        "end-of-study rows",
+    ),
+    ("longitudinal-repeated-crossfit", ".*/[cdim]_.*", "end-of-study rows"),
+    (
+        "longitudinal-repeated-outcome",
+        ".*__(continuous_gaussian|crossfit_glm|crossfit_boosted)",
+        "fits that match no support row",
+    ),
+    ("longitudinal-sdr", ".*/(static|dynamic|msm|mtp|policy)_.*", "end-of-study rows"),
+    ("option-stopping-ltmle", ".*/l3_.*", "end-of-study rows"),
+    ("parametric-gformula", ".*/nice_g[1245]_.*", "end-of-study rows"),
+)
+
+#: The property families that read an estimate's bias or its interval.
+CALIBRATION_FAMILIES = ("interval_calibration", "standardized_bias", "clustered_inference")
+
 #: The gated checks that read red, whose rows must state the shortfall: the words that state it.
 RED: dict[tuple[str, str], str] = {
     ("G15", _CALIBRATION.format("weighted_t5")): "finite-sample shortfall",
+    ("G17.three_arm", _CALIBRATION.format("three_arm_t3")): "finite-sample shortfall",
     ("G34.competing", _CALIBRATION.format("competing_contrast_x2_h3")): (
         "X19-competing-calibration"
     ),
     ("G68", "ate_regimen[always vs never @ t=3]"): "coverage",
     ("G68", "ate_regimen[always vs never @ t=5]"): "coverage",
     ("G68", "risk_regimen[always @ t=5]"): "coverage",
+    ("G68", "interval_calibration/risk_always_t3__stacked_initial"): "SE ratio",
+    ("G68", "interval_calibration/risk_always_t5__stacked_initial"): "SE ratio",
+    ("G68", "standardized_bias/ate_t5__stacked_initial"): "bias",
 }
 
 #: Rows whose studies report points alone, so their primaries scored no interval.
@@ -386,6 +593,34 @@ def _target(row: str, estimand: str) -> Target:
     )
 
 
+@functools.cache
+def _calibration_cells(slug: str) -> dict[str, tuple[float, bool]]:
+    """Every positive calibration cell of a study: its true value and whether it passed."""
+    table = _artifact(slug, "properties.csv")
+    table = table[table["property"].isin(CALIBRATION_FAMILIES) & (table["role"] == "positive")]
+    if table.empty:  # a study of points alone, whose table has no column of true values
+        return {}
+    names = table["property"] + "/" + table["cell"]
+    return {
+        name: (float(truth), bool(passed))
+        for name, truth, passed in zip(names, table["truth"], table["passed"], strict=True)
+    }
+
+
+def _repeated(slug: str, name: str) -> list[tuple[str, str]]:
+    """The row and estimand of a cell that :data:`REPEATED` places."""
+    return [
+        (row, match.expand(estimand))
+        for study, pattern, row, estimand in REPEATED
+        if study == slug and (match := re.fullmatch(pattern, name))
+    ]
+
+
+def _studies() -> set[str]:
+    return {slug for entries in (PRIMARIES, CELLS) for row in entries.values() for slug, *_ in row}
+
+
+@functools.cache
 def _scored(row: str) -> list[tuple[Target, TargetInterval, str, bool]]:
     """Every check of a row: its target, its interval, its name and whether it passed."""
     found: list[tuple[Target, TargetInterval, str, bool]] = []
@@ -404,6 +639,13 @@ def _scored(row: str) -> list[tuple[Target, TargetInterval, str, bool]]:
         table = table[(table["property"] == family) & (table["cell"] == cell)]
         assert len(table) == 1 and table["role"].item() == "positive", (slug, name)
         found.append((_target(row, estimand), interval, name, bool(table["passed"].item())))
+    for slug in sorted({study for study, _, placed, _ in REPEATED if placed == row}):
+        for name, (_, passed) in _calibration_cells(slug).items():
+            found += [
+                (_target(row, estimand), "wald", name, passed)
+                for placed, estimand in _repeated(slug, name)
+                if placed == row
+            ]
     return found
 
 
@@ -437,6 +679,56 @@ def test_each_scored_target_is_declared(row: str) -> None:
         if not any(item.covers(target, interval) for item in declared)
     ]
     assert missing == []
+
+
+@pytest.mark.parametrize("slug", sorted(_studies()))
+def test_every_calibration_cell_of_a_study_is_placed_once(slug: str) -> None:
+    """A cell is a declaration's own, a repeat of a scored target, or evidence for another row."""
+    own = [name for row in CELLS.values() for study, name, *_ in row if study == slug]
+    for name in _calibration_cells(slug):
+        elsewhere = [
+            why
+            for study, pattern, why in ELSEWHERE
+            if study == slug and re.fullmatch(pattern, name)
+        ]
+        placed = own.count(name) + len(_repeated(slug, name)) + len(elsewhere)
+        assert placed == 1, (slug, name, placed)
+
+
+def test_a_repeated_cell_scores_the_estimand_it_is_placed_on() -> None:
+    """The true value of the cell is the primary's, so a wrong pattern cannot place it.
+
+    The canonical survival studies calibrate on another law than their primary, so their true
+    values differ and are not compared.
+    """
+    compared = 0
+    for slug in sorted(_studies()):
+        if slug.startswith("canonical-ltmle-survival"):
+            continue
+        for name, (truth, _) in _calibration_cells(slug).items():
+            for row, estimand in _repeated(slug, name):
+                table = _artifact(slug, "summary.csv")
+                scenarios = [scenario for study, scenario in PRIMARIES[row] if study == slug]
+                table = table[(table["estimand"] == estimand)]
+                if "untruncated" not in name:
+                    table = table[table["scenario"].isin(scenarios)]
+                assert len(table), (slug, name)
+                assert any(abs(value - truth) < 1e-8 for value in table["truth"]), (slug, name)
+                compared += 1
+    assert compared > 100
+
+
+def test_a_study_fit_reaches_the_row_its_primary_is_mapped_to() -> None:
+    """``test_support_rows.py`` fits each support case and reads its row, which this map repeats."""
+    checked = set()
+    for case in CASES:
+        for slug, _ in PRIMARIES.get(case.row, ()):
+            assert slug in ROWS[case.row].evidence, case.row
+            scenarios = set(_artifact(slug, "performance-tests.csv")["scenario"])
+            if case.cell in scenarios:
+                assert case.cell in {name for _, name in PRIMARIES[case.row]}, case.row
+                checked.add(case.row)
+    assert len(checked) >= 30, sorted(checked)
 
 
 def test_a_red_check_supports_a_target_only_where_the_row_states_its_shortfall() -> None:

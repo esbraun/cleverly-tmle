@@ -16,6 +16,7 @@ import functools
 import warnings
 from collections.abc import Callable
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -24,12 +25,13 @@ import pytest
 import cleverly
 from cleverly import _support
 from cleverly._support import MeasuredTarget, Support, Target, qualify_target
+from cleverly._support_rows import LONGITUDINAL_ROWS
 from cleverly.inference import results as results_module
-from cleverly.interventions import Incremental, Stochastic
+from cleverly.interventions import Incremental, RiskRatioTilt, Stochastic
 from cleverly.longitudinal import DynamicRegimen, Separable
 from cleverly.longitudinal import _target_descriptors as descriptors_module
 from cleverly.longitudinal import estimator as estimator_module
-from cleverly.longitudinal._target_descriptors import plan_descriptors
+from cleverly.longitudinal._target_descriptors import UNRECOGNIZED, plan_descriptors
 from cleverly.longitudinal.regimen import resolve_plans
 from cleverly.sensitivity.evalue import evalue
 from tests.studies.support_cases import CASES, study_fit
@@ -69,6 +71,10 @@ def _study(row: str) -> Any:
 def _bootstrapped() -> Any:
     """G11.nodes4 with the 200 percentile refits its cells ran, on fewer rows."""
     return _fit("G11.nodes4", rows=500, n_bootstrap=200)
+
+
+def _row_targets(row: str) -> tuple[MeasuredTarget, ...]:
+    return next(item for item in LONGITUDINAL_ROWS if item.id == row).targets or ()
 
 
 def _supported(result: Any) -> set[str]:
@@ -260,6 +266,19 @@ class TestPlans:
         assert set(plan.values[at_risk, 1]) == {1.0}
         assert set(plan.values[~at_risk, 1]) != {1.0}
         assert plan_descriptors(plan, data) == ("1", "1")
+
+    def test_a_tuned_or_risk_ratio_tilted_node_matches_no_declaration(self) -> None:
+        """The support key or a refusal stops these fits first; the descriptor does not rely on it."""
+        data = _study("G11").data
+        plain = DynamicRegimen("plain", (1, 1), rule_kind="known")
+        tilted = DynamicRegimen("tilted", (1, RiskRatioTilt(0.5)))
+        kept, tilt = resolve_plans((plain, tilted), data)
+        assert plan_descriptors(kept, data) == ("1", "1")
+        assert plan_descriptors(tilt, data) == ("1", ("1", UNRECOGNIZED))
+        tuned = replace(kept, tuning=(SimpleNamespace(time=2),))
+        assert plan_descriptors(tuned, data) == ("1", ("1", UNRECOGNIZED))
+        for target in (Target("level", (("1", UNRECOGNIZED),), 2), Target("level", ("mtp",), 2)):
+            assert not any(item.covers(target, "wald") for item in _row_targets("G11"))
 
     def test_a_held_node_is_never_read(self) -> None:
         result = _study("G15")
