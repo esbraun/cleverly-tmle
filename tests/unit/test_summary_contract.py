@@ -798,3 +798,14 @@ def test_a_long_column_name_in_the_header_is_never_broken() -> None:
         assert name in printed.split()
     assert all(len(line) <= WIDTH for line in lines)
     assert lines[-2].startswith("Adjusted for:")
+
+
+def test_submodel_alpha_survives_translation_of_the_saved_reason() -> None:
+    reason = (
+        "No registered study covers this configuration. Nearest row: T01.binary "
+        "(canonical-tmle), differing on options (submodel_alpha)."
+    )
+    assert plain_support_reason(reason) == (
+        "No validation study covers this kind of fit. The nearest validated kind of fit "
+        "differs in estimator options (submodel_alpha)."
+    )

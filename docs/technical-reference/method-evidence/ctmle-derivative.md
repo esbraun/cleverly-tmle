@@ -9,8 +9,8 @@ through `ctmleGlmnet(ctmletype = 3)`. The theory is Ju, Wyss et al. (2019), Sect
 construction and the status of the interval.
 
 The study is comparator-backed. The Python primary phase, the property study and the R `ctmle`
-runs all ran. Each of the three scenarios has a paired row against R, and all three rows read
-`equivalent`.
+runs all ran. The paired comparison with R reads `superior` for `binary_constant_q` and
+`equivalent` for the declared pair and the pipeline.
 
 The study publishes under the `reporting` policy, which was declared before the run. All six
 implementation-scenario accuracy tests pass. The `cleverly` row of `binary_declared_pair` was red
@@ -28,9 +28,13 @@ ordinary TMLE on the same initial fit sits next to every result as a descriptive
 | datasets | binary-outcome samples generated in Python with their exact ATE | the identical rows and all four covariates |
 | outcome regression | an unpenalized logistic GLM on `A`, `W1`, `W2`, `W3` and `W4`, except in `binary_constant_q` | the same GLM, or the same constant |
 | propensity bounds | 0.025 to 0.975 | 0.025 to 0.975 |
-| targeting shrink | `alpha = 0.995` | `alpha = 0.995` |
+| targeting shrink | `submodel_alpha=0.995` on the method passes `alpha=0.995` to the engine | `alpha = 0.995` |
 | cross-fitting | disabled for the comparison | not applicable |
 | variance | `std_error`, the standard error of the TMLE status | `var.psi`, which divides by $n - 1$ |
+
+Omitting `submodel_alpha` selects 0.9995 and makes a logistic derivative fit experimental.
+The [sequence fits](c-tmle-candidate-sequences.md) used 0.9995 in Python,
+even though their R comparator and fixed replay used 0.995.
 
 Both sides fit the identical rows of every replication. `equivalence.csv` holds one paired row
 for each scenario, and no replication was dropped.
@@ -80,8 +84,9 @@ The X151 regeneration re-ran
 the study under the effective-cluster and arm-leverage interval changes. The `cleverly` row now
 covers 743 of 800 fits at an SE ratio of 0.9365 and passes.
 
-The support row `C10.in_sample`, which covers this fit, stays supported for Wald intervals and
-prints the row's bias, coverage and SE ratio as a stated limit.
+The support row `C10.in_sample` retains Wald support at the studied bound.
+Its stated limit records the earlier bias interval, coverage of 0.9263 and SE ratio of 0.9318.
+The accuracy table reports the current run.
 
 ## Agreement with the canonical implementation
 
