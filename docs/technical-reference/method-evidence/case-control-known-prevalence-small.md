@@ -110,6 +110,7 @@ from the committed results and checked at the precision printed.
 | limitation | what it means for use |
 | --- | --- |
 | Reporting only | Only the [2,000-case study](case-control-known-prevalence.md#limitations) provides evidence for the case-control support rows. The matched row requires at least 2,000 sets |
+| Learners | The study used the same logistic models as the 2,000-case study. You [choose and validate the outcome and treatment learners](../../user-guide/methods-learners.md#choosing-and-checking-learners) for your population |
 | Targets | Neither design measured the odds ratio interval |
 | The prevalence is declared exactly | The record does not assess uncertainty in the prevalence |
 

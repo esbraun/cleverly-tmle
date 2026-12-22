@@ -5,6 +5,10 @@ plan. Code comments, tests and evidence pages still name delivered items by thei
 file at a commit that still held an item keeps its full contract, so each row below links that
 version. The newest removals come first.
 
+The learners named here describe the study settings. You
+[choose and validate the learners](user-guide/methods-learners.md#choosing-and-checking-learners)
+for your data. A support label does not certify a learner.
+
 | items | what they were | the roadmap that holds them |
 | --- | --- | --- |
 | X131 | calibration of the continuous-time survival and censoring curves: (A) the censored PIT of Haider et al. (2020) in an interval form, exact for steps and ties, on `ContinuousSurvivalTMLE` fits, licensed by the registered [continuous-time study](technical-reference/method-evidence/survival-calibration-continuous.md); (B) the local calibration test, licensed with the default regressor by the [local calibration study](technical-reference/method-evidence/survival-calibration-local.md); (C) the same readings along each unit's observed path on the longitudinal families, licensed on `LTMLE` hazard fits and `ContinuousLongitudinalTMLE` fits by the [longitudinal calibration study](technical-reference/method-evidence/longitudinal-calibration.md). Compositions no power cell ran read descriptive | [commit `c8c972fd`](https://github.com/esbraun/cleverly-tmle/blob/c8c972fd7b691d461e4281e234020c81db95dfa1/docs/roadmap.md#x131-calibration-of-the-continuous-time-survival-and-censoring-curves) |
