@@ -909,6 +909,8 @@ class TestRegimeSimulatedConfounding:
         surface = _surface(result, "ey_regime[tilt]")
         assert surface.complete and density.calls == 1
 
+    # A stochastic regime of a small fit takes the sparse-arm label, not the status under test.
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_known_mechanism_cell_declares_the_flipped_mechanism(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

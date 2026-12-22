@@ -83,7 +83,7 @@ def _check_estimate(namespace: dict[str, Any]) -> None:
     alone, borrowed, truth = namespace["alone"], namespace["borrowed"], namespace["truth"]
     target = truth["pilot patients"]
     assert covers(alone.estimate, target) and covers(borrowed.estimate, target)
-    # "the standard error falls from 0.67 to 0.36".
+    # "the standard error falls from 0.68 to 0.36".
     assert borrowed.estimate.std_error < 0.6 * alone.estimate.std_error
     pilot = alone.estimate.support
     assert (pilot.label, pilot.row) == ("experimental", "T01.continuous")

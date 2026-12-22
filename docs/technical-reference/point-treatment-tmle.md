@@ -548,7 +548,7 @@ gives the stacked update and the whole-sample plug-in. The
 
 | evidence | what it checks |
 | --- | --- |
-| [stacked arm-indexed missing-outcome CV-TMLE study](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | truth tests, paired R `tmle` 2.1.1 comparisons, calibration, band joint coverage, union-model cells, and overfitting controls on two-arm and three-arm laws |
+| [stacked arm-indexed missing-outcome CV-TMLE study](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | truth tests, paired R `tmle` 2.1.1 comparisons, calibration, band joint coverage, union-model cells, and overfitting controls on two-arm and three-arm laws. **Rerun pending** for the missing-outcome CV-TMLE. |
 | `tests/unit/test_arm_indexed_stacked_mar.py` | each refusal and preflight row with zero learner calls, and nonzero witnesses with deliberate mutations for the fluctuation, the mask, both inverse factors, the contrasts, the covariance, the band, the held-out scale, and training-set leakage |
 
 ### Weights, strata, and clusters
@@ -600,14 +600,16 @@ arXiv v3, for the incremental curve; the package's least-squares projection for 
 Carone and van der Laan (2016) for the natural course; Benkeser et al. (2017), Theorem 1, for
 DR-TMLE. Each stratum inherits the base result's conditions inside the stratum. The
 [baseline-strata study](method-evidence/stratified-point-treatment-tmle.md) measures the arm
-targets against an exact law and pairs them with R `tmle3` `tmle_stratified`. Exact-law tests pin
-each new construction: `tests/unit/test_stratified_incremental_exact.py`,
+targets against an exact law and pairs them with R `tmle3` `tmle_stratified`.
+
+Exact-law tests pin each new construction: `tests/unit/test_stratified_incremental_exact.py`,
 `tests/unit/test_stratified_msm_exact.py`, `tests/unit/test_stratified_continuous_msm_exact.py`,
 `tests/unit/test_stratified_natural_course_exact.py` and
 `tests/unit/test_stratified_drtmle_exact.py`. Three registered studies measure them: the
 [stratified incremental MSM study](method-evidence/stratified-incremental-msm.md), the
 [stratified identity-link MSM study](method-evidence/stratified-msm-identity.md), and the
 [stratified DR-TMLE study](method-evidence/stratified-dr-tmle.md).
+**Rerun pending** for stratified DR-TMLE.
 
 With `cv_evaluation=True` a stratified fit reports the arm means, their linear contrasts, the
 regime means and their contrasts, and the [learned-rule value](#learned-rules).
@@ -709,7 +711,9 @@ der Laan (2011), Section 3.2.1, for a general $V$ (`fit_two_phase`).
    declared treatment mechanism, whose bounds are refused when they would move it. The fit then
    raises a `PositivityWarning` that names the column and the rows moved; a `sampling_bounds`
    below the smallest declared $\pi$ keeps the declaration.
-2. The first pass is the point TMLE at weights $C/\pi_n$. A column-pivoted QR at relative
+2. The first pass is the point TMLE at weights $C/\pi_n$. Its curves read the fitted propensity,
+   because they build the weights of the estimate: `calibrate_propensity` applies to the second pass
+   only. A column-pivoted QR at relative
    tolerance $10^{-10}$ selects a basis of its full-data curves $D^F_n = \mathrm{IC}/\tilde w$ on
    phase two, the arm curves of every contrast included, and `phase_one_learner` regresses each
    basis curve on $V$ among the phase-two rows not certain, giving $G_{n,j}$ on every row.
@@ -836,7 +840,7 @@ gated
 [case-control study](method-evidence/case-control-known-prevalence.md) passes its 12 primary rows
 and 52 gated property cells in both designs at 2,000 cases. Reporting records publish the primary
 reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
-[500 cases](method-evidence/case-control-known-prevalence-small.md). **Rerun pending** for two-phase TMLE.
+[500 cases](method-evidence/case-control-known-prevalence-small.md). **Rerun pending** for two-phase TMLE and the case-control TMLE.
 
 ## Variations
 
@@ -1066,9 +1070,14 @@ estimate. The bound before the fit is read is
 $\texttt{rule\_bound\_se} = c \sum_j \lvert g_j\rvert\, \mathrm{se}_j / \mathrm{se}$. Here $g$ holds
 the column weights of the estimand. The term $\mathrm{se}_j = \mathrm{sd}_j / \sqrt{n_u}$ is the
 standard error of the threshold's own column. It equals the package variance for the same curve
-(`inference/cluster.py`).
+(`inference/cluster.py`). The threshold reads the curve at the fitted mechanism, which targeting
+solved, and `se` is the reported one, which reads the calibrated variance propensity
+([inference](inference.md#calibrated-variance-propensity)). So the table's values hold with
+`calibrate_propensity=False`; on a default fit each row is its value times
+$\mathrm{se}_{\text{fitted}}/\mathrm{se}$, the inverse square root of
+`propensity_calibration_shift`.
 
-| estimand row | `rule_bound_se` |
+| estimand row | `rule_bound_se`, with `calibrate_propensity=False` |
 | --- | --- |
 | arm mean, unit weights | $c$, to $10^{-12}$ |
 | `att`, `atc` | about $c$ |
@@ -2317,6 +2326,7 @@ the fold-evaluated point carries a ratio bias of order $V/J$, and the stacked po
 at 200 clusters in 5 folds the [unequal-size study](method-evidence/clustered-unequal-cv-tmle.md)
 measured 0.13 and 0.02 empirical SDs for the arm-indexed fit it read before `cv_evaluation=True`
 refused such clusters ([clusters of unequal mass](cv-tmle.md#clusters-of-unequal-mass)).
+**Rerun pending** for unequal clusters.
 
 The registered [stacked study](method-evidence/learned-rule-stacked.md) calibrates the stacked
 learned-rule interval at nominal n = 2,000 with ten folds and the RM30 logistic learners, in

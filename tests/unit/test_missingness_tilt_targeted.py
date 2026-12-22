@@ -503,6 +503,45 @@ def test_a_weighted_fold_evaluated_fit_starts_from_its_own_update() -> None:
         assert corrected.std_error == pytest.approx(result[name].std_error, rel=1e-6)
 
 
+def test_a_stratified_tilt_reaches_the_fits_curve_as_gamma_vanishes() -> None:
+    """The fit shifts a calibrated curve to the fitted one's mean within each stratum, and the
+    tilt must do the same: one shift over the whole sample leaves a jump at gamma = 0."""
+    from cleverly.sensitivity.missingness import _targeted_tilt
+
+    frame, _ = make_missing_outcome_binary(n=1500, seed=82)
+    frame["S"] = (frame["W1"] > 0.5).astype(int)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = (
+            TMLE(
+                outcome_learner=LogisticRegression(C=0.05, max_iter=1000),
+                treatment_learner=LogisticRegression(C=0.05, max_iter=1000),
+                missingness_learner=LogisticRegression(max_iter=1000),
+                cross_fit=False,
+                simultaneous=False,
+                random_state=0,
+                estimands=("ey1", "ey0", "ate", "att"),
+            )
+            .fit(
+                frame,
+                outcome="Y",
+                treatment="A",
+                covariates=(*COVARIATES, "S"),
+                delta="Delta",
+                strata=["S"],
+            )
+            .single()
+        )
+    assert result.fluctuations["mean"].variance_mechanism is not None
+    targets = list(_tilt_targets(result).values())
+    direction = dict.fromkeys(result.data.arm_codes, 1.0)
+    near = _targeted_tilt(result, targets, 1e-9, direction)
+    marginal = [name for name in ("ey1", "ey0", "ate", "att") if name in near]
+    assert len(marginal) == 4
+    for name in marginal:
+        assert near[name].std_error == pytest.approx(result[name].std_error, rel=1e-8), name
+
+
 class TestTheReadingNamesEveryComposition:
     """The registry rule names each setting that changes the targeted tilt's estimator."""
 

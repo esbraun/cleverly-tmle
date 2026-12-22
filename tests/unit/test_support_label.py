@@ -292,6 +292,7 @@ def assert_numbers_equal(actual: dict[str, Any], golden: dict[str, Any]) -> None
 
 
 @pytest.mark.usefixtures("without_arm_leverage")
+@pytest.mark.usefixtures("without_propensity_calibration")
 class TestAGoldenCopy:
     """The golden copies predate the arm leverage correction (X151-F5), which these fits omit."""
 
@@ -842,11 +843,26 @@ class TestAContinuousDoseMSMLicensesTheInterval:
                 "The interval is calibrated at n = 8,000" in limit for limit in support.limits
             )
 
-    def test_the_binary_arm_twin_still_reads_supported(self) -> None:
+    # The in-sample binary fit's arms sit under the in-sample floor, so the MSM composition's
+    # sparse-arm label (X151-F5 0.2.12, I10) would mask the row this test reads.
+    @pytest.mark.usefixtures("without_sparse_arm_label")
+    def test_the_binary_arm_twin_reads_supported_with_the_arm_floors_lifted(self) -> None:
         result = self._fit("identity", dose=False)
         for name in result:
             assert result[name].support.label == "supported", name
             assert "Row T17 covers this configuration" in result[name].support.reason
+
+    def test_the_shipped_binary_arm_twin_takes_the_sparse_arm_label(self) -> None:
+        """The shipped fit of the twin above: its arms sit under the in-sample floor, so the MSM
+        composition reads ``sparse_arm_plugin`` with the uncorrected-arm reason (I10)."""
+        from cleverly._inference_status import SPARSE_ARM_STATUS
+        from cleverly.estimators._arm_leverage import UNCORRECTED_ARM_REASON
+
+        result = self._fit("identity", dose=False)
+        assert len(result) > 0
+        for name in result:
+            assert result[name].inference == SPARSE_ARM_STATUS, name
+            assert UNCORRECTED_ARM_REASON in result[name].support.reason, name
 
 
 def test_binary_submodel_alpha_changes_interval_and_support() -> None:

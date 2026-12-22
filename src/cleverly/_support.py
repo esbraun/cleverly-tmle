@@ -524,7 +524,8 @@ class SupportKey:
         ``strata``, ``known_mechanism``, ``tilted_mechanism`` (a declaration read in the
         weighted sample, ``mechanism_law="sample"``, which the fit estimates as a tilt) and, on a
         learned-rule fit with clusters of unequal
-        sizes, ``unequal_clusters``. A
+        sizes, ``unequal_clusters``. A ``TMLE`` fit with
+        ``calibrate_propensity=False`` adds ``raw_propensity_variance`` (X151-F18). A
         learned-rule fit with a rule learner adds
         ``rule_learner_blip``, ``rule_learner_weighted_classification`` or
         ``rule_learner_ep``, and one with a comparator beside the rule (a known regime of
@@ -2208,6 +2209,43 @@ def point_fit_floor_family(estimator: Any, data: Any) -> str | None:
     )
 
 
+def _calibrates_variance_of(estimator: Any, data: Any) -> bool:
+    """Whether ``estimator`` reads its curve at the calibrated variance propensity on ``data``.
+
+    The fit-level half of ``TMLE._variance_mechanism``'s test (X151-F18): an engine that
+    calibrates, on an estimated mechanism of a discrete treatment read at its arms. A
+    declared or tilted mechanism, regimes, policies, incremental effects, an MSM, effect
+    modification, a learned rule, an intermediate, a missing treatment and the composite
+    missing-data route read their own curve, which ``calibrate_propensity`` does not move.
+    """
+    if not getattr(estimator, "_calibrates_variance", False):
+        return False
+    if (
+        getattr(data, "treatment_kind", None) != "discrete"
+        or getattr(data, "is_continuous_treatment", False)
+        or getattr(data, "known_treatment", None) is not None
+        or getattr(data, "has_intermediate", False)
+        or getattr(data, "has_missing_treatment", False)
+        or estimates_declared_tilt(data)
+    ):
+        return False
+    if any(
+        getattr(estimator, name, None)
+        for name in (
+            "interventions",
+            "policies",
+            "incremental",
+            "msm",
+            "effect_modification",
+            "learned_rule",
+        )
+    ):
+        return False
+    from .estimators.composite import missing_data_route
+
+    return missing_data_route(estimator, data) != "composite"
+
+
 def _submodel_alpha(value: Any) -> float | Fraction:
     """Preserve the exact bound across NumPy widths and rational inputs."""
     # Mixed NumPy equality can round the study value down to the fit's precision.
@@ -2321,6 +2359,14 @@ def point_key(
             qualifiers.add("known_stochastic_regimes")
         if natural_course is not None:
             qualifiers.add("natural_course")
+    if not getattr(estimator, "calibrate_propensity", True) and _calibrates_variance_of(
+        estimator, data
+    ):
+        # The rows of TMLE measure the interval at the calibrated variance
+        # propensity (X151-F18). The curve at the fitted mechanism runs short where few treated
+        # rows sit in a large low-propensity region, so only a row that declares it covers it.
+        # A fit that never calibrates reads the same curve either way and keeps its rows.
+        qualifiers.add("raw_propensity_variance")
     loss = getattr(getattr(estimator, "learned_rule", None), "loss", "plug_in")
     if loss != "plug_in":
         # A learned-rule row of the plug-in rule never covers a fit whose rule a blip, a

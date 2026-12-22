@@ -173,13 +173,11 @@ class TestComparedNumbers:
         [
             (30.0, 19.6, "about 19.6 effective rows (floor 20)"),
             (30.0, 12.0, "about 12 effective rows (floor 20)"),
-            (19.6, 30.0, "about 19.6 effective clusters (floor 20)"),
         ],
     )
     def test_an_arm_count_just_below_the_floor(
-        self, monkeypatch: pytest.MonkeyPatch, factor: float, label: float, text: str
+        self, factor: float, label: float, text: str
     ) -> None:
-        monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_LABEL", True)
         result = point_fit("tmle_fold_evaluated_known", 25, estimands=("ate",))
         classification = _support.classify(result.estimator, result.data, ("ate",))
         count = _arm_leverage.ArmCount(factor, label, 30.0, True)
@@ -191,6 +189,12 @@ class TestComparedNumbers:
         )["ate"]
         assert out.support.label == "experimental"
         assert text in out.support.reason
+
+    def test_an_uncorrected_count_just_below_the_floor(self) -> None:
+        """The note of an estimate that takes the sparse-arm label without a correction."""
+        note = _arm_leverage.uncorrected_arm_note(19.6, 20.0, "rows")
+        assert note is not None and "of rows is about 19.6 (floor 20)." in note
+        assert _arm_leverage.uncorrected_arm_note(20.0, 20.0, "rows") is None
 
     @pytest.mark.parametrize("cross_fit", [False, True])
     def test_a_fitted_nuisance_bound_just_above_the_studied_one(self, cross_fit: bool) -> None:

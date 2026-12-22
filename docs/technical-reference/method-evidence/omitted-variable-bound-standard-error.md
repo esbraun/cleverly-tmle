@@ -1,5 +1,12 @@
 # Omitted-variable bound standard error
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 1.001 to 1.044, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the standard error of the one-sided limits of the omitted-variable bound.
 [Theorem 4 in Section 4 of Chernozhukov, Cinelli, Newey, Sharma and Syrgkanis
 (2026)](../validation-methods.md#standard-error-of-the-omitted-variable-bound) gives those limits.

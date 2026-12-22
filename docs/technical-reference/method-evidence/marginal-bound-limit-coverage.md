@@ -1,5 +1,12 @@
 # Marginal sensitivity bound limit coverage
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by less than 0.05 percent, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the coverage of the confidence limits on each end of the marginal sensitivity
 model bounds of X82 part H. The function `marginal_sensitivity_bounds` resolves each limit through
 the evidence registry with the instrument `msm_bound_limit` and one rule. A passing cell adds one

@@ -47,7 +47,13 @@ from .cluster import (
     rounded_clusters,
     stacked_second_moment_covariance,
 )
-from .delta import Transform, delta_method, log_odds_ratio_influence, log_ratio_influence
+from .delta import (
+    Transform,
+    _delta_gradient,
+    delta_method,
+    log_odds_ratio_influence,
+    log_ratio_influence,
+)
 from .influence import (
     _SECOND_MOMENT_CLUSTER_REFUSAL,
     BootstrapSummary,
@@ -902,8 +908,18 @@ def smooth_contrast(
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
+    inputs = [estimates[key] for key in chosen]
+    psis = [estimate.psi for estimate in inputs]
+    slopes = _delta_gradient(function, psis, gradient=gradient)
     estimate = with_leverage(
-        replace(estimate, **floors), shared_leverage([estimates[key] for key in chosen])
+        replace(estimate, **floors),
+        shared_leverage(
+            inputs,
+            [
+                float(slope) * _reported_slope(item)
+                for slope, item in zip(slopes, inputs, strict=True)
+            ],
+        ),
     )
     if transform is not None:
         return replace(estimate, transform=transform)
@@ -1063,7 +1079,12 @@ def transform_estimate(
         if estimate.switched is None
         else slope**2 * estimate.switched.predictable_variance,
     )
-    return replace(with_leverage(mapped, estimate.leverage), transform=transform)
+    return replace(
+        with_leverage(mapped, estimate.leverage),
+        transform=transform,
+        # The slope is one constant, so the variance ratio is the source estimate's.
+        propensity_calibration=estimate.propensity_calibration,
+    )
 
 
 def _named_draw(error: Exception, draw: int, total: int) -> Exception:
@@ -1515,6 +1536,20 @@ def _reported_curve(estimate: ParameterEstimate) -> FloatArray:
     return curve
 
 
+def _reported_slope(estimate: ParameterEstimate) -> float:
+    """The slope of an input's reported value in its inference-scale value.
+
+    The factor :func:`_reported_curve` multiplies the curve by: ``1 / slope`` of a transform,
+    ``psi`` of a ratio, 1 otherwise. ``nan`` where the map has no finite slope.
+    """
+    if estimate.transform is not None:
+        slope = float(estimate.transform.slope(estimate.psi))
+        return 1.0 / slope if np.isfinite(slope) and slope != 0.0 else float("nan")
+    if estimate.scale == "ratio":
+        return float(estimate.psi)
+    return 1.0
+
+
 def _reported_vector(estimate: ParameterEstimate, curve: FloatArray) -> FloatArray:
     """``curve``, a vector on the estimate's inference scale, mapped to its reported scale.
 
@@ -1669,8 +1704,16 @@ def ratio_contrast(
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
+    # The log-ratio's gradient in each input's reported value, which the arms' shares read.
+    sign = -1.0 if complement else 1.0
+    slopes = [sign / psi if kind == "rr" else sign / (psi * (1.0 - psi)) for psi in (psi_a, psi_b)]
+    slopes[1] = -slopes[1]
     return with_leverage(
-        replace(estimate, **floors), shared_leverage([estimates[key] for key in chosen])
+        replace(estimate, **floors),
+        shared_leverage(
+            [top, bottom],
+            [slopes[0] * _reported_slope(top), slopes[1] * _reported_slope(bottom)],
+        ),
     )
 
 

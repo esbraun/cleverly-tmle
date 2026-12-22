@@ -223,6 +223,13 @@ include. A bound at least as wide, such as a lower bound below `0.01` or any pai
 whose bound moves diagnostics only, a direct representer, and a fit whose every factor is declared
 known keep it at any bound.
 
+An estimate that reads a regimen few rows follow through every time takes the `sparse_arm_plugin`
+label and keeps its interval. The count is the Kish count of the followers' weights $w/\prod g$
+at the final node, the smallest over the regimens the estimate reads and the draws, against
+`ARM_SUPPORT_FLOOR` (20) with or without cross-fitting. The leverage factor of the point-treatment
+fit is not applied, because it is not derived for a sequential recursion ([arm
+leverage correction](inference.md#arm-leverage-correction)).
+
 You choose and validate the nuisance learners for your data. A support label does not certify
 them. The [learner checks](nuisance-learners.md#checks-of-one-fits-learners) help locate errors
 in the sequence of regressions and treatment or censoring probabilities.
@@ -2555,9 +2562,12 @@ limit on trimmed rows fails it, and a static plan is unchanged under that mutati
 On a fit with a modified treatment policy regimen whose cumulative bound reaches no factor of the
 mechanism, because the panel is uncensored and every node is continuous or mixed on the classifier
 route, `longitudinal_truncation_curve()` sweeps `ratio_trim=` rather than the cumulative bound. On a
-censored panel the bound reaches the censoring factor, so the curve sweeps the bound. Each row replays the retained draw at one
+censored panel the bound reaches the censoring factor, so the curve sweeps the bound.
+
+Each row of that sweep replays the retained draw at one
 quantile at the fitted `g_bounds=`, and reports `ratio_trim`, `psi`, `trimmed_share` and the
-inference status of that replay. A row whose trim binds reads `trimmed_ratio_plugin`. The row at
+inference status of that replay. A row whose trim binds reads `trimmed_ratio_plugin`. A row under
+the sparse-history floor at its own trim reads `sparse_arm_plugin`. The row at
 the fitted quantile must reproduce the fitted estimate. G-computation reads no treatment
 mechanism and refuses the curve, and `IPSI` refuses it with its `ratio_trim=` refusal.
 

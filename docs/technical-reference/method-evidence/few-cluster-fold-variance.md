@@ -1,5 +1,10 @@
 # The centred fold cluster variance at few clusters per fold
 
+**Rerun pending.** Its over-wide cells rest on a larger sparse-arm leverage correction than the
+package now applies.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates the interval of a fold-evaluated `TMLE` (`cv_evaluation=True`) fitted with
 `id=`. Its variance centres the cluster totals of the curve inside each validation fold and pools
 them, and its interval takes $t_{J-V}$ ([few clusters](../inference.md#few-clusters)). The study

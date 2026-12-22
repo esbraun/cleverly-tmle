@@ -1,5 +1,12 @@
 # Sampled refutation verdict rules
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by a factor of 0.987, and no passing verdict turns red when the committed rows are rescaled
+by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study checks `refute(result, sample_limit=m)`, which refutes a sample of a fit's units
 instead of all of them. The call draws `m` of the fit's `n` independent units without replacement,
 refits the stored estimator on them, and runs every test on that sampled baseline as on any fit of

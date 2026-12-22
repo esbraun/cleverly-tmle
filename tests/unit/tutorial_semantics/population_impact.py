@@ -63,7 +63,6 @@ NOTEBOOK = EXAMPLES / "population-impact.ipynb"
 
 #: The support row each fit of the page resolves to.
 POPULATION_ROW = "T26.binary"
-DIRECT_ROW = "T30"
 
 
 def _moves(function: Any, column: int) -> float:
@@ -197,7 +196,8 @@ def _check_estimates(namespace: dict[str, Any]) -> None:
     direct = namespace["direct_fit"]["ate"]
     for estimate in (gain, current, achieved, gain_share, achieved_share, ate, rr, odds):
         assert (estimate.support.label, estimate.support.row) == ("supported", POPULATION_ROW)
-    assert (direct.support.label, direct.support.row) == ("supported", DIRECT_ROW)
+    # "It prints experimental because ... few effective rows": the in-sample arm floor.
+    assert (direct.support.label, direct.inference) == ("experimental", "sparse_arm_plugin")
     # "Each interval contains its true value."  The gain and its share are minus the PAR and PAF
     # at reference 1.
     assert covers(current, truth["ey_obs"])
@@ -232,7 +232,7 @@ def _check_estimates(namespace: dict[str, Any]) -> None:
     # The E-value reads the risk ratio of the page.
     evalue = namespace["evalue"]
     assert evalue.risk_ratio == pytest.approx(rr.psi)
-    assert (f"{evalue.point:.2f}", f"{evalue.limit:.2f}") == ("2.09", "1.89")
+    assert (f"{evalue.point:.2f}", f"{evalue.limit:.2f}") == ("2.09", "1.88")
     assert not evalue.approximate
 
 
@@ -316,10 +316,10 @@ def _check_tilt(namespace: dict[str, Any]) -> None:
     values = near["psi"].to_numpy()
     assert values[0] < 0.0 < values[2] and abs(values[1]) < 1e-4
     assert namespace["offered_only"] is None
-    # "Its interval reaches zero sooner, at an odds factor of 3.95."  Nonzero witness: at that
+    # "Its interval reaches zero sooner, at an odds factor of 3.98."  Nonzero witness: at that
     # gamma the gain's lower limit (minus the PAR's upper limit) is zero, and at 1.912 it is not.
     interval_tip = namespace["interval_tip"]
-    assert interval_tip < tip and f"{np.exp(interval_tip):.2f}" == "3.95"
+    assert interval_tip < tip and f"{np.exp(interval_tip):.2f}" == "3.98"
     at_tip = missingness_tilt(gain_fit, (interval_tip, tip), arm_gamma=direction).to_frame()
     assert abs(float(at_tip["ci_upper"].iloc[0])) < 1e-4
     assert float(at_tip["ci_upper"].iloc[1]) > 0.01
@@ -357,7 +357,7 @@ def _check_lessons(namespace: dict[str, Any]) -> None:
     assert namespace["held_at_no"].intermediate == 0.0
     no_visit = namespace["no_visit_fit"]["ate"]
     direct = namespace["direct_fit"]["ate"]
-    assert (no_visit.support.label, no_visit.support.row) == ("supported", DIRECT_ROW)
+    assert (no_visit.support.label, no_visit.inference) == ("experimental", "sparse_arm_plugin")
     assert abs(truth["cde_ate[visit=0]"] - truth["cde_ate[visit=1]"]) < 0.005
     assert abs(no_visit.psi - direct.psi) > 0.01
     assert covers(no_visit, truth["cde_ate[visit=0]"])
@@ -443,7 +443,7 @@ def check_refits(namespace: dict[str, Any]) -> None:
     # The 70% refits spread about as much as the standard error implies for such subsamples.
     n = len(namespace["frame"])
     reference = subset_reference_sd(gain.std_error, n, int(0.7 * n))
-    assert f"{reference:.6f}" == "0.007256"
+    assert f"{reference:.6f}" == "0.007121"
     assert 0.5 < float(np.std(tests["subset"].values, ddof=1)) / reference < 2.0
 
     # The replay the page skips: the response reads the offer, so a cell that moves the offer is

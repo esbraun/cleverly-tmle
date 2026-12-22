@@ -10,7 +10,6 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import re
 import time
 from pathlib import Path
 
@@ -29,11 +28,11 @@ def main() -> None:
     for label, fit in (("tmle", namespace["tmle"]), ("oat", namespace["collaborative"])):
         started = time.time()
         report = refute(fit, estimand="ate", n_replicates=400, random_state=44)
-        text = report.summary()
-        t = float(re.search(r"^  t = (-?[\d.]+)", text, re.M).group(1))
-        se_over_sd = float(re.search(r"mean reported SE over SD of the draws = ([\d.]+)", text).group(1))
-        shift = float(re.search(r"paired shift in standard errors = (-?[\d.]+)", text).group(1))
-        rho = float(re.search(r"scatter ratio rho = ([\d.]+)", text).group(1))
+        tests = {test.name: test for test in report.tests}
+        t = tests["placebo"].statistic
+        se_over_sd = dict(tests["placebo"].extras)["mean reported SE over SD of the draws"]
+        shift = tests["random_common_cause"].statistic
+        rho = tests["subset"].statistic
         print(
             f"{label} placebo t {t:.4f} mean se / sd {se_over_sd:.3f}; "
             f"random_common_cause paired shift {shift:+.4f}; subset rho {rho:.3f}; "

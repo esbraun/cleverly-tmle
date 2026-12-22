@@ -66,6 +66,9 @@ def fitted() -> tuple[Any, pd.DataFrame]:
         estimands=("ey", "ate", "att", "atc", "par"),
         outcome_learner=PerturbedOutcome(),
         treatment_learner=KnownTreatment(),
+        # The analytic curve reads the fitted mechanism; the calibrated one (X151-F18) is
+        # checked in tests/unit/test_propensity_calibration.py.
+        calibrate_propensity=False,
     )
     return result, frame
 

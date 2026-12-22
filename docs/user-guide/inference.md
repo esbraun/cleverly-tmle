@@ -267,15 +267,40 @@ patients and with navigator teams as the units.
 
 ### Treatment groups with few effective rows
 
-When the model of who receives each treatment (the propensity model) puts a treatment group's weight on a few rows, a TMLE interval for that
-group's mean, or for an effect that reads it, is widened for the leverage of those rows and read
-from a t distribution. Below a floor of effective rows the estimate is labelled `experimental`
-(`sparse_arm_plugin`), and the note under the table says so. The widening and its floors are
-provisional: they were chosen on development simulations, and no registered study has validated
-them yet, so read an interval close to the floor with care. With few clusters the widening is
-conservative: the registered studies measured such intervals about 10% to 30% wider than needed.
+When the model of who receives each treatment (the propensity model) puts a treatment group's
+weight on a few rows, a TMLE interval for that group's mean, or for an effect that reads it, is
+widened for the leverage of those rows and read from a t distribution. Below a floor of effective
+rows the estimate is labelled `experimental` (`sparse_arm_plugin`), and the note under the table
+says so. An estimate whose weight is not one treatment group's, such as a learned rule, a
+stochastic policy, a marginal structural model, or an `LTMLE`, `SDR` or longitudinal `IPSI` fit, is
+not widened, but it takes the same label below the floor.
+
+TMLE also corrects for a treatment model that overstates a small chance of treatment. In a large
+part of the sample where few people were treated, a penalized model tends to do that, and the
+standard error then comes out too short. So the standard error, and only that, reads probabilities
+adjusted to match the share of people treated. The estimate does not change.
+
+The adjustment can also make an interval narrower. With many irrelevant covariates and a small
+sample, the unadjusted standard error can be far too long. In one simulation of that kind (600 rows,
+28 irrelevant covariates), the adjusted standard error was 5% to 7% too short, and 95% intervals
+held the truth 92% to 93% of the time. DR-TMLE does not make the adjustment, because its own
+correction terms already do that work.
+`calibrate_propensity=False` switches the adjustment off, and the fit then reads `experimental`.
+
+The widening and its floors were chosen on development simulations. A separate simulation study then
+checked them, and **its verdict is a fail**. The study's rule for when an estimate is labelled was
+incomplete. On the corrected rule, the ATE and the effect on the treated are still labelled more
+often than the study allows. This happens where the treatment is assigned by cluster and one cluster
+carries most of a group's weight. The interval is then labelled and 7 to 11 times wider than the
+uncorrected one, so it says little.
+
+Read an interval close to the floor with care. With six or fewer clusters some
+intervals are still wider than they need to be, and the interval for the effect on the treated with
+three treatment groups is slightly narrow: its standard error is about 2% to 3% too small.
 [Arm leverage correction](../technical-reference/inference.md#arm-leverage-correction) gives the
-factor, the floors and what the development runs measured.
+factor, the floors and the limits of the study, and [Calibrated variance
+propensity](../technical-reference/inference.md#calibrated-variance-propensity) gives the adjustment
+and the fits it does not reach.
 
 ### Bands that cover several estimates at once
 

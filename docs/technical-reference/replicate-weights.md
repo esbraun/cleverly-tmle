@@ -115,6 +115,7 @@ No df floor applies to the longitudinal refit. The point-TMLE floor rests on the
 jackknife's measured shortfall, and [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md)
 found the in-sample LTMLE delete-one-cluster jackknife non-inferior to the influence-curve
 interval at 4 to 19 clusters, on one node and by deletion.
+**Rerun pending** for the few-cluster floors.
 
 An iterated-mean targeted curve has mean $t_0=\sum_t\bar\epsilon_t$, the sum of the node scores
 the targeting left, which the replicate operator reads uncentred. A converged node under the

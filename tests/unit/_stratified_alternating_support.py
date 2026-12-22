@@ -178,6 +178,8 @@ def settings(**overrides: Any) -> dict[str, Any]:
         "random_state": 0,
         "max_iter": 100,
         "tol": 1e-10,
+        # The golden numbers predate the calibrated variance propensity (X151-F18).
+        "calibrate_propensity": False,
         **overrides,
     }
 

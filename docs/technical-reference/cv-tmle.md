@@ -364,6 +364,7 @@ gives the construction, the preflight, and the sources.
 lists every refusal in its order. The registered
 [stacked arm-indexed missing-outcome CV-TMLE study](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md)
 records the evidence.
+**Rerun pending** for the missing-outcome CV-TMLE.
 
 ## Fold and outcome-scale rules
 
@@ -576,6 +577,7 @@ the exact 99% lower end of its coverage over every draw is at least 0.90, and th
 its variance ratio is at least 0.8649. Every cell passes from 4 training clusters. That holds
 under the study's conditions: equal cluster sizes, equal folds of 2 to 6 clusters at $V = 2$ and
 5, unpenalized logistic learners, and its two binary-outcome laws.
+**Rerun pending** for the fold cluster variance.
 
 At 2 training clusters, 5.5% of the `equal10` draws withhold their interval, which leaves
 all-draw coverage below 0.90, and the estimated propensity's covariate-law cell reads shown
@@ -593,6 +595,7 @@ clusters, the count from which
 and a fit below it keeps `"few_cluster_plugin"` even when every complement holds 4 or more. The arm
 means share that floor of 8
 ([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)).
+**Rerun pending** for the few-cluster floors.
 
 The ATT and the ATC share that floor of 8 too
 ([`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)). These floors are
@@ -617,9 +620,11 @@ $J-V$ at every count, or the stacked df when it is smaller. Below the fit's inte
 fold-evaluated, the counts from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),
 [`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) and
-[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) pass each fit. The
-stacked floor holds for an estimated mechanism at `g_bounds="auto"` or at fixed bounds at least as
-wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10. These are the studies' pre-X151
+[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) pass each fit.
+**Rerun pending** for the few-cluster floors.
+
+The stacked floor holds for an estimated mechanism at `g_bounds="auto"` or at fixed bounds at least
+as wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10. These are the studies' pre-X151
 readings ([few clusters](inference.md#few-clusters)).
 
 Every other estimate takes the floor of its kind that

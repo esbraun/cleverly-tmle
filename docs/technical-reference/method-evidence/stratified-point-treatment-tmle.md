@@ -1,5 +1,13 @@
 # Ordinary point-treatment TMLE with baseline strata
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of 20 draws of both versions moves the standard
+errors by factors of 0.958 to 1.006, and no passing verdict turns red when the committed rows are
+rescaled by them, and 400 paired draws of the band over the strata lose no covered draw and gain
+two, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates ordinary point-treatment TMLE with baseline strata, `strata=["V"]`. A stratum
 parameter is the marginal point-treatment parameter of the law inside one of a fixed number of
 baseline strata. The construction is the marginal result applied inside each cell of a finite

@@ -257,8 +257,10 @@ class TestASaturatedModelIsTheArmReport:
     @pytest.fixture(scope="class")
     def pair(self):
         frame, _ = make_multi_arm(n=N, seed=SEED)
+        # The coefficients read the fitted propensity, so the arm report leaves out the calibrated
+        # variance propensity (X151-F18).
         arms = (
-            TMLE(estimands=("ey",), **GAUSSIAN_SETTINGS)
+            TMLE(estimands=("ey",), calibrate_propensity=False, **GAUSSIAN_SETTINGS)
             .fit(frame, outcome="Y", treatment="A")
             .single()
         )
@@ -304,7 +306,13 @@ class TestALinkChangesTheParameterAndNotTheMachinery:
     @pytest.fixture(scope="class")
     def arms(self, binary):
         frame, _ = binary
-        return TMLE(estimands=("ey",), **SETTINGS).fit(frame, outcome="Y", treatment="A").single()
+        # A working-model coefficient reads the fitted propensity, so the arm report it equals
+        # leaves out the calibrated variance propensity (X151-F18).
+        return (
+            TMLE(estimands=("ey",), calibrate_propensity=False, **SETTINGS)
+            .fit(frame, outcome="Y", treatment="A")
+            .single()
+        )
 
     @pytest.fixture(scope="class")
     def saturated_fits(self, binary):
@@ -382,7 +390,7 @@ class TestALinkChangesTheParameterAndNotTheMachinery:
         result, _ = fitted
         assert result.fluctuations["msm"].projection is None
 
-    @pytest.mark.usefixtures("without_arm_leverage")
+    @pytest.mark.usefixtures("without_arm_leverage", "without_propensity_calibration")
     def test_a_two_armed_logit_msm_is_the_odds_ratio(self) -> None:
         """The saturated case in the form a reader can check by eye, and the README's.
 

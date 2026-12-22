@@ -1,5 +1,12 @@
 # Inverse-weight calibration
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by a factor of 1.017, and no passing verdict turns red when the committed rows are rescaled
+by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates two readings of a point `TMLE` fit. The first is the inverse-weight
 calibration test of `result.diagnostics.nuisance_models()` and
 `cleverly.validation.inverse_weight_calibration()`. It asks whether the weights the clever

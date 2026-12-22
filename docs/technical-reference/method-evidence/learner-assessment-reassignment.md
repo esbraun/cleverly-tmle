@@ -1,5 +1,10 @@
 # Reassignment plasmode readings
 
+**Rerun pending.** Its red cell rests on a larger sparse-arm leverage correction than the package
+now applies.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates the fail-only verdict of the `reassignment` refutation
 (`refute(tests=("reassignment",))`, and the `"reassignment"` check of
 `result.diagnostics.learners()`), not the learners it reads. On each sample the test keeps the
