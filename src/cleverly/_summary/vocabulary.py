@@ -407,6 +407,7 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "experimental": "note",
         "outcome_assumption": "note",
         "in_sample_flexible": "warning",
+        "wide_design": "warning",
         "weights_capped": "note",
         "weighted_population": "note",
         "t_reference": "note",
@@ -658,6 +659,10 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "The models were fitted and evaluated on the same rows. With flexible learners "
             "this can make the interval too narrow; cross-fitting (cross_fit=True, or "
             "CrossFitting() in a study method) gives out-of-fold predictions."
+        ),
+        "wide_design": (
+            "The outcome model has too many columns for the rows or clusters it was both fitted "
+            "and evaluated on, so no validation study supports the interval of {names}. {advice}"
         ),
         "in_sample_flexible_bounds": (
             "Cross-fitting a continuous outcome also needs the lowest and highest values it can "

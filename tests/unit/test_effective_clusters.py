@@ -461,15 +461,15 @@ class TestTheArmCount:
         rows = np.full(6, 20.0)
         codes = cluster.astype(np.int64)
         varying = np.isin(cluster, (0, 1, 2))
-        assert cluster_module._arms_vary_by_cluster([varying, ~varying], codes, rows)
+        assert cluster_module.arms_vary_by_cluster([varying, ~varying], codes, rows)
         alternating = np.arange(cluster.size) % 2 == 0
-        assert not cluster_module._arms_vary_by_cluster([alternating, ~alternating], codes, rows)
+        assert not cluster_module.arms_vary_by_cluster([alternating, ~alternating], codes, rows)
 
     def test_the_fallback_below_two_multi_row_clusters(self) -> None:
         cluster = giant(0.5, n=200)
         rows = np.bincount(cluster).astype(float)
         a = np.arange(cluster.size) % 2 == 0
-        assert cluster_module._arms_vary_by_cluster([a, ~a], cluster.astype(np.int64), rows)
+        assert cluster_module.arms_vary_by_cluster([a, ~a], cluster.astype(np.int64), rows)
 
     def test_the_arm_count_is_at_most_the_smaller_arm(self) -> None:
         for treated in (4, 12, 36):

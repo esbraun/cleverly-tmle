@@ -13,8 +13,8 @@ record switch is a measurement aid. When the environment variable
 that a later change will move appends one JSON line to ``<directory>/<pid>.jsonl``. The switch
 changes no output.
 
-The module imports the standard library, :mod:`cleverly._refusal` and
-:mod:`cleverly._inference_status` at module level. The key readers import the cluster counter
+The module imports the standard library, :mod:`cleverly._refusal`,
+:mod:`cleverly._design_width` and :mod:`cleverly._inference_status` at module level. The key readers import the cluster counter
 inside the function, so the estimate classes can import this module without a cycle.
 """
 
@@ -35,6 +35,7 @@ from typing import Any, Final, Literal
 
 import numpy as np
 
+from ._design_width import DesignWidth, design_width, design_width_reason
 from ._inference_status import (
     FEW_CLUSTER_THRESHOLD,
     REPLICATE_DF_FLOOR,
@@ -3419,6 +3420,10 @@ class Classification:
         axes. ``None`` when there are no rows.
     conditions : tuple of Refusal
         The group-A conditions the fit meets. Each one makes the fit experimental.
+    design_width : DesignWidth or None
+        The width of an in-sample point fit's outcome regression, or ``None`` for a fit with none
+        to read. A width past its limit makes the fit experimental, and
+        :func:`~cleverly._design_width.design_width_reason` words it for each kind of interval.
     """
 
     key: SupportKey
@@ -3426,11 +3431,17 @@ class Classification:
     row: SupportRow | None = None
     nearest: tuple[str, tuple[str, ...]] | None = None
     conditions: tuple[Refusal, ...] = ()
+    design_width: DesignWidth | None = None
 
     @property
     def label(self) -> SupportLabel:
-        """``"supported"`` when a row matched and no condition applies."""
-        return "supported" if self.row is not None and not self.conditions else "experimental"
+        """``"supported"`` when a row matched, no condition applies and the width is inside."""
+        wide = self.design_width is not None and self.design_width.past
+        return (
+            "supported"
+            if self.row is not None and not self.conditions and not wide
+            else "experimental"
+        )
 
 
 def _compare_submodel_alpha(key: SupportKey) -> bool:
@@ -3660,8 +3671,8 @@ def support_for(
     estimate builders after the parameter status. The estimate needs a ``point`` kind of the
     matched row when its status withholds the interval, a ``wald_t`` kind when it reads a t
     reference, and a ``wald`` kind otherwise. A shown status, a missing row, a missing kind, a
-    shortfall of the row for the kind, and each group-A condition make the estimate
-    experimental. Each adds its reason, and a condition or a shown status adds its roadmap id as
+    shortfall of the row for the kind, each group-A condition, and an in-sample outcome
+    regression too wide for its rows make the estimate experimental. Each adds its reason, and a condition or a shown status adds its roadmap id as
     evidence.
 
     Parameters
@@ -3760,6 +3771,9 @@ def support_for(
         reasons.append(_sentence(condition.condition))
         if condition.roadmap is not None:
             evidence.append(condition.roadmap)
+    wide = design_width_reason(classification, kind)
+    if wide is not None:
+        reasons.append(wide)
     if replicate_below_floor(classification.key, reference_df):
         reasons.append(REPLICATE_BELOW_FLOOR_REASON)
     if record is not None and record.interval == "shown":
@@ -4989,7 +5003,9 @@ def classify(
     (:func:`point_policy_maps`). It checks map kinds and, on the two fixed shift grids,
     the shift and cap of each policy and each requested comparison. A
     :class:`~cleverly.interventions.FittedPolicy` reads as declared until the nuisances
-    resolve it (:func:`resolved_policy_maps`).
+    resolve it (:func:`resolved_policy_maps`). The width of an in-sample outcome regression is
+    read again on every call (:func:`~cleverly._design_width.design_width`), so a retarget, a
+    replay and a loaded result carry it.
 
     Parameters
     ----------
@@ -5028,6 +5044,16 @@ def classify(
     classification = point_truncation(classification, estimator, data, estimands, **bounds)
     classification = point_nuisance_floor(
         classification, estimator, data, nuisance_bound=nuisance_bound
+    )
+    classification = replace(
+        classification,
+        design_width=design_width(
+            estimator,
+            data,
+            estimands,
+            row=None if classification.row is None else classification.row.id,
+            fits_outcome=fits_outcome,
+        ),
     )
     return point_policy_maps(
         classification,
@@ -5153,10 +5179,10 @@ def band_support(
         )
         classification = replace(classification, row=unbound)
     supports = tuple(supports)
-    if supports and classification is not None and classification.conditions:
-        # Each estimate of the fit carries the fit's conditions already, so the band's own
-        # kind reads the row alone and the combination states each condition once.
-        classification = replace(classification, conditions=())
+    if supports and classification is not None:
+        # Each estimate of the fit carries the fit's conditions and width already, so the
+        # band's own kind reads the row alone and the combination states each one once.
+        classification = replace(classification, conditions=(), design_width=None)
     kind_support = support_for(classification, status, None, kind=kind)
     option_reasons: list[str] = []
     if (

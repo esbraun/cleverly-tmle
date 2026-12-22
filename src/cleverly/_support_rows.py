@@ -19,6 +19,7 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, Final
 
+from ._design_width import WidthUnit
 from ._reruns_pending import pending_limits
 from ._support import (
     CLUSTER_COUNT,
@@ -9311,6 +9312,33 @@ STUDIED_G_BOUNDS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
         (0.025, 0.975),
     )
 )
+
+#: The most columns per effective unit of an in-sample outcome regression that a point label
+#: extends to: rows, clusters whose treatment shares differ, and either in the smallest treatment
+#: group (:mod:`cleverly._design_width`). It is a tolerance and not a theorem: the largest
+#: two-decimal ratio at which ``2 Phi(1.96 (1 - d/m)) - 1`` loses at most half a percentage point
+#: of coverage. It comes from that formula, not from where a study cell failed.
+DESIGN_WIDTH_LIMIT: Final[float] = 0.02
+
+#: The most columns per cluster when treatment shares do not differ between clusters, beside
+#: :data:`DESIGN_WIDTH_LIMIT` on the rows. It is the size that was measured, not a derived number.
+CLUSTER_WIDTH_CAP: Final[float] = 0.20
+
+#: The designs past those limits that a row's own gated cells ran: the most columns, the fewest
+#: units and the unit (:data:`cleverly._design_width.WidthUnit`). Both bounds apply, because the
+#: ratio alone would let 15 columns through on 200 clusters. A pair answers only the pooled ratio
+#: of its own unit. ``tests/unit/test_design_width.py`` recomputes each one from the study.
+STUDIED_DESIGNS: Final[Mapping[str, tuple[tuple[int, int, WidthUnit], ...]]] = MappingProxyType(
+    {
+        "T11.in_sample": ((3, 40, "clusters"), (3, 10, "equal_clusters")),
+        "T12": ((3, 40, "clusters"),),
+    }
+)
+
+#: The most columns and the fewest rows of the studies of an in-sample learned rule (``T43`` and
+#: ``T57.in_sample``). A rule learned and scored on the same rows is biased upward, which no ratio
+#: describes, so the label goes no further than this design.
+LEARNED_RULE_DESIGN: Final[tuple[int, int]] = (6, 2000)
 
 #: The constructor options that stay out of a key, each with a file that states the option. An
 #: option here changes how a nuisance is fitted or how a run is seeded and scheduled, and a
