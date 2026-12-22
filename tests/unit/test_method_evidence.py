@@ -5965,6 +5965,7 @@ class TestPropertyFailures:
             witnesses=property_failures.read_witnesses(
                 study.artifact(property_failures.PROPERTY_WITNESSES)
             ),
+            n_jobs=property_verdicts.verdict_threads(),
         )
         # The artifact is a CSV, so the recomputed frame is compared as the driver writes it
         # and as ``_property_accounting`` reads it back: an empty ``imputation`` reads as NaN.
@@ -6324,23 +6325,53 @@ class TestPropertyDifferential:
         assert kinds == expected
         assert {"contract", "pair_collapse", "affine"} <= kinds
 
+    def test_a_change_runs_the_subjects_of_the_studies_it_edits(self) -> None:
+        job = self._job()
+        slug = "few-cluster-arm-means"
+        rows = "tests/canonical/few_cluster_arm_means/property-replicates.part-001.parquet"
+        assert job.changed_subjects([rows]) == (slug,)
+        assert job.changed_subjects(["docs/index.md"], {slug}) == (slug,)
+        # Every subject's own property module selects it, a synthetic one's included.
+        for subject in job.SUBJECTS:
+            source = f"{job.subject_of(subject)[0].__name__.replace('.', '/')}.py"
+            assert subject in job.changed_subjects([source]), subject
+        # Code every study shares runs the whole differential on main, not on the pull request.
+        shared = ["src/cleverly/inference/influence.py", "tests/studies/evidence/properties.py"]
+        assert job.changed_subjects(shared) == ()
+        assert job.changed_subjects(["tests/canonical/property_differential.py"]) == job.SUBJECTS
+
+    def test_the_named_subjects_are_the_ones_a_run_holds(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        job = self._job()
+        slug = "canonical-tmle"
+        monkeypatch.setenv(job.SUBJECTS_ENV, slug)
+        assert {value.values[0] for value in self._perturbation_cases(job)} == {slug}
+        assert not job.part_of("weighted-tmle#0")
+        # A misspelled subject would otherwise check nothing and pass.
+        monkeypatch.setenv(job.SUBJECTS_ENV, "canonical-tmel")
+        with pytest.raises(ValueError, match="names no subject"):
+            job.selected()
+
     def test_the_ci_job_runs_the_differential(self) -> None:
         workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
         assert "property-differential:" in workflow
         assert "tests/canonical/property_differential.py" in workflow
-        job = workflow.split("\n  property-differential:", 1)[1].split("\n  # ", 1)[0]
+        job = workflow.split("\n  property-differential:", 1)[1].split("\n  # One check", 1)[0]
         scope = workflow.split("\n  scope:", 1)[1].split("\n  # ", 1)[0]
-        # M3: a change to the study code, the library's summary path or the dependencies runs
-        # it on a pull request, the full profile always runs it, a failed diff fails the scope
-        # rather than skip the job, and the job cannot hang.
-        assert "if: needs.scope.outputs.property == 'true'" in job
-        for path in (
-            "tests/(studies|canonical)/",
-            "src/cleverly/(validation|inference|utils)/",
-            "pyproject",
-            "uv",
-        ):
-            assert path in scope, path
+        # M3: the full profile always runs every subject, a pull request runs the subjects
+        # `property-scope` names, a failed diff or a failed selection fails the check rather
+        # than skip the job, and the job cannot hang.
+        select = workflow.split("\n  property-scope:", 1)[1].split("\n  property-differential:", 1)[
+            0
+        ]
+        verdict = workflow.split("\n  property-differential-verdict:", 1)[1].split("\n  # ", 1)[0]
+        assert "if: needs.property-scope.outputs.parts != '[]'" in job
+        assert "PROPERTY_DIFFERENTIAL_SUBJECTS: ${{ needs.property-scope.outputs.subjects }}" in job
+        assert "if: needs.scope.outputs.property == 'true'" in select
+        assert "property_differential --every" in select
+        assert "property_differential --scope" in select
+        assert 'test "$SCOPE_RESULT" = success' in verdict
         assert 'if [ "$full" = true ]; then\n            property=true' in scope
         assert "timeout-minutes:" in job
         assert '="$(git diff' in scope and "|| git diff" not in scope

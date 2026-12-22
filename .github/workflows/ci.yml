@@ -7,15 +7,16 @@ name: ci
 # policy:
 #
 # - `pr`, on a pull request: one interpreter for the `every` tier (3.11, the oldest supported),
-#   the `once` tier, and the property differential only when the change touches its summary path.
-#   About 440 runner-minutes, and about 400 more when the differential runs.
+#   the `once` tier, and the property differential of the studies the change edits.
+#   About 440 runner-minutes.
 # - `push`, on each push to `main`: the `pr` jobs again on the merged commit, without the
-#   differential. It catches two merges that each passed alone and break together.
-# - `full`, on a schedule, by hand, or on a pull request labelled `full-ci`: every interpreter,
-#   the newest releases, and the whole property differential. The schedule skips a commit that
-#   already had a full run, and a push starts one when `main` has had none for four hours, so
-#   the latest `main` commit gets one within about four hours of the last merge. A red `full` or `push` run on `main` opens an issue (`report-main` below), and a green
-#   one of the same profile closes it.
+#   differential. It catches two merges that each passed alone and break together. A push that
+#   starts a `full` run skips its own, which that run contains.
+# - `full`, daily, by hand, or on a pull request labelled `full-ci`: every interpreter, the
+#   newest releases, and the whole property differential. The schedule skips a commit that
+#   already had a full run, and a push starts one when `main` has had none for 26 hours. A red
+#   `full` or `push` run on `main` opens an issue (`report-main` below), and a green one of the
+#   same profile closes it.
 on:
   push:
     branches: ["main"]
@@ -23,7 +24,9 @@ on:
     # `ready_for_review`: a draft runs nothing, and marking it ready starts its run.
     types: [opened, synchronize, reopened, ready_for_review]
   schedule:
-    - cron: "23 */4 * * *"
+    # Daily: this is a library, not a service in production (Eric, 2026-12-22). About ten
+    # merges a day reach `main`, so a red run is traced through a day of them, not a week.
+    - cron: "23 9 * * *"
   workflow_dispatch:
     inputs:
       profile:
@@ -66,6 +69,7 @@ jobs:
       run: ${{ steps.decide.outputs.run }}
       full: ${{ steps.decide.outputs.full }}
       property: ${{ steps.decide.outputs.property }}
+      base: ${{ steps.decide.outputs.base }}
     steps:
       # The whole history, so the merge base exists, but no file contents: the study artifacts
       # make a full clone about 1.5 GiB.
@@ -74,13 +78,13 @@ jobs:
         with:
           fetch-depth: 0
           filter: blob:none
-      # The property differential's summaries read the study modules, the evidence code and the
-      # library's inference, validation and utility modules, so a pull request that touches one
-      # of those runs it. A change elsewhere in `src/cleverly` can still move a verdict through a
-      # study module's import; the `full` run checks every part, on the schedule and before a
-      # release. A failed `git diff`, such as on a shallow history, fails this step rather than
-      # skip the job.
-      - name: Decide the profile and whether the change can move a property verdict
+      # A pull request runs the property differential of the studies it changes (Eric,
+      # 2026-12-22), and `property-scope` below names them. This step only skips that job for a
+      # change with no test or study file. A change to code every study shares, such as
+      # `src/cleverly/inference` or `tests/studies/evidence`, meets the whole differential in the
+      # daily `full` run; label such a pull request `full-ci` to run it before the merge. A failed
+      # `git diff`, such as on a shallow history, fails this step rather than skip the job.
+      - name: Decide the profile and whether the change can edit a study
         id: decide
         env:
           EVENT: ${{ github.event_name }}
@@ -96,6 +100,7 @@ jobs:
           run=true
           full=false
           property=false
+          base=""
           case "$EVENT" in
             pull_request)
               [ "$DRAFT" = true ] && run=false
@@ -107,13 +112,14 @@ jobs:
           if [ "$full" = true ]; then
             property=true
           elif [ "$EVENT" = pull_request ]; then
-            changed="$(git diff --name-only "origin/$BASE_REF...HEAD")"
-            pattern='^(tests/(studies|canonical)/|src/cleverly/(validation|inference|utils)/|src/cleverly/_support(_rows)?\.py$|pyproject\.toml$|uv\.lock$|\.github/workflows/ci\.yml$|\.github/actions/)'
+            base="$(git merge-base "origin/$BASE_REF" HEAD)"
+            changed="$(git diff --name-only --no-renames "$base" HEAD)"
+            pattern='^tests/((studies|canonical)/|[^/]+\.py$)'
             if printf '%s\n' "$changed" | grep -qE "$pattern"; then
               property=true
             fi
           fi
-          # The schedule fires every four hours whether or not `main` moved. A commit that has
+          # The schedule fires daily whether or not `main` moved. A commit that has
           # a full run already, finished or still going, is not run again; a cancelled one is.
           if [ "$EVENT" = schedule ]; then
             others="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&per_page=100" \
@@ -127,17 +133,18 @@ jobs:
           fi
           # GitHub may delay or drop a scheduled run when its runners are busy, and on 2026-12-16
           # neither of the first two cron slots ran. So a push to `main` also starts a `full`
-          # run when none has started on `main` in the last four hours, cancelled ones aside.
-          # The push run keeps its own profile; the full run is a separate run named `ci full`.
+          # run when none has started on `main` in the last 26 hours, cancelled ones aside. The
+          # push run then stops here, since the `full` run holds every job it would run.
           if [ "$EVENT" = push ]; then
-            since="$(date -u -d '4 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+            since="$(date -u -d '26 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
             recent="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?branch=main&created=%3E%3D$since&per_page=100" \
               --jq '[.workflow_runs[] | select(.display_title | startswith("ci full"))
                 | select(.conclusion != "cancelled")] | length')"
             if [ "$recent" -eq 0 ]; then
-              echo "No full run on main in four hours: starting one."
+              echo "No full run on main in 26 hours: starting one in place of this push run."
               gh api -X POST "repos/$REPO/actions/workflows/ci.yml/dispatches" \
                 -f ref=main -f "inputs[profile]=full"
+              run=false
             fi
           fi
           echo "run=$run full=$full property=$property"
@@ -145,6 +152,7 @@ jobs:
             echo "run=$run"
             echo "full=$full"
             echo "property=$property"
+            echo "base=$base"
           } >> "$GITHUB_OUTPUT"
 
   lint:
@@ -444,31 +452,60 @@ jobs:
   # The all-study property differential and its clause binding (RM39b2 rev 3 section 8). Every
   # committed study's property rows are perturbed and summarized by the study's own code, and
   # the declared failure-accounting rules must give the same verdicts. It runs here (the R3-2
-  # fallback) and never as a sample. On one four-core runner it reached 2 hours 8 minutes
-  # (about 30,700 CPU-seconds, 9,858 cases, November 2026), so it is split into parts on
-  # separate runners. With four parts, each ran 54 to 69 minutes on main (2026-11-25), close to
-  # where the `tests` shards lost their runners. With six, the slowest part still ran 65 minutes
-  # (2026-12-01, about 70,300 CPU-seconds in all), and a run's wall time is its slowest part, so
-  # there are seven: about 40 minutes each once balanced. `PROPERTY_DIFFERENTIAL_PART`
-  # selects a part, and `property_differential.parts` assigns each worker group to exactly one
-  # part, balanced by the seconds each group took (`tests/ci-durations.json`, scaled estimated
-  # work for a group the table lacks), so the parts run every case between them. The part count
-  # is the matrix's `strategy.job-total`. Each part has 90 minutes. The fast tier checks that the
-  # parametrization lists every committed study. The `scope` job decides whether it runs: always
-  # in the `full` profile, on a pull request only when the change touches the differential's
-  # summary path (`scope` names it), and never on a `push` run. When it does not run, its parts
-  # take no runner, and `property-differential-verdict` still reports the check named
-  # `property-differential`.
-  property-differential:
-    name: property-differential (part ${{ matrix.part }} of 7)
+  # fallback) and never as a sample. It held about 81,000 CPU-seconds in December 2026, about
+  # 40% of a `full` run, so it is split into parts on separate runners, and a run's wall time is
+  # its slowest part. `property-scope` sets the subjects and the number of parts, about 40 minutes
+  # each (`property_differential.PART_SECONDS`): every subject in the `full` profile, and on a
+  # pull request the subjects of the studies it changes, often none or one part. With seven
+  # parts for every subject, the slowest took 75 to 81 minutes (2026-12-22).
+  # `PROPERTY_DIFFERENTIAL_PART` selects a part, and `property_differential.parts` assigns each
+  # worker group to exactly one part, balanced by the seconds each group took
+  # (`tests/ci-durations.json`, scaled estimated work for a group the table lacks), so the parts
+  # run every case between them. The part count is the matrix's `strategy.job-total`. Each part
+  # has 90 minutes. The fast tier checks that the parametrization lists every committed study.
+  # When the differential does not run, its parts take no runner, and
+  # `property-differential-verdict` still reports the check named `property-differential`.
+  property-scope:
     needs: scope
     if: needs.scope.outputs.property == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    outputs:
+      subjects: ${{ steps.select.outputs.subjects }}
+      parts: ${{ steps.select.outputs.parts }}
+    steps:
+      # The history, so that the merge base exists. The checkout itself needs the study rows,
+      # which size the parts.
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          filter: blob:none
+      - uses: ./.github/actions/setup-env
+        with:
+          python-version: "3.13"
+      - name: Name the subjects and size the parts
+        id: select
+        env:
+          FULL: ${{ needs.scope.outputs.full }}
+          BASE: ${{ needs.scope.outputs.base }}
+        run: |
+          if [ "$FULL" = true ]; then
+            scope="$(python -m tests.canonical.property_differential --every)"
+          else
+            scope="$(python -m tests.canonical.property_differential --scope "$BASE")"
+          fi
+          printf '%s\n' "$scope" | tee -a "$GITHUB_OUTPUT"
+
+  property-differential:
+    name: property-differential (part ${{ matrix.part }})
+    needs: [scope, property-scope]
+    if: needs.property-scope.outputs.parts != '[]'
     runs-on: ubuntu-latest
     timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3, 4, 5, 6, 7]
+        part: ${{ fromJSON(needs.property-scope.outputs.parts) }}
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/setup-env
@@ -483,6 +520,7 @@ jobs:
       # `--durations` names the slowest cases, so a part that grows shows where.
       - env:
           PROPERTY_DIFFERENTIAL_PART: ${{ matrix.part }}/${{ strategy.job-total }}
+          PROPERTY_DIFFERENTIAL_SUBJECTS: ${{ needs.property-scope.outputs.subjects }}
           CLEVERLY_TEST_TIMINGS: ${{ runner.temp }}/timings
         run: pytest -q -n auto --dist loadgroup --durations=20 tests/canonical/property_differential.py
       - name: Report the least headroom the runner had
@@ -503,7 +541,7 @@ jobs:
   property-differential-verdict:
     name: property-differential
     if: ${{ !cancelled() && needs.scope.outputs.run == 'true' }}
-    needs: [scope, property-differential]
+    needs: [scope, property-scope, property-differential]
     runs-on: ubuntu-latest
     # Ordered as in `tests-verdict`: the checks first, the parts' result last.
     steps:
@@ -514,27 +552,34 @@ jobs:
             tests/ci-budget.json
           sparse-checkout-cone-mode: false
       - uses: actions/download-artifact@v5
-        if: needs.scope.outputs.property == 'true'
+        if: needs.property-differential.result != 'skipped'
         with:
           pattern: timings-property-differential-*
           path: timings
       - name: Every group kept within the time budget
-        if: ${{ !cancelled() && needs.scope.outputs.property == 'true' }}
+        if: ${{ !cancelled() && needs.property-differential.result != 'skipped' }}
         run: python3 tests/ci_timings.py budget timings
       - name: Every part assigned the groups the same way
-        if: ${{ !cancelled() && needs.scope.outputs.property == 'true' }}
+        if: ${{ !cancelled() && needs.property-differential.result != 'skipped' }}
         run: python3 tests/ci_timings.py check timings --expect property-differential@3.13
-      # Skipped is a pass only when `scope` decided the change cannot move a property verdict.
+      # Skipped is a pass only when `scope` or `property-scope` decided that the change edits no
+      # study of the differential; a `property-scope` that failed names no parts.
       - name: Every part of the differential passed
         if: ${{ !cancelled() }}
         env:
-          RAN: ${{ needs.scope.outputs.property }}
+          SCOPED: ${{ needs.scope.outputs.property }}
+          SCOPE_RESULT: ${{ needs.property-scope.result }}
+          PARTS: ${{ needs.property-scope.outputs.parts }}
           RESULT: ${{ needs.property-differential.result }}
         run: |
-          if [ "$RAN" = true ]; then
+          if [ "$SCOPED" = true ]; then
+            test "$SCOPE_RESULT" = success
+            test -n "$PARTS"
+          fi
+          if [ "$SCOPED" = true ] && [ "$PARTS" != "[]" ]; then
             test "$RESULT" = success
           else
-            echo "The change cannot move a property verdict; the differential did not run."
+            echo "The change edits no study of the differential, so it did not run."
             test "$RESULT" = skipped
           fi
 
@@ -610,14 +655,32 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
+      actions: read
       issues: write
     steps:
+      # A scheduled run that never starts reports nothing, so each run on `main` checks that the
+      # weekly `verification` run is not overdue. That workflow's next green run closes the issue.
+      - name: Open an issue when the weekly verification run is overdue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          title="Red main: verification run"
+          since="$(date -u -d '8 days ago' +%Y-%m-%dT%H:%M:%SZ)"
+          recent="$(gh api "repos/$GH_REPO/actions/workflows/verification.yml/runs?branch=main&status=success&created=%3E%3D$since&per_page=1" \
+            --jq .total_count)"
+          number="$(gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" \
+            --jq ".[] | select(.pull_request == null and .title == \"$title\") | .number" | head -n 1)"
+          if [ "$recent" -eq 0 ] && [ -z "$number" ]; then
+            gh api "repos/$GH_REPO/issues" -f title="$title" -f body="No \`verification\` run of \`main\` has passed in 8 days, though it is due weekly. Start one with \`gh workflow run verification.yml --ref main\`, and find out why the schedule did not run or did not pass. The next green run closes this issue." > /dev/null
+          fi
       - name: Open, update or close the red-main issue of this profile
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           PROFILE: ${{ needs.scope.outputs.full == 'true' && 'full' || 'push' }}
-          FAILED: ${{ contains(needs.*.result, 'failure') }}
+          # A job that times out reads `cancelled` here, although the run was not cancelled.
+          FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
           NEEDS: ${{ toJSON(needs) }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           SHA: ${{ github.sha }}
@@ -626,7 +689,7 @@ jobs:
           number="$(gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" \
             --jq ".[] | select(.pull_request == null and .title == \"$title\") | .number" | head -n 1)"
           if [ "$FAILED" = true ]; then
-            jobs="$(printf '%s' "$NEEDS" | jq -r 'to_entries[] | select(.value.result == "failure") | "- `\(.key)`"')"
+            jobs="$(printf '%s' "$NEEDS" | jq -r 'to_entries[] | select(.value.result == "failure" or .value.result == "cancelled") | "- `\(.key)`"')"
             body="$(printf 'The `%s` run of `main` at %s failed: %s\n\nFailed jobs:\n%s\n\nThe next green `%s` run closes this issue.' \
               "$PROFILE" "$SHA" "$RUN_URL" "$jobs" "$PROFILE")"
             if [ -n "$number" ]; then
