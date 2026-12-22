@@ -52,6 +52,7 @@ from .data.known_mechanism import (
     estimates_declared_tilt,
     tilts_node_declarations,
 )
+from .utils.text import distinct_texts
 
 __all__ = [
     "ADAPTIVE_IN_SAMPLE_REASON",
@@ -1197,22 +1198,23 @@ def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
         and "tilt_ratio" in theirs
         and not option_covered("tilt_ratio", mine["tilt_ratio"], theirs["tilt_ratio"])
     ):
+        reached, measured = distinct_texts(mine["tilt_ratio"], theirs["tilt_ratio"], spec="g")
         sentences.append(
-            f"The fit's odds tilts reach a factor ratio of {float(mine['tilt_ratio']):g} "
+            f"The fit's odds tilts reach a factor ratio of {reached} "
             f"(largest level factor over smallest); the nearest row's study measured "
-            f"ratios up to {float(theirs['tilt_ratio']):g}."
+            f"ratios up to {measured}."
         )
     if (
         "rr_delta" in mine
         and "rr_delta" in theirs
         and not option_covered("rr_delta", mine["rr_delta"], theirs["rr_delta"])
     ):
-        low, high = mine["rr_delta"]
-        row_low, row_high = theirs["rr_delta"]
+        low, high, row_low, row_high = distinct_texts(
+            *mine["rr_delta"], *theirs["rr_delta"], spec="g"
+        )
         sentences.append(
-            f"The fit's RiskRatioTilt deltas run from {float(low):g} to {float(high):g}; "
-            f"the nearest row's study measured deltas from {float(row_low):g} to "
-            f"{float(row_high):g}."
+            f"The fit's RiskRatioTilt deltas run from {low} to {high}; "
+            f"the nearest row's study measured deltas from {row_low} to {row_high}."
         )
     if (
         CLUSTER_SIZE in mine
@@ -1221,11 +1223,13 @@ def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
     ):
         by_rows, by_weight = mine[CLUSTER_SIZE]
         row_rows, row_weight = theirs[CLUSTER_SIZE]
+        size, row_size = distinct_texts(by_rows, row_rows, spec=".2f")
+        mass, row_mass = distinct_texts(by_weight, row_weight, spec=".2f")
         sentences.append(
-            f"The fit's largest cluster is {float(by_rows):.2f} times the mean cluster size "
-            f"({float(by_weight):.2f} times the mean cluster weight); the nearest row's study "
-            f"measured clusters up to {float(row_rows):.2f} times the mean "
-            f"({float(row_weight):.2f} by weight)."
+            f"The fit's largest cluster is {size} times the mean cluster size "
+            f"({mass} times the mean cluster weight); the nearest row's study "
+            f"measured clusters up to {row_size} times the mean "
+            f"({row_mass} by weight)."
         )
     if (
         CLUSTER_COUNT in mine

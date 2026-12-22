@@ -82,6 +82,7 @@ from ..learners.super_learner import resolve_learner
 from ..provenance import fingerprint_array, record
 from ..utils.bounds import resolve_g_bounds
 from ..utils.frames import frame_from_dict
+from ..utils.text import distinct_texts
 from ._mediation_nuisance import (
     Learners,
     MediationNuisance,
@@ -286,10 +287,10 @@ def mediation_support(
         and tilt_ratio is not None
         and tilt_ratio > MEDIATION_MEASURED_TILT_RATIO * (1.0 + 1e-9)
     ):
+        reached, measured = distinct_texts(tilt_ratio, MEDIATION_MEASURED_TILT_RATIO, spec="g")
         reasons.append(
-            f"The fit's odds tilts reach a factor ratio of {tilt_ratio:g}; the registered "
-            "mediation-incremental study measured ratios up to "
-            f"{MEDIATION_MEASURED_TILT_RATIO:g}."
+            f"The fit's odds tilts reach a factor ratio of {reached}; the registered "
+            f"mediation-incremental study measured ratios up to {measured}."
         )
     # X5 supplies the missing studies; no study licenses a bound inside the propensity range.
     evidence = ("X5",) if reasons else ()
