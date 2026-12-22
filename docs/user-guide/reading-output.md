@@ -254,6 +254,17 @@ clusters), or a correction step that stopped before it solved its equation (`res
 fails). The label carries the reason. The quickstart's `ate` reads `experimental` because the score has
 [no declared bounds](inference.md#when-rare-outcomes-are-missing).
 
+Read a bootstrap interval's own label in `estimate.bootstrap.support.label`.
+For a [two-sided percentile interval](../technical-reference/inference.md#bootstrap), a covered fit
+also needs 95% confidence and 200 usable refits out of exactly 200 requested.
+Compare `bootstrap_n_usable` with `bootstrap_n_requested` in `result.to_frame()`.
+Even if `bootstrap_n_failed` is zero, a refit can lack a finite value for this estimate.
+Read `bootstrap_support_reason` for the explanation.
+
+An `experimental` bootstrap can still show an interval beside a `supported` usual interval.
+If the table says `percentile range (diagnostic)`, use the range to describe how much the
+refits vary. It gives no confidence limits for the effect.
+
 A `supported` label does not check your models for the outcome and the treatment. You choose them,
 and the interval assumes their predictions get close to the truth fast enough as the sample grows.
 The reason of a `supported` interval from most methods says so and points to `result.assess()`,

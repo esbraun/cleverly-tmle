@@ -3938,6 +3938,7 @@ SCALE: Final = "Scale"
 REFERENCE: Final = "Reference"
 RESAMPLING: Final = "Resampling"
 REPLICATES: Final = "Replicates asked for"
+USABLE_REPLICATES: Final = "Usable replicates"
 ESTIMANDS_COVERED: Final = "Estimands"
 FAILED: Final = "Failed"
 INTERVAL: Final = "Interval"
@@ -3981,6 +3982,7 @@ HEADER_LABELS = HEADER_LABELS | {
     REFERENCE,
     RESAMPLING,
     REPLICATES,
+    USABLE_REPLICATES,
     ESTIMANDS_COVERED,
     FAILED,
     INTERVAL,
