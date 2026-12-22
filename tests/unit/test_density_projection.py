@@ -15,7 +15,9 @@ a blocked Householder TSQR of a design built block by block. These tests hold it
 from __future__ import annotations
 
 import tracemalloc
+import weakref
 from fractions import Fraction
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -483,6 +485,90 @@ def test_a_user_basis_is_read_on_every_row() -> None:
     x = np.random.default_rng(0).normal(size=(800, 3))
     width, seconds, _ = ll._basis_width(x, [False] * 3, fitted)
     assert width == 5 and widths == [800] and seconds is not None and seconds >= 0
+
+
+@pytest.mark.parametrize(
+    ("draw_ticks", "project_ticks", "sequence"),
+    [
+        (1, 1, "dp" * 8),
+        (2, 2, "dp" * 5),  # four reach the window, five meet the minimum
+        (1, 4, "dp" * 2 + "d" * 6 + "p" * 2),
+        (17, 1, "dp" + "p" * 7),
+        (1, 19, "dp" + "d" * 7),
+    ],
+)
+def test_history_rates(
+    monkeypatch: pytest.MonkeyPatch, draw_ticks: int, project_ticks: int, sequence: str
+) -> None:
+    """One tick is 1/32 second. A slow block counts in full even past the ceiling."""
+    b, m, c = dc.BLOCK_ROWS, dc.HISTORY_CHUNK, 33
+    ticks = 0
+    events = []
+    samples: list[weakref.ReferenceType[np.ndarray]] = []
+    residuals: list[weakref.ReferenceType[np.ndarray]] = []
+    standalone: list[np.ndarray] = []
+
+    def draw(
+        cumulative: np.ndarray, rng: np.random.Generator, count: int, start: int, stop: int
+    ) -> np.ndarray:
+        nonlocal ticks
+        assert cumulative.shape == (2 * b, 2) and count == m
+        block = start // b
+        assert (start, stop) == (block * b, (block + 1) * b)
+        assert block == len(samples) % 2
+        if samples:
+            assert (samples[-1]() is not None) == bool(block)
+        if residuals:
+            assert (residuals[-1]() is not None) == bool(block and len(samples) == len(residuals))
+        sample = np.full((b, m), block, dtype=np.int64)
+        samples.append(weakref.ref(sample))
+        events.append("d")
+        ticks += draw_ticks
+        return sample
+
+    def project(self: dc.Projection, block: int, values: np.ndarray) -> np.ndarray:
+        nonlocal ticks
+        assert self.q.shape == (2 * b, c) and self.q.flags.c_contiguous
+        assert self.weights[block].shape == (c, c) and np.all(self.weights[block])
+        assert values.shape == (b, m)
+        if events[-1] == "d" and len(samples) == len(residuals) + 1:
+            assert block == len(residuals) % 2
+            assert np.all(values == block - 0.5)
+            residuals.append(weakref.ref(values))
+        else:
+            assert block == len(standalone) % 2
+            if len(standalone) >= 2:
+                assert values is standalone[-2]
+            elif standalone:
+                assert not np.shares_memory(values, standalone[0])
+            standalone.append(values)
+        events.append("p")
+        ticks += project_ticks
+        return np.ones((c, m))
+
+    monkeypatch.setattr(ll, "_RATE", {})
+    monkeypatch.setattr(ll, "_time", SimpleNamespace(perf_counter=lambda: ticks / 32))
+    monkeypatch.setattr(ll, "_sustained", lambda *args: pytest.fail("isolated probe"))
+    monkeypatch.setattr(dc, "_redraw_rows", draw)
+    monkeypatch.setattr(dc.Projection, "block_coefficients", project)
+    assert ll.redraw_rate() == pytest.approx((b * c + c**2) * m * 32 / project_ticks)
+    assert ll.draw_rate() == pytest.approx(b * m * 32 / draw_ticks)
+    assert "".join(events) == sequence
+    assert all(ref() is None for ref in samples + residuals)
+    assert all(isinstance(value, float) for value in ll._RATE.values())
+
+
+def test_history_cost_scales_with_node_and_redraw_dimensions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ll, "qr_rate", lambda: 1e9)
+    monkeypatch.setattr(ll, "draw_rate", lambda: 1e6)
+    monkeypatch.setattr(ll, "redraw_rate", lambda: 1e8)
+    n, c, m, k = dc.BLOCK_ROWS + 100, 11, dc.HISTORY_CHUNK + 1, 3
+    factor = (2 * n * c**2 + 14 * c**3) / 1e9
+    redraw = k * m * (n / 1e6 + (n * c + 2 * c**2) / 1e8)
+    expected = 1.25 * (0.1 + factor + redraw + 2 * 3 * k * 0.001)
+    assert ll.history_seconds(n, c, m, k, basis_seconds=0.1) == pytest.approx(expected)
 
 
 @pytest.mark.parametrize(("n", "p", "form"), [(40_000, 10, "spline"), (4000, 1500, "pc")])
