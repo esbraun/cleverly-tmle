@@ -784,7 +784,7 @@ def _sparse_support(
     status: str,
     classification: Classification | None,
     note: str | None,
-    counted: bool,
+    counted: bool = True,
 ) -> Support:
     """The support of an estimate under the sparse-arm label, with ``note`` appended.
 
