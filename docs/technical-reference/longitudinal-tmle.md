@@ -2331,13 +2331,13 @@ node.
 | some levels and some differences | `G08.cross_fitted`, `G28`, `G29.g1`, `G29.g2_g5`, `G29.g4`, `G33.cross_fitted`, `RZ04`, `RZ05` |
 | one difference only | `G14.end_of_study`, `G24.mtp.cross_fitted`, `G24.policy.cross_fitted`, `G25`, `G26`, `G33.in_sample`, `G33.two_nodes`, `G34.weighted`, `G35.classifier`, `G36.density`, `G55.scaled_var.end_of_study`, `G55.sample_size.end_of_study`, `G64`, `G67.linearized_in_sample_jkn`, `G67.refit_in_sample_brr`, `G67.refit_in_sample_jkn` |
 | levels only, of the tilt, the policy, the tuned policy or the learned rule | `G33.known`, `G34.clustered`, `G39.ltmle.tau3_cross_fitted`, `G39.sdr.tau3_cross_fitted`, `G39.ltmle.tau3_cross_fitted_censored`, `G39.sdr.tau3_cross_fitted_censored`, `G39.ltmle.tau3_revenue`, `G40`, `G41`, `G47`, `G47.three_node` |
-| the level of always, with a percentile interval only | `G05.in_sample` |
-| the level of always, as a point only | `G56` |
+| the level of always, as a point only | `G05.in_sample`, `G56` |
 | levels and differences, each with a Wald interval, a BCa interval or both | `G46.tmle.binary_k3`, `G46.tmle.binary_k4`, `G46.tmle.binary_k5`, `G46.tmle.categorical_k3`, `G46.tmle.categorical_k4`, `G46.tmle.categorical_k5`, `G46.tmle.categorical_k5_crossfit`, `G46.sdr.sdr_binary_k3`, `G46.sdr.sdr_binary_k4`, `G46.sdr.sdr_binary_k5`, `G46.sdr.sdr_categorical_k3`, `G46.sdr.sdr_categorical_k4`, `G46.sdr.sdr_categorical_k5`, `G46.sdr.sdr_categorical_k5_crossfit` |
 | none | `G46.tmle.categorical_k5_learned`, `G46.sdr.sdr_categorical_k5_learned` |
 
 The two rows with none cite a control cell whose bias is the point of the check, so no estimate on
-them reads `supported`. `RZ05` scored the level of never as a point. `ratio()` is `supported` only on
+them reads `supported`. `G05.in_sample` lists the point kind alone, because its other
+[percentile cell](inference.md#bootstrap) failed. `RZ05` scored the level of never as a point. `ratio()` is `supported` only on
 `G01`, `G44.law_d` and `G11.nodes4`, where a cell scored it. `G02`, `G55`, `RZ04` and `RZ05` list the
 `derived` kind, but no study scored a ratio on them.
 

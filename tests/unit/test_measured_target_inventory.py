@@ -895,6 +895,44 @@ def test_the_inventory_fails_on_a_declaration_no_check_scored() -> None:
     assert _unscored(replace(DECLARED["G31.competing"], targets=(first_cause,))) == [first_cause]
 
 
+@pytest.mark.parametrize(
+    ("row", "wrong"),
+    [
+        # One difference was scored, and neither level.
+        ("G25", MeasuredTarget("level", ("1",), (2, 2))),
+        # The policy-weighted cells scored a policy at both nodes, and never a Wald twin of it.
+        ("G10.continuous", MeasuredTarget("level", (("natural", "mtp"),), (2, 2), (0,), "policy")),
+        # A BCa row and no Wald row gates the level of the top arm.
+        ("G46.tmle.categorical_k5", MeasuredTarget("level", ("2",), (5, 5))),
+        (
+            "G41.ltmle_cross_fitted_classifier",
+            MeasuredTarget("level", ("tuned_fold_average",), (2, 2)),
+        ),
+        ("G10.rr_tilt", MeasuredTarget("level", ("rr0.5",), (2, 2))),
+        ("G47", MeasuredTarget("level", ("rule",), (2, 2))),
+    ],
+)
+def test_a_wrong_end_of_study_declaration_is_unscored(row: str, wrong: MeasuredTarget) -> None:
+    declared = DECLARED[row]
+    assert declared.targets is not None
+    assert _unscored(replace(declared, targets=(*declared.targets, wrong))) == [wrong]
+
+
+def test_a_reporting_row_of_a_long_horizon_study_scores_no_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Read as gated, a row that only reports would ask for a target the row does not declare."""
+    row = "G46.tmle.categorical_k5"
+    declared = DECLARED[row].targets
+    assert declared is not None
+    monkeypatch.setattr(end, "LONG_HORIZON_GATES", {})
+    assert [
+        name
+        for target, interval, name, _ in _scored.__wrapped__(row)
+        if not any(item.covers(target, interval) for item in declared)
+    ]
+
+
 def test_the_reference_table_places_every_declaring_row_once() -> None:
     """``longitudinal-tmle.md`` groups the declaring rows; a bare id stands for its variants."""
     page = (ROOT / "docs/technical-reference/longitudinal-tmle.md").read_text(encoding="utf-8")
