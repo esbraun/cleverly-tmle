@@ -384,6 +384,12 @@ def _flip(column: str):
     return change
 
 
+def _shift_replicates(frame: pd.DataFrame) -> pd.DataFrame:
+    """Audit rows of one cell past the audit block."""
+    mine = (frame["estimate_cell"] == frame["estimate_cell"][0]) & (frame["replicate"] > 5)
+    return frame.assign(replicate=frame["replicate"] + 1_000 * mine)
+
+
 @pytest.mark.parametrize(
     ("damage", "names"),
     [
@@ -404,7 +410,9 @@ def _flip(column: str):
         (_damage(record.TIMING, _nudge("replicates", 60)), "ran"),
         (_damage(record.RUN, lambda s: s | {"stream": "pilot"}), "stream"),
         (_damage(record.RUN, lambda s: s | {"commit": "a+changes"}), "clean commit"),
+        (_damage(record.RUN, lambda s: s | {"versions": {}}), "no versions"),
         (_damage(record.RUN, lambda s: s | {"g_bounds": {}}), "g_bounds"),
+        (_damage(record.AUDIT, _shift_replicates), "other draws"),
         (lambda here: (here / record.LOOKS).unlink(), "missing"),
     ],
 )  # fmt: skip
@@ -673,7 +681,6 @@ def test_the_imputed_bounds_are_the_worst_candidates(lost: int) -> None:
                 ends[name].append(seq.ratio_bound(full, 2.0, paired=name == "C1").toward_pass)
     assert bounds["C1"] == pytest.approx(max(ends["C1"]))
     assert bounds["C2"] == pytest.approx(max(ends["C2"]))
-    assert max(ends["C2"][:4]) != pytest.approx(max(ends["C2"][4:]))  # the extremes decide
 
 
 # ------------------------------------------------------------------------- figures and refusals
@@ -875,7 +882,7 @@ def test_no_floor_falls_below_the_families_contrast_floor(run) -> None:
     for (family, design, kind), route in record.routes(green, spec, table).items():
         base = record.CONTRAST_FLOORS_BEFORE[family]
         assert route.floor == record.SHIPPED_BEFORE.get((family, design, kind), base)
-        assert not route.owners
+        assert route.route == "kept" and not route.owners
     mixed = table.copy()
     mixed.loc[mixed.index[mixed["gated"]][0], "licensed"] = False
     with pytest.raises(ValueError, match="licensed in part"):
@@ -892,3 +899,48 @@ def test_undecided_rows_are_counted_apart(run) -> None:
     routes = record.routes(summary, run.settings["spec"], run.settings["table"])
     again = record.floor_table(routes, summary)
     assert again["undecided"].sum() == 1 and (again["reds"] == table["reds"]).all()
+
+
+def test_an_error_extreme_can_decide_the_imputed_se_ratio() -> None:
+    """On heavy-tailed errors a lost draw at an extreme gives a higher bound than one at the
+    mean, which otherwise decides because it narrows the spread."""
+    n = 3_000
+    rng = np.random.default_rng(1)
+    e = rng.standard_t(4, size=n)
+    sc = rng.uniform(0.8, 1.2, n) + 0.5 * np.minimum(np.abs(e), 5.0)
+    frame = pd.DataFrame({"cell": "c", "replicate": range(n), "truth": 0.0, "estimate": e})
+    for arm in (fm.POSITIVE_ARM, fm.CONTROL_ARM):
+        frame[f"std_error__{arm}"] = sc
+        frame[f"withheld__{arm}"] = 0
+        frame[f"covered__{arm}"] = 1.0
+        frame[f"rejected__{arm}"] = 0.0
+        frame[f"half_width__{arm}"] = 1.0
+    moments = fm.moments(frame, arms=(fm.POSITIVE_ARM, fm.CONTROL_ARM), audit=0)
+    row = fm.combine([moments], blocks=False).iloc[0].to_dict()
+
+    def bound(error: float) -> float:
+        return max(
+            seq.ratio_bound(
+                seq._with_points(row, 1, error, cluster, sc.max()), 3.89, paired=False
+            ).toward_pass
+            for cluster in (sc.min(), sc.max())
+        )
+
+    extreme = max(bound(e.min()), bound(e.max()))
+    assert extreme > 1.001 * bound(e.mean())
+    assert seq.imputed_bounds(row, n + 1, 1, 3.89, ("C2",))["C2"] == pytest.approx(extreme)
+
+
+@pytest.mark.parametrize("run", ["s-l2"], indirect=True)
+def test_a_run_that_kept_no_draw_is_refused(few, monkeypatch) -> None:
+    real = looks.key_files
+    monkeypatch.setattr(looks, "replay_differences", lambda *_, **__: [])
+    monkeypatch.setattr(
+        looks,
+        "key_files",
+        lambda path: dataclasses.replace(real(path), moments=pd.DataFrame({"block": []})),
+    )
+    summary = pd.DataFrame({"property": ["p"], "cell": ["c"]})
+    monkeypatch.setattr(record, "key_summary", lambda *_, **__: summary)
+    with pytest.raises(ValueError, match="kept no draw"):
+        record.combine(few.root, **few.settings)
