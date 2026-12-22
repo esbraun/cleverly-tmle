@@ -199,13 +199,65 @@ $\bar w_i = w_i / E_n[w]$. A known weight enters each mean and each regression. 
 $i$ carries the factor $\bar w_i$. The feature term is $\bar w_i(\phi_{t,i} - \bar\phi_t(a))$. With
 clusters, the variance sums the curve within a cluster, and the cluster is the unit.
 
-The variance is $\mathrm{Var}_n(\mathrm{IC}) / n$. For $\psi$ this is the sandwich
-$G^{-1} \hat\Sigma G^{-\top} / n$ with $\hat\Sigma = E_n[S S^\top]$. The sample variance divides by
-$n - 1$. This differs from the $1/n$ of EconML by the factor $n / (n - 1)$.
+These are the first-order curves. The reported variance, intervals, bands and `covariance()` read
+the same curves with $\mathrm{IC}_{\psi,i}$ replaced by the leverage-corrected
+$\mathrm{IC}^*_{\psi,i}$ of [the leverage correction](#the-leverage-correction). The variance is the
+sample variance of the reported curve over $n$. With the first-order curve of $\psi$ that would be
+the sandwich $G^{-1} \hat\Sigma G^{-\top} / n$ with $\hat\Sigma = E_n[S S^\top]$, times
+$n / (n - 1)$. `result.psi_curve`, `result.repeats[r].psi_curve` and
+`result.repeats[r].pure_curves` keep the first-order curves.
 
 Two terms vanish at special laws. The feature term is zero when $\phi_t$ is constant. The term in
 $E_n[Z_t]$ is zero when $E_n[Z_t] = \bar\phi_t(a) \otimes c(a_t)$. The validation table lists the
 laws and the mutation controls that keep a nonzero witness for each.
+
+### The leverage correction
+
+The equations are linear in $\psi$, so each unit pulls the fit toward itself and its fitted
+residual is too small by its own leverage. Where a coefficient rests on $K$ exchangeable rows, the
+sandwich is low by the factor $(K - 1)/K$, whatever $n$ is. Let $A_i$ stack $\bar w_i \tilde Z_{t,t}$ in
+row $t$, and let row $t$ of $D_i$ hold $\tilde Z_{j,t}$ in each block $j \ge t$, so that
+$G = E_n[A_i^\top D_i]$. The share of unit $i$ in the Jacobian, and the corrected curve, are
+
+$$
+M_i = \tfrac1n G^{-1} A_i^\top D_i, \qquad \sum_i M_i = I, \qquad
+\mathrm{IC}^*_{\psi,i} = (I - M_i)^{-1/2}\, \mathrm{IC}_{\psi,i} .
+$$
+
+**Derivation.** With the nuisances held fixed, $\hat\psi - \psi = n^{-1}\sum_k \mathrm{IC}_k$ holds
+exactly for the curves $\mathrm{IC}_k$ at the true residuals, and the fitted curve is
+$\widehat{\mathrm{IC}}_i = \mathrm{IC}_i - M_i \sum_k \mathrm{IC}_k$. If the units are independent with
+$\mathrm{Var}(\mathrm{IC}_i) = V_i$ and $V = \sum_i V_i$, then
+
+$$
+E[\widehat{\mathrm{IC}}_i \widehat{\mathrm{IC}}_i^\top] = V_i - V_i M_i^\top - M_i V_i + M_i V M_i^\top .
+$$
+
+When $V_i = M_i V$ the right side is $(I - M_i)V_i$ with $M_i V = V M_i^\top$, and the correction makes the sum of
+squares exactly unbiased. That holds for one node with equal weights and homoskedastic residuals.
+With one binary treatment it is the HC2 variance of the slope. Every $M_i$ is $O(1/n)$ under average
+positivity, so the first-order limit theory is unchanged.
+
+| case | what the correction does |
+| --- | --- |
+| several nodes | approximate. On the two-node designs with a thin later cell of the tests, the expected variance over the truth is within 0.01 of 1, against 0.90 or less without it |
+| unequal weights | partial. A row's variance grows as the square of its weight and its information as the weight. On a thin cell of six rows with weights from 0.5 to 2, the ratio rises from 0.72 to 0.95, and the interval stays short |
+| levels and `ey_reference` | approximate. Their own terms, beside the curve of $\psi$, also read the fitted blips and are not corrected |
+| a data-adaptive learner | none for the learner's own error, which can lower coverage further on a thin cell |
+| repeated splits | each split's curve is corrected before the median rule |
+
+**Clusters.** The unit is the cluster: $M_g = \sum_{i \in g} M_i$, and every row of the cluster takes
+its matrix. The [clustered variance](inference.md#few-clusters) already divides the total of
+cluster $g$ by one minus its share $s_g$ of the centring mass, so the corrected curve also takes the
+factor $(1 - s_g)\sqrt{J/(J-1)}$, which cancels that divisor. The mass is the weights on a weighted
+fit and the rows otherwise. The re-centring of the clustered variance stays, and on unequal
+clusters it leaves a small upward term.
+
+**One unit alone.** At an eigenvalue of 1 a single row or cluster identifies a direction of a blip,
+its residual there is 0 whatever the outcome, and the correction does not exist. The fit
+[refuses](#refusals) it. `result.structural_diagnostics.largest_share` reports the largest
+eigenvalue at each node. A status that withholds the interval keeps the first-order curve as its
+diagnostic, and the refusal does not apply to it.
 
 ## Status
 
@@ -500,6 +552,7 @@ that returns a misleading number. The last column classifies each refusal of thi
 | treatment contrasts within cells fail to span the discrete blip design | `invalid_declaration` | drop the feature, merge levels, or check positivity | invalid design. Different coefficients can give the same contrasts at every observed pair of levels in each cell |
 | a discrete node with fewer than `CELL_INFORMATION_FLOOR` effective rows for a cell contrast in the full sample | `invalid_declaration` | drop the feature, merge levels, or collect more data | misleading. A contrast based on very few rows risks separation in training and unstable intervals |
 | training rows outside any held-out fold fail the per-feature count, lose a direction of the full design or fail the cell rank check | `invalid_declaration` | drop the feature, merge levels, or collect more data | invalid design. The training data lack a required contrast. The refusal names the fold on drawn and frozen splits alike |
+| one row, or one cluster, that alone identifies a direction of a node's blip on a fit whose status reports an interval | `invalid_declaration` | drop the feature, merge levels, or check positivity | misleading. The fit passes through that unit, so its residual there is 0 and the interval would omit its variance. A fit whose status withholds the interval keeps its point estimate |
 | a feature that reads a later covariate, a later treatment, or an unknown column | `invalid_declaration` | a feature of the history through node $t$ | invalid declaration |
 | a feature on a column the covariate screen dropped (constant, or a duplicate of another column), or on a categorical column any of whose indicators it dropped | `invalid_declaration` | drop the feature, or name the column it duplicates | misleading. A dropped column has no coefficient, and fitting a categorical's remaining indicators folds the dropped levels into the intercept, a different feature from the one declared |
 | a binomial or multinomial `GLM` regressing a target outside $[0, 1]$ (a non-binary outcome, a dose, or a product with a dose or a continuous feature) | `invalid_declaration` | a regressor as `regression_learner=` | invalid declaration. The family fits a mean on $[0, 1]$ only |
@@ -562,6 +615,10 @@ on 3,000 confirmation fits, below nominal at the Bonferroni level. Single two-fo
 did not set the floor. In the extended cell-floor pilot (`pilot/cells_extended.csv`), a single
 two-fold split with a GLM at $n=500$ gave coverage of 0.91 in the $[6,12)$ band.
 
+The study ran before the [leverage correction](#the-leverage-correction). Its rule tolerated
+coverage from 0.92 to 0.98, so a pass is not evidence of coverage at 0.95. An audit then measured
+0.93 on two laws near the floor, and the correction followed.
+
 **After fitting.** For each coefficient, `result.structural_diagnostics.identification_ratio`
 divides the weighted mean square of its treatment residual by the feature's second moment
 times the marginal variance of the treatment coding. A finite ratio below `positivity_margin`
@@ -570,6 +627,15 @@ Shrinkage by the treatment learner affects this ratio. Each column can have a la
 even when a combination of columns has little variation. A continuous history variable can
 also determine treatment within a cell. Neither passing the checks nor seeing no warning
 establishes conditional positivity.
+
+`result.structural_diagnostics.limiting_cell` holds, for each discrete node, the cell with the
+least $k_{\mathrm{eff}}$: its feature values, the contrast, the number of rows at the level that
+fewer of them take, and the share of each estimate's variance that those rows hold. When
+$k_{\mathrm{eff}}$ is below 10 (`THIN_CELL_INFORMATION`, twice the floor) the fit raises a
+`PositivityWarning` that names the cell and the estimates that take more than half of their
+variance from it. An earlier blip can rest on a later cell: with $A_2 = 0$ rare at $A_1 = 1$ the blip
+of $A_1$ does and the contrast of always against never does not, and with $A_2 = 1$ rare it is the
+reverse. The threshold changes no number.
 
 No refusal of this estimator is a composition that the code computes and no study covers, so the
 classification of a fit collects no condition. The `Preflight` of the other estimators has no
@@ -623,7 +689,7 @@ The result declares the `structural` assessment family. `result.diagnostics` ret
 diagnostic operation, and `result.sensitivity` one row per sensitivity operation. Each row runs,
 or refuses with its reason code. Each `implementation_gap` refusal names its roadmap item. The
 fit's own positivity and learner record is `result.structural_diagnostics`, so the support and
-nuisance rows redirect there, to its `smallest_eigenvalue`, `extreme_share`,
+nuisance rows redirect there, to its `smallest_eigenvalue`, `extreme_share`, `limiting_cell`,
 `learner_diagnostics` and `n_constant_fits`. `learner_diagnostics` holds the inner cross-validated
 risks of a Super Learner, of the first split only when the fit repeats, and is empty for a plain
 learner. `n_constant_fits` counts the classification regressions with a fold of one class, and
@@ -674,10 +740,14 @@ two hosts gave fixtures that agree within 8.9e-16. `tests/unit/test_structural_e
 | quantity | result |
 | --- | --- |
 | coefficients, binary, categorical and dose nodes, with and without features | equal to $10^{-8}$. The largest gap in the fixture is $10^{-14}$ |
-| coefficient covariance, scalar nodes | equal to $10^{-10}$ after the factor $n/(n-1)$ |
-| contrast error, scalar nodes, no features | equal to $10^{-9}$ after the same factor |
+| first-order coefficient covariance, scalar nodes | equal to $10^{-10}$ |
+| first-order contrast error, scalar nodes, no features | equal to $10^{-9}$ |
 | coefficient covariance, categorical nodes | differs. EconML fills the off-diagonal Jacobian blocks of a vector coding in the transposed order |
 | contrast error, categorical case | `cleverly` 0.1967 (on the EconML scale), EconML 0.1769, and a fixed-residual bootstrap 0.1956 |
+
+EconML ships the uncorrected sandwich, so the variance rows compare the first-order curves. The
+reported standard errors also carry the [leverage correction](#the-leverage-correction), which
+EconML does not have.
 
 The generator recomputes both sandwiches from EconML's own residuals. The corrected block is
 $E[\tilde Z_{t,t} \tilde Z_{j,t}^\top]$, the derivative of equation $t$ in $\psi_j$. The two
@@ -708,6 +778,7 @@ the tests below give the exact-law evidence.
 | W5 | on law M the second treatment reads a covariate the period state omits, and the full history recovers the truth | `test_w5_the_full_history_removes_the_markov_restriction` |
 | W6 | the structural label survives `save()` and `load()` | `test_w6_the_structural_label_survives_save_and_load` |
 | W7 | each refusal carries its reason code, including the redirected designs, the dose and reference refusals, and the refusals of `check_model` | the `test_w7_*` tests |
+| W13 | the leverage correction equals its definition with an independent matrix root. Over exact expectations, the corrected sum of squares is unbiased on a thin cell, by row and by cluster, and equals HC2 for one binary node. A weighted, unequally clustered fit equals a closed form that reads the weight shares. The controls drop the later node's leverage, transpose the share, use the row's share for the cluster's, keep the centring divisor, or read row shares on the weighted fit, and each fails | `tests/unit/test_structural_leverage.py` |
 | W8 | each standard error and the simultaneous bands sum the curve within a cluster. The data share a cluster effect, so a variance that ignores the clusters differs from the hand calculation | `test_w8_the_variance_sums_the_curve_within_a_cluster`, `test_w8_the_bands_and_the_joint_covariance_read_the_clusters`. A control that drops `cluster=` fails both: `test_w8_dropping_the_cluster_from_the_variance_fails_the_witness` |
 | W9 | `check_model` reports the closed-form gap between the structural and the nonparametric contrasts on law L, and its covariance, degrees of freedom and p-value follow from the curves, at the cluster level | `test_check_model_statistic_on_exact_law_l`, `test_check_model_covariance_degrees_of_freedom_and_clusters` |
 | W10 | the share of rows with an extreme class probability equals the mass of the extreme cell | `test_the_extreme_share_is_the_mass_of_the_cells_near_zero_or_one` |

@@ -38,6 +38,7 @@ from .._summary._render import decimals_for
 from ..estimators._point_summary import _bands, _decimals_of, _warning_notes
 from ..inference.cluster import clusters_text
 from ..inference.multiplier import band_member, constant_arm_members, out_of_range
+from ._record_summary import _rows_text
 from ._summary import _covariates, _time_points, estimates_repr, population_facts
 from .structural import band_family
 
@@ -266,6 +267,18 @@ def _settings(result: StructuralNestedMeanResult) -> SummarySection:
         lines.append(
             vocabulary.STRUCTURAL_EXTREME.format(
                 margin=f"{config.positivity_margin:g}", share=f"{max(shares):.1%}"
+            )
+        )
+    cells = [cell for cell in diagnostics.limiting_cell if cell is not None]
+    if cells:
+        thin = min(cells, key=lambda cell: cell.information)
+        lines.append(
+            vocabulary.STRUCTURAL_THIN_CELL.format(
+                time=thin.node,
+                rows=f"{thin.rows:,}",
+                where=vocabulary.DIAGNOSTICS_CELL_WHERE.format(cell=thin.cell) if thin.cell else "",
+                level=thin.thin_level,
+                information=_rows_text(thin.information),
             )
         )
     estimates = result.estimates

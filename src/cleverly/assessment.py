@@ -683,17 +683,23 @@ ASSESSMENT_CAPABILITIES: tuple[AssessmentCapability, ...] = (
     _capability(
         "support",
         "structural",
-        artifacts=("standardized Jacobian eigenvalues", "extreme class-probability shares"),
+        artifacts=(
+            "standardized Jacobian eigenvalues",
+            "extreme class-probability shares",
+            "the least-informed cell of each node",
+        ),
         available=False,
         status=AssessmentStatus.UNAVAILABLE,
         refusal=Refusal(
             RefusalReason.API_REDIRECTION,
             "a structural fit records its positivity in its own diagnostics: the smallest "
             "standardized eigenvalue of each diagonal Jacobian block, below which the fit "
-            "refuses, and the share of extreme class probabilities at each node.",
+            "refuses, the share of extreme class probabilities at each node, and the cell of "
+            "each node with the least information on its blip.",
             alternative=(
-                "Read result.structural_diagnostics.smallest_eigenvalue and "
-                "result.structural_diagnostics.extreme_share."
+                "Read result.structural_diagnostics.smallest_eigenvalue, "
+                "result.structural_diagnostics.extreme_share and "
+                "result.structural_diagnostics.limiting_cell."
             ),
         ),
         interpretation="whether each node's treatment varies given the history",
