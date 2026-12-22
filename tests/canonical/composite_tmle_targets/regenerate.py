@@ -35,7 +35,7 @@ Red-cell reading (declared before any run).
 * No replicate count, law, learner, margin or seed moves after a verdict is seen.  No rerun buys
   a pass.
 
-Budget.  About 4.5 CPU-hours of fits: 0.85 CPU-seconds a guarded fit, 1.55 with a wrong nuisance,
+Budget.  About 6.5 CPU-hours of fits: 0.85 CPU-seconds a guarded fit, 1.55 with a wrong nuisance,
 and 0.03 to 0.09 a sample elsewhere.
 """
 
