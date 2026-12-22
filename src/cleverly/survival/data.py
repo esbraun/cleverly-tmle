@@ -198,12 +198,13 @@ def _untyped_numbers(column: nw.Series[Any]) -> FloatArray | None:
     if native.dtype.kind != "O":
         return None
     values = np.array(native, dtype=object)
-    values[column.is_null().to_numpy().astype(bool)] = np.nan
-    if not all(isinstance(value, Real | Decimal | np.bool_) for value in values):
-        return None
     try:
+        values[column.is_null().to_numpy().astype(bool)] = np.nan
+        if not all(isinstance(value, Real | Decimal | np.bool_) for value in values):
+            return None
         return values.astype(float)
-    except (OverflowError, ValueError):  # an integer past the float range, a signalling NaN
+    # An integer past the float range, or a signalling NaN.
+    except (ArithmeticError, ValueError):
         return None
 
 

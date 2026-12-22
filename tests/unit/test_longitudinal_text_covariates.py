@@ -336,7 +336,7 @@ def _survival_routes(frame: Any, baseline: list[str]) -> dict[str, Any]:
 
 @pytest.mark.parametrize("route", ["fit", "plan", "study"])
 @pytest.mark.parametrize(
-    "kind", ["text", "numeric-text", "category", "polars-text", "date", "complex", "huge"]
+    "kind", ["text", "numeric-text", "category", "polars-text", "date", "complex", "huge", "signal"]
 )
 def test_every_continuous_time_route_names_a_text_baseline(route: str, kind: str) -> None:
     frame = _survival_frame()
@@ -346,6 +346,7 @@ def test_every_continuous_time_route_names_a_text_baseline(route: str, kind: str
         "numeric-text": np.where(high, "2", "1").astype(object),
         "category": pd.Categorical(np.where(high, 2, 1)),
         "polars-text": np.where(high, "hi", "lo").astype(object),
+        "signal": np.array([Decimal("sNaN")] * 200, dtype=object),
         "huge": np.array([10**400] * 200, dtype=object),
         "complex": np.array([complex(i, 1) for i in range(200)], dtype=object),
         "date": pd.Timestamp("2020-01-01") + pd.to_timedelta(np.arange(200), unit="D"),
