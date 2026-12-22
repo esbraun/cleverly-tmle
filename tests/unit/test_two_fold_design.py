@@ -625,6 +625,8 @@ def test_an_unexpected_error_is_kept_and_never_read(
     with pytest.raises(SystemExit, match=r"no sample explains: .'TypeError: a bug'"):
         run._load([tmp_path])
 
+    with pytest.raises(SystemExit, match="no row holds"):
+        run._load([tmp_path], ["TypeError: a bug", "stale"])
     rows, _ = run._load([tmp_path], ["TypeError: a bug"])
     assert run._failures(rows) == {"k2 TypeError: a bug": 1}
 
@@ -807,6 +809,7 @@ def test_a_whole_reading_from_files(tmp_path: Any, monkeypatch: pytest.MonkeyPat
     found = read(control, gated, reported, write("conditional", [repeated]))
     assert found["instrument_holds"], found["controls"]
     assert found["controls"]["aa blip:cs"]["failures"] == {"k10 CapabilityError: refused": 70}
+    assert found["controls"]["real two folds sdr:present"]["withheld"]["2"] == pytest.approx(0.1)
     assert found["conditional"]["sdr:cs"]["clean"], found["conditional"]
     lines = {estimator: line["two_folds"] for estimator, line in found["outcomes"].items()}
     assert lines == {**dict.fromkeys(laws.ESTIMATORS, "no_k_defect"), "sdr": "k_defect"}

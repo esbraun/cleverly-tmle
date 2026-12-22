@@ -30,9 +30,11 @@ stage        what it does
 ``--stream reported`` draws the present-law and known-mechanism cells.  ``--stream conditional``
 draws the repeated fit (two folds, eleven splits) on the first-look draws of each estimator that
 ``--reading`` puts on ``k_defect`` or ``not_shown_to_cover``; it exists to name a refusal's
-alternative.  A sample that the library refuses is a failed fit.  Any other error is kept in the rows
-and printed by ``draw``, and ``read`` refuses it until ``--accept-error`` names it.  ``--stream smoke --draws k`` draws ``k`` draws of each named cell on a stream of its
+alternative.  ``--stream smoke --draws k`` draws ``k`` draws of each named cell on a stream of its
 own, with no guard.  ``read`` never reads a smoke.
+
+A sample that the library refuses is a failed fit.  Any other error is kept in the rows and printed
+by ``draw``, and ``read`` refuses it until ``--accept-error`` names it.
 """
 
 from __future__ import annotations
@@ -319,7 +321,11 @@ def _load(
     rows = pd.concat(frames, ignore_index=True)
     if rows.duplicated(["stream", "cell", "draw", "folds", "split", "estimand"]).any():
         raise SystemExit("refused: the inputs hold a fit twice")
-    found = [error for error in _unexpected(rows) if error not in accepted]
+    unexpected = _unexpected(rows)
+    unmatched = [error for error in accepted if error not in unexpected]
+    if unmatched:
+        raise SystemExit(f"refused: no row holds the accepted errors {unmatched}")
+    found = [error for error in unexpected if error not in accepted]
     if found:
         raise SystemExit(f"refused: the inputs hold errors that no sample explains: {found}")
     fitted = rows["error"] == ""
@@ -469,7 +475,7 @@ def read_controls(rows: pd.DataFrame) -> dict[str, Any]:
         names = list(laws.truths(laws.CELLS[control.cell]))
         fits = [(k, split) for k, split, _ in _fits("control", (), control.cell)]
         part = _complete(part, 0, control.draws, control.cell, fits)
-        drawn = study.from_rows(part, names)
+        whole = drawn = study.from_rows(part, names)
         # Failed fits alone: ``sdr:present`` withholds many standard errors by design.
         fitted = study.from_rows(part.assign(se=(part["error"] == "").map({True: 1.0})), names)
         failed = {k: study.withheld(fitted, k) for k in sorted({k for k, _ in fits})}
@@ -481,6 +487,7 @@ def read_controls(rows: pd.DataFrame) -> dict[str, Any]:
         out[name] = {
             "expected": control.expected,
             "verdicts": verdicts,
+            "withheld": {str(k): study.withheld(whole, k)[0] for k in failed},
             "failed": {str(k): {"share": s, "above": a} for k, (s, a) in failed.items()},
             "failures": _failures(part),
             "as_declared": all(v == control.expected for v in verdicts.values())
