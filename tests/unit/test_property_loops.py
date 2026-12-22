@@ -235,7 +235,7 @@ def test_every_property_loop_but_the_declared_ones_draws_outside_the_fit() -> No
     unsplit: set[tuple[str, str]] = set()
     calls = 0
     for path in sorted(studies.rglob("*.py")):
-        for node in ast.walk(ast.parse(path.read_text())):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
             if not isinstance(node, ast.Call):
                 continue
             name = getattr(node.func, "id", getattr(node.func, "attr", None))

@@ -6272,7 +6272,7 @@ class TestDeclaredRules:
         writers = {
             f"tests.studies.{path.stem}"
             for path in (ROOT / "tests" / "studies").glob("*.py")
-            if property_failures.verdict_writes(path.read_text())
+            if property_failures.verdict_writes(path.read_text(encoding="utf-8"))
         }
         assert sorted(writers - reached) == []
 
