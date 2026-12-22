@@ -156,10 +156,13 @@ below the one from exact event times, and exceeds it by less than the longest ga
 times, counting from time 0. The name keeps the cut-off's position on the grid, as for a risk,
 and the `time` column of `to_frame()` gives `tau` itself. Its interval is the plain symmetric
 interval of a sum of risks, unlike the exact-time one below, which stays inside 0 to `tau`.
-This example's interval reads `experimental`, because no simulation study checked four check
-times fitted in sample. The RMST difference reads `supported` on the five-time design that the
-[point-treatment survival](../technical-reference/method-evidence/point-treatment-survival.md)
-study checked, and [the support label](reading-output.md#read-the-support-label) explains the labels.
+
+The interval for the difference up to visit 4 reads `experimental`. The cut-off matters even
+when you fit the same data once. In the [point-treatment survival study](../technical-reference/method-evidence/point-treatment-survival.md),
+the grid had five visits one time unit apart. The study compared treating everyone at baseline
+with treating no one. On that fit the difference up to visit 5 reads `supported`, but stopping
+at visit 4 drops the contribution of the last time unit. That shorter sum still
+[reads `experimental`](reading-output.md#read-the-support-label).
 
 A fit with every grid time in `horizons=` also gives ratios, and computes the RMST of any cut-off
 from its risks without declaring it. Neither call refits anything.

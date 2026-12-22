@@ -2348,20 +2348,29 @@ event time $0 \le \mathrm{RMST}^{\text{binned}} - \int_0^{g_m} S_d(u)\,du \le
 \max_k (g_k - g_{k-1})\,\{1 - S_d(g_m)\}$, with $g_0 = 0$. The Wald interval of a stored binned
 restricted mean is symmetric, unlike the exact-time interval, which is bounded on $(0, \tau)$.
 
-| composition | evidence | label |
-| --- | --- | --- |
-| RMST difference, LTMLE iterated mean, one baseline treatment held over five nodes, in sample | `point-treatment-survival` cell `rmst_5`, row `G14.survival` with kind `restricted_mean_difference` | supported |
-| RMST level on that configuration | no cell measures a level | experimental |
-| RMST level and difference, LTMLE iterated mean, four treatment nodes, in sample | `full-refit-bootstrap-and-derived-contrasts` cells `rmst_survival` and `rmst_contrast_survival`, row `G11.nodes4` | supported |
-| the same, cross-fitted | cells `rmst_crossfit` and `rmst_contrast_crossfit`, row `G12.nodes4` | supported |
-| every other binned composition: other node counts, competing-risk restricted means, the hazard model, `SDR`, the collaborative TMLE, weights, clusters, `eliminate=`, stochastic or modified policies, separable regimens, repeats | the input risks' rows lack the kinds | experimental, or withheld with the risks |
+Three study rows support computed and stored restricted means for one event type on the
+iterated-mean `LTMLE` fit. Each requires eligible input risks and a unit grid starting at
+1 with restriction 5. On the held design, 5 is the final visit. On the four-decision design,
+5 is one step past the last decision. Arm codes refer to the fitted binary treatments,
+regardless of the plan names.
 
-On a one-event fit $\mathrm{RMTL}_d = \tau - \mathrm{RMST}_d$, so its interval is the RMST's
-reflected and the same kinds license it. The level and difference kinds are separate because a
-bias common to both arms cancels in a difference, so a difference cell cannot certify a level.
-The bootstrap interval of a restricted mean keeps the `derived` kind. Its percentile label
-requires support for the input risks and a finite restricted mean on every one of the
-200 requested refits at 95% confidence ([the full-refit bootstrap](#the-full-refit-bootstrap)).
+| Design and support row | Wald interval for RMST | Percentile interval for RMST |
+| --- | --- | --- |
+| Baseline treatment held over five visits, in sample (`G14.survival`) | Arm 1 minus arm 0 (`rmst_5`) | None |
+| Four decisions, in sample (`G11.nodes4`) | Always 1 (`rmst_survival`) and always 1 minus always 0 (`rmst_contrast_survival`) | Always 1 (`boot_rmst_survival`) |
+| Four decisions, cross-fitted (`G12.nodes4`) | Always 1 (`rmst_crossfit`) and always 1 minus always 0 (`rmst_contrast_crossfit`) | None |
+
+The [held-treatment study](method-evidence/point-treatment-survival.md) measured a difference
+only. Bias common to both arms cancels, so that result cannot establish coverage for either
+level. The [four-decision study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md)
+also measured the always-1 level. Other binned requests, including switched plans, other
+cut-offs and competing events, remain experimental or share the risks' withholding status.
+
+Reversing the difference negates it. With one event type, $\mathrm{RMTL}_d = \tau -
+\mathrm{RMST}_d$. Both transformations reflect the interval, exchanging its endpoints and
+preserving coverage. The percentile interval also requires the `derived` kind, supported input
+intervals and a finite restricted mean on every one of the 200 requested refits at 95%
+confidence ([the full-refit bootstrap](#the-full-refit-bootstrap)).
 
 The study refuses, before any learner, a restricted mean on an end-of-study or repeated outcome
 (`CapabilityError`, `different_estimand`), a $\tau$ that is not a grid time from the second on
@@ -2396,7 +2405,7 @@ lists every case.
 | parallel layers | the replicates run in parallel over `n_jobs`, and each replicate fit runs with one worker |
 | licensing scope | The two-sided percentile interval needs a `bootstrap` row and [95% confidence with exactly 200 requested refits](inference.md#bootstrap), zero failures and 200 finite values per estimate. A fit can qualify when it has an end-of-study or single-cause survival outcome, is fitted in sample, uses static regimens, one treatment decision per node, a binary outcome, no weights and no working model. Any other fit, such as a held baseline treatment, matches no such row. The rows `G01` and `G11.nodes4` list it, and the [full-refit bootstrap study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md) measured them. A cross-fitted fit, a clustered fit and a clustered cross-fitted fit have no such row, so their percentile interval carries the label `experimental`. Owner `X20-bootstrap` holds the red cells. The study measures correctly specified cell-mean nuisances on finite binary laws, at $n = 1000$, and at 1,500 rows in 60 clusters for the cluster bootstrap. No result covers a data-adaptive nuisance. Cai and van der Laan (2020) is the warning for that case |
 | BCa and band scope | A BCa interval needs the `bootstrap_bca` kind, and the bootstrap band needs the `bootstrap_band` kind. The rows `G46` list `bootstrap_bca` for ten single-fold rows: `G46.tmle.binary_k3`, `binary_k4`, `binary_k5`, `categorical_k3`, `categorical_k4` and `categorical_k5`, and `G46.sdr.sdr_binary_k3`, `sdr_binary_k4`, `sdr_binary_k5` and `sdr_categorical_k5`. Six of them, the rows of three and four decisions, license BCa for plans without a known stochastic node only. The study gates no BCa row of a stochastic plan there. `G46.sdr.sdr_categorical_k3` and `sdr_categorical_k4` are Wald-only, and the learned-mechanism rows list `point` only. The rows list `bootstrap_band` for the three-level `LTMLE` row `G46.tmle.categorical_k5`, and `band` for `G46.tmle.binary_k5`. The three long-horizon studies measured these kinds. Each study gates a BCa interval only where its Wald interval does not gate, that is where $n$ is below twice the exact-law tail size $n_\kappa$. Where the Wald row gates, the BCa row reports. A row checks the plan family, and it does not check $n$, the learners or the quantity. A fit at another $n$ or on another quantity reads as the row, and the first note of the row states the sizes at which the study gates each interval. A cross-fitted fit, an MSM fit and the `SDR` bootstrap band carry the label `experimental`. A fit outside every `G46` row carries it too, such as a clustered fit. R `ltmle` 1.3-0 and R `lmtp` 1.5.5 match the long-horizon point estimates and standard errors on the cells their exact gates cover, so the comparators check the fit and not these interval kinds: neither fits a bootstrap. `SparseInfluenceWarning` fires on an unclustered Wald fit when the relative standard deviation of the variance estimate exceeds 0.125. A fit with a percentile bootstrap warns too, because its first interval is the Wald one, and a fit with `bootstrap_interval="bca"` does not. A `CausalStudy` fit reads every row the engine builds, including the levels and contrasts its identified quantity drops, so its trigger is the engine's; the text names a flagged row the result drops as unreported, with each reported bounded contrast whose correlated-MOVER interval reads it through its `components`, and names no reader for a contrast without components. A reported restricted mean sums the risks at the added grid times without recording components, so a flagged grid-time risk it reads is named with no reader. `result.diagnostics.influence()` is a direct call and is not part of `run_all()`. With `id=` it reports the cluster-level measures. The study set that threshold after it read the pilots |
-| derived estimates | `ratio`, `rmst`, `rmtl` and `contrast` apply the same function to each replicate's estimates, and attach the percentile interval of those values. The derived interval is licensed only when every input's interval is |
+| derived estimates | `ratio`, `rmst`, `rmtl` and `contrast` apply the same function to each replicate's estimates, and attach the percentile interval of those values. Every input interval must qualify. For [restricted means](#restricted-means-declared-on-the-estimand), only the always-1 level at restriction 5 on the `G11.nodes4` unit grid has percentile calibration, including its one-event time-lost reflection |
 
 ## Covariate balance over time
 

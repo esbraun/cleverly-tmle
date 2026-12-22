@@ -97,13 +97,18 @@ The policy was declared before the run, in `RED_CELL_POLICY` of
 
 ## Result
 
-Every ratio and RMST cell passed, and every shrunken control fell below the band. On their
-strength the support rows `G11.nodes4` (in sample, cells `rmst_survival` and
-`rmst_contrast_survival`) and `G12.nodes4` (cross-fitted, cells `rmst_crossfit` and
-`rmst_contrast_crossfit`) list the `restricted_mean` and `restricted_mean_difference` kinds, which
-license the Wald interval of an RMST level and difference, computed or stored by
-`restricted_horizons=` on the estimand. The bootstrap interval of a restricted mean keeps the
-`derived` kind.
+Every ratio and RMST cell passed, and every shrunken control fell below the band. On the unit
+grid the restriction is 5, one step after the fourth binary decision. The study measured Wald
+intervals for the RMST under always 1 (`restricted_mean`) and for always 1 minus always 0
+(`restricted_mean_difference`). The respective cells are `rmst_survival` and
+`rmst_contrast_survival` for `G11.nodes4` (in sample), and `rmst_crossfit` and
+`rmst_contrast_crossfit` for `G12.nodes4` (cross-fitted). Neither row covers the always-0 level,
+a plan that switches treatment or another cut-off.
+
+For percentile intervals, `boot_rmst_survival` measured only the always-1 RMST on `G11.nodes4`.
+The bootstrap keeps the `derived` kind. These limits on support apply equally to computed and
+stored means. Reversing a difference or taking time lost with one event type reflects the
+interval and preserves coverage.
 
 The in-sample end-of-study, in-sample survival and point-treatment bootstrap cells passed. So
 the support rows `G01`, `G11.nodes4` and `T01.binary` list the `bootstrap` kind. The point cell is an
