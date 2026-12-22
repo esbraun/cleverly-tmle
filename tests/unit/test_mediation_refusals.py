@@ -127,9 +127,10 @@ def test_a_treatment_the_dose_design_cannot_read_is_not_sent_there(kind: str) ->
         CausalStudy(frame, design=PointTreatment(**_DOSE_ROLES, treatment_kind="continuous"))
 
 
+@pytest.mark.parametrize("levels", [20, 1250])
 @pytest.mark.parametrize("backend", ["pandas", "polars"])
-def test_the_level_count_leaves_other_treatment_refusals_alone(backend: str) -> None:
-    frame = _dose_frame().assign(a=(np.arange(1250) % 20).astype(float))
+def test_the_level_count_leaves_other_treatment_refusals_alone(backend: str, levels: int) -> None:
+    frame = _dose_frame().assign(a=(np.arange(1250) % levels).astype(float))
     frame.loc[0, "a"] = np.nan
     native: Any = pl.from_pandas(frame, nan_to_null=False) if backend == "polars" else frame
     with pytest.raises(DataError, match="missing value") as caught:

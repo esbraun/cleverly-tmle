@@ -22,7 +22,7 @@ import numpy as np
 
 from .._typing import FloatArray
 from ..exceptions import DataError, RefusalReason
-from ..utils.frames import as_frame, column_array
+from ..utils.frames import as_frame, column_array, has_nulls
 from .causal_data import CategoricalEncoding, CausalData, _encode_covariates
 from .validate import MAX_TREATMENT_LEVELS, encode_binary
 
@@ -38,9 +38,9 @@ def _refuse_undiscrete_treatment(frame: nw.DataFrame[Any], treatment: Any) -> No
     """
     if not isinstance(treatment, str) or treatment not in frame.columns:
         return
-    column = frame[treatment].drop_nulls()
-    if column.dtype.is_float():
-        column = column.filter(column.is_finite())
+    column = frame[treatment]
+    if has_nulls(frame, treatment) or (column.dtype.is_float() and not column.is_finite().all()):
+        return
     distinct = int(column.n_unique())
     if distinct <= MAX_TREATMENT_LEVELS:
         return
