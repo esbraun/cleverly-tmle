@@ -275,23 +275,24 @@ def component_bounds(
     return out
 
 
-def imputed_pass(
+def imputed_bounds(
     row: Mapping[str, float], requested: int, lost: int, z: float, components: Sequence[str]
-) -> dict[str, bool]:
-    """Every component's pass at ``z`` with the ``lost`` draws imputed over the unfavourable
-    candidates (``failures.py``): G1 counts them as misses (the requested denominator); G2
-    takes every split between the surviving least and greatest error with the spread held at
-    its complete-case value; the ratios take every vertex of the surviving error and SE ranges
-    (with the mean error), and each component passes only if it passes at every candidate."""
-    out = dict.fromkeys(components, True)
-    if "G1" in components:
-        out["G1"] = _clears("G1", coverage_bound(row, requested, z).toward_pass)
+) -> dict[str, float]:
+    """Every component's least favourable bound toward a pass at ``z``, over the candidate values
+    of the ``lost`` draws (``failures.py``): G1 counts them as misses (the requested
+    denominator); G2 takes every split between the surviving least and greatest error with the
+    spread held at its complete-case value; the ratios take every vertex of the surviving error
+    and SE ranges (with the mean error). A component with a candidate that has no finite bound
+    reads ``nan``, which clears nothing."""
     n = float(row["nb"])
     mean = row["be1"] / n if n > 0 else math.nan
     sd = math.sqrt(max(row["be2"] - n * mean**2, 0.0) / (n - 1)) if n > 1 else math.nan
     emin, emax = float(row.get("emin", math.nan)), float(row.get("emax", math.nan))
     if lost and not (math.isfinite(emin) and math.isfinite(emax)):
-        return dict.fromkeys(components, False)
+        return dict.fromkeys(components, math.nan)
+    values: dict[str, list[float]] = {component: [] for component in components}
+    if "G1" in components:
+        values["G1"].append(coverage_bound(row, requested, z).toward_pass)
     for j in range(lost + 1):
         split = dict(row)
         split["nb"] = n + lost
@@ -299,28 +300,38 @@ def imputed_pass(
         split["be2"] = (
             float(row["be2"]) + j * emin**2 + (lost - j) * emax**2 if lost else row["be2"]
         )
-        lower, upper = bias_bounds(split, z, scale=sd)
-        if "G2-" in components:
-            out["G2-"] = out["G2-"] and _clears("G2-", lower.toward_pass)
-        if "G2+" in components:
-            out["G2+"] = out["G2+"] and _clears("G2+", upper.toward_pass)
+        for component, bound in zip(("G2-", "G2+"), bias_bounds(split, z, scale=sd), strict=True):
+            if component in components:
+                values[component].append(bound.toward_pass)
     ratios = [c for c in ("C1", "C2") if c in components]
     if ratios:
         scmin, scmax = float(row.get("scmin", math.nan)), float(row.get("scmax", math.nan))
         simax = float(row.get("sitmax", math.nan))
         vertices = [(0.0, 0.0, 0.0)]
         if lost:
-            vertices = [
-                (e, sc, si) for e in (emin, emax, mean) for sc in (scmin, scmax) for si in (simax,)
-            ]
+            vertices = [(e, sc, simax) for e in (emin, emax, mean) for sc in (scmin, scmax)]
         for e, sc, si in vertices:
-            if lost and not all(math.isfinite(v) for v in (e, sc, si)):
-                return {**out, **dict.fromkeys(ratios, False)}
-            imputed = _with_points(row, lost, e, sc, si)
+            readable = not lost or all(math.isfinite(v) for v in (e, sc, si))
+            imputed = _with_points(row, lost, e, sc, si) if readable else row
             for component in ratios:
-                bound = ratio_bound(imputed, z, paired=component == "C1")
-                out[component] = out[component] and _clears(component, bound.toward_pass)
-    return out
+                bound = ratio_bound(imputed, z, paired=component == "C1").toward_pass
+                values[component].append(bound if readable else math.nan)
+    # G1 and the lower half pass from above, the others from below.
+    return {
+        component: (min if component in ("G1", "G2-") else max)(own)
+        if all(math.isfinite(v) for v in own)
+        else math.nan
+        for component, own in values.items()
+    }
+
+
+def imputed_pass(
+    row: Mapping[str, float], requested: int, lost: int, z: float, components: Sequence[str]
+) -> dict[str, bool]:
+    """Every component's pass at ``z`` with the ``lost`` draws imputed: whether it passes at
+    every unfavourable candidate, its least favourable one (:func:`imputed_bounds`)."""
+    bounds = imputed_bounds(row, requested, lost, z, components)
+    return {component: _clears(component, value) for component, value in bounds.items()}
 
 
 # --------------------------------------------------------------------------------- decision
@@ -382,12 +393,14 @@ def decide(
     licensed: bool,
     heavy: bool = False,
     final: bool | None = None,
+    components: Sequence[str] | None = None,
 ) -> Decision:
     """One cell's decision at ``look`` from its cumulative moments ``row`` and its ``lost``
     draws (requested is the look's count; lost draws add nothing to the moments). ``heavy`` is
     the pilot's flag of heavy-tailed SEs. ``final``
-    defaults to ``look`` being the last of :data:`LOOKS`."""
-    components = components_of(licensed=licensed)
+    defaults to ``look`` being the last of :data:`LOOKS`. ``components`` reads the decision of
+    part of the cell, one arm's row; it defaults to every gated component."""
+    components = components_of(licensed=licensed) if components is None else tuple(components)
     final = look == LOOKS[-1] if final is None else final
     z_pass = Z_FINAL if final else Z_INTERIM
     bounds = component_bounds(row, look, z_pass, COMPONENTS)
@@ -455,6 +468,7 @@ __all__ = [
     "decide",
     "final_z",
     "heavy_tailed",
+    "imputed_bounds",
     "imputed_pass",
     "locked",
     "lost_bounds",

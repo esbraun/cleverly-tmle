@@ -284,7 +284,6 @@ S_L3: Final[designs.Spec] = designs.Spec(
     family_of=family_of,
     units=_units,
     seed=SEED,
-    properties="tests.studies.few_cluster_longitudinal_msm_properties",
     pilot_kinds=PILOT_DRAW_KINDS,
 )
 
@@ -304,6 +303,7 @@ PRIMARY_N: Final[int] = law.CLUSTER_SIZE * PRIMARY_CLUSTERS
 
 def _study() -> Any:
     from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
+    from tests.studies.few_cluster_longitudinal_record import published_cells
 
     return StudyRecord(
         name="the clustered interval floors of the longitudinal working models",
@@ -324,10 +324,16 @@ def _study() -> Any:
             "tests/studies/few_cluster_longitudinal_msm.py",
             "tests/studies/few_cluster_longitudinal_msm_properties.py",
             "tests/studies/few_cluster_longitudinal_designs.py",
-            "tests/studies/few_cluster_longitudinal_designs_properties.py",
+            "tests/studies/few_cluster_longitudinal_looks.py",
+            "tests/studies/few_cluster_longitudinal_pilot.py",
+            "tests/studies/few_cluster_longitudinal_record.py",
+            "tests/studies/few_cluster_sequential.py",
             "tests/studies/clustered_panel_laws.py",
             "tests/studies/few_cluster_moments.py",
             "tests/studies/few_cluster_floor.py",
+            "tests/studies/clustered_few_cluster_tmle.py",
+            "tests/studies/clustered_unequal_laws.py",
+            "tests/studies/canonical_ltmle.py",
             "tests/studies/fractional_glm.py",
             "tests/studies/evidence/inference.py",
             "tests/studies/evidence/properties.py",
@@ -337,7 +343,7 @@ def _study() -> Any:
         ),
         runner_module="tests.studies.few_cluster_longitudinal_msm",
         properties_module="tests.studies.few_cluster_longitudinal_msm_properties",
-        property_cells={designs.FAMILY: designs.published_cells(S_L3)},
+        property_cells={designs.FAMILY: published_cells(S_L3)},
         publication_policy="reporting",
         record_kind="moments",
     )

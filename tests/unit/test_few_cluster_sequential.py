@@ -372,7 +372,7 @@ def test_a_keys_decisions_equal_a_recomputation_from_its_rows(
                 for r in missed.itertuples()
             )
             again = seq.decide(
-                by_cell.get(record["cell"]) or looks._empty_row(),
+                by_cell.get(record["cell"]) or looks.empty_row(),
                 look=look,
                 lost=count,
                 licensed=True,

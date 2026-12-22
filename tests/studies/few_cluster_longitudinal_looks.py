@@ -101,6 +101,16 @@ def excluded(
     return out
 
 
+def gates_digest(key: tuple[str, str, int], spec: designs.Spec, gates: Gates) -> str:
+    """The digest of every declared gate of ``key``, which its stamp carries."""
+    declared = {
+        cell: dataclasses.astuple(gates(cell))
+        for cells in stems_by_fit(key, spec).values()
+        for cell in cells
+    }
+    return hashlib.sha256(json.dumps(declared, sort_keys=True).encode()).hexdigest()
+
+
 def stamp_of(
     key: tuple[str, str, int],
     spec: designs.Spec,
@@ -112,18 +122,12 @@ def stamp_of(
     """What a key's draws and decisions depend on beside its seeds: the declaration of its
     cells, the bounds, the looks, the code's commit and the numerical libraries. Every checkpoint
     carries it, and one with another stamp is refused."""
-    declared = {
-        cell: dataclasses.astuple(gates(cell))
-        for cells in stems_by_fit(key, spec).values()
-        for cell in cells
-    }
-    digest = hashlib.sha256(json.dumps(declared, sort_keys=True).encode()).hexdigest()
     return {
         "study": spec.slug,
         "key": list(key),
         "stream": stream,
         "looks": list(looks),
-        "gates": digest,
+        "gates": gates_digest(key, spec, gates),
         "g_bounds": {name: str(value) for name, value in designs.G_BOUNDS.items()},
         "commit": _commit(),
         "versions": {
@@ -186,7 +190,7 @@ def _record(cell: str, fit: str, look: int, decision: seq.Decision, gate: Gate) 
     }
 
 
-def _empty_row() -> dict[str, float]:
+def empty_row() -> dict[str, float]:
     """The moments of a cell with no kept draw."""
     row = dict.fromkeys(fm.moments(_one(), arms=ARM_NAMES, audit=0).columns, 0.0)
     for name in ("emin", "truth_min", "scmin"):
@@ -284,7 +288,7 @@ def _slice(
         }
         rows.attrs = {}  # pandas copies attrs deeply at every operation
         if rows.empty:
-            table = pd.DataFrame(columns=["cell", "block", *_empty_row()])
+            table = pd.DataFrame(columns=["cell", "block", *empty_row()])
         else:
             table = fm.moments(
                 fm.wide(rows, arms=ARM_NAMES), arms=ARM_NAMES, audit=designs.AUDIT_REPLICATES
@@ -387,7 +391,7 @@ def run_key(
                 if cell in verdicts:
                     continue
                 decision = seq.decide(
-                    rows.get(cell) or _empty_row(),
+                    rows.get(cell) or empty_row(),
                     look=look,
                     lost=lost[cell],
                     licensed=gates(cell).licensed,
@@ -483,7 +487,7 @@ def replay(
             still = []
             for cell in undecided:
                 decision = seq.decide(
-                    cumulative[index].get(cell) or _empty_row(),
+                    cumulative[index].get(cell) or empty_row(),
                     look=look,
                     lost=fits_lost + missed.get(cell, 0),
                     licensed=gates(cell).licensed,
@@ -508,13 +512,50 @@ def replay_differences(
     gates: Gates,
     looks: Sequence[int] = seq.LOOKS,
 ) -> list[str]:
-    """What the committed files of one key hold that :func:`replay` does not reproduce: every
-    look's decision, lost count and statistics, each configuration's draws, and the kept plus
-    lost draws of every cell. An empty list is a record whose verdicts are its moments'."""
-    stored = pd.read_csv(directory / LOOKS_FILE)
-    lost = pd.read_csv(directory / "property-lost.csv", keep_default_na=False)
+    """:func:`key_differences` of the files the driver published for one key, and whether its
+    audit rows are there."""
+    files = key_files(directory)
+    out = key_differences(key, files, spec=spec, gates=gates, looks=looks)
+    if len(files.moments) and not files.audited:
+        out.append("the audit rows are missing")
+    return out
+
+
+@dataclasses.dataclass(frozen=True)
+class KeyFiles:
+    """One key's part of the record: the per-look decisions, lost draws, moments and timing."""
+
+    looks: pd.DataFrame
+    lost: pd.DataFrame
+    moments: pd.DataFrame
+    timing: pd.DataFrame
+    audited: bool = True
+
+
+def key_files(directory: Path) -> KeyFiles:
+    """Read the files :func:`run_key` published in ``directory``."""
     path = directory / "property-moments.parquet"
-    moments = pd.read_parquet(path) if path.exists() else pd.DataFrame({"block": []})
+    return KeyFiles(
+        looks=pd.read_csv(directory / LOOKS_FILE),
+        lost=pd.read_csv(directory / "property-lost.csv", keep_default_na=False),
+        moments=pd.read_parquet(path) if path.exists() else pd.DataFrame({"block": []}),
+        timing=pd.read_csv(directory / "key.csv"),
+        audited=(directory / "property-audit-rows.parquet").exists(),
+    )
+
+
+def key_differences(
+    key: tuple[str, str, int],
+    files: KeyFiles,
+    *,
+    spec: designs.Spec,
+    gates: Gates,
+    looks: Sequence[int] = seq.LOOKS,
+) -> list[str]:
+    """What one key's record holds that :func:`replay` does not reproduce: every look's
+    decision, lost count and statistics, each configuration's draws, and the kept plus lost
+    draws of every cell. An empty list is a record whose verdicts are its moments'."""
+    stored, lost, moments = files.looks, files.lost, files.moments
     again, draws = replay(key, moments, lost, spec=spec, gates=gates, looks=looks)
     index = ["cell", "look"]
     left, right = stored.set_index(index).sort_index(), again.set_index(index).sort_index()
@@ -528,16 +569,17 @@ def replay_differences(
             out.append(f"{column}: {len(wrong)} rows differ, e.g. {list(wrong[:3])}")
     shown = [c for c in right if c.endswith(("_point", "_bound", "_kurtosis"))]
     for column in shown:
+        if column not in left:
+            out.append(f"{column} is missing")
+            continue
         a = pd.to_numeric(left[column]).to_numpy(dtype=float)
         b = right[column].to_numpy(dtype=float)
         wrong = left.index[~np.isclose(a, b, rtol=1e-8, atol=1e-10, equal_nan=True)]
         if len(wrong):
             out.append(f"{column}: {len(wrong)} rows differ, e.g. {list(wrong[:3])}")
-    ran = pd.read_csv(directory / "key.csv").set_index("fit")["replicates"].to_dict()
+    ran = files.timing.set_index("fit")["replicates"].to_dict()
     if ran != draws:
         out.append(f"configurations ran {ran}, the replay needs {draws}")
-    if len(moments) and not (directory / "property-audit-rows.parquet").exists():
-        out.append("the audit rows are missing")
     # Every cell keeps each draw it did not lose, once: the counts and the two id sums.
     ids = ["present", "rid1", "rid2"]
     kept = moments.groupby("cell")[ids].sum() if len(moments) else pd.DataFrame(columns=ids)
@@ -668,8 +710,13 @@ __all__ = [
     "LOOKS_FILE",
     "STATE",
     "Gate",
+    "KeyFiles",
+    "empty_row",
     "excluded",
+    "gates_digest",
     "gates_of",
+    "key_differences",
+    "key_files",
     "pilot_costs",
     "replay",
     "replay_differences",

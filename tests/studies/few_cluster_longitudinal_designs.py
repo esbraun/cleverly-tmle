@@ -555,6 +555,7 @@ def package_kind(result: Any, estimand: Estimand) -> tuple[str | None, float | N
     return kind, follow
 
 
+FAMILY: Final[str] = floor.FAMILY
 #: The ``few_cluster_reference`` arms of every fit, each with its role (S-b's arms).
 ARMS: Final[tuple[tuple[str, str], ...]] = (
     (floor.REFERENCE_ARM, floor.POSITIVE),
@@ -643,8 +644,7 @@ class Spec:
 
     ``fits_of(design, J)`` names the configurations fitting a key, ``estimands(design)`` the
     declared estimates of each, ``fit_rows`` one configuration's arm rows of one draw, ``units``
-    a configuration's planning cost in node-regimen units, and ``properties`` the module whose
-    ``summarize_shard`` runs the registered summary.
+    a configuration's planning cost in node-regimen units.
     """
 
     slug: str
@@ -655,7 +655,6 @@ class Spec:
     family_of: Callable[[str], str]
     units: Callable[[str, law.PanelDesign], float]
     seed: int
-    properties: str
     pilot_kinds: frozenset[str]
 
 
@@ -977,6 +976,98 @@ def key_rows(
     return out
 
 
+def failure_records(lost: Any, stream: str, spec: Spec) -> Any:
+    """The property failure records of a key's lost fits, one per fit (or estimate) and draw,
+    each costing its arm cells one replicate; ``None`` when nothing was lost."""
+    import pandas as pd
+
+    from tests.studies.evidence.failures import FAILURE_COLUMNS
+
+    if lost.empty:
+        return None
+    out: list[dict[str, Any]] = []
+    ordered = lost.sort_values(["fit", "design", "sizes", "clusters", "replicate", "estimand"])
+    for index, row in enumerate(ordered.itertuples()):
+        fit, name, sizes = str(row.fit), str(row.design), str(row.sizes)
+        clusters, replicate, error = int(row.clusters), int(row.replicate), str(row.error)
+        alone = row.estimand if isinstance(row.estimand, str) else ""
+        cells = [
+            cell_name(fit, name, e.name, sizes, clusters, arm)
+            for e in spec.estimands(name)
+            if not alone or e.name == alone
+            for arm, _ in ARMS
+        ]
+        out.append(
+            {
+                "implementation": "cleverly",
+                "group_id": index,
+                "scenarios": ";".join(f"{FAMILY}/{cell}" for cell in cells),
+                "replicates": replicate,
+                "attempt": 1,
+                "class": error.split(":", 1)[0],
+                "stage": "property",
+                "call": fit,
+                "message": error,
+                "seed": draw_seed(name, sizes, clusters, replicate, stream, spec.seed),
+            }
+        )
+    return pd.DataFrame(out, columns=list(FAILURE_COLUMNS))
+
+
+def check_rows(rows: Any, lost: Any, stream: str, spec: Spec) -> tuple[Any, Any]:
+    """Check one key's rows against its lost records, and return the failure records and the
+    unreadable cells.
+
+    A cell that keeps fewer than two draws (a regimen no unit follows at a few clusters, plan
+    5.2 "What the pilot must show") is listed in the second frame with its requested and kept
+    draws, and left out of the check. Rows that miss a draw with no record are refused."""
+    import pandas as pd
+
+    from tests.studies.evidence import property_failures
+
+    columns = ["property", "cell", "requested", "kept"]
+    records = failure_records(lost, stream, spec)
+    if rows.empty:  # every fit of the key was lost: every cell is unreadable
+        named = [] if records is None else records["scenarios"].str.split(";").explode()
+        cells = sorted({str(c).split("/", 1)[1] for c in named})
+        requested = int(lost["replicate"].nunique()) if len(lost) else 0
+        frame = [{"property": FAMILY, "cell": c, "requested": requested, "kept": 0} for c in cells]
+        return records, pd.DataFrame(frame, columns=columns)
+    rows = rows.sort_values(["property", "cell", "replicate"], ignore_index=True)
+    stamped = property_failures.stamp(rows, records)
+    gone = {cell for _, cell in property_failures.exhausted(stamped, records)}
+    unreadable = pd.DataFrame(columns=columns)
+    checked = records
+    if gone:
+        counts = rows.loc[rows["cell"].isin(gone)].groupby("cell")["replicate"].nunique()
+        requested = int(rows["requested_replicates"].max())
+        unreadable = pd.DataFrame(
+            [
+                {
+                    "property": FAMILY,
+                    "cell": cell,
+                    "requested": requested,
+                    "kept": int(counts.get(cell, 0)),
+                }
+                for cell in sorted(gone)
+            ],
+            columns=columns,
+        )
+        rows = rows.loc[~rows["cell"].isin(gone)].reset_index(drop=True)
+        names = {f"{FAMILY}/{cell}" for cell in gone}
+        assert records is not None  # an unreadable cell lost draws
+        checked = records.assign(
+            scenarios=records["scenarios"].map(
+                lambda joined: ";".join(c for c in str(joined).split(";") if c not in names)
+            )
+        )
+        checked = checked.loc[checked["scenarios"] != ""].reset_index(drop=True)
+        checked = None if checked.empty else checked
+        stamped = property_failures.stamp(rows, checked)
+    property_failures.reconcile(stamped, checked)
+    return records, unreadable
+
+
 #: The columns of an audit row (plan 5.7: one row per estimate and draw), those no arm row
 #: derives; every arm row is rebuilt from them by :func:`rebuild_rows`.
 AUDIT_FIELDS: Final[tuple[str, ...]] = (
@@ -1110,21 +1201,17 @@ def run_shard(
     costs: dict[tuple[str, str, int], float] | None = None,
     spec: Spec | None = None,
     latent: str = "scaled",
-    summarize: bool = False,
 ) -> list[str]:
     """Fit and record every key of one shard at a fixed ``replicates`` (the pilot, plan 5.0;
     the property run reads the looks of 5.8).
 
     Per key: fit every draw (the per-draw rows go to ``scratch``, outside ``output``, checkpointed
-    by block), check the key's complete rows against its lost records, and write to
-    ``output/<label>/``: ``properties.csv`` and ``property-failure-accounting.csv`` (the
-    registered summary, with ``summarize=True`` only: its bootstrap and its imputed
-    accounting can cost several times the fits, and the pilot reading takes the moments),
-    ``property-failures.csv`` (when a fit was lost), ``property-lost.csv``,
+    by block), check the key's complete rows against its lost records (:func:`check_rows`), and
+    write to ``output/<label>/``: ``property-failures.csv`` (when a fit was lost),
+    ``property-lost.csv``, ``property-unreadable.csv``,
     ``property-moments.parquet``, ``pilot-draws.parquet`` on the pilot stream (the audit block
     ``property-audit-rows.parquet`` otherwise), and ``key.csv`` (CPU seconds). A key whose
     ``output/<label>/done`` exists is skipped, so a stopped shard resumes."""
-    import importlib
     import json
     import shutil
     from pathlib import Path
@@ -1141,7 +1228,6 @@ def run_shard(
             f"the {STEP_STREAM!r} stream draws the step latent and only it does; "
             f"got stream {stream!r} with latent {latent!r}"
         )
-    properties = importlib.import_module(spec.properties)
     out_root, scratch_root = Path(output), Path(scratch)
     scratch_root.mkdir(parents=True, exist_ok=True)
     chosen = pack(costs or {k: estimated_cost(k, spec) for k in keys(spec)}, shards)[shard]
@@ -1178,13 +1264,8 @@ def run_shard(
             lost.to_csv(lost_path, index=False)
             extra_path.write_text(json.dumps(extra))
             rows_path.with_suffix(".partial").replace(rows_path)
-        summary, accounting, records, unreadable = properties.summarize_shard(
-            rows, lost, stream, summarize=summarize
-        )
+        records, unreadable = check_rows(rows, lost, stream, spec)
         here.mkdir(parents=True, exist_ok=True)
-        if summarize:
-            write_csv(summary, here / "properties.csv")
-            write_csv(accounting, here / "property-failure-accounting.csv")
         lost.to_csv(here / "property-lost.csv", index=False)
         unreadable.to_csv(here / "property-unreadable.csv", index=False)
         if records is not None:
@@ -1236,61 +1317,6 @@ def run_shard(
     return [key_label(k) for k in chosen]
 
 
-@functools.cache
-def published_cells(spec: Spec | None = None) -> tuple[str, ...]:
-    """Every published arm cell of the declared estimate cells."""
-    return tuple(
-        cell_name(fit, name, estimand.name, sizes, clusters, arm)
-        for fit, name, sizes, clusters, estimand in declared_cells(spec)
-        for arm, _ in ARMS
-    )
-
-
-def combine(output: Any, *, expected: Any = None, spec: Spec | None = None) -> dict[str, Any]:
-    """Every key's outputs under ``output`` concatenated (plan 5.7, the combine step). Refuses a
-    run with an unfinished key, or with a declared cell missing or repeated. ``expected`` (the
-    keys' labels) defaults to every key."""
-    from pathlib import Path
-
-    import pandas as pd
-
-    root = Path(output)
-    wanted = {key_label(k) for k in keys(spec)} if expected is None else set(expected)
-    found = {path.parent.name for path in root.glob("*/done")}
-    if found != wanted:
-        missing, extra = sorted(wanted - found), sorted(found - wanted)
-        raise RuntimeError(f"unfinished keys {missing[:5]} ({len(missing)}); unknown {extra[:5]}")
-    parts: dict[str, list[Any]] = {}
-    for label in sorted(found):
-        here = root / label
-        for path in sorted(here.iterdir()):
-            if path.name == "done" or path.stat().st_size <= 1:
-                continue
-            reader = pd.read_csv if path.suffix == ".csv" else pd.read_parquet
-            kwargs = {"keep_default_na": False, "na_values": [""]} if path.suffix == ".csv" else {}
-            parts.setdefault(path.name, []).append(reader(path, **kwargs))
-    out = {name: pd.concat(frames, ignore_index=True) for name, frames in parts.items()}
-    summary = out["properties.csv"]
-    cells = summary.loc[summary["property"] == FAMILY, "cell"]
-    if "property-unreadable.csv" in out:
-        cells = pd.concat([cells, out["property-unreadable.csv"]["cell"]], ignore_index=True)
-    labels = set(wanted)
-    declared = {c for c in published_cells(spec) if key_label(_key_of(c)) in labels}
-    if cells.duplicated().any() or set(cells) != declared:
-        raise RuntimeError(
-            f"summary cells: {int(cells.duplicated().sum())} repeated, "
-            f"{len(declared - set(cells))} missing, {len(set(cells) - declared)} undeclared"
-        )
-    out["properties.csv"] = summary.sort_values(["property", "cell"], ignore_index=True)
-    return out
-
-
-def _key_of(cell: str) -> tuple[str, str, int]:
-    head, sizes, count, _ = cell.rsplit("__", 3)
-    name = head.split("-", 2)[1]
-    return name, sizes, int(count.removeprefix("j"))
-
-
 #: S-l2's specification for the shared runner.
 S_L2: Final[Spec] = Spec(
     slug="few-cluster-longitudinal-designs",
@@ -1301,14 +1327,12 @@ S_L2: Final[Spec] = Spec(
     family_of=family_of,
     units=_units,
     seed=SEED,
-    properties="tests.studies.few_cluster_longitudinal_designs_properties",
     pilot_kinds=PILOT_DRAW_KINDS,
 )
 
 
 # --------------------------------------------------------------------------------- the record
 
-FAMILY: Final[str] = floor.FAMILY
 #: The owner of the study's reds below a kind's floor (plan 5.5).
 RED_OWNER: Final[str] = "X54-estimand-floor"
 #: The primary (plan 5.2): the first of cross-fitted rule against never on (2, 2, censored,
@@ -1328,6 +1352,7 @@ PRIMARY_N: Final[int] = law.CLUSTER_SIZE * PRIMARY_CLUSTERS
 
 def _study() -> Any:
     from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
+    from tests.studies.few_cluster_longitudinal_record import published_cells
 
     return StudyRecord(
         name="the clustered interval floors of the longitudinal designs",
@@ -1347,9 +1372,17 @@ def _study() -> Any:
         modules=(
             "tests/studies/few_cluster_longitudinal_designs.py",
             "tests/studies/few_cluster_longitudinal_designs_properties.py",
+            "tests/studies/few_cluster_longitudinal_msm.py",
+            "tests/studies/few_cluster_longitudinal_looks.py",
+            "tests/studies/few_cluster_longitudinal_pilot.py",
+            "tests/studies/few_cluster_longitudinal_record.py",
+            "tests/studies/few_cluster_sequential.py",
             "tests/studies/clustered_panel_laws.py",
             "tests/studies/few_cluster_moments.py",
             "tests/studies/few_cluster_floor.py",
+            "tests/studies/clustered_few_cluster_tmle.py",
+            "tests/studies/clustered_unequal_laws.py",
+            "tests/studies/canonical_ltmle.py",
             "tests/studies/fractional_glm.py",
             "tests/studies/evidence/inference.py",
             "tests/studies/evidence/properties.py",
@@ -1359,14 +1392,14 @@ def _study() -> Any:
         ),
         runner_module="tests.studies.few_cluster_longitudinal_designs",
         properties_module="tests.studies.few_cluster_longitudinal_designs_properties",
-        property_cells={FAMILY: published_cells()},
+        property_cells={FAMILY: published_cells(S_L2)},
         publication_policy="reporting",
         record_kind="moments",
     )
 
 
 class _LazyStudy:
-    """:data:`STUDY`, built on first use (its property cells are about 777,000 names)."""
+    """:data:`STUDY`, built on first use (its property cells are about 300,000 names)."""
 
     _record: Any = None
 

@@ -298,9 +298,9 @@ def test_a_resumed_key_reads_the_rows_of_an_uninterrupted_one(tmp_path, monkeypa
 
 
 @pytest.mark.filterwarnings("ignore::RuntimeWarning")
-def test_a_shard_writes_and_combines_every_declared_cell(tmp_path) -> None:
-    """Review m1: a shard's keys combine to every declared cell once, an unreadable key's
-    cells included (every fit lost at 4 clusters of the deepest competing design)."""
+def test_a_shard_writes_every_declared_cell(tmp_path) -> None:
+    """Review m1: a shard's keys hold every declared cell once, in the moments or among the
+    unreadable ones (every fit lost at 4 clusters of the deepest competing design)."""
     keys = [("k1_l2_none_end", "equal40", 4), ("k3_l3_censored_competing", "unequal40", 4)]
     labels = study.run_shard(
         stream="pilot",
@@ -310,12 +310,31 @@ def test_a_shard_writes_and_combines_every_declared_cell(tmp_path) -> None:
         output=tmp_path / "out",
         scratch=tmp_path / "scratch",
         costs=dict.fromkeys(keys, 1.0),
-        summarize=True,
     )
-    record = study.combine(tmp_path / "out", expected=labels)
-    timing = record["key.csv"]
-    assert set(timing["fit"]) == {"ltmle_cross_fitted_known", "ltmle_cross_fitted_estimated"}
-    follow = record["pilot-follow.csv"]
+
+    def read(name: str) -> pd.DataFrame:
+        return pd.concat([pd.read_csv(tmp_path / "out" / label / name) for label in labels])
+
+    kept = []
+    for label in labels:
+        path = tmp_path / "out" / label / "property-moments.parquet"
+        if path.exists():
+            present = pd.read_parquet(path).groupby("cell")["present"].sum()
+            names = present.index[present >= 2]
+            kept += [f"{cell}__{arm}" for cell in names for arm, _ in study.ARMS]
+    cells = [*kept, *read("property-unreadable.csv")["cell"]]
+    assert len(cells) == len(set(cells))
+    assert set(cells) == {
+        study.cell_name(fit, name, e.name, sizes, clusters, arm)
+        for fit, name, sizes, clusters, e in study.declared_cells()
+        if (name, sizes, clusters) in keys
+        for arm, _ in study.ARMS
+    }
+    assert set(read("key.csv")["fit"]) == {
+        "ltmle_cross_fitted_known",
+        "ltmle_cross_fitted_estimated",
+    }
+    follow = read("pilot-follow.csv")
     assert set(follow["regimen"]) == {"rule", "adverse", "stochastic"}
     assert follow["follow_share"].between(0.0, 1.0).all()
 
