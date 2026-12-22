@@ -117,6 +117,23 @@ def test_a_full_checkout_and_an_outside_directory_omit_nothing(
     assert omitted(repository, root=repository) == ()
 
 
+def test_a_list_of_studies_keeps_one_whose_rows_are_left_out(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Dropping it would pass a check of every study without that study."""
+    from tests.studies.evidence import manifest
+
+    path = tmp_path / "property-replicates.parquet"
+    for names, expected in (
+        ((), False),
+        (("a/replicates.parquet",), False),
+        (("a/property-replicates.parquet",), True),
+        (("a/property-replicates.part-01.parquet",), True),
+    ):
+        monkeypatch.setattr(manifest, "omitted", lambda directory, names=names: names)
+        assert manifest.row_file_committed(path) is expected
+
+
 def test_an_unanswered_question_is_refused(repository: Path) -> None:
     """Git that cannot read the repository must not read as a full checkout."""
     (repository / ".git" / "HEAD").unlink()
