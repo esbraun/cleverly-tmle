@@ -372,14 +372,15 @@ def _density_fit(row: str, policies: tuple[Any, ...], **options: Any) -> Any:
     if row == _KNOWN:
         dgp = known.shift_dgp(curvature=known.PRIMARY_CURVATURE)
         frame, _ = dgp.sample(1400, policies=known.POLICIES, seed=248899, backend="pandas")
-        edges = tuple(float(v) for v in bin_edges(np.asarray(frame["A"]), 320))
+        bins = options.pop("density_bins", 320)
+        edges = tuple(float(v) for v in bin_edges(np.asarray(frame["A"]), bins))
         estimator = TMLE(
             policies=policies,
             outcome_learner=known.QuadraticShiftOutcome(),
             treatment_learner=known.OracleShiftDensity(dgp, edges),
             cross_fit=False,
             simultaneous=False,
-            density_bins=320,
+            density_bins=bins,
             max_iter=100,
             tol=1e-10,
             random_state=0,
@@ -732,3 +733,9 @@ def test_a_gformula_scale_fit_reads_experimental(monkeypatch: pytest.MonkeyPatch
     _unrestricted(_case("G29.g4"), "G29.g4")
     monkeypatch.setattr(study, "regimens", scaled)
     _restricted(_case("G29.g4"), "G29.g4", "scale")
+
+
+def test_coarse_grid_rejects_all_estimates() -> None:
+    policies = (Shift(0.0, None, name="n"), Shift(0.5, 3.0, name="a"))
+    result = _density_fit(_KNOWN, policies, density_bins=3)
+    assert {e.support.label for e in result.estimates.values()} == {"experimental"}
