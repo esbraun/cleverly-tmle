@@ -827,7 +827,8 @@ class TestTheReplaySurfaces:
 # ------------------------------------------------------------------------------ the label
 
 #: The label and row of every two-arm configuration on main at 6c9a4cc (after G registered T44), on
-#: ``law_frame(240, 2)`` with the support helper's learners, and its key's treatment.  A cross-fitted one runs its row's folds.
+#: ``law_frame(240, 2)`` with the support helper's learners, and its key's treatment.
+#: A cross-fitted one runs its row's folds.
 TWO_ARM_LABELS: dict[str, tuple[dict[str, Any], dict[str, Any], str | None]] = {
     "fold_evaluated": ({"n_folds": 10}, {}, "T24"),
     "stacked": ({"n_folds": 10, "cv_evaluation": False}, {}, "T42.rows"),

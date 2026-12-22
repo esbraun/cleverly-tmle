@@ -414,15 +414,15 @@ reads it. Censoring before a declared node is handled by a second targeting stag
 `censoring_learner` fits the chance of staying in the study there, and `pseudo_learner` the
 regressions of the projection's terms.
 
-A cross-fitted fit of a yes/no outcome at the end of study, with censoring after or before the
-node, or of a survival outcome, reads `supported` when it matches a setting the validation study
-checked, which for most settings means ten folds or more; the example uses two to run fast. With three nodes and drop-out before the node, or with a survival outcome, the study
-needed 16,000 rows for the intervals to reach their nominal coverage.
-An in-sample fit, a competing-risk or repeated outcome, `eliminate=`, clusters and observation
-weights read `experimental`. [Status](../technical-reference/blip-projections.md#status) lists the
-settings.
-[Blip projections](../technical-reference/blip-projections.md) gives the estimand, the curve and
-each refusal.
+A cross-fitted fit of a yes/no outcome at the end of study, with censoring after or before the node,
+or of a survival outcome, reads `supported` when it matches a setting the validation study checked,
+which for most settings means ten folds or more; the example uses two to run fast. With three nodes
+and drop-out before the node, or with a survival outcome, the study needed 16,000 rows for the
+intervals to reach their nominal coverage. An in-sample fit, a competing-risk or repeated outcome,
+`eliminate=`, clusters and observation weights read `experimental`.
+[Status](../technical-reference/blip-projections.md#status) lists the settings. [Blip
+projections](../technical-reference/blip-projections.md) gives the estimand, the curve and each
+refusal.
 
 ## Simulate the parametric g-formula
 

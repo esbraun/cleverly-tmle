@@ -149,8 +149,8 @@ class TestTheMeanOverSplits:
 
     @pytest.mark.parametrize("case", ["rows", "unequal folds"])
     def test_an_unweighted_pooled_fit_of_several_splits_reads_supported(self, case: str) -> None:
-        """``learned-rule-split-mean`` measures unweighted rows with pooled targeting, as the mean of five
-        ten-fold splits."""
+        """``learned-rule-split-mean`` measures unweighted rows with pooled targeting, as the mean
+        of five ten-fold splits."""
         reported = _fit_case(case, n_folds=10, repeats=5).estimates[support.NAME].support
         assert reported.label == "supported" and reported.row == "T38.split_mean"
 

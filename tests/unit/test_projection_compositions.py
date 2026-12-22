@@ -1159,8 +1159,8 @@ class TestTheBootstrap:
         for key in w1_names("difference"):
             reason = stacked.estimates[key].bootstrap.support.reason
             assert stacked.estimates[key].bootstrap.support.label == "experimental"
-            # The pooled point estimate reads supported (row T49.pooled, at its ten folds), so the cross-fitted
-            # bootstrap's reason is the whole reason.
+            # The pooled point estimate reads supported (row T49.pooled, at its ten folds), so the
+            # cross-fitted bootstrap's reason is the whole reason.
             assert stacked.estimates[key].support.label == "supported"
             assert reason == tmle_module.CROSS_FITTED_BOOTSTRAP_REASON
             # No row measures the in-sample projection bootstrap until its study registers.
