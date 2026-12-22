@@ -92,6 +92,15 @@ IDENTITY = BernoulliAdjustmentOutcome(
 
 
 class TestCatalog:
+    def test_arm_effects_read_labels_and_never_codes(self) -> None:
+        # Label 0 is the upper arm here, and the lower arm's code.
+        process = GaussianAdjustmentOutcome(arm_effects={-1: 0.0, 0: 0.5})
+        terms = arm_term(process, [0.0, 1.0], arm_codes=(0.0, 1.0), levels=(-1, 0))
+        assert terms.tolist() == [0.0, 0.5]
+        coded = GaussianAdjustmentOutcome(arm_effects={0: 0.0, 1: 0.5})
+        with pytest.raises(ValueError, match="names 0, which is not a declared arm of"):
+            arm_term(coded, [0.0, 1.0], arm_codes=(0.0, 1.0), levels=(10, 20))
+
     def test_arm_effects_map_labels_to_terms(self) -> None:
         process = GaussianAdjustmentOutcome(arm_effects={"a": 0.0, "b": 0.5, "c": -1.0})
         terms = arm_term(

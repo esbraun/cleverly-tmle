@@ -1199,7 +1199,7 @@ def reassignment_target(result: Any, estimand: str) -> PointTarget | Refusal:
         if kind == "level":
             code = _level_arm_code(data, key, "reassignment")
             return PointTarget(kind="level", population="all", value_code=code, reference_code=None)
-        value, reference = _contrast_codes(data, key, "reassignment")
+        value, reference = _contrast_codes(result, key, "reassignment")
     except CapabilityError as caught:
         return caught.refusal
     population = {"att": "value", "atc": "reference"}.get(key.estimand, "all")

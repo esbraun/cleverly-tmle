@@ -26,7 +26,12 @@ from cleverly.estimators import CTMLE, DRTMLE, TMLE, AdaptiveIPTW
 from cleverly.exceptions import CapabilityError, DataError
 from cleverly.inference.cluster import influence_variance
 from cleverly.interventions import Static
-from cleverly.validation.refute import _contrast_codes, _level_arm_code, _resolve_arm_code
+from cleverly.validation.refute import (
+    _contrast_codes,
+    _level_arm_code,
+    _reference_code,
+    _resolve_arm_code,
+)
 
 #: The package binds the function ``tmle`` over its module, so ``import ... as`` finds that.
 tmle_module = import_module("cleverly.estimators.tmle")
@@ -364,13 +369,16 @@ def test_arm_code_inverts_arm_label(levels: tuple[Any, ...]) -> None:
 
 
 def test_a_key_without_a_value_names_its_arm_by_code() -> None:
-    frame, _ = _frame(_design(), (1, 2))
-    data = CausalData.from_frame(frame, outcome="y", treatment="a", covariates=["x"])
+    result = _fit(_design(), (1, 2), cl.ATE, 1, {})
     for estimand, code in (("ey0", 0.0), ("ey1", 1.0)):
         key = SimpleNamespace(estimand=estimand, value=None, reference=None)
-        assert _level_arm_code(data, key, "a test") == code
-    contrast = SimpleNamespace(estimand="ate", value=1, reference=2)
-    assert _contrast_codes(data, contrast, "a test") == (0.0, 1.0)
+        assert _level_arm_code(result.data, key, "a test") == code
+    # The fit's reference is the upper arm, which a fallback to the first arm would miss.
+    assert _reference_code(result, None, "the value", "a test") == 1.0
+    assert _reference_code(result, 1, "the value", "a test") == 0.0
+    for value, reference in ((None, None), (1, 2), (1, None)):
+        contrast = SimpleNamespace(estimand="ate", value=value, reference=reference)
+        assert _contrast_codes(result, contrast, "a test") == (0.0, 1.0)
 
 
 # ------------------------------------------------------------------ the printed question
@@ -397,3 +405,25 @@ def test_the_summary_names_the_arms_of_the_key(levels: tuple[Any, Any]) -> None:
                 point_summary._arm_text(result, part) for part in (key.value, key.reference)
             ]
             assert as_codes != [str(key.value), str(key.reference)]
+
+
+def test_the_summary_names_the_arms_of_three_levels() -> None:
+    levels = (-1, 0, 1)
+    for reference, level in enumerate(levels):
+        result = _fit(_design(arms=3), levels, cl.ATE, reference, {})
+        for name, key in result.parameter_keys.items():
+            assert key.reference == level
+            meaning = point_summary._meaning(result, name)
+            _, _, named = meaning.partition("had a = ")
+            assert named.startswith(f"{key.value}, ")
+            assert named.endswith(f"had a = {key.reference}")
+
+
+def test_a_fit_without_keys_names_its_arms_by_code() -> None:
+    for levels in ((1, 2), ("no", "yes")):
+        result = _direct(_design(), levels, estimands=("ey0", "ey1", "ate"), reference=levels[1])
+        assert not result.parameter_keys
+        lower, upper = (str(result.data.arm_label(code)) for code in (0.0, 1.0))
+        assert point_summary._fill("{v}", result, None, "ey0") == lower
+        assert point_summary._fill("{v}", result, None, "ey1") == upper
+        assert point_summary._fill("{v} vs {r}", result, None, "ate") == f"{lower} vs {upper}"

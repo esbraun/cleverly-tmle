@@ -3475,11 +3475,7 @@ def _validate_generated_eligibility(
         )
     elif kind in ("par", "paf"):
         # The key value of ``par`` and ``paf`` is the reference arm r of ``ey_obs - ey[r]``.
-        value_code = (
-            float(result.config.reference_arm)
-            if key.value is None
-            else _resolve_arm_code(data, key.value, "the parameter key value", name)
-        )
+        value_code = _reference_code(result, key.value, "the parameter key value", name)
         target = PointTarget(
             kind=kind,
             population="all",
@@ -3489,7 +3485,7 @@ def _validate_generated_eligibility(
             **shared,
         )
     else:
-        value_code, reference_code = _contrast_codes(data, key, name)
+        value_code, reference_code = _contrast_codes(result, key, name)
         population = {"att": "value", "atc": "reference"}.get(key.estimand, "all")
         target = PointTarget(
             kind=kind,
@@ -3750,17 +3746,20 @@ def _level_arm_code(data: Any, key: Any, name: str) -> float:
     return _resolve_arm_code(data, key.value, "the parameter key value", name)
 
 
-def _contrast_codes(data: Any, key: Any, name: str) -> tuple[float, float]:
+def _reference_code(result: Any, label: Any, role: str, name: str) -> float:
+    """The arm code of a key's reference ``label``, or the fit's own when the key has none."""
+    if label is None:
+        return float(result.config.reference_arm)
+    return _resolve_arm_code(result.data, label, role, name)
+
+
+def _contrast_codes(result: Any, key: Any, name: str) -> tuple[float, float]:
     """Resolve the value and reference arm codes of a contrast key."""
+    data = result.data
     # The key names the contrast direction, and the process declares its arm term per arm
     # code. A fit reported against a non-default reference therefore has the negated
     # effect, and reading the key is the only way to see it.
-    reference_endpoint = key.reference
-    reference_code = (
-        float(data.arm_codes[0])
-        if reference_endpoint is None
-        else _resolve_arm_code(data, reference_endpoint, "the parameter key reference", name)
-    )
+    reference_code = _reference_code(result, key.reference, "the parameter key reference", name)
     value_endpoint = key.value
     if value_endpoint is None:
         remaining = [float(code) for code in data.arm_codes if float(code) != reference_code]
