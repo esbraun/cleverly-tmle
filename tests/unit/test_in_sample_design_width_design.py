@@ -9,6 +9,7 @@ passes together when the estimator behaves as the pilot read it.
 
 from __future__ import annotations
 
+import functools
 import math
 from typing import Any
 
@@ -217,23 +218,9 @@ class TestTheWidths:
 
         assert inside(7) > INSIDE_SHARE > inside(8)
 
-    @pytest.mark.parametrize("extra", [0, 1])
-    def test_a_random_design_is_the_widest_that_keeps_its_draws(self, extra: int) -> None:
-        def units(name: str) -> float:
-            return at_least(name) + extra / DESIGN_WIDTH_LIMIT
-
-        rng = np.random.default_rng(8)
-        weights = np.exp(law.LOG_WEIGHT_SD * rng.normal(size=(20_000, 2_000)).astype(np.float32))
-        kish = weights.sum(axis=1) ** 2 / (weights**2).sum(axis=1)
-        shares = {
-            "weighted_2k": float((kish >= units("weighted_2k")).mean()),
-            "missing_2k": binom.sf(units("missing_2k") - 0.5, 2_000, law.OBSERVED),
-            "by_arm_2k": smallest_arm_at_least(2_000, 0.5, units("by_arm_2k")),
-            "products_4k": smallest_arm_at_least(4_000, 0.1, units("products_4k")),
-        }
-        assert {name for name, share in shares.items() if share >= INSIDE_SHARE} == (
-            set() if extra else set(shares)
-        )
+    def test_a_random_design_is_the_widest_that_keeps_its_draws(self) -> None:
+        assert min(random_inside_shares().values()) >= INSIDE_SHARE
+        assert max(random_inside_shares(extra=1).values()) < INSIDE_SHARE
 
     def test_the_studied_pair_is_the_40_cluster_cell(self) -> None:
         design = law.AT_LIMIT["whole_40"]
@@ -257,6 +244,28 @@ def smallest_arm_at_least(rows: int, treated: float, units: float) -> float:
     return float(binom.cdf(rows - least, rows, treated) - binom.cdf(least - 1, rows, treated))
 
 
+@functools.cache
+def random_inside_shares(extra: int = 0) -> dict[str, float]:
+    """The share of draws inside the limit where a design's units are random.
+
+    ``extra`` widens each design by that many columns.  The weighted share is a simulation of the
+    Kish size; the others are exact.
+    """
+
+    def units(name: str) -> float:
+        return at_least(name) + extra / DESIGN_WIDTH_LIMIT
+
+    rng = np.random.default_rng(8)
+    weights = np.exp(law.LOG_WEIGHT_SD * rng.normal(size=(20_000, 2_000)).astype(np.float32))
+    kish = weights.sum(axis=1) ** 2 / (weights**2).sum(axis=1)
+    return {
+        "weighted_2k": float((kish >= units("weighted_2k")).mean()),
+        "missing_2k": float(binom.sf(units("missing_2k") - 0.5, 2_000, law.OBSERVED)),
+        "by_arm_2k": smallest_arm_at_least(2_000, 0.5, units("by_arm_2k")),
+        "products_4k": smallest_arm_at_least(4_000, 0.1, units("products_4k")),
+    }
+
+
 # ------------------------------------------------------------------------------ pass probability
 
 
@@ -276,9 +285,15 @@ def share_pass_probability(events: int, draws: int) -> float:
     return float(betabinom.sf(least - 1, properties.REPLICATES, events + 0.5, draws - events + 0.5))
 
 
+def known_share_pass_probability(share: float) -> float:
+    """The probability that a share cell passes when the true share is ``share``."""
+    least = share_passes(properties.SHARE_FLOOR, properties.REPLICATES)
+    return float(binom.sf(least - 1, properties.REPLICATES, share))
+
+
 def predictive_spread(ratio: float, draws: int) -> tuple[float, float]:
     """The predictive SD of the declared run's SE ratio, and the half-width of its interval."""
-    run = 1.0 / (2.0 * properties.REPLICATES)
+    run = 1.0 / (2.0 * properties.CONTROL_REPLICATES)
     half = float(norm.ppf(0.5 + MARGINS.confidence_level / 2.0)) * ratio * math.sqrt(run)
     return ratio * math.sqrt(run + 1.0 / (2.0 * draws)), half
 
@@ -310,9 +325,16 @@ def gated_probabilities(summary: pd.DataFrame) -> dict[str, float]:
         MARGINS,
         float(summary.loc["learned_rule", "bias_over_sd"])
         - 3.0 / math.sqrt(float(summary.loc["learned_rule", "draws"])),
-        properties.REPLICATES,
+        properties.CONTROL_REPLICATES,
     )
+    # Where the units are random, the width alone moves the label, and its share is computed.
+    shares = random_inside_shares()
+    for name, share in shares.items():
+        out[f"inside/{name}"] = known_share_pass_probability(share)
+        out[f"supported/{name}"] = known_share_pass_probability(share)
     for name in law.AT_LIMIT:
+        if name in shares:
+            continue
         n = int(summary.loc[name, "draws"])
         inside = round((1.0 - float(summary.loc[name, "names_width"])) * n)
         out[f"inside/{name}"] = share_pass_probability(inside, n)
@@ -332,6 +354,15 @@ class TestThePilot:
         assert gated["se_ratio"].between(0.95, 1.05).all()
         assert gated["coverage"].between(0.935, 0.965).all()
         assert (gated["bias_over_sd"].abs() < 0.12).all()
+
+    @pytest.mark.parametrize("name", ["weighted_2k", "missing_2k", "by_arm_2k", "products_4k"])
+    def test_the_width_alone_moves_a_random_designs_label(
+        self, summary: pd.DataFrame, name: str
+    ) -> None:
+        row = summary.loc[name]
+        assert row["supported"] + row["names_width"] >= 0.9995
+        misses = round(float(row["names_width"]) * int(row["draws"]))
+        assert binom.sf(misses - 1, int(row["draws"]), 1 - random_inside_shares()[name]) > 0.001
 
     def test_every_control_names_the_width(self, summary: pd.DataFrame) -> None:
         past = [*law.PAST_LIMIT, *law.PENALTY]
@@ -353,7 +384,8 @@ class TestThePilot:
         return len(study.PRIMARY_ESTIMANDS) * (2.0 - coverage - bias)
 
     def test_a_share_of_one_is_every_draw(self) -> None:
-        assert share_passes(properties.EVERY_DRAW, properties.REPLICATES) == properties.REPLICATES
+        size = properties.CONTROL_REPLICATES
+        assert share_passes(properties.EVERY_DRAW, size) == size
 
 
 # ---------------------------------------------------------------------------- the verdicts

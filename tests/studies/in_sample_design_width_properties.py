@@ -1,7 +1,8 @@
 """Property families of ``in-sample-design-width``, and their verdicts.
 
 Every design is fitted once a replicate.  Its row in the family that reads its interval and its
-rows in the label families come from that one fit.  Every fitted cell runs :data:`REPLICATES`.
+rows in the label families come from that one fit.  A design at the limit runs
+:data:`REPLICATES`, and a control or a reported design :data:`CONTROL_REPLICATES`.
 
 ==========================  ==========  =========================================================
 family                      role        rule
@@ -55,9 +56,12 @@ STUDY = study.STUDY
 FAILURE_BOUND = study.FAILURE_BOUND
 CALIBRATION = "interval_calibration"
 
-#: The replications of every fitted cell.  The design test recomputes the probability that the
-#: whole study passes at this size.
-REPLICATES = 8_000
+#: The replications of each design at the limit.  At this size the pooled predictive rule of
+#: :mod:`tests.studies.repeated_sizing` gives the 21 calibration cells a joint pass probability of
+#: .918 on the pilot, whose SE ratios run from .963 to 1.030.  The design test recomputes it.
+REPLICATES = 20_000
+#: The replications of every other design, whose ceilings lie far from their pilot reading.
+CONTROL_REPLICATES = 8_000
 
 #: What the upper end of each control's SE-ratio interval must fall below.
 NARROW_CEILING = {
@@ -70,11 +74,16 @@ NARROW_CEILING = {
 }
 #: The least lower limit of a supported share and of a share inside the limit.
 SHARE_FLOOR = 0.99
-#: A floor that a share of one reaches at :data:`REPLICATES` and any miss does not.
+#: A floor that a share of one reaches at :data:`CONTROL_REPLICATES` and any miss does not.
 EVERY_DRAW = 0.9993
 
 #: The draw-level statistic the accounting reports for each lost replicate.
 PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
+
+
+def replicates_of(name: str) -> int:
+    """The declared replications of a design."""
+    return REPLICATES if name in law.AT_LIMIT else CONTROL_REPLICATES
 
 
 def interval_cell(name: str) -> tuple[str, str, str]:
@@ -140,7 +149,7 @@ def declared_cells() -> tuple[PropertyCell, ...]:
                 outcome_learner=lambda: None,
                 treatment_learner=lambda: None,
                 n=design.rows,
-                replicates=REPLICATES,
+                replicates=replicates_of(name),
                 seed=sample_seed(name, 0),
                 role=its_role,
                 estimand=law.target(design),
@@ -207,8 +216,12 @@ def _fit_replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
 
 def payloads(budget: int | None = None) -> list[_Key]:
     """Every replication key; ``budget`` caps each cell for a smoke run."""
-    requested = REPLICATES if budget is None else min(budget, REPLICATES)
-    return [(name, replicate, requested) for name in law.DESIGNS for replicate in range(requested)]
+    keys: list[_Key] = []
+    for name in law.DESIGNS:
+        declared = replicates_of(name)
+        requested = declared if budget is None else min(budget, declared)
+        keys += [(name, replicate, requested) for replicate in range(requested)]
+    return keys
 
 
 def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = None) -> pd.DataFrame:
@@ -308,6 +321,7 @@ PROPERTY_RULES = (
 )
 
 __all__ = [
+    "CONTROL_REPLICATES",
     "FAILURE_BOUND",
     "PROPERTY_RULES",
     "PROPERTY_WITNESS",
