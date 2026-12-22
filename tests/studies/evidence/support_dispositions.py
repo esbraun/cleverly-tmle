@@ -1570,8 +1570,21 @@ NO_SHORTFALL: Mapping[RedKey, str] = {
     },
 }
 
-#: The study that names the row where the red row's own study is exempt from the support rows.
-ROW_STUDY: Mapping[str, str] = {"learned-rule-cvtmle-boundary": "learned-rule-cvtmle"}
+#: The studies that name the rows where the red row's own study is exempt from the support rows.
+ROW_STUDY: Mapping[str, tuple[str, ...]] = {
+    "clustered-site-composition": ("clustered-few-cluster-tmle", "clustered-in-sample-tmle"),
+    "learned-rule-cvtmle-boundary": ("learned-rule-cvtmle",),
+}
+
+
+def outside_every_row(key: RedKey) -> str:
+    """Why a red row of a :data:`ROW_STUDY` study bears on no support row, or an empty text."""
+    if key.slug == "clustered-site-composition" and "_unequal__j104__" in key.key:
+        return (
+            "104 clusters whose largest is 3.3 times the mean size match no row, and such a fit "
+            "reads experimental"
+        )
+    return ""
 
 
 def kinds_of(positive: PositiveRow) -> tuple[str, ...]:
@@ -1701,7 +1714,7 @@ def positive_red_rows() -> list[PositiveRow]:
                 or (kind == "truth" and red.role.startswith("cleverly"))
                 or kind == "paired"
             )
-            if not positive:
+            if not positive or outside_every_row(red.key):
                 continue
             legs: tuple[str, ...] = ()
             if kind == "truth":

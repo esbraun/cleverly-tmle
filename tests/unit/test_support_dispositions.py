@@ -382,6 +382,8 @@ class TestCommittedTable:
             tables = frames(record)
             for red in red_rows(record, tables):
                 kind = red.key.kind
+                if sd.outside_every_row(red.key):
+                    continue
                 expected += int(
                     (kind == "property" and red.role == "positive")
                     or (kind == "truth" and red.role.startswith("cleverly"))
@@ -437,7 +439,7 @@ def problems(
         if entry.disposition == "withheld (status)":
             if row.key.engine[0] != "collaborative_tmle":
                 found.append(f"{key}: row {entry.row} does not hold the withheld engine")
-        elif sd.ROW_STUDY.get(key.slug, key.slug) not in row.evidence:
+        elif not set(sd.ROW_STUDY.get(key.slug, (key.slug,))) & set(row.evidence):
             found.append(f"{key}: row {entry.row} does not list the study")
         if entry.disposition == "supported with a stated limit":
             if not set(entry.kinds) <= row.kinds:

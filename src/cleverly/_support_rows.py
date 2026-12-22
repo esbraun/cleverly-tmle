@@ -8949,6 +8949,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "floor. No support row was declared before the run, so the study licenses none and "
         "moves no label."
     ),
+    "clustered-site-composition": (
+        "It measures the clustered interval of in-sample and stacked TMLE when a tenth, half or all "
+        "of the clusters respond to treatment, at 26 to 104 clusters of 30 to 140 rows. It licenses "
+        "no row and moves no label: its readings where a tenth respond are stated limits of "
+        "T11.in_sample, T11.stacked and T12."
+    ),
     "few-cluster-floor-tmle": (
         "It measures the clustered interval of point TMLE, DR-TMLE and in-sample LTMLE below the "
         "old floors to set CLUSTER_INTERVAL_FLOORS for the measured contrast, which the t-tier "
