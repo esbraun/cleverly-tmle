@@ -1158,6 +1158,8 @@ class TestMSMPlacebo:
         assert computed.passed is None and computed.statistic is None
         assert "computed projection" in computed.detail
 
+    # The small MSM fit sits under the sparse-arm floor, whose label withholds every verdict.
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_computed_reference_states_no_verdict_under_a_covering_row(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
