@@ -33,9 +33,11 @@ from typing import Any, ParamSpec, TypeVar
 __all__ = [
     "FitWarning",
     "attach",
+    "carry_mute",
     "collected",
     "merge",
     "muted",
+    "mutes",
     "recording",
     "records_data",
     "records_fit",
@@ -141,7 +143,7 @@ def warn(
         frame, so the location a user sees is the one the call site always reported.
     record : bool
         ``False`` for a warning that is not about a fit, such as a loaded artifact's
-        version warning.
+        version warning. It is shown inside :func:`muted` too, because no record carries it.
     """
     if record and not _is_suppressed(category):
         made = FitWarning(category.__name__, str(message), category)
@@ -151,7 +153,7 @@ def warn(
         collector = _COLLECTOR.get()
         if collector is not None:
             collector.add(made)
-    if not _MUTED.get():
+    if not (record and _MUTED.get()):
         warnings.warn(message, category, stacklevel=stacklevel + 1)
 
 
@@ -271,6 +273,8 @@ def suppressed(category: type[Warning] = Warning) -> Iterator[None]:
 def muted() -> Iterator[None]:
     """Record the package's warnings without showing them, inside the block.
 
+    A warning raised with ``record=False`` is shown, since nothing else would report it.
+
     For work repeated on purpose whose warnings the user has already seen: the records still
     reach the result they describe, and the user is not shown each one a second time.
 
@@ -284,6 +288,40 @@ def muted() -> Iterator[None]:
         yield
     finally:
         _MUTED.reset(token)
+
+
+def mutes() -> bool:
+    """Whether the caller is inside a :func:`muted` block, which shows the records itself.
+
+    Returns
+    -------
+    bool
+        Whether it is.
+    """
+    return _MUTED.get()
+
+
+def carry_mute(func: Callable[..., T]) -> Callable[..., T]:
+    """``func``, muted when the caller is, for a task that runs in a worker.
+
+    Parameters
+    ----------
+    func : callable
+        A task :func:`~cleverly.utils.parallel.map_parallel` runs in a worker, which does not
+        see this context.
+
+    Returns
+    -------
+    callable
+        ``func`` itself outside a :func:`muted` block; otherwise a picklable wrapper that
+        enters one around it.
+    """
+    return functools.partial(_run_muted, func) if _MUTED.get() else func
+
+
+def _run_muted(func: Callable[..., T], *args: Any) -> T:
+    with muted():
+        return func(*args)
 
 
 def attach(result: Any, records: Iterable[FitWarning]) -> Any:

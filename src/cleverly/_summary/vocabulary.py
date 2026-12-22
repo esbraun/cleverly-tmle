@@ -1075,6 +1075,19 @@ REFUTATION_PURPOSES: Final[Mapping[str, str]] = MappingProxyType(
             "cleverly adds a column of pure noise to the adjustment set, so the estimate "
             "should barely move."
         ),
+        "placebo_band_position": (
+            "cleverly replaces the treatment with placebo doses that keep to their declared "
+            "bands and do not read the outcome, so the treatment has no effect and the estimate "
+            "should be about {null}."
+        ),
+        "random_common_cause_baseline_and_visits": (
+            "cleverly adds a column of pure noise at baseline and another at each visit, so the "
+            "estimate should barely move."
+        ),
+        "random_common_cause_unrecorded": (
+            "cleverly adds pure noise to the adjustment set, so the estimate should barely move. "
+            "This report does not record whether each visit took a noise column too."
+        ),
         "subset": (
             "cleverly refits on random subsamples of the rows. If the standard error is "
             "right, the refits spread about as much as the expected SD."
@@ -4817,7 +4830,7 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         ),
         "limits_descriptive_gamma": (
             "No validation study licenses the {what} at gamma {gammas}: the study of this "
-            "kind of fit measured smaller gamma only, so read those rows as descriptive."
+            "kind of fit measured {measured} only, so read those rows as descriptive."
         ),
         "uniform_benchmark": (
             "The value of the best rule has a bound that holds for every rule, so this "

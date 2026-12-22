@@ -84,10 +84,12 @@ CORNER_NODES = 4
 
 #: The sentence a banded placebo adds to its reading (``X82-J-plan.md`` section 4).
 BAND_SENTENCE = (
-    "The placebo dose keeps each unit's declared band. It moves each dose's position within its "
-    "band, so the placebo dose depends on the covariates through the band. A rejection can also "
-    "show a treatment model that cannot follow the band"
+    "The placebo doses follow the declared bands, so a rejection can also show a treatment model "
+    "that cannot follow a band"
 )
+
+#: How a banded placebo dose still varies with the covariates, for every draw.
+_BAND_DEPENDENCE = "so the dose can still depend on the covariates through the band"
 
 Form = Literal["scale", "lower", "upper"]
 
@@ -529,6 +531,43 @@ class PointBands:
         out[rows] = doses
         return out
 
+    def mechanism(self, mode: str | None) -> str:
+        """What the draw does, as one sentence for the report.
+
+        Parameters
+        ----------
+        mode : {"permute", "draw"} or None
+            The draw, as :meth:`draw` reads it.
+
+        Returns
+        -------
+        str
+            The sentence, with no full stop.
+        """
+        source = "a random draw" if mode == "draw" else "a shuffle"
+        if self.vector:
+            names = ", ".join(self.components[band.index].name for band in self.bands)
+            sentence = (
+                f"Each row takes a donor row from {source} of the rows. For a component with a "
+                f"band that is a function ({names}), it takes the donor's position in the band "
+                "and is placed there in the band read on its own covariates, the donor's "
+                "categorical components and the placebo doses of the components before it, "
+                f"{_BAND_DEPENDENCE}"
+            )
+            if len(self.bands) < len(self.components):
+                sentence += ". The other components take the donor's values"
+            return sentence
+        sentence = (
+            f"Each placebo dose takes its position in the band from {source} of the recorded "
+            f"positions and is placed there in its own row's declared band, {_BAND_DEPENDENCE}"
+        )
+        if self.atoms:
+            sentence += ". A dose at a declared atom moves as that value"
+        assert self.lower is not None and self.upper is not None
+        if self.form == "scale" and np.any(self.upper == self.lower):
+            sentence += ". A row whose band has zero width keeps its dose"
+        return sentence
+
     def _draw_vector(self, data: Any, donors: IntArray) -> FloatArray:
         natural = np.asarray(data.treatment_components, dtype=float)
         placebo = natural[donors].copy()
@@ -600,6 +639,48 @@ class PanelBands:
     def banded(self) -> tuple[bool, ...]:
         """Whether each node is mapped from a position."""
         return tuple(form is not None for form in self.forms)
+
+    def mechanism(self, mode: str | None = None) -> str:
+        """What the draw does, as one sentence for the report.
+
+        Parameters
+        ----------
+        mode : str or None
+            Ignored: a panel has one draw, the kernel's.
+
+        Returns
+        -------
+        str
+            The sentence, with no full stop.
+        """
+        if self.kernel.cluster_codes is None:
+            sentence = (
+                "At each node with a band that is a function, each row takes a donor's position "
+                "in the band and is placed there in the band read on its own placebo history, "
+                f"{_BAND_DEPENDENCE}"
+            )
+            other = "a donor's recorded value"
+        else:
+            sentence = (
+                "At each node with a band that is a function, each cluster takes a donor "
+                "cluster's position in the band and is placed there in the part of the band "
+                "that its rows at risk share on their placebo history, "
+                f"{_BAND_DEPENDENCE}"
+            )
+            other = "a donor cluster's recorded value"
+        return sentence if all(self.banded) else f"{sentence}. The other nodes take {other}"
+
+    def nearest_nodes(self) -> tuple[int, ...]:
+        """The banded nodes, counted from one, whose donors are the nearest in previous value.
+
+        The kernel matches on the previous value at a node after a continuous one. Node 1 has no
+        previous value, and a node after a categorical one matches its level.
+        """
+        return tuple(
+            time
+            for time, banded in enumerate(self.banded, start=1)
+            if banded and time >= 2 and not self.kernel.categorical[time - 2]
+        )
 
     @classmethod
     def prepare(cls, data: Any) -> PanelBands | None:

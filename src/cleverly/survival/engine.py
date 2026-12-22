@@ -217,10 +217,9 @@ def jump_bound_text(
         for a, count in enumerate(per_arm)
         if count
     ]
-    pair = "pair" if total == 1 else "pairs"
     text = (
         f"The initial hazard fit put a combined jump of one or more at {total} (unit, arm) "
-        f"{pair}: {', '.join(parts)}. Under a Cox model a unit's jump is its risk score times "
+        f"pair(s): {', '.join(parts)}. Under a Cox model a unit's jump is its risk score times "
         "the events at that time over the summed scores of everyone at risk, so with distinct "
         "event times it reaches one only where the model extrapolates: usually at the unit's "
         "counterfactual arm, for covariates outside the range that arm's units cover. That is "

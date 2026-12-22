@@ -15,7 +15,7 @@ from typing import Any, TypeVar
 
 from joblib import Parallel, delayed
 
-from .._warnings import merge, run_recorded
+from .._warnings import carry_mute, merge, run_recorded
 from ..exceptions import MethodConfigurationError
 from .random import note_parallel
 
@@ -176,7 +176,8 @@ def map_parallel(
         # the caller's fit, whose cost check already counted it (:mod:`cleverly._cost_check`).
         from .._cost_check import carry_mark
 
-        func = carry_mark(func)
+        # The worker does not see the caller's muted block either. Its records travel back.
+        func = carry_mute(carry_mark(func))
     frame = handover()
     if frame is not None:
         return _map_in_frame(frame, func, items, jobs, prefer, require, memmap)

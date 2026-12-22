@@ -589,6 +589,20 @@ def _odds_bounds(rows: list[tuple[float, float, float, float, float]]) -> Any:
     )
 
 
+def test_marginal_subtitle_prints_two_close_gammas_apart() -> None:
+    """X304: the range and its interval reach zero at gammas that six digits would merge."""
+    bounds = _odds_bounds(
+        [
+            (1.0, 0.10, 0.10, 0.06, 0.14),
+            (1.5, 0.01, 0.19, -0.01, 0.20),
+            (1.500001, -0.01, 0.20, -0.02, 0.21),
+        ]
+    )
+    subtitle = " ".join((_core.subtitle_text(bounds.plot().axes[0]) or "").split())
+    assert "at gamma = 1.500001, " in subtitle
+    assert subtitle.endswith("at gamma = 1.5")
+
+
 def test_marginal_subtitle_names_where_the_range_and_where_its_interval_include_zero() -> None:
     """The point-treatment page's case: the range never includes zero, the interval does."""
     bounds = _odds_bounds(

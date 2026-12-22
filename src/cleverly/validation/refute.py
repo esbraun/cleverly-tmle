@@ -101,7 +101,8 @@ from .._continuous_survival_family import is_continuous_survival
 from .._inference_status import InferenceStatus, supplies_inference
 from .._summary import Detail, Summary, check_detail
 from .._trial_family import augmented_trial_refusal, is_augmented_trial, refuse_augmented_trial
-from .._warnings import FitWarning, collected, muted, recording
+from .._warnings import FitWarning, collected, muted, mutes, recording
+from .._warnings import merge as merge_records
 from .._warnings import warn as _package_warn
 from ..data.known_mechanism import known_score_fit
 from ..estimators.direct_effect import declares_intermediate
@@ -576,6 +577,12 @@ class RefutationTest:
         plan A3 section 2.4). Its :attr:`passed` is ``False`` or ``None``, and ``None``
         then means that no reading is confidently outside its band, not that the test is a
         description.
+    perturbation : str or None
+        What the test changed, where one test has two forms. The placebo records
+        ``"treatment"`` when it replaced the treatment, and ``"band_position"`` when it moved
+        each dose's position within a declared band that is a function. The added noise column
+        records ``"baseline"``, or ``"baseline_and_visits"`` under ``noise_nodes=True``.
+        ``None`` when the record does not say.
     """
 
     name: str
@@ -609,6 +616,9 @@ class RefutationTest:
     evidence: str = ""
     withheld: str = ""
     fail_only: bool = False
+    perturbation: (
+        Literal["treatment", "band_position", "baseline", "baseline_and_visits"] | None
+    ) = None
 
     @property
     def verdict(self) -> str:
@@ -4978,13 +4988,23 @@ def _plugin_reference_clause(status: InferenceStatus) -> str:
     )
 
 
-def _placebo_conditions(clauses: str) -> tuple[str, ...]:
-    """The conditions a placebo reading carries: the shared sentence, then the clauses its
-    detail appends for this fit's design, as one sentence-ended string."""
+def _placebo_conditions(sentence: str, clauses: str) -> tuple[str, ...]:
+    """The conditions a placebo reading carries: its sentence, then the clauses its detail
+    appends for this fit's design, as one sentence-ended string."""
     extra = clauses.lstrip(". ").strip()
     if not extra:
-        return (_PLACEBO_SENTENCE,)
-    return (_PLACEBO_SENTENCE, extra if extra.endswith(".") else extra + ".")
+        return (sentence,)
+    return (sentence, extra if extra.endswith(".") else extra + ".")
+
+
+def _banded_placebo_sentence(mechanism: str) -> str:
+    """:data:`_PLACEBO_SENTENCE` for a band-rank placebo, whose dose is not independent of the
+    covariates. ``mechanism`` says how the draw places a dose."""
+    return (
+        "This reads whether the estimator returns the null when the placebo treatment has no "
+        f"effect on the outcome. {mechanism}. It does not test the effect, and it says nothing "
+        "about confounding in your data."
+    )
 
 
 _PLACEBO_SENTENCE = (
@@ -4996,10 +5016,18 @@ _SUBSET_SENTENCE = (
     "This compares the scatter of subsample refits with the sampling reference for your "
     "standard error. It cannot indicate bias."
 )
-_NOISE_SENTENCE = (
-    "The target does not change when an irrelevant column joins the adjustment set. The "
-    "paired shift describes how far the learners move at this sample size, and no reference "
+_PAIRED_SHIFT_SENTENCE = (
+    "The paired shift describes how far the learners move at this sample size, and no reference "
     "law gives it a verdict."
+)
+_NOISE_SENTENCE = (
+    "The target does not change when an irrelevant column joins the adjustment set. "
+    + _PAIRED_SHIFT_SENTENCE
+)
+#: The same sentence when each visit takes a column too (``noise_nodes=True``).
+_NODE_NOISE_SENTENCE = (
+    "The target does not change when irrelevant columns join the covariates measured at baseline "
+    "and at each visit. " + _PAIRED_SHIFT_SENTENCE
 )
 _NEGATIVE_CONTROL_SENTENCE = (
     "Under negative-control assumptions that this report does not check, a non-null "
@@ -5058,6 +5086,7 @@ def _placebo_record(
     withheld: str,
     status: InferenceStatus,
     level_reference: float | None = None,
+    mechanism: str | None = None,
 ) -> RefutationTest:
     """The placebo record every family's loop builds from its refits and reading.
 
@@ -5065,8 +5094,10 @@ def _placebo_record(
     conditions. The verdict prints only where ``resolution`` licenses it. A learned-rule level
     at a level of the intermediate passes its estimated ``level_reference``: the expectation
     names it as estimated, and the record prints no p-value, because the reading states no
-    reference law for its ``t``.
+    reference law for its ``t``. ``mechanism`` is the draw of a band-rank placebo, and ``None``
+    when the placebo treatment is independent of the covariates.
     """
+    sentence = _PLACEBO_SENTENCE if mechanism is None else _banded_placebo_sentence(mechanism)
     passed: bool | None = None
     if reading is not None and resolution.licensed:
         passed = not reading.rejects
@@ -5087,8 +5118,8 @@ def _placebo_record(
         standard_errors=tuple(se for _, se in fits),
         mean_kind=mean_kind,
         rung=resolution.rung,
-        scope_sentence=f"{_PLACEBO_SENTENCE} {resolution.sentence}",
-        conditions=_placebo_conditions(detail[plain_length:]),
+        scope_sentence=f"{sentence} {resolution.sentence}",
+        conditions=_placebo_conditions(sentence, detail[plain_length:]),
         evidence=resolution.plain,
         withheld=withheld if resolution.licensed else "",
         statistic=None if reading is None else reading.t,
@@ -5097,6 +5128,7 @@ def _placebo_record(
         extras=()
         if reading is None or reading.scale_ratio is None
         else ((f"mean {_reported_spread(status)} over SD of the draws", reading.scale_ratio),),
+        perturbation="treatment" if mechanism is None else "band_position",
     )
 
 
@@ -5110,8 +5142,18 @@ def _noise_record(
     mean_kind: Literal["arithmetic", "geometric"],
     unit: str,
     is_ratio: bool,
+    nodes: bool,
 ) -> RefutationTest:
-    """The random-common-cause record: a paired shift, descriptive on every family."""
+    """The random-common-cause record: a paired shift, descriptive on every family.
+
+    ``nodes`` says whether every node of a longitudinal fit took a column too.
+    """
+    sentence = _NODE_NOISE_SENTENCE if nodes else _NOISE_SENTENCE
+    added = (
+        "an irrelevant covariate at baseline and another at each visit"
+        if nodes
+        else "an irrelevant covariate"
+    )
     return RefutationTest(
         name="random_common_cause",
         estimand=estimand,
@@ -5120,19 +5162,20 @@ def _noise_record(
         expectation=f"~ {original:.4g}",
         passed=None,
         detail=(
-            f"adding an irrelevant covariate moved the estimate by {shift:+.4g} "
+            f"adding {added} moved the estimate by {shift:+.4g} "
             f"{unit} {'on the log scale ' if is_ratio else ''}against the "
             "original fit, under its seed and folds"
         ),
         standard_errors=tuple(se for _, se in fits),
         mean_kind=mean_kind,
         rung="L0",
-        scope_sentence=_NOISE_SENTENCE,
-        conditions=(_NOISE_SENTENCE,),
+        scope_sentence=sentence,
+        conditions=(sentence,),
         evidence=_interpretation.PLAIN_NONE,
         statistic=shift,
         statistic_name=f"paired shift in {unit}",
         extras=tuple(extras),
+        perturbation="baseline_and_visits" if nodes else "baseline",
     )
 
 
@@ -5361,30 +5404,68 @@ _RESIDUAL_FOLDS = 2
 #: up to rounding.
 _DEGENERATE_CONTROL_SHARE = 1e-8
 
-#: Why a degenerate control's test has no z.
-_DEGENERATE_WITHHELD = (
-    "the control fit's standard error is at rounding scale: the adjustment set determines the "
-    "control, so its contrast is 0 by construction and the test cannot detect bias"
-)
-
 #: A control fit's standard error below this multiple of its scale is rounding error.
 _ROUNDING_SE = 1e-8
 
+#: A control estimate farther than this multiple of its scale from the no-effect value is not
+#: rounding error. The error of a control fit that is exact only up to a learner's tolerance or a
+#: light penalty falls between :data:`_ROUNDING_SE` and this bound, so no reading is given there.
+_CLEAR_OF_ROUNDING = 1e-6
 
-def _rounding_scale_se(estimate: Any, std_error: float, control: np.ndarray) -> bool:
-    """Whether a control fit's standard error is rounding error, so its Wald ratio is noise.
 
-    The standard error is on the estimate's inference scale: the control's own units for a
-    difference or a mean, so it is compared with the control's spread, and a unitless scale (a
-    log ratio, or a transformed estimate) otherwise.
+def _control_scale(estimate: Any, control: np.ndarray) -> float:
+    """The size of a control estimate's units on its inference scale.
+
+    A difference or a mean is in the control's own units, so its scale is the control's spread.
+    A log ratio or a transformed estimate is unitless.
     """
-    if not np.isfinite(std_error):
-        return False
     unitless = getattr(estimate, "transform", None) is not None or (
         getattr(estimate, "scale", None) in ("ratio", "fraction")
     )
-    spread = 1.0 if unitless else float(np.std(control)) if control.size else 0.0
-    return std_error < _ROUNDING_SE * spread
+    return 1.0 if unitless else float(np.std(control)) if control.size else 0.0
+
+
+def _rounding_scale_se(estimate: Any, std_error: float, control: np.ndarray) -> bool:
+    """Whether a control fit's standard error is rounding error, so its Wald ratio is noise."""
+    if not np.isfinite(std_error):
+        return False
+    return std_error < _ROUNDING_SE * _control_scale(estimate, control)
+
+
+def _degenerate_control_reason(distance: float, scale: float, *, panel: bool) -> str:
+    """Why a control test with a rounding-scale standard error reads nothing.
+
+    That standard error shows only that the z is noise. It does not show what determines the
+    control: the adjustment set alone, or the treatment with it. ``distance`` is how far the
+    estimate lies from the no-effect value, on the inference scale that ``scale`` measures
+    (:func:`_control_scale`), and picks what else can be said. On a panel the treatment can move
+    a time-varying covariate, so only the baseline covariates force a zero contrast.
+    """
+    lead = (
+        "the control fit's standard error is at rounding scale, so its z would be rounding "
+        "error and the test reads nothing"
+    )
+    if abs(distance) <= _ROUNDING_SE * scale:
+        determined = (
+            "the baseline covariates determine" if panel else "the adjustment set determines"
+        )
+        return (
+            f"{lead}. The estimate equals its no-effect value up to rounding. A control that "
+            f"{determined} gives this result when the model fits it exactly, whatever the "
+            "confounding, so it is not evidence "
+            "against bias"
+        )
+    if abs(distance) > _CLEAR_OF_ROUNDING * scale:
+        source = (
+            "the treatment, or from a covariate measured after treatment"
+            if panel
+            else "the treatment"
+        )
+        return (
+            f"{lead}. The estimate is not at its no-effect value. One cause is a control computed "
+            f"from {source}. Check how the control was built"
+        )
+    return lead
 
 
 def _residual_check_fits(values: np.ndarray, features: np.ndarray) -> int:
@@ -6698,7 +6779,11 @@ def refute(
                 )
     finally:
         records = tuple(caught)
-        _show_refit_warnings(records)
+        if mutes():
+            # A caller that collects its own refits' warnings gets the records themselves.
+            merge_records(records, foreign=True)
+        else:
+            _show_refit_warnings(records)
     return replace(report, refit_warnings=records)
 
 
@@ -7160,7 +7245,11 @@ def _refute_fit(
                     "exact, so the t reference does not hold"
                 )
             elif reading is None:
-                placebo_withheld = "one shuffled copy has no spread"
+                placebo_withheld = (
+                    "one shuffled copy has no spread"
+                    if bands is None
+                    else "one placebo draw has no spread"
+                )
             mean = float(np.exp(np.mean(np.log(values)))) if is_ratio else float(np.mean(values))
             if computed and np.isnan(placebo_null):
                 detail = (
@@ -7206,22 +7295,30 @@ def _refute_fit(
                     ". The weight and the design separate the arm from the covariates, so the "
                     "coefficient is exactly 0 under the placebo law"
                 )
+            kernel_words = "observed treatments"
+            if panel and bands is not None:
+                kernel_words += (
+                    ", with the position in the band in place of the dose at each node whose "
+                    "band is a function,"
+                )
             if longitudinal:
                 detail += (
                     ". Each trajectory is drawn from a first-order Markov kernel of the "
-                    "observed treatments and masked by the observed at-risk pattern"
+                    f"{kernel_words} and masked by the observed at-risk pattern"
                 )
             if structural:
                 detail += (
                     ". Each trajectory is drawn from a first-order Markov kernel of the "
-                    "observed treatments, so every blip and every regimen contrast is "
+                    f"{kernel_words.rstrip(',')}, so every blip and every regimen contrast is "
                     "exactly 0 on the placebo law"
                 )
             if bands is not None:
                 detail += f". {BAND_SENTENCE}"
-                if panel:
+                nearest = bands.nearest_nodes() if isinstance(bands, PanelBands) else ()
+                if nearest:
+                    names = ", ".join(str(data.treatment_names[time - 1]) for time in nearest)
                     detail += (
-                        ". At each banded node the kernel draws the position from one of the "
+                        f". At {names} the kernel draws the position from one of the "
                         f"{NEAREST_DONORS} donors whose previous value is nearest"
                     )
             if _declares_known_treatment(data) and longitudinal and _placebo_law(data) == "sample":
@@ -7250,6 +7347,7 @@ def _refute_fit(
                     withheld=placebo_withheld,
                     status=status,
                     level_reference=level_reference,
+                    mechanism=None if bands is None else bands.mechanism(placebo_mode),
                 )
             )
 
@@ -7317,6 +7415,7 @@ def _refute_fit(
                     mean_kind=mean_kind,
                     unit=unit,
                     is_ratio=is_ratio,
+                    nodes=noise_nodes,
                 )
             )
 
@@ -7442,10 +7541,18 @@ def _refute_fit(
             # The control refit's own Wald test of the no-effect value, under the reference
             # distribution, interval scale and margin its interval reads.
             test = refitted[estimand]._plugin_wald_test(no_effect_null)
-            # A control that the adjustment set determines has an estimate and a standard
-            # error at rounding scale, and their ratio is noise.
-            degenerate = _rounding_scale_se(
-                refitted[estimand], control_se, _control_values(replacement, panel)
+            # A control fitted exactly has a standard error at rounding scale, and the ratio of
+            # any estimate to it is noise.
+            control_values = _control_values(replacement, panel)
+            degenerate = _rounding_scale_se(refitted[estimand], control_se, control_values)
+            degenerate_reason = (
+                _degenerate_control_reason(
+                    float(refitted[estimand].inference_value) - float(test.null_inference_value),
+                    _control_scale(refitted[estimand], control_values),
+                    panel=panel,
+                )
+                if degenerate
+                else ""
             )
             z = float(test.statistic) if control_se > 0 and not degenerate else float("nan")
             pvalue = float(test.pvalue) if np.isfinite(z) else float("nan")
@@ -7477,9 +7584,7 @@ def _refute_fit(
                     detail=(
                         f"the negative-control outcome shows an estimate of {value:+.5g} "
                         + (
-                            f"with a standard error at rounding scale ({control_se:.3g}), so "
-                            "the adjustment set determines the control and the test reads "
-                            "nothing"
+                            f"with standard error {control_se:.3g}: {degenerate_reason}"
                             if degenerate
                             else "("
                             + _z_clause(
@@ -7508,7 +7613,7 @@ def _refute_fit(
                     ),
                     evidence=resolution.plain,
                     withheld=(
-                        _DEGENERATE_WITHHELD
+                        degenerate_reason
                         if degenerate
                         else ""
                         if passed is not None or not resolution.licensed
