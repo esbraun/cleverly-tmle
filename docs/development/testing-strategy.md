@@ -239,7 +239,10 @@ guarded fit, or the runner dies with no log. `tests/memory_budget.py` keeps the 
 - A test may raise its worker's memory by at most 1.5 GiB over its start. The `tests` job records
   every test's memory and fails when an unlisted test goes over, naming it. Read the rows in
   blocks or load fewer columns. A test that cannot do so goes in `HEAVY` with its measured rise,
-  and the `HEAVY` tests on one machine take turns.
+  and only those tests are exempt from the limit.
+- On Linux, the two RM18 comparator density refits share a file lock with the `HEAVY` tests.
+  This keeps the refits from overlapping each other or a listed peak. Both refits still have
+  to meet the 1.5 GiB limit.
 - A module whose module-scoped fixture holds more than a few hundred MB is one `xdist_group`, so
   one worker builds it once.
 

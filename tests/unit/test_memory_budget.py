@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import ast
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
@@ -14,6 +16,52 @@ FAMILY = "tests/unit/test_band_rerun.py::test_every_planned_study_smokes_on_the_
 SINGLE = (
     "tests/unit/test_few_cluster_adaptive_design.py::test_the_l2_truth_agrees_across_resolutions"
 )
+RM18 = "tests/unit/test_rm18_comparator_density_diagnostic.py"
+REFITS = (
+    f"{RM18}::test_one_refit_reproduces_its_committed_rows",
+    f"{RM18}::test_one_committed_analytic_row_retargets_again",
+)
+
+
+def test_only_the_two_live_rm18_refits_share_the_lock_without_an_exemption() -> None:
+    path = Path(__file__).parents[2] / RM18
+    tree = ast.parse(path.read_text(encoding="utf-8"))
+    tests = {node.name: node for node in tree.body if isinstance(node, ast.FunctionDef)}
+    for nodeid in REFITS:
+        function = tests[nodeid.split("::")[1]]
+        assert not function.decorator_list and not function.args.args
+    assert frozenset(REFITS) == budget._LOCK_ONLY
+
+
+@pytest.mark.parametrize(
+    ("nodeid", "locked"),
+    [
+        *((nodeid, True) for nodeid in REFITS),
+        *((f"{nodeid}@rm18", True) for nodeid in REFITS),
+        (f"{REFITS[0]}_again", False),
+        (f"{REFITS[1]}[a@b]", False),
+        (SINGLE, True),
+        (f"{FAMILY}any]@band_rerun", True),
+        ("elsewhere/test_x.py::test_y", False),
+    ],
+)
+def test_lock_spans_the_test_and_pool_release_without_reporting(
+    monkeypatch: pytest.MonkeyPatch, nodeid: str, locked: bool
+) -> None:
+    events: list[str] = []
+
+    def acquire() -> Mock:
+        events.append("lock")
+        return Mock(close=lambda: events.append("close"))
+
+    monkeypatch.setattr(budget, "_lock", acquire)
+    monkeypatch.setattr(budget, "release_arrow_pool", lambda: events.append("release"))
+    hook = budget.Recorder(None).pytest_runtest_protocol(Mock(nodeid=nodeid), None)
+    next(hook)
+    events.append("test")
+    with pytest.raises(StopIteration):
+        next(hook)
+    assert events == (["lock", "test", "release", "close"] if locked else ["test", "release"])
 
 
 def test_the_listed_keys_are_the_ones_read() -> None:
@@ -48,6 +96,15 @@ def test_a_listed_test_is_known_with_or_without_its_group(nodeid: str, listed: b
 
 def _reading(nodeid: str, rise: int) -> budget.Reading:
     return budget.Reading("gw0", nodeid, 1_000, 1_000 + rise, 1_000)
+
+
+@pytest.mark.parametrize("refit", REFITS)
+def test_each_rm18_refit_still_has_to_meet_the_limit(refit: str) -> None:
+    for nodeid in (refit, f"{refit}@rm18"):
+        assert not budget.heavy(nodeid)
+        at = _reading(nodeid, budget.LIMIT_MIB)
+        over = _reading(nodeid, budget.LIMIT_MIB + 1)
+        assert budget.check([at, over]) == [over]
 
 
 def test_the_gate_fails_an_unlisted_test_over_the_limit_and_no_other() -> None:

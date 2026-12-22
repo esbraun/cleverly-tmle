@@ -15,7 +15,8 @@ log. So the suite keeps each worker small:
 * a test that needs more than :data:`LIMIT_MIB` over its start is listed in :data:`HEAVY`, and
   the listed tests run one at a time on a machine: each holds a file lock
   (:data:`LOCK_FILE`) through its setup, call and teardown, so two of them never peak together
-  in two workers;
+  in two workers. The guarded RM18 refits share that lock through pool release and still
+  have to meet the limit;
 * :func:`check` fails a run in which a test not in :data:`HEAVY` raised its worker's resident
   set by more than :data:`LIMIT_MIB`.
 
@@ -126,18 +127,35 @@ HEAVY: dict[str, int] = {
     "test_the_differential_runs_every_perturbation": 2944,
 }
 
-#: The lock a :data:`HEAVY` test holds while it runs: one per machine, so the workers of a run,
-#: and any other run on the machine, take turns.
+# Keep the guarded RM18 refits apart from each other and the measured peaks in HEAVY.
+_LOCK_ONLY = frozenset(
+    {
+        "tests/unit/test_rm18_comparator_density_diagnostic.py::"
+        "test_one_refit_reproduces_its_committed_rows",
+        "tests/unit/test_rm18_comparator_density_diagnostic.py::"
+        "test_one_committed_analytic_row_retargets_again",
+    }
+)
+
+#: Workers that share this lock take turns running HEAVY tests and guarded RM18 refits.
 LOCK_FILE = (
     Path(tempfile.gettempdir())
     / f"cleverly-heavy-tests-{os.getuid() if hasattr(os, 'getuid') else 0}.lock"
 )
 
 
+def _bare(nodeid: str) -> str:
+    return nodeid.rsplit("@", 1)[0] if nodeid.rfind("@") > nodeid.rfind("]") else nodeid
+
+
 def heavy(nodeid: str) -> bool:
     """Whether ``nodeid`` (with or without its ``@group`` suffix) names a :data:`HEAVY` test."""
-    bare = nodeid.rsplit("@", 1)[0] if nodeid.rfind("@") > nodeid.rfind("]") else nodeid
+    bare = _bare(nodeid)
     return any(bare == key or (key.endswith("[") and bare.startswith(key)) for key in HEAVY)
+
+
+def _needs_lock(nodeid: str) -> bool:
+    return heavy(nodeid) or _bare(nodeid) in _LOCK_ONLY
 
 
 def release_arrow_pool() -> None:
@@ -193,7 +211,7 @@ class Recorder:
         self, item: pytest.Item, nextitem: pytest.Item | None
     ) -> Iterator[None]:
         """Release the pool after the test, then append its reading."""
-        lock = _lock() if heavy(item.nodeid) else None
+        lock = _lock() if _needs_lock(item.nodeid) else None
         try:
             before = None if self.directory is None else _status("VmRSS:")
             if before is not None and not _reset_peak():
