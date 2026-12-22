@@ -4,11 +4,14 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields
+from numbers import Number
 from typing import Any, Final
 
+import narwhals as nw
 import numpy as np
 
 from .._refusal import Refusal, RefusalReason
+from .._typing import FloatArray
 from ..exceptions import CapabilityError, DataError, MethodConfigurationError
 
 __all__ = ["ContinuousSurvivalData", "continuous_kwargs", "static_arms"]
@@ -100,7 +103,7 @@ class ContinuousSurvivalData:
         ContinuousSurvivalData
             The container.
         """
-        from ..utils.frames import as_frame, backend_of, is_dataframe, refuse_non_numeric
+        from ..utils.frames import as_frame, backend_of, is_dataframe
 
         if not is_dataframe(data):
             raise DataError("TimeToEvent(grid='continuous') expects a pandas or polars DataFrame")
@@ -111,7 +114,7 @@ class ContinuousSurvivalData:
             raise DataError(f"columns {missing} are not in the data")
         if len(names) < 4:
             raise DataError("TimeToEvent names at least one baseline covariate")
-        refuse_non_numeric(frame, names[3:], "a continuous-time survival fit")
+        L = baseline_matrix(frame, names[3:])
         T = frame[names[0]].to_numpy().astype(float)
         D = frame[names[1]].to_numpy().astype(float)
         if not np.all(np.isfinite(T)) or np.any(T <= 0):
@@ -125,9 +128,6 @@ class ContinuousSurvivalData:
             raise DataError(
                 f"event codes {sorted(set(codes) - set(causes))} are not named by causes"
             )
-        L = np.column_stack([frame[name].to_numpy().astype(float) for name in names[3:]])
-        if not np.all(np.isfinite(L)):
-            raise DataError("baseline covariates are finite numbers")
         A = frame[names[2]].to_numpy()
         return cls(
             T,
@@ -138,6 +138,62 @@ class ContinuousSurvivalData:
             None if causes is None else {int(k): str(v) for k, v in causes.items()},
             backend_of(frame),
         )
+
+
+def baseline_matrix(frame: Any, names: Sequence[str]) -> FloatArray:
+    """The baseline covariates of a continuous-time fit, one numeric column each.
+
+    Parameters
+    ----------
+    frame : narwhals.DataFrame
+        The frame, which holds every column of ``names``.
+    names : sequence of str
+        The baseline columns.
+
+    Returns
+    -------
+    ndarray
+        ``(n, len(names))`` finite floats.
+
+    Raises
+    ------
+    DataError
+        Naming the column, for a text, category or date column, and for one that holds a
+        missing or non-finite value. An object column of numbers or booleans is read as
+        numbers.
+    """
+    from ..utils.frames import column_array, refuse_non_numeric
+
+    columns = []
+    for name in names:
+        values = _object_numbers(frame[name])
+        if values is None:
+            refuse_non_numeric(frame, [name], "a continuous-time survival fit")
+            values = column_array(frame, name)
+        columns.append(values)
+    matrix = np.column_stack(columns)
+    finite = np.isfinite(matrix).all(axis=0)
+    bad = [name for name, good in zip(names, finite, strict=True) if not good]
+    if bad:
+        raise DataError(
+            f"baseline covariates are finite numbers, and {bad} hold missing or non-finite values"
+        )
+    return matrix
+
+
+def _object_numbers(column: nw.Series[Any]) -> FloatArray | None:
+    """An object column of numbers or booleans as floats, or ``None`` for any other column.
+
+    A null reads as ``NaN``. The cast is NumPy's, because a polars object column has no cast
+    to float.
+    """
+    if column.dtype != nw.Object:
+        return None
+    values = np.array(column.to_numpy(), dtype=object)
+    values[column.is_null().to_numpy().astype(bool)] = np.nan
+    if not all(isinstance(value, Number | np.bool_) for value in values):
+        return None
+    return values.astype(float)
 
 
 def static_arms(regimens: Any, levels: Sequence[Any]) -> dict[str, Any]:
