@@ -224,13 +224,14 @@ def size_types_missing(licensing: pd.DataFrame) -> dict[tuple[str, str, str], tu
 
 def heavy_flags(cells: pd.DataFrame) -> pd.Series:
     """Whether each cell's SEs read heavy-tailed (plan 5.9): the pilot cell itself, one of the
-    same estimate at a larger count, or one at most :data:`HEAVY_STEPS` ladder steps below has
+    same estimate at a larger count, or one at most :data:`HEAVY_STEPS` ladder steps below, on
+    either size law and under either mechanism of the family, has
     an SE kurtosis above the sequential rule's bound or a largest SE above :data:`HEAVY_SPREAD`
     means. Rare large SEs thin out with the count, so one seen at a larger count speaks for
     the smaller ones; 400 draws alone would miss them."""
     own = (cells["se_kurtosis"] > seq.HEAVY_KURTOSIS) | (cells["se_spread"] > HEAVY_SPREAD)
     out = pd.Series(False, index=cells.index)
-    estimate = ["family", "fit", "design", "sizes", "estimand"]
+    estimate = ["family", "design", "kind", "estimand"]
     for (family, *_), group in cells.assign(own=own).groupby(estimate):
         if not group["own"].any():
             continue

@@ -268,7 +268,10 @@ def _slice(
         found = json.loads(mark.read_text())
         _refuse_other(own, {name: found.get(name) for name in own}, mark)
     else:
-        chunks = scratch / f"chunks-{first:06d}"
+        # The row checkpoints carry no mark of their own: the declaration is in their name, so
+        # rows drawn under another one are never read back.
+        digest = hashlib.sha256(json.dumps(own, sort_keys=True).encode()).hexdigest()[:16]
+        chunks = scratch / f"chunks-{first:06d}-{digest}"
         rows = designs.key_rows(
             key, stream=stream, first=first, replicates=last, fits=fits, requested=last,
             checkpoint=chunks, spec=spec, exclude=exclude,
@@ -622,6 +625,8 @@ def run_shard(
     costs = pilot_costs(timing)
     if set(costs) != set(designs.keys(spec)):
         raise ValueError("the pilot timing does not cover exactly the study's keys")
+    if _commit().endswith("+changes"):
+        raise RuntimeError("the checkout differs from its commit; a property run needs a clean one")
     gates = gates_of(table, spec)
     labels = []
     for key in designs.pack(costs, shards)[shard]:

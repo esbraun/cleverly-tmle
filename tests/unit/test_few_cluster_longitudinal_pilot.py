@@ -278,12 +278,16 @@ def test_the_gates_remove_the_rule_and_carry_the_heavy_tails_down(cells: pd.Data
     whole = _at(cells, regimen="adverse", design=NAMES[0], family=family)
     assert len(gone) == int(whole.sum())
     heavy = gates.loc[gates["heavy"]]
+    # Two ladder steps up and every count below, on both size laws and both mechanisms.
     assert set(heavy["clusters"]) == {6, 7, 8, 9, 10, 11, 12}
-    assert len(heavy) == 7 and (heavy[list(own)] == pd.Series(own)).all(axis=None)
+    assert set(heavy["fit"]) == {f"{family}_known", f"{family}_estimated"}
+    assert set(heavy["sizes"]) == {"equal40", "unequal40"}
+    assert set(heavy["estimand"]) == {name} and set(heavy["design"]) == {NAMES[0]}
+    assert len(heavy) == 7 * 4
     # A largest SE many means above the rest flags a cell too.
     cells["se_kurtosis"] = 3.0
     cells.loc[_at(cells, **own, clusters=39), "se_spread"] = 11.0
-    assert pilot.gates_table(cells)["heavy"].sum() == len(designs.LADDERS[family])
+    assert pilot.gates_table(cells)["heavy"].sum() == 4 * len(designs.LADDERS[family])
 
 
 def test_the_pilots_gates_are_the_ones_the_driver_reads(cells: pd.DataFrame) -> None:

@@ -735,3 +735,74 @@ def test_draws_that_vanish_without_a_record_stop_the_run(tmp_path: Path) -> None
 
     with pytest.MonkeyPatch.context() as patch, pytest.raises(RuntimeError, match="999 kept"):
         _drive(patch, tmp_path, rows=leaky)
+
+
+def test_a_key_killed_inside_its_first_slice_never_reads_another_declarations_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The row checkpoints are written before any state: rows drawn under other gates, another
+    commit or another bound are not picked up."""
+    from tests.studies import few_cluster_longitudinal_designs as designs
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    seen: list[Path] = []
+
+    def killed(*_: object, checkpoint: Path, **__: object) -> pd.DataFrame:
+        seen.append(checkpoint)
+        raise KeyboardInterrupt
+
+    def start(gates=_gates) -> Path:
+        with pytest.MonkeyPatch.context() as patch, pytest.raises(KeyboardInterrupt):
+            _drive(patch, tmp_path, gates=gates, rows=killed)
+        return seen[-1]
+
+    first = start()
+    assert start() == first  # the same declaration resumes its own rows
+    others = {start(lambda cell: looks.Gate())}
+    with monkeypatch.context() as patch:
+        patch.setattr(looks, "_commit", lambda: "another")
+        others.add(start())
+    with monkeypatch.context() as patch:
+        patch.setitem(designs.G_BOUNDS, "estimated", (1e-8, 1.0))
+        others.add(start())
+    assert first not in others and len(others) == 3
+
+
+def test_the_driver_leaves_a_removed_regimen_out_of_the_fits(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from tests.studies import few_cluster_longitudinal_designs as designs
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    fit, real, asked = "ltmle_in_sample_known", designs.key_rows, []
+
+    def recording(*args: object, **kwargs: object) -> pd.DataFrame:
+        asked.append(kwargs["exclude"])
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(designs, "key_rows", recording)
+    looks.run_key(
+        ("k1_l2_none_end", "equal40", 10), spec=designs.S_L2, output=tmp_path / "out",
+        scratch=tmp_path / "scratch", looks=(3,), stream="probe",
+        gates=lambda cell: looks.Gate(gated=not (cell.startswith(fit) and "adverse" in cell)),
+    )  # fmt: skip
+    assert asked == [{fit: ("adverse",)}]
+    cells = pd.read_parquet(tmp_path / "out" / "property-moments.parquet")["cell"]
+    adverse = cells[cells.str.contains("adverse")]
+    assert len(adverse) and not adverse.str.startswith(fit).any()
+
+
+def test_a_property_shard_refuses_a_changed_checkout(monkeypatch: pytest.MonkeyPatch) -> None:
+    from tests.studies import few_cluster_longitudinal_designs as designs
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    monkeypatch.setattr(looks, "_commit", lambda: "abc+changes")
+    timing = pd.DataFrame(
+        [(*key, "f", 400, 1.0, 1.0) for key in designs.keys(designs.S_L2)],
+        columns=["design", "sizes", "clusters", "fit", "replicates", "cpu_seconds", "share"],
+    )
+    with pytest.raises(RuntimeError, match="clean"):
+        looks.run_shard(
+            designs.S_L2, shard=0, shards=1, output=Path("o"), scratch=Path("s"), timing=timing,
+            table=pd.DataFrame(),
+        )  # fmt: skip
