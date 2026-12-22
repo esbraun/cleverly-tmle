@@ -481,7 +481,8 @@ class SupportKey:
     splitting : tuple of str
         ``in_sample``, ``stacked``, ``fold_evaluated``, ``fold_targeted``,
         ``fold_targeted_evaluated`` or ``cross_fitted``, followed by ``repeated`` (``repeats`` above
-        1) and ``supplied_plan`` where they apply.
+        1), ``copied_splits`` (a repeated refit whose frozen folds hold copies of a split beside
+        other splits; no row holds it) and ``supplied_plan`` where they apply.
     dependence : {"iid", "clustered", "t", "below_floor", "replicate", "replicate_below_floor"}
         ``clustered`` from 40 clusters with positive weight mass, ``t`` from the interval floor
         to 39, ``below_floor`` under the floor. The floor is the fit's floor family's
@@ -2343,6 +2344,10 @@ def point_key(
     realized_folds, combined_splits = estimator._realized_splits(data)
     if combined_splits != 1:
         splitting.append("repeated")
+        frozen = estimator._frozen_folds
+        if frozen is not None and combined_splits < len(frozen):
+            # Copies beside other splits weight the aggregate, which no study measured.
+            splitting.append("copied_splits")
     if estimator.split_plan is not None:
         splitting.append("supplied_plan")
 

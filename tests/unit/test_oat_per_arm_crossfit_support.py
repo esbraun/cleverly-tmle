@@ -250,6 +250,18 @@ class TestTheUnstudiedConditions:
     def test_a_studied_or_in_sample_fit_meets_none(self, overrides: dict[str, Any]) -> None:
         assert self._conditions(**overrides) == ()
 
+    def test_a_frozen_refit_meets_the_condition_of_its_own_split(self) -> None:
+        """A refit reads the count of its frozen folds, not the declared five."""
+        estimator = CTMLE(**_options())
+        data = _prepared(estimator)
+        frozen = (CTMLE(**_options(n_folds=10))._folds(data, 0),)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            again = estimator.refit(data, frozen_folds=frozen)
+        support = next(iter(again.estimates.values())).support
+        assert support.label == "experimental"
+        assert "This fit has n_folds=10." in support.reason
+
     def test_a_refused_fit_meets_none(self) -> None:
         """A fit outside the predicate keeps the shipped curve, which no condition labels."""
         assert self._conditions(n_folds=10, outcome_learner=laws.interaction_outcome(2)) == ()

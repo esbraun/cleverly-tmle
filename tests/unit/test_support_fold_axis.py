@@ -515,6 +515,15 @@ class TestTheRealizedCount:
         assert fold_options(again.config.support_key) == {"outer_folds": 5, "repeats": 3}
         assert again.estimates["ate"].support.row == "T05.binary"
 
+    def test_copies_beside_other_frozen_splits_match_no_row(self, binary: CausalData) -> None:
+        """Three distinct splits are T05's number, but the copies outweigh the other two."""
+        a, b, c = (tmle(n_folds=5)._folds(binary, seed) for seed in range(3))
+        again = tmle(n_folds=5, repeats=5).refit(binary, frozen_folds=(a, a, a, b, c))
+        key = again.config.support_key
+        assert fold_options(key) == {"outer_folds": 5, "repeats": 3}
+        assert "copied_splits" in key.splitting
+        assert again.estimates["ate"].support.label == "experimental"
+
     @pytest.mark.parametrize("counts", [(5, 10, 10), (10, 5, 5)])
     def test_frozen_splits_of_mixed_counts_match_no_row(
         self, binary: CausalData, counts: tuple[int, ...]

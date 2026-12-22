@@ -815,8 +815,8 @@ A row whose cells ran at more than one count takes, for each claim the label mak
 count of a passing cell that carries the claim, and then the largest of these over the claims.
 
 The number of splits a frozen refit combines is the number of distinct partitions among its frozen
-folds, so copies of one split read as one split. Frozen splits of different fold counts match no
-row.
+folds, so copies of one split read as one split. Copies beside other splits, and frozen splits of
+different fold counts, match no row.
 
 `tests/unit/test_support_fold_axis.py` checks the comparisons, their mutations and the realized
 counts, and `tests/unit/test_support_rows.py` checks that a fit of each row's own study realizes the
