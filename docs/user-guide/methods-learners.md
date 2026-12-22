@@ -358,7 +358,9 @@ groups. A method object makes the normalized configuration serializable and revi
 and the fits that use it.
 
 The groups also hold settings that only some estimators read. `Inference` takes
-`bootstrap_interval=`, `variance=` and `cluster_variance=`, and `Runtime` takes
+`bootstrap_interval=`, `variance=`, `cluster_variance=` and, for `TMLE`,
+`calibrate_propensity=` ([treatment groups with few effective
+rows](inference.md#treatment-groups-with-few-effective-rows)). `Runtime` takes
 `max_memory_bytes=`, the memory limit the fit checks before it fits anything. A fit with exact event
 times also reads `ModelSpec(hazard_library=..., censoring_library=...)`, the candidate models for
 each hazard, and `Targeting(norm=...)`, the size measure its update steps use. Each has a keyword
@@ -543,6 +545,7 @@ ran the subsample ladder and the drift check on data sets of 1,000 rows from one
 pipelines whose behaviour was known
 ([the study](../technical-reference/method-evidence/learner-assessment-point.md)). It confirms
 that both compute what they claim, and it measured how often each one fires on each pipeline.
+**Rerun pending** for the learner readings.
 
 The subsample ladder at 70% rejected the standard error on 44% and 45% of the data sets of two
 pipelines that work. It rejected on every data set of a pipeline that fits and scores its outcome
@@ -581,6 +584,12 @@ report = tmle.diagnostics.learners(checks=("calibration", "overfit_gap"), random
 gap = report["overfit_gap"].values
 plan = tmle.diagnostics.learners(plan_only=True)  # counts the refits of the default checks
 ```
+
+A refit can repeat a warning of the original fit, such as a policy that moves some rows past the
+largest observed dose. The call shows one warning for each distinct problem after the last check,
+with its count, and each check keeps every message in `refit_warnings`. If your warning filters
+turn such a warning into an error, it is raised only once the checks have finished, and the
+exception's `assessment` attribute holds the report.
 
 On a dose fit two more checks read the treatment model, and they run by default. The density
 check asks whether the fitted dose density is calibrated given the covariates: for each row it
@@ -872,6 +881,7 @@ treatment models it chooses from. In
 of each working pipeline it was checked on, and failed a pipeline with a wrong outcome model in 27
 to 30 of 30 samples
 ([refutation operations](../technical-reference/validation-methods.md#refutation-operations), "The reassignment plasmode").
+**Rerun pending** for the reassignment readings.
 
 ## One network for every time point
 

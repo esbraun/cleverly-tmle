@@ -1,5 +1,12 @@
 # Targeted missingness tilt intervals
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.986 to 1.059, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the 95% Wald intervals that `missingness_tilt` reports off $\gamma = 0$. At
 each declared $\gamma$ the function re-targets the tilted functional
 $\psi_\gamma(a) = E_W[\pi_a \bar{Q}_a + (1 - \pi_a)\operatorname{expit}(\operatorname{logit}\bar{Q}_a + \gamma)]$

@@ -1,5 +1,10 @@
 # The clustered interval floor of the arm means
 
+**Rerun pending.** Its over-wide cells rest on a larger sparse-arm leverage correction than the
+package now applies.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study sets the clustered interval floors of the two arm means of each point floor family and
 of in-sample `LTMLE`: `ey1` and `ey0` of a point fit, and `ey_regimen[always]` and
 `ey_regimen[never]` of an `LTMLE` fit on its measured design. A floor is the smallest

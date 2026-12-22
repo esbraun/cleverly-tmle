@@ -1,5 +1,12 @@
 # Adaptive TMLE with external data
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves only the
+comparator and control standard errors, by factors of 1.000 to 1.018, and no verdict of the
+adaptive estimate reads them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures `AdaptiveTMLEMethod` on a randomized trial pooled with external rows
 (`TrialWithExternalData`, `TrialATE`). [Adaptive TMLE](../adaptive-tmle.md) gives the estimand, the
 estimator and its conditions. The interval of a fit covers the working-model projection

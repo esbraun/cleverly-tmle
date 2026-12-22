@@ -15,18 +15,38 @@ from collections.abc import Iterable, Mapping
 from types import MappingProxyType
 from typing import Final
 
-__all__ = ["RERUNS_PENDING", "WINDOW_FIT", "pending_limits"]
+__all__ = ["RERUNS_PENDING", "SPARSE_ARM_VARIANCE", "WINDOW_FIT", "pending_limits"]
 
 #: The change of Fix-21, as a clause.
 WINDOW_FIT: Final[str] = (
     "the change that fits every continuous-time hazard only up to the last target time"
 )
 
+#: The change of X151's F5 and F18, as a clause.
+SPARSE_ARM_VARIANCE: Final[str] = (
+    "the smaller sparse-arm leverage correction and the calibrated variance propensity"
+)
+
 #: Each registered study whose rerun is pending, and the change its committed run predates.
 RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
     {
         "adaptive-iptw-pairing": "the comparison of standard errors before arm leverage scaling",
+        "canonical-multi-arm-tmle": SPARSE_ARM_VARIANCE,
+        "canonical-stratified-drtmle": SPARSE_ARM_VARIANCE,
+        "case-control-known-prevalence": SPARSE_ARM_VARIANCE,
+        "case-control-known-prevalence-small": SPARSE_ARM_VARIANCE,
         "clustered-few-cluster-tmle": "the cluster and arm leverage adjustments",
+        "clustered-unequal-cvtmle": SPARSE_ARM_VARIANCE,
+        "ctmle-oat-per-arm-parametric": SPARSE_ARM_VARIANCE,
+        "few-cluster-arm-means": SPARSE_ARM_VARIANCE,
+        "few-cluster-floor-stacked": SPARSE_ARM_VARIANCE,
+        "few-cluster-floor-tmle": SPARSE_ARM_VARIANCE,
+        "few-cluster-fold-variance": SPARSE_ARM_VARIANCE,
+        "few-cluster-point-estimands": SPARSE_ARM_VARIANCE,
+        "learner-assessment-point": SPARSE_ARM_VARIANCE,
+        "learner-assessment-reassignment": SPARSE_ARM_VARIANCE,
+        "omitted-variable-bound-plugin-se": SPARSE_ARM_VARIANCE,
+        "stacked-mar-arm-indexed-cvtmle": SPARSE_ARM_VARIANCE,
         "two-phase-tmle": "the arm leverage correction",
     }
 )

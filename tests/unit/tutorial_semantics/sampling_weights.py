@@ -41,9 +41,9 @@ _PROBE = "reviews/notebook-review/probes/sampling-weights"
 
 #: Each repeated-draw count a reading quotes, keyed by the probe column it counts.
 _PROBE_COUNTS = {
-    "w_covers": 476,
+    "w_covers": 477,
     "u_covers_all": 0,
-    "u_covers_sample": 470,
+    "u_covers_sample": 473,
     "m_covers": 481,
     "lu_always_covers": 55,
     "lu_never_covers": 29,
@@ -55,7 +55,7 @@ UNPRINTED_DECIMALS = {
     "cleverly.datasets.longitudinal.WEIGHTED_SELECTION_PROBABILITIES",
     "two-decisions-heading: 0.9": "the generator's keep chance elsewhere, "
     "cleverly.datasets.longitudinal.WEIGHTED_SELECTION_PROBABILITIES",
-    "0.993": f"spread of the weighted estimates over their mean standard error, 500 draws: "
+    "0.979": f"spread of the weighted estimates over their mean standard error, 500 draws: "
     f"{_PROBE}/summary.log",
 }
 
@@ -234,7 +234,7 @@ def check(namespace: dict[str, Any]) -> None:
     for column, count in _PROBE_COUNTS.items():
         assert sum(row[column] == "True" for row in probe) == count, column
     summary = (EXAMPLES.parents[1] / _PROBE / "summary.log").read_text(encoding="utf-8")
-    assert "SD/SE 0.993" in summary
+    assert "SD/SE 0.979" in summary
 
 
 def check_refits(namespace: dict[str, Any]) -> None:

@@ -43,7 +43,7 @@ UNPRINTED_DECIMALS = {
     "0.0003": f"mean screened-minus-unscreened estimate, 200 draws: {_SUMMARY}",
     "0.0025": f"mean absolute screened-minus-unscreened estimate, 200 draws: {_SUMMARY}",
     "0.0032": f"SD of the screened-minus-unscreened estimate, 200 draws: {_SUMMARY}",
-    "1.02": f"median screened SE over unscreened SE, 200 draws: {_SUMMARY}",
+    "1.01": f"median screened SE over unscreened SE, 200 draws: {_SUMMARY}",
     "0.0016": f"mean screened estimate minus the truth, 200 draws: {_SUMMARY}",
     "0.0018": f"mean unscreened estimate minus the truth, 200 draws: {_SUMMARY}",
 }
@@ -51,7 +51,7 @@ UNPRINTED_DECIMALS = {
 #: The learner-check reading quotes magnitudes of the printed signed gap and shift.
 DERIVED_DECIMALS = {
     "learner-checks-reading: 0.06": ("learner-checks", "-0.06", "magnitude"),
-    "learner-checks-reading: 2.8": ("learner-checks", "-2.759", "magnitude"),
+    "learner-checks-reading: 2.7": ("learner-checks", "-2.744", "magnitude"),
 }
 
 #: The learner-check reading places the population truth, which the declared fit prints.
@@ -63,14 +63,14 @@ NARRATION_SOURCES: dict[str, dict[str, str]] = {
 _QUOTED = (
     "screened minus unscreened: mean 0.0003",
     "SD 0.0032, mean absolute 0.0025",
-    "screened SE / unscreened SE: median 1.018",
+    "screened SE / unscreened SE: median 1.008",
     "screened: bias -0.0016",
     "unscreened: bias -0.0018",
     "draws where the screen drops medication_burden: 147",
     "draws where the screen drops age: 162",
     "draws where the declared interval contains the truth: 190",
-    "draws where the screened interval contains the truth: 192",
-    "coverage 0.965",
+    "draws where the screened interval contains the truth: 187",
+    "SE/SD 0.93, coverage 0.935",
 )
 
 
@@ -238,7 +238,7 @@ def check_refits(namespace: dict[str, Any]) -> None:
     assert abs(placebo) < 0.1 * namespace["estimate"].psi
 
     # "Both slopes have intervals that contain 1"; the in-sample gap "0.06 standard errors" with
-    # the outcome's in-sample error "18% below" its out-of-fold error; the swap "2.8 standard
+    # the outcome's in-sample error "18% below" its out-of-fold error; the swap "2.7 standard
     # errors, far beyond the 0.15" of the seeds; the truth between the two answers; 90 refits.
     learner_checks = namespace["learner_checks"]
     assert [check.name for check in learner_checks.checks] == [
@@ -251,7 +251,8 @@ def check_refits(namespace: dict[str, Any]) -> None:
     assert round(abs(gap["gap_se"]), 2) == 0.06
     assert round(1.0 - gap["outcome_risk_ratio"], 2) == 0.18
     swaps = learner_checks["swaps"].values
-    assert round(abs(swaps["main terms_shift_se"]), 1) == 2.8, swaps
+    # The page prints -2.744, near the edge of 2.7, so the check holds a tolerance around it.
+    assert abs(swaps["main terms_shift_se"] + 2.744) < 0.01, swaps
     # The prose reads the seed spread as 0.15; the third digit moves between machines
     # (0.153 printed now, 0.154 in the earlier run), so the check holds the prose's digits.
     assert round(swaps["baseline_spread_se"], 2) == 0.15, swaps

@@ -85,6 +85,7 @@ from __future__ import annotations
 
 import copy
 import inspect
+import math
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from functools import partial
@@ -100,6 +101,7 @@ from .._inference_status import (
     MEASURED_POINT_ESTIMAND,
     MINIMUM_FOLD_TRAINING_CLUSTERS,
     OUT_OF_RANGE_STATUS,
+    PROPENSITY_CALIBRATION_MIN_TREATED,
     REPLICATE_DF_FLOOR,
     InferenceStatus,
     cluster_interval_floor,
@@ -248,6 +250,7 @@ from ..inference.influence import (
     CorrectionParts,
     OutcomeFamily,
     ParameterEstimate,
+    PropensityCalibration,
     bounded_status,
     constant_outcome_cells,
     has_t_reference,
@@ -417,12 +420,22 @@ from ..utils.frames import as_frame, is_dataframe
 from ..utils.memory import check_max_memory_bytes
 from ..utils.parallel import map_parallel, resolve_n_jobs
 from . import _memory as point_memory
-from ._arm_leverage import arm_counts, with_arm_leverage
+from ._arm_leverage import (
+    ArmCount,
+    arm_counts,
+    composition_count,
+    estimate_scopes,
+    label_sparse_arms,
+    regime_counts,
+    sparse_arm_floor,
+    with_arm_leverage,
+)
 from ._estimand_kinds import point_estimand_kind
 from ._nuisance import (
     DrawInference,
     KnownPropensity,
     NuisanceEstimates,
+    Propensity,
     RepeatFit,
     _refuse_by_arm_dose,
     classifier_branches,
@@ -431,6 +444,7 @@ from ._nuisance import (
     screened_learner,
 )
 from ._option_support import point_option_conditions
+from ._propensity_calibration import VarianceMechanism, variance_mechanism
 from ._strata import (
     absent_arm_error,
     absent_intermediate_cell,
@@ -585,6 +599,196 @@ def _reads_observed_law_only(data: CausalData, estimands: tuple[str, ...]) -> bo
         and data.case_control is None
         and not data.has_strata
     )
+
+
+#: The targeting groups whose influence curve reads the calibrated variance propensity (X151-F18):
+#: the arm means with their contrasts and attributable measures, and the ATT and ATC.
+_CALIBRATED_GROUPS = frozenset({"mean", "att", "atc"})
+
+
+def _stored_variance(fluctuations: Mapping[str, Fluctuation]) -> VarianceMechanism | None:
+    """The variance propensity one draw's curves read, as its arm counts take it (X151-F18).
+
+    Each target group's fluctuation stores the mechanism its curve read
+    (``Fluctuation.variance_mechanism``), and every group of one draw stores the same one.
+    ``None`` where no curve read a calibrated one.
+    """
+    for fluctuation in fluctuations.values():
+        mechanism = getattr(fluctuation, "variance_mechanism", None)
+        if isinstance(mechanism, VarianceMechanism):
+            return mechanism
+    return None
+
+
+def _targeted_outcome(fluctuations: Mapping[str, Fluctuation]) -> dict[str, InitialFit] | None:
+    """The targeted outcome regression of each group, which the arm counts read residuals
+    from: an ATT's residual part reads the ``att`` group's fit.
+
+    The ``mean`` key holds the ``mean`` group's fit, else the first group's; ``None`` for a draw
+    with no fluctuation.
+    """
+    first = fluctuations.get("mean") or next(iter(fluctuations.values()), None)
+    if first is None:
+        return None
+    out = {"mean": first.targeted}
+    out.update({g: f.targeted for g, f in fluctuations.items() if g in ("att", "atc")})
+    return out
+
+
+def _regime_rows(nuisance: NuisanceEstimates, data: CausalData) -> BoolArray | None:
+    """The rows that follow some regime of a regime fit (a learned rule's included), or carry a
+    categorical policy's mass, else ``None``.
+
+    A regime's clever covariate is nonzero on the rows whose treatment the regime assigns with
+    positive density, so the composition count of a regime fit reads those rows. A learned
+    rule's values are its out-of-fold rule at each row (``learned_rule_treat``), so its rows are
+    the rows that follow the rule in their evaluation fold. A policy's clever covariate at the
+    observed treatment (``PolicySet.ratio``) is nonzero on the rows whose arm the policy assigns
+    with positive mass, so an arm the policy never assigns is not read.
+    """
+    policies = nuisance.policies
+    if policies is not None and policies.is_discrete:
+        ratio = np.asarray(policies.ratio, dtype=float)
+        return np.asarray(np.any(ratio > 0.0, axis=1), dtype=bool)
+    regimes = nuisance.regimes
+    if regimes is None:
+        return None
+    values = np.asarray(regimes.values, dtype=float)
+    arm = np.nan_to_num(np.asarray(data.treatment, dtype=float), nan=0.0).astype(int)
+    return np.asarray(np.any(values[np.arange(data.n), arm, :] > 0.0, axis=1), dtype=bool)
+
+
+def _stratum_of(
+    name: str, estimates: Mapping[str, ParameterEstimate], data: CausalData
+) -> str | None:
+    """The label of the baseline stratum ``name`` reports, ``None`` for a marginal estimate.
+
+    A stratum estimate is named after the marginal one of its report (:func:`stratum_alias`),
+    so a policy or a regime whose own label reads like a stratum's is not taken for one.
+    """
+    if data.strata is not None:
+        for code in range(data.n_strata):
+            label = str(data.stratum_label(code))
+            if any(name == stratum_alias(marginal, label) for marginal in estimates):
+                return label
+    return None
+
+
+def _targeting_folds(fluctuation: Fluctuation) -> tuple[IntArray, ...] | None:
+    """The rows of each targeting fold of a fold-targeted fluctuation, else ``None``."""
+    return tuple(record.index for record in fluctuation.folds) or None
+
+
+def _alignment_groups(fluctuation: Fluctuation, data: CausalData) -> tuple[IntArray, ...] | None:
+    """The row groups within which a calibrated curve is shifted to the fitted curve's mean.
+
+    Each targeting fold of a fold-targeted fit, and on a stratified fit each stratum (within
+    each fold): the strata calibrate on their own rows, so aligning the marginal curve within
+    each stratum keeps it the mixture of the stratum curves, as the fitted curve is.
+    """
+    folds = _targeting_folds(fluctuation)
+    if data.strata is None:
+        return folds
+    strata = np.asarray(data.strata)
+    base = folds if folds is not None else (np.arange(data.n, dtype=np.int64),)
+    groups = []
+    for fold in base:
+        fold = np.asarray(fold, dtype=np.int64)
+        for code in np.unique(strata[fold]):
+            groups.append(fold[strata[fold] == code])
+    return tuple(groups)
+
+
+def _align_groups(
+    folds: Sequence[IntArray] | None, index: IntArray | None, n: int
+) -> tuple[IntArray, ...] | None:
+    """``folds`` as positions among the ``n`` rows ``index`` selects (all rows when ``None``)."""
+    if folds is None:
+        return None
+    if index is None:
+        return tuple(np.asarray(fold, dtype=np.int64) for fold in folds)
+    position = np.full(int(np.max(index)) + 1, -1, dtype=np.int64)
+    position[index] = np.arange(n, dtype=np.int64)
+    groups = []
+    for fold in folds:
+        fold = np.asarray(fold, dtype=np.int64)
+        fold = fold[fold < position.size]
+        rows = position[fold]
+        rows = np.sort(rows[rows >= 0])
+        if rows.size:
+            groups.append(rows)
+    return tuple(groups)
+
+
+def _stratum_block(
+    marginal: Submodel,
+    targeting: Submodel,
+    group: TargetGroup,
+    block: slice,
+    probability: float,
+) -> Submodel:
+    """Stratum ``block`` of a stratified ``targeting`` submodel, as ``marginal``'s columns.
+
+    Undoes ``I_s / p_s`` so that the ordinary target builder reads the stratum's rows as a
+    whole sample.
+    """
+    return Submodel(
+        unscale_block(targeting.observed[:, block], probability),
+        # A continuous MSM's node covariates: the block stays a pending operation, which no
+        # reader forms (msm_coefficients reads the observed block).
+        cast("Any", targeting.arms).columns(block, probability)
+        if is_lazy(targeting.arms)
+        else {
+            arm: unscale_block(values[:, block], probability)
+            for arm, values in targeting.arms.items()
+        },
+        marginal.names,
+        group,
+        dict(marginal.arm_columns),
+        dict(marginal.contrast_columns),
+    )
+
+
+def _raw_block(
+    raw: tuple[Submodel, Submodel | None] | None,
+    group: TargetGroup,
+    block: slice,
+    probability: float,
+) -> Submodel | None:
+    """The fitted mechanism's stratum block that a calibrated stratum curve is shifted to."""
+    if raw is None:
+        return None
+    marginal, targeting = raw
+    assert targeting is not None
+    return _stratum_block(marginal, targeting, group, block, probability)
+
+
+def _calibration_records(
+    before: Mapping[str, ParameterEstimate],
+    after: Mapping[str, ParameterEstimate],
+    variance: VarianceMechanism,
+) -> dict[str, PropensityCalibration]:
+    """Each estimate's variance in ``after``, at the calibrated propensity, over ``before``'s."""
+    out: dict[str, PropensityCalibration] = {}
+    for name, estimate in after.items():
+        if name not in before:
+            continue
+        old = float(before[name].variance)
+        shift = float(estimate.variance) / old if old > 0.0 else float("nan")
+        out[name] = PropensityCalibration(shift, variance.max_weight_ratio)
+    return out
+
+
+def _with_calibration(
+    estimates: Mapping[str, ParameterEstimate], records: Mapping[str, PropensityCalibration]
+) -> dict[str, ParameterEstimate]:
+    """``estimates`` with each named estimate's :class:`PropensityCalibration` attached."""
+    return {
+        name: (
+            replace(estimate, propensity_calibration=records[name]) if name in records else estimate
+        )
+        for name, estimate in estimates.items()
+    }
 
 
 def _claim_names(
@@ -1457,7 +1661,27 @@ class TMLE:
         pinned ``tmle`` 2.1.1 uses the sample-size rule for the ATT/ATC as well, so the
         ATT/ATC value is this package's choice.  A fit on data that declares a known
         treatment mechanism refuses a bound pair that would move a known value, before any
-        learner.
+        learner. With ``calibrate_propensity=True`` the bound governs targeting and the point
+        estimate; under ``"auto"`` it does not clip the calibrated propensity the influence
+        curve reads, and a numeric bound truncates both.
+    calibrate_propensity:
+        Read the influence curve and the arm counts at a calibrated propensity (X151-F18): on
+        each level set of a constrained isotonic calibration of the fitted propensity, which
+        holds at least
+        :data:`~cleverly._inference_status.PROPENSITY_CALIBRATION_MIN_TREATED` rows of the arm,
+        the bounded fit rescaled so its inverse weights balance there. The point estimate is
+        unchanged: it reads the shape of the fitted propensity where treated rows are few but
+        not its level, and the plug-in curve at the raw fit reads the level, which a penalty or
+        the auto bound's clip pushes up, so its standard error falls short. Applies to an
+        estimated mechanism of a binary or multi-arm treatment, for the arm means, their
+        contrasts, the attributable measures and the ATT and ATC. A declared mechanism
+        (``treatment_probabilities=``), regimes, policies, incremental effects, MSMs,
+        effect modification, an intermediate and the composite missing-data route read the raw
+        fit. :class:`~cleverly.DRTMLE`, :class:`~cleverly.CTMLE`,
+        :class:`~cleverly.AdaptiveIPTW` and :class:`~cleverly.RieszTMLE` do not calibrate. The
+        interval can also become narrower: where a noisy propensity fit scatters the weights,
+        the raw curve's standard error is too long. ``to_frame()`` reports the variance shift
+        as ``propensity_calibration_shift``.
     q_bounds:
         Finite population bounds fixed independently of the sample (R's ``Qbounds``).
         With ``None``, widening the sample range by 10% only sets the numerical scale.
@@ -1507,7 +1731,9 @@ class TMLE:
         Significance level for confidence intervals.
     n_bootstrap, bootstrap_resampling:
         Run a full-refit bootstrap with this many replicates (R's ``B``): each replicate
-        refits the nuisances and the targeting step on a resample.
+        refits the nuisances and the targeting step on a resample. A supported
+        two-sided percentile interval requires an eligible fit, 95% confidence and
+        200 requested refits that all succeed with finite estimates for this target.
     simultaneous, n_multiplier, multiplier_kind:
         Simultaneous confidence bands across estimands via the multiplier bootstrap, with
         ``n_multiplier`` draws (default 10,000).  ``simultaneous=None`` (default) builds a
@@ -1699,8 +1925,8 @@ class TMLE:
 
         A hook beside :meth:`_inference_status`, because only the estimator knows which
         construction the bootstrap reruns. ``False`` here: the percentile interval publishes
-        under its inferential names, and the support row of the fit decides whether it is
-        ``supported`` (a row that lists ``bootstrap``) or ``experimental``.
+        under its inferential names. Its support depends on the fit's row, confidence
+        level, requested refits and usable estimates.
         :class:`~cleverly.CTMLE` returns ``True``.
 
         Parameters
@@ -1798,6 +2024,10 @@ class TMLE:
     #: (:mod:`cleverly.estimators.two_phase`), so the pass runs the ordinary fit and does
     #: not dispatch to the design again.
     _design_pass: bool = False
+    #: Whether this engine reads its influence curve at the calibrated variance propensity
+    #: (``calibrate_propensity``). An engine that targets or selects its own mechanism sets it
+    #: off: none has a derivation for calibrating that mechanism after the fact (X151-F18).
+    _calibrates_variance: bool = True
 
     def __init__(
         self,
@@ -1818,6 +2048,7 @@ class TMLE:
         stratify_folds: FoldStrata = "none",
         split_plan: SplitPlan | None = None,
         g_bounds: GBounds = "auto",
+        calibrate_propensity: bool = True,
         q_bounds: tuple[float, float] | None = None,
         alpha: float = 0.9995,
         nuisance_bound: float = DEFAULT_NUISANCE_BOUND,
@@ -1910,6 +2141,12 @@ class TMLE:
         self.stratify_folds = stratify_folds
         self.split_plan = split_plan
         self.g_bounds = g_bounds
+        if not isinstance(calibrate_propensity, bool):
+            raise MethodConfigurationError(
+                f"calibrate_propensity must be True or False; got {calibrate_propensity!r}",
+                reason=RefusalReason.INVALID_DECLARATION,
+            )
+        self.calibrate_propensity = calibrate_propensity
         self.q_bounds = q_bounds
         self.alpha = alpha
         self.nuisance_bound = nuisance_bound
@@ -4693,7 +4930,7 @@ class TMLE:
             # A policy fit classified as bounded before its policies were built.
             classification = without_truncation(classification)
         # A fitted policy classified as declared before its fold maps were fitted.
-        classification = resolved_policy_maps(classification, self, nuisances)
+        classification = resolved_policy_maps(classification, self, nuisances, estimands)
         # The construction this fit ran, which every reader of the result branches on.
         extra = {**extra, "missing_data": self._missing_data_route(data, estimands)}
         self._warn_on_positivity(
@@ -4879,6 +5116,7 @@ class TMLE:
                     replicate, intermediate_value, estimands
                 ),
                 n_replicates=self.n_bootstrap,
+                _targets=tuple(result.estimates),
                 resampling=self.bootstrap_resampling,
                 random_state=self.random_state,
                 n_jobs=self.n_jobs,
@@ -4917,11 +5155,14 @@ class TMLE:
         """``result`` with the arm leverage correction and the sparse-arm label (X151-F5).
 
         Each built-in arm estimand (an arm mean, a difference, ratio or odds ratio of arm means,
-        an ATT, an ATC, a population attributable risk or fraction) takes the correction at the
-        smallest count over its arms and the draws (:mod:`cleverly.estimators._arm_leverage`). A
-        fit over regimes, shifts, tilts, a working model, an effect modifier, a learned rule,
-        an intermediate level or a missing treatment is left unchanged: its estimands are not
-        arm means of one treatment mechanism, and no count is defined for them yet.
+        an ATT, an ATC, a population attributable risk or fraction) takes the correction at its
+        arms' counts over the draws (:mod:`cleverly.estimators._arm_leverage`). A deterministic
+        regime's mean, and a contrast of regimes that share no row, take it on the rows that
+        follow each regime. A contrast of regimes that share rows, a learned rule, a policy, an
+        incremental tilt, a working model, an effect modifier, a missing treatment and an
+        intermediate level take the sparse-arm label below the floor without a correction: the
+        correction is not derived for them (X151-F5 0.2.12 plan, section 2.1). A continuous
+        treatment has no arm and is left unchanged.
         """
         estimates = self._leveraged(
             result.estimates,
@@ -4930,6 +5171,11 @@ class TMLE:
             nuisances,
             classification,
             intermediate_value,
+            fluctuations=(
+                [repeat.fluctuations for repeat in result.repeats]
+                if len(result.repeats) == len(nuisances)
+                else None
+            ),
         )
         return replace(result, estimates=estimates)
 
@@ -4941,20 +5187,37 @@ class TMLE:
         nuisances: Sequence[NuisanceEstimates],
         classification: Classification | None,
         intermediate_value: float | None,
+        fluctuations: Sequence[Mapping[str, Fluctuation]] | None = None,
     ) -> dict[str, ParameterEstimate]:
         """``estimates`` under the correction at the bounds of ``config``.
 
-        See :meth:`_with_leverage`.
+        See :meth:`_with_leverage`. ``fluctuations`` holds each draw's fluctuations, one per
+        target group; the counts then read the variance propensity the curves read
+        (:func:`_stored_variance`), so a fit whose curve reads the raw one, such as a DR-TMLE,
+        counts the raw one. Without them the counts
+        calibrate the fitted mechanism at ``config``'s bounds.
         """
         first = nuisances[0]
-        if (
-            data.treatment_kind != "discrete"
-            or self.learned_rule is not None
+        if data.treatment_kind != "discrete":
+            # A density ratio has no arm and so no row count: exempt, and documented as out of
+            # the correction's scope (X151-F5 0.2.12 plan, section 2.1).
+            return dict(estimates)
+        reference = self._reference_arm(data)
+        draws: list[Mapping[str, Fluctuation] | None] = (
+            [None] * len(nuisances) if fluctuations is None else list(fluctuations)
+        )
+        variances = [
+            self._count_mechanism(data, nuisance, config, reference)
+            if draw is None
+            else _stored_variance(draw)
+            for nuisance, draw in zip(nuisances, draws, strict=True)
+        ]
+        composed = (
+            self.learned_rule is not None
             or intermediate_value is not None
             or any(
                 part is not None
                 for part in (
-                    first.regimes,
                     first.policies,
                     first.incremental,
                     first.msm,
@@ -4962,16 +5225,150 @@ class TMLE:
                     first.treatment_observation,
                 )
             )
-        ):
-            return dict(estimates)
-        reference = self._reference_arm(data)
-        counts = [arm_counts(nuisance, data, config, reference) for nuisance in nuisances]
+        )
+        if first.regimes is not None and not composed:
+            regime = [
+                regime_counts(
+                    nuisance,
+                    data,
+                    config,
+                    variance=variance,
+                    targeted=None if draw is None else _targeted_outcome(draw),
+                )
+                for nuisance, variance, draw in zip(nuisances, variances, draws, strict=True)
+            ]
+            if all(item is not None for item in regime):
+                return self._regime_leveraged(estimates, regime, config, classification)
+        if composed or first.regimes is not None:
+            return self._composition_labelled(
+                estimates, data, config, nuisances, variances, classification, intermediate_value
+            )
+        counts = [
+            arm_counts(
+                nuisance,
+                data,
+                config,
+                reference,
+                variance=variance,
+                targeted=None if draw is None else _targeted_outcome(draw),
+            )
+            for nuisance, variance, draw in zip(nuisances, variances, draws, strict=True)
+        ]
         return with_arm_leverage(
             estimates,
             counts,
             cross_fit=config.cross_fit,
             classification=classification,
         )
+
+    @staticmethod
+    def _regime_leveraged(
+        estimates: Mapping[str, ParameterEstimate],
+        regime: Sequence[tuple[dict[str, ArmCount], dict[str, float]] | None],
+        config: TMLEConfig,
+        classification: Classification | None,
+    ) -> dict[str, ParameterEstimate]:
+        """A deterministic regime fit's estimates, corrected or labelled (X151-F5 0.2.12).
+
+        A regime mean, and a contrast of regimes no row follows both of, take the correction on
+        the rows that follow each regime (:func:`regime_counts`). A contrast of regimes that
+        share rows, and any other estimate of the fit, takes the sparse-arm label below the
+        floor without a correction, at the smallest count of the regimes.
+        """
+        corrected = [item[0] for item in regime if item is not None]
+        labelled = [item[1] for item in regime if item is not None]
+        out = with_arm_leverage(
+            estimates,
+            corrected,
+            cross_fit=config.cross_fit,
+            classification=classification,
+        )
+        floor = sparse_arm_floor(config.cross_fit)
+        smallest = min(
+            [count.label_count for draw in corrected for count in draw.values()]
+            + [count for draw in labelled for count in draw.values()]
+        )
+        for name in estimates:
+            if all(name in draw for draw in corrected):
+                continue
+            shared = [draw[name] for draw in labelled if name in draw]
+            out = label_sparse_arms(
+                out,
+                (name,),
+                min(shared) if shared else smallest,
+                floor,
+                classification,
+                what="rows that follow a regime it reads, weighted by w / g",
+            )
+        return out
+
+    def _composition_labelled(
+        self,
+        estimates: Mapping[str, ParameterEstimate],
+        data: CausalData,
+        config: TMLEConfig,
+        nuisances: Sequence[NuisanceEstimates],
+        variances: Sequence[VarianceMechanism | None],
+        classification: Classification | None,
+        intermediate_value: float | None,
+    ) -> dict[str, ParameterEstimate]:
+        """A composition's estimates under the sparse-arm label, without a correction.
+
+        Its clever covariate is not an arm indicator over a propensity (a learned rule, a
+        policy, an incremental tilt, a working model, an effect modifier, a missing treatment,
+        an intermediate level, a stochastic regime), so the arm-mean derivation does not apply.
+        Every estimate takes :data:`~cleverly._inference_status.SPARSE_ARM_STATUS` where the
+        smallest row count among the arms its clever covariate divides by is under the floor
+        (:func:`composition_count`; X151-F5 0.2.12 plan, section 2.1). A stratum estimate
+        divides by its stratum's rows, so its count reads those rows alone.
+        """
+        first = nuisances[0]
+        rows: BoolArray | None = None
+        extra: FloatArray | None = None
+        what = "an arm its clever covariate divides by, weighted by w / g"
+        if first.treatment_observation is not None:
+            extra = np.asarray(first.treatment_observation, dtype=float)
+            rows = data.treatment_recorded
+            what = "rows with a recorded treatment in an arm, weighted by w / (g P(Delta_A = 1))"
+        if intermediate_value is not None and first.intermediate is not None:
+            density = first.intermediate_density(intermediate_value, config.missingness_bound)
+            if density is not None and data.intermediate is not None:
+                extra = density if extra is None else extra[:, None] * density
+                level = np.asarray(data.intermediate, dtype=float) == float(intermediate_value)
+                rows = level if rows is None else rows & level
+                what = "rows in an arm at the intermediate level, weighted by w / (g P(Z = z))"
+        in_stratum: dict[str | None, list[str]] = {None: []}
+        for name in estimates:
+            in_stratum.setdefault(_stratum_of(name, estimates, data), []).append(name)
+        out = dict(estimates)
+        for stratum, scope in estimate_scopes(data):
+            names = in_stratum.get(stratum)
+            if not names:
+                continue
+            counts = []
+            for nuisance, variance in zip(nuisances, variances, strict=True):
+                read = _regime_rows(nuisance, data)
+                if rows is not None:
+                    read = rows if read is None else rows & read
+                if stratum is not None:
+                    read = scope if read is None else scope & read
+                count = composition_count(
+                    nuisance, data, config, variance=variance, divisor=extra, rows=read
+                )
+                # An infinite count is an empty scope. A stratum with no row to read has no
+                # support, which must not pass for a large count.
+                counts.append(0.0 if stratum is not None and math.isinf(count) else count)
+            # A draw without a count (nan) makes the count unreadable; min() would drop it.
+            smallest = math.nan if any(math.isnan(c) for c in counts) else min(counts)
+            out = label_sparse_arms(
+                out,
+                names,
+                smallest,
+                sparse_arm_floor(config.cross_fit),
+                classification,
+                what=what if stratum is None else f"{what}, on the rows of {stratum}",
+            )
+        return out
 
     def _retarget_leverage(
         self,
@@ -4981,6 +5378,7 @@ class TMLE:
         g_bounds: tuple[float, float] | None = None,
         g_bounds_conditional: tuple[float, float] | None = None,
         nuisance_bound: float | None = None,
+        fluctuations: Sequence[Mapping[str, Fluctuation]] | None = None,
     ) -> dict[str, ParameterEstimate]:
         """Retargeted ``estimates`` of ``result`` under the fit's arm leverage correction.
 
@@ -4988,7 +5386,8 @@ class TMLE:
         as the fit does. This applies the correction and the sparse-arm label the fit applies
         (X151-F5) to the combined estimates, at the counts of every draw read at the bounds of
         the sweep, so a retarget at the fit's own bounds reproduces the reported estimate. An
-        unset bound is the fit's.
+        unset bound is the fit's. ``fluctuations``, each draw's retargeted fluctuations, give
+        the counts the variance propensity the retargeted curves read (:meth:`_leveraged`).
         """
         config = replace(
             result.config,
@@ -5019,6 +5418,7 @@ class TMLE:
             nuisances,
             classification,
             result.intermediate_value,
+            fluctuations=fluctuations,
         )
 
     def _msm_quadrature_check(
@@ -8558,7 +8958,7 @@ class TMLE:
         )
         if _reads_no_bounded_probability(nuisance):
             classification = without_truncation(classification)
-        return resolved_policy_maps(classification, self, (nuisance,))
+        return resolved_policy_maps(classification, self, (nuisance,), estimands)
 
     def _retarget_detailed(
         self,
@@ -8669,6 +9069,34 @@ class TMLE:
         conditional_bounds = g_bounds_conditional or resolve_g_bounds(
             self.g_bounds, self._bounds_n(data), for_att=True
         )
+        # The propensity the influence curve and the arm counts read (X151-F18). Targeting keeps
+        # the raw, bounded fit, so no point estimate moves. Built before the composite route
+        # replaces the data, which it skips: that route's mechanism carries the observation
+        # probability, which is not calibrated.
+        # The fit passes its resolved bounds, so "auto" is read as the auto rule's own pair on
+        # an auto fit; a sweep at any other bound truncates.
+        variance_auto = (
+            self.g_bounds == "auto"
+            and tuple(mean_bounds) == resolve_g_bounds("auto", self._bounds_n(data), for_att=False),
+            self.g_bounds == "auto"
+            and tuple(conditional_bounds)
+            == resolve_g_bounds("auto", self._bounds_n(data), for_att=True),
+        )
+        variance = (
+            None
+            if missing_data_route(self, data) == "composite"
+            else self._variance_mechanism(
+                data,
+                nuisance,
+                mean_bounds,
+                conditional_bounds,
+                reference,
+                auto_mean=variance_auto[0],
+                auto_conditional=variance_auto[1],
+                intermediate_value=intermediate_value,
+            )
+        )
+        calibration: dict[str, PropensityCalibration] = {}
         # The inference status reads the prepared data, which the composite route replaces.
         prepared = data
         if missing_data_route(self, data) == "composite":
@@ -8765,6 +9193,11 @@ class TMLE:
             # from; `nuisance` stays the initial fit and is what the result reports.
             targeted = nuisance
             targeting_submodel: Submodel | None = None
+            # The fitted mechanism's submodel and its targeting submodel when the curves
+            # below read the calibrated variance propensity (X151-F18), whose covariate no
+            # score equation was solved along: each curve is shifted to the mean of the same
+            # curve built on these.
+            raw: tuple[Submodel, Submodel | None] | None = None
             # A tilt of a declared known mechanism is a known stochastic regime: there is no
             # mechanism equation to solve, so it takes the ordinary branch below.
             known_tilt = nuisance.incremental is not None and nuisance.incremental.mechanism_known
@@ -8845,6 +9278,36 @@ class TMLE:
                     else submodel
                 )
                 _, fluctuation = self._solve(data, nuisance, targeting_submodel, stop=stop)
+                if variance is not None and group in _CALIBRATED_GROUPS:
+                    # Every reader below takes the curve from these and the point from the
+                    # targeted fit, so swapping them after the solve moves the interval only.
+                    raw = (submodel, targeting_submodel)
+                    fluctuation = replace(fluctuation, variance_mechanism=variance)
+                    submodel, targeting_submodel = self._variance_submodels(
+                        data,
+                        nuisance,
+                        group,
+                        variance,
+                        intermediate_value,
+                        missingness,
+                        nuisance_bound,
+                        reference,
+                    )
+                    calibration.update(
+                        self._calibration_shifts(
+                            data,
+                            targeted,
+                            group,
+                            raw[0],
+                            submodel,
+                            fluctuation,
+                            requested,
+                            level,
+                            reference,
+                            variance,
+                            natural_course,
+                        )
+                    )
             fluctuations[group] = fluctuation
 
             if joint and group == "natural_course":
@@ -8880,6 +9343,8 @@ class TMLE:
                     level,
                     reference,
                     natural_course=natural_course if group == "mean" else None,
+                    raw_submodel=None if raw is None else raw[0],
+                    align_folds=_alignment_groups(fluctuation, data),
                 )
             )
             _claim_names(pooled, pooled_report, group)
@@ -8903,8 +9368,29 @@ class TMLE:
                     level,
                     reference,
                     natural_course=natural_course_strata if group == "mean" else None,
+                    raw=raw,
+                    align_folds=_alignment_groups(fluctuation, data),
                 )
                 stratum_of.update(codes)
+                if raw is not None:
+                    raw_marginal, raw_targeting = raw
+                    assert raw_targeting is not None
+                    before, _ = self._stratum_estimates(
+                        data,
+                        targeted,
+                        (REPORTED_GROUP[group] if group == STRATIFIED_RATIO_GROUP else group),
+                        raw_marginal,
+                        raw_targeting,
+                        fluctuation,
+                        requested,
+                        level,
+                        reference,
+                        natural_course=natural_course_strata if group == "mean" else None,
+                    )
+                    assert fluctuation.variance_mechanism is not None
+                    calibration.update(
+                        _calibration_records(before, stratified, fluctuation.variance_mechanism)
+                    )
                 _claim_names(stratified, pooled_report, group)
                 pooled.update(stratified)
                 pooled_report.update(stratified)
@@ -8943,6 +9429,7 @@ class TMLE:
                     reference,
                     indices,
                     marginal_names,
+                    raw=raw,
                 )
                 fold_evaluated = _carry_cell_status(fold_evaluated, pooled)
                 fold_evaluated_report.update(fold_evaluated)
@@ -8951,7 +9438,15 @@ class TMLE:
                 continue
             per_fold = [
                 self._fold_estimates(
-                    data, targeted, group, submodel, fluctuation, requested, level, index
+                    data,
+                    targeted,
+                    group,
+                    submodel,
+                    fluctuation,
+                    requested,
+                    level,
+                    index,
+                    raw_submodel=None if raw is None else raw[0],
                 )
                 for index in indices
             ]  # regimes ride along on `nuisance`, and are sliced per fold below
@@ -9014,7 +9509,7 @@ class TMLE:
                 fold_evaluated_report, len(indices)
             )
         # A floor family's floor holds for the ATE its study measured at every count. Every
-        # other estimate reads its own kind's floor, or 40 when no study measured it
+        # other estimate reads its own kind's floor, or 40 when no study sets it
         # (estimand_interval_floor, X54 (l)); the floor and its reason ride on the estimate.
         family = point_fit_floor_family(self, data)
         reported = tuple(
@@ -9064,6 +9559,10 @@ class TMLE:
                 below=below,
             )
 
+        if calibration:
+            estimates = _with_calibration(estimates, calibration)
+            pooled_report = _with_calibration(pooled_report, calibration)
+            fold_evaluated_report = _with_calibration(fold_evaluated_report, calibration)
         statuses = {name: estimand_status(name) for name in reported}
         ordered = _with_floors(
             stamp_inference(
@@ -9153,6 +9652,7 @@ class TMLE:
         supported: Sequence[str],
         alpha_sig: float,
         index: IntArray,
+        raw_submodel: Submodel | None = None,
     ) -> dict[str, ParameterEstimate]:
         """Every estimand this group supports, computed inside one validation fold.
 
@@ -9178,6 +9678,7 @@ class TMLE:
             self._reference_arm(data, nuisance.regimes, nuisance.policies),
             index=index,
             drop_undefined=True,
+            raw_submodel=raw_submodel,
         )
 
     @staticmethod
@@ -9300,6 +9801,179 @@ class TMLE:
             repeats=self.repeats,
             aggregate="median" if self.learned_rule is None else "mean",
         )
+
+    def _variance_mechanism(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        mean_bounds: tuple[float, float],
+        conditional_bounds: tuple[float, float],
+        reference: float,
+        *,
+        auto_mean: bool,
+        auto_conditional: bool,
+        intermediate_value: float | None = None,
+    ) -> VarianceMechanism | None:
+        """The calibrated variance propensity of one draw, or ``None`` where none applies.
+
+        ``None`` with ``calibrate_propensity=False``, on an engine that does not calibrate
+        (:attr:`_calibrates_variance`), and on a fit whose curve reads anything but an estimated
+        mechanism of a discrete treatment at its arms: a declared mechanism, a Riesz
+        representer, regimes, policies, incremental effects, an MSM, effect modification, an
+        intermediate, a learned rule or an unobserved treatment. ``auto_mean`` and
+        ``auto_conditional`` say whether each family's bound is the ``"auto"`` rule, which does
+        not clip the calibrated propensity; a numeric bound truncates it. A stratified fit
+        calibrates each stratum on its own rows.
+        """
+        if not (self.calibrate_propensity and self._calibrates_variance):
+            return None
+        prop = nuisance.propensity
+        if (
+            data.treatment_kind != "discrete"
+            or data.is_continuous_treatment
+            or self.learned_rule is not None
+            or intermediate_value is not None
+            or data.has_intermediate
+            or nuisance.riesz is not None
+            # A plain fitted mechanism only: a declared (`KnownPropensity`), weight-tilted
+            # (`TiltedPropensity`) or unfitted one reads as it is.
+            or type(prop) is not Propensity
+            or any(
+                part is not None
+                for part in (
+                    nuisance.regimes,
+                    nuisance.policies,
+                    nuisance.incremental,
+                    nuisance.msm,
+                    nuisance.effect_modification,
+                    nuisance.treatment_observation,
+                )
+            )
+        ):
+            return None
+        if any(arm not in prop.arms for arm in data.arm_codes):
+            return None
+        # The fitted mechanism orders the rows untruncated.
+        return variance_mechanism(
+            np.asarray(prop.values, dtype=float),
+            prop.bounded(mean_bounds),
+            prop.bounded(conditional_bounds),
+            prop.columns_for(data.treatment),
+            np.asarray(data.weights, dtype=float),
+            prop.column_for(reference),
+            PROPENSITY_CALIBRATION_MIN_TREATED,
+            auto_bound=resolve_g_bounds("auto", self._bounds_n(data), for_att=False)[0],
+            cluster=None if data.cluster is None else np.asarray(data.cluster),
+            mean_bounds=None if auto_mean else mean_bounds,
+            conditional_bounds=None if auto_conditional else conditional_bounds,
+            strata=None if data.strata is None else np.asarray(data.strata),
+        )
+
+    def _count_mechanism(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        config: TMLEConfig,
+        reference: float,
+    ) -> VarianceMechanism | None:
+        """The variance propensity the arm counts read at ``config``'s bounds, as the curve does."""
+        if missing_data_route(self, data) == "composite":
+            return None
+        n = self._bounds_n(data)
+        return self._variance_mechanism(
+            data,
+            nuisance,
+            config.g_bounds,
+            config.g_bounds_conditional,
+            reference,
+            auto_mean=self.g_bounds == "auto"
+            and tuple(config.g_bounds) == resolve_g_bounds("auto", n, for_att=False),
+            auto_conditional=self.g_bounds == "auto"
+            and tuple(config.g_bounds_conditional) == resolve_g_bounds("auto", n, for_att=True),
+        )
+
+    def _variance_submodels(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        group: TargetGroup,
+        variance: VarianceMechanism,
+        intermediate_value: float | None,
+        missingness_override: FloatArray | None,
+        nuisance_bound: float | None,
+        reference: float,
+    ) -> tuple[Submodel, Submodel]:
+        """The marginal and the targeting submodel of ``group`` at the variance propensity.
+
+        Built as :meth:`_submodel` and :meth:`_stratified_submodel` build them, from the
+        nuisances with the propensity swapped for the variance one, which is already truncated
+        as the fit's bounds say (:func:`variance_mechanism`); so the builders get the unit
+        interval and clip nothing more.
+        """
+        values = variance.conditional if group in ("att", "atc") else variance.mean
+        swapped = replace(
+            nuisance,
+            propensity=Propensity(values, nuisance.propensity.arms, simplex=False),
+        )
+        unclipped = (0.0, 1.0)
+        submodel = self._submodel(
+            data,
+            swapped,
+            group,
+            unclipped,
+            intermediate_value,
+            missingness_override,
+            nuisance_bound,
+            reference,
+        )
+        targeting_submodel = (
+            self._stratified_submodel(
+                data,
+                swapped,
+                group,
+                unclipped,
+                intermediate_value,
+                missingness_override,
+                nuisance_bound,
+                reference,
+            )
+            if data.has_strata
+            else submodel
+        )
+        return submodel, targeting_submodel
+
+    def _calibration_shifts(
+        self,
+        data: CausalData,
+        targeted: NuisanceEstimates,
+        group: TargetGroup,
+        raw: Submodel,
+        calibrated: Submodel,
+        fluctuation: Fluctuation,
+        requested: Sequence[str],
+        level: float,
+        reference: float,
+        variance: VarianceMechanism,
+        natural_course: ArmMean | None = None,
+    ) -> dict[str, PropensityCalibration]:
+        """Each estimate's plug-in variance at the variance propensity over the one at raw ``g``."""
+        before, after = (
+            self._estimates_for(
+                data,
+                targeted,
+                group,
+                submodel,
+                fluctuation,
+                requested,
+                level,
+                reference,
+                natural_course=natural_course if group == "mean" else None,
+                raw_submodel=aligned_to,
+                align_folds=_alignment_groups(fluctuation, data),
+            )
+            for submodel, aligned_to in ((raw, None), (calibrated, raw))
+        )
+        return _calibration_records(before, after, variance)
 
     def _submodel(
         self,
@@ -9993,6 +10667,8 @@ class TMLE:
         drop_undefined: bool = False,
         natural_course: ArmMean | None = None,
         cell_rows: IntArray | None = None,
+        raw_submodel: Submodel | None = None,
+        align_folds: Sequence[IntArray] | None = None,
     ) -> dict[str, ParameterEstimate]:
         """Build every estimand that this fluctuation supports.
 
@@ -10014,6 +10690,12 @@ class TMLE:
         ``natural_course`` is the joint route's natural-course mean on the rows ``index``
         selects, solved by its own fluctuation.  The joint route admits no fold evaluation,
         so ``index`` selects a baseline stratum there, and the mean is that stratum's.
+
+        ``raw_submodel`` is the fitted mechanism's submodel when ``submodel`` is the
+        calibrated variance propensity's (X151-F18); each curve is then shifted to the mean
+        of the same curve on it (:attr:`~cleverly.targets.base.TargetContext.raw_submodel`),
+        within each of ``align_folds`` (the targeting folds of a fold-targeted fit, as
+        whole-sample rows) when given.
         """
         scaler = nuisance.scaler
         scaled = scaler.scale(data.outcome)
@@ -10048,6 +10730,7 @@ class TMLE:
             scaled = scaled[index]
             targeted = _slice_fit(targeted, index)
             submodel = restrict(submodel, index)
+            raw_submodel = None if raw_submodel is None else restrict(raw_submodel, index)
             weights = weights[index]
             weights = weights / weights.mean()
             observed = observed[index]
@@ -10122,6 +10805,8 @@ class TMLE:
             ),
             natural_course=natural_course,
             known_score=known_score,
+            raw_submodel=raw_submodel,
+            align_groups=_align_groups(align_folds, index, n),
             learned_natural_course=(
                 None
                 if (natural := natural_course_of(self)) is None or regimes is None
@@ -10306,11 +10991,17 @@ class TMLE:
         alpha_sig: float,
         reference: float,
         natural_course: Mapping[int, ArmMean] | None = None,
+        raw: tuple[Submodel, Submodel | None] | None = None,
+        align_folds: Sequence[IntArray] | None = None,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, int]]:
         """Conditional plug-ins and full-sample influence curves for every stratum.
 
         ``natural_course`` holds the joint route's natural-course mean of each stratum,
         keyed by stratum code (:meth:`_stratum_natural_course`).
+
+        ``raw`` holds the fitted mechanism's marginal and targeting submodels when the two
+        submodels given are the calibrated variance propensity's (X151-F18); each stratum's
+        curves are then shifted to the means of the same curves on the raw block.
 
         The second mapping gives the stratum code of each estimate, which is the row set
         it reads. :meth:`_retarget_detailed` passes it to the stamp, which sets the Student
@@ -10331,20 +11022,8 @@ class TMLE:
             # Undo I_s / p_s before the ordinary target builder renormalises weights in
             # the subset.  Its resulting curve is on the n_s-row empirical scale; the
             # n/n_s embedding below restores I_s D_s / P_n(S=s), the full-law gradient.
-            conditional_submodel = Submodel(
-                unscale_block(targeting_submodel.observed[:, block], probability),
-                # A continuous MSM's node covariates: the block stays a pending operation,
-                # which no reader forms (msm_coefficients reads the observed block).
-                cast("Any", targeting_submodel.arms).columns(block, probability)
-                if is_lazy(targeting_submodel.arms)
-                else {
-                    arm: unscale_block(values[:, block], probability)
-                    for arm, values in targeting_submodel.arms.items()
-                },
-                marginal_submodel.names,
-                group,
-                dict(marginal_submodel.arm_columns),
-                dict(marginal_submodel.contrast_columns),
+            conditional_submodel = _stratum_block(
+                marginal_submodel, targeting_submodel, group, block, probability
             )
             estimates = self._estimates_for(
                 data,
@@ -10358,6 +11037,8 @@ class TMLE:
                 index=index,
                 natural_course=None if not natural_course else natural_course[code],
                 cell_rows=index,
+                raw_submodel=_raw_block(raw, group, block, probability),
+                align_folds=align_folds,
             )
             label = data.stratum_label(code)
 
@@ -10411,6 +11092,7 @@ class TMLE:
         reference: float,
         indices: Sequence[IntArray],
         marginal_names: Sequence[str],
+        raw: tuple[Submodel, Submodel | None] | None = None,
     ) -> tuple[dict[str, ParameterEstimate], dict[str, tuple[float, ...]]]:
         r"""The fold-evaluated report of a stratified fit (X28), and its fold values.
 
@@ -10449,17 +11131,10 @@ class TMLE:
         names: dict[str, tuple[str, int]] = {}
         for code, probability in enumerate(stratum_probabilities(data)):
             block = slice(code * width, (code + 1) * width)
-            conditional_submodel = Submodel(
-                unscale_block(targeting_submodel.observed[:, block], probability),
-                {
-                    arm: unscale_block(values[:, block], probability)
-                    for arm, values in targeting_submodel.arms.items()
-                },
-                marginal_submodel.names,
-                group,
-                dict(marginal_submodel.arm_columns),
-                dict(marginal_submodel.contrast_columns),
+            conditional_submodel = _stratum_block(
+                marginal_submodel, targeting_submodel, group, block, probability
             )
+            raw_block = _raw_block(raw, group, block, probability)
             label = data.stratum_label(code)
             for fold, index in enumerate(indices):
                 inside = strata[index] == code
@@ -10474,6 +11149,7 @@ class TMLE:
                     alpha_sig,
                     reference,
                     index=rows,
+                    raw_submodel=raw_block,
                 )
                 for estimate in estimates.values():
                     name = stratum_alias(estimate.name, label)

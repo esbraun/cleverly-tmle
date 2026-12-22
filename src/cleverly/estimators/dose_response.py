@@ -62,6 +62,7 @@ from ..inference.multiplier import (
     BandReference,
     MultiplierKind,
     SimultaneousBands,
+    band_columns,
     check_band_draws,
     simultaneous_bands,
 )
@@ -83,6 +84,7 @@ from ..utils import memory
 from ..utils.bounds import OutcomeScaler
 from ..utils.frames import frame_from_dict
 from ..utils.memory import check_max_memory_bytes
+from ..utils.text import distinct_texts
 from ._memory import LEARNERS, MARGIN
 from ._nuisance import (
     _STACKED_BYTES,
@@ -96,6 +98,9 @@ from .two_phase import refuse_design_estimator
 
 __all__ = [
     "DOSE_RESPONSE_BAND_MEASURED",
+    "DOSE_RESPONSE_BAND_PAIRS",
+    "DOSE_RESPONSE_BAND_ROWS",
+    "DOSE_RESPONSE_BAND_SCENARIO",
     "DOSE_RESPONSE_KERNEL",
     "DOSE_RESPONSE_MEASURED",
     "DOSE_RESPONSE_STUDY",
@@ -685,8 +690,12 @@ class DoseResponseResult(Mapping[str, ParameterEstimate]):
             columns of :meth:`ParameterEstimate.to_dict <cleverly.ParameterEstimate.to_dict>`
             (``estimand``, ``psi``, ``support``, ``std_err``, ``ci_lower``, ``ci_upper``,
             ``p_value``, the scale, interval-scale, inference-status and support reason
-            columns), then ``band_lower``,
-            ``band_upper``, ``rows``, ``kish`` and ``low_support``.
+            columns), then the band's columns, ``rows``, ``kish`` and ``low_support``. The
+            band's columns are ``band_lower`` and ``band_upper``, its limits, and
+            ``band_support``, ``band_support_reason``, ``band_support_evidence`` and
+            ``band_support_limits``, the label of the band as a whole
+            (``result.band.support``). That label can be ``experimental`` where the pair's own
+            ``support`` is ``supported``.
         """
         stratified = any(cell.stratum is not None for cell in self.pair_support)
         rows = [self.estimates[support.name].to_dict() for support in self.pair_support]
@@ -698,8 +707,7 @@ class DoseResponseResult(Mapping[str, ParameterEstimate]):
         if stratified:
             columns["stratum"] = [support.stratum for support in self.pair_support]
         columns.update({key: [row.get(key) for row in rows] for key in keys})
-        columns["band_lower"] = [self.band.bands[s.name][0] for s in self.pair_support]
-        columns["band_upper"] = [self.band.bands[s.name][1] for s in self.pair_support]
+        columns.update(band_columns(self.band, [s.name for s in self.pair_support], "band"))
         columns["rows"] = [support.rows for support in self.pair_support]
         columns["kish"] = [support.kish for support in self.pair_support]
         columns["low_support"] = [support.below_floor for support in self.pair_support]
@@ -1157,6 +1165,13 @@ DOSE_RESPONSE_MEASURED: Final[Mapping[tuple[str, str, bool], str]] = {
 #: pairs of the binary declaration).  A band of any other configuration reads experimental.
 DOSE_RESPONSE_BAND_MEASURED: Final[tuple[str, str, bool]] = ("binary", "logistic", False)
 
+#: The one property cell that measures the band's joint coverage: its scenario, its rows and
+#: the pairs its band covers.  The ``tail`` scenario shares the configuration but fits one pair,
+#: so it measures a pointwise interval and says nothing about a band.
+DOSE_RESPONSE_BAND_SCENARIO: Final[str] = "binary"
+DOSE_RESPONSE_BAND_ROWS: Final[int] = 4_000
+DOSE_RESPONSE_BAND_PAIRS: Final[int] = 15
+
 #: The multiplier draws the band cell measured: the Mammen multiplier at the default draw count,
 #: as band-finite-sample Wave 2 regenerated it.  The band stays on the identity scale, because
 #: the curve's estimates carry no range (:func:`make_estimate` gets no ``bounds``), so the
@@ -1258,8 +1273,9 @@ def dose_response_support(
             f"kernel only, and this curve smooths with the {kernel} kernel."
         )
     if support_floor < DEFAULT_SUPPORT_FLOOR:
+        declared, measured = distinct_texts(support_floor, DEFAULT_SUPPORT_FLOOR, spec="g")
         reasons.append(
-            f"The support floor is {support_floor:g}, below the {DEFAULT_SUPPORT_FLOOR:g} the "
+            f"The support floor is {declared}, below the {measured} the "
             f"registered {DOSE_RESPONSE_STUDY} study measured, so pairs with less node "
             "support than any measured pair would read supported."
         )
@@ -1271,14 +1287,24 @@ def dose_response_support(
             "the logistic fluctuation, with and without strata, and a continuous outcome with "
             "the linear fluctuation."
         )
-    limits = (
-        "One law family on a declared interval, with declared sieve learners; the default "
-        "learner library is not measured.",
-        "Sample sizes 1,000 to 8,000.",
+    learners = (
+        "One law family on a declared interval, with declared sieve learners. The default "
+        "learner library is not measured."
+    )
+    limits = (learners, "Sample sizes 1,000 to 8,000.")
+    band_limits = (
+        learners,
+        f"Joint coverage was measured at n = {DOSE_RESPONSE_BAND_ROWS:,} for one family of "
+        f"{DOSE_RESPONSE_BAND_PAIRS} (bandwidth, dose) pairs only. A band at another sample size "
+        "or over other pairs extrapolates from that cell.",
+        "The band is built on the identity scale, so its limits can leave the outcome's range.",
     )
     if reasons:
-        experimental = Support("experimental", " ".join(reasons), limits=limits)
-        return experimental, experimental
+        text = " ".join(reasons)
+        return (
+            Support("experimental", text, limits=limits),
+            Support("experimental", text, limits=band_limits),
+        )
     scenario = DOSE_RESPONSE_MEASURED[configuration]
     pairs = Support(
         "supported",
@@ -1294,32 +1320,31 @@ def dose_response_support(
                 f"The registered {DOSE_RESPONSE_STUDY} study measured the Mammen multiplier "
                 "band with the normal reference; this band uses the "
                 f"{multiplier_kind} multiplier with the {band_reference} reference.",
-                limits=limits,
+                limits=band_limits,
             )
         if n_replicates >= DOSE_RESPONSE_BAND_DRAWS:
             return pairs, Support(
                 "supported",
-                f"The registered {DOSE_RESPONSE_STUDY} study measures this band (scenario "
-                f"{scenario}): the Mammen multiplier at {DOSE_RESPONSE_BAND_DRAWS:,} draws on "
+                f"The registered {DOSE_RESPONSE_STUDY} study measures this band's joint "
+                f"coverage in one cell: scenario {DOSE_RESPONSE_BAND_SCENARIO}, "
+                f"n = {DOSE_RESPONSE_BAND_ROWS:,}, {DOSE_RESPONSE_BAND_PAIRS} (bandwidth, dose) "
+                f"pairs, with the Mammen multiplier at {DOSE_RESPONSE_BAND_DRAWS:,} draws on "
                 "the identity scale, because the curve's estimates carry no range.",
                 (DOSE_RESPONSE_STUDY,),
-                limits=(
-                    *limits,
-                    "The band is built on the identity scale, so its limits can leave [0, 1].",
-                ),
+                limits=band_limits,
             )
         return pairs, Support(
             "experimental",
             f"The registered {DOSE_RESPONSE_STUDY} study measured this band at "
             f"{DOSE_RESPONSE_BAND_DRAWS:,} multiplier draws, and this band uses "
             f"{n_replicates:,}.",
-            limits=limits,
+            limits=band_limits,
         )
     band = Support(
         "experimental",
         "The registered dose-response study measures the simultaneous band on a binary outcome "
         "with the logistic fluctuation and no strata only.",
-        limits=limits,
+        limits=band_limits,
     )
     return pairs, band
 
@@ -1765,14 +1790,18 @@ class DoseResponseTMLE:
             band_reference=self.band_reference,
         )
         # simultaneous_bands() leaves the band unclassified.  With every pair supported, the band
-        # reads its own measured configuration; otherwise it joins the pairs' reasons.
+        # reads its own measured configuration; otherwise it joins the pairs' reasons.  The
+        # limits stay the band's own: the pairs' size range describes pointwise intervals.
         pair_support = combine_support(estimate.support for estimate in estimates.values())
         band = replace(
             band,
             support=(
                 band_configured
                 if pair_support.label == "supported"
-                else combine_support([pair_support, band_configured])
+                else replace(
+                    combine_support([pair_support, band_configured]),
+                    limits=band_configured.limits,
+                )
             ),
         )
         notes: list[str] = []

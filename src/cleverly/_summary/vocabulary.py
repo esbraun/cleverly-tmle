@@ -517,6 +517,9 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
             "cross-fitting folds that do not spread the PSUs evenly within the design strata"
         ),
         "unmeasured_truncation": "fixed treatment bounds narrower than the measured ones",
+        "raw_propensity_variance": (
+            "a standard error read at the fitted treatment probabilities, not the calibrated ones"
+        ),
         "in_sample_adaptive": "a flexible learner fitted and evaluated on the same rows",
         "adaptive_nuisance": "a flexible learner below 40 clusters",
         "known_regimes": "the fixed rules reported beside the learned rule",
@@ -655,6 +658,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "The models were fitted and evaluated on the same rows. With flexible learners "
             "this can make the interval too narrow; cross-fitting (cross_fit=True, or "
             "CrossFitting() in a study method) gives out-of-fold predictions."
+        ),
+        "in_sample_flexible_bounds": (
+            "Cross-fitting a continuous outcome also needs the lowest and highest values it can "
+            "take, declared as q_bounds=(lower, upper). They come from how the outcome is "
+            "measured, not from the smallest and largest values in the data. Without them "
+            "cleverly refuses to cross-fit it."
         ),
         "weights_capped": (
             "cleverly limited the estimated treatment probabilities to [{low}, {high}] for "
@@ -1068,6 +1077,19 @@ REFUTATION_PURPOSES: Final[Mapping[str, str]] = MappingProxyType(
         "random_common_cause": (
             "cleverly adds a column of pure noise to the adjustment set, so the estimate "
             "should barely move."
+        ),
+        "placebo_band_position": (
+            "cleverly replaces the treatment with placebo doses that keep to their declared "
+            "bands and do not read the outcome, so the treatment has no effect and the estimate "
+            "should be about {null}."
+        ),
+        "random_common_cause_baseline_and_visits": (
+            "cleverly adds a column of pure noise at baseline and another at each visit, so the "
+            "estimate should barely move."
+        ),
+        "random_common_cause_unrecorded": (
+            "cleverly adds pure noise to the adjustment set, so the estimate should barely move. "
+            "This report does not record whether each visit took a noise column too."
         ),
         "subset": (
             "cleverly refits on random subsamples of the rows. If the standard error is "
@@ -3919,6 +3941,7 @@ SCALE: Final = "Scale"
 REFERENCE: Final = "Reference"
 RESAMPLING: Final = "Resampling"
 REPLICATES: Final = "Replicates asked for"
+USABLE_REPLICATES: Final = "Usable replicates"
 ESTIMANDS_COVERED: Final = "Estimands"
 FAILED: Final = "Failed"
 INTERVAL: Final = "Interval"
@@ -3962,6 +3985,7 @@ HEADER_LABELS = HEADER_LABELS | {
     REFERENCE,
     RESAMPLING,
     REPLICATES,
+    USABLE_REPLICATES,
     ESTIMANDS_COVERED,
     FAILED,
     INTERVAL,
@@ -4278,7 +4302,9 @@ T1_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "averages the folds, with {spread}. The whole-sample estimate puts the held-out "
             "predictions together and evaluates them once. They agree for the means and the "
             "average effect when every fold carries the same total weight, and they can "
-            "differ for ratios and for effects among the treated or untreated."
+            "differ for ratios and for effects among the treated or untreated. Neither "
+            "column here holds the correction for few effective rows in a treatment group, so "
+            "the interval in the result's main table can be wider."
         ),
         "cv_first_split": (
             "Both estimates combine {repeats} splits by their median; the fold columns "
@@ -4811,7 +4837,7 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         ),
         "limits_descriptive_gamma": (
             "No validation study licenses the {what} at gamma {gammas}: the study of this "
-            "kind of fit measured smaller gamma only, so read those rows as descriptive."
+            "kind of fit measured {measured} only, so read those rows as descriptive."
         ),
         "uniform_benchmark": (
             "The value of the best rule has a bound that holds for every rule, so this "

@@ -76,9 +76,12 @@ Prepare the release in a pull request from `main`.
    brings in `main` and re-executes its notebook before it merges.
 4. Run every pull request check, including the package checks.
 5. Merge the reviewed pull request into `main`.
-6. Create the matching `v0.2.N` tag on the reviewed `main` commit.
-7. Push the tag, and review both publishing environments in GitHub Actions.
-8. Create the GitHub release from the tag, and paste the reviewed notes.
+6. Run both heavy checks on that `main` commit, and wait until both are green:
+   `gh workflow run ci.yml --ref main -f profile=full` and
+   `gh workflow run verification.yml --ref main`.
+7. Create the matching `v0.2.N` tag on the reviewed `main` commit.
+8. Push the tag, and review both publishing environments in GitHub Actions.
+9. Create the GitHub release from the tag, and paste the reviewed notes.
 
 The documentation site deploys once `publish.yml` succeeds, from the tagged commit
 (`.github/workflows/pages.yml`). A merge to `main` does not redeploy it. To publish a

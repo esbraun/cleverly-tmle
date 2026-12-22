@@ -681,18 +681,24 @@ def _se_over_sd(**overrides) -> float:
     return float(study.fit_estimates(fit, _witness_frame(), 10)["ate"].std_error) / spread
 
 
+def test_the_declared_bounds_of_an_estimated_mechanism_hold_the_witness() -> None:
+    """At the declared ``"auto"`` bounds the near-separated draw reads an SE below 3 SD (2.32)."""
+    assert _se_over_sd() < 3.0
+
+
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "X151-F5: on the near-separated witness draw the F5 arm leverage multiplier, chosen on "
-        "~100-cluster laws, widens the declared-auto-bounds SE to 3.63 SD, over this test's 3 "
-        "SD bound (the exact-bounds side still reads above 10 SD); few-cluster over-width owned"
-        " by X151-F5, re-declared with the 0.2.12 few-cluster F5 study (Eric 12-13 15:53Z)"
+        "at the exact propensity bounds the near-separated draw reads 1.48 SD, not above 10: the "
+        "calibrated variance propensity tames it (905 SD with it off), so the draw no longer "
+        "witnesses the bounds. Owned by X151-F5: the rerun of the few-cluster studies (roadmap "
+        "fix 6) picks a new witness"
     ),
 )
-def test_the_declared_bounds_of_an_estimated_mechanism_tame_the_witness(monkeypatch):
+def test_the_exact_bounds_of_an_estimated_mechanism_lose_the_witness(monkeypatch):
+    """At the exact bounds the draw reads an SE above 10 SD, and so does a study that declares
+    them for an estimated mechanism."""
     assert _se_over_sd(g_bounds=source.G_BOUNDS) > 10.0
-    assert _se_over_sd() < 3.0
     monkeypatch.setitem(study.MECHANISM_BOUNDS, "estimated", source.G_BOUNDS)
     assert _se_over_sd() > 10.0
 

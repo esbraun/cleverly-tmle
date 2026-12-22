@@ -1,5 +1,12 @@
 # Repeated point-treatment cross-fitted TMLE
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of 20 draws of both versions moves the standard
+errors by factors of 0.986 to 1.022, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `cleverly`'s repeated stacked CV-TMLE report: five-fold nuisance fitting,
 one pooled targeting update per draw, whole-sample plug-in evaluation, median aggregation over
 three independent fold draws, and the split-adjusted median variance. Risk ratios and odds ratios

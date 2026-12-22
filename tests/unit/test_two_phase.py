@@ -159,6 +159,37 @@ def _off_phase(frame: pd.DataFrame) -> np.ndarray:
     return frame["C"].to_numpy() == 0.0
 
 
+class TestThePropensityCalibration:
+    """The calibrated variance propensity moves a cohort fit's interval, never its estimate."""
+
+    @pytest.mark.parametrize("seed", [5, 7])
+    def test_a_cross_fitted_estimate_does_not_move(self, seed: int) -> None:
+        # The first pass's curves reach the sampling tilt, and so the second pass's weights: a
+        # calibrated first pass moves the estimate (by 0.04 standard errors at seed 7).
+        frame = law.cohort(2000, seed)
+        on, off = (
+            _glm(
+                cross_fit=True,
+                n_folds=3,
+                calibrate_propensity=calibrated,
+                estimands=("ate", "ey1", "att"),
+            )
+            .fit(frame, **_design())
+            .single()
+            for calibrated in (True, False)
+        )
+        for name in ("ate", "ey1", "att"):
+            assert on[name].psi == off[name].psi, name
+            # The witness: the second pass still calibrates its variance.
+            assert abs(on[name].std_error / off[name].std_error - 1.0) > 1e-4, name
+            assert on[name].propensity_calibration is not None, name
+            assert off[name].propensity_calibration is None, name
+
+
+# The Gateaux derivatives are of the curve at the law's own propensity, which the oracle learner
+# returns. The calibrated propensity replaces it with sample frequencies, so its curve differs by
+# more than these bounds. TestThePropensityCalibration reads the shipped default.
+@pytest.mark.usefixtures("without_propensity_calibration")
 class TestExactLaw:
     """T-A1: the reported curve is the observed-data EIF, with a witness on C = 0 rows."""
 

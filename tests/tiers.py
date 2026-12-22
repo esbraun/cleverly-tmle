@@ -177,6 +177,7 @@ ONCE: frozenset[str] = frozenset(
         "known_mechanism_study_design",
         "known_sample_weights_design",
         "known_score_att_design",
+        "lean_checkout",
         "learned_regimen_ltmle_design",
         "learned_regimen_ltmle_harness",
         "learned_regimen_three_node_adaptive_design",
@@ -397,6 +398,7 @@ ONCE: frozenset[str] = frozenset(
 #: on every interpreter.
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
+        "support_reason_text",
         "learner_assessment_families",
         "learner_assessment_longitudinal",
         "pooled_hazard",
@@ -418,6 +420,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "asymmetric_intervals",
         "band_scale",
         "bootstrap_intervals",
+        "bootstrap_percentile_support",
         "bounded_cv_laws",
         "cluster_ratio_variance",
         "clustered_cross_fitted_ltmle",

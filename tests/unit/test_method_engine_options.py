@@ -516,6 +516,18 @@ class TestRefusals:
             r"fits no universal submodel: \['hazard_library'\]",
         )
 
+    @pytest.mark.parametrize("method_type", [TMLEMethod, DRTMLEMethod, SDRMethod, IPSIMethod])
+    def test_a_longitudinal_fit_refuses_the_uncalibrated_variance(
+        self, method_type: type[TMLEMethod]
+    ) -> None:
+        method = method_type(inference=Inference(calibrate_propensity=False))
+        assert method_type().estimator_kwargs(longitudinal=True)
+        _refuses(
+            lambda: method.estimator_kwargs(longitudinal=True),
+            MethodConfigurationError,
+            r"\['calibrate_propensity'\]",
+        )
+
     def test_the_variance_values_belong_to_their_route(self) -> None:
         _switched_is_refused_on_a_binned_fit()
         _refuses(

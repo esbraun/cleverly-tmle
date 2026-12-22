@@ -1,5 +1,12 @@
 # Ordinary point-treatment TMLE with MAR outcomes
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of 20 draws of both versions moves the standard
+errors by factors of 0.755 to 1.030, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates ordinary, non-cross-fitted point-treatment TMLE when the outcome is missing
 at random. It compares `cleverly` with R [`tmle`](https://cran.r-project.org/package=tmle) 2.1.1
 on identical samples, using the same realized nuisance predictions and bounds. The observational

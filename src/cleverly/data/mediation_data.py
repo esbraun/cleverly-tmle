@@ -17,15 +17,54 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, fields, replace
 from typing import Any
 
+import narwhals as nw
 import numpy as np
 
 from .._typing import FloatArray
 from ..exceptions import DataError, RefusalReason
-from ..utils.frames import as_frame, column_array
+from ..utils.frames import as_frame, column_array, has_nulls
 from .causal_data import CategoricalEncoding, CausalData, _encode_covariates
-from .validate import encode_binary
+from .validate import MAX_TREATMENT_LEVELS, encode_binary
 
 __all__ = ["MediationData"]
+
+
+def _refuse_undiscrete_treatment(frame: nw.DataFrame[Any], treatment: Any) -> None:
+    """Refuse a treatment with more levels than a discrete one may have, a dose above all.
+
+    :meth:`~cleverly.data.CausalData.from_frame` would refuse it too, with advice to pass
+    ``treatment_kind='continuous'``, which no mediation design takes. A column that is absent
+    or has a missing value is left to that method's own refusals.
+    """
+    if not isinstance(treatment, str) or treatment not in frame.columns:
+        return
+    if has_nulls(frame, treatment):
+        return
+    values = frame[treatment].to_numpy()
+    if values.dtype.kind == "f" and not np.isfinite(values).all():
+        return
+    try:
+        distinct = int(np.unique(values).size)
+    except TypeError:  # labels that do not sort
+        return
+    if distinct <= MAX_TREATMENT_LEVELS:
+        return
+    alternative = (
+        f"Declare a treatment with at most {MAX_TREATMENT_LEVELS} levels, defined before the "
+        "analysis; cleverly does not group the values itself."
+    )
+    # The kinds the continuous point design reads: a Decimal column is numeric to narwhals only.
+    if values.dtype.kind in "fiu":
+        alternative += (
+            f" If {treatment!r} is a dose, PointTreatment(treatment_kind='continuous') "
+            "estimates effects of the dose, which do not split into direct and indirect effects."
+        )
+    raise DataError(
+        f"a mediation design needs a discrete treatment, and {treatment!r} has {distinct} "
+        f"distinct levels, above the limit of {MAX_TREATMENT_LEVELS}.",
+        reason=RefusalReason.INVALID_DECLARATION,
+        alternative=alternative,
+    )
 
 
 def _empty() -> FloatArray:
@@ -103,8 +142,9 @@ class MediationData(CausalData):
         Raises
         ------
         DataError
-            When a mediator or the confounder has a missing value, the confounder is not
-            binary (roadmap F43), or a role column is also another role.
+            When the treatment has more than 20 levels, a mediator or the confounder has a
+            missing value, the confounder is not binary (roadmap F43), or a role column is
+            also another role.
         """
         frame = as_frame(data)
         mediators = tuple(mediators)
@@ -120,6 +160,7 @@ class MediationData(CausalData):
                     alternative="Declare a binary confounder.",
                     roadmap="F43",
                 )
+        _refuse_undiscrete_treatment(frame, treatment)
         base = CausalData.from_frame(
             data,
             outcome=outcome,

@@ -84,6 +84,47 @@ __all__ = [
 READS_SINK: ContextVar[dict[str, frozenset[float]] | None] = ContextVar("READS_SINK", default=None)
 
 
+def aligned(curve: FloatArray, raw: FloatArray, weights: FloatArray) -> FloatArray:
+    """``curve`` less ``weights`` times a constant, so that its sample mean is ``raw``'s.
+
+    Column by column. The constant multiplies the weights because every curve here is the
+    weight times an unweighted term, so a row of weight zero (a row off phase two, say) keeps
+    its zero, and the shift is the one a fit on the positive-weight rows alone would make.
+
+    The calibrated variance covariate (X151-F18) was not solved along, so its curve carries
+    a sample mean by construction, ``P_n[w h (Y - Qbar*)]``, which is no part of the
+    estimate's variance.  The raw covariate's curve has the mean the fit's own score left
+    on it: zero where targeting solved the score on these rows, and the fold's mean under
+    the canonical CV-TMLE, whose variance reads it.  Taking the calibrated curve's mean to
+    the raw one's keeps exactly that.
+    """
+    values = np.asarray(curve, dtype=float)
+    target = np.asarray(raw, dtype=float)
+    w = np.asarray(weights, dtype=float)
+    mass = float(w.mean()) if w.size else 0.0
+    if mass <= 0.0:
+        return values
+    shift = (values.mean(axis=0) - target.mean(axis=0)) / mass
+    column = w if values.ndim == 1 else w[:, None]
+    return np.asarray(values - column * shift, dtype=float)
+
+
+def aligned_within(
+    curve: FloatArray, raw: FloatArray, weights: FloatArray, groups: Sequence[IntArray] | None
+) -> FloatArray:
+    """``curve`` shifted to ``raw``'s mean (:func:`aligned`) in each of ``groups``.
+
+    ``None`` is one group of every row.
+    """
+    if groups is None:
+        return aligned(curve, raw, weights)
+    values = np.array(curve, dtype=float)
+    target = np.asarray(raw, dtype=float)
+    for rows in groups:
+        values[rows] = aligned(values[rows], target[rows], weights[rows])
+    return values
+
+
 def parameter_name(stem: str, *, arm: Any = None, versus: Any = None) -> str:
     """The reported name of one parameter, given the arms it refers to.
 
@@ -536,6 +577,16 @@ class TargetContext:
     #: own code. An estimate whose
     #: target records nothing is absent, and a reader takes it to read every code.
     reads: dict[str, frozenset[float]] = field(default_factory=dict)
+    #: The submodel of the fitted mechanism when :attr:`submodel` is the variance-only
+    #: covariate of the calibrated propensity (X151-F18), else ``None``.  :attr:`means` and
+    #: the ATT and ATC then shift each curve they read the covariate in to the sample mean
+    #: of the same curve built on this one (:func:`aligned`).
+    raw_submodel: Submodel | None = None
+    #: The rows of each targeting fold of a fold-targeted fit, as positions in this context,
+    #: when :attr:`raw_submodel` is set; ``None`` aligns over all rows. Fold targeting leaves
+    #: each fold's score unsolved by itself, so the fitted curve's fold means are part of the
+    #: canonical curve, and the calibrated curve is shifted to them fold by fold.
+    align_groups: tuple[IntArray, ...] | None = None
 
     @cached_property
     def observed_mean(self) -> ArmMean:
@@ -646,7 +697,7 @@ class TargetContext:
                 self.weights,
                 self.observed,
             )
-        return counterfactual_means(
+        means = counterfactual_means(
             self.scaled,
             self.targeted,
             self.submodel,
@@ -654,6 +705,26 @@ class TargetContext:
             self.observed,
             self.corrections,
         )
+        if self.raw_submodel is None:
+            return means
+        raw = counterfactual_means(
+            self.scaled,
+            self.targeted,
+            self.raw_submodel,
+            self.weights,
+            self.observed,
+            self.corrections,
+        )
+        return {
+            code: mean._replace(
+                influence_curve=self.aligned(mean.influence_curve, raw[code].influence_curve)
+            )
+            for code, mean in means.items()
+        }
+
+    def aligned(self, curve: FloatArray, raw: FloatArray) -> FloatArray:
+        """``curve`` shifted to ``raw``'s mean (:func:`aligned`) in each of :attr:`align_groups`."""
+        return aligned_within(curve, raw, np.asarray(self.weights, dtype=float), self.align_groups)
 
     @property
     def is_binary(self) -> bool:

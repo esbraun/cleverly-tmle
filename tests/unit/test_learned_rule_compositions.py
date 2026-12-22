@@ -78,7 +78,12 @@ class TestFoldTargeting:
         assert 0.2 < treat.mean() < 0.8
         value, regime = learned[support.NAME], known["ey_regime[w1]"]
         assert value.psi == pytest.approx(regime.psi, rel=1e-10)
-        assert value.std_error == pytest.approx(regime.std_error, rel=1e-10)
+        # The known-rule fit takes the arm leverage correction and the learned-rule fit only the
+        # sparse-arm label (X151-F5 0.2.12): the standard errors differ by its multiplier.
+        assert value.leverage is None and regime.leverage is not None
+        assert value.std_error * regime.leverage.multiplier**0.5 == pytest.approx(
+            regime.std_error, rel=1e-10
+        )
 
 
 class SignOfW1(ClassifierMixin, BaseEstimator):

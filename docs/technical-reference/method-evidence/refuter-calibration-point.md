@@ -1,5 +1,12 @@
 # Point-treatment refutation verdict rules
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by a factor of 0.990, and no passing verdict turns red when the committed rows are rescaled
+by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study calibrates three decision rules that `cleverly.refute` prints on a point-treatment fit.
 Each rule reads a refutation statistic and rejects at the 0.05 level. The
 [refutation operations](../validation-methods.md#refutation-operations) section of the validation

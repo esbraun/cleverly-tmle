@@ -20,7 +20,7 @@ __all__ = ["contrast_kind", "level_kind", "panel_design", "regimen_kind"]
 
 RegimenClass = Literal["always", "never", "static", "rule", "stochastic", "policy"]
 OUTSIDE: Final[str] = "outside the measured magnitudes"
-NO_STUDY: Final[str] = "no study"
+NO_STUDY: Final[str] = "no floor study"
 DESIGNS: Final[str] = "outside the measured designs"
 
 #: The kind of a level, by its regimen class.

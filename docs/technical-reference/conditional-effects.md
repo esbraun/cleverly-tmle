@@ -662,6 +662,13 @@ repeated longitudinal fit.
 A cross-fitted fit's bootstrap reads experimental with the reason of
 [F2](../roadmap.md#f2-targeted-bootstrap-inference). A replicate that raises, for example one
 whose resample leaves a stratum's Gram matrix singular, is dropped and counted.
+
+For both the difference and log-ratio projections, an eligible in-sample fit needs exactly
+200 requested refits with no failures for a two-sided 95% percentile interval to read
+`supported`. Each coefficient needs 200 finite estimates. A failed refit affects the whole
+fit, whereas a missing coefficient in a successful refit reduces only its own usable count.
+The affected intervals read `experimental` and use the remaining finite values, with no
+limits below two values ([bootstrap](inference.md#bootstrap)).
 `heterogeneity_test()` and `effect_curve()` read the influence curves, not the replicates.
 
 With parametric nuisances, an in-sample fit with a fixed basis solves a finite set of smooth
@@ -956,7 +963,7 @@ outcome regression per arm (`outcome_by_arm=True`):
 | `T49.weighted` | sampling weights | conditional-projection |
 | `T49.clustered` | equal clusters | conditional-projection |
 | `T49.missing`, `T50.missing` | outcomes missing at random | conditional-projection |
-| `T49.in_sample`, `T50.in_sample` | the in-sample fit, with its Wald interval and the full-refit bootstrap | projection-compositions |
+| `T49.in_sample`, `T50.in_sample` | the in-sample fit with its Wald interval, and separately the [full-refit percentile interval](#bootstrap) at the measured settings | projection-compositions |
 | `T49.in_sample.missing_treatment`, `T50.in_sample.missing_treatment` | a treatment missing at random, fitted in sample | projection-compositions |
 | `T49.in_sample.missing_both` | a missing treatment and missing outcomes, in sample | projection-compositions |
 | `T49.strata`, `T50.strata` | `strata=` with stacked cross-fitting | projection-compositions |

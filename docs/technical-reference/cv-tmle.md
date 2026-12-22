@@ -364,6 +364,7 @@ gives the construction, the preflight, and the sources.
 lists every refusal in its order. The registered
 [stacked arm-indexed missing-outcome CV-TMLE study](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md)
 records the evidence.
+**Rerun pending** for the missing-outcome CV-TMLE.
 
 ## Fold and outcome-scale rules
 
@@ -576,6 +577,7 @@ the exact 99% lower end of its coverage over every draw is at least 0.90, and th
 its variance ratio is at least 0.8649. Every cell passes from 4 training clusters. That holds
 under the study's conditions: equal cluster sizes, equal folds of 2 to 6 clusters at $V = 2$ and
 5, unpenalized logistic learners, and its two binary-outcome laws.
+**Rerun pending** for the fold cluster variance.
 
 At 2 training clusters, 5.5% of the `equal10` draws withhold their interval, which leaves
 all-draw coverage below 0.90, and the estimated propensity's covariate-law cell reads shown
@@ -592,10 +594,13 @@ clusters, the count from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) passes a fold-evaluated fit,
 and a fit below it keeps `"few_cluster_plugin"` even when every complement holds 4 or more. The arm
 means share that floor of 8
-([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)). No study measured the ATT
-or the ATC below 40 clusters, so from 8 to 39 they take `"unmeasured_estimand_plugin"`. The
-floor of 8 is the study's pre-X151 reading; its X151 regeneration reads 10 from over-wide
-intervals alone, which `X151-F5` owns.
+([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)).
+**Rerun pending** for the few-cluster floors.
+
+The ATT and the ATC share that floor of 8 too
+([`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)). These floors are
+the pre-X151 readings. The X151 regeneration of `few-cluster-floor-tmle` reads 10 for the ATE, and
+that of `few-cluster-point-estimands` reads 15 for the ATT and the ATC. `X151-F5` owns both.
 
 Below 40 clusters with positive weight mass, intervals use a Student $t$ reference. The table gives
 what each source recommends. $J$ is the cluster count, which Nugent et al. write as $N$.
@@ -615,16 +620,18 @@ $J-V$ at every count, or the stacked df when it is smaller. Below the fit's inte
 fold-evaluated, the counts from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),
 [`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) and
-[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) pass each fit. The
-stacked floor holds for an estimated mechanism at `g_bounds="auto"` or at fixed bounds at least as
-wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10. These are the studies' pre-X151
+[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) pass each fit.
+**Rerun pending** for the few-cluster floors.
+
+The stacked floor holds for an estimated mechanism at `g_bounds="auto"` or at fixed bounds at least
+as wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10. These are the studies' pre-X151
 readings ([few clusters](inference.md#few-clusters)).
 
 Every other estimate takes the floor of its kind that
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) measures: the arm
 means 15 in sample and stacked and 8 fold-evaluated, the ATT 15 in sample and stacked, and up to
 40 for the learned-rule and incremental-propensity means. Below its floor an estimate takes
-`"few_cluster_estimand_plugin"`, and an estimate of a kind no study read takes
+`"few_cluster_estimand_plugin"`, and an estimate of a kind for which no study sets a floor takes
 `"unmeasured_estimand_plugin"` below 40. The floor studies use parametric nuisance learners;
 [`few-cluster-adaptive-learners`](method-evidence/few-cluster-adaptive-learners.md) measures
 stacked `TMLE` with the default learner library at 10, 20 and 40 clusters. A fold-evaluated fit

@@ -807,3 +807,45 @@ def test_a_prepared_panel_must_declare_the_same_known_probabilities() -> None:
         CausalStudy(data, design=LongPanel(**ROLES))
     with pytest.raises(DataError, match="built with treatment_probabilities="):
         CausalStudy(build(panel), design=LongPanel(**ROLES, treatment_probabilities=known))
+
+
+def test_a_repeated_key_names_both_columns() -> None:
+    """Person labels reused across sites repeat the key, and clustering does not help (EFA-070)."""
+    rng = np.random.default_rng(47503)
+    i = np.repeat(np.arange(720), 2)
+    local = pd.DataFrame(
+        {
+            "person": i % 10,
+            "site": i // 10,
+            "visit": np.tile([10, 20], 720),
+            "age": np.repeat(rng.normal(size=720), 2),
+            "therapy": rng.integers(2, size=1440),
+            "recovered": np.repeat(rng.integers(2, size=720), 2),
+        }
+    )
+    design = LongPanel(
+        unit="person",
+        time="visit",
+        cluster="site",
+        baseline=["age"],
+        treatment="therapy",
+        outcome="recovered",
+    )
+    CausalStudy(local.assign(person=10 * local["site"] + local["person"]), design=design)
+    messages = []
+    for frame in (local, local.iloc[::-1]):
+        before = frame.copy(deep=True)
+        with pytest.raises(DataError) as caught:
+            CausalStudy(frame, design=design)
+        messages.append(str(caught.value))
+        pd.testing.assert_frame_equal(frame, before)
+    assert messages[0] == messages[1]
+    assert (
+        "20 (unit, decision time) pair(s) of columns 'person' and 'visit' appear on more than "
+        "one row; the first is unit 0 at 10."
+    ) in messages[0]
+    # A site that varies within one person is a different defect, and names the site.
+    moved = local.assign(person=10 * local["site"] + local["person"])
+    moved.loc[1, "site"] = 5
+    with pytest.raises(DataError, match="'site'"):
+        CausalStudy(moved, design=design)

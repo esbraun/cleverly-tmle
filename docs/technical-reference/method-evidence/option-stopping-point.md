@@ -1,5 +1,12 @@
 # Stopping rules on point TMLE
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 1.001 to 1.012, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the interval of point `TMLE` under `stopping="scaled_var"` and
 `stopping="sample_size"`, each on the Newton walk (`targeting="iterative"`) and on the one-step
 walk. The [stopping rules section](../point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate)

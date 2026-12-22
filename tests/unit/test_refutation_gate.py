@@ -1158,6 +1158,8 @@ class TestMSMPlacebo:
         assert computed.passed is None and computed.statistic is None
         assert "computed projection" in computed.detail
 
+    # The small MSM fit sits under the sparse-arm floor, whose label withholds every verdict.
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_computed_reference_states_no_verdict_under_a_covering_row(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1169,7 +1171,13 @@ class TestMSMPlacebo:
         """
         from cleverly import MSMProjection
         from cleverly.msm import MSM
-        from tests.unit._simulated_confounding_support import _estimate, _fit_msm, _study
+        from tests.unit._confounding_support import confounding_estimate
+        from tests.unit._simulated_confounding_support import (
+            _IN_SAMPLE_METHOD,
+            _estimate,
+            _model,
+            _study,
+        )
 
         row = _covering_row("placebo", "t")
         row = replace(
@@ -1198,8 +1206,13 @@ class TestMSMPlacebo:
             random_state=1,
         )["placebo"]
         assert computed.passed is None and computed.statistic is None
+        # ``_fit_msm()``'s fit, made afresh: the cached one carries the label if another test
+        # built it, and one cached here would lose it for the others.
+        fit = confounding_estimate.__wrapped__(
+            _study(), MSMProjection(_model()), method=_IN_SAMPLE_METHOD
+        )
         exact = refute(
-            _fit_msm(),
+            fit,
             estimand="msm[treatment]",
             tests=("placebo",),
             n_replicates=4,
