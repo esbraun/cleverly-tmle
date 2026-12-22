@@ -1473,6 +1473,11 @@ marginal interval when $c_{\mathrm{med}}$ is at least the normal quantile. That 
 because each $c_r$ is an empirical quantile. A `CausalStudy` result that narrows the family
 rebuilds the band by the same rule over the narrowed draws.
 
+A band returned by a direct call to `simultaneous_bands()` or `median_bands()` reads
+`experimental`, even when every estimate it covers reads `supported`. An estimate's label speaks
+for its pointwise interval, and the function sees neither the support row nor the shape of the
+fit. A fit sets the label of its own band from both.
+
 Each fit seeds its multiplier draws with its own `random_state`. Every fit that uses one seed
 therefore draws the same multiplier sign matrix. A registered study that fixes `random_state`
 measures the band as it ships.
