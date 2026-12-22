@@ -33,6 +33,7 @@ from ._support import (
     SupportKey,
     SupportRow,
     TargetInterval,
+    TargetStatistic,
 )
 from .learners.glm import GLM
 from .riesz._refusals import DIRECT_POLICY_CONDITION, DIRECT_SUPPORT_CONDITION, RIESZ_LABEL_TEXT
@@ -138,6 +139,32 @@ def default_options(engine: str) -> dict[str, Any]:
     return options
 
 
+def _arm_measured(
+    levels: Sequence[int] = (),
+    differences: Sequence[tuple[int, int]] = (),
+    ratios: Sequence[tuple[int, int]] = (),
+) -> tuple[MeasuredTarget, ...]:
+    """The measured targets of a point row, by arm code.
+
+    A code is the arm's position in the sorted labels of the treatment. ``ratios`` declares the
+    risk ratio and the odds ratio of each pair. The order of a pair carries no information,
+    because a reversed comparison is the same evidence.
+    """
+    pairs: tuple[tuple[TargetStatistic, Sequence[tuple[int, int]]], ...] = (
+        ("difference", differences),
+        ("risk_ratio", ratios),
+        ("odds_ratio", ratios),
+    )
+    return (
+        *(MeasuredTarget("level", (str(code),), None) for code in levels),
+        *(
+            MeasuredTarget(statistic, (str(first), str(second)), None)
+            for statistic, members in pairs
+            for first, second in members
+        ),
+    )
+
+
 def point_row(
     row_id: str,
     evidence: Sequence[str],
@@ -156,6 +183,7 @@ def point_row(
     cells: Sequence[str] = (),
     limits: Sequence[str] = (),
     tilt_ratio: float | None = None,
+    targets: tuple[MeasuredTarget, ...] | None = None,
 ) -> SupportRow:
     """One support row of a point-treatment estimator, with the defaults of an ordinary fit.
 
@@ -196,6 +224,9 @@ def point_row(
     tilt_ratio : float or None, default None
         The largest odds-tilt factor ratio the row's study measured, on a row of incremental
         tilts (X157-F3), and ``None`` on every other row.
+    targets : tuple of MeasuredTarget or None, default None
+        The arm functionals the row's studies scored (:func:`_arm_measured`), or ``None`` when
+        the row does not declare them.
 
     Returns
     -------
@@ -220,7 +251,9 @@ def point_row(
     )
     if {"P1", "P2"} <= key.family and kinds & {"wald", "wald_t"}:
         kinds = kinds | {"derived"}
-    return SupportRow(row_id, key, kinds, tuple(evidence), tuple(cells), None, tuple(limits))
+    return SupportRow(
+        row_id, key, kinds, tuple(evidence), tuple(cells), None, tuple(limits), targets=targets
+    )
 
 
 def rows_over(
@@ -2244,6 +2277,7 @@ def _d_rows() -> tuple[SupportRow, ...]:
             engine=dr,
             missing=("outcome",),
             cells=["binary_observational_mar"],
+            targets=_arm_measured((0, 1), ((1, 0),), ((1, 0),)),
         ),
         point_row(
             "D10.outcome_treatment",
@@ -2252,6 +2286,7 @@ def _d_rows() -> tuple[SupportRow, ...]:
             engine=dr,
             missing=("outcome", "treatment"),
             cells=["binary_mar_outcome_and_treatment"],
+            targets=_arm_measured((0, 1), ((1, 0),), ((1, 0),)),
         ),
         point_row(
             "D10.three_arm",
@@ -2262,6 +2297,9 @@ def _d_rows() -> tuple[SupportRow, ...]:
             treatment=("arms3",),
             cells=["three_arm_mar_outcome_and_treatment"],
             limits=["The high-arm truth row is red (composite-high-arm)."],
+            # The study's reference arm is "high", code 0, beside "low" and "mid". No cell scored
+            # "low" against "mid".
+            targets=_arm_measured((0, 1, 2), ((1, 0), (2, 0)), ((1, 0), (2, 0))),
         ),
         point_row(
             "D10.tmle_outcome_treatment",
@@ -2269,6 +2307,7 @@ def _d_rows() -> tuple[SupportRow, ...]:
             families=("P1", "P2"),
             missing=("outcome", "treatment"),
             cells=["binary_mar_outcome_and_treatment"],
+            targets=_arm_measured(differences=((1, 0),)),
         ),
         point_row(
             "D10.tmle_three_arm",
@@ -2277,6 +2316,7 @@ def _d_rows() -> tuple[SupportRow, ...]:
             missing=("outcome", "treatment"),
             treatment=("arms3",),
             cells=["three_arm_mar_outcome_and_treatment"],
+            targets=_arm_measured(differences=((2, 0),)),
         ),
         # X83: the default cross-fitted fit, foldwise reduced regressions on the
         # canonical-drtmle law. Its key is the key of D07.estimated_g_stacked, so the two merge.
@@ -4616,9 +4656,8 @@ def _x76_by_arm_rows() -> tuple[SupportRow, ...]:
             options={"outcome_by_arm": True},
             cells=cells,
             limits=[scope, _BY_ARM_LIMIT],
+            targets=_arm_measured(differences=((1, 0),)) if mode == "stacked" else None,
         )
-        if mode == "stacked":
-            row = replace(row, wald_estimands=frozenset({"ate"}))
         rows.append(row)
     return tuple(rows)
 

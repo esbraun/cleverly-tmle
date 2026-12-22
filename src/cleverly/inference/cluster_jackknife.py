@@ -655,7 +655,7 @@ def jackknife_estimates(
     estimates: Mapping[str, Any],
     refits: Sequence[tuple[int, Mapping[str, Any] | None, str]],
     *,
-    support_of: Callable[[str], Any] | None = None,
+    support_of: Callable[[str, str], Any] | None = None,
 ) -> dict[str, Any]:
     """Each reported estimate with its jackknife variance, or withheld where a refit failed.
 
@@ -667,7 +667,7 @@ def jackknife_estimates(
         One ``(code, estimates, what)`` per left-out cluster: the refit's estimates, or
         ``None`` with ``what`` naming the error when the refit raised.
     support_of : callable or None
-        The support record of the fit at a status, for an estimate that takes the withheld
+        The support record of a named estimate at a status, for an estimate that takes the withheld
         refit status. ``None`` keeps each estimate's record.
 
     Returns
@@ -733,7 +733,7 @@ def jackknife_estimates(
 
 
 def with_jackknife(
-    estimate: Any, record: JackknifeVariance, *, support_of: Callable[[str], Any] | None = None
+    estimate: Any, record: JackknifeVariance, *, support_of: Callable[[str, str], Any] | None = None
 ) -> Any:
     """``estimate`` carrying ``record``: its variance, or the withheld refit status.
 
@@ -744,8 +744,8 @@ def with_jackknife(
     record : JackknifeVariance
         Its jackknife record.
     support_of : callable or None
-        The support record of the fit at a status, read when the estimate takes the withheld
-        refit status.
+        The support record of a named estimate at a status, read when the estimate takes the
+        withheld refit status.
 
     Returns
     -------
@@ -762,7 +762,7 @@ def with_jackknife(
             jackknife=record,
             inference=status,
             reference_df=estimate.reference_df if supplies_inference(status) else None,
-            support=estimate.support if support_of is None else support_of(status),
+            support=estimate.support if support_of is None else support_of(estimate.name, status),
         )
     variance = record.jackknife_variance
     if estimate.node is not None:

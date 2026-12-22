@@ -2224,7 +2224,9 @@ def attach_bootstrap(
             and default_floor is not None
             and estimate.inference in ESTIMAND_FLOOR_STATUSES
         )
-        support = support_for(classification, estimate.inference, estimate.reference_df, kind=kind)
+        support = support_for(
+            classification, estimate.inference, estimate.reference_df, kind=kind, estimand=name
+        )
         # An estimate that is itself experimental keeps the generic reason, which names why
         # its own fit reads experimental, and adds the given one after it.
         if experimental_reason is not None and support.label == "experimental":

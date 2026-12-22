@@ -789,16 +789,20 @@ def _sparse_support(
         return support
     record = STATUS_RECORDS[SPARSE_ARM_STATUS]
     assert record.shown_reason is not None and record.reopened_by is not None
-    reasons = [support.reason]
-    if status != SPARSE_ARM_STATUS:
-        reasons.append(record.shown_reason)
-    reasons.append(note)
-    return replace(
-        support,
-        label="experimental",
-        reason=" ".join(reasons),
-        evidence=tuple(dict.fromkeys([*support.evidence, record.reopened_by])),
-    )
+    added = [note] if status == SPARSE_ARM_STATUS else [record.shown_reason, note]
+
+    def noted(item: Support) -> Support:
+        # The record before the target check is noted too, so a ratio built from it regains
+        # no support.
+        return replace(
+            item,
+            label="experimental",
+            reason=" ".join([item.reason, *added]),
+            evidence=tuple(dict.fromkeys([*item.evidence, record.reopened_by])),
+            row_record=None if item.row_record is None else noted(item.row_record),
+        )
+
+    return noted(support)
 
 
 def _labelled(

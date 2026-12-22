@@ -7291,7 +7291,7 @@ class _SequentialEstimator:
             estimates,
             refits,
             rw,
-            support_of=lambda status, df: _support_of(
+            support_of=lambda _, status, df: _support_of(
                 classification, cast(InferenceStatus, status), df
             ),
             floor=None,
@@ -7400,7 +7400,7 @@ class _SequentialEstimator:
         out = jackknife_estimates(
             estimates,
             refits,
-            support_of=lambda status: support_for(classification, status, kind=None),
+            support_of=lambda _, status: support_for(classification, status, kind=None),
         )
         failed = sorted(
             {
@@ -8383,7 +8383,7 @@ class _SequentialEstimator:
                 return replicate_estimates(
                     items,
                     rw,
-                    support_of=lambda status, df: _support_of(
+                    support_of=lambda _, status, df: _support_of(
                         classification, cast(InferenceStatus, status), df
                     ),
                     weights=np.asarray(prepared.weights, dtype=float),

@@ -790,7 +790,7 @@ def with_linearized(
     estimate: Any,
     rw: ReplicateWeights,
     *,
-    support_of: Callable[[str, Any], Any] | None = None,
+    support_of: Callable[[str, str, Any], Any] | None = None,
     weights: FloatArray | None = None,
     psu_floor: int = DEFAULT_POINT_INTERVAL_CLUSTERS,
 ) -> Any:
@@ -803,7 +803,7 @@ def with_linearized(
     rw : ReplicateWeights
         The design.
     support_of : callable or None, default=None
-        The support of the fit at a status and a reference, or ``None`` to keep the
+        The support of a named estimate at a status and a reference, or ``None`` to keep the
         estimate's.
     weights : ndarray or None, default=None
         ``(n,)`` the full-sample weights, which the PSU masses read; ``None`` for one per row.
@@ -858,7 +858,9 @@ def with_linearized(
         effective_clusters=None,
         estimand_floor=None,
         floor_reason=None,
-        support=estimate.support if support_of is None else support_of(status, reference),
+        support=estimate.support
+        if support_of is None
+        else support_of(estimate.name, status, reference),
         leverage=None,
     )
     if estimate.leverage is None:
@@ -870,7 +872,7 @@ def replicate_estimates(
     estimates: Mapping[str, Any],
     rw: ReplicateWeights,
     *,
-    support_of: Callable[[str, Any], Any] | None = None,
+    support_of: Callable[[str, str, Any], Any] | None = None,
     weights: FloatArray | None = None,
     psu_floor: int = DEFAULT_POINT_INTERVAL_CLUSTERS,
 ) -> dict[str, Any]:
@@ -883,7 +885,7 @@ def replicate_estimates(
     rw : ReplicateWeights
         The design.
     support_of : callable or None, default=None
-        The support of the fit at a status and a reference.
+        The support of a named estimate at a status and a reference.
     weights : ndarray or None, default=None
         ``(n,)`` the full-sample weights, as in :func:`with_linearized`.
     psu_floor : int, default=DEFAULT_POINT_INTERVAL_CLUSTERS
@@ -922,7 +924,11 @@ def replicate_estimates(
                     item,
                     inference=_NO_DF_STATUS,
                     reference_df=None,
-                    support=item.support if support_of is None else support_of(_NO_DF_STATUS, None),
+                    support=(
+                        item.support
+                        if support_of is None
+                        else support_of(name, _NO_DF_STATUS, None)
+                    ),
                 )
                 if item.inference not in PARAMETER_STATUSES and supplies_inference(item.inference)
                 else item
@@ -965,7 +971,7 @@ def refit_estimates(
     refits: Sequence[tuple[int, Mapping[str, Any] | None, str]],
     rw: ReplicateWeights,
     *,
-    support_of: Callable[[str, Any], Any] | None = None,
+    support_of: Callable[[str, str, Any], Any] | None = None,
     floor: float | None = REPLICATE_DF_FLOOR,
     weights: FloatArray | None = None,
     psu_floor: int = DEFAULT_POINT_INTERVAL_CLUSTERS,
@@ -982,7 +988,7 @@ def refit_estimates(
     rw : ReplicateWeights
         The design.
     support_of : callable or None, default=None
-        The support of the fit at a status and a reference.
+        The support of a named estimate at a status and a reference.
     floor : float or None, default=REPLICATE_DF_FLOOR
         The df below which an estimate takes ``"replicate_refit_floor_plugin"``, the
         backstop of the in-sample TMLE floor. ``None`` applies no floor.
@@ -1057,7 +1063,7 @@ def with_refit(
     estimate: Any,
     record: ReplicateVariance,
     *,
-    support_of: Callable[[str, Any], Any] | None = None,
+    support_of: Callable[[str, str, Any], Any] | None = None,
     floor: float | None = REPLICATE_DF_FLOOR,
 ) -> Any:
     """``estimate`` carrying a refit record: its variance, or a withheld refit status.
@@ -1069,7 +1075,7 @@ def with_refit(
     record : ReplicateVariance
         Its refit record.
     support_of : callable or None, default=None
-        The support of the fit at a status and a reference.
+        The support of a named estimate at a status and a reference.
     floor : float or None, default=REPLICATE_DF_FLOOR
         The backstop floor, or ``None``.
 
@@ -1091,7 +1097,9 @@ def with_refit(
             replicate=record,
             inference=status,
             reference_df=None,
-            support=estimate.support if support_of is None else support_of(status, None),
+            support=estimate.support
+            if support_of is None
+            else support_of(estimate.name, status, None),
         )
     variance = record.refit_variance
     if estimate.node is not None:
@@ -1103,7 +1111,7 @@ def with_refit(
         support=(
             estimate.support
             if support_of is None
-            else support_of(str(estimate.inference), estimate.reference_df)
+            else support_of(estimate.name, str(estimate.inference), estimate.reference_df)
         ),
     )
 
