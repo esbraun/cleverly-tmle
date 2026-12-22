@@ -26,8 +26,9 @@ from cleverly._summary._estimates import cluster_population_note
 from cleverly.bases import Linear, Modifiers
 from cleverly.estimators import TMLE, AdaptiveIPTW
 from cleverly.inference.cluster import SampledClusters, absent_cluster_share, sampled_clusters
+from cleverly.inference.delta import Transform
 from cleverly.inference.influence import ClusterReference, fewest_sampled_clusters
-from cleverly.inference.results import smooth_contrast
+from cleverly.inference.results import smooth_contrast, transform_estimate
 from cleverly.interventions import Incremental, Stochastic
 from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, BlipProjection, StructuralNestedMean
@@ -411,7 +412,9 @@ def test_every_surface_states_the_condition_once(options: dict[str, Any], tmp_pa
         assert derived.support.reason.count(CLUSTER) == 1
         assert derived.sampled_clusters == SampledClusters(40)
         assert "cluster_population" in derived.summary().note_codes
-    doubled = transform_estimate(estimate, name="twice", fn=lambda x: 2.0 * x, derivative=2.0)
+    doubled = transform_estimate(
+        estimate, Transform("twice", lambda v: 2.0 * v, lambda v: v / 2.0, lambda v: 2.0)
+    )
     assert doubled.sampled_clusters == SampledClusters(40)
     value = evalue(result, "ate")
     assert value.support.reason.count(CLUSTER) == 1

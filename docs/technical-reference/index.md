@@ -24,6 +24,8 @@ A study entry records what was measured. For binary-treatment point TMLE arm tar
 support. Continuous fits without declared bounds read experimental even on measured rows
 (`T01.continuous`, `T07`, the continuous in-sample rows of `T52`, `T53`, `T55` and `T59`).
 This includes known-score ATT and ATC and both in-sample replicate variance methods.
+A measured row with clusters also carries the condition on [a population of
+clusters](inference.md#a-population-of-clusters), which changes no label.
 
 | implementation family | theory and citation | `cleverly` implementation | external provenance | correctness evidence |
 | --- | --- | --- | --- | --- |

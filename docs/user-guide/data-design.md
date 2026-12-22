@@ -93,6 +93,9 @@ study = CausalStudy(
   freedom. When a few clusters hold most of the weight, or most of one treatment arm, these rules
   count the effective number of clusters instead, which is smaller, so the interval is wider and
   the label stricter ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)).
+  The interval describes the population your clusters were drawn from. It can miss if a kind of
+  cluster where the treatment acts differently is absent from the sample
+  ([kinds of clusters the sample can miss](inference.md#kinds-of-clusters-the-sample-can-miss)).
 
   Below the fit's floor the interval carries the `experimental` label, and below 3
   clusters the fit reports no interval. The floor is 10 clusters for most fits of a treatment given

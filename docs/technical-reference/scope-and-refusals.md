@@ -439,7 +439,9 @@ the fit's value when that value is a word, an integer, a truth value or `None`. 
 and the reason are checked in `tests/unit/test_support_key.py`. The
 [population outcome conditions](inference.md#rare-outcomes-in-point-tmle) apply even on
 a matching row. `OutcomeTailWarning` flags an interval with no declared continuous bounds
-or one that assumes a binary outcome. Neither case refuses the fit.
+or one that assumes a binary outcome. Neither case refuses the fit. In the same way, every
+interval of a clustered fit states that it describes [a population of
+clusters](inference.md#a-population-of-clusters), with no warning and no change of label.
 
 | option | supported on | runs as experimental | keeps the label of the fit | roadmap |
 | --- | --- | --- | --- | --- |

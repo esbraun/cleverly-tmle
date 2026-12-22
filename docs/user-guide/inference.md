@@ -265,6 +265,28 @@ diagnostics ([few clusters](../technical-reference/inference.md#few-clusters)).
 [Flexible models and shared teams](../examples/cross-fitting.ipynb) compares the interval with
 patients and with navigator teams as the units.
 
+### Kinds of clusters the sample can miss
+
+An interval with clusters describes a population of clusters: what the effect would be, on average
+over patients, across all the clinics that yours were drawn from. Suppose a treatment works in one
+clinic in ten. A study of 26 clinics can include only one such clinic, or none, and its data then
+look as if the effect were small and steady. The interval comes out short and in the wrong place,
+and no check on the data can reveal it. More patients in the same clinics do not help.
+
+So every interval with clusters carries this condition, whatever its label, and the summary prints
+a note under the table. The note counts the clusters that could have shown such a difference: those
+with observed outcomes in the treatment group that has the fewest of them. From that count it gives
+the share of the population that a kind of clinic can make up and still be absent from 1 in 20
+samples. With 26 clinics the share is 10.9%, with 60 it is 4.9%, and with 200 it is 1.5%.
+
+That share is not a safe limit. A more common kind of clinic can be drawn, but too few times. The
+note therefore also gives the lowest coverage measured in simulations where a tenth of the clusters
+responded to treatment. Before you apply a result to a wider population, compare the clinics you
+sampled with the ones you want to describe, by size, region, staffing or whatever could change the
+effect. If some kinds are missing, report the result for clinics like those in the study.
+[How the count is made](../technical-reference/inference.md#a-population-of-clusters) gives the
+formula and the evidence.
+
 ### Treatment groups with few effective rows
 
 When the model of who receives each treatment (the propensity model) puts a treatment group's
