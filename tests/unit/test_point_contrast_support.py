@@ -249,3 +249,112 @@ def test_longitudinal_and_rowless_records(ordinary: Any) -> None:
         difference = smooth_contrast(inputs, lambda p: p[0] - p[1], PAIR, n=ordinary.n)
         assert difference.support.label == ("supported" if support.row else "experimental")
         assert GAP not in difference.support.reason
+
+
+def test_fixed_weights_and_both_multiarm_comparisons(ordinary: Any) -> None:
+    frame = _frame()
+    frame["weight"] = 1 + expit(frame.W)
+    weighted = _fit(frame=frame, weights="weight")
+    for kind in ("rr", "or"):
+        ratio = weighted.ratio(*PAIR, kind=kind)
+        _supported(ratio, "T06", "weighted-tmle")
+        _same_ratio(ratio, weighted[kind])
+        assert abs(ratio.std_error - ordinary[kind].std_error) > 1e-6
+
+    frame["A"] = np.random.default_rng(SEED + 1).choice(["high", "low", "medium"], len(frame))
+    multi = _fit(frame=frame, reference="high", estimands=("ey", "rr", "or"))
+    for kind in ("rr", "or"):
+        for label in ("low", "medium"):
+            ratio = multi.ratio(f"ey[{label}]", "ey[high]", kind=kind)
+            _supported(ratio, "T08", "canonical-multi-arm-tmle")
+            _same_ratio(ratio, multi[f"{kind}[{label} vs high]"])
+        other = multi.ratio("ey[low]", "ey[medium]", kind=kind, name=f"{kind}[low vs high]")
+        assert other.support.label == "experimental"
+        assert GAP in other.support.reason
+
+
+def test_fitted_targets_and_alpha_are_required(ordinary: Any) -> None:
+    fit = _fit(True, estimands=("ey", "ey_obs"))
+    _supported(fit.ratio("ey[1]", "ey[0]"), "T02.binary", "canonical-cvtmle")
+    assert fit.ratio("ey[1]", "ey_obs", name="rr").support.label == "experimental"
+    altered = replace(ordinary, config=replace(ordinary.config, estimands=("ate",)))
+    assert altered.ratio(*PAIR).support.label == "experimental"
+    changed = _fit(alpha_sig=0.1)
+    assert changed["ey1"].support.label == "supported"
+    assert changed.ratio(*PAIR).support.label == "experimental"
+    # Equal numbers with a different reference are not the measured procedure.
+    wrong = replace(ordinary["rr"], reference_df=9)
+    mismatch = replace(ordinary, estimates={**ordinary.estimates, "rr": wrong})
+    assert mismatch.ratio(*PAIR).support.label == "experimental"
+
+
+def test_repeated_ratios_require_the_registered_split_and_median() -> None:
+    fit = _fit(True, n_folds=5, repeats=3, simultaneous=False)
+    for kind in ("rr", "or"):
+        ratio = fit.ratio(*PAIR, kind=kind, name="renamed")
+        _supported(ratio, "T05.binary", "repeated-crossfit-tmle")
+        _same_ratio(ratio, fit[kind])
+        logs = [draw.estimates[kind].log_psi for draw in fit.repeats]
+        assert ratio.log_psi == pytest.approx(np.median(logs))
+    _experimental(fit.contrast(lambda p: p[0] - p[1], PAIR), "T05.binary")
+    unmatched = _fit(True, n_folds=3, repeats=3, simultaneous=False)
+    assert unmatched.ratio(*PAIR).support.label == "experimental"
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_complete_draws_license_the_ate_alone(ordinary: Any, complete: bool) -> None:
+    from cleverly._support import classify_key, point_key
+    from cleverly.inference.bootstrap import BootstrapResult
+    from cleverly.inference.results import attach_bootstrap
+
+    keys = (*PAIR, "ate")
+    fit = replace(ordinary, estimates={k: ordinary[k] for k in keys})
+    classification = classify_key(*point_key(fit.estimator, fit.data, keys))
+    draws = {key: np.linspace(0.1, 0.3, 200) + i / 10 for i, key in enumerate(keys)}
+    if not complete:
+        draws["ey0"][-1] = np.nan
+    raw = BootstrapResult(draws, 200, 0, "iid")
+    boot = attach_bootstrap(fit, raw, classification=classification)
+    assert boot["ate"].bootstrap.support.label == "supported"
+    ratio = boot.ratio(*PAIR)
+    contrast = boot.contrast(lambda p: p[0] - p[1], PAIR)
+    _supported(ratio, "T01.binary", "canonical-tmle")
+    for est in (ratio, contrast):
+        summary = est.bootstrap
+        assert summary.n_replicates == (200 if complete else 199)
+        assert np.all(np.isfinite(summary.ci))
+        assert summary.support.label == "experimental"
+        assert "bootstrap interval construction" in summary.support.reason
+        if not complete:
+            assert "1 incomplete input row" in summary.support.reason
+        for record in (est.to_dict(), est.to_frame(backend="pandas").iloc[0]):
+            assert record["bootstrap_support"] == "experimental"
+            assert record["bootstrap_support_reason"] == summary.support.reason
+            assert record["bootstrap_n_usable"] == summary.n_replicates
+            assert record["support"] == est.support.label
+
+
+def test_only_positive_clustered_role_licenses_the_plugin(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly._support_rows import POINT_RATIOS
+    from tests.unit import test_point_contrast_arithmetic as arithmetic
+
+    frame = arithmetic._frame()
+    frame["cluster"] = np.repeat(np.arange(100), np.tile([10, 14], 50))
+    fit = arithmetic._fit(frame, id="cluster")
+    cell = POINT_RATIOS["T12"]
+    assert cell.procedure == "normal_reference"
+    _supported(fit.ratio(*PAIR), "T12", "clustered-in-sample-tmle")
+    for role in ("t_reference", "iid_normal_control"):
+        monkeypatch.setitem(POINT_RATIOS, "T12", replace(cell, procedure=role))
+        rejected = fit.ratio(*PAIR)
+        assert rejected.support.label == "experimental"
+        assert rejected.support.limits == fit["ey1"].support.limits
+        assert GAP in rejected.support.reason
+        if role == "t_reference":
+            # Give both estimates exactly the diagnostic t(J-2) interval.
+            diagnostic = replace(rejected, reference_df=98, leverage=None)
+            assert diagnostic.effective_df == 98
+            matched = replace(
+                fit, estimates={**fit.estimates, "rr": replace(diagnostic, support=fit["rr"].support)}
+            )
+            assert matched._point_ratio(diagnostic, *PAIR, "rr").support.label == "experimental"
