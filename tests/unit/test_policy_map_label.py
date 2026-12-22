@@ -1057,6 +1057,11 @@ def test_t21_learned_family_remains_a_near_miss(k: int) -> None:
         assert e.support.label == "experimental" and e.support.row is None
         assert "Nearest row: T21" in e.support.reason
         assert "density_learner_family='donsker'" in e.support.reason
+    oracle = _density_fit(_KNOWN, _PAIR, density_bins=k, n=400).estimator.treatment_learner
+    for saved in (False, True):
+        replay = _replay(r, saved=saved, treatment_learner=oracle)
+        _same(r.estimates, replay)
+        _labels(replay, set(), "T21 requires a known density fitted in sample.")
 
 
 @pytest.mark.parametrize("k,cap", [(40, 3.0), (40, 5.0), (20, 5.0), (None, 5.0)])
@@ -1072,3 +1077,15 @@ def test_t21_stacked_learned_grid_and_map_are_separate(k: int | None, cap: float
             assert f"Nearest row: {_LEARNED}" in e.support.reason
             assert ("density_bins=20" if k == 20 else "density_bins='rule'") in e.support.reason
             assert POLICY_MAP_OPENING not in e.support.reason
+
+    if cap == 5:
+        for saved in (False, True):
+            replay = _replay(r, saved=saved, density_bins=40)
+            _same(r.estimates, replay)
+            for estimate in replay.values():
+                support = estimate.support
+                assert support.row == _LEARNED
+                assert support.label == ("supported" if k == 40 else "experimental")
+                assert bool(support.evidence) == (k == 40)
+                if k != 40:
+                    assert "explicit 40-bin setting" in support.reason
