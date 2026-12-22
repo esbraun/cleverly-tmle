@@ -636,10 +636,19 @@ WEIGHTED_POPULATION_DESIGN: Final[Mapping[str, str]] = MappingProxyType(
 #: Appended to a quoted warning the fit raised more than once.
 REPEATS: Final = " ({count} times)"
 
-#: The lowest coverage of a 95% interval in the rare cells of the study
-#: clustered-site-composition, and the design it was read at.
-RARE_CLUSTER_COVERAGE: Final = "87%"
-RARE_CLUSTER_DESIGN: Final = "26 clusters of unequal size"
+#: The samples that miss a kind of cluster with the share the cluster note prints
+#: (:func:`~cleverly.inference.cluster.absent_cluster_share` at its default level).
+ABSENT_SAMPLES: Final = "1 in 20"
+#: The rare cells of the study clustered-site-composition: the share of clusters that respond,
+#: the interval's level, its lowest coverage and the design that coverage was read at.
+RARE_CLUSTER_READING: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "rare": "10%",
+        "level": "95%",
+        "coverage": "87%",
+        "design": "26 clusters of unequal size",
+    }
+)
 #: The clusters an estimate's interval reads, by ``SampledClusters.group``.
 SAMPLED_CLUSTERS: Final[Mapping[str, str]] = MappingProxyType(
     {
@@ -671,13 +680,13 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         ),
         "cluster_population": (
             "{names}: this interval describes a population of clusters from {clusters}. A kind "
-            "of cluster that makes up {share} of the clusters in the population is absent from 1 "
-            "in 20 such samples."
+            "of cluster that makes up {share} of the clusters in the population is absent from "
+            "{absent} such samples."
         ),
         "cluster_population_limit": (
             "This is not a safe limit. A more common kind can be drawn too few times, and the "
-            "interval can still miss too often: in simulations where 10% of clusters responded, "
-            f"95% intervals covered as little as {RARE_CLUSTER_COVERAGE} ({RARE_CLUSTER_DESIGN}). "
+            "interval can still miss too often: in simulations where {rare} of clusters responded, "
+            "{level} intervals covered as little as {coverage} ({design}). "
             "More rows in the same clusters do not help."
         ),
         "in_sample_flexible": (

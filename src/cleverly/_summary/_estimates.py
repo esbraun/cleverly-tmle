@@ -289,10 +289,15 @@ def cluster_population_note(estimates: Mapping[str, Any]) -> Note | None:
                 names=listed,
                 clusters=vocabulary.SAMPLED_CLUSTERS[sampled.group].format(count=sampled.count),
                 share=f"{100.0 * absent_cluster_share(sampled.count):.1f}%",
+                absent=vocabulary.ABSENT_SAMPLES,
             )
         )
     if any(sampled is not None for sampled in groups):
-        sentences.append(vocabulary.NOTE_TEXTS["cluster_population_limit"])
+        sentences.append(
+            vocabulary.NOTE_TEXTS["cluster_population_limit"].format(
+                **vocabulary.RARE_CLUSTER_READING
+            )
+        )
     return note("cluster_population", " ".join(sentences))
 
 

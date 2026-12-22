@@ -22,8 +22,8 @@ import pytest
 from cleverly import _support, rank_exposures
 from cleverly import load as cleverly_load
 from cleverly._summary import vocabulary
-from cleverly._summary._estimates import plain_support_reason
-from cleverly._support import Support, combine_support
+from cleverly._summary._estimates import additional_support_reason, plain_support_reason
+from cleverly._support import CLUSTER_POPULATION, Support, combine_support
 from cleverly.datasets import make_binary_outcome, make_clustered
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.estimators.serialize import dumps, loads
@@ -102,8 +102,9 @@ class TestEValue:
         assert summary.note("experimental").kind == "note"
         assert summary.note("experimental").text == plain_support_reason(row.support.reason)
         full = row.summary(detail="full")
-        assert " ".join(full.as_text().split()).count(BINARY) == 1
-        detail = plain_support_reason(row.support.reason.replace(BINARY, "").strip())
+        printed = " ".join(full.as_text().split())
+        assert printed.count(BINARY) == printed.count(CLUSTER_POPULATION) == 1
+        detail = additional_support_reason(row.support.reason)
         assert detail and f"Why experimental: {detail}" in full.section("Settings").lines
 
     def test_an_experimental_fit_marks_its_e_value(self, clustered: Any) -> None:

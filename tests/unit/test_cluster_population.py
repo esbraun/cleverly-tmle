@@ -1,0 +1,593 @@
+"""Every clustered interval states that it describes a population of clusters (X238).
+
+A kind of cluster that responds to treatment can be absent from the sample, or drawn too few
+times, and no statistic of the sample shows it. The condition therefore reads the design alone,
+qualifies the interval, and moves no label, reference or limit.
+"""
+
+from __future__ import annotations
+
+import importlib
+import re
+import warnings
+from collections.abc import Callable
+from dataclasses import replace
+from typing import Any, get_args
+
+import numpy as np
+import pandas as pd
+import pytest
+from sklearn.linear_model import LogisticRegression
+
+from cleverly import CausalStudy, ConditionalContrast, PointTreatment, load
+from cleverly import _support as s
+from cleverly._summary import vocabulary
+from cleverly._summary._estimates import cluster_population_note
+from cleverly.bases import Linear, Modifiers
+from cleverly.estimators import TMLE, AdaptiveIPTW
+from cleverly.inference.cluster import SampledClusters, absent_cluster_share, sampled_clusters
+from cleverly.inference.influence import ClusterReference, fewest_sampled_clusters
+from cleverly.inference.results import smooth_contrast
+from cleverly.interventions import Incremental
+from cleverly.learners import GLM
+from cleverly.longitudinal import LTMLE, BlipProjection, StructuralNestedMean
+from cleverly.plotting import _core
+from cleverly.sensitivity.evalue import evalue
+
+# The package exports a function of the module's name, so the module is imported by path.
+tmle_module = importlib.import_module("cleverly.estimators.tmle")
+CLUSTER = s.CLUSTER_POPULATION
+CLUSTERED = ("clustered", "t", "below_floor")
+ROWS = s.registered_rows()
+CLUSTERED_ROWS = [row for row in ROWS if row.key.dependence in CLUSTERED]
+INTERVAL_KINDS = [kind for kind in get_args(s.Kind) if kind != "point"]
+SITES = (140, 70) + (30,) * 5 + (31,) * 6
+
+
+def _without(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The mutation: no key carries the condition, as before X238."""
+    monkeypatch.setattr(s, "_cluster_condition", lambda key, kind: None)
+
+
+def _support(row: Any, kind: Any) -> s.Support:
+    return s.support_for(s.classify_key(row.key, {}), "influence_curve", kind=kind)
+
+
+def _wald(row: Any) -> str:
+    """The row's Wald kind, or the plain one it does not license."""
+    return next((kind for kind in ("wald_t", "wald") if kind in row.kinds), "wald")
+
+
+def _unconditioned(support: s.Support) -> s.Support:
+    return replace(support, reason=support.reason.replace(CLUSTER, "").replace("  ", " ").strip())
+
+
+# ------------------------------------------------------------------ the record
+
+
+def test_only_the_intervals_of_clustered_rows_carry_the_condition() -> None:
+    assert {row.key.dependence for row in CLUSTERED_ROWS} >= {"clustered", "t"}
+    for row in ROWS:
+        clustered = row.key.dependence in CLUSTERED
+        assert CLUSTER not in _support(row, "point").reason, row.id
+        for kind in INTERVAL_KINDS:
+            assert _support(row, kind).reason.count(CLUSTER) == int(clustered), (row.id, kind)
+
+
+def test_below_the_floor_the_condition_applies_too() -> None:
+    row = next(row for row in ROWS if row.id == "T11.in_sample")
+    key = replace(row.key, dependence="below_floor")
+    support = s.support_for(s.classify_key(key, {}), "few_cluster_plugin", 3.0)
+    assert support.label == "experimental" and support.reason.count(CLUSTER) == 1
+
+
+def test_the_condition_moves_no_label_row_evidence_or_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    kinds = get_args(s.Kind)
+    now = {(row.id, kind): _support(row, kind) for row in ROWS for kind in kinds}
+    _without(monkeypatch)
+    for row in ROWS:
+        for kind in kinds:
+            assert _unconditioned(now[row.id, kind]) == _support(row, kind), (row.id, kind)
+
+
+# ------------------------------------------------------------------ combined records
+
+
+@pytest.mark.parametrize("row", CLUSTERED_ROWS, ids=lambda row: row.id)
+def test_combined_records_keep_the_condition_once(
+    row: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    point = _support(row, "point")
+    interval = _support(row, _wald(row))
+    if interval.label == "supported":
+        for pair in ([point, interval], [interval, point]):
+            assert s.combine_support(pair) == interval
+    derived = {
+        parents: s.combine_support(records, kind="derived")
+        for parents, records in {"point": [point, point], "interval": [interval, interval]}.items()
+    }
+    for record in derived.values():
+        assert record.reason.count(CLUSTER) == 1
+        assert not record.reason.startswith(CLUSTER)
+    assert CLUSTER not in s.combine_support([point, point], kind="point").reason
+    _without(monkeypatch)
+    before = _support(row, _wald(row))
+    for parents, records in {"point": [point, point], "interval": [before, before]}.items():
+        assert _unconditioned(derived[parents]) == s.combine_support(records, kind="derived")
+
+
+def test_a_combination_that_compares_the_whole_reason_would_be_experimental(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The mutation control of ``_combine``: strip the rate sentence alone, as before."""
+    row = next(row for row in ROWS if row.id == "T12")
+    pair = [_support(row, "point"), _support(row, "wald")]
+    assert s.combine_support(pair).label == "supported"
+    monkeypatch.setattr(s, "_without_interval_sentences", s._without_rate_sentence)
+    assert s.combine_support(pair).label == "experimental"
+
+
+def test_a_derived_interval_restores_the_condition_its_parents_lack(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    row = next(row for row in ROWS if row.id == "T12")
+    point = _support(row, "point")
+    assert CLUSTER in s.combine_support([point], kind="derived").reason
+    monkeypatch.setattr(s, "with_cluster_condition", lambda support: support)
+    assert CLUSTER not in s.combine_support([point], kind="derived").reason
+
+
+def test_a_replay_keeps_the_condition_once() -> None:
+    row = next(row for row in ROWS if row.id == "T12")
+    replayed = s.replay_support(_support(row, "wald"), "Unmeasured truncation.")
+    assert replayed.label == "experimental" and replayed.reason.count(CLUSTER) == 1
+
+
+# ------------------------------------------------------------------ the count and the number
+
+
+def test_the_count_reads_positive_mass_rows_and_arms() -> None:
+    cluster = np.repeat(np.arange(26), 4)
+    weights = np.where(cluster < 6, 0.0, 1.0)
+    assert sampled_clusters(cluster).count == 26
+    assert sampled_clusters(cluster, weights=weights).count == 20
+    arm = cluster % 2 == 0
+    smaller = arm & (cluster < 20)
+    read = sampled_clusters(cluster, arms=(smaller, ~arm), group="smallest_arm")
+    assert read == SampledClusters(10, "smallest_arm")
+    assert sampled_clusters(cluster, weights=weights, arms=(smaller,), group="arm").count == 7
+    # Arms that reach every cluster leave none out, so the count is the whole sample's.
+    rows = np.tile([True, True, False, False], 26)
+    assert sampled_clusters(cluster, arms=(rows, ~rows), group="smallest_arm") == SampledClusters(
+        26
+    )
+
+
+def test_an_estimate_reads_no_count_when_its_arms_are_not_known() -> None:
+    cluster = np.repeat(np.arange(12), 3)
+    empty = np.zeros(cluster.size, dtype=bool)
+    reference = ClusterReference(cluster, reads={"dose": ("all", ()), "none": ("arm", (empty,))})
+    assert reference.sampled("dose") == SampledClusters(12)
+    assert reference.sampled("none") is None
+    assert reference.sampled("unlisted") is None
+
+
+@pytest.mark.parametrize("clusters", [1, 10, 13, 26, 60, 200])
+def test_the_share_solves_the_absence_equation(clusters: int) -> None:
+    for level in (0.05, 0.2):
+        share = absent_cluster_share(clusters, level)
+        assert (1.0 - share) ** clusters == pytest.approx(level, rel=1e-9)
+
+
+def test_the_share_matches_simulated_absence() -> None:
+    share = absent_cluster_share(26)
+    absent = (np.random.default_rng(238).random((40_000, 26)) >= share).all(axis=1).mean()
+    assert absent == pytest.approx(0.05, abs=4 * np.sqrt(0.05 * 0.95 / 40_000))
+
+
+@pytest.mark.parametrize(
+    ("clusters", "level"), [(0, 0.05), (-3, 0.05), (10, 0.0), (10, 1.0), (10, float("nan"))]
+)
+def test_the_share_refuses_what_it_cannot_read(clusters: int, level: float) -> None:
+    with pytest.raises(ValueError, match="must be"):
+        absent_cluster_share(clusters, level)
+
+
+# ------------------------------------------------------------------ fits
+
+
+def _frame(
+    sizes: tuple[int, ...],
+    *,
+    responds: Callable[[np.ndarray], np.ndarray] = lambda site: site < 0,
+    treated: Callable[[np.ndarray], np.ndarray] | None = None,
+    seed: int = 1,
+) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    site = np.repeat(np.arange(len(sizes)), sizes)
+    draws = rng.random((3, site.size))
+    a = (draws[0] < 0.5) if treated is None else treated(site)
+    y = draws[1] < 0.1 + 0.6 * a * responds(site)
+    return pd.DataFrame(
+        {"w": rng.normal(size=site.size), "a": a.astype(int), "y": y.astype(int), "site": site}
+    )
+
+
+def _fit(frame: pd.DataFrame, estimator: Any = TMLE, *, id: str | None = "site", **options: Any):
+    settings: dict[str, Any] = {
+        "estimands": ("ate", "ey1", "ey0"),
+        "outcome_learner": LogisticRegression(),
+        "treatment_learner": LogisticRegression(),
+        "random_state": 0,
+        "simultaneous": False,
+    }
+    if estimator is TMLE:
+        settings["cross_fit"] = False
+    settings.update(options)
+    data = {"covariates": ["w"]} | {
+        name: options.pop(name) for name in ("strata", "weights", "covariates") if name in options
+    }
+    for name in data:
+        settings.pop(name, None)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator(**settings).fit(frame, outcome="y", treatment="a", id=id, **data).single()
+
+
+@pytest.fixture(scope="module")
+def sites() -> Any:
+    """The design of EFA-055, with one responsive site in eight."""
+    return _fit(_frame(SITES * 2, responds=lambda site: site % 8 == 0))
+
+
+@pytest.fixture(scope="module")
+def whole() -> Any:
+    """Eight whole clusters treated and thirty-two control."""
+    return _fit(_frame((30,) * 40, treated=lambda site: site < 8))
+
+
+def _counts(result: Any) -> dict[str, SampledClusters | None]:
+    return {name: estimate.sampled_clusters for name, estimate in result.estimates.items()}
+
+
+def test_the_efa_055_design_is_supported_and_says_what_it_assumes(sites: Any) -> None:
+    for estimate in sites.estimates.values():
+        assert (estimate.support.label, estimate.support.row) == ("supported", "T11.in_sample")
+        assert estimate.support.reason.count(CLUSTER) == 1
+        assert estimate.sampled_clusters == SampledClusters(26)
+    text = sites.summary().note("cluster_population").text
+    assert text.startswith(
+        "ate, ey1, ey0: this interval describes a population of clusters from 26 sampled ones. "
+        "A kind of cluster that makes up 10.9% of the clusters in the population is absent from "
+        "1 in 20 such samples."
+    )
+    assert text.count("This is not a safe limit.") == 1
+
+
+def test_a_sample_without_a_responsive_cluster_reads_the_same(sites: Any) -> None:
+    """The data cannot show the absent kind, so nothing may read the outcomes."""
+    absent = _fit(_frame(SITES * 2))
+    assert absent["ate"].support == sites["ate"].support
+    assert absent.summary().note("cluster_population") == sites.summary().note("cluster_population")
+
+
+def test_silence_control(monkeypatch: pytest.MonkeyPatch) -> None:
+    _without(monkeypatch)
+    silent = _fit(_frame(SITES * 2))
+    assert silent["ate"].support.label == "supported"
+    assert CLUSTER not in silent["ate"].support.reason
+    assert "cluster_population" not in silent.summary().note_codes
+    assert "see cluster note" not in repr(silent["ate"])
+
+
+def test_each_estimate_counts_the_clusters_of_its_arms(whole: Any) -> None:
+    assert _counts(whole) == {
+        "ate": SampledClusters(8, "smallest_arm"),
+        "ey1": SampledClusters(8, "arm"),
+        "ey0": SampledClusters(32, "arm"),
+    }
+    text = whole.summary().note("cluster_population").text
+    assert "ate: this interval describes a population of clusters from 8 sampled clusters in the " \
+        "smaller treatment group." in text  # fmt: skip
+    assert "ey0: this interval describes a population of clusters from 32 sampled clusters in " \
+        "that treatment group." in text  # fmt: skip
+    assert text.count("This is not a safe limit.") == 1
+
+
+def test_the_count_moves_no_interval(whole: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    def read(result: Any) -> dict[str, tuple[Any, ...]]:
+        return {
+            name: (estimate.reference_df, estimate.inference, estimate.ci, estimate.support.label)
+            for name, estimate in result.estimates.items()
+        }
+
+    frame = _frame((30,) * 40, treated=lambda site: site < 8)
+    with monkeypatch.context() as control:
+        control.setattr(tmle_module, "point_arms_read", lambda *args: {})
+        uncounted = _fit(frame)
+    assert set(_counts(uncounted).values()) == {None}
+    assert read(uncounted) == read(whole)
+
+    # The mutation the separate mapping prevents: the count's arms set the reference.
+    def arms_of(*args: Any, **kwargs: Any) -> ClusterReference:
+        reference = ClusterReference(*args, **kwargs)
+        return replace(reference, arms_of={k: arms for k, (_, arms) in reference.reads.items()})
+
+    monkeypatch.setattr(tmle_module, "ClusterReference", arms_of)
+    assert read(_fit(frame)) != read(whole)
+
+
+def test_strata_and_weights_restrict_the_count() -> None:
+    frame = _frame((20,) * 40)
+    frame["v"] = np.where(frame.site < 10, 0, 1)
+    frame["wt"] = np.where((frame.site >= 34), 0.0, 1.0)
+    stratified = _fit(frame, strata="v", covariates=["w", "v"], estimands=("ate",))
+    assert {name: read.count for name, read in _counts(stratified).items() if read} == {
+        "ate": 40,
+        "ate[v=0]": 10,
+        "ate[v=1]": 30,
+    }
+    weighted = _fit(frame, weights="wt", estimands=("ate",))
+    assert weighted["ate"].sampled_clusters == SampledClusters(34)
+
+
+def test_a_pairwise_contrast_ignores_the_third_arm() -> None:
+    frame = _frame((20,) * 45)
+    frame["a"] = np.select([frame.site < 6, frame.site < 20], [2, 1], 0)
+    counts = _counts(_fit(frame, estimands=("ate", "ey")))
+    assert {name: read.count for name, read in counts.items() if read} == {
+        "ey[2.0]": 6,
+        "ey[1.0]": 14,
+        "ey[0.0]": 25,
+        "ate[2.0 vs 0.0]": 6,
+        "ate[1.0 vs 0.0]": 14,
+    }
+
+
+def test_arms_that_are_not_known_print_the_condition_without_a_number() -> None:
+    tilted = _fit(_frame((30,) * 40), estimands=None, incremental=[Incremental(2.0)])
+    assert set(_counts(tilted).values()) == {None}
+    text = tilted.summary().note("cluster_population").text
+    assert CLUSTER in text and not re.search(r"\d+ sampled", text)
+
+
+# ------------------------------------------------------------------ surfaces
+
+
+@pytest.mark.parametrize(
+    "options",
+    [{}, {"cross_fit": True, "n_folds": 3}, {"cross_fit": True, "n_folds": 3, "cv_evaluation": True}],
+    ids=["in_sample", "stacked", "fold_evaluated"],
+)  # fmt: skip
+def test_every_surface_states_the_condition_once(options: dict[str, Any], tmp_path: Any) -> None:
+    result = _fit(_frame((24,) * 40, responds=lambda site: site % 4 == 0), **options)
+    estimate = result["ate"]
+    assert estimate.support.reason.count(CLUSTER) == 1
+    assert repr(estimate).count("see cluster note") == 1
+    assert estimate.to_dict()["support_reason"].count(CLUSTER) == 1
+    assert all(text.count(CLUSTER) == 1 for text in result.to_frame()["support_reason"])
+    for detail in ("short", "full"):
+        printed = " ".join(result.summary(detail=detail).as_text().split())
+        assert printed.count("This is not a safe limit.") == 1
+        assert CLUSTER not in printed
+    ratio = result.ratio("ey1", "ey0")
+    contrast = smooth_contrast(
+        result.estimates,
+        lambda psi: float(psi[0] - psi[1]),
+        ("ey1", "ey0"),
+        n=estimate.n,
+        cluster=result.data.cluster,
+    )
+    for derived in (ratio, contrast):
+        assert derived.support.reason.count(CLUSTER) == 1
+        assert derived.sampled_clusters == SampledClusters(40)
+        assert "cluster_population" in derived.summary().note_codes
+    value = evalue(result, "ate")
+    assert value.support.reason.count(CLUSTER) == 1
+    assert " ".join(value.summary().as_text().split()).count(CLUSTER) == 1
+    result.save(tmp_path / "fit.pkl")
+    loaded = load(tmp_path / "fit.pkl")
+    assert loaded["ate"].support == estimate.support
+    assert loaded["ate"].sampled_clusters == estimate.sampled_clusters
+
+
+def test_assessment_and_plot_state_it(sites: Any) -> None:
+    items = sites.assess(random_state=1).diagnostics.items
+    nuisance = next(item for item in items if item.name == "nuisance_models")
+    assert nuisance.detail.count(CLUSTER) == 1
+    interval = _core.estimate_interval(sites["ate"])
+    assert sum(text.count(CLUSTER) for text in interval.notes) == 1
+
+
+def test_a_cluster_bootstrap_states_it() -> None:
+    result = _fit(_frame((20,) * 40), n_bootstrap=20)
+    summary = result["ate"].bootstrap
+    assert summary is not None and summary.support.reason.count(CLUSTER) == 1
+    assert "cluster_population" in summary.summary().note_codes
+    printed = " ".join(result.summary(detail="full").as_text().split())
+    assert CLUSTER not in printed and printed.count("This is not a safe limit.") == 1
+
+
+def test_a_withheld_interval_has_nothing_to_qualify() -> None:
+    """``AdaptiveIPTW`` shows no clustered interval, so its estimates carry the count alone."""
+    result = _fit(_frame((30,) * 40, treated=lambda site: site < 14), AdaptiveIPTW)
+    assert not result["ate"].supplies_inference
+    assert CLUSTER not in result["ate"].support.reason
+    assert "cluster_population" not in result.summary().note_codes
+    assert result["ey1"].sampled_clusters == SampledClusters(14, "arm")
+
+
+def test_an_unclustered_fit_says_nothing() -> None:
+    result = _fit(_frame((24,) * 40), id=None)
+    assert CLUSTER not in result["ate"].support.reason
+    assert result["ate"].sampled_clusters is None
+    assert cluster_population_note(result.estimates) is None
+
+
+def test_no_new_warning_on_a_clustered_fit() -> None:
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        TMLE(
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            cross_fit=False,
+            estimands=("ate",),
+        ).fit(_frame((24,) * 40), outcome="y", treatment="a", covariates=["w"], id="site")
+    assert not any("population of clusters" in str(item.message) for item in caught)
+
+
+def test_a_repr_keeps_its_interval_and_its_experimental_mark(sites: Any) -> None:
+    long = "ate[a long treatment label vs another]"
+    base = sites["ate"]
+    experimental = replace(base.support, label="experimental")
+    unbounded = replace(
+        experimental, reason=experimental.reason.replace(s.BINARY_ASSUMPTION, s.UNDECLARED_BOUNDS)
+    )
+    for name in ("ate", "ate[medium vs low]", "ate[high vs low][older]"):
+        for support in (base.support, experimental, unbounded):
+            text = repr(replace(base, name=name, support=support))
+            assert "95% CI [" in text, text
+            assert ("experimental" in text) == (support.label == "experimental")
+    text = repr(replace(base, name=long, support=experimental))
+    assert "experimental" in text and "see cluster note" not in text
+
+
+def test_a_derived_count_takes_the_smallest_input(whole: Any) -> None:
+    ey1, ey0 = whole["ey1"], whole["ey0"]
+    assert fewest_sampled_clusters([ey1, ey0]) == SampledClusters(8, "smallest_arm")
+    assert fewest_sampled_clusters([ey0]) == SampledClusters(32, "arm")
+    assert fewest_sampled_clusters([ey1, replace(ey0, sampled_clusters=None)]) is None
+
+
+def test_every_group_has_its_words() -> None:
+    from cleverly.inference.cluster import ClusterGroup
+
+    assert set(vocabulary.SAMPLED_CLUSTERS) == set(get_args(ClusterGroup))
+
+
+# ------------------------------------------------------------------ the other entry points
+
+
+def _panel(
+    treated: Callable[[np.ndarray], np.ndarray] | None = None, *, continuous: bool = False
+) -> pd.DataFrame:
+    rng = np.random.default_rng(7)
+    site = np.repeat(np.arange(40), 25)
+    a1 = rng.random(site.size) < 0.5 if treated is None else treated(site)
+    a2 = rng.random(site.size) < 0.5 if treated is None else treated(site)
+    return pd.DataFrame(
+        {
+            "w": rng.normal(size=site.size),
+            "a1": a1.astype(int),
+            "l1": rng.normal(size=site.size),
+            "a2": a2.astype(int),
+            "y": rng.normal(size=site.size)
+            if continuous
+            else (rng.random(site.size) < 0.4).astype(int),
+            "site": site,
+        }
+    )
+
+
+COLUMNS: dict[str, Any] = {
+    "outcome": "y",
+    "treatment": ["a1", "a2"],
+    "baseline": ["w"],
+    "time_varying": [[], ["l1"]],
+}
+LEARNERS: dict[str, Any] = {
+    "outcome_learner": GLM(family="binomial"),
+    "treatment_learner": GLM(family="binomial"),
+    "random_state": 0,
+}
+
+
+def _quietly(build: Callable[[], Any]) -> Any:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return build()
+
+
+def test_a_regimen_counts_the_clusters_that_follow_it() -> None:
+    def fit(treated: Callable[[np.ndarray], np.ndarray] | None) -> Any:
+        return _quietly(
+            lambda: LTMLE(
+                {"always": 1, "never": 0},
+                reference="never",
+                n_folds=1,
+                simultaneous=False,
+                **LEARNERS,
+            ).fit(_panel(treated), id="site", outcome="y", treatment=["a1"], baseline=["w"])
+        )
+
+    result = fit(lambda site: site < 12)
+    counts = {name: read.count for name, read in _counts(result).items() if read}
+    assert counts == {
+        "ey_regimen[always]": 12,
+        "ey_regimen[never]": 28,
+        "ate_regimen[always vs never]": 12,
+    }
+    assert all(e.support.reason.count(CLUSTER) == 1 for e in result.estimates.values())
+    printed = " ".join(result.summary(detail="full").as_text().split())
+    assert "from 12 sampled clusters that follow the regimen" in printed
+    assert CLUSTER not in printed
+    assert set(_counts(fit(None)).values()) == {SampledClusters(40)}
+
+
+def _structural(frame: pd.DataFrame) -> Any:
+    learners = {**LEARNERS, "outcome_learner": GLM(family="gaussian")}
+    return StructuralNestedMean(n_folds=5, regimens={"always": [1, 1], "never": [0, 0]}, **learners)\
+        .fit(frame, id="site", **COLUMNS)  # fmt: skip
+
+
+def _blip(frame: pd.DataFrame) -> Any:
+    return BlipProjection(features={1: ["w"], 2: ["l1"]}, n_folds=2, **LEARNERS).fit(
+        frame, id="site", **COLUMNS
+    )
+
+
+@pytest.mark.parametrize("build", [_structural, _blip])
+def test_the_other_longitudinal_engines_state_it_without_a_number(
+    build: Callable[[pd.DataFrame], Any],
+) -> None:
+    result = _quietly(lambda: build(_panel(continuous=build is _structural)))
+    for estimate in result.estimates.values():
+        assert estimate.support.reason.count(CLUSTER) == 1
+        assert estimate.sampled_clusters is None
+    for detail in ("short", "full"):
+        printed = " ".join(result.summary(detail=detail).as_text().split())
+        assert printed.count(CLUSTER) == 1
+
+
+@pytest.fixture(scope="module")
+def conditional() -> Any:
+    frame = _frame((25,) * 60, responds=lambda site: site % 2 == 0)
+    frame["score"] = 0.3 + 0.1 * np.tanh(frame.w)
+    study = CausalStudy(
+        frame, design=PointTreatment(outcome="y", treatment="a", adjustment=("w",), cluster="site")
+    )
+    modifiers = Modifiers(["w"], domains={"w": (-4, 4)})
+    return study.identify(ConditionalContrast(modifiers, model=Linear(["w"])))
+
+
+def test_curves_and_scores_state_it(conditional: Any) -> None:
+    learners = {
+        "outcome_learner": LogisticRegression(),
+        "treatment_learner": LogisticRegression(),
+        "random_state": 0,
+    }
+    score = {"computed_from": ["w"], "score_kind": "external"}
+    assessed = _quietly(lambda: conditional.assess_score("score", **score, **learners))
+    for estimate in assessed.estimates.values():
+        assert estimate.support.reason.count(CLUSTER) == 1
+        assert estimate.sampled_clusters == SampledClusters(60)
+    assert "cluster_population" in assessed.summary().note_codes
+    targeting = _quietly(
+        lambda: conditional.targeting_curve("score", n_half_samples=200, **score, **learners)
+    )
+    assert targeting.status_reason.count(CLUSTER.removesuffix(".")) == 1
+    curve = _quietly(lambda: conditional.estimate(**learners).effect_curve())
+    assert curve.status_reason.count(CLUSTER) == 1
+    assert " ".join(curve.summary().as_text().split()).count(CLUSTER) == 1
