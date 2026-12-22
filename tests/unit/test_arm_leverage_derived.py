@@ -22,8 +22,10 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy import stats
+from sklearn.linear_model import LogisticRegression
 
 from cleverly._inference_status import ARM_LEVERAGE_ALLOWANCE, SPARSE_ARM_STATUS
+from cleverly._summary._estimates import estimates_table
 from cleverly.estimators import TMLE, _arm_leverage
 from cleverly.estimators._arm_leverage import (
     ArmCount,
@@ -35,6 +37,7 @@ from cleverly.fluctuation.iterative import InitialFit, solve_fluctuation
 from cleverly.fluctuation.submodel import mean_submodel
 from cleverly.inference import cluster as cluster_module
 from cleverly.inference import influence, make_estimate
+from cleverly.inference._summaries import estimate_reference_text
 from cleverly.inference.influence import (
     ArmLeverage,
     LeverageCorrection,
@@ -873,3 +876,37 @@ def test_the_replicate_diagnostic_reads_the_curves_own_standard_error() -> None:
     assert not math.isclose(
         row["influence_curve_std_err"], math.sqrt(estimate.variance * 1.2), rel_tol=1e-6
     )
+
+
+def test_one_row_per_cluster_reports_the_df_its_interval_reads() -> None:
+    """A fit with ``id=`` and one row per cluster has a reference df and no cluster smaller than the
+    sample. Its reported df and reference words are the capped df of the interval and the test."""
+    rng = np.random.default_rng(1)
+    x = rng.normal(size=30)
+    arm = rng.integers(0, 2, 30)
+    outcome = (rng.random(30) < 1.0 / (1.0 + np.exp(-arm - x))).astype(int)
+    frame = pd.DataFrame({"x": x, "a": arm, "y": outcome, "g": np.arange(30)})
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fitted = TMLE(
+            estimands=("ate",),
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            random_state=0,
+        ).fit(frame, outcome="y", treatment="a", covariates=["x"], id="g")
+    estimate = fitted.single().estimates["ate"]
+    assert estimate.n_clusters == estimate.n and estimate.leverage is not None
+    # The control: the cap is below the uncapped reference df, so the two texts differ.
+    assert estimate.reference_df is not None and estimate.leverage.df < estimate.reference_df
+    df = estimate.effective_df
+    assert df == estimate.leverage.df
+    low, high = estimate.ci
+    assert (high - low) / 2.0 == pytest.approx(stats.t.ppf(0.975, df) * estimate.std_error)
+    assert estimate_reference_text(estimate) == f"t, {df:.1f} df"
+    # The note on rows follows the cap: it goes when the cluster df binds instead.
+    note = "fewer rows carry"
+    bound = dataclasses.replace(estimate, reference_df=5.0)
+    assert bound.effective_df == 5.0 and estimate_reference_text(bound) == "t, 5 df"
+    for each, printed in ((estimate, True), (bound, False)):
+        _, notes = estimates_table({"ate": each}, level=0.95)
+        assert (note in " ".join(str(item) for item in notes)) is printed

@@ -314,6 +314,8 @@ def estimates_table(
         if inferential[name]
         and (estimate.curve_t_reference or estimate.leverage is not None)
         and estimate.effective_df is not None
+        # Where the cluster or replicate df binds, the rows do not set the reference.
+        and (estimate.reference_df is None or estimate.effective_df < estimate.reference_df)
     ]
     items_by_name = dict(items)
     # The df column shows when a df is small enough to matter: a t reference, or a

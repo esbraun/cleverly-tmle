@@ -2136,14 +2136,15 @@ class ParameterEstimate:
     def effective_df(self) -> float | None:
         """The degrees of freedom the small-sample reference rule assigns this estimate.
 
-        :attr:`reference_df` on a clustered estimate. On an unclustered one,
+        On a clustered estimate, and on any that carries a :attr:`reference_df`,
+        :attr:`reference_df` capped by :attr:`leverage`. On any other,
         ``max(small_sample_df, 5)`` when it declares :attr:`curve_t_reference` (its interval
         and test then read that t) or when :attr:`outcome_family` is ``"gaussian"``, and
         ``None``, the normal reference, otherwise: for a binary outcome and for an estimate
         whose family is not recorded alike. The skew-widened interval of an unclustered
         estimate of a continuous outcome reads it (:attr:`interval_scale` ``"skew_t"``).
         """
-        if self.n_clusters < self.n:
+        if self.n_clusters < self.n or self.reference_df is not None:
             return self._capped_reference()
         if self.curve_t_reference:
             return self._curve_df()
