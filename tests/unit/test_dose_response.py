@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -30,6 +31,9 @@ from cleverly.estimators._nuisance import NodePredictions
 from cleverly.estimators.dose_response import (
     DOSE_RESPONSE_BAND_DRAWS,
     DOSE_RESPONSE_BAND_MEASURED,
+    DOSE_RESPONSE_BAND_PAIRS,
+    DOSE_RESPONSE_BAND_ROWS,
+    DOSE_RESPONSE_BAND_SCENARIO,
     DOSE_RESPONSE_KERNEL,
     DOSE_RESPONSE_MEASURED,
     DOSE_RESPONSE_STUDY,
@@ -436,6 +440,64 @@ def test_the_band_reads_its_measured_cell() -> None:
     assert band.n_replicates == DOSE_RESPONSE_BAND_DRAWS
 
 
+def test_the_band_evidence_is_the_joint_cell_alone(fitted) -> None:  # type: ignore[no-untyped-def]
+    """Only the binary 15-pair cell measured joint coverage, and the band's text says so (X206)."""
+    import pandas as pd
+
+    from tests.studies import dose_response as study
+    from tests.studies import dose_response_properties as declared
+    from tests.studies.evidence.registry import ROOT
+
+    # The declaration: the band cell fits this scenario, at this size, over this many pairs.
+    spec = study.SCENARIOS[DOSE_RESPONSE_BAND_SCENARIO]
+    fits = []
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(study, "fit", lambda frame, scenario, **_: fits.append(scenario))
+        declared.band_fit(None)  # type: ignore[arg-type]
+    assert fits == [DOSE_RESPONSE_BAND_SCENARIO]
+    assert declared.PROPERTY_N == spec.n == DOSE_RESPONSE_BAND_ROWS
+    assert len(spec.estimands) == DOSE_RESPONSE_BAND_PAIRS
+    # The committed result: one joint cell, passed at that size.  The tail scenario has one
+    # pair, so no joint coverage can be read from it.
+    table = pd.read_csv(ROOT / "tests" / "canonical" / "dose_response" / "properties.csv")
+    joint = table[table["cell"].str.endswith("__simultaneous_band")]
+    assert list(joint["cell"]) == ["binary_curve__simultaneous_band"]
+    assert joint["passed"].all() and list(joint["n"]) == [DOSE_RESPONSE_BAND_ROWS]
+    assert len(study.SCENARIOS["tail"].estimands) == 1
+
+    pairs, band = dose_response_support(
+        outcome="binary", fluctuation="logistic", strata=False, cross_fitted=True, weighted=False
+    )
+    assert f"scenario {DOSE_RESPONSE_BAND_SCENARIO}, n = 4,000, 15 " in band.reason
+    assert "tail" not in band.reason
+    # The pointwise citation keeps both scenarios and the range of sizes.
+    assert "binary, tail" in pairs.reason
+    assert "Sample sizes 1,000 to 8,000." in pairs.limits
+    # Every fit's band states the one size and family, whatever its own size, and also where a
+    # pair below the floor joins its reasons (``fitted``) or the fit is in-sample.
+    interior = dataclasses.replace(FIT_CURVE, doses=(2.0, 2.5, 3.0))
+    small = _fit(_sample(600, 4), interior)
+    assert small.band.support.label == "supported"
+    in_sample = _fit(_sample(600, 4), interior, cross_fit=False)
+    for result in (fitted, small, in_sample):
+        assert result.band.support.limits == band.limits
+    # Every branch that labels a band states the same limits, whatever makes it experimental.
+    measured = {"outcome": "binary", "fluctuation": "logistic", "strata": False}
+    for change in (
+        {"n_replicates": 1_000},
+        {"multiplier_kind": "rademacher"},
+        {"band_reference": "t"},
+        {"strata": True},
+        {"weighted": True},
+    ):
+        settings: dict[str, Any] = {**measured, "cross_fitted": True, "weighted": False, **change}
+        _, other = dose_response_support(**settings)
+        assert (other.label, other.limits) == ("experimental", band.limits), change
+    stated = " ".join(band.limits)
+    assert "n = 4,000 for one family of 15" in stated and "extrapolates" in stated
+    assert "1,000 to 8,000" not in stated
+
+
 def test_an_in_sample_fit_reads_experimental() -> None:
     result = _fit(_sample(600, 4), FIT_CURVE, cross_fit=False)
     assert {e.support.label for e in result.estimates.values()} == {"experimental"}
@@ -608,6 +670,58 @@ def test_the_curve_plot_draws_one_series_per_bandwidth(fitted) -> None:  # type:
     guides = [line for line in fig.axes[0].get_lines() if line.get_gid() == "cleverly-guide"]
     assert len(guides) == len(FIT_CURVE.bandwidths)
     plt.close(fig)
+
+
+@pytest.mark.parametrize(
+    ("settings", "doses", "points", "band"),
+    [
+        ({}, (2.0, 2.5, 3.0), False, False),
+        ({"n_replicates": 1_000}, (2.0, 2.5, 3.0), False, True),
+        ({"cross_fit": False}, (2.0, 2.5, 3.0), True, True),
+    ],
+    ids=["supported", "band-experimental", "both-experimental"],
+)
+def test_the_curve_notes_state_the_band_and_the_points_apart(
+    settings: dict[str, Any],
+    doses: tuple[float, ...],
+    points: bool,
+    band: bool,
+    tmp_path,  # type: ignore[no-untyped-def]
+) -> None:
+    """Each layer states its own label, and a hidden band is not one to read (X204)."""
+    import matplotlib
+
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    import cleverly
+    from cleverly.plotting import curve
+    from cleverly.plotting import notes as read_notes
+
+    result = _fit(_sample(600, 4), dataclasses.replace(FIT_CURVE, doses=doses), **settings)
+    assert (result.band.support.label == "experimental") == band
+    path = tmp_path / "fit.joblib"
+    result.save(path)
+    for held in (result, cleverly.load(path)):
+        for choice in (None, "multiplier", "none"):
+            fig = curve(held, band=choice)
+            fig.canvas.draw()
+            text = list(read_notes(fig))
+            plt.close(fig)
+            joined = " ".join(text)
+            assert any(n.startswith("The estimate is experimental.") for n in text) == points
+            labelled = [n for n in text if n.startswith("The simultaneous band is experimental.")]
+            assert "band holds" not in joined
+            if choice == "none":
+                assert not labelled and "built to cover" not in joined
+                assert "No simultaneous band is drawn" in joined
+                assert ("which is experimental" in joined) == band
+            else:
+                assert "No simultaneous band is drawn" not in joined
+                assert "built to cover every declared pair at once" in joined
+                assert bool(labelled) == band
+                if "n_replicates" in settings:
+                    assert "10,000 multiplier draws" in labelled[0]
 
 
 # ------------------------------------------------- the estimator's own targeting, exactly

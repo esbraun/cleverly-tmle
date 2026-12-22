@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import replace
+from pathlib import Path
 from typing import Literal
 
 import pandas as pd
@@ -21,10 +22,13 @@ from cleverly.validation._interpretation import (
     FitConfiguration,
     VerdictEvidence,
     check_scope_containment,
+    resolve,
 )
+from cleverly.validation.refute import RefutationTest
 from tests.studies import refuter_calibration_band as study
 
 ARTIFACTS = study.STUDY.artifacts
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def _rows() -> list[VerdictEvidence]:
@@ -155,7 +159,7 @@ def test_a_wider_row_fails_containment(axis: str, widened: frozenset[object]) ->
         assert check_scope_containment(smaller, _cells())
 
 
-def _pj1_placebo(n: int) -> bool | None:
+def _pj1_placebo(n: int) -> RefutationTest:
     frame = study.draw_point(n, seed=7)
     result = study.fit_cell("PJ1", frame, seed=8)
     with warnings.catch_warnings():
@@ -167,10 +171,46 @@ def _pj1_placebo(n: int) -> bool | None:
             n_replicates=study.REFITS,
             random_state=11,
         )
-    return report["placebo"].passed
+    return report["placebo"]
 
 
 def test_a_covered_fit_gets_a_verdict_and_a_smaller_one_does_not() -> None:
     # PJ1's configuration at the calibrated n prints a verdict. Below n_min it is descriptive.
-    assert _pj1_placebo(2000) is not None
-    assert _pj1_placebo(1500) is None
+    covered, smaller = _pj1_placebo(2000), _pj1_placebo(1500)
+    assert covered.passed is not None
+    assert smaller.passed is None
+    # X265: a verdict's reading says that the dose follows the band, not that it is independent.
+    for test in (covered, smaller):
+        assert "independent of covariates" not in test.scope_sentence
+        assert "can still depend on the covariates through the band" in test.scope_sentence
+
+
+@pytest.mark.parametrize("cell", ["PJ1", "LJ1"])
+def test_another_classifier_is_covered_and_the_sentence_names_the_measured_one(cell: str) -> None:
+    """X263: the scope names no classifier, and the verdict's sentence says which one was run."""
+    measured = _cells()[f"refuter_size/{cell}__placebo"].configuration
+    other = replace(measured, learners=(*measured.learners[:-1], "LogisticRegression()"))
+    assert other.learners != measured.learners
+    for fit in (measured, other):
+        resolution = resolve("placebo", "t", fit)
+        assert resolution.licensed
+        assert "quadratic logistic regression" in resolution.sentence
+        assert "product-rate condition, which no cell measured" in resolution.sentence
+    # Control: with four refits the same fit is outside the scope, whatever its classifier.
+    assert not resolve("placebo", "t", replace(other, replicates=4)).licensed
+
+
+def test_the_study_page_quotes_the_recorded_rejections() -> None:
+    """X262: the prose under Result and the generated table give one count per size cell."""
+    table = pd.read_csv(ARTIFACTS / "properties.csv").set_index("cell")
+    counts = {
+        cell: round(row.rejection_rate * row.replicates)
+        for cell in ("PJ1", "LJ1")
+        for row in [table.loc[f"{cell}__placebo"]]
+    }
+    page = " ".join((ROOT / study.STUDY.document).read_text(encoding="utf-8").split())
+    trials = int(table.loc["LJ1__placebo"].replicates)
+    assert (
+        f"The size cells reject in {counts['PJ1']} (PJ1) and {counts['LJ1']} (LJ1) of {trials} "
+        "trials" in page
+    )

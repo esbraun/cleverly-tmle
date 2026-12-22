@@ -2110,10 +2110,23 @@ def _dose_response(
         )
     notes.append(
         "Each point is the curve averaged over a window of doses around it (a kernel of the "
-        "named bandwidth), not the mean at that exact dose. The band holds for every drawn "
-        "point at once, so it also holds at a bandwidth chosen after looking at this figure; "
-        "a pointwise interval does not."
+        "named bandwidth), not the mean at that exact dose."
     )
+    if draw_band:
+        notes.append(
+            "The simultaneous band is built to cover every declared pair at once, so read it, "
+            "and not a pointwise interval, at a bandwidth chosen after looking at this figure."
+        )
+        notes += _band_note(result.band.support, "simultaneous band")
+    else:
+        label = result.band.support.label
+        notes.append(
+            "No simultaneous band is drawn (band='none'), and a pointwise interval does not "
+            "adjust for a bandwidth chosen after looking at this figure. The fit holds a band "
+            "over every declared pair"
+            + (f", which is {label}" if label == "experimental" else "")
+            + "; band='multiplier' draws it."
+        )
     _truth.draw(truth, spots, known=list(result.estimates))
     subtitle = "Mean outcome if everyone were given each dose, smoothed over nearby doses"
     if by is not None:

@@ -464,3 +464,43 @@ class TestShownOnlyTooFew:
         clause = pv.few_cluster_rule(shown_only=True).clause(name)
         ((label, judged),) = clause.candidates(ctx, row)
         assert label == pf.SHOWN_TOO_FEW and not judged.passed
+
+
+@pytest.mark.parametrize("shown_only", [False, True])
+def test_the_intervals_are_the_same_bits_on_any_number_of_threads(
+    shown_only: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The every-cell job draws the intervals on several threads and compares them with the
+    committed one-thread run, so a cell must read its own seed whichever thread draws it."""
+    parts, groups = [], []
+    for index in range(6):
+        names = {arm: f"fit{index}__{arm.split('__', 1)[1]}" for arm in GROUPS[0]}
+        rows = synthetic_rows(200, cluster_scale=1.0, iid_scale=0.4 + 0.1 * index, seed=index)
+        parts.append(rows.assign(cell=rows["cell"].map(names)))
+        groups.append(tuple(names.values()))
+    rows = pd.concat(parts, ignore_index=True)
+    monkeypatch.delenv(pv.VERDICT_THREADS_ENV, raising=False)
+    if shown_only:
+        # The last fit shows one draw, so it has no interval and its control fails.
+        rows["withheld"] = ((rows["cell"].isin(groups[-1])) & (rows["replicate"] > 0)).astype(int)
+
+    def read() -> pd.DataFrame:
+        summary, _ = apply_shared_verdicts(
+            rows, RECORD, extra_columns=FEW_CLUSTER_COLUMNS, rate_labels=()
+        )
+        few_cluster_reference_verdicts(summary, rows, RECORD, groups, shown_only=shown_only)
+        return summary
+
+    alone = read()
+    assert (
+        alone.loc[alone["role"] == "control", "paired_se_ratio_ci_upper"].nunique()
+        == 6 - shown_only
+    )
+    monkeypatch.setenv(pv.VERDICT_THREADS_ENV, "4")
+    pd.testing.assert_frame_equal(read(), alone, check_exact=True)
+
+
+def test_a_thread_count_below_one_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(pv.VERDICT_THREADS_ENV, "0")
+    with pytest.raises(ValueError, match="must be at least 1"):
+        pv.verdict_threads()

@@ -1507,7 +1507,9 @@ class TMLE:
         Significance level for confidence intervals.
     n_bootstrap, bootstrap_resampling:
         Run a full-refit bootstrap with this many replicates (R's ``B``): each replicate
-        refits the nuisances and the targeting step on a resample.
+        refits the nuisances and the targeting step on a resample. A supported
+        two-sided percentile interval requires an eligible fit, 95% confidence and
+        200 requested refits that all succeed with finite estimates for this target.
     simultaneous, n_multiplier, multiplier_kind:
         Simultaneous confidence bands across estimands via the multiplier bootstrap, with
         ``n_multiplier`` draws (default 10,000).  ``simultaneous=None`` (default) builds a
@@ -1699,8 +1701,8 @@ class TMLE:
 
         A hook beside :meth:`_inference_status`, because only the estimator knows which
         construction the bootstrap reruns. ``False`` here: the percentile interval publishes
-        under its inferential names, and the support row of the fit decides whether it is
-        ``supported`` (a row that lists ``bootstrap``) or ``experimental``.
+        under its inferential names. Its support depends on the fit's row, confidence
+        level, requested refits and usable estimates.
         :class:`~cleverly.CTMLE` returns ``True``.
 
         Parameters
@@ -4879,6 +4881,7 @@ class TMLE:
                     replicate, intermediate_value, estimands
                 ),
                 n_replicates=self.n_bootstrap,
+                _targets=tuple(result.estimates),
                 resampling=self.bootstrap_resampling,
                 random_state=self.random_state,
                 n_jobs=self.n_jobs,

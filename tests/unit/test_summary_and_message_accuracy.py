@@ -32,6 +32,7 @@ It also holds the witnesses of the summary displays that RM16b corrects:
 * the regime support table names the mechanism that each column reads;
 * a short summary prints no protocol line, a full one prints the record's fields once, and
   no summary prints the fingerprint;
+* the in-sample note names ``q_bounds`` exactly when cross-fitting would refuse without it;
 * the split-spread fact and the bootstrap row name their spread as the status allows, and the
   bootstrap heading names the full-refit bootstrap.
 
@@ -42,6 +43,7 @@ reverts one correction and names the test here that fails.
 from __future__ import annotations
 
 import dataclasses
+import warnings
 from types import SimpleNamespace
 from typing import Any
 
@@ -49,6 +51,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.tree import DecisionTreeClassifier, DecisionTreeRegressor
 
 from cleverly import (
     ATE,
@@ -67,10 +70,11 @@ from cleverly.datasets import (
     make_missing_outcome_binary,
     navigation_protocol,
 )
-from cleverly.estimators import CTMLE, DRTMLE, TMLE, TMLEResultSet
+from cleverly.estimators import CTMLE, DRTMLE, TMLE, AdaptiveIPTW, TMLEResultSet
 from cleverly.estimators.targeting import ONE_STEP_FOLDWISE_REFUSAL
-from cleverly.exceptions import CapabilityError, DataError
+from cleverly.exceptions import CapabilityError, CleverlyError, DataError
 from cleverly.interventions import Shift, Static
+from cleverly.longitudinal import LTMLE, SDR, BlipProjection
 from cleverly.sensitivity import benchmark
 from cleverly.sensitivity.positivity import truncation_curve
 from cleverly.validation import RepeatSpreadRow
@@ -1144,3 +1148,156 @@ class TestCompetingRisksFollowerLines:
         )
         assert weights["always (death)"] == 99.0
         assert weights["always (relapse)"] != 99.0
+
+
+# ------------------------------------------------- the cross-fitting advice and its bounds
+
+
+def _bounds_sentence() -> str:
+    return vocabulary.NOTE_TEXTS["in_sample_flexible_bounds"]
+
+
+def _advice(result: Any) -> tuple[str, str]:
+    """The in-sample note, short and full."""
+    short, full = result.summary(), result.summary(detail="full")
+    return short.note("in_sample_flexible").text, full.note("in_sample_flexible").text
+
+
+def _point_advice_fit(estimator: type, outcome: str, cross_fit: bool, **settings: Any) -> Any:
+    frame = _linear_frame()
+    if outcome == "bounded":
+        frame["Y"] = 0.5 + np.arctan(frame["Y"]) / np.pi
+    elif outcome == "binary":
+        frame["Y"] = (frame["Y"] > frame["Y"].median()).astype(int)
+    fitted = estimator(
+        treatment_learner=DecisionTreeClassifier(max_depth=2, random_state=0),
+        estimands=("ate",),
+        cross_fit=cross_fit,
+        n_folds=3,
+        random_state=0,
+        simultaneous=False,
+        **settings,
+    )
+    covariates = [name for name in frame.columns if name.startswith("W")]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return fitted.fit(frame, outcome="Y", treatment="A", covariates=covariates).single()
+
+
+_TREE = {"outcome_learner": DecisionTreeRegressor(max_depth=2, random_state=0)}
+_POINT_ADVICE: dict[str, tuple[type, str, dict[str, Any], bool]] = {
+    "undeclared": (TMLE, "continuous", _TREE, True),
+    "undeclared-inside-0-1": (TMLE, "bounded", _TREE, True),
+    # The identity scale: config.q_bounds is None here although the support was declared.
+    "declared-0-1": (TMLE, "bounded", {**_TREE, "q_bounds": (0.0, 1.0)}, False),
+    "declared-wider": (TMLE, "continuous", {**_TREE, "q_bounds": (-50.0, 50.0)}, False),
+    "binary": (
+        TMLE,
+        "binary",
+        {"outcome_learner": DecisionTreeClassifier(max_depth=2, random_state=0)},
+        False,
+    ),
+    "ctmle": (CTMLE, "continuous", _TREE, True),
+    "drtmle": (DRTMLE, "continuous", _TREE, True),
+    "iptw": (
+        AdaptiveIPTW,
+        "continuous",
+        {"reduced_outcome_learner": LinearRegression()},
+        False,
+    ),
+}
+
+
+class TestTheCrossFittingAdviceNamesItsBounds:
+    """The in-sample note names ``q_bounds`` exactly when cross-fitting would refuse (EFA-064)."""
+
+    @pytest.mark.parametrize("case", list(_POINT_ADVICE))
+    def test_the_note_agrees_with_the_refusal(self, case: str) -> None:
+        estimator, outcome, settings, needs = _POINT_ADVICE[case]
+        result = _point_advice_fit(estimator, outcome, False, **settings)
+        for text in _advice(result):
+            assert "can make the interval too narrow" in text
+            assert (_bounds_sentence() in text) == needs
+        if needs:
+            with pytest.raises(CapabilityError, match="needs a declared q_bounds"):
+                _point_advice_fit(estimator, outcome, True, **settings)
+        else:
+            crossed = _point_advice_fit(estimator, outcome, True, **settings)
+            assert "in_sample_flexible" not in crossed.summary().note_codes
+
+    def test_the_note_reads_the_request_and_not_the_resolved_scale(self) -> None:
+        undeclared = _point_advice_fit(TMLE, "continuous", False, **_TREE)
+        declared = _point_advice_fit(TMLE, "bounded", False, **_TREE, q_bounds=(0.0, 1.0))
+        assert undeclared.config.q_bounds is not None
+        assert declared.config.q_bounds is None
+
+    @pytest.mark.parametrize("bounds", [None, (-50.0, 50.0)])
+    def test_a_result_without_an_estimator_reads_its_method(self, bounds: Any) -> None:
+        frame = _linear_frame()
+        study = CausalStudy(frame, design=PointTreatment("Y", "A", ("W1", "W2", "W3", "W4")))
+        result = study.identify(ATE()).estimate(
+            **_TREE,
+            treatment_learner=LogisticRegression(max_iter=1000),
+            cross_fit=False,
+            random_state=0,
+            **({} if bounds is None else {"q_bounds": bounds}),
+        )
+        for view in (result, dataclasses.replace(result, estimator=None)):
+            assert all((_bounds_sentence() in text) == (bounds is None) for text in _advice(view))
+
+
+def _advice_panel() -> pd.DataFrame:
+    rng = np.random.default_rng(5)
+    n = 300
+    w, l2 = rng.normal(size=n), rng.normal(size=n)
+    a1 = rng.binomial(1, 0.5, n)
+    a2 = rng.binomial(1, 1 / (1 + np.exp(-0.4 * l2)))
+    y = w + l2 + a1 + a2 + rng.normal(size=n)
+    return pd.DataFrame({"W": w, "A1": a1, "L2": l2, "A2": a2, "Y": y})
+
+
+def _panel_advice_fit(kind: str, bounds: Any, n_folds: int) -> Any:
+    learners: dict[str, Any] = {
+        "outcome_learner": DecisionTreeRegressor(max_depth=2, random_state=0),
+        "treatment_learner": LogisticRegression(max_iter=1000),
+        "n_folds": n_folds,
+        "random_state": 0,
+        "q_bounds": bounds,
+    }
+    estimator: Any
+    if kind == "blip":
+        estimator = BlipProjection([1], **learners)
+    else:
+        plans = {"always": [1, 1], "never": [0, 0]}
+        estimator = {"ltmle": LTMLE, "sdr": SDR}[kind](plans, reference="never", **learners)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return estimator.fit(
+            _advice_panel(),
+            outcome="Y",
+            treatment=["A1", "A2"],
+            baseline=["W"],
+            time_varying=[[], ["L2"]],
+        )
+
+
+class TestTheLongitudinalAdviceNamesItsBounds:
+    @pytest.mark.parametrize("bounds", [None, (-50.0, 50.0)])
+    @pytest.mark.parametrize("kind", ["ltmle", "sdr", "blip"])
+    def test_the_note_agrees_with_the_refusal(self, kind: str, bounds: Any) -> None:
+        result = _panel_advice_fit(kind, bounds, 1)
+        views = [result, *getattr(result, "node_fits", ())]
+        assert len(views) == (2 if kind == "blip" else 1)
+        for view in views:
+            assert all((_bounds_sentence() in text) == (bounds is None) for text in _advice(view))
+        if bounds is None:
+            with pytest.raises(CleverlyError, match="needs a declared q_bounds"):
+                _panel_advice_fit(kind, bounds, 2)
+        else:
+            assert _panel_advice_fit(kind, bounds, 2) is not None
+
+    def test_a_structural_fit_cross_fits_with_no_bounds(self) -> None:
+        """Why the structural summary keeps the plain advice: it takes no ``q_bounds``."""
+        from cleverly.longitudinal import StructuralNestedMean
+
+        assert not hasattr(StructuralNestedMean([1]), "q_bounds")
