@@ -1636,7 +1636,7 @@ class ParameterEstimate:
         (:func:`~cleverly._inference_status.estimand_interval_floor`); ``None`` for a family's
         measured contrast, which reads the family floor, and outside every family.
     floor_reason : str or None
-        Why no study measured the estimate below 40 clusters, one of
+        Why no study sets a floor for the estimate below 40 clusters, one of
         :data:`~cleverly._inference_status.UNMEASURED_REASONS`; ``None`` for a measured estimate.
     curve_t_reference : bool
         Whether an unclustered estimate with no :attr:`reference_df` reads a Student t at

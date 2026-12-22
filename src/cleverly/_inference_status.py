@@ -655,7 +655,7 @@ LONGITUDINAL_ESTIMAND_FLOORS: Final[Mapping[tuple[str, PanelDesign, str], int]] 
     }
 )
 
-#: Why no study measured an estimate below 40 clusters: the closed set of reasons an
+#: Why no study sets an estimate's floor below 40 clusters: the closed set of reasons an
 #: ``unmeasured_estimand_plugin`` estimate records (plan 1.2 item 5 and 1.3).
 UNMEASURED_REASONS: Final[frozenset[str]] = frozenset(
     {
@@ -666,7 +666,7 @@ UNMEASURED_REASONS: Final[frozenset[str]] = frozenset(
         "two non-static regimens",
         "outside the measured magnitudes",
         "derived after the fit",
-        "no study",
+        "no floor study",
     }
 )
 
@@ -817,7 +817,8 @@ def estimand_interval_floor(
     :data:`LONGITUDINAL_ESTIMAND_FLOORS` for an ``LTMLE`` fit. A key with an entry reads its
     floor and :data:`FEW_CLUSTER_ESTIMAND_STATUS`. A floor family's key without an entry (kind
     ``None`` included) reads :data:`FEW_CLUSTER_THRESHOLD` and
-    :data:`UNMEASURED_ESTIMAND_STATUS`: no study measured the estimate below that count. When
+    :data:`UNMEASURED_ESTIMAND_STATUS`: no study sets a floor for the
+    estimate below that count. When
     a key with an entry has a :data:`MEASURED_FOLLOW_SHARES` bound and ``follow`` is below it,
     or ``follow`` is given and the key has no bound, the estimate reads the threshold with
     ``"outside the measured magnitudes"``. An unmeasured configuration (``family=None``) reads
@@ -851,7 +852,7 @@ def estimand_interval_floor(
     >>> estimand_interval_floor("tmle_fold_evaluated", "arm_mean", longitudinal=False)
     (8, 'few_cluster_estimand_plugin', None)
     >>> estimand_interval_floor("tmle_fold_evaluated", "msm_identity", longitudinal=False)[1:]
-    ('unmeasured_estimand_plugin', 'no study')
+    ('unmeasured_estimand_plugin', 'no floor study')
     """
     if family is None:
         default = (
@@ -861,7 +862,7 @@ def estimand_interval_floor(
         )
         return default, FEW_CLUSTER_ESTIMAND_STATUS, None
     if kind is None:
-        return FEW_CLUSTER_THRESHOLD, UNMEASURED_ESTIMAND_STATUS, reason or "no study"
+        return FEW_CLUSTER_THRESHOLD, UNMEASURED_ESTIMAND_STATUS, reason or "no floor study"
     key: tuple[object, ...]
     entry: int | None
     if longitudinal:
@@ -873,7 +874,7 @@ def estimand_interval_floor(
         key = (family, kind)
         entry = POINT_ESTIMAND_FLOORS.get((family, kind))
     if entry is None:
-        return FEW_CLUSTER_THRESHOLD, UNMEASURED_ESTIMAND_STATUS, reason or "no study"
+        return FEW_CLUSTER_THRESHOLD, UNMEASURED_ESTIMAND_STATUS, reason or "no floor study"
     if follow is not None:
         bound = MEASURED_FOLLOW_SHARES.get(key)
         if bound is None or not follow >= bound:
@@ -1489,7 +1490,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "Every cell of those studies reads one contrast, so the floor holds for that "
                 "contrast alone. Every other estimate takes its own floor from "
                 "POINT_ESTIMAND_FLOORS or LONGITUDINAL_ESTIMAND_FLOORS, or "
-                f"{FEW_CLUSTER_THRESHOLD} when no study measured it (unmeasured_estimand_plugin). "
+                f"{FEW_CLUSTER_THRESHOLD} when no study sets its floor "
+                "(unmeasured_estimand_plugin). "
                 "The estimate carries the experimental label. F28 in docs/roadmap.md records "
                 "the measured limits below each floor. A fold-evaluated "
                 "TMLE whose smallest training complement holds fewer positive-mass clusters "
@@ -1523,29 +1525,32 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "unmeasured_estimand_plugin": StatusRecord(
             plain_reason=(
-                "No validation study measured this estimate of this kind of fit below "
-                f"{FEW_CLUSTER_THRESHOLD} clusters, so cleverly marks its interval experimental; "
-                "the estimate's floor reason says why (estimand_floor_reasons). The interval uses "
-                "a t distribution with the degrees of freedom in the df column."
+                "No validation study sets the fewest clusters this estimate's interval needs in "
+                f"this kind of fit, so below {FEW_CLUSTER_THRESHOLD} clusters cleverly marks it "
+                "experimental; the estimate's floor reason says why (estimand_floor_reasons). A "
+                "study at one cluster count does not set that floor. The interval uses a t "
+                "distribution with the degrees of freedom in the df column."
             ),
             reason=(
                 "A clustered fit of a measured fit family that reads at least its family's "
                 "interval floor in positive-mass clusters, and fewer than "
                 f"{FEW_CLUSTER_THRESHOLD}, shows under the experimental label the interval of "
-                "every estimate no study measured below that count, on the Student t reference "
-                "with J - 2 degrees of freedom: an estimate whose kind has no entry in "
-                "POINT_ESTIMAND_FLOORS or LONGITUDINAL_ESTIMAND_FLOORS, whose magnitude or "
-                "follow share lies outside the measured range, whose panel lies outside the "
-                "measured designs, or that was derived after the fit. The estimate records its "
-                "reason, one of UNMEASURED_REASONS, in estimand_floor_reasons. X54 in "
-                "docs/roadmap.md holds the few-cluster-point-estimands, "
-                "few-cluster-longitudinal-designs and few-cluster-longitudinal-msm cells that "
-                "would measure it."
+                "every estimate without an interval floor of its own, on the Student t "
+                "reference of its effective clusters, at most J - 2 degrees of freedom: an "
+                "estimate whose kind has no entry in POINT_ESTIMAND_FLOORS or "
+                "LONGITUDINAL_ESTIMAND_FLOORS, whose magnitude or follow share lies outside the "
+                "measured range, whose panel lies outside the measured designs, or that was "
+                "derived after the fit. A registered study may have measured such an estimate "
+                "at one cluster count, which sets no floor. The estimate records its reason, "
+                "one of UNMEASURED_REASONS, in estimand_floor_reasons. X54 in docs/roadmap.md "
+                "holds the few-cluster-point-estimands, few-cluster-longitudinal-designs and "
+                "few-cluster-longitudinal-msm cells that would measure a floor."
             ),
             assessment_note=(
-                "the reported interval is experimental: no registered study measured this "
-                f"estimate of the fit below {FEW_CLUSTER_THRESHOLD} clusters, and the estimate "
-                "records why; X54 in the roadmap holds the cells that would measure it"
+                "the reported interval is experimental: no registered study sets an interval "
+                f"floor for this estimate of the fit below {FEW_CLUSTER_THRESHOLD} clusters, and "
+                "the estimate records why; X54 in the roadmap holds the cells that would "
+                "measure one"
             ),
             bootstrap_note=(
                 "a diagnostic; no result validates the bootstrap coverage of this estimate at so "
@@ -1556,16 +1561,18 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             alternative=NO_ALTERNATIVE,
             interval="shown",
             shown_reason=(
-                "The interval uses a Student t reference with J - 2 degrees of freedom, and no "
-                f"registered study measured this estimate below {FEW_CLUSTER_THRESHOLD} "
-                "clusters; the estimate's floor reason says why. X54 in docs/roadmap.md holds "
-                "the cells that would measure it."
+                "The interval uses a Student t reference with at most J - 2 degrees of freedom "
+                "for J clusters: the df column of the summary, or in a frame the smaller of "
+                "reference_df and leverage_df. No registered study sets an interval floor for "
+                f"this estimate below {FEW_CLUSTER_THRESHOLD} clusters, and a study at one "
+                "cluster count does not set one; the estimate's floor reason says why. X54 in "
+                "docs/roadmap.md holds the cells that would measure one."
             ),
         ),
         "few_cluster_estimand_plugin": StatusRecord(
             plain_reason=(
-                "A validation study measured this estimate of this kind of fit only from more "
-                "clusters than the fit has, so no study supports its interval here and cleverly "
+                "No validation study supports this estimate's interval at so few clusters in "
+                "this kind of fit: the fit has fewer than the estimate's own floor, so cleverly "
                 "marks it experimental. The interval uses a t distribution with the degrees of "
                 "freedom in the df column."
             ),
@@ -1574,7 +1581,8 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "interval floor in positive-mass clusters shows, under the experimental label, "
                 "the interval of every measured estimate other than its family's contrast that "
                 "reads fewer clusters than the estimate's own floor, on the Student t reference "
-                "with J - 2 degrees of freedom. The floor is the estimate kind's entry in "
+                "of its effective clusters, at most J - 2 degrees of freedom. The floor is "
+                "the estimate kind's entry in "
                 "POINT_ESTIMAND_FLOORS or LONGITUDINAL_ESTIMAND_FLOORS: the smallest count from "
                 "which every count its registered study measured passes (few-cluster-arm-means "
                 "and few-cluster-arm-means-cross-fitted-ltmle for the arm means). A fit outside "
@@ -1595,31 +1603,36 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             alternative=NO_ALTERNATIVE,
             interval="shown",
             shown_reason=(
-                "The interval uses a Student t reference with J - 2 degrees of freedom, and the "
-                "registered study of this estimate measured it only from its own floor "
-                "(POINT_ESTIMAND_FLOORS or LONGITUDINAL_ESTIMAND_FLOORS), above the fit's "
-                "clusters. X54 in docs/roadmap.md records the floors."
+                "The interval uses a Student t reference with at most J - 2 degrees of freedom "
+                "for J clusters: the df column of the summary, or in a frame the smaller of "
+                "reference_df and leverage_df. No registered study supports this estimate's "
+                "interval below its own floor (POINT_ESTIMAND_FLOORS or "
+                "LONGITUDINAL_ESTIMAND_FLOORS), and the estimate reads fewer clusters. X54 in "
+                "docs/roadmap.md records the floors."
             ),
         ),
         "low_dose_support_plugin": StatusRecord(
             plain_reason=(
-                "Few rows have a dose near this point of the dose-response curve (the effective "
-                "number of rows behind it is below the declared floor), so the normal "
-                "approximation behind the interval is not measured there, and cleverly marks it "
-                "experimental."
+                "Few rows have a dose near this point of the dose-response curve: the effective "
+                "number of rows behind it, or the number of rows in its window, is below the "
+                "declared floor, so cleverly marks its interval experimental. No validation "
+                "study establishes the coverage of an interval below the default floor of 60."
             ),
             reason=(
                 "A smoothed dose-response estimate whose clever covariate has a node Kish "
                 "effective size, or a window row count, below the declaration's support_floor "
-                "reports its interval with the experimental label. The floor of 60 is "
-                "provisional until an acceptance study on fresh seeds measures the intervals "
-                "near it. The estimate stays in the simultaneous band. "
-                "X95 in docs/roadmap.md holds the measurements below the floor."
+                "reports its interval with the experimental label. An acceptance study on fresh "
+                "seeds accepted the default floor of 60: it measured the intervals at and above "
+                "it. Below 60 the registered dose-response study reports coverage only for the "
+                "fits that happened to fall there, which does not establish coverage. The "
+                "estimate stays in the simultaneous band. X95 in docs/roadmap.md holds the "
+                "measurements below the floor."
             ),
             assessment_note=(
-                "the reported interval is experimental: the effective number of rows behind this "
-                "dose-response point is below the declared floor, and X95 in the roadmap holds "
-                "the measurements below it"
+                "the reported interval is experimental: the effective number of rows behind "
+                "this dose-response point, or the number of rows in its window, is below the "
+                "declared floor, and X95 in the roadmap holds the measurements below the "
+                "default floor"
             ),
             bootstrap_note="a diagnostic; no result validates it at low dose support",
             diagnostic_noun="low-support dose-response interval",
@@ -1627,9 +1640,11 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             alternative=NO_ALTERNATIVE,
             interval="shown",
             shown_reason=(
-                "The effective number of rows behind this dose-response point is below the "
-                "declared floor, where no registered study measures the interval. X95 in "
-                "docs/roadmap.md holds the measurements."
+                "The effective number of rows behind this dose-response point, or the number of "
+                "rows in its window, is below the declared floor. Below the default floor of "
+                "60, the registered dose-response study reports coverage only for the fits that "
+                "happened to fall there, which does not establish the coverage of an interval "
+                "there. X95 in docs/roadmap.md holds the measurements."
             ),
         ),
         "sparse_arm_plugin": StatusRecord(
@@ -2159,14 +2174,14 @@ BOUNDARY_NODE_OUT_OF_REACH: Final[Mapping[str, tuple[str, str]]] = MappingProxyT
 #: (:func:`~cleverly.inference.cluster.unmeasured_estimand_status`).
 FEW_CLUSTER_ESTIMAND_STATUS: Final[InferenceStatus] = "few_cluster_estimand_plugin"
 
-#: The status of an estimate of a measured fit family that no study measured below
+#: The status of an estimate of a measured fit family that no study gives a floor below
 #: :data:`FEW_CLUSTER_THRESHOLD` clusters: its key has no floor-table entry, a magnitude lies
 #: outside its measured range, or it was derived after the fit. A parameter status that shows
 #: its interval, with the estimate's reason (:data:`UNMEASURED_REASONS`) on the estimate.
 UNMEASURED_ESTIMAND_STATUS: Final[InferenceStatus] = "unmeasured_estimand_plugin"
 
 #: The parameter statuses of an estimate below its own floor rather than its fit's: a measured
-#: estimate below its kind's entry, or one no study measured below 40 clusters. A reader that
+#: estimate below its kind's entry, or one no study gives a floor below 40 clusters. A reader that
 #: treats one treats the other the same way (X54 (l) plan test 9).
 ESTIMAND_FLOOR_STATUSES: Final[frozenset[str]] = frozenset(
     {FEW_CLUSTER_ESTIMAND_STATUS, UNMEASURED_ESTIMAND_STATUS}

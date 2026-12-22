@@ -388,7 +388,8 @@ estimates reads `experimental` unless a study measures it: `result.ratio()` of t
 the label only where it equals a calibrated ratio (a binary outcome, on a functional whose ratios
 a study calibrates), and an odds ratio, a continuous-outcome ratio and
 any `result.contrast()`, such as the proportion mediated, read `experimental`, even one that
-equals a reported effect. The registered study
+equals a reported effect. `ratio_contrast` and `smooth_contrast` of `cleverly.inference.results`
+follow the same rule on these estimates. The registered study
 validates the interval with correctly specified nuisances, so the label claims an interval that
 holds under the rate conditions of [Rate conditions](#rate-conditions) for the static effects and
 of [Robustness and rate conditions](#robustness-and-rate-conditions) for the incremental effects,

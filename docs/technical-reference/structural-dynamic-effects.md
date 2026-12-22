@@ -624,7 +624,11 @@ diagnostic operation, and `result.sensitivity` one row per sensitivity operation
 or refuses with its reason code. Each `implementation_gap` refusal names its roadmap item. The
 fit's own positivity and learner record is `result.structural_diagnostics`, so the support and
 nuisance rows redirect there, to its `smallest_eigenvalue`, `extreme_share`,
-`learner_diagnostics` and `n_constant_fits`. `result.validate()` reports the three validation
+`learner_diagnostics` and `n_constant_fits`. `learner_diagnostics` holds the inner cross-validated
+risks of a Super Learner, of the first split only when the fit repeats, and is empty for a plain
+learner. `n_constant_fits` counts the classification regressions with a fold of one class, and
+does not check the outcome fits. The fit builds no held-out nuisance report, so compare the
+learners on held-out rows yourself. `result.validate()` reports the three validation
 rows (support, nuisance models and score equations) with their refusals, and `result.assess()` adds every diagnostic and sensitivity row. With
 `include_refits=True` it runs `refute`, the one operation that runs on this fit. `planned_refits()`
 prices the refits that `refute` would run, and the longitudinal memory guard does not cover this

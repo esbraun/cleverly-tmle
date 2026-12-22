@@ -701,7 +701,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         """Each estimate's own few-cluster floor, keyed by name.
 
         The cluster count below which the estimate reads its few-cluster label: the measured
-        floor of its kind, or 40 when no study measured it (X54 (l)). Empty for an unclustered
+        floor of its kind, or 40 when no study sets it (X54 (l)). Empty for an unclustered
         fit. :attr:`estimand_floor_reasons` says why an estimate reads 40.
         """
         return estimand_floors(self.estimates)

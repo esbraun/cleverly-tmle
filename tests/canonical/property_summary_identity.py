@@ -147,9 +147,9 @@ def main(argv: list[str] | None = None) -> int:
     slugs = [
         record.slug
         for record in registered()
-        if record.artifact("properties.csv").exists()
+        if (not arguments.slugs or record.slug in arguments.slugs)
+        and record.artifact("properties.csv").exists()
         and row_file_exists(record.artifact("property-replicates.parquet"))
-        and (not arguments.slugs or record.slug in arguments.slugs)
     ]
     tasks = [(slug, arguments.dump, arguments.against) for slug in slugs]
     with ProcessPoolExecutor(max_workers=arguments.jobs) as pool:

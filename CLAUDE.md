@@ -47,6 +47,22 @@ objects, or `CausalStudy` objects, and not for the public API.
   comparator never blocks a method, a study, or a release. Missing fundamental theory blocks only
   the claim it affects. A comparator never replaces missing theory.
 
+## Checkouts and disk space
+
+Keep one clone per machine, lean, and one worktree per branch. A full checkout is about 3.9 GB and
+a lean one 0.4 GB. [Keep checkouts small](docs/development/contributing.md#keep-checkouts-small)
+gives the commands.
+
+- Never make a second clone, and never a full checkout for work that does not need study row data.
+  `git worktree add` from the lean clone is lean by itself.
+- Before you run, register or test a study, run
+  `git sparse-checkout add 'tests/canonical/<study>/**'` in its worktree.
+- The fast suite is a handoff gate only in a full checkout (`git sparse-checkout disable`). In a
+  lean one, run targeted tests and let CI run the suite: tests that read absent study data fail,
+  and a pass of one is not a verdict.
+- Remove the worktree once its branch has merged, after you read `git status --ignored`. Write
+  caches and scratch outside the checkout, and delete them when the job ends.
+
 ## Tests and tooling
 
 - Read `docs/development/testing-strategy.md` before choosing checks. The fast suite

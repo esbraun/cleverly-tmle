@@ -92,7 +92,7 @@ from tests.studies.evidence import ci_scope, property_failures
 from tests.studies.evidence.manifest import (
     read_rows,
     row_count,
-    row_file_exists,
+    row_file_committed,
     row_parts,
     row_schema,
 )
@@ -140,7 +140,7 @@ SUBJECTS = (
     *(
         slug
         for slug, record in _STUDIES.items()
-        if row_file_exists(record.artifact("property-replicates.parquet"))
+        if row_file_committed(record.artifact("property-replicates.parquet"))
     ),
     *SYNTHETIC_MODULES,
 )

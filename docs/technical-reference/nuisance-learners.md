@@ -653,7 +653,9 @@ whose interval comes from finite-dimensional estimating equations.
 A `supported` label therefore states that a row covers the fit's configuration, not that its
 learners meet the rate condition. The reason of a supported interval read from a support row says
 so, and names `result.assess()` as the check (`RATE_CONDITION_SENTENCE` in
-`src/cleverly/_support.py`). A supported point estimate, which has no interval, carries the row
+`src/cleverly/_support.py`). A structural nested mean fit builds no held-out nuisance report, so
+its reason (`STRUCTURAL_RATE_CONDITION_SENTENCE`) names `result.structural_diagnostics` instead and
+leaves the comparison of plain learners on held-out rows to the analyst. A supported point estimate, which has no interval, carries the row
 sentence alone. The survival, dose-response, effect-curve and exposure-ranking labels write their
 own reasons, without the sentence.
 
