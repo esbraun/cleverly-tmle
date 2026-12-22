@@ -722,7 +722,8 @@ A rule that gives 320 or 20 has the same scope as that explicit setting.
 `DensityDiagnostics.core_bins` records the requested count or the count the default rule
 chose. `realized_core_bins` counts the bins left after dropping duplicate quantiles, and
 `n_bins` counts all bins after refinement in the tails and gaps. With explicit `edges=`,
-both core counts are `None`.
+both core counts are `None`. Only the standard grid builder records `realized_core_bins`
+because the final edges alone cannot identify which bins came from refinement.
 
 T21 requires the two core counts to agree. If ties eliminate any core bins, the fit is
 experimental even if the surviving count or the final total equals a studied count.
