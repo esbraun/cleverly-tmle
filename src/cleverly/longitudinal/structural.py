@@ -212,7 +212,7 @@ CELL_INFORMATION_FLOOR = 5
 #: band edge at which the interval without the leverage correction covered 0.95 on average in
 #: the cell-floor study.  It decides a message and no number.
 THIN_CELL_INFORMATION = 10
-#: The share of a contrast's variance past which :func:`_deciding_groups` stops naming rows.
+#: The share of a contrast's variance at which :func:`_deciding_groups` stops naming rows.
 _DECIDING_SHARE = 0.75
 
 #: The largest share of the Jacobian one unit may hold at a node on a fit that reports an
@@ -1089,11 +1089,12 @@ class LimitingCell:
     reference : str
         The reference level of the node.
     decided_by : tuple of DecidingRows
-        The fewest groups of rows that supply more than three quarters of the variance of that
-        contrast, by the counts alone.  They can lie in another cell: with additive features a
-        cell with no row at a level borrows the contrast from the cells that have one.
+        The fewest groups of rows that supply at least three quarters of the variance of that
+        contrast, by the effective counts alone.  They can lie in another cell: with additive
+        features a cell with no row at a level borrows the contrast from the cells that have one.
     variance_shares : dict of str to float
-        For each estimate, the share of its variance that those rows hold.
+        For each estimate, the share of its reported variance that those rows hold.  It is read
+        from the fitted curve, so a coefficient of the cell can fall below its expected share.
     """
 
     node: int
@@ -2865,7 +2866,7 @@ class StructuralNestedMean:
         # A continuous outcome reads the skew-widened t at the curve's degrees of freedom, and a
         # clustered fit its own reference.  An independent binary outcome would read the normal
         # reference, which is too short where a few rows decide a blip.
-        curve_t = data.cluster is None and family_of(data) == "binomial"
+        curve_t = data.n_clusters == data.n and df is None and family_of(data) == "binomial"
 
         def build(name: str, value: float, curve: FloatArray, scale: Scale) -> ParameterEstimate:
             return make_estimate(
@@ -3583,7 +3584,7 @@ def _deciding_groups(table: _CellTable, cell: int, level: int) -> list[tuple[int
     information there, a row of group ``(c, l)`` enters the efficient estimate of the contrast
     with weight ``a = v' J^+ kron(phi_c, e_l - p_c)``, and ``sum n a^2 = v' J^+ v``, so the share of
     the group is ``n a^2`` over the sum.  Groups are taken from the largest share down until
-    they pass :data:`_DECIDING_SHARE`.
+    they reach :data:`_DECIDING_SHARE`, which an exact 1 to 3 split does whatever its rounding.
 
     Returns
     -------
@@ -3601,7 +3602,7 @@ def _deciding_groups(table: _CellTable, cell: int, level: int) -> list[tuple[int
     share = counts * (design @ (np.linalg.pinv(jacobian) @ contrast)) ** 2
     order = np.argsort(-share, axis=None, kind="stable")
     held = np.cumsum(share.ravel()[order]) / share.sum()
-    chosen = order[: int(np.searchsorted(held, _DECIDING_SHARE)) + 1]
+    chosen = order[: int(np.searchsorted(held, _DECIDING_SHARE - 1e-9)) + 1]
     return sorted((int(index) // k, int(index) % k) for index in chosen)
 
 

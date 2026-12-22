@@ -670,6 +670,7 @@ def test_an_independent_binary_outcome_reads_the_t_of_its_curve_and_keeps_its_ba
         patch.setitem(COLUMNS, "family", "binomial")
         result = _fit(frame, **settings)
         clustered = _fit(frame.assign(id=np.arange(len(frame)) // 5), id="id", **settings)
+        single = _fit(frame.assign(id=np.arange(len(frame))), id="id", **settings)
     estimate = result["blip[A2:1:A1]"]
     df = max(satterthwaite_df(estimate.influence_curve), 5.0)
     assert df < 40
@@ -677,6 +678,8 @@ def test_an_independent_binary_outcome_reads_the_t_of_its_curve_and_keeps_its_ba
     assert estimate.ci == pytest.approx((estimate.psi - half, estimate.psi + half), rel=1e-9)
     assert result.simultaneous is not None
     assert all(result[name].curve_t_reference for name in result)
+    # One-row clusters move the variance by (n - 1) / n; the normal reference would move 0.07.
+    assert single["blip[A2:1:A1]"].ci == pytest.approx(estimate.ci, abs=1e-3)
     assert not any(clustered[name].curve_t_reference for name in clustered)
     assert not any(_fit(_frame(8))[name].curve_t_reference for name in BLIPS)
 
@@ -903,10 +906,22 @@ def test_an_empty_cell_names_the_rows_that_its_contrast_borrows() -> None:
 
 
 def test_the_deciding_groups_hold_the_share_their_definition_gives() -> None:
-    """By count: 7 against 40 rows split the variance 40 to 7, and 12 against 12 evenly."""
-    for low, high, expected in ((7, 40, [(0, 0)]), (12, 12, [(0, 0), (0, 1)])):
-        table = module._CellTable(("1",), (), np.ones((1, 1)), np.array([[low, high]], float))
-        assert module._deciding_groups(table, 0, 1) == expected
+    """By count: ``n`` rows at a level hold ``1 / n`` over the sum of ``1 / n`` of both levels.
+
+    10 against 28 names both (0.737), which weights without the count would not (0.887).  An
+    exact 3 to 1 split names one group.  With three levels, the reference and the level of the
+    contrast enter, and the third level does not.
+    """
+    cases: list[tuple[list[int], int, list[tuple[int, int]]]] = [
+        ([7, 40], 1, [(0, 0)]),
+        ([12, 12], 1, [(0, 0), (0, 1)]),
+        ([10, 28], 1, [(0, 0), (0, 1)]),
+        ([50, 40, 8], 2, [(0, 2)]),
+        *(([n, 3 * n], 1, [(0, 0)]) for n in range(7, 40)),
+    ]
+    for counts, level, expected in cases:
+        table = module._CellTable(("1",), (), np.ones((1, 1)), np.array([counts], dtype=float))
+        assert module._deciding_groups(table, 0, level) == expected, counts
 
 
 def test_the_variance_share_of_a_clustered_fit_sums_the_curve_by_cluster() -> None:

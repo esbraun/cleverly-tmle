@@ -266,6 +266,9 @@ with the corrected curve and the normal reference, and 0.93 with the $t$. So nea
 these intervals still cover too rarely. No study measures a binary outcome, and such a fit reads
 `experimental`.
 
+The simultaneous band keeps a normal reference by default, for either outcome. Near the floor it can be
+narrower than the pointwise intervals. `band_reference="t"` gives each estimate its own $t$ there.
+
 **One unit alone.** At an eigenvalue of 1 a single row or cluster identifies a direction of a blip,
 its residual there is 0 whatever the outcome, and the correction does not exist. The fit
 [refuses](#refusals) it. `result.structural_diagnostics.largest_share` reports the largest
@@ -647,13 +650,14 @@ establishes conditional positivity.
 `result.structural_diagnostics.limiting_cell` holds, for each discrete node, the cell with the
 least $k_{\mathrm{eff}}$: its feature values, the contrast, the rows that decide it (`decided_by`), and
 the share of each estimate's variance that those rows hold. The deciding rows are the fewest groups
-(one cell at one level) whose shares of $v^\top J^+ v$ pass three quarters. A group of $n$ rows holds the
+(one cell at one level) whose shares of $v^\top J^+ v$ reach three quarters. A group with effective count $n$ holds the
 share $n a^2 / v^\top J^+ v$, where $a = v^\top J^+ (\phi_c \otimes (e_l - p_c))$. With additive features they can lie
 in another cell than the one the contrast names.
 
 When $k_{\mathrm{eff}}$ is below 10 (`THIN_CELL_INFORMATION`, twice the floor) the fit raises a
-`PositivityWarning` that names the cell and the estimates that take more than half of their
-variance from it. An earlier blip can rest on a later cell: with $A_2 = 0$ rare at $A_1 = 1$ the blip
+`PositivityWarning` that names the deciding rows and the estimates that take more than half of their
+reported variance from them. That share is read from the fitted curve, so near one half chance can leave
+out a coefficient of the cell. An earlier blip can rest on a later cell: with $A_2 = 0$ rare at $A_1 = 1$ the blip
 of $A_1$ does and the contrast of always against never does not, and with $A_2 = 1$ rare it is the
 reverse. The threshold changes no number.
 
