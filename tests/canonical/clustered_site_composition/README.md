@@ -2,8 +2,8 @@
 
 This study measures the clustered interval of in-sample and stacked `TMLE` when a tenth, half or all
 of the clusters respond to treatment, at 26, 52 and 104 clusters. It licenses no support row. Its
-readings where a tenth respond are the stated limits of `T11.in_sample`, `T11.stacked` and `T12`. It
-has no comparator.
+readings where a tenth respond are stated limits of `T11.in_sample`, `T11.stacked` and `T12`, each on
+the row its design reads. It has no comparator.
 
 | file | role |
 | --- | --- |

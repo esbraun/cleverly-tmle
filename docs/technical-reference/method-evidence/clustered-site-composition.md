@@ -4,15 +4,16 @@ A clustered interval describes a [population of clusters](../inference.md#a-popu
 This study measures how often it covers the population average when only a tenth of the clusters
 respond to treatment, so that a sample can hold few of them or none.
 
-In five of the 16 cells with rare responders that read the average effect or the treated mean,
-coverage does not clear the study's 0.90 floor at 99% confidence. The lowest is 0.8756, for the treated mean at 26 clusters of
-unequal size. Where half or all of the clusters respond, every cell passes. Each of the five reads as
-the shortfall declared before the run: its misses fall in the samples that hold few responding
-clusters, and its root-mean-square standard error is not too small.
+In five of the 16 cells with rare responders that read the average effect or the treated mean, the
+exact 99% lower end of coverage is below the study's 0.90 floor. Two of the five measure above 0.90,
+and the lowest is 0.8756, for the treated mean at 26 clusters of unequal size. Where half or all of
+the clusters respond, every cell passes. Each of the five reads as the shortfall declared before the
+run: its misses fall in the samples that hold few responding clusters, and its root-mean-square
+standard error is not too small.
 
 No other implementation claims this interval in that case, so the study has no comparator. The
 publication policy is `reporting`. The study licenses no support row and moves no label. Its readings
-are the stated limits of the rows `T11.in_sample`, `T11.stacked` and `T12`.
+are stated limits of the support rows whose designs they measure.
 
 ## What was fitted
 
@@ -196,13 +197,17 @@ came out green.
 
 The cause shows when draws are grouped by how many responding clusters they hold. In the lowest cell
 the interval covers 3% of the time with none (699 of 10,000 draws), 71% with one, 98% with two and
-always with three to seven. The root-mean-square SE of the `rare` cells is 1.00 to 1.08 times the
+always with three to seven. The root-mean-square SE of these 16 cells is 1.00 to 1.08 times the
 empirical SD, so the variance estimate is not too small on average. The property table prints the mean
 SE instead. It is up to 6% below the empirical SD in the red cells, because the SE varies much between
 draws and its mean is then below its root mean square.
 
-The row at 104 clusters of 30 to 140 rows matches no support row, because its largest cluster is too
-large a multiple of the mean for `T12`. A fit of that design reads experimental.
+The support row of a fit depends on its effective number of clusters, which unequal sizes lower. The
+in-sample fits at 26 clusters, and at 52 clusters of 30 to 140 rows, read `T11.in_sample`. Those at 52
+and 104 equal clusters read `T12`, and the stacked fits read `T11.stacked`. Each of these rows states
+its readings as a limit. The design of 104 clusters of 30 to 140 rows matches no support row, because
+its largest cluster is too large a multiple of the mean for `T12`. A fit of that design reads
+experimental.
 
 ## Red-cell route
 
@@ -235,9 +240,9 @@ from the committed results and checked at the precision printed.
 | `margin:alpha` | 0.0500 | test size |
 | `margin:nominal_coverage` | 0.9500 | nominal interval coverage |
 | `margin:standardized_bias` | 0.2500 | standardized-bias margin |
-| `margin:coverage_floor` | 0.9000 | primary coverage floor |
+| `margin:coverage_floor` | 0.9000 | coverage floor of the primary rows and of the 72 positive cells |
 | `margin:se_ratio_sanity_lower` | 0.8000 | primary SE-ratio lower screen |
-| `margin:se_ratio_sanity_upper` | 1.2000 | primary SE-ratio upper screen, and the ceiling of each positive cell's paired SE ratio |
+| `margin:se_ratio_sanity_upper` | 1.2000 | primary SE-ratio upper screen, and in each IID control's rule the ceiling of its positive cell's SE ratio |
 | `margin:bootstrap_replicates` | 10000 | bootstrap replications of each cell's SE-ratio interval |
 | `margin:over_coverage_ceiling` | 0.9900 | descriptive overcoverage threshold |
 | `margin:calibration_se_ratio_lower` | 0.9300 | calibration SE-ratio lower bound, read by the nine positive cells at 104 equal clusters |
