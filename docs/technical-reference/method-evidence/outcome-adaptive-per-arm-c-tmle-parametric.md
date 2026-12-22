@@ -21,8 +21,8 @@ The study publishes under the `gated` policy. Every gated row passes except
 its band, and SE ratio 1.071, whose 99% interval of 1.057 to 1.086 crosses the band's 1.07, with
 the bias equivalent. Four in five of its fits read an SE ratio near 1. In the others the variance of
 arm 0 sits on so few rows that the package holds the sparse-arm leverage factor at 3 and labels the
-estimate. The [red-cell ledger](red-cells.md) lists the cell under `X313-held-factor`. Both negative
-controls read red as declared.
+estimate. The [red-cell ledger](red-cells.md) lists the cell under `X313-held-factor`, and a
+named exception admits this cell and no other. Both negative controls read red as declared.
 
 The study was rerun at release 0.2.12, which replaced the sparse-arm leverage factor. The ATE of
 the same law, red in the earlier run at an SE ratio of 1.068, now passes at 1.043.

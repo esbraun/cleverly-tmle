@@ -175,6 +175,17 @@ class AcceptedRow:
     replicates_sha256: str
 
 
+#: The project owner's decision on the over-wide rows of two gated studies re-run at 4940e26b.
+_RERUN_DECISION = (
+    'Eric, 2026-12-22 21:53Z, on the X151 decision card "Accept 5 slightly-too-wide readings in '
+    'two re-run gated studies?": "Accept them, owners named". '
+)
+_MULTI_ARM_ACCEPTED = (
+    _RERUN_DECISION + "The calibrated propensity variance of 0.2.12 adds about 2% to these "
+    "standard errors and moves no estimate. The four rows read SE ratios of 1.119 to 1.126, with "
+    "99% upper ends of 1.200 to 1.203 against the limit of 1.2, and coverage of 0.966 to 0.971. "
+    "X315-calibrated-variance owns them."
+)
 #: The red verdicts of ``gated`` studies admitted by a named exception.  Each row stays red in
 #: the committed tables, and the ledger does not require the ``reporting`` policy for it.  A row
 #: :data:`OWNERS` does not list was accepted as valid; a row it lists stays owned until its ask
@@ -199,6 +210,35 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
             "bias reading as it was, so this entry pins the rerun's replications."
         ),
         replicates_sha256="c0f1e57a942145731ed25d912f4e56321396a188fcca0f074297741eea720023",
+    ),
+    **{
+        RedKey(
+            "canonical-multi-arm-tmle",
+            "truth",
+            f"cleverly-multi-arm-tmle/multi_arm_binary/{estimand}",
+        ): AcceptedRow(
+            reason=_MULTI_ARM_ACCEPTED,
+            replicates_sha256="c598adf97b50cc402c31f8bd4f88aa6e908f1d4688fae6b4d89a462a37df5d65",
+        )
+        for estimand in (
+            "ate[medium vs high]",
+            "or[medium vs high]",
+            "rr[low vs high]",
+            "rr[medium vs high]",
+        )
+    },
+    RedKey(
+        "ctmle-oat-per-arm-parametric",
+        "property",
+        "interval_calibration/kappa_cubic__ey0__corrected",
+    ): AcceptedRow(
+        reason=(
+            _RERUN_DECISION + "The fits that widen the cubic-kappa arm-0 mean hold the leverage "
+            "factor at 3 and carry the sparse-arm label. The cell reads an SE ratio of 1.071, "
+            "with a 99% upper end of 1.086 against the band's 1.07, and coverage of 0.961 inside "
+            "its band. X313-held-factor owns it."
+        ),
+        replicates_sha256="f06213f6e0f6506dd075d0fab3131335bc4817801ebd24039c1e64dadcc19b5e",
     ),
 }
 

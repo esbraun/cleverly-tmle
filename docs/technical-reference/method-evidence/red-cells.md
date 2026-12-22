@@ -25,6 +25,12 @@ One red row of a `gated` study is not on the ledger, accepted by a named excepti
 [Adaptive TMLE under selective enrollment](adaptive-tmle-selective.md). The test fails if the
 cell turns green or its study is rerun, and it admits no other row.
 
+Five more red rows of `gated` studies are admitted by the same mechanism and stay on the ledger
+under their owners: four truth rows of
+[ordinary multi-arm TMLE](ordinary-multi-arm-tmle.md) and one property cell of
+[outcome-adaptive per-arm C-TMLE](outcome-adaptive-per-arm-c-tmle-parametric.md). Their intervals
+are too wide, not too short. Each table still prints them as failed.
+
 The ledger reads verdict rows and accounting rows only. Fourteen study modules also define a `scientific_failures` hook.
 The regeneration adds each hook's rows to the failures it gates or reports. These hooks audit
 fits and publish no verdict cell, so the ledger does not read them.
