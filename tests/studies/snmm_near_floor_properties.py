@@ -9,7 +9,8 @@ and resumes from any subset of them, in any order.
 Each key writes one row per reading: ``corrected`` for each estimate the cell reports and
 ``uncorrected`` for the paired mutation. ``covered`` and ``std_error`` are the reported interval's. The
 side columns :data:`SIDE_COLUMNS` carry the interval's width and what the fit cost: its attempts, what
-each lost attempt was lost to, whether it warned, and the rare rows or the information it rests on.
+each lost attempt was lost to, whether it warned, the rare rows or
+the information it rests on, and in a band the error of its treatment probabilities.
 ``gates.csv`` and ``attempts.csv`` are computed from these rows alone.
 """
 
@@ -45,6 +46,8 @@ SIDE_COLUMNS: Final[tuple[str, ...]] = (
     "information",
     "warned",
     "fit_attempts",
+    "treatment_rmse",
+    "thin_rmse",
     *(f"lost_{reason}" for reason in study.LOST),
 )
 COLUMNS: Final[tuple[str, ...]] = (*REPLICATE_COLUMNS, *SIDE_COLUMNS)
@@ -98,6 +101,8 @@ def _fit(key: Key, drawn: Any) -> list[dict[str, Any]]:
                 "information": kept.k,
                 "warned": int(kept.warned),
                 "fit_attempts": kept.attempts,
+                "treatment_rmse": kept.treatment_rmse,
+                "thin_rmse": kept.thin_rmse,
                 **{f"lost_{reason}": count for reason, count in kept.lost.items()},
             }
         )
@@ -245,6 +250,8 @@ def synthetic_columns(spec: DeclaredCell, rng: Any) -> dict[str, Any]:
         "information": 7.0,
         "warned": 0,
         "fit_attempts": 1,
+        "treatment_rmse": 0.05,
+        "thin_rmse": 0.05,
         **{f"lost_{reason}": 0 for reason in study.LOST},
     }
 

@@ -20,8 +20,10 @@ cell             law                                                            
 ``r04b``         the X165-F10 law: normal W, a logistic A2 with a shift, K >= 6  2,000   60,000
 ``dense``        the in-class law with A2 balanced everywhere                    2,000   20,000
 bands, GLM       the six laws of the cell-floor study, information in [5, 10)    500     10,000
-                                                                                 2,000   each
-bands, spline    the same twelve, additive spline learners                       both    2,400 each
+                                                                                 2,000   each;
+                                                                                         ``balanced``
+                                                                                         40,000
+bands, spline    the same twelve on the same draws, additive spline learners     both    2,400 each
 ``weighted``     ``rare0`` with lognormal weights                                2,000   10,000
 ``clustered_*``  ``rare0`` in 200 clusters with a shared outcome intercept,      2,000   10,000
                  equal and unequal                                                       each
@@ -47,25 +49,33 @@ second pilot ran.
 * *refusals*: at most :data:`UNCLASSIFIED_LIMIT` of a gated cell's attempts refuse for a reason
   :func:`refusal_kind` does not name.
 
-Everything else is reported with no verdict: the other estimates of each cell, the spline bands (their
-shortfall is learner error, which no cell of this library gates), and the weighted and clustered cells.
-Those two support the limits of the weighted and clustered support rows; nothing here claims
-nominal coverage for them.
+Everything else is reported with no verdict: the other estimates of each cell, the spline bands, and
+the weighted and clustered cells. A spline band is an adaptive arm, and no cell gates a learner. It
+draws the samples of its GLM band, attempt for attempt, and both write the error of their treatment
+probabilities against the law (``treatment_rmse``, and ``thin_rmse`` on the rows of the thin cell), so a
+difference between the two arms can be set beside the learner's error. The weighted and clustered cells
+support the limits of the weighted and clustered support rows; nothing here claims nominal coverage for
+them.
 
-**Size.** The two excluded pilots pool to coverage 0.9482 to 0.9498 on the six rare targets. With the
-projection of the correction on the cell-floor study's draws for the bands, every calibration gate
-passes together with probability 0.998 at 60,000 kept fits per rare law, the least the plan allows.
-It is 0.976 if each rare target covers only 0.945, and an interval that covers 0.937 passes one
-target with probability below 1e-6 (``tests/unit/test_snmm_near_floor_design.py``).
+**Size.** The two excluded pilots pool to coverage 0.9482 to 0.9498 on the six rare targets, and 60,000
+kept fits per rare law is the least the plan allows. The bands are projected from the cell-floor
+study's committed draws, with the widening of the correction and the change from ten folds to five
+measured on 3,840 smoke fits. On those values every coverage and SE-ratio gate passes together with
+probability above 0.999, and 0.98 once the projection's own error is averaged in. ``balanced`` sets its own size: both its levels are thin, so the
+correction widens by 1.03 there and not by 1.08, and its projected SE ratio is 0.975 at n = 500 and
+0.961 at n = 2,000. An interval that covers 0.937 passes one rare target with probability below 1e-6
+(``tests/unit/test_snmm_near_floor_design.py``).
 
 **Red reading,** declared before the run. A red coverage gate with a green SE ratio points at the
 reference degrees of freedom or the skew term. A red SE ratio points at the correction or at
-nuisance error. A red mutation gate means the study cannot see the defect it was built for. Neither
+nuisance error; ``balanced`` at n = 2,000 is the likeliest one, because its projected ratio of 0.961 is
+nearest the band's edge of 0.93. A red mutation gate means the study cannot see the defect it was built for. Neither
 moves a band, a size, a law or a seed, and no rerun buys a pass.
 
-**Truths.** The blips and the regimen contrast are exact under each law and unchanged by the event
-K >= 6 or by the information band, because the sequential blips are constant given history. The
-levels are the unconditional law's. Conditioning moves the mean of W a little, so the level rows
+**Truths.** The blips and the regimen contrast are exact under each law. The event K >= 6 and the
+information band are functions of the treatments and the history, so they leave the node-2 blips
+exactly unchanged. They can move the first blip where A2 depends on L2: under ``r04b`` by -0.003, below
+1% of that estimate's standard deviation. The levels are the unconditional law's. Conditioning moves the mean of W a little, so the level rows
 read against a slightly shifted target and state no verdict.
 """
 
@@ -269,7 +279,7 @@ class Cell:
     mutated : tuple of str
         The estimates also read on the uncorrected curve.
     code : int
-        Its seed key; never reused.
+        Its seed key. A spline band has the key of its GLM band, so the two arms share their draws.
     """
 
     name: str
@@ -296,6 +306,8 @@ class Cell:
 RARE_KEPT: Final[int] = 60_000
 DENSE_KEPT: Final[int] = 20_000
 BAND_KEPT: Final[int] = 10_000
+#: The GLM bands of ``balanced``, whose projected SE ratio is nearest the edge of its band.
+BALANCED_KEPT: Final[int] = 40_000
 SPLINE_KEPT: Final[int] = 2_400
 REPORTED: Final[int] = 10_000
 
@@ -313,19 +325,20 @@ def _cells() -> dict[str, Cell]:
             "clustered_unequal", "clustered_unequal", "reported", N, REPORTED, "glm", (), early, 7
         ),
     ]
-    for offset, (learner, kept) in enumerate((("glm", BAND_KEPT), ("spline", SPLINE_KEPT))):
+    for learner in ("glm", "spline"):
         for index, (law, n) in enumerate(BAND_TUNING):
+            kept = BALANCED_KEPT if law == "balanced" else BAND_KEPT
             cells.append(
                 Cell(
                     f"band_{law}_n{n}_{learner}",
                     law,
                     "band",
                     n,
-                    kept,
+                    kept if learner == "glm" else SPLINE_KEPT,
                     learner,
                     ("target",) if learner == "glm" else (),
                     ("target",),
-                    10 + 20 * offset + index,
+                    10 + index,
                 )
             )
     return {cell.name: cell for cell in cells}
@@ -506,6 +519,8 @@ class Kept:
     warned: bool
     attempts: int
     lost: Mapping[str, int]
+    treatment_rmse: float
+    thin_rmse: float
 
 
 def _information(cell: Cell, frame: pd.DataFrame) -> float:
@@ -516,6 +531,39 @@ def _information(cell: Cell, frame: pd.DataFrame) -> float:
         return math.nan
     rare = 1 if cell.law == "rare1" else 0
     return float(((frame["A1"] == 1) & (frame["A2"] == rare)).sum())
+
+
+def treatment_law(law: str, c: float, frame: pd.DataFrame) -> tuple[np.ndarray, np.ndarray]:
+    """The true P(A2 = l | H) of each level l > 0 in a band law, and the rows of its thin cell."""
+    a1, half = frame["A1"].to_numpy(float), 0.5 * frame["L2"].to_numpy(float)
+    if law == "three_level":
+        weight = np.exp(np.column_stack([np.full(len(half), c), half, np.zeros(len(half))]))
+        probability = weight[:, 1:] / weight.sum(axis=1, keepdims=True)
+        return probability, np.ones(len(half), dtype=bool)
+    thin = {
+        "r04": lambda: a1,
+        "complement": lambda: 1.0 - a1,
+        "product": lambda: frame["A1V"].to_numpy(float),
+        "additive": lambda: frame["V"].to_numpy(float),
+        "balanced": lambda: frame["A1V"].to_numpy(float),
+    }[law]()
+    treated = expit(half + (-0.7 if law == "balanced" else c) * thin)
+    return treated[:, None], thin == 1.0
+
+
+def treatment_error(cell: Cell, frame: pd.DataFrame, result: Any) -> tuple[float, float]:
+    """The root-mean-square error of the out-of-fold P(A2 | H), over all rows and the thin cell's.
+
+    NaN outside the bands, where the GLM is the law's own model.
+    """
+    if cell.kind != "band":
+        return math.nan, math.nan
+    truth, thin = treatment_law(cell.law, BAND_TUNING[cell.law, cell.n], frame)
+    fitted = np.asarray(result.repeats[0].structural_diagnostics.class_probabilities[-1])
+    if fitted.shape != truth.shape:
+        raise AssertionError(f"{cell.name}: probabilities {fitted.shape}, not {truth.shape}")
+    error = np.mean((fitted - truth) ** 2, axis=1)
+    return float(np.sqrt(error.mean())), float(np.sqrt(error[thin].mean()))
 
 
 def _reading(estimate: Any) -> dict[str, float]:
@@ -571,7 +619,8 @@ def kept_fit(cell: Cell, rngs: Any) -> Kept:
         for short in cell.mutated:
             readings[short, MUTATION] = _reading(uncorrected(result, names[short], frame))
         warned = any("worth of information" in str(entry.message) for entry in caught)
-        return Kept(readings, k, warned, attempt + 1, lost)
+        error = treatment_error(cell, frame, result)
+        return Kept(readings, k, warned, attempt + 1, lost, *error)
     raise AssertionError(f"{cell.name}: no attempt of {MAX_ATTEMPTS} was kept; lost {lost}")
 
 
@@ -675,33 +724,42 @@ def attempt_table(rows: pd.DataFrame) -> pd.DataFrame:
     """What each fit set's coverage leaves out, one row per fit set.
 
     ``share_<reason>`` is over the attempts that were fitted, ``outside`` excepted, which is over
-    all draws; ``se_kept`` is the binomial Monte Carlo error of the kept share. ``in_class`` is the
+    all draws, and ``warned``, which is over the kept fits; each ``se_`` column is the binomial Monte
+    Carlo error of its share, and ``se_information`` that of the mean. ``in_class`` is the
     exact chance that an unconditioned sample of a rare law has K >= 6, so ``in_class * share_kept``
     is the chance that such a sample is in class and returns.
     """
     out = []
     for cell in CELLS.values():
-        first = property_cell(cell.name, readings_of(cell)[0][0])
         widest = max(readings_of(cell), key=lambda pair: cell.replicates(pair[0]))
         group = rows.loc[rows["cell"] == property_cell(cell.name, *widest)]
         if group.empty:
-            raise RuntimeError(f"no rows for {first}")
+            raise RuntimeError(f"no rows for {cell.name}")
         kept, draws = len(group), int(group["fit_attempts"].sum())
         fitted = draws - int(group["lost_outside"].sum())
-        share = kept / fitted
         record: dict[str, Any] = {
             "cell": cell.name,
             "kept": kept,
             "draws": draws,
             "fitted": fitted,
-            "share_kept": share,
-            "se_kept": math.sqrt(share * (1 - share) / fitted),
         }
+
+        def add(name: str, count: float, total: int, record: dict[str, Any] = record) -> None:
+            value = count / total
+            record[f"share_{name}"] = value
+            record[f"se_{name}"] = math.sqrt(value * (1 - value) / total)
+
+        add("kept", kept, fitted)
         for reason in LOST:
-            lost = int(group[f"lost_{reason}"].sum())
-            record[f"share_{reason}"] = lost / (draws if reason == "outside" else fitted)
-        record["share_warned"] = float(group["warned"].mean())
-        record["mean_information"] = float(group["information"].mean())
+            add(
+                reason, int(group[f"lost_{reason}"].sum()), draws if reason == "outside" else fitted
+            )
+        add("warned", int(group["warned"].sum()), kept)
+        information = group["information"]
+        record["mean_information"] = float(information.mean())
+        record["se_information"] = float(information.std(ddof=1)) / math.sqrt(kept)
+        for name in ("treatment_rmse", "thin_rmse"):
+            record[name] = float(np.sqrt((group[name] ** 2).mean()))
         rare = cell.kind in ("rare", "reported")
         record["in_class"] = (
             float(binom.sf(LEAST_ROWS - 1, N, rare_mass(cell.law))) if rare else math.nan

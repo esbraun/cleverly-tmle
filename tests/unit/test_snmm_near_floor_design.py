@@ -13,7 +13,7 @@ import math
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.stats import beta, binom
+from scipy.stats import beta, binom, norm
 
 from cleverly.exceptions import CleverlyError
 from tests.canonical import property_differential
@@ -43,7 +43,9 @@ def test_the_cells_sizes_and_bands_are_the_declared_ones() -> None:
     }
     bands = [cell for cell in study.CELLS.values() if cell.kind == "band"]
     assert len(bands) == 24
-    assert {(cell.learner, cell.kept) for cell in bands} == {("glm", 10_000), ("spline", 2_400)}
+    glm = {(cell.law, cell.n): cell.kept for cell in bands if cell.learner == "glm"}
+    assert glm == {key: 40_000 if key[0] == "balanced" else 10_000 for key in study.BAND_TUNING}
+    assert {cell.kept for cell in bands if cell.learner == "spline"} == {2_400}
     assert {(cell.law, cell.n) for cell in bands} == set(study.BAND_TUNING)
     assert {law for law, _ in study.BAND_TUNING} == set(floor.LAWS)
     gated = {cell.name: cell.gated for cell in study.CELLS.values() if cell.kind != "band"}
@@ -95,20 +97,57 @@ def _pass_probability(coverage: float, size: int, low: float, high: float) -> fl
     return float(binom.cdf(inside[-1], size, coverage) - binom.cdf(inside[0] - 1, size, coverage))
 
 
+def _ratio_probability(ratio: float, size: int, spread: float = 0.8) -> float:
+    """The chance that ``ratio-hat +- z se`` lies inside the SE-ratio band, se = spread / sqrt(size)."""
+    se, z = spread / math.sqrt(size), norm.ppf(0.995)
+    low, high = study.SE_RATIO_BAND
+    return float(norm.cdf((high - ratio) / se - z) - norm.cdf((low - ratio) / se + z))
+
+
+#: The coverage and the root-mean-square SE ratio of every gated estimate: pooled over the two
+#: excluded pilots for the rare laws, the first pilot for ``dense``, and the projection of the
+#: cell-floor study's draws to five folds and the corrected curve for the bands.
+PROJECTED = {
+    ("rare0", "first"): (0.9491, 0.9953),
+    ("rare0", "modifier"): (0.9488, 0.9946),
+    ("rare1", "modifier"): (0.9484, 1.0037),
+    ("rare1", "contrast"): (0.9482, 1.0055),
+    ("r04b", "first"): (0.9498, 1.0089),
+    ("r04b", "modifier"): (0.9496, 1.0101),
+    ("dense", "first"): (0.955, 1.014),
+    ("dense", "second"): (0.95, 1.0),
+    ("dense", "modifier"): (0.949, 0.999),
+    ("dense", "contrast"): (0.947, 0.999),
+    ("band_additive_n500_glm", "target"): (0.9472, 0.9896),
+    ("band_additive_n2000_glm", "target"): (0.9504, 0.9904),
+    ("band_balanced_n500_glm", "target"): (0.9463, 0.9749),
+    ("band_balanced_n2000_glm", "target"): (0.9485, 0.9612),
+    ("band_complement_n500_glm", "target"): (0.9546, 0.9955),
+    ("band_complement_n2000_glm", "target"): (0.9554, 1.0030),
+    ("band_product_n500_glm", "target"): (0.9526, 1.0035),
+    ("band_product_n2000_glm", "target"): (0.9575, 1.0125),
+    ("band_r04_n500_glm", "target"): (0.9534, 0.9921),
+    ("band_r04_n2000_glm", "target"): (0.9560, 0.9991),
+    ("band_three_level_n500_glm", "target"): (0.9527, 0.9870),
+    ("band_three_level_n2000_glm", "target"): (0.9538, 0.9841),
+}
+
+
 def test_the_size_gives_the_gates_the_stated_power() -> None:
-    """The coverage gates; the SE ratios pass with probability one at the pilots' values."""
+    assert set(PROJECTED) == {(cell.name, estimate) for cell, estimate in GATED}
+    joint = 1.0
+    for (name, _), (coverage, ratio) in PROJECTED.items():
+        cell = study.CELLS[name]
+        joint *= _pass_probability(coverage, cell.kept, *study.COVERAGE_BANDS[cell.kind])
+        joint *= _ratio_probability(ratio, cell.kept)
+    assert joint > 0.999
+    # Why ``balanced`` has its own size.
+    assert _ratio_probability(0.9612, study.BAND_KEPT) < 0.97
     band = study.COVERAGE_BANDS["rare"]
-    pooled = (0.9491, 0.9488, 0.9484, 0.9482, 0.9498, 0.9496)
-    assert math.prod(_pass_probability(c, study.RARE_KEPT, *band) for c in pooled) > 0.999
     assert _pass_probability(0.945, study.RARE_KEPT, *band) ** 6 == pytest.approx(0.978, abs=1e-3)
     assert _pass_probability(0.937, study.RARE_KEPT, *band) < 1e-6
     # Half the size would not do: the reason for 60,000.
     assert _pass_probability(0.945, study.RARE_KEPT // 2, *band) ** 6 < 0.9
-    # The dense cell at the first pilot's readings, and the least favourable projected band cell.
-    dense = study.COVERAGE_BANDS["dense"]
-    values = (0.955, 0.95, 0.949, 0.947)
-    assert math.prod(_pass_probability(c, study.DENSE_KEPT, *dense) for c in values) > 0.999
-    assert _pass_probability(0.9631, study.BAND_KEPT, *study.COVERAGE_BANDS["band"]) > 0.999
 
 
 def test_a_smoke_never_draws_a_declared_sample() -> None:
@@ -116,15 +155,20 @@ def test_a_smoke_never_draws_a_declared_sample() -> None:
     assert len(whole) == len(set(whole)) == sum(cell.kept for cell in study.CELLS.values())
     assert {key[3] for key in whole} == {study.PROPERTY_SEED}
     assert {key[3] for key in smoke} == {study.SMOKE_SEED}
-    assert len({cell.code for cell in study.CELLS.values()}) == len(study.CELLS)
+    # A spline band shares the draws of its GLM band, and no other two cells share any.
+    glm = [cell for cell in study.CELLS.values() if cell.learner == "glm"]
+    assert len({cell.code for cell in glm}) == len(glm) == 19
+    for cell in study.CELLS.values():
+        if cell.learner == "spline":
+            assert cell.code == study.CELLS[cell.name.replace("_spline", "_glm")].code
     states = {
         tuple(study.sample_rng(name, index, attempt, root).integers(2**63, size=2))
-        for name in study.CELLS
+        for name in (cell.name for cell in glm)
         for index in range(3)
         for attempt in range(3)
         for root in (study.PROPERTY_SEED, study.SMOKE_SEED)
     }
-    assert len(states) == len(study.CELLS) * 3 * 3 * 2
+    assert len(states) == len(glm) * 3 * 3 * 2
 
 
 def test_the_record_lists_every_module_the_run_imports() -> None:
@@ -196,6 +240,23 @@ def test_the_truths_are_the_laws_own() -> None:
         assert truths["level_a"] == pytest.approx(mean(centre, 1, 1))
 
 
+@pytest.mark.parametrize("law", list(floor.LAWS))
+def test_the_treatment_law_is_the_draws_own(law: str) -> None:
+    """The treated share of a large draw, in and out of the thin cell, against the stated law."""
+    c = study.BAND_TUNING[law, 2_000]
+    n = 400_000
+    # The balanced law's ``c`` counts rows, so it grows with n to keep a cell to read.
+    c = 40_000.0 if law == "balanced" else c
+    frame = floor.LAWS[law].draw(n, c, study.sample_rng("rare0", 0, 0, study.SMOKE_SEED))
+    probability, thin = study.treatment_law(law, c, frame)
+    for level in range(1, probability.shape[1] + 1):
+        p = probability[:, level - 1]
+        for rows in (thin, ~thin) if not thin.all() else (thin,):
+            taken = (frame["A2"].to_numpy()[rows] == level).sum()
+            se = math.sqrt(float((p[rows] * (1 - p[rows])).sum()))
+            assert abs(taken - p[rows].sum()) < 4 * se
+
+
 def test_the_clustered_designs_have_200_clusters_and_a_shared_intercept() -> None:
     assert {len(sizes) for sizes in study.CLUSTER_SIZES.values()} == {200}
     assert {sum(sizes) for sizes in study.CLUSTER_SIZES.values()} == {study.N}
@@ -255,6 +316,19 @@ def test_a_key_writes_exactly_the_cells_it_names() -> None:
         ("first", "uncorrected"),
         ("modifier", "uncorrected"),
     ]
+
+
+def test_a_band_reports_the_error_of_its_treatment_model() -> None:
+    """Both arms fit one draw; the GLM is the law's model, so its error is small and not zero."""
+    kept = {}
+    for learner in ("glm", "spline"):
+        cell = study.CELLS[f"band_three_level_n2000_{learner}"]
+        kept[learner] = study.kept_fit(
+            cell,
+            lambda attempt, name=cell.name: study.sample_rng(name, 0, attempt, study.SMOKE_SEED),
+        )
+    assert kept["glm"].k == kept["spline"].k and kept["glm"].attempts == kept["spline"].attempts
+    assert 0 < kept["glm"].treatment_rmse < kept["spline"].treatment_rmse < 0.1
 
 
 def test_a_refused_attempt_is_counted_and_redrawn(monkeypatch: pytest.MonkeyPatch) -> None:
