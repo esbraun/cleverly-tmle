@@ -914,8 +914,10 @@ Other censored continuous-policy keys stay experimental.
 
 **The grid of the density route.** The pooled-hazard fit gives each row a probability for each
 bin of a grid. The fit requests `density_bins` equal-mass bins and drops duplicate quantiles.
-The surviving bins form the core. A core bin wider than
-$h$, the mean width of the interior core bins, is cut into pieces of width at most $h$. An empty
+The surviving bins form the core.
+
+A core bin wider than $h$, the mean width of the interior core bins, is cut into pieces
+of width at most $h$. An empty
 run of pieces longer than $2h$, and longer than the span of the 20 observations on its inner side,
 becomes a gap bin of its own. The other pieces are merged from the outer end inward until each
 holds at least $\min(20, m)$ of the $m$ observations of its stretch. Refinement keeps every
