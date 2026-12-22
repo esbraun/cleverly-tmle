@@ -3,15 +3,22 @@ r"""The committed record of S-l2 and S-l3 (X54 (l), plan 5.7 to 5.9): the rule a
 The property driver (:mod:`~tests.studies.few_cluster_longitudinal_looks`) publishes one directory
 per draw key. :func:`write_record` checks them and writes one record per study:
 
-- ``properties.csv``: the positive and the control row of every gated estimate cell. Each row's
+- ``properties.csv``: the positive and the control row of every decided estimate cell. Each row's
   verdict is the one of its cell's first deciding look, with the bounds that decided it. Its
   figures (coverage, bias, ratios) are read at the configuration's final count, because a figure
   read at the deciding look is biased away from the threshold it crossed (plan 5.8, "Published
   figures"). Both counts are published;
+- ``property-not-decided.csv``: the gated cells the run left without a verdict, because a red of
+  their key at the same or a larger count already decides its floor (plan 5.8, "Deferred cells"):
+  each with its draws, that red and the red's count. Such a cell is neither a pass nor a red;
 - ``property-unreadable.csv``: the rows that kept fewer than two draws, which are red in every role;
 - ``point-floors.csv``: each ``(family, design, kind)`` key's floor, route and red count;
 - the per-look decisions, the lost draws, the moments, the audit rows, the timing and the run's
   stamp, from which :func:`record_differences` recomputes all of the above.
+
+A resolution run (:func:`~tests.studies.few_cluster_longitudinal_looks.run_resolution`) decides the
+cells that the first run left with neither a verdict nor such a red. Its configurations replace the
+first run's, and the stamp names the cells it was for (``resolved``).
 
 The verdict rule is the sequential one of plan 5.8 (:func:`~tests.studies.few_cluster_sequential.decide`):
 clauses 1 and 2 are normal bounds on the log ratio with the moments' delta-method standard error,
@@ -24,7 +31,8 @@ and the floors do too.
 
 A cell can fail early on one row while the other row has neither passed nor failed. That other row
 is red, since no look passed it, but its ``gated_decision`` is ``open``: it shows no failure of its
-own. ``point-floors.csv`` counts these rows apart (``undecided``). Likewise the red of an unlicensed
+own. ``point-floors.csv`` counts these rows apart (``undecided``), and in ``not_decided`` the cells
+of ``property-not-decided.csv``. Likewise the red of an unlicensed
 clause 1 says only that the control had not cleared its ceiling when its cell was decided.
 """
 
@@ -82,6 +90,7 @@ BOUND_COLUMNS: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 PROPERTIES: Final = "properties.csv"
+NOT_DECIDED: Final = "property-not-decided.csv"
 UNREADABLE: Final = "property-unreadable.csv"
 FLOORS: Final = "point-floors.csv"
 LOOKS: Final = "property-looks.parquet"
@@ -93,6 +102,7 @@ RUN: Final = "property-run.json"
 #: Every file :func:`write_record` writes.
 FILES: Final[tuple[str, ...]] = (
     PROPERTIES,
+    NOT_DECIDED,
     UNREADABLE,
     FLOORS,
     LOOKS,
@@ -239,21 +249,22 @@ def gates_path(spec: designs.Spec) -> Path:
 
 @functools.cache
 def gated_cells(spec: designs.Spec) -> tuple[str, ...]:
-    """The estimate cells the study gates: every declared one, less the regimens the pilot
-    removed (plan 5.9) once its gates table is committed."""
+    """The estimate cells the study publishes verdicts of: every declared one until its gates table
+    is committed, then the cells that table gates (plan 5.2, 5.9), less the ones that the committed
+    record lists as not decided."""
     path = gates_path(spec)
-    stems = [
-        looks_.stem_of(fit, name, e.name, sizes, clusters)
-        for fit, name, sizes, clusters, e in designs.declared_cells(spec)
-    ]
     if not path.exists():
-        return tuple(stems)
-    gates = looks_.gates_of(pd.read_csv(path), spec)
-    return tuple(stem for stem in stems if gates(stem).gated)
+        return tuple(looks_.declared(spec)["estimate_cell"])
+    table = pd.read_csv(path)
+    looks_.gates_of(table, spec)  # refuses a malformed table
+    cells = looks_.study_cells(spec, table)["estimate_cell"]
+    listed = path.parent / NOT_DECIDED
+    gone = set(pd.read_csv(listed)["cell"]) if listed.exists() else set()
+    return tuple(cell for cell in cells if cell not in gone)
 
 
 def groups(spec: designs.Spec) -> tuple[tuple[str, ...], ...]:
-    """The published rows of each gated estimate cell: its positive and its control."""
+    """The published rows of each of :func:`gated_cells`: its positive and its control."""
     return tuple(tuple(f"{stem}__{arm}" for arm in ROLES) for stem in gated_cells(spec))
 
 
@@ -365,7 +376,8 @@ def _rounded(value: float, digits: int) -> float:
 
 def key_summary(files: looks_.KeyFiles, *, looks: Sequence[int] = seq.LOOKS) -> pd.DataFrame:
     """The ``properties.csv`` rows of one key, from its moments and its looks' decisions, which
-    :func:`~tests.studies.few_cluster_longitudinal_looks.key_differences` has checked.
+    :func:`~tests.studies.few_cluster_longitudinal_looks.key_differences` has checked. A cell that no
+    look decided has none (:func:`not_decided_table`).
 
     Raises
     ------
@@ -378,7 +390,8 @@ def key_summary(files: looks_.KeyFiles, *, looks: Sequence[int] = seq.LOOKS) -> 
         for block in (moments.loc[moments["block"] <= i + 1] for i in range(len(looks)))
     ]
     draws = files.timing.set_index("fit")["replicates"].to_dict()
-    decided = files.looks.sort_values("look").groupby("cell", sort=True).tail(1)
+    # A cell's looks end at its deciding one.
+    decided = files.looks.loc[files.looks["decision"] != seq.OPEN]
     out = []
     for record in decided.sort_values("cell").to_dict("records"):
         cell, index = str(record["cell"]), list(looks).index(int(record["look"]))
@@ -412,6 +425,31 @@ def key_summary(files: looks_.KeyFiles, *, looks: Sequence[int] = seq.LOOKS) -> 
     )
 
 
+def not_decided_table(
+    cells: pd.DataFrame, verdicts: Mapping[str, str], timing: pd.DataFrame
+) -> pd.DataFrame:
+    """The gated ``cells`` (:func:`~.few_cluster_longitudinal_looks.study_cells`) without a verdict:
+    the draws their configuration ran, and the red of their key that decides its floor.
+
+    Raises
+    ------
+    ValueError
+        When a cell without a verdict has no red of its key at its own or a larger count.
+    """
+    if loose := looks_.unresolved(cells, verdicts):
+        raise ValueError(
+            f"{len(loose)} cells have neither a verdict nor a standing red, e.g. "
+            f"{sorted(loose)[:3]}; a resolution run must decide them"
+        )
+    names = ["fit", "design", "sizes", "clusters"]
+    out = looks_.undecided(cells, verdicts).merge(
+        timing[[*names, "replicates"]], on=names, how="left", validate="many_to_one"
+    )
+    out["draws"] = out["replicates"].fillna(0).astype(int)
+    out = out.rename(columns={"estimate_cell": "cell"}).sort_values("cell", ignore_index=True)
+    return out[["cell", "draws", "red_cell", "red_clusters"]]
+
+
 def unreadable_rows(summary: pd.DataFrame) -> pd.DataFrame:
     """The rows of ``summary`` that kept fewer than two draws at their configuration's final
     count (plan 5.9, "Unreadable cells")."""
@@ -423,23 +461,40 @@ def unreadable_rows(summary: pd.DataFrame) -> pd.DataFrame:
 # ---------------------------------------------------------------------------------- the floors
 
 
-def declared_keys(spec: designs.Spec, table: pd.DataFrame) -> pd.DataFrame:
-    """Every gated estimate cell of ``table`` (the gates) with its family and kind."""
-    names = ["fit", "design", "sizes", "clusters", "estimand"]
-    out = pilot.declared(spec).merge(table, on=names, how="left", validate="one_to_one")
-    return out.loc[out["gated"].astype(bool)].reset_index(drop=True)
+def _blank_verdicts(summary: pd.DataFrame) -> list[str]:
+    """The rows whose verdict is no flag. A blank reads as ``nan``, whose truth value is ``True``."""
+    return [
+        str(row.cell)
+        for row in summary[["cell", "passed", "property_passed"]].itertuples()
+        if not all(isinstance(v, bool | np.bool_) for v in (row.passed, row.property_passed))
+    ]
 
 
 def routes(
-    summary: pd.DataFrame, spec: designs.Spec, table: pd.DataFrame
+    summary: pd.DataFrame,
+    spec: designs.Spec,
+    table: pd.DataFrame,
+    not_decided: Iterable[str] = (),
 ) -> dict[tuple[str, str, str], floor.Route]:
     """Every ``(family, design, kind)`` key's floor, route and red owners (plan 5.0, 5.4).
 
     A transfer key (:data:`SHIPPED_BEFORE`) reads
     :func:`~tests.studies.few_cluster_floor.transfer_floor` against its shipped entry; every other
     key reads :func:`~tests.studies.few_cluster_floor.kind_floor` from its family's contrast floor,
-    over both size laws and every mechanism of the family. Clause 1 gates where the gates license
-    it, and a key with no licensed estimate gates it nowhere."""
+    over both size laws, both latents and every mechanism of the family. Clause 1 gates where the
+    gates license it, and a key with no licensed estimate gates it nowhere.
+
+    ``not_decided`` names the gated cells without a verdict (:func:`not_decided_table`).
+
+    Raises
+    ------
+    ValueError
+        When a gated cell is in neither ``summary`` nor ``not_decided``, or in both; when a verdict
+        is blank; or when no red stands for a cell of ``not_decided``.
+    """
+    if blank := _blank_verdicts(summary):
+        raise ValueError(f"{len(blank)} rows have no verdict, e.g. {blank[:3]}")
+    open_cells = set(not_decided)
     rows = summary.loc[summary["property"] == FAMILY].set_index("cell", drop=False)
     records = dict(zip(rows.index, rows.to_dict("records"), strict=True))
     barred = {
@@ -448,13 +503,30 @@ def routes(
         if not all(clause.read(None, row).passed for clause in AVAILABILITY)  # type: ignore[arg-type]
     }
     out: dict[tuple[str, str, str], floor.Route] = {}
-    grouped = declared_keys(spec, table).groupby(["family", "design", "kind"], sort=True)
+    study = looks_.study_cells(spec, table)
+    if unknown := open_cells - set(study["estimate_cell"]):
+        raise ValueError(f"cells not decided that the study does not gate: {sorted(unknown)[:3]}")
+    grouped = study.groupby(list(looks_.FLOOR_KEY), sort=True)
     for (family, design, kind), group in grouped:
         cells = {}
+        undecided = set()
         licensed: dict[tuple[str, str], set[bool]] = {}
         for cell in group.itertuples():
-            positive = records[f"{cell.estimate_cell}__{fm.POSITIVE_ARM}"]
-            control = records[f"{cell.estimate_cell}__{fm.CONTROL_ARM}"]
+            place = (str(cell.sizes), str(cell.estimand))
+            licensed.setdefault(place, set()).add(bool(cell.licensed))
+            own = (str(cell.fit), *place, int(cell.clusters))
+            names = [f"{cell.estimate_cell}__{arm}" for arm in (fm.POSITIVE_ARM, fm.CONTROL_ARM)]
+            have = [name in records for name in names]
+            listed = cell.estimate_cell in open_cells
+            if have != [not listed] * 2:
+                raise ValueError(
+                    f"{cell.estimate_cell}: a gated cell has a verdict or is listed as not decided, "
+                    f"never both or neither (rows {have}, listed {listed})"
+                )
+            if listed:
+                undecided.add(own)
+                continue
+            positive, control = (records[name] for name in names)
             # ``control_verdict`` reads the two clauses under the bootstrap summary's names.
             read = {
                 "cell": control["cell"],
@@ -462,9 +534,7 @@ def routes(
                 "paired_se_ratio_ci_upper": control[BOUND_COLUMNS["C1"]],
                 "paired_positive_se_ratio_ci_upper": control[BOUND_COLUMNS["C2"]],
             }
-            place = (str(cell.sizes), str(cell.estimand))
-            cells[(str(cell.fit), *place, int(cell.clusters))] = (positive, read)
-            licensed.setdefault(place, set()).add(bool(cell.licensed))
+            cells[own] = (positive, read)
         mixed = [place for place, values in licensed.items() if len(values) > 1]
         if mixed:
             raise ValueError(f"{family} {design} {kind}: clause 1 is licensed in part on {mixed}")
@@ -480,6 +550,7 @@ def routes(
                 str(kind): [p for p, values in licensed.items() if values == {True}]
             },
             "lost": barred,
+            "undecided": undecided,
         }
         key = (str(family), str(design), str(kind))
         shipped = SHIPPED_BEFORE.get(key)
@@ -492,10 +563,15 @@ def routes(
 
 
 def floor_table(
-    routes_: Mapping[tuple[str, str, str], floor.Route], summary: pd.DataFrame
+    routes_: Mapping[tuple[str, str, str], floor.Route],
+    summary: pd.DataFrame,
+    not_decided: pd.DataFrame | None = None,
 ) -> pd.DataFrame:
-    """``point-floors.csv``: each key's floor, route, shipped entry and reds, and how many of the
-    reds were undecided when their cell failed on its other row."""
+    """``point-floors.csv``: each key's floor, route, shipped entry and reds, how many of the
+    reds were undecided when their cell failed on its other row, and how many of its cells the run
+    did not decide (``not_decided``, :func:`not_decided_table`)."""
+    # Every such cell names its key's highest red, so that red names the key.
+    apart = {} if not_decided is None else dict(not_decided["red_cell"].value_counts())
     undecided = {
         f"{FAMILY}/{cell}" for cell in summary.loc[summary["gated_decision"] == seq.OPEN, "cell"]
     }
@@ -511,6 +587,11 @@ def floor_table(
                 "shipped": SHIPPED_BEFORE.get((family, design, kind)),
                 "reds": len(route.owners),
                 "undecided": len(undecided & route.owners.keys()),
+                "not_decided": sum(
+                    count
+                    for red, count in apart.items()
+                    if any(f"{FAMILY}/{red}__{arm}" in route.owners for arm in ROLES)
+                ),
                 "unowned": len(route.defect_suspects),
             }
             for (family, design, kind), route in sorted(routes_.items())
@@ -521,51 +602,41 @@ def floor_table(
 # --------------------------------------------------------------------------------- the combine
 
 
-def _stamps(
-    root: Path,
-    keys: Iterable[tuple[str, str, int]],
+def _shared_stamp(
+    directory: Path,
+    key: tuple[str, str, int],
     *,
     spec: designs.Spec,
     gates: looks_.Gates,
     looks: Sequence[int],
 ) -> dict[str, Any]:
-    """The one stamp every key was run under, less the key's own fields.
+    """The part of a finished key's stamp that every key of the record shares.
 
     Raises
     ------
     ValueError
-        When a stamp names another key, study, stream, look sequence or gates table, or a checkout
-        with changes, or when two keys' stamps differ in any other field.
+        When the stamp names another key, study, stream, look sequence or gates table, or a checkout
+        with changes.
     """
-    first: tuple[str, dict[str, Any]] | None = None
-    for key in keys:
-        label = designs.key_label(key)
-        stamp = json.loads((root / label / looks_.STATE).read_text()).get("stamp") or {}
-        own = {
-            "study": spec.slug,
-            "key": list(key),
-            "stream": "property",
-            "looks": list(looks),
-            "gates": looks_.gates_digest(key, spec, gates),
-        }
-        wrong = [name for name, value in own.items() if stamp.get(name) != value]
-        if wrong:
-            raise ValueError(f"{label} ran under another declaration ({', '.join(wrong)} differ)")
-        if str(stamp.get("commit", "+changes")).endswith("+changes"):
-            raise ValueError(f"{label} ran on a checkout that differs from its commit")
-        shared = {name: value for name, value in stamp.items() if name not in ("key", "gates")}
-        if first is None:
-            first = (label, shared)
-        elif shared != first[1]:
-            names = sorted(
-                name
-                for name in shared.keys() | first[1].keys()
-                if shared.get(name) != first[1].get(name)
-            )
-            raise ValueError(f"{label} and {first[0]} ran under different {', '.join(names)}")
-    if first is None:
-        raise ValueError("the run has no key")
-    return first[1]
+    stamp = json.loads((directory / looks_.STATE).read_text()).get("stamp") or {}
+    own = {
+        "study": spec.slug,
+        "key": list(key),
+        "stream": looks_.stream_of(key),
+        "looks": list(looks),
+        "gates": looks_.gates_digest(key, spec, gates),
+    }
+    wrong = [name for name, value in own.items() if stamp.get(name) != value]
+    if wrong:
+        raise ValueError(f"{directory} ran under another declaration ({', '.join(wrong)} differ)")
+    if str(stamp.get("commit", "+changes")).endswith("+changes"):
+        raise ValueError(f"{directory} ran on a checkout that differs from its commit")
+    return {name: value for name, value in stamp.items() if name not in ("key", "gates", "stream")}
+
+
+def _streams(keys: Iterable[tuple[str, str, int]]) -> list[str]:
+    """The streams ``keys`` draw on."""
+    return sorted({looks_.stream_of(key) for key in keys})
 
 
 def _check_cells(summary: pd.DataFrame, declared: set[str]) -> None:
@@ -577,16 +648,10 @@ def _check_cells(summary: pd.DataFrame, declared: set[str]) -> None:
         )
 
 
-def _declared_rows(
-    keys: Iterable[tuple[str, str, int]], spec: designs.Spec, gates: looks_.Gates
-) -> set[str]:
-    return {
-        f"{stem}__{arm}"
-        for key in keys
-        for stems in looks_.stems_by_fit(key, spec, gates).values()
-        for stem in stems
-        for arm in ROLES
-    }
+def _decided_rows(cells: pd.DataFrame, not_decided: pd.DataFrame) -> set[str]:
+    """The rows ``properties.csv`` must hold: both arms of every gated cell with a verdict."""
+    stems = set(cells["estimate_cell"]) - set(not_decided["cell"])
+    return {f"{stem}__{arm}" for stem in stems for arm in ROLES}
 
 
 def combine(
@@ -596,9 +661,11 @@ def combine(
     table: pd.DataFrame,
     looks: Sequence[int] = seq.LOOKS,
     keys: Sequence[tuple[str, str, int]] | None = None,
+    resolutions: Sequence[Path] = (),
 ) -> tuple[dict[str, pd.DataFrame], dict[str, Any]]:
     """The record of the finished property run at ``output``, one directory per key, and the run's
-    stamp. ``table`` is the declared gates and ``keys`` defaults to every key of the study.
+    stamp. ``table`` is the declared gates, ``keys`` defaults to every key of the study, and
+    ``resolutions`` are the outputs of its resolution runs, in the order they ran.
 
     The audit rows are left to :func:`write_record`, which never holds them all.
 
@@ -607,32 +674,59 @@ def combine(
     RuntimeError
         When a key is unfinished or unknown.
     ValueError
-        When the keys' stamps differ (:func:`_stamps`), a key's stored decisions are not its
-        moments', a declared row is missing or repeated, or a verdict is not
-        :data:`SEQUENTIAL_RULE`'s reading of its row.
+        When the keys' stamps differ (:func:`_shared_stamp`), a key's stored decisions are not its
+        moments', a cell has neither a verdict nor a standing red, a declared row is missing or
+        repeated, or a verdict is not :data:`SEQUENTIAL_RULE`'s reading of its row.
     """
-    root = Path(output)
-    wanted = {designs.key_label(key): key for key in keys or designs.keys(spec)}
-    found = {path.parent.name for path in root.glob("*/done")}
-    if found != set(wanted):
-        missing, extra = sorted(set(wanted) - found), sorted(found - set(wanted))
-        raise RuntimeError(f"unfinished keys {missing[:5]} ({len(missing)}); unknown {extra[:5]}")
-    gates = looks_.gates_of(table, spec)
-    stamp = _stamps(root, wanted.values(), spec=spec, gates=gates, looks=looks)
-    parts: dict[str, list[pd.DataFrame]] = {
-        name: [] for name in (PROPERTIES, LOOKS, LOST, MOMENTS, TIMING)
-    }
-    for label, key in sorted(wanted.items()):
+    wanted = list(keys or looks_.property_keys(spec, table))
+    stamps: dict[Path, dict[str, Any]] = {}
+    files: dict[str, looks_.KeyFiles] = {}
+    replaced: set[str] = set()
+
+    def read(root: Path, key: tuple[str, str, int], gates: looks_.Gates) -> dict[str, str]:
+        label = designs.key_label(key)
+        shared = _shared_stamp(root / label, key, spec=spec, gates=gates, looks=looks)
+        first = next(iter(stamps), root / label)
+        reference = stamps.setdefault(first, shared)
+        if shared != reference:
+            names = sorted(
+                name
+                for name in shared.keys() | reference.keys()
+                if shared.get(name) != reference.get(name)
+            )
+            raise ValueError(f"{root / label} and {first} ran under different {', '.join(names)}")
         wrong = looks_.replay_differences(key, root / label, spec=spec, gates=gates, looks=looks)
         if wrong:
             raise ValueError(f"{label}: {'; '.join(wrong)}")
-        files = looks_.key_files(root / label)
-        parts[PROPERTIES].append(key_summary(files, looks=looks))
+        own = looks_.key_files(root / label)
+        if label in files:
+            replaced.add(label)
+            files[label] = looks_.merged(files[label], own)
+        else:
+            files[label] = own
+        return looks_.verdicts_of(own.looks)
+
+    verdicts, released, _ = looks_.walk_rounds(
+        [Path(output), *resolutions], read, spec=spec, table=table, keys=wanted
+    )
+    if not stamps:
+        raise ValueError("the run has no key")
+    final = looks_.released_gates(looks_.gates_of(table, spec), released)
+    parts: dict[str, list[pd.DataFrame]] = {
+        name: [] for name in (PROPERTIES, LOOKS, LOST, MOMENTS, TIMING)
+    }
+    for label, key in sorted((designs.key_label(key), key) for key in wanted):
+        own = files[label]
+        if label in replaced and (
+            wrong := looks_.key_differences(key, own, spec=spec, gates=final, looks=looks)
+        ):
+            raise ValueError(f"{label}, resolved: {'; '.join(wrong)}")
         for name, frame in (
-            (LOOKS, files.looks),
-            (LOST, files.lost),
-            (MOMENTS, files.moments),
-            (TIMING, files.timing),
+            (PROPERTIES, key_summary(own, looks=looks)),
+            (LOOKS, own.looks),
+            (LOST, own.lost),
+            (MOMENTS, own.moments),
+            (TIMING, own.timing),
         ):
             if len(frame):
                 parts[name].append(frame)
@@ -653,24 +747,41 @@ def combine(
         for name, frames in parts.items()
     }
     summary = out[PROPERTIES]
-    _check_cells(summary, _declared_rows(wanted.values(), spec, gates))
+    cells = looks_.study_cells(spec, table, wanted)
+    out[NOT_DECIDED] = not_decided_table(cells, verdicts, out[TIMING])
+    _check_cells(summary, _decided_rows(cells, out[NOT_DECIDED]))
     if wrong := verdict_differences(summary):
         raise ValueError(wrong[0])
     out[UNREADABLE] = unreadable_rows(summary)
-    return out, stamp
+    (stamp,) = stamps.values()
+    return out, stamp | {"streams": _streams(wanted), "resolved": sorted(released)}
 
 
-def _write_audit(root: Path, labels: Iterable[str], path: Path) -> None:
+def _key_audit(roots: Sequence[Path], label: str) -> pd.DataFrame | None:
+    """One key's audit rows, each configuration's from the last of ``roots`` that ran it."""
+    frames: list[pd.DataFrame] = []
+    for root in roots:
+        source = root / label / AUDIT
+        if not (root / label / "done").exists():
+            continue
+        ran = set(pd.read_csv(root / label / "key.csv")["fit"])
+        frames = [f.loc[~looks_.fit_of(f["estimate_cell"]).isin(ran)] for f in frames]
+        if source.exists():  # a key that kept no draw has none
+            frames.append(pd.read_parquet(source))
+    frames = [frame for frame in frames if len(frame)]
+    return pd.concat(frames, ignore_index=True) if frames else None
+
+
+def _write_audit(roots: Sequence[Path], labels: Iterable[str], path: Path) -> None:
     """Every key's audit rows in one file, sorted within a key: about 15 million rows for S-l2, so
     they go through the disk key by key."""
     spool = path.with_suffix(".spool")
     with spool.open("wb") as sink:
         columns: list[str] | None = None
         for label in sorted(labels):
-            source = root / label / AUDIT
-            if not source.exists():  # a key that kept no draw
+            frame = _key_audit(roots, label)
+            if frame is None:
                 continue
-            frame = pd.read_parquet(source)
             frame = frame.sort_values(["estimate_cell", "replicate"], ignore_index=True)
             text = csv_text(frame)
             if columns is None:
@@ -683,6 +794,13 @@ def _write_audit(root: Path, labels: Iterable[str], path: Path) -> None:
     write_spooled_rows(spool, path)
 
 
+def _floors(
+    summary: pd.DataFrame, not_decided: pd.DataFrame, spec: designs.Spec, table: pd.DataFrame
+) -> pd.DataFrame:
+    """``point-floors.csv`` of a summary and its cells not decided."""
+    return floor_table(routes(summary, spec, table, not_decided["cell"]), summary, not_decided)
+
+
 def write_record(
     output: Path,
     artifacts: Path,
@@ -691,14 +809,17 @@ def write_record(
     table: pd.DataFrame,
     looks: Sequence[int] = seq.LOOKS,
     keys: Sequence[tuple[str, str, int]] | None = None,
+    resolutions: Sequence[Path] = (),
 ) -> None:
-    """Combine the finished property run at ``output`` (:func:`combine`) and write the committed
-    record, :data:`FILES`, into ``artifacts``."""
+    """Combine the finished property run at ``output`` with its ``resolutions`` (:func:`combine`)
+    and write the committed record, :data:`FILES`, into ``artifacts``."""
     here = Path(artifacts)
-    record, stamp = combine(output, spec=spec, table=table, looks=looks, keys=keys)
-    floors = floor_table(routes(record[PROPERTIES], spec, table), record[PROPERTIES])
+    record, stamp = combine(
+        output, spec=spec, table=table, looks=looks, keys=keys, resolutions=resolutions
+    )
+    floors = _floors(record[PROPERTIES], record[NOT_DECIDED], spec, table)
     here.mkdir(parents=True, exist_ok=True)
-    for name in (PROPERTIES, UNREADABLE, TIMING):
+    for name in (PROPERTIES, NOT_DECIDED, UNREADABLE, TIMING):
         write_csv(record[name], here / name)
         if (size := (here / name).stat().st_size) > FILE_BYTES:
             raise ValueError(f"{name} takes {size} bytes, over the limit of {FILE_BYTES}")
@@ -707,8 +828,8 @@ def write_record(
         # A run that lost no estimate alone holds no name there, and one that lost none no row.
         dtype = {"estimand": str, "error": str} if name == LOST else None
         write_rows(record[name], here / name, dtype)
-    labels = [designs.key_label(key) for key in keys or designs.keys(spec)]
-    _write_audit(Path(output), labels, here / AUDIT)
+    labels = [designs.key_label(key) for key in keys or looks_.property_keys(spec, table)]
+    _write_audit([Path(output), *map(Path, resolutions)], labels, here / AUDIT)
     (here / RUN).write_text(json.dumps(stamp, indent=2, sort_keys=True) + "\n")
 
 
@@ -770,24 +891,44 @@ def record_differences(
 
     Each key of ``replayed`` (every one of ``keys`` by default) is replayed look by look
     (:func:`~tests.studies.few_cluster_longitudinal_looks.key_differences`) and its summary rows
-    are rebuilt. Over the whole record, the rows must be the declared ones, every verdict must be
-    :data:`SEQUENTIAL_RULE`'s reading of its row, every key must have audit rows of each cell its
+    are rebuilt. Over the whole record, every gated cell must have its rows or be listed as not
+    decided with the red that stands for it, every verdict must be :data:`SEQUENTIAL_RULE`'s reading
+    of its row, every key must have audit rows of each cell its
     first draws kept, and the unreadable table and the floors must follow from the summary."""
     here = Path(artifacts)
     missing = [name for name in FILES if not row_parts(here / name)[0].exists()]
     if missing:
         return [f"{', '.join(missing)} missing"]
-    gates = looks_.gates_of(table, spec)
-    everything = list(keys or designs.keys(spec))
+    declared = looks_.gates_of(table, spec)
+    everything = list(keys or looks_.property_keys(spec, table))
+    cells = looks_.study_cells(spec, table, everything)
     summary = pd.read_csv(here / PROPERTIES)
+    stamp = json.loads((here / RUN).read_text())
+    released = frozenset(stamp.get("resolved", ()))
+    deferrable = set(
+        cells.loc[[declared(c).deferred for c in cells["estimate_cell"]], "estimate_cell"]
+    )
+    if odd := released - deferrable:
+        return [f"the run resolved cells that were not deferred: {sorted(odd)[:3]}"]
+    gates = looks_.released_gates(declared, released)
+    timing = pd.read_csv(here / TIMING)
+    all_looks = read_rows(here / LOOKS)
+    not_decided = pd.read_csv(here / NOT_DECIDED)
     try:
-        _check_cells(summary, _declared_rows(everything, spec, gates))
+        listed = not_decided_table(cells, looks_.verdicts_of(all_looks), timing)
+        _check_cells(summary, _decided_rows(cells, listed))
     except ValueError as error:
         return [str(error)]
-    stamp = json.loads((here / RUN).read_text())
-    out = [
+    out = [f"{NOT_DECIDED}: {text}" for text in _frames_differ(not_decided, listed, ["cell"])]
+    if released & set(listed["cell"]):
+        out.append("a resolved cell is listed as not decided")
+    out += [
         f"the run's {name} is {stamp.get(name)}"
-        for name, value in (("study", spec.slug), ("stream", "property"), ("looks", list(looks)))
+        for name, value in (
+            ("study", spec.slug),
+            ("streams", _streams(everything)),
+            ("looks", list(looks)),
+        )
         if stamp.get(name) != value
     ]
     if str(stamp.get("commit", "+changes")).endswith("+changes") or not stamp.get("versions"):
@@ -797,12 +938,11 @@ def record_differences(
     lost = read_rows(here / LOST)
     lost = lost.assign(estimand=lost["estimand"].fillna(""))
     moments = read_rows(here / MOMENTS)
-    timing = pd.read_csv(here / TIMING)
     split = {
         PROPERTIES: _by_key(
             summary.assign(stem=summary["cell"].str.rsplit("__", n=1).str[0]), "stem"
         ),
-        LOOKS: _by_key(read_rows(here / LOOKS), "cell"),
+        LOOKS: _by_key(all_looks, "cell"),
         LOST: _by_key(lost, None) if len(lost) else {},
         MOMENTS: _by_key(moments, "cell"),
         TIMING: _by_key(timing, None),
@@ -810,7 +950,7 @@ def record_differences(
     chosen = everything if replayed is None else list(replayed)
     for key in chosen:
         files = looks_.KeyFiles(
-            looks=split[LOOKS].get(key, pd.DataFrame(columns=["cell", "look"])),
+            looks=split[LOOKS].get(key, all_looks.iloc[:0]),
             lost=split[LOST].get(key, lost.iloc[:0]),
             moments=split[MOMENTS].get(key, moments.iloc[:0]),
             timing=split[TIMING].get(key, timing.iloc[:0]),
@@ -818,9 +958,11 @@ def record_differences(
         wrong = looks_.key_differences(key, files, spec=spec, gates=gates, looks=looks)
         if not wrong:
             again = key_summary(files, looks=looks)
-            wrong = _frames_differ(
-                split[PROPERTIES][key].drop(columns="stem"), again, ["property", "cell"]
-            )
+            published = split[PROPERTIES].get(key, summary.iloc[:0])
+            if len(again) or len(published):  # a key can have no decided cell
+                wrong = _frames_differ(
+                    published.drop(columns="stem", errors="ignore"), again, ["property", "cell"]
+                )
         out += [f"{designs.key_label(key)}: {text}" for text in wrong]
     verdicts = verdict_differences(summary)
     out += verdicts
@@ -832,7 +974,7 @@ def record_differences(
     ]
     if verdicts:  # the floors read the verdicts
         return out
-    floors = floor_table(routes(summary, spec, table), summary)
+    floors = _floors(summary, listed, spec, table)
     published = pd.read_csv(here / FLOORS).astype({"shipped": "Int64"})
     if not published.equals(floors.astype(published.dtypes.to_dict())):
         out.append(f"{FLOORS} is not the summary's")
@@ -881,7 +1023,10 @@ def _audit_differences(
 
 
 def verdict_differences(summary: pd.DataFrame) -> list[str]:
-    """The rows whose verdict is not :data:`SEQUENTIAL_RULE`'s reading of their own columns."""
+    """The rows whose verdict is not :data:`SEQUENTIAL_RULE`'s reading of their own columns, a
+    blank verdict included."""
+    if blank := _blank_verdicts(summary):
+        return [f"{len(blank)} rows have no verdict, e.g. {blank[:3]}"]
     wrong = []
     for row in summary.to_dict("records"):
         clauses = [c for c in SEQUENTIAL_RULE.clauses if c.applies(None, row)]  # type: ignore[arg-type]
@@ -905,10 +1050,22 @@ def main() -> None:
     parser.add_argument("study", choices=sorted(specs))
     parser.add_argument("--run", type=Path, required=True, help="one directory per draw key")
     parser.add_argument("--gates", type=Path, required=True, help="the declared gates")
+    parser.add_argument(
+        "--resolution",
+        type=Path,
+        action="append",
+        default=[],
+        help="the output of a resolution run (repeatable, in the order they ran)",
+    )
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
-    spec = specs[args.study]
-    write_record(args.run, args.output, spec=spec, table=pd.read_csv(args.gates))
+    write_record(
+        args.run,
+        args.output,
+        spec=specs[args.study],
+        table=pd.read_csv(args.gates),
+        resolutions=args.resolution,
+    )
 
 
 __all__ = [
@@ -918,11 +1075,11 @@ __all__ = [
     "SEQUENTIAL_RULE",
     "Groups",
     "combine",
-    "declared_keys",
     "floor_table",
     "gated_cells",
     "groups",
     "key_summary",
+    "not_decided_table",
     "published_cells",
     "record_differences",
     "routes",

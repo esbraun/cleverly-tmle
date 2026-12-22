@@ -9,6 +9,15 @@ renamed into place, so a restart between them cannot resume with a stale open se
 m5). The moments record holds one block per look interval (block ``i + 1`` for interval ``i``;
 block 0 holds the audit draws, whose rows are kept), every block centred on its cell's first SE
 shift, so the fast suite recomputes every look's statistics.
+
+A *deferred* cell (plan 5.8, rev 7.8) lies at or below a count at which the pilot read its key
+clearly red, so its verdict cannot move the key's floor. It is read at every look its configuration
+reaches and holds no configuration open. When the run is finished, a deferred cell with no verdict
+needs a red of its key at its own or a larger count (:func:`undecided`). :func:`run_resolution` runs
+the configurations of the cells without one from replicate 0 in a directory of their own.
+
+A *step key* draws a size law on the step latent (:data:`~.few_cluster_longitudinal_designs.STEP_LAWS`)
+and gates only the estimates the step pilot licensed for clause 1 (plan 5.2).
 """
 
 from __future__ import annotations
@@ -22,7 +31,7 @@ import platform
 import shutil
 import subprocess
 from collections import Counter
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from importlib import metadata
 from pathlib import Path
 from typing import Any, Final
@@ -41,6 +50,21 @@ STATE: Final = "looks-state.json"
 LOOKS_FILE: Final = "property-looks.csv"
 #: Draws whose arm rows are held at once, a multiple of the runner's checkpoint block.
 SLICE: Final = 2 * designs.ROW_CHUNK
+#: The columns every row of :data:`LOOKS_FILE` has beside its statistics.
+LOOK_COLUMNS: Final[tuple[str, ...]] = (
+    "cell",
+    "fit",
+    "look",
+    "decision",
+    "licensed",
+    "heavy",
+    "lost",
+    "allowance",
+)
+#: The columns that name an estimate cell in the gates table.
+CELL_NAMES: Final[tuple[str, ...]] = ("fit", "design", "sizes", "clusters", "estimand")
+#: The columns of a floor key: the unit that takes a floor entry.
+FLOOR_KEY: Final[tuple[str, ...]] = ("family", "design", "kind")
 #: Every arm a moments row carries.
 ARM_NAMES: Final[tuple[str, ...]] = tuple(arm for arm, _ in designs.ARMS)
 
@@ -53,12 +77,14 @@ def stem_of(fit: str, design: str, estimand: str, sizes: str, clusters: int) -> 
 @dataclasses.dataclass(frozen=True)
 class Gate:
     """What the declaration says of one estimate cell: whether it is in the study at all (the
-    pilot removes a design's adverse rule, plan 5.9), whether clause 1 gates, and whether the
-    pilot read heavy-tailed standard errors, which defers a pass to the final look."""
+    pilot removes a design's adverse rule, plan 5.9), whether clause 1 gates, whether the pilot
+    read heavy-tailed standard errors, which bars a pass before the final look, and whether the
+    cell is deferred: read, but holding no configuration open (plan 5.8)."""
 
     gated: bool = True
     licensed: bool = True
     heavy: bool = False
+    deferred: bool = False
 
 
 Gates = Callable[[str], Gate]
@@ -84,8 +110,12 @@ def excluded(
     key: tuple[str, str, int], spec: designs.Spec, gates: Gates
 ) -> dict[str, tuple[str, ...]]:
     """Per configuration, the regimens none of whose cells is gated: they leave the fit. A
-    regimen with some cells gated and some not is refused, since its fit would report both."""
+    regimen with some cells gated and some not is refused, since its fit would report both.
+
+    A step key gates single estimates, so it reads its size law's scaled key instead: its fit holds
+    every regimen that one holds (plan 5.2)."""
     name, sizes, clusters = key
+    sizes = designs.STEP_LAWS.get(sizes, sizes)
     out = {}
     for fit in spec.fits_of(law.DESIGNS_BY_NAME[name], clusters):
         reads: dict[str, set[bool]] = {}
@@ -101,13 +131,31 @@ def excluded(
     return out
 
 
+def holding(stems: Mapping[str, Sequence[str]], gates: Gates) -> dict[str, list[str]]:
+    """The cells of :func:`stems_by_fit` that hold their configuration open, by configuration; a
+    configuration with none does not run."""
+    held = {
+        fit: [cell for cell in cells if not gates(cell).deferred] for fit, cells in stems.items()
+    }
+    return {fit: cells for fit, cells in held.items() if cells}
+
+
+def stream_of(key: tuple[str, str, int]) -> str:
+    """The property stream a key draws on."""
+    if key[1] in designs.STEP_LAWS:
+        return designs.PROPERTY_STEP_STREAM
+    return designs.PROPERTY_STREAM
+
+
 def gates_digest(key: tuple[str, str, int], spec: designs.Spec, gates: Gates) -> str:
-    """The digest of every declared gate of ``key``, which its stamp carries."""
-    declared = {
+    """The digest of every declared gate of ``key`` and the regimens they leave out of its fits,
+    which its stamp carries."""
+    cells = {
         cell: dataclasses.astuple(gates(cell))
         for cells in stems_by_fit(key, spec).values()
         for cell in cells
     }
+    declared = {"cells": cells, "excluded": excluded(key, spec, gates)}
     return hashlib.sha256(json.dumps(declared, sort_keys=True).encode()).hexdigest()
 
 
@@ -317,29 +365,30 @@ def run_key(
     scratch: Path,
     gates: Gates,
     looks: Sequence[int] = seq.LOOKS,
-    stream: str = "property",
+    stream: str | None = None,
 ) -> dict[str, Any]:
     """Run one key look by look into ``output`` (decisions, moments, audit rows, lost records,
     CPU, final state) and return the state. The state and the slices (``slice-*``,
     ``audit.parquet``, a few megabytes a key) are checkpointed under ``scratch``, which a runner
     pushes so that another machine can resume the key; the per-draw rows there
     (``chunks-*``) stay local. The directory goes once the key is done. Every checkpoint and the
-    finished key carry :func:`stamp_of`; one with another stamp is refused."""
+    finished key carry :func:`stamp_of`; one with another stamp is refused. ``stream`` defaults
+    to the key's property stream (:func:`stream_of`)."""
+    stream = stream_of(key) if stream is None else stream
     stamp = stamp_of(key, spec, gates, looks=looks, stream=stream)
     if (output / "done").exists():
-        finished_state = dict(json.loads((output / STATE).read_text()))
-        _refuse_other(stamp, finished_state.get("stamp"), output)
-        return finished_state
+        return _finished(output, stamp)
     path = scratch / STATE
     output.mkdir(parents=True, exist_ok=True)
     scratch.mkdir(parents=True, exist_ok=True)
     name, sizes, clusters = key
     stems = stems_by_fit(key, spec, gates)
+    holds = holding(stems, gates)
     exclude = excluded(key, spec, gates)
     fresh = {
         "stamp": stamp,
         "look": 0,
-        "open": [fit for fit, cells in stems.items() if cells],
+        "open": list(holds),
         "fits": [],
         "verdicts": {},
         "records": [],
@@ -401,7 +450,7 @@ def run_key(
                 records.append(_record(cell, fit, look, decision, gates(cell)))
                 if decision.decision != seq.OPEN:
                     verdicts[cell] = {"decision": decision.decision, "look": look}
-        still = [fit for fit in state["open"] if any(c not in verdicts for c in stems[fit])]
+        still = [fit for fit in state["open"] if any(c not in verdicts for c in holds[fit])]
         state = {
             "stamp": stamp,
             "look": index + 1,
@@ -415,6 +464,18 @@ def run_key(
     return state
 
 
+def _finished(directory: Path, stamp: dict[str, Any]) -> dict[str, Any]:
+    """A finished key's state, refused under another stamp."""
+    state = dict(json.loads((directory / STATE).read_text()))
+    _refuse_other(stamp, state.get("stamp"), directory)
+    return state
+
+
+def _looks_frame(records: list[dict[str, Any]]) -> pd.DataFrame:
+    """The rows of :data:`LOOKS_FILE`; a key none of whose configurations runs has none."""
+    return pd.DataFrame(records) if records else pd.DataFrame(columns=list(LOOK_COLUMNS))
+
+
 def _publish(
     key: tuple[str, str, int],
     output: Path,
@@ -424,7 +485,7 @@ def _publish(
 ) -> None:
     """The key's published files, then its ``done`` mark; the scratch directory goes last."""
     _atomic_json(output / STATE, state)
-    pd.DataFrame(state["records"]).to_csv(output / LOOKS_FILE, index=False)
+    _looks_frame(state["records"]).to_csv(output / LOOKS_FILE, index=False)
     tables = [part["moments"] for part in parts if not part["moments"].empty]
     if tables:
         fm.combine(tables).to_parquet(output / "property-moments.parquet", index=False)
@@ -463,12 +524,15 @@ def replay(
     looks: Sequence[int] = seq.LOOKS,
 ) -> tuple[pd.DataFrame, dict[str, int]]:
     """The sequential rule read again off one key's committed record: a row per cell and look
-    up to its deciding look, as :data:`LOOKS_FILE` holds them, and each configuration's draws.
+    up to its deciding look, as :data:`LOOKS_FILE` holds them, and each configuration's draws. A
+    configuration is read to the look that decides its last cell that is not deferred, where the run
+    stopped it, so a deferred cell can end with no deciding look.
 
     Only the per-look moment blocks, the lost records and the declared gates are read, never the
     stored decisions. The blocks of the first ``i`` looks are blocks 0 to ``i``."""
     name, sizes, clusters = key
-    stems = {fit: cells for fit, cells in stems_by_fit(key, spec, gates).items() if cells}
+    stems = stems_by_fit(key, spec, gates)
+    holds = holding(stems, gates)
     whole = lost["estimand"].fillna("") == ""
     records: list[dict[str, Any]] = []
     draws: dict[str, int] = {}
@@ -476,16 +540,16 @@ def replay(
         fm.combine([block], blocks=False).set_index("cell").to_dict("index") if len(block) else {}
         for block in (moments.loc[moments["block"] <= i + 1] for i in range(len(looks)))
     ]
-    for fit, cells in stems.items():
+    for fit, held in holds.items():
         mine = lost["fit"] == fit
-        undecided = list(cells)
+        waiting = list(stems[fit])
         for index, look in enumerate(looks):
             before = mine & (lost["replicate"] < look)
             fits_lost = int((before & whole).sum())
             own = lost.loc[before & ~whole, "estimand"].value_counts()
             missed = {stem_of(fit, name, str(e), sizes, clusters): int(n) for e, n in own.items()}
             still = []
-            for cell in undecided:
+            for cell in waiting:
                 decision = seq.decide(
                     cumulative[index].get(cell) or empty_row(),
                     look=look,
@@ -497,11 +561,11 @@ def replay(
                 records.append(_record(cell, fit, look, decision, gates(cell)))
                 if decision.decision == seq.OPEN:
                     still.append(cell)
-            undecided = still
+            waiting = still
             draws[fit] = look
-            if not undecided:
+            if not set(still) & set(held):
                 break
-    return pd.DataFrame(records), draws
+    return _looks_frame(records), draws
 
 
 def replay_differences(
@@ -594,7 +658,7 @@ def key_differences(
             if cell not in cells:
                 continue
             gone = mine.loc[mine["whole"] | (mine["estimand"] == e.name), "replicate"]
-            n = draws[fit]
+            n = draws.get(fit, 0)  # a configuration of deferred cells alone does not run
             want = np.array(
                 [
                     n - len(gone),
@@ -631,11 +695,75 @@ def _flag(value: Any, where: str) -> bool:
     raise ValueError(f"{where}: {value!r} is not a flag")
 
 
+def declared(
+    spec: designs.Spec, keys: Iterable[tuple[str, str, int]] | None = None
+) -> pd.DataFrame:
+    """Every declared estimate cell of ``keys`` (the study's own by default) with its family, kind
+    and regimens."""
+    msm = spec.slug == "few-cluster-longitudinal-msm"
+    rows = [
+        {
+            "estimate_cell": stem_of(fit, name, e.name, sizes, clusters),
+            "family": spec.family_of(fit),
+            "fit": fit,
+            "design": name,
+            "sizes": sizes,
+            "clusters": clusters,
+            "estimand": e.name,
+            # An MSM coefficient's kind is its fit's link.
+            "kind": f"msm_{fit.rsplit('_', 1)[1]}" if msm else e.kind,
+            "regimen": e.regimen,
+        }
+        for fit, name, sizes, clusters, e in designs.declared_cells(spec, keys)
+    ]
+    return pd.DataFrame(rows)
+
+
+def step_pairs(table: pd.DataFrame) -> list[tuple[str, str]]:
+    """The ``(design, size law)`` pairs of ``table`` on the step latent."""
+    step = table.loc[table["sizes"].isin(designs.STEP_LAWS), ["design", "sizes"]]
+    return sorted({(str(d), str(s)) for d, s in step.itertuples(index=False)})
+
+
+def step_keys(spec: designs.Spec, pairs: Iterable[tuple[str, str]]) -> list[tuple[str, str, int]]:
+    """Every ladder count's draw key of the step ``pairs``."""
+    counts = sorted({clusters for _, _, clusters in designs.keys(spec)})
+    return [(design, sizes, clusters) for design, sizes in pairs for clusters in counts]
+
+
+def property_keys(spec: designs.Spec, table: pd.DataFrame) -> list[tuple[str, str, int]]:
+    """Every draw key of the property run: the study's own, then each step key on which the gates
+    ``table`` gates an estimate."""
+    step = table.loc[table["sizes"].isin(designs.STEP_LAWS)]
+    gated = [_flag(value, "gated") for value in step["gated"]]
+    have = {(str(r.design), str(r.sizes), int(r.clusters)) for r in step.loc[gated].itertuples()}
+    return [*designs.keys(spec), *(k for k in step_keys(spec, step_pairs(table)) if k in have)]
+
+
+def study_cells(
+    spec: designs.Spec, table: pd.DataFrame, keys: Iterable[tuple[str, str, int]] | None = None
+) -> pd.DataFrame:
+    """Every gated estimate cell of ``keys`` (:func:`property_keys` by default), as
+    :func:`declared` names it, with its flags."""
+    chosen = property_keys(spec, table) if keys is None else keys
+    out = declared(spec, chosen).merge(
+        table, on=list(CELL_NAMES), how="left", validate="one_to_one"
+    )
+    gated = [
+        _flag(value, cell) for value, cell in zip(out["gated"], out["estimate_cell"], strict=True)
+    ]
+    return out.loc[gated].reset_index(drop=True)
+
+
 def gates_of(table: pd.DataFrame, spec: designs.Spec) -> Gates:
-    """Every estimate cell's :class:`Gate`, from the declared table (columns ``fit``,
-    ``design``, ``sizes``, ``clusters``, ``estimand``, ``gated``, ``licensed``, ``heavy``). A
-    declared cell the table lacks or repeats is refused: no default gates or exempts it."""
-    names = ["fit", "design", "sizes", "clusters", "estimand"]
+    """Every estimate cell's :class:`Gate`, from the declared table (:data:`CELL_NAMES` and one
+    column per flag). A declared cell the table lacks or repeats is refused: no default gates or
+    exempts it.
+
+    A size law on the step latent is declared by its rows, which must then cover every cell of its
+    design at every count. It gates an estimate at every count of a family's ladder and under both
+    mechanisms or nowhere, and only with its licence (plan 5.2)."""
+    names = list(CELL_NAMES)
     if table.duplicated(names).any():
         raise ValueError("the declared table repeats a cell")
     by_stem = {}
@@ -644,14 +772,162 @@ def gates_of(table: pd.DataFrame, spec: designs.Spec) -> Gates:
             row["fit"], row["design"], row["estimand"], row["sizes"], int(row["clusters"])
         )
         by_stem[stem] = Gate(**{f.name: _flag(row[f.name], stem) for f in dataclasses.fields(Gate)})
+    if idle := [stem for stem, gate in by_stem.items() if gate.deferred and not gate.gated]:
+        raise ValueError(f"{len(idle)} deferred cells are not gated, e.g. {idle[:3]}")
+    steps = step_keys(spec, step_pairs(table))
     missing = [
         stem
-        for fit, name, sizes, clusters, e in designs.declared_cells(spec)
+        for fit, name, sizes, clusters, e in designs.declared_cells(
+            spec, [*designs.keys(spec), *steps]
+        )
         if (stem := stem_of(fit, name, e.name, sizes, clusters)) not in by_stem
     ]
     if missing:
         raise ValueError(f"{len(missing)} cells have no declared gate, e.g. {missing[:3]}")
+    joined: dict[tuple[str, ...], set[bool]] = {}
+    for fit, name, sizes, clusters, e in designs.declared_cells(spec, steps):
+        stem = stem_of(fit, name, e.name, sizes, clusters)
+        gate = by_stem[stem]
+        if gate.gated and not gate.licensed:
+            raise ValueError(f"{stem}: a step cell joins the study only where clause 1 is licensed")
+        # On S-l3 a configuration is also one link, which is one kind.
+        place = (spec.family_of(fit), fit.rsplit("_", 1)[1] if spec.slug.endswith("msm") else "")
+        joined.setdefault((*place, name, sizes, e.name), set()).add(gate.gated)
+    if parted := [place for place, values in joined.items() if len(values) > 1]:
+        raise ValueError(f"step estimates gated at some counts or mechanisms only: {parted[:3]}")
     return by_stem.__getitem__
+
+
+# ------------------------------------------------------------------------------ the resolution
+
+
+def verdicts_of(looks_: pd.DataFrame) -> dict[str, str]:
+    """The verdict of every cell that :data:`LOOKS_FILE`'s rows decide."""
+    decided = looks_.loc[looks_["decision"] != seq.OPEN]
+    return dict(zip(decided["cell"], decided["decision"], strict=True))
+
+
+def undecided(cells: pd.DataFrame, verdicts: Mapping[str, str]) -> pd.DataFrame:
+    """The rows of ``cells`` (:func:`study_cells`) without a verdict, each with its key's red at the
+    largest count: ``red_cell`` (the first by name) and ``red_clusters`` (0 when the key has none).
+
+    A red is a cell whose decision is a fail on its gated components, the one the floors count. The
+    red of a cell *stands* for another of its key at the same or a smaller count."""
+    decision = cells["estimate_cell"].map(verdicts)
+    key = list(FLOOR_KEY)
+    reds = cells.loc[decision == seq.FAIL].sort_values(
+        ["clusters", "estimate_cell"], ascending=[False, True]
+    )
+    top = reds.drop_duplicates(key)[[*key, "estimate_cell", "clusters"]].rename(
+        columns={"estimate_cell": "red_cell", "clusters": "red_clusters"}
+    )
+    out = cells.loc[decision.isna()].merge(top, on=key, how="left")
+    out["red_clusters"] = out["red_clusters"].fillna(0).astype(int)
+    return out
+
+
+def unresolved(cells: pd.DataFrame, verdicts: Mapping[str, str]) -> frozenset[str]:
+    """The cells without a verdict for which no red stands: a resolution run must decide them."""
+    left = undecided(cells, verdicts)
+    return frozenset(left.loc[left["red_clusters"] < left["clusters"], "estimate_cell"])
+
+
+def released_gates(gates: Gates, released: frozenset[str]) -> Gates:
+    """``gates`` with the deferral of the ``released`` cells ended: what the finished record was run
+    under, its resolution runs included."""
+
+    def read(cell: str) -> Gate:
+        gate = gates(cell)
+        return dataclasses.replace(gate, deferred=False) if cell in released else gate
+
+    return read
+
+
+def resolution_gates(gates: Gates, cells: frozenset[str]) -> Gates:
+    """The gates of the run that decides ``cells``: they alone hold a configuration open. Any other
+    cell that held one was decided before the look at which the earlier run left ``cells`` open."""
+
+    def read(cell: str) -> Gate:
+        gate = gates(cell)
+        return dataclasses.replace(gate, deferred=gate.gated and cell not in cells)
+
+    return read
+
+
+def walk_rounds(
+    runs: Sequence[Path],
+    read: Callable[[Path, tuple[str, str, int], Gates], Mapping[str, str]],
+    *,
+    spec: designs.Spec,
+    table: pd.DataFrame,
+    keys: Sequence[tuple[str, str, int]] | None = None,
+) -> tuple[dict[str, str], frozenset[str], frozenset[str]]:
+    """The verdicts of a finished run and its resolution runs, in the order they ran: every cell's
+    verdict, the cells the resolution runs were for, and the cells the next one is for.
+
+    ``read(root, key, gates)`` checks one finished key under the gates it must have run under and
+    returns its verdicts.
+
+    Raises
+    ------
+    RuntimeError
+        When a run lacks a key it must hold, or holds another.
+    ValueError
+        When a resolution run is given and no cell was left for it.
+    """
+    declared_gates = gates_of(table, spec)
+    chosen = list(keys or property_keys(spec, table))
+    cells = study_cells(spec, table, chosen)
+    verdicts: dict[str, str] = {}
+    released: frozenset[str] = frozenset()
+    left: frozenset[str] = frozenset()
+    for number, root in enumerate(map(Path, runs)):
+        gates, wanted = declared_gates, chosen
+        if number:
+            if not left:
+                raise ValueError(f"{root}: the runs before it leave no cell to resolve")
+            gates = resolution_gates(declared_gates, left)
+            wanted = _keys_of(cells, left)
+            released |= left
+        labels = {designs.key_label(key): key for key in wanted}
+        found = {path.parent.name for path in root.glob("*/done")}
+        if found != set(labels):
+            missing, extra = sorted(set(labels) - found), sorted(found - set(labels))
+            raise RuntimeError(
+                f"{root}: unfinished keys {missing[:5]} ({len(missing)}); unknown {extra[:5]}"
+            )
+        for _, key in sorted(labels.items()):
+            verdicts.update(read(root, key, gates))
+        left = unresolved(cells, verdicts)
+    return verdicts, released, left
+
+
+def _keys_of(cells: pd.DataFrame, chosen: frozenset[str]) -> list[tuple[str, str, int]]:
+    """The draw keys of the ``chosen`` estimate cells."""
+    rows = cells.loc[cells["estimate_cell"].isin(chosen), ["design", "sizes", "clusters"]]
+    return sorted({(str(d), str(s), int(c)) for d, s, c in rows.itertuples(index=False)})
+
+
+def merged(first: KeyFiles, second: KeyFiles) -> KeyFiles:
+    """One key's files with every configuration that ``second`` ran taken from ``second``."""
+    ran = set(second.timing["fit"])
+
+    def both(one: pd.DataFrame, two: pd.DataFrame, fit: Callable[[pd.DataFrame], Any]) -> Any:
+        kept = one.loc[~fit(one).isin(ran)] if len(one) else one
+        frames = [frame for frame in (kept, two) if len(frame)]
+        return pd.concat(frames, ignore_index=True) if frames else one
+
+    return KeyFiles(
+        looks=both(first.looks, second.looks, lambda f: f["fit"]),
+        lost=both(first.lost, second.lost, lambda f: f["fit"]),
+        moments=both(first.moments, second.moments, lambda f: fit_of(f["cell"])),
+        timing=both(first.timing, second.timing, lambda f: f["fit"]),
+    )
+
+
+def fit_of(cells: pd.Series) -> pd.Series:
+    """The configuration of each cell name."""
+    return cells.str.split("-", n=1).str[0]
 
 
 def run_shard(
@@ -666,21 +942,89 @@ def run_shard(
 ) -> list[str]:
     """Run every key of one shard; a finished key is skipped, a stopped one resumes."""
     costs = pilot_costs(timing)
-    if set(costs) != set(designs.keys(spec)):
+    _refuse_changes()
+    if set(costs) != set(property_keys(spec, table)):
         raise ValueError("the pilot timing does not cover exactly the study's keys")
+    return _run_keys(
+        designs.pack(costs, shards)[shard],
+        spec=spec, output=output, scratch=scratch, gates=gates_of(table, spec),
+    )  # fmt: skip
+
+
+def _refuse_changes() -> None:
     if _commit().endswith("+changes"):
         raise RuntimeError("the checkout differs from its commit; a property run needs a clean one")
-    gates = gates_of(table, spec)
+
+
+def _run_keys(
+    keys: Iterable[tuple[str, str, int]],
+    *,
+    spec: designs.Spec,
+    output: Path,
+    scratch: Path,
+    gates: Gates,
+    looks: Sequence[int] = seq.LOOKS,
+) -> list[str]:
     labels = []
-    for key in designs.pack(costs, shards)[shard]:
+    for key in keys:
         label = designs.key_label(key)
-        run_key(key, spec=spec, output=output / label, scratch=scratch / label, gates=gates)
+        run_key(
+            key, spec=spec, output=output / label, scratch=scratch / label, gates=gates, looks=looks
+        )
         labels.append(label)
     return labels
 
 
+def run_resolution(
+    spec: designs.Spec,
+    *,
+    runs: Sequence[Path],
+    shard: int,
+    shards: int,
+    output: Path,
+    scratch: Path,
+    timing: pd.DataFrame,
+    table: pd.DataFrame,
+    looks: Sequence[int] = seq.LOOKS,
+    keys: Sequence[tuple[str, str, int]] | None = None,
+) -> list[str] | None:
+    """Run one shard of the resolution of ``runs``, the finished property run and any resolution
+    runs before this one, into ``output``, a directory of its own.
+
+    It fits the configurations of every cell that has neither a verdict nor a standing red
+    (:func:`unresolved`) again from replicate 0 on the same stream and looks, until those cells are
+    decided. The draws are seeded by replicate, so each verdict is the one a run without deferral
+    gives. A run under another commit, library version or gates table is refused. With no cell left
+    it runs nothing and returns ``None``."""
+    _refuse_changes()
+
+    def read(root: Path, key: tuple[str, str, int], gates: Gates) -> dict[str, str]:
+        stamp = stamp_of(key, spec, gates, looks=looks, stream=stream_of(key))
+        state = _finished(root / designs.key_label(key), stamp)
+        return {cell: verdict["decision"] for cell, verdict in state["verdicts"].items()}
+
+    if Path(output).resolve() in {Path(root).resolve() for root in runs}:
+        raise ValueError("the resolution needs a directory of its own")
+    _, _, left = walk_rounds(runs, read, spec=spec, table=table, keys=keys)
+    if not left:
+        return None
+    cells = study_cells(spec, table, keys)
+    cells = cells.loc[cells["estimate_cell"].isin(left)]
+    names = ["fit", "design", "sizes", "clusters"]
+    # The run goes on until the cells are decided, so it is priced at the cap.
+    rates = timing.merge(cells[names].drop_duplicates(), on=names).assign(share=1.0)
+    costs = pilot_costs(rates)
+    if set(costs) != set(_keys_of(cells, left)):
+        raise ValueError("the pilot timing does not cover the keys to resolve")
+    return _run_keys(
+        designs.pack(costs, shards)[shard],
+        spec=spec, output=output, scratch=scratch, looks=looks,
+        gates=resolution_gates(gates_of(table, spec), left),
+    )  # fmt: skip
+
+
 def main() -> None:
-    """Run one shard of the S-l2 or S-l3 property run."""
+    """Run one shard of the S-l2 or S-l3 property run, or of its resolution (``--resolve``)."""
     import argparse
 
     from tests.studies import few_cluster_longitudinal_msm as msm
@@ -694,40 +1038,74 @@ def main() -> None:
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--timing", type=Path, required=True, help="the committed pilot timing")
     parser.add_argument("--gates", type=Path, required=True, help="the declared gates")
-    args = parser.parse_args()
-    labels = run_shard(
-        specs[args.study],
-        shard=args.shard,
-        shards=args.shards,
-        output=args.output,
-        scratch=args.scratch,
-        timing=pd.read_csv(args.timing),
-        table=pd.read_csv(args.gates),
+    parser.add_argument(
+        "--resolve",
+        type=Path,
+        action="append",
+        default=None,
+        metavar="RUN",
+        help="decide the cells that this finished run leaves without a verdict or a standing red; "
+        "repeat it with each earlier resolution's output, in order",
     )
+    args = parser.parse_args()
+    settings: dict[str, Any] = {
+        "shard": args.shard,
+        "shards": args.shards,
+        "output": args.output,
+        "scratch": args.scratch,
+        "timing": pd.read_csv(args.timing),
+        "table": pd.read_csv(args.gates),
+    }
+    if args.resolve:
+        resolved = run_resolution(specs[args.study], runs=args.resolve, **settings)
+        if resolved is None:
+            print("nothing to resolve: every gated cell has a verdict or a standing red")
+            return
+        labels = resolved
+    else:
+        labels = run_shard(specs[args.study], **settings)
     print(f"shard {args.shard} of {args.shards}: {len(labels)} keys done")
 
 
 __all__ = [
+    "CELL_NAMES",
+    "FLOOR_KEY",
     "LOOKS_FILE",
     "STATE",
     "Gate",
     "KeyFiles",
+    "declared",
     "empty_row",
     "excluded",
+    "fit_of",
     "gates_digest",
     "gates_of",
+    "holding",
     "key_differences",
     "key_files",
+    "merged",
     "pilot_costs",
+    "property_keys",
+    "released_gates",
     "replay",
     "replay_differences",
     "reshift",
+    "resolution_gates",
     "run_key",
+    "run_resolution",
     "run_shard",
     "slices",
     "stamp_of",
     "stem_of",
     "stems_by_fit",
+    "step_keys",
+    "step_pairs",
+    "stream_of",
+    "study_cells",
+    "undecided",
+    "unresolved",
+    "verdicts_of",
+    "walk_rounds",
 ]
 
 

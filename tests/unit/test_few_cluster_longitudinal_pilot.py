@@ -11,6 +11,7 @@ import pytest
 from tests.studies import clustered_panel_laws as law
 from tests.studies import few_cluster_floor as floor
 from tests.studies import few_cluster_longitudinal_designs as designs
+from tests.studies import few_cluster_longitudinal_looks as looks
 from tests.studies import few_cluster_longitudinal_msm as msm
 from tests.studies import few_cluster_longitudinal_pilot as pilot
 from tests.studies import few_cluster_sequential as seq
@@ -22,7 +23,7 @@ NAMES = ("k2_l2_censored_end", "k1_lc_none_end")
 @pytest.fixture(scope="module")
 def table() -> pd.DataFrame:
     """The declared S-l2 cells of the primary's design and a continuous one."""
-    every = pilot.declared(designs.S_L2)
+    every = looks.declared(designs.S_L2)
     return every.loc[every["design"].isin(NAMES)].reset_index(drop=True)
 
 
@@ -80,7 +81,7 @@ def _sizing(cells: pd.DataFrame, follow: pd.DataFrame) -> pd.DataFrame:
 
 def test_every_declared_cell_has_one_row_and_a_kind() -> None:
     for spec in (designs.S_L2, msm.S_L3):
-        table = pilot.declared(spec)
+        table = looks.declared(spec)
         assert not table["estimate_cell"].duplicated().any()
         assert table["kind"].notna().all()
         assert set(table["family"]) == set(designs.LADDERS)
@@ -293,9 +294,7 @@ def test_the_gates_remove_the_rule_and_carry_the_heavy_tails_down(cells: pd.Data
 
 
 def test_the_pilots_gates_are_the_ones_the_driver_reads(cells: pd.DataFrame) -> None:
-    from tests.studies import few_cluster_longitudinal_looks as looks
-
-    every = pilot.declared(designs.S_L2)
+    every = looks.declared(designs.S_L2)
     healthy = cells.drop(columns=list(set(every) & set(cells))).iloc[0].to_dict()
     gates = looks.gates_of(pilot.gates_table(every.assign(**healthy)), designs.S_L2)
     assert all(gates(cell) == looks.Gate() for cell in every["estimate_cell"])

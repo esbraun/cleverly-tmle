@@ -88,7 +88,7 @@ def _table(study: str) -> pd.DataFrame:
     """The gates of the constructed study: the adverse rule left the in-sample family, clause 1 is
     not licensed where the control has no power, and one count reads heavy-tailed."""
     spec = SPECS[study]
-    cells = pilot.declared(spec)
+    cells = looks.declared(spec)
     names = {e.name: i for i, e in enumerate(spec.estimands(spec.designs[0]))}
     position = cells["estimand"].map(names)
     cross = cells["family"] == "ltmle_cross_fitted"
@@ -96,6 +96,7 @@ def _table(study: str) -> pd.DataFrame:
     out["gated"] = ~((cells["regimen"] == "adverse") & ~cross)
     out["licensed"] = ~(cross & (position == 1))
     out["heavy"] = (cells["clusters"] == 20) & (position == 0)
+    out["deferred"] = False
     return out
 
 
@@ -408,7 +409,7 @@ def _shift_replicates(frame: pd.DataFrame) -> pd.DataFrame:
         (_damage(record.AUDIT, _nudge("std_error")), "block 0"),
         (_damage(record.AUDIT, lambda f: f.loc[f["estimate_cell"] != f["estimate_cell"][0]]), "1 cells"),
         (_damage(record.TIMING, _nudge("replicates", 60)), "ran"),
-        (_damage(record.RUN, lambda s: s | {"stream": "pilot"}), "stream"),
+        (_damage(record.RUN, lambda s: s | {"streams": ["pilot"]}), "streams"),
         (_damage(record.RUN, lambda s: s | {"commit": "a+changes"}), "clean commit"),
         (_damage(record.RUN, lambda s: s | {"versions": {}}), "no versions"),
         (_damage(record.RUN, lambda s: s | {"g_bounds": {}}), "g_bounds"),

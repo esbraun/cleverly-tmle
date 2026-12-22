@@ -6,9 +6,14 @@ reads those into the declared design:
 
 - the **gates** of every estimate cell, the table the property command reads
   (:func:`~tests.studies.few_cluster_longitudinal_looks.gates_of`): whether the cell is in the
-  study, whether clause 1 gates, and whether its standard errors read heavy-tailed;
+  study, whether clause 1 gates, whether its standard errors read heavy-tailed, and whether it is
+  deferred, because its key reads clearly red at its own or a larger count (plan 5.8);
 - the **licensing** of clause 1 per ``(fit, design, sizes, estimand)`` behind it, and the size
   types a key misses, which take the latent step pilot and then the terminal rule;
+- the **step cells** (plan 5.2, rev 7.8), when the step pilot's directory is given: the estimates
+  it licenses where the scaled pilot licensed none of a key's on a size law. They join the study as
+  draw keys of their own, named by :data:`~.few_cluster_longitudinal_designs.STEP_LAWS`, and every
+  reading of them comes from the step pilot;
 - each key's **predicted floor**, its cells at or above it, and a lower bound on its pass
   probability at the adequacy boundary under the sequential looks;
 - the **follow-share bounds** :math:`f_{min}` of the rule and stochastic kinds and the shift
@@ -23,7 +28,7 @@ from __future__ import annotations
 
 import functools
 import math
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any, Final
 
@@ -61,29 +66,10 @@ HEAVY_STEPS: Final[int] = 2
 #: The posterior probability that removes a design's adverse rule (plan 5.9), at this count.
 ADVERSE_PROBABILITY: Final[float] = 0.90
 ADVERSE_COUNT: Final[int] = 39
+#: The posterior probability at which a pilot cell is a clear red (plan 5.8, rev 7.8).
+CLEAR_RED: Final[float] = 0.95
 #: The quantile of the realized shift ratio the policy bound reads (plan 1.2).
 SHIFT_QUANTILE: Final[float] = 0.95
-
-
-def declared(spec: designs.Spec) -> pd.DataFrame:
-    """Every declared estimate cell with its family, kind and regimens."""
-    msm = spec.slug == "few-cluster-longitudinal-msm"
-    rows = [
-        {
-            "estimate_cell": looks.stem_of(fit, name, e.name, sizes, clusters),
-            "family": spec.family_of(fit),
-            "fit": fit,
-            "design": name,
-            "sizes": sizes,
-            "clusters": clusters,
-            "estimand": e.name,
-            # An MSM coefficient's kind is its fit's link.
-            "kind": f"msm_{fit.rsplit('_', 1)[1]}" if msm else e.kind,
-            "regimen": e.regimen,
-        }
-        for fit, name, sizes, clusters, e in designs.declared_cells(spec)
-    ]
-    return pd.DataFrame(rows)
 
 
 # --------------------------------------------------------------------------- compaction
@@ -166,35 +152,80 @@ def withheld_table(cells: pd.DataFrame) -> pd.DataFrame:
     return out.reset_index()
 
 
-def compact(directory: Path, spec: designs.Spec) -> dict[str, pd.DataFrame]:
-    """The pilot tables off a pilot directory; every key must be done."""
-    labels = [designs.key_label(key) for key in designs.keys(spec)]
+def _read(directory: Path, keys: Sequence[tuple[str, str, int]], name: str) -> pd.DataFrame:
+    """One file of every key of a pilot directory."""
+    frames = [pd.read_csv(directory / designs.key_label(key) / name) for key in keys]
+    return pd.concat([f for f in frames if len(f)] or frames[:1], ignore_index=True)
+
+
+def _pilot(
+    directory: Path, spec: designs.Spec, keys: Sequence[tuple[str, str, int]]
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """The cells, timing and lost records of ``keys`` in a pilot directory; each must be done."""
+    labels = [designs.key_label(key) for key in keys]
     missing = [label for label in labels if not (directory / label / "done").exists()]
     if missing:
         raise ValueError(f"{len(missing)} pilot keys are not done, e.g. {missing[:3]}")
-
-    def read(name: str) -> pd.DataFrame:
-        frames = [pd.read_csv(directory / label / name) for label in labels]
-        return pd.concat([f for f in frames if len(f)] or frames[:1], ignore_index=True)
-
     parts = [directory / label / "property-moments.parquet" for label in labels]
     moments = pd.concat([pd.read_parquet(p) for p in parts if p.exists()], ignore_index=True)
-    timing = read("key.csv")
+    timing = _read(directory, keys, "key.csv")
     designs.check_bounds(timing, str(directory))
     draws = timing["replicates"].unique()
     if len(draws) != 1:
         raise ValueError(f"the pilot keys ran {sorted(draws)} draws")
-    cells = cell_table(moments, declared(spec), int(draws[0]))
+    cells = cell_table(moments, looks.declared(spec, keys), int(draws[0]))
+    return cells, timing, _read(directory, keys, "property-lost.csv")
+
+
+def step_tables(
+    directory: Path, spec: designs.Spec, pairs: Sequence[tuple[str, str]]
+) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+    """The cells, timing and lost records of the step pilot on the ``(design, size law)``
+    ``pairs``, under the size laws' step names. The step pilot names its cells and keys by the size
+    law it drew, so a scaled pilot's directory is told apart by the follow file only that writes."""
+    keys = [key for key in designs.keys(spec) if key[:2] in set(pairs)]
+    if scaled := [
+        k for k in keys if (directory / designs.key_label(k) / "pilot-follow.csv").exists()
+    ]:
+        raise ValueError(f"{directory}: {len(scaled)} keys are the scaled pilot's, not the step's")
+    cells, timing, lost = (
+        frame.assign(sizes=frame["sizes"].map(designs.step_name))
+        for frame in _pilot(directory, spec, keys)
+    )
+    cells["estimate_cell"] = [
+        looks.stem_of(r.fit, r.design, r.estimand, r.sizes, r.clusters) for r in cells.itertuples()
+    ]
+    return cells, timing, lost
+
+
+def compact(
+    directory: Path, spec: designs.Spec, step: Path | None = None
+) -> dict[str, pd.DataFrame]:
+    """The pilot tables off a pilot directory and, with ``step``, the step pilot's directory, which
+    must hold every size law on which a key licenses no estimate. Every key must be done."""
+    keys = designs.keys(spec)
+    cells, timing, lost = _pilot(directory, spec, keys)
+    configuration = ["fit", "design", "sizes", "clusters"]
+    if step is not None and (pairs := step_pairs_needed(cells)):
+        more = step_tables(step, spec, pairs)
+        cells, timing, lost = (
+            pd.concat([f for f in both if len(f)] or [both[0]], ignore_index=True)
+            for both in zip((cells, timing, lost), more, strict=True)
+        )
     gates = gates_table(cells)
+    # A step configuration is in the study only when it feeds a gated cell.
+    fed = gates.loc[gates["gated"], configuration].drop_duplicates().assign(fed=True)
+    timing = timing.merge(fed, on=configuration, how="left", validate="one_to_one")
+    timing = timing.loc[~_on_step(timing) | timing["fed"].notna()].drop(columns="fed")
     share = expected_share(cells, gates)
     return {
         CELLS: cells,
         GATES: gates,
-        TIMING: timing.merge(
-            share, on=["fit", "design", "sizes", "clusters"], how="left", validate="one_to_one"
-        ).fillna({"share": 0.0}),
-        FOLLOW: follow_table(read("pilot-follow.csv")),
-        LOST: lost_table(read("property-lost.csv")),
+        TIMING: timing.merge(share, on=configuration, how="left", validate="one_to_one").fillna(
+            {"share": 0.0}
+        ),
+        FOLLOW: follow_table(_read(directory, keys, "pilot-follow.csv")),
+        LOST: lost_table(lost),
         LICENSING: licensing_table(cells),
         WITHHELD: withheld_table(cells),
     }
@@ -213,6 +244,52 @@ def licensing_table(cells: pd.DataFrame) -> pd.DataFrame:
     worst["licensed"] = worst["worst_ratio"] <= floor.ADEQUATE_RATIO
     fits = cells[["fit", *group]].drop_duplicates()
     return fits.merge(worst, on=group).sort_values(["fit", *group[2:]], ignore_index=True)
+
+
+def _on_step(frame: pd.DataFrame) -> pd.Series:
+    """The rows on a step size law."""
+    return frame["sizes"].isin(designs.STEP_LAWS)
+
+
+def in_study(cells: pd.DataFrame) -> pd.Series:
+    """The cells that the study keeps: all but a removed adverse rule's (plan 5.9)."""
+    removed = removed_rules(cells)
+    gone = [
+        regimen == "adverse" and removed.get((str(family), str(design)), False)
+        for family, design, regimen in zip(
+            cells["family"], cells["design"], cells["regimen"], strict=True
+        )
+    ]
+    return pd.Series(~np.array(gone, dtype=bool), index=cells.index)
+
+
+def scaled_missing(cells: pd.DataFrame) -> dict[tuple[str, str, str], tuple[str, ...]]:
+    """:func:`size_types_missing` of the scaled pilot, over the estimates the study keeps."""
+    return size_types_missing(licensing_table(cells.loc[in_study(cells) & ~_on_step(cells)]))
+
+
+def step_pairs_needed(cells: pd.DataFrame) -> list[tuple[str, str]]:
+    """The ``(design, size law)`` pairs that the declared step pilot runs."""
+    return sorted(
+        {(key[1], sizes) for key, laws in scaled_missing(cells).items() for sizes in laws}
+    )
+
+
+def step_joins(cells: pd.DataFrame) -> pd.Series:
+    """The step cells that join the study (plan 5.2): the estimates the step pilot licenses, at
+    every count and under every mechanism, of a ``(family, design, kind, size law)`` on which the
+    scaled pilot licensed none. Any other step reading is ignored."""
+    missing = scaled_missing(cells)
+    names = ["fit", "design", "sizes", "estimand"]
+    read = cells[[*names, "family", "kind"]].merge(
+        licensing_table(cells)[[*names, "licensed"]], on=names, how="left", validate="many_to_one"
+    )
+    short = [
+        designs.STEP_LAWS.get(str(r.sizes)) in missing[(str(r.family), str(r.design), str(r.kind))]
+        for r in read.itertuples()
+    ]
+    joins = read["licensed"].to_numpy(dtype=bool) & np.array(short, dtype=bool)
+    return pd.Series(joins, index=cells.index) & in_study(cells)
 
 
 def size_types_missing(licensing: pd.DataFrame) -> dict[tuple[str, str, str], tuple[str, ...]]:
@@ -250,26 +327,54 @@ def removed_rules(cells: pd.DataFrame) -> dict[tuple[str, str], bool]:
     return {(str(r.family), str(r.design)): True for r in adverse.itertuples() if r.removed}
 
 
+def clear_reds(cells: pd.DataFrame) -> pd.Series:
+    """The pilot cells that read clearly red (plan 5.8): the Jeffreys posterior is at least
+    :data:`CLEAR_RED` that the all-draw coverage is below its floor, or that the lost share is above
+    its bound."""
+    hits, lost = cells["hits"].to_numpy(dtype=float), cells["lost"].to_numpy(dtype=float)
+    draws = cells["draws"].to_numpy(dtype=float)
+    covers = stats.beta.cdf(seq.COVERAGE_FLOOR, hits + 0.5, draws - hits + 0.5)
+    loses = stats.beta.sf(seq.LOST_SHARE, lost + 0.5, draws - lost + 0.5)
+    return pd.Series((covers >= CLEAR_RED) | (loses >= CLEAR_RED), index=cells.index)
+
+
+def deferred_flags(cells: pd.DataFrame, gated: pd.Series) -> pd.Series:
+    """Whether each cell is deferred (plan 5.8): a gated cell of a ``(family, design, kind)`` key at
+    a count of at most the largest one with a clear red among the key's gated cells, except the
+    clear reds at that count. A key pools its size laws, mechanisms and latents, as its floor
+    does."""
+    red = clear_reds(cells) & gated
+    key = [cells[name] for name in looks.FLOOR_KEY]
+    top = cells["clusters"].where(red, 0).groupby(key).transform("max")
+    return gated & (cells["clusters"] <= top) & ~(red & (cells["clusters"] == top))
+
+
 def gates_table(cells: pd.DataFrame) -> pd.DataFrame:
-    """The property command's declaration of every cell (:class:`~.looks.Gate`)."""
-    names = ["fit", "design", "sizes", "clusters", "estimand"]
-    removed = removed_rules(cells)
-    gone = [
-        regimen == "adverse" and removed.get((str(family), str(design)), False)
-        for family, design, regimen in zip(
-            cells["family"], cells["design"], cells["regimen"], strict=True
-        )
-    ]
-    out = cells[names].assign(gated=~np.array(gone, dtype=bool), heavy=heavy_flags(cells))
+    """The property command's declaration of every cell (:class:`~.looks.Gate`).
+
+    A design and size law of the step pilot has rows only when an estimate of it joins the study
+    (:func:`step_joins`): those estimates gate with clause 1, and the others of its fits are not
+    read. The heavy tails of the two latents are read apart."""
+    step = _on_step(cells)
+    joins = step_joins(cells)
+    gated = joins.where(step, in_study(cells))
+    heavy = pd.concat([heavy_flags(cells.loc[own]) for own in (~step, step)]).reindex(cells.index)
+    names = list(looks.CELL_NAMES)
+    out = cells[names].assign(gated=gated, heavy=heavy, deferred=deferred_flags(cells, gated))
     licensed = licensing_table(cells)[["fit", "design", "sizes", "estimand", "licensed"]]
-    return out.merge(licensed, how="left", validate="many_to_one")
+    out = out.merge(licensed, how="left", validate="many_to_one")
+    on_step = _on_step(out)
+    out["licensed"] = out["licensed"].where(~on_step, out["gated"]).astype(bool)
+    joined = out.groupby(["design", "sizes"])["gated"].transform("any")
+    return out.loc[~on_step | joined].reset_index(drop=True)
 
 
 def adverse_table(cells: pd.DataFrame) -> pd.DataFrame:
     """Per family and design, the largest posterior probability over the adverse rule's cells at
     39 clusters that the lost-plus-withheld share exceeds the failure bound (Jeffreys), and
-    whether the rule leaves the design's rule kinds."""
-    rows = cells.loc[(cells["regimen"] == "adverse") & (cells["clusters"] == ADVERSE_COUNT)].copy()
+    whether the rule leaves the design's rule kinds. The scaled pilot alone decides."""
+    adverse = (cells["regimen"] == "adverse") & (cells["clusters"] == ADVERSE_COUNT)
+    rows = cells.loc[adverse & ~_on_step(cells)].copy()
     missed = (rows["lost"] + rows["withheld"]).to_numpy(dtype=float)
     kept = rows["draws"].to_numpy(dtype=float) - missed
     rows["probability"] = stats.beta.sf(seq.LOST_SHARE, missed + 0.5, kept + 0.5)
@@ -330,12 +435,14 @@ def expected_share(cells: pd.DataFrame, gates: pd.DataFrame) -> pd.DataFrame:
     A component's standardized distance at a look is its pilot distance times :math:`\\sqrt n`;
     a cell is decided by a look when all components clear the pass bound there or, from the 3,000
     look, one is past its fail bound, its losses included; a heavy-tailed cell passes at the cap
-    only, and a cell outside the study is not read. Cells and components
+    only, and a cell outside the study is not read. A deferred cell holds nothing open, and a
+    configuration with no other cell does not run and has no row. Cells and components
     are taken independent, which overstates how often a configuration continues. This prices
     the run and gates nothing."""
     names = ["fit", "design", "sizes", "clusters", "estimand"]
     frame = cells.merge(gates, on=names, validate="one_to_one")
-    frame = frame.loc[frame["gated"].astype(bool)].reset_index(drop=True)
+    holds = frame["gated"].astype(bool) & ~frame["deferred"].astype(bool)
+    frame = frame.loc[holds].reset_index(drop=True)
     heavy = frame["heavy"].to_numpy(dtype=bool)
     hits, draws = frame["hits"].to_numpy(dtype=float), frame["draws"].to_numpy(dtype=float)
     cover = (hits + 0.5) / (draws + 1.0)
@@ -432,13 +539,13 @@ def primary_pick(cells: pd.DataFrame, spec: designs.Spec) -> tuple[int, float]:
 
 def sizing(tables: Mapping[str, pd.DataFrame], spec: designs.Spec) -> pd.DataFrame:
     """One row per key, then the study rows (chance raises, primary, CPU hours)."""
-    cells, licensing = tables[CELLS], tables[LICENSING]
-    missing = size_types_missing(licensing)
-    gates = tables[GATES]
+    cells, gates = tables[CELLS], tables[GATES]
+    missing = scaled_missing(cells)
     removed = removed_rules(cells)
     bounds = follow_bounds(tables[FOLLOW], removed)
     names = ["fit", "design", "sizes", "clusters", "estimand"]
-    kept = cells.merge(gates[[*names, "gated", "heavy"]], on=names, validate="one_to_one")
+    flags = [*names, "gated", "heavy", "deferred"]
+    kept = cells.merge(gates[flags], on=names, validate="one_to_one")
     kept = kept.loc[kept["gated"].astype(bool)]
     passes = boundary_pass()
     keys = kept.groupby(["family", "design", "kind"]).ngroups
@@ -451,6 +558,7 @@ def sizing(tables: Mapping[str, pd.DataFrame], spec: designs.Spec) -> pd.DataFra
         known = group.loc[group["fit"].str.contains("_known")]
         above = int((group["clusters"] >= predicted).sum())
         klass = key[2].split("_")[0]
+        joined = {designs.STEP_LAWS[str(s)] for s in group.loc[_on_step(group), "sizes"]}
         rows.append(
             {
                 "row": "key",
@@ -465,7 +573,10 @@ def sizing(tables: Mapping[str, pd.DataFrame], spec: designs.Spec) -> pd.DataFra
                 "boundary_pass": passes**above,
                 "target": target,
                 "heavy_cells": int(group["heavy"].sum()),
+                "deferred_cells": int(group["deferred"].sum()),
                 "missing_size_types": ";".join(missing[key]),
+                # Clause 1 gates nowhere on these size laws: the terminal rule of plan 5.0.
+                "terminal_size_types": ";".join(s for s in missing[key] if s not in joined),
                 "adverse_removed": removed.get(key[:2], False) and klass == "rule",
                 "bound": bounds.get((key[0], key[1], klass), math.nan),
             }
@@ -506,11 +617,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("study", choices=sorted(specs))
     parser.add_argument("pilot", type=Path)
+    parser.add_argument("--step", type=Path, default=None, help="the step pilot's directory")
     parser.add_argument("--output", type=Path, required=True)
     args = parser.parse_args()
     spec = specs[args.study]
     args.output.mkdir(parents=True, exist_ok=True)
-    tables = compact(args.pilot, spec)
+    tables = compact(args.pilot, spec, args.step)
     tables[SIZING] = sizing(tables, spec)
     for name, table in tables.items():
         table.to_csv(args.output / name, index=False)

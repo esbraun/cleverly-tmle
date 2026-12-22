@@ -716,6 +716,17 @@ RESAMPLING_SEED: Final[int] = 20261231
 
 #: The stream of the clause-1 step pilot (plan 5.0, 5.2), the one stream on the step latent.
 STEP_STREAM: Final = "step"
+#: The property run's step keys (plan 5.2, rev 7.8): the size-law name of a draw key on the step
+#: latent, and the size law it draws. They have a stream of their own, because the step pilot's
+#: draws chose them.
+STEP_LAWS: Final[dict[str, str]] = {f"{sizes}_step": sizes for sizes in SIZE_LAWS}
+PROPERTY_STREAM: Final = "property"
+PROPERTY_STEP_STREAM: Final = "property-step"
+
+
+def step_name(sizes: str) -> str:
+    """The size-law name of ``sizes`` on the step latent."""
+    return next(name for name, base in STEP_LAWS.items() if base == sizes)
 
 
 def draw_seed(
@@ -752,12 +763,15 @@ def chain_costs(chains: Iterable[str], spec: Spec | None = None) -> dict[Any, fl
     return {key: estimated_cost(key, spec) for key in keys(spec) if key[:2] in wanted}
 
 
-def declared_cells(spec: Spec | None = None) -> list[tuple[str, str, str, int, Estimand]]:
-    """Every declared estimate cell: ``(fit, design, sizes, J, estimand)``."""
+def declared_cells(
+    spec: Spec | None = None, chosen: Iterable[tuple[str, str, int]] | None = None
+) -> list[tuple[str, str, str, int, Estimand]]:
+    """Every declared estimate cell of the ``chosen`` draw keys (:func:`keys` by default):
+    ``(fit, design, sizes, J, estimand)``."""
     spec = spec or S_L2
     return [
         (fit, name, sizes, clusters, estimand)
-        for name, sizes, clusters in keys(spec)
+        for name, sizes, clusters in (keys(spec) if chosen is None else chosen)
         for fit in spec.fits_of(law.DESIGNS_BY_NAME[name], clusters)
         for estimand in spec.estimands(name)
     ]
@@ -866,7 +880,8 @@ def key_rows(
 ) -> Any:
     """Every arm row of draws ``first`` to ``replicates - 1`` of one key, each draw fitted by
     every configuration in ``fits`` (default: every configuration that fits the key), with each
-    fit's CPU seconds. ``requested`` (default ``replicates``) is the rows' requested count. ``exclude`` names, per
+    fit's CPU seconds. A key named in :data:`STEP_LAWS` draws its size law on the step latent,
+    whatever ``latent`` says. ``requested`` (default ``replicates``) is the rows' requested count. ``exclude`` names, per
     configuration, the regimens the declaration removed from it: they are neither fitted nor lost.
 
     A fit that raises writes no row at that draw and one lost record (``estimand`` empty); an
@@ -884,6 +899,7 @@ def key_rows(
     spec = spec or S_L2
     name, sizes, clusters = key
     design = law.DESIGNS_BY_NAME[name]
+    drawn, latent = (STEP_LAWS[sizes], "step") if sizes in STEP_LAWS else (sizes, latent)
     chosen = spec.fits_of(design, clusters) if fits is None else fits
     wanted = replicates if requested is None else requested
     left_out = {fit: (exclude or {}).get(fit, ()) for fit in chosen}
@@ -934,7 +950,7 @@ def key_rows(
         if replicate > start and (replicate - first) % ROW_CHUNK == 0:
             flush(replicate - ROW_CHUNK)
         seed = draw_seed(name, sizes, clusters, replicate, stream, spec.seed)
-        frame = law.draw(design, clusters, sizes, seed, latent=latent)
+        frame = law.draw(design, clusters, drawn, seed, latent=latent)
         follow += [
             {"replicate": replicate, "regimen": regimen, "follow_share": value}
             for regimen, value in draw_follow(design, frame).items()

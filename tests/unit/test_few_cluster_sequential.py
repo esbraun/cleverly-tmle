@@ -406,7 +406,9 @@ def _gate_table() -> pd.DataFrame:
     names = ["fit", "design", "sizes", "clusters", "estimand"]
     rows = [(*key, e.name) for *key, e in designs.declared_cells(designs.S_L2)]
     table = pd.DataFrame(rows, columns=names)
-    return table.assign(gated=True, licensed=table["sizes"] == "equal40", heavy=False)
+    return table.assign(
+        gated=True, licensed=table["sizes"] == "equal40", heavy=False, deferred=False
+    )
 
 
 def test_the_gates_refuse_an_undeclared_cell_and_a_flag_that_is_not_one(tmp_path: Path) -> None:

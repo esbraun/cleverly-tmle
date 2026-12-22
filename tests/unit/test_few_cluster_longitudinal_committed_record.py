@@ -11,6 +11,7 @@ import pandas as pd
 import pytest
 
 from tests.studies import few_cluster_longitudinal_designs as designs
+from tests.studies import few_cluster_longitudinal_looks as looks
 from tests.studies import few_cluster_longitudinal_msm as msm
 from tests.studies import few_cluster_longitudinal_pilot as pilot
 from tests.studies import few_cluster_longitudinal_record as record
@@ -24,5 +25,5 @@ def test_a_committed_record_is_its_moments(spec: designs.Spec) -> None:
         assert not any((here / name).exists() for name in record.FILES)
         return
     table = pd.read_csv(here / pilot.GATES)
-    replayed = designs.keys(spec)[::200]
+    replayed = looks.property_keys(spec, table)[::200]
     assert record.record_differences(here, spec=spec, table=table, replayed=replayed) == []
