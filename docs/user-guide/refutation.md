@@ -285,11 +285,12 @@ share your outcome's confounding. The test cannot say which, and a zero estimate
 that nothing is missing.
 
 The test needs that array, so it is not one of the defaults, and a fit of the time to an event
-(survival or competing risks) refuses it. A control that the covariates you adjust for fully
-determine has a true effect of 0 whatever the bias, and an estimate of 0 when the model fits it
-exactly, so the call refuses it when it can tell. A control whose standard error is only rounding
-error gets no test statistic. The report says when its estimate is at no effect, or clearly away
-from it, as it is for a control computed from the treatment.
+(survival or competing risks) refuses it. A control that is fully determined by the covariates you
+adjust for, all measured before the first treatment, has a true effect of 0 whatever the bias, and
+an estimate of 0 when the model fits it exactly, so the call refuses it when it can tell. A control
+whose standard error is only rounding error gets no test statistic. The report says when its
+estimate is at no effect, or clearly away from it, as it is for a control computed from the
+treatment.
 
 If your outcome model is a classifier and the control is continuous, pass a regression model for the
 control with `negative_control_learner=`, for example `negative_control_learner=LinearRegression()`.

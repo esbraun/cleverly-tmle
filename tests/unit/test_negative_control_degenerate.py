@@ -145,7 +145,10 @@ def test_a_nonlinear_exact_function_withholds_the_z(
     assert "rounding scale" in test.withheld
     assert "rounding scale" in test.detail
     assert "equals its no-effect value up to rounding" in test.withheld
-    assert "the adjustment set determines gives this result" in test.withheld
+    assert (
+        "the adjustment set determines gives this result when the model fits it exactly"
+        in test.withheld
+    )
 
 
 #: What no text may claim of a control that the treatment enters.
@@ -292,7 +295,10 @@ def test_a_panel_names_the_baseline_covariates_only(control: str) -> None:
         assert "up to rounding" not in test.withheld
     else:
         assert test.values[0] == pytest.approx(0.0, abs=1e-8)
-        assert "the baseline covariates determine gives this result" in test.withheld
+        assert (
+            "the baseline covariates determine gives this result when the model fits it exactly"
+            in test.withheld
+        )
 
 
 def test_the_reading_follows_the_distance_from_the_null() -> None:

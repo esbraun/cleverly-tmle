@@ -5234,9 +5234,11 @@ unchanged
 (`tests/unit/test_refuter_input_reuse.py`).
 
 **A control the adjustment set determines.** If the control is a function of the adjustment set, its
-true adjusted contrast is 0 whatever the confounding. When the control fit also reproduces the
-control exactly, the estimate and its standard error are both rounding error, and the test cannot
-detect bias. A fit that misses part of the function can give an estimate away from 0.
+true adjusted contrast is 0 whatever the confounding. When a control fit with no outcome bounds also
+reproduces the control exactly, the estimate and its standard error are both rounding error, and the
+test cannot detect bias. A fit that misses part of the function can give an estimate away from 0.
+With outcome bounds, as on every cross-fitted fit of a continuous control, the fluctuation leaves a
+small residual, so an exact fit prints a `z` near 0 that says nothing about bias.
 
 The default kind refuses only exact degeneracy before any refit: a control equal to an adjustment
 column, a constant control, or a linear residual share below `1e-8`. A control that the adjustment
@@ -5244,7 +5246,7 @@ set explains almost entirely but whose small residual carries the unmeasured cau
 bias, so the default kind applies no larger floor. The control fit's Wald test then withholds `z`
 when its standard error is below `1e-8` times the control's standard deviation (or below `1e-8` on a
 unitless scale, such as a log ratio). This covers a nonlinear function that a flexible learner fits
-exactly, and a control at every node of a repeated outcome.
+exactly with no outcome bounds, and a control at every node of a repeated outcome.
 
 A standard error at rounding scale shows only that `z` is noise. A control that the treatment and
 the adjustment set determine together, such as `2W + 3A` fitted in sample, gives one too, with an
