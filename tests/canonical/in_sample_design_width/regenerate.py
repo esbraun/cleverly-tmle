@@ -16,13 +16,23 @@ Red-cell reading (declared before any run).  No red is predicted.
   .20 and the studied pair do not move to pass a cell without a revised and reviewed plan.
 * A red ``interval_calibration/whole_40`` cell also withdraws the pair it licenses: 3 columns on
   40 clusters, for ``T11.in_sample`` and ``T12``.
+* A red ``interval_calibration/by_row_100`` or ``site_100`` cell withdraws the cap of .20
+  columns per cluster: until a reviewed plan sets another, clustered fits read the .02 limit on
+  clusters.
+* A red ``interval_calibration/whole_80`` cell withdraws the pair from ``T12`` alone.
+* A red ``interval_calibration/mechanism_4k`` cell withdraws the rule that mechanisms are not
+  counted.
+* A red primary row (coverage floor, bias or SE ratio of ``ate``, ``ey1`` or ``ey0``) is a
+  defect suspect, and nothing is registered before its diagnosis.
+* A cell that lost replicates within the failure bound is judged by the worst case of each clause.
+  A cell past the bound is red, and its failures are diagnosed first.
 * A ``narrow_past_limit`` or ``learned_rule_bias`` control that does not fail means that the
   study cannot see the defect the label names.  The claim of the family it guards is withheld
   until the control is repaired under a fresh declaration.
 * A red ``label_supported`` cell means that a design at the limit loses its label too often for
   another reason.  Its calibration still stands, but no row may cite the cell as supported.
 * A red ``inside_limit`` or ``names_width`` cell is a defect of the width reader.
-* The ``penalty_contrast`` rows and the diagnostic rows of ``label_supported`` turn no cell red.
+* The ``arm_means`` and ``penalty_contrast`` rows and the diagnostic rows of ``label_supported`` turn no cell red.
 * No replicate count, law, learner, margin or seed moves after a verdict is seen.  No re-run
   buys a pass.
 """

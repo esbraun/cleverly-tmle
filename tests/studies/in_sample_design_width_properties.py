@@ -16,6 +16,7 @@ family                      role        rule
 ``inside_limit``            positive    the same
 ``names_width``             positive    the share is one: the lower limit at least
                                         :data:`EVERY_DRAW`
+``arm_means``               diagnostic  none
 ``penalty_contrast``        diagnostic  none
 ==========================  ==========  =========================================================
 
@@ -57,8 +58,9 @@ FAILURE_BOUND = study.FAILURE_BOUND
 CALIBRATION = "interval_calibration"
 
 #: The replications of each design at the limit.  At this size the pooled predictive rule of
-#: :mod:`tests.studies.repeated_sizing` gives the 21 calibration cells a joint pass probability of
-#: .918 on the pilot, whose SE ratios run from .963 to 1.030.  The design test recomputes it.
+#: :mod:`tests.studies.repeated_sizing` gives the 22 calibration cells a joint pass probability of
+#: at least .98 on the pilot, and the product of each cell's own predictive chance is .99.  The
+#: design test recomputes both.
 REPLICATES = 20_000
 #: The replications of every other design, whose ceilings lie far from their pilot reading.
 CONTROL_REPLICATES = 8_000
@@ -110,6 +112,15 @@ def label_cells(name: str) -> tuple[tuple[str, str], ...]:
     return (("inside_limit", "positive"),)
 
 
+#: The arm means that ``arm_means`` reports, with the arm each one reads.
+ARM_MEANS = {"ey1": 1, "ey0": 0}
+
+
+def arm_mean_cells(name: str) -> tuple[str, ...]:
+    """The reported arm-mean cells of a design at the limit."""
+    return tuple(f"{name}__{mean}" for mean in ARM_MEANS) if name in law.AT_LIMIT else ()
+
+
 class DeclaredLaw:
     """The law a declared cell reads, with its exact truth.
 
@@ -127,7 +138,8 @@ class DeclaredLaw:
         """The truth of the design's estimand; a learned rule's varies by replicate."""
         if self.design.law == "blip":
             return {}
-        return {law.target(self.design): law.truth(self.design)}
+        zero, one = law.arm_means(self.design.law)
+        return {"ate": one - zero, "ey1": one, "ey0": zero}
 
 
 def sample_seed(name: str, replicate: int) -> int:
@@ -140,7 +152,11 @@ def declared_cells() -> tuple[PropertyCell, ...]:
     cells = []
     for name, design in law.DESIGNS.items():
         family, cell, role = interval_cell(name)
-        members = [(family, cell, role), *((kind, name, r) for kind, r in label_cells(name))]
+        members = [
+            (family, cell, role),
+            *((kind, name, r) for kind, r in label_cells(name)),
+            *(("arm_means", mean, DIAGNOSTIC_ROLE) for mean in arm_mean_cells(name)),
+        ]
         cells += [
             PropertyCell(
                 property=kind,
@@ -152,7 +168,7 @@ def declared_cells() -> tuple[PropertyCell, ...]:
                 replicates=replicates_of(name),
                 seed=sample_seed(name, 0),
                 role=its_role,
-                estimand=law.target(design),
+                estimand=(label.rsplit("__", 1)[1] if kind == "arm_means" else law.target(design)),
                 fit_kwargs={"design": name},
             )
             for kind, label, its_role in members
@@ -175,7 +191,11 @@ def _cell_of(key: _Key) -> str:
 
 
 def _cells_of(key: _Key) -> list[str]:
-    return [_cell_of(key), *(f"{family}/{key[0]}" for family, _ in label_cells(key[0]))]
+    return [
+        _cell_of(key),
+        *(f"{family}/{key[0]}" for family, _ in label_cells(key[0])),
+        *(f"arm_means/{cell}" for cell in arm_mean_cells(key[0])),
+    ]
 
 
 def _replicate_of(key: _Key) -> int:
@@ -186,7 +206,8 @@ def _fit_replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     """The interval row and the label rows of one fit."""
     name, replicate, requested = key
     design = law.DESIGNS[name]
-    estimate = law.fit(design, frame)[law.target(design)]
+    result = law.fit(design, frame)
+    estimate = result[law.target(design)]
     family, cell, role = interval_cell(name)
     row = replicate_row(
         property_name=family,
@@ -199,17 +220,30 @@ def _fit_replication(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
         estimate=estimate,
         alpha=STUDY.margins.alpha,
     )
-    named = law.names_width(estimate)
     events = {
         "label_supported": law.is_supported(estimate),
-        "inside_limit": not named,
-        "names_width": named,
+        "inside_limit": law.is_inside(estimate),
+        "names_width": law.names_width(estimate),
     }
     return [
         row,
         *(
             {**row, "property": kind, "cell": name, "role": its_role, "covered": int(events[kind])}
             for kind, its_role in label_cells(name)
+        ),
+        *(
+            replicate_row(
+                property_name="arm_means",
+                cell=its_cell,
+                role=DIAGNOSTIC_ROLE,
+                replicate=replicate,
+                n=design.rows,
+                requested=requested,
+                truth=law.arm_means(design.law)[arm],
+                estimate=result[mean],
+                alpha=STUDY.margins.alpha,
+            )
+            for its_cell, (mean, arm) in zip(arm_mean_cells(name), ARM_MEANS.items(), strict=False)
         ),
     ]
 
@@ -242,7 +276,7 @@ def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = Non
 
 
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
-    """The verdicts of every family; the penalty contrast is reported."""
+    """The verdicts of every family; the arm means and the penalty contrast are reported."""
     summary, rates = apply_shared_verdicts(rows, STUDY, rate_labels=())
     calibration_verdicts(summary, margins=STUDY.margins, efficiency_band=None)
     calibrated = summary["property"] == CALIBRATION
@@ -260,7 +294,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     coverage_limit_verdicts(summary, family="label_supported", floor=SHARE_FLOOR)
     coverage_limit_verdicts(summary, family="inside_limit", floor=SHARE_FLOOR)
     coverage_limit_verdicts(summary, family="names_width", floor=EVERY_DRAW)
-    reported_verdicts(summary, families=("penalty_contrast",))
+    reported_verdicts(summary, families=("arm_means", "penalty_contrast"))
     return finish(summary, rates)
 
 

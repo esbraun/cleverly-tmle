@@ -9328,7 +9328,10 @@ CLUSTER_WIDTH_CAP: Final[float] = 0.20
 #: units and the unit (:data:`cleverly._design_width.WidthUnit`). Both bounds apply, because the
 #: ratio alone would let 15 columns through on 200 clusters. A pair answers only the pooled ratio
 #: of its own unit. The 3 columns on 10 clusters are the fewest clusters of
-#: ``clustered-few-cluster-tmle``, and the 3 on 40 are cell 19 of ``in-sample-design-width``.
+#: ``clustered-few-cluster-tmle``. The 3 on 40 are ``whole_40`` of ``in-sample-design-width``,
+#: whose fits read ``T11.in_sample``. ``T12`` takes the same pair, because the width moves the
+#: standard error and not the reference: ``whole_80`` of that study is the same design at the
+#: fewest whole-treated clusters that read ``T12``, under its normal reference.
 STUDIED_DESIGNS: Final[Mapping[str, tuple[tuple[int, int, WidthUnit], ...]]] = MappingProxyType(
     {
         "T11.in_sample": ((3, 40, "clusters"), (3, 10, "equal_clusters")),

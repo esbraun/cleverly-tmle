@@ -11,21 +11,22 @@ are :mod:`tests.studies._design_width_law`; the property families are
 =========================  ======================================================================
 family                     cells
 =========================  ======================================================================
-``interval_calibration``   the 21 designs at the limit: SE ratio and coverage in the calibration
+``interval_calibration``   the 22 designs at the limit: SE ratio and coverage in the calibration
                            bands, and bias inside the margin
 ``narrow_past_limit``      six designs past it, whose SE ratio must fall below a ceiling
 ``learned_rule_bias``      a rule learned and evaluated on the same rows with 39 columns, whose
                            bias must exceed the margin upwards
 ``label_supported``        the share of draws whose interval reads supported
-``inside_limit``           the share of draws whose reason does not name the width
+``inside_limit``           the share of draws whose width the library read and found inside
 ``names_width``            past the limit, the share of draws whose reason names it: every draw
+``arm_means``              reported: both arm means of every design at the limit
 ``penalty_contrast``       reported: ridge at a quarter of a column per row, at two penalties
 =========================  ======================================================================
 
 **No comparator.**  No implementation claims this label.  The study reads each cell against its
 exact truth.
 
-**Publication policy** is ``reporting``.  The red-cell reading is declared in
+**Publication policy** is ``gated``: no red is predicted.  The red-cell reading is declared in
 ``tests/canonical/in_sample_design_width/regenerate.py`` before any run.
 """
 
@@ -77,6 +78,7 @@ PROPERTY_CELLS: dict[str, tuple[str, ...]] = {
     "label_supported": (*SUPPORTED, *SHARE_REPORTED),
     "inside_limit": tuple(law.AT_LIMIT),
     "names_width": tuple(law.PAST_LIMIT),
+    "arm_means": tuple(f"{name}__{mean}" for name in law.AT_LIMIT for mean in ("ey1", "ey0")),
     "penalty_contrast": tuple(law.PENALTY),
 }
 
@@ -115,7 +117,7 @@ STUDY = StudyRecord(
     properties_module="tests.studies.in_sample_design_width_properties",
     property_cells=PROPERTY_CELLS,
     calibration_efficiency_ratio=False,
-    publication_policy="reporting",
+    publication_policy="gated",
 )
 
 CONFIGURATION = {

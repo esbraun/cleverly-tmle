@@ -51,7 +51,7 @@ from sklearn.linear_model import LinearRegression, Ridge
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures
 
-from cleverly._design_width import states_wide_design
+from cleverly._design_width import states_unread_width, states_wide_design
 from cleverly.estimators import TMLE
 from cleverly.inference.cluster import arms_vary_by_cluster
 from cleverly.interventions import LearnedRule
@@ -154,6 +154,7 @@ AT_LIMIT: Mapping[str, Design] = {
     "narrow_ols_1k": Design("linear", 1_000, 2, 3, "ols"),
     "narrow_logistic_1k": Design("logistic", 1_000, 2, 3, "logistic"),
     "whole_40": Design("whole", 40, 2, 3, "logistic", "logit"),
+    "whole_80": Design("whole", 80, 2, 3, "logistic", "logit"),
     "by_row_100": Design("by_row", 100, 19, 20, "logistic", "logit"),
     "site_100": Design("site", 100, 19, 20, "logistic", "logit"),
 }
@@ -364,6 +365,11 @@ def names_width(estimate: Any) -> bool:
     """Whether an estimate's support reason says that its outcome model is too wide."""
     reason = estimate.support.reason
     return states_wide_design(reason) or RULE_WIDTH_SENTENCE in reason
+
+
+def is_inside(estimate: Any) -> bool:
+    """Whether the library read the width of an estimate's outcome model and found it inside."""
+    return not (names_width(estimate) or states_unread_width(estimate.support.reason))
 
 
 def is_supported(estimate: Any) -> bool:

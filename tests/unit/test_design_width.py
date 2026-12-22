@@ -21,6 +21,7 @@ from typing import Any, ClassVar
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import norm
 from sklearn.dummy import DummyClassifier, DummyRegressor
 from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
@@ -197,6 +198,15 @@ class TestTheLoss:
     ) -> None:
         exact = loss(columns - 1, weighted=weighted)
         assert exact.trained == pytest.approx(exact.formula, abs=tolerance)
+
+    def test_the_limit_costs_half_a_point_by_the_formula(self) -> None:
+        """Two columns per 100 rows lose under half a point of coverage, and three lose more."""
+
+        def lost(ratio: float) -> float:
+            return 0.95 - (2.0 * norm.cdf(norm.ppf(0.975) * (1.0 - ratio)) - 1.0)
+
+        assert lost(_support_rows.DESIGN_WIDTH_LIMIT) == pytest.approx(0.0048, abs=5e-5)
+        assert lost(_support_rows.DESIGN_WIDTH_LIMIT + 0.01) > 0.005
 
     def test_true_errors_would_hide_the_loss(self) -> None:
         """The control: a curve of true errors misses the formula by far at a wide design."""

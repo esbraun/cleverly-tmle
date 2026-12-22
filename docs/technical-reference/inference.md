@@ -592,7 +592,8 @@ covers about $2\Phi\{1.96(1-d/m)\}-1$:
 The formula is a guide to scale under those assumptions, not a bound. Heteroskedastic errors can lose
 more: in Table 1 of Cattaneo, Jansson and Newey (2018), the uncorrected
 heteroskedasticity-robust interval covers .885 at $d/n=.101$. Their Theorem 3 shows that this
-variance is biased downward unless $d/n \to 0$. A fitted treatment mechanism hides part of the loss.
+variance is biased downward unless $d/n \to 0$. A fitted treatment mechanism can
+hide part of the loss, and every clustered design at a limit in the study fits one.
 
 **The limit.** An interval stays supported up to $d/m = .02$, one column per 50 effective units. At
 .02 the formula loses half a percentage point of coverage. The limit is a tolerance and not a
@@ -610,7 +611,7 @@ weight, and every count is the Kish size $(\sum w)^2/\sum w^2$ of its weights.
 | replicate weights | as for clusters, with the sampling units |
 | `outcome_by_arm=True`, or a model with treatment-by-covariate terms | also the units of the smallest treatment group, against the columns that vary within it |
 
-The .20 cap is a measured size, not a derived one. When several ratios apply, the one furthest past
+The .20 cap is the size that the study ran, 20 columns on 100 clusters, and not a derived limit. When several ratios apply, the one furthest past
 its limit gives the reason.
 
 **The columns.** $d$ counts the encoded covariates and treatment columns after any fixed basis is
@@ -624,8 +625,20 @@ a wide mechanism spreads the weights, which the standard error and the
 
 **Studied designs past the limit.** `T11.in_sample` and `T12` also cover 3 columns on 40 clusters
 whose treatment shares differ, and `T11.in_sample` covers 3 columns on 10 clusters whose shares do
-not. Each pair is a gated cell of a registered study. It answers for fits with no more columns and
-no fewer clusters, not for other fits at the same ratio.
+not. A pair answers for fits with no more columns and no fewer clusters, not for other fits at the
+same ratio. The fits on 40 clusters treated whole read `T11.in_sample`, with a *t* reference. The
+study ran the same design on 80 clusters, which read `T12`, with a normal reference.
+
+**What the study measured.** The study calibrates intervals for the ATE at the limits. The package
+applies the same limits to every other point estimand, by the same argument about the training
+residuals. These uses were not measured:
+
+- the calibration of ATT, ATC and ratio intervals (the arm means are reported, not gated)
+- clusters of unequal size or with weights: every clustered design has 20 rows in each cluster
+- the smallest treatment group's clusters, replicate-weight units, and a continuous dose with
+  clusters
+- the .20 cap away from 100 clusters, or with a declared treatment mechanism
+- fits of more than 8,000 rows
 
 **Learned rules.** A rule that is chosen and scored on the same rows has a value that reads too
 high, and the formula says nothing about bias. The in-sample learned-rule rows, `T43` and

@@ -20,7 +20,7 @@ from scipy.integrate import quad
 from scipy.special import expit
 from scipy.stats import betabinom, binom, norm
 
-from cleverly import _support
+from cleverly import _design_width, _support
 from cleverly._design_width import DesignWidth, design_width
 from cleverly._support_rows import (
     CLUSTER_WIDTH_CAP,
@@ -72,7 +72,7 @@ class TestTheDeclaration:
             20267753,
             20267751,
         )
-        assert study.STUDY.publication_policy == "reporting"
+        assert study.STUDY.publication_policy == "gated"
         assert study.STUDY.truth_varies_by_replicate
         assert (study.PRIMARY_N, study.PRIMARY_REPLICATES) == (1_000, 2_800)
 
@@ -160,6 +160,22 @@ def at_least(name: str) -> float:
     return law.DESIGNS[name].columns / DESIGN_WIDTH_LIMIT
 
 
+#: The unit of the governing ratio, where it is not the rows of the regression.
+UNITS = {
+    "by_arm_2k": "arm_rows",
+    "quadratic_4k": "arm_rows",
+    "products_4k": "arm_rows",
+    "rare_products": "arm_rows",
+    "whole_200": "clusters",
+    "whole_80": "clusters",
+    "whole_40": "clusters",
+    "whole_60": "clusters",
+    "by_row_100": "equal_clusters",
+    "site_100": "equal_clusters",
+    "learned_rule": "learned_rule",
+}
+
+
 class TestTheWidths:
     @pytest.mark.parametrize("name", list(law.DESIGNS))
     def test_the_library_reads_the_declared_columns(
@@ -170,6 +186,7 @@ class TestTheWidths:
         assert widths, name
         assert {width.past for width in widths} == {name not in law.AT_LIMIT}
         assert {width.columns for width in widths} == {design.columns}
+        assert {width.unit for width in widths} == {UNITS.get(name, "rows")}
 
     @pytest.mark.parametrize(
         "name",
@@ -198,14 +215,15 @@ class TestTheWidths:
         }
         random = {"weighted_2k", "missing_2k", "by_arm_2k", "products_4k"}
         # Seven covariates give 35 columns within an arm of about 2,000 rows, and eight give 44.
-        # The mechanism is not counted, the narrow designs are controls, and ``whole_40`` is the
-        # studied pair.
+        # The mechanism is not counted, the narrow designs are controls, and ``whole_40`` and
+        # ``whole_80`` are the studied pair.
         named = {
             "quadratic_4k",
             "mechanism_4k",
             "narrow_ols_1k",
             "narrow_logistic_1k",
             "whole_40",
+            "whole_80",
         }
         assert clustered == {"by_row_100", "site_100"}
         assert on_limit | clustered | random | named == set(law.AT_LIMIT)
@@ -228,6 +246,23 @@ class TestTheWidths:
         assert pair in STUDIED_DESIGNS["T11.in_sample"]
         assert pair in STUDIED_DESIGNS["T12"]
         assert design.columns / design.units > DESIGN_WIDTH_LIMIT
+
+    @pytest.mark.parametrize(("name", "row"), [("whole_40", "T11.in_sample"), ("whole_80", "T12")])
+    def test_each_row_with_the_pair_has_a_cell_that_reads_it(self, name: str, row: str) -> None:
+        design = law.AT_LIMIT[name]
+        for seed in range(6):
+            assert law.fit(design, law.draw(design, seed))["ate"].support.row == row
+        assert design.columns / design.units > DESIGN_WIDTH_LIMIT
+
+    def test_an_unread_width_is_not_inside(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        def unreadable(*args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError("no width")
+
+        monkeypatch.setattr(_design_width, "design_columns", unreadable)
+        design = law.AT_LIMIT["narrow_ols_1k"]
+        estimate = law.fit(design, law.draw(design, 1))["ate"]
+        assert not law.names_width(estimate)
+        assert not law.is_inside(estimate)
 
     def test_the_learned_rule_is_past_its_studies(self) -> None:
         design = law.PAST_LIMIT["learned_rule"]
@@ -383,6 +418,17 @@ class TestThePilot:
         bias = float(sizing.bias_equivalent_probability(MARGINS, 0.1, replicates))
         return len(study.PRIMARY_ESTIMANDS) * (2.0 - coverage - bias)
 
+    def test_each_calibration_cell_passes_on_its_own_reading(self, summary: pd.DataFrame) -> None:
+        """No cell borrows from another here: the joint of each cell's own predictive chance."""
+        joint = 1.0
+        for name in law.AT_LIMIT:
+            ratio, draws = float(summary.loc[name, "se_ratio"]), int(summary.loc[name, "draws"])
+            nodes, weights = np.polynomial.hermite_e.hermegauss(40)
+            values = ratio * (1.0 + nodes / math.sqrt(2.0 * draws))
+            passes = sizing.calibration_pass(MARGINS, properties.REPLICATES, values)
+            joint *= float(weights @ passes / weights.sum())
+        assert joint >= STUDY_PASS, joint
+
     def test_a_share_of_one_is_every_draw(self) -> None:
         size = properties.CONTROL_REPLICATES
         assert share_passes(properties.EVERY_DRAW, size) == size
@@ -419,6 +465,8 @@ def synthetic_rows(ratio: dict[str, float], bias: dict[str, float]) -> pd.DataFr
         frames.append(base)
         for kind, its_role in properties.label_cells(name):
             frames.append(base.assign(property=kind, cell=name, role=its_role, covered=1))
+        for mean in properties.arm_mean_cells(name):
+            frames.append(base.assign(property="arm_means", cell=mean, role="diagnostic"))
     return pd.concat(frames, ignore_index=True).loc[:, list(REPLICATE_COLUMNS)]
 
 
@@ -491,7 +539,7 @@ class TestTheVerdicts:
 
     def test_a_declared_rule_reads_every_gated_family(self) -> None:
         for family, cells in study.PROPERTY_CELLS.items():
-            if family != "penalty_contrast":
+            if family not in {"arm_means", "penalty_contrast"}:
                 assert cells
                 assert property_failures.rule_for(family, properties) in properties.PROPERTY_RULES
 
