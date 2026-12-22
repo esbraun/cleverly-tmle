@@ -26,8 +26,9 @@ explicitly models missingness; a missing adjustment or treatment value is not si
 
 ### Column names and text columns
 
-Name every column with a string. A frame built as `pd.DataFrame(array)` has integer labels, which
-are refused with the fix: `frame.columns = frame.columns.astype(str)`. A role that takes several
+Name every column that has a role with a string. A frame built as `pd.DataFrame(array)` has integer
+labels, which are refused in a role with the fix: `frame.columns = frame.columns.astype(str)`. A
+column with no role may keep any label. A role that takes several
 columns, such as `adjustment` or `strata`, reads one string as one column.
 
 An adjustment column whose dtype is not numeric is read as a set of categories. Each category but
