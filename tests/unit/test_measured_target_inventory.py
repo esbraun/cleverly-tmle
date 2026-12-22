@@ -924,6 +924,7 @@ def test_the_reference_table_places_every_declaring_row_once() -> None:
 # ------------------------------------------------------------------------ point rows
 
 _COMPOSITE = "composite-missing-drtmle"
+_TARGETS = "composite-tmle-targets"
 _TWO_ARM = ("ey0", "ey1", "ate", "rr", "or")
 _THREE_ARM = (
     *(f"ey[{arm}]" for arm in ("high", "low", "mid")),
@@ -934,6 +935,54 @@ _ROBUST = ("both_correct", "outcome_drift", "mechanism_drift")
 
 def _corrected(prefix: str, estimand: str) -> tuple[tuple[str, str], ...]:
     return tuple((f"corrected_mar_inference/{prefix}__{cell}", estimand) for cell in _ROBUST)
+
+
+#: The pair of the three-arm law that ``composite-missing-drtmle`` did not score.
+_LOW_MID = tuple(f"{stem}[low vs mid]" for stem in ("ate", "rr", "or"))
+
+
+def _token(estimand: str) -> str:
+    """An estimand's name inside a cell of ``composite-tmle-targets``."""
+    return estimand.replace("[", "_").replace("]", "").replace(" ", "_")
+
+
+def _ordinary(
+    scenario: str, label: str, names: tuple[str, ...]
+) -> tuple[tuple[str, str, str], ...]:
+    """The checks of ``composite-tmle-targets`` on each functional of the composite TMLE."""
+    settings = (
+        ("tables", "correctly_specified"),
+        ("drift", "outcome_drift"),
+        ("saturated", "correctly_specified"),
+    )
+    return tuple(
+        (_TARGETS, check, name)
+        for name in names
+        for check in (
+            f"primary/{scenario}/{name}",
+            *(
+                f"{family}/{setting}__{label}__{_token(name)}__{suffix}"
+                for family in ("interval_calibration", "target_bias")
+                for setting, suffix in settings
+            ),
+        )
+    )
+
+
+def _guarded_pair() -> tuple[tuple[str, str, str], ...]:
+    """Its checks on the pair ``low`` and ``mid`` of the guarded fit."""
+    stem = "guarded__three_arm__"
+    return tuple(
+        (_TARGETS, check, name)
+        for name in _LOW_MID
+        for check in (
+            f"primary/three_arm_mar_outcome_and_treatment/guarded_{_token(name)}",
+            f"interval_calibration/{stem}{_token(name)}__correctly_specified",
+            f"target_bias/{stem}{_token(name)}__correctly_specified",
+            f"corrected_mar_inference/{stem}{_token(name)}__outcome_drift",
+            f"corrected_mar_inference/{stem}{_token(name)}__mechanism_drift",
+        )
+    )
 
 
 #: The gated checks that score an arm functional of each declaring point row:
@@ -955,17 +1004,24 @@ POINT_SCORED: dict[str, tuple[tuple[str, str, str], ...]] = {
             ("interval_calibration/ate__correctly_specified", "ate"),
         )
     ),
-    "D10.three_arm": tuple(
-        (_COMPOSITE, check, estimand)
-        for check, estimand in (
-            *((f"primary/three_arm_mar_outcome_and_treatment/{name}", name) for name in _THREE_ARM),
-            *_corrected("composite_three_arm_ate_low", "ate[low vs high]"),
-            *_corrected("composite_three_arm_ate_mid", "ate[mid vs high]"),
-        )
+    "D10.three_arm": (
+        *(
+            (_COMPOSITE, check, estimand)
+            for check, estimand in (
+                *(
+                    (f"primary/three_arm_mar_outcome_and_treatment/{name}", name)
+                    for name in _THREE_ARM
+                ),
+                *_corrected("composite_three_arm_ate_low", "ate[low vs high]"),
+                *_corrected("composite_three_arm_ate_mid", "ate[mid vs high]"),
+            )
+        ),
+        *_guarded_pair(),
     ),
     "D10.tmle_outcome_treatment": (
         (_COMPOSITE, "primary/binary_mar_outcome_and_treatment/tmle_ate", "ate"),
         (_COMPOSITE, "ordinary_targeting/binary", "ate"),
+        *_ordinary("binary_mar_outcome_and_treatment", "binary", _TWO_ARM),
     ),
     "D10.tmle_three_arm": (
         (
@@ -974,6 +1030,7 @@ POINT_SCORED: dict[str, tuple[tuple[str, str, str], ...]] = {
             "ate[mid vs high]",
         ),
         (_COMPOSITE, "ordinary_targeting/three_arm", "ate[mid vs high]"),
+        *_ordinary("three_arm_mar_outcome_and_treatment", "three_arm", (*_THREE_ARM, *_LOW_MID)),
     ),
     **{
         f"T53.stacked.{outcome}": (
@@ -1069,8 +1126,9 @@ def test_a_red_point_check_is_pinned_and_stated() -> None:
         assert words in limits[row], row
 
 
-def test_every_primary_of_the_composite_study_is_placed_on_a_point_row() -> None:
-    table = _artifact(_COMPOSITE, "performance-tests.csv")
+@pytest.mark.parametrize("study", [_COMPOSITE, _TARGETS])
+def test_every_primary_of_a_composite_study_is_placed_on_a_point_row(study: str) -> None:
+    table = _artifact(study, "performance-tests.csv")
     table = table[table["implementation"].str.startswith("cleverly")]
     published = {
         f"primary/{scenario}/{estimand}"
@@ -1080,9 +1138,17 @@ def test_every_primary_of_the_composite_study_is_placed_on_a_point_row() -> None
         check
         for checks in POINT_SCORED.values()
         for slug, check, _ in checks
-        if slug == _COMPOSITE and check.startswith("primary/")
+        if slug == study and check.startswith("primary/")
     ]
     assert sorted(placed) == sorted(published)
+
+
+def test_every_gated_positive_of_the_targets_study_is_placed_on_a_point_row() -> None:
+    table = _artifact(_TARGETS, "properties.csv")
+    positive = table[table["role"] == "positive"]
+    published = set(positive["property"] + "/" + positive["cell"])
+    placed = {check for checks in POINT_SCORED.values() for slug, check, _ in checks}
+    assert published <= placed
 
 
 def test_the_published_names_read_as_the_targets_a_fit_maps() -> None:

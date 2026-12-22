@@ -1283,6 +1283,7 @@ row. A move to `gated` is a separate registry decision.
 | [outcome-adaptive point-treatment C-TMLE](outcome-adaptive-point-treatment-c-tmle.md) | 29 | 0 |
 | [incremental mediation effects under a slowly learned treatment model](incremental-mediation-effects-slow-g.md) | 24 | 0 |
 | [randomized multi-arm missing-outcome DR-TMLE](randomized-multi-arm-missing-outcome-dr-tmle.md) | 49 | 0 |
+| [arm functionals of the composite TMLE](composite-tmle-targets.md) | 179 | 0 |
 | [Projection methods (DR-TMLE, per-arm C-TMLE)](projection-methods.md) | 22 | 0 |
 | [learner-assessment readings on a dose](learner-assessment-dose.md) | 22 | 0 |
 | [learner-assessment readings on the remaining families](learner-assessment-families.md) | 18 | 0 |

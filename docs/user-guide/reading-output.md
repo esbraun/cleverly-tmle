@@ -342,9 +342,9 @@ The same comparison applies to some fits of a one-time treatment with a yes/no o
 cross-fitting. These include `TMLE` or `DRTMLE` when both the treatment and the outcome are [missing
 for some rows](data-design.md#missing-outcomes-and-missing-treatments), and `DRTMLE` with two arms
 when only the outcome is missing and the treatment was not randomized. Such a fit reports each arm's
-average outcome, the differences and the ratios, and its study measured all or some of them. A
-comparison that you build yourself with `result.contrast(...)` is experimental there. Request the
-difference by name instead, with `ATE()`.
+average outcome, the differences and the ratios, and studies measured each of these. A comparison
+that you build yourself with `result.contrast(...)` is experimental there. Request the difference by
+name instead, with `ATE()`.
 
 ### Labels of ratios and other derived estimates
 

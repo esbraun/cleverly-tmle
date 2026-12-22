@@ -642,6 +642,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.canonical_cde_tmle import STUDY as CANONICAL_CDE_TMLE
     from tests.studies.canonical_clustered_tmle import STUDY as CANONICAL_CLUSTERED_TMLE
     from tests.studies.canonical_composite_drtmle import STUDY as CANONICAL_COMPOSITE_DRTMLE
+    from tests.studies.canonical_composite_tmle_targets import STUDY as COMPOSITE_TMLE_TARGETS
     from tests.studies.canonical_crossfit_longitudinal_msm import (
         STUDY as CROSSFIT_LONGITUDINAL_MSM,
     )
@@ -981,6 +982,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CANONICAL_MAR_DRTMLE,
         CANONICAL_MULTI_ARM_MAR_DRTMLE,
         CANONICAL_COMPOSITE_DRTMLE,
+        COMPOSITE_TMLE_TARGETS,
         CANONICAL_POINT_MSM,
         CANONICAL_DETERMINISTIC_REGIMES,
         LEARNED_RULE_CVTMLE,

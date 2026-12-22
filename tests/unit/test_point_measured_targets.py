@@ -89,20 +89,18 @@ def _pairs(first: str, second: str) -> set[str]:
 
 
 LEVELS = {"ey[high]", "ey[low]", "ey[mid]"}
-#: Every design: the setting, the reference, the row, and what its study scored.
+TWO = {"ey0", "ey1", "ate", "rr", "or"}
+FROM_HIGH = LEVELS | _pairs("low", "high") | _pairs("mid", "high")
+FROM_MID = LEVELS | _pairs("low", "mid") | _pairs("high", "mid")
+#: Every design: the setting, the reference, the row, and what its studies scored.  Together they
+#: score every functional, so the tests of an unscored one patch the declaration.
 DESIGNS = (
-    (law.BINARY, "tables", None, "D10.tmle_outcome_treatment", {"ate"}),
-    (law.BINARY, "guarded", None, "D10.outcome_treatment", {"ey0", "ey1", "ate", "rr", "or"}),
-    (law.THREE_ARM, "tables", "high", "D10.tmle_three_arm", {"ate[mid vs high]"}),
-    (law.THREE_ARM, "tables", "mid", "D10.tmle_three_arm", {"ate[high vs mid]"}),
-    (
-        law.THREE_ARM,
-        "guarded",
-        "high",
-        "D10.three_arm",
-        LEVELS | _pairs("low", "high") | _pairs("mid", "high"),
-    ),
-    (law.THREE_ARM, "guarded", "mid", "D10.three_arm", LEVELS | _pairs("high", "mid")),
+    (law.BINARY, "tables", None, "D10.tmle_outcome_treatment", TWO),
+    (law.BINARY, "guarded", None, "D10.outcome_treatment", TWO),
+    (law.THREE_ARM, "tables", "high", "D10.tmle_three_arm", FROM_HIGH),
+    (law.THREE_ARM, "tables", "mid", "D10.tmle_three_arm", FROM_MID),
+    (law.THREE_ARM, "guarded", "high", "D10.three_arm", FROM_HIGH),
+    (law.THREE_ARM, "guarded", "mid", "D10.three_arm", FROM_MID),
 )
 _IDS = [f"{row}-{reference}" for _, _, reference, row, _ in DESIGNS]
 
@@ -352,8 +350,14 @@ class TestDerivedRatios:
         ):
             assert result.ratio(kind=kind, **changes).support.label == "supported"
 
-    def test_an_unmeasured_ratio_of_two_measured_levels_is_experimental(self) -> None:
-        result = _shared(law.THREE_ARM, "guarded", "high")
+    def test_an_unmeasured_ratio_of_two_measured_levels_is_experimental(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        levels = [MeasuredTarget("level", (code,), None) for code in ("0", "1", "2")]
+        ratio = MeasuredTarget("risk_ratio", ("2", "0"), None)
+        _with_targets(monkeypatch, "D10.three_arm", [*levels, ratio])
+        result = _fit(law.THREE_ARM, "guarded")
+        assert _supported(result.estimates) >= LEVELS
         assert result.ratio("ey[low]", "ey[mid]", name="rr[mid vs high]").support.label == (
             "experimental"
         )
@@ -383,9 +387,13 @@ class TestDerivedRatios:
             labels.append(found.support.label)
         assert labels == ["experimental", "experimental", "supported"]
 
-    def test_an_evalue_that_divides_by_a_mean_reads_its_label_too(self) -> None:
+    def test_an_evalue_that_divides_by_a_mean_reads_its_label_too(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
         """Without its estimator a result cannot retarget, so the ATE is divided by ``ey0``."""
-        result = _shared(law.BINARY)
+        difference = MeasuredTarget("difference", ("1", "0"), None)
+        _with_targets(monkeypatch, "D10.tmle_outcome_treatment", [difference])
+        result = _fit(law.BINARY, "tables")
         assert result["ate"].support.label == "supported"
         assert result["ey0"].support.label == "experimental"
         report = evalue(replace(result, estimator=None), "ate")

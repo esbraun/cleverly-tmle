@@ -165,6 +165,10 @@ def _arm_measured(
     )
 
 
+#: Every pair of three arm codes.
+_ARM_PAIRS: Final[tuple[tuple[int, int], ...]] = ((1, 0), (2, 0), (1, 2))
+
+
 def point_row(
     row_id: str,
     evidence: Sequence[str],
@@ -2290,33 +2294,38 @@ def _d_rows() -> tuple[SupportRow, ...]:
         ),
         point_row(
             "D10.three_arm",
-            ["composite-missing-drtmle"],
+            ["composite-missing-drtmle", "composite-tmle-targets"],
             families=("P1", "P2"),
             engine=dr,
             missing=("outcome", "treatment"),
             treatment=("arms3",),
-            cells=["three_arm_mar_outcome_and_treatment"],
-            limits=["The high-arm truth row is red (composite-high-arm)."],
-            # The study's reference arm is "high", code 0, beside "low" and "mid". No cell scored
-            # "low" against "mid".
-            targets=_arm_measured((0, 1, 2), ((1, 0), (2, 0)), ((1, 0), (2, 0))),
+            cells=["three_arm_mar_outcome_and_treatment", "guarded__three_arm"],
+            limits=[
+                "The high-arm truth row is red (composite-high-arm).",
+                "For the comparison of arm codes 1 and 2 with a wrong treatment mechanism, most "
+                "fits of the study had an arm below the sparse-arm floor, so that cell reads "
+                "robustness only (composite-tmle-targets).",
+            ],
+            # The laws' reference arm is "high", code 0, beside "low" and "mid". The second study
+            # scored "low" against "mid".
+            targets=_arm_measured((0, 1, 2), _ARM_PAIRS, _ARM_PAIRS),
         ),
         point_row(
             "D10.tmle_outcome_treatment",
-            ["composite-missing-drtmle"],
+            ["composite-missing-drtmle", "composite-tmle-targets"],
             families=("P1", "P2"),
             missing=("outcome", "treatment"),
             cells=["binary_mar_outcome_and_treatment"],
-            targets=_arm_measured(differences=((1, 0),)),
+            targets=_arm_measured((0, 1), ((1, 0),), ((1, 0),)),
         ),
         point_row(
             "D10.tmle_three_arm",
-            ["composite-missing-drtmle"],
+            ["composite-missing-drtmle", "composite-tmle-targets"],
             families=("P1", "P2"),
             missing=("outcome", "treatment"),
             treatment=("arms3",),
             cells=["three_arm_mar_outcome_and_treatment"],
-            targets=_arm_measured(differences=((2, 0),)),
+            targets=_arm_measured((0, 1, 2), _ARM_PAIRS, _ARM_PAIRS),
         ),
         # X83: the default cross-fitted fit, foldwise reduced regressions on the
         # canonical-drtmle law. Its key is the key of D07.estimated_g_stacked, so the two merge.

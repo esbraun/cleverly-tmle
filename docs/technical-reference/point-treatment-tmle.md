@@ -324,19 +324,24 @@ does not carry to another. An error common to two arms cancels in their differen
 each mean and in both ratios. Two calibrated means do not calibrate their difference, whose
 variance reads their covariance.
 
-So each support row of the table below lists the functionals of the arms that its study scored, by
-arm code. Any other one of such a fit reads `experimental`, with a reason that names the measured
-ones. The rows cover in-sample fits of static arms with a binary outcome: a `TMLE` or `DRTMLE` with
+So each support row of the table below lists the functionals of the arms that its studies scored, by
+arm code. Any other estimate of such a fit reads `experimental`, with a reason that names the
+measured ones. The rows cover in-sample fits of static arms with a binary outcome: a `TMLE` or `DRTMLE` with
 both the treatment and the outcome missing for some rows, and a two-arm `DRTMLE` with only the
 outcome missing and an observational treatment. The number, the standard error and the interval do
 not change.
 
+The [observational missing-data study](method-evidence/observational-missing-data-dr-tmle.md)
+scored the `DRTMLE` rows and one difference of each `TMLE` row. The
+[arm-functional study](method-evidence/composite-tmle-targets.md) scored every functional of the
+`TMLE` rows, and the comparison of codes 1 and 2 on the three-arm `DRTMLE`.
+
 | row | fit | functionals scored |
 | --- | --- | --- |
-| `D10.tmle_outcome_treatment` | `TMLE`, two arms | the difference |
-| `D10.tmle_three_arm` | `TMLE`, three arms | the difference between codes 2 and 0 |
+| `D10.tmle_outcome_treatment` | `TMLE`, two arms | both means, the difference and both ratios |
+| `D10.tmle_three_arm` | `TMLE`, three arms | the three means, and the difference and both ratios of every pair |
 | `D10.outcome`, `D10.outcome_treatment` | `DRTMLE`, two arms | both means, the difference and both ratios |
-| `D10.three_arm` | `DRTMLE`, three arms | the three means, and the difference and both ratios of codes 1 and 0 and of codes 2 and 0 |
+| `D10.three_arm` | `DRTMLE`, three arms | the three means, and the difference and both ratios of every pair |
 
 A code is the position of an arm in the sorted treatment labels. A comparison also matches when it
 is reversed, because the reversal only changes the sign of the estimate, or of the log ratio, and of

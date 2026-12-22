@@ -3930,6 +3930,32 @@ def _x76_by_arm_cases() -> tuple[RowCase, ...]:
     )
 
 
+def _x239_composite_cases() -> tuple[RowCase, ...]:
+    """The cases of ``composite-tmle-targets`` (X239): three ``D10`` rows.
+
+    Each runs the study's own fit of one setting on a draw of its law.
+    """
+    module = "_composite_targets_law"
+
+    def case(row: str, scenario: str, setting: str, cell: str) -> RowCase:
+        return _observed(
+            row,
+            "composite-tmle-targets",
+            cell,
+            f"{module}.py:196",
+            module,
+            lambda law: law.draw(scenario, 600, 0),
+            lambda law, frame: law.fit(frame, law.LAWS[scenario], setting),
+        )
+
+    two, three = "binary_mar_outcome_and_treatment", "three_arm_mar_outcome_and_treatment"
+    return (
+        case("D10.tmle_outcome_treatment", two, "tables", two),
+        case("D10.tmle_three_arm", three, "tables", three),
+        case("D10.three_arm", three, "guarded", "guarded__three_arm"),
+    )
+
+
 def _x76_patience_cases() -> tuple[RowCase, ...]:
     """The case of ``option-patience`` (X76 part (c)): ``C12.greedy``.
 
@@ -4375,6 +4401,7 @@ CASES: tuple[RowCase, ...] = (
     *_long_horizon_cases(),
     *_x76_stopping_point_cases(),
     *_x76_by_arm_cases(),
+    *_x239_composite_cases(),
     *_x76_patience_cases(),
     *_x76_adjustment_cases(),
     *_x35_known_score_cases(),

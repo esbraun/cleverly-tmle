@@ -18787,3 +18787,125 @@ STUDY_CELLS.update(
         for arm in _CBR_CELL_ARMS[cell]
     }
 )
+
+
+#: ``composite-tmle-targets`` (X239): every arm functional of the composite TMLE, and the pair
+#: ``low`` and ``mid`` of the guarded DR-TMLE.  The cells are those of
+#: ``tests/studies/composite_tmle_targets_properties.py``.
+_CTT_SLUG = "composite-tmle-targets"
+_CTT_LAWS = {"binary": "the two-arm law", "three_arm": "the three-arm law"}
+_CTT_FITS = {
+    "tables": "TMLE with the law's own nuisance tables",
+    "drift": "TMLE with the outcome regression fixed at 0.5 and the true mechanisms",
+    "saturated": "TMLE with saturated logistic regressions fitted on the sample",
+    "guarded": "DR-TMLE guarded for both nuisances, with the law's own nuisance tables",
+}
+_CTT_SUFFIXES = {"drift": "outcome_drift"}
+_CTT_STATISTICS = {
+    "ate": "the difference",
+    "rr": "the log risk ratio",
+    "or": "the log odds ratio",
+}
+_CTT_TARGETS = {
+    "binary": {
+        "ey0": "the mean of arm 0",
+        "ey1": "the mean of arm 1",
+        **{stem: f"{words} of arms 1 and 0" for stem, words in _CTT_STATISTICS.items()},
+    },
+    "three_arm": {
+        **{f"ey_{arm}": f"the mean of arm {arm}" for arm in ("high", "low", "mid")},
+        **{
+            f"{stem}_{first}_vs_{second}": f"{words} of arms {first} and {second}"
+            for stem, words in _CTT_STATISTICS.items()
+            for first, second in (("low", "high"), ("mid", "high"), ("low", "mid"))
+        },
+    },
+}
+_CTT_GUARDED = {
+    f"{stem}_low_vs_mid": f"{words} of arms low and mid" for stem, words in _CTT_STATISTICS.items()
+}
+_CTT_WRONG = {
+    "outcome_drift": ("the outcome regression is wrong", True),
+    "mechanism_drift": (
+        "the treatment and observation mechanisms are wrong, and most fits have an arm below the "
+        "sparse-arm floor",
+        True,
+    ),
+    "both_wrong": ("the outcome regression and the mechanisms are wrong", False),
+}
+STUDY_ESTIMANDS.update(
+    {
+        (_CTT_SLUG, f"guarded_{name}"): f"{words}, from the guarded DR-TMLE"
+        for name, words in _CTT_GUARDED.items()
+    }
+)
+PROPERTIES["target_bias"] = (
+    "the bias of each estimate stays inside the equivalence margin, on the draws of the "
+    "calibration cells"
+)
+PROPERTIES["common_error"] = (
+    "one standard deviation added to both arm means leaves their difference unchanged and makes "
+    "the intervals of the means undercover"
+)
+
+
+def _ctt_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    """The property cells of ``composite-tmle-targets``: what each configures and requires."""
+    cells: dict[tuple[str, str], tuple[str, str]] = {}
+    for fit, fit_words in _CTT_FITS.items():
+        suffix = _CTT_SUFFIXES.get(fit, "correctly_specified")
+        for law, law_words in _CTT_LAWS.items():
+            targets = _CTT_TARGETS[law]
+            if fit == "guarded":
+                targets = _CTT_GUARDED if law == "three_arm" else {}
+            for target, words in targets.items():
+                name = f"{fit}__{law}__{target}"
+                tested = f"{law_words}, {words}: {fit_words}"
+                cells["interval_calibration", f"{name}__{suffix}"] = (tested, _LH_CALIBRATION)
+                cells["target_bias", f"{name}__{suffix}"] = (tested, _LH_BIAS_POSITIVE)
+    for law, targets in _CTT_TARGETS.items():
+        for target, words in targets.items():
+            plug_in = f"{_CTT_LAWS[law]}, {words}: the plug-in of the same fit without targeting"
+            cells["interval_calibration", f"tables__{law}__{target}__untargeted_control"] = (
+                f"{plug_in}, read with the targeted standard error",
+                "the SE-ratio interval must lie above the calibration band",
+            )
+            cells["target_bias", f"drift__{law}__{target}__untargeted_control"] = (
+                f"{plug_in}, read against the spread of the targeted estimate",
+                _LH_BIAS_CONTROL,
+            )
+    for law, target in (
+        ("binary", "ey1"),
+        ("binary", "rr"),
+        ("three_arm", "ey_mid"),
+        ("three_arm", "or_low_vs_mid"),
+    ):
+        name = f"tables__{law}__{target}"
+        fit_words = f"{_CTT_LAWS[law]}, {_CTT_TARGETS[law][target]}: {_CTT_FITS['tables']}"
+        for control, change in (
+            ("shrunken_se_control", "every standard error is multiplied by 0.70"),
+            ("noise_control", "noise with the spread of the estimate is added to it"),
+        ):
+            cells["interval_calibration", f"{name}__{control}"] = (
+                f"{fit_words}; {change}",
+                "the SE-ratio interval must fall below the calibration band",
+            )
+    for target, words in _CTT_GUARDED.items():
+        for wrong, (change, positive) in _CTT_WRONG.items():
+            cells["corrected_mar_inference", f"guarded__three_arm__{target}__{wrong}"] = (
+                f"the three-arm law, {words}: DR-TMLE guarded for both nuisances; {change}",
+                "bias interval inside the equivalence margin, coverage lower bound at least 0.90 "
+                "and SE ratio between 0.80 and 1.20"
+                if positive
+                else _LH_BIAS_CONTROL,
+            )
+    for target in ("ey0", "ey1", "ate"):
+        cells["common_error", f"tables__binary__{target}__one_sd_shift"] = (
+            f"the two-arm law, {_CTT_TARGETS['binary'][target]}: one standard deviation of the "
+            "arm-1 mean is added to both means",
+            _DIAGNOSTIC_REQUIRED,
+        )
+    return {(_CTT_SLUG, family, key): words for (family, key), words in cells.items()}
+
+
+STUDY_CELLS.update(_ctt_cells())
