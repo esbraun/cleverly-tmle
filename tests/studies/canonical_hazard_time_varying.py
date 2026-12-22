@@ -502,7 +502,8 @@ def refuse_held_cells(result: Any) -> None:
                 "influence curve alone (constant_node_plugin before X54 part (i))"
             )
         # The sparse-arm label (X151-F5) keeps the influence curve and its interval, so it is
-        # admitted. The registered draws' counts are far above its floor.
+        # admitted. The registered draws checked, the multinode study's too, stay above its floor of
+        # 20 (the smallest reads 39).
         if status not in ("influence_curve", SPARSE_ARM_STATUS):
             raise HeldCellError(
                 f"{name} reports the inference status {status!r}, not the influence curve"

@@ -30,7 +30,7 @@ import functools
 import pandas as pd
 import pytest
 
-from tests.canonical.recorded_before import is_dated
+from tests.canonical.reruns_pending import is_pending
 from tests.diagnostics.x26_crossfit_bias import run as diagnostic
 from tests.studies import omitted_variable_bound_plugin as study
 from tests.studies.evidence.seeds import replicate_seed
@@ -255,12 +255,12 @@ def test_the_committed_rows_are_reproduced_by_a_refit(n: int) -> None:
 
 
 @pytest.mark.xfail(
-    is_dated(study.STUDY.artifacts.name),
+    is_pending(study.STUDY.artifacts.name),
     reason="the committed errors of the bound ends predate the sparse-arm leverage factor and the "
     "calibrated variance propensity, as the study's do (tests/canonical/reruns-pending.md); "
-    "X151-F18 owns this, and the study's rerun must rerun this diagnostic too",
+    "fix 6 of the roadmap owns the study's rerun, which must rerun this diagnostic too",
     raises=AssertionError,
-    strict=False,
+    strict=True,
 )
 @pytest.mark.parametrize("n", sorted(diagnostic.ARMS))
 def test_the_committed_bound_errors_are_reproduced_by_a_refit(n: int) -> None:

@@ -251,7 +251,8 @@ def check_refits(namespace: dict[str, Any]) -> None:
     assert round(abs(gap["gap_se"]), 2) == 0.06
     assert round(1.0 - gap["outcome_risk_ratio"], 2) == 0.18
     swaps = learner_checks["swaps"].values
-    assert round(abs(swaps["main terms_shift_se"]), 1) == 2.7, swaps
+    # The page prints -2.744, near the edge of 2.7, so the check holds a tolerance around it.
+    assert abs(swaps["main terms_shift_se"] + 2.744) < 0.01, swaps
     # The prose reads the seed spread as 0.15; the third digit moves between machines
     # (0.153 printed now, 0.154 in the earlier run), so the check holds the prose's digits.
     assert round(swaps["baseline_spread_se"], 2) == 0.15, swaps
