@@ -43,7 +43,7 @@ UNPRINTED_DECIMALS = {
     "0.0003": f"mean screened-minus-unscreened estimate, 200 draws: {_SUMMARY}",
     "0.0025": f"mean absolute screened-minus-unscreened estimate, 200 draws: {_SUMMARY}",
     "0.0032": f"SD of the screened-minus-unscreened estimate, 200 draws: {_SUMMARY}",
-    "1.02": f"median screened SE over unscreened SE, 200 draws: {_SUMMARY}",
+    "1.01": f"median screened SE over unscreened SE, 200 draws: {_SUMMARY}",
     "0.0016": f"mean screened estimate minus the truth, 200 draws: {_SUMMARY}",
     "0.0018": f"mean unscreened estimate minus the truth, 200 draws: {_SUMMARY}",
 }
@@ -63,14 +63,14 @@ NARRATION_SOURCES: dict[str, dict[str, str]] = {
 _QUOTED = (
     "screened minus unscreened: mean 0.0003",
     "SD 0.0032, mean absolute 0.0025",
-    "screened SE / unscreened SE: median 1.018",
+    "screened SE / unscreened SE: median 1.008",
     "screened: bias -0.0016",
     "unscreened: bias -0.0018",
     "draws where the screen drops medication_burden: 147",
     "draws where the screen drops age: 162",
     "draws where the declared interval contains the truth: 190",
-    "draws where the screened interval contains the truth: 192",
-    "coverage 0.965",
+    "draws where the screened interval contains the truth: 187",
+    "SE/SD 0.93, coverage 0.935",
 )
 
 
