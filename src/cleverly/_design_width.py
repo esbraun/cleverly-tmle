@@ -212,10 +212,20 @@ def design_columns(
     return _fitted(learner, design, treatment_columns, indicators)
 
 
-def _fitted(learner: Any, design: DesignColumns, treatment: int, indicators: bool) -> DesignColumns:
-    """The columns ``learner`` fits to ``design``, whose first ``treatment`` columns are A's."""
+def _fitted(
+    learner: Any,
+    design: DesignColumns,
+    treatment: int,
+    indicators: bool,
+    transformed: bool = False,
+) -> DesignColumns:
+    """The columns ``learner`` fits to ``design``, whose first ``treatment`` columns are A's.
+
+    ``transformed`` says that a basis already expanded the design.
+    """
     from sklearn.dummy import DummyClassifier, DummyRegressor
     from sklearn.pipeline import Pipeline
+    from sklearn.preprocessing import PolynomialFeatures, StandardScaler
 
     from ._support import (
         DENSITY_MARKER,
@@ -227,7 +237,9 @@ def _fitted(learner: Any, design: DesignColumns, treatment: int, indicators: boo
     from .learners.parametric import ParametricMechanism, ParametricOutcome
 
     if isinstance(learner, tuple):
-        return _widest(_fitted(item, design, treatment, indicators) for item in learner)
+        return _widest(
+            _fitted(item, design, treatment, indicators, transformed) for item in learner
+        )
     cls = type(learner)
     marker = getattr(cls, LEARNER_FAMILY_MARKER, None)
     if marker == "known" or getattr(cls, DENSITY_MARKER, None) == "known":
@@ -238,6 +250,8 @@ def _fitted(learner: Any, design: DesignColumns, treatment: int, indicators: boo
         return DesignColumns(0, 0)
     if cls is GLM:
         order = int(learner.interactions)
+        if transformed and order > 1:
+            return _full_polynomial(design, treatment, order)
         within = _products(design.within_arm, order)
         return DesignColumns(
             within + treatment * (1 + _products(design.within_arm, order - 1))
@@ -253,19 +267,26 @@ def _fitted(learner: Any, design: DesignColumns, treatment: int, indicators: boo
         return replace(design, total=int(learner.degree), within_arm=int(learner.degree))
     if cls is Pipeline:
         *transforms, (_, final) = learner.steps
+        scaled = False
         for _, step in transforms:
             if step is not None and step != "passthrough":
-                design, treatment = _expanded(step, design, treatment, indicators)
-                # Products of an indicator are no longer indicators.
-                indicators = indicators and not design.treatment_products
-        return _fitted(final, design, treatment, indicators)
+                if type(step) is StandardScaler:
+                    scaled = True
+                    continue
+                if transformed or (scaled and type(step) is PolynomialFeatures):
+                    step = _spanning(step, transformed)
+                design, treatment = _expanded(step, design, treatment, indicators, transformed)
+                # An expanded indicator is no longer one.
+                transformed, indicators = True, False
+        return _fitted(final, design, treatment, indicators, transformed)
     if cls is SuperLearner:
         candidates = [
             item[1] if isinstance(item, tuple) and len(item) == 2 else item
             for item in learner.library
         ]
         return _widest(
-            _fitted(candidate, design, treatment, indicators) for candidate in candidates
+            _fitted(candidate, design, treatment, indicators, transformed)
+            for candidate in candidates
         )
     if cls in _parametric_classes() or cls in _donsker_classes():
         return design
@@ -296,6 +317,37 @@ def _products(columns: int, order: int) -> int:
 def _crosses(design: DesignColumns, treatment: int, order: int) -> bool:
     """Whether an expansion of ``order`` multiplies a treatment column by a covariate."""
     return order >= 2 and treatment > 0 and design.within_arm > 0
+
+
+def _full_polynomial(design: DesignColumns, treatment: int, order: int) -> DesignColumns:
+    """Every polynomial of 1 to ``order`` in the columns of an expanded design.
+
+    An expanded design has dropped the basis that repeats the intercept, so its pairwise products
+    alone can span fewer columns than the products of every basis do. The full polynomial spans
+    at least those.
+    """
+    return DesignColumns(
+        math.comb(design.total + order, order) - 1,
+        math.comb(design.within_arm + order, order) - 1,
+        design.treatment_products or _crosses(design, treatment, order),
+        design.lower_bound,
+    )
+
+
+def _spanning(step: Any, transformed: bool) -> Any:
+    """A transform whose count bounds that of ``step`` after an earlier transform.
+
+    Centering brings the lower degrees back into a product, and a basis repeats the intercept,
+    so a product step counts every degree up to its highest.
+    """
+    from sklearn.base import clone
+    from sklearn.preprocessing import PolynomialFeatures
+
+    if type(step) is PolynomialFeatures:
+        low, high = step.degree if isinstance(step.degree, tuple) else (1, step.degree)
+        if transformed or low > 1:
+            return clone(step).set_params(degree=high, interaction_only=False)
+    return step
 
 
 def _parametric_outcome(learner: Any, design: DesignColumns, treatment: int) -> DesignColumns:
@@ -334,7 +386,7 @@ def _declared(learner: Any, design: DesignColumns, treatment: int) -> DesignColu
 
 
 def _expanded(
-    step: Any, design: DesignColumns, treatment: int, indicators: bool
+    step: Any, design: DesignColumns, treatment: int, indicators: bool, transformed: bool
 ) -> tuple[DesignColumns, int]:
     """``design`` after one fixed-basis transform, and its treatment columns.
 
@@ -342,15 +394,16 @@ def _expanded(
     and never builds the expanded design.
     """
     from sklearn.base import clone
-    from sklearn.preprocessing import PolynomialFeatures, SplineTransformer, StandardScaler
+    from sklearn.preprocessing import PolynomialFeatures, SplineTransformer
 
-    if type(step) is StandardScaler or design.total == 0:
+    if design.total == 0:
         return design, treatment
     if type(step) is SplineTransformer:
         fitted = clone(step).fit(_synthetic(design.total))
         bases = int(fitted.n_features_out_) // design.total
         # With its bias the bases of an input sum to one, and without it the last is left out.
-        own = bases - 1 if step.include_bias else bases
+        # Those of a second spline are all counted, because its inputs already repeat it.
+        own = bases - 1 if step.include_bias and not transformed else bases
         # The bases of an indicator take two values each, so they span one column.
         held = treatment if indicators else own * treatment
         covariates = design.total - treatment

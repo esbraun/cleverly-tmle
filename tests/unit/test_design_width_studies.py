@@ -70,6 +70,21 @@ PAST = "T59."
 #: Studies whose primary run is slow here. Their rows' own cases below read the same fits.
 SLOW = frozenset({"two-phase-tmle", "vector-mtp"})
 
+#: Studies whose primary run reads no width: no outcome regression on the covariates, a learner
+#: outside the Donsker classes, a longitudinal engine, or no primary of its own.
+UNREAD = frozenset(
+    {
+        "adaptive-iptw",
+        "band-t-reference",
+        "clustered-few-cluster-tmle",
+        "ctmle-oat-per-arm",
+        "ctmle-oat-per-arm-strata-missing",
+        "default-simultaneous-bands",
+        "full-refit-bootstrap-and-derived-contrasts",
+        "incremental-interventions",
+    }
+)
+
 
 def in_sample_studies() -> list[Any]:
     """The registered studies that an in-sample point row names."""
@@ -85,6 +100,7 @@ def test_a_replicate_of_each_primary_stays_inside(study: Any, widths: Any) -> No
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         module.draw_and_fit(replicates=1, n=study.n, n_jobs=1)
+    assert bool(widths) == (study.slug not in UNREAD)
     past = {(row, width.columns, width.unit) for row, width in widths if width.past}
     # The replicate fits match no row: their sparse arms keep them experimental (``PAST``).
     allowed = {(None, 4, "arm_clusters")} if study.slug == "replicate-weight-tmle" else set()
@@ -104,7 +120,10 @@ def test_each_rows_own_case_stays_inside() -> None:
         found = support_cases.classification(case)
         width = found.design_width
         if width is None:
-            # A structural stand-in with the default learners, whose study is fitted above.
+            # A structural stand-in with the default learners, no outcome regression, or a
+            # learner that is not Donsker. The studies' primaries above fit every other row but
+            # D07.estimated_g, T16.* and T31.incremental, whose cells hold at most 4 columns on
+            # at least 500 rows.
             continue
         read += 1
         assert width.past == case.row.startswith(PAST), case.row

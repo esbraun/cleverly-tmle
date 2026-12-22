@@ -263,6 +263,27 @@ FITTED: dict[str, Callable[[], Any]] = {
 }
 
 
+#: Pipelines whose second step expands a transformed design: the count is an upper bound there.
+CHAINED: dict[str, Callable[[], Any]] = {
+    "scaled_high_degrees": lambda: make_pipeline(
+        StandardScaler(), PolynomialFeatures((2, 3)), LinearRegression()
+    ),
+    "scaled_products_only": lambda: make_pipeline(
+        StandardScaler(), PolynomialFeatures((2, 2), interaction_only=True), LinearRegression()
+    ),
+    "spline_products": lambda: make_pipeline(
+        SplineTransformer(n_knots=3, degree=1), GLM(family="gaussian", interactions=2)
+    ),
+    "spline_interactions": lambda: make_pipeline(
+        SplineTransformer(n_knots=3, degree=2),
+        PolynomialFeatures(2, interaction_only=True),
+        LinearRegression(),
+    ),
+    "two_splines": lambda: make_pipeline(
+        SplineTransformer(n_knots=4), SplineTransformer(n_knots=4), LinearRegression()
+    ),
+}
+
 #: The learners whose own arm argument these tests set for two arms.
 _TWO_ARMS = frozenset({"main_terms", "arm_interactions"})
 
@@ -311,6 +332,35 @@ class TestTheCount:
         design = fitted_design(learner, x)
         assert counted.total == rank(design)
         assert counted.within_arm == rank(design[codes == 1])
+
+    @pytest.mark.parametrize("arms", [0, 2, 5], ids=["dose", "two_arms", "five_arms"])
+    @pytest.mark.parametrize("name", CHAINED)
+    def test_a_chained_basis_is_never_counted_below_its_rank(self, name: str, arms: int) -> None:
+        rng = np.random.default_rng(2)
+        codes = np.arange(4_000) % max(arms, 1)
+        treatment = (
+            (codes[:, None] == np.arange(1, arms)).astype(float)
+            if arms
+            else rng.uniform(size=(4_000, 1))
+        )
+        x = np.column_stack([treatment, rng.uniform(size=(4_000, 2))])
+        learner, held = CHAINED[name](), treatment.shape[1]
+        counted = design_columns(learner, held + 2, held, indicators=bool(arms))
+        design = np.asarray(learner[:-1].fit_transform(x))
+        if isinstance(learner[-1], GLM):
+            design = PolynomialFeatures(2, interaction_only=True).fit_transform(design)
+        design = design[:, np.ptp(design, axis=0) > 1e-12]
+        assert counted.total >= rank(design)
+        if arms:
+            assert counted.within_arm >= rank(design[codes == 1])
+
+    def test_a_scaler_changes_no_ordinary_count(self) -> None:
+        for basis in (PolynomialFeatures(2), PolynomialFeatures(2, interaction_only=True)):
+            bare = make_pipeline(basis, LinearRegression())
+            scaled = make_pipeline(StandardScaler(), basis, LinearRegression())
+            assert design_columns(scaled, 5, 2, indicators=True) == design_columns(
+                bare, 5, 2, indicators=True
+            )
 
     def test_a_wide_basis_is_counted_without_being_built(
         self, monkeypatch: pytest.MonkeyPatch
@@ -614,11 +664,13 @@ def _constant_within(arms: Any, codes: Any, rows: Any) -> bool:
     return bool(all(np.all((share == 0.0) | (share == 1.0)) for share in shares))
 
 
-def _all_bases(step: Any, design: DesignColumns, treatment: int, indicators: bool) -> Any:
+def _all_bases(
+    step: Any, design: DesignColumns, treatment: int, indicators: bool, transformed: bool
+) -> Any:
     if isinstance(step, SplineTransformer):
         bases = step.n_knots + step.degree - 1
         return replace(design, total=bases * design.total), bases * treatment
-    return _EXPANDED(step, design, treatment, indicators)
+    return _EXPANDED(step, design, treatment, indicators, transformed)
 
 
 _EXPANDED = _design_width._expanded
@@ -630,7 +682,7 @@ MUTATIONS: dict[str, tuple[Any, str, Callable[[], Any], tuple[str, ...]]] = {
     "covariates for columns": (
         _design_width,
         "_expanded",
-        lambda: lambda step, design, treatment, indicators: (design, treatment),
+        lambda: lambda step, design, treatment, *flags: (design, treatment),
         ("basis", "spline", "learned_pipeline"),
     ),
     "n for the Kish size": (
@@ -951,6 +1003,9 @@ class TestSurfaces:
         forest = RandomForestClassifier(n_estimators=5, min_samples_leaf=50, random_state=0)
         fit = quiet(tmle(treatment_learner=forest), plain(500, 20))
         assert {"wide_design", "in_sample_flexible"} <= set(fit.summary().note_codes)
+        basis = quiet(tmle(outcome_learner=products()), plain(500, 5))
+        assert "wide_design" in basis.summary().note_codes
+        assert "in_sample_flexible" not in basis.summary().note_codes
 
     def test_an_unread_width_does_not_claim_too_many_columns(self) -> None:
         fit = quiet(tmle(outcome_learner=BrokenDeclaration()), plain(2_000, 2))
