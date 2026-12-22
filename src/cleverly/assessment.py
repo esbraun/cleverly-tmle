@@ -708,12 +708,12 @@ ASSESSMENT_CAPABILITIES: tuple[AssessmentCapability, ...] = (
             RefusalReason.API_REDIRECTION,
             "a structural fit builds no held-out nuisance report. Its own diagnostics record the "
             "inner cross-validated risks of a Super Learner for every outcome and product-mean "
-            "regression, and nothing about the fit of a plain learner.",
+            "regression, and nothing about the fit of a plain learner, which you compare on "
+            "held-out rows yourself. The count of constant fits covers the classification "
+            "regressions with a fold of one class, and does not check the outcome fits.",
             alternative=(
-                "Read result.structural_diagnostics.learner_diagnostics, which is empty for a "
-                "plain learner, and compare plain learners on held-out rows yourself. "
-                "result.structural_diagnostics.n_constant_fits counts the classification "
-                "regressions with a fold of one class; it does not check the outcome fits."
+                "Read result.structural_diagnostics.learner_diagnostics and "
+                "result.structural_diagnostics.n_constant_fits."
             ),
         ),
         interpretation="held-out fit of the outcome means and the product means",
