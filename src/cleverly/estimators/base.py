@@ -390,6 +390,11 @@ class CVTargeting:
     def std_error(self) -> dict[str, float]:
         """Cross-validated standard error per estimand.
 
+        It reads the fit's curve, at the calibrated propensity on a point ``TMLE`` fit that
+        calibrates (``calibrate_propensity``), without the arm leverage factor (X151-F5) that
+        the reported ``ParameterEstimate.std_error`` holds. So the two differ on a fit that
+        takes the factor, and :attr:`pooled` carries none either.
+
         Raises
         ------
         CapabilityError

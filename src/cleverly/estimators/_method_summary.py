@@ -1000,6 +1000,9 @@ def iptw_repr(fit: AdaptiveIPTWFit) -> str:
 def cv_summary(report: CVTargeting, detail: Detail) -> Summary:
     """The summary of the fold-level report of a cross-validated fit.
 
+    Its standard errors carry no arm leverage factor, so they differ from the headline's where
+    the fit takes one; the ``cv_two_reports`` note says so.
+
     Parameters
     ----------
     report : CVTargeting

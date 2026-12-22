@@ -1,5 +1,10 @@
 # Learner-assessment readings
 
+**Rerun pending.** Its red row rests on a larger sparse-arm leverage correction than the package
+now applies.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates two readings that `cleverly` prints about a user's own nuisance learners,
 not the learners themselves. The first is the subsample ladder of `refute`
 (`tests=("subset",)` with `subset_fraction=(0.7, 0.2)`), which compares the reported standard

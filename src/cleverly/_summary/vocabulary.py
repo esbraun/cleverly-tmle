@@ -517,6 +517,9 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
             "cross-fitting folds that do not spread the PSUs evenly within the design strata"
         ),
         "unmeasured_truncation": "fixed treatment bounds narrower than the measured ones",
+        "raw_propensity_variance": (
+            "a standard error read at the fitted treatment probabilities, not the calibrated ones"
+        ),
         "in_sample_adaptive": "a flexible learner fitted and evaluated on the same rows",
         "adaptive_nuisance": "a flexible learner below 40 clusters",
         "known_regimes": "the fixed rules reported beside the learned rule",
@@ -571,6 +574,10 @@ EXPERIMENTAL_REASONS: Final[Mapping[str, str]] = MappingProxyType(
         "family": (
             "The validation study of this kind of fit covers other outcome types or another "
             "kind of interval, so cleverly marks {names} experimental."
+        ),
+        "target": (
+            "cleverly marks {names} experimental, because the validation study of this kind of "
+            "fit measured other estimates."
         ),
         "condition": (
             "This fit has a feature the validation study of its kind does not cover, so "
@@ -4299,7 +4306,9 @@ T1_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "averages the folds, with {spread}. The whole-sample estimate puts the held-out "
             "predictions together and evaluates them once. They agree for the means and the "
             "average effect when every fold carries the same total weight, and they can "
-            "differ for ratios and for effects among the treated or untreated."
+            "differ for ratios and for effects among the treated or untreated. Neither "
+            "column here holds the correction for few effective rows in a treatment group, so "
+            "the interval in the result's main table can be wider."
         ),
         "cv_first_split": (
             "Both estimates combine {repeats} splits by their median; the fold columns "

@@ -40,6 +40,8 @@ corrected ``nu2`` has bias within 0.1 SD in every cell, and its SE ratio is 1.22
 cross-fitted and 1.06 to 1.08 in sample at n = 1000.  The corrected bound rows cover 0.947 to
 0.961 with SE ratio 1.004 to 1.039 in every cell.  The package refused 4 of 12,000 fits, each
 with the key ``truncation_active``.
+The standard errors of the bound ends predate the leverage factor and the calibrated variance
+propensity of X151 (0.2.12). The estimates and the ``nu2`` rows do not move.
 
 **Seeds.**  The draw of replicate ``k`` at sample size ``n`` uses
 ``stream_seed(STUDY, "x26-crossfit-bias", n, k)``.  That stream hashes a label into the

@@ -160,6 +160,7 @@ class TestComparedNumbers:
     def test_a_mediation_tilt_just_above_the_studied_one(self) -> None:
         support = mediation_support(
             functional="incremental",
+            confounder=True,
             outcome="binary",
             cross_fitted=True,
             arms=2,
@@ -173,13 +174,11 @@ class TestComparedNumbers:
         [
             (30.0, 19.6, "about 19.6 effective rows (floor 20)"),
             (30.0, 12.0, "about 12 effective rows (floor 20)"),
-            (19.6, 30.0, "about 19.6 effective clusters (floor 20)"),
         ],
     )
     def test_an_arm_count_just_below_the_floor(
-        self, monkeypatch: pytest.MonkeyPatch, factor: float, label: float, text: str
+        self, factor: float, label: float, text: str
     ) -> None:
-        monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_LABEL", True)
         result = point_fit("tmle_fold_evaluated_known", 25, estimands=("ate",))
         classification = _support.classify(result.estimator, result.data, ("ate",))
         count = _arm_leverage.ArmCount(factor, label, 30.0, True)
@@ -191,6 +190,12 @@ class TestComparedNumbers:
         )["ate"]
         assert out.support.label == "experimental"
         assert text in out.support.reason
+
+    def test_an_uncorrected_count_just_below_the_floor(self) -> None:
+        """The note of an estimate that takes the sparse-arm label without a correction."""
+        note = _arm_leverage.uncorrected_arm_note(19.6, 20.0, "rows")
+        assert note is not None and "of rows is about 19.6 (floor 20)." in note
+        assert _arm_leverage.uncorrected_arm_note(20.0, 20.0, "rows") is None
 
     @pytest.mark.parametrize("cross_fit", [False, True])
     def test_a_fitted_nuisance_bound_just_above_the_studied_one(self, cross_fit: bool) -> None:
@@ -248,6 +253,7 @@ class TestComparedNumbers:
         automatic = resolve_g_bounds("auto", n)[0]
         support = mediation_support(
             functional="interventional",
+            confounder=True,
             outcome="binary",
             cross_fitted=True,
             arms=2,
@@ -296,6 +302,9 @@ class TestMediationDerived:
     def _fit(kind: str) -> Any:
         return {
             "interventional": sweep.fit_mediation_interventional,
+            "interventional without Z": functools.partial(
+                sweep.fit_mediation_natural, functional="interventional", scale="difference"
+            ),
             "natural": sweep.fit_mediation_natural,
             "continuous": sweep.fit_mediation_continuous_outcome,
         }[kind]()
@@ -313,6 +322,13 @@ class TestMediationDerived:
         [
             ("interventional", "rr", "supported", ""),
             ("interventional", "or", "experimental", "odds ratio of mediation blocks"),
+            (
+                "interventional without Z",
+                "rr",
+                "experimental",
+                "interventional mediation effects of a binary outcome on the ratio scale without a "
+                "mediator-outcome confounder",
+            ),
             ("natural", "rr", "experimental", "ratio calibration row"),
             ("natural", "or", "experimental", "odds ratio of mediation blocks"),
         ],

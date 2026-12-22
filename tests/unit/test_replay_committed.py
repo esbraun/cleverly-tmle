@@ -166,14 +166,14 @@ def test_all_replays_every_replayable_study(monkeypatch: pytest.MonkeyPatch) -> 
 def written(tmp_path_factory: pytest.TempPathFactory) -> Path:
     side = tmp_path_factory.mktemp("replay") / "side"
     worst = replay_committed.replay(
-        ["weighted-tmle"], 2, 1, replay_committed.POLICY_LABELS, rtol=1e-9, write=side
+        ["shift-policies"], 2, 1, replay_committed.POLICY_LABELS, rtol=1e-9, write=side
     )
     assert worst == 0.0  # within 1e-9 of the committed rows, whatever the platform
     return side
 
 
 def test_write_stores_the_rows_and_the_source(written: Path) -> None:
-    rows = pd.read_csv(written / "rows" / "weighted-tmle.csv", float_precision="round_trip")
+    rows = pd.read_csv(written / "rows" / "shift-policies.csv", float_precision="round_trip")
     assert list(rows.columns) == [*replay_committed.ROW_KEYS, *replay_committed.REPLAYED]
     assert set(rows["replicate"]) == {0, 1} and len(rows) > 0
     meta = json.loads((written / "meta.json").read_text())
@@ -192,6 +192,6 @@ def test_a_written_side_equals_itself_only_as_a_declared_a_a_run(
     written: Path, tmp_path: Path
 ) -> None:
     again = tmp_path / "again"
-    replay_committed.replay(["weighted-tmle"], 2, 1, replay_committed.POLICY_LABELS, write=again)
+    replay_committed.replay(["shift-policies"], 2, 1, replay_committed.POLICY_LABELS, write=again)
     assert replay_committed.main(["compare", str(written), str(again)]) == 2
     assert replay_committed.main(["compare", str(written), str(again), "--same-source"]) == 0

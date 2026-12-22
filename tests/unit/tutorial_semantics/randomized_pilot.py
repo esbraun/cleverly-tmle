@@ -33,7 +33,7 @@ UNPRINTED_DECIMALS = {
     "-0.0009": f"mean error of TMLE with the recorded chances, 200 draws: {_PROBE}/sweep.log",
     "0.98": f"mean SE over the SD of that fit's estimates, 200 draws: {_PROBE}/sweep.log",
     "-0.0622": f"mean error of TMLE with the fitted chances, 200 draws: {_PROBE}/sweep.log",
-    "1.27": f"mean SE over the SD of the fitted-chance estimates: {_PROBE}/sweep.log",
+    "1.12": f"mean SE over the SD of the fitted-chance estimates: {_PROBE}/sweep.log",
     "4.2": "a section number of Moore and van der Laan (2009), not a measured value",
     "0.5": "the AUC of a model that ranks no better than chance, a definition",
     "0.118": (
@@ -71,8 +71,8 @@ def _assert_sweep_log() -> None:
     assert "mean error -0.0009" in known and "SE/SD 0.98" in known
     assert "covered 186 of 200" in known
     fitted = row("tmle_fitted_g_in")
-    assert "mean error -0.0622" in fitted and "SE/SD 1.27" in fitted
-    assert "covered 58 of 200" in fitted
+    assert "mean error -0.0622" in fitted and "SE/SD 1.12" in fitted
+    assert "covered 55 of 200" in fitted
     # "contained the truth 192 times": the ATT of the page's fit, against its exact truth.
     truth = randomized_pilot_truth()
     att = row("att")
@@ -129,8 +129,8 @@ def _check_failure_mode(namespace: dict[str, Any]) -> None:
     # The fitted chances pull the estimate down and further from the truth.
     assert fitted.psi < recorded.psi
     assert abs(fitted.psi - truth) > abs(recorded.psi - truth)
-    # "still just reaches the truth": the upper limit is within 0.01 above it.
-    assert covers(fitted, truth) and fitted.ci[1] - truth < 0.01
+    # "ends just below the true 0.142": the upper limit is within 0.01 under it.
+    assert 0.0 < truth - fitted.ci[1] < 0.01
     # The fitted model smooths the jump: chances outside the recorded ones in both groups.
     chances = namespace["chances"]
     assert chances.loc[0.0, "min"] < 0.2 < chances.loc[0.0, "max"]

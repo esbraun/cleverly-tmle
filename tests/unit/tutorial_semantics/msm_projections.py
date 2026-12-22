@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 from sklearn.dummy import DummyRegressor
 
-from cleverly import MSMProjection
+from cleverly import ATE, CounterfactualMean, Inference, MSMProjection
 from cleverly.datasets import navigation_protocol
 from cleverly.datasets.synthetic import multi_arm_dgp
 from cleverly.msm import MSM
@@ -246,23 +246,33 @@ def check(namespace: dict[str, Any]) -> None:
         "msm[medium vs low]": namespace["arm_contrasts"]["ate[medium vs low]"],
         "msm[high vs low]": namespace["arm_contrasts"]["ate[high vs low]"],
     }
+    # The per-schedule standard errors read the calibrated treatment model and the MSM
+    # coefficients read the fitted one, so the influence curves agree with the calibration off.
+    raw_method = replace(method, inference=Inference(calibrate_propensity=False))
+    raw_means = study.identify(CounterfactualMean()).estimate(method=raw_method)
+    raw_contrasts = study.identify(ATE(reference="low")).estimate(method=raw_method)
+    raw_counterparts = {
+        "msm[(intercept)]": raw_means["ey[low]"],
+        "msm[medium vs low]": raw_contrasts["ate[medium vs low]"],
+        "msm[high vs low]": raw_contrasts["ate[high vs low]"],
+    }
     for name, counterpart in mappings.items():
         coefficient = saturated[name]
         assert coefficient.psi == pytest.approx(counterpart.psi, rel=1e-12, abs=1e-12)
         np.testing.assert_allclose(
             coefficient.influence_curve,
-            counterpart.influence_curve,
+            raw_counterparts[name].influence_curve,
             rtol=1e-12,
             atol=1e-12,
         )
         # X151-F5: the per-schedule intervals take the arm leverage correction and the MSM
         # coefficients do not yet, so each counterpart's interval contains the coefficient's and
-        # is at most about 10% wider ("slightly wider" in the reading).
+        # is at most about 20% wider ("The counterparts' intervals are wider").
         assert counterpart.ci[0] <= coefficient.ci[0] < coefficient.ci[1] <= counterpart.ci[1]
         width_ratio = (counterpart.ci[1] - counterpart.ci[0]) / (
             coefficient.ci[1] - coefficient.ci[0]
         )
-        assert 1.0 <= width_ratio < 1.1
+        assert 1.0 < width_ratio < 1.2
 
     line = design @ projection
     residual = line - population

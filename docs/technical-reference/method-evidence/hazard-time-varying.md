@@ -438,7 +438,7 @@ from the committed results and checked at the precision printed.
 | no observation weights, clusters or `node_bounds=` | each is supported by the fit and covered by the unit tests only |
 | the cross-fitted stitch | with parametric learners an in-fold and an out-of-fold stitch have the same limit, so the `crossfit` cells cannot see the stitch; it rests on the unit tests |
 | held cells | a held cell costs a replicate; the design test expects 0.05 held fits over the study and its pilot. The held-cell estimate itself rests on `tests/unit/test_hazard_time_varying.py` |
-| support rows | the support key's `later_covariates` option, set only on a hazard fit with a block at a node after the first, keeps these fits off `G31` and `G32`. The `G63.held` rows license the in-sample, competing, policy and cross-fitted fits, and the rows on `one_cause` and `competing` license the band |
+| support rows | the support key's `later_covariates` option, set only on a hazard fit with a block at a node after the first, keeps these fits off `G31` and `G32`. The `G63.held` rows license the in-sample, competing, policy and cross-fitted fits, and the rows on `one_cause` and `competing` license the band. The cross-fitted row covers the visit-5 difference and always risk alone ([targets](../longitudinal-tmle.md#which-estimates-a-support-row-covers)) |
 | no comparator | no external implementation targets these hazards with covariates after baseline |
 
 ## Reproduction

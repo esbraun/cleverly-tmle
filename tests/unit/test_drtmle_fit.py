@@ -394,9 +394,15 @@ class TestAnEmptyGuardIsAPlainTMLE:
     A ``guard=()`` fit fits no reduced regressions at all, so ``needs_reduction`` is false
     and the targeting goes down exactly the path it went down before this class existed.
     That is the canary for an alternation that leaks into the ordinary estimator.
+    The ordinary fit reads its curve at the fitted mechanism, as every ``DRTMLE`` does.
     """
 
-    def test_it_reproduces_the_ordinary_estimator(self, ordinary) -> None:
+    def test_it_reproduces_the_ordinary_estimator(self) -> None:
+        ordinary = (
+            TMLE(calibrate_propensity=False, **SETTINGS)
+            .fit(frame(), outcome="Y", treatment="A")
+            .single()
+        )
         bare = DRTMLE(guard=(), **SETTINGS).fit(frame(), outcome="Y", treatment="A").single()
 
         for name in ESTIMANDS:

@@ -108,6 +108,8 @@ def _assert_components(fit: RieszStageFit) -> None:
 # ------------------------------------------------------------------ T-PAR-MAR
 
 
+# RieszTMLE reads the fitted propensity in its curve, so the parity is with that curve.
+@pytest.mark.usefixtures("without_propensity_calibration")
 @pytest.mark.parametrize("cross_fit", [True, False], ids=["cross-fit", "single fit"])
 @pytest.mark.parametrize("estimand", [ATE, CounterfactualMean], ids=lambda e: e.__name__)
 def test_the_analytic_missing_outcome_fit_is_the_shipped_tmle(
@@ -126,6 +128,8 @@ def test_the_analytic_missing_outcome_fit_is_the_shipped_tmle(
         _assert_stored_curve(riesz)
 
 
+# RieszTMLE reads the fitted propensity in its curve, so the parity is with that curve.
+@pytest.mark.usefixtures("without_propensity_calibration")
 def test_three_arms_with_a_missing_outcome() -> None:
     effect = _study(treatment="A3", outcome="Y3").identify(CounterfactualMean())
     riesz, shipped = _pair(effect, n_folds=4)

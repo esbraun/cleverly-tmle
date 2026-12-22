@@ -914,6 +914,10 @@ class TestTheoryAndOptions:
         assert "g_bounds" not in OPTION_ALLOWLIST
 
 
+# The fixture's calibrated arm count (about 157) sits just under the in-sample arm floor of 160,
+# which would label the fit before the cluster threshold is read; this class's subject is the
+# threshold, so it reads the fitted mechanism (X151-F18).
+@pytest.mark.usefixtures("without_propensity_calibration")
 class TestTheClusteredInSampleRowAtTheThreshold:
     """X182-F8: an in-sample clustered fit keeps its label across the 40-cluster threshold.
 

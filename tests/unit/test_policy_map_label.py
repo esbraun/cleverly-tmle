@@ -880,7 +880,7 @@ def test_t21_grid_boundaries(point_cases: dict[str, Any]) -> None:
     for k in (19, 21, 319, 321):
         estimator.density_bins = k
         support = _support.support_for(
-            classify(estimator, data, estimands), "influence_curve", name=_DIFF
+            classify(estimator, data, estimands), "influence_curve", estimand=_DIFF
         )
         assert support.label == "experimental" and support.row == _KNOWN
         assert support.reason.count(f"T21 used {k} core bins") == 1
@@ -992,14 +992,14 @@ def test_t21_requires_consistent_evidence_on_every_draw(k: int) -> None:
     def check(reason: str, *draws: Any) -> None:
         actual = stamp(*draws)
         for name in _ALL:
-            support = _support.support_for(actual, "influence_curve", name=name)
+            support = _support.support_for(actual, "influence_curve", estimand=name)
             assert support.label == "experimental" and support.evidence == ()
             assert support.reason.count(reason) == 1
 
     def grid(**options: Any) -> Any:
         return replace(n, diagnostics={"density": replace(density, **options)})
 
-    assert _support.support_for(stamp(n, n), "influence_curve", name=_DIFF).label == "supported"
+    assert _support.support_for(stamp(n, n), "influence_curve", estimand=_DIFF).label == "supported"
     route_gap = "T21 requires a known density fitted in sample."
     assert p._density_route == ("known", ("in_sample",), k)
     for route in (None, ("learned", ("in_sample",), k), ("known", ("stacked",), k)):
@@ -1129,7 +1129,7 @@ def test_t21_stacked_learned_grid_and_map_are_separate(k: int | None, cap: float
             ),
         ):
             stamp = _support.resolved_policy_maps(c, r.estimator, (n, other), r.config.estimands)
-            support = _support.support_for(stamp, "influence_curve", name=_DIFF)
+            support = _support.support_for(stamp, "influence_curve", estimand=_DIFF)
             assert support.label == "experimental" and support.evidence == ()
             assert support.reason.count("explicit 40-bin setting") == 1
 

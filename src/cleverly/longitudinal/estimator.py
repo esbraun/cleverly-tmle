@@ -62,6 +62,7 @@ from __future__ import annotations
 
 import copy
 import functools
+import math
 import numbers
 import warnings
 from abc import ABCMeta, abstractmethod
@@ -124,19 +125,23 @@ from .._ratio_route import (
 )
 from .._summary._learners import learner_name
 from .._support import (
-    RATE_CONDITION_SENTENCE,
     UNCLASSIFIED,
     Classification,
     Kind,
     Support,
     SupportKey,
+    Target,
+    TargetInterval,
+    TargetStatistic,
     band_shape,
     band_support,
     classify_longitudinal_fit,
     combine_support,
+    declares_targets,
+    kept_conditions,
     longitudinal_bound_reason,
     longitudinal_score_reason,
-    outcome_conditions,
+    qualify_target,
     record_fit,
     regimen_kinds,
     regimen_tilt_measures,
@@ -164,6 +169,12 @@ from ..data.known_mechanism import (
     tilted_censoring_at,
     tilted_treatment_at,
     unweighted_tilt_refusal,
+)
+from ..estimators import _arm_leverage
+from ..estimators._arm_leverage import (
+    label_sparse_arms,
+    uncorrected_arm_note,
+    with_sparse_note,
 )
 from ..exceptions import (
     CapabilityError,
@@ -370,6 +381,7 @@ from ..utils.parallel import map_parallel
 from ..utils.phases import PhaseProfile, phase, profile_phases
 from ._estimand_kinds import contrast_kind, level_kind, panel_design
 from ._fit_cache import in_fit_cache
+from ._target_descriptors import reported_targets
 from .baselines import (
     IPW_NORMALIZATIONS,
     fit_gcomp_cell,
@@ -1397,6 +1409,7 @@ def _restricted_estimates(
             name=name,
             scale="level" if key[1] is None else "difference",
             support_kind="restricted_mean" if key[1] is None else "restricted_mean_difference",
+            own_target=True,
         )
         rebuilt[name] = result._qualify_restricted(estimate, key, weights)
     return rebuilt
@@ -2827,8 +2840,14 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     gradient=gradient,
                 )
 
-            return median_derived(
-                self._draw_estimates(), per_draw, transform=transform, cluster=self.data.cluster
+            return with_target_check(
+                median_derived(
+                    self._draw_estimates(),
+                    per_draw,
+                    transform=transform,
+                    cluster=self.data.cluster,
+                ),
+                None,
             )
         derived = smooth_contrast(
             self.estimates,
@@ -2842,13 +2861,18 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             gradient=gradient,
             transform=transform,
         )
-        return with_derived_bootstrap(
-            derived,
-            self.estimates,
-            self.bootstrap,
-            names,
-            function,
-            cluster=self.data.cluster,
+        # No study scored an arbitrary function of the estimates, so on a row that declares its
+        # targets the contrast is experimental even when each input is measured.
+        return with_target_check(
+            with_derived_bootstrap(
+                derived,
+                self.estimates,
+                self.bootstrap,
+                names,
+                function,
+                cluster=self.data.cluster,
+            ),
+            None,
         )
 
     def _levels(self) -> dict[tuple[str, str | None, int], str]:
@@ -2985,6 +3009,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                         draw=None if self.n_repeats == 1 else (index, self.n_repeats),
                     )
         label = name or self._ratio_name(numerator, denominator, kind, view)
+        target = self._ratio_target(numerator, denominator, kind, view)
         if self.n_repeats > 1:
             select_estimates(self.estimates, (numerator, denominator))
 
@@ -2999,9 +3024,13 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     cluster=self.data.cluster,
                     alpha=self.config.alpha_sig,
                     name=label,
+                    own_target=True,
                 )
 
-            return median_derived(self._draw_estimates(), per_draw, cluster=self.data.cluster)
+            return with_target_check(
+                median_derived(self._draw_estimates(), per_draw, cluster=self.data.cluster),
+                target,
+            )
         derived = ratio_contrast(
             self.estimates,
             numerator,
@@ -3012,15 +3041,47 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             cluster=self.data.cluster,
             alpha=self.config.alpha_sig,
             name=label,
+            own_target=True,
         )
-        return with_derived_bootstrap(
-            derived,
-            self.estimates,
-            self.bootstrap,
-            (numerator, denominator),
-            ratio_function(kind, complement=view == "survival"),
-            cluster=self.data.cluster,
+        return with_target_check(
+            with_derived_bootstrap(
+                derived,
+                self.estimates,
+                self.bootstrap,
+                (numerator, denominator),
+                ratio_function(kind, complement=view == "survival"),
+                cluster=self.data.cluster,
+                own_target=True,
+            ),
+            target,
         )
+
+    def _targets(self) -> dict[str, Target]:
+        """What each reported risk, mean and difference estimates, for the support check.
+
+        Empty unless the row of the fit declares its targets, since nothing else reads them.
+        """
+        if not any(declares_targets(estimate.support) for estimate in self.estimates.values()):
+            return {}
+        plans = self.repeats[0].replay_recipe.plans
+        return reported_targets(self.estimates, self.parameter_index, plans, self.config, self.data)
+
+    def _ratio_target(
+        self, numerator: str, denominator: str, kind: str, view: str
+    ) -> Target | None:
+        """The target of a ratio of two levels at one cause and visit, else ``None``."""
+        targets = self._targets()
+        top, bottom = targets.get(numerator), targets.get(denominator)
+        if top is None or bottom is None or (top.cause, top.visit) != (bottom.cause, bottom.visit):
+            return None
+        statistic: TargetStatistic = (
+            "odds_ratio"
+            if kind == "or"
+            else "survival_ratio"
+            if view == "survival"
+            else "risk_ratio"
+        )
+        return Target(statistic, (*top.regimens, *bottom.regimens), top.visit, top.cause)
 
     def _ratio_name(self, numerator: str, denominator: str, kind: str, view: str) -> str:
         """The structured name of a regimen ratio, composed forward from the index."""
@@ -3230,6 +3291,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             name=name or label,
             scale=scale,
             support_kind="restricted_mean" if key[1] is None else "restricted_mean_difference",
+            own_target=True,
         )
         return self._qualify_restricted(estimate, key, weights)
 
@@ -3310,10 +3372,11 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     else f"the level of static arm {measured.arms[0]}"
                 )
                 reason += f" It measured {target} at visit {measured.horizon} on the unit grid."
-            conditions = list(outcome_conditions(record.reason))
-            if RATE_CONDITION_SENTENCE in record.reason:
-                conditions.append(RATE_CONDITION_SENTENCE)
-            return Support("experimental", " ".join([reason, *conditions]), limits=record.limits)
+            return Support(
+                "experimental",
+                " ".join([reason, *kept_conditions(record)]),
+                limits=record.limits,
+            )
 
         if bootstrap is not None and bootstrap.interval == "percentile":
             bootstrap = replace(bootstrap, support=qualify(bootstrap.support, "percentile"))
@@ -3368,8 +3431,13 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         name: str,
         scale: Scale,
         support_kind: Kind = "derived",
+        own_target: bool = False,
     ) -> ParameterEstimate:
-        """A constant plus a weighted sum of the estimates, per draw on a repeated fit."""
+        """A constant plus a weighted sum of the estimates, per draw on a repeated fit.
+
+        ``own_target`` says that the caller checks the target of the sum next
+        (:func:`~cleverly.inference.results.smooth_contrast`).
+        """
         if self.n_repeats > 1:
 
             def per_draw(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
@@ -3383,6 +3451,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     name=name,
                     scale=scale,
                     support_kind=support_kind,
+                    own_target=own_target,
                 )
 
             return median_derived(self._draw_estimates(), per_draw, cluster=self.data.cluster)
@@ -3396,6 +3465,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             name=name,
             scale=scale,
             support_kind=support_kind,
+            own_target=own_target,
         )
         return with_derived_bootstrap(
             derived,
@@ -3404,6 +3474,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             tuple(weights),
             linear_function(tuple(weights.values()), constant),
             cluster=self.data.cluster,
+            own_target=own_target,
         )
 
     def rmtl(
@@ -5240,6 +5311,141 @@ def _unreported_readers(
             if component.name in readers:
                 readers[component.name].append(name)
     return {name: tuple(values) for name, values in readers.items()}
+
+
+#: The engines whose estimate divides by the cumulative treatment mechanism through a sequential
+#: recursion (a fluctuation for LTMLE, a transform for SDR, the incremental weights for IPSI), and
+#: so take the sparse-history label (:func:`sparse_history_labels`).
+_SPARSE_HISTORY_ENGINES = frozenset({"tmle", "sdr", "ipsi"})
+
+
+#: What :func:`_history_count` counts, for the reason text of the label.
+_HISTORY_ROWS = "rows that follow a treatment history it reads, weighted by w / prod g"
+
+
+def _history_count(fits: Iterable[RegimenFit]) -> float | None:
+    """The smallest history count of ``fits``, ``nan`` when one is undefined, ``None`` for none."""
+    # A history no row follows reads 0, below the floor; an undefined count (nan) reads as
+    # no count, which is labelled too.
+    counts = [max(float(fit.effective_n), 0.0) for fit in fits]
+    if not counts:
+        return None
+    return math.nan if any(math.isnan(count) for count in counts) else min(counts)
+
+
+def sparse_history_labels(
+    estimates: Mapping[str, ParameterEstimate],
+    contributors: Sequence[Mapping[str, tuple[RegimenFit, ...]]],
+    classification: Classification | None,
+) -> dict[str, ParameterEstimate]:
+    """``estimates`` with the sparse-arm label where a history they read is followed by few rows.
+
+    The count of a regimen is the Kish count of its final node's weighted clever covariate
+    (:attr:`~cleverly.longitudinal.sequential.RegimenFit.effective_n`): the rows that follow the
+    arm or regime history through every time, weighted by ``w / prod g``. An estimate reads the
+    smallest count over the regimens behind it and every draw. Below
+    :data:`~cleverly._inference_status.ARM_SUPPORT_FLOOR` it takes
+    :data:`~cleverly._inference_status.SPARSE_ARM_STATUS`, without a correction: the arm leverage
+    correction is not derived for a sequential recursion (X151-F5 0.2.12 plan, section 2.1).
+    A well-supported fit is unchanged.
+
+    Parameters
+    ----------
+    estimates : mapping of str to ParameterEstimate
+        The report.
+    contributors : sequence of mapping
+        Each draw's fits behind each reported name.
+    classification : Classification or None
+        The fit's classification, which the support of a labelled estimate reads.
+
+    Returns
+    -------
+    dict of str to ParameterEstimate
+        The report, labelled where the count is under the floor.
+    """
+    out = dict(estimates)
+    for name in estimates:
+        count = _history_count(fit for draw in contributors for fit in draw.get(name, ()))
+        if count is None:
+            continue
+        out = label_sparse_arms(
+            out,
+            (name,),
+            count,
+            # Read at call time, as the cross-sectional floor is, so a test can lift it.
+            _arm_leverage.ARM_SUPPORT_FLOOR,
+            classification,
+            what=_HISTORY_ROWS,
+        )
+    return out
+
+
+def with_target_check(estimate: ParameterEstimate, target: Target | None) -> ParameterEstimate:
+    """``estimate`` with its records experimental where its row did not measure ``target``.
+
+    The Wald record, the bootstrap record and nothing else are read
+    (:func:`~cleverly._support.qualify_target`). A withheld interval leaves the point estimate,
+    which a check of any interval scored.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        The estimate, after every other step that stamps its label.
+    target : Target or None
+        What it estimates, or ``None`` for a quantity no row can declare.
+
+    Returns
+    -------
+    ParameterEstimate
+        The estimate with its number, curve and intervals unchanged.
+    """
+    interval: TargetInterval = "wald" if estimate.supplies_inference else "point"
+    checked = replace(estimate, support=qualify_target(estimate.support, target, interval))
+    return with_bootstrap_target_check(checked, target)
+
+
+def with_bootstrap_target_check(
+    estimate: ParameterEstimate, target: Target | None
+) -> ParameterEstimate:
+    """``estimate`` with the target check applied to its bootstrap record alone.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        The estimate.
+    target : Target or None
+        What it estimates.
+
+    Returns
+    -------
+    ParameterEstimate
+        The estimate, unchanged without a bootstrap summary.
+    """
+    summary = estimate.bootstrap
+    if summary is None:
+        return estimate
+    support = qualify_target(summary.support, target, summary.interval)
+    return replace(estimate, bootstrap=replace(summary, support=support))
+
+
+def _checked_targets(
+    estimates: Mapping[str, ParameterEstimate], targets: Mapping[str, Target]
+) -> dict[str, ParameterEstimate]:
+    """The target check of a report, with the levels each contrast records as its components."""
+    out = {}
+    for name, estimate in estimates.items():
+        checked = with_target_check(estimate, targets.get(name))
+        if checked.components is not None:
+            first, second = checked.components
+            checked = replace(
+                checked,
+                components=(
+                    with_target_check(first, targets.get(first.name)),
+                    with_target_check(second, targets.get(second.name)),
+                ),
+            )
+        out[name] = checked
+    return out
 
 
 @dataclass(frozen=True)
@@ -8206,6 +8412,25 @@ class _SequentialEstimator:
         _warn_parameter_statuses(estimates, repeats[0].replay_recipe.boundary_reach)
         if self.cluster_variance == "jackknife" and prepared.cluster is not None:
             estimates = self._jackknife(prepared, dict(estimates), draws[0], classification)
+        if self._estimator in _SPARSE_HISTORY_ENGINES:
+            # The arm leverage correction is not derived for a sequential fluctuation, so a
+            # sparse history is labelled, not corrected.
+            estimates = sparse_history_labels(
+                estimates,
+                [outcome.reported.contributors for outcome in outcomes],
+                classification,
+            )
+        # After the last step that stamps a label, and before the bands combine the labels.
+        row = None if classification is None else classification.row
+        if row is not None and row.targets is not None:
+            targets = reported_targets(estimates, parameter_index, plans, config, prepared)
+            estimates = _checked_targets(estimates, targets)
+            repeats = tuple(
+                replace(repeat, estimates=_checked_targets(repeat.estimates, targets))
+                for repeat in repeats
+            )
+            if unprojected is not None:
+                unprojected = _checked_targets(unprojected, targets)
         if self._estimator in _RANGE_CAUSE and parameter_index is not None:
             # Without a working model every draw files each name under the same
             # (regimen, cause, horizon) index, so draw 0's index gives each level's horizon.
@@ -10204,6 +10429,14 @@ class _SequentialEstimator:
             classification=classification,
             interval=self.bootstrap_interval,
         )
+        targets = result._targets()
+        result = replace(
+            result,
+            estimates={
+                name: with_bootstrap_target_check(estimate, targets.get(name))
+                for name, estimate in result.estimates.items()
+            },
+        )
         # An estimate that adds the boundary-node supplement stays out of the bootstrap band:
         # every resample keeps its flagged node's one value, as for the multiplier band.
         banded = {
@@ -10538,6 +10771,7 @@ class _SequentialEstimator:
                 name=name,
                 scale=scale,
                 support_kind="restricted_mean" if key[1] is None else "restricted_mean_difference",
+                own_target=True,
             )
             built[name] = result._qualify_restricted(estimate, key, combination)
             index[name] = key
@@ -14411,18 +14645,71 @@ def _refit_bound(
         replayed = replicate_estimates(
             {name: replayed[name] for name in result.estimates}, result.data.replicates
         )
+    # The draw's records are the fit's before the sparse-history label, which the row counts of
+    # this replay decide below.
+    fitted = {name: draw.estimates.get(name, result.estimates[name]) for name in result.estimates}
     reasons = {
         row: _replay_truncation(result, recipe.estimator, bounds, row)
-        for row in {estimate.support.row for estimate in result.estimates.values()}
+        for row in {estimate.support.row for estimate in fitted.values()}
     }
+    estimates = {
+        name: _with_support_of(replayed[name], source, reasons[source.support.row])
+        for name, source in fitted.items()
+    }
+    if result.n_repeats == 1:
+        labelled = _replayed_history_labels(estimates, [contributors], recipe.estimator)
+        if bounds == result.config.g_bounds and any(draw is kept for kept in result.repeats):
+            # The fit wrote its label's reason from its classification, which the result does
+            # not keep, so the fitted bound takes the fit's text. ``_fitted_replay_matches``
+            # compares the status and the counts behind it.
+            labelled = {
+                name: replace(estimate, support=result.estimates[name].support)
+                if estimate is not estimates[name]
+                else estimate
+                for name, estimate in labelled.items()
+            }
+        estimates = labelled
     return _BoundReplay(
-        estimates={
-            name: _with_support_of(replayed[name], fitted, reasons[fitted.support.row])
-            for name, fitted in result.estimates.items()
-        },
+        estimates=estimates,
         fits=fits,
         msm_fits=msm_fits,
         contributors={name: contributors[name] for name in result.estimates},
+    )
+
+
+def _replayed_history_labels(
+    estimates: Mapping[str, ParameterEstimate],
+    contributors: Sequence[Mapping[str, tuple[RegimenFit, ...]]],
+    engine: str,
+) -> dict[str, ParameterEstimate]:
+    """:func:`sparse_history_labels` of a replay, from the row counts of the replayed fits.
+
+    The label of a curve point is its own bound's: a bound that moves a history's count across
+    the floor adds or removes the label.
+    """
+    out = dict(estimates)
+    if engine not in _SPARSE_HISTORY_ENGINES:
+        return out
+    for name, estimate in estimates.items():
+        count = _history_count(fit for draw in contributors for fit in draw.get(name, ()))
+        if count is None:
+            continue
+        note = uncorrected_arm_note(count, _arm_leverage.ARM_SUPPORT_FLOOR, _HISTORY_ROWS)
+        if note is not None:
+            out[name] = with_sparse_note(estimate, note)
+    return out
+
+
+def _curve_estimates(
+    result: LongitudinalResult, replays: Sequence[_BoundReplay]
+) -> dict[str, ParameterEstimate]:
+    """One curve point's estimates: the replay, or the labelled median over the draws' replays."""
+    if len(replays) == 1:
+        return replays[0].estimates
+    return _replayed_history_labels(
+        median_estimates(with_precedent_status([replay.estimates for replay in replays])),
+        [replay.contributors for replay in replays],
+        result.repeats[0].replay_recipe.estimator,
     )
 
 
@@ -14802,12 +15089,7 @@ def _ratio_trim_curve(
                 )
                 draws.append(replace(draw, mechanism=replace(untrimmed, ratio_trims=trims)))
             replays = [_refit_bound(result, draw, fitted_bounds) for draw in draws]
-        if len(replays) == 1:
-            estimates = replays[0].estimates
-        else:
-            estimates = median_estimates(
-                with_precedent_status([replay.estimates for replay in replays])
-            )
+        estimates = _curve_estimates(result, replays)
         for name in reported:
             shares = [
                 draw.mechanism.ratio_trims[fit.regimen.label].trimmed_share
@@ -15020,12 +15302,7 @@ def longitudinal_truncation_curve(
             if (lower, upper) == fitted_bounds
             else [_refit_bound(result, draw, (lower, upper)) for draw in result.repeats]
         )
-        if len(replays) == 1:
-            estimates = replays[0].estimates
-        else:
-            estimates = median_estimates(
-                with_precedent_status([replay.estimates for replay in replays])
-            )
+        estimates = _curve_estimates(result, replays)
         counts: dict[str, tuple[int, int]] = dict.fromkeys(reported, (0, 0))
         for draw, replay in zip(result.repeats, replays, strict=True):
             # Once per bound and draw rather than once per estimand: the masks are a

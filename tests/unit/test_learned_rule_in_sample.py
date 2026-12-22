@@ -133,8 +133,12 @@ def _full_sample_model(result: Any, learner: Any) -> Any:
 
 
 @cache
-def _reduction() -> tuple[Any, Any]:
-    """The in-sample learned-rule fit and the known-rule fit of W-a1, on one draw."""
+def _reduction(leveraged: bool = True) -> tuple[Any, Any]:
+    """The in-sample learned-rule fit and the known-rule fit of W-a1, on one draw.
+
+    A deterministic regime fit takes the arm leverage correction, and a learned-rule fit only
+    the sparse-arm label (X151-F5 0.2.12), so the known-rule fit's variance reads its
+    multiplier. ``leveraged=False`` fits the known rule without it, for the bound's limits."""
     frame = support.law_frame(400, 0)
     common: dict[str, Any] = {
         "outcome_learner": SignStub(),
@@ -146,9 +150,16 @@ def _reduction() -> tuple[Any, Any]:
     fit = {"outcome": "Y", "treatment": "A", "covariates": support.COVARIATES}
     learned = TMLE(learned_rule=LearnedRule(), **common).fit(frame, **fit).single()
     rule = Rule(lambda w: (w["W1"] > 0).astype(float), name="w1", rule_kind="known")
-    known = (
-        TMLE(interventions=[rule], estimands=("ey_regime",), **common).fit(frame, **fit).single()
-    )
+    with pytest.MonkeyPatch.context() as patch:
+        if not leveraged:
+            patch.setattr(
+                TMLE, "_regime_leveraged", staticmethod(lambda estimates, *_: dict(estimates))
+            )
+        known = (
+            TMLE(interventions=[rule], estimands=("ey_regime",), **common)
+            .fit(frame, **fit)
+            .single()
+        )
     return learned, known
 
 
@@ -161,7 +172,9 @@ class TestWa1Reduction:
         b = known.estimates["ey_regime[w1]"]
         assert np.array_equal(law.rule_of(learned), law.rule_of(known))
         assert a.psi == pytest.approx(b.psi, rel=1e-12, abs=1e-14)
-        assert a.variance == pytest.approx(b.variance, rel=1e-12)
+        # The known-rule fit's variance differs by its arm leverage multiplier alone.
+        assert a.leverage is None and b.leverage is not None
+        assert a.variance * b.leverage.multiplier == pytest.approx(b.variance, rel=1e-12)
         np.testing.assert_allclose(a.influence_curve, b.influence_curve, rtol=0, atol=1e-12)
 
     def test_the_fluctuation_moves(self) -> None:
@@ -184,7 +197,7 @@ class TestWa1Reduction:
     def test_the_bound_equals_the_known_rule_bound_with_limits(self) -> None:
         """At one fold the combined representer is the known-regime representer at the rule,
         so the bound and its limits match, and the in-sample limits run (plan section 3)."""
-        learned, known = _reduction()
+        learned, known = _reduction(leveraged=False)
         strengths = {"cf_y": 0.05, "cf_d": 0.05, "nu2_estimator": "doubly_robust"}
         a = omitted_variable_bounds(learned, support.NAME, **strengths)
         b = omitted_variable_bounds(known, "ey_regime[w1]", **strengths)
@@ -611,7 +624,11 @@ class TestTheLabel:
     def test_parametric_learners_key_donsker_and_do_not_warn(self) -> None:
         with warnings.catch_warnings():
             warnings.simplefilter("error", UserWarning)
-            result = support.fit(outcome_learner=InteractionLogistic(), **IN_SAMPLE)
+            # 1,200 rows hold the rule's arm count over the in-sample floor of 160; at 400 it
+            # reads about 75 and takes the sparse-arm label (X151-F5 0.2.12).
+            result = support.fit(
+                support.law_frame(1200, 0), outcome_learner=InteractionLogistic(), **IN_SAMPLE
+            )
         options = dict(result.config.support_key.options)
         assert options["outcome_learner_family"] == "donsker"
         assert options["treatment_learner_family"] == "donsker"

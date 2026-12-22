@@ -17,7 +17,12 @@ from tests.studies import _learned_rule_optimal_compositions_law as law
 from tests.studies import learned_rule_optimal_compositions as study
 from tests.studies import learned_rule_optimal_compositions_properties as properties
 
-pytestmark = pytest.mark.xdist_group("learned_rule_optimal_compositions_harness")
+#: The 600-row draws leave an arm under the sparse-arm floors, which hides each row's own label. The
+#: study's fits hold 2,000 rows.
+pytestmark = [
+    pytest.mark.xdist_group("learned_rule_optimal_compositions_harness"),
+    pytest.mark.usefixtures("module_without_sparse_arm_label"),
+]
 
 base = law.base
 N = 600

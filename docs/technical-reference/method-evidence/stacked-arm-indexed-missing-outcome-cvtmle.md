@@ -1,5 +1,10 @@
 # Stacked arm-indexed missing-outcome CV-TMLE
 
+**Rerun pending.** Its over-wide cells rest on a larger sparse-arm leverage correction than the
+package now applies.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates the stacked CV-TMLE of arm-indexed means and contrasts under MAR.
 [Stacked CV-TMLE for arm-indexed targets](../point-treatment-tmle.md#stacked-cv-tmle-for-arm-indexed-targets)
 states the contract. The table gives the studied construction. Every fit declares it through the public

@@ -1,5 +1,12 @@
 # Ordinary point-treatment TMLE
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of 20 draws of both versions moves the standard
+errors by factors of 1.004 to 1.029, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates ordinary, non-cross-fitted point-treatment TMLE in `cleverly`. The canonical
 comparison uses R [`tmle3`](https://github.com/tlverse/tmle3) 0.2.0 at pinned commit
 [`ed72f8a`](https://github.com/tlverse/tmle3/tree/ed72f8a20e64c914ab25ffe015d865f7a9963d27). The

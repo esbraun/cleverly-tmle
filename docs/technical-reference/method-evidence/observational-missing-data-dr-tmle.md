@@ -1,5 +1,11 @@
 # Observational missing-data DR-TMLE with a composite indicator
 
+**Recorded before** X151's F5, the smaller sparse-arm leverage correction. A paired probe of one
+draw of both versions moves the standard errors by factors of 0.999 to 1.000, and no passing
+verdict turns red when the committed rows are rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study tests the composite-indicator construction for an observational missing outcome
 and a missing treatment. The [contract](../dr-tmle/theorem.md#observational-missing-data-the-composite-indicator)
 gives the construction and its conditions. For arm $a$ the fit targets

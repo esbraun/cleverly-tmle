@@ -9,7 +9,6 @@ import numpy as np
 import pandas as pd
 import pytest
 
-from cleverly._inference_status import ARM_LEVERAGE_ALLOWANCE
 from cleverly.inference.influence import LeverageCorrection, arm_variance_share
 from tests.studies import canonical_weighted_tmle as study
 from tests.studies import weighted_point_common as law
@@ -249,7 +248,11 @@ def _scaled_standard_errors() -> pd.DataFrame:
 
 
 def _variance_factor(replicate: int) -> float:
-    """Recover the common two-arm factor from the selected sample without refitting."""
+    """Recover the committed rows' common two-arm factor from the selected sample.
+
+    The rows were recorded under the first-order factor ``1 + 2 / count``, which X151-F5 replaced
+    in 0.2.12 (``tests/canonical/recorded-before.md``).
+    """
     frame, _ = study.draw_scenario(study.SCENARIO, study.PRIMARY_N, replicate)
     g = law.G[frame["W"].to_numpy(dtype=int)]
     weight = frame["obs_weight"].to_numpy()
@@ -258,25 +261,29 @@ def _variance_factor(replicate: int) -> float:
         arm_variance_share(weight[treated] / g[treated]),
         arm_variance_share(weight[~treated] / (1 - g[~treated])),
     )
-    return LeverageCorrection(count, count, ARM_LEVERAGE_ALLOWANCE).multiplier
+    return LeverageCorrection(count, count, 0.0).multiplier
 
 
+@pytest.mark.usefixtures("without_propensity_calibration")
 def test_the_unscaled_standard_errors_match_the_three_exact_efficiency_bounds() -> None:
     """The bound measures the influence curve before the X151-F5 variance correction."""
     rows = pd.read_parquet(study.STUDY.artifact("replicates.parquet"))
     own = rows.loc[rows["implementation"] == study.STUDY.implementation]
     factors = pd.Series([_variance_factor(i) for i in range(study.PRIMARY_REPLICATES)])
     assert (factors > 1).all()
-    # The record carries only scaled SEs. Check the reconstruction against one actual fit.
+    # The record carries only scaled SEs. Check the reconstruction against one actual fit, whose
+    # curve, like the recorded one, reads the fitted propensity.
     frame, _ = study.draw_scenario(study.SCENARIO, study.PRIMARY_N, 0)
     result = study.fit_cleverly(frame)
     for estimand, bound in study.STUDY.efficiency_bounds.items():
         leverage = result[estimand].leverage
-        assert leverage.scales_variance and leverage.multiplier == pytest.approx(factors[0])
+        assert leverage.scales_variance and leverage.multiplier > 1
+        unscaled = result[estimand].std_error / np.sqrt(leverage.multiplier)
         errors = own.loc[own["estimand"] == estimand].set_index("replicate")["std_error"]
         assert errors.index.sort_values().equals(factors.index)
         raw = errors / np.sqrt(factors)
         assert np.isfinite(raw).all()
+        assert unscaled == pytest.approx(raw[0], rel=1e-9)
         share = raw.mean() * np.sqrt(study.PRIMARY_N) / bound
         assert share == pytest.approx(1.0, abs=BOUND_TOLERANCE), (
             f"{estimand} before leverage scaling reports {share:.6f} of its exact bound"

@@ -708,6 +708,8 @@ def test_v17_bootstrap_carries_its_experimental_label(result: Any) -> None:
     assert "experimental" not in supported
 
 
+# The in-sample fit's smaller arm is under the sparse-arm floor, whose label would hide this one.
+@pytest.mark.usefixtures("without_sparse_arm_label")
 @pytest.mark.parametrize("requested", [3, 200])
 def test_v17_percentile_evidence_changes_the_note_only_on_the_fit(requested: int) -> None:
     fit = _fit(

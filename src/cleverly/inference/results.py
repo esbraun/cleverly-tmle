@@ -8,7 +8,7 @@ method-specific reporting and diagnostics separate.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
@@ -31,6 +31,7 @@ from .._support import (
     Classification,
     Kind,
     Support,
+    before_target_check,
     combine_support,
     interval_floor,
     outcome_conditions,
@@ -47,7 +48,13 @@ from .cluster import (
     rounded_clusters,
     stacked_second_moment_covariance,
 )
-from .delta import Transform, delta_method, log_odds_ratio_influence, log_ratio_influence
+from .delta import (
+    Transform,
+    _delta_gradient,
+    delta_method,
+    log_odds_ratio_influence,
+    log_ratio_influence,
+)
 from .influence import (
     _SECOND_MOMENT_CLUSTER_REFUSAL,
     BootstrapSummary,
@@ -814,6 +821,7 @@ def smooth_contrast(
     gradient: Callable[[FloatArray], FloatArray] | None = None,
     transform: Transform | None = None,
     support_kind: Kind = "derived",
+    own_target: bool = False,
 ) -> ParameterEstimate:
     """Apply the delta method to a smooth function of jointly estimated parameters.
 
@@ -843,6 +851,9 @@ def smooth_contrast(
     ``support_kind`` is the kind every input's support row must license
     (:func:`~cleverly._support.combine_support`): ``"derived"`` for a ratio or a contrast,
     and a restricted-mean kind for a restricted mean of a binned survival curve.
+    ``own_target`` says that the caller checks the derived estimate's own target next, so the
+    records of the inputs before their target check are combined
+    (:func:`~cleverly._support.before_target_check`).
     """
     check_transform_scale(scale, transform)
     chosen = select_estimates(estimates, names)
@@ -897,17 +908,40 @@ def smooth_contrast(
         centring=_shared_centring(estimates, chosen),
         inference=status,
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
-        support=combine_support((estimates[key].support for key in chosen), kind=support_kind),
+        support=combine_support(
+            _input_records((estimates[key].support for key in chosen), own_target),
+            kind=support_kind,
+        ),
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
+    inputs = [estimates[key] for key in chosen]
+    psis = [estimate.psi for estimate in inputs]
+    slopes = _delta_gradient(function, psis, gradient=gradient)
     estimate = with_leverage(
-        replace(estimate, **floors), shared_leverage([estimates[key] for key in chosen])
+        replace(estimate, **floors),
+        shared_leverage(
+            inputs,
+            [
+                float(slope) * _reported_slope(item)
+                for slope, item in zip(slopes, inputs, strict=True)
+            ],
+        ),
     )
     if transform is not None:
         return replace(estimate, transform=transform)
     return _difference_of_means(estimate, [estimates[key] for key in chosen])
+
+
+def _input_records(supports: Iterable[Support], own_target: bool) -> list[Support]:
+    """The records a derived estimate combines: the inputs' own, or those before the target check.
+
+    A restricted mean and a ratio have cells of their own. Their inputs can be unmeasured
+    targets of the row that measured them, so with ``own_target`` the check of the inputs is
+    left out, and the caller checks the derived target.
+    """
+    return [before_target_check(item) if own_target else item for item in supports]
 
 
 def _difference_of_means(
@@ -1063,7 +1097,12 @@ def transform_estimate(
         if estimate.switched is None
         else slope**2 * estimate.switched.predictable_variance,
     )
-    return replace(with_leverage(mapped, estimate.leverage), transform=transform)
+    return replace(
+        with_leverage(mapped, estimate.leverage),
+        transform=transform,
+        # The slope is one constant, so the variance ratio is the source estimate's.
+        propensity_calibration=estimate.propensity_calibration,
+    )
 
 
 def _named_draw(error: Exception, draw: int, total: int) -> Exception:
@@ -1515,6 +1554,20 @@ def _reported_curve(estimate: ParameterEstimate) -> FloatArray:
     return curve
 
 
+def _reported_slope(estimate: ParameterEstimate) -> float:
+    """The slope of an input's reported value in its inference-scale value.
+
+    The factor :func:`_reported_curve` multiplies the curve by: ``1 / slope`` of a transform,
+    ``psi`` of a ratio, 1 otherwise. ``nan`` where the map has no finite slope.
+    """
+    if estimate.transform is not None:
+        slope = float(estimate.transform.slope(estimate.psi))
+        return 1.0 / slope if np.isfinite(slope) and slope != 0.0 else float("nan")
+    if estimate.scale == "ratio":
+        return float(estimate.psi)
+    return 1.0
+
+
 def _reported_vector(estimate: ParameterEstimate, curve: FloatArray) -> FloatArray:
     """``curve``, a vector on the estimate's inference scale, mapped to its reported scale.
 
@@ -1552,6 +1605,7 @@ def ratio_contrast(
     cluster: Any = None,
     alpha: float = 0.05,
     name: str,
+    own_target: bool = False,
 ) -> ParameterEstimate:
     r"""The risk ratio or odds ratio of two level estimates, with inference on the log scale.
 
@@ -1586,6 +1640,8 @@ def ratio_contrast(
         Significance level of the interval.
     name : str
         The name of the derived estimate.
+    own_target : bool, default=False
+        Whether the caller checks the ratio's own target next, as for :func:`smooth_contrast`.
 
     Returns
     -------
@@ -1661,7 +1717,7 @@ def ratio_contrast(
         inference=status,
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
         support=combine_support(
-            (estimates[key].support for key in chosen),
+            _input_records((estimates[key].support for key in chosen), own_target),
             kind="derived",
             quantity="risk ratio" if kind == "rr" and not complement else None,
         ),
@@ -1669,8 +1725,16 @@ def ratio_contrast(
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
+    # The log-ratio's gradient in each input's reported value, which the arms' shares read.
+    sign = -1.0 if complement else 1.0
+    slopes = [sign / psi if kind == "rr" else sign / (psi * (1.0 - psi)) for psi in (psi_a, psi_b)]
+    slopes[1] = -slopes[1]
     return with_leverage(
-        replace(estimate, **floors), shared_leverage([estimates[key] for key in chosen])
+        replace(estimate, **floors),
+        shared_leverage(
+            [top, bottom],
+            [slopes[0] * _reported_slope(top), slopes[1] * _reported_slope(bottom)],
+        ),
     )
 
 
@@ -1766,6 +1830,7 @@ def derived_bootstrap(
     alpha: float,
     derived: ParameterEstimate | None = None,
     cluster: IntArray | None = None,
+    own_target: bool = False,
 ) -> BootstrapSummary | None:
     """The bootstrap summary of a derived estimate, from its inputs' replicate draws.
 
@@ -1801,6 +1866,9 @@ def derived_bootstrap(
     cluster : ndarray or None, default=None
         ``(n,)`` cluster codes of the fit. A BCa acceleration sums the curve within clusters
         when the bootstrap resampled clusters.
+    own_target : bool, default=False
+        Whether the caller checks the derived estimate's own target next, as for
+        :func:`smooth_contrast`.
 
     Returns
     -------
@@ -1847,14 +1915,13 @@ def derived_bootstrap(
     else:
         summary = replicates.interval("derived", alpha)
     kept = [item for item in summaries if item is not None]
-    parents = [item.support for item in kept]
+    parents = _input_records((item.support for item in kept), own_target)
     support = combine_support(parents, kind="derived")
     if interval == "percentile":
         # Name experimental inputs before identical reasons can coalesce. Keep
         # the original combined row, limits, evidence and derived-kind decision.
         named = []
-        for name, item in zip(names, kept, strict=True):
-            record = item.support
+        for name, item, record in zip(names, kept, parents, strict=True):
             if record.label == "experimental":
                 counts = _percentile_counts(name, item)
                 if not record.reason.startswith(counts):
@@ -1896,6 +1963,7 @@ def with_derived_bootstrap(
     function: Callable[[FloatArray], float],
     *,
     cluster: IntArray | None = None,
+    own_target: bool = False,
 ) -> ParameterEstimate:
     """``derived`` with the bootstrap summary :func:`derived_bootstrap` gives, if any."""
     summary = derived_bootstrap(
@@ -1906,6 +1974,7 @@ def with_derived_bootstrap(
         alpha=derived.alpha,
         derived=derived,
         cluster=cluster,
+        own_target=own_target,
     )
     return derived if summary is None else derived.with_bootstrap(summary)
 
@@ -1951,6 +2020,7 @@ def linear_functional(
     name: str,
     scale: Scale,
     support_kind: Kind = "derived",
+    own_target: bool = False,
 ) -> ParameterEstimate:
     r"""A constant plus a weighted sum of estimates, with its exact influence curve.
 
@@ -1981,6 +2051,8 @@ def linear_functional(
         must license. A restricted mean of a binned survival curve passes
         ``"restricted_mean"``, and the difference of two regimens' restricted means
         ``"restricted_mean_difference"``.
+    own_target : bool, default=False
+        Whether the caller checks the target of the sum next, as for :func:`smooth_contrast`.
 
     Returns
     -------
@@ -2007,6 +2079,7 @@ def linear_functional(
         scale=scale,
         gradient=gradient,
         support_kind=support_kind,
+        own_target=own_target,
     )
 
 
@@ -2152,7 +2225,7 @@ def attach_bootstrap(
             and estimate.inference in ESTIMAND_FLOOR_STATUSES
         )
         support = support_for(
-            classification, estimate.inference, estimate.reference_df, kind=kind, name=name
+            classification, estimate.inference, estimate.reference_df, kind=kind, estimand=name
         )
         # An estimate that is itself experimental keeps the generic reason, which names why
         # its own fit reads experimental, and adds the given one after it.

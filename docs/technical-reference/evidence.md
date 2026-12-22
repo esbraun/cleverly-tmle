@@ -109,7 +109,7 @@ the stratified variance in expectation, and the prevalence term against a Monte 
 prevalence, with an uncentred direction and a dropped $a_0$ as controls. The gated
 [two-phase study](method-evidence/two-phase-tmle.md) and
 [case-control study](method-evidence/case-control-known-prevalence.md) pass every primary row and
-property cell, and back the support rows `T-two-phase-tmle` and `T-case-control`. **Rerun pending** for two-phase TMLE.
+property cell, and back the support rows `T-two-phase-tmle` and `T-case-control`. **Rerun pending** for two-phase TMLE and the case-control TMLE.
 
 The registered [ordinary weighted longitudinal
 study](method-evidence/ordinary-weighted-end-of-study-longitudinal-tmle.md) and [cross-fitted
@@ -145,6 +145,7 @@ registered repeated-sampling records for [ordinary TMLE](method-evidence/ordinar
 [DR-TMLE](method-evidence/multi-arm-dr-tmle.md),
 [outcome-adaptive C-TMLE](method-evidence/outcome-adaptive-multi-arm-c-tmle.md), and
 [selector C-TMLE](method-evidence/selector-based-multi-arm-c-tmle.md).
+**Rerun pending** for the ordinary multi-arm TMLE.
 
 The per-arm outcome-adaptive design has its own record,
 [outcome-adaptive per-arm C-TMLE](method-evidence/outcome-adaptive-per-arm-c-tmle.md), for the
@@ -155,6 +156,7 @@ The per-arm design with `ParametricOutcome` and `ParametricMechanism` has a thir
 which measures its interval in sample. The cross-fitted and repeated forms of that interval have a
 fourth record,
 [per-arm C-TMLE with a parametric outcome, cross-fitted](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric-crossfit.md).
+**Rerun pending** for the parametric per-arm C-TMLE.
 
 Three arms, known observation weights, the targets `ey_obs`, `par` and `paf`, and the simultaneous
 band of that fit have a fifth record,
@@ -224,7 +226,7 @@ its instruments and what each one cannot see.
 | the [baseline-strata study](method-evidence/stratified-point-treatment-tmle.md) | bias, coverage, SE calibration and efficiency of each stratum parameter against an exact law, the band across strata, double robustness, and a stratum-targeting control. It pairs the arm means and the ATE with R `tmle3` `tmle_stratified` | ATT, ATC and PAR against a comparator, weights, clusters, missing outcomes, multi-arm treatment, and flexible learners |
 | the [stratified incremental MSM study](method-evidence/stratified-incremental-msm.md) | bias, coverage and SE calibration of the stratified incremental, logit-MSM, stacked natural-course and dose-MSM targets against exact laws (the dose MSM interval at n = 8,000), the incremental band, both targeting-necessity pairs, the robustness of the stratum MSM and of the dose slopes under a wrong outcome model, and agreement with R `npcausal` on each stratum subset | cross-fitted incremental and MSM fits, and a dose MSM interval below n = 8,000 |
 | the [stratified identity-link MSM study](method-evidence/stratified-msm-identity.md) | bias, coverage, SE calibration and efficiency of each stratum coefficient against an exact bounded-outcome law, and agreement with R `tmle3` `Param_MSM` on each stratum subset | cross-fitted fits and linked MSMs |
-| the [stratified DR-TMLE study](method-evidence/stratified-dr-tmle.md) | bias, coverage, SE calibration and efficiency of the marginal and stratum ATEs against exact quadrature truths, double robustness under four nuisance configurations, and agreement with R `drtmle` on each stratum subset | other guards, reductions and missing-data routes, which the exact-law tests cover |
+| the [stratified DR-TMLE study](method-evidence/stratified-dr-tmle.md) | bias, coverage, SE calibration and efficiency of the marginal and stratum ATEs against exact quadrature truths, double robustness under four nuisance configurations, and agreement with R `drtmle` on each stratum subset | other guards, reductions and missing-data routes, which the exact-law tests cover. **Rerun pending** for stratified DR-TMLE. |
 | `tests/unit/test_stratified_incremental_exact.py` | each stratum's outcome and mechanism blocks are zero, and each stratum curve is Kennedy's Theorem 2 curve at the targeted pair; the pooled fit equals the subset fits. Four replacement mutations fail it: a marginal mechanism column, a marginal outcome column, no mass in the un-scaling, and no mass in the embedding | the truth; a stratum curve away from the targeted pair |
 | `tests/unit/test_stratified_msm_exact.py` | linked stratum coefficients and curves equal the expanded-design MSM, the curve equals a complex-step Gateaux derivative of $\beta_s$, the marginal record equals the unstratified fit bit for bit, and the stratum rank rule refuses before any learner. Two mutations fail it: blocks at the marginal coefficients, and the marginal fluctuation's regression in the stratum estimates | coverage; a nonuniform projection weight with strata |
 | `tests/unit/test_stratified_continuous_msm_exact.py` | identity and logit dose coefficients equal the expanded-design dose MSM; a marginal column fails it | the dose truth, because the oracle is the shipped path |
@@ -331,6 +333,7 @@ pairing, the same-row covariance, the band, and the held-out scale. The register
 [stacked arm-indexed missing-outcome study](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md)
 adds repeated-sampling evidence. It also compares R `tmle` 2.1.1 with the same stitched nuisance
 predictions.
+**Rerun pending** for the missing-outcome CV-TMLE.
 
 The randomized missing-outcome DR-TMLE surface is likewise an estimator variant over those
 registered targets. Its acceptance evidence is Díaz & van der Laan (2017), §2.1, equation (6),
@@ -490,9 +493,11 @@ measures the interval at a level the projection moved and adds that evidence to 
 `G31.isotonic`. `treatment_adjustment=`
 has the registered study
 [treatment-mechanism covariates on point TMLE](method-evidence/option-treatment-adjustment.md),
-and `outcome_by_arm=` the registered study
-[per-arm outcome regressions on point TMLE](method-evidence/option-outcome-by-arm.md). The
-stopping rules `stopping="scaled_var"` and `"sample_size"` have the registered studies
+and the [per-arm study](method-evidence/option-outcome-by-arm.md) checks ATE calibration
+with `outcome_by_arm=True`. Its primary checks also measure coverage for both arm means on
+the binary law in sample. It gives no evidence for ratio intervals or stacked mean intervals.
+
+The stopping rules `stopping="scaled_var"` and `"sample_size"` have the registered studies
 [stopping rules on point TMLE](method-evidence/option-stopping-point.md) and
 [stopping rules on LTMLE](method-evidence/option-stopping-ltmle.md), which measured rows `T52` and
 `G55`. On point TMLE the continuous in-sample rows of `T52` and `T53` lack declared bounds,
@@ -511,7 +516,7 @@ Python tests below gate the change.
 | `stopping=` alternating exits | `tests/unit/test_stopping_rule_engines.py` recomputes the outcome ratio by hand at every round of `DRTMLE` (both orders), the missing-outcome loop and point IPSI | the reported relative score exceeds `tol`, so the shipped exit could not fire. The restated and the solver's ratio differ by 0.78 under `benkeser` | an exit that reads the relative score or the solver's ratio, an outcome entry that drops the ratio, a restatement that keeps old thresholds |
 | `stopping=` per node | `tests/unit/test_stopping_rule_longitudinal.py` computes each node's threshold and ratio by hand | a crafted node where the shipped test takes 3 iterations and the rule takes 1 | no cluster code, no span, no MSM tile |
 | `step_bound=` | `tests/unit/test_step_bound.py` compares each step and the whole path with an exact walk written from `tmle3` (bisection on the analytic slope), at $10^{-10}$, and every longitudinal node. `tests/unit/test_hazard_step_slope.py` compares the hazard walk's slope with differences of the walk loss | the first bounded step is below the Newton step. A fit unconverged at `max_iter` moves the estimate | un-normalised $Hs$, reversed direction, the bounded loss search, a loose root tolerance, upper bound $2\delta$, Newton direction, unweighted loss; for the hazard slope, an ignored clip, a shift without the top rate, a left-sided tangent, a bounded node without its scale, unit weights, a dropped full cell, a lost empty-cell hold |
-| `outcome_by_arm=` | `tests/unit/test_outcome_by_arm.py` compares per-arm predictions with a hand fit at $10^{-12}$ at four sites. `tests/unit/test_option_outcome_by_arm_witness.py` returns the truth at $10^{-10}$ on an exact finite law with a wrong mechanism. The registered study [per-arm outcome regressions](method-evidence/option-outcome-by-arm.md) measures the interval; no study cell can show the option was honoured, so this witness carries that claim | an $A \times W$ interaction law, where per-arm and pooled predictions differ by more than $10^{-3}$, and the pooled fit's error on the exact law exceeds $10^{-3}$ | swapped arm models, a mask without the arm, the observed arm read for a shifted arm, the option ignored in the nuisance fit |
+| `outcome_by_arm=` | `tests/unit/test_outcome_by_arm.py` compares per-arm predictions with a hand fit at $10^{-12}$ at four sites. `tests/unit/test_option_outcome_by_arm_witness.py` returns the truth at $10^{-10}$ on an exact finite law with a wrong mechanism. The [study](method-evidence/option-outcome-by-arm.md) checks interval performance. Only the training tests and exact witness can detect a fit that ignores the option | an $A \times W$ interaction law, where per-arm and pooled predictions differ by more than $10^{-3}$, and the pooled fit's error on the exact law exceeds $10^{-3}$ | swapped arm models, a mask without the arm, the observed arm read for a shifted arm, the option ignored in the nuisance fit |
 | `patience=` | `tests/unit/test_patience.py` compares the counter with a transcription of the R loop, and the lazy path with the eager path. `tests/unit/test_option_patience_witness.py` fits samples of the laws of the registered study [`option-patience`](method-evidence/option-patience.md), and checks that a greedy fit with patience lands on `C12.greedy` | a law whose global minimum lies past the stop changes `selected`. A stopped greedy path returns the whole path's estimate, and an ordered path stopped before a confounder misses the truth by more than three SDs | `>=` for `>`, no reset on a tie, a counter that never stops, the last scored candidate selected |
 | `treatment_adjustment=` | `tests/unit/test_treatment_covariates.py` and `test_treatment_covariates_collaborative.py`. Exact-law witnesses reproduce $-1/75$ and $-0.0138815$ at $10^{-10}$, and a spy learner sees $W_g$ at every site. `tests/unit/test_option_adjustment_witness.py` checks the exact-law limit of the registered study [treatment-mechanism covariates](method-evidence/option-treatment-adjustment.md) against fits with its learners at $10^{-10}$ | the arm-1 error exceeds $10^{-3}$ when the restriction fails | fit $g$ on the full set, and in C-TMLE the pool, the preorder, the lasso design and the learners names |
 | `hazard` rules | `tests/unit/test_hazard_targeting_rules.py` computes each threshold by hand from the reported influence curves. A rule stops at its first iterate that meets it, and a per-horizon `best_iterate` equals the fit capped at that iterate | the one-step walk under a rule stops before the shipped walk and moves an estimate by more than $10^{-8}$ | a walk capped one step short misses the rule |
@@ -530,7 +535,7 @@ estimate moved on 10% of the draws, so the study reports that witness and does n
 [ratio trimming on LTMLE and SDR](method-evidence/option-ratio-trim.md) measures the point
 estimate of `ratio_trim=` (support rows `G56`), and
 [ratio trimming on the hazard LTMLE](method-evidence/option-ratio-trim-hazard.md) the point
-estimate on the hazard path (support rows `G65`), and
+estimate on the hazard path (support rows `G65`, each plan's risk at the last visit), and
 [Markov-order windows on LTMLE](method-evidence/option-markov-order.md) the interval under
 `markov_order=` (support row `G57`).
 
@@ -657,8 +662,8 @@ against those three branches of the law.
 
 | mediation parameter | parameter and EIF oracle | nonzero or mutation witness | repeated-sampling evidence | not covered |
 | --- | --- | --- | --- | --- |
-| interventional blocks `ey_med[a=1,m=1]`, `ey_med[a=1,m=0]`, `ey_med[a=0,m=0]` with a binary $Z$ | `theta` of `tests/discrete_law_mediation.py`, differentiated by a complex step in `tests/unit/test_influence_gateaux_mediation.py`, on the law with $Z$, with three arms and with $p(m \mid a, w) = p(m \mid w)$ | M1 (term (13) dropped), M16 and M17 in the Gateaux module; M4 to M8 and M11 in `tests/unit/test_mediation_exact.py`; the corrected remainder, its robustness table and M1 to M3, M19 and M20 in `tests/unit/test_remainder_mediation.py`; M9 and M10 in `tests/unit/test_mediation_crossfit.py` | the gated [`mediation-static`](method-evidence/mediation-effects.md) study, laws S, Sv and S-cont | a $Z$ with more than two values (refused, F43); three or more arms and in-sample fits read experimental |
-| interventional effects `ide`, `iie`, `ite`, and `ide_rr`, `iie_rr`, `ite_rr` on the log scale | differences and log ratios of the blocks, with the blocks' joint influence curve | as for the blocks, through the contrast; `tests/unit/test_mediation_result.py` checks the joint covariance, contrast and ratio | `mediation-static`: calibration of all six on law S, robustness, root-n, type-I error and power of `ide` and `iie` | as for the blocks |
+| interventional blocks `ey_med[a=1,m=1]`, `ey_med[a=1,m=0]`, `ey_med[a=0,m=0]` with a binary $Z$, or without $Z$, where they are the natural blocks below | `theta` of `tests/discrete_law_mediation.py`, differentiated by a complex step in `tests/unit/test_influence_gateaux_mediation.py`, on the law with $Z$, with three arms and with $p(m \mid a, w) = p(m \mid w)$ | M1 (term (13) dropped), M16 and M17 in the Gateaux module; M4 to M8 and M11 in `tests/unit/test_mediation_exact.py`; the corrected remainder, its robustness table and M1 to M3, M19 and M20 in `tests/unit/test_remainder_mediation.py`; M9 and M10 in `tests/unit/test_mediation_crossfit.py` | the gated [`mediation-static`](method-evidence/mediation-effects.md) study, laws S, Sv and S-cont, and law S0 without $Z$ | a $Z$ with more than two values (refused, F43); three or more arms and in-sample fits read experimental, and so does a continuous outcome without $Z$ |
+| interventional effects `ide`, `iie`, `ite`, and `ide_rr`, `iie_rr`, `ite_rr` on the log scale | differences and log ratios of the blocks, with the blocks' joint influence curve | as for the blocks, through the contrast; `tests/unit/test_mediation_result.py` checks the joint covariance, contrast and ratio | `mediation-static`: calibration of all six on law S, robustness, root-n, type-I error and power of `ide` and `iie`; without $Z$, the differences on law S0 | as for the blocks; without $Z$ the ratios have no calibration row and read experimental |
 | natural blocks without $Z$, the same three names | `no_z_formula` of the finite law, the same Gateaux module on the law without $Z$ | M1, and the exact-law witnesses of `tests/unit/test_mediation_exact.py` on the law without $Z$ | `mediation-static`, law S0 | a continuous outcome has no study cell and reads experimental |
 | natural effects `nde`, `nie`, `nte`, and `nde_rr`, `nie_rr`, `nte_rr` on the log scale | differences and log ratios of the natural blocks | as for the natural blocks | `mediation-static`: calibration, robustness, power and targeting necessity of `nde` and `nie` on law S0 | the natural ratios have no calibration row and read experimental |
 | incremental blocks `ey_med_ipsi[natural]`, `ey_med_ipsi[<L>]`, `ey_med_ipsi[<L>\|natural mediator]`, with or without $Z$ | `ipsi_truth` of the finite law; `ipsi_gateaux` differentiates it by a complex step in `tests/unit/test_mediation_incremental.py`, on the laws with and without $Z$ | the covered and uncovered errors and M15 in `tests/unit/test_mediation_incremental.py`; the incremental robustness table, the second-order $g$ bias and M12 to M14 and M18 in `tests/unit/test_remainder_mediation.py`; M21, the pooled $b$ tilt, in `tests/studies/mediation_incremental_btilt.py` | the gated [`mediation-incremental`](method-evidence/incremental-mediation-effects.md) study, laws S and S0; the reporting [slow-g study](method-evidence/incremental-mediation-effects-slow-g.md) | a continuous outcome has no study cell and reads experimental; a treatment with more than two levels and the ratio scale are refused |
@@ -729,7 +734,7 @@ pipelines and a detection rate on misspecified ones.
 | `tests/unit/test_reassignment.py`, truths and identities (T1, T2, T4) | each shipped target's truth as a finite sum, with a sign or population mutation that fails; the first-order identities of the levels and the ATE and the estimating-equation expectations of the ATT and ATC by exact enumeration over the draws; a large simulation of the risk ratio, odds ratio and ATT remainder with a sign witness; `E[sum D*^2] / n^2 = V_c + U_n` for the levels and the ATE, and the ATT's first-order gap in closed form; an end-to-end recomputation of `U_n` from each refit's nuisance fits, with `b` far from zero and two mutations that move it; the bias and ratio intervals with and without `U_n`, and the coverage jitter | the false-fail and detection rates on real pipelines |
 | `tests/unit/test_reassignment.py`, law and verdict (T3, T5 to T8) | the leak witness of an in-sample propensity, the draws from a known mechanism, the selection by out-of-fold log loss with the tie rule, every refusal with its text, and the fail-only verdict: `passed` is `False` or `None`, a reading carries a verdict only where a registry row covers the fit, at the declared bands and exactly 400 draws, the blind note, `bool()` refusing a fail-only report, the learner check's `flagged`, the planned refits and a checkpoint resume | as above |
 | the pilot's committed rows (`tests/canonical/reassignment_pilot`, recomputed by `tests/unit/test_reassignment_pilot.py`) | that the readings separated a misspecified pipeline from valid ones for continuous and binary outcomes, and that the standard-error ratio separated an in-sample pipeline whose SE is too small; the registered study replaced it as the source of the registry rows | rates at the registered study's counts; any fit outside the rows' scope, such as DRTMLE, C-TMLE, the ATT, ATC, levels and ratios; laws other than the two pilot laws |
-| the [registered study](method-evidence/learner-assessment-reassignment.md) (`tests/studies/learner_assessment_reassignment.py`, its rows in `tests/canonical/learner_assessment_reassignment/run`, recomputed by `tests/unit/test_learner_assessment_reassignment_run.py`; the design in `tests/unit/test_learner_assessment_reassignment_design.py`) | the user-visible false fails of valid witnesses at each gated size against caps that hold a family-wise level of 0.95 at a 2% rate, detection of a misspecified pipeline, the SE-ratio verdict, and two controls that must fail; every rule held as declared, and its arms are the cells of the nine non-exact `reassignment` registry rows, whose scope the test checks lies inside them | a fit outside the rows' scope: a continuous outcome outside 1,000 to 4,000 rows or with more than six covariates per 4,000 rows above 1,000 rows, a binary one at any size but 4,000 or with fewer than 565 events or non-events in an arm, DRTMLE, C-TMLE, the ATT, ATC, levels and ratios; laws other than L1 and L2 |
+| the [registered study](method-evidence/learner-assessment-reassignment.md) (`tests/studies/learner_assessment_reassignment.py`, its rows in `tests/canonical/learner_assessment_reassignment/run`, recomputed by `tests/unit/test_learner_assessment_reassignment_run.py`; the design in `tests/unit/test_learner_assessment_reassignment_design.py`) | the user-visible false fails of valid witnesses at each gated size against caps that hold a family-wise level of 0.95 at a 2% rate, detection of a misspecified pipeline, the SE-ratio verdict, and two controls that must fail; every rule held as declared, and its arms are the cells of the nine non-exact `reassignment` registry rows, whose scope the test checks lies inside them | a fit outside the rows' scope: a continuous outcome outside 1,000 to 4,000 rows or with more than six covariates per 4,000 rows above 1,000 rows, a binary one at any size but 4,000 or with fewer than 565 events or non-events in an arm, DRTMLE, C-TMLE, the ATT, ATC, levels and ratios; laws other than L1 and L2. **Rerun pending** for the reassignment readings. |
 
 ## Inverse-weight calibration and the balance bands
 
@@ -787,6 +792,7 @@ Two reporting-policy studies extend the clustered evidence. The
 uniform on 2 to 18, with the size in the outcome. It measures the row-weighted and the
 cluster-average estimands, the stacked and DR-TMLE pairs, a fold-evaluated pair at 40 equal
 clusters in 10 folds on $t_{30}$, and the cluster-mean rule of R `tmle`.
+**Rerun pending** for unequal clusters.
 
 The [few-cluster study](method-evidence/clustered-few-cluster-tmle.md) measures the
 $t$ reference at 10, 20 and 30 clusters on five fits (in-sample `LTMLE` from 20), and pairs in-sample `LTMLE` with R `ltmle`
@@ -801,7 +807,7 @@ for the two arm means, and
 point-treatment estimate kind, which also raised three point ATE floors to 9. The
 [in-sample study](method-evidence/clustered-in-sample-tmle.md) measures in-sample `TMLE` of a
 binary outcome on the normal reference at 40, 60 and 100 clusters, for the arm means, the ATE and
-both ratios. **Rerun pending** for few-cluster TMLE.
+both ratios. **Rerun pending** for few-cluster TMLE and the few-cluster floors.
 
 ## What this table says is missing
 

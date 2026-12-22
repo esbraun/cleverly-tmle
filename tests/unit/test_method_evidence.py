@@ -6395,13 +6395,28 @@ class TestPropertyDifferential:
         verdict = workflow.split("\n  property-differential-verdict:", 1)[1].split("\n  # ", 1)[0]
         assert "if: needs.property-scope.outputs.parts != '[]'" in job
         assert "PROPERTY_DIFFERENTIAL_SUBJECTS: ${{ needs.property-scope.outputs.subjects }}" in job
-        assert "if: needs.scope.outputs.property == 'true'" in select
+        # A draft, and a scheduled run of a commit that already had one, run nothing.
+        assert (
+            "if: needs.scope.outputs.run == 'true' && needs.scope.outputs.property == 'true'"
+            in select
+        )
         assert "property_differential --every" in select
         assert "property_differential --scope" in select
         assert 'test "$SCOPE_RESULT" = success' in verdict
         assert 'if [ "$full" = true ]; then\n            property=true' in scope
         assert "timeout-minutes:" in job
         assert '="$(git diff' in scope and "|| git diff" not in scope
+
+    def test_a_draft_is_never_named_or_started_as_a_full_run(self) -> None:
+        """The label workflow reads a run's name, so a draft's empty run must not say ``full``."""
+        workflows = Path(__file__).resolve().parents[2] / ".github" / "workflows"
+        workflow = (workflows / "ci.yml").read_text(encoding="utf-8")
+        name = workflow.split("\nrun-name:", 1)[1].split("\npermissions:", 1)[0]
+        assert "(!github.event.pull_request.draft\n" in name and "\n  ci ${{ " in name
+        assert '[ "$DRAFT" = true ] && run=false' in workflow
+        label = (workflows / "full-ci-label.yml").read_text(encoding="utf-8")
+        assert "&& !github.event.pull_request.draft\n" in label
+        assert 'startswith("ci full")' in label
 
     def test_the_ci_job_runs_these_checks_on_one_interpreter(self) -> None:
         """This file is in the ``once`` tier, and a locked 3.13 row of ``tests`` runs that tier."""

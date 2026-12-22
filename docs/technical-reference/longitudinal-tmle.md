@@ -223,6 +223,13 @@ include. A bound at least as wide, such as a lower bound below `0.01` or any pai
 whose bound moves diagnostics only, a direct representer, and a fit whose every factor is declared
 known keep it at any bound.
 
+An estimate that reads a regimen few rows follow through every time takes the `sparse_arm_plugin`
+label and keeps its interval. The count is the Kish count of the followers' weights $w/\prod g$
+at the final node, the smallest over the regimens the estimate reads and the draws, against
+`ARM_SUPPORT_FLOOR` (20) with or without cross-fitting. The leverage factor of the point-treatment
+fit is not applied, because it is not derived for a sequential recursion ([arm
+leverage correction](inference.md#arm-leverage-correction)).
+
 You choose and validate the nuisance learners for your data. A support label does not certify
 them. The [learner checks](nuisance-learners.md#checks-of-one-fits-learners) help locate errors
 in the sequence of regressions and treatment or censoring probabilities.
@@ -495,7 +502,8 @@ followed plan a1, had death been prevented". The support key marks these fits ap
 censoring alone. The registered study [eliminated competing
 events](method-evidence/eliminated-competing-events.md) measures iterated-mean `LTMLE` with one
 and two folds on two binary nodes and hazard `LTMLE` on a held three-level baseline treatment, at
-n = 16,000 with saturated learners. Those fits read supported from rows `G48`; every other
+n = 16,000 with saturated learners. The [targets it scored](#which-estimates-a-support-row-covers)
+read supported from rows `G48`; every other
 composition with `eliminate=` reads experimental.
 
 | check | what it shows |
@@ -650,7 +658,8 @@ covers the cross-arm condition on $h_Y$, positivity (7) of Stensrud et al. (2022
 `tests/unit/test_separable_effects_law.py` holds these checks. The registered study [separable
 effects](method-evidence/separable-effects.md) measures the fit with one and two folds on a held
 three-level baseline treatment, at n = 16,000 with saturated learners, counting the second of the
-data's two causes first. Those fits read supported from rows `G49`. No separable-effects TMLE
+data's two causes first. The [targets it scored](#which-estimates-a-support-row-covers) read
+supported from rows `G49`. No separable-effects TMLE
 implementation was located to compare against. The [separable effects tutorial](../examples/separable-effects.ipynb) runs one
 analysis end to end.
 
@@ -1810,18 +1819,19 @@ hazard learner at the observed treatment.
 | `tests/unit/test_hazard_mtp.py` | on finite grid laws realised exactly, with censoring, a wrong hazard learner with the true mechanism gives the exact $\psi_{d,j}(t)$ within `1e-8` on both algorithms, at a categorical node, and at a continuous and a mixed node on the density and the classifier routes, for a deterministic policy and a randomizer, while its plug-in misses. The held-cell checks give the same for each of two competing causes. Mutations: dropping $r$ or $1/G$ from $\omega$ misses; an unweighted loss breaks the derivative identity; predicting the mixed slots at the observed components misses; reading the first branch of a randomizer misses; one walk shared by two policies misses; an unheld empty or full dose cell leaves a score the walk cannot solve; with observation weights that are not one, dropping $w$ from $\omega$ breaks the derivative identity; dropping the plug-in term from the influence curve misses. Also $\omega / w$ equals the iterated-mean clever covariate of the same plan at every node, each slot is predicted at its own design, the held cells hold every slot or level they key, the cross-fitted slot hazards equal a manual refit, and each one-step curve never decreases. The same exactness holds for the law as weighted data, for a vector of two doses (where it also equals the iterated-mean estimate), and for a mixed policy that sets the categorical component. With saturated hazards and the true mechanism the influence curve equals the iterated-mean curve within `1e-10` row by row, at each node kind, for a randomizer, and for contrasts with another policy walk and with a static arm. Bounded nodes with a zero and a positive floor, `iterate="best"` and `step_bound=` keep the estimate exact; a floored empty slot cell is excluded; `stopping="scaled_var"` stops at its rule; with `id=` the variance is that of the cluster-summed curve |
 | `tests/unit/test_hazard_refusals.py` | H16, H19, H20 and H24 by type and message, before any learner, H25 before any targeting, and fits of the designs that H7 and H11 refused |
 
-The [hazard modified-treatment-policy study](method-evidence/hazard-mtp.md) covers one-step fits
-of a deterministic policy beside the natural course, with correctly specified low-dimensional
-learners and one cause: a dose on six levels, a Gaussian dose on the density route (a bounded
-dose under a capped shift) and on the classifier route, in sample and on five folds, and a
-one-visit arm-and-dose vector. Support rows `G61` license their point estimates and Wald
-intervals, and the simultaneous band on the six-level and density fits. Another composition,
-such as `targeting="iterative"`, observation weights, clusters or `node_bounds=`, matches no row
-and is labelled `experimental`. The Gaussian-dose rows `G61.density`, `G61.classifier` and
+The [hazard modified-treatment-policy study](method-evidence/hazard-mtp.md) covers one-step fits of
+a deterministic policy beside the natural course, with correctly specified low-dimensional learners
+and one cause: a dose on six levels, a Gaussian dose on the density route (a bounded dose under a
+capped shift) and on the classifier route, in sample and on five folds, and a one-visit arm-and-dose
+vector. Support rows `G61` license, for the [targets it
+scored](#which-estimates-a-support-row-covers), their point estimates and Wald intervals, and the
+simultaneous band on the six-level and density fits. Another composition, such as
+`targeting="iterative"`, observation weights, clusters or `node_bounds=`, matches no row and is
+labelled `experimental`. The Gaussian-dose rows `G61.density`, `G61.classifier` and
 `G61.cross_fitted` fit a shift beside the natural course only, so a fit there with a `Scale`,
-`Piecewise` or declared `ModifiedPolicy` keeps its row and reads experimental. The same holds
-for the parametric g-formula row `G29.g4`, whose study simulated shifts only
-([parametric g-formula](parametric-gformula.md)).
+`Piecewise` or declared `ModifiedPolicy` keeps its row and reads experimental. The same holds for
+the parametric g-formula row `G29.g4`, whose study simulated shifts only ([parametric
+g-formula](parametric-gformula.md)).
 
 ### Covariates after baseline on the hazard path
 
@@ -1878,15 +1888,15 @@ each unit's incidences and the all-cause survival from the same hazards sum to o
 | `tests/unit/test_hazard_time_varying.py` | on law (H) of `tests/discrete_law_hazard_time_varying.py` passed as weighted data, a wrong hazard and a wrong continuation (both without $L_k$) with the true mechanism give the enumerated truth within `1e-8` at one and two causes, for static arms, a rule, a known policy, an odds tilt at node 1, a "one level up" policy on three arms and a shift of a continuous dose; the untargeted pass misses. A hazard that reads $L_k$ but is misspecified, with a constant continuation, is exact too: the one witness whose covariate term is first order at the initial fit (without $L_k$ in the hazard, every fitted $Q_{k+1}$ is a function of $(W, A)$ and the covariate term is zero there). Saturated learners leave every walk still, and the influence curve equals the iterated-mean curve and the exact EIF within `1e-10`. The regrouping and soft-hazard identities, the held-cell variant, the panel rows and scale, and $w h^r_k$ against the iterated-mean clever covariate. Mutations, each detected by more than `1e-3` and with a control on which its term vanishes: the curve or the panel without the covariate term, without the hazard term, a weight with its own node's retention, a stale pseudo-outcome, a hard at-risk set, $\kappa$ without its tail (on a fit reporting the last horizon only, since a walk over every horizon masks it), and the observed slot at a policy node. Also a coherent curve on a draw where the iterated-mean curve decreases, held continuation cells, $L_1$ alone (also under pooled censoring on the iterated-mean path), `node_bounds=` and an excluded cell, five folds on 20,000 draws within four standard errors, a continuous $L_k$ against a Gauss-Hermite truth, clusters, `iterate="best"` and the bootstrap, the nuisance-report omissions, a walk stopped short, H6 and H28 to H31, and `markov_order=0` on law (H): with saturated outcome learners and a wrong treatment model the fit is exact, and a window whose first arm skips the held treatment (the pre-Fix-12 `window_arm_start`) misses by more than `1e-3` |
 | `tests/unit/test_hazard_time_varying_multinode.py` | on law (M) of the same module, three binary nodes with $A_k$ reading $(W_1, A_{k-1}, L_k)$ and a hazard reading $A_{k-1}$, passed as weighted data: a wrong hazard and continuation with the true mechanism give the truth within `1e-8` at one and two causes for static arms, a rule of $L_k$ and a known policy reading $A_{k-1}$, and the untargeted pass misses. The influence curve equals the iterated-mean curve and the exact EIF; the weight is the iterated-mean clever covariate; a multi-node fit whose later treatments copy $A_1$ equals the held fit within `1e-10`. Slot defects are invisible under a true mechanism, so their mutations run with saturated hazard and continuation and a mechanism without $L_k$, each with a control: the held slot at later nodes, the level-plan predictions, a policy read at the level path, and the observed slot at every policy node. A three-level node 2, a held cell keyed by $A_3$, `markov_order=0`, declared factors at every node, $L_1$ alone (path engine, H23 and H26 still refusing), a continuous $L_k$ against a Gauss-Hermite truth, five folds on 20,000 draws, H27 and the refusal order |
 
-The [hazard covariates-after-baseline study](method-evidence/hazard-time-varying.md) covers
-one-step fits with one binary covariate per node after baseline on Markov laws, with correctly
-specified or misspecified low-dimensional learners: two static arms with one cause and with two
-causes, in sample and on five folds, and a policy one level up at node 1 against the natural
-course on three levels. Support rows `G63.held` license their point estimates and Wald
-intervals, and the simultaneous band on the one-cause and two-cause fits. The support key marks
-these fits with its `later_covariates` option, so no row of the hazard engine above covers them.
-Another composition, such as a rule or known policy, observation weights, clusters,
-`node_bounds=` or a Markov order, matches no row and is labelled `experimental`.
+The [hazard covariates-after-baseline study](method-evidence/hazard-time-varying.md) covers one-step
+fits with one binary covariate per node after baseline on Markov laws, with correctly specified or
+misspecified low-dimensional learners: two static arms with one cause and with two causes, in sample
+and on five folds, and a policy one level up at node 1 against the natural course on three levels.
+Support rows `G63.held` license, for the [targets it scored](#which-estimates-a-support-row-covers),
+their point estimates and Wald intervals, and the simultaneous band on the one-cause and two-cause
+fits. The support key marks these fits with its `later_covariates` option, so no row of the hazard
+engine above covers them. Another composition, such as a rule or known policy, observation weights,
+clusters, `node_bounds=` or a Markov order, matches no row and is labelled `experimental`.
 
 ### A treatment at several nodes with covariates after baseline
 
@@ -1912,16 +1922,17 @@ each node at the observed history and builds no treatment path, so the path enum
 `refuse_hazard_design` checks H3, then H28, H29 and H30, then H22, then H27 per regimen and node, a
 modified treatment policy before a tilt at each node, all before any learner.
 
-The [hazard multi-node covariates-after-baseline study](method-evidence/hazard-time-varying-multinode.md)
-covers one-step fits on one law with a binary treatment at each of three nodes and one binary
-Markov covariate before the treatment at nodes 2 and 3, under always, never, a known rule and a
-known policy, with correctly specified or misspecified low-dimensional learners, in sample and on
-five folds. Support rows `G63.multinode` license their point estimates and Wald intervals, and the
-simultaneous band on the in-sample fit. The key's `later_covariates` option on the unheld
-treatment axis keeps these fits off the rows of the path engine (`G62`) and of the held design
-(`G63.held`). Another composition, such as competing causes, more than two levels at a node,
-observation weights, clusters, `node_bounds=`, declared factors or a Markov order, matches no
-row and is labelled `experimental`.
+The [hazard multi-node covariates-after-baseline
+study](method-evidence/hazard-time-varying-multinode.md) covers one-step fits on one law with a
+binary treatment at each of three nodes and one binary Markov covariate before the treatment at
+nodes 2 and 3, under always, never, a known rule and a known policy, with correctly specified or
+misspecified low-dimensional learners, in sample and on five folds. Support rows `G63.multinode`
+license, for the [targets it scored](#which-estimates-a-support-row-covers), their point estimates
+and Wald intervals, and the simultaneous band on the in-sample fit. The key's `later_covariates`
+option on the unheld treatment axis keeps these fits off the rows of the path engine (`G62`) and of
+the held design (`G63.held`). Another composition, such as competing causes, more than two levels at
+a node, observation weights, clusters, `node_bounds=`, declared factors or a Markov order, matches
+no row and is labelled `experimental`.
 
 ### A treatment at several nodes on the hazard path
 
@@ -2274,6 +2285,61 @@ another fold's, the node-3 rule changes when either earlier arm changes, and eac
 changes when a later rule is replaced. Mutations of the prefix index, the node-$K$ strata, the
 carried value, the record's at-risk rows and the targeting horizon each fail a check.
 
+## Which estimates a support row covers
+
+A support row matches a fit by its configuration: engine, splitting, treatment levels, nodes and
+options. On a curve fit the row also states the targets that its gated cells scored, and the label
+of each estimate is read against them. A target is a statistic (a level, a difference, a risk ratio
+or a survival ratio), the regimens it reads, the position of the cause, the visit, and the interval
+kinds measured for it. An estimate whose row declares targets and that no target covers reads
+`experimental`, keeps its number, standard error and interval, and names the measured targets in
+its reason. A level and a difference are separate targets because their influence curves differ: a
+remainder common to two regimens cancels in the difference and stays in each level.
+
+| part of the target | how an estimate matches it |
+| --- | --- |
+| regimen | by what the plan assigns at each node up to the visit, in the fitted level codes, never by its label. A constant rule or a one-point policy is its static arm. A held node adds nothing. A tilt matches at its factors only, so a factor between two measured ones does not match |
+| rules, known policies and modified treatment policies | as a class: a row whose study scored one rule covers another rule of the same kind on the same fit. The row's `limits` name the plan that was studied |
+| cause | by its position in the data's cause order |
+| visit | the scored visits and every visit between two scored ones, for the same statistic, regimens and cause |
+| difference | in either direction, since a reversal negates the estimate and reflects the interval |
+| interval | the kind the cell measured. A `point` reading matches any kind, so a withheld interval can leave a `supported` point estimate |
+| ratio | at the visit and regimens where a ratio cell measured it, whatever the labels of its two levels |
+| simultaneous band | a band needs the row's `band` kind and every member supported |
+| `contrast(function, names)` | never supported on these rows, since no cell measured a user's function |
+
+The bracketing of visits is an interpolation: a cell that passes at two visits bounds no remainder
+between them, and the rows assume that the bias and the variance ratio change smoothly along the
+grid.
+
+| what the study scored | rows |
+| --- | --- |
+| each regimen's level and each difference from the reference, at every visit of the study | `G11`, `G12`, `G13`, `G14.survival`, `G17.survival`, `G18`, `G24.survival.in_sample`, `G27`, `G30.survival`, `G31.survival`, `G32.survival`, `G34.survival`, `G37.in_sample`, `G37.cross_fitted`, `G38.in_sample`, `G38.cross_fitted`, `G44.law_s`, `G48`, `G49`, `G61.levels`, `G61.density`, `G61.classifier`, `G61.vector`, `G62.three_node`, `G62.four_node`, `G63.held.in_sample`, `G63.held.competing`, `G63.held.mtp`, `G63.multinode.in_sample` |
+| the same, at a subset of the visits | `G14.competing`, `G30.competing`, `G37.bounded`, `G38.continuous`, `G45`, `G51`, `G68` |
+| some levels or differences only | `G14.three_arm`, `G14.continuous_time`, `G14.end_of_study`, `G15`, `G16`, `G17.three_arm`, `G24.survival.cross_fitted`, `G24.competing`, `G29.g3`, `G31.competing`, `G31.three_arm`, `G31.weighted`, `G31.weighted_per_horizon`, `G31.clustered`, `G31.clustered_per_horizon`, `G31.isotonic`, `G32.survival_per_horizon`, `G32.competing`, `G34.competing`, `G50`, `G55.scaled_var.survival`, `G55.sample_size.survival`, `G61.cross_fitted`, `G63.held.cross_fitted`, `G63.multinode.cross_fitted`, `G65` |
+| ratios and restricted means for Wald intervals, and always 1 at visits 2 to 4 for percentile intervals | `G11.nodes4` |
+| restricted means only | `G12.nodes4` |
+
+Two rows need an exception. On `G49` the difference of the arm that sets relapse to level 1 and
+death to level 0 from arm 0 is exactly zero for death at visit 1, so no cell scored it. The study
+also scored two of its three levels, so a risk under level 2, and a difference that reads it, are
+experimental. `G11.nodes4` also calibrates the percentile
+[restricted mean](#restricted-means-declared-on-the-estimand) of always 1.
+
+A rule that assigns one level to everyone at visit 1 was scored there as that static arm. So on
+`G11`, `G12`, `G13`, `G24.survival.in_sample`, `G27`, `G38.in_sample`, `G38.cross_fitted`,
+`G48.in_sample` and `G48.cross_fitted` a rule that reads the data at visit 1 is experimental at that
+visit.
+
+The declarations are in `src/cleverly/_support_rows.py`.
+`tests/unit/test_measured_target_inventory.py` reads the primary scenarios and every calibration
+cell of each study's committed artifacts. It requires that the two agree in both directions, and that
+a row states the shortfall of each red cell it rests on.
+`tests/unit/test_measured_targets.py` refits the studies' own draws and pins which estimates read
+`supported`. The rows of an end-of-study outcome with several decisions, other than the held design
+`G14.end_of_study`, declare no targets yet, so their label describes the configuration alone. So do
+the working-model rows, whose estimates are coefficients.
+
 ## Functionals of a fitted result
 
 Each method below reads the influence curves of the reported estimates. Each one is an exact
@@ -2357,10 +2423,12 @@ event time $0 \le \mathrm{RMST}^{\text{binned}} - \int_0^{g_m} S_d(u)\,du \le
 restricted mean is symmetric, unlike the exact-time interval, which is bounded on $(0, \tau)$.
 
 Three study rows support computed and stored restricted means for one event type on the
-iterated-mean `LTMLE` fit. Each requires eligible input risks and a unit grid starting at
-1 with restriction 5. On the held design, 5 is the final visit. On the four-decision design,
-5 is one step past the last decision. Arm codes refer to the fitted binary treatments,
-regardless of the plan names.
+iterated-mean `LTMLE` fit. Each requires a unit grid starting at 1 with restriction 5, and input
+risks that lose no label for a reason of the fit itself, such as a truncated mechanism or an
+unsolved score. An input risk that reads `experimental` only because no cell measured it does not
+bar the restricted mean, which has its own cell. On the held design, 5 is the final visit. On the
+four-decision design, 5 is one step past the last decision. Arm codes refer to the fitted binary
+treatments, regardless of the plan names.
 
 | Design and support row | Wald interval for RMST | Percentile interval for RMST |
 | --- | --- | --- |
@@ -2376,8 +2444,8 @@ cut-offs and competing events, remain experimental or share the risks' withholdi
 
 Reversing the difference negates it. With one event type, $\mathrm{RMTL}_d = \tau -
 \mathrm{RMST}_d$. Both transformations reflect the interval, exchanging its endpoints and
-preserving coverage. The percentile interval also requires the `derived` kind, supported input
-intervals and a finite restricted mean on every one of the 200 requested refits at 95%
+preserving coverage. The percentile interval also requires the `derived` kind, input intervals under the
+same condition and a finite restricted mean on every one of the 200 requested refits at 95%
 confidence ([the full-refit bootstrap](#the-full-refit-bootstrap)).
 
 The study refuses, before any learner, a restricted mean on an end-of-study or repeated outcome
@@ -2413,7 +2481,7 @@ lists every case.
 | parallel layers | the replicates run in parallel over `n_jobs`, and each replicate fit runs with one worker |
 | licensing scope | The two-sided percentile interval needs a `bootstrap` row and [95% confidence with exactly 200 requested refits](inference.md#bootstrap), zero failures and 200 finite values per estimate. A fit can qualify when it has an end-of-study or single-cause survival outcome, is fitted in sample, uses static regimens, one treatment decision per node, a binary outcome, no weights and no working model. Any other fit, such as a held baseline treatment, matches no such row. The rows `G01` and `G11.nodes4` list it, and the [full-refit bootstrap study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md) measured them. A cross-fitted fit, a clustered fit and a clustered cross-fitted fit have no such row, so their percentile interval carries the label `experimental`. Owner `X20-bootstrap` holds the red cells. The study measures correctly specified cell-mean nuisances on finite binary laws, at $n = 1000$, and at 1,500 rows in 60 clusters for the cluster bootstrap. No result covers a data-adaptive nuisance. Cai and van der Laan (2020) is the warning for that case |
 | BCa and band scope | A BCa interval needs the `bootstrap_bca` kind, and the bootstrap band needs the `bootstrap_band` kind. The rows `G46` list `bootstrap_bca` for ten single-fold rows: `G46.tmle.binary_k3`, `binary_k4`, `binary_k5`, `categorical_k3`, `categorical_k4` and `categorical_k5`, and `G46.sdr.sdr_binary_k3`, `sdr_binary_k4`, `sdr_binary_k5` and `sdr_categorical_k5`. Six of them, the rows of three and four decisions, license BCa for plans without a known stochastic node only. The study gates no BCa row of a stochastic plan there. `G46.sdr.sdr_categorical_k3` and `sdr_categorical_k4` are Wald-only, and the learned-mechanism rows list `point` only. The rows list `bootstrap_band` for the three-level `LTMLE` row `G46.tmle.categorical_k5`, and `band` for `G46.tmle.binary_k5`. The three long-horizon studies measured these kinds. Each study gates a BCa interval only where its Wald interval does not gate, that is where $n$ is below twice the exact-law tail size $n_\kappa$. Where the Wald row gates, the BCa row reports. A row checks the plan family, and it does not check $n$, the learners or the quantity. A fit at another $n$ or on another quantity reads as the row, and the first note of the row states the sizes at which the study gates each interval. A cross-fitted fit, an MSM fit and the `SDR` bootstrap band carry the label `experimental`. A fit outside every `G46` row carries it too, such as a clustered fit. R `ltmle` 1.3-0 and R `lmtp` 1.5.5 match the long-horizon point estimates and standard errors on the cells their exact gates cover, so the comparators check the fit and not these interval kinds: neither fits a bootstrap. `SparseInfluenceWarning` fires on an unclustered Wald fit when the relative standard deviation of the variance estimate exceeds 0.125. A fit with a percentile bootstrap warns too, because its first interval is the Wald one, and a fit with `bootstrap_interval="bca"` does not. A `CausalStudy` fit reads every row the engine builds, including the levels and contrasts its identified quantity drops, so its trigger is the engine's; the text names a flagged row the result drops as unreported, with each reported bounded contrast whose correlated-MOVER interval reads it through its `components`, and names no reader for a contrast without components. A reported restricted mean sums the risks at the added grid times without recording components, so a flagged grid-time risk it reads is named with no reader. `result.diagnostics.influence()` is a direct call and is not part of `run_all()`. With `id=` it reports the cluster-level measures. The study set that threshold after it read the pilots |
-| derived estimates | `ratio`, `rmst`, `rmtl` and `contrast` apply the same function to each replicate's estimates, and attach the percentile interval of those values. Every input interval must qualify. For [restricted means](#restricted-means-declared-on-the-estimand), only the always-1 level at restriction 5 on the `G11.nodes4` unit grid has percentile calibration, including its one-event time-lost reflection |
+| derived estimates | `ratio`, `rmst`, `rmtl` and `contrast` apply the same function to each replicate's estimates, and attach the percentile interval of those values. Every input interval must qualify, apart from the [target check](#which-estimates-a-support-row-covers), which the derived estimate meets with its own cell. For [restricted means](#restricted-means-declared-on-the-estimand), only the always-1 level at restriction 5 on the `G11.nodes4` unit grid has percentile calibration, including its one-event time-lost reflection |
 
 ## Covariate balance over time
 
@@ -2559,9 +2627,12 @@ limit on trimmed rows fails it, and a static plan is unchanged under that mutati
 On a fit with a modified treatment policy regimen whose cumulative bound reaches no factor of the
 mechanism, because the panel is uncensored and every node is continuous or mixed on the classifier
 route, `longitudinal_truncation_curve()` sweeps `ratio_trim=` rather than the cumulative bound. On a
-censored panel the bound reaches the censoring factor, so the curve sweeps the bound. Each row replays the retained draw at one
+censored panel the bound reaches the censoring factor, so the curve sweeps the bound.
+
+Each row of that sweep replays the retained draw at one
 quantile at the fitted `g_bounds=`, and reports `ratio_trim`, `psi`, `trimmed_share` and the
-inference status of that replay. A row whose trim binds reads `trimmed_ratio_plugin`. The row at
+inference status of that replay. A row whose trim binds reads `trimmed_ratio_plugin`. A row under
+the sparse-history floor at its own trim reads `sparse_arm_plugin`. The row at
 the fitted quantile must reproduce the fitted estimate. G-computation reads no treatment
 mechanism and refuses the curve, and `IPSI` refuses it with its `ratio_trim=` refusal.
 
@@ -3157,7 +3228,10 @@ risks (99% intervals up to 1.090), which the row states as a conservative limit 
 estimated mechanism. Its learner-remainder bias of about 0.15 to 0.22 SD on the always-treat risk
 by node 5 and both risk differences is the row's other stated limit. The key holds the structure
 alone, so any such stacked fit matches `G68` whatever its network, recursion, sample size or law,
-and neither `td_lambda` nor `n_networks` is in it. A joint fit with the network's initial alone
+and neither `td_lambda` nor `n_networks` is in it.
+
+The label then covers the [targets it scored](#which-estimates-a-support-row-covers): always, never
+and their difference at visits 3 to 5. A joint fit with the network's initial alone
 keys no `joint_initial` option and reads experimental.
 
 **Access to the network.** `TDTransformer` takes the architecture (`d_model`, `n_heads`,
