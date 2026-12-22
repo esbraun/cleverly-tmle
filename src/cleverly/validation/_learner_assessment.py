@@ -3293,21 +3293,25 @@ _NAMING_OR_NUMBER: Final = re.compile(
     r"(?P<name>(?<!\w)'[^'\n]*'(?!\w)"
     r"|\"[^\"\n]*\"|`[^`\n]*`"
     r"|\w+\[[^\]\n]*\]"
-    r"|\b(?:horizon|node|fold|arm|component|bin|time)s?\s*[=:]?\s*" + _NUMBER + r"(?!\w)"
+    r"|\b(?:horizon|node|stage|fold|arm|component|bin|time)s?\s*[=:]?\s*" + _NUMBER + r"(?!\w|\.\d)"
     r"|@\s*t\s*=\s*" + _NUMBER + r")"
-    r"|(?<![\w.])" + _NUMBER + r"(?!\w)",
+    r"|(?<![\w.])" + _NUMBER + r"(?:x\b|(?!\w|\.\d))",
     re.IGNORECASE,
 )
+
+#: Masked numbers in a list, whose length is itself a measured number.
+_MASKED_LIST: Final = re.compile(r"#(?:,? (?:and )?#)+")
 
 
 def _issue(record: FitWarning) -> tuple[str, str]:
     """What one warning is about: its category, and its message without measured numbers.
 
     Refits of one problem raise messages that differ in the numbers they measured. A number
-    that names a policy, an arm or a horizon is kept, so two of those stay two issues.
+    that names a policy, an arm or a horizon is kept, so two of those stay two issues. A list
+    of masked numbers counts as one, so its length makes no new issue.
     """
     masked = _NAMING_OR_NUMBER.sub(lambda found: found["name"] or "#", record.message)
-    return record.category, masked
+    return record.category, _MASKED_LIST.sub("#", masked)
 
 
 def _show_check_warnings(

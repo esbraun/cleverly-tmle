@@ -286,14 +286,17 @@ that nothing is missing.
 
 The test needs that array, so it is not one of the defaults, and a fit of the time to an event
 (survival or competing risks) refuses it. A control that the covariates you adjust for fully
-determine has an estimate of 0 whatever the bias, so the call refuses it when it can tell. A control
-whose standard error is only rounding error gets no test statistic, and the report says whether its
-estimate is at no effect or away from it, as it is for a control computed from the treatment. If your outcome model is a classifier and the control is continuous, pass a regression model
-for the control with `negative_control_learner=`, for example
-`negative_control_learner=LinearRegression()`. `negative_control_kind="pre_treatment"` declares a control
-measured before the treatment. The call then refuses a control equal to a covariate you adjust for,
-or one the covariates predict so well that less than `negative_control_floor` of its variance is
-left (by default 0.01, so 1%). The "Negative controls" part of [refutation
+determine has a true effect of 0 whatever the bias, and an estimate of 0 when the model fits it
+exactly, so the call refuses it when it can tell. A control whose standard error is only rounding
+error gets no test statistic. The report says when its estimate is at no effect, or clearly away
+from it, as it is for a control computed from the treatment.
+
+If your outcome model is a classifier and the control is continuous, pass a regression model for the
+control with `negative_control_learner=`, for example `negative_control_learner=LinearRegression()`.
+`negative_control_kind="pre_treatment"` declares a control measured before the treatment. The call
+then refuses a control equal to a covariate you adjust for, or one the covariates predict so well
+that less than `negative_control_floor` of its variance is left (by default 0.01, so 1%). The
+"Negative controls" part of [refutation
 operations](../technical-reference/validation-methods.md#refutation-operations) gives every refusal,
 and [A later treatment as a control](#a-later-treatment-as-a-control) covers the control test for a
 treatment over time.

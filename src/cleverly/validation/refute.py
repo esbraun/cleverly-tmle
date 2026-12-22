@@ -5451,7 +5451,8 @@ def _degenerate_control_reason(distance: float, scale: float, *, panel: bool) ->
         )
         return (
             f"{lead}. The estimate equals its no-effect value up to rounding. A control that "
-            f"{determined} gives this result whatever the confounding, so it is not evidence "
+            f"{determined} gives this result when the model fits it exactly, whatever the "
+            "confounding, so it is not evidence "
             "against bias"
         )
     if abs(distance) > _CLEAR_OF_ROUNDING * scale:

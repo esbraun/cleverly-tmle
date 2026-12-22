@@ -6056,13 +6056,15 @@ def _marginal_item(
     from .sensitivity._summaries import gamma_texts
 
     rows = report.rows
+    texts = gamma_texts(report)
     facts = [
-        f"{report.estimand} bounds at gamma={gamma_texts(report)[rows[-1].gamma]}: "
+        f"{report.estimand} bounds at gamma={texts[rows[-1].gamma]}: "
         f"[{rows[-1].lower:.4g}, {rows[-1].upper:.4g}]",
         f"{len(rows)} gamma value(s)",
     ]
     if report.null is not None:
-        facts.append(f"breakdown gamma {report.breakdown}")
+        breakdown = None if report.breakdown is None else texts[report.breakdown]
+        facts.append(f"breakdown gamma {breakdown}")
     return AssessmentItem("marginal_bounds", AssessmentStatus.COMPLETED, "; ".join(facts))
 
 

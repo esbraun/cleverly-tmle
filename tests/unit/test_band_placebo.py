@@ -542,6 +542,7 @@ def test_atoms_keep_their_values_and_their_pooled_share() -> None:
         placebo = bands.draw(data, rng, "permute")
         assert int(np.sum(placebo == 0.5)) == observed
         assert np.all((placebo >= 0.0) & (placebo <= law.upper({"W": data.covariates[:, 0]})))
+    assert bands.mechanism("permute").endswith(". A dose at a declared atom moves as that value")
 
 
 def test_an_atom_outside_a_band_is_refused_naming_the_atom_and_the_row() -> None:
@@ -583,6 +584,10 @@ def test_a_zero_width_row_keeps_its_bound_and_gives_no_position() -> None:
     assert not np.isin(np.flatnonzero(zero), bands.pool).any()
     placebo = bands.draw(data, rng, "permute")
     assert np.all(placebo[zero] == 1.0)
+    kept = "A row whose band has zero width keeps its dose"
+    assert bands.mechanism("permute").endswith(kept)
+    positive = PointBands.prepare(_stand_in(w[~zero], a[~zero], Support(low, high)))
+    assert positive is not None and kept not in positive.mechanism("permute")
     # No row of positive width receives its lower bound: the pool holds no position 0.
     assert np.sum(placebo[~zero] == low({"W": w})[~zero]) == 0
     # Mutation: a zero-width row's position, defined as 0, in the pool gives rows of positive

@@ -4491,6 +4491,10 @@ mean: a valid estimate with an inexact hazard density was flagged on 62 of 200 d
 the 0.7 rung the ladder rejected upward on 71 of 200 valid `LTMLE` fits. This section states what
 each check computes and the conditions it needs.
 
+A check that refits keeps every warning of its refits, with its count, in
+`LearnerCheck.refit_warnings`, and the call shows one warning for each distinct issue
+(`tests/unit/test_learner_refit_warnings.py`).
+
 **Where each nuisance error enters.** Each estimator's remainder is a sum over nodes of products,
 so a flagged mechanism does not by itself bias the estimate.
 
@@ -5229,16 +5233,18 @@ none, and neither does any refit of a point fit that built one; a fit that built
 unchanged
 (`tests/unit/test_refuter_input_reuse.py`).
 
-**A control the adjustment set determines.** If the control is a function of the adjustment set,
-its adjusted contrast is 0 whatever the confounding, so the test cannot detect bias: the estimate
-and its standard error are both rounding error. The default kind refuses only exact degeneracy
-before any refit: a control equal to an adjustment column, a constant control, or a linear
-residual share below `1e-8`. A control that the adjustment set explains almost entirely but whose
-small residual carries the unmeasured cause still detects the bias, so the default kind applies no
-larger floor. The control fit's Wald test then withholds `z` when its standard error is below
-`1e-8` times the control's standard deviation (or below `1e-8` on a unitless scale, such as a log
-ratio). This covers a nonlinear function that a flexible learner fits exactly, and a control at
-every node of a repeated outcome.
+**A control the adjustment set determines.** If the control is a function of the adjustment set, its
+true adjusted contrast is 0 whatever the confounding. When the control fit also reproduces the
+control exactly, the estimate and its standard error are both rounding error, and the test cannot
+detect bias. A fit that misses part of the function can give an estimate away from 0.
+
+The default kind refuses only exact degeneracy before any refit: a control equal to an adjustment
+column, a constant control, or a linear residual share below `1e-8`. A control that the adjustment
+set explains almost entirely but whose small residual carries the unmeasured cause still detects the
+bias, so the default kind applies no larger floor. The control fit's Wald test then withholds `z`
+when its standard error is below `1e-8` times the control's standard deviation (or below `1e-8` on a
+unitless scale, such as a log ratio). This covers a nonlinear function that a flexible learner fits
+exactly, and a control at every node of a repeated outcome.
 
 A standard error at rounding scale shows only that `z` is noise. A control that the treatment and
 the adjustment set determine together, such as `2W + 3A` fitted in sample, gives one too, with an
@@ -5246,7 +5252,7 @@ estimate of 3. So the report reads the estimate before it explains the result:
 
 | distance of the estimate from the no-effect value, over the same scale | what the report says |
 | --- | --- |
-| at most `1e-8` | equal up to rounding, as for any control that the adjustment set determines (on a longitudinal fit, the baseline covariates), so no evidence against bias |
+| at most `1e-8` | equal up to rounding, as for a control that the adjustment set determines (on a longitudinal fit, the baseline covariates) and the model fits exactly, so no evidence against bias |
 | above `1e-6` | not at the no-effect value: check whether the control was computed from the treatment |
 | between the two | only that the test reads nothing |
 

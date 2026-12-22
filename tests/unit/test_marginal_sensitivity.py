@@ -765,6 +765,10 @@ def test_a_gamma_above_the_studied_one_prints_apart_from_it(
     assert f"gamma {shown[0]} to {shown[-1]}" in repr(bounds)
     item = _marginal_item(bounds, fit)
     assert f"gamma={shown[-1]}:" in item.detail
+    # Only the widest range holds its own upper end, so the breakdown is the last gamma.
+    moved = dataclasses.replace(bounds, null=bounds.rows[-1].upper)
+    assert moved.breakdown == bounds.rows[-1].gamma
+    assert _marginal_item(moved, fit).detail.endswith(f"breakdown gamma {shown[-1]}")
     for row, text in zip(bounds.rows, shown, strict=True):
         if not row.limit_licensed:
             assert row.limit_reading is not None

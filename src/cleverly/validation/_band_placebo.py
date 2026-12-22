@@ -563,6 +563,9 @@ class PointBands:
         )
         if self.atoms:
             sentence += ". A dose at a declared atom moves as that value"
+        assert self.lower is not None and self.upper is not None
+        if self.form == "scale" and np.any(self.upper == self.lower):
+            sentence += ". A row whose band has zero width keeps its dose"
         return sentence
 
     def _draw_vector(self, data: Any, donors: IntArray) -> FloatArray:

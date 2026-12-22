@@ -195,6 +195,11 @@ def test_refits_of_one_issue_are_one_warning(monkeypatch: pytest.MonkeyPatch, fi
         # An apostrophe opens no quoted name, so the numbers after it are still measured.
         ("the fit's 3 rows and a unit's 4", "the fit's 5 rows and a unit's 6", 1),
         ("a weight of 1.5e+03", "a weight of -2.25", 1),
+        # A ratio printed against its unit, as the continuous-time walk prints its scores.
+        ("scores are 1.53x, 12x, 1e-05x the cutoff", "scores are 2.7x, 1x, 1.1x the cutoff", 1),
+        ("scores are 1.53x the cutoff", "scores are 2.7x, 1.1x the cutoff", 1),
+        ("no event in bin(s) 3, 7", "no event in bin(s) 3", 1),
+        ("member 'm' at stage 1", "member 'm' at stage 2", 2),
     ],
 )
 def test_a_number_that_names_something_keeps_two_issues_apart(
