@@ -62,7 +62,7 @@ from .._support import (
     record_fit,
     support_for,
 )
-from .._typing import FloatArray, Learner
+from .._typing import FloatArray, IntArray, Learner
 from .._warnings import FitWarning, records_fit
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
@@ -77,6 +77,7 @@ from ..exceptions import (
     refuse_after_repeats,
 )
 from ..inference.cluster import (
+    _centring_shares,
     cluster_inference_status,
     cluster_sums,
     influence_covariance,
@@ -85,6 +86,7 @@ from ..inference.delta import Transform
 from ..inference.influence import (
     ParameterEstimate,
     Scale,
+    _central_draws,
     family_of,
     has_t_reference,
     make_estimate,
@@ -156,6 +158,7 @@ from ._blip_features import (
     _reads_covariate,
 )
 from ._fit_cache import fit_cache
+from ._structural_leverage import Leverage, corrected_scores, largest_shares
 from .data import HistoryRows, LongitudinalData, Repeated
 from .estimator import (
     LTMLE,
@@ -203,6 +206,17 @@ REFERENCE_NAME = "ey_reference"
 #: Jacobian. For a separate binary contrast in each group, the proxy reduces to
 #: ``n1 * n0 / (n1 + n0)`` for that group's effective counts at the two levels.
 CELL_INFORMATION_FLOOR = 5
+
+#: The information of a node's thinnest cell below which a fit warns and names the cell and the
+#: estimates that rest on it (:func:`_warn_thin_cell`).  It is twice the floor, and the lowest
+#: band edge at which the interval without the leverage correction covered 0.95 on average in
+#: the cell-floor study.  It decides a message and no number.
+THIN_CELL_INFORMATION = 10
+
+#: The largest share of the Jacobian one unit may hold at a node on a fit that reports an
+#: interval (:func:`_refuse_sole_unit`).  At 1 the unit alone identifies a direction of the
+#: blip, and the leverage correction does not exist.
+_SOLE_UNIT_SHARE = 1.0 - 1e-8
 
 #: Whether a fit enforces :data:`CELL_INFORMATION_FLOOR`.  A private hook for the study that
 #: calibrates the floor, which must fit below it; the cell rule and the training-fold check
@@ -693,21 +707,37 @@ def _jacobian(
     return gram
 
 
-def _scores(stage: _Stage, psi: Sequence[FloatArray], w: FloatArray) -> FloatArray:
-    """The per-row scores of all nodes, stacked: ``(n, P)``."""
+def _residuals(stage: _Stage, psi: Sequence[FloatArray]) -> list[FloatArray]:
+    r"""The fitted residual :math:`\tilde Y_t - \sum_{j \ge t} \tilde Z_{j,t}^\top \psi_j`."""
     n_times = len(stage.y_res)
-    blocks = []
+    out = []
     for t in range(1, n_times + 1):
         residual = stage.y_res[t - 1].copy()
         for j in range(t, n_times + 1):
             residual = residual - stage.z_res[(t, j)] @ psi[j - 1]
-        blocks.append(w[:, None] * stage.z_res[(t, t)] * residual[:, None])
-    return np.hstack(blocks)
+        out.append(residual)
+    return out
+
+
+def _scores(stage: _Stage, residuals: Sequence[FloatArray], w: FloatArray) -> FloatArray:
+    """The per-row scores of all nodes, stacked: ``(n, P)``."""
+    return np.hstack(
+        [
+            w[:, None] * stage.z_res[(t, t)] * residual[:, None]
+            for t, residual in enumerate(residuals, start=1)
+        ]
+    )
 
 
 @dataclass(frozen=True)
 class _Solution:
-    """The second-stage solution on one set of residuals and weights."""
+    """The second-stage solution on one set of residuals and weights.
+
+    ``psi_curve`` and ``mu0_curve`` are the first-order influence curves: the derivative of
+    the estimate in each row's weight.  ``reported_curve`` and ``reported_mu0_curve`` carry the
+    leverage correction (:mod:`._structural_leverage`), and every reported variance, interval
+    and band reads them.  They are the first-order curves when no correction was asked for.
+    """
 
     weights: FloatArray
     psi: list[FloatArray]
@@ -715,6 +745,8 @@ class _Solution:
     psi_curve: FloatArray
     mu0: float
     mu0_curve: FloatArray
+    reported_curve: FloatArray
+    reported_mu0_curve: FloatArray
 
 
 def _reference_curve(
@@ -734,20 +766,76 @@ def _reference_curve(
     return mu0, curve
 
 
-def _solve(stage: _Stage, weights: FloatArray) -> _Solution:
+def _centring_factor(cluster: IntArray, centring: FloatArray | None) -> FloatArray:
+    r"""The factor :math:`(1 - s_g) \sqrt{J / (J - 1)}` of each row's cluster.
+
+    The clustered variance (:func:`~cleverly.inference.influence_variance`) divides the sum of
+    cluster :math:`g` by one minus its share :math:`s_g` of the centring mass.  That is itself a
+    leverage correction, for the centring alone.  The corrected curve already carries the whole
+    leverage of the cluster, so this factor cancels the divisor.  ``centring`` is the mass the
+    reported variance reads: the weights of a weighted fit, and ``None`` otherwise.
+    """
+    codes = np.unique(np.asarray(cluster).reshape(-1), return_inverse=True)[1].reshape(-1)
+    count = int(codes.max()) + 1
+    shares = _centring_shares(codes, centring, count)
+    return np.asarray(((1.0 - shares) * math.sqrt(count / (count - 1)))[codes], dtype=float)
+
+
+def _leverage(stage: _Stage, weights: FloatArray, cluster: IntArray | None) -> Leverage:
+    """The design the shares of the Jacobian are read from, with the weights of mean one."""
+    w = np.asarray(weights, dtype=float)
+    w = w / np.mean(w)
+    return Leverage(
+        z_res=stage.z_res,
+        weights=w,
+        gram=_jacobian(stage.z_res, w, stage.offsets),
+        offsets=stage.offsets,
+        cluster=cluster,
+    )
+
+
+def _solve(
+    stage: _Stage,
+    weights: FloatArray,
+    *,
+    correct: bool = False,
+    cluster: IntArray | None = None,
+    centring: FloatArray | None = None,
+) -> _Solution:
     """Solve the equations and build the curves of :math:`\\psi` and of :math:`E[Y(0)]`.
 
     The weights are normalized to mean one inside, so a caller may pass any positive weights.
+    ``correct`` adds the leverage correction to the reported curves, by row or by ``cluster``;
+    ``centring`` is the mass the clustered variance is centred on (:func:`_centring_factor`).
     """
     w = np.asarray(weights, dtype=float)
     w = w / np.mean(w)
     psi = _g_estimation(stage.y_res, stage.z_res, w)
     gram = _jacobian(stage.z_res, w, stage.offsets)
-    scores = _scores(stage, psi, w)
-    psi_curve = np.asarray(np.linalg.solve(gram, scores.T).T, dtype=np.float64)
+    residuals = _residuals(stage, psi)
+
+    def solved(scores: FloatArray) -> FloatArray:
+        # One solve for both curves, so a zero score is a zero of either curve.
+        return np.asarray(np.linalg.solve(gram, scores.T).T, dtype=np.float64)
+
+    psi_curve = solved(_scores(stage, residuals, w))
     mu0, mu0_curve = _reference_curve(stage, psi, w, psi_curve)
+    reported_curve, reported_mu0_curve = psi_curve, mu0_curve
+    if correct:
+        leverage = Leverage(stage.z_res, w, gram, stage.offsets, cluster)
+        reported_curve = solved(corrected_scores(leverage, residuals))
+        if cluster is not None:
+            reported_curve = reported_curve * _centring_factor(cluster, centring)[:, None]
+        reported_mu0_curve = _reference_curve(stage, psi, w, reported_curve)[1]
     return _Solution(
-        weights=w, psi=psi, gram=gram, psi_curve=psi_curve, mu0=mu0, mu0_curve=mu0_curve
+        weights=w,
+        psi=psi,
+        gram=gram,
+        psi_curve=psi_curve,
+        mu0=mu0,
+        mu0_curve=mu0_curve,
+        reported_curve=reported_curve,
+        reported_mu0_curve=reported_mu0_curve,
     )
 
 
@@ -767,16 +855,22 @@ class _RegimenInputs:
     coding: list[FloatArray]
 
 
-def _level_curve(solution: _Solution, inputs: _RegimenInputs) -> tuple[float, FloatArray]:
+def _level_curve(
+    solution: _Solution,
+    inputs: _RegimenInputs,
+    psi_curve: FloatArray,
+    mu0_curve: FloatArray,
+) -> tuple[float, FloatArray]:
     r"""The level :math:`L(a) = \mu_0 + \sum_t c(a_t)^\top \Psi_t \bar\phi_t(a)` and its curve.
 
     The curve is the curve of :math:`\mu_0`, plus :math:`w(\phi_t - \bar\phi_t)` times the
     blip :math:`\Psi_t c(a_t)`, plus :math:`g(a)` times the curve of :math:`\psi`, where
-    :math:`g_t(a) = \bar\phi_t(a) \otimes c(a_t)`.
+    :math:`g_t(a) = \bar\phi_t(a) \otimes c(a_t)`.  ``psi_curve`` and ``mu0_curve`` are either
+    the first-order curves of ``solution`` or its reported ones.
     """
     w = solution.weights
     value = solution.mu0
-    curve = solution.mu0_curve.copy()
+    curve = mu0_curve.copy()
     gradient = []
     for t, phi in enumerate(inputs.phi):
         coding = inputs.coding[t]
@@ -785,7 +879,7 @@ def _level_curve(solution: _Solution, inputs: _RegimenInputs) -> tuple[float, Fl
         curve = curve + (w[:, None] * (phi - mean_phi)) @ (blip @ coding)
         gradient.append(np.kron(mean_phi, coding))
         value += float(mean_phi @ blip @ coding)
-    curve = curve + solution.psi_curve @ np.concatenate(gradient)
+    curve = curve + psi_curve @ np.concatenate(gradient)
     return value, curve
 
 
@@ -952,6 +1046,52 @@ class StructuralConfig:
 
 
 @dataclass(frozen=True)
+class LimitingCell:
+    """The least-informed cell of a discrete node, and the estimates that rest on it.
+
+    A cell is the rows that share one pattern of the node's discrete blip features.
+
+    Parameters
+    ----------
+    node : int
+        The node, counted from one.
+    treatment : str
+        The treatment column of the node.
+    information : float
+        The rows' worth of information behind the least-informed contrast of one level
+        against the reference in one cell.  A fit refuses a value below 5
+        (:data:`CELL_INFORMATION_FLOOR`) and warns below 10.
+    cell : str
+        The pattern of the cell, such as ``"A1 = 1"``; empty when the node has one cell.
+    level : str
+        The level that the least-informed contrast compares with ``reference``.
+    reference : str
+        The reference level of the node.
+    thin_level : str
+        Whichever of ``level`` and ``reference`` fewer rows of the cell take.
+    rows : int
+        The number of rows of the cell that take ``thin_level``.
+    variance_shares : dict of str to float
+        For each estimate, the share of its variance that those rows hold.
+    """
+
+    node: int
+    treatment: str
+    information: float
+    cell: str
+    level: str
+    reference: str
+    thin_level: str
+    rows: int
+    variance_shares: dict[str, float]
+
+    @property
+    def affected(self) -> tuple[str, ...]:
+        """The estimates that take more than half of their variance from those rows."""
+        return tuple(name for name, share in self.variance_shares.items() if share > 0.5)
+
+
+@dataclass(frozen=True)
 class StructuralDiagnostics:
     """What the fit measured about positivity and nuisance fits.
 
@@ -980,6 +1120,13 @@ class StructuralDiagnostics:
         g-estimating equation over the feature's second moment times the coding's marginal
         variance.  Near 1 when the history barely predicts the treatment, near 0 when it
         determines it on the feature's rows; below ``positivity_margin`` the fit warns.
+    limiting_cell : tuple of LimitingCell or None
+        For each node, its least-informed cell.  ``None`` for a dose, and for a node with no
+        discrete blip feature.
+    largest_share : tuple of float
+        For each node, the largest share of the node's diagonal Jacobian block that one row, or
+        one cluster, holds in any direction of the node's blip.  Near 1, one unit decides a
+        coefficient.
     """
 
     smallest_eigenvalue: tuple[float, ...]
@@ -988,6 +1135,8 @@ class StructuralDiagnostics:
     learner_diagnostics: tuple[Any, ...] = ()
     class_probabilities: tuple[FloatArray, ...] = ()
     identification_ratio: tuple[FloatArray, ...] = ()
+    limiting_cell: tuple[LimitingCell | None, ...] = ()
+    largest_share: tuple[float, ...] = ()
 
     def summary(self, *, detail: Detail = "short") -> Summary:
         """The smallest eigenvalue, identification ratio and extreme share at each time.
@@ -1034,7 +1183,11 @@ class StructuralRepeat:
     coefficients : tuple of ndarray
         The draw's blip coefficients of each node, shape ``(p_t, d_t)``.
     psi_curve : ndarray
-        The draw's ``(n, P)`` influence curves of the stacked coefficients.
+        The draw's ``(n, P)`` first-order influence curves of the stacked coefficients, before
+        the leverage correction that the curves in ``estimates`` carry.
+    pure_curves : dict of str to ndarray
+        The first-order influence curve of each ``ate_regimen`` contrast, before the
+        correction.  :meth:`StructuralNestedMeanResult.check_model` reads them.
     structural_diagnostics : StructuralDiagnostics
         The positivity and learner record of the draw.
     fold_redraws : int, default 0
@@ -1053,6 +1206,7 @@ class StructuralRepeat:
     estimates: dict[str, ParameterEstimate]
     coefficients: tuple[FloatArray, ...]
     psi_curve: FloatArray
+    pure_curves: dict[str, FloatArray]
     structural_diagnostics: StructuralDiagnostics
     fold_redraws: int = 0
     learner_redraws: int = 0
@@ -1095,7 +1249,9 @@ def _combined_diagnostics(parts: Sequence[StructuralDiagnostics]) -> StructuralD
 
     The smallest eigenvalue and the identification ratio take their minimum over draws, and
     the extreme share and the count of constant fits their maximum, so a warning or a summary
-    that reads them describes the weakest draw.  The learner record and the class
+    that reads them describes the weakest draw.  So does the largest share.  The limiting cell of
+    a node is a property of the data, and its variance shares are those of the draw where they
+    are largest.  The learner record and the class
     probabilities are rows of one fit, so they are the first draw's.  One draw is returned
     unchanged.
     """
@@ -1118,18 +1274,32 @@ def _combined_diagnostics(parts: Sequence[StructuralDiagnostics]) -> StructuralD
             )
             for index in range(len(first.identification_ratio))
         ),
+        limiting_cell=tuple(
+            None if cells[0] is None else max(cells, key=_largest_variance_share)
+            for cells in zip(*(part.limiting_cell for part in parts), strict=True)
+        ),
+        largest_share=tuple(
+            float(value) for value in np.max([part.largest_share for part in parts], axis=0)
+        ),
     )
 
 
+def _largest_variance_share(cell: LimitingCell | None) -> float:
+    return -math.inf if cell is None else max(cell.variance_shares.values(), default=0.0)
+
+
 def _median_coefficients(
-    nodes: Sequence[_Node], estimates: Mapping[str, ParameterEstimate]
+    nodes: Sequence[_Node],
+    estimates: Mapping[str, ParameterEstimate],
+    parts: Sequence[StructuralRepeat],
 ) -> tuple[tuple[FloatArray, ...], FloatArray]:
     """The coefficient matrices and the joint curve of a repeated fit, from its estimates.
 
-    Each blip coefficient is the median over the splits that its reported estimate holds, and
-    its curve is the reported estimate's, from each coefficient's central split, so the columns
-    can come from different splits.  The matrices and the columns of the curve keep the layout
-    of one split's (node, then feature, then level).
+    Each blip coefficient is the median over the splits that its reported estimate holds.  Its
+    curve is the first-order curve of the coefficient's central split, or the mean over the two
+    central splits, as :func:`~cleverly.inference.influence.median_estimates` chooses them, so
+    the columns can come from different splits.  The matrices and the columns of the curve keep
+    the layout of one split's (node, then feature, then level).
 
     Parameters
     ----------
@@ -1137,6 +1307,8 @@ def _median_coefficients(
         The blip layout of each node.
     estimates : mapping of str to ParameterEstimate
         The median-combined estimates.
+    parts : sequence of StructuralRepeat
+        The draws.
 
     Returns
     -------
@@ -1149,9 +1321,13 @@ def _median_coefficients(
         matrix = np.empty((node.p, node.d))
         for k, feature in enumerate(node.features):
             for l, level in enumerate(node.levels):
-                estimate = estimates[blip_name(node, level, feature.name)]
-                matrix[k, l] = estimate.psi
-                columns.append(np.asarray(estimate.influence_curve, dtype=float))
+                name = blip_name(node, level, feature.name)
+                matrix[k, l] = estimates[name].psi
+                central = _central_draws(np.array([part.estimates[name].psi for part in parts]))
+                index = len(columns)
+                columns.append(
+                    np.mean([parts[int(draw)].psi_curve[:, index] for draw in central], axis=0)
+                )
         matrices.append(matrix)
     return tuple(matrices), np.column_stack(columns)
 
@@ -1681,6 +1857,7 @@ class StructuralNestedMean:
             self.max_memory_bytes,
             self._memory_counts(prepared, nodes, regimens, len(draws), draws[0][0].n_folds),
         )
+        limiting = _limiting_rows(prepared, nodes)
         parts: list[StructuralRepeat] = []
         statuses: list[InferenceStatus] = []
         kinds: dict[str, str] = {}
@@ -1689,7 +1866,7 @@ class StructuralNestedMean:
             while True:
                 try:
                     fitted = self._fit_draw(
-                        prepared, nodes, regimens, reference, folds, seed, classification
+                        prepared, nodes, regimens, reference, folds, seed, classification, limiting
                     )
                     break
                 except _SplitLearnerError as error:
@@ -1718,6 +1895,7 @@ class StructuralNestedMean:
         # One draw passes through both unchanged, so ``repeats=1`` is the one-split fit.
         estimates = median_estimates(with_precedent_status([part.estimates for part in parts]))
         status = precedent_status(statuses)
+        _warn_thin_cell(diagnostics.limiting_cell, corrected=supplies_inference(status))
         _warn_statuses(estimates)
         multiplier_seed = self._multiplier_seed(len(parts))
         config = StructuralConfig(
@@ -1740,7 +1918,7 @@ class StructuralNestedMean:
             split_source=self._split_source,
         )
         if repeated:
-            coefficients, psi_curve = _median_coefficients(nodes, estimates)
+            coefficients, psi_curve = _median_coefficients(nodes, estimates, parts)
         else:
             coefficients, psi_curve = parts[0].coefficients, parts[0].psi_curve
         result = StructuralNestedMeanResult(
@@ -1809,6 +1987,7 @@ class StructuralNestedMean:
         folds: Folds,
         seed: int,
         classification: Classification | None,
+        limiting: Sequence[_LimitingRows | None],
     ) -> tuple[StructuralRepeat, dict[str, str], InferenceStatus]:
         """Fit one split: its nuisances, its g-estimating equations and its estimates.
 
@@ -1828,6 +2007,8 @@ class StructuralNestedMean:
             The seed of the split's default learners.
         classification : Classification or None
             The fit's classification, which stamps each estimate's support record.
+        limiting : sequence of _LimitingRows or None
+            The least-informed cell of each node and its rows.
 
         Returns
         -------
@@ -1846,13 +2027,27 @@ class StructuralNestedMean:
         with keeping_draw(folds, self) as kept, fit_cache():
             nuisances = _fit_nuisances(data, nodes, learners, folds, self.n_jobs)
         stage = _build_stage(data, nodes, nuisances)
-        eigenvalues = self._check_positivity(nodes, stage, data)
-        ratios = _identification_ratios(nodes, stage, data)
-        solution = _solve(stage, data.weights)
         status = _status(
             data,
             folds,
             parametric=all(isinstance(learner, GLM) for learner in learners.used),
+        )
+        eigenvalues = self._check_positivity(nodes, stage, data)
+        # A status that withholds the interval keeps the first-order curve as its diagnostic.
+        correct = supplies_inference(status)
+        shares = largest_shares(_leverage(stage, data.weights, data.cluster))
+        if correct:
+            _refuse_sole_unit(shares, clustered=data.cluster is not None)
+        ratios = _identification_ratios(nodes, stage, data)
+        solution = _solve(
+            stage,
+            data.weights,
+            correct=correct,
+            cluster=data.cluster,
+            centring=data.weights if data.is_weighted else None,
+        )
+        estimates, kinds, pure_curves = self._estimates(
+            data, nodes, regimens, reference, stage, solution, status, classification
         )
         diagnostics = StructuralDiagnostics(
             smallest_eigenvalue=tuple(eigenvalues),
@@ -1864,9 +2059,10 @@ class StructuralNestedMean:
             learner_diagnostics=tuple(nuisances.diagnostics),
             class_probabilities=tuple(nuisances.own[node.time - 1] for node in nodes),
             identification_ratio=ratios,
-        )
-        estimates, kinds = self._estimates(
-            data, nodes, regimens, reference, stage, solution, status, classification
+            limiting_cell=tuple(
+                None if rows is None else rows.cell(estimates, data.cluster) for rows in limiting
+            ),
+            largest_share=shares,
         )
         part = StructuralRepeat(
             folds=folds,
@@ -1876,6 +2072,7 @@ class StructuralNestedMean:
                 solution.psi[node.time - 1].reshape(node.p, node.d) for node in nodes
             ),
             psi_curve=solution.psi_curve,
+            pure_curves=pure_curves,
             structural_diagnostics=diagnostics,
             fitted_learners=None if kept is None else kept.learners,
         )
@@ -2626,7 +2823,8 @@ class StructuralNestedMean:
         solution: _Solution,
         status: InferenceStatus,
         classification: Classification | None = None,
-    ) -> tuple[dict[str, ParameterEstimate], dict[str, str]]:
+    ) -> tuple[dict[str, ParameterEstimate], dict[str, str], dict[str, FloatArray]]:
+        """The estimates on the reported curves, their kinds, and the contrasts' pure curves."""
         df = _reference_df(data, status)
         support = support_for(classification, status, df)
 
@@ -2658,16 +2856,25 @@ class StructuralNestedMean:
                     estimates[name] = build(
                         name,
                         float(solution.psi[node.time - 1][k * node.d + l]),
-                        solution.psi_curve[:, index],
+                        solution.reported_curve[:, index],
                         "difference",
                     )
                     kinds[name] = "blip"
-        estimates[REFERENCE_NAME] = build(REFERENCE_NAME, solution.mu0, solution.mu0_curve, "level")
+        estimates[REFERENCE_NAME] = build(
+            REFERENCE_NAME, solution.mu0, solution.reported_mu0_curve, "level"
+        )
         kinds[REFERENCE_NAME] = "reference"
-        levels = {
-            regimen.label: _level_curve(solution, _regimen_inputs(data, nodes, regimen.codes))
-            for regimen in regimens
-        }
+        levels: dict[str, tuple[float, FloatArray]] = {}
+        pure_levels: dict[str, FloatArray] = {}
+        for regimen in regimens:
+            inputs = _regimen_inputs(data, nodes, regimen.codes)
+            levels[regimen.label] = _level_curve(
+                solution, inputs, solution.reported_curve, solution.reported_mu0_curve
+            )
+            pure_levels[regimen.label] = _level_curve(
+                solution, inputs, solution.psi_curve, solution.mu0_curve
+            )[1]
+        pure_curves: dict[str, FloatArray] = {}
         for regimen in regimens:
             name = f"ey_regimen[{regimen.label}]"
             estimates[name] = build(name, *levels[regimen.label], "level")
@@ -2681,13 +2888,14 @@ class StructuralNestedMean:
                 name = f"ate_regimen[{regimen.label} vs {reference.label}]"
                 estimates[name] = build(name, value - base_value, curve - base_curve, "difference")
                 kinds[name] = "contrast"
+                pure_curves[name] = pure_levels[regimen.label] - pure_levels[reference.label]
         estimates = restamp_cluster_reference(
             estimates,
             _cluster_reference(data),
             lambda own, own_df: support_for(classification, own, own_df),
             minimum=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
         )
-        return estimates, kinds
+        return estimates, kinds, pure_curves
 
     def _bands(
         self,
@@ -3299,6 +3507,85 @@ def _refuse_weak_cells(data: LongitudinalData, nodes: Sequence[_Node]) -> None:
         )
 
 
+@dataclass(frozen=True)
+class _LimitingRows:
+    """The least-informed cell of a node, with ``rows`` marking those at its thinner level.
+
+    The record is a :class:`LimitingCell` before any estimate exists.
+    """
+
+    record: LimitingCell
+    rows: np.ndarray
+
+    def cell(
+        self, estimates: Mapping[str, ParameterEstimate], cluster: IntArray | None
+    ) -> LimitingCell:
+        """The record with each estimate's variance share.
+
+        The share is that of the sum of squared curve values.  On a clustered fit it is that of
+        the sum of squared cluster totals, each cross term split evenly.
+        """
+        shares = {}
+        for name, estimate in estimates.items():
+            curve = np.asarray(estimate.influence_curve, dtype=float)
+            part = np.where(self.rows, curve, 0.0)
+            if cluster is not None:
+                curve, part = cluster_sums(curve, cluster), cluster_sums(part, cluster)
+            total = float(curve @ curve)
+            shares[name] = float(part @ curve) / total if total > 0.0 else 0.0
+        return replace(self.record, variance_shares=shares)
+
+
+def _limiting_rows(
+    data: LongitudinalData, nodes: Sequence[_Node]
+) -> tuple[_LimitingRows | None, ...]:
+    """The least-informed cell of each node, ``None`` for a dose or a node with no cells."""
+    out: list[_LimitingRows | None] = []
+    for node in nodes:
+        codes, present = _node_rows(data, node)
+        table = None if node.continuous else _cell_table(data, node, codes, present)
+        if table is None or table.groups is None:
+            out.append(None)
+            continue
+        value, cell, level = _cell_information(table)
+        thin = level if table.counts[cell, level] < table.counts[cell, 0] else 0
+        cell_of, taken, _ = table.groups
+        rows = np.zeros(data.n, dtype=bool)
+        rows[np.flatnonzero(present)] = (cell_of == cell) & (taken == thin)
+        out.append(
+            _LimitingRows(
+                LimitingCell(
+                    node=node.time,
+                    treatment=node.treatment,
+                    information=value,
+                    cell=table.where(cell),
+                    level=_level_text(data, node.time, level),
+                    reference=_level_text(data, node.time, 0),
+                    thin_level=_level_text(data, node.time, thin),
+                    rows=int(rows.sum()),
+                    variance_shares={},
+                ),
+                rows,
+            )
+        )
+    return tuple(out)
+
+
+def _refuse_sole_unit(shares: Sequence[float], *, clustered: bool) -> None:
+    """Refuse an interval where one row or cluster alone identifies a direction of a blip.
+
+    The fit passes through such a unit, so its residual there is 0 whatever the outcome, and no
+    correction recovers its variance.
+    """
+    for time, share in enumerate(shares, start=1):
+        if share > _SOLE_UNIT_SHARE:
+            raise DataError(
+                f"one {'cluster' if clustered else 'row'} alone identifies a blip coefficient "
+                f"at node {time}, so its interval has no residual to read.",
+                alternative="Drop the feature, merge treatment levels, or check positivity.",
+            )
+
+
 def _refuse_few_fold_split(folds: Folds, n_draws: int) -> None:
     """Refuse a split with two to four folds in a fit of fewer than :data:`_MIN_REPEATS` splits.
 
@@ -3675,6 +3962,43 @@ def _warn_weak_identification(
         )
 
 
+def _warn_thin_cell(cells: Sequence[LimitingCell | None], *, corrected: bool) -> None:
+    """Name each node's cell with less information than :data:`THIN_CELL_INFORMATION`.
+
+    ``corrected`` says whether the fit reports intervals, which carry the leverage correction.
+    """
+    clauses = []
+    for cell in cells:
+        # The tolerance keeps rounding from warning at the threshold itself.
+        if cell is None or not cell.information < THIN_CELL_INFORMATION * (1.0 - 1e-9):
+            continue
+        count = f"{cell.rows:,} row{'' if cell.rows == 1 else 's'}"
+        where = f" with {cell.cell}" if cell.cell else ""
+        verb = "takes" if cell.rows == 1 else "take"
+        clause = (
+            f"at node {cell.node} ({cell.treatment}), only {count}{where} {verb} level "
+            f"{cell.thin_level}, about {cell.information:.1f} rows' worth of information."
+        )
+        if cell.affected:
+            clause += (
+                " These estimates rest on them for more than half of their variance: "
+                f"{', '.join(cell.affected)}."
+            )
+        clauses.append(clause)
+    if clauses:
+        intervals = (
+            "Their intervals carry a small-sample correction, but a few rows decide them and "
+            "the learners see few examples there."
+            if corrected
+            else "A few rows decide the estimates there, and the learners see few examples."
+        )
+        _warn(
+            f"{' '.join(clauses)} {intervals} Check positivity on those rows, or drop the feature.",
+            PositivityWarning,
+            stacklevel=3,
+        )
+
+
 def _warn_statuses(estimates: Mapping[str, ParameterEstimate]) -> None:
     statuses = {estimate.inference for estimate in estimates.values()}
     for status in sorted(s for s in statuses if not supplies_inference(s)):
@@ -3805,7 +4129,8 @@ class StructuralNestedMeanResult:
         one row per feature and one column per coding component.  On a repeated fit each is
         the reported median.
     psi_curve : ndarray
-        The ``(n, P)`` influence curves of the stacked coefficients.  On a repeated fit each
+        The ``(n, P)`` first-order influence curves of the stacked coefficients, before the
+        leverage correction that the curves in ``estimates`` carry.  On a repeated fit each
         column is the curve of that coefficient's central split, so columns can come from
         different splits.
     data : LongitudinalData
@@ -4297,10 +4622,8 @@ class StructuralNestedMeanResult:
         first: Any = None
         for index, folds in enumerate(splits):
             try:
-                structural_fit: Mapping[str, ParameterEstimate] = (
-                    self.repeats[index].estimates
-                    if index < self.n_repeats
-                    else self._refit(folds).estimates
+                structural_fit = (
+                    self.repeats[index] if index < self.n_repeats else self._refit(folds).repeats[0]
                 )
                 fit = self._nonparametric(folds, q_bounds)
             except DataError as error:
@@ -4322,12 +4645,14 @@ class StructuralNestedMeanResult:
                     )
             if index == 0:
                 first = fit
-            structural_rows.append(np.array([structural_fit[name].psi for name in names]))
+            structural_rows.append(np.array([structural_fit.estimates[name].psi for name in names]))
             nonparametric_rows.append(np.array([fit[name].psi for name in names]))
             curves.append(
                 np.column_stack(
                     [
-                        structural_fit[name].influence_curve - fit[name].influence_curve
+                        # The first-order curves: the difference can be exactly zero, and a
+                        # correction of one side alone would give it a variance.
+                        structural_fit.pure_curves[name] - fit[name].influence_curve
                         for name in names
                     ]
                 )
@@ -4342,9 +4667,7 @@ class StructuralNestedMeanResult:
             float(
                 np.linalg.eigvalsh(
                     influence_covariance(
-                        np.column_stack(
-                            [self.repeats[0].estimates[n].influence_curve for n in names]
-                        ),
+                        np.column_stack([self.repeats[0].pure_curves[n] for n in names]),
                         cluster,
                     )
                 )[-1]
