@@ -789,6 +789,7 @@ def _sparse_support(
         return support
     record = STATUS_RECORDS[SPARSE_ARM_STATUS]
     assert record.shown_reason is not None and record.reopened_by is not None
+    reopened_by = record.reopened_by
     added = [note] if status == SPARSE_ARM_STATUS else [record.shown_reason, note]
 
     def noted(item: Support) -> Support:
@@ -798,7 +799,7 @@ def _sparse_support(
             item,
             label="experimental",
             reason=" ".join([item.reason, *added]),
-            evidence=tuple(dict.fromkeys([*item.evidence, record.reopened_by])),
+            evidence=tuple(dict.fromkeys([*item.evidence, reopened_by])),
             row_record=None if item.row_record is None else noted(item.row_record),
         )
 

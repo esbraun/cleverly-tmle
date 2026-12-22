@@ -357,6 +357,15 @@ class TestDerivedEstimates:
         assert label("G11.nodes4") == label("G11.nodes4", view="survival") == "supported"
         assert label("G11.nodes4", kind="or") == label("G11.nodes4", 3) == "experimental"
         assert label("G12.nodes4") == "experimental"
+        # The reversed ratio flips the sign of the log ratio and of its curve: the same evidence.
+        never, always = (f"risk_regimen[{arm} @ t=4]" for arm in ("never", "always"))
+        for settings, expected in (
+            ({}, "supported"),
+            ({"view": "survival"}, "supported"),
+            ({"kind": "or"}, "experimental"),
+        ):
+            backwards = _study("G11.nodes4").ratio(never, always, **settings)
+            assert backwards.support.label == expected
         across = _study("G11.nodes4").ratio(
             "risk_regimen[always @ t=4]", "risk_regimen[never @ t=3]"
         )
