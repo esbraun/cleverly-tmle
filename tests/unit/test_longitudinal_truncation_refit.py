@@ -26,7 +26,7 @@ from cleverly import (
     LongitudinalTreatment,
     RegimeContrast,
 )
-from cleverly._inference_status import SPARSE_ARM_STATUS
+from cleverly._inference_status import SPARSE_ARM_STATUS, STATUS_RECORDS
 from cleverly.assessment import TruncationCurve, _truncation_item, replayability
 from cleverly.datasets import (
     make_longitudinal,
@@ -537,7 +537,7 @@ def test_a_replay_takes_the_sparse_history_label_of_its_own_bound(repeats) -> No
 
     wide_fit, narrow_fit = fit(), fit(g_bounds=narrow)
     name = "ey_regimen[never]"
-    note = _arm_leverage.UNCORRECTED_ARM_REASON
+    code = STATUS_RECORDS[SPARSE_ARM_STATUS].reopened_by
 
     def point(fitted, bounds):  # type: ignore[no-untyped-def]
         replays = [
@@ -552,12 +552,12 @@ def test_a_replay_takes_the_sparse_history_label_of_its_own_bound(repeats) -> No
     assert count < _arm_leverage.ARM_SUPPORT_FLOOR
     assert sparse.inference == wide_fit.estimates[name].inference == SPARSE_ARM_STATUS
     assert sparse.support.label == "experimental"
-    assert note in sparse.support.reason
+    assert code in sparse.support.evidence
     # From below it to above it: the point drops the label the fit has.
     enough, count = point(wide_fit, narrow)
     assert count > _arm_leverage.ARM_SUPPORT_FLOOR
     assert enough.inference == narrow_fit.estimates[name].inference
-    assert note not in enough.support.reason
+    assert code not in enough.support.evidence
     if repeats == 1:
         assert sparse.support.evidence == wide_fit.estimates[name].support.evidence
         assert enough.support == narrow_fit.estimates[name].support

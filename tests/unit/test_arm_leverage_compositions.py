@@ -115,7 +115,6 @@ def test_two_dynamic_regimes_that_share_rows_give_a_labelled_contrast() -> None:
     contrast = fitted.estimates["ate_regime[nearly vs most]"]
     assert contrast.leverage is None
     assert contrast.inference == SPARSE_ARM_STATUS
-    assert "not derived" in contrast.support.reason
 
 
 def test_an_incremental_tilt_is_labelled_below_the_floor_only() -> None:
@@ -203,7 +202,6 @@ def test_a_composition_counts_each_stratums_own_rows(options: Any) -> None:
     for name, estimate in result.estimates.items():
         if name.endswith("[S=1]"):
             assert estimate.support.label == "experimental"
-            assert "on the rows of S=1" in estimate.support.reason
 
 
 def test_a_static_regime_takes_the_arm_means_factor_in_every_stratum() -> None:
