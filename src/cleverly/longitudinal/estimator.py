@@ -3253,11 +3253,21 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         from .._support import registered_rows
         from .._support_rows import RESTRICTED_CALIBRATIONS
 
+        bootstrap = estimate.bootstrap
+        if estimate.support.label != "supported" and (
+            bootstrap is None
+            or bootstrap.interval != "percentile"
+            or bootstrap.support.label != "supported"
+        ):
+            return estimate
+
         regimen, versus, cause, node, measure = key
         statistic = "level" if versus is None else "difference"
         labels = (regimen,) if versus is None else (regimen, versus)
         arms = tuple(self._static_arm(label) for label in labels)
         grid = self.data.time_grid
+        if grid is None:
+            grid = tuple(range(1, self.data.n_times + 1))
         tau = self._restriction_time(node)
         # The recorded coefficients include the spacings in order, first for the
         # requested arm and then with opposite sign for the reference. Single-event
@@ -3282,8 +3292,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                 and not self.data.is_competing
                 and cause is None
                 and node == tau == cell.horizon
-                and len(cell.grid) == self.data.n_times
-                and (grid is None or grid == cell.grid)
+                and grid == cell.grid
                 and tuple(weights.values()) == coefficients
                 and arms in (cell.arms, cell.arms[::-1])
             ):
@@ -3306,7 +3315,6 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                 conditions.append(RATE_CONDITION_SENTENCE)
             return Support("experimental", " ".join([reason, *conditions]), limits=record.limits)
 
-        bootstrap = estimate.bootstrap
         if bootstrap is not None and bootstrap.interval == "percentile":
             bootstrap = replace(bootstrap, support=qualify(bootstrap.support, "percentile"))
         return replace(estimate, support=qualify(estimate.support, "wald"), bootstrap=bootstrap)
