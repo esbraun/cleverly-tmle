@@ -133,7 +133,10 @@ def test_a_list_of_studies_keeps_one_whose_rows_are_left_out(
         left_out = {tmp_path: names}
         monkeypatch.setattr(manifest, "omitted", left_out.__getitem__)
         assert manifest.row_file_committed(path) is expected
-    # The list that broke: built at import, it must not ask the predicate that refuses.
+
+
+def test_the_differential_lists_its_subjects_without_the_refusing_predicate() -> None:
+    """The list is built at import, which must work in a lean checkout."""
     from tests.canonical import property_differential
 
     assert not hasattr(property_differential, "row_file_exists")
