@@ -185,21 +185,26 @@ def baseline_matrix(frame: Any, names: Sequence[str]) -> FloatArray:
 def _untyped_numbers(column: nw.Series[Any]) -> FloatArray | None:
     """A column of numbers whose dtype does not say so, as floats, or ``None`` for any other.
 
-    Two kinds qualify: an object column whose non-null values are all real numbers or
-    booleans, with a null read as ``NaN``, and a column of a dtype narwhals does not know,
-    such as a pandas sparse one, that NumPy reads as numbers. The cast is NumPy's, because a
-    polars object column has no cast to float.
+    Only an object column, or one of a dtype narwhals does not know, such as a pandas sparse
+    one, can qualify. It does when NumPy reads it as numbers, or when its non-null values are
+    all real numbers or booleans that fit a float; a null then reads as ``NaN``. The cast is
+    NumPy's, because a polars object column has no cast to float.
     """
-    if column.dtype == nw.Unknown:
-        native = column.to_numpy()
-        return native.astype(float) if native.dtype.kind in "fiub" else None
-    if column.dtype != nw.Object:
+    if column.dtype not in (nw.Unknown, nw.Object):
         return None
-    values = np.array(column.to_numpy(), dtype=object)
+    native = column.to_numpy()
+    if native.dtype.kind in "fiub":
+        return native.astype(float)
+    if native.dtype.kind != "O":
+        return None
+    values = np.array(native, dtype=object)
     values[column.is_null().to_numpy().astype(bool)] = np.nan
     if not all(isinstance(value, Real | Decimal | np.bool_) for value in values):
         return None
-    return values.astype(float)
+    try:
+        return values.astype(float)
+    except (OverflowError, ValueError):  # an integer past the float range, a signalling NaN
+        return None
 
 
 def static_arms(regimens: Any, levels: Sequence[Any]) -> dict[str, Any]:

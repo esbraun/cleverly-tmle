@@ -336,7 +336,7 @@ def _survival_routes(frame: Any, baseline: list[str]) -> dict[str, Any]:
 
 @pytest.mark.parametrize("route", ["fit", "plan", "study"])
 @pytest.mark.parametrize(
-    "kind", ["text", "numeric-text", "category", "polars-text", "date", "complex"]
+    "kind", ["text", "numeric-text", "category", "polars-text", "date", "complex", "huge"]
 )
 def test_every_continuous_time_route_names_a_text_baseline(route: str, kind: str) -> None:
     frame = _survival_frame()
@@ -346,6 +346,7 @@ def test_every_continuous_time_route_names_a_text_baseline(route: str, kind: str
         "numeric-text": np.where(high, "2", "1").astype(object),
         "category": pd.Categorical(np.where(high, 2, 1)),
         "polars-text": np.where(high, "hi", "lo").astype(object),
+        "huge": np.array([10**400] * 200, dtype=object),
         "complex": np.array([complex(i, 1) for i in range(200)], dtype=object),
         "date": pd.Timestamp("2020-01-01") + pd.to_timedelta(np.arange(200), unit="D"),
     }[kind]
@@ -353,6 +354,17 @@ def test_every_continuous_time_route_names_a_text_baseline(route: str, kind: str
     native: Any = pl.from_pandas(frame) if kind == "polars-text" else frame
     with pytest.raises(DataError, match=r"covariate 'x3' is .*0/1 indicator columns"):
         _survival_routes(native, ["x1", "x3"])[route]()
+
+
+def test_an_arrow_decimal256_baseline_is_read_as_numbers() -> None:
+    from cleverly.survival import ContinuousSurvivalTMLE
+
+    pa = pytest.importorskip("pyarrow")
+    table = pa.Table.from_pandas(_survival_frame())
+    values = [Decimal(i) / 8 for i in range(200)]
+    table = table.append_column("x3", pa.array(values, type=pa.decimal256(50, 3)))
+    data = ContinuousSurvivalTMLE._container(table, **_SURVIVAL_ROLES, baseline=["x1", "x3"])
+    np.testing.assert_array_equal(data.baseline[:, 1], np.arange(200) / 8)
 
 
 def test_the_indicator_remedy_fits_in_continuous_time() -> None:
@@ -374,6 +386,7 @@ def _numeric_baselines() -> dict[str, Any]:
         "object-boolean": (x > 0).astype(object),
         "sparse-float": pd.arrays.SparseArray(np.where(x > 0, x, 0.0), fill_value=0.0),
         "sparse-boolean": pd.arrays.SparseArray(x > 0, fill_value=False),
+        "sparse-object": pd.arrays.SparseArray(x.astype(object)),
         "decimal": np.array([Decimal(i) / 8 for i in range(200)], dtype=object),
     }
 
