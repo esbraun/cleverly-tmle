@@ -482,6 +482,7 @@ hold their level on the true mechanisms, densities and ratios, that each detects
 fitted without a variable it depends on and the regression slopes an overfitted regression, and
 that the ladder separates an in-sample `LTMLE` pipeline from a cross-fitted one. The valid
 pipelines' ladders rejected upward often there too (71 of 200 `LTMLE` fits at the 0.7 rung).
+**Rerun pending** for the learner readings.
 
 The registered [learner-assessment study on the remaining families](method-evidence/learner-assessment-families.md)
 measures the history test at three laws: static mediation at $n = 2000$ with three covariates
@@ -564,6 +565,7 @@ pipeline from valid ones for both outcome types (`tests/canonical/reassignment_p
 valid pipeline's gated arm and detected the misspecified one in 27 to 30 of 30 samples. Its arms
 license a verdict for the ATE of a cross-fitted TMLE fit only; any other fit gets readings, so
 `flagged` is `None`.
+**Rerun pending** for the reassignment readings.
 
 On a continuous-time survival fit, besides `learners()`, the analyst checks the hazard and
 censoring learners through `result.diagnostics.nuisance_models().calibration`: the censored PIT
@@ -653,7 +655,9 @@ whose interval comes from finite-dimensional estimating equations.
 A `supported` label therefore states that a row covers the fit's configuration, not that its
 learners meet the rate condition. The reason of a supported interval read from a support row says
 so, and names `result.assess()` as the check (`RATE_CONDITION_SENTENCE` in
-`src/cleverly/_support.py`). A supported point estimate, which has no interval, carries the row
+`src/cleverly/_support.py`). A structural nested mean fit builds no held-out nuisance report, so
+its reason (`STRUCTURAL_RATE_CONDITION_SENTENCE`) names `result.structural_diagnostics` instead and
+leaves the comparison of plain learners on held-out rows to the analyst. A supported point estimate, which has no interval, carries the row
 sentence alone. The survival, dose-response, effect-curve and exposure-ranking labels write their
 own reasons, without the sentence.
 
@@ -691,8 +695,8 @@ An in-sample point policy fit of a continuous dose on the density route reads
 `density_learner_family`: `known` when the treatment learner returns the law's exact density, as
 the oracle learners of the shift studies do; `donsker` when a learned density reads `parametric`
 or `donsker`; `adaptive` otherwise. Knowing the density and estimating it are different fits, so
-the shift rows declare `known` and a fit that learns its density reads experimental there, with
-the shift row as the nearest. A user who passes the true density may declare it with
+the in-sample shift rows require `known`. An in-sample fit that learns its density reads
+`experimental`. A user who passes the true density may declare it with
 `cleverly_density = "known"`. A covered learned density rests on the product-rate condition. Its
 SE is conservative only for a parametric MLE density with a misspecified outcome model, where the
 influence function is the efficient one minus its projection on the density's tangent space.
@@ -710,13 +714,19 @@ swaps the density on each kind of row to check that the fit leaves it.
 Out of fold, the point and longitudinal keys read the density learner as `known` or `learned`
 (`density_learner_kind`; the default treatment learner reads `learned`) and the bin setting
 (`density_bins_reading`: the declared count, or `rule` when it is unset). The cross-fitted
-exact-density rows keep the 320 bins their studies fit at n = 2,000. The
-[learned-density study](method-evidence/point-shift-learned-density.md) measured a cross-fitted
-additive shift with a regularized `HistGradientBoostingClassifier` density on 40 bins, and its row
-covers any learned density on 40 bins. Its limits state that a default-settings booster on the same
-law reported a mean SE 3.91 times its empirical SD
-([the probe](point-treatment-tmle.md#modified-treatment-policies)). The same study found the in-sample learned
-interval narrow, covering 0.8967 for a `+1.0` shift.
+exact-density rows keep the 320 bins their studies fit at n = 2,000. For the in-sample
+known-density row T21, 320 bins describe the primary study. Other counts can match.
+
+The [learned-density study](method-evidence/point-shift-learned-density.md) used a regularized
+`HistGradientBoostingClassifier` with three folds. Its row requires stacked cross-fitting and
+40 core bins. The fold count and learner settings can differ. Both point shift rows also check
+the [shift, cap and reference comparisons](point-treatment-tmle.md#modified-treatment-policies).
+
+The analyst chooses and [checks the density and outcome learners](#checks-of-one-fits-learners).
+A default booster can match the learned row even though its mean SE in
+[the probe](point-treatment-tmle.md#modified-treatment-policies) was 3.91 times its empirical SD.
+The in-sample learned interval in the registered study covered only 0.8967 for the +1 shift
+against the natural course.
 
 The rate at which a density ratio read from the binned density converges is the package's own
 argument, measured by the witnesses and the density-tails study, and not a published theorem

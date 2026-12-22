@@ -782,3 +782,81 @@ class TestTheCells:
             for label in ("efficiency", "kish", "robustness")
         ]
         assert len(set(seeds)) == len(seeds)
+
+
+class TestThePagesQuoteTheCurrentSupportSplit:
+    """The current-run passage of both pages against ``pair-support.csv``."""
+
+    DOCS = Path(__file__).resolve().parents[2] / "docs"
+    PAGES = ("technical-reference/dose-response.md", "roadmap.md")
+    PASSAGE = re.compile(r"The current registered run \(`d04af48c`.*?above the floor\.")
+    #: What both pages said of the run before the committed one, in the current passage's words.
+    PREVIOUS = (
+        "At the `tail` pair the 3,350 fits above the floor covered 0.922, and the 650 fits below "
+        "it covered 0.948. The stratified pair at n = 8,000 covered 0.921 with an SE ratio of "
+        "0.96. Its mean node Kish size was 136, and all 3,997 fits were above the floor."
+    )
+
+    @staticmethod
+    def _split() -> dict[tuple[str, int], pd.Series]:
+        root = Path(__file__).resolve().parents[1] / "canonical" / "dose_response"
+        table = pd.read_csv(root / "pair-support.csv")
+        rows = {
+            "tail": ("tail", pair_name(0.5, 0.4)),
+            "strata": ("strata", pair_name(1.0, 0.25) + "[V=1]"),
+        }
+        return {
+            (label, int(row.below_floor)): row
+            for label, (scenario, name) in rows.items()
+            for _, row in table[(table.scenario == scenario) & (table.estimand == name)].iterrows()
+        }
+
+    def _expected(self) -> list[str]:
+        split = self._split()
+        assert set(split) == {("tail", 0), ("tail", 1), ("strata", 0)}
+        above, below, stratum = split["tail", 0], split["tail", 1], split["strata", 0]
+        return [
+            f"{int(above.replicates):,}",
+            f"{above.coverage:.3f}",
+            f"{int(below.replicates):,}",
+            f"{below.coverage:.3f}",
+            f"{stratum.coverage:.3f}",
+            f"{stratum.se_ratio:.2f}",
+            f"{stratum.mean_kish:.0f}",
+            f"{int(stratum.replicates):,}",
+        ]
+
+    @staticmethod
+    def _quoted(passage: str) -> list[str]:
+        match = re.search(
+            r"the ([\d,]+) fits above the floor covered ([\d.]+), and the ([\d,]+) fits below it "
+            r"covered ([\d.]+)\. The stratified pair at n = 8,000 covered ([\d.]+) with an SE "
+            r"ratio of ([\d.]+)\. Its mean node Kish size was (\d+), and all ([\d,]+) fits",
+            passage,
+        )
+        assert match is not None, passage
+        return list(match.groups())
+
+    @pytest.mark.parametrize("page", PAGES)
+    def test_the_passage_reads_the_committed_split(self, page: str) -> None:
+        text = " ".join((self.DOCS / page).read_text(encoding="utf-8").split())
+        passages = self.PASSAGE.findall(text)
+        assert len(passages) == 1
+        assert self._quoted(passages[0]) == self._expected()
+
+    def test_the_readings_of_the_previous_run_fail(self) -> None:
+        previous, expected = self._quoted(self.PREVIOUS), self._expected()
+        assert [a != b for a, b in zip(previous, expected, strict=True)] == [
+            True,
+            True,
+            True,
+            True,
+            True,
+            False,
+            True,
+            True,
+        ]
+
+    def test_the_run_has_fits_below_the_floor(self) -> None:
+        # The low-support reason says that the study reports coverage for such fits.
+        assert self._split()["tail", 1].replicates > 0

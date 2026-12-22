@@ -330,7 +330,13 @@ class TestTheNuisanceTerm:
         result = fit_point(
             frame,
             **glm_learners(
-                estimands=("ate",), g_bounds=(1e-6, 1 - 1e-6), cluster_variance="jackknife"
+                estimands=("ate",),
+                g_bounds=(1e-6, 1 - 1e-6),
+                cluster_variance="jackknife",
+                # The witness needs the plug-in curve at the fitted mechanism, which misses the
+                # mechanism term. The calibrated variance propensity's curve (X151-F18) comes
+                # within 1% of the sandwich here, so it could not show the term.
+                calibrate_propensity=False,
             ),
         )
         estimate = result.estimates["ate"]

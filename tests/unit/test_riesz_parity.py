@@ -12,6 +12,9 @@ reported curve, and the support label is the shipped engine's for the same key (
 
 Each fixture's ``epsilon`` is checked to be nonzero, because parity at ``epsilon = 0`` would not
 see the targeting step.
+
+The Riesz engine reads its curve at the fitted mechanism, so the shipped side here runs without
+the calibrated variance propensity (X151-F18), which ``TMLE`` applies by default.
 """
 
 from __future__ import annotations
@@ -37,6 +40,8 @@ from cleverly import (
 from cleverly.exceptions import CleverlyError
 from cleverly.interventions import Shift, Support
 from cleverly.riesz import AnalyticRepresenter, RieszResult
+
+pytestmark = pytest.mark.usefixtures("without_propensity_calibration")
 
 #: The named absolute floor of plan section 4.
 RIESZ_FLOOR = 1e-10

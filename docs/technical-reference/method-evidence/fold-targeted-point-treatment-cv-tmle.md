@@ -1,5 +1,12 @@
 # Fold-targeted point-treatment CV-TMLE
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of 20 draws of both versions moves the standard
+errors by factors of 0.968 to 1.022, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study compares `cleverly` with Python `zEpid` 0.9.1 at commit `16a0f96`. Both
 implementations target and evaluate inside each validation fold. `cleverly` averages fold plug-ins
 at equal weight $1/V$, while zEpid takes the mean over the stacked targeted rows and therefore

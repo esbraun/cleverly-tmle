@@ -414,7 +414,7 @@ at every count from 4 clusters, and from 5 every count passed, so it reads `supp
 the two plans, which `RegimeMean` reports, from 5 clusters. With a flexible learner (anything but a
 parametric model), the default library included, the fit reads `experimental` below 40 clusters. Any
 other estimate, such as a plan that depends on `L2`, also reads `experimental` below 40 clusters,
-because no study measured it with fewer. [Few
+because no study sets a lower floor for it. [Few
 clusters](../technical-reference/inference.md#few-clusters) gives the floor for each kind of fit,
 and the [few-cluster floor
 study](../technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md) and the
@@ -433,6 +433,11 @@ coefficients, so it accepts only parametric ones such as the logistic and linear
 every fold must hold at least two clinics;
 [Cluster jackknife](../technical-reference/inference.md#cluster-jackknife) lists every setting it
 refuses.
+
+A plan that few people followed from start to finish rests on those few. When the weights of its
+followers amount to fewer than 20 equally weighted people, an `LTMLE`, `SDR` or `IPSI` estimate that
+reads the plan keeps its interval and reads `experimental`
+([arm leverage correction](../technical-reference/inference.md#arm-leverage-correction)).
 
 `weights=` names a survey or sampling weight, one per person. Every model and the standard error use
 it, as for a treatment given once ([data design](data-design.md#point-treatment)). Simulation

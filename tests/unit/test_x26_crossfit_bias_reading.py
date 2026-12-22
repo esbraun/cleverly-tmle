@@ -25,9 +25,12 @@ variance of the uncorrected curve, so the corrected :math:`\nu^2` interval is co
 
 from __future__ import annotations
 
+import functools
+
 import pandas as pd
 import pytest
 
+from tests.canonical.reruns_pending import is_pending
 from tests.diagnostics.x26_crossfit_bias import run as diagnostic
 from tests.studies import omitted_variable_bound_plugin as study
 from tests.studies.evidence.seeds import replicate_seed
@@ -223,20 +226,48 @@ def test_the_refusals_are_counted_per_cell() -> None:
         assert cell["replicates"] == diagnostic.ARMS[n] - count
 
 
-@pytest.mark.parametrize("n", sorted(diagnostic.ARMS))
-def test_the_committed_rows_are_reproduced_by_a_refit(n: int) -> None:
-    """Replicate 0 at each n refits to the committed estimates, standard errors and refusals."""
+#: The standard errors of the bound ends, which read the calibrated variance propensity and which
+#: the committed rows predate.
+BOUND_ERRORS = ["lower_se", "upper_se"]
+
+
+@functools.cache
+def _refitted(n: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Replicate 0 at ``n``: its refit and its committed rows."""
     rows = _rows()
     committed = rows.loc[(rows["n"] == n) & (rows["replicate"] == 0)]
     refit = pd.DataFrame(diagnostic.replicate_rows(n, 0))
     keys = ["fitting", "parameter"]
     committed = committed.set_index(keys).sort_index()
-    refit = refit.set_index(keys).sort_index()
+    return refit.set_index(keys).sort_index(), committed
+
+
+@pytest.mark.parametrize("n", sorted(diagnostic.ARMS))
+def test_the_committed_rows_are_reproduced_by_a_refit(n: int) -> None:
+    """Replicate 0 at each n refits to the committed estimates, ``nu2`` errors and refusals."""
+    refit, committed = _refitted(n)
     columns = [f"{name}{suffix}" for name in diagnostic.ROWS for suffix in ("", "_se")]
+    columns = [name for name in columns if name not in BOUND_ERRORS]
     pd.testing.assert_frame_equal(
         refit[columns], committed[columns], check_exact=False, rtol=0, atol=1e-9
     )
     assert refit["refusal"].fillna("").tolist() == committed["refusal"].fillna("").tolist()
+
+
+@pytest.mark.xfail(
+    is_pending(study.STUDY.artifacts.name),
+    reason="the committed errors of the bound ends predate the sparse-arm leverage factor and the "
+    "calibrated variance propensity, as the study's do (tests/canonical/reruns-pending.md); "
+    "fix 6 of the roadmap owns the study's rerun, which must rerun this diagnostic too",
+    raises=AssertionError,
+    strict=True,
+)
+@pytest.mark.parametrize("n", sorted(diagnostic.ARMS))
+def test_the_committed_bound_errors_are_reproduced_by_a_refit(n: int) -> None:
+    refit, committed = _refitted(n)
+    pd.testing.assert_frame_equal(
+        refit[BOUND_ERRORS], committed[BOUND_ERRORS], check_exact=False, rtol=0, atol=1e-9
+    )
 
 
 def test_the_bound_rows_read_each_end_s_own_standard_error() -> None:

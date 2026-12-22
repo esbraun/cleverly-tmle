@@ -75,7 +75,7 @@ def test_binary_ate_percentile_support_depends_on_refits(study: bool, tmp_path: 
     assert not any(key.startswith("bootstrap_") for key in baseline.to_dict())
     assert baseline.support.label == "supported"
     assert baseline.psi == pytest.approx(0.31271497)
-    assert baseline.ci == pytest.approx((0.25060310, 0.37098886))
+    assert baseline.ci == pytest.approx((0.25068317, 0.37091837))
     for requested, label in ((200, "supported"), (3, "experimental")):
         fit = _binary_ate(requested, study=study)
         estimate = fit["ate"]

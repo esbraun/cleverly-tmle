@@ -714,9 +714,14 @@ class TestTheCompositions:
             np.testing.assert_allclose(beta(fit), truth, rtol=0, atol=1e-9)
             assert all(e.support.label == "experimental" for e in fit.estimates.values())
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     @quiet
     def test_the_cross_fitted_stacked_per_arm_fit_reads_its_registered_row(self) -> None:
-        """``projection-evidence`` registered this composition as ``T50.intermediate``."""
+        """``projection-evidence`` registered this composition as ``T50.intermediate``.
+
+        The law's 592 rows leave an arm under the sparse-arm floor, which would hide the row's
+        own label.
+        """
         identified = effect(1, "log_ratio", missing=False)
         fit = identified.estimate(
             outcome_learner=LogisticRegression(max_iter=2000),

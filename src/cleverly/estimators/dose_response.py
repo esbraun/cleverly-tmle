@@ -84,6 +84,7 @@ from ..utils import memory
 from ..utils.bounds import OutcomeScaler
 from ..utils.frames import frame_from_dict
 from ..utils.memory import check_max_memory_bytes
+from ..utils.text import distinct_texts
 from ._memory import LEARNERS, MARGIN
 from ._nuisance import (
     _STACKED_BYTES,
@@ -1272,8 +1273,9 @@ def dose_response_support(
             f"kernel only, and this curve smooths with the {kernel} kernel."
         )
     if support_floor < DEFAULT_SUPPORT_FLOOR:
+        declared, measured = distinct_texts(support_floor, DEFAULT_SUPPORT_FLOOR, spec="g")
         reasons.append(
-            f"The support floor is {support_floor:g}, below the {DEFAULT_SUPPORT_FLOOR:g} the "
+            f"The support floor is {declared}, below the {measured} the "
             f"registered {DOSE_RESPONSE_STUDY} study measured, so pairs with less node "
             "support than any measured pair would read supported."
         )

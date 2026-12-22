@@ -513,6 +513,9 @@ class TestTheAdmittedCompositions:
         "blip learner": None,
     }
 
+    # A stratum where the rule gives one arm to a few rows reads a count of those rows, and takes
+    # the sparse-arm label (X151-F5 0.2.12). The row is read here with the floors lifted.
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     @pytest.mark.parametrize("case", list(CASES))
     def test_each_stratum_is_the_fold_average_and_reads_its_row(self, case: str) -> None:
         keywords, settings = self.CASES[case]

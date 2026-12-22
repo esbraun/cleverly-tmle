@@ -105,7 +105,7 @@ def one(seed: int) -> dict[str, float]:
         point = result["ate"]
         row[f"{name}_psi"] = point.psi
         row[f"{name}_status"] = point.inference
-        if point.inference == "influence_curve":
+        if point.inference in ("influence_curve", "sparse_arm_plugin"):
             low, high = point.ci
             row[f"{name}_se"] = point.std_error
             row[f"{name}_low"], row[f"{name}_high"] = low, high

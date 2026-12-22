@@ -1,5 +1,12 @@
 # Per-estimate t reference for the simultaneous band
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.981 to 1.016, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the simultaneous band built with `band_reference="t"`. The band keeps the
 multiplier critical value $c$ of the default band and gives estimate $j$ its own critical value
 

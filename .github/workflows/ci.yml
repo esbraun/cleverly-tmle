@@ -35,10 +35,12 @@ on:
         options: [full, pr]
         default: full
 
-# The profile is in the run's name, so the schedule can tell a full run of a commit from the rest.
+# The profile is in the run's name, so the schedule and `full-ci-label.yml` can tell a full run of a
+# commit from the rest. A draft runs nothing past `scope`, so its run is never named `full`.
 run-name: >-
   ci ${{ (github.event_name == 'schedule' || inputs.profile == 'full'
-  || contains(github.event.pull_request.labels.*.name, 'full-ci')) && 'full'
+  || (!github.event.pull_request.draft
+  && contains(github.event.pull_request.labels.*.name, 'full-ci'))) && 'full'
   || (github.event_name == 'push' && 'push' || 'pr') }}: ${{ github.event.pull_request.title || github.ref_name }}
 
 permissions:
@@ -472,7 +474,7 @@ jobs:
   # `property-differential-verdict` still reports the check named `property-differential`.
   property-scope:
     needs: scope
-    if: needs.scope.outputs.property == 'true'
+    if: needs.scope.outputs.run == 'true' && needs.scope.outputs.property == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:

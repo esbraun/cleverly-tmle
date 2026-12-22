@@ -48,7 +48,8 @@ class TestAStaticFitIsTheArmFit:
 
     @pytest.fixture(scope="class")
     def pair(self, frame):
-        arms = fit(frame, estimands=("ey0", "ey1", "ate"))
+        # A regime's curve reads the fitted mechanism, so the arm fit does too (X151-F18).
+        arms = fit(frame, estimands=("ey0", "ey1", "ate"), calibrate_propensity=False)
         regimes = fit(frame, interventions=(Static(0), Static(1)))
         return arms, regimes
 

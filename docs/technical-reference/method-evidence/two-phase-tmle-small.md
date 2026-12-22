@@ -1,5 +1,12 @@
 # The augmented two-phase TMLE at n = 1,000
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.916 to 0.991, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This record publishes the primary reading of the [gated study](two-phase-tmle.md) at a cohort of
 n = 1,000: the same two laws, the same four arms and the same verdicts, on its own seeds. It
 publishes under the `reporting` policy, so a red verdict would gate nothing, and it declares no

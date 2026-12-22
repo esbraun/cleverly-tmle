@@ -207,7 +207,9 @@ dependency, and a change to shared code that moves the property differential of 
 request did not edit. Run the `full` profile before the merge when your change is likely to cause
 one. That covers a change to `requires-python`, a dependency floor or `uv.lock`, the packaging, the
 shared evidence code, and library code that study summaries call. Add the `full-ci` label to the
-pull request (`.github/workflows/full-ci-label.yml` starts the run), or start it yourself:
+pull request (`.github/workflows/full-ci-label.yml` starts the run, unless the commit already has
+one that is waiting, running or green; on a draft, marking it ready starts the run), or start it
+yourself:
 
 ```text
 gh workflow run ci.yml --ref <branch> -f profile=full

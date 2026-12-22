@@ -1,5 +1,12 @@
 # Known-score ATT and ATC on point TMLE
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.993 to 1.000, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates point `TMLE` fitted with `conditional_form="known_score"` on data that
 declares its treatment mechanism. With $g_0$ known, the ATT is the plug-in
 $P_n\{g_0(1 \mid W)\tau^*(W)\}/P_n g_0(1 \mid W)$, the ATC weights by $g_0(0 \mid W)$, and the

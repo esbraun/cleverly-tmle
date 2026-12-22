@@ -61,6 +61,8 @@ def weighted_stratified_fit():  # type: ignore[no-untyped-def]
             estimands=("ate", "att", "atc"),
             simultaneous=False,
             random_state=2,
+            # The score blocks are rebuilt at the fitted mechanism (X151-F18).
+            calibrate_propensity=False,
         )
         .fit(
             frame,

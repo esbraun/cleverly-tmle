@@ -1,5 +1,12 @@
 # Adaptive-propensity IPTW over repeated cross-fitting splits
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by less than 0.05 percent, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures `AdaptiveIPTW` with `cross_fit=True` and `repeats=5`. Each draw fits and
 targets the whole cross-fitted construction on its own outer split. The report is the median of
 the draws, with the variance $\operatorname{median}_r(\sigma_r^2 + (\psi_r - \tilde\psi)^2)$ of

@@ -1,5 +1,12 @@
 # Held-out cell of the per-estimate t reference band
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.998 to 1.001, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study holds out one cell of the [per-estimate t reference band](band-t-reference.md) study.
 It reads the band built with `band_reference="t"` on the strata law of that study at
 $n = 1000$, a law and size that were not used to choose the rule or its df floor of 5. Planning

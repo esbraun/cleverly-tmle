@@ -69,7 +69,14 @@ def one_step(rule: str, *, weighted: bool = False) -> Any:
     if weighted:
         frame = frame.assign(weight=mean_one_weights(len(frame)))
         columns = {"weights": "weight"}
-    estimator = TMLE(**linear_in_sample(stopping=rule, targeting="one_step", step_size=0.01))
+    # The rule's threshold is c times the error of the curve at the fitted mechanism, which
+    # TestTheRuleBound reads against the reported error, so the curve reads that mechanism
+    # rather than the calibrated variance propensity (X151-F18).
+    estimator = TMLE(
+        **linear_in_sample(
+            stopping=rule, targeting="one_step", step_size=0.01, calibrate_propensity=False
+        )
+    )
     return estimator.fit(frame, outcome="Y", treatment="A", **columns).single()
 
 
@@ -86,7 +93,8 @@ def prognostic(rule: str = "scaled_var") -> Any:
     a = rng.binomial(1, 0.5, size=n)
     y = w + a + 0.1 * rng.normal(size=n)
     frame = pd.DataFrame({"W": w, "A": a, "Y": y})
-    estimator = TMLE(**linear_in_sample(stopping=rule))
+    # As in one_step: the thresholds are read against the curve at the fitted mechanism.
+    estimator = TMLE(**linear_in_sample(stopping=rule, calibrate_propensity=False))
     return estimator.fit(frame, outcome="Y", treatment="A").single()
 
 

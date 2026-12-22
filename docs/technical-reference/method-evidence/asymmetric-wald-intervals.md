@@ -1,5 +1,12 @@
 # Asymmetric Wald intervals
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of 20 draws of both versions moves the standard
+errors by factors of 0.976 to 1.035, and no passing verdict of the shipped interval turns red when
+the committed rows are rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the two asymmetric 95% intervals that `cleverly` reports for a stratum or
 sparse-arm TMLE estimate. A bounded difference of two binary-outcome means of one fit takes
 correlated MOVER on the two means' range-logit intervals (`cleverly.inference.mover_ci`, with

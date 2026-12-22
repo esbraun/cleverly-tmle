@@ -27,6 +27,7 @@ from scipy import stats
 
 from cleverly.inference.cluster import influence_variance
 from cleverly.sensitivity import omitted_variable as ov
+from tests.canonical.recorded_before import is_dated
 from tests.studies import evalue_limit_coverage as evalue_study
 from tests.studies import ovb_limit_coverage as ovb_study
 from tests.studies import sensitivity_limit_laws as laws
@@ -166,10 +167,9 @@ class TestTheRowStandardError:
             ovb_study.bound_values("O1", fitted, "ate")
 
 
-def test_replicate_zero_reproduces_the_committed_rows() -> None:
-    """The harness is result-neutral for the committed artifact: replicate 0 of every cell
-    refits to the committed estimate, standard error and interval
-    (``tests/canonical/provenance-revisions.md``, "Study module edits after a run")."""
+@pytest.fixture(scope="module")
+def replicate_zero() -> pd.DataFrame:
+    """Replicate 0 of every cell refitted, beside its committed rows (suffix ``_c``)."""
     from tests.studies.evidence.manifest import read_rows
 
     rows = []
@@ -184,9 +184,34 @@ def test_replicate_zero_reproduces_the_committed_rows() -> None:
     ]
     merged = fitted.merge(committed, on=["scenario", "estimand", "replicate"], suffixes=("", "_c"))
     assert len(merged) == len(fitted) == 20
-    # The refit matched to about 1e-16 when written; 1e-6 leaves room for a library's rounding
-    # and still fails a standard error read back off the limit, which moves it by about 1e-2.
-    for column in ("estimate", "std_error", "ci_lower", "ci_upper"):
+    return merged
+
+
+# The harness is result-neutral for the committed artifact: replicate 0 refits to the committed
+# rows (``tests/canonical/provenance-revisions.md``, "Study module edits after a run"). The refit
+# matched to about 1e-16 when written; 1e-6 leaves room for a library's rounding and still fails a
+# standard error read back off the limit, which moves it by about 1e-2.
+def test_replicate_zero_reproduces_the_committed_estimates(replicate_zero: pd.DataFrame) -> None:
+    merged = replicate_zero
+    np.testing.assert_allclose(merged["estimate"], merged["estimate_c"], rtol=1e-6, atol=0)
+    # While the study is dated its standard errors move by at most 3.4e-4 relative, so 1e-3 still
+    # fails a standard error read back off the limit. The limits move by at most 1.8e-4.
+    for column in ("std_error", "ci_lower", "ci_upper"):
+        np.testing.assert_allclose(merged[column], merged[f"{column}_c"], rtol=1e-3, atol=0)
+    assert (merged["covered"] == merged["covered_c"]).all()
+
+
+@pytest.mark.xfail(
+    is_dated("ovb_limit_coverage"),
+    reason="the committed standard errors predate the sparse-arm leverage factor and the "
+    "calibrated variance propensity (tests/canonical/recorded-before.md); X151-F18 owns this, "
+    "and the study's next regeneration ends it",
+    raises=AssertionError,
+    strict=False,
+)
+def test_replicate_zero_reproduces_the_committed_intervals(replicate_zero: pd.DataFrame) -> None:
+    merged = replicate_zero
+    for column in ("std_error", "ci_lower", "ci_upper"):
         np.testing.assert_allclose(merged[column], merged[f"{column}_c"], rtol=1e-6, atol=0)
     assert (merged["covered"] == merged["covered_c"]).all()
 

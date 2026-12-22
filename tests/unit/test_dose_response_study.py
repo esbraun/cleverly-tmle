@@ -570,6 +570,7 @@ _UNREAD_VALUES: dict[str, Any] = {
     "split_plan": SplitPlan.from_folds([random_partition(400, 2, seed=0)]),
     "algorithm": "one_step",
     "g_bounds": (0.05, 0.95),
+    "calibrate_propensity": False,
     "nuisance_bound": 0.05,
     "submodel_alpha": 0.99,
     "target_weights": True,

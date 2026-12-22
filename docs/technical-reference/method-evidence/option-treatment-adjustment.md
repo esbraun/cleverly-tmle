@@ -1,5 +1,12 @@
 # Treatment-mechanism covariates on point TMLE
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.918 to 1.021, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 The study checks the ATE interval for binary outcomes in sample and stacked, and reports
 coverage for the arm means in sample. It uses point `TMLE` with `treatment_covariates=`, the
 low-level form of `PointTreatment(treatment_adjustment=...)`. The treatment mechanism $g$ uses
