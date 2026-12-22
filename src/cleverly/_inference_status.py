@@ -1603,23 +1603,26 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "low_dose_support_plugin": StatusRecord(
             plain_reason=(
-                "Few rows have a dose near this point of the dose-response curve (the effective "
-                "number of rows behind it is below the declared floor), so the normal "
-                "approximation behind the interval is not measured there, and cleverly marks it "
-                "experimental."
+                "Few rows have a dose near this point of the dose-response curve: the effective "
+                "number of rows behind it, or the number of rows in its window, is below the "
+                "declared floor, so cleverly marks its interval experimental. No validation "
+                "study establishes the coverage of an interval below the default floor of 60."
             ),
             reason=(
                 "A smoothed dose-response estimate whose clever covariate has a node Kish "
                 "effective size, or a window row count, below the declaration's support_floor "
-                "reports its interval with the experimental label. The floor of 60 is "
-                "provisional until an acceptance study on fresh seeds measures the intervals "
-                "near it. The estimate stays in the simultaneous band. "
-                "X95 in docs/roadmap.md holds the measurements below the floor."
+                "reports its interval with the experimental label. An acceptance study on fresh "
+                "seeds accepted the default floor of 60: it measured the intervals at and above "
+                "it. Below 60 the registered dose-response study reports coverage only for the "
+                "fits that happened to fall there, which does not establish coverage. The "
+                "estimate stays in the simultaneous band. X95 in docs/roadmap.md holds the "
+                "measurements below the floor."
             ),
             assessment_note=(
-                "the reported interval is experimental: the effective number of rows behind this "
-                "dose-response point is below the declared floor, and X95 in the roadmap holds "
-                "the measurements below it"
+                "the reported interval is experimental: the effective number of rows behind "
+                "this dose-response point, or the number of rows in its window, is below the "
+                "declared floor, and X95 in the roadmap holds the measurements below the "
+                "default floor"
             ),
             bootstrap_note="a diagnostic; no result validates it at low dose support",
             diagnostic_noun="low-support dose-response interval",
@@ -1627,9 +1630,11 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             alternative=NO_ALTERNATIVE,
             interval="shown",
             shown_reason=(
-                "The effective number of rows behind this dose-response point is below the "
-                "declared floor, where no registered study measures the interval. X95 in "
-                "docs/roadmap.md holds the measurements."
+                "The effective number of rows behind this dose-response point, or the number of "
+                "rows in its window, is below the declared floor. Below the default floor of "
+                "60, the registered dose-response study reports coverage only for the fits that "
+                "happened to fall there, which does not establish the coverage of an interval "
+                "there. X95 in docs/roadmap.md holds the measurements."
             ),
         ),
         "sparse_arm_plugin": StatusRecord(

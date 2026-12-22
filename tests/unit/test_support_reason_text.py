@@ -24,13 +24,16 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LogisticRegression
 
+from cleverly._inference_status import (
+    STATUS_RECORDS,
+)
 from cleverly._support import (
     Support,
     nuisance_floor_reason,
     truncation_reason,
 )
 from cleverly.estimators import TMLE
-from cleverly.estimators.dose_response import dose_response_support
+from cleverly.estimators.dose_response import _pair_support, dose_response_support
 from cleverly.estimators.mediation import mediation_support
 from cleverly.utils.bounds import resolve_g_bounds
 from cleverly.utils.text import distinct_texts
@@ -184,3 +187,29 @@ class TestComparedNumbers:
         found = re.search(r"g_bounds=([\d.]+), above the lower bound ([\d.]+) ", support.reason)
         assert found is not None
         assert float(found[1]) > float(found[2])
+
+
+# --------------------------------------------------------------------------- X215
+
+
+class TestLowDoseSupport:
+    SCOPE = "reports coverage only for the fits that happened to fall there"
+
+    def test_the_reason_states_the_descriptive_reading(self) -> None:
+        above = Support("supported", "Control.", ("dose-response",))
+        assert _pair_support(above, False) is above
+        below = _pair_support(above, True)
+        assert (below.label, below.evidence) == ("experimental", ("X95",))
+        assert self.SCOPE in below.reason
+        assert "Below the default floor of 60" in below.reason
+        # The control: the sentence this one replaced fails the check.
+        old = (
+            "The effective number of rows behind this dose-response point is below the declared "
+            "floor, where no registered study measures the interval."
+        )
+        assert self.SCOPE not in old and "no registered study measures" not in below.reason
+
+    def test_the_record_states_the_completed_acceptance_study(self) -> None:
+        reason = STATUS_RECORDS["low_dose_support_plugin"].reason
+        assert "An acceptance study on fresh seeds accepted the default floor of 60" in reason
+        assert "provisional" not in reason
