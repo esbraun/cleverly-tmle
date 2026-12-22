@@ -1092,11 +1092,13 @@ that fold's outcome and treatment models. The registered
 centred fold variance on $t_{J-V}$ at 2, 4, 6, 8, 16 and 24 training clusters. A cell passes when
 the exact 99% interval of shown coverage lies inside [0.92, 0.98], the exact 99% lower end of
 all-draw coverage is at least 0.90, and the 99% lower end of the variance ratio is at least
-0.8649. With the propensity estimated or declared known, every cell passes from 4 training
+0.8649.
+**Rerun pending** for the fold cluster variance.
+
+With the propensity estimated or declared known, every cell passes from 4 training
 clusters. The conditions are equal cluster sizes, equal folds of 2 to 6 clusters at $V = 2$ and 5,
 unpenalized logistic learners and two binary-outcome laws. At 2 training clusters, the all-draw
 coverage falls below 0.90 or the shown coverage leaves the band.
-**Rerun pending** for the fold cluster variance.
 
 A validation fold of 2 clusters passes when its complement is large, so the limit is the training
 complement and not the validation fold. `MINIMUM_FOLD_TRAINING_CLUSTERS` holds the floor per

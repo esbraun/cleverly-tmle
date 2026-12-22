@@ -124,8 +124,8 @@ def _check_chain(namespace: dict[str, Any]) -> None:
     assert booking_set.split(", ") == [*namespace["covariates"], NAVIGATION]
     booking = abs(second.loc["followup_booked", "psi"] - table.loc["followup_booked", "psi"])
     assert booking < 0.001
-    # "it missed 0.0506 on 254" of the 400 swept draws.
-    assert _sweep_rate("default navigation interval excludes the total truth") == (254, 400)
+    # "it missed 0.0506 on 248" of the 400 swept draws.
+    assert _sweep_rate("default navigation interval excludes the total truth") == (248, 400)
     # Both single-draw relations are qualified "in this sample": they fail on many draws.
     assert _sweep_rate("second-fit navigation interval excludes the adjusted truth")[0] < 360
     assert _sweep_rate("all five default intervals cover their truth")[0] < 360

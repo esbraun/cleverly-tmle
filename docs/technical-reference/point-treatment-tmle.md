@@ -600,8 +600,9 @@ arXiv v3, for the incremental curve; the package's least-squares projection for 
 Carone and van der Laan (2016) for the natural course; Benkeser et al. (2017), Theorem 1, for
 DR-TMLE. Each stratum inherits the base result's conditions inside the stratum. The
 [baseline-strata study](method-evidence/stratified-point-treatment-tmle.md) measures the arm
-targets against an exact law and pairs them with R `tmle3` `tmle_stratified`. Exact-law tests pin
-each new construction: `tests/unit/test_stratified_incremental_exact.py`,
+targets against an exact law and pairs them with R `tmle3` `tmle_stratified`.
+
+Exact-law tests pin each new construction: `tests/unit/test_stratified_incremental_exact.py`,
 `tests/unit/test_stratified_msm_exact.py`, `tests/unit/test_stratified_continuous_msm_exact.py`,
 `tests/unit/test_stratified_natural_course_exact.py` and
 `tests/unit/test_stratified_drtmle_exact.py`. Three registered studies measure them: the

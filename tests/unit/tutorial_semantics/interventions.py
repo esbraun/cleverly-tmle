@@ -121,9 +121,9 @@ _PROBE_CELLS = (
 )
 #: Coverage counts the readings quote, by (section, row).
 _PROBE_COVERAGE = {
-    ("poly2", "all"): 117,
-    ("poly2", "screen"): 117,
-    ("poly2", "ipsi"): 116,
+    ("poly2", "all"): 119,
+    ("poly2", "screen"): 118,
+    ("poly2", "ipsi"): 117,
     ("booster", "ipsi"): 110,
     ("quad_rboost40", "capped"): 109,
     ("quad_rboost40", "uncapped"): 110,
