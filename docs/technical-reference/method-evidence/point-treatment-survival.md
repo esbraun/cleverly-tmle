@@ -61,6 +61,11 @@ diverges while the deviance settles. The quasibinomial learner keeps the last it
 warning, as R's `glm` does. The first declared run stopped on replication 189 and published
 nothing, and the study re-ran under a fresh declaration.
 
+The study's coverage results do not certify the regression models for another population.
+You choose and validate the learners on your data. Use the
+[learner checks](../nuisance-learners.md#checks-of-one-fits-learners) to assess calibration
+at each visit, even when an interval reads `supported`.
+
 ## Accuracy against known truth
 
 <!-- generated: accuracy -->

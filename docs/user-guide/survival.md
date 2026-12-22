@@ -60,9 +60,13 @@ works backward in time, regressing each step's predictions on what was known one
 and `pseudo_learner` is that regression model, with a continuous target. `treatment_learner`
 predicts who got the treatment. `censoring_learner`, left out here, predicts who stays in
 follow-up; when you leave it out, `cleverly` picks a default model, and the summary names it.
-Plain models keep the example fast; on real data use flexible learners, such as gradient
-boosting, or leave the learners out to use the slower built-in library, and
-keep the default `cross_fit=True`, which fits each prediction on rows other than its own.
+Simple models keep this example fast. On your data, keep the default `cross_fit=True` so each
+prediction comes from a model fitted on other rows.
+
+You choose the models and validate their predictions on your data, even if you use the defaults.
+The `supported` label gives no guarantee of prediction quality. With `cross_fit=True`, use
+[`curve.diagnostics.learners(checks=("calibration",))`](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners)
+to check whether the models exaggerate or understate differences in risk between people.
 
 An event counts at the first grid time at or after it, so a readmission on day 45 counts by day
 60. A censoring time must sit on a grid time or after the last one. The fit refuses a censoring

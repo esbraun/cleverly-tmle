@@ -223,6 +223,10 @@ include. A bound at least as wide, such as a lower bound below `0.01` or any pai
 whose bound moves diagnostics only, a direct representer, and a fit whose every factor is declared
 known keep it at any bound.
 
+You choose and validate the nuisance learners for your data. A support label does not certify
+them. The [learner checks](nuisance-learners.md#checks-of-one-fits-learners) help locate errors
+in the sequence of regressions and treatment or censoring probabilities.
+
 `res.diagnostics.learners()` reads each node's treatment, censoring and regression models
 through their effect on the estimate: per-node calibration slopes, the history test of each
 binary or categorical node mechanism, the coverage and balance checks of a continuous node, and

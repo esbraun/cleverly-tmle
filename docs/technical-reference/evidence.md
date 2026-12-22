@@ -26,6 +26,10 @@ that makes it more than a document is the third check: the *oracle law* column m
 the law whose `functional` really has the branch, read through the same `oracle_for` the coverage
 gate uses. A row cannot claim an oracle the laws do not provide.
 
+Even an exact identity at the true nuisance functions leaves open how well you estimate them
+in your population. You choose the learners and [validate them on your data](nuisance-learners.md#checks-of-one-fits-learners).
+A support label gives no guarantee of predictive accuracy.
+
 ## The instruments
 
 | kind | what it is | what it cannot see |

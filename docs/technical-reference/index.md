@@ -15,6 +15,10 @@ The [implementation validation grid](method-evidence/validation-grid.md) covers 
 registered validation study, which has property cells. This matrix covers every implementation
 family `cleverly` ships, and names the correctness evidence for each.
 
+You choose and validate the nuisance learners for your analysis. A support label does not
+certify a learner. [Checks of one fit's learners](nuisance-learners.md#checks-of-one-fits-learners)
+lists the diagnostics available for each method.
+
 A study entry records what was measured. For binary-treatment point TMLE arm targets,
 [population outcome conditions](inference.md#rare-outcomes-in-point-tmle) also govern interval
 support. Continuous fits without declared bounds read experimental even on measured rows

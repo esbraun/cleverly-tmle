@@ -14,6 +14,10 @@ has no source for this estimator. The study measures its percentile interval wit
 specified nuisances at $n = 1000$. No result covers a data-adaptive nuisance, and Cai and van der
 Laan (2020) is the warning for that case.
 
+The study could specify the regressions correctly because it knew the laws that generated
+the data. In an application you choose and [validate the nuisance learners](../nuisance-learners.md#checks-of-one-fits-learners)
+on your data. A `supported` percentile interval does not establish correct specification.
+
 ## What was tested
 
 | setting | declaration |
