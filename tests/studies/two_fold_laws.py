@@ -92,7 +92,7 @@ class Cell:
 _LAWS = {
     "tmle": {"cs": "point_logistic", "ad": "point_nonlinear"},
     "blip": {"cs": "P", "ad": "N"},
-    **dict.fromkeys(SEQUENTIAL, {"cs": "S", "ad": "long"}),
+    **{name: {"cs": "S", "ad": "long"} for name in SEQUENTIAL},
 }
 
 #: Every cell by name: ten deciding cells, then three stress and four known-mechanism cells.
@@ -422,9 +422,9 @@ def _law_n_oracle(frame: pd.DataFrame) -> dict[str, float]:
         return np.where(kept2 & (a2 == a), (y - law.y(w1, w2, a1, l2, a)) / cum, 0.0)
 
     moment = target + np.where(kept1[:, None], (observed - target) / r1[:, None], 0.0)
-    moment[:, :3] += np.where(kept1, weight * (arm_term(1.0) - arm_term(0.0)) / r1, 0.0)[
-        :, None
-    ] * phi2
+    moment[:, :3] += (
+        np.where(kept1, weight * (arm_term(1.0) - arm_term(0.0)) / r1, 0.0)[:, None] * phi2
+    )
     mean = moment.mean(axis=0)
     gram = np.zeros((3, 3))
     gram[np.triu_indices(3)] = mean[3:]
@@ -594,7 +594,7 @@ def _fit_sequential(cell: Cell, frame: pd.DataFrame, folds: int, repeats: int, s
         }
         baseline = ["W1", "W2"]
     else:
-        roles = ("outcome", "pseudo", "treatment", "censoring")
+        roles: tuple[str, ...] = ("outcome", "pseudo", "treatment", "censoring")
         if cell.arm == "known":
             roles = roles[:2]
             declared = _known_factors(cell.law, frame)
@@ -665,9 +665,12 @@ def realized_folds(result: Any) -> int:
 def readings(cell: Cell, result: Any) -> list[dict[str, Any]]:
     """The shipped estimate, standard error and interval of every estimand of ``cell``.
 
-    A withheld standard error or interval end reads ``nan``.
+    A withheld standard error or interval end reads ``nan``.  A table whose every standard error
+    is withheld carries the plug-in columns in place of these three.
     """
     table = result.to_frame().set_index("estimand")
+    if "plugin_std_err" in table:
+        table = table.reindex(columns=table.columns.union(["std_err", "ci_lower", "ci_upper"]))
     out = []
     for name in truths(cell):
         row = table.loc[name]
