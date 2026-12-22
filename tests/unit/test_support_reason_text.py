@@ -160,6 +160,7 @@ class TestComparedNumbers:
     def test_a_mediation_tilt_just_above_the_studied_one(self) -> None:
         support = mediation_support(
             functional="incremental",
+            confounder=True,
             outcome="binary",
             cross_fitted=True,
             arms=2,
@@ -252,6 +253,7 @@ class TestComparedNumbers:
         automatic = resolve_g_bounds("auto", n)[0]
         support = mediation_support(
             functional="interventional",
+            confounder=True,
             outcome="binary",
             cross_fitted=True,
             arms=2,
@@ -300,6 +302,9 @@ class TestMediationDerived:
     def _fit(kind: str) -> Any:
         return {
             "interventional": sweep.fit_mediation_interventional,
+            "interventional without Z": functools.partial(
+                sweep.fit_mediation_natural, functional="interventional", scale="difference"
+            ),
             "natural": sweep.fit_mediation_natural,
             "continuous": sweep.fit_mediation_continuous_outcome,
         }[kind]()
@@ -317,6 +322,13 @@ class TestMediationDerived:
         [
             ("interventional", "rr", "supported", ""),
             ("interventional", "or", "experimental", "odds ratio of mediation blocks"),
+            (
+                "interventional without Z",
+                "rr",
+                "experimental",
+                "interventional mediation effects of a binary outcome on the ratio scale without a "
+                "mediator-outcome confounder",
+            ),
             ("natural", "rr", "experimental", "ratio calibration row"),
             ("natural", "or", "experimental", "odds ratio of mediation blocks"),
         ],
