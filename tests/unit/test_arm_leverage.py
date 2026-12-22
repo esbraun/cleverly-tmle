@@ -24,6 +24,7 @@ from scipy import stats
 from sklearn.linear_model import LogisticRegression
 
 from cleverly._inference_status import (
+    ARM_COUNT_UNAVAILABLE_REASON,
     ARM_DF_CAP_SCOPE,
     ARM_LEVERAGE_ALLOWANCE,
     ARM_LEVERAGE_EXACT,
@@ -1223,7 +1224,8 @@ def test_a_riesz_fit_takes_the_label_without_a_count() -> None:
     estimate = result.estimates["ate"]
     assert estimate.leverage is None
     assert estimate.inference == SPARSE_ARM_STATUS
-    assert estimate.support.reason.endswith(UNCORRECTED_ARM_REASON)
+    assert estimate.support.reason.endswith(ARM_COUNT_UNAVAILABLE_REASON)
+    assert UNCORRECTED_ARM_REASON not in estimate.support.reason
 
 
 def test_the_band_scales_each_half_width_and_keeps_its_critical_value(

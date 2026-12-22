@@ -36,8 +36,10 @@ from typing import Any, Final, Literal
 import numpy as np
 
 from ._inference_status import (
+    ARM_COUNT_UNAVAILABLE_REASON,
     FEW_CLUSTER_THRESHOLD,
     REPLICATE_DF_FLOOR,
+    SPARSE_ARM_STATUS,
     STACKED_MEASURED_G_BOUNDS,
     STATUS_RECORDS,
     cluster_interval_floor,
@@ -152,6 +154,7 @@ __all__ = [
     "structural_key",
     "support_for",
     "truncation_reason",
+    "uncounted_arm_reasons",
     "with_score_condition",
     "without_truncation",
 ]
@@ -3653,6 +3656,7 @@ def support_for(
     kind: Kind | None = None,
     *,
     policy: bool = False,
+    shown_reasons: Mapping[str, str] | None = None,
 ) -> Support:
     """What one estimate carries, from its fit's classification and its final status.
 
@@ -3683,6 +3687,9 @@ def support_for(
         Whether the estimate reads ``variance="policy_weighted"``. Its interval then needs
         the ``wald_policy`` kind, whichever variance it reports, unless its status withholds
         the interval.
+    shown_reasons : mapping of str to str or None, default None
+        The sentences a shown status adds here in place of its record's ``shown_reason``, by
+        status (:func:`uncounted_arm_reasons`).
 
     Returns
     -------
@@ -3768,7 +3775,7 @@ def support_for(
             applied.add("few_cluster_plugin")
         for name, shown in STATUS_RECORDS.items():
             if name in applied and shown.shown_reason is not None:
-                reasons.append(shown.shown_reason)
+                reasons.append((shown_reasons or {}).get(name, shown.shown_reason))
                 if shown.reopened_by is not None:
                     evidence.append(shown.reopened_by)
     outcome = _outcome_condition(classification.key)
@@ -3799,6 +3806,25 @@ def support_for(
         row=row.id,
         limits=row.limits,
     )
+
+
+def uncounted_arm_reasons(supports: Iterable[Support]) -> Mapping[str, str] | None:
+    """What :data:`SPARSE_ARM_STATUS` says of a band or a bootstrap over estimates without a count.
+
+    Parameters
+    ----------
+    supports : iterable of Support
+        The support of each estimate it covers.
+
+    Returns
+    -------
+    mapping of str to str, or None
+        ``shown_reasons`` for :func:`support_for`: the no-count sentence when one of ``supports``
+        states it, and ``None``, the record's own sentence, otherwise.
+    """
+    if any(ARM_COUNT_UNAVAILABLE_REASON in support.reason for support in supports):
+        return {SPARSE_ARM_STATUS: ARM_COUNT_UNAVAILABLE_REASON}
+    return None
 
 
 def adaptive_nuisance_shortfall(classification: Classification, kind: Kind) -> str | None:
@@ -5157,7 +5183,9 @@ def band_support(
         # Each estimate of the fit carries the fit's conditions already, so the band's own
         # kind reads the row alone and the combination states each condition once.
         classification = replace(classification, conditions=())
-    kind_support = support_for(classification, status, None, kind=kind)
+    kind_support = support_for(
+        classification, status, None, kind=kind, shown_reasons=uncounted_arm_reasons(supports)
+    )
     option_reasons: list[str] = []
     if (
         kind == "band"

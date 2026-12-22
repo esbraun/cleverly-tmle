@@ -534,7 +534,7 @@ smallest count over its draws. The other estimates of a report follow from the c
 - The summary prints a capped degrees of freedom to one decimal.
 
 A `TMLE` method without an arm propensity, such as a Riesz representer, takes the
-`sparse_arm_plugin` label with the reason that the correction is not derived for its estimand,
+`sparse_arm_plugin` label with the reason that the fit has no count to compare with the floor,
 and keeps its variance. A deterministic regime's clever covariate is an arm indicator over a
 propensity, so a regime mean takes the correction on the rows that follow the regime, and a
 contrast of regimes that no row follows both of takes the contrast factor. A contrast of regimes
