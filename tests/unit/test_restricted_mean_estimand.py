@@ -758,6 +758,150 @@ def test_filtered_restricted_reports_keep_support_after_loading(
                         )
 
 
+@pytest.fixture(scope="module", params=[1, 5])
+def four_nodes(request: pytest.FixtureRequest) -> tuple[Any, str]:
+    from tests.studies import full_refit_bootstrap_properties as boot
+
+    label = "derived_survival" if request.param == 1 else "derived_crossfit"
+    group = boot.GROUPS[label][0]
+    frame = boot._sample(label, group, 0)
+    result = _quiet(lambda: boot._fit(label, group, 0, frame))
+    return result, "G11.nodes4" if request.param == 1 else "G12.nodes4"
+
+
+def test_only_static_opposite_arms_match_the_four_node_difference(four_nodes: Any) -> None:
+    result, row = four_nodes
+    for read in (result.rmst, result.rmtl):
+        for tau in (4, 5):
+            for arm, other in (("always", "never"), ("never", "always")):
+                _check_difference(read(arm, tau, versus=other), row, tau)
+                support = read(arm, tau).support
+                if arm == "always" and tau == 5:
+                    assert support.label == "supported" and support.row == row
+                else:
+                    assert support.label == "experimental"
+                    assert (
+                        f"Row {row} has no calibration for this restricted mean level at visit {tau}. "
+                        "It measured the level of static arm 1 at visit 5 on the unit grid."
+                    ) in support.reason
+    # Hold the eligible parent records fixed while changing the assignments under their names.
+    for values in ((1, 1, 1, 0), (0, 0, 0, 0)):
+        plans = tuple(
+            replace(p, values=values) if p.label == "always" else p for p in result.config.regimens
+        )
+        changed = replace(result, config=replace(result.config, regimens=plans))
+        _check_difference(changed.rmst("always", 5, versus="never"), row, 5, matches=False)
+        assert "no calibration" in changed.rmst("always", 5).support.reason
+
+
+def test_only_a_unit_grid_and_unit_weights_match(g14_engine: Any) -> None:
+    for grid in ((1.0, 2.0, 3.0, 4.5, 5.0), (1.0, 2.0, 3.0, 5.0, 6.0)):
+        changed = replace(g14_engine, data=replace(g14_engine.data, time_grid=grid))
+        _check_difference(changed.rmst("arm1", 5, versus="arm0"), "G14.survival", 5, matches=False)
+    shifted = g14_engine._restricted(("arm1", "arm0", None, 5, "rmst"), (1.0, 1.0, 1.5, 0.5), None)
+    _check_difference(shifted, "G14.survival", 5, matches=False)
+
+
+def test_rebuilding_uses_each_draw_and_its_saved_weights(g14_pair: Any) -> None:
+    _, result = g14_pair
+    draw = result.repeats[0]
+    name = "rmst_regimen[arm1 vs arm0 @ t=5]"
+    assert draw.estimates[name].support.label == "supported"
+    assert "no calibration" in draw.estimates["rmst_regimen[arm1 vs arm0 @ t=4]"].support.reason
+    constant, weights = result.restricted_weights[name]
+    shifted = {**weights, next(iter(weights)): -1.5}
+    changed = replace(result, restricted_weights={name: (constant, shifted)})
+    rebuilt = estimator_module._restricted_estimates(changed, draw.estimates)
+    _check_difference(rebuilt[name], "G14.survival", 5, matches=False)
+
+
+def test_repeated_restrictions_keep_their_parents_splitting_reason() -> None:
+    from tests.studies import full_refit_bootstrap_properties as boot
+
+    label = "derived_crossfit"
+    frame = boot._sample(label, boot.GROUPS[label][0], 0)
+    result = _quiet(
+        lambda: boot.fit_grid(
+            frame, n_folds=5, repeats=2, random_state=0, restricted_horizons=(4, 5)
+        )
+    )
+    assert result.n_repeats == 2
+    for fit in (result, *result.repeats):
+        risk = fit.estimates["risk_regimen[always @ t=1]"].support
+        assert risk.label == "experimental" and "differing on splitting" in risk.reason
+        for name in result.restricted_index:
+            assert fit.estimates[name].support == risk
+
+
+@pytest.mark.parametrize("mutation", ["cell", "horizon", "entry", "evidence"])
+def test_the_live_row_and_measurement_are_both_required(
+    mutation: str, monkeypatch: pytest.MonkeyPatch, g14_engine: Any
+) -> None:
+    from cleverly import _support, _support_rows
+
+    key = ("G14.survival", "wald", "difference")
+    table = dict(_support_rows.RESTRICTED_CALIBRATIONS)
+    cell = table.pop(key)
+    if mutation in ("cell", "evidence"):
+        rows = _support.registered_rows()
+        field = "cells" if mutation == "cell" else "evidence"
+        removed = cell.cell if mutation == "cell" else cell.evidence
+        changed = tuple(
+            replace(row, **{field: tuple(x for x in getattr(row, field) if x != removed)})
+            if row.id == key[0]
+            else row
+            for row in rows
+        )
+        monkeypatch.setattr(_support, "registered_rows", lambda: changed)
+    else:
+        if mutation == "horizon":
+            table[key] = replace(cell, horizon=4)
+        monkeypatch.setattr(_support_rows, "RESTRICTED_CALIBRATIONS", table)
+    support = g14_engine.rmst("arm1", 5, versus="arm0").support
+    assert support.label == "experimental"
+    assert "Row G14.survival has no calibration" in support.reason
+
+
+def test_each_calibration_names_its_declared_target(g14_pair: Any) -> None:
+    from cleverly import _support, _support_rows
+    from tests.studies import full_refit_bootstrap_properties as boot
+    from tests.studies import point_survival_properties as survival
+
+    table = _support_rows.RESTRICTED_CALIBRATIONS
+    rows = {row.id: row for row in _support.registered_rows()}
+    expected = {
+        ("G14.survival", "wald", "difference"): "rmst_5",
+        ("G11.nodes4", "wald", "level"): "rmst_survival",
+        ("G11.nodes4", "wald", "difference"): "rmst_contrast_survival",
+        ("G12.nodes4", "wald", "level"): "rmst_crossfit",
+        ("G12.nodes4", "wald", "difference"): "rmst_contrast_crossfit",
+        ("G11.nodes4", "percentile", "level"): "boot_rmst_survival",
+    }
+    assert {k: v.cell for k, v in table.items()} == expected
+    specs = {spec["label"]: spec for group in boot.GROUPS.values() for spec in group}
+    for (row, interval, statistic), cell in table.items():
+        assert cell.evidence in rows[row].evidence and cell.cell in rows[row].cells
+        assert cell.horizon == 5
+        assert cell.arms == ((1,) if statistic == "level" else (1, 0))
+        if row == "G14.survival":
+            assert cell.grid == (1, 2, 3, 4, 5)
+            assert cell.cell in survival.CALIBRATION_LABELS
+            assert (
+                survival.estimate_of(g14_pair[0], cell.cell).name
+                == "rmst_regimen[arm1 vs arm0 @ t=5]"
+            )
+        else:
+            assert cell.grid == (1, 2, 3, 4)
+            spec = specs[cell.cell]
+            assert spec["law"] == "survival" and spec["folds"] == (1 if row == "G11.nodes4" else 5)
+            assert spec["bootstrap"] == (200 if interval == "percentile" else 0)
+            assert boot.RMST_HORIZON == 5
+            truth = grid_law.rmst_truth("always", 5)
+            if statistic == "difference":
+                truth -= grid_law.rmst_truth("never", 5)
+            assert boot.TRUTHS[cell.cell] == pytest.approx(truth)
+
+
 class TestSupport:
     def test_the_measured_difference_reads_supported(self, g14_contrast: Any) -> None:
         for name in ("rmst_regimen[arm1 vs arm0 @ t=5]", "rmtl_regimen[arm1 vs arm0 @ t=5]"):
@@ -791,21 +935,6 @@ class TestSupport:
         )
         monkeypatch.setattr(_support, "registered_rows", lambda: mutated)
         assert g14_engine.rmst("arm1", 5, versus="arm0").support.label == "experimental"
-
-    @pytest.mark.parametrize(("folds", "row"), [(1, "G11.nodes4"), (5, "G12.nodes4")])
-    def test_the_four_node_rows_license_level_and_difference(self, folds: int, row: str) -> None:
-        from tests.studies import full_refit_bootstrap_properties as boot
-
-        label = "derived_survival" if folds == 1 else "derived_crossfit"
-        group = boot.GROUPS[label][0]
-        frame = boot._sample(label, group, 0)
-        result = _quiet(lambda: boot._fit(label, group, 0, frame))
-        for estimate in (
-            result.rmst("always", 5),
-            result.rmst("always", 5, versus="never"),
-        ):
-            assert estimate.support.label == "supported", estimate.support.reason
-            assert estimate.support.row == row
 
     @pytest.mark.parametrize(
         "case",
