@@ -128,12 +128,13 @@ class TestTruths:
 
     covariates = np.array([[-1.0, 0.5], [0.0, -0.5], [1.0, 0.0], [2.0, 1.0]])
 
-    def _data(self, treatment: Any, weights: Any = None) -> Any:
+    def _data(self, treatment: Any, weights: Any = None, levels: tuple[int, ...] = (0, 1)) -> Any:
         from types import SimpleNamespace
 
         return SimpleNamespace(
-            arm_codes=(0.0, 1.0),
-            treatment_levels=(0, 1),
+            arm_codes=tuple(float(code) for code in range(len(levels))),
+            treatment_levels=levels,
+            arm_code=lambda label: float(levels.index(label)),
             treatment=np.asarray(treatment, dtype=float),
             weights=np.ones(4) if weights is None else np.asarray(weights, dtype=float),
             covariates=self.covariates,
@@ -198,10 +199,8 @@ class TestTruths:
         assert odds == pytest.approx((one / (1 - one)) / (zero / (1 - zero)))
 
     def test_per_arm_gaussian_contrasts_are_the_declared_differences(self) -> None:
-        from types import SimpleNamespace
-
         process = GaussianAdjustmentOutcome(arm_effects={0: 0.0, 1: 0.5, 2: -1.0})
-        data = SimpleNamespace(arm_codes=(0.0, 1.0, 2.0), treatment_levels=(0, 1, 2))
+        data = self._data([0, 1, 2, 1], levels=(0, 1, 2))
         target = PointTarget("difference", "all", 2.0, 1.0)
         means = arm_means(process, self.covariates, target.codes, data)
         assert target.truth(means, np.ones(4)) == pytest.approx(-1.5)

@@ -1168,7 +1168,7 @@ def reassignment_target(result: Any, estimand: str) -> PointTarget | Refusal:
         The target with its arm codes and population, or the record that refuses it.
     """
     from ..study import ParameterKey
-    from .refute import _contrast_codes, _resolve_arm_code
+    from .refute import _contrast_codes, _level_arm_code
 
     keys = dict(getattr(result, "parameter_keys", None) or {})
     if not keys:
@@ -1197,10 +1197,7 @@ def reassignment_target(result: Any, estimand: str) -> PointTarget | Refusal:
     data = result.data
     try:
         if kind == "level":
-            endpoint = key.value
-            if endpoint is None:
-                endpoint = 1 if key.estimand == "ey1" else 0
-            code = _resolve_arm_code(data, endpoint, "the parameter key value", "reassignment")
+            code = _level_arm_code(data, key, "reassignment")
             return PointTarget(kind="level", population="all", value_code=code, reference_code=None)
         value, reference = _contrast_codes(data, key, "reassignment")
     except CapabilityError as caught:
