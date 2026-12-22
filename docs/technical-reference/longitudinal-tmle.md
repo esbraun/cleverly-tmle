@@ -2970,11 +2970,16 @@ the method is called.
 
 A fit with `repeats` above 1 carries `repeated` in the `splitting` axis of its support key
 (`longitudinal_key` in `src/cleverly/_support.py`). No single-draw row matches that key, so every
-estimate reads `experimental` unless a registered row names `repeated`. One row does:
-`G41.ltmle_repeated_classifier` covers a tuned cap on the population target over two continuous
-nodes on the classifier route ([`mtp-tuning-extensions`](method-evidence/mtp-tuning-extensions.md)).
-`survival_model="hazard"` and `isotonic=True` fit with `repeats` above 1 and read `experimental`
-for the same reason. Each
+estimate reads `experimental` unless a registered row names `repeated`. The rows that do are
+`G41.ltmle_repeated_classifier`, a tuned cap on the population target over two continuous nodes on
+the classifier route ([`mtp-tuning-extensions`](method-evidence/mtp-tuning-extensions.md)), and the
+`G44` rows of the [repeated cross-fitting study](method-evidence/repeated-cross-fitted-longitudinal.md).
+
+These rows cover five realized folds and an odd number of at least three draws. A single-draw row covers
+its study's realized fold count and every larger one
+([the fold count in the support label](cv-tmle.md#the-fold-count-in-the-support-label)).
+`survival_model="hazard"` and `isotonic=True` fit with `repeats` above 1 and read `experimental`,
+because no registered row covers them. Each
 draw projects its levels under `isotonic=True`, and the median of non-decreasing curves is
 non-decreasing. No source gives the projection of the limits of a median band, so that fit builds
 no simultaneous band and the summary says so.
@@ -3952,7 +3957,7 @@ messages. `tests/unit/test_ipsi_e2e.py` pins each refusal before any learner run
 | --- | --- |
 | finite-sample bias at one fold | on the declared study laws, a one-fold fit carries a plug-in-order bias of about 0.2 standardized units at $n$ = 8,000. The design probe reads -0.18 on law `A` and -0.19 on law `C`. Source: `tests/diagnostics/x19_sizing/reading.csv`. Kennedy (2019), Algorithm 2 (Appendix 8.3), gives the one-fold interval under Donsker conditions. Saturated cell means on a finite history set form a Donsker class. Kim et al. (2021), Theorem 5.1, states the dropout result with sample splitting only, and the same Donsker argument extends it to one fold. Both studies gate the one-fold fits at sizes where this bias is small |
 | finite-sample bias at five folds | the cross-fitted contrasts carry a second-order bias of order $1/n$. At $n$ = 8,000 the design probe reads 0.25 to 0.27 standardized units on law `A` at five folds, 0.35 at two folds, and 0.28 to 0.31 on law `C`. A sizing rule sets each gated cell before its run. A primary or rate cell passes with a probability of at least 0.95 at the projected bias, and a calibration cell with at least 0.90. The primary studies run at $n$ = 96,000 and 80,000 for this reason. Source: `tests/unit/test_longitudinal_incremental_design.py` |
-| support label of a three-level node | the rows `G43` of the registered study [categorical incremental policies](method-evidence/categorical-incremental.md) cover two nodes with three levels, a tilt regimen and a cross-fitted split. The study fitted saturated learners and five folds, and the rows match any learner and fold count. Any other fit with a node of other than two levels is `experimental`. The label reads `.support` on each estimate |
+| support label of a three-level node | the rows `G43` of the registered study [categorical incremental policies](method-evidence/categorical-incremental.md) cover two nodes with three levels, a tilt regimen and a cross-fitted split. The study fitted saturated learners and five folds, and the rows match any learner and [five folds or more](cv-tmle.md#the-fold-count-in-the-support-label). Any other fit with a node of other than two levels is `experimental`. The label reads `.support` on each estimate |
 | support label and the size of the tilt | a row covers tilts whose largest level factor over the smallest, at the worst node, is at most the ratio its study measured: 2 for the binary rows (`G33`, `G34`, `G37`, `G44` with factors 0.5 to 2, and `G29` with factor 2), 4 for `G43`. The `nine_tilts` band cell of `G33` spans 0.25 to 4, but its pointwise reading is a control expected to fail, so `G33` reads 2. A wider tilt makes every estimate of the fit `experimental`, with a reason that gives both ratios (X157-F3, `tests/unit/test_incremental_tilt_range_support.py`) |
 | a band over the continuum of $\delta$ | not offered. Theorem 4 of Kennedy (2019) gives a band over a compact set of $\delta$, and the API represents a finite grid only |
 | the no-effect test | not offered. Kennedy (2019), Section 4.4, gives it, and `npcausal` does not return it |

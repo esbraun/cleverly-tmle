@@ -118,8 +118,8 @@ study = CausalStudy(
   reports the mean under each treatment option and their differences, the means under fixed plans,
   and a learned rule's value, on complete data without `cluster=`. A
   [simulation study](../technical-reference/method-evidence/fold-evaluated-strata.md) checks the
-  option means and the average effect with a single draw of the folds (`repeats=1`), so those read
-  `supported`. The means under plans, more than one draw, and the band that covers every estimate
+  option means and the average effect with a single draw of five folds (`n_folds=5`, `repeats=1`),
+  so those read `supported`. The means under plans, more than one draw, and the band that covers every estimate
   at once read `experimental`. Running the correction step separately inside each fold
   (`targeting_scheme="fold"`) refuses strata.
   [Point-treatment TMLE](../technical-reference/point-treatment-tmle.md), section "Weights,

@@ -250,9 +250,20 @@ An `experimental` label means that the package computes the estimate but makes n
 study checked this setup, or a stated condition applies, such as too few clusters (groups of related
 rows), fewer clusters than the study drew, clusters more unequal in size than the study drew
 (one cluster much larger than the rest; a study run on equal clusters covers only equal
-clusters), or a correction step that stopped before it solved its equation (`result.diagnostics.score_equations()`
+clusters), a number of cross-fitting folds the study did not cover, or a correction step that stopped before it solved its equation (`result.diagnostics.score_equations()`
 fails). The label carries the reason. The quickstart's `ate` reads `experimental` because the score has
 [no declared bounds](inference.md#when-rare-outcomes-are-missing).
+
+The number of folds counts because it sets how many rows each model learns from. With the default
+report, where all held-out rows are corrected together, a fit needs at least as many folds as the
+study used. More folds are fine: each model then learns from more rows. Two settings need the
+study's number exactly: `fold_evaluation=True`, which scores each fold on its own, and `repeats=`,
+which splits the data several times. cleverly reads the number of folds the split really has, which
+is lower than you asked for when there are few groups of related rows. Most studies used 10 folds,
+the default, so a fit with 5 or fewer often reads `experimental`, and the reason gives both numbers.
+[The technical
+reference](../technical-reference/cv-tmle.md#the-fold-count-in-the-support-label) gives the rule for
+each setting.
 
 A `supported` label does not check your models for the outcome and the treatment. You choose them,
 and the interval assumes their predictions get close to the truth fast enough as the sample grows.

@@ -828,9 +828,10 @@ class TestTheReplaySurfaces:
 
 #: The label and row of every two-arm configuration on main at 6c9a4cc (after G registered T44), on
 #: ``law_frame(240, 2)`` with the support helper's learners, and its key's treatment.
+#: A cross-fitted one runs its row's folds.
 TWO_ARM_LABELS: dict[str, tuple[dict[str, Any], dict[str, Any], str | None]] = {
-    "fold_evaluated": ({}, {}, "T24"),
-    "stacked": ({"cv_evaluation": False}, {}, "T42.rows"),
+    "fold_evaluated": ({"n_folds": 10}, {}, "T24"),
+    "stacked": ({"n_folds": 10, "cv_evaluation": False}, {}, "T42.rows"),
     "in_sample_parametric": (
         {
             "cross_fit": False,
@@ -849,12 +850,12 @@ TWO_ARM_LABELS: dict[str, tuple[dict[str, Any], dict[str, Any], str | None]] = {
         {},
         None,
     ),
-    "contrast": ({"interventions": [Static(1)]}, {}, "T44.fold_evaluated"),
-    "weights": ({}, {"weights": "w"}, "T37.weighted"),
-    "clusters": ({}, {"id": "c"}, "T37.clustered"),
+    "contrast": ({"n_folds": 10, "interventions": [Static(1)]}, {}, "T44.fold_evaluated"),
+    "weights": ({"n_folds": 10}, {"weights": "w"}, "T37.weighted"),
+    "clusters": ({"n_folds": 10}, {"id": "c"}, "T37.clustered"),
     "strata": ({}, {"strata": ("W2",)}, "T41.binary"),
-    "repeats": ({"repeats": 2}, {}, "T38.split_mean"),
-    "fold_targeting": ({"targeting_scheme": "fold"}, {}, "T37.fold_targeted"),
+    "repeats": ({"n_folds": 10, "repeats": 5}, {}, "T38.split_mean"),
+    "fold_targeting": ({"n_folds": 10, "targeting_scheme": "fold"}, {}, "T37.fold_targeted"),
 }
 
 

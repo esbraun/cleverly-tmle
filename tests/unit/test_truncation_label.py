@@ -338,6 +338,7 @@ class TestOtherLabels:
             "clustered": False,
             "missing": False,
             "by_arm": True,
+            "n_folds": 5,
             "arms": 2,
             "known_mechanism": False,
         }
@@ -352,7 +353,7 @@ class TestOtherLabels:
             "clusters": None,
             "missing": False,
             "arms": 2,
-            "cross_fitted": True,
+            "n_folds": 10,
         }
         single, _ = score_assessment_support(**configuration)
         assert single.label == "supported"
@@ -362,7 +363,7 @@ class TestOtherLabels:
 
     def test_mediation_reads_a_bound_above_auto(self) -> None:
         auto = resolve_g_bounds("auto", N)[0]
-        common = {"functional": "interventional", "outcome": "binary", "cross_fitted": True}
+        common = {"functional": "interventional", "outcome": "binary", "n_folds": 10}
         assert mediation_support(**common, arms=2, bound=auto, n=N).label == "supported"
         assert mediation_support(**common, arms=2, bound=auto / 2, n=N).label == "supported"
         narrow = mediation_support(**common, arms=2, bound=0.1, n=N)
@@ -626,7 +627,7 @@ class TestLongitudinalFits:
                 outcome_learner=GLM(family="binomial"),
                 treatment_learner=GLM(family="binomial"),
                 pseudo_learner=GLM(family="gaussian"),
-                n_folds=2,
+                n_folds=5,
                 g_bounds=bounds,
                 random_state=0,
             ).fit(_panel(), **LONGITUDINAL_COLUMNS)

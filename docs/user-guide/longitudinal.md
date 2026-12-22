@@ -402,7 +402,7 @@ for variance in ("influence_curve", "jackknife"):
 ```
 
 The default standard error gives an interval from 0.165 to 0.504 for the difference between
-treating at both time points and at neither, and it reads `supported`. The third column is 10, the
+treating at both time points and at neither, and it reads `experimental`. The third column is 10, the
 degrees of freedom of the interval. Below 40 clusters the interval comes from a t distribution
 with the cluster count minus 2 degrees of freedom, which widens it. Clusters of unequal size or
 weight count as fewer ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)). Below 3 clusters the fit
@@ -410,8 +410,11 @@ reports no interval.
 
 How few clusters an interval can rest on depends on the estimate. Simulation studies measured this
 difference, on a cross-fitted fit with two time points, dropout and parametric models such as these,
-at every count from 4 clusters, and from 5 every count passed, so it reads `supported` here. They measured the mean under each of
-the two plans, which `RegimeMean` reports, from 5 clusters. With a flexible learner (anything but a
+at every count from 4 clusters, and from 5 every count passed. The label asks for more: 20 clusters
+and five folds, the smallest numbers in the study it reads, so this example with 12 clinics and two
+folds reads `experimental`.
+
+The studies measured the mean under each of the two plans, which `RegimeMean` reports, from 5 clusters. With a flexible learner (anything but a
 parametric model), the default library included, the fit reads `experimental` below 40 clusters. Any
 other estimate, such as a plan that depends on `L2`, also reads `experimental` below 40 clusters,
 because no study measured it with fewer. [Few

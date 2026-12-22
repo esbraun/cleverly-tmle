@@ -450,7 +450,7 @@ class TestWc5Scores:
 class TestTheLabel:
     @pytest.mark.parametrize(
         "settings",
-        [{}, {"cv_evaluation": False}],
+        [{"n_folds": 10}, {"n_folds": 10, "cv_evaluation": False}],
         ids=["fold_evaluated", "stacked"],
     )
     def test_a_contrast_fit_keys_known_regimes_and_reads_its_own_row(
@@ -464,7 +464,7 @@ class TestTheLabel:
         assert "known_regimes" in key.qualifiers
         assert "known_regimes" not in alone.config.support_key.qualifiers
         assert key.family == alone.config.support_key.family
-        report = "stacked" if settings else "fold_evaluated"
+        report = "stacked" if "cv_evaluation" in settings else "fold_evaluated"
         # The fit alone keeps the plug-in row of its report, and the contrast fit moves to T44.
         alone_rows = {"fold_evaluated": "T24", "stacked": "T42.rows"}
         assert alone.estimates[LEARNED].support.row == alone_rows[report]
@@ -781,7 +781,9 @@ class TestTheSummary:
         frame = support.law_frame(400, 0)
         frame["w"] = np.random.default_rng(1).uniform(0.5, 2.0, len(frame))
         result = (
-            support.learned_tmle(interventions=[Static(1)]).fit(frame, weights="w", **FIT).single()
+            support.learned_tmle(n_folds=10, interventions=[Static(1)])
+            .fit(frame, weights="w", **FIT)
+            .single()
         )
         text = _flat(result.summary(detail="full"))
         assert vocabulary.SUPPORT_QUALIFIERS["known_regimes"] in text

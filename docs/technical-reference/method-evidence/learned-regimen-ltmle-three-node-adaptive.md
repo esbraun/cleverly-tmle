@@ -183,7 +183,7 @@ Everything else is measured from the committed results and checked at the precis
 | The SE runs below the spread | The calibration SE ratio is 0.966, inside the band. The curve omits the treatment and censoring estimation term, which with adaptive fits makes the SE a little small rather than conservative |
 | The outcome regressions are approximations | The estimator's own outcome regressions have targets that jump where the fold rules switch, and the sieves approximate them. The interval's validity rests on the treatment and censoring fits |
 | The interval targets the learned sequences | The interval covers $\sum_v (n_v / n)\, \Psi_{d_{nv}}(P_0)$, the stacked value of the fit's own learned rule sequences, not the value of the optimal sequence |
-| One law, one size, ten folds, three nodes | The study fits n = 3,200 on the three-node study's one law with ten folds. Neither n nor the fold count is in the key |
+| One law, one size, ten folds, three nodes | The study fits n = 3,200 on the three-node study's one law with ten folds. The key does not hold n, so another n reads supported and was not measured |
 | The reported interval | The validated interval is the reported range-logit interval. The identity-scale Wald interval would cover 0.940, with its misses on the low side twice as common |
 
 ## Reproduction

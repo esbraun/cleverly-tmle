@@ -258,7 +258,7 @@ class TestEachRowRefusesBeforeAnyLearner:
 
     def test_the_stacked_report_reads_its_row(self) -> None:
         """``cv_evaluation=False`` fits the stacked report (X11 (e)), keyed and registered."""
-        result = support.fit(cv_evaluation=False)
+        result = support.fit(n_folds=10, cv_evaluation=False)
         estimate = result.estimates[support.NAME]
         assert result.extra["learned_rule"].scheme == "stacked"
         assert result.config.support_key.splitting == ("stacked",)

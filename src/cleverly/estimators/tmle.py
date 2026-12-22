@@ -375,7 +375,10 @@ from ..learners.crossfit import (
     make_folds,
     missing_training_support,
     psu_balanced_folds,
+    psu_fold_count,
     random_partition,
+    resolve_n_folds,
+    row_partition,
 )
 from ..learners.library import _validate_learner
 from ..learners.parametric import parametric_outcomes
@@ -7491,6 +7494,49 @@ class TMLE:
             cluster=data.cluster,
             random_state=plan.random_state if seed is None else seed,
         )
+
+    def _realized_n_folds(self, data: CausalData) -> int:
+        """The fold count of the splits a fit on ``data`` draws or is given, before it draws one.
+
+        The support key holds this count (:func:`cleverly._support.point_key`), so it is the
+        realized count and not ``n_folds``: the rows, the clusters, the design strata of a
+        replicate design (:meth:`_folds`) or the phase-two flag of a two-phase design
+        (:func:`~cleverly.estimators.two_phase.cohort_folds`) can cap the request. A frozen
+        refit reads its frozen splits and a declared plan its own labels. ``1`` is an in-sample
+        fit. The splits a repeated fit draws share one count; frozen splits need not, and this is
+        then the smallest (:meth:`_realized_splits` gives each).
+        """
+        if self._frozen_folds is not None:
+            return min(folds.n_folds for folds in self._frozen_folds)
+        plan = self.crossfit_plan(data)
+        if not plan.cross_fit:
+            return 1
+        if self.split_plan is not None:
+            return self.split_plan.n_folds
+        rw = data.replicates
+        if rw is not None and rw.strata is not None:
+            assert data.cluster is not None
+            return psu_fold_count(data.cluster, rw.strata, plan.n_folds, positive=rw.positive)
+        if data.two_phase is not None:
+            stratify, cluster = data.two_phase.phase_two.astype(float), None
+        else:
+            stratify, cluster = self._fold_strata(data), data.cluster
+        return resolve_n_folds(plan.n_folds, data.n, stratify, cluster=cluster, warn=False)
+
+    def _realized_splits(self, data: CausalData) -> tuple[int | tuple[int, ...], int]:
+        """The fold count and the number of splits a fit on ``data`` combines, for its support key.
+
+        Copies of one frozen split are that split, whatever their fold labels
+        (:func:`~cleverly.learners.crossfit.row_partition`), so only distinct partitions count.
+        Frozen splits of different fold counts give the tuple of those counts, which no row
+        measured.
+        """
+        folds, repeats = self._realized_n_folds(data), int(self.repeats)
+        if self._frozen_folds is None:
+            return folds, repeats
+        counts = sorted({draw.n_folds for draw in self._frozen_folds})
+        distinct = len({row_partition(draw) for draw in self._frozen_folds})
+        return folds if len(counts) == 1 else tuple(counts), distinct
 
     def _repeat_draws(
         self, data: CausalData, estimands: tuple[str, ...]

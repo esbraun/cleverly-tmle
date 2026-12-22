@@ -19,6 +19,7 @@ from scipy.integrate import quad
 from scipy.optimize import brentq
 from scipy.stats import binom, norm
 
+from cleverly._support_folds import with_measured_splits
 from cleverly._support_rows import point_row
 from cleverly.utils.quantiles import beta_quantile
 from tests.canonical import learned_rule_run
@@ -250,7 +251,10 @@ def test_the_support_rows_cover_every_fitted_key() -> None:
     qualifiers equal, not merely contained (T57)."""
     assert set(study.SUPPORT_ROWS) == set(law.SETTINGS)
     for setting, declared in study.SUPPORT_ROWS.items():
-        row = point_row(f"declared.{setting}", (study.STUDY.slug,), **declared)
+        # The rows gain their study's fold count from one table, keyed by row id (X310).
+        (row,) = with_measured_splits(
+            [point_row(f"T57.{setting}", (study.STUDY.slug,), **declared)]
+        )
         results = law.fit(law.draw(setting, 400, 1), setting, 3)
         fitted = [results[z] for z in zlaw.LEVELS] if setting == "intermediate" else [results]
         for result in fitted:

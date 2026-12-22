@@ -359,6 +359,12 @@ and the Wald interval. The study fits no simultaneous band, so a band reads `exp
 | `G42.repeated` | the key of `G42.two_nodes` with drawn repeated splits: two folds, an odd number of at least 11 splits, and at least 500 units. Laws `S2`, `H`, `P` and `M` of the [repeated two-fold study](method-evidence/structural-nested-mean-repeated.md) |
 | `G42.repeated_covariate_feature` | the key of `G42.covariate_feature` with the same repeated splits. Law `L` of the same study |
 
+A single-split key also holds the realized fold count as `single_split_folds`, and a row covers its
+own count and every larger one
+([the fold count in the support label](cv-tmle.md#the-fold-count-in-the-support-label)).
+`G42.two_nodes` and `G42.covariate_feature` cover five folds or more, because the repeated study
+refits their estimates at five folds. The other single-split rows cover ten folds or more.
+
 A fit outside these rows reads `experimental`. Examples are an in-sample fit, estimated weights,
 fewer than 200 clusters and a repeated fit on any other key or shape. The splitting of a fit of
 more than one distinct split reads `("cross_fitted", "repeated")`.
@@ -370,8 +376,8 @@ limits say so, and that the interval needs nuisance fits that meet the rate cond
 draft of the study found that a booster of fixed size kept a bias of 1.8 standard errors at $n$ =
 512,000, so a fit with such a learner can read `supported` and still miss.
 
-The key of a repeated fit holds four more options, so that a row can cover the repeated fits
-its study measured and no others:
+The key of a repeated fit holds four options in place of `single_split_folds`, so that a row can
+cover the repeated fits its study measured and no others:
 
 | option | value on the fit | a row covers |
 | --- | --- | --- |

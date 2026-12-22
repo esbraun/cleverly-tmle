@@ -727,9 +727,17 @@ class TestTheSupportKey:
         key, _ = point_key(odd.estimator, odd.data, tuple(odd.estimates))
         assert key.splitting == ("stacked", "repeated")
 
-    def test_a_known_arm_repeated_fit_is_supported_by_its_study(self, odd: Any) -> None:
+    def test_a_known_arm_repeated_fit_is_supported_by_its_study(
+        self, pd_frame: pd.DataFrame
+    ) -> None:
         """``adaptive-iptw-repeats`` measures the median of draws of the known-mechanism arm fit."""
-        for estimate in odd.estimates.values():
+        # The study's ten folds and an odd number of draws: the row covers no other fold count.
+        measured = _quiet(
+            _estimator(estimands=list(study.PD_ARM_KEYS), n_folds=10, repeats=5),
+            pd_frame,
+            **_known(pd_frame),
+        )
+        for estimate in measured.estimates.values():
             assert estimate.support.label == "supported"
             assert estimate.support.row == "AI.known_arms.targeted.repeated"
             assert estimate.support.evidence == ("adaptive-iptw-repeats",)

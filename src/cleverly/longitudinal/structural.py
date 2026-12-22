@@ -132,6 +132,7 @@ from ..learners.crossfit import (
     check_integrity,
     random_partition,
 )
+from ..learners.crossfit import row_partition as _partition
 from ..learners.glm import GLM
 from ..learners.kept import FittedLearners
 from ..learners.library import _validate_learner
@@ -3155,29 +3156,6 @@ def _refuse_few_fold_split(folds: Folds, n_draws: int) -> None:
 #: The unit count above which :func:`_partition_count` stops counting: past it every drawn split
 #: of two or more folds admits far more distinct partitions than any fit combines.
 _COUNTED_UNITS = 64
-
-
-def _partition(folds: Folds) -> bytes:
-    """The split as a partition of the rows: its labels renumbered by first occurrence.
-
-    Two splits that hold out the same groups of rows are one split whatever their fold labels,
-    so a label-swapped copy reads the same partition.
-
-    Parameters
-    ----------
-    folds : Folds
-        One realized outer split.
-
-    Returns
-    -------
-    bytes
-        The renumbered labels, hashable.
-    """
-    labels = np.asarray(folds.assignment)
-    _, first, inverse = np.unique(labels, return_index=True, return_inverse=True)
-    rank = np.empty(first.size, dtype=np.int64)
-    rank[np.argsort(first)] = np.arange(first.size)
-    return rank[inverse.reshape(-1)].tobytes()
 
 
 def _partition_count(units: int, n_folds: int) -> int:

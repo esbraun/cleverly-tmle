@@ -36,7 +36,7 @@ from cleverly.estimators._mediation_targeting import (
     record_codes,
     solve_tilt,
 )
-from cleverly.estimators.mediation import MediationResult, MediationTMLE
+from cleverly.estimators.mediation import MEDIATION_MEASURED_FOLDS, MediationResult, MediationTMLE
 from cleverly.exceptions import DataError
 from cleverly.fluctuation import iterative
 from cleverly.interventions import Incremental
@@ -343,12 +343,29 @@ def test_the_summary_support_and_saved_result_read_the_incremental_fit(tmp_path:
     assert loaded.interventions == INTERVENTIONS
 
 
+def test_one_fold_short_of_the_studies_reads_experimental() -> None:
+    """The realized fold count reaches the label, with both numbers (X310)."""
+    assert MEDIATION_MEASURED_FOLDS == 10
+    result = MediationTMLE(
+        functional="incremental",
+        interventions=INTERVENTIONS,
+        n_folds=9,
+        g_bounds=1e-6,
+        random_state=0,
+        **oracle_learners(""),
+    ).fit(_data("with_z"))
+    shortfall = "The fit's split has 9 folds; the mediation studies measured no fewer than 10."
+    for estimate in result.estimates.values():
+        assert estimate.support.label == "experimental"
+        assert shortfall in estimate.support.reason
+
+
 def test_a_cross_fitted_binary_fit_carries_the_supported_label() -> None:
     """The fit wires the measured configuration's label onto every block and effect."""
     result = MediationTMLE(
         functional="incremental",
         interventions=INTERVENTIONS,
-        n_folds=2,
+        n_folds=10,
         g_bounds=1e-6,
         random_state=0,
         **oracle_learners(""),

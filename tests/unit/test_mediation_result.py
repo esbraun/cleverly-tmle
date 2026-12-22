@@ -92,7 +92,7 @@ def test_the_assessment_rows_have_one_status_each() -> None:
 def test_the_planned_fits_count_each_fold_s_models() -> None:
     result = _result()
     plan = result.identified_effect.planned_fits(
-        **sweep._mediation_learners(), n_folds=2, random_state=0
+        **sweep._mediation_learners(), n_folds=10, random_state=0
     )
     fits: dict[str, int] = {}
     for row in plan.rows:
@@ -112,7 +112,7 @@ def test_the_planned_fits_count_each_fold_s_models() -> None:
         "outcome_learner": folds,
         "pseudo_learner": made,
     }
-    assert made == 10  # two folds, u at a' and at a*, three blocks
+    assert made == 50  # ten folds, u at a' and at a*, three blocks
     assert plan.exact
 
 
@@ -190,7 +190,7 @@ def test_an_incremental_block_ratio_reads_experimental() -> None:
         ),
     )
     result = study.identify(IncrementalMediation([Incremental(2.0)])).estimate(
-        **sweep._mediation_learners(), n_folds=2, random_state=0
+        **sweep._mediation_learners(), n_folds=10, random_state=0
     )
     assert result["ey_med_ipsi[odds x2]"].support.label == "supported"
     ratio = result.ratio("ey_med_ipsi[odds x2]", "ey_med_ipsi[natural]")

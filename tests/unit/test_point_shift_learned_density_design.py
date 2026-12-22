@@ -22,6 +22,7 @@ from cleverly._support import (
     point_key,
     registered_rows,
 )
+from cleverly._support_folds import with_measured_splits
 from cleverly.data.causal_data import CausalData
 from cleverly.learners.density import bin_edges
 from tests.studies import _point_shift_learned_density_law as law
@@ -144,7 +145,7 @@ def _key(estimator: Any, frame: pd.DataFrame) -> tuple[Any, Any]:
 
 def test_the_declared_row_matches_the_crossfit_arm_alone() -> None:
     frame = law.draw(400, 3)
-    row = study.support_row()
+    (row,) = with_measured_splits([study.support_row()])
     assert row.matches(*_key(law.estimator("crossfit_learned", frame, 7), frame))
     for arm in ("in_sample_learned", "in_sample_oracle"):
         assert not row.matches(*_key(law.estimator(arm, frame, 7), frame)), arm
@@ -330,14 +331,15 @@ def test_the_registered_row_is_the_declared_row() -> None:
     """The passing reading added :func:`support_row` verbatim to the shipped rows.
 
     The shared tables attach their notes to it as to every row, such as the limit of the
-    additive shifts its study fitted (``STUDIED_POLICY_MAPS``, X156-F8).
+    additive shifts its study fitted (``STUDIED_POLICY_MAPS``, X156-F8) and the fold count
+    its study ran (``MEASURED_FOLDS``, X310).
     """
     from cleverly._support_rows import _POLICY_MAP_LIMITS, _with_shortfalls
 
     rows = {row.id: row for row in registered_rows()}
-    (declared,) = _with_shortfalls((study.support_row(),))
+    (declared,) = with_measured_splits(_with_shortfalls((study.support_row(),)))
     assert rows["T-point-shift-learned-density"] == declared
-    assert declared.limits == (
+    assert declared.limits[:-1] == (
         *study.support_row().limits,
         _POLICY_MAP_LIMITS[frozenset({"shift"})],
     )
@@ -363,7 +365,7 @@ def test_the_row_reads_the_bins_and_not_the_density_learner() -> None:
     from sklearn.ensemble import HistGradientBoostingClassifier
 
     frame = law.draw(400, 3)
-    row = study.support_row()
+    (row,) = with_measured_splits([study.support_row()])
     matching = {
         "default learner": {"treatment_learner": None},
         "default booster": {"treatment_learner": HistGradientBoostingClassifier(random_state=7)},

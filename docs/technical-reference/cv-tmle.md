@@ -135,17 +135,16 @@ derivative of the share mixture with the stratum estimates held fixed. Its contr
 the global share, which leaves a nonzero curve mean, drop the share, and use the unstratified
 fold weights.
 
-The registered [stratified fold-evaluated study](method-evidence/fold-evaluated-strata.md) calibrates
-the interval of the arm means and the ATE at n = 1,000 with five folds and three strata, on a
-bounded and a binary outcome, rows only and with a known weight. Such a fit with `repeats=1` and
-pointwise intervals reads supported. A regime mean or contrast, `repeats` above 1 and the
+The registered [stratified fold-evaluated study](method-evidence/fold-evaluated-strata.md)
+calibrates the interval of the arm means and the ATE at n = 1,000 with five folds and three strata,
+on a bounded and a binary outcome, rows only and with a known weight. Such a fit with `repeats=1`
+and pointwise intervals reads supported. A regime mean or contrast, `repeats` above 1 and the
 simultaneous band read experimental, because no cell measures them
-([X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata)). The key holds neither the
-fold count nor the stratum shares, so the row's limits state the measured size: about 17 treated
-rows per stratum-fold. With more folds or smaller strata a validation fold can lose a stratum-arm,
-and the fit then refuses with a `DataError`. On a binary outcome with few events in one
-stratum-arm the Wald interval of that stratum under-covers, and the stacked stratified fit does
-alike.
+([X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata)). The key holds the five folds
+and not the stratum shares, so the row's limits state the measured size: about 17 treated rows per
+stratum-fold. With more folds or smaller strata a validation fold can lose a stratum-arm, and the
+fit then refuses with a `DataError`. On a binary outcome with few events in one stratum-arm the Wald
+interval of that stratum under-covers, and the stacked stratified fit does alike.
 
 The registered [learned-rule strata study](method-evidence/learned-rule-strata.md) calibrates the
 learned-rule value inside each stratum and marginally under the same construction, with the
@@ -177,7 +176,7 @@ and
 | option | what it changes | is it a different estimator? |
 | --- | --- | --- |
 | `cross_fit=False` | one fold, no splitting. This is ordinary TMLE | **yes**. See [point-treatment TMLE](point-treatment-tmle.md) |
-| `n_folds=` | the outer split count. Default 10. No support key holds it, except that a repeated `StructuralNestedMean` key holds the realized fold count of its splits as `outer_folds`, because the few-fold defect of that estimator was measured ([support label](structural-dynamic-effects.md#support-label)) | no |
+| `n_folds=` | the outer split count. Default 10. The support key holds the count the split realizes, not this request. See [the fold count in the support label](#the-fold-count-in-the-support-label) | no |
 | `split_plan=` | replaces generated outer assignments with a realized plan. See [reusable outer split plans](#reusable-outer-split-plans) for the counts it must match and the rows it is bound to | no |
 | `learner_folds=` | model-selection folds inside an outer training set. Default 5. It reaches the Super Learner `cleverly` builds when you pass no learner. An explicitly supplied `SuperLearner` keeps its own `n_folds` | no |
 | `repeats=` | repeats the outer split, runs a complete estimator per draw, and reports the median over draws with split-adjusted variance. A learned-rule fit reports the mean over draws instead. The value must be at least 1, and a value above 1 requires `cross_fit=True`. The engine raises `ValueError` and `CrossFitting` raises `MethodConfigurationError`, both at construction | no. It is the same estimator over several draws |
@@ -764,6 +763,64 @@ Three further witnesses live with the surfaces they check.
 
 Eleven point-treatment and five longitudinal registered studies were regenerated under these rules.
 The [validation grid](method-evidence/validation-grid.md) carries their verdicts.
+
+## The fold count in the support label
+
+A registered study measures its cells at one fold count. A cross-fitted fit reads that study's
+support row only where the measurement transfers to its own fold count. The support key therefore
+holds the realized fold count (`split_options` in `src/cleverly/_support.py`), and each
+cross-fitted row holds the count its study ran (`src/cleverly/_support_folds.py`).
+
+| fit | option in the key | a row covers |
+| --- | --- | --- |
+| one split, pooled targeting: stacked CV-TMLE, a longitudinal fit, a blip projection, a single-split structural nested mean fit | `single_split_folds` | its count and every larger one |
+| one split whose folds also target or evaluate the estimate: `cv_evaluation=True` or `targeting_scheme="fold"` | `evaluation_folds` | its count alone |
+| `repeats=` above 1, median over the splits | `outer_folds` and `repeats` | the same `outer_folds`, and at least its `repeats` when that number is odd |
+| `repeats=` above 1, mean over the splits (a learned-rule value) | `outer_folds` and `mean_repeats` | the same `outer_folds`, and at least its `mean_repeats` |
+| in sample, `cross_fit=False` or one fold | none | not compared |
+
+With pooled targeting each nuisance trains on $n(V-1)/V$ units. More folds train on more units, so
+the second-order remainder does not grow and a measurement at $V$ folds carries to more. Fewer
+folds can fail: one two-fold split of `StructuralNestedMean` under-covered on thin cells
+([its support label](structural-dynamic-effects.md#support-label)). Fold evaluation and fold
+targeting also run a step on $n/V$ units, and that number falls as $V$ grows, so neither direction
+is licensed. An even number of splits has no central split, and the median then averages two
+influence curves.
+
+The realized count can be below `n_folds`. The number of units, the number of clusters and the PSUs
+of the smallest design stratum each cap it. The key reads the capped count, a frozen refit reads the
+count of its frozen folds, and `TMLE._realized_n_folds` gives it before the draw.
+
+Many of the shipped studies ran 10 folds, the default, so a five-fold fit of the same configuration
+reads `experimental`. The reason names both counts: "The fit's split has 5 folds; the nearest row's
+study measured no fewer than 10." The label says that no registered cell measured the fit's fold
+count. It does not say that the interval under-covers.
+
+Five labels come from their own functions and not from a support row, and each has its own floor. A
+cross-fitted fit below the floor reads `experimental`, and the reason names both counts. The same
+argument covers more folds, because each of these fits pools its rows.
+
+| label | fewest folds | constant |
+| --- | --- | --- |
+| [a mediation fit](mediation.md) | 10 | `MEDIATION_MEASURED_FOLDS` |
+| [a dose-response fit](dose-response.md) | 5 | `DOSE_RESPONSE_MEASURED_FOLDS` |
+| [an assessment of an external score](conditional-effects.md) | 10 | `SCORE_MEASURED_FOLDS` |
+| [a targeting curve](conditional-effects.md) | 10 | `TARGETING_MEASURED_FOLDS` |
+| [an EP curve](conditional-effects.md) | 5 | `EP_MEASURED_FOLDS` |
+
+The [continuous-time survival labels](continuous-time-survival.md) cover the default `n_folds=10`
+alone, and [`rank_exposures`](validation-methods.md) covers exactly 5 folds.
+
+A row whose cells ran at more than one count takes, for each claim the label makes, the smallest
+count of a passing cell that carries the claim, and then the largest of these over the claims.
+
+The number of splits a frozen refit combines is the number of distinct partitions among its frozen
+folds, so copies of one split read as one split. Copies beside other splits, and frozen splits of
+different fold counts, match no row.
+
+`tests/unit/test_support_fold_axis.py` checks the comparisons, their mutations and the realized
+counts, and `tests/unit/test_support_rows.py` checks that a fit of each row's own study realizes the
+row's count.
 
 ## Reusable outer split plans
 

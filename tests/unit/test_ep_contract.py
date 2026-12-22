@@ -769,6 +769,7 @@ MEASURED = {
     "arms": 2,
     "known_mechanism": False,
     "measured_rule": True,
+    "n_folds": 5,
 }
 
 
@@ -872,7 +873,7 @@ class TestTheSupportLabel:
         settings = {
             "outcome_learner": LogisticRegression(),
             "treatment_learner": LogisticRegression(),
-            "n_folds": 2,
+            "n_folds": 5,
             "random_state": 0,
         }
         schedule = Sieve(Cosine(["W"], 6), size=ep.measured_schedule)
@@ -913,7 +914,7 @@ class TestTheSupportLabel:
                 treatment_learner=LogisticRegression(),
                 outcome_by_arm=True,
                 q_bounds=(-6.0, 10.0),
-                n_folds=2,
+                n_folds=5,
                 random_state=0,
             )
         assert curve.status == "supported", curve.status_reason
@@ -924,7 +925,7 @@ class TestTheSupportLabel:
         settings = {
             "outcome_learner": LogisticRegression(),
             "treatment_learner": LogisticRegression(),
-            "n_folds": 2,
+            "n_folds": 5,
             "random_state": 0,
             "outcome_by_arm": True,
         }
@@ -935,6 +936,49 @@ class TestTheSupportLabel:
             narrow = effect.estimate("ep", sieve=schedule, g_bounds=0.3, **settings)
         assert narrow.status == "experimental"
         assert "truncated at g_bounds=(0.3, 0.7)" in narrow.status_reason
+
+    @pytest.mark.parametrize(("folds", "label"), [(4, "experimental"), (5, "supported")])
+    def test_the_fold_count_reaches_the_label(self, folds: int, label: str) -> None:
+        """One fold short of the studies' count reads experimental with both numbers."""
+        assert ep.EP_MEASURED_FOLDS == 5
+        effect = law_study(law.frame().iloc[:999]).identify(
+            ConditionalContrast(MODIFIERS, scale="log_ratio")
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            curve = effect.estimate(
+                "ep",
+                sieve=Sieve(Cosine(["W"], 6), size=ep.measured_schedule),
+                outcome_learner=LogisticRegression(),
+                treatment_learner=LogisticRegression(),
+                outcome_by_arm=True,
+                n_folds=folds,
+                random_state=0,
+            )
+        assert curve.status == label
+        shortfall = (
+            "The fit's split has 4 folds; the registered EP studies measured no fewer than 5."
+        )
+        assert (curve.status_reason == shortfall) is (label == "experimental")
+
+    def test_the_fold_floor_is_the_smallest_count_of_the_studies(self) -> None:
+        from tests.studies import ep_cate, ep_crr, ep_outcome_types
+
+        counts = {ep_cate.OUTER_FOLDS, ep_crr.OUTER_FOLDS, ep_outcome_types.OUTER_FOLDS}
+        assert counts == {ep.EP_MEASURED_FOLDS}
+
+    def test_an_in_sample_fit_is_experimental(self) -> None:
+        label, reason = ep.ep_status(
+            scale="log_ratio",
+            mode="schedule",
+            target="curve",
+            outcome="binary",
+            **(MEASURED | {"n_folds": 1}),
+        )
+        assert label == "experimental"
+        assert reason == (
+            "The nuisances are fitted in sample, and the registered EP studies cross-fit."
+        )
 
 
 class TestTheMeasuredSchedule:
@@ -999,7 +1043,7 @@ class TestTheMeasuredSchedule:
             "treatment_learner": LogisticRegression(),
             "outcome_by_arm": True,
             "q_bounds": (-6.0, 10.0),
-            "n_folds": 2,
+            "n_folds": 5,
             "random_state": 0,
         }
         with warnings.catch_warnings():

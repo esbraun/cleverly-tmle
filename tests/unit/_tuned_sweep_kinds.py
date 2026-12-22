@@ -202,7 +202,7 @@ def _a2_median(frame: Any) -> Shift:
 
 
 def fit_ltmle_fitted() -> Any:
-    """A fitted policy at each node, cross-fitted on two folds."""
+    """A fitted policy at each node, cross-fitted on five folds, as its study ran."""
     regimen = DynamicRegimen(
         "fitted",
         (
@@ -210,7 +210,7 @@ def fit_ltmle_fitted() -> Any:
             FittedPolicy("n2", fit=_a2_median, target="fold_average"),
         ),
     )
-    return _panel_fit([regimen], lawq.sample(400, 3))
+    return _panel_fit([regimen], lawq.sample(400, 3), n_folds=5)
 
 
 def _quantile_regimen(target: str) -> DynamicRegimen:

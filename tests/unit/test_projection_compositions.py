@@ -1154,13 +1154,13 @@ class TestTheBootstrap:
             assert min(summary.draws) <= summary.ci[0] <= summary.ci[1] <= max(summary.draws)
 
     def test_bt3_bt7_the_reason_of_a_cross_fitted_bootstrap(self) -> None:
-        _, stacked = fit_bootstrapped(cross_fit=True, n_folds=3)
+        _, stacked = fit_bootstrapped(cross_fit=True, n_folds=10)
         _, in_sample = fit_bootstrapped()
         for key in w1_names("difference"):
             reason = stacked.estimates[key].bootstrap.support.reason
             assert stacked.estimates[key].bootstrap.support.label == "experimental"
-            # The pooled point estimate reads supported (row T49.pooled), so the cross-fitted
-            # bootstrap's reason is the whole reason.
+            # The pooled point estimate reads supported (row T49.pooled, at its ten folds), so the
+            # cross-fitted bootstrap's reason is the whole reason.
             assert stacked.estimates[key].support.label == "supported"
             assert reason == tmle_module.CROSS_FITTED_BOOTSTRAP_REASON
             # No row measures the in-sample projection bootstrap until its study registers.

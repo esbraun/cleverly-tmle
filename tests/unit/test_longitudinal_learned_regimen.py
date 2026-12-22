@@ -729,10 +729,11 @@ def test_the_record_reports_weights_shares_and_gaps(result: LongitudinalResult) 
     assert " ".join(text.split()) in " ".join(str(result.summary(detail="full")).split())
 
 
-def test_the_fit_reads_supported_from_g47(result: LongitudinalResult) -> None:
-    """The cross-fitted censored two-node fit matches the row the ``learned-regimen-ltmle``
-    study registered. The only other row that lists the ``learned`` kind is ``G47.three_node``,
-    the three-node fit, which its node count keeps apart."""
+def test_the_fit_reads_supported_from_g47(frame: pd.DataFrame) -> None:
+    """The cross-fitted censored two-node fit at ten folds matches the row that the
+    ``learned-regimen-ltmle`` study registered. The only other row that lists the ``learned``
+    kind is ``G47.three_node``, the three-node fit, which its node count keeps apart."""
+    result = fit(frame, n_folds=10)
     estimate = result[LABEL]
     assert (estimate.support.label, estimate.support.row) == ("supported", "G47")
     key = result.config.support_key

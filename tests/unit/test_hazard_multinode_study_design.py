@@ -999,7 +999,8 @@ def _fit_key(fit_label: str, monkeypatch: pytest.MonkeyPatch) -> Any:
     def spy(estimator: Any, data: Any, **settings: Any) -> Any:
         names = (
             "outcome_kind",
-            "cross_fitted",
+            "outer_folds",
+            "repeats",
             "known_factors",
             "known_nodes",
             "has_msm",

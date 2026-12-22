@@ -451,13 +451,13 @@ class TestTheRecordAndTheSurfaces:
 
     def test_the_fit_reads_its_registered_row(self) -> None:
         """``learned-rule-stacked`` registers T42; a composition it did not measure stays off."""
-        result = support.fit(cv_evaluation=False)
+        result = support.fit(n_folds=10, cv_evaluation=False)
         assert result.config.support_key.splitting == ("stacked",)
         assert result.estimates[NAME].support.label == "supported"
         assert result.estimates[NAME].support.row == "T42.rows"
         # The mutation: fold targeting under the stacked report keys ``fold_targeted``, which
         # no row of the study declares.
-        folded = support.fit(cv_evaluation=False, targeting_scheme="fold")
+        folded = support.fit(n_folds=10, cv_evaluation=False, targeting_scheme="fold")
         assert folded.config.support_key.splitting == ("fold_targeted",)
         assert folded.estimates[NAME].support.label == "experimental"
         clustered = _unequal(False)

@@ -170,7 +170,7 @@ Five rows of `cleverly._support_rows` cite this study. Each needs `cross_fit=Tru
 `repeats` above 1, the splitting `("stacked", "repeated")`, and a fixed-basis reduced regression.
 Each names the open $\epsilon$-path condition of S5 in
 [AdaptiveIPTW](../adaptive-iptw.md#contract), and states that the median was measured at five
-draws. The key holds neither the fold count nor the repeat count.
+draws. A row covers ten folds and an odd number of splits, five or more.
 
 | row | configuration | kinds | cells |
 | --- | --- | --- | --- |
@@ -190,7 +190,7 @@ row and is `experimental`.
 | --- | --- |
 | no comparator | the claim rests on exact truths and the control. No external package fits a repeat aggregate |
 | an estimated mechanism has no interval | the bias cells measure the point estimate only. The plug-in standard error and interval are a diagnostic |
-| five draws | other repeat counts match the same rows on the argument for any fixed count, and no cell measures them |
+| five draws | a larger odd number of repeats matches the same rows on the argument for any fixed count, and no cell measures one |
 | three laws, fixed sizes and ten folds | other laws, sizes and fold counts are not measured |
 | no calibration-level control of the median | under H2 the draws differ by 2 to 5% of an SE, so a wrong aggregation moves coverage by far less than any feasible R can see. `tests/unit/test_adaptive_iptw_repeats.py` pins the rule exactly instead |
 | complete data, no weights, clusters or strata | those configurations have no repeated cell |

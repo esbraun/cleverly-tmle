@@ -1225,15 +1225,18 @@ the `"experimental"` label.
 | cross-fitted, `n_folds=5`, binary treatment, fixed weights, `ey0`, `ey1` and `ate` | `C11.weighted_stacked` | `"supported"` |
 | cross-fitted, `n_folds=5`, three arms, no weights, `ey`, `ate` and the band | `C11.stacked_k_arms` | `"supported"` |
 | cross-fitted, `n_folds=5`, three arms, fixed weights, `ey` and `ate` | `C11.stacked_k_arms_weighted` | `"supported"` |
-| another `n_folds` inside the cap, or another `repeats` | the row of the fit | `"experimental"`, interval shown |
+| fewer folds than 5, or an even `repeats` | none | `"experimental"`, interval shown |
+| one split of more than 5 folds inside the cap, or an odd `repeats` above 3 at 5 folds | the row of the fit | `"experimental"`, interval shown |
 | four or more arms, a weighted in-sample three-arm fit, repeats with weights, or estimated weights | none | `"experimental"`, interval shown |
 | a band over `rr` or `or`, or over a set that no row measures | none | `"experimental"`, interval shown |
 | cross-fitted, `repeats=3`, with `rr` or `or` | none | `"experimental"`, interval shown |
 | cross-fitted, a continuous outcome with declared `q_bounds` | none | `"experimental"`, interval shown |
 
-The support key does not hold the fold count or the repeat count. So the `CTMLE` preflight adds a
-condition for a fold count other than 5 and for a repeat count other than 1 or 3. The condition
-makes the fit experimental, and its reason names the measured value. Its evidence is
+The support key holds [the fold count and the repeat count](cv-tmle.md#the-fold-count-in-the-support-label),
+and a row covers a larger fold count because the nuisances then train on more units. That argument
+does not reach the stacked variance, which solves its equations inside each held-out fold. So the
+`CTMLE` preflight adds a condition for a fold count other than 5 and for a repeat count other than 1
+or 3. The condition makes the fit experimental, and its reason names the measured value. Its evidence is
 [X58](../roadmap.md#x58-per-arm-outcome-adaptive-c-tmle-intervals-with-a-parametric-outcome).
 `tests/unit/test_oat_per_arm_crossfit_support.py` and `tests/unit/test_oat_per_arm_k_arm_support.py`
 check each line of the table.

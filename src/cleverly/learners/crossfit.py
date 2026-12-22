@@ -87,9 +87,11 @@ __all__ = [
     "make_folds",
     "missing_training_support",
     "psu_balanced_folds",
+    "psu_fold_count",
     "random_partition",
     "refuse_scheme",
     "resolve_n_folds",
+    "row_partition",
 ]
 
 #: The generator name and version :func:`random_partition` writes on every
@@ -1139,6 +1141,7 @@ def resolve_n_folds(
     stratify: FloatArray | None = None,
     *,
     cluster: IntArray | None = None,
+    warn: bool = True,
 ) -> int:
     """Cap the requested number of folds at what the data can support.
 
@@ -1167,6 +1170,10 @@ def resolve_n_folds(
         Labels the split must balance, usually the treatment indicator.
     cluster : ndarray or None
         Cluster codes, when every row of a cluster must land in the same fold.
+    warn : bool, default True
+        Whether a reduced count warns. The support key asks for the count of a split the fit
+        draws later (:meth:`~cleverly.estimators.tmle.TMLE._realized_n_folds`), and only that
+        draw warns.
 
     Returns
     -------
@@ -1189,7 +1196,7 @@ def resolve_n_folds(
         raise ValueError(
             f"cannot cross-fit: {binding} {cap} {counted}, so no split into two folds exists"
         )
-    if resolved < n_folds:
+    if resolved < n_folds and warn:
         _warn(
             f"reducing n_folds from {n_folds} to {resolved}: {binding} {cap} {counted}",
             UserWarning,
@@ -1198,11 +1205,12 @@ def resolve_n_folds(
     if cluster is not None:
         n_groups = int(np.unique(cluster).size)
         if n_groups < resolved:
-            _warn(
-                f"reducing n_folds from {resolved} to {n_groups}: only {n_groups} clusters",
-                UserWarning,
-                stacklevel=2,
-            )
+            if warn:
+                _warn(
+                    f"reducing n_folds from {resolved} to {n_groups}: only {n_groups} clusters",
+                    UserWarning,
+                    stacklevel=2,
+                )
             resolved = n_groups
         if resolved < 2:
             raise ValueError("cluster-respecting cross-fitting needs at least 2 clusters")
@@ -1380,6 +1388,48 @@ def random_partition(
     return folds
 
 
+def _stratum_psu_counts(
+    groups: IntArray, strata: IntArray, positive: BoolArray | None
+) -> tuple[IntArray, list[int]]:
+    """The sorted design strata, and the positive-weight PSU groups each one holds."""
+    codes = np.asarray(groups).reshape(-1)
+    layer = np.asarray(strata).reshape(-1)
+    live = np.ones(codes.size, dtype=bool) if positive is None else np.asarray(positive)
+    labels = np.unique(layer)
+    return labels, [int(np.unique(codes[live & (layer == h)]).size) for h in labels]
+
+
+def psu_fold_count(
+    groups: IntArray, strata: IntArray, n_folds: int, *, positive: BoolArray | None = None
+) -> int:
+    r"""The fold count :func:`psu_balanced_folds` realizes: :math:`\min(n_\text{folds},\min_h n_h)`.
+
+    Parameters
+    ----------
+    groups : ndarray of int
+        ``(n,)`` the PSU group of each row.
+    strata : ndarray of int
+        ``(n,)`` the design stratum of each row, constant within a group.
+    n_folds : int
+        Folds requested.
+    positive : ndarray of bool or None, default=None
+        ``(n,)`` the rows with positive weight, or ``None`` when every row has.
+
+    Returns
+    -------
+    int
+        The count. Below 2, :func:`psu_balanced_folds` refuses the split.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from cleverly.learners.crossfit import psu_fold_count
+    >>> psu_fold_count(np.arange(6), np.arange(6) // 2, n_folds=5)
+    2
+    """
+    return int(min(n_folds, *_stratum_psu_counts(groups, strata, positive)[1]))
+
+
 def psu_balanced_folds(
     groups: IntArray,
     strata: IntArray,
@@ -1444,10 +1494,9 @@ def psu_balanced_folds(
     group_stratum[inverse] = layer
     group_live = np.zeros(labels.size, dtype=bool)
     group_live[inverse[live]] = True
-    strata_codes = np.unique(layer)
-    sizes = [int(np.count_nonzero(group_live & (group_stratum == h))) for h in strata_codes]
-    resolved = int(min(n_folds, min(sizes)))
+    resolved = psu_fold_count(codes, layer, n_folds, positive=live)
     if resolved < 2:
+        strata_codes, sizes = _stratum_psu_counts(codes, layer, live)
         smallest = int(strata_codes[int(np.argmin(sizes))])
         raise CapabilityError(
             "PSU-balanced cross-fitting needs at least two positive-weight PSU groups in every "
@@ -1473,6 +1522,29 @@ def psu_balanced_folds(
     folds = Folds(group_fold[inverse], resolved)
     check_integrity(folds, cluster=codes)
     return folds
+
+
+def row_partition(folds: Folds) -> bytes:
+    """The split as a partition of the rows: its labels renumbered by first occurrence.
+
+    Two splits that hold out the same groups of rows are one split whatever their fold labels,
+    so a label-swapped copy reads the same partition.
+
+    Parameters
+    ----------
+    folds : Folds
+        One realized split.
+
+    Returns
+    -------
+    bytes
+        The renumbered labels, hashable.
+    """
+    labels = np.asarray(folds.assignment)
+    _, first, inverse = np.unique(labels, return_index=True, return_inverse=True)
+    rank = np.empty(first.size, dtype=np.int64)
+    rank[np.argsort(first)] = np.arange(first.size)
+    return rank[inverse.reshape(-1)].tobytes()
 
 
 def _contiguous_blocks(size: int, n_folds: int) -> IntArray:

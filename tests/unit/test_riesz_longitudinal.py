@@ -405,10 +405,8 @@ PANEL_LEARNERS = {"outcome_learner": LinearRegression(), "pseudo_learner": Linea
 
 @cache
 def _direct(**options: Any) -> Any:
-    settings = {"n_folds": 2, "random_state": 5, "simultaneous": False} | PANEL_LEARNERS
-    return _quiet(
-        _panel_study(1500, 12).identify(CONTRAST).estimate, "riesz_tmle", **settings, **options
-    )
+    settings = {"n_folds": 2, "random_state": 5, "simultaneous": False} | PANEL_LEARNERS | options
+    return _quiet(_panel_study(1500, 12).identify(CONTRAST).estimate, "riesz_tmle", **settings)
 
 
 def test_a_direct_fit_learns_each_node_and_fits_no_mechanism(
@@ -484,11 +482,13 @@ def test_a_direct_longitudinal_fit_reads_its_row() -> None:
     The same fit with the appendix tuning, which ``riesz-regimen`` did not measure, reads
     experimental: the longitudinal key names the tuning (R1 plan 6.4).
     """
-    result = _direct()
+    result = _direct(n_folds=10)
     for estimate in result.estimates.values():
         assert (estimate.support.label, estimate.support.row) == ("supported", "RZ05")
         assert estimate.inference == "influence_curve"
-    for estimate in _direct(representer=DirectRiesz(tuning="appendix")).estimates.values():
+    for estimate in _direct(
+        n_folds=10, representer=DirectRiesz(tuning="appendix")
+    ).estimates.values():
         assert estimate.support.label == "experimental"
 
 

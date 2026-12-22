@@ -177,7 +177,7 @@ def repeated() -> Any:
                 estimands=("ate", "ey1", "ey0"),
                 outcome_learner=LogisticRegression(),
                 cross_fit=True,
-                n_folds=3,
+                n_folds=5,
                 repeats=3,
             )
         )

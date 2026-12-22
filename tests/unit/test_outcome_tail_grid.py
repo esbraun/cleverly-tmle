@@ -162,7 +162,7 @@ def test_known_treatment_probabilities(name: str) -> None:
         frame["Y"] = 0.1 + 0.5 * frame.Y + np.random.default_rng(2).uniform(0, 0.3, len(frame))
         options.update(outcome_learner=LinearRegression())
     if name == "T55.stacked":
-        options.update(cross_fit=True, n_folds=3, q_bounds=(0, 1))
+        options.update(cross_fit=True, n_folds=10, q_bounds=(0, 1))
     result = _sampled_fit(frame, "known_score", ("att", "atc"), **options)
     assert set(result.estimates) == {"att", "atc"}
     _check_fit(result, name)

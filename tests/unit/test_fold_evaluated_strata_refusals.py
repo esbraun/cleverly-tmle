@@ -355,7 +355,7 @@ class TestWhatTheFitAdmits:
 
     def test_an_arm_mean_fit_on_rows_reads_supported(self) -> None:
         """``fold-evaluated-strata`` measures the arm means and the ATE on rows, repeats=1."""
-        result = fit(TMLE(**fitted(estimands=("ate", "ey")))).single()
+        result = fit(TMLE(**fitted(estimands=("ate", "ey"), n_folds=5))).single()
         for estimate in result.estimates.values():
             assert estimate.support.label == "supported"
             assert estimate.support.row == "T40.continuous"

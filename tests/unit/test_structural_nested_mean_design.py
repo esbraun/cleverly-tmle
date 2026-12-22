@@ -604,6 +604,8 @@ def test_each_setup_records_its_declared_support_key(
         if size is not None:
             assert tuple(size) == CLUSTER_LIMITS["G42.clustered"], name
         assert (options.pop(CLUSTER_COUNT, None) is not None) == clustered, name
+        # The realized fold count joined the key after the declaration too (X310).
+        assert options.pop("single_split_folds") == study.FOLDS.get(name, study.DEFAULT_FOLDS), name
         assert options == {"covariate_features": declared.covariate_features}, name
         assert learners == {
             "outcome": _qualified(declared.learners["outcome"]),

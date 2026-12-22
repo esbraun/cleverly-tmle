@@ -193,7 +193,8 @@ on them.
 The status rule was declared before the run. Every gated verdict passed, so an assessment whose
 configuration a measured group covers reads `supported`. The measured configurations are
 `cleverly.effect_curves.SCORE_ASSESSMENT_MEASURED` for the single-score rows and
-`SCORE_PAIRED_MEASURED` for the paired row; every other configuration reads `experimental`.
+`SCORE_PAIRED_MEASURED` for the paired row; every other configuration reads `experimental`, and so
+does an assessment on an ATE fit cross-fitted on fewer than the study's 10 folds.
 
 ## Measured values
 

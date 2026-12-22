@@ -6,7 +6,7 @@ outcome or a bounded one (plan 13.1, D6). The support rows ``C11.stacked`` and `
 cover the binary cells the study ``ctmle-oat-per-arm-parametric-crossfit`` measures: ``n_folds=5``
 and ``repeats`` in ``{1, 3}``. Another admitted fit reports its interval labelled
 ``"experimental"``. A fold or repeat count outside the study meets a preflight condition, because
-the support key holds neither count.
+the key's argument for more folds and more splits does not reach the stacked variance.
 """
 
 from __future__ import annotations
@@ -215,7 +215,7 @@ class TestTheSupportLabel:
             assert low < result[name].psi < high
 
     def test_another_fold_count_is_experimental_with_its_interval(self) -> None:
-        """The key holds no fold count, so the preflight condition labels the fit."""
+        """The row covers more folds, so the preflight condition labels the fit."""
         result = _fit(n_folds=10, estimands=("ey0", "ey1", "ate"))
         for name in ("ey0", "ey1", "ate"):
             support = result[name].support
@@ -228,7 +228,7 @@ class TestTheSupportLabel:
     def test_another_repeat_count_is_experimental(self) -> None:
         result = _fit(repeats=2, estimands=("ey0", "ey1", "ate"))
         support = result["ate"].support
-        assert (support.label, support.row) == ("experimental", "C11.repeated")
+        assert (support.label, support.row) == ("experimental", None)
         assert "repeats=1 or repeats=3 only. This fit has repeats=2." in support.reason
         assert result["ate"].inference == "influence_curve"
 
@@ -249,6 +249,18 @@ class TestTheUnstudiedConditions:
     )
     def test_a_studied_or_in_sample_fit_meets_none(self, overrides: dict[str, Any]) -> None:
         assert self._conditions(**overrides) == ()
+
+    def test_a_frozen_refit_meets_the_condition_of_its_own_split(self) -> None:
+        """A refit reads the count of its frozen folds, not the declared five."""
+        estimator = CTMLE(**_options())
+        data = _prepared(estimator)
+        frozen = (CTMLE(**_options(n_folds=10))._folds(data, 0),)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            again = estimator.refit(data, frozen_folds=frozen)
+        support = next(iter(again.estimates.values())).support
+        assert support.label == "experimental"
+        assert "This fit has n_folds=10." in support.reason
 
     def test_a_refused_fit_meets_none(self) -> None:
         """A fit outside the predicate keeps the shipped curve, which no condition labels."""

@@ -1106,7 +1106,7 @@ def test_a_saturated_dictionary_needs_declared_levels_over_a_categorical_history
 @cache
 def _studied_fit() -> Any:
     """The direct ATE on the studied defaults, which row ``RZ01`` covers."""
-    return _fit(_arm_law(400, 3)[0])
+    return _fit(_arm_law(400, 3)[0], n_folds=10)
 
 
 @pytest.mark.parametrize(
@@ -1158,7 +1158,8 @@ def test_a_fixed_penalty_fit_reads_experimental() -> None:
     """
     (studied,) = _studied_fit.__wrapped__().estimates.values()
     assert (studied.support.label, studied.support.row) == ("supported", "RZ01")
-    (estimate,) = _fit(_arm_law(400, 3)[0], representer=DirectRiesz(penalty=0.5)).estimates.values()
+    fixed = _fit(_arm_law(400, 3)[0], n_folds=10, representer=DirectRiesz(penalty=0.5))
+    (estimate,) = fixed.estimates.values()
     assert estimate.support.label == "experimental"
     assert "tuning='user'" in estimate.support.reason
 

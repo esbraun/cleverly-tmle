@@ -623,7 +623,7 @@ keeps the identity.
 `tests/unit/test_fold_evaluated_strata_exact.py` checks the construction on an exact law. The
 [stratified fold-evaluated study](method-evidence/fold-evaluated-strata.md) calibrates the arm
 means and the ATE at n = 1,000 with five folds and three strata, so that fit reads supported with
-`repeats=1` and pointwise intervals. The regime means, `repeats` above 1 and the simultaneous band
+exactly five folds, `repeats=1` and pointwise intervals. The regime means, `repeats` above 1 and the simultaneous band
 read experimental ([X28](../roadmap.md#x28-fold-evaluated-cv-tmle-with-baseline-strata)). The
 learned-rule value within strata has its own study
 ([baseline strata of a learned rule](#learned-rules)).
@@ -3483,7 +3483,7 @@ surface rule in [the architecture invariants](../architecture-invariants.md).
 
 **Evidence class.** The estimator is validated by Python property evidence: exact-law checks of
 the estimate, the curve and the remainder, deliberate-mutation controls, and the registered study
-[categorical incremental policies](method-evidence/categorical-incremental.md). The rows `T35` match a three-level treatment with a continuous outcome, complete data, no weights and independent units, in sample or cross-fitted, and cross-fitted with a declared mechanism or with `strata=` (`_categorical_point_rows` in `src/cleverly/_support_rows.py`). The study fitted saturated learners, in sample and at five folds, and the rows match any learner and fold count, for tilts whose largest level factor is at most 4 times the smallest. A categorical fit outside
+[categorical incremental policies](method-evidence/categorical-incremental.md). The rows `T35` match a three-level treatment with a continuous outcome, complete data, no weights and independent units, in sample or cross-fitted, and cross-fitted with a declared mechanism or with `strata=` (`_categorical_point_rows` in `src/cleverly/_support_rows.py`). The study fitted saturated learners, in sample and at five folds, and the rows match any learner, and a cross-fitted fit on [five folds or more](cv-tmle.md#the-fold-count-in-the-support-label), for tilts whose largest level factor is at most 4 times the smallest. A categorical fit outside
 those rows has the support label `experimental`. No external comparator exists for the categorical
 tilt. The [more contacts and more service time example](../examples/schedules-and-intensity.ipynb)
 fits two tilts of a three-level schedule with parametric learners, in sample.

@@ -466,11 +466,13 @@ class TestTheLabelAndTheReference:
 
     def test_each_covered_setting_reads_supported_with_its_row(self) -> None:
         fits = {
-            "T37.fold_targeted": support.fit(support.law_frame(300, 1), targeting_scheme="fold"),
-            "T37.weighted": support.learned_tmle()
+            "T37.fold_targeted": support.fit(
+                support.law_frame(300, 1), n_folds=10, targeting_scheme="fold"
+            ),
+            "T37.weighted": support.learned_tmle(n_folds=10)
             .fit(_misspecified_limit_frame(300, 1), weights="w", **FIT)
             .single(),
-            "T37.clustered": support.learned_tmle()
+            "T37.clustered": support.learned_tmle(n_folds=10)
             # The cells' 200 clusters: the row covers no fewer (X182-F14).
             .fit(_clustered_frame(200, 5, 1, 1.5), id="cluster", **FIT)
             .single(),
@@ -484,7 +486,7 @@ class TestTheLabelAndTheReference:
         """``T37.few_cluster`` matches, and S-l1 measured the fit's learned-rule mean floor above
         30 (X54 (l)), so at 30 clusters the estimate is below its floor."""
         result = (
-            support.learned_tmle()
+            support.learned_tmle(n_folds=10)
             .fit(_clustered_frame(30, 10, 1, 1.5), id="cluster", **FIT)
             .single()
         )

@@ -506,17 +506,6 @@ def _t_cases() -> tuple[RowCase, ...]:
         )
     add(
         _case(
-            "T03.binary",
-            "fold-targeted-cvtmle",
-            "binary",
-            _ST + "fold_targeted_cvtmle.py:181",
-            _tmle(cross_fit=True, n_folds=2, cv_evaluation=True),
-            {"y": "binary"},
-            ("ate",),
-        )
-    )
-    add(
-        _case(
             "T04",
             "fold-targeted-cvtmle",
             "binary",
@@ -636,8 +625,8 @@ def _t_cases() -> tuple[RowCase, ...]:
             "T14",
             "canonical-stratified-tmle",
             "stratified_binary",
-            _ST + "canonical_stratified_tmle.py:230",
-            _tmle(cross_fit=True, n_folds=5),
+            _ST + "stratified_tmle_properties.py:16",
+            _tmle(cross_fit=True, n_folds=10),
             {"strata": True},
             ("ey1", "ey0", "ate"),
         )
@@ -690,7 +679,7 @@ def _t_cases() -> tuple[RowCase, ...]:
             "canonical-stratified-incremental-msm",
             "interval_calibration/natural",
             _ST + "stratified_incremental_msm_properties.py:337",
-            _tmle(cross_fit=True, n_folds=5, estimands=("ey_obs",)),
+            _tmle(cross_fit=True, n_folds=10, estimands=("ey_obs",)),
             {"strata": True, "delta": True},
         )
     )
@@ -995,7 +984,7 @@ def _d_cases() -> tuple[RowCase, ...]:
             "canonical-drtmle",
             "both_correct",
             _ST + "canonical_drtmle.py:362",
-            _drtmle(reduced_crossfit="pooled", **stacked),
+            _drtmle(reduced_crossfit="pooled", cross_fit=True, n_folds=10),
             {},
             ATE,
         )
@@ -1006,7 +995,7 @@ def _d_cases() -> tuple[RowCase, ...]:
             "drtmle-one-wrong",
             "q_wrong_g_glm_cf",
             _ST + "drtmle_one_wrong.py:452",
-            _drtmle(**stacked),
+            _drtmle(cross_fit=True, n_folds=10),
             {},
             ATE,
         )
@@ -1101,7 +1090,7 @@ def _d_cases() -> tuple[RowCase, ...]:
             "canonical-stratified-drtmle",
             "stratified_both_correct",
             _ST + "canonical_stratified_drtmle.py:282",
-            _drtmle(reduced_crossfit="pooled", **stacked),
+            _drtmle(reduced_crossfit="pooled", cross_fit=True, n_folds=10),
             {"strata": True},
             ("ey", "ate"),
         )

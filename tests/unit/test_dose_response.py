@@ -32,6 +32,7 @@ from cleverly.estimators.dose_response import (
     DOSE_RESPONSE_BAND_MEASURED,
     DOSE_RESPONSE_KERNEL,
     DOSE_RESPONSE_MEASURED,
+    DOSE_RESPONSE_MEASURED_FOLDS,
     DOSE_RESPONSE_STUDY,
     DoseResponseTMLE,
     dose_response_support,
@@ -312,8 +313,7 @@ def _fit(frame: pd.DataFrame, curve: DoseResponse, **kwargs: object):  # type: i
         outcome_learner=LogisticRegression(max_iter=1000),
         treatment_learner=LogisticRegression(max_iter=1000),
         random_state=0,
-        n_folds=3,
-        **kwargs,  # type: ignore[arg-type]
+        **{"n_folds": 5, **kwargs},  # type: ignore[arg-type]
     ).fit(frame, outcome="Y", treatment="A", covariates=["W"])
 
 
@@ -414,7 +414,7 @@ def test_the_band_is_not_range_bounded(fitted) -> None:  # type: ignore[no-untyp
 
 def test_a_band_with_fewer_draws_than_its_cell_reads_experimental() -> None:
     measured = {"outcome": "binary", "fluctuation": "logistic", "strata": False}
-    common = {"cross_fitted": True, "weighted": False}
+    common = {"n_folds": 5, "weighted": False}
     pairs, band = dose_response_support(**measured, **common, n_replicates=1_000)
     assert (pairs.label, band.label) == ("supported", "experimental")
     assert "10,000 multiplier draws" in band.reason and "1,000" in band.reason
@@ -434,6 +434,19 @@ def test_the_band_reads_its_measured_cell() -> None:
     assert bool(cell["passed"])
     band = study.estimator("binary")
     assert band.n_replicates == DOSE_RESPONSE_BAND_DRAWS
+
+
+@pytest.mark.parametrize(("folds", "label"), [(4, "experimental"), (5, "supported")])
+def test_the_realized_fold_count_reaches_the_label(folds: int, label: str) -> None:
+    """One fold short of the study's count reads experimental, with both numbers (X310)."""
+    assert DOSE_RESPONSE_MEASURED_FOLDS == 5
+    interior = dataclasses.replace(FIT_CURVE, doses=(2.0, 2.5, 3.0))
+    result = _fit(_sample(600, 4), interior, n_folds=folds)
+    supports = [*(e.support for e in result.estimates.values()), result.band.support]
+    assert {support.label for support in supports} == {label}
+    shortfall = "The fit's split has 4 folds; the registered dose-response study measured no fewer"
+    for support in supports:
+        assert (f"{shortfall} than 5." in support.reason) is (label == "experimental")
 
 
 def test_an_in_sample_fit_reads_experimental() -> None:
@@ -458,11 +471,11 @@ def test_the_label_reads_the_measured_table(
     outcome: str, fluctuation: str, strata: bool, pairs: str, band: str
 ) -> None:
     configured, banded = dose_response_support(
-        outcome=outcome, fluctuation=fluctuation, strata=strata, cross_fitted=True, weighted=False
+        outcome=outcome, fluctuation=fluctuation, strata=strata, n_folds=5, weighted=False
     )
     assert (configured.label, banded.label) == (pairs, band)
     weighted, _ = dose_response_support(
-        outcome=outcome, fluctuation=fluctuation, strata=strata, cross_fitted=True, weighted=True
+        outcome=outcome, fluctuation=fluctuation, strata=strata, n_folds=5, weighted=True
     )
     assert weighted.label == "experimental"
     assert "weighted rows" in weighted.reason
@@ -472,7 +485,7 @@ def test_the_label_reads_the_measured_table(
 def test_an_unmeasured_kernel_reads_experimental(kernel: str) -> None:
     """The study declares the Epanechnikov kernel only (X158-F8)."""
     measured = {"outcome": "binary", "fluctuation": "logistic", "strata": False}
-    common = {"cross_fitted": True, "weighted": False}
+    common = {"n_folds": 5, "weighted": False}
     pairs, band = dose_response_support(**measured, **common, kernel=kernel)
     assert (pairs.label, band.label) == ("experimental", "experimental")
     assert kernel in pairs.reason
@@ -488,9 +501,7 @@ def test_an_unmeasured_kernel_reads_experimental(kernel: str) -> None:
 def test_a_floor_below_the_measured_one_reads_experimental(floor: float, label: str) -> None:
     """A lower floor lets unmeasured low-support pairs through; a higher one is stricter (X158-F7)."""
     measured = {"outcome": "binary", "fluctuation": "logistic", "strata": False}
-    pairs, band = dose_response_support(
-        **measured, cross_fitted=True, weighted=False, support_floor=floor
-    )
+    pairs, band = dose_response_support(**measured, n_folds=5, weighted=False, support_floor=floor)
     assert (pairs.label, band.label) == (label, label)
     if label == "experimental":
         assert "support floor" in pairs.reason
@@ -573,7 +584,7 @@ def test_baseline_strata_get_their_own_curves_from_one_nuisance_fit() -> None:
         outcome_learner=LogisticRegression(max_iter=1000),
         treatment_learner=LogisticRegression(max_iter=1000),
         random_state=0,
-        n_folds=3,
+        n_folds=5,
     ).fit(frame, outcome="Y", treatment="A", covariates=["W", "V"], strata=["V"])
     assert len(result.estimates) == 4
     slope = {

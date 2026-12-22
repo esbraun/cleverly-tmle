@@ -31,6 +31,7 @@ from cleverly._support import (
     regimen_kinds,
     registered_rows,
 )
+from cleverly._support_folds import MEASURED_FOLDS
 from cleverly._support_rows import (
     EXEMPT_STUDIES,
     FAMILY_THEORY,
@@ -134,6 +135,12 @@ def engine_clashes(rows: tuple[SupportRow, ...]) -> set[str]:
     }
 
 
+#: The key options that count the folds and the repeats of a cross-fitted fit.
+SPLIT_COUNTS = frozenset(
+    {"single_split_folds", "evaluation_folds", "outer_folds", "repeats", "mean_repeats"}
+)
+
+
 def classified(case: RowCase) -> Any:
     return classification(case)
 
@@ -232,6 +239,14 @@ class TestCases:
         assert result.row.id == case.row
         assert case.slug in result.row.evidence
 
+    @pytest.mark.parametrize("name", sorted(MEASURED_FOLDS))
+    def test_a_rows_fold_and_repeat_counts_are_those_of_a_study_fit(self, name: str) -> None:
+        """No count is lower than every fit of its study (X310): a case realizes it exactly."""
+        measured = {pair for pair in ROWS[name].key.options if pair[0] in SPLIT_COUNTS}
+        assert measured
+        realized = [set(classified(case).key.options) for case in CASES if case.row == name]
+        assert any(measured <= options for options in realized)
+
     def test_each_row_has_a_case_for_each_evidence_slug(self) -> None:
         cased = {(case.row, case.slug) for case in CASES}
         for row in ALL_ROWS:
@@ -290,6 +305,12 @@ class TestControls:
             ("T06", {"target_weights": True}),
             ("D01", {"guard": ("Q",)}),
             ("D08", {"randomized": False}),
+            # One fold under the smallest count each row's study ran, and, for a row whose folds
+            # evaluate the estimate, one fold more (X310).
+            ("D02", {"n_folds": 4}),
+            ("T11.stacked", {"n_folds": 4}),
+            ("T11.fold_evaluated", {"n_folds": 6}),
+            ("C11.repeated", {"repeats": 4}),
             ("C03", {"oat_design": "per_arm"}),
             # The classifier route fits no binned density and refuses a bin count, so the
             # control drops the row's density setting with the route.

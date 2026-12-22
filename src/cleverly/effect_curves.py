@@ -80,6 +80,7 @@ __all__ = [
     "SCORE_CLUSTER_COUNT",
     "SCORE_CLUSTER_LIMIT",
     "SCORE_COMPOSITIONS_MEASURED",
+    "SCORE_MEASURED_FOLDS",
     "SCORE_PAIRED_MEASURED",
     "CurveBand",
     "EffectCurveResult",
@@ -1155,6 +1156,13 @@ SCORE_PAIRED_MEASURED: Final[Mapping[tuple[str, str, str], str]] = {
     ("log_ratio", "binary", "estimated"): "score-assessment: paired_crr_4k",
 }
 
+#: The folds of every cross-fitted cell of the three studies (``conditional-projection``,
+#: ``score-assessment`` and ``score-assessment-compositions``), whose fits keep the default
+#: count. The fluctuation is pooled over the rows, so more folds only train each nuisance on more
+#: rows, and an assessment on an ATE fit of this many folds or more reads the tables. One on
+#: fewer folds stays experimental with the code ``"fold_count"``, whatever else it lifts.
+SCORE_MEASURED_FOLDS: Final[int] = 10
+
 #: The cluster imbalance ``(by_rows, by_weight)`` the clustered score-assessment cell
 #: (``score-assessment-compositions: assess_clustered_4k``) drew: 800 equal clusters of 5. A
 #: clustered assessment lifts the ``clusters`` composition only up to it (X182-F18,
@@ -1232,6 +1240,10 @@ SCORE_REASONS: Final[Mapping[str, str]] = {
     "not_cross_fitted": (
         "the ATE fit is not cross-fitted, which no study measures in this configuration"
     ),
+    "fold_count": (
+        "the ATE fit's split has {folds} folds, and the studies of the score assessment measured "
+        "no fewer than {measured}"
+    ),
     "reduced_span": (
         "the log-ratio fluctuation settled only after dropping a collinear direction; no study "
         "measures coverage there"
@@ -1275,11 +1287,19 @@ def _measured(entry: str) -> list[tuple[str, str]]:
     return pairs
 
 
-def _score_support(codes: Sequence[str], entry: str | None) -> Support:
+def _score_reason(code: str, n_folds: int) -> str:
+    """The text of a reason code, with the fold counts of ``"fold_count"``."""
+    text = SCORE_REASONS[code]
+    if code != "fold_count":
+        return text
+    return text.format(folds=n_folds, measured=SCORE_MEASURED_FOLDS)
+
+
+def _score_support(codes: Sequence[str], entry: str | None, n_folds: int) -> Support:
     if codes or entry is None:
         return Support(
             "experimental",
-            " ".join(_sentence(SCORE_REASONS[code]) for code in codes),
+            " ".join(_sentence(_score_reason(code, n_folds)) for code in codes),
             limits=SCORE_LIMITS,
         )
     pairs = _measured(entry)
@@ -1301,7 +1321,7 @@ def score_assessment_codes(
     clusters: int | None,
     missing: bool,
     arms: int,
-    cross_fitted: bool,
+    n_folds: int,
     reduced_span: bool = False,
     replicate: bool = False,
     truncated: bool = False,
@@ -1325,8 +1345,9 @@ def score_assessment_codes(
         Whether some outcomes are missing.
     arms : int
         The number of treatment arms.
-    cross_fitted : bool
-        Whether the ATE fit cross-fitted its nuisances.
+    n_folds : int
+        The realized folds of the ATE fit's split, ``1`` for an in-sample fit. Below
+        :data:`SCORE_MEASURED_FOLDS` a cross-fitted fit adds the code ``"fold_count"``.
     reduced_span : bool, default False
         Whether the log-ratio fluctuation settled only on a reduced span (the span record's
         ``reduced`` is positive).
@@ -1383,7 +1404,8 @@ def score_assessment_codes(
             ),
             (missing, "missing"),
             (arms > 2, "multi_arm"),
-            (not cross_fitted, "not_cross_fitted"),
+            (n_folds < 2, "not_cross_fitted"),
+            (2 <= n_folds < SCORE_MEASURED_FOLDS, "fold_count"),
             (reduced_span, "reduced_span"),
             (truncated, "truncation"),
         )
@@ -1408,7 +1430,7 @@ def score_assessment_support(
     clusters: int | None,
     missing: bool,
     arms: int,
-    cross_fitted: bool,
+    n_folds: int,
     reduced_span: bool = False,
     replicate: bool = False,
     truncated: bool = False,
@@ -1418,7 +1440,8 @@ def score_assessment_support(
 
     A single-score row reads ``supported`` when its configuration is one of
     :data:`SCORE_ASSESSMENT_MEASURED` and the fit has a binary treatment, iid unweighted rows,
-    complete outcomes and cross-fitted nuisances, and its fluctuation settled on the full span.
+    complete outcomes and nuisances cross-fitted on at least :data:`SCORE_MEASURED_FOLDS` folds,
+    and its fluctuation settled on the full span.
     One departure that :data:`SCORE_COMPOSITIONS_MEASURED` lists for the configuration does not
     make it experimental, and its study joins the evidence; clustered rows need
     :data:`~cleverly._inference_status.FEW_CLUSTER_THRESHOLD` clusters or more, of sizes no
@@ -1446,8 +1469,9 @@ def score_assessment_support(
         Whether some outcomes are missing.
     arms : int
         The number of treatment arms.
-    cross_fitted : bool
-        Whether the ATE fit cross-fitted its nuisances.
+    n_folds : int
+        The realized folds of the ATE fit's split, ``1`` for an in-sample fit. Below
+        :data:`SCORE_MEASURED_FOLDS` a cross-fitted fit adds the code ``"fold_count"``.
     reduced_span : bool, default False
         Whether the log-ratio fluctuation settled only on a reduced span, which no study
         measures.
@@ -1470,13 +1494,13 @@ def score_assessment_support(
     >>> from cleverly.effect_curves import score_assessment_support
     >>> single, paired = score_assessment_support(
     ...     scale="difference", outcome="continuous", known_mechanism=False,
-    ...     weighted=False, clusters=None, missing=False, arms=2, cross_fitted=True,
+    ...     weighted=False, clusters=None, missing=False, arms=2, n_folds=10,
     ... )
     >>> single.label, paired.label
     ('supported', 'supported')
     >>> single, _ = score_assessment_support(
     ...     scale="log_ratio", outcome="continuous", known_mechanism=False,
-    ...     weighted=False, clusters=None, missing=False, arms=2, cross_fitted=True,
+    ...     weighted=False, clusters=None, missing=False, arms=2, n_folds=10,
     ... )
     >>> single.label
     'experimental'
@@ -1489,7 +1513,7 @@ def score_assessment_support(
         clusters=clusters,
         missing=missing,
         arms=arms,
-        cross_fitted=cross_fitted,
+        n_folds=n_folds,
         reduced_span=reduced_span,
         replicate=replicate,
         truncated=truncated,
@@ -1502,7 +1526,7 @@ def score_assessment_support(
         (clusters is not None and clusters >= FEW_CLUSTER_THRESHOLD, "clusters"),
         (missing, "missing"),
         (arms > 2, "multi_arm"),
-        (not cross_fitted, "not_cross_fitted"),
+        (n_folds < 2, "not_cross_fitted"),
     )
     compositions = [
         SCORE_COMPOSITIONS_MEASURED[(key, code)]
@@ -1515,8 +1539,8 @@ def score_assessment_support(
         return None if base is None else "; ".join([base, *compositions])
 
     return (
-        _score_support(single, entry(SCORE_ASSESSMENT_MEASURED)),
-        _score_support(paired, entry(SCORE_PAIRED_MEASURED)),
+        _score_support(single, entry(SCORE_ASSESSMENT_MEASURED), n_folds),
+        _score_support(paired, entry(SCORE_PAIRED_MEASURED), n_folds),
     )
 
 
@@ -2169,7 +2193,7 @@ def score_assessment(
         ),
         "missing": bool(not np.all(np.asarray(data.observed, dtype=bool))),
         "arms": len(tuple(fit.nuisance.arms)),
-        "cross_fitted": bool(getattr(fit.config, "cross_fit", True)),
+        "n_folds": int(fit.nuisance.folds.n_folds),
         "reduced_span": targeted.span["reduced"] > 0,
         "replicate": data.replicates is not None,
         "truncated": not divides_by_declaration(data)
@@ -2234,7 +2258,9 @@ def score_assessment(
             scale=scale,
             estimates=estimates,
             status="experimental" if codes else "supported",
-            status_reason="; ".join(SCORE_REASONS[code] for code in codes),
+            status_reason="; ".join(
+                _score_reason(code, configuration["n_folds"]) for code in codes
+            ),
             span=targeted.span,
             backend=data.backend,
         )

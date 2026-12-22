@@ -1159,7 +1159,9 @@ def _unstudied_stack_conditions(estimator: Any, data: CausalData) -> tuple[Refus
 
     The study ``ctmle-oat-per-arm-parametric-crossfit`` measures the stacked interval at
     ``_STUDIED_FOLDS`` folds and at the repeat counts ``_STUDIED_REPEATS``.
-    The support key holds neither count, so a support row alone cannot tell them apart. Each
+    A support row covers a larger fold count and a larger odd repeat count too, because the
+    nuisances then train on more rows. The stacked variance solves its equations inside each
+    held-out fold, which that argument does not reach, so the preflight stays narrower. Each
     other value that :func:`per_arm_parametric_support` admits returns one condition, and the
     preflight adds it to the fit's conditions. The fit then reports its interval labelled
     ``"experimental"``, with the condition as the reason (RM42b).
@@ -1182,12 +1184,13 @@ def _unstudied_stack_conditions(estimator: Any, data: CausalData) -> tuple[Refus
         return ()
     conditions: list[Refusal] = []
     study = "The study ctmle-oat-per-arm-parametric-crossfit measures the cross-fitted stacked"
-    if estimator.n_folds != _STUDIED_FOLDS:
+    # The realized counts: a refit on frozen folds ignores the declared ones.
+    folds, repeats = estimator._realized_splits(data)
+    if folds != _STUDIED_FOLDS:
         conditions.append(
             Refusal(
                 RefusalReason.INFERENCE_GAP,
-                f"{study} interval at n_folds={_STUDIED_FOLDS} only. This fit has "
-                f"n_folds={estimator.n_folds}.",
+                f"{study} interval at n_folds={_STUDIED_FOLDS} only. This fit has n_folds={folds}.",
                 alternative=(
                     f"Set n_folds={_STUDIED_FOLDS} (CrossFitting(n_folds="
                     f"{_STUDIED_FOLDS})) for the studied fold count."
@@ -1195,12 +1198,12 @@ def _unstudied_stack_conditions(estimator: Any, data: CausalData) -> tuple[Refus
                 roadmap="X58",
             )
         )
-    if estimator.repeats not in _STUDIED_REPEATS:
+    if repeats not in _STUDIED_REPEATS:
         studied = " or ".join(f"repeats={value}" for value in _STUDIED_REPEATS)
         conditions.append(
             Refusal(
                 RefusalReason.INFERENCE_GAP,
-                f"{study} interval at {studied} only. This fit has repeats={estimator.repeats}.",
+                f"{study} interval at {studied} only. This fit has repeats={repeats}.",
                 alternative="Set repeats=3 (CrossFitting(repeats=3)) for a studied repeat count.",
                 roadmap="X58",
             )

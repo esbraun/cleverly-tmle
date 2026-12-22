@@ -31,6 +31,7 @@ from ._support import (
     SupportKey,
     SupportRow,
 )
+from ._support_folds import with_measured_splits
 from .learners.glm import GLM
 from .riesz._refusals import DIRECT_POLICY_CONDITION, DIRECT_SUPPORT_CONDITION, RIESZ_LABEL_TEXT
 
@@ -395,13 +396,9 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "outcome",
         {"binary": BINARY, "continuous": BOUNDED},
     )
-    # The fold-targeted study reads the fold-evaluated ATE on the binary law as its other leg:
-    # its ``binary`` scenario, which the citation names in both studies.
-    rows[-2] = replace(
-        rows[-2],
-        evidence=("fold-evaluated-cvtmle", "fold-targeted-cvtmle"),
-        cells=("binary",),
-    )
+    # The cells of both rows are named by outcome, so the binary row cites its own. The
+    # fold-targeted study also targets by fold and in two folds: T04 holds its fits, not this row.
+    rows[-2] = replace(rows[-2], cells=("binary",))
     rows.append(
         point_row(
             "T04",
@@ -961,9 +958,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "The study measures unweighted rows with pooled targeting and no id, at ten "
                 "folds and repeats=5. A fit with weights, fold targeting or clusters at "
                 "repeats above 1 matches no row and is experimental, and clusters refuse.",
-                "The key holds neither the fold count nor the repeat count, so a fit at "
-                "another repeat count reads supported on the linearity argument, which covers "
-                "any fixed repeat count, and no cell measures it.",
+                "A fit that averages more than five splits rests on the linearity argument, "
+                "which covers any fixed number of splits, and no cell measures it.",
                 "The band cannot separate the declared variance from the mean of the split "
                 "variances, which was 1.2% to 1.6% higher in the pilot. The formula and the "
                 "per-split truth rest on the unit witnesses.",
@@ -1030,8 +1026,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "data, no id and repeats=1. The regime means and their contrasts, which the "
         "construction also reports, are not measured and match no row.",
         "Measured at n = 1,000 with 5 folds and three strata whose smallest share is 0.2, so "
-        "about 200 rows and about 17 treated rows per stratum-fold. The key holds neither the "
-        "fold count nor the stratum shares. With 10 folds at n = 500 the fit refuses about 14% "
+        "about 200 rows and about 17 treated rows per stratum-fold. The key does not hold "
+        "the stratum shares. With 10 folds at n = 500 the fit refuses about 14% "
         "of samples for an empty stratum-fold arm, and that refusal is an error, never a silent "
         "estimate. More folds or smaller strata leave fewer rows per fold plug-in and were not "
         "measured.",
@@ -1195,7 +1191,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "the RM30 logistic learners, in three settings: equal folds on rows, a known weight, "
         "and 200 clusters. Strata, fold targeting, a rule-learner loss, repeats above 1 and "
         "weights with clusters under the stacked report match no row. The key holds neither "
-        "the fold count, the sample size nor the learner, so another n, V or learner reads "
+        "the sample size nor the learner, so another n or learner reads "
         "supported and was not measured.",
         "The target is data-adaptive: sum_v (W_v/W) Psi_{d_v}(P0), each fold weighted by its "
         "share of the rows (of the weight mass under weights=). At unequal folds it is not the "
@@ -1354,8 +1350,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "Static(1) and Static(0) at n = 2,000 with 10 equal folds, repeats=1, pooled "
         "targeting, the RM30 interaction logistic outcome model and a correct logistic "
         "treatment model fitted by maximum likelihood, on two RM30 laws. Binary outcome and "
-        "treatment, iid rows, no weights. The key holds neither n, the fold count nor the "
-        "learner, so another n, V or learner reads supported and was not measured.",
+        "treatment, iid rows, no weights. The key holds neither n nor the "
+        "learner, so another n or learner reads supported and was not measured.",
         "The key also covers compositions no cell measured: reference= naming the learned "
         "rule (sign-flipped contrasts), known dynamic Rule regimes and more than two known "
         "regimes. Each rests on the unit witnesses W-c1 and W-c2 and the linearity argument, as "
@@ -1439,8 +1435,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "likelihood, on two RM30 laws, in two fits per draw: beside Static(0), coin (treat "
         "with probability 0.5), offer (treat with probability 0.5 where W1 > 0) and "
         "NaturalCourse(), and beside NaturalCourse() alone. Binary outcome and treatment, iid "
-        "rows, no weights. The key holds neither n, the fold count, the learner nor the "
-        "density, so another n, V, learner or known density reads supported and was not "
+        "rows, no weights. The key holds neither n, the learner nor the "
+        "density, so another n, learner or known density reads supported and was not "
         "measured.",
         "The primary tests (1,600 draws, all eleven parameters) read coverage 0.939 to 0.955, "
         "SE ratios 0.974 to 1.035 and standardized biases -0.018 to +0.029. The necessity pair "
@@ -2655,9 +2651,9 @@ def _c_rows() -> tuple[SupportRow, ...]:
         ),
     ]
     # The cross-fitted stack (X58 part (c)). The study fits a binary outcome at n_folds=5, at
-    # one draw and at repeats=3. The key holds neither the fold count nor the repeat count, so
-    # the CTMLE preflight adds a group-A condition for another count, and that fit is
-    # experimental although it matches a row here.
+    # one draw and at repeats=3. The key covers more folds or repeats than the study ran, but the
+    # stack's own theory was checked at those counts only, so the CTMLE preflight adds a group-A
+    # condition for another count, and that fit is experimental although it matches a row here.
     crossfit = "ctmle-oat-per-arm-parametric-crossfit"
     measured = (
         "The study ctmle-oat-per-arm-parametric-crossfit measures n_folds=5 only. A fit at "
@@ -2707,9 +2703,8 @@ def _c_rows() -> tuple[SupportRow, ...]:
     ]
     # The K-arm, weighted and population-target stack (X58 part (b) and (d), X58b2). The study
     # fits three arms, a known observation weight, and ey_obs, par and paf, in sample and
-    # cross-fitted at n_folds=5. The key holds neither the arm count beyond the axis nor the fold
-    # count, so the CTMLE preflight adds the group-A condition for another fold count, and a
-    # fit at four arms or with estimated weights matches no row.
+    # cross-fitted at n_folds=5. The CTMLE preflight adds the group-A condition for another fold
+    # count, and a fit at four arms or with estimated weights matches no row.
     folds = (
         "The study ctmle-oat-per-arm-parametric-extensions measures n_folds=5 only. A fit at "
         "another fold count inside the cap of 20 folds is experimental."
@@ -3600,10 +3595,9 @@ _AI_NO_REPEAT_COMPARATOR: Final[str] = (
 )
 _AI_REPEATS: Final[str] = (
     "The report is the median of the draws with the within-plus-between variance, measured at "
-    "repeats=5. The key holds neither the fold count nor the repeat count, so a fit at another "
-    "repeat count matches the row on the argument for any fixed count, and no cell measures "
-    "it. A repeated fit with weights, clusters, strata or missing data matches no row and is "
-    "experimental."
+    "repeats=5. A fit with a larger odd number of splits rests on the argument for any fixed "
+    "number, and no cell measures it. A repeated fit with weights, clusters, strata or missing "
+    "data matches no row and is experimental."
 )
 _AI_LEARNERS: Final[str] = (
     "The row covers a fixed-basis reduced regression, whose score the interval stacks, and "
@@ -5021,26 +5015,28 @@ def _riesz_direct_rows() -> tuple[SupportRow, ...]:
     )
 
 
-POINT_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
-    (
-        *_t_rows(),
-        *_d_rows(),
-        *_c_rows(),
-        *_categorical_point_rows(),
-        *_adaptive_iptw_rows(),
-        *_with_projection_band((*_projection_rows(), *_projection_composition_rows())),
-        *_projection_evidence_rows(),
-        *_projection_method_rows(),
-        *_x76_stopping_point_rows(),
-        *_x76_by_arm_rows(),
-        *_x76_patience_rows(),
-        *_x76_adjustment_rows(),
-        *_known_sample_weights_point_rows(),
-        *_x35_known_score_rows(),
-        *_replicate_point_rows(),
-        *_two_phase_rows(),
-        *_case_control_rows(),
-        *_riesz_direct_rows(),
+POINT_ROWS: Final[tuple[SupportRow, ...]] = with_measured_splits(
+    _with_shortfalls(
+        (
+            *_t_rows(),
+            *_d_rows(),
+            *_c_rows(),
+            *_categorical_point_rows(),
+            *_adaptive_iptw_rows(),
+            *_with_projection_band((*_projection_rows(), *_projection_composition_rows())),
+            *_projection_evidence_rows(),
+            *_projection_method_rows(),
+            *_x76_stopping_point_rows(),
+            *_x76_by_arm_rows(),
+            *_x76_patience_rows(),
+            *_x76_adjustment_rows(),
+            *_known_sample_weights_point_rows(),
+            *_x35_known_score_rows(),
+            *_replicate_point_rows(),
+            *_two_phase_rows(),
+            *_case_control_rows(),
+            *_riesz_direct_rows(),
+        )
     )
 )
 
@@ -6831,8 +6827,8 @@ def _structural_rows() -> list[SupportRow]:
         "The EconML DynamicDML comparator runs are pending.",
     )
     single = (
-        "Single-split fits use five or more folds; two-fold single-split intervals "
-        "under-cover (measured).",
+        "Two-fold single-split intervals under-cover (measured), and a single split of two to "
+        "four folds is refused.",
     )
     five_fold = (
         "Every estimate was measured with one split of ten folds and of five folds at "
@@ -6884,12 +6880,7 @@ def _structural_rows() -> list[SupportRow]:
     ) -> SupportRow:
         options: tuple[tuple[str, Any], ...] = (("covariate_features", covariate_features),)
         if is_repeated:
-            options += (
-                ("split_source", "drawn"),
-                ("outer_folds", 2),
-                ("repeats", 11),
-                ("units", 500),
-            )
+            options += (("split_source", "drawn"), ("units", 500))
         key = SupportKey(
             kind="longitudinal",
             engine=("snmm",),
@@ -7564,8 +7555,8 @@ def _learned_regimen_rows() -> tuple[SupportRow, ...]:
                 "The interval targets the stacked value of the fit's own learned rule pairs, "
                 "sum_v (n_v / n) Psi_{d_nv}(P_0), not the value of the optimal pair.",
                 "The study measures one law at n = 2,000 with ten folds, two binary treatment "
-                "nodes, censoring at each node and an end-of-study binary outcome. Neither n nor "
-                "the fold count is in the key, so another n, another fold count or another law "
+                "nodes, censoring at each node and an end-of-study binary outcome. The key does "
+                "not hold n, so another n or another law "
                 "reads supported and rests on the theory alone.",
                 "The treatment and censoring models are correct main-terms logistic models in "
                 "every cell, and coverage rests on them: the curve omits the treatment "
@@ -7609,8 +7600,8 @@ def _learned_regimen_rows() -> tuple[SupportRow, ...]:
                 "sequences, sum_v (n_v / n) Psi_{d_nv}(P_0), not the value of the optimal "
                 "sequence.",
                 "The study measures one law at n = 3,200 with ten folds, three binary treatment "
-                "nodes, censoring at each node and an end-of-study binary outcome. Neither n nor "
-                "the fold count is in the key, so another n, another fold count or another "
+                "nodes, censoring at each node and an end-of-study binary outcome. The key does "
+                "not hold n, so another n or another "
                 "three-node law reads supported and rests on the theory alone. Four or more "
                 "nodes match no row and read experimental.",
                 "In the parent study's cells the treatment and censoring models are correct "
@@ -8725,30 +8716,32 @@ def _deep_ltmle_stack_rows() -> tuple[SupportRow, ...]:
 #: option at its default, and ``G47.three_node`` of ``learned-regimen-ltmle-three-node`` the same
 #: fit at three nodes; every other composition of that kind, four or more nodes included, matches
 #: no row and reads experimental.
-LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
-    (
-        *_long_rows(),
-        *_categorical_long_rows(),
-        *_long_horizon_rows(),
-        *_learned_regimen_rows(),
-        *_eliminated_rows(),
-        *_separable_rows(),
-        *_survival_ctmle_rows(),
-        *_survival_dr_tmle_rows(),
-        *_hazard_msm_rows(),
-        *_hazard_mtp_rows(),
-        *_known_sample_weights_long_rows(),
-        *_replicate_long_rows(),
-        *_hazard_multinode_rows(),
-        *_hazard_time_varying_rows(),
-        *_hazard_time_varying_multinode_rows(),
-        *_x76_stopping_long_rows(),
-        *_x76_trim_rows(),
-        *_x80_trim_hazard_rows(),
-        *_x76_markov_rows(),
-        *_blip_rows(),
-        *_riesz_regimen_rows(),
-        *_deep_ltmle_stack_rows(),
+LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = with_measured_splits(
+    _with_shortfalls(
+        (
+            *_long_rows(),
+            *_categorical_long_rows(),
+            *_long_horizon_rows(),
+            *_learned_regimen_rows(),
+            *_eliminated_rows(),
+            *_separable_rows(),
+            *_survival_ctmle_rows(),
+            *_survival_dr_tmle_rows(),
+            *_hazard_msm_rows(),
+            *_hazard_mtp_rows(),
+            *_known_sample_weights_long_rows(),
+            *_replicate_long_rows(),
+            *_hazard_multinode_rows(),
+            *_hazard_time_varying_rows(),
+            *_hazard_time_varying_multinode_rows(),
+            *_x76_stopping_long_rows(),
+            *_x76_trim_rows(),
+            *_x80_trim_hazard_rows(),
+            *_x76_markov_rows(),
+            *_blip_rows(),
+            *_riesz_regimen_rows(),
+            *_deep_ltmle_stack_rows(),
+        )
     )
 )
 
@@ -9190,9 +9183,9 @@ STUDIED_G_BOUNDS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
 #: study covers the target at every value. A row names a learner class only where it sets
 #: ``learners``. ``g_bounds`` is not here: a fixed bound narrower than the one a row's studies
 #: ran, and than ``"auto"``, makes the fit experimental through the truncation condition.
-#: ``n_folds`` stays out of every key, but a repeated structural key holds the realized fold
-#: count of its splits as ``outer_folds`` (``structural_key``, X165-F10b): the few-fold defect
-#: of a structural fit was measured, so its repeated rows cover the fold count they measured.
+#: ``n_folds`` is the requested count: a cross-fitted key holds the realized one instead
+#: (``cleverly._support.split_options``, X310), which the rows, the clusters or the design strata
+#: can cap below the request.
 OPTION_ALLOWLIST: Final[Mapping[str, str]] = {
     "outcome_learner": "src/cleverly/estimators/tmle.py",
     "treatment_learner": "src/cleverly/estimators/tmle.py",

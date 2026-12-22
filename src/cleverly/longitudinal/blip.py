@@ -1144,7 +1144,7 @@ class BlipProjection:
             self,
             prepared,
             source="BlipProjection.fit",
-            cross_fitted=not folds.is_single,
+            outer_folds=folds.n_folds,
             nodes=tuple(node.time for node in nodes),
             covariate_features=reads_covariates,
             pre_node_censoring=any(_censored_before(prepared, node.time) for node in nodes),

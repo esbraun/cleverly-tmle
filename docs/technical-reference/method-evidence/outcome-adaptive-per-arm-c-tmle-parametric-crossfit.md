@@ -319,7 +319,7 @@ the committed results and checked at the precision printed.
 
 | limit | what it means |
 | --- | --- |
-| Five folds only | The study fits `n_folds=5`. The support row `C11.stacked` matches any fold count inside the cap of 20 folds, and the preflight labels a fit at another count `"experimental"` with the measured count as the reason. The interval also needs 30 rows in each held-out fold |
+| Five folds only | The study fits `n_folds=5`. The support row `C11.stacked` matches 5 folds up to the cap of 20, because [more folds train each nuisance on more units](../cv-tmle.md#the-fold-count-in-the-support-label), and the preflight labels a fit at any count but 5 `"experimental"` with the measured count as the reason. The interval also needs 30 rows in each held-out fold |
 | One draw and three draws | The study measures `repeats` of 1 and 3. A fit at another repeat count is `"experimental"`. A fit at `repeats=3` with `rr` or `or` matches no row and is `"experimental"`, because the `repeats` group measures no ratio |
 | Two arms, binary outcome, complete unweighted data | The study measures a binary treatment and a binary outcome with no weight, stratum, missing value or cluster. A continuous outcome with declared `q_bounds` has no row and is `"experimental"`. The [extensions study](outcome-adaptive-per-arm-c-tmle-parametric-extensions.md) measures three arms and a known fixed weight |
 | Two parametric learners only | Only `ParametricOutcome` and `ParametricMechanism` are admitted, as exact classes. A scikit-learn learner keeps the `"generated_design_plugin"` status, and [F19](../../roadmap.md#f19-outcome-adaptive-c-tmle-generated-design-inference) owns its interval |
