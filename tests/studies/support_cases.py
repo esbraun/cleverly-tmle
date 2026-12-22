@@ -3907,7 +3907,8 @@ def _two_phase_cases() -> tuple[RowCase, ...]:
             f"augmented_{arm}_{family}",
             f"{module}.py:466",
             module,
-            lambda law: law.draw(family, 400, 0),
+            # 400 rows weigh as about 100, too few for four columns of an in-sample regression.
+            lambda law: law.draw(family, 2_000, 0),
             lambda law, frame: law.fit(f"augmented_{arm}", family, frame, 0),
         )
 
