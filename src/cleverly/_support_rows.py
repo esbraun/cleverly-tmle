@@ -420,7 +420,7 @@ POINT_RATIOS: Final[dict[str, RatioCell]] = {
         "composite-missing-drtmle", "three_arm_mar_outcome_and_treatment", "drtmle", arms=3
     ),
     "C11.binary": RatioCell(
-        "ctmle-oat-per-arm-parametric", "binary_active__ate__corrected", "collaborative_tmle"
+        "ctmle-oat-per-arm-parametric", "binary_active", "collaborative_tmle"
     ),
     "C11.stacked": RatioCell(
         "ctmle-oat-per-arm-parametric-crossfit",
@@ -485,17 +485,28 @@ def point_ratio_study(
 ) -> str | None:
     """Match a fitted arm pair to a study of its two-sided log Wald interval."""
     cell = POINT_RATIOS.get(row.id)
-    if cell is None or cell.study not in row.evidence or cell.cell not in row.cells:
+    if cell is None or cell.study not in row.evidence:
         return None
-    if row.id == "T30" and (
-        intermediate not in (0, 1) or f"binary_cde_z{int(intermediate)}_mar" not in row.cells
-    ):
-        return None
-    # The extensions study also scored the three_arm_active primary against code 0
-    # with the same in-sample corrected score stack. Both contrasts use the fit's reference.
-    primary = row.id == "C11.k_arms" and reference == 0
+    # A design can have separate scored cells for the two ratios or reference arms.
+    # Look up the actual numerator, even for the reciprocal report.
+    citation = cell.cell
+    if row.id == "T30":
+        if intermediate not in (0, 1):
+            return None
+        citation = citation.replace("z0", f"z{int(intermediate)}")
+    if row.id == "C11.k_arms":
+        arm = bottom if top == reference else top
+        if reference == 0:
+            # The same in-sample score stack was measured against code 0 in the primary.
+            cell = replace(cell, reference=0)
+            citation = "three_arm_active"
+        elif arm == 2:
+            citation = citation.replace("_0_vs_1", "_2_vs_1")
+    if kind == "or":
+        citation = citation.replace("log_rr", "log_or").replace("/rr__", "/or__")
     if (
-        "derived" not in row.kinds
+        citation not in row.cells
+        or "derived" not in row.kinds
         or any(k == "derived" for k, _ in row.shortfalls)
         or not key.is_covered_by(row.key)
         or key.kind != "point"
@@ -507,11 +518,11 @@ def point_ratio_study(
         or top not in range(cell.arms)
         or bottom not in range(cell.arms)
         or reference not in (top, bottom)
-        or (reference != cell.reference and not primary)
+        or reference != cell.reference
         or stacked != cell.stacked
         or repeats != cell.repeats
         or (cell.folds is not None and folds != cell.folds)
-        or abs(alpha - 0.05) > 1e-15
+        or not abs(alpha - 0.05) <= 1e-15
         or cell.procedure != ("normal_reference" if row.id == "T12" else "plugin")
     ):
         return None
@@ -2807,6 +2818,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
                 engine=stack,
                 kinds=_WALD | {"band"},
                 cells=[
+                    "binary_active",
                     "binary_active__ate__corrected",
                     "binary_population__par__corrected",
                     "binary_population__paf__corrected",
@@ -2911,6 +2923,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
                 treatment=("arms3",),
                 kinds=_WALD | {"band"},
                 cells=[
+                    "three_arm_active",
                     *(
                         f"three_arm__{estimand}__corrected"
                         for estimand in (
