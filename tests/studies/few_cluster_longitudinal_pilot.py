@@ -151,6 +151,7 @@ def compact(directory: Path, spec: designs.Spec) -> dict[str, pd.DataFrame]:
     parts = [directory / label / "property-moments.parquet" for label in labels]
     moments = pd.concat([pd.read_parquet(p) for p in parts if p.exists()], ignore_index=True)
     timing = read("key.csv")
+    designs.check_bounds(timing, str(directory))
     draws = timing["replicates"].unique()
     if len(draws) != 1:
         raise ValueError(f"the pilot keys ran {sorted(draws)} draws")

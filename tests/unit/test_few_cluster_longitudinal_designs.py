@@ -422,3 +422,25 @@ def test_the_estimated_mechanism_takes_the_packages_default_bound() -> None:
     assert largest(loose) > 1e3
     known, _ = study.fit_draw(design, frame, clusters, "ltmle_cross_fitted", "known")
     assert known.config.g_bounds == (1e-8, 1.0)
+
+
+def test_both_studies_declare_one_bound_per_mechanism() -> None:
+    design = law.DESIGNS_BY_NAME["k2_l2_censored_end"]
+    for fit in msm.FITS:
+        declared = study.G_BOUNDS["known" if "_known_" in fit else "estimated"]
+        assert msm.subject(design, 10, fit).g_bounds == declared
+        assert study.bound_label(fit) == str(declared)
+    for fit in study.FITS:
+        subject = study.subject(design, 10, study.family_of(fit), study.mechanism_of(fit))
+        assert study.bound_label(fit) == str(subject.g_bounds)
+
+
+def test_a_key_finished_at_another_bound_is_refused() -> None:
+    timing = pd.DataFrame({"fit": ["ltmle_in_sample_known", "ltmle_in_sample_estimated"]})
+    with pytest.raises(ValueError, match="another g_bounds"):
+        study.check_bounds(timing, "a key of the first pilot")
+    timing["g_bounds"] = timing["fit"].map(study.bound_label)
+    study.check_bounds(timing, "a key")
+    timing["g_bounds"] = str(study.G_BOUNDS["known"])
+    with pytest.raises(ValueError, match="another g_bounds"):
+        study.check_bounds(timing, "a key")

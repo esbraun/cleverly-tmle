@@ -65,6 +65,13 @@ SIZE_LAWS: Final[tuple[str, ...]] = ("equal40", "unequal40")
 #: draw gives a weight near 1e8 and a standard error in the thousands (plan 5.9, rev 7.4).
 G_BOUNDS: Final[dict[str, Any]] = {"known": (1e-8, 1.0), "estimated": "auto"}
 RANDOM_STATE: Final[int] = 0
+
+
+def bound_label(fit: str) -> str:
+    """The declared cumulative bound of a configuration, as a key's ``key.csv`` records it."""
+    return str(G_BOUNDS["known" if "_known" in fit else "estimated"])
+
+
 #: The baseline covariates, for (B)'s :math:`p = \max(2, d)`.
 BASELINE_COVARIATES: Final[int] = 2
 #: The reference of a continuous design's fit.
@@ -1057,6 +1064,18 @@ def key_moments(rows: Any, *, audit: int) -> Any:
     return moments.from_rows(rows, arms=[arm for arm, _ in ARMS], audit=audit)
 
 
+def check_bounds(timing: Any, where: str) -> None:
+    """Refuse ``key.csv`` rows whose recorded bound is not the declared one of their fit."""
+    if "g_bounds" not in timing or any(
+        str(bound) != bound_label(str(fit))
+        for fit, bound in zip(timing["fit"], timing["g_bounds"], strict=True)
+    ):
+        raise ValueError(
+            f"{where}: a configuration ran at another g_bounds than the study declares; "
+            "use a new output and scratch directory"
+        )
+
+
 def run_shard(
     *,
     stream: str,
@@ -1105,6 +1124,8 @@ def run_shard(
         label = key_label(key)
         here = out_root / label
         if (here / "done").exists():
+            # A key finished at another bound must not pass for one of this run's.
+            check_bounds(pd.read_csv(here / "key.csv"), label)
             continue
         rows_path = scratch_root / f"{label}.parquet"
         lost_path = scratch_root / f"{label}.lost.csv"
@@ -1150,6 +1171,7 @@ def run_shard(
                     "replicates": replicates,
                     "lost_fits": int((whole["fit"] == fit).sum()),
                     "cpu_seconds": float(per_fit.get(fit, 0.0)),
+                    "g_bounds": bound_label(fit),
                 }
                 for fit in spec.fits_of(law.DESIGNS_BY_NAME[name], clusters)
             ]
