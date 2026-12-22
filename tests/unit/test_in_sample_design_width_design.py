@@ -260,9 +260,13 @@ class TestTheWidths:
 
         monkeypatch.setattr(_design_width, "design_columns", unreadable)
         design = law.AT_LIMIT["narrow_ols_1k"]
-        estimate = law.fit(design, law.draw(design, 1))["ate"]
+        frame = law.draw(design, 1)
+        estimate = law.fit(design, frame)["ate"]
         assert not law.names_width(estimate)
         assert not law.is_inside(estimate)
+        rows = properties._fit_replication(("narrow_ols_1k", 0, properties.REPLICATES), frame)
+        events = {row["property"]: row["covered"] for row in rows}
+        assert events["inside_limit"] == 0
 
     def test_the_learned_rule_is_past_its_studies(self) -> None:
         design = law.PAST_LIMIT["learned_rule"]

@@ -32,7 +32,10 @@ Red-cell reading (declared before any run).  No red is predicted.
 * A red ``label_supported`` cell means that a design at the limit loses its label too often for
   another reason.  Its calibration still stands, but no row may cite the cell as supported.
 * A red ``inside_limit`` or ``names_width`` cell is a defect of the width reader.
-* The ``arm_means`` and ``penalty_contrast`` rows and the diagnostic rows of ``label_supported`` turn no cell red.
+* The ``arm_means`` and ``penalty_contrast`` rows and the diagnostic rows of ``label_supported``
+  turn no cell red.  An arm mean whose SE-ratio or coverage interval lies wholly outside the band
+  of ``interval_calibration`` is published as such, and its limit is not claimed for that arm mean
+  until the reading is diagnosed.
 * No replicate count, law, learner, margin or seed moves after a verdict is seen.  No re-run
   buys a pass.
 """

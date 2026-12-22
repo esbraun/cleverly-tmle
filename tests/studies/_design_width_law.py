@@ -368,7 +368,10 @@ def names_width(estimate: Any) -> bool:
 
 
 def is_inside(estimate: Any) -> bool:
-    """Whether the library read the width of an estimate's outcome model and found it inside."""
+    """Whether an estimate's reason names neither a width past its limit nor an unread width.
+
+    The design test checks that the library reads a width for every design.
+    """
     return not (names_width(estimate) or states_unread_width(estimate.support.reason))
 
 

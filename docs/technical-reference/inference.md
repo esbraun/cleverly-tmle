@@ -637,7 +637,8 @@ residuals. These uses were not measured:
 - clusters of unequal size or with weights: every clustered design has 20 rows in each cluster
 - the smallest treatment group's clusters, replicate-weight units, and a continuous dose with
   clusters
-- the .20 cap away from 100 clusters, or with a declared treatment mechanism
+- a declared treatment mechanism with clusters, inside a limit
+- the .20 cap away from 100 clusters
 - fits of more than 8,000 rows
 
 **Learned rules.** A rule that is chosen and scored on the same rows has a value that reads too
