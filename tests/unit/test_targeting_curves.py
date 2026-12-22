@@ -1235,20 +1235,6 @@ def test_the_fold_count_of_the_ate_fit_reaches_the_label(folds: int, label: str)
     assert all(shortfall in text or not expected for text in curve.estimates["status_reason"])
 
 
-def test_the_fold_floor_is_the_study_count() -> None:
-    """No group of the study sets ``n_folds``, so every cell ran the default."""
-    from cleverly.methods import TMLEMethod
-    from tests.studies import targeting_curves as study
-
-    counts = {
-        TMLEMethod()
-        .with_overrides(**study.learners(group, study.law_of(group)))
-        .estimator_kwargs()["n_folds"]
-        for group in study.GROUPS
-    }
-    assert counts == {tc.TARGETING_MEASURED_FOLDS}
-
-
 def test_a_measured_curve_reads_supported_where_its_rows_are_measured() -> None:
     """At n = 2,000 every row of cell H's configuration, the paired rows included, reads
     supported: the top tenth holds the 200 rows the study calibrates at."""

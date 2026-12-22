@@ -346,3 +346,17 @@ def test_the_evidence_descriptions_mirror_the_declared_groups() -> None:
     assert bands == {arm.split("_")[0] for arm in descriptions.ARMS if arm.endswith("_band")} & {
         group.label for group in study.GROUPS
     }
+
+
+def test_the_fold_floor_is_the_study_count() -> None:
+    """No group of the study sets ``n_folds``, so every cell ran the default."""
+    from cleverly.methods import TMLEMethod
+    from cleverly.targeting_curves import TARGETING_MEASURED_FOLDS
+
+    counts = {
+        TMLEMethod()
+        .with_overrides(**study.learners(group, study.law_of(group)))
+        .estimator_kwargs()["n_folds"]
+        for group in study.GROUPS
+    }
+    assert counts == {TARGETING_MEASURED_FOLDS}
