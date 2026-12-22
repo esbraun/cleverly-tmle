@@ -730,7 +730,9 @@ The [learned-density study](method-evidence/point-shift-learned-density.md) used
 `HistGradientBoostingClassifier` with three folds. Its row requires stacked cross-fitting and
 an explicit `density_bins=40`. The fit must report `core_bins=40`, even on replay.
 The default rule cannot qualify even when it yields 40. Of these two rows, only T21 checks for
-core bins lost to ties. The fold count and learner settings can differ from the study's.
+core bins lost to ties.
+
+The fold count and learner settings can differ from the learned-density study's.
 Both point shift rows check the [shift, cap and reference comparisons](point-treatment-tmle.md#modified-treatment-policies).
 
 The analyst chooses and [checks the density and outcome learners](#checks-of-one-fits-learners).

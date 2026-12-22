@@ -99,7 +99,9 @@ published under `reporting` with the owner `X121-learned-density-finite-sample`.
 
 All seven cross-fitted primary checks passed for the four means and three contrasts.
 Separate interval calibration checks passed for the three contrasts, and all six controls
-detected the intended failures. Row `T-point-shift-learned-density` requires stacked
+detected the intended failures.
+
+Row `T-point-shift-learned-density` requires stacked
 cross-fitting with a learned density and explicit `density_bins=40`. Retargeting checks
 that setting on both the original fit and the receiving estimator. Setting it only on
 replay cannot qualify a fit that used the default rule or another count.
