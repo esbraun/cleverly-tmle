@@ -96,8 +96,10 @@ A lean checkout changes what some commands can tell you:
 
 - A test that reads an absent file fails, as a missing file, a refusal or a different number, and a
   few tests skip a check whose file is absent. Name the test files your change needs, with their
-  studies' data back, because some modules read a study when pytest collects them. Pytest ends its report with a "lean checkout" note: do not read a pass of an
-  artifact test there as a verdict. CI uses a full checkout and decides.
+  studies' data back, because some modules read a study when pytest collects them.
+  `tests/canonical/property_differential.py` reads every study, so it needs a full checkout.
+- Pytest ends its report with a "lean checkout" note: do not read a pass of an artifact test there
+  as a verdict. CI uses a full checkout and decides.
 - The shared study driver, the manifest writer, the interval audits and
   `python -m tests.studies.evidence.document` refuse a study whose committed files are partly
   absent.

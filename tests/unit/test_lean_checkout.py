@@ -128,10 +128,15 @@ def test_a_list_of_studies_keeps_one_whose_rows_are_left_out(
         ((), False),
         (("a/replicates.parquet",), False),
         (("a/property-replicates.parquet",), True),
-        (("a/property-replicates.part-01.parquet",), True),
+        (("a/property-replicates.part-001.parquet",), True),
     ):
-        monkeypatch.setattr(manifest, "omitted", lambda directory, names=names: names)
+        left_out = {tmp_path: names}
+        monkeypatch.setattr(manifest, "omitted", left_out.__getitem__)
         assert manifest.row_file_committed(path) is expected
+    # The list that broke: built at import, it must not ask the predicate that refuses.
+    from tests.canonical import property_differential
+
+    assert not hasattr(property_differential, "row_file_exists")
 
 
 def test_an_unanswered_question_is_refused(repository: Path) -> None:
