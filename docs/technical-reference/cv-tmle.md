@@ -592,10 +592,12 @@ clusters, the count from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) passes a fold-evaluated fit,
 and a fit below it keeps `"few_cluster_plugin"` even when every complement holds 4 or more. The arm
 means share that floor of 8
-([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)). No study measured the ATT
-or the ATC below 40 clusters, so from 8 to 39 they take `"unmeasured_estimand_plugin"`. The
-floor of 8 is the study's pre-X151 reading; its X151 regeneration reads 10 from over-wide
-intervals alone, which `X151-F5` owns.
+([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)).
+
+The ATT and the ATC share that floor of 8 too
+([`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)). These floors are
+the pre-X151 readings. The X151 regeneration of `few-cluster-floor-tmle` reads 10 for the ATE, and
+that of `few-cluster-point-estimands` reads 15 for the ATT and the ATC. `X151-F5` owns both.
 
 Below 40 clusters with positive weight mass, intervals use a Student $t$ reference. The table gives
 what each source recommends. $J$ is the cluster count, which Nugent et al. write as $N$.
@@ -624,7 +626,7 @@ Every other estimate takes the floor of its kind that
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) measures: the arm
 means 15 in sample and stacked and 8 fold-evaluated, the ATT 15 in sample and stacked, and up to
 40 for the learned-rule and incremental-propensity means. Below its floor an estimate takes
-`"few_cluster_estimand_plugin"`, and an estimate of a kind no study read takes
+`"few_cluster_estimand_plugin"`, and an estimate of a kind for which no study sets a floor takes
 `"unmeasured_estimand_plugin"` below 40. The floor studies use parametric nuisance learners;
 [`few-cluster-adaptive-learners`](method-evidence/few-cluster-adaptive-learners.md) measures
 stacked `TMLE` with the default learner library at 10, 20 and 40 clusters. A fold-evaluated fit

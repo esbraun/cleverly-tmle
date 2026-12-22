@@ -9017,7 +9017,7 @@ class TMLE:
                 fold_evaluated_report, len(indices)
             )
         # A floor family's floor holds for the ATE its study measured at every count. Every
-        # other estimate reads its own kind's floor, or 40 when no study measured it
+        # other estimate reads its own kind's floor, or 40 when no study sets it
         # (estimand_interval_floor, X54 (l)); the floor and its reason ride on the estimate.
         family = point_fit_floor_family(self, data)
         reported = tuple(
