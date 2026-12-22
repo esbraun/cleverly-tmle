@@ -5192,12 +5192,17 @@ def _targets_text(targets: Sequence[MeasuredTarget], *, competing: bool) -> list
             text += _regimen_text(reference[0])
         else:
             name = "difference" if statistic == "difference" else _RATIO_NAMES[statistic]
-            pair = [*regimens, *reference]
-            text = f"the {name} between {_regimens_text(pair)}"
+            pair = (*regimens, *reference)
+            codes = all(isinstance(item, str) and item.isdigit() for item in pair)
+            text = f"the {name} between "
+            text += _regimens_text(pair) if codes else _listed([_regimen_text(i) for i in pair])
         if competing:
-            numbers = [str(cause + 1) for cause in causes]
-            text += f" for cause{'s' if len(numbers) > 1 else ''} {_listed(numbers)}"
-        text += f" at visit {first}" if first == last else f" at visits {first} to {last}"
+            ordinals = [
+                ("first", "second")[cause] if cause < 2 else str(cause + 1) for cause in causes
+            ]
+            text += f" for the {_listed(ordinals)} cause{'s' if len(ordinals) > 1 else ''}"
+        joint = "and" if last == first + 1 else "to"
+        text += f" at visit {first}" if first == last else f" at visits {first} {joint} {last}"
         texts.append(text)
     return texts
 
