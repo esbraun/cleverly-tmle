@@ -1000,7 +1000,7 @@ keep the raw bounded propensity. Never feed the calibrated values to targeting, 
 estimate is built from (the first pass of a two-phase fit builds the sampling tilt, so it reads the
 raw propensity), and never read the curve and the counts at different propensities. Never calibrate
 the main term of a `DRTMLE` curve: its mechanism correction already repairs the propensity's level,
-and a second repair makes the standard error too short
+and a second repair makes the standard error wrong, and often too short
 (`tests/unit/test_influence_gateaux_drtmle.py`).
 
 Under `g_bounds="auto"` the calibrated values are clipped neither before nor after calibration (only capped below one); a

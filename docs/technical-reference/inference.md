@@ -642,10 +642,10 @@ are noise:
 | boosting | 2.01 | 0.93 | 1.000 | 0.921 |
 
 So the calibrated standard error is about 5% to 7% short there. The probe behind the
-[cross-fitting example](../examples/cross-fitting.ipynb) reads 0.92 and 0.93 of the SD for two
+[learner-choice example](../examples/learner-choice.ipynb) reads 0.92 and 0.93 of the SD for two
 boosted fits with 20 noise covariates. No registered study measures this shortfall, which runs from
-about 2% to 8% over the designs read so far. The registered study gates one law with 30 noise covariates at n = 8,000, and
-none at a sample this small.
+about 2% to 8% over the designs read so far. The registered study gates one law with 30 noise
+covariates at n = 8,000, and none at a sample this small.
 
 ### Why DR-TMLE does not calibrate
 
@@ -656,7 +656,8 @@ propensity. A calibrated main term would repair it a second time. With a wrong p
 right outcome model on an exact law, the standard deviation of the curve equals that of the
 efficient influence function at the fitted propensity. At the calibrated one it is 1.010 of it for
 the treated mean, 0.884 for the control mean and 0.956 for the ATE. An unregistered simulation of
-that law at n = 2,000 covers 0.945 at the fitted propensity and 0.914 at the calibrated one.
+another law with a wrong propensity, at n = 2,000 with a five-level covariate, covers the treated
+mean 0.945 at the fitted propensity and 0.914 at the calibrated one.
 `tests/unit/test_influence_gateaux_drtmle.py` holds the identity at the library default.
 
 This holds for every guard: `DRTMLE(guard=())`, which solves the plain TMLE's equations, does not

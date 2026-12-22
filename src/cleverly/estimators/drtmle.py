@@ -766,7 +766,8 @@ class DRTMLE(TMLE):
 
     #: The curve keeps its mechanism raw (X151-F18). The mechanism correction already repairs the
     #: level of a wrong ``g``: ``1/g - g_r2/g_r1 = 1/g_r1`` where ``g`` varies with ``Qbar`` alone.
-    #: Calibrating the main term would repair it twice and make the standard error too short.
+    #: Calibrating the main term would repair it twice and make the standard error wrong, often
+    #: too short.
     _calibrates_variance = False
 
     _assessment_method = "drtmle"

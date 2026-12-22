@@ -297,6 +297,10 @@ def test_the_bd_3_payloads_carry_their_declared_seeds() -> None:
 #: The directories of the studies the re-read cells come from.
 RE_READ = sorted({entry[0].artifacts.name for cells in bd.CELLS.values() for entry in cells})
 
+#: A committed standard error may move by less than this (absolute) while its study is dated: the
+#: leverage correction moves these cells by at most 8e-5.
+DATED_MOVE = 1e-3
+
 
 @pytest.fixture(scope="module")
 def validations() -> dict[str, tuple[pd.DataFrame, list[tuple[pd.DataFrame, pd.DataFrame]]]]:
@@ -336,6 +340,24 @@ def test_two_registered_replicates_of_each_cell_reproduce_the_estimates(
             refit, committed, ["property", "cell", "replicate"], ("estimate",)
         )
         assert held and count == 2, largest
+        _, moved, _ = shared.compare_rows(
+            refit, committed, ["property", "cell", "replicate"], ("std_error",)
+        )
+        assert moved < DATED_MOVE
+
+
+def test_a_study_the_ledger_does_not_date_reproduces_in_full(validations: dict[str, Any]) -> None:
+    """The expected failure below covers every study of a part, so the undated ones are held here."""
+    current = {
+        entry[0].slug
+        for cells in bd.CELLS.values()
+        for entry in cells
+        if not is_dated(entry[0].artifacts.name)
+    }
+    rows = pd.concat([validation for validation, _ in validations.values()])
+    for slug in sorted(current):
+        held = rows.loc[rows["check"].str.startswith(f"{slug} ")]
+        assert len(held) and held["result"].eq(shared.HOLDS).all(), held.to_string()
 
 
 @pytest.mark.xfail(

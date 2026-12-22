@@ -1,7 +1,7 @@
 # Multi-arm point-treatment DR-TMLE
 
 **Recorded before** X151's F5, the smaller sparse-arm leverage correction. A paired probe of two
-draws of both versions moves the standard errors by less than 0.05 percent, and no passing verdict
+draws of both versions moves the standard errors by less than 0.15 percent, and no passing verdict
 turns red when the committed rows are rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
