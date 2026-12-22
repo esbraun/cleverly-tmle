@@ -3291,7 +3291,8 @@ class SupportRow:
         unlicensed.
     wald_estimands : frozenset of str or None, default None
         Names with measured Wald intervals within the licensed families. On a restricted
-        row an unnamed estimate also reads experimental. Other kinds ignore this field.
+        row an unnamed estimate also reads experimental. The case-control rows restrict
+        every kind to these targets. Other rows restrict only ordinary Wald intervals.
     band_options : tuple of tuple of str, default (("mammen", "logit", "normal"),)
         The ``(multiplier_kind, band_scale, band_reference)`` triples the row's band cells
         measured. A band built with another triple is experimental, and the fit's other
@@ -3325,6 +3326,18 @@ class SupportRow:
     band_option_shortfalls: tuple[tuple[BandOption, str], ...] = ()
     band_option_draws: tuple[tuple[BandOption, int], ...] = ()
     targets: tuple[MeasuredTarget, ...] | None = None
+
+    def _case_control_shortfall(self, estimand: str | None) -> str | None:
+        """Why a case-control target lacks evidence within a family the row covers."""
+        if self.key.weighting != "case_control":
+            return None
+        if self.wald_estimands is not None and estimand in self.wald_estimands:
+            return None
+        missing = "the odds ratio interval" if estimand == "or" else "this contrast"
+        return (
+            "The case-control study measured intervals for the arm means, ATE and risk ratio "
+            f"only. It did not measure {missing}."
+        )
 
     def licenses(self, kind: str, families: frozenset[str]) -> bool:
         """Whether the row licenses ``kind`` for a fit that holds ``families``.
@@ -3561,6 +3574,8 @@ class Classification:
         axes. ``None`` when there are no rows.
     conditions : tuple of Refusal
         The group-A conditions the fit meets. Each one makes the fit experimental.
+    arm_aliases : mapping of str to str
+        The labelled arm means of a binary case-control fit and their short names.
     """
 
     key: SupportKey
@@ -3568,6 +3583,7 @@ class Classification:
     row: SupportRow | None = None
     nearest: tuple[str, tuple[str, ...]] | None = None
     conditions: tuple[Refusal, ...] = ()
+    arm_aliases: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def label(self) -> SupportLabel:
@@ -3823,7 +3839,7 @@ def support_for(
         ``"bootstrap_bca"`` for a BCa interval, and ``"bootstrap_band"`` for a studentized
         bootstrap sup-t band.
     estimand : str or None, default None
-        The estimate name for a row that restricts Wald intervals within a family.
+        The estimate name for a row that restricts targets within a family.
     policy : bool, default False
         Whether the estimate reads ``variance="policy_weighted"``. Its interval then needs
         the ``wald_policy`` kind, whichever variance it reports, unless its status withholds
@@ -3894,7 +3910,12 @@ def support_for(
         else:
             reasons.append(f"Row {row.id} licenses no {_KIND_NAMES[kind]} for this estimate.")
     else:
-        if kind == "wald" and row.wald_estimands is not None and estimand not in row.wald_estimands:
+        if (
+            kind == "wald"
+            and row.key.weighting != "case_control"
+            and row.wald_estimands is not None
+            and estimand not in row.wald_estimands
+        ):
             targets = ", ".join(sorted(row.wald_estimands)).upper()
             reasons.append(f"This study checked only the {targets} interval for this fitting mode.")
         reasons.extend(text for shortfall_kind, text in row.shortfalls if shortfall_kind == kind)
@@ -3904,6 +3925,12 @@ def support_for(
             if classification.key.dependence == "t":
                 # The few-cluster regime gate cites its finding; B2 is theory and cites none.
                 evidence.append("F28")
+    if row is not None:
+        if estimand is not None:
+            estimand = classification.arm_aliases.get(estimand, estimand)
+        shortfall = row._case_control_shortfall(estimand)
+        if shortfall is not None:
+            reasons.append(shortfall)
     for condition in classification.conditions:
         reasons.append(_sentence(condition.condition))
         if condition.roadmap is not None:
@@ -5390,6 +5417,14 @@ def classify(
         classification = replace(classify_key(shipped, learners, conditions), key=key)
     else:
         classification = classify_key(key, learners, conditions)
+    if key.weighting == "case_control" and key.treatment == ("binary",):
+        from .targets.base import parameter_name
+
+        aliases = {
+            parameter_name("ey", arm=data.arm_label(code)): f"ey{int(code)}"
+            for code in data.arm_codes
+        }
+        classification = replace(classification, arm_aliases=aliases)
     classification = point_truncation(classification, estimator, data, estimands, **bounds)
     classification = point_nuisance_floor(
         classification, estimator, data, nuisance_bound=nuisance_bound

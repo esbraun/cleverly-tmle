@@ -4997,7 +4997,7 @@ def _case_control_rows() -> tuple[SupportRow, ...]:
     targets = ("ey1", "ey0", "ate", "rr")
 
     def row(kind: str, dependence: str, designs: tuple[str, ...]) -> SupportRow:
-        return point_row(
+        base = point_row(
             f"T-case-control.design-{kind.lower()}",
             ["case-control-known-prevalence"],
             families=("P1", "P2"),
@@ -5009,6 +5009,7 @@ def _case_control_rows() -> tuple[SupportRow, ...]:
             cells=[f"case_control_{design}_{t}" for design in designs for t in targets],
             limits=[_CASE_CONTROL_LIMITS],
         )
+        return replace(base, wald_estimands=frozenset(targets))
 
     return (
         row("I", "iid", ("design_i_j1", "design_i_j3")),
