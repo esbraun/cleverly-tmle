@@ -266,7 +266,7 @@ def test_the_concentration_note_prints_the_count_of_the_most_concentrated_arm(
     weighted = _run("ey1", _count(heavy))
     assert weighted.inference == SPARSE_ARM_STATUS
     assert notes == [
-        _arm_leverage.CONCENTRATED_LEVERAGE_NOTE.format(count=count)
+        _arm_leverage.CONCENTRATED_LEVERAGE_NOTE.format(count=f"{count:.2f}", floor="2")
         for count in (1.09, 1.0 / (2.0 * heavy.leverage - heavy.leverage_square))
     ]
 
