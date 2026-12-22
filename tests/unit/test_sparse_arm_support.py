@@ -705,6 +705,9 @@ def test_the_committed_record_fails_only_as_the_stated_exception() -> None:
     assert set(shares) == set(sas.ATT4)
     assert {est for est, r in shares.items() if not r["pass"]} == {"ate", "att"}
     assert all(r["pass"] == (r["law"] >= sas.RULE3_SHARE) for r in shares.values())
+    # how far the exception goes: a later edit of the readings may not move the two misses
+    assert shares["ate"]["law"] == pytest.approx(0.982625, abs=1e-6)
+    assert shares["att"]["law"] == pytest.approx(0.964716, abs=1e-6)
     only = [r for r in post_hoc if r["reading"] == "count floor"]
     assert sum(r["n"] for r in only) == checks["safety"]["mismatches"]
     # complete, at the run commit
@@ -763,3 +766,25 @@ def test_the_readings_the_docs_quote_are_the_records() -> None:
             row = f"{100 * r['labelled'] + 1e-9:.1f}% | {r['n']} | {r['median_width_ratio']:.1f}"
             row += f" | {r['uncorrected_coverage']:.3f} | {r['supported_coverage']:.3f} |"
             assert row in text, row
+            if r["est"] == "ate":
+                low, high = r["uncorrected_ci"]
+                assert f"{r['uncorrected_coverage']:.3f} has a 99% interval of {low:.3f} to" in text
+                assert low < 0.95 < high
+            else:
+                assert r["uncorrected_ci"][1] < 0.95, r["est"]
+    # the jump at the count floor, on the treated mean
+    below, above = (
+        next(
+            r
+            for r in summary["post_hoc"]
+            if (r["reading"], r.get("est"), tuple(r.get("c_fac", ()))) == ("df hold", "ey1", band)
+        )
+        for band in sas.HOLD_BANDS
+    )
+    assert f"the {above['n']} fits with a count from 2.0 to 2.1" in text
+    assert f"a median of {above['median_df']:.0f} degrees of freedom" in text
+    assert f"{above['median_width_ratio']:.2f} times the uncorrected width" in text
+    assert (
+        f"The {below['n']} fits with a count from 1.9 to 2.0 have {below['median_df']:.0f}" in text
+    )
+    assert f"{below['median_width_ratio']:.2f} times that width" in text

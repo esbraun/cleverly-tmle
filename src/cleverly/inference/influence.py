@@ -1424,7 +1424,7 @@ def _range_logit_limits(
 class PropensityCalibration:
     """How far the calibrated variance propensity moved an estimate's variance (X151-F18).
 
-    A point-treatment TMLE or DRTMLE reads its influence curve at a calibrated propensity
+    A point-treatment TMLE reads its influence curve at a calibrated propensity
     (:mod:`cleverly.estimators._propensity_calibration`); its point estimate keeps the raw fit.
     This records the comparison on the estimate. It is a diagnostic, not a label rule.
 

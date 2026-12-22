@@ -995,11 +995,15 @@ propensity odds and need their corresponding bound regardless of arm count. A bi
 must declare and validate that restriction rather than indexing two arms by accident.
 
 One calibrated variance propensity feeds both the influence curve and the arm counts of a point
-`TMLE` or `DRTMLE` fit (`calibrate_propensity=True`, X151-F18), while targeting, and so the point
-estimate, keep the raw bounded propensity. Never feed the calibrated values to targeting, nor to
-a curve the estimate is built from (the first pass of a two-phase fit builds the sampling tilt, so
-it reads the raw propensity), and never read the curve and the counts at different propensities. Under `g_bounds="auto"` the
-calibrated values are clipped neither before nor after calibration (only capped below one); a
+`TMLE` fit (`calibrate_propensity=True`, X151-F18), while targeting, and so the point estimate,
+keep the raw bounded propensity. Never feed the calibrated values to targeting, nor to a curve the
+estimate is built from (the first pass of a two-phase fit builds the sampling tilt, so it reads the
+raw propensity), and never read the curve and the counts at different propensities. Never calibrate
+the main term of a `DRTMLE` curve: its mechanism correction already repairs the propensity's level,
+and a second repair makes the standard error too short
+(`tests/unit/test_influence_gateaux_drtmle.py`).
+
+Under `g_bounds="auto"` the calibrated values are clipped neither before nor after calibration (only capped below one); a
 numeric bound clips both the raw fit, as before, and the calibrated values. The calibrated curve is
 shifted to the sample mean of the curve at the raw propensity (fold by fold on a fold-targeted
 fit), never centred to zero, because a fold-targeted fit's curve keeps its fold means.

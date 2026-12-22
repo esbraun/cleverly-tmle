@@ -275,10 +275,16 @@ says so. An estimate whose weight is not one treatment group's, such as a learne
 stochastic policy, a marginal structural model, or an `LTMLE`, `SDR` or longitudinal `IPSI` fit, is
 not widened, but it takes the same label below the floor.
 
-TMLE and `DRTMLE` also correct for a treatment model that overstates a small chance of treatment. In
-a large part of the sample where few people were treated, a penalized model tends to do that, and
-the standard error then comes out too short. So the standard error, and only that, reads
-probabilities adjusted to match the share of people treated. The estimate does not change.
+TMLE also corrects for a treatment model that overstates a small chance of treatment. In a large
+part of the sample where few people were treated, a penalized model tends to do that, and the
+standard error then comes out too short. So the standard error, and only that, reads probabilities
+adjusted to match the share of people treated. The estimate does not change.
+
+The adjustment can also make an interval narrower. With many irrelevant covariates and a small
+sample, the unadjusted standard error can be far too long. In one simulation of that kind (600 rows,
+28 irrelevant covariates), the adjusted standard error was 5% to 7% too short, and 95% intervals
+held the truth 92% to 93% of the time. DR-TMLE does not make the adjustment, because its own
+correction terms already do that work.
 `calibrate_propensity=False` switches the adjustment off, and the fit then reads `experimental`.
 
 The widening and its floors were chosen on development simulations. A separate simulation study then

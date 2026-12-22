@@ -91,6 +91,11 @@ Four things to read off it:
   arm curves, which is what makes an ATE-only diagnostic insufficient: arm-specific errors cancel
   in a difference.
 
+The curve reads the propensity of the fit. `calibrate_propensity=`, which makes a plain `TMLE` read
+its curve at a [calibrated propensity](../inference.md#calibrated-variance-propensity), has no
+effect here, because `D_Y` already repairs the propensity's level
+([why](../inference.md#why-dr-tmle-does-not-calibrate)).
+
 `tests/unit/test_theorem_drtmle.py::TestTheReportedVarianceIsTheorem1s` pins the last property.
 The interval built from the package's own corrections is the one Theorem 1's terms give. The
 uncentred `P_n{D}²` differs from the reported variance by exactly `(P_n D)²`, and the contrast

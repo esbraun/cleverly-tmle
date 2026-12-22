@@ -104,7 +104,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from cleverly.estimators import DRTMLE, TMLE
+from cleverly.estimators import DRTMLE
 from tests import discrete_law as law
 from tests.conftest import OracleOutcome, OracleTreatment
 from tests.discrete_law_longitudinal import CellMeans
@@ -361,15 +361,8 @@ def _fit(cell: str) -> Any:
 
 @pytest.fixture(scope="module")
 def fits() -> dict[str, Any]:
-    """One fit per cell, shared: each class below reads a different part of the same two.
-
-    The derivative is taken at the mechanism the fit reads, so the calibrated variance propensity
-    (X151-F18) is off. With the wrong mechanism of ``q_right`` it recalibrates the chances on
-    purpose, and the reported curve is then another one.
-    """
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(TMLE, "_calibrates_variance", False)
-        return {cell: _fit(cell) for cell in CELLS}
+    """One fit per cell, shared: each class below reads a different part of the same two."""
+    return {cell: _fit(cell) for cell in CELLS}
 
 
 # --------------------------------------------------------------------------- the claims

@@ -2694,8 +2694,8 @@ predictions, so the rule is a design decision built from these parts.
   calibration](technical-reference/validation-methods.md#inverse-weight-calibration) tests that
   definition on groups of the score and prints a coarsening of eq. (1). Eq. (4) shows that the
   isotonic weights balance on every level set, the property the [calibrated variance
-  propensity](technical-reference/inference.md#calibrated-variance-propensity) of `TMLE` and
-  `DRTMLE` takes from this paper. The paper weights with the calibrated values; `cleverly` reads
+  propensity](technical-reference/inference.md#calibrated-variance-propensity) of `TMLE` takes
+  from this paper. The paper weights with the calibrated values; `cleverly` reads
   them in the variance alone, which none of its theorems covers.
 
 ## Doubly-robust inference (`DRTMLE`)

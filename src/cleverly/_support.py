@@ -493,7 +493,7 @@ class SupportKey:
         ``strata``, ``known_mechanism``, ``tilted_mechanism`` (a declaration read in the
         weighted sample, ``mechanism_law="sample"``, which the fit estimates as a tilt) and, on a
         learned-rule fit with clusters of unequal
-        sizes, ``unequal_clusters``. A ``TMLE`` or ``DRTMLE`` fit with
+        sizes, ``unequal_clusters``. A ``TMLE`` fit with
         ``calibrate_propensity=False`` adds ``raw_propensity_variance`` (X151-F18). A
         learned-rule fit with a rule learner adds
         ``rule_learner_blip``, ``rule_learner_weighted_classification`` or
@@ -2185,12 +2185,6 @@ def _calibrates_variance_of(estimator: Any, data: Any) -> bool:
         or estimates_declared_tilt(data)
     ):
         return False
-    if getattr(estimator, "_assessment_method", None) == "drtmle" and (
-        getattr(estimator, "randomized", False) or getattr(data, "has_missing_outcome", False)
-    ):
-        # A declared mechanism, and a missing-outcome alternation whose clever covariate
-        # reads the uncalibrated observation mechanism.
-        return False
     if any(
         getattr(estimator, name, None)
         for name in (
@@ -2324,7 +2318,7 @@ def point_key(
     if not getattr(estimator, "calibrate_propensity", True) and _calibrates_variance_of(
         estimator, data
     ):
-        # The rows of TMLE and DRTMLE measure the interval at the calibrated variance
+        # The rows of TMLE measure the interval at the calibrated variance
         # propensity (X151-F18). The curve at the fitted mechanism runs short where few treated
         # rows sit in a large low-propensity region, so only a row that declares it covers it.
         # A fit that never calibrates reads the same curve either way and keeps its rows.

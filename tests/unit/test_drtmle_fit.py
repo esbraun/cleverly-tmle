@@ -394,9 +394,15 @@ class TestAnEmptyGuardIsAPlainTMLE:
     A ``guard=()`` fit fits no reduced regressions at all, so ``needs_reduction`` is false
     and the targeting goes down exactly the path it went down before this class existed.
     That is the canary for an alternation that leaks into the ordinary estimator.
+    The ordinary fit reads its curve at the fitted mechanism, as every ``DRTMLE`` does.
     """
 
-    def test_it_reproduces_the_ordinary_estimator(self, ordinary) -> None:
+    def test_it_reproduces_the_ordinary_estimator(self) -> None:
+        ordinary = (
+            TMLE(calibrate_propensity=False, **SETTINGS)
+            .fit(frame(), outcome="Y", treatment="A")
+            .single()
+        )
         bare = DRTMLE(guard=(), **SETTINGS).fit(frame(), outcome="Y", treatment="A").single()
 
         for name in ESTIMANDS:
@@ -473,36 +479,6 @@ class TestTheCurveReadsWhatTheAlternationLeft:
         """Three solved equations rather than one, so this is a check on all of them."""
         for name in ESTIMANDS:
             assert abs(float(np.mean(fit.estimates[name].influence_curve))) < 1e-7
-
-
-def test_the_arm_counts_read_the_mechanism_the_curve_read(fit) -> None:
-    """The counts take the calibrated targeted mechanism each group's curve read (X151-F18).
-
-    Rebuilt from the stored mechanisms; the witness is that the targeted mechanism's
-    calibration is not the fitted one's, so a count of the fitted one could differ.
-    """
-    from cleverly.estimators._arm_leverage import arm_counts
-    from cleverly.estimators.tmle import _stored_variance
-
-    draw = fit.repeats[0]
-    stored = draw.fluctuations["mean"].variance_mechanism
-    assert stored is not None
-    reference = fit.estimator._reference_arm(fit.data)
-    counts = arm_counts(
-        draw.nuisance,
-        fit.data,
-        fit.config,
-        reference,
-        variance=_stored_variance(fit.data, draw.fluctuations, reference),
-    )
-    assert counts is not None
-    for name in ("ey1", "ey0"):
-        leverage = fit.estimates[name].leverage
-        assert leverage is not None
-        assert leverage.label_count == pytest.approx(counts[name].label_count, rel=1e-12)
-    fitted = fit.estimator._count_mechanism(fit.data, draw.nuisance, fit.config, reference)
-    assert fitted is not None
-    assert np.max(np.abs(fitted.mean - stored.mean)) > 1e-6
 
 
 class TestTheCorrectionsAreTheOnesTheFitSolvedFor:
@@ -1184,31 +1160,14 @@ def _plain_curve(fit, data, fluctuation):
         bounds=fluctuation.reduction.bounds,
         nuisance_bound=DEFAULT_NUISANCE_BOUND,
     )
-    scaled = fit.nuisance.scaler.scale(data.outcome)
     means = counterfactual_means(
-        scaled, fluctuation.targeted, submodel, data.weights, data.observed
-    )
-    curve = np.asarray(means[1.0].influence_curve)
-    variance = fluctuation.variance_mechanism
-    if variance is None:
-        return curve
-    # The reported curve reads the calibrated targeted mechanism the fit stored (X151-F18),
-    # shifted to the mean of the curve at the targeted mechanism itself.
-    calibrated = replace(
-        fit.nuisance, propensity=Propensity(variance.mean, fit.nuisance.arms, simplex=False)
-    )
-    at_calibrated = counterfactual_means(
-        scaled,
+        fit.nuisance.scaler.scale(data.outcome),
         fluctuation.targeted,
-        build_submodel(
-            data, calibrated, "mean", bounds=(0.0, 1.0), nuisance_bound=DEFAULT_NUISANCE_BOUND
-        ),
+        submodel,
         data.weights,
         data.observed,
     )
-    shifted = np.asarray(at_calibrated[1.0].influence_curve)
-    weights = np.asarray(data.weights, dtype=float)
-    return shifted - weights * (shifted.mean() - curve.mean()) / weights.mean()
+    return np.asarray(means[1.0].influence_curve)
 
 
 class TestEachDrawSolvesItsOwnEquations:

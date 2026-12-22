@@ -8327,6 +8327,30 @@
    "supported_coverage": 0.9551430781129157
   },
   {
+   "reading": "df hold",
+   "cell": "ct_equal100",
+   "est": "ate",
+   "c_fac": [
+    1.9,
+    2.0
+   ],
+   "n": 21,
+   "median_width_ratio": 9.487579366688768,
+   "median_df": 1.0
+  },
+  {
+   "reading": "df hold",
+   "cell": "ct_equal100",
+   "est": "ate",
+   "c_fac": [
+    2.0,
+    2.1
+   ],
+   "n": 12,
+   "median_width_ratio": 1.4693218390610574,
+   "median_df": 37.838132270241644
+  },
+  {
    "reading": "count floor",
    "cell": "ct_equal100",
    "est": "ey1",
@@ -8340,6 +8364,30 @@
    ],
    "shipped_coverage": 1.0,
    "supported_coverage": 0.9533468559837728
+  },
+  {
+   "reading": "df hold",
+   "cell": "ct_equal100",
+   "est": "ey1",
+   "c_fac": [
+    1.9,
+    2.0
+   ],
+   "n": 11,
+   "median_width_ratio": 11.228671724593681,
+   "median_df": 1.0
+  },
+  {
+   "reading": "df hold",
+   "cell": "ct_equal100",
+   "est": "ey1",
+   "c_fac": [
+    2.0,
+    2.1
+   ],
+   "n": 7,
+   "median_width_ratio": 1.763870224614322,
+   "median_df": 38.15132640178173
   },
   {
    "reading": "count floor",
@@ -8357,6 +8405,30 @@
    "supported_coverage": 0.9516293279022403
   },
   {
+   "reading": "df hold",
+   "cell": "ct_equal100",
+   "est": "ey0",
+   "c_fac": [
+    1.9,
+    2.0
+   ],
+   "n": 12,
+   "median_width_ratio": 11.228671724593681,
+   "median_df": 1.0
+  },
+  {
+   "reading": "df hold",
+   "cell": "ct_equal100",
+   "est": "ey0",
+   "c_fac": [
+    2.0,
+    2.1
+   ],
+   "n": 6,
+   "median_width_ratio": 1.7620934000380584,
+   "median_df": 36.482314982264015
+  },
+  {
    "reading": "count floor",
    "cell": "ct_equal100",
    "est": "att",
@@ -8370,6 +8442,30 @@
    ],
    "shipped_coverage": 1.0,
    "supported_coverage": 0.9520511454448588
+  },
+  {
+   "reading": "df hold",
+   "cell": "ct_equal100",
+   "est": "att",
+   "c_fac": [
+    1.9,
+    2.0
+   ],
+   "n": 18,
+   "median_width_ratio": 10.080591582507404,
+   "median_df": 1.0
+  },
+  {
+   "reading": "df hold",
+   "cell": "ct_equal100",
+   "est": "att",
+   "c_fac": [
+    2.0,
+    2.1
+   ],
+   "n": 29,
+   "median_width_ratio": 1.5136795921961566,
+   "median_df": 61.25862806917702
   }
  ]
 }

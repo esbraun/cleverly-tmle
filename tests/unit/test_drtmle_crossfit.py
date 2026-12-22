@@ -385,11 +385,7 @@ class TestTheCanonicalSourceCVContract:
         ordinary = float(np.var(estimate.influence_curve, ddof=1) / source_cv_fit.n)
         fold_evaluated = cross_validated_variance(estimate.influence_curve, indices, None)
 
-        # The gap reads 2.0e-2 of the variance on ey1 and 1.4e-3 on ey0 (scikit-learn 1.9.1), so
-        # 1e-3 is the highest round floor both clear. It is relative because the ey0 gap, 9.3e-6
-        # of an absolute variance, sits under the 1e-5 the raw curve's absolute floor asked for.
-        gap = abs(ordinary - fold_evaluated) / ordinary
-        assert gap > 1e-3, "the variance mutation vanished"
+        assert abs(ordinary - fold_evaluated) > 1e-5, "the variance mutation vanished"
         # The reported variance carries the arm leverage correction (X151-F5).
         assert estimate.leverage is not None
         assert estimate.variance == pytest.approx(

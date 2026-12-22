@@ -6,8 +6,14 @@
  "run": "0d99f0708cb29cd344fc5cd0d58c24dec888008a",
  "summarized_at": "0d99f0708cb29cd344fc5cd0d58c24dec888008a",
  "post_hoc": {
-  "summarized_at": "34d1a839e5da0e3cb33a5c2207719decd3888d61",
+  "summarized_at": "10b5bbd916cc94dfc06eaebe99f522872b57d78d",
   "note": "The fits and the declared readings (registered-summary.json, registered-report.txt) are the run commit's. The later module fitted nothing: it read the saved units and added the post_hoc block."
+ },
+ "not_shipped": {
+  "cells": [
+   "DRTMLE_scale"
+  ],
+  "note": "This reported cell gates nothing. It ran at the run commit, where DRTMLE read its curve and counts at the calibrated propensity. The shipped DRTMLE reads its own propensity, so these readings do not describe it."
  },
  "replicates": 194000,
  "errored_replicates": 0,

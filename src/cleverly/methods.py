@@ -1061,10 +1061,10 @@ class Inference:
         it in sample with GLM nuisances at or above the design-df floor, and every other
         engine refuses it. A fit without ``replicates=`` reads the default.
     calibrate_propensity : bool, default=True
-        Read the influence curve and the arm counts of a point TMLE or DR-TMLE fit at a
-        calibrated propensity, with the point estimate unchanged (X151-F18); see
-        :class:`~cleverly.TMLE`. Every other engine reads its own mechanism and ignores it,
-        and a longitudinal fit refuses ``False``.
+        Read the influence curve and the arm counts of a point TMLE fit at a calibrated
+        propensity, with the point estimate unchanged (X151-F18); see
+        :class:`~cleverly.TMLE`. Every other engine, DR-TMLE included, reads its own mechanism
+        and ignores it, and a longitudinal fit refuses ``False``.
 
     See Also
     --------

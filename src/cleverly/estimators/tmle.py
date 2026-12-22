@@ -606,38 +606,18 @@ def _reads_observed_law_only(data: CausalData, estimands: tuple[str, ...]) -> bo
 _CALIBRATED_GROUPS = frozenset({"mean", "att", "atc"})
 
 
-def _stored_variance(
-    data: CausalData, fluctuations: Mapping[str, Fluctuation], reference: float
-) -> VarianceMechanism | None:
+def _stored_variance(fluctuations: Mapping[str, Fluctuation]) -> VarianceMechanism | None:
     """The variance propensity one draw's curves read, as its arm counts take it (X151-F18).
 
     Each target group's fluctuation stores the mechanism its curve read
-    (``Fluctuation.variance_mechanism``). A plain TMLE stores the same one for every group; a
-    DR-TMLE alternation stores the calibrated mechanism each group targeted. The counts take
-    the arm means' from the ``mean`` group, the ATT's odds (on the reference rows) from the
-    ``att`` group and the ATC's (on the other rows) from the ``atc`` group, each falling back
-    to another group's where its own was not fitted. ``None`` where no curve read a calibrated
-    one.
+    (``Fluctuation.variance_mechanism``), and every group of one draw stores the same one.
+    ``None`` where no curve read a calibrated one.
     """
-    stored: dict[str, VarianceMechanism] = {}
-    for group, fluctuation in fluctuations.items():
+    for fluctuation in fluctuations.values():
         mechanism = getattr(fluctuation, "variance_mechanism", None)
         if isinstance(mechanism, VarianceMechanism):
-            stored[group] = mechanism
-    if not stored:
-        return None
-    first = next(iter(stored.values()))
-    mean = stored.get("mean", first)
-    att = stored.get("att", stored.get("atc", first))
-    atc = stored.get("atc", att)
-    if att is atc:
-        conditional = att.conditional
-    else:
-        on_reference = np.asarray(data.treatment, dtype=float) == reference
-        conditional = np.where(on_reference[:, None], att.conditional, atc.conditional)
-    return VarianceMechanism(
-        mean.mean, conditional, max(item.max_weight_ratio for item in stored.values())
-    )
+            return mechanism
+    return None
 
 
 def _targeted_outcome(fluctuations: Mapping[str, Fluctuation]) -> dict[str, InitialFit] | None:
@@ -1697,8 +1677,10 @@ class TMLE:
         contrasts, the attributable measures and the ATT and ATC. A declared mechanism
         (``treatment_probabilities=``), regimes, policies, incremental effects, MSMs,
         effect modification, an intermediate and the composite missing-data route read the raw
-        fit. :class:`~cleverly.CTMLE`, :class:`~cleverly.AdaptiveIPTW` and
-        :class:`~cleverly.RieszTMLE` do not calibrate. ``to_frame()`` reports the variance shift
+        fit. :class:`~cleverly.DRTMLE`, :class:`~cleverly.CTMLE`,
+        :class:`~cleverly.AdaptiveIPTW` and :class:`~cleverly.RieszTMLE` do not calibrate. The
+        interval can also become narrower: where a noisy propensity fit scatters the weights,
+        the raw curve's standard error is too long. ``to_frame()`` reports the variance shift
         as ``propensity_calibration_shift``.
     q_bounds:
         Finite population bounds fixed independently of the sample (R's ``Qbounds``).
@@ -5211,8 +5193,8 @@ class TMLE:
 
         See :meth:`_with_leverage`. ``fluctuations`` holds each draw's fluctuations, one per
         target group; the counts then read the variance propensity the curves read
-        (:func:`_stored_variance`), so a DR-TMLE count reads the calibrated targeted mechanism
-        and a fit whose curve reads the raw one counts the raw one. Without them the counts
+        (:func:`_stored_variance`), so a fit whose curve reads the raw one, such as a DR-TMLE,
+        counts the raw one. Without them the counts
         calibrate the fitted mechanism at ``config``'s bounds.
         """
         first = nuisances[0]
@@ -5227,7 +5209,7 @@ class TMLE:
         variances = [
             self._count_mechanism(data, nuisance, config, reference)
             if draw is None
-            else _stored_variance(data, draw, reference)
+            else _stored_variance(draw)
             for nuisance, draw in zip(nuisances, draws, strict=True)
         ]
         composed = (
@@ -9232,51 +9214,6 @@ class TMLE:
                 submodel, fluctuation, targeting_submodel = self._solve_reduction(
                     data, nuisance, group, bounds, nuisance_bound, stop=stop
                 )
-                if variance is not None and group in _CALIBRATED_GROUPS:
-                    # The curve's clever covariate reads the mechanism the alternation
-                    # targeted, so that is what is calibrated; the corrections keep it raw.
-                    reduced_variance = self._reduced_variance(
-                        data,
-                        nuisance,
-                        fluctuation,
-                        mean_bounds,
-                        conditional_bounds,
-                        reference,
-                        auto_mean=variance_auto[0],
-                        auto_conditional=variance_auto[1],
-                    )
-                    if reduced_variance is not None:
-                        raw = (submodel, targeting_submodel)
-                        fluctuation = replace(fluctuation, variance_mechanism=reduced_variance)
-                        submodel = self._variance_submodels(
-                            data,
-                            nuisance,
-                            group,
-                            reduced_variance,
-                            intermediate_value,
-                            missingness,
-                            nuisance_bound,
-                            reference,
-                        )[0]
-                        blocks = stratum_blocks(data, nuisance)
-                        targeting_submodel = (
-                            submodel if blocks is None else blocks.submodel(submodel)
-                        )
-                        calibration.update(
-                            self._calibration_shifts(
-                                data,
-                                targeted,
-                                group,
-                                raw[0],
-                                submodel,
-                                fluctuation,
-                                requested,
-                                level,
-                                reference,
-                                reduced_variance,
-                                natural_course,
-                            )
-                        )
             elif needs_projection(nuisance, group):
                 # A log-ratio conditional contrast has a clever covariate that reads its
                 # own coefficients, so the covariate and the projection are solved for
@@ -9876,7 +9813,6 @@ class TMLE:
         auto_mean: bool,
         auto_conditional: bool,
         intermediate_value: float | None = None,
-        mechanism: FloatArray | None = None,
     ) -> VarianceMechanism | None:
         """The calibrated variance propensity of one draw, or ``None`` where none applies.
 
@@ -9886,11 +9822,8 @@ class TMLE:
         representer, regimes, policies, incremental effects, an MSM, effect modification, an
         intermediate, a learned rule or an unobserved treatment. ``auto_mean`` and
         ``auto_conditional`` say whether each family's bound is the ``"auto"`` rule, which does
-        not clip the calibrated propensity; a numeric bound truncates it. ``mechanism``,
-        the ``(n, K)`` mechanism a DR-TMLE alternation targeted, is calibrated in place of the
-        fitted one when given, on a fit whose fitted one qualifies: the fitted one still orders
-        the rows, and the targeted one gives the shape. A stratified fit calibrates each
-        stratum on its own rows.
+        not clip the calibrated propensity; a numeric bound truncates it. A stratified fit
+        calibrates each stratum on its own rows.
         """
         if not (self.calibrate_propensity and self._calibrates_variance):
             return None
@@ -9920,13 +9853,9 @@ class TMLE:
             return None
         if any(arm not in prop.arms for arm in data.arm_codes):
             return None
-        # The fitted mechanism, untruncated, orders the rows; a targeted one gives the shape
-        # only, since its order below the bound is the alternation's tilt, not the fit's.
-        ranking = np.asarray(prop.values, dtype=float)
-        if mechanism is not None:
-            prop = Propensity(mechanism, prop.arms, simplex=False)
+        # The fitted mechanism orders the rows untruncated.
         return variance_mechanism(
-            ranking,
+            np.asarray(prop.values, dtype=float),
             prop.bounded(mean_bounds),
             prop.bounded(conditional_bounds),
             prop.columns_for(data.treatment),
@@ -9938,43 +9867,6 @@ class TMLE:
             mean_bounds=None if auto_mean else mean_bounds,
             conditional_bounds=None if auto_conditional else conditional_bounds,
             strata=None if data.strata is None else np.asarray(data.strata),
-        )
-
-    def _reduced_variance(
-        self,
-        data: CausalData,
-        nuisance: NuisanceEstimates,
-        fluctuation: Fluctuation,
-        mean_bounds: tuple[float, float],
-        conditional_bounds: tuple[float, float],
-        reference: float,
-        *,
-        auto_mean: bool,
-        auto_conditional: bool,
-    ) -> VarianceMechanism | None:
-        """The variance propensity of a DR-TMLE curve: the targeted mechanism, calibrated.
-
-        ``None`` on a missing-outcome alternation, whose clever covariate also reads the
-        observation mechanism the alternation targets, which is not calibrated.
-        """
-        from .reduced import MissingOutcomeReducedSet
-
-        if isinstance(nuisance.reduced, MissingOutcomeReducedSet):
-            return None
-        arms = nuisance.propensity.arms
-        targeted = np.asarray(reported_mechanism(nuisance, fluctuation, arms), dtype=float)
-        if targeted.ndim == 1:
-            columns = {arms[1]: targeted, arms[0]: 1.0 - targeted}
-            targeted = np.column_stack([columns[arm] for arm in arms])
-        return self._variance_mechanism(
-            data,
-            nuisance,
-            mean_bounds,
-            conditional_bounds,
-            reference,
-            auto_mean=auto_mean,
-            auto_conditional=auto_conditional,
-            mechanism=targeted,
         )
 
     def _count_mechanism(

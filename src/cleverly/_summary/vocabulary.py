@@ -4302,7 +4302,9 @@ T1_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "averages the folds, with {spread}. The whole-sample estimate puts the held-out "
             "predictions together and evaluates them once. They agree for the means and the "
             "average effect when every fold carries the same total weight, and they can "
-            "differ for ratios and for effects among the treated or untreated."
+            "differ for ratios and for effects among the treated or untreated. Neither "
+            "column here holds the correction for few effective rows in a treatment group, so "
+            "the interval in the result's main table can be wider."
         ),
         "cv_first_split": (
             "Both estimates combine {repeats} splits by their median; the fold columns "

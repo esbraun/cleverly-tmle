@@ -358,7 +358,7 @@ groups. A method object makes the normalized configuration serializable and revi
 and the fits that use it.
 
 The groups also hold settings that only some estimators read. `Inference` takes
-`bootstrap_interval=`, `variance=`, `cluster_variance=` and, for `TMLE` and `DRTMLE`,
+`bootstrap_interval=`, `variance=`, `cluster_variance=` and, for `TMLE`,
 `calibrate_propensity=` ([treatment groups with few effective
 rows](inference.md#treatment-groups-with-few-effective-rows)). `Runtime` takes
 `max_memory_bytes=`, the memory limit the fit checks before it fits anything. A fit with exact event

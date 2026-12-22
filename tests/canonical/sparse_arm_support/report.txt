@@ -304,6 +304,14 @@ post hoc (written after the verdict; no gate reads these)
   reading=rule 3a on the shipped label est=ey0 shares={'iid_equal100': 0.9975, 'iid_equal100_noid': 0.999, 'ct_equal100': 0.982} law=0.990 pass=True
   reading=rule 3a on the shipped label est=att shares={'iid_equal100': 0.9908653846153846, 'iid_equal100_noid': 0.991, 'ct_equal100': 0.9385} law=0.965 pass=False
   reading=count floor cell=ct_equal100 est=ate labelled=0.030 n=121 median_width_ratio=9.217 uncorrected_coverage=0.934 uncorrected_ci=[0.8530826246884059, 0.9783507072502181] shipped_coverage=1.000 supported_coverage=0.955
+  reading=df hold cell=ct_equal100 est=ate c_fac=[1.9, 2.0] n=21 median_width_ratio=9.488 median_df=1.000
+  reading=df hold cell=ct_equal100 est=ate c_fac=[2.0, 2.1] n=12 median_width_ratio=1.469 median_df=37.838
   reading=count floor cell=ct_equal100 est=ey1 labelled=0.014 n=56 median_width_ratio=11.229 uncorrected_coverage=0.804 uncorrected_ci=[0.6350795781667535, 0.918553423025485] shipped_coverage=1.000 supported_coverage=0.953
+  reading=df hold cell=ct_equal100 est=ey1 c_fac=[1.9, 2.0] n=11 median_width_ratio=11.229 median_df=1.000
+  reading=df hold cell=ct_equal100 est=ey1 c_fac=[2.0, 2.1] n=7 median_width_ratio=1.764 median_df=38.151
   reading=count floor cell=ct_equal100 est=ey0 labelled=0.018 n=72 median_width_ratio=11.229 uncorrected_coverage=0.861 uncorrected_ci=[0.725883697317752, 0.9463598664284679] shipped_coverage=1.000 supported_coverage=0.952
+  reading=df hold cell=ct_equal100 est=ey0 c_fac=[1.9, 2.0] n=12 median_width_ratio=11.229 median_df=1.000
+  reading=df hold cell=ct_equal100 est=ey0 c_fac=[2.0, 2.1] n=6 median_width_ratio=1.762 median_df=36.482
   reading=count floor cell=ct_equal100 est=att labelled=0.061 n=239 median_width_ratio=9.771 uncorrected_coverage=0.891 uncorrected_ci=[0.8292526721051041, 0.9369408943747645] shipped_coverage=1.000 supported_coverage=0.952
+  reading=df hold cell=ct_equal100 est=att c_fac=[1.9, 2.0] n=18 median_width_ratio=10.081 median_df=1.000
+  reading=df hold cell=ct_equal100 est=att c_fac=[2.0, 2.1] n=29 median_width_ratio=1.514 median_df=61.259

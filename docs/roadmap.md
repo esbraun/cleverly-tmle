@@ -2893,10 +2893,12 @@ count and a registered study for each estimand it extends to.
 
 Where one row or one cluster holds more than half of an arm's variance share, the library labels the
 estimate, holds that arm's factor at 3 and the degrees of freedom at 1 (5 on an unclustered fit).
-The factor is continuous there and the degrees of freedom are not. On an unweighted fit with the treatment assigned by
-cluster they fall from about 38 to 1 as the cluster count crosses 2, and the treated mean's median
-width over the uncorrected one rises from 1.76 to 11.23. The label is warranted, because the
-uncorrected intervals of these fits cover 0.80 to 0.93. The width is not informative.
+The factor is continuous there and the degrees of freedom are not. On an unweighted fit with the
+treatment assigned by cluster they fall from about 38 to 1 as the cluster count crosses 2, and the
+treated mean's median width over the uncorrected one rises from 1.76 to 11.23 (7 fits just above
+the floor and 11 just below it). The label is warranted on the arm means and the ATT, whose
+uncorrected intervals cover 0.80 to 0.89 of these fits. On the ATE, 0.934 of 121 fits does not
+settle it. The width is not informative.
 
 X313 owns this item and the exception that release 0.2.12 ships with: the FAIL of the registered
 `sparse-arm-support` study

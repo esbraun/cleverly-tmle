@@ -1700,10 +1700,12 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "sparse_arm_plugin": StatusRecord(
             plain_reason=(
-                "The inverse-propensity weights behind this estimate sit on few effective rows of "
-                "one treatment arm, so cleverly widens its interval for the leverage of those rows "
-                "and still marks it experimental: no validation study measures the widened "
-                "interval at so few rows."
+                "The inverse-propensity weights behind this estimate rest on few effective rows of "
+                "one treatment arm, or mostly on a single row or cluster of it. No validation "
+                "study supports its interval there, so cleverly marks it experimental. When "
+                "treatment is given once, cleverly also widens the interval of an arm mean, a "
+                "comparison of arms, or an effect on the treated or untreated. For most other "
+                "estimates it only adds this mark."
             ),
             reason=(
                 "An inverse-propensity arm estimate of a point-treatment TMLE-family fit (an arm "

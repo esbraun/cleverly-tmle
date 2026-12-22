@@ -255,6 +255,13 @@ sensitivity model
 bounds](../technical-reference/validation-methods.md#marginal-sensitivity-model-bounds) gives the
 fits it covers, its conditions and each refusal.
 
+The bounds stop with an error when the fit's estimate carries a warning that its weights rest on
+few effective rows of one arm. The fit counts those rows at a [calibrated treatment
+probability](../technical-reference/inference.md#calibrated-variance-propensity), which can put an
+arm under the limit when the fitted probability would not. So a small fit can refuse these bounds
+although its overlap table looks acceptable. More rows in the thin arm, or a population where both
+treatments are common, removes the refusal.
+
 On a continuous outcome the bounds fit a quantile regression for each arm and each `gamma`, so on
 large data they take many times as long as the fit. To control that cost, pass a
 `quantile_learner=` that suits your data, for example

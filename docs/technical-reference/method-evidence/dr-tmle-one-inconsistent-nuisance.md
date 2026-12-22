@@ -1,9 +1,8 @@
 # DR-TMLE with one inconsistent nuisance
 
-**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
-calibrated variance propensity. A paired probe of one draw of both versions moves the standard
-errors by factors of 0.989 to 1.031, and no passing verdict turns red when the committed rows are
-rescaled by them, so the result stands.
+**Recorded before** X151's F5, the smaller sparse-arm leverage correction. A paired probe of two
+draws of both versions moves the standard errors by less than 0.1 percent, and no passing verdict
+turns red when the committed rows are rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

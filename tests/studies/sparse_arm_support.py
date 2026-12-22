@@ -641,6 +641,8 @@ def _cells() -> tuple[Cell, ...]:
         Cell("A3_ATT", _arm3(0.03), A3_ATT, R_REPORTED, r, cross_fit=False, kind="att3"),
         Cell("SL_scale", SCALE, EY1_ATE, 400, r, learner="default", kind="sl_scale"),
         Cell("scale_n32000", _mix(480, 0.9, 0.00323, J=1600, M=20), ID3, 400, r, kind="scale32"),
+        # DRTMLE_scale ran while DRTMLE calibrated its variance, which it no longer does: a rerun
+        # measures another interval (provenance.json, "not_shipped").
         Cell("DRTMLE_scale", SCALE, EY1_ATE, 800, r, kind="drtmle", modifier="drtmle"),
     ]
     # revision F18's calibration controls, each on scale_L0.0065_noid's first R draws: M1 counted

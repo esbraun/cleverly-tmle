@@ -402,7 +402,10 @@ the calibrated variance and the constants above. It declares 194,000 replicates 
   with an outcome model that omits the strata, and with 30 noise covariates in the propensity), and
   a 60-stratum law at n = 4,000.
 - **Reported, not gated:** the default learner library, the in-sample n = 8,000 cell, n = 32,000,
-  `DRTMLE` on the 120-stratum law, and the ATT with three arms.
+  `DRTMLE` on the 120-stratum law, and the ATT with three arms. The `DRTMLE` cell was measured with
+  the calibrated variance, which `DRTMLE` does not ship
+  ([why](#why-dr-tmle-does-not-calibrate)). So the study says nothing about the shipped DR-TMLE
+  interval.
 - **Mutation controls:** each counted control must fire, among them the interval
   with neither the factor nor the calibration, the interval at the fitted propensity, and an
   identity calibration.
@@ -416,8 +419,9 @@ the declared verdict stands. Every other gate passed as declared.
 
 **Read on both rules, the study still misses a bar.** These readings were written after the verdict
 was known. On both rules the label matches in all 710,000 fits. But the study also asks that, on
-average over its equal-size control laws, at least 99% of the fits carry no label. That share is 98.3% for the ATE and
-96.5% for the ATT, both under the bar, and 99.2% and 99.0% for the treated and control means.
+average over its equal-size control laws, at least 99% of the fits carry no label. That share is
+98.3% for the ATE and 96.5% for the ATT, both under the bar, and 99.2% and 99.0% for the treated
+and control means.
 
 The exception concerns fits whose rows are many and whose weight sits in one cluster. On the law
 with the treatment assigned by cluster (100 clusters of 20 rows):
@@ -429,10 +433,15 @@ with the treatment assigned by cluster (100 clusters of 20 rows):
 | control mean | 1.8% | 72 | 11.2 | 0.861 | 0.952 |
 | ATT | 6.2% | 239 | 9.8 | 0.891 | 0.952 |
 
-The uncorrected intervals of these fits run short, so they need a warning. Their shipped intervals
-held the truth in every fit, but at 7 to 11 times the uncorrected width they say very little. The
-width jumps because the degrees of freedom fall from about 38 to 1 as the count crosses 2, while the
-factor does not jump. [F45](../roadmap.md#f45-a-softer-hold-at-the-arm-count-floor) is the
+The uncorrected intervals of these fits clearly run short on the arm means and the ATT, so those
+fits need a warning. For the ATE the 121 fits do not settle it: 0.934 has a 99% interval of 0.853
+to 0.978, which holds 0.95. The shipped intervals held the truth in every fit, but at 7 to 11 times
+the uncorrected width they say very little.
+
+The width jumps because the degrees of freedom fall as the count crosses 2, while the factor does
+not jump. On the treated mean, the 7 fits with a count from 2.0 to 2.1 have a median of 38 degrees
+of freedom and 1.76 times the uncorrected width. The 11 fits with a count from 1.9 to 2.0 have 1
+degree of freedom and 11.23 times that width. These medians rest on few fits. [F45](../roadmap.md#f45-a-softer-hold-at-the-arm-count-floor) is the
 follow-up. `ATT_ARM_FLOOR` was selected on a share of fits above the floor that also left this label
 out.
 
@@ -474,8 +483,8 @@ shortfall. An influence-curve variance at the fitted propensity inherits both er
 
 With the true propensity, the same fits covered 0.940 to 0.948. The count behind the support label
 was computed from the same fitted propensity and could not detect this.
-[Calibrated variance propensity](#calibrated-variance-propensity) is the remedy that `TMLE` and
-`DRTMLE` apply by default. A method or estimand that section lists as reading the fitted mechanism
+[Calibrated variance propensity](#calibrated-variance-propensity) is the remedy that `TMLE` applies
+by default. A method or estimand that section lists as reading the fitted mechanism
 can still give a short interval when few treated rows inform a large low-propensity region.
 
 The clustered ATT stays experimental on every estimand. No registered study measures it where the
@@ -559,9 +568,8 @@ one arm, `result.inference_status` keeps the fit's status, as for any parameter 
 
 ## Calibrated variance propensity
 
-A point `TMLE` or `DRTMLE` fit with `calibrate_propensity=True`, the default, reads its
-influence curve and its arm counts at a calibrated propensity, and its point estimate does not
-change (X151-F18). For each arm $a$ the routine sorts the rows by the fitted $\hat g_a$ and fits a
+A point `TMLE` fit with `calibrate_propensity=True`, the default, reads its influence curve and its
+arm counts at a calibrated propensity, and its point estimate does not change (X151-F18). For each arm $a$ the routine sorts the rows by the fitted $\hat g_a$ and fits a
 weighted isotonic regression of $1(A = a)$ on that order. Adjacent blocks are pooled until each
 holds at least `PROPENSITY_CALIBRATION_MIN_TREATED` rows with $A = a$ and positive weight (distinct
 clusters on a clustered fit). On each level set $L$ the variance uses
@@ -593,14 +601,14 @@ $r$. The share is that of the arm whose rows carry the weight: for the ATT of $a
 $\rho = \hat g_r / (\hat g_a + \hat g_r)$ against $1(A = r)$, with the minimum counted on the
 reference rows, and for the ATC it is $\hat g_a / (\hat g_a + \hat g_r)$ against $1(A = a)$, with
 the minimum counted on the rows of $a$. The carrying rows read the odds weight $1/\rho^v - 1$, which
-sums over them, on every level set, to the other arm's weight mass. No score was solved along the calibrated covariate, so its curve
-is shifted, by a constant times each row's weight, to the sample mean of the curve at the fitted
-mechanism, which targeting solved. On a
-fold-targeted fit the shift is made within each targeting fold, so the curve keeps the fold means
+sums over them, on every level set, to the other arm's weight mass.
+
+No score was solved along the calibrated covariate, so its curve is shifted, by a constant times
+each row's weight, to the sample mean of the curve at the fitted mechanism, which targeting solved.
+On a fold-targeted fit the shift is made within each targeting fold, so the curve keeps the fold means
 the canonical cross-validated curve carries.
 
-A `DRTMLE` fit calibrates the mechanism its alternation targeted, ordered by the fitted
-$\hat g_a$, and its two correction terms keep their own fits. A target registered in the `mean`,
+A target registered in the `mean`,
 `att` or `atc` group that builds its own curve from the context's submodel reads the calibrated
 covariate before this shift; the built-in targets apply it, and a custom one applies it through
 `TargetContext.aligned`.
@@ -612,12 +620,52 @@ inverse weight on a row of its own arm times the `"auto"` bound, which is above 
 weight passes the ceiling the auto bound allowed the fitted mechanism. A repeated fit records the
 median ratio and the largest weight over its repeats.
 
-A declared mechanism (`treatment_probabilities=`), a regime,
-policy, shift, incremental, working-model, effect-modification, learned-rule or intermediate
-estimand, a continuous treatment, the composite missing-data route, `CTMLE`, `AdaptiveIPTW`,
-`RieszTMLE` and the marginal sensitivity bounds, an AIPW estimator, read the fitted mechanism. The
+A declared mechanism (`treatment_probabilities=`), a regime, policy, shift, incremental,
+working-model, effect-modification, learned-rule or intermediate estimand, a continuous treatment,
+the composite missing-data route, `DRTMLE`, `CTMLE`, `AdaptiveIPTW`, `RieszTMLE` and the marginal
+sensitivity bounds, an AIPW estimator, read the fitted mechanism. The
 marginal bounds still take the leverage factor and reference df of the reported estimate, which
-read the calibrated counts.
+read the calibrated counts. They also refuse an estimate that carries the `sparse_arm_plugin`
+label, so a fit whose calibrated count falls under the floor has no marginal bounds, even where its
+count at the fitted mechanism is above it.
+
+### Where the interval gets narrower
+
+The calibration can also shorten an interval. Out-of-fold noise in a fitted propensity scatters the
+inverse weights, and the standard error at the fitted propensity is then far too long. The level
+sets average that noise out. One unregistered simulation has n = 600 and 30 covariates, of which 28
+are noise:
+
+| propensity learner | SE over SD, fitted | SE over SD, calibrated | coverage, fitted | coverage, calibrated |
+| --- | --- | --- | --- | --- |
+| logistic regression | 1.22 | 0.95 | 0.975 | 0.934 |
+| boosting | 2.01 | 0.93 | 1.000 | 0.921 |
+
+So the calibrated standard error is about 5% to 7% short there. The probe behind the
+[cross-fitting example](../examples/cross-fitting.ipynb) reads 0.92 and 0.93 of the SD for two
+boosted fits with 20 noise covariates. No registered study measures this shortfall, which runs from
+about 2% to 8% over the designs read so far. The registered study gates one law with 30 noise covariates at n = 8,000, and
+none at a sample this small.
+
+### Why DR-TMLE does not calibrate
+
+The influence curve of [DR-TMLE](dr-tmle/theorem.md#the-objects) subtracts a mechanism correction
+with weight $\hat g_{r,2}/\hat g_{r,1}$. Where $\hat g$ varies with $\bar Q$ alone,
+$1/\hat g - g_{r,2}/g_{r,1} = 1/g_{r,1}$, so that correction already repairs the level of a wrong
+propensity. A calibrated main term would repair it a second time. With a wrong propensity and a
+right outcome model on an exact law, the standard deviation of the curve equals that of the
+efficient influence function at the fitted propensity. At the calibrated one it is 1.010 of it for
+the treated mean, 0.884 for the control mean and 0.956 for the ATE. An unregistered simulation of
+that law at n = 2,000 covers 0.945 at the fitted propensity and 0.914 at the calibrated one.
+`tests/unit/test_influence_gateaux_drtmle.py` holds the identity at the library default.
+
+This holds for every guard: `DRTMLE(guard=())`, which solves the plain TMLE's equations, does not
+calibrate either, and equals `TMLE` with `calibrate_propensity=False`. `DRTMLE` keeps the arm
+leverage factor, the floors and the labels, all read at its own propensity.
+So the shortfall that the calibration answers in `TMLE` can still occur in a `DRTMLE` fit with few
+treated rows in a large low-propensity region.
+
+### Settings and evidence
 
 The missingness tilt and the truncation sweep read the calibrated propensity, so each reproduces
 the reported interval at the fit's own setting. The minimum row count is 20. A development

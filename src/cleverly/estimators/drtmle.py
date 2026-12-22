@@ -764,6 +764,11 @@ class DRTMLE(TMLE):
     canonical implementation.
     """
 
+    #: The curve keeps its mechanism raw (X151-F18). The mechanism correction already repairs the
+    #: level of a wrong ``g``: ``1/g - g_r2/g_r1 = 1/g_r1`` where ``g`` varies with ``Qbar`` alone.
+    #: Calibrating the main term would repair it twice and make the standard error too short.
+    _calibrates_variance = False
+
     _assessment_method = "drtmle"
     #: ``ratio=None`` resolves to the density route on this estimator, which has no
     #: classifier route of its own.

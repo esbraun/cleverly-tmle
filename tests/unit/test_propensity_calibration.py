@@ -17,7 +17,7 @@ from sklearn.isotonic import IsotonicRegression
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly._inference_status import PROPENSITY_CALIBRATION_MIN_TREATED
-from cleverly.estimators import TMLE
+from cleverly.estimators import DRTMLE, TMLE
 from cleverly.estimators._propensity_calibration import (
     _BELOW_ONE,
     EQUAL_TOLERANCE,
@@ -665,6 +665,57 @@ def test_a_repeated_fit_records_the_median_shift_and_the_largest_weight() -> Non
         assert _record(result[name]).shift == np.median([part.shift for part in parts])
         largest = max(part.max_weight_ratio for part in parts)
         assert _record(result[name]).max_weight_ratio == largest
+
+
+#: Every route of a DR-TMLE fit that a point TMLE of the same shape calibrates.
+_DR_ROUTES: dict[str, dict] = {
+    "in_sample": {},
+    "foldwise": {"cross_fit": True, "n_folds": 3},
+    "pooled": {"cross_fit": True, "n_folds": 3, "reduced_crossfit": "pooled"},
+    "repeated": {"cross_fit": True, "n_folds": 3, "repeats": 3},
+    "clustered": {"id": "cluster"},
+    "stratified": {"strata": ["v"]},
+}
+
+
+@pytest.mark.parametrize("route", _DR_ROUTES)
+def test_a_dr_tmle_never_calibrates(route: str) -> None:
+    """The correction ``D*_Q`` already repairs the mechanism's level, so calibrating the main term
+    would repair it twice. A point TMLE of the same route is the witness that the calibration
+    would otherwise act. ``tests/unit/test_influence_gateaux_drtmle.py`` holds the curve itself."""
+    frame = _frame(n=900)
+    frame["cluster"] = np.arange(len(frame)) // 3
+    options = dict(_DR_ROUTES[route])
+    extra = {key: options.pop(key) for key in ("id", "strata") if key in options}
+
+    def fit(engine, **more):
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return (
+                engine(
+                    outcome_learner=LinearRegression(),
+                    treatment_learner=LogisticRegression(C=0.05),
+                    estimands=("ate", "ey1", "ey0"),
+                    q_bounds=(-10.0, 10.0),
+                    random_state=0,
+                    **{"cross_fit": False, **options, **more},
+                )
+                .fit(frame, outcome="Y", treatment="A", covariates=["w0", "w1", "v"], **extra)
+                .single()
+            )
+
+    default, off = fit(DRTMLE), fit(DRTMLE, calibrate_propensity=False)
+    assert default.config.support_key.qualifiers == off.config.support_key.qualifiers
+    for name, estimate in default.estimates.items():
+        assert estimate.propensity_calibration is None, name
+        assert estimate.std_error == off.estimates[name].std_error, name
+        assert estimate.leverage == off.estimates[name].leverage, name
+        assert estimate.leverage is not None, name
+    for draw in default.repeats:
+        for fluctuation in draw.fluctuations.values():
+            assert fluctuation.variance_mechanism is None
+    options.pop("reduced_crossfit", None)
+    assert fit(TMLE).estimates["ey1"].propensity_calibration is not None
 
 
 @pytest.mark.parametrize("value", ["no", None, 0, 1])
