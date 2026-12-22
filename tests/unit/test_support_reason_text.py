@@ -24,11 +24,13 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import stats
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import _support
 from cleverly._inference_status import (
     STATUS_RECORDS,
+    UNMEASURED_REASONS,
 )
 from cleverly._support import (
     NO_ROW_DERIVED_REASON,
@@ -48,7 +50,10 @@ from cleverly.learners import SuperLearner
 from cleverly.utils.bounds import resolve_g_bounds
 from cleverly.utils.text import distinct_texts
 from tests.conftest import FAST_KWARGS
+from tests.studies import point_survival_curve_properties as hazard
+from tests.studies import point_survival_properties as iterated
 from tests.unit import _capability_sweep_support as sweep
+from tests.unit.test_estimand_floors import point_fit
 
 #: Standard errors at cleverly-tmle 6afacaede, before any text of this module changed.
 STORED: dict[str, dict[str, float]] = {
@@ -384,3 +389,110 @@ class TestStructuralLearners:
         assert "result.assess()" in estimate.support.reason
         report = result.diagnostics.nuisance_models()
         assert np.isfinite([row.loss for row in report.rows]).any()
+
+
+# --------------------------------------------------------------------------- X284
+
+
+#: The three clustered survival paths of the audit, each at 25 clusters of 80 rows.
+PATHS = {
+    "iterated mean": (iterated, "clustered_t5"),
+    "one-step hazard": (hazard, "clustered_t5"),
+    "iterative hazard": (hazard, "clustered_t5_per_horizon"),
+}
+
+
+@functools.cache
+def survival_fit(path: str) -> Any:
+    module, label = PATHS[path]
+    frame = module.draw(label, 2_000, 78025)
+    return module.fit_label(label, frame, n_folds=1, simultaneous=False)
+
+
+class TestFewClusterReasons:
+    DF = "the df column of the summary, or in a frame the smaller of reference_df and leverage_df"
+
+    @staticmethod
+    def _reference(estimate: Any) -> float:
+        """The df the text names, read as it says."""
+        found = [estimate.reference_df]
+        if estimate.leverage is not None:
+            found.append(estimate.leverage.df)
+        return float(min(value for value in found if value is not None))
+
+    def _check_interval(self, estimate: Any, clusters: int) -> None:
+        df = self._reference(estimate)
+        assert df <= clusters - 2
+        center = estimate.psi if estimate.scale != "ratio" else math.log(estimate.psi)
+        half = stats.t.ppf(0.975, df) * estimate.std_error
+        low, high = center - half, center + half
+        if estimate.scale == "ratio":
+            low, high = math.exp(low), math.exp(high)
+        assert estimate.ci == pytest.approx((low, high), rel=1e-9)
+
+    @pytest.mark.parametrize("path", list(PATHS))
+    def test_the_survival_reasons_name_the_missing_floor_and_the_df(self, path: str) -> None:
+        result = survival_fit(path)
+        frame = result.to_frame().set_index("estimand")
+        text = flat(result.summary())
+        assert "No validation study sets the fewest clusters" in text
+        assert "No validation study measured this estimate" not in text
+        # Arm 0 at visit 5 is the risk the registered study measured at 25 clusters; arm 1 and
+        # the difference have no study of their own there.
+        names = [name for name in result.estimates if name.endswith("@ t=5]")]
+        assert len(names) == 3 and sum("arm0]" in n or "[arm0 @" in n for n in names) >= 1
+        for name in names:
+            estimate = result.estimates[name]
+            assert estimate.inference == "unmeasured_estimand_plugin"
+            assert estimate.support.label == "experimental"
+            assert estimate.support.evidence == ("X54",)
+            assert result.estimand_floor_reasons[name] in UNMEASURED_REASONS
+            assert estimate.std_error == pytest.approx(STORED[path][name], rel=1e-6)
+            reason = estimate.support.reason
+            assert self.DF in reason and "at most J - 2" in reason
+            assert "sets an interval floor for this estimate below 40 clusters" in reason
+            assert "a study at one cluster count does not set one" in reason
+            assert "no registered study measured this estimate" not in reason
+            assert reason in frame.loc[name].astype(str).to_list()
+            self._check_interval(estimate, 25)
+            # The control: J - 2, which the old text gave, rebuilds another interval.
+            assert self._reference(estimate) < 23
+            wrong = stats.t.ppf(0.975, 23) * estimate.std_error
+            assert estimate.ci[1] - estimate.psi > wrong * (1.0 + 1e-4)
+
+    def test_the_named_df_reads_a_fold_capped_contrast(self) -> None:
+        result = point_fit("tmle_fold_evaluated_known", 25, estimands=("ate", "ey0", "ey1"))
+        derived = result.contrast(lambda p: float(p[0] - p[1]), ["ey1", "ey0"])
+        assert derived.inference == "unmeasured_estimand_plugin"
+        # The fold cap gives 20 here, below J - 2 = 23.
+        assert self._reference(derived) == derived.reference_df == 20
+        self._check_interval(derived, 25)
+
+    def test_one_row_per_cluster(self) -> None:
+        rng = np.random.default_rng(4)
+        x = rng.normal(size=30)
+        a = rng.binomial(1, 0.5, size=30)
+        frame = pd.DataFrame(
+            {"x": x, "a": a, "y": rng.binomial(1, 0.3 + 0.3 * a), "g": np.arange(30)}
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = (
+                TMLE(**{**FAST_KWARGS, "estimands": ("ey0", "ate")})
+                .fit(frame, outcome="y", treatment="a", covariates=["x"], id="g")
+                .single()
+            )
+        for estimate in result.estimates.values():
+            # The leverage df is the smaller of the two here, and the interval uses it.
+            assert self._reference(estimate) < estimate.reference_df
+            self._check_interval(estimate, 30)
+
+    def test_the_two_records_say_different_things(self) -> None:
+        own = STATUS_RECORDS["few_cluster_estimand_plugin"]
+        none = STATUS_RECORDS["unmeasured_estimand_plugin"]
+        assert own.shown_reason is not None and none.shown_reason is not None
+        assert "supports this estimate's interval below its own floor" in own.shown_reason
+        assert "sets an interval floor" not in own.shown_reason
+        for record in (own, none):
+            assert "with J - 2" not in f"{record.reason} {record.shown_reason}"
+            assert "measured it only from" not in f"{record.shown_reason} {record.plain_reason}"

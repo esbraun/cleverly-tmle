@@ -429,7 +429,7 @@ def estimates_table(
                 )
                 sentences.append(f"{_names(names)}: {status_record(status).plain_reason}{counts}")
                 continue
-            # Each estimate's own floor and, when no study measured it, the reason (X54 (l)).
+            # Each estimate's own floor and, when no study sets it, the reason (X54 (l)).
             floors: dict[tuple[int | None, str | None], list[str]] = {}
             for name in names:
                 key = (estimates[name].estimand_floor, estimates[name].floor_reason)

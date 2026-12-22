@@ -790,7 +790,7 @@ class TestTheArmMeansReadTheirOwnFloor:
         result = fit_arms(LOWERED_ARM_FLOOR)
         assert {result[name].inference for name in ("ate", "ey0", "ey1")} == {"influence_curve"}
         assert result["att"].inference == UNMEASURED_ESTIMAND_STATUS
-        assert result.estimand_floor_reasons == {"att": "no study"}
+        assert result.estimand_floor_reasons == {"att": "no floor study"}
         assert_arm_floor(result, LOWERED_ARM_FLOOR)
 
     def test_a_raised_floor_labels_the_arm_means_at_the_default(

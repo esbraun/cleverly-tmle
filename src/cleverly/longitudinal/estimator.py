@@ -2517,7 +2517,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         """Each estimate's own few-cluster floor, keyed by name.
 
         The cluster count below which the estimate reads its few-cluster label: the measured
-        floor of its kind, or 40 when no study measured it (X54 (l)). Empty for an unclustered
+        floor of its kind, or 40 when no study sets it (X54 (l)). Empty for an unclustered
         fit. :attr:`estimand_floor_reasons` says why an estimate reads 40.
         """
         return estimand_floors(self.estimates)
@@ -5511,7 +5511,7 @@ def _estimates(
     """
     # The fit's status at its family floor stands for the always-treat versus never-treat
     # contrast of the measured design; every other estimate reads its kind's floor on the
-    # fit's design, or 40 when no study measured it (estimand_interval_floor, X54 (l)).
+    # fit's design, or 40 when no study sets it (estimand_interval_floor, X54 (l)).
     cluster = data.cluster
     effective = _effective(data)
     floor_records: dict[str, tuple[int | None, str | None]] = {}

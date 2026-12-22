@@ -183,7 +183,7 @@ class TestThePointKinds:
     def test_the_arm_count_decides_a_bracketed_name(self) -> None:
         """``att[1 vs 0]`` is not the binary ATT, and four arms have no study."""
         three, four = StubData(n_arms=3), StubData(n_arms=4)
-        assert kind_of("att[1 vs 0]", data=three) == (None, "no study")
+        assert kind_of("att[1 vs 0]", data=three) == (None, "no floor study")
         assert kind_of("ey[0]", data=three) == ("arms3_mean", None)
         assert kind_of("ate[1 vs 0]", data=three) == ("arms3_contrast", None)
         assert kind_of("ey[0]", data=four) == (None, "four or more arms")
@@ -453,13 +453,13 @@ class TestNoSilentFallback:
         att = result["att"]
         if clusters < FEW_CLUSTER_THRESHOLD:
             assert att.inference == UNMEASURED_ESTIMAND_STATUS
-            assert result.estimand_floor_reasons["att"] == "no study"
+            assert result.estimand_floor_reasons["att"] == "no floor study"
             assert (att.bootstrap.below_floor, att.bootstrap.cluster_floor) == (
                 True,
                 FEW_CLUSTER_THRESHOLD,
             )
             text = " ".join(str(result.summary()).split())
-            assert f"(floor {FEW_CLUSTER_THRESHOLD} clusters; no study)" in text
+            assert f"(floor {FEW_CLUSTER_THRESHOLD} clusters; no floor study)" in text
         else:
             assert att.inference == "influence_curve"
             assert not att.bootstrap.below_floor

@@ -592,10 +592,12 @@ clusters, the count from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) passes a fold-evaluated fit,
 and a fit below it keeps `"few_cluster_plugin"` even when every complement holds 4 or more. The arm
 means share that floor of 8
-([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)). No study measured the ATT
-or the ATC below 40 clusters, so from 8 to 39 they take `"unmeasured_estimand_plugin"`. The
-floor of 8 is the study's pre-X151 reading; its X151 regeneration reads 10 from over-wide
-intervals alone, which `X151-F5` owns.
+([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)).
+
+The ATT and the ATC share that floor of 8 too
+([`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)). The floor
+of 8 is the study's pre-X151 reading; its X151 regeneration reads 10 from over-wide intervals
+alone, which `X151-F5` owns.
 
 Below 40 clusters with positive weight mass, intervals use a Student $t$ reference. The table gives
 what each source recommends. $J$ is the cluster count, which Nugent et al. write as $N$.

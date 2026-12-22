@@ -337,7 +337,7 @@ def estimand_floors(estimates: Mapping[str, ParameterEstimate]) -> dict[str, int
 
     A clustered fit of a floor family records on each estimate the floor its status was read
     at (:attr:`~cleverly.inference.ParameterEstimate.estimand_floor`): the measured floor of
-    its kind, or 40 when no study measured it (X54 (l)). An unclustered fit, or a fit outside
+    its kind, or 40 when no study sets it (X54 (l)). An unclustered fit, or a fit outside
     the floor families, records none, and this is empty.
 
     Parameters

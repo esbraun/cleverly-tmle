@@ -1509,7 +1509,7 @@ def unmeasured_estimand_status(
         ``None`` reads the default floor of the fit's kind.
     below : str, default "few_cluster_estimand_plugin"
         The parameter status below ``floor``: ``"few_cluster_estimand_plugin"`` for a measured
-        estimate, ``"unmeasured_estimand_plugin"`` for one no study measured below 40 clusters.
+        estimate, ``"unmeasured_estimand_plugin"`` for one no study gives a floor below 40.
 
     Returns
     -------
