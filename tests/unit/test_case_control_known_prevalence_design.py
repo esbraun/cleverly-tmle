@@ -242,6 +242,82 @@ def test_an_estimated_prevalence_reads_experimental_and_a_declared_one_supported
     assert all(e.support.label == "experimental" for e in estimated.estimates.values())
 
 
+MEASURED = frozenset({"ey1", "ey0", "ate", "rr"})
+OR_REASON = (
+    "The case-control study measured intervals for the arm means, ATE and risk ratio only. "
+    "It did not measure the odds ratio interval."
+)
+
+
+def _reported(frame: pd.DataFrame, design: str, *targets: str, **options: Any) -> Any:
+    estimator = law.estimator(7)
+    estimator.estimands = targets
+    roles = {**law.arguments("case_control", design), **options}
+    return estimator.fit(frame, **roles).single()
+
+
+def _check_or(record: Any, row: Any) -> None:
+    assert record.label == "experimental"
+    assert OR_REASON in record.reason
+    assert record.row == row.id
+    assert record.limits == row.limits
+    assert study.SLUG not in record.evidence
+
+
+@pytest.mark.parametrize("design", study.DESIGN_I)
+def test_design_i_support_by_reported_target(design: str) -> None:
+    from cleverly._support import classify_key
+    from cleverly.estimators.serialize import dumps, loads
+
+    frame = law.draw(design, 2000, 14)
+    mixed = _reported(frame, design, *law.TARGETS, "or")
+    row = classify_key(*point_key(mixed.estimator, mixed.data, tuple(mixed.estimates))).row
+    assert row is not None and row.id == "T-case-control.design-i"
+    restored = loads(dumps(mixed))
+    for name, estimate in mixed.estimates.items():
+        record = estimate.support
+        assert restored.estimates[name].support == record
+        if name in MEASURED:
+            assert record.label == "supported"
+            assert record.row == row.id and record.limits == row.limits
+            assert record.evidence == row.evidence
+            assert row.id in record.reason
+    for name in ("rr", "or"):
+        direct = _reported(frame, design, name).estimates[name]
+        joint = mixed.estimates[name]
+        assert direct.support == joint.support
+        numbers = (direct.psi, direct.std_error, *direct.ci)
+        assert np.isfinite(numbers).all()
+        assert numbers == pytest.approx((joint.psi, joint.std_error, *joint.ci))
+    _check_or(mixed.estimates["or"].support, row)
+    summary = mixed.summary(detail="full")
+    assert "experimental" in summary.note_codes
+    assert "support" in summary.table("estimates").columns
+    table = mixed.to_frame().set_index("estimand")
+    assert table["support"].to_dict() == {
+        name: "supported" if name in MEASURED else "experimental" for name in mixed.estimates
+    }
+    assert OR_REASON in table.loc["or", "support_reason"]
+
+
+@pytest.mark.parametrize("design", study.DESIGN_I)
+def test_case_control_derived_target_ignores_display_name(design: str) -> None:
+    from cleverly._support import classify_key
+
+    frame = law.draw(design, 2000, 14)
+    fit = _reported(frame, design, "ey1", "ey0")
+    row = classify_key(*point_key(fit.estimator, fit.data, tuple(fit.estimates))).row
+    assert row is not None
+    assert fit.ratio("ey1", "ey0", name="or").support.label == "supported"
+    for alias in (None, "rr"):
+        odds = fit.ratio("ey1", "ey0", kind="or", name=alias)
+        _check_or(odds.support, row)
+    assert fit.ratio("ey0", "ey1", name="rr").support.label == "experimental"
+    product = fit.contrast(lambda p: float(p[0] * p[1]), ("ey1", "ey0"), name="rr")
+    assert product.support.label == "experimental"
+    assert study.SLUG not in product.support.evidence
+
+
 def test_the_registered_rows_are_the_declared_rows() -> None:
     """``cleverly._support_rows`` holds the rows the study declared before its run, unchanged.
 
@@ -258,6 +334,13 @@ def test_the_registered_rows_are_the_declared_rows() -> None:
     declared = {row.id: row for row in study.support_rows()}
     assert set(held) == set(declared)
     for row_id, row in declared.items():
+        assert held[row_id].wald_estimands == MEASURED
+        designs = study.DESIGN_I if row_id.endswith("design-i") else study.DESIGN_II
+        for design in designs:
+            assert set(study.SCENARIOS[design]) == {study.label(t) for t in MEASURED}
+            assert {c for c in study.CALIBRATION_LABELS if design in c} == {
+                study.cell_label(study.PRIMARY_ARM, design, t) for t in MEASURED
+            }
         options = dict(held[row_id].key.options)
         assert options.pop(CLUSTER_SIZE, None) == CLUSTER_LIMITS.get(row_id), row_id
         assert options.pop(CLUSTER_COUNT, None) == CLUSTER_COUNTS.get(row_id), row_id
