@@ -40,6 +40,7 @@ from cleverly.inference import influence as influence_module
 from cleverly.inference import results as results_module
 from cleverly.learners import ParametricMechanism, ParametricOutcome
 from cleverly.plotting._curves import _band_note
+from cleverly.plotting._diagnostics import _from_summary
 from cleverly.sensitivity._derived import _derived_risk_ratio
 from cleverly.sensitivity.evalue import evalue
 from cleverly.sensitivity.positivity import truncation_curve
@@ -178,6 +179,20 @@ class TestAssessmentItem:
         assert _band_note(Support("experimental", UNDECLARED_BOUNDS), "band") == [
             f"The band is experimental. {UNDECLARED_BOUNDS}"
         ]
+
+    def test_the_replicate_plot_gives_that_reason_too(self) -> None:
+        frame, _ = make_binary_outcome(n=300, seed=2)
+        frame["Y"] = frame["Y"] + np.random.default_rng(0).normal(size=len(frame))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = (
+                TMLE(**linear_in_sample(estimands=("ate",), n_bootstrap=20))
+                .fit(frame, outcome="Y", treatment="A")
+                .single()
+            )
+        found = _from_summary("ate", result["ate"]).notes
+        assert sum(UNDECLARED_BOUNDS in text for text in found) == 1
+        assert not any(text.endswith("experimental.") for text in found)
 
     @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_supported_fit_adds_no_clause(self) -> None:

@@ -52,8 +52,8 @@ the package's rule gives for the drawn clusters, or when its interval is not the
 critical value at those degrees and the leverage cap (:func:`_checked_inference`). The design
 test holds the rule itself to values worked out without the package.
 
-On the pilots alone a correct estimator ends the run with no defect suspect with probability at
-least 0.89, a bound over every cell and clause. The largest parts are the predictive intervals of
+On the pilots alone a correct estimator ends the run with no defect suspect with probability
+about 0.89 or more, a bound over every cell and clause. The largest parts are the predictive intervals of
 ``as_predicted`` (0.055) and the cells declared green (0.055).
 
 A red cell that is not a ``rare`` ``ate`` or ``ey1`` cell, a red in a cell declared ``green``,

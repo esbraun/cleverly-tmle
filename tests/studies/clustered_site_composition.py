@@ -3,7 +3,7 @@ r"""Declared evidence for clustered intervals when only some sites respond to tr
 A clustered interval describes a population of sites. When a kind of site is rare, a sample of
 sites can hold none or few of them, and the standard error then shows no sign of the missing
 spread. This study measures how often the reported interval covers the population average under
-that design, and under two designs of the same sizes where the failure cannot occur.
+that design, and under two designs of the same sizes where half or all of the sites respond.
 
 **Subject** (:func:`fit_result`). ``TMLE`` of a point treatment with ``id=``, in-sample and
 stacked, main-terms logistic regressions of the outcome on ``W`` and ``A`` and of the treatment

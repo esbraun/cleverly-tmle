@@ -1026,11 +1026,11 @@ effective number of clusters below.
 | estimate | the clusters $J$ counts |
 | --- | --- |
 | the mean of one treatment arm | those with positive weight and an observed outcome in the arm |
-| a contrast or ratio of arms, ATT, ATC, or a population-attributable or natural-course estimate | the smallest such count over the arms it reads |
+| a contrast or ratio of arms, ATT, ATC, a population-attributable or natural-course estimate, a coefficient of a marginal structural model, or a two-arm projection | the smallest such count over the arms it reads |
 | a baseline stratum | the same, among the stratum's rows |
 | a longitudinal regimen with fixed or rule-assigned treatments | those with a row that follows the regimen to an observed outcome. An event seen before censoring counts as observed |
 | a continuous treatment, or a policy over continuous nodes | those with an observed outcome |
-| any other point-treatment rule, a stochastic plan, a structural or blip coefficient | none. The note states the condition with no number |
+| any other point-treatment rule, a projection on three or more arms, a stochastic plan, a policy over categorical nodes, a structural or blip coefficient | none. The note states the condition with no number |
 
 `ParameterEstimate.sampled_clusters` holds the count. A derived estimate takes the smallest count of
 its inputs, and no count when an input has none.
