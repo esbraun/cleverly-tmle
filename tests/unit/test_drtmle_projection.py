@@ -911,6 +911,7 @@ class TestTheOpenedPaths:
             assert f"range [{estimate.bootstrap.ci[0]:.5g}" in bootstrap_line(estimate)
             assert bootstrap_line(estimate).endswith(f"({note})")
 
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_randomized_reads_its_mechanism(self) -> None:
         """Declared probabilities read known; without them the interval is withheld."""
         frame = law_p(600, LAW_P_SEED)
