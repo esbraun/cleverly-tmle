@@ -131,6 +131,19 @@ def truths(scenario: str) -> dict[str, float]:
     return values(scenario, {label: float(means[j]) for j, label in enumerate(law.labels)})
 
 
+def efficiency_sd(scenario: str, name: str) -> float:
+    """The SD of a functional's efficient influence curve, a ratio's on the log scale."""
+    law, item = LAWS[scenario], FUNCTIONALS[scenario][name]
+    means = laws.arm_means(law)
+    gradient = np.zeros(law.arms)
+    for label, sign in zip(item.arms, (1.0, -1.0), strict=False):
+        column = law.labels.index(label)
+        mean = float(means[column])
+        slope = {"rr": 1.0 / mean, "or": 1.0 / (mean * (1.0 - mean))}.get(item.statistic, 1.0)
+        gradient[column] = sign * slope
+    return float(np.sqrt(gradient @ laws.arm_covariance(law) @ gradient))
+
+
 def draw(scenario: str, n: int, seed: int) -> pd.DataFrame:
     """One sample of ``n`` rows."""
     return laws.sample(LAWS[scenario], n, seed)
@@ -273,6 +286,7 @@ __all__ = [
     "Functional",
     "Saturated",
     "draw",
+    "efficiency_sd",
     "fit",
     "learners",
     "names",

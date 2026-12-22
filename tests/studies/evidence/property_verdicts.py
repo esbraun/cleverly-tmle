@@ -1238,6 +1238,10 @@ SE_CONTROL_SIDES: dict[str, Literal["below", "above"]] = {
     # tilted plug-in.  The tilted parameter's own influence curve is wider than the MAR one on
     # the declared law, so the MAR SE understates the plug-in's spread.
     "mar_variance_control": "below",
+    # X239 (composite-tmle-targets): the plug-in of the true outcome regression before targeting,
+    # read with the targeted fit's SE.  The plug-in varies only with the sample of the covariates,
+    # so the SE exceeds its spread.
+    "untargeted_control": "above",
 }
 
 #: The calibration controls whose deliberately invalid interval misses the truth while its
