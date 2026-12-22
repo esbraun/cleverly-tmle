@@ -2092,13 +2092,18 @@ def two_part_safety(cell: Cell, est: str, z: dict[str, np.ndarray]) -> dict[str,
     return {"fits": int(fin.sum()), "mismatches": int((fin & bad).sum())}
 
 
+#: The counts just below and just above ``ARM_LEVERAGE_COUNT_FLOOR`` that ``df hold`` compares.
+HOLD_BANDS: Final[tuple[tuple[float, float], ...]] = ((1.9, 2.0), (2.0, 2.1))
+
+
 def post_hoc(data: dict[str, dict[str, np.ndarray]]) -> list[dict[str, Any]]:
     """The readings written after the F18 verdict was known. No gate reads them.
 
     The declared safety check and rule 3' (a) state one of the library's two label rules, so the
     declared verdict is FAIL (X151-F18 step 7). ``safety`` and ``rule 3a`` are read here on both
     rules, and ``count floor`` describes the fits of ``ct_equal100`` that only the second rule
-    labels.
+    labels. ``df hold`` compares that cell's fits just below and just above the count floor
+    (:data:`HOLD_BANDS`), where the degrees of freedom are held at 1 below it.
     """
     rows: list[dict[str, Any]] = []
     fits = mismatches = 0
@@ -2145,6 +2150,20 @@ def post_hoc(data: dict[str, dict[str, np.ndarray]]) -> list[dict[str, Any]]:
                 | {"shipped_coverage": coverage(only, covers(z))["coverage"]}
                 | {"supported_coverage": coverage(supported(z), covers(z))["coverage"]}
             )
+            for low, high in HOLD_BANDS:
+                near = (z["c_lab"] >= cell.floor(est)) & (z["c_fac"] >= low) & (z["c_fac"] < high)
+                with np.errstate(invalid="ignore", divide="ignore"):
+                    ratio = ((z["hi"] - z["lo"]) / (z["raw_hi"] - z["raw_lo"]))[near]
+                median = (
+                    (float(np.median(ratio)), float(np.median(z["df"][near])))
+                    if ratio.size
+                    else (math.nan, math.nan)
+                )
+                rows.append(
+                    {"reading": "df hold", "cell": cell.name, "est": est, "c_fac": [low, high]}
+                    | {"n": int(near.sum()), "median_width_ratio": median[0]}
+                    | {"median_df": median[1]}
+                )
     return rows
 
 
