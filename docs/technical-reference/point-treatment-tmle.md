@@ -3075,23 +3075,33 @@ a name, since each estimate is labelled by its policy's name. Both are refused
 (`tests/unit/test_policy_request_refusals.py`), as is a one-tilt `IncrementalEffect` or a one-regimen
 `RegimeContrast`.
 
-Two density studies measured pointwise Wald intervals for fixed additive shifts. Each primary
-study checked the natural mean, each shifted mean and each shift minus the natural course.
-The separate interval calibration checks covered fewer outputs.
+Two density studies measured pointwise Wald intervals for fixed additive shifts.
+On the in-sample known-density row [T21](method-evidence/continuous-modified-treatment-policies.md#limits),
+eligibility depends on the [fitted core grid](nuisance-learners.md#what-the-checks-do-not-establish) and the individual estimate.
+The two studied counts give no basis for interpolating between them or extrapolating to finer grids.
 
-| support row and design | uncapped shifts | shift with a fixed cap | contrasts checked for calibration |
-| --- | --- | --- | --- |
-| [T21](method-evidence/continuous-modified-treatment-policies.md#limits), known density in sample | +0.25 | +0.5 with cap 3 | capped shift against natural course |
-| [T-point-shift-learned-density](method-evidence/point-shift-learned-density.md#result), learned density with stacked cross-fitting and 40 core bins | +0.5 and +1 | +0.5 with cap 5 | all three shifts against natural course |
+| density and design | eligible means | eligible differences against natural course, either direction |
+| --- | --- | --- |
+| T21, 320 intact core bins | natural course, +0.25 uncapped and +0.5 with cap 3 | both shifts |
+| T21, 20 intact core bins | none | +0.5 with cap 3 only, with both nuisance models correct |
+| T21, any other count, lost core bins or unknown grid | none | none |
+| [T-point-shift-learned-density](method-evidence/point-shift-learned-density.md#result), learned density with stacked cross-fitting and 40 core bins | natural course, +0.5 and +1 uncapped and +0.5 with cap 5 | all three shifts |
 
-Each `ey_policy` mean must describe the natural course or an exact shift and cap combination
-in its row. Changing the cap can change which doses move and hence the density ratio.
-For example, +0.5 uncapped qualifies only on the learned row. Means alone need no comparison.
+At 20 core bins the evidence comes solely from a Python interval calibration check.
+The capped difference can qualify alongside experimental means and an experimental +0.25
+difference. The separate learned-density study calibrated all three of its differences.
+The analyst must [validate the learners](nuisance-learners.md#checks-of-one-fits-learners)
+and assess the product-rate condition for the outcome regression and density ratio.
+
+Both rows check the policy maps even for a request for means alone (`ey_policy`).
+T21 checks the same two shifts and the natural course at both grid sizes.
+Changing the cap can change which doses move and hence the density ratio.
+For example, +0.5 uncapped qualifies only on the learned row.
 
 Each `ate_policy` difference must pair one listed shift with one natural course. The first
-policy is the default reference. With a natural reference, several listed shifts qualify
-together. With a listed shift as reference, several named identities such as
-`Shift(0, cap=None, name="A")` and `Scale(1, cap=None, name="B")` qualify together.
+policy is the default reference. With a natural reference, several listed shifts can pass
+the comparison check together. With a listed shift as reference, several named identities
+such as `Shift(0, cap=None, name="A")` and `Scale(1, cap=None, name="B")` can also pass.
 Each difference then reverses a measured comparison, negating
 the estimate and reflecting the interval about zero with the same standard error and coverage.
 
@@ -3103,8 +3113,14 @@ gap without changing estimates, intervals, inference status or diagnostics
 assigned outside the observed range. A supported shift can trigger it, and a shift outside
 the study can stay within that range.
 
-The two rows above, the six `T-point-mtp-tuning` rows and the two `T-two-phase-tmle.shift`
-rows all lack evidence for nonidentity `Scale`, `Piecewise` and declared `ModifiedPolicy` maps.
+When retargeting, T21 checks the fitted grid and verifies the saved policy names, order
+and fixed maps against the request across all draws. Missing or inconsistent records
+leave the fit experimental. The saved reference determines every requested difference,
+even if the receiving estimator names another reference. Requesting only means drops the
+comparison check, while changing the bin setting leaves the fitted grid in force.
+
+The two support rows above, the six `T-point-mtp-tuning` rows and the two
+`T-two-phase-tmle.shift` rows all lack evidence for nonidentity `Scale`, `Piecewise` and declared `ModifiedPolicy` maps.
 Additive shifts have unit Jacobian and do not exercise the code that assigns doses to declared
 pieces. A fit with such a nonidentity map keeps its row and reads `experimental`. On
 `T-point-mtp-tuning.fitted`, the check examines the maps a `FittedPolicy` returned on each
