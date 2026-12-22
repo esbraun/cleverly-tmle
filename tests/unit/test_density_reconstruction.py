@@ -189,10 +189,6 @@ def _histogram_read(knots: Any, values: Any) -> np.ndarray:
     return np.asarray(np.where((v >= e[0]) & (v <= e[-1]), out, 0.0), dtype=float)
 
 
-def _equal_mass(values: Any, n_bins: int, *, name: str | None = None) -> np.ndarray:
-    return _equal_mass_edges(np.asarray(values, dtype=float), n_bins, name)
-
-
 def _segments(link: np.ndarray) -> list[tuple[int, int]]:
     """``(first, last)`` bins of each multi-bin segment of one row."""
     out, start = [], None
@@ -287,7 +283,8 @@ def test_w1_the_histogram_reading_fails_the_small_sample_bound(
 
 def test_w1_the_equal_mass_grid_fails_a_clause(monkeypatch: pytest.MonkeyPatch) -> None:
     """The control: the equal-mass grid (no refinement) breaks the 20,000 bound on G."""
-    monkeypatch.setattr(density_module, "bin_edges", _equal_mass)
+    # Disable refinement for both the oracle edges and the fitted grid.
+    monkeypatch.setattr(density_module, "_refine", lambda values, core: core)
     assert max(_gaps("G", 20000, range(2))) > 0.05
 
 
@@ -746,13 +743,14 @@ def test_w4d_explicit_edges_are_kept_and_built_edges_are_the_whole_sample_s() ->
     )
     np.testing.assert_array_equal(density.edges, explicit)
     assert diagnostics.core_bins is None
+    assert diagnostics.realized_core_bins is None
     built = bin_edges(a, 12)
     density, diagnostics = fit_conditional_density(
         law.OracleHazard(tuple(built), "G"), w, a, np.ones(a.size), folds, n_bins=12
     )
     np.testing.assert_array_equal(density.edges, built)
     np.testing.assert_array_equal(density.occupied, bin_occupancy(a, built))
-    assert diagnostics.core_bins == 12
+    assert diagnostics.core_bins == diagnostics.realized_core_bins == 12
 
 
 def test_w4e_the_preflight_reads_the_refined_grid(monkeypatch: pytest.MonkeyPatch) -> None:
