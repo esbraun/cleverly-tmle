@@ -46,8 +46,8 @@ clustered term; the bracket at ``(z^2 + 1) / 2 = 2.4207...`` before it), with no
 cluster label (``CLUSTER_ARM_SHAPE`` is the bracket, inert at 0; the library no longer has a
 cluster label). :data:`SWITCHES` pins that selection's switches: the derived factor
 (``ARM_LEVERAGE_EXACT``) with the degrees-of-freedom cap in the ``"weighted"`` scope. The
-committed record ran on the earlier pins (the bracket at 2.42, the first-order factor) and is
-regenerated at the plan's step 7; until then its pins differ from these. Labels and bands read the label
+committed record ran on these pins; the record it replaced ran on the bracket at 2.42 and the
+first-order factor. Labels and bands read the label
 count ``c_lab``, which on an ATT pools the control block with the flat block of the treated arm;
 the correction reads the factor count ``c_fac``, the cluster-level count on a clustered fit.
 
@@ -149,6 +149,16 @@ on every gated cell.
   indicator), their paired width ratio, SE ratio and coverage; the null (the correct parametric
   propensity, ``R`` 2,400), its SE ratio's point and 99% interval against :data:`NULL_BAND` and
   the mean root of its ``shift``.
+
+**The F18 verdict is FAIL, with a stated exception** (Eric 2026-12-22; owner X313). The
+declared safety check fails on 488 of 710,000 fits, all in ``ct_equal100``. The library labels a fit
+when ``c_lab`` is under its floor or when an arm is under the count floor
+(``ARM_LEVERAGE_COUNT_FLOOR``); the declared check and rule 3' (a) state the first rule only. Both
+stay as declared, and so does the verdict. :func:`post_hoc`, written after the verdict was known and
+read by no gate, reads them on both rules: safety has 0 mismatches, and rule 3' (a) misses 0.99 on
+the ATE and the ATT. So the study does not pass on the corrected reading either. A later revision
+should declare both rules and read the saved ``concentrated`` (:data:`LATER_FIELDS`), which these
+units lack.
 
 **Deviations from plan section 7 and D6.** Plan rev 5.2 reports the near-floor band and the
 clustered stratum without gating them; this study gates the near-floor band at a 99%
@@ -886,8 +896,13 @@ SCALARS: Final[tuple[str, ...]] = (
     "raw_hi",
     "shift",
 )
-FIELDS: Final[tuple[str, ...]] = SCALARS + tuple(
-    f"{v}_{part}" for v in VARIANTS for part in ("lo", "hi", "lab", "sup")
+#: Saved from the runs after revision F18's: whether the shipped record is at its count floor
+#: (``LeverageCorrection.concentrated``). :func:`arrays` reads NaN on units without it.
+LATER_FIELDS: Final[tuple[str, ...]] = ("concentrated",)
+FIELDS: Final[tuple[str, ...]] = (
+    SCALARS
+    + tuple(f"{v}_{part}" for v in VARIANTS for part in ("lo", "hi", "lab", "sup"))
+    + LATER_FIELDS
 )
 
 
@@ -1221,6 +1236,11 @@ def _shift(e: Any) -> float:
     return float(record.shift) if record is not None else math.nan
 
 
+def _concentrated(e: Any) -> float:
+    """Whether an arm of the estimate's leverage record is at the count floor; NaN without one."""
+    return math.nan if e.leverage is None else float(e.leverage.concentrated)
+
+
 def aggregate(counts: Sequence[Any], name: str) -> tuple[float, float, float, float]:
     """``(c_lab, c_fac, r_fac, varies)`` as the library reads them: minima over the draws."""
     per = [c[name] for c in counts if c is not None and name in c]
@@ -1279,6 +1299,7 @@ def one_rep(cell: Cell, rep: int, probe: Probe | None = None) -> dict[str, dict[
             "parity": _diff((lo, hi), _ci(replays["shipped"][est])),
             "outranked": float(outranks_sparse(shipped.inference)),
             "shift": _shift(shipped),
+            "concentrated": _concentrated(shipped),
         }
         row["raw_lo"], row["raw_hi"] = _ci(raw)
         for v in VARIANTS:
@@ -1779,7 +1800,8 @@ def arrays(cell: Cell, raw: dict[str, np.ndarray], est: str) -> dict[str, np.nda
     """One estimand's non-errored replicates."""
     ok = np.array([e == "" for e in raw["errors"]])
     j = cell.estimands.index(est)
-    z = {f: raw[f][ok, j] for f in FIELDS}
+    z = {f: raw[f][ok, j] for f in FIELDS if f in raw or f not in LATER_FIELDS}
+    z |= {f: np.full(int(ok.sum()), np.nan) for f in LATER_FIELDS if f not in raw}
     return z | derived(z)
 
 
@@ -2037,7 +2059,93 @@ def summarize(data: dict[str, dict[str, np.ndarray]]) -> dict[str, Any]:
     gates["mutations"] = all(r["fires"] for r in rep["mutations"])
     rep["gates"] = gates
     rep["verdict"] = "pass" if all(gates.values()) else "fail"
+    rep["post_hoc"] = post_hoc(data)
     return rep
+
+
+def count_floor(z: dict[str, np.ndarray]) -> np.ndarray:
+    """Whether each fit is under the library's count floor, its second label rule.
+
+    The rule is ``1 - 2A + B < 1 / ARM_LEVERAGE_COUNT_FLOOR`` on an arm the estimate reads
+    (``LeverageCorrection.concentrated``). Units that saved ``concentrated`` are read on it. For
+    the others ``c_fac < ARM_LEVERAGE_COUNT_FLOOR`` stands in. At unit weights the two are the
+    same rule, as ``A = B = 1 / c_fac``. At other weights ``1 - 2A + B`` is
+    ``1 - 1 / c_S + sum((l - q)^2)``, so a concentrated arm has a Satterthwaite count ``c_S``
+    under 2, and no weighted fit of revision F18 at or above its floor has ``c_fac`` under 20
+    (``weighted_min_c_fac``).
+    """
+    from cleverly._inference_status import ARM_LEVERAGE_COUNT_FLOOR
+
+    with np.errstate(invalid="ignore"):
+        stand_in = z["c_fac"] < ARM_LEVERAGE_COUNT_FLOOR
+    saved = z["concentrated"]
+    return np.where(np.isfinite(saved), saved == 1, stand_in)
+
+
+def two_part_safety(cell: Cell, est: str, z: dict[str, np.ndarray]) -> dict[str, int]:
+    """:func:`safety` on the library's two label rules: ``c_lab`` under its floor, or the count
+    floor (:func:`count_floor`). Post hoc: no gate reads it."""
+    fin = (z["raw_ic"] == 1) & np.isfinite(z["c_lab"]) & np.isfinite(z["c_fac"])
+    below = (z["c_lab"] < cell.floor(est)) | count_floor(z)
+    sparse, outr = z["lab"] == 1, z["outranked"] == 1
+    bad = (below & ~(sparse | outr)) | (~below & sparse)
+    return {"fits": int(fin.sum()), "mismatches": int((fin & bad).sum())}
+
+
+def post_hoc(data: dict[str, dict[str, np.ndarray]]) -> list[dict[str, Any]]:
+    """The readings written after the F18 verdict was known. No gate reads them.
+
+    The declared safety check and rule 3' (a) state one of the library's two label rules, so the
+    declared verdict is FAIL (X151-F18 step 7). ``safety`` and ``rule 3a`` are read here on both
+    rules, and ``count floor`` describes the fits of ``ct_equal100`` that only the second rule
+    labels.
+    """
+    rows: list[dict[str, Any]] = []
+    fits = mismatches = 0
+    weighted = math.inf
+    for cell in CELLS:
+        if cell.name not in data:
+            continue
+        for est in cell.estimands:
+            z = arrays(cell, data[cell.name], est)
+            got = two_part_safety(cell, est, z)
+            fits += got["fits"]
+            mismatches += got["mismatches"]
+            if cell.law["type"] == "weighted":
+                at = z["c_fac"][(z["raw_ic"] == 1) & (z["c_lab"] >= cell.floor(est))]
+                weighted = min(weighted, float(np.min(at, initial=math.inf)))
+    rows.append(
+        {"reading": "safety on both label rules", "fits": fits, "mismatches": mismatches}
+        | {"weighted_min_c_fac": weighted, "pass": mismatches == 0}
+    )
+    if all(c in data for c in RULE3_CELLS):
+        for est in ATT4:
+            share = {
+                c: float(np.mean(arrays(BY_NAME[c], data[c], est)["lab"] == 0)) for c in RULE3_CELLS
+            }
+            iid = (share["iid_equal100"] + share["iid_equal100_noid"]) / 2
+            law = (iid + share["ct_equal100"]) / 2
+            rows.append(
+                {"reading": "rule 3a on the shipped label", "est": est, "shares": share}
+                | {"law": law, "pass": law >= RULE3_SHARE}
+            )
+    if "ct_equal100" in data:
+        cell = BY_NAME["ct_equal100"]
+        for est in cell.estimands:
+            z = arrays(cell, data[cell.name], est)
+            only = (z["lab"] == 1) & (z["c_lab"] >= cell.floor(est)) & count_floor(z)
+            raw = coverage(only, covers(z, "raw_"))
+            with np.errstate(invalid="ignore", divide="ignore"):
+                ratio = ((z["hi"] - z["lo"]) / (z["raw_hi"] - z["raw_lo"]))[only]
+            rows.append(
+                {"reading": "count floor", "cell": cell.name, "est": est}
+                | {"labelled": float(np.mean(z["lab"] == 1)), "n": raw["n"]}
+                | {"median_width_ratio": float(np.median(ratio)) if ratio.size else math.nan}
+                | {"uncorrected_coverage": raw["coverage"], "uncorrected_ci": raw["cov_ci"]}
+                | {"shipped_coverage": coverage(only, covers(z))["coverage"]}
+                | {"supported_coverage": coverage(supported(z), covers(z))["coverage"]}
+            )
+    return rows
 
 
 def _rule3(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> None:
@@ -2357,6 +2465,14 @@ def print_report(report: dict[str, Any]) -> None:
     )
     print("flagged for diagnosis:", report["flagged"] or "none")
     print("gates:", report["gates"], "verdict:", report["verdict"])
+    print_post_hoc(report["post_hoc"])
+
+
+def print_post_hoc(rows: list[dict[str, Any]]) -> None:
+    """The readings of :func:`post_hoc`, printed after the declared verdict."""
+    print("\npost hoc (written after the verdict; no gate reads these)")
+    for r in rows:
+        print("  " + " ".join(f"{k}={_fmt(v)}" for k, v in r.items()))
 
 
 def _jsonable(x: Any) -> Any:
