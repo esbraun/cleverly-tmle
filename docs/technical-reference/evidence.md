@@ -107,9 +107,11 @@ solved, and that a constant probability with an empty $V$ reduces to the complet
 all-certain cohort to the ordinary fit. `tests/unit/test_case_control.py` checks the design weights,
 the stratified variance in expectation, and the prevalence term against a Monte Carlo over the
 prevalence, with an uncentred direction and a dropped $a_0$ as controls. The gated
-[two-phase study](method-evidence/two-phase-tmle.md) and
-[case-control study](method-evidence/case-control-known-prevalence.md) pass every primary row and
-property cell, and back the support rows `T-two-phase-tmle` and `T-case-control`. **Rerun pending** for two-phase TMLE and the case-control TMLE.
+[two-phase study](method-evidence/two-phase-tmle.md) passes every primary and gated property
+check for `T-two-phase-tmle`. The [case-control study](method-evidence/case-control-known-prevalence.md)
+reports 12 of 12 primary checks and 49 of 52 gated property cells passing for the arm means,
+ATE and risk ratio. Matched intervals for the treated mean, ATE and risk ratio were over-wide
+(`X151-F5`). Neither case-control design measured the odds ratio, which remains experimental. **Rerun pending** for two-phase TMLE and the case-control TMLE.
 
 The registered [ordinary weighted longitudinal
 study](method-evidence/ordinary-weighted-end-of-study-longitudinal-tmle.md) and [cross-fitted
