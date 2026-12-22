@@ -2190,7 +2190,9 @@ def score_assessment(
     single_support, paired_support = score_assessment_support(**configuration)
     inference, reference_df = _cluster_inference(data.cluster, raw)
     # The score's effect reads a pair of arms, which only a two-arm fit leaves in no doubt.
-    arms = treatment_arms(data) if len(tuple(fit.nuisance.arms)) == 2 else ()
+    observed = np.asarray(data.observed, dtype=bool)
+    two_arms = len(tuple(fit.nuisance.arms)) == 2
+    arms = tuple(arm & observed for arm in treatment_arms(data)) if two_arms else ()
 
     def estimate(name: str, psi: float, curve: FloatArray, support: Support) -> ParameterEstimate:
         return make_estimate(

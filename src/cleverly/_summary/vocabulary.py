@@ -652,10 +652,12 @@ RARE_CLUSTER_READING: Final[Mapping[str, str]] = MappingProxyType(
 #: The clusters an estimate's interval reads, by ``SampledClusters.group``.
 SAMPLED_CLUSTERS: Final[Mapping[str, str]] = MappingProxyType(
     {
-        "all": "{count} sampled ones",
-        "arm": "{count} sampled clusters in that treatment group",
-        "smallest_arm": "{count} sampled clusters in the smaller treatment group",
-        "regimen": "{count} sampled clusters that follow the regimen",
+        "all": "{count} sampled ones with observed outcomes",
+        "arm": "{count} sampled clusters with observed outcomes in that treatment group",
+        "smallest_arm": (
+            "{count} sampled clusters with observed outcomes in the group that has the fewest"
+        ),
+        "regimen": "{count} sampled clusters with observed outcomes under the regimen",
     }
 )
 

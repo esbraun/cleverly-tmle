@@ -167,12 +167,17 @@ def _withheld_notes(estimates: Sequence[Any]) -> list[str]:
 
 
 def _band_note(support: Any, what: str) -> list[str]:
-    from .._summary._estimates import plain_support_reason
+    """The standing conditions of a drawn band, then why it is experimental."""
+    from .._summary._estimates import additional_support_reason
+    from .._support import support_conditions
 
     if getattr(support, "label", "supported") != "experimental":
         return []
-    reason = plain_support_reason(support.reason) if getattr(support, "reason", "") else ""
-    return [f"The {what} is experimental. {reason}".strip()]
+    reason = getattr(support, "reason", "")
+    return [
+        *support_conditions(reason),
+        f"The {what} is experimental. {additional_support_reason(reason)}".strip(),
+    ]
 
 
 # ----------------------------------------------------------------------- dispatch

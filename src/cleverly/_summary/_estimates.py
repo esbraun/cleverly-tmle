@@ -151,7 +151,7 @@ def additional_support_reason(reason: str, noted: str | None = None) -> str:
         The reason in plain words, without the conditions already printed.
     """
     for text in support_conditions(reason if noted is None else noted):
-        reason = reason.replace(text, "")
+        reason = reason.replace(f"{text} ", "").replace(text, "")
     return plain_support_reason(reason.strip())
 
 

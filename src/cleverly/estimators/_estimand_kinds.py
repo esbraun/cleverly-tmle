@@ -224,13 +224,16 @@ def point_arms_read(names: Iterable[str], data: Any, estimator: Any) -> dict[str
     -------
     dict of str to tuple
         The ``reads`` of :class:`~cleverly.inference.influence.ClusterReference`. A continuous
-        treatment has no arms by design, so its estimates count every cluster. An estimate
-        whose arms are not known, such as a stochastic or learned regime's, is left out.
+        treatment has no arms by design, so its estimates count every cluster. A cluster with
+        no observed outcome in an arm cannot show how it responds, so each arm holds only the
+        rows whose outcome is observed. An estimate whose arms are not known, such as a
+        stochastic or learned regime's, is left out.
     """
     if data.is_vector_treatment:
         return {}
+    observed = np.asarray(data.observed, dtype=bool).reshape(-1)
     if data.is_continuous_treatment:
-        return dict.fromkeys(names, ("all", ()))
+        return dict.fromkeys(names, ("all", (observed,)))
     treatment = np.asarray(data.treatment, dtype=float).reshape(-1)
     objects = _interventions(estimator)
     out: dict[str, ArmsRead] = {}
@@ -239,7 +242,7 @@ def point_arms_read(names: Iterable[str], data: Any, estimator: Any) -> dict[str
         if codes is not None:
             out[name] = (
                 "arm" if len(codes) == 1 else "smallest_arm",
-                tuple(treatment == code for code in codes),
+                tuple((treatment == code) & observed for code in codes),
             )
     return out
 

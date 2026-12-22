@@ -330,6 +330,13 @@ def support_conditions(reason: str) -> tuple[str, ...]:
     return (*outcome_conditions(reason), *cluster)
 
 
+def without_support_conditions(reason: str) -> str:
+    """A support reason without its standing conditions, for a caller that states them apart."""
+    for text in support_conditions(reason):
+        reason = reason.replace(f"{text} ", "").replace(text, "")
+    return reason.strip()
+
+
 def with_cluster_condition(support: Support) -> Support:
     """``support`` with the cluster condition stated once, before a closing rate sentence."""
     if CLUSTER_POPULATION in support.reason:

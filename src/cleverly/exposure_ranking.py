@@ -22,7 +22,7 @@ from scipy import stats
 from ._assessment_cache import AssessmentCache
 from ._cost_check import cost_checked_call
 from ._inference_status import FEW_CLUSTER_THRESHOLD, is_labelled, supplies_inference
-from ._support import CLUSTER_POPULATION, Support
+from ._support import CLUSTER_POPULATION, Support, without_support_conditions
 from ._warnings import muted
 from .data.causal_data import CausalData, _label_list
 from .estimators.base import TMLEResult, fit_effective_clusters
@@ -1024,7 +1024,9 @@ def _exposure_ranking_summary(result: ExposureRankingResult, detail: Detail) -> 
         text = vocabulary.NOTE_TEXTS[code].format(count=count_text(len(entries)))
         support = result.adjustment_support
         if max_t and support.label == "experimental":
-            text = f"{text} {vocabulary.ADJUSTMENT_EXPERIMENTAL} {support.reason}"
+            # The estimates' own note states the standing conditions.
+            reason = without_support_conditions(support.reason)
+            text = f"{text} {vocabulary.ADJUSTMENT_EXPERIMENTAL} {reason}"
         notes.append(note(code, text))
     notes.append(note("separate_fits", vocabulary.NOTE_TEXTS["separate_fits"]))
     cautious = kept.cautious

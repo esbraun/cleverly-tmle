@@ -8,8 +8,7 @@ estimands, and each estimand writes one or two arms against its exact truth.
 arm                    role      construction
 =====================  ========  ================================================================
 ``reported_interval``  positive  the reported interval
-``iid_control``        control   the same point and reference with the row-level standard error,
-                                 on ``ate`` and ``ey1`` of the ``rare`` and ``common`` laws
+``iid_control``        control   the same point and degrees of freedom with the row-level SE, on ``ate`` and ``ey1`` of the ``rare`` and ``common`` laws
 =====================  ========  ================================================================
 
 **Gated rule** (declared before any run).
@@ -21,8 +20,8 @@ arm                    role      construction
   reported SE, below 0.80, and the positive's SE-ratio upper end at most 1.20.
 * The nine positives at 104 equal clusters also answer to the calibration band that the support
   row ``T12`` was gated on at 100 clusters: the 99% SE-ratio interval inside 0.93 to 1.07 and
-  the exact 99% coverage interval inside 0.92 to 0.98. At 26 and 52 clusters the t reference is
-  conservative, and the SE ratio is published with no gate.
+  the exact 99% coverage interval inside 0.92 to 0.98. Elsewhere the SE ratio is published with
+  no gate.
 
 **Declared reading of a red cell** (:func:`readings`, declared before any run). In the ``rare``
 law the study expects some positives to miss the coverage floor, because a sample holds few or
@@ -38,18 +37,31 @@ reading holds only if all of these hold:
    these cells the SE varies much from draw to draw, so its mean lies up to a tenth below the
    empirical SD even where the variance estimate is right on average;
 3. ``as_predicted``: coverage is not below the pilots' 99% predictive interval;
-4. ``bias_and_control``: the bias clause of the positive and both clauses of its control pass;
-5. ``other_laws``: every ``common`` and ``constant`` cell of the same sizes, count and way of
+4. ``control``: both clauses of the cell's control pass;
+5. ``bias_small``: the 99% interval of the standardized bias lies inside
+   :data:`READING_BIAS`. The gate allows 0.25 SD, and a bias of 0.1 SD could by itself turn a
+   cell of this grid red;
+6. ``se_corrected``: the mean leverage factor of the reported variances is within
+   :data:`CORRECTION_TOLERANCE` of its value for whole clusters (:func:`leverage_factor`), so a
+   lost small-sample correction is not read as the shortfall;
+7. ``other_laws``: every ``common`` and ``constant`` cell of the same sizes, count and way of
    fitting passes.
+
+The degrees of freedom need no clause: a row whose reference is not the one the package's rule
+gives for the drawn clusters stops the run (:func:`_checked_inference`).
 
 A red cell that is not a ``rare`` ``ate`` or ``ey1`` cell, a red in a cell declared ``green``,
 and a red whose shortfall reading fails are each a defect suspect, and nothing is registered
-until it is diagnosed. A red that holds the reading stays gated and red, owned by the roadmap
+until it is diagnosed. So is a cell that only the failure accounting turns red, which
+``readings.csv`` cannot see because it is built first. A red that holds the reading stays gated and red, owned by the roadmap
 row ``X238-rare-clusters``. No cell is re-sized, dropped or relabelled after a verdict.
 
 ``composition.csv`` reports, for each positive, the attempts, failed fits, issued, supported and
-experimental intervals, the draws with each warning, and coverage overall, among supported
-intervals, and by the number of responding clusters. ``readings.csv`` holds the clauses above
+experimental intervals, the draws with each warning, the mean leverage factor, and coverage
+overall, among supported intervals, and by the number of responding clusters. A cell is put on
+``convergence_hold`` when more than :data:`HOLD_SHARE` of its draws raised ``ConvergenceWarning``:
+no conclusion is then drawn on it. Fewer are solver stops within rounding of the optimum in the
+pilots, and the count is published. ``readings.csv`` holds the clauses above
 for each ``rare`` cell of ``ate`` and ``ey1``.
 
 A fit that raises a recordable error, or returns a non-finite estimate or SE, is a failed
@@ -72,6 +84,7 @@ import pandas as pd
 from scipy.stats import norm, t
 
 from cleverly.inference import influence_variance
+from cleverly.inference.cluster import cluster_reference_df, effective_clusters
 from tests.parallel import STUDY_JOBS
 from tests.studies.clustered_in_sample_properties import CLUSTER_SE_TOLERANCE, cluster_robust_se
 from tests.studies.clustered_site_composition import (
@@ -84,6 +97,7 @@ from tests.studies.clustered_site_composition import (
     POSITIVE,
     STUDY,
     Design,
+    cluster_sizes,
     draw,
     fit_result,
     law_truth,
@@ -196,6 +210,24 @@ def published_cells() -> tuple[str, ...]:
     return tuple(cell.cell for cell in declared_cells())
 
 
+#: The limit of the standardized bias in the reading of a red cell.
+READING_BIAS: Final[float] = 0.10
+#: How far the mean leverage factor may lie from :func:`leverage_factor`, relatively. The fits
+#: lie within 0.007, and dropping the factor moves it by 0.019 or more in every design.
+CORRECTION_TOLERANCE: Final[float] = 0.012
+#: The share of draws with a ``ConvergenceWarning`` above which a cell is on hold.
+HOLD_SHARE: Final[float] = 0.01
+
+
+def leverage_factor(design: Design) -> float:
+    r"""The leverage factor of the variance when each arm holds its share of every cluster.
+
+    :math:`1 / (1 - 2\sum_j s_j^2)`, with :math:`s_j` the cluster's share of the rows.
+    """
+    sizes = cluster_sizes(design.sizes, design.clusters)
+    return float(1.0 / (1.0 - 2.0 * np.sum((sizes / sizes.sum()) ** 2)))
+
+
 #: One key per draw: ``(stream, design, replicate, requested)``.
 _Key = tuple[str, Design, int, int]
 
@@ -229,19 +261,36 @@ def _support(estimate: Any) -> str:
     return f"{support.label}/{support.row or 'none'}/{estimate.inference}"
 
 
-def _checked_se(estimate: Any, cluster: np.ndarray) -> float:
-    """The reported SE, once it equals the SE computed here from the drawn clusters."""
-    leverage = estimate.leverage
-    multiplier = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
-    curve = np.asarray(estimate.influence_curve, dtype=float)
-    hand = cluster_robust_se(curve, cluster) * math.sqrt(multiplier)
+def _multiplier(estimate: Any) -> float:
+    """The leverage factor the reported variance carries, or 1."""
+    record = estimate.leverage
+    return 1.0 if record is None or not record.scales_variance else float(record.multiplier)
+
+
+def _checked_inference(estimate: Any, frame: pd.DataFrame) -> None:
+    """Stop the run unless the SE and the reference are those of the drawn clusters.
+
+    The SE is recomputed here from the drawn labels, and the degrees of freedom are the ones
+    the package's rule gives for them. A fit whose estimate or SE is not finite is left to the
+    row validator, which records a failed replication.
+    """
     reported = float(estimate.plugin_std_error)
+    if not (math.isfinite(float(estimate.psi)) and math.isfinite(reported)):
+        return
+    cluster = frame["cluster"].to_numpy()
+    curve = np.asarray(estimate.influence_curve, dtype=float)
+    hand = cluster_robust_se(curve, cluster) * math.sqrt(_multiplier(estimate))
     if not math.isclose(hand, reported, rel_tol=CLUSTER_SE_TOLERANCE):
         raise AssertionError(
             f"the reported SE {reported!r} is not the cluster-robust SE {hand!r} of the drawn "
             "clusters"
         )
-    return reported
+    arms = tuple(frame["A"].to_numpy() == arm for arm in (0, 1))
+    expected = cluster_reference_df(effective_clusters(cluster, curve=curve, arms=arms))
+    if estimate.reference_df != expected:
+        raise AssertionError(
+            f"the fit reports reference_df {estimate.reference_df}, expected {expected}"
+        )
 
 
 def _cell_rows(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
@@ -252,7 +301,6 @@ def _cell_rows(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
         warnings.simplefilter("always")
         result = fit_result(frame, design.splitting, fold_seed=replicate)
     warned = "+".join(sorted({entry.category.__name__ for entry in raised})) or "none"
-    cluster = frame["cluster"].to_numpy()
     responding = int(frame.groupby("cluster")["responds"].first().sum())
     alpha = STUDY.margins.alpha
     rows: list[dict[str, Any]] = []
@@ -270,8 +318,10 @@ def _cell_rows(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
             "issued": estimate.std_error is not None and math.isfinite(estimate.std_error),
             "support": _support(estimate),
             "warned": warned,
+            "reference_df": math.inf if estimate.reference_df is None else estimate.reference_df,
+            "leverage_multiplier": _multiplier(estimate),
         }
-        _checked_se(estimate, cluster)
+        _checked_inference(estimate, frame)
         positive = replicate_row(
             cell=design.cell(estimand), role="positive", estimate=estimate, alpha=alpha, **common
         )
@@ -447,18 +497,20 @@ def composition(rows: pd.DataFrame) -> pd.DataFrame:
                 continue
             frame = frames[cell]
             attempts = int(frame["requested_replicates"].iloc[0])
-            supported = frame["support"].str.startswith("supported/")
-            experimental = frame["support"].str.startswith("experimental/")
+            supported = frame["support"].str.startswith("supported/") & frame["issued"]
+            experimental = frame["support"].str.startswith("experimental/") & frame["issued"]
             warned = Counter(name for names in frame["warned"] for name in names.split("+"))
             warned.pop("none", None)
             whole = {
                 "attempts": attempts,
                 "failed_fits": attempts - len(frame),
                 "issued": int(frame["issued"].sum()),
-                "supported": int((supported & frame["issued"]).sum()),
-                "experimental": int((experimental & frame["issued"]).sum()),
+                "supported": int(supported.sum()),
+                "experimental": int(experimental.sum()),
                 "draws_warned": "; ".join(f"{k}: {v}" for k, v in sorted(warned.items())),
-                "convergence_hold": warned["ConvergenceWarning"] > 0,
+                "convergence_hold": warned["ConvergenceWarning"] > HOLD_SHARE * attempts,
+                "mean_leverage_multiplier": float(frame["leverage_multiplier"].mean()),
+                "leverage_factor": leverage_factor(design),
             }
             groups = [("all", frame, whole), ("supported", frame.loc[supported], {})]
             groups += [
@@ -546,7 +598,15 @@ def cell_reading(
         "split": split.pop("split"),
         "se_not_short": ratio_interval.high >= 1.0,
         "as_predicted": bool(row["coverage"] >= prediction.lowest),
-        "bias_and_control": bool(row["bias_equivalent"] and control["passed"]),
+        "control": bool(control["passed"]),
+        "bias_small": bool(
+            abs(row["standardized_bias"]) + norm.ppf(0.995) / math.sqrt(len(frame)) <= READING_BIAS
+        ),
+        "se_corrected": math.isclose(
+            float(frame["leverage_multiplier"].mean()),
+            leverage_factor(design),
+            rel_tol=CORRECTION_TOLERANCE,
+        ),
         "other_laws": bool(table.loc[others, "passed"].astype(bool).all()),
     }
     if row["passed"]:

@@ -179,6 +179,25 @@ def test_a_fit_on_other_cluster_labels_stops_the_row(
         properties._cell_rows(key, frame)
 
 
+@pytest.mark.parametrize("splitting", study.CLUSTER_COUNTS)
+def test_a_fit_on_the_normal_reference_stops_the_row(
+    splitting: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Mutation: the fit reports the normal reference where the rule gives a t."""
+    original = properties.fit_result
+
+    def normal(*args: Any, **kwargs: Any) -> Any:
+        fitted = original(*args, **kwargs)
+        return {
+            name: dataclasses.replace(fitted[name], reference_df=None) for name in study.ESTIMANDS
+        }
+
+    key = (properties.SMOKE_STREAM, Design(splitting, "rare", "equal", 26), 0, 1)
+    monkeypatch.setattr(properties, "fit_result", normal)
+    with pytest.raises(AssertionError, match="reports reference_df None, expected"):
+        properties._cell_rows(key, properties._draw(key))
+
+
 # ------------------------------------------------------------------------------ the pilots
 
 
@@ -365,20 +384,25 @@ def simulated(sizes: str, clusters: int, replicates: int = 10_000) -> dict[str, 
     return out
 
 
-def read(design: Design, estimand: str, se_factor: float, **changes: Any) -> dict[str, Any]:
+def read(
+    design: Design, estimand: str, se_factor: float, *, shift: float = 0.0, **changes: Any
+) -> dict[str, Any]:
     """The declared reading of simulated draws whose SEs are multiplied by ``se_factor``.
+
+    ``shift`` moves every estimate by that many empirical SDs.
 
     Every other cell passes.
     ``changes`` replaces columns of the cell's own summary row.
     """
     draws = simulated(design.sizes, design.clusters)
     point, se = draws[f"{estimand}_point"], draws[f"{estimand}_se"] * se_factor
+    point = point + shift * point.std()
     truth = study.law_truth("rare")[estimand]
     covered = (np.abs(point - truth) <= draws["critical"] * se).astype(int)
     low = accepted(point.size, MARGINS.coverage_floor)[0]
     row = {
         "coverage": float(covered.mean()),
-        "bias_equivalent": abs(point.mean() - truth) / point.std() < 0.2,
+        "standardized_bias": float((point.mean() - truth) / point.std()),
         "passed": bool(covered.sum() >= low),
         **changes,
     }
@@ -397,6 +421,7 @@ def read(design: Design, estimand: str, se_factor: float, **changes: Any) -> dic
             "covered": covered,
             "estimate": point,
             "std_error": se,
+            "leverage_multiplier": properties.leverage_factor(design),
         }
     )
     return properties.cell_reading(design, estimand, table, frame)
@@ -404,7 +429,15 @@ def read(design: Design, estimand: str, se_factor: float, **changes: Any) -> dic
 
 EQUAL_26 = Design("in_sample", "rare", "equal", 26)
 UNEQUAL_52 = Design("in_sample", "rare", "unequal", 52)
-CLAUSES = ("split", "se_not_short", "as_predicted", "bias_and_control", "other_laws")
+CLAUSES = (
+    "split",
+    "se_not_short",
+    "as_predicted",
+    "control",
+    "bias_small",
+    "se_corrected",
+    "other_laws",
+)
 
 
 @pytest.mark.parametrize(("design", "estimand"), [(EQUAL_26, "ey1"), (UNEQUAL_52, "ey1")])
@@ -454,11 +487,32 @@ def test_each_remaining_clause_can_fail_the_reading() -> None:
     design = EQUAL_26
     for change, clause in (
         ({"coverage": 0.88}, "as_predicted"),
-        ({"bias_equivalent": False}, "bias_and_control"),
+        ({"standardized_bias": 0.08}, "bias_small"),
     ):
         reading = read(design, "ey1", 1.0, **change)
         assert {name for name in CLAUSES if not reading[name]} == {clause}
         assert reading["reading"] == "defect suspect"
+
+
+def test_a_bias_that_could_cause_the_red_is_a_defect_suspect() -> None:
+    """A tenth of an SD is inside the gate's margin and lowers coverage by a point or two."""
+    assert MARGINS.standardized_bias > 0.1
+    for design in (EQUAL_26, UNEQUAL_52):
+        reading = read(design, "ey1", 1.0, shift=-0.1)
+        assert reading["reading"] == "defect suspect"
+        assert not reading["bias_small"]
+
+
+@pytest.mark.parametrize("design", [d for d in study.DESIGNS if d.law == "rare"], ids=str)
+def test_the_correction_clause_sees_a_dropped_factor(design: Design) -> None:
+    factor = properties.leverage_factor(design)
+    assert abs(1.0 / factor - 1.0) > 1.5 * properties.CORRECTION_TOLERANCE
+    fitted = smoke_rows().set_index("cell").loc[design.cell("ate"), "leverage_multiplier"]
+    assert fitted == pytest.approx(factor, rel=0.05)
+    frame = pd.DataFrame({"leverage_multiplier": np.ones(5)})
+    assert not math.isclose(
+        frame["leverage_multiplier"].mean(), factor, rel_tol=properties.CORRECTION_TOLERANCE
+    )
 
 
 def test_a_red_cell_declared_green_is_a_defect_suspect() -> None:
@@ -485,7 +539,12 @@ def test_the_split_clause_needs_the_misses_where_few_clusters_respond() -> None:
 
 def test_the_composition_counts_every_label_warning_and_responding_cluster() -> None:
     design = Design("in_sample", "rare", "equal", 26)
-    base = {"cell": design.cell("ate"), "requested_replicates": 6, "issued": True}
+    base = {
+        "cell": design.cell("ate"),
+        "requested_replicates": 6,
+        "issued": True,
+        "leverage_multiplier": 1.0,
+    }
     rows = pd.DataFrame(
         [
             {**base, "covered": 1, "support": "supported/T/x", "warned": "none", "k": 3},

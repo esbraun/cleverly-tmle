@@ -5488,23 +5488,47 @@ def _arms_read(
 ) -> dict[str, ArmsRead]:
     """The clusters that could have shown a kind of cluster to each estimate, by its regimens.
 
-    A deterministic regimen reads its follow indicators. A policy plan over continuous nodes
-    has no arms by design. A policy over a categorical node weights several arms and has no
-    follow indicator, so its estimates are left out and read no count.
+    A deterministic regimen reads the rows that follow it to an observed outcome
+    (:func:`_outcome_shown`). A policy plan over continuous nodes has no arms by design, so it
+    reads every row with an observed outcome. A policy over a categorical node weights several
+    arms and has no follow indicator, so its estimates are left out and read no count.
     """
     out: dict[str, ArmsRead] = {}
     for name, fits in contributors.items():
-        arms: list[BoolArray] = []
-        for fit in fits:
-            own = _follow_arms(data, (fit,))
-            if not own and any(
-                data.node_kind(time) != "continuous" for time in range(1, fit.horizon + 1)
-            ):
-                break
-            arms.extend(own)
-        else:
-            out[name] = ("regimen", tuple(arms))
+        followed = [bool(_follow_arms(data, (fit,))) for fit in fits]
+        if any(
+            not own and data.node_kind(time) != "continuous"
+            for fit, own in zip(fits, followed, strict=True)
+            for time in range(1, fit.horizon + 1)
+        ):
+            continue
+        out[name] = (
+            "regimen" if any(followed) else "all",
+            tuple(
+                _outcome_shown(data, fit, followed=own)
+                for fit, own in zip(fits, followed, strict=True)
+            ),
+        )
     return out
+
+
+def _outcome_shown(data: LongitudinalData, fit: RegimenFit, *, followed: bool) -> BoolArray:
+    """The rows whose outcome under ``fit`` is observed at its horizon.
+
+    A row still under observation after the horizon shows it, and so does a row that had the
+    event earlier, whatever is recorded after. ``followed`` keeps the rows that also took the
+    regimen's treatments up to that point.
+    """
+    shown = np.zeros(data.n, dtype=bool)
+    for time in range(1, fit.horizon + 1):
+        reached = data.uncensored_through(time)
+        if followed:
+            reached = reached & data.followed_through(fit.assignment, time)
+        if time == fit.horizon:
+            shown |= reached
+        elif data.event is not None:
+            shown |= reached & data.event[:, time - 1]
+    return shown
 
 
 def _cluster_reference(

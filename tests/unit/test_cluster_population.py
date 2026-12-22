@@ -28,7 +28,7 @@ from cleverly.estimators import TMLE, AdaptiveIPTW
 from cleverly.inference.cluster import SampledClusters, absent_cluster_share, sampled_clusters
 from cleverly.inference.influence import ClusterReference, fewest_sampled_clusters
 from cleverly.inference.results import smooth_contrast
-from cleverly.interventions import Incremental
+from cleverly.interventions import Incremental, Stochastic
 from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, BlipProjection, StructuralNestedMean
 from cleverly.plotting import _core
@@ -259,8 +259,8 @@ def test_the_efa_055_design_is_supported_and_says_what_it_assumes(sites: Any) ->
         assert estimate.sampled_clusters == SampledClusters(26)
     text = sites.summary().note("cluster_population").text
     assert text.startswith(
-        "ate, ey1, ey0: this interval describes a population of clusters from 26 sampled ones. "
-        "A kind of cluster that makes up 10.9% of the clusters in the population is absent from "
+        "ate, ey1, ey0: this interval describes a population of clusters from 26 sampled ones with "
+        "observed outcomes. A kind of cluster that makes up 10.9% of the clusters in the population is absent from "
         "1 in 20 such samples."
     )
     assert text.count("This is not a safe limit.") == 1
@@ -289,10 +289,10 @@ def test_each_estimate_counts_the_clusters_of_its_arms(whole: Any) -> None:
         "ey0": SampledClusters(32, "arm"),
     }
     text = whole.summary().note("cluster_population").text
-    assert "ate: this interval describes a population of clusters from 8 sampled clusters in the " \
-        "smaller treatment group." in text  # fmt: skip
-    assert "ey0: this interval describes a population of clusters from 32 sampled clusters in " \
-        "that treatment group." in text  # fmt: skip
+    assert "ate: this interval describes a population of clusters from 8 sampled clusters with " \
+        "observed outcomes in the group that has the fewest." in text  # fmt: skip
+    assert "ey0: this interval describes a population of clusters from 32 sampled clusters with " \
+        "observed outcomes in that treatment group." in text  # fmt: skip
     assert text.count("This is not a safe limit.") == 1
 
 
@@ -331,6 +331,33 @@ def test_strata_and_weights_restrict_the_count() -> None:
     }
     weighted = _fit(frame, weights="wt", estimands=("ate",))
     assert weighted["ate"].sampled_clusters == SampledClusters(34)
+
+
+def test_a_cluster_without_an_observed_outcome_in_an_arm_is_not_counted() -> None:
+    """Thirty clusters lose every treated outcome, and five of them every outcome."""
+    frame = _frame((30,) * 40)
+    site, treated = frame["site"].to_numpy(), frame["a"].to_numpy() == 1
+    frame["seen"] = ~((site >= 10) & treated | (site >= 35))
+    frame["y"] = frame["y"].where(frame["seen"])
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = (
+            TMLE(
+                estimands=("ate", "ey1", "ey0"),
+                outcome_learner=LogisticRegression(),
+                treatment_learner=LogisticRegression(),
+                missingness_learner=LogisticRegression(),
+                cross_fit=False,
+                simultaneous=False,
+            )
+            .fit(frame, outcome="y", treatment="a", covariates=["w"], id="site", delta="seen")
+            .single()
+        )
+    assert _counts(result) == {
+        "ate": SampledClusters(10, "smallest_arm"),
+        "ey1": SampledClusters(10, "arm"),
+        "ey0": SampledClusters(35, "arm"),
+    }
 
 
 def test_a_pairwise_contrast_ignores_the_third_arm() -> None:
@@ -384,6 +411,8 @@ def test_every_surface_states_the_condition_once(options: dict[str, Any], tmp_pa
         assert derived.support.reason.count(CLUSTER) == 1
         assert derived.sampled_clusters == SampledClusters(40)
         assert "cluster_population" in derived.summary().note_codes
+    doubled = transform_estimate(estimate, name="twice", fn=lambda x: 2.0 * x, derivative=2.0)
+    assert doubled.sampled_clusters == SampledClusters(40)
     value = evalue(result, "ate")
     assert value.support.reason.count(CLUSTER) == 1
     assert " ".join(value.summary().as_text().split()).count(CLUSTER) == 1
@@ -399,6 +428,97 @@ def test_assessment_and_plot_state_it(sites: Any) -> None:
     assert nuisance.detail.count(CLUSTER) == 1
     interval = _core.estimate_interval(sites["ate"])
     assert sum(text.count(CLUSTER) for text in interval.notes) == 1
+
+
+def test_strata_share_one_statement_in_the_assessment_and_the_forest() -> None:
+    """Strata read experimental for their own reasons and share the condition."""
+    from cleverly.plotting import forest, notes
+
+    frame = _frame((20,) * 60)
+    frame["v"] = (frame["site"] < 15).astype(int)
+    result = _fit(frame, strata=["v"], covariates=["w", "v"])
+    assert len({estimate.support.reason for estimate in result.estimates.values()}) > 1
+    items = result.assess(random_state=1).diagnostics.items
+    nuisance = next(item for item in items if item.name == "nuisance_models")
+    assert nuisance.detail.count(CLUSTER) == 1
+    figure = forest(result)
+    assert sum(text.count(CLUSTER) for text in notes(figure)) == 1
+
+
+def test_repeated_splits_keep_the_count_and_the_condition() -> None:
+    frame = _frame((24,) * 40, treated=lambda site: site < 12)
+    result = _fit(frame, cross_fit=True, n_folds=3, repeats=2)
+    assert _counts(result)["ate"] == SampledClusters(12, "smallest_arm")
+    assert all(e.support.reason.count(CLUSTER) == 1 for e in result.estimates.values())
+
+
+def test_an_exposure_ranking_states_it_once() -> None:
+    from cleverly.exposure_ranking import rank_exposures
+
+    frame = _frame((24,) * 40)
+    frame["b"] = np.random.default_rng(2).integers(0, 2, len(frame))
+    estimator = TMLE(
+        cross_fit=False,
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+        simultaneous=False,
+    )
+    for adjustment in ("max_t", "bh"):
+        ranking = _quietly(
+            lambda adjustment=adjustment: rank_exposures(
+                frame,
+                outcome="y",
+                candidates=["a", "b"],
+                covariates=["w"],
+                estimator=estimator,
+                adjustment=adjustment,
+                id="site",
+            )
+        )
+        assert ranking.adjustment_support.reason.count(CLUSTER) == 1
+        printed = " ".join(ranking.summary().as_text().split())
+        assert printed.count(CLUSTER) + printed.count("This is not a safe limit.") == 1
+
+
+def test_a_zipper_states_it(sites: Any) -> None:
+    from cleverly.plotting import notes, zipper
+    from cleverly.validation import CoverageStudy
+
+    class Fixed:
+        def fit(self, frame: Any, **kwargs: Any) -> Any:
+            return sites
+
+    study = CoverageStudy(
+        dgp=lambda n, seed: (sites.data, {"ate": 0.1}),
+        estimator=Fixed,
+        n=sites["ate"].n,
+        n_replicates=3,
+        seed=5,
+        estimands=("ate",),
+    ).run()
+    assert sum(text.count(CLUSTER) for text in notes(zipper(study))) == 1
+
+
+def test_a_replicate_variance_drops_the_count(sites: Any) -> None:
+    """Its clusters are the design's, and the interval describes the design's population."""
+    from cleverly.data.replicates import ReplicateDesign, resolve_replicates
+    from cleverly.inference.replicate import with_linearized
+
+    cluster = np.asarray(sites.data.cluster)
+    kept = cluster[:, None] != np.arange(26)
+    design = ReplicateDesign(columns=tuple(f"r{j}" for j in range(26)), type="JK1", combined=False)
+    weights = resolve_replicates(kept * 26 / 25, np.ones(len(cluster)), design, cluster)
+    assert sites["ate"].sampled_clusters is not None
+    assert with_linearized(sites["ate"], weights).sampled_clusters is None
+
+
+def test_a_replay_under_the_sparse_label_keeps_it(sites: Any) -> None:
+    from cleverly.estimators._arm_leverage import with_sparse_note
+
+    replayed = with_sparse_note(sites["ate"], "A sparse arm.")
+    assert replayed.support.label == "experimental"
+    assert replayed.support.reason.count(CLUSTER) == 1
+    assert replayed.sampled_clusters == sites["ate"].sampled_clusters
 
 
 def test_a_cluster_bootstrap_states_it() -> None:
@@ -531,9 +651,78 @@ def test_a_regimen_counts_the_clusters_that_follow_it() -> None:
     }
     assert all(e.support.reason.count(CLUSTER) == 1 for e in result.estimates.values())
     printed = " ".join(result.summary(detail="full").as_text().split())
-    assert "from 12 sampled clusters that follow the regimen" in printed
+    assert "from 12 sampled clusters with observed outcomes under the regimen" in printed
     assert CLUSTER not in printed
     assert set(_counts(fit(None)).values()) == {SampledClusters(40)}
+
+
+def _long(frame: pd.DataFrame, plans: Any = None, *, msm: Any = None, **data: Any) -> Any:
+    """A clustered two-node fit of ``plans``, always against never by default."""
+    contrast = {} if msm is not None or plans is not None else {"reference": "never"}
+    estimator = LTMLE(
+        plans or {"always": 1, "never": 0},
+        n_folds=1,
+        simultaneous=False,
+        msm=msm,
+        **contrast,
+        **LEARNERS,
+    )
+    return _quietly(lambda: estimator.fit(frame, id="site", **{**COLUMNS, **data}))
+
+
+def _numbers(result: Any) -> dict[str, int | None]:
+    return {name: read and read.count for name, read in _counts(result).items()}
+
+
+@pytest.mark.parametrize("node", [1, 2])
+def test_a_cluster_censored_before_its_outcome_is_not_counted(node: int) -> None:
+    """Fifteen clusters stay under observation, whichever node the others leave at."""
+    frame = _panel()
+    stays = frame["site"].to_numpy() < 15
+    frame["c1"] = np.where(stays | (node == 2), 1, 0)
+    frame["c2"] = stays.astype(int)
+    if node == 1:
+        frame.loc[~stays, ["l1", "a2"]] = np.nan
+    frame["y"] = frame["y"].where(stays)
+    counts = _numbers(_long(frame, censoring=["c1", "c2"]))
+    assert set(counts.values()) == {15}
+
+
+def test_an_event_before_censoring_shows_the_outcome() -> None:
+    """A row whose event was seen counts, whatever is recorded after it."""
+    frame = _panel()
+    site = frame["site"].to_numpy()
+    event = (site >= 30) & (np.arange(site.size) % 2 == 0)
+    gone = (site >= 20) & ~event
+    frame["c1"] = (~gone).astype(int)
+    frame["y1"] = np.where(gone, np.nan, event.astype(float))
+    frame["y2"] = np.where(gone, np.nan, np.where(event, 1.0, frame["y"]))
+    frame["c2"] = frame["c1"]
+    frame.loc[gone | event, ["l1", "a2"]] = np.nan
+    result = _long(frame, outcome=["y1", "y2"], censoring=["c1", "c2"])
+    counts = _numbers(result)
+    assert counts and set(counts.values()) == {30}, counts
+
+
+def test_a_marginal_model_and_a_policy_count_what_their_plans_read() -> None:
+    from cleverly.msm import MSM
+
+    model = MSM(
+        design=lambda label, horizon, w: np.column_stack(
+            [np.ones(len(w)), np.full(len(w), float(label == "always"))]
+        ),
+        terms=("intercept", "always"),
+        design_kind="known",
+    )
+    frame = _panel(lambda site: site < 12)
+    one = {"treatment": ["a1"], "time_varying": [[]]}
+    fitted = _long(frame, {"always": 1, "never": 0}, msm=model, **one)
+    counts = _numbers(fitted)
+    assert counts and set(counts.values()) == {12}, counts
+    half = Stochastic(lambda w: np.full((len(w), 2), 0.5), "half", density_kind="known")
+    counts = _numbers(_long(frame, {"always": 1, "half": half}, **one))
+    assert counts.pop("ey_regimen[always]") == 12
+    assert set(counts.values()) == {None}, counts
 
 
 def _structural(frame: pd.DataFrame) -> Any:
