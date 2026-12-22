@@ -224,6 +224,9 @@ restricted mean time lost with one event type.
 
 Stopping at visit 4 omits the visit-4 risk difference from the sum, changing its variance in
 general. Other cut-offs, other grid spacings and percentile intervals lack calibration here.
+The same holds for the risks: rows whose cells scored the visit-5 difference alone, such as `G15`,
+support that difference and leave each arm's risk `experimental`
+([targets](../longitudinal-tmle.md#which-estimates-a-support-row-covers)).
 Each arm's own RMST also reads `experimental` because a bias common to both arms cancels in
 the difference.
 

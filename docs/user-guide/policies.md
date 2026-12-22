@@ -264,7 +264,9 @@ when it matches that study's rows. Any other such fit is labelled `experimental`
 The studies behind the `supported` label used moderate tilts. Divide the largest factor of a tilt
 by its smallest, counting 1 for a level the tilt leaves alone: the studies reach 2 for a
 two-level treatment (factors 0.5 to 2) and 4 for three or more levels. A fit with a larger tilt
-is labelled `experimental`, and the label's reason gives both numbers.
+is labelled `experimental`, and the label's reason gives both numbers. For event risks over time,
+the studies checked no change and the factors 0.5 and 2, so a risk under another factor reads
+`experimental`.
 [Incremental propensity-score interventions](../technical-reference/point-treatment-tmle.md#incremental-propensity-score-interventions)
 lists the rows and their measured ranges.
 

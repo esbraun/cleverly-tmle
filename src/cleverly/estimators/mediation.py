@@ -34,10 +34,10 @@ Gateaux derivative of the functional), ``tests/unit/test_remainder_mediation.py`
 second-order remainder and the robustness table), and ``tests/unit/test_mediation_exact.py``,
 ``test_mediation_targeting.py`` and ``test_mediation_crossfit.py`` (the engine on the finite law,
 the solved scores and the fold rule).  The registered ``mediation-static`` and
-``mediation-incremental`` studies measure the configurations of :data:`MEDIATION_MEASURED` on the
-scales of :data:`MEDIATION_MEASURED_SCALES`, which read ``supported`` when cross-fitted with two
-arms (:func:`mediation_support`); every other configuration reads ``experimental``, the natural
-effects on the ratio scale and the incremental effects of a continuous outcome included.
+``mediation-incremental`` studies measure the configurations of :data:`MEDIATION_MEASURED`, which
+read ``supported`` when cross-fitted with two arms (:func:`mediation_support`).  Every other
+configuration reads ``experimental``.  Without ``Z`` that includes the static effects on the ratio
+scale, and every effect of a continuous outcome.
 
 Robustness (plan X5 2.4, pinned on the finite law): the estimate is consistent when any one of
 ``g``, ``q``, ``h``, ``r``, ``b`` and the pseudo-regressions is wrong, and under the pairs
@@ -50,7 +50,7 @@ from __future__ import annotations
 import copy
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, ClassVar, Final, Literal
+from typing import Any, ClassVar, Final, Literal, NamedTuple
 
 import numpy as np
 
@@ -112,27 +112,48 @@ __all__ = [
 
 Functional = Literal["interventional", "natural", "incremental"]
 
-#: The configurations a registered study measures, keyed by ``(functional, outcome)``, each with
-#: the study that measures it.  ``mediation-static`` measures the interventional effects of a
-#: binary outcome (laws S and Sv), of a bounded continuous outcome (law S-cont) and the natural
-#: effects of a binary outcome (law S0); ``mediation-incremental`` measures the incremental
-#: effects of a binary outcome (laws S and S0).  Each is cross-fitted with two arms.  The natural
-#: and incremental effects of a continuous outcome read experimental.
-MEDIATION_MEASURED: Final[Mapping[tuple[str, str], str]] = {
-    ("interventional", "binary"): "mediation-static",
-    ("interventional", "continuous"): "mediation-static",
-    ("natural", "binary"): "mediation-static",
-    ("incremental", "binary"): "mediation-incremental",
-}
 
-#: The scales a registered study measures for each functional's effects.  Law S calibrates the
-#: interventional effects on both scales; law S0 has no ratio row, so the natural effects on the
-#: ratio scale read experimental even where the blocks they divide are measured.  Incremental
-#: effects are reported on the difference scale only.
-MEDIATION_MEASURED_SCALES: Final[Mapping[str, frozenset[str]]] = {
-    "interventional": frozenset({"difference", "ratio"}),
-    "natural": frozenset({"difference"}),
-    "incremental": frozenset({"difference"}),
+class MeasuredMediation(NamedTuple):
+    """What a registered study measured of one mediation configuration.
+
+    Attributes
+    ----------
+    study : str
+        The study's name.
+    scales : frozenset of str
+        The scales its effects have calibration rows on.
+    """
+
+    study: str
+    scales: frozenset[str]
+
+
+#: The configurations a registered study measures, keyed by ``(functional, has_confounder,
+#: outcome)``, each with its study and the scales it calibrates.  ``mediation-static`` has four
+#: laws: S (``Z``, binary outcome) calibrates the blocks, the differences and the ratios; Sv
+#: (``Z``, binary) and S-cont (``Z``, bounded continuous) the blocks and the differences; and S0
+#: (no ``Z``, binary) the blocks and the differences.  Without ``Z`` the interventional and the
+#: natural fit are one computation, with the same estimates and influence curves, so S0 measures
+#: both.  A scale belongs to its configuration: S's ratios license no ratio without ``Z``, where
+#: the fit drops the ``Z`` regressions and the influence curve drops its ``Z`` term.
+#: ``mediation-incremental`` measures the incremental differences of a binary outcome on S and S0.
+MEDIATION_MEASURED: Final[Mapping[tuple[str, bool, str], MeasuredMediation]] = {
+    ("interventional", True, "binary"): MeasuredMediation(
+        "mediation-static", frozenset({"difference", "ratio"})
+    ),
+    ("interventional", True, "continuous"): MeasuredMediation(
+        "mediation-static", frozenset({"difference"})
+    ),
+    ("interventional", False, "binary"): MeasuredMediation(
+        "mediation-static", frozenset({"difference"})
+    ),
+    ("natural", False, "binary"): MeasuredMediation("mediation-static", frozenset({"difference"})),
+    ("incremental", True, "binary"): MeasuredMediation(
+        "mediation-incremental", frozenset({"difference"})
+    ),
+    ("incremental", False, "binary"): MeasuredMediation(
+        "mediation-incremental", frozenset({"difference"})
+    ),
 }
 
 #: The largest odds-tilt factor ratio, ``max(delta, 1 / delta)``, that the
@@ -197,9 +218,32 @@ def effect_names(functional: str, scale: str) -> tuple[str, str, str]:
     return tuple(f"{name}_rr" for name in names) if scale == "ratio" else names  # type: ignore[return-value]
 
 
+def _outcome_type(data: MediationData) -> str:
+    """The outcome type :data:`MEDIATION_MEASURED` is keyed by."""
+    return "binary" if data.family == "binomial" else "continuous"
+
+
+def _design_text(confounder: bool) -> str:
+    """The design a support reason names."""
+    return f"{'with' if confounder else 'without'} a mediator-outcome confounder"
+
+
+def _scale_gap(functional: str, confounder: bool, outcome: str, scale: str) -> str | None:
+    """Why no study licenses the effects of a configuration on ``scale``; ``None`` if one does."""
+    measured = MEDIATION_MEASURED.get((functional, confounder, outcome))
+    if measured is not None and scale in measured.scales:
+        return None
+    return (
+        f"No registered study measures {functional} mediation effects of a {outcome} outcome on "
+        f"the {scale} scale {_design_text(confounder)}: no registered law of that configuration "
+        f"has a {scale} calibration row."
+    )
+
+
 def mediation_support(
     *,
     functional: str,
+    confounder: bool,
     outcome: str,
     cross_fitted: bool,
     arms: int,
@@ -211,10 +255,10 @@ def mediation_support(
     """The support of a mediation fit's intervals.
 
     A fit reads ``supported`` when a registered study measures its configuration
-    (:data:`MEDIATION_MEASURED`) on its effect scale (:data:`MEDIATION_MEASURED_SCALES`), it is
-    cross-fitted and it has two arms.  Otherwise it reads ``experimental``, with every reason
-    that applies.  The blocks are measured on the difference scale, so a fit reads the blocks'
-    support with ``scale="difference"`` and its effects' support with its own scale.
+    (:data:`MEDIATION_MEASURED`) on its effect scale, it is cross-fitted and it has two arms.
+    Otherwise it reads ``experimental``, with every reason that applies.  The blocks are measured
+    on the difference scale, so a fit reads the blocks' support with ``scale="difference"`` and
+    its effects' support with its own scale.
 
     The label does not read the learners: a cross-fitted fit of a measured configuration reads
     ``supported`` whatever learners fill its slots, the default Super Learner included.  The
@@ -229,6 +273,9 @@ def mediation_support(
     ----------
     functional : {"interventional", "natural", "incremental"}
         The family of effects.
+    confounder : bool
+        Whether the design declares a mediator-outcome confounder ``Z``.  A fit without one drops
+        the ``Z`` regressions, so a study with ``Z`` does not measure it.
     outcome : {"binary", "continuous"}
         The outcome type.
     cross_fitted : bool
@@ -258,7 +305,11 @@ def mediation_support(
     --------
     >>> from cleverly.estimators.mediation import mediation_support
     >>> mediation_support(
-    ...     functional="interventional", outcome="binary", cross_fitted=True, arms=2
+    ...     functional="interventional",
+    ...     confounder=True,
+    ...     outcome="binary",
+    ...     cross_fitted=True,
+    ...     arms=2,
     ... ).label
     'supported'
     """
@@ -268,16 +319,17 @@ def mediation_support(
         else "Theorem 3 of Díaz et al. (2021)"
     )
     reasons: list[str] = []
-    if (functional, outcome) not in MEDIATION_MEASURED:
+    entry = MEDIATION_MEASURED.get((functional, confounder, outcome))
+    if entry is None:
         reasons.append(
             f"No registered study measures {functional} mediation effects of a {outcome} "
-            "outcome yet."
+            f"outcome {_design_text(confounder)} yet."
         )
-    if scale not in MEDIATION_MEASURED_SCALES.get(functional, frozenset()):
-        reasons.append(
-            f"No registered study measures {functional} mediation effects on the {scale} "
-            f"scale: no {functional}-effect law has a {scale} calibration row."
-        )
+    # An unmeasured configuration has no difference row either; the first reason says so.
+    if entry is not None or scale != "difference":
+        gap = _scale_gap(functional, confounder, outcome, scale)
+        if gap is not None:
+            reasons.append(gap)
     if not cross_fitted:
         reasons.append(f"The fit is in-sample; {theorem} needs cross-fitting.")
     if arms > 2:
@@ -311,12 +363,11 @@ def mediation_support(
                 "remainder the interval does not include. Keep g_bounds='auto', or a bound at "
                 "least as wide."
             )
-    if reasons:
+    if reasons or entry is None:
         return Support("experimental", " ".join(reasons), evidence)
-    study = MEDIATION_MEASURED[(functional, outcome)]
     return Support(
         "supported",
-        f"The registered {study} study measures this configuration with correctly specified "
+        f"The registered {entry.study} study measures this configuration with correctly specified "
         "nuisances. The interval holds under the rate conditions of "
         + (
             "Theorem 4.1 of Hejazi et al. (2023), including its condition C4 on the error of "
@@ -325,12 +376,8 @@ def mediation_support(
             else theorem
         )
         + ", which the fit's own learners must meet.",
-        (study,),
-        derives=(
-            ("risk ratio",)
-            if outcome == "binary" and "ratio" in MEDIATION_MEASURED_SCALES[functional]
-            else ()
-        ),
+        (entry.study,),
+        derives=("risk ratio",) if "ratio" in entry.scales else (),
     )
 
 
@@ -546,8 +593,10 @@ class MediationResult(Mapping[str, ParameterEstimate]):
         """The risk ratio or odds ratio of two blocks, with its interval on the log scale.
 
         An odds ratio reads experimental: no study measures it.  A risk ratio reads the
-        support of the fit's effects on the ratio scale, so it is experimental for the natural
-        and incremental functionals, whose ratio effects no study measures (X162-F1).
+        support of the fit's effects on the ratio scale.  A study measures those for the
+        interventional effects of a binary outcome with a mediator-outcome confounder only, so
+        every other risk ratio is experimental, an interventional one without the confounder
+        included (X162-F1, X224).
 
         Parameters
         ----------
@@ -591,20 +640,11 @@ class MediationResult(Mapping[str, ParameterEstimate]):
                 (numerator, denominator),
                 "No registered study measures an odds ratio of mediation blocks.",
             )
-        if "ratio" not in MEDIATION_MEASURED_SCALES.get(self.functional, frozenset()):
-            return self._unmeasured(
-                derived,
-                (numerator, denominator),
-                f"No registered study measures {self.functional} mediation effects on the "
-                f"ratio scale: no {self.functional}-effect law has a ratio calibration row.",
-            )
-        if self.data.family != "binomial":
-            return self._unmeasured(
-                derived,
-                (numerator, denominator),
-                "No registered study measures a ratio of mediation blocks of a continuous "
-                "outcome; the effects of a continuous outcome are reported as differences.",
-            )
+        gap = _scale_gap(
+            self.functional, self.data.has_confounder, _outcome_type(self.data), "ratio"
+        )
+        if gap is not None:
+            return self._unmeasured(derived, (numerator, denominator), gap)
         return derived
 
     def _unmeasured(
@@ -1417,7 +1457,6 @@ class MediationTMLE:
         if data.family != "binomial":
             assert self.q_bounds is not None
             low, width = float(self.q_bounds[0]), float(self.q_bounds[1] - self.q_bounds[0])
-        outcome = "binary" if data.family == "binomial" else "continuous"
         tilt_ratio = (
             max(max(delta, 1.0 / delta) for delta in self._deltas(data))
             if self.functional == "incremental" and self.interventions
@@ -1426,7 +1465,8 @@ class MediationTMLE:
         support, effect_support = (
             mediation_support(
                 functional=self.functional,
-                outcome=outcome,
+                confounder=data.has_confounder,
+                outcome=_outcome_type(data),
                 cross_fitted=self.cross_fit,
                 arms=data.n_arms,
                 scale=scale,

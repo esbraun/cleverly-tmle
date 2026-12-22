@@ -125,19 +125,23 @@ from .._ratio_route import (
 )
 from .._summary._learners import learner_name
 from .._support import (
-    RATE_CONDITION_SENTENCE,
     UNCLASSIFIED,
     Classification,
     Kind,
     Support,
     SupportKey,
+    Target,
+    TargetInterval,
+    TargetStatistic,
     band_shape,
     band_support,
     classify_longitudinal_fit,
     combine_support,
+    declares_targets,
+    kept_conditions,
     longitudinal_bound_reason,
     longitudinal_score_reason,
-    outcome_conditions,
+    qualify_target,
     record_fit,
     regimen_kinds,
     regimen_tilt_measures,
@@ -377,6 +381,7 @@ from ..utils.parallel import map_parallel
 from ..utils.phases import PhaseProfile, phase, profile_phases
 from ._estimand_kinds import contrast_kind, level_kind, panel_design
 from ._fit_cache import in_fit_cache
+from ._target_descriptors import reported_targets
 from .baselines import (
     IPW_NORMALIZATIONS,
     fit_gcomp_cell,
@@ -1404,6 +1409,7 @@ def _restricted_estimates(
             name=name,
             scale="level" if key[1] is None else "difference",
             support_kind="restricted_mean" if key[1] is None else "restricted_mean_difference",
+            own_target=True,
         )
         rebuilt[name] = result._qualify_restricted(estimate, key, weights)
     return rebuilt
@@ -2834,8 +2840,14 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     gradient=gradient,
                 )
 
-            return median_derived(
-                self._draw_estimates(), per_draw, transform=transform, cluster=self.data.cluster
+            return with_target_check(
+                median_derived(
+                    self._draw_estimates(),
+                    per_draw,
+                    transform=transform,
+                    cluster=self.data.cluster,
+                ),
+                None,
             )
         derived = smooth_contrast(
             self.estimates,
@@ -2849,13 +2861,18 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             gradient=gradient,
             transform=transform,
         )
-        return with_derived_bootstrap(
-            derived,
-            self.estimates,
-            self.bootstrap,
-            names,
-            function,
-            cluster=self.data.cluster,
+        # No study scored an arbitrary function of the estimates, so on a row that declares its
+        # targets the contrast is experimental even when each input is measured.
+        return with_target_check(
+            with_derived_bootstrap(
+                derived,
+                self.estimates,
+                self.bootstrap,
+                names,
+                function,
+                cluster=self.data.cluster,
+            ),
+            None,
         )
 
     def _levels(self) -> dict[tuple[str, str | None, int], str]:
@@ -2992,6 +3009,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                         draw=None if self.n_repeats == 1 else (index, self.n_repeats),
                     )
         label = name or self._ratio_name(numerator, denominator, kind, view)
+        target = self._ratio_target(numerator, denominator, kind, view)
         if self.n_repeats > 1:
             select_estimates(self.estimates, (numerator, denominator))
 
@@ -3006,9 +3024,13 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     cluster=self.data.cluster,
                     alpha=self.config.alpha_sig,
                     name=label,
+                    own_target=True,
                 )
 
-            return median_derived(self._draw_estimates(), per_draw, cluster=self.data.cluster)
+            return with_target_check(
+                median_derived(self._draw_estimates(), per_draw, cluster=self.data.cluster),
+                target,
+            )
         derived = ratio_contrast(
             self.estimates,
             numerator,
@@ -3019,15 +3041,47 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             cluster=self.data.cluster,
             alpha=self.config.alpha_sig,
             name=label,
+            own_target=True,
         )
-        return with_derived_bootstrap(
-            derived,
-            self.estimates,
-            self.bootstrap,
-            (numerator, denominator),
-            ratio_function(kind, complement=view == "survival"),
-            cluster=self.data.cluster,
+        return with_target_check(
+            with_derived_bootstrap(
+                derived,
+                self.estimates,
+                self.bootstrap,
+                (numerator, denominator),
+                ratio_function(kind, complement=view == "survival"),
+                cluster=self.data.cluster,
+                own_target=True,
+            ),
+            target,
         )
+
+    def _targets(self) -> dict[str, Target]:
+        """What each reported risk, mean and difference estimates, for the support check.
+
+        Empty unless the row of the fit declares its targets, since nothing else reads them.
+        """
+        if not any(declares_targets(estimate.support) for estimate in self.estimates.values()):
+            return {}
+        plans = self.repeats[0].replay_recipe.plans
+        return reported_targets(self.estimates, self.parameter_index, plans, self.config, self.data)
+
+    def _ratio_target(
+        self, numerator: str, denominator: str, kind: str, view: str
+    ) -> Target | None:
+        """The target of a ratio of two levels at one cause and visit, else ``None``."""
+        targets = self._targets()
+        top, bottom = targets.get(numerator), targets.get(denominator)
+        if top is None or bottom is None or (top.cause, top.visit) != (bottom.cause, bottom.visit):
+            return None
+        statistic: TargetStatistic = (
+            "odds_ratio"
+            if kind == "or"
+            else "survival_ratio"
+            if view == "survival"
+            else "risk_ratio"
+        )
+        return Target(statistic, (*top.regimens, *bottom.regimens), top.visit, top.cause)
 
     def _ratio_name(self, numerator: str, denominator: str, kind: str, view: str) -> str:
         """The structured name of a regimen ratio, composed forward from the index."""
@@ -3237,6 +3291,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             name=name or label,
             scale=scale,
             support_kind="restricted_mean" if key[1] is None else "restricted_mean_difference",
+            own_target=True,
         )
         return self._qualify_restricted(estimate, key, weights)
 
@@ -3317,10 +3372,11 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     else f"the level of static arm {measured.arms[0]}"
                 )
                 reason += f" It measured {target} at visit {measured.horizon} on the unit grid."
-            conditions = list(outcome_conditions(record.reason))
-            if RATE_CONDITION_SENTENCE in record.reason:
-                conditions.append(RATE_CONDITION_SENTENCE)
-            return Support("experimental", " ".join([reason, *conditions]), limits=record.limits)
+            return Support(
+                "experimental",
+                " ".join([reason, *kept_conditions(record)]),
+                limits=record.limits,
+            )
 
         if bootstrap is not None and bootstrap.interval == "percentile":
             bootstrap = replace(bootstrap, support=qualify(bootstrap.support, "percentile"))
@@ -3375,8 +3431,13 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         name: str,
         scale: Scale,
         support_kind: Kind = "derived",
+        own_target: bool = False,
     ) -> ParameterEstimate:
-        """A constant plus a weighted sum of the estimates, per draw on a repeated fit."""
+        """A constant plus a weighted sum of the estimates, per draw on a repeated fit.
+
+        ``own_target`` says that the caller checks the target of the sum next
+        (:func:`~cleverly.inference.results.smooth_contrast`).
+        """
         if self.n_repeats > 1:
 
             def per_draw(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
@@ -3390,6 +3451,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     name=name,
                     scale=scale,
                     support_kind=support_kind,
+                    own_target=own_target,
                 )
 
             return median_derived(self._draw_estimates(), per_draw, cluster=self.data.cluster)
@@ -3403,6 +3465,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             name=name,
             scale=scale,
             support_kind=support_kind,
+            own_target=own_target,
         )
         return with_derived_bootstrap(
             derived,
@@ -3411,6 +3474,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             tuple(weights),
             linear_function(tuple(weights.values()), constant),
             cluster=self.data.cluster,
+            own_target=own_target,
         )
 
     def rmtl(
@@ -5313,6 +5377,74 @@ def sparse_history_labels(
             classification,
             what=_HISTORY_ROWS,
         )
+    return out
+
+
+def with_target_check(estimate: ParameterEstimate, target: Target | None) -> ParameterEstimate:
+    """``estimate`` with its records experimental where its row did not measure ``target``.
+
+    The Wald record, the bootstrap record and nothing else are read
+    (:func:`~cleverly._support.qualify_target`). A withheld interval leaves the point estimate,
+    which a check of any interval scored.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        The estimate, after every other step that stamps its label.
+    target : Target or None
+        What it estimates, or ``None`` for a quantity no row can declare.
+
+    Returns
+    -------
+    ParameterEstimate
+        The estimate with its number, curve and intervals unchanged.
+    """
+    interval: TargetInterval = "wald" if estimate.supplies_inference else "point"
+    checked = replace(estimate, support=qualify_target(estimate.support, target, interval))
+    return with_bootstrap_target_check(checked, target)
+
+
+def with_bootstrap_target_check(
+    estimate: ParameterEstimate, target: Target | None
+) -> ParameterEstimate:
+    """``estimate`` with the target check applied to its bootstrap record alone.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        The estimate.
+    target : Target or None
+        What it estimates.
+
+    Returns
+    -------
+    ParameterEstimate
+        The estimate, unchanged without a bootstrap summary.
+    """
+    summary = estimate.bootstrap
+    if summary is None:
+        return estimate
+    support = qualify_target(summary.support, target, summary.interval)
+    return replace(estimate, bootstrap=replace(summary, support=support))
+
+
+def _checked_targets(
+    estimates: Mapping[str, ParameterEstimate], targets: Mapping[str, Target]
+) -> dict[str, ParameterEstimate]:
+    """The target check of a report, with the levels each contrast records as its components."""
+    out = {}
+    for name, estimate in estimates.items():
+        checked = with_target_check(estimate, targets.get(name))
+        if checked.components is not None:
+            first, second = checked.components
+            checked = replace(
+                checked,
+                components=(
+                    with_target_check(first, targets.get(first.name)),
+                    with_target_check(second, targets.get(second.name)),
+                ),
+            )
+        out[name] = checked
     return out
 
 
@@ -8288,6 +8420,17 @@ class _SequentialEstimator:
                 [outcome.reported.contributors for outcome in outcomes],
                 classification,
             )
+        # After the last step that stamps a label, and before the bands combine the labels.
+        row = None if classification is None else classification.row
+        if row is not None and row.targets is not None:
+            targets = reported_targets(estimates, parameter_index, plans, config, prepared)
+            estimates = _checked_targets(estimates, targets)
+            repeats = tuple(
+                replace(repeat, estimates=_checked_targets(repeat.estimates, targets))
+                for repeat in repeats
+            )
+            if unprojected is not None:
+                unprojected = _checked_targets(unprojected, targets)
         if self._estimator in _RANGE_CAUSE and parameter_index is not None:
             # Without a working model every draw files each name under the same
             # (regimen, cause, horizon) index, so draw 0's index gives each level's horizon.
@@ -10286,6 +10429,14 @@ class _SequentialEstimator:
             classification=classification,
             interval=self.bootstrap_interval,
         )
+        targets = result._targets()
+        result = replace(
+            result,
+            estimates={
+                name: with_bootstrap_target_check(estimate, targets.get(name))
+                for name, estimate in result.estimates.items()
+            },
+        )
         # An estimate that adds the boundary-node supplement stays out of the bootstrap band:
         # every resample keeps its flagged node's one value, as for the multiplier band.
         banded = {
@@ -10620,6 +10771,7 @@ class _SequentialEstimator:
                 name=name,
                 scale=scale,
                 support_kind="restricted_mean" if key[1] is None else "restricted_mean_difference",
+                own_target=True,
             )
             built[name] = result._qualify_restricted(estimate, key, combination)
             index[name] = key

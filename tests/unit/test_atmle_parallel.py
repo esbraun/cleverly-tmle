@@ -239,15 +239,9 @@ def test_the_worker_base_is_at_least_a_fresh_worker() -> None:
     the package, and is not more than three times it (one-sided: a larger base only makes
     the guard cautious)."""
 
-    def measure() -> int:
-        import cleverly.estimators.atmle  # noqa: F401
-
-        return _resident()
-
-    # joblib reuses the workers of an earlier test, which keep the memory of that test's tasks.
-    get_reusable_executor().shutdown(wait=True)
     with parallel_config(backend="loky"):
-        sizes = Parallel(n_jobs=2)(delayed(measure)() for _ in range(2))
+        pool = _pool_pids(2)
+        sizes = [_status(pid, "VmRSS:") for pid in pool]
     assert max(sizes) <= atmle._WORKER_BYTES <= 3 * max(sizes)
 
 

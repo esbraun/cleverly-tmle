@@ -1026,19 +1026,25 @@ def with_sparse_note(
         return estimate
     support = estimate.support
     if support != UNCLASSIFIED:
-        record = STATUS_RECORDS[SPARSE_ARM_STATUS]
-        assert record.shown_reason is not None and record.reopened_by is not None
-        shown = record.shown_reason if counted else ARM_COUNT_UNAVAILABLE_REASON
-        kept = support.label == "experimental"
-        support = replace(
-            support,
-            label="experimental",
-            reason=" ".join([*([support.reason] if kept else []), shown, note]),
-            evidence=tuple(
-                dict.fromkeys([*(support.evidence if kept else ()), record.reopened_by])
-            ),
-        )
+        support = _noted(support, note, counted)
     return replace(estimate, inference=status, support=support)
+
+
+def _noted(support: Support, note: str, counted: bool) -> Support:
+    """``support`` made experimental by ``note``, and its record before the target check too."""
+    record = STATUS_RECORDS[SPARSE_ARM_STATUS]
+    assert record.shown_reason is not None and record.reopened_by is not None
+    shown = record.shown_reason if counted else ARM_COUNT_UNAVAILABLE_REASON
+    kept = support.label == "experimental"
+    return replace(
+        support,
+        label="experimental",
+        reason=" ".join([*([support.reason] if kept else []), shown, note]),
+        evidence=tuple(dict.fromkeys([*(support.evidence if kept else ()), record.reopened_by])),
+        row_record=None
+        if support.row_record is None
+        else _noted(support.row_record, note, counted),
+    )
 
 
 def label_sparse_arms(
