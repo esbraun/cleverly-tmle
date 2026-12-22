@@ -663,7 +663,9 @@ This holds for every guard: `DRTMLE(guard=())`, which solves the plain TMLE's eq
 calibrate either, and equals `TMLE` with `calibrate_propensity=False`. `DRTMLE` keeps the arm
 leverage factor, the floors and the labels, all read at its own propensity.
 So the shortfall that the calibration answers in `TMLE` still occurs in a `DRTMLE` fit with few
-treated rows in a large low-propensity region. An unregistered diagnostic refitted the 800 draws of
+treated rows in a large low-propensity region.
+
+An unregistered diagnostic refitted the 800 draws of
 the study's `DRTMLE` cell at the shipped setting. The interval covered 0.944 for the treated mean and
 0.929 for the ATE (99% binomial interval 0.902 to 0.950), and the median standard error was 0.85 and
 0.84 of the spread of the estimates. At its own propensity the arm's count is high, so the
