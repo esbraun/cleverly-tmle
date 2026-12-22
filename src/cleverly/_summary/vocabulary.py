@@ -587,6 +587,11 @@ EXPERIMENTAL_REASONS: Final[Mapping[str, str]] = MappingProxyType(
     }
 )
 
+SUBMODEL_ALPHA_NOTE: Final = (
+    "The validation studies do not cover this fit at the chosen logistic outcome bound "
+    "(submodel_alpha)."
+)
+
 #: Why a bootstrap range is a diagnostic, by its source (``bootstrap_is_diagnostic``).
 BOOTSTRAP_DIAGNOSTIC: Final[Mapping[str, str]] = MappingProxyType(
     {

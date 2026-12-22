@@ -838,7 +838,12 @@ class Targeting:
     nuisance_bound : float, default=0.01
         Lower bound used by auxiliary nuisance regressions.
     submodel_alpha : float, default=0.9995
-        Logistic-submodel shrink bound.
+        Upper bound on logistic outcome predictions, with lower bound
+        ``1 - submodel_alpha``. Linear updates ignore it. Point-treatment
+        support requires the exact bound studied for the procedure, 0.9995
+        for ordinary logistic TMLE and 0.995 for derivative C-TMLE.
+        ``g_bounds`` limits treatment probabilities separately. ``Inference.alpha``
+        sets the significance level.
     target_weights : bool, default=False
         Whether probability weights enter the targeting score.
     step_size : float, default=1e-3

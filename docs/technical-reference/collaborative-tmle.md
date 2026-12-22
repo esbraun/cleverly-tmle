@@ -188,6 +188,9 @@ refusal on a fit that selects nothing, which points to the ordinary TMLE, or on 
 treatment, and `elements()` and `benchmark()` stay refused
 ([scope and refusals](scope-and-refusals.md)).
 
+You [choose and validate the learners](../user-guide/methods-learners.md#choosing-and-checking-learners)
+for the collaborative fit and any separate mechanism fit.
+
 **A simulated common-cause surface reruns selection.** Binary complete-outcome fits accept fixed
 probability weights for this operation. The operation refuses estimated weights. Its clustered
 refusal reaches C-TMLE only through `strategy="derivative"`, the one strategy that admits `id=`.
@@ -529,11 +532,17 @@ column, and a $2K$ solve that does not converge. An array entry refuses cross-fi
 bootstrap, and every refit, because it describes one fit on the original rows and columns.
 
 **Evidence.** The registered study [C-TMLE0 derivative covariate](method-evidence/ctmle-derivative.md)
-validates the strategy on three scenarios. Five of the six truth tests pass: the `cleverly` row of
-`binary_declared_pair` covers 741 of 800 fits under correlated MOVER, a 99% lower limit of 0.8992
-against the 0.90 floor, which its page reads as chance on one draw set. The paired rows
-against R `ctmle` type 3 are equivalent on all three scenarios, and the parity witness passes on
-`binary_declared_pair` and `binary_constant_q`. All 21 property cells pass,
+used `alpha=0.995` in the engine. Set `submodel_alpha=0.995` on `CollaborativeTMLEMethod`
+to match the logistic update in the derivative studies (C10). Omitting it selects 0.9995 and
+makes the logistic fit experimental. A linear update ignores the bound and remains experimental
+because those studies used logistic updates.
+The Python lasso and learner sequences (C09) used 0.9995 for their point estimates.
+Their R comparator and fixed replay used 0.995, which gives no support for a Python sequence
+fit at that bound.
+
+All six truth tests pass. On `binary_declared_pair`, the Python interval covered the truth in
+743 of 800 fits. The stated limit on `C10.in_sample` preserves the earlier result of 741 of 800.
+The parity witness passes on `binary_declared_pair` and `binary_constant_q`. All 21 property cells pass,
 including the both-wrong control, the cluster-robust cell against its IID control, and three
 wrong-outcome cells. Three test modules hold the C-TMLE0 checks.
 
@@ -917,7 +926,7 @@ result cited in the audit fixes its data-adaptive complexity bound rather than r
 | where to read the evidence | what is there |
 | --- | --- |
 | [selector-based point-treatment C-TMLE](method-evidence/selector-based-point-treatment-c-tmle.md) | greedy, ordered, and discrete selectors, comparator-backed against R `ctmle` 0.1.2, with a forced-selection versus empty-path control. Parity is unpenalized, non-cross-fitted, and binary-ATE only |
-| [C-TMLE0 derivative covariate](method-evidence/ctmle-derivative.md) | `strategy="derivative"` on three binary scenarios, at a declared penalty pair, at the package's own penalty cross-validation, and with a constant outcome regression. All three paired rows against R `ctmle` `ctmletype = 3` are equivalent. Five of six truth tests and all 21 property cells pass; the `cleverly` declared-pair row's coverage is red on one draw set |
+| [C-TMLE0 derivative covariate](method-evidence/ctmle-derivative.md) | `strategy="derivative"` on three binary scenarios, at a declared penalty pair, at the package's own penalty cross-validation, and with a constant outcome regression. Against R `ctmle` type 3, the constant regression gives `superior` and the other two comparisons give `equivalent`. All six truth tests and all 21 property cells pass |
 | [outcome-adaptive point-treatment C-TMLE](method-evidence/outcome-adaptive-point-treatment-c-tmle.md) | the shared design, comparator-backed against the archived `ctmle3`, including a pinned-versus-estimated design pair that measures the finite-sample cost of estimating the design |
 | [outcome-adaptive per-arm C-TMLE](method-evidence/outcome-adaptive-per-arm-c-tmle.md) | the per-arm design, comparator-backed against R `drtmle` 1.1.2 with `adapt_g = TRUE`, by a binary recode per arm, on two laws with an arm-specific outcome index and an instrument. Its declared revert cells are red, so every per-arm fit with a scikit-learn learner withholds its interval. [The applied revert](#the-applied-revert) gives the cells |
 | [outcome-adaptive per-arm C-TMLE (parametric)](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric.md) | the stacked interval of the in-sample per-arm fit with `ParametricOutcome` and `ParametricMechanism`. Python property evidence, no comparator. Calibration on six laws, two negative controls that read red, the sharp null and power |

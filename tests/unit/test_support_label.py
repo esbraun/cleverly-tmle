@@ -863,3 +863,116 @@ class TestAContinuousDoseMSMLicensesTheInterval:
         for name in result:
             assert result[name].inference == SPARSE_ARM_STATUS, name
             assert UNCORRECTED_ARM_REASON in result[name].support.reason, name
+
+
+def test_binary_submodel_alpha_changes_interval_and_support() -> None:
+    from cleverly import ATE, CausalStudy, PointTreatment, Targeting, TMLEMethod
+
+    rng = np.random.default_rng(712)
+    x = rng.normal(size=(1000, 2))
+    a = rng.binomial(1, 1 / (1 + np.exp(-0.3 * x[:, 0])))
+    y = rng.binomial(1, 1 / (1 + np.exp(-0.4 * x[:, 1] - 0.3 * a)))
+    frame = pd.DataFrame(x, columns=["x0", "x1"]).assign(A=a, Y=y)
+    study = CausalStudy(
+        frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("x0", "x1"))
+    ).identify(ATE(reference=0))
+
+    def fit(**kwargs: Any) -> Any:
+        return study.estimate(
+            outcome_learner=LogisticRegression(C=np.inf),
+            treatment_learner=LogisticRegression(C=np.inf),
+            cross_fit=False,
+            random_state=712,
+            g_bounds=kwargs.pop("g_bounds", (0.01, 0.99)),
+            **kwargs,
+        )
+
+    default = fit()
+    clipped = fit(submodel_alpha=0.65)
+    assert default["ate"].support.label == "supported"
+    assert default["ate"].support.row == "T01.binary"
+    assert "canonical-tmle" in default["ate"].support.evidence
+    nested = TMLEMethod(targeting=Targeting(submodel_alpha=0.9995))
+    for same in (fit(submodel_alpha=0.9995), fit(method=nested)):
+        assert same.config.support_key == default.config.support_key
+        assert same["ate"].support == default["ate"].support
+        assert same["ate"].ci == default["ate"].ci
+        assert same["ate"].psi == default["ate"].psi
+
+    assert clipped.config.targeting_spec.alpha == 0.65
+    initial = clipped.nuisance.outcome.observed
+    assert initial.min() < 0.35 and initial.max() > 0.65
+    direct = (
+        TMLE(
+            outcome_learner=LogisticRegression(C=np.inf),
+            treatment_learner=LogisticRegression(C=np.inf),
+            cross_fit=False,
+            random_state=712,
+            g_bounds=(0.01, 0.99),
+            alpha=0.65,
+        )
+        .fit(default.data)
+        .single()
+    )
+    estimate = clipped["ate"]
+    assert estimate.ci == pytest.approx(direct["ate"].ci)
+    assert estimate.psi == pytest.approx(direct["ate"].psi)
+    assert abs(estimate.ci[0] - default["ate"].ci[0]) > 1e-5
+    assert estimate.supplies_inference
+    assert estimate.support.label == "experimental"
+    assert estimate.support.row is None and not estimate.support.evidence
+    assert "options (submodel_alpha)" in estimate.support.reason
+    for report in (clipped.summary(), clipped.summary(detail="full")):
+        summary = str(report)
+        assert "experimental" in summary.lower() and "submodel_alpha" in summary
+    from cleverly.estimators.serialize import dumps, loads
+
+    assert loads(dumps(clipped))["ate"].support == estimate.support
+    sweep = clipped.diagnostics.truncation_curve([0.01, 0.2]).to_frame()
+    assert set(sweep["support"]) == {"experimental"}
+    assert sweep["support_reason"].str.contains("submodel_alpha").all()
+
+    truncated = fit(g_bounds=(0.35, 0.65))["ate"]
+    assert truncated.support.label == "experimental" and "g_bounds" in truncated.support.reason
+    wider = fit(alpha=0.01)["ate"]
+    assert wider.ci[0] < default["ate"].ci[0]
+    for control in (truncated, wider):
+        assert "submodel_alpha" not in control.support.reason
+
+
+@pytest.mark.parametrize("fluctuation", ["logistic", "linear"])
+def test_public_derivative_submodel_alpha(fluctuation: Any) -> None:
+    from cleverly import ATE, CausalStudy, CollaborativeTMLEMethod, PointTreatment
+    from tests.studies import canonical_ctmle_derivative as derivative
+    from tests.studies.support_cases import frame
+
+    study = CausalStudy(
+        frame(500), design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+    ).identify(ATE(reference=0))
+    bounds = (0.995, 0.9995) if fluctuation == "logistic" else (0.995, 0.65)
+    for alpha in bounds:
+        result = study.estimate(
+            method=CollaborativeTMLEMethod(
+                strategy="derivative", lambdas=derivative.declared_pair()
+            ),
+            fluctuation=fluctuation,
+            submodel_alpha=alpha,
+            cross_fit=False,
+            g_bounds=derivative.laws.G_BOUNDS,
+            outcome_learner=derivative.outcome_learner(),
+            treatment_learner=LogisticRegression(max_iter=1000),
+            random_state=0,
+        )
+        record = result["ate"].support
+        mismatch = fluctuation == "logistic" and alpha != 0.995
+        if fluctuation == "linear":
+            assert record.label == "experimental" and record.row is None and not record.evidence
+            assert "fluctuation" in record.reason and "submodel_alpha" not in record.reason
+        elif alpha == 0.995:
+            assert record.label == "supported" and record.row == "C10.in_sample"
+            assert "ctmle-derivative" in record.evidence
+        else:
+            assert record.label == "experimental" and record.row is None and not record.evidence
+            assert "submodel_alpha" in record.reason
+        for report in (result.summary(), result.summary(detail="full")):
+            assert ("submodel_alpha" in str(report)) == mismatch
