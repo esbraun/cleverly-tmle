@@ -1,5 +1,14 @@
 # Node bounds on survival fits
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on the scale that fits each estimate.
+Recomputing the committed bounded level intervals on the range-logit scale turns no passing
+coverage-gated verdict red. A MOVER contrast interval is built from those level intervals and is
+asymptotically the Wald interval, and the skew-t interval uses a t quantile and a skew term of
+order 1/n, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `LTMLE(node_bounds=..., hazard_pooling="pooled")` on a held point-treatment
 survival design with five visits. It fits two models on every sample. The `mean_model` is the
 iterated-mean recursion with every node bounded. The `hazard_model` is the hazard fit with
