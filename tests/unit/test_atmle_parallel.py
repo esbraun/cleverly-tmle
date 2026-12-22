@@ -244,6 +244,8 @@ def test_the_worker_base_is_at_least_a_fresh_worker() -> None:
 
         return _resident()
 
+    # joblib reuses the workers of an earlier test, which keep the memory of that test's tasks.
+    get_reusable_executor().shutdown(wait=True)
     with parallel_config(backend="loky"):
         sizes = Parallel(n_jobs=2)(delayed(measure)() for _ in range(2))
     assert max(sizes) <= atmle._WORKER_BYTES <= 3 * max(sizes)
