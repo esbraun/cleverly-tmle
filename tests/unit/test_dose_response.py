@@ -481,6 +481,18 @@ def test_the_band_evidence_is_the_joint_cell_alone(fitted) -> None:  # type: ign
     in_sample = _fit(_sample(600, 4), interior, cross_fit=False)
     for result in (fitted, small, in_sample):
         assert result.band.support.limits == band.limits
+    # Every branch that labels a band states the same limits, whatever makes it experimental.
+    measured = {"outcome": "binary", "fluctuation": "logistic", "strata": False}
+    for change in (
+        {"n_replicates": 1_000},
+        {"multiplier_kind": "rademacher"},
+        {"band_reference": "t"},
+        {"strata": True},
+        {"weighted": True},
+    ):
+        settings: dict[str, Any] = {**measured, "cross_fitted": True, "weighted": False, **change}
+        _, other = dose_response_support(**settings)
+        assert (other.label, other.limits) == ("experimental", band.limits), change
     stated = " ".join(band.limits)
     assert "n = 4,000 for one family of 15" in stated and "extrapolates" in stated
     assert "1,000 to 8,000" not in stated

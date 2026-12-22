@@ -1295,7 +1295,7 @@ def dose_response_support(
         f"Joint coverage was measured at n = {DOSE_RESPONSE_BAND_ROWS:,} for one family of "
         f"{DOSE_RESPONSE_BAND_PAIRS} (bandwidth, dose) pairs only. A band at another sample size "
         "or over other pairs extrapolates from that cell.",
-        "The band is built on the identity scale, so its limits can leave [0, 1].",
+        "The band is built on the identity scale, so its limits can leave the outcome's range.",
     )
     if reasons:
         text = " ".join(reasons)

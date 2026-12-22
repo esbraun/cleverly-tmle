@@ -343,7 +343,7 @@ table = dose_fit.to_frame()
 Each row of `table` is one dose and bandwidth. `psi` is the estimate, and `ci_lower` and
 `ci_upper` are the interval for that row alone. `band_lower` and `band_upper` hold for every row
 together, so read the band when you compare bandwidths or pick one after seeing the results.
-`band_support` says whether a simulation study measured a band like this one, and it can read
+`band_support` says whether a simulation study measured a band for this kind of fit, and it can read
 `experimental` where the row's own `support` reads `supported`. A
 wider bandwidth usually gives a narrower interval and more smoothing, unless it reaches doses with
 few observations. The smoothing bias grows with

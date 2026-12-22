@@ -1,9 +1,10 @@
-"""Every table that prints a simultaneous band's limits prints the band's own label.
+"""Every result table that prints a simultaneous band's limits prints the band's own label.
 
 A band can be experimental where each of its estimates is supported: an unmeasured multiplier or
 scale, or too few draws, changes the band's label and no row's. A reader who holds only the table
 must see that, so each table carries ``<prefix>_support`` and its reason, evidence and limits
-beside ``<prefix>_lower`` and ``<prefix>_upper`` (X205, X270, X272).
+beside ``<prefix>_lower`` and ``<prefix>_upper`` (X205, X270, X272). The targeting curve's table
+is the exception: it holds no band label to print.
 """
 
 from __future__ import annotations
@@ -107,19 +108,18 @@ def _point(**settings: Any) -> Any:
         ({}, "experimental"),
         ({"band_scale": "identity"}, "experimental"),
         ({"multiplier_kind": "rademacher"}, "experimental"),
-        ({"g_bounds": (0.4, 0.6)}, None),
+        ({"g_bounds": (0.4, 0.6)}, "experimental"),
     ],
     ids=["default", "in-sample", "identity", "rademacher", "truncated"],
 )
 def test_the_point_frame_carries_the_label_of_its_band(
-    settings: dict[str, Any], label: str | None, tmp_path: Any
+    settings: dict[str, Any], label: str, tmp_path: Any
 ) -> None:
     result = _point(**settings)
     band = result.simultaneous
-    if label is not None:
-        assert band.support.label == label
+    assert band.support.label == label
     rows = {estimate.support.label for estimate in result.estimates.values()}
-    if label == "experimental":
+    if label == "experimental" and "g_bounds" not in settings:
         # The mixed case: the row label alone would call these limits supported.
         assert rows == {"supported"}
     path = tmp_path / "fit.joblib"
@@ -145,6 +145,44 @@ def test_the_band_columns_follow_the_name_and_not_the_order() -> None:
     assert list(turned.to_frame()["estimand"]) == list(result.to_frame()["estimand"])[::-1]
     assert len(set(result.simultaneous.bands.values())) == len(result.estimates)
     assert _check(turned.to_frame(), result.simultaneous, "simultaneous")[1] == 0
+
+
+def test_the_point_frame_leaves_out_what_the_band_leaves_out() -> None:
+    result = _point()
+    dropped = next(iter(result.estimates))
+    kept = {name: pair for name, pair in result.simultaneous.bands.items() if name != dropped}
+    band = dataclasses.replace(result.simultaneous, bands=kept)
+    partial = dataclasses.replace(result, simultaneous=band)
+    for frame in (partial.to_frame(), _detached(partial.to_frame())):
+        assert _check(frame, band, "simultaneous") == (len(kept), 1)
+    # The row keeps its own label.
+    assert partial.to_frame()["support"].notna().all()
+
+
+@pytest.mark.parametrize("backend", ["pandas", "polars"])
+def test_the_stacked_frame_keeps_each_level_with_its_own_band(backend: str) -> None:
+    data = _point_data()
+    data["Z"] = np.random.default_rng(1).binomial(1, 0.5, len(data))
+    if backend == "polars":
+        data = pytest.importorskip("polars").from_pandas(data)
+    estimator = TMLE(
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+        intermediate_learner=LogisticRegression(),
+        cross_fit=False,
+        random_state=0,
+    )
+    fits = _quiet(
+        lambda: estimator.fit(data, outcome="Y", treatment="A", covariates=["W"], intermediate="Z")
+    )
+    frame = _pandas(fits.to_frame())
+    assert len(fits.levels) == 2
+    for level in fits.levels:
+        result = fits[level]
+        rows = frame[frame["intermediate"] == level]
+        assert _check(rows, result.simultaneous, "simultaneous") == (len(result.estimates), 0)
+    bands = [fits[level].simultaneous.bands for level in fits.levels]
+    assert bands[0] != bands[1]
 
 
 def test_no_band_gives_no_band_column() -> None:
@@ -350,7 +388,7 @@ def test_the_continuous_time_records_carry_the_band(name: str) -> None:
     if getattr(result, "bootstrap_band", None) is not None:
         records.append((record["bootstrap"]["band"], result.bootstrap_band))
     for shown, held in records:
-        assert set(shown["bands"]) == set(held.bands)
+        assert shown["bands"] == {name: list(limits) for name, limits in held.bands.items()}
         assert shown["support"] == held.support.label
         assert shown["support_reason"] == held.support.reason
         assert tuple(shown["support_evidence"]) == held.support.evidence
