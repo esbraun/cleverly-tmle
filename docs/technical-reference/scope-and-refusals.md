@@ -373,6 +373,7 @@ The [contract page](mediation.md) states the estimator.
 | refused | class and code | where |
 | --- | --- | --- |
 | `missingness=`, `weights=`, `cluster=` or `strata=` on `MediatedTreatment` | `CapabilityError`, `implementation_gap`, roadmap X5, when the design is declared | the targeting step of Díaz et al. (2021) is fitted on complete, unweighted, independent rows. [X5](../roadmap.md#x5-natural-and-interventional-mediation-effects) |
+| a treatment with more than 20 levels on `MediatedTreatment`, such as a continuous dose | `DataError`, `invalid_declaration`, when the data are read | a mediation design needs a discrete treatment. `PointTreatment(treatment_kind="continuous")` estimates effects of a dose, which do not split into direct and indirect effects |
 | a confounder `Z` (`intermediate_confounder=`) with more than two values | `DataError`, `implementation_gap` | [F43](../roadmap.md#f43-mediation-with-a-non-binary-intermediate-confounder). The $q$ tilt is derived for a binary $Z$ only |
 | `NaturalMediation()` on a design that declares `intermediate_confounder=` | `CapabilityError`, `invalid_declaration` | the natural effects are not identified when the treatment affects a mediator-outcome confounder. Identify `InterventionalMediation()` |
 | a mediation estimand on a design other than `MediatedTreatment`; `ControlledDirectEffect` or another point estimand on `MediatedTreatment` | `CapabilityError`, `api_redirection` | declare the other design |

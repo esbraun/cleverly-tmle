@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Callable
+from decimal import Decimal
 from typing import Any
 
 import numpy as np
 import pandas as pd
+import polars as pl
 import pytest
 
 from cleverly import (
@@ -83,13 +85,65 @@ def test_a_continuous_outcome_needs_bounds_that_hold_it() -> None:
         effect.estimate(**learners, n_folds=2, q_bounds=(-1.0, 1.0))
 
 
-def test_a_continuous_treatment_refuses() -> None:
-    frame = sweep._mediation_frame()
-    frame["A"] = frame["A"] + np.linspace(0.0, 0.5, len(frame))
-    # MediatedTreatment declares no treatment_kind, so a dose refuses as a discrete
-    # treatment with too many levels, when the data are read.
-    with pytest.raises(DataError, match="distinct levels"):
-        CausalStudy(frame, design=_design())
+def _dose_frame() -> pd.DataFrame:
+    """The 1,250-row continuous dose of the follow-up audit (EFA-010)."""
+    rng = np.random.default_rng(119)
+    x, a = rng.uniform(-1, 1, 1250), rng.uniform(0, 5, 1250)
+    m = 0.25 * a + x + rng.uniform(-1, 1, 1250)
+    y = 0.5 * a + 0.4 * m + x + rng.uniform(-1, 1, 1250)
+    return pd.DataFrame({"x": x, "a": a, "m": m, "y": y})
+
+
+_DOSE_ROLES: dict[str, Any] = {"outcome": "y", "treatment": "a", "adjustment": ("x",)}
+
+
+@pytest.mark.parametrize("backend", ["pandas", "polars"])
+def test_a_continuous_treatment_refuses_with_a_route_that_works(backend: str) -> None:
+    frame = _dose_frame()
+    native: Any = pl.from_pandas(frame) if backend == "polars" else frame
+    before = frame.copy(deep=True)
+    with pytest.raises(DataError) as caught:
+        CausalStudy(native, design=MediatedTreatment(**_DOSE_ROLES, mediators=("m",)))
+    message = str(caught.value)
+    assert "needs a discrete treatment, and 'a' has 1250 distinct levels" in message
+    # The keyword appears only on the design that takes it.
+    assert message.count("treatment_kind") == message.count("PointTreatment(treatment_kind=") == 1
+    pd.testing.assert_frame_equal(frame, before)
+    CausalStudy(native, design=PointTreatment(**_DOSE_ROLES, treatment_kind="continuous"))
+    # Two levels chosen by the analyst build.
+    halves = frame.assign(a=(frame["a"] > 2.5).astype(int))
+    CausalStudy(halves, design=MediatedTreatment(**_DOSE_ROLES, mediators=("m",)))
+
+
+@pytest.mark.parametrize("kind", ["text", "decimal"])
+def test_a_treatment_the_dose_design_cannot_read_is_not_sent_there(kind: str) -> None:
+    codes = np.arange(1250) % 25
+    values = [f"v{c:02d}" if kind == "text" else Decimal(int(c)) for c in codes]
+    frame = pl.from_pandas(_dose_frame()).with_columns(pl.Series("a", values))
+    with pytest.raises(DataError, match="'a' has 25 distinct levels") as caught:
+        CausalStudy(frame, design=MediatedTreatment(**_DOSE_ROLES, mediators=("m",)))
+    assert "PointTreatment" not in str(caught.value)
+    with pytest.raises(DataError):
+        CausalStudy(frame, design=PointTreatment(**_DOSE_ROLES, treatment_kind="continuous"))
+
+
+@pytest.mark.parametrize("backend", ["pandas", "polars"])
+def test_the_level_count_leaves_other_treatment_refusals_alone(backend: str) -> None:
+    frame = _dose_frame().assign(a=(np.arange(1250) % 20).astype(float))
+    frame.loc[0, "a"] = np.nan
+    native: Any = pl.from_pandas(frame, nan_to_null=False) if backend == "polars" else frame
+    with pytest.raises(DataError, match="missing value") as caught:
+        CausalStudy(native, design=MediatedTreatment(**_DOSE_ROLES, mediators=("m",)))
+    assert "distinct levels" not in str(caught.value)
+    with pytest.raises(DataError, match="not found"):
+        MediationData.from_design(
+            native,
+            outcome="y",
+            treatment="dose",
+            covariates=["x"],
+            mediators=["m"],
+            confounder=None,
+        )
 
 
 def test_an_unknown_level_refuses() -> None:
