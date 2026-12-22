@@ -4588,43 +4588,39 @@ _BY_ARM_LIMIT = (
 
 def _x76_by_arm_rows() -> tuple[SupportRow, ...]:
     """``outcome_by_arm=True`` on ordinary TMLE (``T53``, study ``option-outcome-by-arm``)."""
-    slug = ["option-outcome-by-arm"]
-    by_arm = {"outcome_by_arm": True}
-    families = ("P1", "P2")
-    return (
-        *rows_over(
-            point_row(
-                "T53.in_sample",
-                slug,
-                families=families,
-                options=by_arm,
-                cells=[
-                    "interval_calibration/in_sample_binary__correctly_specified",
-                    "interval_calibration/in_sample_continuous__correctly_specified",
-                    "double_robustness/treatment_correct",
-                ],
-                limits=[_BY_ARM_LIMIT],
-            ),
-            "outcome",
-            {"binary": BINARY, "continuous": CONTINUOUS},
-        ),
-        *rows_over(
-            point_row(
-                "T53.stacked",
-                slug,
-                families=families,
-                splitting=("stacked",),
-                options=by_arm,
-                cells=[
-                    "interval_calibration/stacked_binary__correctly_specified",
-                    "interval_calibration/stacked_bounded__correctly_specified",
-                ],
-                limits=[_BY_ARM_LIMIT],
-            ),
-            "outcome",
-            {"binary": BINARY, "bounded": BOUNDED},
-        ),
-    )
+    rows = []
+    for mode, family, outcome in (
+        ("in_sample", "binary", BINARY),
+        ("in_sample", "continuous", CONTINUOUS),
+        ("stacked", "binary", BINARY),
+        ("stacked", "bounded", BOUNDED),
+    ):
+        cells = [f"interval_calibration/{mode}_{family}__correctly_specified"]
+        if mode == "in_sample" and family == "binary":
+            cells.extend(["double_robustness/treatment_correct", "ey1", "ey0"])
+            scope = (
+                "In sample, the study checks ATE calibration and both arm means in the primary run."
+            )
+        elif mode == "in_sample":
+            scope = (
+                "In sample, the study checks ATE calibration only. No outcome bounds were declared."
+            )
+        else:
+            scope = "With stacked predictions, the study checks ATE calibration only."
+        row = point_row(
+            f"T53.{mode}.{family}",
+            ["option-outcome-by-arm"],
+            families=("P1",),
+            outcome=outcome,
+            splitting=(mode,),
+            options={"outcome_by_arm": True},
+            cells=cells,
+            limits=[scope, _BY_ARM_LIMIT],
+        )
+        if mode == "stacked":
+            row = replace(row, wald_estimands=frozenset({"ate"}))
+        rows.append(row)
+    return tuple(rows)
 
 
 def _x76_patience_rows() -> tuple[SupportRow, ...]:
