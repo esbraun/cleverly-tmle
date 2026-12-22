@@ -3067,6 +3067,9 @@ class SupportRow:
         Pairs of a kind and the target families that kind covers. A kind with no pair covers
         every family of the row. A fit that holds a family outside the pair reads the kind as
         unlicensed.
+    wald_estimands : frozenset of str or None, default None
+        Names with measured Wald intervals within the licensed families. On a restricted
+        row an unnamed estimate also reads experimental. Other kinds ignore this field.
     band_options : tuple of tuple of str, default (("mammen", "logit", "normal"),)
         The ``(multiplier_kind, band_scale, band_reference)`` triples the row's band cells
         measured. A band built with another triple is experimental, and the fit's other
@@ -3090,6 +3093,7 @@ class SupportRow:
     limits: tuple[str, ...] = ()
     shortfalls: tuple[tuple[str, str], ...] = ()
     kind_families: tuple[tuple[str, frozenset[str]], ...] = ()
+    wald_estimands: frozenset[str] | None = None
     band_options: tuple[BandOption, ...] = (DEFAULT_BAND_OPTION,)
     band_option_shortfalls: tuple[tuple[BandOption, str], ...] = ()
     band_option_draws: tuple[tuple[BandOption, int], ...] = ()
@@ -3562,6 +3566,7 @@ def support_for(
     reference_df: float | None = None,
     kind: Kind | None = None,
     *,
+    estimand: str | None = None,
     policy: bool = False,
 ) -> Support:
     """What one estimate carries, from its fit's classification and its final status.
@@ -3589,6 +3594,8 @@ def support_for(
         ``"band"`` for a simultaneous band, ``"bootstrap"`` for a percentile interval,
         ``"bootstrap_bca"`` for a BCa interval, and ``"bootstrap_band"`` for a studentized
         bootstrap sup-t band.
+    estimand : str or None, default None
+        The estimate name for a row that restricts Wald intervals within a family.
     policy : bool, default False
         Whether the estimate reads ``variance="policy_weighted"``. Its interval then needs
         the ``wald_policy`` kind, whichever variance it reports, unless its status withholds
@@ -3659,6 +3666,9 @@ def support_for(
         else:
             reasons.append(f"Row {row.id} licenses no {_KIND_NAMES[kind]} for this estimate.")
     else:
+        if kind == "wald" and row.wald_estimands is not None and estimand not in row.wald_estimands:
+            targets = ", ".join(sorted(row.wald_estimands)).upper()
+            reasons.append(f"This study checked only the {targets} interval for this fitting mode.")
         reasons.extend(text for shortfall_kind, text in row.shortfalls if shortfall_kind == kind)
         adaptive = adaptive_nuisance_shortfall(classification, kind)
         if adaptive is not None:

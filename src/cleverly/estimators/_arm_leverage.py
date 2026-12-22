@@ -329,7 +329,7 @@ def _sparse_support(
     note: str,
 ) -> Support:
     """The support of an estimate under the sparse-arm label, with ``note`` appended."""
-    support = support_for(classification, status, estimate.reference_df)
+    support = support_for(classification, status, estimate.reference_df, estimand=estimate.name)
     if classification is None:
         return support
     record = STATUS_RECORDS[SPARSE_ARM_STATUS]

@@ -1050,7 +1050,9 @@ def stamp_inference(
     return {
         name: replace(
             estimate,
-            support=support_for(classification, estimate.inference, estimate.reference_df),
+            support=support_for(
+                classification, estimate.inference, estimate.reference_df, estimand=name
+            ),
         )
         for name, estimate in stamped.items()
     }
