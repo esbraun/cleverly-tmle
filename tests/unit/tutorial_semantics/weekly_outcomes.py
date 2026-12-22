@@ -144,7 +144,7 @@ def _check_fits(namespace: dict[str, Any]) -> None:
     held = {key: covers(estimate, truth[key]) for key, estimate in result.estimates.items()}
     assert [key for key, value in held.items() if not value] == [_key("win_back", 3)]
     assert [round(value, 3) for value in result[_key("win_back", 3)].ci] == [0.012, 0.080]
-    # "Win-back's week-1 row also reads experimental": G27's rule gives everyone level 1 at the
+    # "Note [1] marks win-back's week-1 row experimental": G27's rule gives everyone level 1 at the
     # first time point, so no cell scored a rule that reads the record there.
     assert _experimental(result) == {_key("win_back", 1)}
     # The simultaneous bands hold the truth that the pointwise interval misses, marked experimental.
@@ -366,7 +366,7 @@ def _check_means(namespace: dict[str, Any]) -> None:
     means, result, truth = namespace["means_result"], namespace["result"], namespace["truth"]
     plans = ("never", *PLANS)
     assert set(means.estimates) == {_ey(plan, week) for plan in plans for week in WEEKS}
-    # "Of the nine rows, only win-back's week-1 share reads experimental".
+    # "Only win-back's week-1 share reads experimental".
     assert _experimental(means) == {_ey("win_back", 1)}
     assert figure_title(namespace["means_fig"]) == "What share orders each week under each plan?"
     notes = " ".join(plotting.notes(namespace["means_fig"]))

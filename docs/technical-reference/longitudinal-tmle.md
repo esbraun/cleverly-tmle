@@ -3215,7 +3215,9 @@ risks (99% intervals up to 1.090), which the row states as a conservative limit 
 estimated mechanism. Its learner-remainder bias of about 0.15 to 0.22 SD on the always-treat risk
 by node 5 and both risk differences is the row's other stated limit. The key holds the structure
 alone, so any such stacked fit matches `G68` whatever its network, recursion, sample size or law,
-and neither `td_lambda` nor `n_networks` is in it. A joint fit with the network's initial alone
+and neither `td_lambda` nor `n_networks` is in it. The label then covers the
+[targets it scored](#which-estimates-a-support-row-covers): always, never and their difference at
+visits 3 to 5. A joint fit with the network's initial alone
 keys no `joint_initial` option and reads experimental.
 
 **Access to the network.** `TDTransformer` takes the architecture (`d_model`, `n_heads`,

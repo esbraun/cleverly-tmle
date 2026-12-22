@@ -894,7 +894,8 @@ those predictions with its usual targeting step. It needs the optional extra
 package's simulation its standard error came out 8 to 16% too large on average, so its intervals
 were wider than needed and covered the truth 95.4 to 96.4% of the time
 ([the Deep LTMLE joint learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
-The stacked fit described below is supported on a cross-fitted survival panel of five time points.
+The stacked fit described below is supported on a cross-fitted survival panel of five time points, for always and never treating at
+times 3 to 5.
 
 Pass a `TDTransformer` as `joint_learner=`. Its keywords set the network's size and training,
 and the hooks take functions that build PyTorch objects. A function, not a built object, is

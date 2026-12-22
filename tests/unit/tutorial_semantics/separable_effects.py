@@ -108,8 +108,8 @@ def _check_effects(namespace: dict[str, Any]) -> None:
     pairs, result, risk = namespace["pairs"], namespace["result"], namespace["risk"]
     assert tuple(pairs) == PARTS
     # The whole medicine and the fluid part are typed RegimeContrast estimates of a fit a study
-    # covers, at a level it did not score; the potassium part is derived from them ("computed from
-    # two fitted differences, a step the study does not check"). "Every row reads experimental."
+    # covers, at a level it did not score; the potassium part is derived from them ("combines two
+    # fitted differences, a step the study does not check"). "Every row here reads experimental."
     for cause in ("readmission", "death"):
         for part in ("whole medicine", "fluid part"):
             support = effects[cause, part].support
@@ -237,8 +237,7 @@ def _check_order(namespace: dict[str, Any]) -> None:
 def _check_monthly(namespace: dict[str, Any]) -> None:
     curve, changes = namespace["curve"], namespace["changes"]
     assert len(curve) == 18
-    # "the no-pill risks read supported on every day, and the other risks and all the differences
-    # read experimental".
+    # "only the no-pill risks read supported".
     assert set(curve.loc[curve["regimen"].eq("no pill"), "support"]) == {"supported"}
     assert set(curve.loc[curve["regimen"].ne("no pill"), "support"]) == {"experimental"}
     # "Every interval contains its true value", a relation of this draw.
