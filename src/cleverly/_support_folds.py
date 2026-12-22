@@ -316,8 +316,8 @@ def _split_limit(options: Mapping[str, Any]) -> str:
     """The limit sentence of a row's measured splits."""
     if SINGLE_SPLIT_FOLDS in options:
         return (
-            f"Measured with one split of {options[SINGLE_SPLIT_FOLDS]} folds: a fit whose split "
-            "has fewer reads experimental."
+            f"Measured with one split of at least {options[SINGLE_SPLIT_FOLDS]} folds: a fit whose "
+            "split has fewer reads experimental."
         )
     if EVALUATION_FOLDS in options:
         return (

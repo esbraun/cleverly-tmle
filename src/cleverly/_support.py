@@ -1205,19 +1205,20 @@ def options_covered(fit: tuple[tuple[str, Any], ...], row: tuple[tuple[str, Any]
 
 
 def split_options(
-    folds: int,
+    folds: int | tuple[int, ...],
     *,
     repeats: int = 1,
     fold_evaluated: bool = False,
     mean_combined: bool = False,
-) -> dict[str, int]:
+) -> dict[str, Any]:
     """The fold options of a key, from the splits the fit realized.
 
     Parameters
     ----------
-    folds : int
+    folds : int or tuple of int
         The realized folds of each split. ``1`` is an in-sample fit, whose key holds none of
-        these options.
+        these options. A repeated fit on frozen splits of different fold counts gives the
+        distinct counts, which equal no row's ``outer_folds``.
     repeats : int, default 1
         How many splits the reported estimate combines.
     fold_evaluated : bool, default False
@@ -1229,7 +1230,7 @@ def split_options(
 
     Returns
     -------
-    dict of str to int
+    dict
         The option names and values.
 
     Examples
@@ -1240,11 +1241,12 @@ def split_options(
     >>> split_options(5, repeats=3)
     {'outer_folds': 5, 'repeats': 3}
     """
-    if folds <= 1:
+    held = tuple(int(count) for count in folds) if isinstance(folds, tuple) else int(folds)
+    if held == 1:
         return {}
     if repeats > 1:
-        return {OUTER_FOLDS: int(folds), MEAN_REPEATS if mean_combined else REPEATS: int(repeats)}
-    return {EVALUATION_FOLDS if fold_evaluated else SINGLE_SPLIT_FOLDS: int(folds)}
+        return {OUTER_FOLDS: held, MEAN_REPEATS if mean_combined else REPEATS: int(repeats)}
+    return {EVALUATION_FOLDS if fold_evaluated else SINGLE_SPLIT_FOLDS: held}
 
 
 def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
@@ -1386,8 +1388,10 @@ def _split_sentences(mine: Mapping[str, Any], theirs: Mapping[str, Any]) -> list
                 "measured odd counts (one central split) only."
             )
     if OUTER_FOLDS in mine and OUTER_FOLDS in theirs and mine[OUTER_FOLDS] != theirs[OUTER_FOLDS]:
+        held = mine[OUTER_FOLDS]
+        counts = " and ".join(map(str, held if isinstance(held, tuple) else (held,)))
         sentences.append(
-            f"The fit's splits have {int(mine[OUTER_FOLDS])} folds; the nearest row's study "
+            f"The fit's splits have {counts} folds; the nearest row's study "
             f"measured repeated fits of {int(theirs[OUTER_FOLDS])} folds only."
         )
     if (
@@ -2336,7 +2340,8 @@ def point_key(
 
     scheme = point_scheme(estimator)
     splitting = [scheme]
-    if estimator.repeats != 1:
+    realized_folds, combined_splits = estimator._realized_splits(data)
+    if combined_splits != 1:
         splitting.append("repeated")
     if estimator.split_plan is not None:
         splitting.append("supplied_plan")
@@ -2498,8 +2503,8 @@ def point_key(
             options["fitted_policy"] = True
 
     options |= split_options(
-        estimator._realized_n_folds(data),
-        repeats=int(estimator.repeats),
+        realized_folds,
+        repeats=combined_splits,
         fold_evaluated=scheme != "stacked",
         mean_combined=estimator.crossfit_plan(data).aggregate == "mean",
     )
@@ -3576,7 +3581,12 @@ def classify_key(
 
 
 def _only_splits_differ(key: SupportKey, row_key: SupportKey) -> bool:
-    """Whether the options ``row_key`` does not cover all describe the splits, and some does."""
+    """Whether the options ``row_key`` does not cover all describe the splits, and some does.
+
+    ``False`` when the splitting itself differs, because the split options follow from it.
+    """
+    if key.splitting != row_key.splitting:
+        return False
     mine, theirs = dict(key.options), dict(row_key.options)
     differing = {
         name
@@ -3601,7 +3611,7 @@ def _classify(
     if matched:
         return Classification(key, learners, matched[0], None, tuple(conditions))
     nearest: tuple[str, tuple[str, ...]] | None = None
-    same_engine = False
+    same_engine = only_splits = False
     alpha = dict(key.options).get("submodel_alpha")
     for row in table:
         differing = key.differing_axes(row.key)
@@ -3624,16 +3634,17 @@ def _classify(
                 and _compare_submodel_alpha(key)
                 and alpha != dict(row.key.options).get("submodel_alpha")
             )
-            # A tie with another axis would hide the measured fold count (X310).
+            # A tie with a row that differs in anything else would hide the measured fold
+            # count (X310).
             or (
                 len(differing) == len(nearest[1])
-                and ("splitting" in nearest[1] or "options" not in nearest[1])
-                and "splitting" not in differing
+                and not only_splits
                 and _only_splits_differ(key, row.key)
             )
         ):
             nearest = (row.id, differing)
             same_engine = key.engine == row.key.engine
+            only_splits = _only_splits_differ(key, row.key)
     return Classification(key, learners, None, nearest, tuple(conditions))
 
 

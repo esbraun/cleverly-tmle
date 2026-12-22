@@ -10,6 +10,7 @@ if it were an equality, or if the key dropped the count.
 
 from __future__ import annotations
 
+import re
 import warnings
 from collections.abc import Callable
 from dataclasses import replace
@@ -34,6 +35,7 @@ from cleverly.data import CausalData
 from cleverly.datasets import make_binary_outcome, make_clustered
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.estimators.iptw import AdaptiveIPTW
+from cleverly.learners.crossfit import Folds
 from cleverly.longitudinal import LTMLE, LongitudinalData
 from cleverly.riesz import AnalyticRepresenter
 from cleverly.riesz.engine import RieszTMLE
@@ -47,6 +49,16 @@ FOLD_OPTIONS = frozenset(
     {"single_split_folds", "evaluation_folds", "outer_folds", "repeats", "mean_repeats"}
 )
 ROWS = {row.id: row for row in registered_rows()}
+
+#: A limit sentence that says the key lacks the fold or the repeat count, or that another count
+#: reads supported.
+DENIES_A_COUNT = re.compile(
+    r"neither\b[^.]*\b(?:fold|repeat) count"
+    r"|\b(?:another|other|any|more|fewer)\b[^.]*\b(?:V|folds?|fold counts?|repeat counts?)\b"
+    r"[^.]*\breads? supported"
+    r"|\bmatch(?:es)? any\b[^.]*\bfold count",
+    re.IGNORECASE,
+)
 ARMS = ("ey1", "ey0", "ate")
 
 
@@ -106,6 +118,26 @@ class TestTheTable:
             assert folds >= 2
             assert any(f"{folds} folds" in limit for limit in row.limits)
 
+    @pytest.mark.parametrize("name", sorted(_support_folds.MEASURED_FOLDS))
+    def test_no_limit_denies_the_counts_the_key_holds(self, name: str) -> None:
+        assert [limit for limit in ROWS[name].limits if DENIES_A_COUNT.search(limit)] == []
+
+    @pytest.mark.parametrize(
+        ("limit", "denies"),
+        [
+            ("The key holds neither n, the fold count nor the learner.", True),
+            ("The key holds neither the fold count nor the repeat count.", True),
+            ("Neither n nor the fold count is in the key.", True),
+            ("Another n, V or learner reads supported and was not measured.", True),
+            ("Another n, another fold count or another law reads supported.", True),
+            ("The rows match any learner and fold count.", True),
+            ("The key holds neither n nor the learner, so another n reads supported.", False),
+            ("A fit at any other fold count reads experimental.", False),
+        ],
+    )
+    def test_the_check_finds_each_wording(self, limit: str, denies: bool) -> None:
+        assert bool(DENIES_A_COUNT.search(limit)) is denies
+
     def test_stamping_refuses_a_missing_and_an_extra_count(self) -> None:
         crossed, plain = ROWS["T02.binary"], ROWS["T01.binary"]
         repeated = ROWS["T05.binary"]
@@ -154,8 +186,12 @@ class TestOneSplitWithPooledTargeting:
         matched = classify_key(replace(row.key, options=moved), {}, rows=[row]).row is row
         assert matched is (folds >= 5)
 
-    @pytest.mark.parametrize("folds", [1, 5, 9, 10, 20])
-    def test_a_blip_projection(self, folds: int) -> None:
+    @pytest.mark.parametrize(
+        ("name", "floor"),
+        [("G66.end_of_study.two_nodes", 10), ("G66.pre_node_censoring.two_nodes", 5)],
+    )
+    @pytest.mark.parametrize("folds", [1, 4, 5, 9, 10, 20])
+    def test_a_blip_projection(self, name: str, floor: int, folds: int) -> None:
         # The key is built from the fit's settings and data, so no fit is needed.
         data = LongitudinalData.from_frame(multivalue_panel(n=300, seed=4), **COLUMNS)
         key, _ = _support.blip_key(
@@ -167,12 +203,13 @@ class TestOneSplitWithPooledTargeting:
             pre_node_censoring=False,
         )
         assert fold_options(key) == ({} if folds == 1 else {"single_split_folds": folds})
-        row = ROWS["T49"]
-        moved = tuple(
-            (name, folds if name in FOLD_OPTIONS else value) for name, value in row.key.options
-        )
-        matched = classify_key(replace(row.key, options=moved), {}, rows=[row]).row is row
-        assert matched is (folds >= 10)
+        row = ROWS[name]
+        assert row.key.engine == key.engine == ("blip_tmle",)
+        assert fold_options(row.key) == {"single_split_folds": floor}
+        # The row's own key at the fold options the fit's key holds.
+        kept = tuple(pair for pair in row.key.options if pair[0] not in FOLD_OPTIONS)
+        moved = replace(row.key, options=(*kept, *fold_options(key).items()))
+        assert (classify_key(moved, {}, rows=[row]).row is row) is (folds >= floor)
 
     def test_the_reason_names_the_shortfall_in_one_sentence(self, binary: CausalData) -> None:
         support = support_for(classified(tmle(n_folds=2), binary, ARMS), "influence_curve")
@@ -205,6 +242,37 @@ class TestOneSplitWithPooledTargeting:
         )
         key = replace(ROWS["G42.three_nodes"].key, options=moved)
         assert classify_key(key, {}, rows=rows).nearest == ("G42.three_nodes", ("options",))
+
+    @pytest.mark.parametrize("order", [1, -1])
+    def test_a_fold_shortfall_beats_a_row_that_also_differs_on_an_option(
+        self, binary: CausalData, order: int
+    ) -> None:
+        # The fit is short only of T53's five folds. T02 also differs on outcome_by_arm.
+        rows = [ROWS["T02.binary"], ROWS["T53.stacked.binary"]][::order]
+        key, learners = point_key(tmle(n_folds=2, outcome_by_arm=True), binary, ("ate",))
+        for table in (rows, registered_rows()[::order]):
+            found = classify_key(key, learners, rows=table)
+            assert found.nearest == ("T53.stacked.binary", ("options",))
+        reason = support_for(classify_key(key, learners), "influence_curve").reason
+        assert "differing on options (single_split_folds)." in reason
+        assert "measured no fewer than 5." in reason
+
+    @pytest.mark.parametrize("name", sorted(_support_folds.MEASURED_FOLDS))
+    def test_a_row_short_only_of_its_folds_is_the_nearest(self, name: str) -> None:
+        # Every other row differs in something else, so none may win the tie, in either order.
+        row = ROWS[name]
+        # One fold short of a floor, and one fold past an exact count.
+        step = -1 if "single_split_folds" in fold_options(row.key) else 1
+        counts = {"single_split_folds", "evaluation_folds", "outer_folds"}
+        options = tuple(
+            (option, value + step if option in counts else value)
+            for option, value in row.key.options
+        )
+        key, learners = replace(row.key, options=options), dict(row.stacked_score_learners or {})
+        for table in (registered_rows(), registered_rows()[::-1]):
+            found = classify_key(key, learners, rows=table)
+            assert found.row is None
+            assert found.nearest == (name, ("options",))
 
 
 class TestFoldsThatTargetOrEvaluate:
@@ -424,6 +492,45 @@ class TestTheRealizedCount:
         again = estimator.refit(binary, frozen_folds=(first.nuisance.folds,))
         assert dict(again.config.support_key.options)["single_split_folds"] == 3
         assert estimator._realized_n_folds(binary) == 10
+
+    def test_copies_of_one_frozen_split_key_that_split(self, binary: CausalData) -> None:
+        five = tmle(n_folds=5).fit(binary).single().nuisance.folds
+        # The same partition under other fold labels.
+        relabelled = Folds((five.assignment + 1) % 5, 5)
+        again = tmle(n_folds=5, repeats=3).refit(binary, frozen_folds=(five, five, relabelled))
+        single = tmle(n_folds=5).refit(binary, frozen_folds=(five,))
+        key = again.config.support_key
+        assert key == single.config.support_key
+        assert key.splitting == ("stacked",)
+        assert fold_options(key) == {"single_split_folds": 5}
+        support = again.estimates["ate"].support
+        assert (support.label, support.row) == ("experimental", None)
+        assert "Nearest row: T02.binary" in support.reason
+        assert again.estimates["ate"].std_error == pytest.approx(single.estimates["ate"].std_error)
+
+    def test_distinct_frozen_splits_key_their_number(self, binary: CausalData) -> None:
+        drawn = tmle(n_folds=5, repeats=3).fit(binary).single()
+        frozen = tuple(draw.nuisance.folds for draw in drawn.repeats)
+        again = tmle(n_folds=5, repeats=3).refit(binary, frozen_folds=frozen)
+        assert fold_options(again.config.support_key) == {"outer_folds": 5, "repeats": 3}
+        assert again.estimates["ate"].support.row == "T05.binary"
+
+    @pytest.mark.parametrize("counts", [(5, 10, 10), (10, 5, 5)])
+    def test_frozen_splits_of_mixed_counts_match_no_row(
+        self, binary: CausalData, counts: tuple[int, ...]
+    ) -> None:
+        frozen = tuple(
+            tmle(n_folds=count)._folds(binary, seed) for seed, count in enumerate(counts)
+        )
+        again = tmle(n_folds=5, repeats=3).refit(binary, frozen_folds=frozen)
+        assert fold_options(again.config.support_key) == {"outer_folds": (5, 10), "repeats": 3}
+        support = again.estimates["ate"].support
+        assert (support.label, support.row) == ("experimental", None)
+        assert (
+            "The fit's splits have 5 and 10 folds; the nearest row's study measured repeated fits "
+            "of 5 folds only." in support.reason
+        )
+        assert "outer_folds" not in plain_support_reason(support.reason)
 
     def test_a_cluster_capped_longitudinal_fit(self) -> None:
         frame = multivalue_panel(n=400, seed=3).assign(id=np.arange(400) // 100)

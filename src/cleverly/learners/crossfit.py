@@ -91,6 +91,7 @@ __all__ = [
     "random_partition",
     "refuse_scheme",
     "resolve_n_folds",
+    "row_partition",
 ]
 
 #: The generator name and version :func:`random_partition` writes on every
@@ -1521,6 +1522,29 @@ def psu_balanced_folds(
     folds = Folds(group_fold[inverse], resolved)
     check_integrity(folds, cluster=codes)
     return folds
+
+
+def row_partition(folds: Folds) -> bytes:
+    """The split as a partition of the rows: its labels renumbered by first occurrence.
+
+    Two splits that hold out the same groups of rows are one split whatever their fold labels,
+    so a label-swapped copy reads the same partition.
+
+    Parameters
+    ----------
+    folds : Folds
+        One realized split.
+
+    Returns
+    -------
+    bytes
+        The renumbered labels, hashable.
+    """
+    labels = np.asarray(folds.assignment)
+    _, first, inverse = np.unique(labels, return_index=True, return_inverse=True)
+    rank = np.empty(first.size, dtype=np.int64)
+    rank[np.argsort(first)] = np.arange(first.size)
+    return rank[inverse.reshape(-1)].tobytes()
 
 
 def _contiguous_blocks(size: int, n_folds: int) -> IntArray:

@@ -378,6 +378,7 @@ from ..learners.crossfit import (
     psu_fold_count,
     random_partition,
     resolve_n_folds,
+    row_partition,
 )
 from ..learners.library import _validate_learner
 from ..learners.parametric import parametric_outcomes
@@ -7502,7 +7503,8 @@ class TMLE:
         replicate design (:meth:`_folds`) or the phase-two flag of a two-phase design
         (:func:`~cleverly.estimators.two_phase.cohort_folds`) can cap the request. A frozen
         refit reads its frozen splits and a declared plan its own labels. ``1`` is an in-sample
-        fit. The splits of a repeated fit share one count.
+        fit. The splits a repeated fit draws share one count; frozen splits need not, and this is
+        then the smallest (:meth:`_realized_splits` gives each).
         """
         if self._frozen_folds is not None:
             return min(folds.n_folds for folds in self._frozen_folds)
@@ -7520,6 +7522,21 @@ class TMLE:
         else:
             stratify, cluster = self._fold_strata(data), data.cluster
         return resolve_n_folds(plan.n_folds, data.n, stratify, cluster=cluster, warn=False)
+
+    def _realized_splits(self, data: CausalData) -> tuple[int | tuple[int, ...], int]:
+        """The fold count and the number of splits a fit on ``data`` combines, for its support key.
+
+        Copies of one frozen split are that split, whatever their fold labels
+        (:func:`~cleverly.learners.crossfit.row_partition`), so only distinct partitions count.
+        Frozen splits of different fold counts give the tuple of those counts, which no row
+        measured.
+        """
+        folds, repeats = self._realized_n_folds(data), int(self.repeats)
+        if self._frozen_folds is None:
+            return folds, repeats
+        counts = sorted({draw.n_folds for draw in self._frozen_folds})
+        distinct = len({row_partition(draw) for draw in self._frozen_folds})
+        return folds if len(counts) == 1 else tuple(counts), distinct
 
     def _repeat_draws(
         self, data: CausalData, estimands: tuple[str, ...]
