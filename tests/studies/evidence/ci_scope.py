@@ -11,10 +11,15 @@ recomputes every study's verdicts there, the ``full`` profile runs the whole dif
 
 from __future__ import annotations
 
+import functools
 from collections.abc import Iterable, Sequence
-from pathlib import Path
 
 from tests.studies.evidence.registry import ROOT, StudyRecord
+from tests.studies.evidence.study_imports import (
+    imported_modules,
+    module_path,
+    study_specific_imports,
+)
 
 #: Recorded modules that every study shares: a change to one is not a change to a study.
 SHARED_PREFIXES: tuple[str, ...] = ("src/", "tests/studies/evidence/")
@@ -32,20 +37,37 @@ def own_paths(record: StudyRecord) -> tuple[str, ...]:
     Returns
     -------
     tuple of str
-        Its artifact directory, ending in ``/``, its property module and each module it records
-        that is not shared (:data:`SHARED_PREFIXES`), such as its laws and its runner's helpers.
+        Its artifact directory, ending in ``/``, each module it records that is not shared
+        (:data:`SHARED_PREFIXES`), and each ``tests`` module its runner and property modules
+        import (:func:`~tests.studies.evidence.study_imports.study_specific_imports`). The
+        imports count too because a manifest may omit a module, with the gap declared.
     """
-    paths = [f"{record.artifacts.relative_to(ROOT).as_posix()}/"]
-    if record.property_cells:
-        source = record.properties().__file__
-        if source is not None:
-            paths.append(Path(source).resolve().relative_to(ROOT).as_posix())
-    paths.extend(
-        module
-        for module in record.modules
-        if not module.startswith(SHARED_PREFIXES) and module not in SHARED_FILES
+    return _own_paths(
+        f"{record.artifacts.relative_to(ROOT).as_posix()}/",
+        record.modules,
+        (record.runner_module, record.properties_module),
     )
-    return tuple(dict.fromkeys(paths))
+
+
+@functools.cache
+def _own_paths(
+    artifacts: str, modules: tuple[str, ...], entry_points: tuple[str, ...]
+) -> tuple[str, ...]:
+    sources = [path for name in entry_points if (path := module_path(name)) is not None]
+    reached = sorted(study_specific_imports(sources, _imports))
+    return (
+        artifacts,
+        *dict.fromkeys(
+            module
+            for module in (*modules, *reached)
+            if not module.startswith(SHARED_PREFIXES) and module not in SHARED_FILES
+        ),
+    )
+
+
+@functools.cache
+def _imports(path: str) -> frozenset[str]:
+    return frozenset(imported_modules(path))
 
 
 def touches(changed: Iterable[str], paths: Sequence[str]) -> bool:

@@ -31,6 +31,7 @@ import pytest
 
 from tests.documents import pipe_table
 from tests.studies.evidence import (
+    ci_scope,
     descriptions,
     failures,
     navigation,
@@ -86,6 +87,7 @@ from tests.studies.evidence.schema import (
     validate_replicates,
 )
 from tests.studies.evidence.seeds import replicate_seed
+from tests.studies.evidence.study_imports import module_path, study_specific_imports
 
 STUDIES = registered()
 IDS = [study.slug for study in STUDIES]
@@ -6335,10 +6337,35 @@ class TestPropertyDifferential:
         for subject in job.SUBJECTS:
             source = f"{job.subject_of(subject)[0].__name__.replace('.', '/')}.py"
             assert subject in job.changed_subjects([source]), subject
+        # So does every other module the study imports, whether or not its manifest records it.
+        workflow = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+        (pattern,) = re.findall(r"pattern='(.*)'", workflow)
+        for study in STUDIES:
+            own = ci_scope.own_paths(study)
+            entries = [module_path(study.runner_module), module_path(study.properties_module)]
+            reached = study_specific_imports(path for path in entries if path is not None)
+            assert reached - ci_scope.SHARED_FILES <= set(own), study.slug
+            # The `scope` job lets each of them through to the selection.
+            assert all(re.match(pattern, path) for path in own), study.slug
+        assert "canonical-tmle" in job.changed_subjects(["tests/studies/canonical_cvtmle.py"])
         # Code every study shares runs the whole differential on main, not on the pull request.
         shared = ["src/cleverly/inference/influence.py", "tests/studies/evidence/properties.py"]
         assert job.changed_subjects(shared) == ()
         assert job.changed_subjects(["tests/canonical/property_differential.py"]) == job.SUBJECTS
+
+    def test_a_changed_binding_row_names_its_subject(self) -> None:
+        job = self._job()
+        header = "subject,property,clause,perturbation\n"
+        before = header + "a,p,c,k1\nb,p,c,k1\nc,p,c,k1\n"
+        after = header + "a,p,c,k1\nb,p,c,k2\nd,p,c,k1\n"
+        assert job._moved_subjects(before, after, job.BINDING_COLUMNS) == {"b", "c", "d"}
+        assert job._moved_subjects(before, before, job.BINDING_COLUMNS) == set()
+
+    def test_the_parts_grow_with_the_selected_work(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        job = self._job()
+        half = job.PART_SECONDS / 2
+        monkeypatch.setattr(job, "group_costs", lambda: {"a#0": half, "a#1": half, "b#0": 1.0})
+        assert [job.part_count(held) for held in ((), ("b",), ("a",), ("a", "b"))] == [0, 1, 1, 2]
 
     def test_the_named_subjects_are_the_ones_a_run_holds(
         self, monkeypatch: pytest.MonkeyPatch

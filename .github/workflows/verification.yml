@@ -60,8 +60,8 @@ jobs:
             pull_request) base="$(git merge-base "origin/$BASE_REF" HEAD)" ;;
             schedule)
               shared="--shared"
-              base="$(gh api "repos/$REPO/actions/workflows/verification.yml/runs?branch=main&status=success&per_page=1" \
-                --jq '.workflow_runs[0].head_sha // ""')"
+              base="$(gh api "repos/$REPO/actions/workflows/verification.yml/runs?branch=main&status=success&per_page=100" \
+                --jq '[.workflow_runs[] | select(.event != "pull_request")][0].head_sha // ""')"
               ;;
             *) base="" ;;
           esac
@@ -81,7 +81,7 @@ jobs:
       # One process: a whole summary of the largest study holds about 9 GB, so two at once would
       # not fit the runner. Its bootstrap intervals are most of the work, and each draws from its
       # own cell's seed, so `CLEVERLY_VERDICT_THREADS` threads share the rows and give the same
-      # bits as one. On one thread the step took 2 hours 20 minutes (2026-12-22). Exit status 5
+      # bits as one. The failure accounting forks as many workers, which share the rows too. On one thread the step took 2 hours 20 minutes (2026-12-22). Exit status 5
       # is pytest's "no test collected", which means no budgeted study is registered yet.
       - name: Recompute every cell of each budgeted study
         if: steps.scope.outputs.run == 'true'

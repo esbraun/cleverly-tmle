@@ -42,7 +42,7 @@ threshold of another.  :data:`BINDINGS` names one perturbation for each subject 
 The RM39b2 remediation measured the pass at 5,797 cases, about 6,400 CPU-seconds and about 30
 minutes on four workers, against a fast-tier budget of about 120 seconds.  So it runs as the
 ``property-differential`` job of ``.github/workflows/ci.yml``.  Its file name is not a test file
-name, so the fast tier does not collect it.  By December 2026 it held about 81,000 CPU-seconds,
+name, so the fast tier does not collect it.  In December 2026 its timed groups took about 81,000 CPU-seconds,
 about 40% of a full CI run, so the job runs in parts on several runners: :data:`PART_ENV` selects
 a part, and :func:`parts` gives each worker group to exactly one part.  A pull request runs the
 subjects of the studies it changes (:func:`changed_subjects`), and the ``full`` profile runs every
@@ -241,10 +241,21 @@ def _changed_rows(base: str) -> set[str]:
         shown = subprocess.run(
             ["git", "show", f"{base}:{name}"], cwd=ROOT, capture_output=True, text=True, check=True
         )
-        before = pd.read_csv(io.StringIO(shown.stdout), dtype=str, keep_default_na=False)
-        old = set(before.loc[:, list(columns)].itertuples(index=False, name=None))
-        out |= {row[0] for row in old ^ set(_table(path, columns) or ())}
+        out |= _moved_subjects(shown.stdout, path.read_text(encoding="utf-8"), columns)
     return out
+
+
+def _moved_subjects(before: str, after: str, columns: tuple[str, ...]) -> set[str]:
+    """The subjects of the rows that only one of two CSV texts holds."""
+    old, new = (
+        set(
+            pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False)
+            .loc[:, list(columns)]
+            .itertuples(index=False, name=None)
+        )
+        for text in (before, after)
+    )
+    return {row[0] for row in old ^ new}
 
 
 def part_count(subjects: Iterable[str]) -> int:

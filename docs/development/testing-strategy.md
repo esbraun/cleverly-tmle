@@ -103,8 +103,9 @@ CLEVERLY_VERIFY_ALL_CELLS=1 CLEVERLY_VERDICT_THREADS=4 pytest -q -n 0 -m verific
   tests/unit/test_method_evidence.py tests/unit/test_interval_audit.py
 ```
 
-`CLEVERLY_VERDICT_THREADS` sets how many threads draw the bootstrap intervals. Each cell has its
-own seed, so the result does not depend on it.
+`CLEVERLY_VERDICT_THREADS` sets how many threads draw the bootstrap intervals, and how many
+processes compute the failure accounting. Each cell has its own seed, so the result does not
+depend on it.
 
 In that mode `tests/conftest.py` deselects the marked tests of every other study. To budget a
 new study, add a `VerificationBudget` to `VERIFICATION_BUDGETS` rather than to the property
@@ -176,8 +177,8 @@ three profiles, and a pull request no longer runs every interpreter.
 | `full` | daily on `main`, by hand, or on a pull request labelled `full-ci` | the `every` tier on 3.11, 3.12, and 3.13 with the newest releases, and the whole property differential | about 1,300 |
 
 A pull request verifies the library and the studies it changes. A study is changed when the
-pull request edits its artifacts, its property module, a module its manifest records under
-`tests/`, or its clause bindings (`tests/studies/evidence/ci_scope.py`). Three things are not a
+pull request edits its artifacts, a module under `tests/` that its manifest records or that its
+runner or property module imports, or its clause bindings (`tests/studies/evidence/ci_scope.py`). Three things are not a
 change to a study: `src/cleverly`, `tests/studies/evidence/`, and `tests/conftest.py`. The fast
 tests still recompute every study's published verdicts on every pull request, so a library change
 that moves one fails there. The whole property differential and the every-cell recomputation of the
@@ -193,9 +194,9 @@ GitHub may drop a scheduled run when its runners are busy. A push to `main` ther
 `full` run when none has started there in 26 hours, and that run replaces the push's own.
 
 When a run on `main` fails or times out, it opens an issue titled `Red main: ci push run`,
-`Red main: ci full run` or `Red main: verification run`, or comments on the open one. Each `ci` run
-on `main` also opens the third when no `verification` run has passed in 8 days. The next green run
-of that kind closes the issue. Red `main` is a bug: fix it before feature or study work.
+`Red main: ci full run` or `Red main: verification run`, or comments on the open one. A `ci` run on
+`main` also opens the third when no `verification` run has passed in 8 days. The next green run of
+that kind closes the issue, and a green `full` run closes the `push` issue too. Red `main` is a bug: fix it before feature or study work.
 
 Some failures now show only after a merge: a difference between interpreters, a new release of a
 dependency, and a change to shared code that moves the property differential of a study the pull

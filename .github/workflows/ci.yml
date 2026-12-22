@@ -80,7 +80,7 @@ jobs:
           filter: blob:none
       # A pull request runs the property differential of the studies it changes (Eric,
       # 2026-12-22), and `property-scope` below names them. This step only skips that job for a
-      # change with no test or study file. A change to code every study shares, such as
+      # change with no file under `tests/`. A change to code every study shares, such as
       # `src/cleverly/inference` or `tests/studies/evidence`, meets the whole differential in the
       # daily `full` run; label such a pull request `full-ci` to run it before the merge. A failed
       # `git diff`, such as on a shallow history, fails this step rather than skip the job.
@@ -114,7 +114,7 @@ jobs:
           elif [ "$EVENT" = pull_request ]; then
             base="$(git merge-base "origin/$BASE_REF" HEAD)"
             changed="$(git diff --name-only --no-renames "$base" HEAD)"
-            pattern='^tests/((studies|canonical)/|[^/]+\.py$)'
+            pattern='^tests/'
             if printf '%s\n' "$changed" | grep -qE "$pattern"; then
               property=true
             fi
@@ -452,7 +452,7 @@ jobs:
   # The all-study property differential and its clause binding (RM39b2 rev 3 section 8). Every
   # committed study's property rows are perturbed and summarized by the study's own code, and
   # the declared failure-accounting rules must give the same verdicts. It runs here (the R3-2
-  # fallback) and never as a sample. It held about 81,000 CPU-seconds in December 2026, about
+  # fallback) and never as a sample. Its timed groups took about 81,000 CPU-seconds in December 2026, about
   # 40% of a `full` run, so it is split into parts on separate runners, and a run's wall time is
   # its slowest part. `property-scope` sets the subjects and the number of parts, about 40 minutes
   # each (`property_differential.PART_SECONDS`): every subject in the `full` profile, and on a
@@ -647,7 +647,7 @@ jobs:
   # contributing.md`).
   report-main:
     if: >-
-      ${{ !cancelled() && needs.scope.outputs.run == 'true'
+      ${{ !cancelled() && (needs.scope.outputs.run == 'true' || needs.scope.result != 'success')
       && github.ref == 'refs/heads/main' && github.event_name != 'pull_request' }}
     needs:
       [scope, lint, typecheck, docs, tests-verdict, property-differential-verdict, slow-tests,
@@ -658,27 +658,12 @@ jobs:
       actions: read
       issues: write
     steps:
-      # A scheduled run that never starts reports nothing, so each run on `main` checks that the
-      # weekly `verification` run is not overdue. That workflow's next green run closes the issue.
-      - name: Open an issue when the weekly verification run is overdue
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-        run: |
-          title="Red main: verification run"
-          since="$(date -u -d '8 days ago' +%Y-%m-%dT%H:%M:%SZ)"
-          recent="$(gh api "repos/$GH_REPO/actions/workflows/verification.yml/runs?branch=main&status=success&created=%3E%3D$since&per_page=1" \
-            --jq .total_count)"
-          number="$(gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" \
-            --jq ".[] | select(.pull_request == null and .title == \"$title\") | .number" | head -n 1)"
-          if [ "$recent" -eq 0 ] && [ -z "$number" ]; then
-            gh api "repos/$GH_REPO/issues" -f title="$title" -f body="No \`verification\` run of \`main\` has passed in 8 days, though it is due weekly. Start one with \`gh workflow run verification.yml --ref main\`, and find out why the schedule did not run or did not pass. The next green run closes this issue." > /dev/null
-          fi
       - name: Open, update or close the red-main issue of this profile
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          PROFILE: ${{ needs.scope.outputs.full == 'true' && 'full' || 'push' }}
+          # Not read from `scope`, which may be the job that failed.
+          PROFILE: ${{ github.event_name == 'push' && 'push' || inputs.profile == 'pr' && 'push' || 'full' }}
           # A job that times out reads `cancelled` here, although the run was not cancelled.
           FAILED: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
           NEEDS: ${{ toJSON(needs) }}
@@ -697,8 +682,36 @@ jobs:
             else
               gh api "repos/$GH_REPO/issues" -f title="$title" -f body="$body" > /dev/null
             fi
-          elif [ -n "$number" ]; then
-            gh api "repos/$GH_REPO/issues/$number/comments" \
-              -f body="The \`$PROFILE\` run of \`main\` at $SHA passed: $RUN_URL" > /dev/null
-            gh api -X PATCH "repos/$GH_REPO/issues/$number" -f state=closed -f state_reason=completed > /dev/null
+          else
+            # A `full` run holds every job of a `push` run, so a green one closes both issues. A
+            # push that starts a `full` run has no run of its own to close the `push` one.
+            closes="$title"
+            [ "$PROFILE" = full ] && closes="$(printf '%s\n%s' "$title" "Red main: ci push run")"
+            open="$(gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" \
+              --jq '.[] | select(.pull_request == null) | "\(.number)\t\(.title)"')"
+            printf '%s\n' "$open" | while IFS="$(printf '\t')" read -r number name; do
+              if [ -n "$number" ] && printf '%s\n' "$closes" | grep -qxF "$name"; then
+                gh api "repos/$GH_REPO/issues/$number/comments" \
+                  -f body="The \`$PROFILE\` run of \`main\` at $SHA passed: $RUN_URL" > /dev/null
+                gh api -X PATCH "repos/$GH_REPO/issues/$number" -f state=closed -f state_reason=completed > /dev/null
+              fi
+            done
+          fi
+      # A scheduled run that never starts reports nothing, so this job also checks that the
+      # weekly `verification` run is not overdue. That workflow's next green run closes the issue.
+      # The step comes last and runs whatever the step above did, so neither can hide the other.
+      - name: Open an issue when the weekly verification run is overdue
+        if: ${{ !cancelled() }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          title="Red main: verification run"
+          since="$(date -u -d '8 days ago' +%Y-%m-%dT%H:%M:%SZ)"
+          recent="$(gh api "repos/$GH_REPO/actions/workflows/verification.yml/runs?branch=main&status=success&created=%3E%3D$since&per_page=100" \
+            --jq '[.workflow_runs[] | select(.event != "pull_request")] | length')"
+          number="$(gh api --paginate "repos/$GH_REPO/issues?state=open&per_page=100" \
+            --jq ".[] | select(.pull_request == null and .title == \"$title\") | .number" | head -n 1)"
+          if [ "$recent" -eq 0 ] && [ -z "$number" ]; then
+            gh api "repos/$GH_REPO/issues" -f title="$title" -f body="No \`verification\` run of \`main\` has passed in 8 days, though it is due weekly. Start one with \`gh workflow run verification.yml --ref main\`, and find out why the schedule did not run or did not pass. The next green run closes this issue." > /dev/null
           fi

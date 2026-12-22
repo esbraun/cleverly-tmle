@@ -2,7 +2,7 @@
 
 The fast tier recomputes each study's property summary from its committed rows, and several
 checks then perturb, account or screen those rows.  The declared run of ``few-cluster-arm-means``
-holds about 29 million rows: one summary takes about 9 GB and 40 minutes, and the failure
+holds about 29 million rows: one summary takes about 9 GB and 50 minutes on one thread, and the failure
 accounting of ``omitted-variable-bound-plugin-se`` took eight minutes of a shard.  A study listed in
 :data:`VERIFICATION_BUDGETS` is therefore recomputed on a declared subset of its cells
 (:func:`verified_cells`), and the ``verification`` CI job recomputes it on every cell, with
@@ -337,6 +337,11 @@ SHARED_PATHS: tuple[str, ...] = (
     "tests/conftest.py",
     "pyproject.toml",
     "uv.lock",
+    "tests/parallel.py",
+    # The tests that recompute.
+    "tests/unit/test_interval_audit.py",
+    "tests/unit/test_method_evidence.py",
+    ".github/actions/",
     ".github/workflows/verification.yml",
 )
 

@@ -280,8 +280,8 @@ module's clause bindings are found on that subset. The two few-cluster floor mod
 replicates on six groups and four groups. Measured on one core, the whole differential of each
 takes 300 and 190 CPU-seconds.
 
-The whole differential took about 81,000 CPU-seconds in December 2026, so it does not run in the
-fast tier. The job splits it into parts of about 40 minutes on separate runners.
+The timed groups of the whole differential took about 81,000 CPU-seconds in December 2026, so it
+does not run in the fast tier. The job splits it into parts of about 40 minutes on separate runners.
 
 A pull request runs the subjects of the studies it changes, and a pull request that changes the
 differential itself runs every subject. The daily `full` run on `main` runs every subject
