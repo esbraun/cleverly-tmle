@@ -533,7 +533,7 @@ estimate moved on 10% of the draws, so the study reports that witness and does n
 [ratio trimming on LTMLE and SDR](method-evidence/option-ratio-trim.md) measures the point
 estimate of `ratio_trim=` (support rows `G56`), and
 [ratio trimming on the hazard LTMLE](method-evidence/option-ratio-trim-hazard.md) the point
-estimate on the hazard path (support rows `G65`), and
+estimate on the hazard path (support rows `G65`, each plan's risk at the last visit), and
 [Markov-order windows on LTMLE](method-evidence/option-markov-order.md) the interval under
 `markov_order=` (support row `G57`).
 
