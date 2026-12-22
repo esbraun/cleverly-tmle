@@ -30,7 +30,8 @@ stage        what it does
 ``--stream reported`` draws the present-law and known-mechanism cells.  ``--stream conditional``
 draws the repeated fit (two folds, eleven splits) on the first-look draws of each estimator that
 ``--reading`` puts on ``k_defect`` or ``not_shown_to_cover``; it exists to name a refusal's
-alternative.  ``--stream smoke --draws k`` draws ``k`` draws of each named cell on a stream of its
+alternative.  A sample that the library refuses is a failed fit.  Any other error is kept in the rows
+and printed by ``draw``, and ``read`` refuses it until ``--accept-error`` names it.  ``--stream smoke --draws k`` draws ``k`` draws of each named cell on a stream of its
 own, with no guard.  ``read`` never reads a smoke.
 """
 
@@ -51,7 +52,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
-from cleverly.exceptions import CapabilityError, MethodConfigurationError
+from cleverly.exceptions import CapabilityError
 from cleverly.validation._failures import recordable
 from tests.canonical.declared_run import outside, thread_refusals
 from tests.diagnostics.rm18_shared import refusals
@@ -83,8 +84,8 @@ def expected_failure(error: Exception) -> bool:
     hold one outcome value.  Every draw of a cell has one configuration, so a refusal that other
     draws do not meet belongs to the draw; :func:`_chunk` stops on one that every draw meets.
     """
-    refused = isinstance(error, CapabilityError) and not isinstance(error, MethodConfigurationError)
-    return recordable(error) or refused or str(error).startswith(_UNSPLITTABLE)
+    refused = isinstance(error, CapabilityError) or str(error).startswith(_UNSPLITTABLE)
+    return recordable(error) or refused
 
 
 def chunk_draws(cell: str) -> int:
@@ -129,9 +130,11 @@ def draw_rows(stream: str, name: str, draw: int, folds: Sequence[int]) -> list[d
                         described = laws.nuisance_errors(cell, result, sample.frame)
                 elif cell.estimator in laws.SEQUENTIAL:
                     described = laws.finite_shares(cell, result, sample.frame)
+        except (MemoryError, OSError):
+            raise  # The machine's fault, not the draw's: a relaunch fits the chunk again.
         except Exception as raised:
-            # An unexpected error is recorded too, so that one fit cannot end a run of hours, and
-            # :func:`_load` refuses the rows that hold it.
+            # An unexpected error is recorded too, so that one fit cannot end a run of hours.
+            # ``draw`` prints it, and :func:`_load` refuses it until a diagnosis accepts it.
             expected = expected_failure(raised)
             seconds = time.process_time() - clock
             error = f"{type(raised).__name__}: {raised}"[:300]
@@ -148,19 +151,28 @@ def draw_rows(stream: str, name: str, draw: int, folds: Sequence[int]) -> list[d
     return rows
 
 
-def _chunk(task: tuple[str, str, str, int, int, tuple[int, ...]]) -> tuple[str, float]:
+def _chunk(
+    task: tuple[str, str, str, int, int, tuple[int, ...]],
+) -> tuple[str, float, list[str]]:
+    """Fit one chunk unless it exists: its file, its CPU-seconds and its unexpected errors."""
     directory, stream, name, start, stop, folds = task
     path = Path(directory) / "chunks" / f"{stream}_{name.replace(':', '_')}_{start:06d}.parquet"
     if path.exists():
-        return path.name, 0.0
+        return path.name, 0.0, _unexpected(pd.read_parquet(path, columns=["error", "expected"]))
     clock = time.process_time()
     rows = [row for draw in range(start, stop) for row in draw_rows(stream, name, draw, folds)]
     if all(row["error"] for row in rows):
         raise RuntimeError(f"every fit of {path.name} failed: {rows[0]['error']}")
     partial = path.with_suffix(".partial")
-    pd.DataFrame(rows).to_parquet(partial, compression="zstd", index=False)
+    frame = pd.DataFrame(rows)
+    frame.to_parquet(partial, compression="zstd", index=False)
     os.replace(partial, path)
-    return path.name, time.process_time() - clock
+    return path.name, time.process_time() - clock, _unexpected(frame)
+
+
+def _unexpected(rows: pd.DataFrame) -> list[str]:
+    """The distinct errors that no refusal of a sample explains."""
+    return sorted(set(rows.loc[~rows["expected"], "error"]))
 
 
 def _named_cells(text: str, stream: str) -> list[str]:
@@ -263,18 +275,29 @@ def draw(args: argparse.Namespace) -> None:
     ]
     mine = tasks[index - 1 :: total]
     clock = time.time()
+    unexpected: set[str] = set()
     with ProcessPoolExecutor(args.jobs) as pool:
-        for count, (name, seconds) in enumerate(pool.map(_chunk, mine), 1):
+        for count, (name, seconds, errors) in enumerate(pool.map(_chunk, mine), 1):
             print(f"{time.strftime('%H:%M:%S')} {name} {seconds:.0f} CPU-s [{count}/{len(mine)}] "
                   f"{time.time() - clock:.0f} s", flush=True)  # fmt: skip
-    (output / "done.json").write_text(json.dumps({"chunks": len(mine)}) + "\n")
+            unexpected.update(errors)
+            for error in errors:
+                print(f"UNEXPECTED {name}: {error}", flush=True)
+    done = {"chunks": len(mine), "unexpected": sorted(unexpected)}
+    (output / "done.json").write_text(json.dumps(done) + "\n")
 
 
 # ----------------------------------------------------------------------------------- read
 
 
-def _load(inputs: Sequence[Path]) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
-    """Every row of the inputs, drawn on one commit with one set of libraries."""
+def _load(
+    inputs: Sequence[Path], accepted: Sequence[str] = ()
+) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
+    """Every row of the inputs, drawn on one commit with one set of libraries.
+
+    ``accepted`` are the unexpected errors that a diagnosis has put down to the sample, as the rows
+    hold them.  Their fits count as failed, like those of any refused sample.
+    """
     keys, frames = [], []
     for directory in inputs:
         if not (directory / "done.json").exists():
@@ -296,8 +319,8 @@ def _load(inputs: Sequence[Path]) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
     rows = pd.concat(frames, ignore_index=True)
     if rows.duplicated(["stream", "cell", "draw", "folds", "split", "estimand"]).any():
         raise SystemExit("refused: the inputs hold a fit twice")
-    if not rows["expected"].all():
-        found = sorted(set(rows.loc[~rows["expected"], "error"]))
+    found = [error for error in _unexpected(rows) if error not in accepted]
+    if found:
         raise SystemExit(f"refused: the inputs hold errors that no sample explains: {found}")
     fitted = rows["error"] == ""
     if (rows.loc[fitted, "realized"] != rows.loc[fitted, "folds"]).any():
@@ -408,8 +431,8 @@ def read_cell(name: str, rows: pd.DataFrame, *, stopped: bool) -> dict[str, Any]
 
 
 def _failures(rows: pd.DataFrame) -> dict[str, int]:
-    """The number of failed fits by fold count and error."""
-    failed = rows[rows["error"] != ""].drop_duplicates(["draw", "folds", "split"])
+    """The number of draws with a failed fit, by fold count and error."""
+    failed = rows[rows["error"] != ""].drop_duplicates(["draw", "folds", "error"])
     labels = "k" + failed["folds"].astype(str) + " " + failed["error"].str.slice(0, 100)
     return {str(k): int(v) for k, v in labels.value_counts().items()}
 
@@ -445,7 +468,11 @@ def read_controls(rows: pd.DataFrame) -> dict[str, Any]:
             continue
         names = list(laws.truths(laws.CELLS[control.cell]))
         fits = [(k, split) for k, split, _ in _fits("control", (), control.cell)]
-        drawn = study.from_rows(_complete(part, 0, control.draws, control.cell, fits), names)
+        part = _complete(part, 0, control.draws, control.cell, fits)
+        drawn = study.from_rows(part, names)
+        # Failed fits alone: ``sdr:present`` withholds many standard errors by design.
+        fitted = study.from_rows(part.assign(se=(part["error"] == "").map({True: 1.0})), names)
+        failed = {k: study.withheld(fitted, k) for k in sorted({k for k, _ in fits})}
         seeds = [study.READING_SEED, 100, index]
         if control.cell != "sdr:present":
             pool = study.deviation_pool(sizing.pilot(control.cell))
@@ -454,7 +481,10 @@ def read_controls(rows: pd.DataFrame) -> dict[str, Any]:
         out[name] = {
             "expected": control.expected,
             "verdicts": verdicts,
-            "as_declared": all(v == control.expected for v in verdicts.values()),
+            "failed": {str(k): {"share": s, "above": a} for k, (s, a) in failed.items()},
+            "failures": _failures(part),
+            "as_declared": all(v == control.expected for v in verdicts.values())
+            and not any(above for _, above in failed.values()),
         }
     return out
 
@@ -493,13 +523,17 @@ def read_conditional(rows: pd.DataFrame, gated: pd.DataFrame) -> dict[str, Any]:
         look = study.read_look(draws, study.CONTROL_LEVEL, [*seeds, 5])
         found = study.calibration(draws, 2, [*seeds, 6])
         readings = [study.calibration_reading(i) for i in found]
+        shares = {k: study.withheld(draws, k) for k in (10, 2)}
         out[name] = {
             "gates": {gate: look.gates[gate, 2] for gate in study.GATES},
             "numbers": look.numbers,
             "calibration": [
                 {**vars(i), "reading": r} for i, r in zip(found, readings, strict=True)
             ],
+            "withheld": {str(k): {"share": s, "above": a} for k, (s, a) in shares.items()},
+            "failures": _failures(pair),
             "clean": all(look.gates[gate, 2] == "pass" for gate in study.GATES)
+            and not any(above for _, above in shares.values())
             and study.worst(readings) in ("calibrated", "over_conservative"),
         }
     return out
@@ -507,7 +541,7 @@ def read_conditional(rows: pd.DataFrame, gated: pd.DataFrame) -> dict[str, Any]:
 
 def read(args: argparse.Namespace) -> None:
     """The ``read`` stage."""
-    rows, keys = _load(args.inputs)
+    rows, keys = _load(args.inputs, args.accept_error)
     streams = {name: rows[rows["stream"] == name] for name in STREAMS}
     controls = read_controls(streams["control"]) if len(streams["control"]) else {}
     cells: dict[str, Any] = {}
@@ -534,6 +568,7 @@ def read(args: argparse.Namespace) -> None:
     record = {
         "study": study.SLUG,
         "environment": {k: keys[0][k] for k in ("code", "tree", "libraries", "lock")},
+        "accepted_errors": args.accept_error,
         "controls": controls,
         "controls_missing": missing,
         "instrument_holds": holds,
@@ -575,6 +610,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     reading = stages.add_parser("read")
     reading.add_argument("--inputs", type=Path, nargs="+", required=True)
     reading.add_argument("--output", type=Path, required=True)
+    reading.add_argument("--accept-error", action="append", default=[], metavar="TEXT",
+                         help="an unexpected error, diagnosed as the sample's: a failed fit")  # fmt: skip
     reading.set_defaults(run=read)
     args = parser.parse_args(argv)
     args.run(args)

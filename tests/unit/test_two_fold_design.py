@@ -612,7 +612,9 @@ def test_an_unexpected_error_is_kept_and_never_read(
     monkeypatch.setattr(run, "_environment", lambda: {})
     (tmp_path / "chunks").mkdir()
     task = (str(tmp_path), "smoke", "tmle:cs", 0, 2, (10, 5, 2))
-    name, _ = run._chunk(task)
+    name, _, errors = run._chunk(task)
+    assert errors == ["TypeError: a bug"]
+    assert run._chunk(task) == (name, 0.0, errors)
     rows = pd.read_parquet(tmp_path / "chunks" / name)
     assert (~rows["expected"]).sum() == 1
     same = dict.fromkeys(("code", "tree", "libraries", "lock"), "")
@@ -622,6 +624,17 @@ def test_an_unexpected_error_is_kept_and_never_read(
     (tmp_path / "done.json").write_text("{}")
     with pytest.raises(SystemExit, match=r"no sample explains: .'TypeError: a bug'"):
         run._load([tmp_path])
+
+    rows, _ = run._load([tmp_path], ["TypeError: a bug"])
+    assert run._failures(rows) == {"k2 TypeError: a bug": 1}
+
+    def exhausted(*args: Any) -> Any:
+        raise MemoryError
+
+    monkeypatch.setattr(laws, "fit", exhausted)
+    with pytest.raises(MemoryError):
+        run._chunk((*task[:3], 2, 4, task[5]))
+    assert len(list((tmp_path / "chunks").iterdir())) == 1
 
     def never(*args: Any) -> Any:
         raise CapabilityError("a refused configuration")
@@ -660,6 +673,13 @@ def _fabricated(
                 "seconds": 0.1, "described": "",
             }))  # fmt: skip
     return pd.concat(out, ignore_index=True)
+
+
+def _refuse(rows: pd.DataFrame, where: Any) -> pd.DataFrame:
+    """Turn the fits of the rows ``where`` into refused samples, in place."""
+    rows.loc[where, ["psi", "se", "lo", "hi"]] = np.nan
+    rows.loc[where, "error"] = "CapabilityError: refused"
+    return rows
 
 
 @pytest.fixture
@@ -758,27 +778,36 @@ def test_a_whole_reading_from_files(tmp_path: Any, monkeypatch: pytest.MonkeyPat
 
     def read(*inputs: Any) -> dict[str, Any]:
         output = tmp_path / "out"
-        run.read(argparse.Namespace(inputs=list(inputs), output=output))
+        run.read(argparse.Namespace(inputs=list(inputs), output=output, accept_error=[]))
         return dict(json.loads((output / "reading.json").read_text()))
 
     cells = list(dict.fromkeys(c.cell for c in study.CONTROLS.values()))
 
-    def controls(excess: float) -> Any:
-        return write("control", [
+    def controls(excess: float, refused: float = 0.0) -> Any:
+        parts = [
             _fabricated(name, 14_000, excess if name == "sdr:present" else 0.0, seed=40 + i,
                         fits=[fit[:2] for fit in run._fits("control", (), name)])
             for i, name in enumerate(cells)
-        ])  # fmt: skip
+        ]  # fmt: skip
+        blip = parts[cells.index("blip:cs")]
+        _refuse(blip, blip["draw"] < refused * 14_000)
+        # Withheld standard errors are not failed fits: the present law has many.
+        present = parts[cells.index("sdr:present")]
+        present.loc[present["draw"] % 10 == 0, ["se", "lo", "hi"]] = np.nan
+        return write("control", parts)
 
-    control = controls(0.10)
+    control = controls(0.10, refused=0.005)
     gated = write("gated", [
         _fabricated(name, 3_000, 0.25 if name == "sdr:cs" else 0.0, seed=60 + i)
         for i, name in enumerate(study.LOOKS)
     ])  # fmt: skip
     reported = write("reported", [_fabricated(n, 500, 0.0) for n in study.REPORTED])
-    repeated = _fabricated("sdr:cs", 3_000, 0.0, fits=[(2, 0)], seed=61).assign(split=11)
+    same = 60 + list(study.LOOKS).index("sdr:cs")
+    repeated = _fabricated("sdr:cs", 3_000, 0.0, fits=[(2, 0)], seed=same).assign(split=11)
     found = read(control, gated, reported, write("conditional", [repeated]))
     assert found["instrument_holds"], found["controls"]
+    assert found["controls"]["aa blip:cs"]["failures"] == {"k10 CapabilityError: refused": 70}
+    assert found["conditional"]["sdr:cs"]["clean"], found["conditional"]
     lines = {estimator: line["two_folds"] for estimator, line in found["outcomes"].items()}
     assert lines == {**dict.fromkeys(laws.ESTIMATORS, "no_k_defect"), "sdr": "k_defect"}
     assert set(found["reported"]) == set(study.REPORTED)
@@ -786,6 +815,14 @@ def test_a_whole_reading_from_files(tmp_path: Any, monkeypatch: pytest.MonkeyPat
     assert run.plan(_args(stream="conditional", reading=tmp_path / "out" / "reading.json")) == [
         ("sdr:cs", 0, 3_000, (2,))
     ]
+    # Refused samples above 1% spoil a control and a repeated fit, whatever their gates say.
+    held = read(controls(0.10, refused=0.04))
+    assert not held["controls"]["aa blip:cs"]["as_declared"]
+    assert set(held["controls"]["aa blip:cs"]["verdicts"].values()) == {"pass"}
+    spoiled = _refuse(repeated.copy(), repeated["draw"] < 120)
+    held = read(control, gated, write("conditional", [spoiled]))
+    assert held["conditional"]["sdr:cs"]["withheld"]["2"]["above"]
+    assert not held["conditional"]["sdr:cs"]["clean"]
     # Without a control, or with one that fails, no outcome is written.
     held = read(gated)
     assert (held["instrument_holds"], held["outcomes"]) == (False, {})
