@@ -15,12 +15,15 @@ import re
 import pytest
 
 from cleverly.estimators.mediation import (
+    MEDIATION_MEASURED,
     block_name,
     effect_names,
     incremental_block_names,
     incremental_effect_names,
 )
 from tests import discrete_law_mediation as law_module
+from tests.studies import _mediation_static_law as static_law
+from tests.studies import mediation_incremental, mediation_static
 from tests.studies.evidence.registry import ROOT
 
 HEADING = "## Mediation estimands outside the target registry"
@@ -82,3 +85,37 @@ def test_a_name_the_engine_does_not_report_fails_the_gate() -> None:
     """The deliberate-mutation control: a row naming an unknown effect breaks the equality."""
     section = _section().replace("`nte`", "`nte_total`", 1)
     assert _first_column_names(section) != _reported()
+
+
+def _measured_by_the_studies() -> dict[tuple[str, bool, str], tuple[str, frozenset[str]]]:
+    """The configurations and scales of the studies' calibration labels.
+
+    A law with ``Z`` licenses the interventional effects. A law without it licenses the natural
+    and the interventional ones, because their fits are equal
+    (``test_without_a_confounder_the_interventional_labels_are_the_natural_ones``).
+    """
+    scales: dict[tuple[str, bool, str], tuple[str, set[str]]] = {}
+    for study, laws in (
+        (mediation_static, mediation_static.CALIBRATION_LAWS),
+        (mediation_incremental, mediation_incremental.LAWS),
+    ):
+        for name in laws:
+            law = static_law.LAWS[name]
+            if study is mediation_incremental:
+                functionals: tuple[str, ...] = ("incremental",)
+            else:
+                functionals = ("interventional",) if law.has_z else ("interventional", "natural")
+            labels = study.labels(name)
+            assert set(labels) <= set(study.CALIBRATION_LABELS)
+            found = {"ratio" if label.endswith("_rr") else "difference" for label in labels}
+            for functional in functionals:
+                key = (functional, law.has_z, "continuous" if law.continuous else "binary")
+                scales.setdefault(key, (study.STUDY.slug, set()))[1].update(found)
+    return {key: (study, frozenset(found)) for key, (study, found) in scales.items()}
+
+
+def test_the_measured_table_is_what_the_studies_calibrate() -> None:
+    """X224: a scale calibrated under one design licenses no other design."""
+    assert {key: tuple(entry) for key, entry in MEDIATION_MEASURED.items()} == (
+        _measured_by_the_studies()
+    )
