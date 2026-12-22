@@ -30,10 +30,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
+
 from ..estimators import _memory as _shared
 from ..estimators._memory import HELPER_BYTES, WORKER_BYTES
 from ..exceptions import RefusalReason
 from ._memory_guard import LongitudinalMemoryError, _counted, _size, panel_bytes
+from ._structural_leverage import BLOCK_BYTES, cluster_bytes, row_bytes
 
 __all__ = [
     "BAND",
@@ -91,6 +94,10 @@ class StructuralCounts:
         The band's multiplier draws.
     jobs : int
         ``n_jobs``.
+    clusters : int, default=0
+        Clusters; 0 on an unclustered fit.
+    largest_cluster : int, default=1
+        Rows of the largest cluster; 1 on an unclustered fit.
     """
 
     n: int
@@ -108,6 +115,8 @@ class StructuralCounts:
     simultaneous: bool
     n_multiplier: int
     jobs: int = 1
+    clusters: int = 0
+    largest_cluster: int = 1
 
 
 def structural_counts(
@@ -148,6 +157,9 @@ def structural_counts(
         The counts.
     """
     sizes = [int(node.size) for node in nodes]
+    members = (
+        None if data.cluster is None else np.unique(np.asarray(data.cluster), return_counts=True)[1]
+    )
     return StructuralCounts(
         n=int(data.n),
         n_times=len(nodes),
@@ -164,7 +176,35 @@ def structural_counts(
         simultaneous=bool(simultaneous),
         n_multiplier=int(n_multiplier),
         jobs=int(jobs),
+        clusters=0 if members is None else int(members.size),
+        largest_cluster=1 if members is None else int(members.max()),
     )
+
+
+def root_bytes(counts: StructuralCounts) -> float:
+    """The per-unit matrices of the leverage correction that a draw holds at once.
+
+    One block of units (:data:`._structural_leverage.BLOCK_BYTES`), or all of them when they
+    take less, or the largest cluster when it takes more.
+    """
+    c = counts
+    if not c.clusters:
+        return float(min(BLOCK_BYTES, c.n * row_bytes(c.n_times, c.pairs)))
+    every = c.clusters * cluster_bytes(0, c.blips, c.n_times) + c.n * (
+        cluster_bytes(1, c.blips, c.n_times) - cluster_bytes(0, c.blips, c.n_times)
+    )
+    largest = cluster_bytes(c.largest_cluster, c.blips, c.n_times)
+    return float(min(max(BLOCK_BYTES, largest), every))
+
+
+def _kept_columns(counts: StructuralCounts) -> int:
+    """The ``n``-vectors one draw's record keeps.
+
+    The first-order and the corrected curve of each coefficient and of each contrast, the
+    corrected curves of the reference mean and of each level, and the class probabilities.
+    """
+    c = counts
+    return 2 * c.blips + c.codings + 3 * c.regimens + 1
 
 
 def draw_terms(counts: StructuralCounts) -> dict[str, float]:
@@ -174,8 +214,9 @@ def draw_terms(counts: StructuralCounts) -> dict[str, float]:
     nuisances and their residuals, one vector per node and per column of the treatment means
     and codings; ``blips`` the observed blip design, its scores and their curves; ``folds`` the
     per-fold state of a cross-fit; ``regimens`` each regimen's level curves and the feature rows
-    of the one being evaluated; ``kept`` the record each earlier draw keeps (its curves and
-    class probabilities).
+    of the one being evaluated; ``root`` one block of the leverage correction's per-unit
+    matrices (:func:`root_bytes`); ``kept`` the record each earlier draw keeps
+    (:func:`_kept_columns`).
     """
     c = counts
     vector = 8.0 * c.n
@@ -188,7 +229,8 @@ def draw_terms(counts: StructuralCounts) -> dict[str, float]:
         "blips": vector * c.blips,
         "folds": vector * c.folds,
         "regimens": vector * (c.regimens + c.features),
-        "kept": vector * (c.repeats - 1) * (c.blips + c.codings + c.regimens + 1),
+        "root": root_bytes(c),
+        "kept": vector * (c.repeats - 1) * _kept_columns(c),
     }
 
 
@@ -207,7 +249,7 @@ def band_terms(counts: StructuralCounts) -> dict[str, float]:
         "rows": vector,
         "band": _shared.band_bytes(c.n, c.n_multiplier) if c.simultaneous else 0.0,
         "curves": vector * (2 * c.regimens + c.blips) if c.simultaneous else 0.0,
-        "kept": vector * c.repeats * (c.blips + c.codings + c.regimens + 1),
+        "kept": vector * c.repeats * _kept_columns(c),
     }
 
 
@@ -222,6 +264,7 @@ DRAW: dict[str, float] = {
     "blips": 3.79,
     "folds": 0.65,
     "regimens": 1.12,
+    "root": 1.0,
     "kept": 1.01,
 }
 

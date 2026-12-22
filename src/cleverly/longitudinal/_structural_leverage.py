@@ -41,13 +41,33 @@ import numpy as np
 
 from .._typing import FloatArray, IntArray
 
-__all__ = ["BLOCK_BYTES", "Leverage", "corrected_scores", "largest_shares"]
+__all__ = [
+    "BLOCK_BYTES",
+    "Leverage",
+    "cluster_bytes",
+    "corrected_scores",
+    "largest_shares",
+    "row_bytes",
+]
 
 #: The most bytes of per-unit matrices held at once.  A single unit larger than this, such as
 #: one cluster with most of the rows, is a block of its own.
 BLOCK_BYTES = 64 * 2**20
 
 _Blocks = dict[tuple[int, int], FloatArray]
+
+
+def row_bytes(times: int, pairs: int) -> int:
+    """The bytes one row's matrices take, over ``times`` nodes.
+
+    ``pairs`` counts the columns of the residual designs over the node pairs.
+    """
+    return 8 * (2 * times**2 + 3 * pairs + 4 * times)
+
+
+def cluster_bytes(rows: int, size: int, times: int) -> int:
+    """The bytes the matrices of one cluster of ``rows`` rows take, over ``size`` coefficients."""
+    return 8 * (4 * size**2 + 4 * rows * size * times)
 
 
 @dataclass(frozen=True)
@@ -99,7 +119,7 @@ class Leverage:
         if self.cluster is None:
             # The entries of H_i and of its root, and the residuals of the design by node pair.
             pairs = sum(t * (self.offsets[t] - self.offsets[t - 1]) for t in range(1, times + 1))
-            step = max(1, BLOCK_BYTES // (8 * (2 * times**2 + 3 * pairs + 4 * times)))
+            step = max(1, BLOCK_BYTES // row_bytes(times, pairs))
             for start in range(0, n, step):
                 yield np.arange(start, min(start + step, n))[:, None]
             return
@@ -109,7 +129,7 @@ class Leverage:
         first = np.concatenate([[0], np.cumsum(counts)[:-1]])
         for rows in np.unique(counts).tolist():
             members = np.flatnonzero(counts == rows)
-            step = max(1, BLOCK_BYTES // (8 * (4 * size**2 + 4 * rows * size * times)))
+            step = max(1, BLOCK_BYTES // cluster_bytes(rows, size, times))
             for start in range(0, members.size, step):
                 chosen = members[start : start + step]
                 yield order[first[chosen][:, None] + np.arange(rows)[None, :]]
