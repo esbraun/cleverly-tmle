@@ -25,7 +25,7 @@ The one-wrong cells are a check of robustness.  The wrong mechanism of ``mechani
 the effective count of an arm, so most of its fits (32 of 40 in the design review) carry the
 sparse-arm status, which withholds the label.  A pass there says that the interval survives a
 wrong mechanism.  It does not say that such a fit reads supported.  The calibration cells, whose
-nuisances are correct, are the evidence for the label.
+mechanisms are correct, are the evidence for the label.
 
 Red-cell reading (declared before any run).
 
