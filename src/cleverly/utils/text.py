@@ -17,6 +17,7 @@ from __future__ import annotations
 import numpy as np
 
 __all__ = [
+    "distinct_texts",
     "format_draw",
     "format_negligible",
     "format_pvalue",
@@ -100,3 +101,46 @@ def format_pvalue(pvalue: float) -> str:
     if pvalue < 1e-4:
         return "<1e-4"
     return f"{pvalue:.4f}"
+
+
+def distinct_texts(*values: float, spec: str = ".4g") -> tuple[str, ...]:
+    """Format numbers that a sentence compares, so that unequal numbers read as different.
+
+    Every value takes ``spec``. When two unequal values then share a text, every value takes
+    one common ``g`` precision instead: the smallest, no lower than the digits already shown,
+    at which all unequal pairs differ. One precision for every value keeps their order, so a
+    printed "a, above b" is true whenever ``a > b``.
+
+    Parameters
+    ----------
+    *values : float
+        The numbers the sentence compares, such as a setting and the limit it failed.
+    spec : str, default ".4g"
+        The format of the ordinary case.
+
+    Returns
+    -------
+    tuple of str
+        One text per value, in order.
+
+    Examples
+    --------
+    >>> from cleverly.utils.text import distinct_texts
+    >>> distinct_texts(0.3, 0.01)
+    ('0.3', '0.01')
+    >>> distinct_texts(0.010001, 0.01)
+    ('0.010001', '0.01')
+    """
+    numbers = [float(value) for value in values]
+    distinct = len(set(numbers))
+    texts = [format(value, spec) for value in numbers]
+    if len(set(texts)) >= distinct:
+        return tuple(texts)
+    digits = max(
+        len("".join(c for c in text.split("e")[0] if c.isdigit()).lstrip("0")) for text in texts
+    )
+    for precision in range(max(digits, 1), 18):
+        texts = [format(value, f".{precision}g") for value in numbers]
+        if len(set(texts)) == distinct:
+            break
+    return tuple(texts)

@@ -82,6 +82,7 @@ from ..learners.super_learner import resolve_learner
 from ..provenance import fingerprint_array, record
 from ..utils.bounds import resolve_g_bounds
 from ..utils.frames import frame_from_dict
+from ..utils.text import distinct_texts
 from ._mediation_nuisance import (
     Learners,
     MediationNuisance,
@@ -286,10 +287,10 @@ def mediation_support(
         and tilt_ratio is not None
         and tilt_ratio > MEDIATION_MEASURED_TILT_RATIO * (1.0 + 1e-9)
     ):
+        reached, measured = distinct_texts(tilt_ratio, MEDIATION_MEASURED_TILT_RATIO, spec="g")
         reasons.append(
-            f"The fit's odds tilts reach a factor ratio of {tilt_ratio:g}; the registered "
-            "mediation-incremental study measured ratios up to "
-            f"{MEDIATION_MEASURED_TILT_RATIO:g}."
+            f"The fit's odds tilts reach a factor ratio of {reached}; the registered "
+            f"mediation-incremental study measured ratios up to {measured}."
         )
     # X5 supplies the missing studies; no study licenses a bound inside the propensity range.
     evidence = ("X5",) if reasons else ()
@@ -302,9 +303,10 @@ def mediation_support(
                 if functional == "incremental"
                 else "The treatment mechanism is"
             )
+            applied, automatic = distinct_texts(bound, auto)
             reasons.append(
-                f"{truncated} truncated at g_bounds={bound:.4g}, above the lower "
-                f"bound {auto:.4g} that g_bounds='auto' gives at this sample size and the studies "
+                f"{truncated} truncated at g_bounds={applied}, above the lower "
+                f"bound {automatic} that g_bounds='auto' gives at this sample size and the studies "
                 "ran. A bound inside the range of the true propensity leaves a first-order "
                 "remainder the interval does not include. Keep g_bounds='auto', or a bound at "
                 "least as wide."
@@ -324,6 +326,11 @@ def mediation_support(
         )
         + ", which the fit's own learners must meet.",
         (study,),
+        derives=(
+            ("risk ratio",)
+            if outcome == "binary" and "ratio" in MEDIATION_MEASURED_SCALES[functional]
+            else ()
+        ),
     )
 
 
@@ -523,6 +530,7 @@ class MediationResult(Mapping[str, ParameterEstimate]):
         )
         return self._unmeasured(
             derived,
+            names,
             "No registered study measures a function of mediation estimates beyond the "
             "effects the fit reports.",
         )
@@ -579,31 +587,37 @@ class MediationResult(Mapping[str, ParameterEstimate]):
         )
         if kind == "or":
             return self._unmeasured(
-                derived, "No registered study measures an odds ratio of mediation blocks."
+                derived,
+                (numerator, denominator),
+                "No registered study measures an odds ratio of mediation blocks.",
             )
         if "ratio" not in MEDIATION_MEASURED_SCALES.get(self.functional, frozenset()):
             return self._unmeasured(
                 derived,
+                (numerator, denominator),
                 f"No registered study measures {self.functional} mediation effects on the "
                 f"ratio scale: no {self.functional}-effect law has a ratio calibration row.",
             )
         if self.data.family != "binomial":
             return self._unmeasured(
                 derived,
+                (numerator, denominator),
                 "No registered study measures a ratio of mediation blocks of a continuous "
                 "outcome; the effects of a continuous outcome are reported as differences.",
             )
         return derived
 
-    @staticmethod
-    def _unmeasured(estimate: ParameterEstimate, reason: str) -> ParameterEstimate:
-        """``estimate`` read experimental with ``reason`` added (X162-F1).
+    def _unmeasured(
+        self, estimate: ParameterEstimate, names: Sequence[str], reason: str
+    ) -> ParameterEstimate:
+        """``estimate`` of the inputs ``names``, read experimental with ``reason`` (X162-F1).
 
-        A mediation support carries no support row, so the derived-kind check of
-        :func:`~cleverly._support.combine_support` cannot see that no study measures a derived
-        estimate; the result names the missing study itself.
+        A mediation support carries no support row, so
+        :func:`~cleverly._support.combine_support` can say only that the inputs do not license
+        the derived estimate. The result knows which study is missing and names it instead.
         """
-        support = combine_support([estimate.support, Support("experimental", reason, ("X5",))])
+        inputs = [self.estimates[name].support for name in names]
+        support = combine_support([*inputs, Support("experimental", reason, ("X5",))])
         return replace(estimate, support=support)
 
     @property
@@ -1331,9 +1345,6 @@ class MediationTMLE:
                 estimates[effect] = ratio_contrast(
                     estimates, top, bottom, kind="rr", n=data.n, alpha=self.alpha, name=effect
                 )
-                if effect_support != support:
-                    # The effects' scale adds a reason the blocks do not have.
-                    estimates[effect] = replace(estimates[effect], support=effect_support)
             else:
                 estimates[effect] = smooth_contrast(
                     estimates,
@@ -1345,6 +1356,8 @@ class MediationTMLE:
                     scale="difference",
                     gradient=lambda p: np.array([1.0, -1.0]),
                 )
+            # The study measures the fit's own effects, which the derived rule cannot know.
+            estimates[effect] = replace(estimates[effect], support=effect_support)
         return estimates
 
     def _incremental_estimates(
@@ -1389,6 +1402,8 @@ class MediationTMLE:
                     scale="difference",
                     gradient=lambda p: np.array([1.0, -1.0]),
                 )
+                # The study measures the fit's own effects, which the derived rule cannot know.
+                estimates[effect] = replace(estimates[effect], support=support)
         return estimates
 
     def _result(

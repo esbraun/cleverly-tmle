@@ -333,15 +333,22 @@ heavy-tailed laws at node Kish 60 to 80, the interval covers about 0.925 to 0.94
 in the lower tail: the Wald interval is symmetric and the estimate's
 distribution is skewed there.
 
-In the
-[dose-response pilot](method-evidence/dose-response.md#sizing) the sample Kish size, which the label read then, did not separate the
-intervals that under-cover: an unlabelled stratified pair with a mean Kish size of 69 covered
-0.908 at n = 4,000, and at the tail pair a larger Kish size came with a smaller reported SE and no
-smaller error. The registered run repeats both readings. The stratified pair at n = 8,000 (mean
-Kish size 136, all but 3 of 4,000 fits unlabelled) covered 0.921 with an SE ratio of 0.96. At the
-`tail` pair the unlabelled fits covered 0.922 and the labelled ones 0.948. The `tail` scenario
-measures one pair near the floor, so its passing verdict does not validate the floor at other
-doses, bandwidths or laws.
+At the pairs read here, neither Kish size separated the intervals that under-cover from the others.
+Each of three runs used the label of its time:
+
+- The [dose-response pilot](method-evidence/dose-response.md#sizing) labelled by the sample Kish
+  size. An unlabelled stratified pair with a mean Kish size of 69 covered 0.908 at n = 4,000. At
+  the tail pair a larger Kish size came with a smaller reported SE and no smaller error.
+- The previous registered run (`58538bfa`) labelled by the sample Kish size too, with a floor of 50.
+  At the `tail` pair the 3,350 unlabelled fits covered 0.922 and the 650 labelled ones 0.948. The
+  stratified pair covered 0.921 at n = 8,000.
+- The current registered run (`d04af48c`) uses the vanishing score-weight cap, the node Kish size
+  and the floor of 60. At the `tail` pair the 2,354 fits above the floor covered 0.937, and the
+  1,646 fits below it covered 0.933. The stratified pair at n = 8,000 covered 0.927 with an SE
+  ratio of 0.96. Its mean node Kish size was 139, and all 4,000 fits were above the floor.
+
+The `tail` scenario measures one pair near the floor, so its passing verdict does not validate the
+floor at other doses, bandwidths or laws.
 [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) records what would remove
 the label.
 

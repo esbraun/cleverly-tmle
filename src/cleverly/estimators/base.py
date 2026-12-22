@@ -706,7 +706,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         """Each estimate's own few-cluster floor, keyed by name.
 
         The cluster count below which the estimate reads its few-cluster label: the measured
-        floor of its kind, or 40 when no study measured it (X54 (l)). Empty for an unclustered
+        floor of its kind, or 40 when no study sets it (X54 (l)). Empty for an unclustered
         fit. :attr:`estimand_floor_reasons` says why an estimate reads 40.
         """
         return estimand_floors(self.estimates)
@@ -1948,7 +1948,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             # As in the fit: a policy that reads no bounded probability has no truncation
             # condition, which the classification before the policies were built assumes.
             classification = without_truncation(classification)
-        classification = resolved_policy_maps(classification, self.estimator, (self.nuisance,))
+        classification = resolved_policy_maps(
+            classification, self.estimator, (self.nuisance,), self.config.estimands
+        )
         return band_support(
             classification,
             str(self.inference_status),

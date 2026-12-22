@@ -59,6 +59,7 @@ from ..inference.influence import (
 from ..inference.influence import arm_variance_share as _share
 from ..targets.base import arm_alias, parameter_name, stratum_alias
 from ..utils.bounds import OutcomeScaler
+from ..utils.text import distinct_texts
 from ._nuisance import NuisanceEstimates, UnfittedPropensity
 from ._propensity_calibration import VarianceMechanism
 
@@ -930,9 +931,10 @@ def with_arm_leverage(
         corrected = apply_leverage(estimate, record)
         floor = estimand_floor(name, cross_fit)
         if count.label_count < floor:
+            held, needed = distinct_texts(count.label_count, floor, spec=".0f")
             note = (
                 f"The inverse-propensity weight of an arm it reads sits on about "
-                f"{count.label_count:.0f} effective rows (floor {floor:.0f})."
+                f"{held} effective rows (floor {needed})."
             )
             corrected = _labelled(corrected, classification, note)
         elif record.concentrated:
@@ -966,9 +968,10 @@ def uncorrected_arm_note(count: float, floor: float, what: str) -> str | None:
     if math.isnan(count):
         return f"{UNCORRECTED_ARM_REASON} No count of {what} can be read."
     if count < floor:
+        held, needed = distinct_texts(count, floor, spec=".0f")
         return (
-            f"{UNCORRECTED_ARM_REASON} The smallest count of {what} is about {count:.0f} "
-            f"(floor {floor:.0f})."
+            f"{UNCORRECTED_ARM_REASON} The smallest count of {what} is about {held} "
+            f"(floor {needed})."
         )
     return None
 

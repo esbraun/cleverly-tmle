@@ -250,7 +250,7 @@ A floor under 40 holds only for an estimate that a
 simulation study measured at few clusters for that kind of fit. For example, the average treatment
 effect of an in-sample TMLE fit holds from 9 clusters, the mean outcome under each treatment (the
 arm means) and the effect on the treated from 15, and a mean under a rule the fit learned from 40.
-An estimate no study measured, such as a contrast you build after the fit, has a floor of 40, and
+An estimate without a floor study, such as a contrast you build after the fit, has a floor of 40, and
 `result.estimand_floors` and `result.estimand_floor_reasons` give each estimate's floor and why.
 A fit that no study covers at all keeps 10 clusters for a treatment given once and 20 for a
 treatment over time.

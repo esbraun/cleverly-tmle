@@ -414,7 +414,7 @@ at every count from 4 clusters, and from 5 every count passed, so it reads `supp
 the two plans, which `RegimeMean` reports, from 5 clusters. With a flexible learner (anything but a
 parametric model), the default library included, the fit reads `experimental` below 40 clusters. Any
 other estimate, such as a plan that depends on `L2`, also reads `experimental` below 40 clusters,
-because no study measured it with fewer. [Few
+because no study sets a lower floor for it. [Few
 clusters](../technical-reference/inference.md#few-clusters) gives the floor for each kind of fit,
 and the [few-cluster floor
 study](../technical-reference/method-evidence/few-cluster-floor-cross-fitted-ltmle.md) and the

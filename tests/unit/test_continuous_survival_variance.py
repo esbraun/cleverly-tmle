@@ -10,6 +10,7 @@ from zero there, and each mutation below moves the identity by far more than its
 
 from __future__ import annotations
 
+import math
 import warnings
 from dataclasses import replace
 from functools import cache
@@ -363,6 +364,9 @@ def test_the_relative_sd_floor_labels_risks_and_differences(
     above = label(0.201)
     assert above.label == "experimental"
     assert "0.201, above 0.200" in above.reason
+    near = label(math.nextafter(0.2, 1.0))
+    assert near.label == "experimental"
+    assert "is 0.20000000000000004, above 0.2" in near.reason
     assert "continuous-survival-variance" in above.reason
     assert label(float("nan")).label == "experimental"  # an undefined spread is not below it
     # Ratios and restricted means keep their own labels (review 4, m9).

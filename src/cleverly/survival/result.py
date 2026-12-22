@@ -27,6 +27,7 @@ from ..inference.sparse import influence_row
 from ..inference.switched import PredictableCovariance
 from ..provenance import Provenance
 from ..utils.frames import emit_frame
+from ..utils.text import distinct_texts
 
 #: The registered study that measures :class:`~cleverly.survival.ContinuousSurvivalTMLE`.
 CONTINUOUS_SURVIVAL_STUDY: Final[str] = "continuous-time-survival"
@@ -489,9 +490,10 @@ def continuous_survival_support(
         and variance_rel_sd is not None
         and not variance_rel_sd <= floor
     ):
+        read, limit = distinct_texts(variance_rel_sd, floor, spec=".3f")
         reasons.append(
             f"The influence curve of this estimate is sparse: the relative standard deviation of "
-            f"its variance is {variance_rel_sd:.3f}, above {floor:.3f}, the largest at which "
+            f"its variance is {read}, above {limit}, the largest at which "
             f"every primary row of the {VARIANCE_STUDY} study's cells passes, its reported "
             "heavy-weight cell included."
         )

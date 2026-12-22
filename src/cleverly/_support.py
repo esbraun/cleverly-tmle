@@ -52,6 +52,7 @@ from .data.known_mechanism import (
     estimates_declared_tilt,
     tilts_node_declarations,
 )
+from .utils.text import distinct_texts
 
 __all__ = [
     "ADAPTIVE_IN_SAMPLE_REASON",
@@ -204,6 +205,10 @@ class Support:
         The id of the support row that matched, or ``None``.
     limits : tuple of str
         The stated limits of the row and its assumptions.
+    derives : tuple of str
+        The derived quantities a supported record without a row licenses, such as
+        ``"risk ratio"`` (:func:`combine_support`). A record with a row leaves it empty, because
+        its row lists the kinds it licenses.
     """
 
     label: SupportLabel
@@ -211,6 +216,7 @@ class Support:
     evidence: tuple[str, ...] = ()
     row: str | None = None
     limits: tuple[str, ...] = ()
+    derives: tuple[str, ...] = ()
 
 
 #: The support of an estimate built outside a classified fit.
@@ -242,6 +248,13 @@ BandShape = Literal["plain", "clustered", "weighted", "repeated"]
 #: every registered band cell with :data:`DEFAULT_BAND_OPTION`, so the Rademacher and normal
 #: multipliers and ``band_scale="identity"`` keep no gated cell.
 UNMEASURED_BAND_OPTION: Final[str] = "no registered study after band-finite-sample"
+
+#: Why a derived estimate of inputs without a support row is experimental. A study may measure
+#: the quantity; a record without a row cannot show it.
+NO_ROW_DERIVED_REASON: Final[str] = (
+    "This estimate's inputs name no registered support row, so their record does not establish "
+    "that a study measured this derived quantity."
+)
 
 _TWO_ROWS_REASON: Final[str] = "This estimate combines estimates of two support rows."
 
@@ -304,14 +317,17 @@ def _joined_reasons(reasons: Iterable[str], records: Iterable[Support]) -> str:
     return " ".join([*_unique(part for part in parts if part), *conditions])
 
 
-def combine_support(supports: Iterable[Support], kind: Kind | None = None) -> Support:
+def combine_support(
+    supports: Iterable[Support], kind: Kind | None = None, *, quantity: str | None = None
+) -> Support:
     """The support of an estimate built from several estimates.
 
     Equal records stay as they are. When any input is experimental, the result is
     experimental and joins the reasons and the evidence of every experimental input, in first-seen
     order. Two supported inputs of different rows give an experimental result. With ``kind``,
     every row an input names must also license that kind, and each row that does not adds its
-    reason and makes the result experimental.
+    reason and makes the result experimental. So does a supported input that names no registered
+    row, unless it licenses ``quantity`` itself (:attr:`Support.derives`).
 
     Parameters
     ----------
@@ -322,6 +338,9 @@ def combine_support(supports: Iterable[Support], kind: Kind | None = None) -> Su
         inputs. A derived estimate passes ``"derived"``, and a restricted mean of a binned
         survival curve passes ``"restricted_mean"`` or ``"restricted_mean_difference"``.
         ``None`` combines the inputs only.
+    quantity : str or None, default None
+        What the new estimate is, when the caller knows it: ``"risk ratio"``. ``None`` for an
+        arbitrary function of the inputs.
 
     Returns
     -------
@@ -350,6 +369,11 @@ def combine_support(supports: Iterable[Support], kind: Kind | None = None) -> Su
         return combined
     rows = {row.id: row for row in registered_rows()}
     reasons: list[str] = []
+    if any(
+        record.label == "supported" and record.row not in rows and quantity not in record.derives
+        for record in records
+    ):
+        reasons.append(NO_ROW_DERIVED_REASON)
     for row_id in _unique(record.row for record in records if record.row is not None):
         row = rows.get(row_id)
         if row is None:
@@ -379,15 +403,22 @@ def combine_support(supports: Iterable[Support], kind: Kind | None = None) -> Su
     )
 
 
+def _without_rate_sentence(reason: str) -> str:
+    """``reason`` without the rate sentence :func:`support_for` closes a supported interval with."""
+    for sentence in (RATE_CONDITION_SENTENCE, STRUCTURAL_RATE_CONDITION_SENTENCE):
+        reason = reason.removesuffix(f" {sentence}")
+    return reason
+
+
 def _combine(records: tuple[Support, ...]) -> Support:
     """The combination of :func:`combine_support` without a kind check."""
     first = records[0]
     if all(record == first for record in records[1:]):
         return first
-    bare = first.reason.removesuffix(f" {RATE_CONDITION_SENTENCE}")
+    bare = _without_rate_sentence(first.reason)
     if all(
         record.label == "supported"
-        and record.reason.removesuffix(f" {RATE_CONDITION_SENTENCE}") == bare
+        and _without_rate_sentence(record.reason) == bare
         and replace(record, reason=first.reason) == first
         for record in records
     ):
@@ -1198,22 +1229,23 @@ def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
         and "tilt_ratio" in theirs
         and not option_covered("tilt_ratio", mine["tilt_ratio"], theirs["tilt_ratio"])
     ):
+        reached, measured = distinct_texts(mine["tilt_ratio"], theirs["tilt_ratio"], spec="g")
         sentences.append(
-            f"The fit's odds tilts reach a factor ratio of {float(mine['tilt_ratio']):g} "
+            f"The fit's odds tilts reach a factor ratio of {reached} "
             f"(largest level factor over smallest); the nearest row's study measured "
-            f"ratios up to {float(theirs['tilt_ratio']):g}."
+            f"ratios up to {measured}."
         )
     if (
         "rr_delta" in mine
         and "rr_delta" in theirs
         and not option_covered("rr_delta", mine["rr_delta"], theirs["rr_delta"])
     ):
-        low, high = mine["rr_delta"]
-        row_low, row_high = theirs["rr_delta"]
+        low, high, row_low, row_high = distinct_texts(
+            *mine["rr_delta"], *theirs["rr_delta"], spec="g"
+        )
         sentences.append(
-            f"The fit's RiskRatioTilt deltas run from {float(low):g} to {float(high):g}; "
-            f"the nearest row's study measured deltas from {float(row_low):g} to "
-            f"{float(row_high):g}."
+            f"The fit's RiskRatioTilt deltas run from {low} to {high}; "
+            f"the nearest row's study measured deltas from {row_low} to {row_high}."
         )
     if (
         CLUSTER_SIZE in mine
@@ -1222,11 +1254,13 @@ def range_reason(key: SupportKey, row_key: SupportKey) -> str | None:
     ):
         by_rows, by_weight = mine[CLUSTER_SIZE]
         row_rows, row_weight = theirs[CLUSTER_SIZE]
+        size, row_size = distinct_texts(by_rows, row_rows, spec=".2f")
+        mass, row_mass = distinct_texts(by_weight, row_weight, spec=".2f")
         sentences.append(
-            f"The fit's largest cluster is {float(by_rows):.2f} times the mean cluster size "
-            f"({float(by_weight):.2f} times the mean cluster weight); the nearest row's study "
-            f"measured clusters up to {float(row_rows):.2f} times the mean "
-            f"({float(row_weight):.2f} by weight)."
+            f"The fit's largest cluster is {size} times the mean cluster size "
+            f"({mass} times the mean cluster weight); the nearest row's study "
+            f"measured clusters up to {row_size} times the mean "
+            f"({row_mass} by weight)."
         )
     if (
         CLUSTER_COUNT in mine
@@ -1615,6 +1649,16 @@ REPLICATE_BELOW_FLOOR_REASON: Final[str] = (
 RATE_CONDITION_SENTENCE: Final[str] = (
     "The interval assumes learner fits that converge fast enough (the rate condition); "
     "check them with result.assess()."
+)
+
+#: :data:`RATE_CONDITION_SENTENCE` for a structural nested mean model, whose assessment builds no
+#: held-out nuisance report.
+STRUCTURAL_RATE_CONDITION_SENTENCE: Final[str] = (
+    "The interval assumes learner fits that converge fast enough (the rate condition). This "
+    "method builds no held-out report of them: "
+    "result.structural_diagnostics.learner_diagnostics holds the inner cross-validated risks of "
+    "a Super Learner, of the first split only when the fit repeats, and is empty for a plain "
+    "learner. Compare the learners on held-out rows yourself; no such check proves a rate."
 )
 
 #: The theory reason of an in-sample ``t``-tier fit with an adaptive nuisance learner.
@@ -3742,10 +3786,15 @@ def support_for(
             limits=() if row is None else row.limits,
         )
     assert row is not None
+    rate = (
+        STRUCTURAL_RATE_CONDITION_SENTENCE
+        if classification.key.engine == ("snmm",)
+        else RATE_CONDITION_SENTENCE
+    )
     return Support(
         "supported",
         f"Row {row.id} covers this configuration.{assumption}"
-        + ("" if kind == "point" else f" {RATE_CONDITION_SENTENCE}"),
+        + ("" if kind == "point" else f" {rate}"),
         row.evidence,
         row=row.id,
         limits=row.limits,
@@ -3830,8 +3879,11 @@ def _as_wide(pair: tuple[float, float], reference: tuple[float, float]) -> bool:
     )
 
 
-def _bound_text(pair: tuple[float, float]) -> str:
-    return f"({pair[0]:.4g}, {pair[1]:.4g})"
+def _bound_texts(pair: tuple[float, float], reference: tuple[float, float]) -> tuple[str, str]:
+    """Both pairs as text, each endpoint readable as different from the one it is held to."""
+    lower, studied_lower = distinct_texts(pair[0], reference[0])
+    upper, studied_upper = distinct_texts(pair[1], reference[1])
+    return f"({lower}, {upper})", f"({studied_lower}, {studied_upper})"
 
 
 def truncation_reason(
@@ -3893,9 +3945,10 @@ def truncation_reason(
             continue
         default = "" if longitudinal else ", and than the default at this sample size"
         advice = TRUNCATION_LONGITUDINAL_ALTERNATIVE if longitudinal else TRUNCATION_ALTERNATIVE
+        fitted, ran = _bound_texts(pair, studied)
         return (
-            f"{TRUNCATION_OPENING}{_bound_text(pair)}, narrower than the bound its studies ran, "
-            f"{_bound_text(studied)}{default}. A bound inside the range of the true propensity "
+            f"{TRUNCATION_OPENING}{fitted}, narrower than the bound its studies ran, "
+            f"{ran}{default}. A bound inside the range of the true propensity "
             "leaves a first-order remainder the interval does not include, and the estimate is "
             f"no longer doubly robust. {advice}"
         )
@@ -4288,9 +4341,10 @@ def nuisance_floor_reason(floor: float, mechanisms: Sequence[str]) -> str | None
     named = " and ".join(mechanisms)
     verb = "are" if len(mechanisms) > 1 else "is"
     tail = _FLOOR_TAIL if verb == "is" else _FLOOR_TAIL.replace("is ", "are ", 1)
+    applied, studied = distinct_texts(floor, STUDIED_NUISANCE_BOUND)
     return (
-        f"{NUISANCE_FLOOR_OPENING}{named} {tail}{floor:.4g}, above the floor "
-        f"{STUDIED_NUISANCE_BOUND} every study ran. A floor inside the range of the true "
+        f"{NUISANCE_FLOOR_OPENING}{named} {tail}{applied}, above the floor "
+        f"{studied} every study ran. A floor inside the range of the true "
         "probability leaves a first-order remainder the interval does not include, and the "
         f"estimate is no longer doubly robust. {NUISANCE_FLOOR_ALTERNATIVE}"
     )
@@ -4493,8 +4547,8 @@ POLICY_MAP_OPENING: Final[str] = "The policy map is outside this row's studies: 
 
 #: The advice the policy-map condition gives.
 POLICY_MAP_ALTERNATIVE: Final[str] = (
-    "Fit additive shifts in a fit of their own, or fit this policy on a composition whose row "
-    "measured it. The condition is fit-wide, so every estimate of this fit reads experimental."
+    "Use only additive shifts and caps measured by the row, or choose a configuration whose "
+    "row measured this policy. Every estimate in this fit reads experimental."
 )
 
 #: How the sentence names each kind of map.
@@ -4578,7 +4632,11 @@ def policy_map_kind(policy: object) -> str:
 
 
 def policy_map_reason(
-    maps: Iterable[tuple[str, str]], studied: frozenset[str] | None
+    maps: Iterable[tuple[str, str]],
+    studied: frozenset[str] | None,
+    *,
+    gaps: Sequence[str] = (),
+    shift_row: str | None = None,
 ) -> str | None:
     """The sentence of the policy maps a row's studies never fitted, if any.
 
@@ -4593,6 +4651,10 @@ def policy_map_reason(
         (:func:`policy_map_kind`).
     studied : frozenset of str or None
         The kinds the matched row's studies fitted, or ``None`` for an unrestricted row.
+    gaps : sequence of str, default ()
+        Unmeasured shift parameters and comparisons.
+    shift_row : str or None, default None
+        The row whose fixed shift pairs apply, if any.
 
     Returns
     -------
@@ -4622,9 +4684,18 @@ def policy_map_reason(
             f"{f'{name} maps' if plural else f'a {name} map'}, which no cell of them fitted, "
             f"so {_POLICY_MAP_GAPS[kind]}"
         )
+    clauses.extend(gaps)
     if not clauses:
         return None
-    return f"{POLICY_MAP_OPENING}{'; '.join(clauses)}. {POLICY_MAP_ALTERNATIVE}"
+    advice = POLICY_MAP_ALTERNATIVE
+    if shift_row is not None:
+        from ._support_rows import measured_shifts
+
+        advice = (
+            f"{measured_shifts(shift_row)} Compare each shift only with the natural course. "
+            f"{advice}"
+        )
+    return f"{POLICY_MAP_OPENING}{'; '.join(clauses)}. {advice}"
 
 
 def is_policy_map_condition(condition: Refusal) -> bool:
@@ -4663,6 +4734,9 @@ def point_policy_maps(
     classification: Classification,
     policies: Sequence[object],
     resolved: Iterable[Sequence[Any]] = (),
+    *,
+    estimands: Sequence[str] = (),
+    reference: str | None = None,
 ) -> Classification:
     """``classification`` with the policy-map condition of a point fit's policies.
 
@@ -4681,34 +4755,74 @@ def point_policy_maps(
     resolved : iterable of sequence, default ()
         Per draw, the maps each declared policy resolved to: ``None`` for a fixed policy, a
         map, or a tuple of fold maps.
+    estimands : sequence of str, default ()
+        Resolved targets. Only ``ate_policy`` emits differences against the reference.
+    reference : str or None, default None
+        The named reference policy, or the first declaration when omitted.
 
     Returns
     -------
     Classification
         The classification, with any earlier policy-map condition replaced.
     """
-    from ._support_rows import STUDIED_POLICY_MAPS
+    from ._support_rows import STUDIED_POLICY_MAPS, STUDIED_SHIFT_PAIRS, shift_description
     from .interventions.fitted import FittedPolicy
+    from .interventions.policy import Shift
+    from .targets.base import parameter_stem
 
     if classification.row is None:
         return _with_policy_maps(classification, None)
+    row_id = classification.row.id
+    studied = STUDIED_POLICY_MAPS.get(row_id)
+    pairs = STUDIED_SHIFT_PAIRS.get(row_id) if studied is not None else None
     draws = [tuple(entry) for entry in resolved]
     maps: list[tuple[str, str]] = []
+    gaps: list[str] = []
+    roles: dict[str, str] = {}
     for index, policy in enumerate(policies):
-        subject = f"the policy {str(getattr(policy, 'name', '')) or type(policy).__name__!r}"
+        name = str(getattr(policy, "name", "")) or type(policy).__name__
+        subject = f"the policy {name!r}"
+        kind = policy_map_kind(policy)
         returned = [draw[index] for draw in draws if index < len(draw) and draw[index] is not None]
         if isinstance(policy, FittedPolicy) and returned:
             for entry in returned:
                 for fold_map in entry if isinstance(entry, tuple) else (entry,):
                     maps.append((subject, policy_map_kind(fold_map)))
+            if pairs is not None:
+                # A fitted shift is not a fixed declaration, even when every fold agrees.
+                maps.append((subject, kind))
         else:
-            maps.append((subject, policy_map_kind(policy)))
-    reason = policy_map_reason(maps, STUDIED_POLICY_MAPS.get(classification.row.id))
+            maps.append((subject, kind))
+        if pairs is None:
+            continue
+
+        # The only non-Shift maps that read as shifts are identities, including declarations
+        # with deterministic identity pieces. Other kinds already have their own diagnostics.
+        if kind != "shift":
+            roles[name] = "unmeasured"
+        elif not isinstance(policy, Shift) or policy.delta == 0:
+            roles[name] = "natural"
+        elif (policy.delta, policy.cap) in pairs:
+            roles[name] = "active"
+        else:
+            roles[name] = "unmeasured"
+            gaps.append(f"{subject} shifts by {shift_description(policy.delta, policy.cap)}")
+
+    if roles and any(parameter_stem(stem) == "ate_policy" for stem in estimands):
+        # Like TMLE._reference_policy, use the first declaration unless a name was supplied.
+        ref = next(iter(roles)) if reference is None else str(reference)
+        for name, role in roles.items():
+            if name != ref and {role, roles.get(ref)} != {"natural", "active"}:
+                gaps.append(f"the comparison {name!r} vs {ref!r} was not measured")
+    reason = policy_map_reason(maps, studied, gaps=gaps, shift_row=row_id if pairs else None)
     return _with_policy_maps(classification, reason)
 
 
 def resolved_policy_maps(
-    classification: Classification | None, estimator: Any, nuisances: Iterable[Any]
+    classification: Classification | None,
+    estimator: Any,
+    nuisances: Iterable[Any],
+    estimands: Sequence[str],
 ) -> Classification | None:
     """``classification`` with each fitted policy read as the maps its nuisances resolved.
 
@@ -4724,6 +4838,8 @@ def resolved_policy_maps(
         The estimator, whose ``policies`` are read.
     nuisances : iterable of NuisanceEstimates
         The fit's nuisances, one per draw.
+    estimands : sequence of str
+        Resolved targets for this fit or retarget.
 
     Returns
     -------
@@ -4738,7 +4854,13 @@ def resolved_policy_maps(
     resolved = [
         getattr(getattr(nuisance, "policies", None), "fold_policies", ()) for nuisance in nuisances
     ]
-    return point_policy_maps(classification, policies, resolved)
+    return point_policy_maps(
+        classification,
+        policies,
+        resolved,
+        estimands=estimands,
+        reference=getattr(estimator, "reference", None),
+    )
 
 
 def longitudinal_policy_maps(
@@ -4863,10 +4985,11 @@ def classify(
     (:func:`point_truncation`). An incoming truncation condition is replaced, so a caller that
     passes back a fit's saved conditions with another bound reads that bound. A floor on the
     missingness and intermediate mechanisms above the studied one meets the floor condition
-    (:func:`point_nuisance_floor`) the same way. A policy whose kind of map the row's studies
-    never fitted meets the policy-map condition (:func:`point_policy_maps`), which is replaced
-    in the same way; a :class:`~cleverly.interventions.FittedPolicy` reads as declared until
-    the nuisances resolve it (:func:`resolved_policy_maps`).
+    (:func:`point_nuisance_floor`) the same way. The policy-map condition is also replaced
+    (:func:`point_policy_maps`). It checks map kinds and, on the two fixed shift grids,
+    the shift and cap of each policy and each requested comparison. A
+    :class:`~cleverly.interventions.FittedPolicy` reads as declared until the nuisances
+    resolve it (:func:`resolved_policy_maps`).
 
     Parameters
     ----------
@@ -4906,7 +5029,12 @@ def classify(
     classification = point_nuisance_floor(
         classification, estimator, data, nuisance_bound=nuisance_bound
     )
-    return point_policy_maps(classification, tuple(getattr(estimator, "policies", None) or ()))
+    return point_policy_maps(
+        classification,
+        tuple(getattr(estimator, "policies", None) or ()),
+        estimands=estimands,
+        reference=getattr(estimator, "reference", None),
+    )
 
 
 def _analytic_riesz_twin(key: SupportKey) -> SupportKey | None:

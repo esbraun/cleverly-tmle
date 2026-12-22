@@ -1946,19 +1946,25 @@ refusal test.
 `DoseResponseTMLE` labels a pair whose clever covariate has a node Kish effective size below the
 declaration's `support_floor` with the `low_dose_support_plugin` status: its interval is shown and
 experimental. The default floor of 60 was accepted by an acceptance study on fresh seeds, which
-measured the intervals near it; this item is about the intervals below it. The readings below are of the sample Kish size, which the label
-read before it moved to the node Kish size.
+measured the intervals near it; this item is about the intervals below it.
 
-The X93 pilot found that the fitted Kish
+The X93 pilot read the sample Kish size, which the label used then. It found that this fitted Kish
 size does not separate the intervals that under-cover from those that do not. At the tail pair
 (bandwidth 0.5, dose 0.4, n = 1,000), coverage was 0.938 below the floor and 0.934 above it, and
 it fell from 0.944 to 0.924 across the quartiles of the Kish size, because a fit with a larger
 Kish size reported a smaller SE without a smaller error. The stratified pair at dose 0.25 in
 $V = 1$ at n = 4,000 covered 0.908 at a mean Kish size of 69, with 2.9% of its fits labelled
-(`tests/studies/dose_response_pilot.csv.gz`). The registered X93 run repeats both readings
-(`tests/canonical/dose_response/pair-support.csv`): at the tail pair the unlabelled fits covered
-0.922 and the labelled fits 0.948, and the stratified pair at n = 8,000 covered 0.921 at a mean
-Kish size of 136 with an SE ratio of 0.96. This item has five parts.
+(`tests/studies/dose_response_pilot.csv.gz`). The previous registered run (`58538bfa`) labelled by
+the sample Kish size with a floor of 50. At the tail pair its 3,350 unlabelled fits covered 0.922
+and its 650 labelled fits 0.948, and the stratified pair at n = 8,000 covered 0.921.
+
+The current registered run (`d04af48c`, `tests/canonical/dose_response/pair-support.csv`) labels
+by the node Kish size with the floor of 60. At the `tail` pair the 2,354 fits above the floor
+covered 0.937, and the 1,646 fits below it covered 0.933. The stratified pair at n = 8,000 covered
+0.927 with an SE ratio of 0.96. Its mean node Kish size was 139, and all 4,000 fits were above the
+floor.
+
+This item has five parts.
 
 - (a) Find a support diagnostic that tracks the interval's error, label by it, and measure the
   interval near the new threshold, at small bandwidths and at tail doses, in a registered study.
@@ -2569,7 +2575,7 @@ Those cells read one contrast, so the floor holds for it alone. Every other poin
 its kind's floor from `few-cluster-point-estimands`, the `LTMLE` arm means take the arm-mean floor
 of [`few-cluster-arm-means`](technical-reference/method-evidence/few-cluster-arm-means.md) or
 [`few-cluster-arm-means-cross-fitted-ltmle`](technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md),
-and every estimate no study measured reads 40 under `"unmeasured_estimand_plugin"`.
+and every estimate for which no study sets a floor reads 40 under `"unmeasured_estimand_plugin"`.
 **Rerun pending** for the few-cluster floors.
 
 | kept claim | kind | missing argument |
