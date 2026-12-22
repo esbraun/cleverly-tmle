@@ -368,7 +368,8 @@ class TestConfiguration:
         spec = study.CELLS["PJ1"]
         result = study.fit_cell("PJ1", study.draw_point(study.N, seed=17), seed=18)
         test = study._placebo(result, spec, seed=19)
-        assert "keeps each unit's declared band" in test.detail
+        assert test.perturbation == "band_position"
+        assert "is placed there in its own row's declared band" in " ".join(test.conditions)
 
     @staticmethod
     def _rows(configurations: dict[str, list[dict[str, object]]]) -> pd.DataFrame:
