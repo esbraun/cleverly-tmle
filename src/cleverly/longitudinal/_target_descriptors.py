@@ -40,8 +40,8 @@ __all__ = [
     "separable_descriptor",
 ]
 
-#: The descriptor of a node no study target names: a learned, tuned or fitted one. No declared
-#: target can hold it (:class:`~cleverly._support.MeasuredTarget`), so it matches nothing.
+#: The descriptor of a node no study target names, such as a mixed one. No declared target
+#: can hold it (:class:`~cleverly._support.MeasuredTarget`), so it matches nothing.
 UNRECOGNIZED: Final[str] = "unrecognized"
 
 
@@ -88,12 +88,23 @@ def _tilt_descriptor(factors: Any) -> str:
     return "x" + ",".join(f"{ratio:.9g}" for ratio in ratios[1:])
 
 
-def _node_descriptor(plan: Plan, data: LongitudinalData, time: int) -> str:
-    """What decision node ``time`` of ``plan`` does to the rows still in the study there."""
+def _node_descriptor(
+    plan: Plan, data: LongitudinalData, time: int, *, simulated_rules: bool
+) -> str:
+    """What decision node ``time`` of ``plan`` does to the rows still in the study there.
+
+    A fixed dose reads ``"dose="`` and its value, which :func:`_combined` drops.
+    """
     declared = getattr(plan.regimen, "plan", ())
     node = declared[time - 1] if len(declared) >= time else None
-    if isinstance(node, FittedPolicy) or any(tuning.time == time for tuning in plan.tuning):
-        return UNRECOGNIZED
+    if isinstance(node, FittedPolicy):
+        # A fitted policy has the fold-average target only.
+        return "fitted_fold_average"
+    tunings = [tuning for tuning in plan.tuning if tuning.time == time]
+    if tunings:
+        if tunings[0].component is not None:
+            return UNRECOGNIZED
+        return "tuned_fold_average" if plan.fold_average else "tuned"
     # The others hold a filler code, which no regression and no weight reads.
     rows = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
     if plan.is_tilt_node(time):
@@ -101,11 +112,23 @@ def _node_descriptor(plan: Plan, data: LongitudinalData, time: int) -> str:
     if plan.is_mtp_node(time):
         if _is_natural_declaration(node) or _keeps_the_observed(plan, data, time, rows):
             return "natural"
+        if isinstance(node, RiskRatioTilt):
+            return f"rr{node.delta:.9g}"
         return UNRECOGNIZED if _reads_a_risk_ratio_tilt(node) else "mtp"
     if plan.is_policy_node(time):
         return "stochastic"
-    if data.node_kind(time) in ("continuous", "mixed"):
+    kind = data.node_kind(time)
+    if kind == "mixed":
         return UNRECOGNIZED
+    # A simulated history can take the branch that no observed row takes.
+    rule = simulated_rules and callable(node)
+    if kind == "continuous":
+        doses = np.unique(plan.values[rows, time - 1])
+        if doses.size == 0:
+            return UNRECOGNIZED
+        return "dose_rule" if rule or doses.size > 1 else f"dose={float(doses[0])!r}"
+    if rule:
+        return "rule"
     codes = np.unique(plan.values[rows, time - 1])
     if codes.size == 0:
         return UNRECOGNIZED
@@ -114,14 +137,17 @@ def _node_descriptor(plan: Plan, data: LongitudinalData, time: int) -> str:
 
 def _combined(nodes: tuple[str, ...]) -> Descriptor:
     """One descriptor of a plan's nodes through a visit."""
+    named = tuple("dose" if node.startswith("dose=") else node for node in nodes)
     if len(set(nodes)) == 1:
-        return nodes[0]
+        return named[0]
     if "rule" in nodes and all(node == "rule" or node.isdigit() for node in nodes):
         return "rule"
-    return nodes
+    return named
 
 
-def plan_descriptors(plan: Plan, data: LongitudinalData) -> tuple[Descriptor, ...]:
+def plan_descriptors(
+    plan: Plan, data: LongitudinalData, *, simulated_rules: bool = False
+) -> tuple[Descriptor, ...]:
     """What ``plan`` assigns through each visit.
 
     The target at visit ``t`` depends on the decisions through ``t`` only, so entry ``t - 1``
@@ -135,6 +161,9 @@ def plan_descriptors(plan: Plan, data: LongitudinalData) -> tuple[Descriptor, ..
         The resolved plan, with its one-hot densities already collapsed to codes.
     data : LongitudinalData
         The panel the plan was resolved against.
+    simulated_rules : bool, default False
+        Whether the fit evaluates its rules on simulated histories, as the parametric g-formula
+        does. A rule is then a rule whatever it assigns to the observed rows.
 
     Returns
     -------
@@ -142,17 +171,24 @@ def plan_descriptors(plan: Plan, data: LongitudinalData) -> tuple[Descriptor, ..
         One descriptor per visit. A node that assigns one code to every row reads as that dense
         code (``"0"``, ``"1"``) however it was declared, and one that assigns several as
         ``"rule"``. A drawn node reads as ``"natural"``, ``"stochastic"``, ``"mtp"`` or an odds
-        tilt's factors divided by the first level's (``"x2"``). Equal nodes collapse to one
-        descriptor, codes and rules together read ``"rule"``, and any other mix is the tuple of
-        its nodes.
+        tilt's factors divided by the first level's (``"x2"``), and a risk-ratio tilt as its
+        delta (``"rr0.25"``). A policy with a tuned cap reads as ``"tuned"`` or
+        ``"tuned_fold_average"``, by its target, and a fitted one as ``"fitted_fold_average"``.
+        A continuous node reads as ``"dose"`` or ``"dose_rule"``, and a learned regimen as
+        ``"learned"`` at every visit. Equal nodes collapse to one descriptor, codes and rules
+        together read ``"rule"``, and any other mix, two different fixed doses included, is
+        the tuple of its nodes.
 
     See Also
     --------
     cleverly._support.MeasuredTarget : The declaration these are compared with.
     """
     if getattr(plan.regimen, "learned", False) is True:
-        return (UNRECOGNIZED,) * data.n_times
-    nodes = tuple(_node_descriptor(plan, data, time) for time in range(1, data.n_decisions + 1))
+        return ("learned",) * data.n_times
+    nodes = tuple(
+        _node_descriptor(plan, data, time, simulated_rules=simulated_rules)
+        for time in range(1, data.n_decisions + 1)
+    )
     return tuple(_combined(nodes[:time]) for time in range(1, data.n_times + 1))
 
 
@@ -176,7 +212,11 @@ def separable_descriptor(plan: SeparablePlan) -> str:
 
 
 def fit_descriptors(
-    plans: Iterable[Plan], separable: Iterable[SeparablePlan], data: LongitudinalData
+    plans: Iterable[Plan],
+    separable: Iterable[SeparablePlan],
+    data: LongitudinalData,
+    *,
+    simulated_rules: bool = False,
 ) -> dict[str, tuple[Descriptor, ...]]:
     """The descriptors of every regimen of a fit, by its label.
 
@@ -188,13 +228,17 @@ def fit_descriptors(
         The resolved separable arms, or none.
     data : LongitudinalData
         The analysis panel.
+    simulated_rules : bool, default False
+        As :func:`plan_descriptors` takes it.
 
     Returns
     -------
     dict of str to tuple
         One descriptor per visit for each label.
     """
-    found = {plan.label: plan_descriptors(plan, data) for plan in plans}
+    found = {
+        plan.label: plan_descriptors(plan, data, simulated_rules=simulated_rules) for plan in plans
+    }
     for arm in separable:
         found[arm.label] = (separable_descriptor(arm),) * data.n_times
     return found
@@ -221,7 +265,7 @@ def reported_targets(
     plans : iterable of Plan
         The resolved plans of one draw.
     config : LongitudinalConfig
-        The fit's record, read for the reference and the separable arms.
+        The fit's record, read for the estimator, the reference and the separable arms.
     data : LongitudinalData
         The analysis panel.
 
@@ -232,7 +276,12 @@ def reported_targets(
     """
     if not index:
         return {}
-    found = fit_descriptors(plans, config.separable, data)
+    found = fit_descriptors(
+        plans,
+        config.separable,
+        data,
+        simulated_rules=config.estimator == "parametric_gformula",
+    )
     contrasts = {f"{label} vs {config.reference}": label for label in found}
     causes = data.cause_labels
     targets: dict[str, Target] = {}

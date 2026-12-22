@@ -3149,8 +3149,9 @@ Descriptor = str | tuple[str, ...]
 TargetStatistic = Literal["level", "difference", "risk_ratio", "survival_ratio", "odds_ratio"]
 
 #: The interval a target was scored with, or that an estimate shows: ``"point"`` for a study
-#: or an estimate without one.
-TargetInterval = Literal["wald", "percentile", "bca", "point"]
+#: or an estimate without one. ``"policy"`` is the interval of ``variance="policy_weighted"``,
+#: which reports another variance than the default Wald interval.
+TargetInterval = Literal["wald", "policy", "percentile", "bca", "point"]
 
 
 @dataclass(frozen=True)
@@ -3190,7 +3191,7 @@ class MeasuredTarget:
         interpolation. A visit outside them does not.
     causes : tuple of int, default (0,)
         The positions of the causes scored, in the data's cause order.
-    interval : {"wald", "percentile", "point"}, default "wald"
+    interval : {"wald", "policy", "percentile", "bca", "point"}, default "wald"
         The interval the check scored, ``"point"`` when it scored the estimate alone.
 
     Raises
@@ -3231,7 +3232,7 @@ class MeasuredTarget:
         ----------
         target : Target
             The target of the estimate.
-        interval : {"wald", "percentile", "bca", "point"}
+        interval : {"wald", "policy", "percentile", "bca", "point"}
             The interval it shows. An estimate that shows none is covered by a check of any
             interval, since each scored the same estimate.
 
@@ -3309,6 +3310,11 @@ class SupportRow:
         experimental (:func:`qualify_target`). ``()`` says that they measured none of the
         risks, differences and ratios, and ``None`` that the row does not declare its targets,
         so none is checked.
+    measured_bands : tuple of frozenset of Target, default ()
+        The sets of targets whose joint coverage a gated band cell passed, for a band that
+        holds a target the row did not measure alone. :func:`band_support` reads the members of
+        a band over exactly such a set from before the target check. The set says nothing
+        about one member.
     """
 
     id: str
@@ -3325,6 +3331,7 @@ class SupportRow:
     band_option_shortfalls: tuple[tuple[BandOption, str], ...] = ()
     band_option_draws: tuple[tuple[BandOption, int], ...] = ()
     targets: tuple[MeasuredTarget, ...] | None = None
+    measured_bands: tuple[frozenset[Target], ...] = ()
 
     def licenses(self, kind: str, families: frozenset[str]) -> bool:
         """Whether the row licenses ``kind`` for a fit that holds ``families``.
@@ -5011,6 +5018,28 @@ def resolved_policy_maps(
     )
 
 
+def _unstudied_tuner(
+    tuning: Any, fold_average: bool, studied: frozenset[tuple[str, str]] | None
+) -> str | None:
+    """The clause of a tuned cap whose tuner no cell of the row fitted at that target, if any.
+
+    A dose quantile and a quantile regression have different influence functions, so a cell of
+    one says nothing about the other at the population target. ``studied`` holds the
+    ``(target, tuner)`` pairs of the row, or is ``None`` for an unrestricted row.
+    """
+    from .interventions.tuning import DoseQuantile
+
+    target = "fold_average" if fold_average else "population"
+    tuner = "quantile" if isinstance(tuning.fitted.tuner, DoseQuantile) else "regression"
+    if studied is None or (target, tuner) in studied:
+        return None
+    named = "a dose quantile" if tuner == "quantile" else "a quantile regression"
+    return (
+        f"tunes its cap with {named} for the {target.replace('_', '-')} target, which no cell "
+        "of them fitted"
+    )
+
+
 def longitudinal_policy_maps(
     classification: Classification, plans: Iterable[Any]
 ) -> Classification:
@@ -5033,7 +5062,7 @@ def longitudinal_policy_maps(
     Classification
         The classification, with any earlier policy-map condition replaced.
     """
-    from ._support_rows import STUDIED_POLICY_MAPS
+    from ._support_rows import STUDIED_POLICY_MAPS, STUDIED_TUNERS
     from .interventions.fitted import FittedPolicy
     from .interventions.policy import (
         JointPolicy,
@@ -5047,13 +5076,30 @@ def longitudinal_policy_maps(
     if classification.row is None:
         return _with_policy_maps(classification, None)
     kinds = (Shift, Scale, Piecewise, ModifiedPolicy, FittedPolicy, JointPolicy, RiskRatioTilt)
+    row_id = classification.row.id
+    tuners = STUDIED_TUNERS.get(row_id)
     maps: list[tuple[str, str]] = []
+    gaps: list[str] = []
     for plan in plans:
         regimen = getattr(plan, "regimen", None)
         subject = f"the regimen {str(getattr(regimen, 'label', ''))!r}"
         folds = tuple(getattr(plan, "fold_plans", ()) or ())
+        # A tuned component of a mixed node is a part of its policy, which is read whole.
+        tunings = {
+            item.time: item for item in getattr(plan, "tuning", ()) or () if item.component is None
+        }
         for position, node in enumerate(getattr(regimen, "plan", ()) or ()):
             if not isinstance(node, kinds):
+                continue
+            tuning = tunings.get(position + 1)
+            if tuning is not None:
+                # The resolved cap of a linear quantile regression is a declared map of the
+                # covariates, but its density ratio is the shift's. The declared policy says
+                # which map it is, and its tuner is checked by itself.
+                maps.append((subject, policy_map_kind(tuning.policy)))
+                gap = _unstudied_tuner(tuning, bool(plan.fold_average), tuners)
+                if gap is not None and f"{subject} {gap}" not in gaps:
+                    gaps.append(f"{subject} {gap}")
                 continue
             returned = [
                 fold.regimen.plan[position]
@@ -5064,7 +5110,7 @@ def longitudinal_policy_maps(
                 maps.extend((subject, policy_map_kind(fold_map)) for fold_map in returned)
             else:
                 maps.append((subject, policy_map_kind(node)))
-    reason = policy_map_reason(maps, STUDIED_POLICY_MAPS.get(classification.row.id))
+    reason = policy_map_reason(maps, STUDIED_POLICY_MAPS.get(row_id), gaps=gaps)
     return _with_policy_maps(classification, reason)
 
 
@@ -5142,7 +5188,7 @@ def qualify_target(record: Support, target: Target | None, interval: TargetInter
     target : Target or None
         What the estimate estimates, or ``None`` for a quantity no row can declare, such as an
         arbitrary contrast.
-    interval : {"wald", "percentile", "bca", "point"}
+    interval : {"wald", "policy", "percentile", "bca", "point"}
         The interval the record describes, ``"point"`` when the estimate shows none.
 
     Returns
@@ -5178,13 +5224,20 @@ _NODE_NAMES: Final[Mapping[str, str]] = {
     "natural": "the natural course",
     "stochastic": "the studied stochastic policy",
     "mtp": "the studied modified treatment policy",
+    "learned": "the fit's own learned regimen",
+    "tuned": "the policy with a tuned cap",
+    "tuned_fold_average": "the fold average of the policy with a tuned cap",
+    "fitted_fold_average": "the fold average of the fitted policy",
+    "dose": "the studied fixed dose",
+    "dose_rule": "the studied dose rule",
 }
 
 
 def _regimen_text(regimen: Descriptor) -> str:
     """A descriptor in the words of a reason."""
     if isinstance(regimen, tuple):
-        return f"the plan ({', then '.join(regimen)})"
+        nodes = (f"arm {node}" if node.isdigit() else _regimen_text(node) for node in regimen)
+        return f"the plan ({', then '.join(nodes)})"
     if regimen.isdigit():
         return f"static arm {regimen}"
     if regimen.startswith("x"):
@@ -5192,6 +5245,8 @@ def _regimen_text(regimen: Descriptor) -> str:
     if regimen.startswith("separable("):
         levels = regimen.removeprefix("separable(").partition(";")[0]
         return f"the separable arm ({levels.replace(',', ', ')})"
+    if regimen.startswith("rr"):
+        return f"the risk-ratio tilt {regimen.removeprefix('rr')}"
     return _NODE_NAMES[regimen]
 
 
@@ -5242,6 +5297,14 @@ def _targets_text(targets: Sequence[MeasuredTarget], *, competing: bool) -> list
     return texts
 
 
+_INTERVAL_NOUNS: Final[Mapping[str, str]] = {
+    "percentile": "percentile",
+    "bca": "BCa bootstrap",
+    "wald": "Wald",
+    "policy": "policy-weighted",
+}
+
+
 def _unmeasured_target_reason(row: SupportRow, interval: TargetInterval) -> str:
     """The one sentence of a row's estimates whose target its studies did not measure."""
     assert row.targets is not None
@@ -5249,7 +5312,7 @@ def _unmeasured_target_reason(row: SupportRow, interval: TargetInterval) -> str:
     texts = _targets_text(scored, competing="competing" in row.key.family)
     texts += _restricted_texts(row.id, interval)
     intervals = {item.interval for item in row.targets}
-    noun = {"percentile": "percentile", "bca": "BCa bootstrap", "wald": "Wald"}.get(interval)
+    noun = _INTERVAL_NOUNS.get(interval)
     scope = f"the {noun} interval of " if noun and intervals - {interval} else ""
     if not texts:
         return f"Row {row.id} did not measure {scope}this estimate."
@@ -5459,6 +5522,7 @@ def band_support(
     options: BandOption = DEFAULT_BAND_OPTION,
     draws: int | None = None,
     shape: BandShape = "plain",
+    targets: Iterable[Target | None] = (),
 ) -> Support:
     """What a simultaneous band carries: its row's band kind, combined with its estimates.
 
@@ -5489,6 +5553,10 @@ def band_support(
         at least that many; ``None`` never meets it.
     shape : {"plain", "clustered", "weighted", "repeated"}, default="plain"
         What the band is built over (:func:`band_shape`). Read only for a ``"t"`` band.
+    targets : iterable of Target or None, default ()
+        What each member estimates. When they are exactly one of the row's
+        :attr:`SupportRow.measured_bands`, the members count by their records from before the
+        target check, because a cell of the row scored this band itself.
 
     Returns
     -------
@@ -5518,6 +5586,9 @@ def band_support(
         )
         classification = replace(classification, row=unbound)
     supports = tuple(supports)
+    members = frozenset(targets)
+    if row is not None and members and members in row.measured_bands:
+        supports = tuple(before_target_check(support) for support in supports)
     if supports and classification is not None and classification.conditions:
         # Each estimate of the fit carries the fit's conditions already, so the band's own
         # kind reads the row alone and the combination states each condition once.

@@ -33,9 +33,10 @@ from cleverly._support import (
 )
 from cleverly._support_rows import LONGITUDINAL_ROWS, STUDIED_PLANS
 from cleverly.longitudinal._target_descriptors import plan_descriptors
+from tests import end_of_study_targets as end
 from tests.documents import ROOT
 from tests.studies.evidence.registry import registered
-from tests.studies.support_cases import CASES, resolved_plans
+from tests.studies.support_cases import CASES, PLAN_CASES, resolved_plans
 
 ROWS = {row.id: row for row in LONGITUDINAL_ROWS}
 DECLARED = {row.id: row for row in LONGITUDINAL_ROWS if row.targets is not None}
@@ -470,12 +471,6 @@ REPEATED: tuple[tuple[str, str, str, str], ...] = (
 ELSEWHERE: tuple[tuple[str, str, str], ...] = (
     (
         _BOOT,
-        r"primary/end_of_study_ratio|.*/(boot_(ate|ey)_(clustered|crossfit|end_of_study)"
-        r"|boot_ate_point_tmle|(or|rr)_end_of_study)__correctly_specified",
-        "end-of-study and point rows",
-    ),
-    (
-        _BOOT,
         r".*/(boot_rmst_survival|rmst_(contrast_)?(survival|crossfit))__correctly_specified",
         "restricted means, which have their own calibration table",
     ),
@@ -495,44 +490,10 @@ ELSEWHERE: tuple[tuple[str, str, str], ...] = (
         "working-model coefficients",
     ),
     (
-        "longitudinal-incremental-dropout",
-        r"primary/dropout_folds_[15]|.*/mean_x2__cluster_robust"
-        r"|.*/(dropout_contrast_x2(_in_sample)?|msm_log_delta|weighted_contrast_x0_5)"
-        "__correctly_specified",
-        "end-of-study rows",
-    ),
-    (
-        "longitudinal-repeated-crossfit",
-        r"primary/law_(c|d_ltmle|d_sdr|m)"
-        r"|.*/(c_static|d_(ltmle|sdr)_(static|dynamic)|i_contrast_x(0_5|2)|m_duration)"
-        "__correctly_specified",
-        "end-of-study rows",
-    ),
-    (
         "longitudinal-repeated-outcome",
         r".*/(always|never|rule|(always|rule)_vs_never)_t3"
         "__(continuous_gaussian|crossfit_glm|crossfit_boosted)",
         "fits that match no support row",
-    ),
-    (
-        "longitudinal-sdr",
-        r"primary/sdr_(end_of_study(_crossfit)?|mtp|policy)"
-        r"|.*/(static|dynamic|msm_identity|msm_logit|mtp_up|policy_mix)__correctly_specified"
-        r"|clustered_calibration/clusters_20(0)?__known_ratio"
-        r"|weighted_calibration/selection_weighted(_n2400)?__correctly_specified",
-        "end-of-study rows",
-    ),
-    (
-        "option-stopping-ltmle",
-        "primary/L3|.*/l3_s[sv]_newton__widened",
-        "end-of-study rows",
-    ),
-    (
-        "parametric-gformula",
-        r"primary/g[1245]_nice"
-        r"|.*/nice_g[1245]_(contrast|dose|odds_x2|policy_b|rule|rule_dose|shift|treat_all"
-        "|treat_none)__correctly_specified",
-        "end-of-study rows",
     ),
 )
 
@@ -589,37 +550,28 @@ NAMED_PLANS: dict[str, tuple[str, ...]] = {
     ),
 }
 
-#: The end-of-study regimen rows that do not declare their targets yet, so nothing checks the
-#: target of their estimates. A new row of that kind declares its targets instead of joining.
-_UNDECLARED = """
-    G01 G02 G03 G04 G05.cross_fitted G05.in_sample G06 G07 G08.in_sample G08.cross_fitted
-    G10.continuous G10.continuous_cross_fitted G10.categorical G10.rr_tilt
-    G10.continuous_atoms G21 G23.in_sample G23.cross_fitted G24.mtp.in_sample
-    G24.mtp.in_sample_atoms G24.mtp.cross_fitted G24.policy.in_sample
-    G24.policy.cross_fitted G25 G26.clusters_200 G26.clusters_20 G33.cross_fitted
-    G33.in_sample G33.known G33.two_nodes G34.in_sample G34.cross_fitted G34.weighted
-    G34.clustered G28.d2.gcomp G28.d2.ipw.hajek G28.d2.ipw.horvitz_thompson G28.g.gcomp
-    G28.g.ipw.hajek G28.g.ipw.horvitz_thompson G29.g1 G29.g2_g5 G29.g4 G42.two_nodes
-    G42.three_nodes G42.categorical G42.dose G42.weighted G42.clustered G42.repeated
-    G35.density G35.classifier G36.density G36.classifier G39.ltmle.tau2 G39.sdr.tau2
-    G39.ltmle.tau3 G39.sdr.tau3 G39.ltmle.tau3_cross_fitted G39.sdr.tau3_cross_fitted
-    G39.ltmle.tau3_revenue G39.ltmle.tau5 G39.sdr.tau5 G39.ltmle.tau3_cross_fitted_censored
-    G39.sdr.tau3_cross_fitted_censored G40.tau2 G40.tau3 G40.tau5 G41.ltmle G41.sdr
-    G41.ltmle_cross_fitted G41.ltmle_cross_fitted_classifier G41.ltmle_atoms
-    G41.ltmle_cross_fitted_atoms G41.ltmle_cross_fitted_fitted
-    G41.ltmle_cross_fitted_stopping G41.ltmle_repeated_classifier G44.law_d.tmle
-    G44.law_d.sdr G44.law_c G44.law_i G43.cross_fitted G43.complete G46.tmle.binary_k3
-    G46.tmle.binary_k4 G46.tmle.binary_k5 G46.tmle.categorical_k3 G46.tmle.categorical_k4
-    G46.tmle.categorical_k5 G46.tmle.categorical_k5_crossfit G46.sdr.sdr_binary_k3
-    G46.sdr.sdr_binary_k4 G46.sdr.sdr_binary_k5 G46.sdr.sdr_categorical_k5
-    G46.sdr.sdr_categorical_k5_crossfit G46.sdr.sdr_categorical_k3
-    G46.sdr.sdr_categorical_k4 G46.tmle.categorical_k5_learned
-    G46.sdr.sdr_categorical_k5_learned G47 G47.three_node G64 G67.linearized_in_sample_brr
-    G67.linearized_in_sample_jkn G67.refit_in_sample_brr G67.refit_in_sample_jkn
-    G55.scaled_var.end_of_study G55.sample_size.end_of_study G56.ltmle.in_sample
-    G56.ltmle.cross_fitted G56.sdr.in_sample G56.sdr.cross_fitted G57 RZ04 RZ05
-"""
-UNDECLARED = frozenset(_UNDECLARED.split())
+#: The structural nested mean rows, whose means are linear in fitted blips. What a check of a
+#: coefficient says about such a mean is open, so nothing checks the target of their estimates.
+UNDECLARED = frozenset(
+    f"G42.{name}"
+    for name in (
+        "two_nodes",
+        "three_nodes",
+        "categorical",
+        "dose",
+        "weighted",
+        "clustered",
+        "repeated",
+    )
+)
+
+# The end-of-study rows add their tables to those of the curves.
+PRIMARIES |= end.PRIMARIES
+CELLS |= end.CELLS
+REPEATED += end.REPEATED
+ELSEWHERE += end.ELSEWHERE
+RED |= end.RED
+POINT_ROWS |= end.POINT_ROWS
 
 _STATISTICS: dict[str, TargetStatistic] = {
     "ate": "difference",
@@ -631,6 +583,13 @@ _NAME = re.compile(
     r"(?P<kind>\w+)_regimen\[(?P<label>.+?)(?: vs (?P<reference>.+?))?"
     r"(?:, (?P<cause>\w+))?(?: @ t=(?P<visit>\d+))?\]"
 )
+#: The estimands of ``riesz-regimen``, which names them after its plans.
+_RIESZ_NAMES = {
+    "s11": "ey_regimen[s11]",
+    "s00": "ey_regimen[s00]",
+    "d": "ey_regimen[d]",
+    "contrast": "ate_regimen[s11 vs s00]",
+}
 #: The separable arms of the study, whose plans no :class:`Plan` holds: relapse then death.
 _SEPARABLE = {"sep10": "separable(1,0;first=1)", "sep01": "separable(0,1;first=1)"}
 
@@ -643,10 +602,15 @@ def _artifact(slug: str, name: str) -> pd.DataFrame:
 
 @functools.cache
 def _plans(row: str) -> tuple[dict[str, tuple[Descriptor, ...]], tuple[str, ...], int]:
-    """The descriptors by label, the causes and the visits of the study fit of a row."""
-    case = next(case for case in CASES if case.row == row)
-    data, plans = resolved_plans(case)
-    found = {plan.label: plan_descriptors(plan, data) for plan in plans}
+    """The descriptors by label, the causes and the visits of the study fits of a row."""
+    cases = [case for case in (*CASES, *PLAN_CASES) if case.row == row]
+    found: dict[str, tuple[Descriptor, ...]] = {}
+    for case in cases:
+        data, plans = resolved_plans(case)
+        for plan in plans:
+            read = plan_descriptors(plan, data, simulated_rules=row.startswith("G29."))
+            # Two studies that give one name to two plans would score one target as the other.
+            assert found.setdefault(plan.label, read) == read, (row, case.cell, plan.label)
     if row.startswith("G49."):
         found |= {label: (name,) * data.n_times for label, name in _SEPARABLE.items()}
     return found, tuple(data.cause_labels), data.n_times
@@ -718,8 +682,14 @@ def _scored(row: str) -> list[tuple[Target, TargetInterval, str, bool]]:
             (table["scenario"] == scenario) & table["implementation"].str.startswith("cleverly")
         ]
         assert len(table), (slug, scenario)
+        gates = end.LONG_HORIZON_GATES.get((slug, scenario))
         for estimand, passed in zip(table["estimand"], table["passed"], strict=True):
-            found.append((_target(row, estimand), primary, estimand, bool(passed)))
+            if gates is not None and estimand not in gates:
+                continue
+            stem = estimand.removesuffix("__bca")
+            interval: TargetInterval = "bca" if stem != estimand else primary
+            target = _target(row, _RIESZ_NAMES.get(stem, stem))
+            found.append((target, interval, estimand, bool(passed)))
     for slug, name, estimand, interval in CELLS.get(row, ()):
         table = _artifact(slug, "properties.csv")
         family, cell = name.split("/")

@@ -32,6 +32,7 @@ from ._support import (
     MeasuredTarget,
     SupportKey,
     SupportRow,
+    Target,
     TargetInterval,
 )
 from .learners.glm import GLM
@@ -61,6 +62,7 @@ __all__ = [
     "STUDIED_PLANS",
     "STUDIED_POLICY_MAPS",
     "STUDIED_SHIFT_PAIRS",
+    "STUDIED_TUNERS",
     "TAIL_NOTES",
     "T_BAND_CELLS",
     "T_BAND_STUDY",
@@ -2994,7 +2996,7 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
             " 1.0442"
         ),
     ),
-    "G10.continuous": (
+    "G10.categorical": (
         (
             "mtp-longitudinal-limits: coverage 0.9283 to 0.9555, SE ratio 0.9432 to 1.0214, "
             "empirical efficiency ratio 1.0746 to 1.1643, reported efficiency ratio 1.0948 to"
@@ -3334,6 +3336,29 @@ STUDIED_POLICY_MAPS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
             ("T-point-mtp-tuning.fitted", "G41.ltmle_cross_fitted_fitted"),
             frozenset({"shift", "fitted"}),
         ),
+    }
+)
+
+#: The ``(target, tuner)`` pairs each tuned-cap row's cells fitted (mtp-tuning and
+#: mtp-tuning-extensions). At the population target the curve holds the tuner's own influence
+#: function, which a dose quantile and a quantile regression do not share, so a cell of one is no
+#: evidence for the other. A row not here is unrestricted.
+STUDIED_TUNERS: Final[Mapping[str, frozenset[tuple[str, str]]]] = MappingProxyType(
+    {
+        "G41.ltmle": frozenset({("population", "quantile"), ("population", "regression")}),
+        "G41.sdr": frozenset({("population", "quantile")}),
+        "G41.ltmle_cross_fitted": frozenset(
+            {
+                ("population", "quantile"),
+                ("fold_average", "quantile"),
+                ("fold_average", "regression"),
+            }
+        ),
+        "G41.ltmle_cross_fitted_classifier": frozenset({("population", "quantile")}),
+        "G41.ltmle_atoms": frozenset({("population", "quantile"), ("population", "regression")}),
+        "G41.ltmle_cross_fitted_atoms": frozenset({("fold_average", "quantile")}),
+        "G41.ltmle_cross_fitted_stopping": frozenset({("fold_average", "quantile")}),
+        "G41.ltmle_repeated_classifier": frozenset({("population", "quantile")}),
     }
 )
 
@@ -7351,8 +7376,9 @@ def _lh_note(wald: Sequence[int], bca: Sequence[int], *, static_bca: bool) -> st
         f"The study gates it at n = {_lh_sizes(wald)}. "
         "Where the Wald interval is not gated, the BCa interval at B = 199 is gated instead, "
         f"at n = {_lh_sizes(bca)}, and the BCa row of a Wald-gated quantity reports. "
-        "The row grain checks neither n nor the quantity. "
-        "A fit at another n or on another quantity reads as this row."
+        "The row grain does not check n, so a fit at another n reads as this row. "
+        "The label of an estimate is checked against the quantities and the intervals the study "
+        "gated."
     )
     if static_bca:
         note += (
@@ -7383,8 +7409,9 @@ _LH_NO_PRIMARY_NOTE: Final[str] = (
     "Wald interval rests on the calibration cells."
 )
 _LH_LEARNED_NOTE: Final[str] = (
-    "The cell is a bias check of the necessity family: it states no interval, and the "
-    "treatment of the third arm is learned."
+    "The cell is the control of a necessity family, which learns the mechanism of the third arm "
+    "and is biased by design. No cell measured an estimate of this row, so each reads "
+    "experimental."
 )
 
 
@@ -8888,6 +8915,20 @@ def _curves(
     )
 
 
+def _band_over(
+    *regimens: Descriptor, reference: Descriptor, visit: int
+) -> tuple[frozenset[Target], ...]:
+    """The set of targets of a band over every level and every difference from ``reference``."""
+    return (
+        frozenset(
+            (
+                *(Target("level", (regimen,), visit) for regimen in (reference, *regimens)),
+                *(Target("difference", (regimen, reference), visit) for regimen in regimens),
+            )
+        ),
+    )
+
+
 #: The separable arms of the separable-effects law, whose causes are relapse and death in that
 #: order with death counted first: each acts on one cause as level 1 and on the other as level 0.
 _SEPARABLE_RELAPSE: Final = "separable(1,0;first=1)"
@@ -9044,16 +9085,371 @@ def _measured_targets() -> dict[str, tuple[MeasuredTarget, ...]]:
         "G65.one_step.in_sample": trimmed,
         "G65.one_step.cross_fitted": trimmed,
         "G68": _curves("1", reference="0", visits=(3, 5)),
+        **_end_of_study_targets(),
+        **_long_horizon_targets(),
     }
 
 
+def _end_of_study_targets() -> dict[str, tuple[MeasuredTarget, ...]]:
+    """The targets of the rows of an outcome measured once, at the last visit of their fit."""
+    first, two, three, four, five = ((visit, visit) for visit in range(1, 6))
+    static = _curves("1", reference="0", visits=two)
+    ruled = _curves("1", "rule", reference="0", visits=two)
+    contrast = _differences("1", reference="0", visits=two)
+    stepped, tapered = ("0", "2"), ("0", "stochastic")
+    late: Descriptor = ("natural", "mtp")
+    policies = _curves("mtp", late, reference="natural", visits=two)
+    atoms = _curves(late, reference="natural", visits=two)
+    baseline = (
+        *_levels("0", ("1", "2"), "rule", ("1", "stochastic"), visits=two),
+        *_differences(("1", "2"), reference="0", visits=two),
+    )
+    three_nodes = (
+        *_levels("0", "1", "rule", visits=three),
+        *_differences("1", reference="0", visits=three),
+    )
+    tilts = _curves("x0.5", "x2", reference="natural", visits=three)
+    factors = _curves("x2,0.5", "x0.5,2", reference="natural", visits=two)
+    tuned = _levels("tuned", visits=two)
+    fold_average = _levels("tuned_fold_average", visits=two)
+    shifted = _levels("mtp", visits=three)
+    return {
+        "G01": (
+            *ruled,
+            MeasuredTarget("risk_ratio", ("1", "0"), two),
+            MeasuredTarget("odds_ratio", ("1", "0"), two),
+            *_levels("1", visits=two, interval="percentile"),
+            *_differences("1", reference="0", visits=two, interval="percentile"),
+        ),
+        **dict.fromkeys(
+            ("G02", "G03", "G04", "G05.cross_fitted", "G07", "G23.in_sample", "G23.cross_fitted"),
+            ruled,
+        ),
+        **dict.fromkeys(
+            ("G44.law_d.tmle", "G44.law_d.sdr"),
+            (*ruled, MeasuredTarget("risk_ratio", ("1", "0"), two)),
+        ),
+        "G05.in_sample": _levels("1", visits=two, interval="percentile"),
+        "G06": _curves("1", reference="0", visits=first),
+        **dict.fromkeys(("G21", "G67.linearized_in_sample_brr"), static),
+        "G44.law_c": _curves("1", reference="0", visits=three),
+        "G57": _curves("1", reference="0", visits=four),
+        **dict.fromkeys(
+            (
+                "G25",
+                "G26.clusters_200",
+                "G26.clusters_20",
+                "G55.scaled_var.end_of_study",
+                "G55.sample_size.end_of_study",
+                "G64",
+                "G67.linearized_in_sample_jkn",
+                "G67.refit_in_sample_brr",
+                "G67.refit_in_sample_jkn",
+            ),
+            contrast,
+        ),
+        "G08.in_sample": _curves(
+            "0", "2", "rule", stepped, "stochastic", tapered, reference="1", visits=two
+        ),
+        "G08.cross_fitted": (
+            *_curves("0", "2", "rule", stepped, reference="1", visits=two),
+            *_differences("stochastic", reference="1", visits=two),
+        ),
+        **dict.fromkeys(("G10.continuous", "G24.mtp.in_sample"), (*policies, *_policy_weighted(2))),
+        **dict.fromkeys(("G10.continuous_cross_fitted", "G10.categorical"), policies),
+        **dict.fromkeys(("G10.continuous_atoms", "G24.mtp.in_sample_atoms"), atoms),
+        "G10.rr_tilt": _curves("rr0.25", reference="natural", visits=two),
+        "G24.mtp.cross_fitted": _differences("mtp", reference="natural", visits=two),
+        "G24.policy.in_sample": _curves("stochastic", tapered, reference="1", visits=two),
+        "G24.policy.cross_fitted": _differences("stochastic", reference="1", visits=two),
+        **dict.fromkeys(
+            ("G28.d2.gcomp", "G28.d2.ipw.hajek", "G28.d2.ipw.horvitz_thompson"), baseline
+        ),
+        **dict.fromkeys(
+            ("G28.g.gcomp", "G28.g.ipw.hajek", "G28.g.ipw.horvitz_thompson"), three_nodes
+        ),
+        "G29.g1": (*three_nodes, *_levels("x2", visits=three)),
+        "G29.g2_g5": (*three_nodes, *_levels("stochastic", "x2", visits=three)),
+        "G29.g4": (
+            *_levels("mtp", "dose", "dose_rule", visits=three),
+            *_differences("mtp", reference="natural", visits=three),
+        ),
+        "G33.cross_fitted": (
+            *tilts,
+            *_levels(("x2", "x0.5", "x1.5"), ("x2", "x2", "1"), visits=three),
+        ),
+        "G33.in_sample": _differences("x2", reference="natural", visits=three),
+        "G33.known": _levels("x2", visits=three),
+        "G33.two_nodes": _differences("x2", reference="natural", visits=two),
+        "G34.in_sample": tilts,
+        "G34.cross_fitted": tilts,
+        "G34.weighted": _differences("x0.5", reference="natural", visits=three),
+        "G34.clustered": _levels("x2", visits=three),
+        "G44.law_i": tilts,
+        "G35.density": _curves("mtp", reference="natural", visits=two),
+        "G35.classifier": _differences("mtp", reference="natural", visits=two),
+        "G36.classifier": _curves("mtp", reference="natural", visits=first),
+        "G36.density": _differences("mtp", reference="natural", visits=first),
+        **{
+            f"G39.{engine}.tau{nodes}": (
+                *_curves("mtp", reference="natural", visits=(nodes, nodes)),
+                *(() if nodes == 3 else _policy_weighted(nodes)),
+            )
+            for engine in ("ltmle", "sdr")
+            for nodes in (2, 3, 5)
+        },
+        **dict.fromkeys(
+            (
+                "G39.ltmle.tau3_cross_fitted",
+                "G39.sdr.tau3_cross_fitted",
+                "G39.ltmle.tau3_cross_fitted_censored",
+                "G39.sdr.tau3_cross_fitted_censored",
+                "G39.ltmle.tau3_revenue",
+                "G40.tau3",
+            ),
+            shifted,
+        ),
+        "G40.tau2": _levels("mtp", visits=two),
+        "G40.tau5": _levels("mtp", visits=five),
+        **dict.fromkeys(
+            (
+                "G41.ltmle",
+                "G41.sdr",
+                "G41.ltmle_atoms",
+                "G41.ltmle_cross_fitted_classifier",
+                "G41.ltmle_repeated_classifier",
+            ),
+            tuned,
+        ),
+        "G41.ltmle_cross_fitted": (*tuned, *fold_average),
+        "G41.ltmle_cross_fitted_atoms": fold_average,
+        "G41.ltmle_cross_fitted_stopping": fold_average,
+        "G41.ltmle_cross_fitted_fitted": _levels(("natural", "fitted_fold_average"), visits=two),
+        "G43.cross_fitted": factors,
+        "G43.complete": factors,
+        "G47": _levels("learned", visits=two),
+        "G47.three_node": _levels("learned", visits=three),
+        **dict.fromkeys(
+            (
+                "G56.ltmle.in_sample",
+                "G56.ltmle.cross_fitted",
+                "G56.sdr.in_sample",
+                "G56.sdr.cross_fitted",
+            ),
+            _levels("1", visits=two, interval="point"),
+        ),
+        "RZ04": (*_levels("0", "1", "rule", visits=two), *contrast),
+        "RZ05": (
+            *_levels("1", "rule", visits=two),
+            *_levels("0", visits=two, interval="point"),
+            *contrast,
+        ),
+    }
+
+
+def _policy_weighted(nodes: int) -> tuple[MeasuredTarget, ...]:
+    """The targets the ``variance="policy_weighted"`` cells of :data:`POLICY_CELLS` scored."""
+    visits = (nodes, nodes)
+    return (
+        *_levels("mtp", visits=visits, interval="policy"),
+        *_differences("mtp", reference="natural", visits=visits, interval="policy"),
+    )
+
+
+def _long_horizon_targets() -> dict[str, tuple[MeasuredTarget, ...]]:
+    """The targets of ``G46``: the gated truth rows and calibration cells of the three studies.
+
+    Most truth rows of these studies report and do not gate. A quantity whose Wald row has too
+    few observations for its tail gates a BCa interval instead, so many targets hold one kind.
+    """
+    found: dict[str, tuple[MeasuredTarget, ...]] = {
+        "G46.tmle.categorical_k5_learned": (),
+        "G46.sdr.sdr_categorical_k5_learned": (),
+    }
+    for nodes in (3, 4, 5):
+        at = (nodes, nodes)
+        last = _leaves_at_the_end("stochastic", nodes)
+        paired = _differences("stochastic", reference=last, visits=at)
+
+        # Two arms. The Wald interval of the never level gates at three nodes only.
+        switch = _leaves_at_the_end("1", nodes)
+        binary = (
+            *_levels("rule", switch, "stochastic", visits=at),
+            *_levels("0", visits=at, interval="wald" if nodes == 3 else "bca"),
+            *_levels("1", visits=at, interval="bca"),
+            *_differences("1", "rule", switch, "stochastic", reference="0", visits=at),
+            *paired,
+        )
+        if nodes == 5:
+            binary += _differences("rule", "stochastic", reference="0", visits=at, interval="bca")
+        found[f"G46.tmle.binary_k{nodes}"] = binary
+        found[f"G46.sdr.sdr_binary_k{nodes}"] = binary
+
+        # Three arms, calibration cells first.
+        known = (
+            *_levels("stochastic", visits=at),
+            *_differences("2", "rule", "stochastic", reference="0", visits=at),
+            *paired,
+        )
+        if nodes < 5:
+            found[f"G46.sdr.sdr_categorical_k{nodes}"] = known
+        switch = _leaves_at_the_end("2", nodes)
+        by_wald: tuple[Descriptor, ...] = {
+            3: ("0", "rule", switch, last),
+            4: ("0", "rule", last),
+            5: ("0",),
+        }[nodes]
+        by_bca: tuple[Descriptor, ...] = {
+            3: ("2",),
+            4: ("2", switch),
+            5: ("2", "rule", "stochastic", switch, last),
+        }[nodes]
+        found[f"G46.tmle.categorical_k{nodes}"] = (
+            *known,
+            *_levels(*by_wald, visits=at),
+            *_differences(last, reference="0", visits=at),
+            *(_differences(switch, reference="0", visits=at) if nodes == 3 else ()),
+            *_levels(*by_bca, visits=at, interval="bca"),
+            *_differences(
+                *(("2",) if nodes == 3 else ("2", switch)),
+                reference="0",
+                visits=at,
+                interval="bca",
+            ),
+        )
+
+    five = (5, 5)
+    last = _leaves_at_the_end("stochastic", 5)
+    found["G46.tmle.binary_k5"] += (
+        *_levels(last, visits=five),
+        *_differences(last, reference="0", visits=five, interval="bca"),
+    )
+    found["G46.tmle.categorical_k5"] += _differences(
+        "stochastic", reference=last, visits=five, interval="bca"
+    )
+    taper: Descriptor = ("2", *("stochastic",) * 4)
+    found["G46.sdr.sdr_categorical_k5"] = (
+        *found["G46.tmle.categorical_k5"],
+        *_levels(taper, visits=five, interval="bca"),
+        *_differences(taper, reference="0", visits=five, interval="bca"),
+        *_differences(taper, reference="stochastic", visits=five, interval="bca"),
+    )
+    crossfit = (
+        *_levels("0", visits=five),
+        *_differences("rule", "stochastic", last, reference="0", visits=five),
+        *_differences("stochastic", reference=last, visits=five),
+    )
+    found["G46.tmle.categorical_k5_crossfit"] = crossfit
+    found["G46.sdr.sdr_categorical_k5_crossfit"] = crossfit
+    return found
+
+
+def _leaves_at_the_end(node: str, nodes: int) -> tuple[str, ...]:
+    """The plan of ``node`` at every decision but the last, which gives arm 0."""
+    return (*(node,) * (nodes - 1), "0")
+
+
+def _measured_bands() -> dict[str, tuple[frozenset[Target], ...]]:
+    """The bands whose own gated cell passed over a member that no check scored alone.
+
+    ``G23.cross_fitted`` has no check of the plan that treats once and then stops, and some
+    members of the two long-horizon bands gate a BCa interval only.
+    """
+    return {
+        "G23.cross_fitted": _band_over("1", ("1", "0"), "rule", reference="0", visit=2),
+        **{
+            f"G46.tmle.{arms}_k5": _band_over(
+                *static,
+                "rule",
+                _leaves_at_the_end(static[-1], 5),
+                "stochastic",
+                _leaves_at_the_end("stochastic", 5),
+                reference="0",
+                visit=5,
+            )
+            for arms, static in (("binary", ("1",)), ("categorical", ("2",)))
+        },
+    }
+
+
+_ANOTHER_RULE: Final = "Another rule takes the same label, on the theory alone."
+_ANOTHER_POLICY: Final = "Another known policy takes the same label, on the theory alone."
+_ANOTHER_MTP: Final = "Another modified treatment policy takes the same label, on the theory alone."
 _TREAT_THEN_L2: Final = (
-    "The rule studied treats at the first decision, then continues if L2 is positive. Another "
-    "rule takes the same label, on the theory alone."
+    "The rule studied treats at the first decision, then continues if L2 is positive. "
+    f"{_ANOTHER_RULE}"
 )
 _TREAT_AFTER_OUTCOME: Final = (
-    "The rule studied treats at the first visit, then treats after a positive outcome. Another "
-    "rule takes the same label, on the theory alone."
+    "The rule studied treats at the first visit, then treats after a positive outcome. "
+    f"{_ANOTHER_RULE}"
+)
+_TREAT_IF_L2: Final = (
+    f"The rule studied treats at the second decision only, if L2 is one. {_ANOTHER_RULE}"
+)
+_THREE_ARM_POLICY: Final = (
+    "The known policy studied draws among three arms at each decision. At the second its "
+    "probabilities depend on the covariates and the earlier arm."
+)
+_THREE_ARM_RULE: Final = (
+    "The rule studied gives the standard arm, then the high arm if L2 is one and the low arm "
+    "elsewhere."
+)
+_BASELINE_D2: Final = (
+    "The rule studied treats at the first decision if L1 is one, then gives arm 2 if L2 is one "
+    "and arm 0 elsewhere. The known policy studied gives arm 1, then draws among three arms with "
+    "fixed probabilities. Another rule or known policy takes the same label, on the theory alone."
+)
+_BASELINE_G: Final = (
+    "The rule studied gives, at every decision, the arm that one binary baseline covariate names. "
+    f"{_ANOTHER_RULE}"
+)
+_CAPPED_SHIFT: Final = (
+    "The policies studied shift the dose by 0.5 under a cap at both decisions, or keep the first "
+    "dose and scale the second by 1.25 under a cap."
+)
+_BRANCHED: Final = (
+    "Others scale both doses by 0.9, or use declared pieces that bind at the support or send two "
+    "doses to one."
+)
+_TO_ATOM: Final = (
+    "The policy studied keeps the first dose and sends an interval of the second dose to its "
+    f"declared atom. {_ANOTHER_MTP}"
+)
+_PRICES: Final = (
+    "The policies studied multiply a price by 1.12 or by 0.85 at every decision, inside its "
+    f"declared range. {_ANOTHER_MTP}"
+)
+_PRICE_UP: Final = (
+    "The policy studied multiplies a price by 1.12 at every decision, inside its declared range. "
+    f"{_ANOTHER_MTP}"
+)
+_QUANTILE_CAP: Final = (
+    "The tuned policy studied shifts the dose by one at both decisions, with each cap a quantile "
+    "of the dose. Another quantile or shift takes the same label, on the theory alone. A cap tuned "
+    "by a quantile regression reads experimental."
+)
+_REGRESSION_CAP: Final = (
+    "The tuned policies studied shift the dose by one at both decisions, with each cap a quantile "
+    "of the dose or a linear quantile regression of the dose on the history. Another quantile, "
+    "regression or shift takes the same label, on the theory alone."
+)
+_HORIZON_RULE: Final = (
+    "The rule studied treats at the first decision by a baseline covariate, then while the current "
+    "covariate is one."
+)
+_HORIZON_PAIR: Final = (
+    "The difference of two policies is supported only from a fit that names the second one as "
+    "reference=, because this row does not license result.contrast()."
+)
+_HORIZON_BINARY: Final = (
+    f"{_HORIZON_RULE} The known policy studied treats with probability 0.5 to 0.75, by the current "
+    f"covariate. Another rule or known policy takes the same label, on the theory alone. "
+    f"{_HORIZON_PAIR}"
+)
+_HORIZON_CATEGORICAL: Final = (
+    f"{_HORIZON_RULE} The known policy studied draws among three arms, by the current covariate "
+    "and the earlier arm. Another rule or known policy takes the same label, on the theory alone. "
+    f"{_HORIZON_PAIR}"
 )
 
 #: The rule or policy studied, for a row whose targets name one by its class and whose other
@@ -9061,10 +9457,18 @@ _TREAT_AFTER_OUTCOME: Final = (
 STUDIED_PLANS: Final[Mapping[str, str]] = {
     **dict.fromkeys(
         (
+            "G01",
+            "G02",
+            "G03",
+            "G04",
+            "G05.cross_fitted",
+            "G07",
             "G11",
             "G12",
             "G13.in_sample",
             "G13.cross_fitted",
+            "G23.in_sample",
+            "G23.cross_fitted",
             "G24.survival.in_sample",
             "G48.in_sample",
             "G48.cross_fitted",
@@ -9074,6 +9478,106 @@ STUDIED_PLANS: Final[Mapping[str, str]] = {
     **dict.fromkeys(
         ("G27", "G38.in_sample", "G38.cross_fitted", "G38.continuous"), _TREAT_AFTER_OUTCOME
     ),
+    **dict.fromkeys(("G44.law_d.tmle", "G44.law_d.sdr"), _TREAT_IF_L2),
+    **dict.fromkeys(
+        ("G08.in_sample", "G08.cross_fitted"),
+        f"{_THREE_ARM_RULE} {_THREE_ARM_POLICY} Another rule or known policy takes the same "
+        "label, on the theory alone.",
+    ),
+    **dict.fromkeys(
+        ("G24.policy.in_sample", "G24.policy.cross_fitted"),
+        f"{_THREE_ARM_POLICY} {_ANOTHER_POLICY}",
+    ),
+    **dict.fromkeys(
+        ("G10.continuous", "G24.mtp.in_sample"), f"{_CAPPED_SHIFT} {_BRANCHED} {_ANOTHER_MTP}"
+    ),
+    "G10.continuous_cross_fitted": f"{_CAPPED_SHIFT} {_ANOTHER_MTP}",
+    "G10.categorical": (
+        "The policies studied lower a six-level treatment by one level and keep its two lowest "
+        "levels, at both decisions or, where L2 is one, at the second only. "
+        f"{_ANOTHER_MTP}"
+    ),
+    **dict.fromkeys(("G10.continuous_atoms", "G24.mtp.in_sample_atoms"), _TO_ATOM),
+    "G24.mtp.cross_fitted": (
+        f"The policy studied shifts the dose by 0.5 under a cap at both decisions. {_ANOTHER_MTP}"
+    ),
+    **dict.fromkeys(
+        ("G28.d2.gcomp", "G28.d2.ipw.hajek", "G28.d2.ipw.horvitz_thompson"), _BASELINE_D2
+    ),
+    **dict.fromkeys(("G28.g.gcomp", "G28.g.ipw.hajek", "G28.g.ipw.horvitz_thompson"), _BASELINE_G),
+    "G29.g1": (
+        "The rule studied gives, at every decision, the arm that the current binary covariate "
+        f"names. {_ANOTHER_RULE}"
+    ),
+    "G29.g2_g5": (
+        "The rules studied treat where the current covariate passes a threshold or takes one "
+        "level. The known policy studied treats with probability 0.3 or 0.7, by the current "
+        "binary covariate. Another rule or known policy takes the same label, on the theory alone."
+    ),
+    "G29.g4": (
+        "The policy studied adds 0.5 to every dose, the fixed dose studied is 0.5 at every "
+        "decision, and the dose rule studied is linear in the current covariate. Another shift, "
+        "another fixed dose that stays the same at every decision or another dose rule takes the "
+        "same label, on the theory alone."
+    ),
+    "G35.density": (
+        "The policies studied shift the dose under a cap, or set the flag to one and scale the "
+        f"dose. {_ANOTHER_MTP}"
+    ),
+    "G35.classifier": (
+        f"The policy studied sets the flag to one and scales the dose. {_ANOTHER_MTP}"
+    ),
+    "G36.density": (
+        "The policy studied sets the flag by the first dose, scales the first dose and shifts the "
+        f"second. {_ANOTHER_MTP}"
+    ),
+    "G36.classifier": (
+        "The policies studied scale the first dose and shift the second, and one of them also sets "
+        f"the flag by the first dose. {_ANOTHER_MTP}"
+    ),
+    **{f"G39.{engine}.tau{nodes}": _PRICES for engine in ("ltmle", "sdr") for nodes in (2, 3, 5)},
+    **dict.fromkeys(
+        (
+            "G39.ltmle.tau3_cross_fitted",
+            "G39.sdr.tau3_cross_fitted",
+            "G39.ltmle.tau3_revenue",
+            "G40.tau2",
+            "G40.tau3",
+            "G40.tau5",
+        ),
+        _PRICE_UP,
+    ),
+    **dict.fromkeys(("G41.ltmle", "G41.ltmle_atoms", "G41.ltmle_cross_fitted"), _REGRESSION_CAP),
+    **dict.fromkeys(
+        (
+            "G41.sdr",
+            "G41.ltmle_cross_fitted_classifier",
+            "G41.ltmle_cross_fitted_atoms",
+            "G41.ltmle_cross_fitted_stopping",
+            "G41.ltmle_repeated_classifier",
+        ),
+        _QUANTILE_CAP,
+    ),
+    "G41.ltmle_cross_fitted_fitted": (
+        "The fitted policy studied keeps the first dose and shifts the second by an amount its "
+        "fitting step chose. Another fitting step takes the same label, on the theory alone."
+    ),
+    **{
+        f"G46.{name}": _HORIZON_BINARY
+        for name in (
+            *(f"tmle.binary_k{nodes}" for nodes in (3, 4, 5)),
+            *(f"sdr.sdr_binary_k{nodes}" for nodes in (3, 4, 5)),
+        )
+    },
+    **{
+        f"G46.{name}": _HORIZON_CATEGORICAL
+        for name in (
+            *(f"tmle.categorical_k{nodes}" for nodes in (3, 4, 5)),
+            *(f"sdr.sdr_categorical_k{nodes}" for nodes in (3, 4, 5)),
+            "tmle.categorical_k5_crossfit",
+            "sdr.sdr_categorical_k5_crossfit",
+        )
+    },
     "G18.stochastic": (
         "The policy studied is known and treats with probability 0.5 to 1, by two baseline "
         "covariates. Another known policy takes the same label, on the theory alone."
@@ -9093,10 +9597,12 @@ STUDIED_PLANS: Final[Mapping[str, str]] = {
 def _with_targets(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
     """Attach the measured targets and the studied plans to their rows."""
     measured = _measured_targets()
+    bands = _measured_bands()
     return tuple(
         replace(
             row,
             targets=measured.get(row.id),
+            measured_bands=bands.get(row.id, ()),
             limits=(*row.limits, *((STUDIED_PLANS[row.id],) if row.id in STUDIED_PLANS else ())),
         )
         for row in rows
