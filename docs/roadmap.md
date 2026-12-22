@@ -2884,10 +2884,16 @@ correction recovered about a third of their gap. This item has five parts.
   (`working_model_projection`), and its working-model projection is not the per-arm fluctuation
   the correction is derived for. What stays open is a derived count of the weight each labelled
   curve reads, and a measurement of its coverage at small counts.
+- (f) `DRTMLE`. It cannot take the calibrated variance of `TMLE`, because its mechanism correction
+  already repairs the propensity's level
+  ([why](technical-reference/inference.md#why-dr-tmle-does-not-calibrate)). On the 120-stratum law
+  its ATE interval covered 0.929 in 800 unregistered draws, almost always without a label. What stays
+  open is a variance, or a count for the label, that is right for the corrected curve.
 
 Acceptance: a registered study that measures coverage below the floor for the construction of
 part (a) or (b); for part (d), a registered clustered ATT study; and, for part (e), a derived
-count and a registered study for each estimand it extends to.
+count and a registered study for each estimand it extends to; and, for part (f), a registered
+study of `DRTMLE` on a sparse-stratum law, with a wrong propensity model among its cells.
 
 ### F45. A softer hold at the arm count floor
 

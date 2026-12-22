@@ -405,7 +405,7 @@ the calibrated variance and the constants above. It declares 194,000 replicates 
   `DRTMLE` on the 120-stratum law, and the ATT with three arms. The `DRTMLE` cell was measured with
   the calibrated variance, which `DRTMLE` does not ship
   ([why](#why-dr-tmle-does-not-calibrate)). So the study says nothing about the shipped DR-TMLE
-  interval.
+  interval; the same section gives a diagnostic of it.
 - **Mutation controls:** each counted control must fire, among them the interval
   with neither the factor nor the calibration, the interval at the fitted propensity, and an
   identity calibration.
@@ -662,8 +662,15 @@ that law at n = 2,000 covers 0.945 at the fitted propensity and 0.914 at the cal
 This holds for every guard: `DRTMLE(guard=())`, which solves the plain TMLE's equations, does not
 calibrate either, and equals `TMLE` with `calibrate_propensity=False`. `DRTMLE` keeps the arm
 leverage factor, the floors and the labels, all read at its own propensity.
-So the shortfall that the calibration answers in `TMLE` can still occur in a `DRTMLE` fit with few
-treated rows in a large low-propensity region.
+So the shortfall that the calibration answers in `TMLE` still occurs in a `DRTMLE` fit with few
+treated rows in a large low-propensity region. An unregistered diagnostic refitted the 800 draws of
+the study's `DRTMLE` cell at the shipped setting. The interval covered 0.944 for the treated mean and
+0.929 for the ATE (99% binomial interval 0.902 to 0.950), and the median standard error was 0.85 and
+0.84 of the spread of the estimates. At its own propensity the arm's count is high, so the
+`sparse_arm_plugin` label marked only 1 of the 800 fits. A `DRTMLE` interval on such data can
+therefore run short without a label. Roadmap item
+[F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) holds the
+open work.
 
 ### Settings and evidence
 
