@@ -474,7 +474,7 @@ jobs:
   # `property-differential-verdict` still reports the check named `property-differential`.
   property-scope:
     needs: scope
-    if: needs.scope.outputs.property == 'true'
+    if: needs.scope.outputs.run == 'true' && needs.scope.outputs.property == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
