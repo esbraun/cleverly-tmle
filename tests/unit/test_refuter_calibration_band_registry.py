@@ -22,6 +22,7 @@ from cleverly.validation._interpretation import (
     FitConfiguration,
     VerdictEvidence,
     check_scope_containment,
+    resolve,
 )
 from tests.studies import refuter_calibration_band as study
 
@@ -176,6 +177,21 @@ def test_a_covered_fit_gets_a_verdict_and_a_smaller_one_does_not() -> None:
     # PJ1's configuration at the calibrated n prints a verdict. Below n_min it is descriptive.
     assert _pj1_placebo(2000) is not None
     assert _pj1_placebo(1500) is None
+
+
+@pytest.mark.parametrize("cell", ["PJ1", "LJ1"])
+def test_another_classifier_is_covered_and_the_sentence_names_the_measured_one(cell: str) -> None:
+    """X263: the scope names no classifier, and the verdict's sentence says which one was run."""
+    measured = _cells()[f"refuter_size/{cell}__placebo"].configuration
+    other = replace(measured, learners=(*measured.learners[:-1], "LogisticRegression()"))
+    assert other.learners != measured.learners
+    for fit in (measured, other):
+        resolution = resolve("placebo", "t", fit)
+        assert resolution.licensed
+        assert "quadratic logistic regression" in resolution.sentence
+        assert "product-rate condition, which no cell measured" in resolution.sentence
+    # Control: with four refits the same fit is outside the scope, whatever its classifier.
+    assert not resolve("placebo", "t", replace(other, replicates=4)).licensed
 
 
 def test_the_study_page_quotes_the_recorded_rejections() -> None:

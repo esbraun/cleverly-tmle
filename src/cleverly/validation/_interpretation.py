@@ -1675,7 +1675,7 @@ _BAND_CELLS: Final[
         0.001,
         None,
         "TMLE of a capped +0.5 dose shift against the natural course on the study's law P, "
-        "an OLS outcome and a classifier density ratio",
+        "an OLS outcome and a classifier density ratio from a quadratic logistic regression",
     ),
     "LJ1": (
         "LTMLE",
@@ -1687,7 +1687,8 @@ _BAND_CELLS: Final[
         0.002,
         688,
         "LTMLE of a +0.25 dose shift at each of three nodes on the study's pricing-shaped law "
-        "L, logistic GLM nuisances and a classifier density ratio",
+        "L, logistic GLM nuisances and a classifier density ratio from a quadratic logistic "
+        "regression",
     ),
 }
 
@@ -1723,8 +1724,9 @@ def _band_rows() -> tuple[VerdictEvidence, ...]:
                 ),
                 sentence=(
                     f"Calibrated against gross miscalibration at n = 2,000 with a band-rank "
-                    f"placebo: {fit}, five-fold cross-fitting. A rule with true size 0.15 "
-                    "fails this check with probability above 0.97."
+                    f"placebo: {fit}, five-fold cross-fitting. Another classifier is covered "
+                    "under the product-rate condition, which no cell measured. A rule with true "
+                    "size 0.15 fails this check with probability above 0.97."
                 ),
                 study=(
                     _BAND_STUDY,
