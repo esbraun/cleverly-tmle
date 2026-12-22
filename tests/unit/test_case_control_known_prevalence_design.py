@@ -292,11 +292,11 @@ def test_design_i_support_by_reported_target(design: str) -> None:
     _check_or(mixed.estimates["or"].support, row)
     summary = mixed.summary(detail="full")
     assert "experimental" in summary.note_codes
-    assert "support" in summary.table("estimates").columns
+    expected = {**dict.fromkeys(MEASURED, "supported"), "or": "experimental"}
+    rows = summary.table("estimates").rows
+    assert {cells[0].value: cells[-1].value for cells in rows} == expected
     table = mixed.to_frame().set_index("estimand")
-    assert table["support"].to_dict() == {
-        name: "supported" if name in MEASURED else "experimental" for name in mixed.estimates
-    }
+    assert table["support"].to_dict() == expected
     assert OR_REASON in table.loc["or", "support_reason"]
 
 
