@@ -179,7 +179,7 @@ from the committed results and checked at the precision printed.
   advantage over the pooled one.
 - **Which intervals the study supports.** The `T53` rows cover the ATE on binary outcomes in
   sample and stacked, and on bounded outcomes stacked. Only the in-sample binary fit also
-  supports arm means. Stacked means read `experimental`, as do continuous in-sample intervals
+  supports arm means. Stacked means read `experimental`, with or without an interval, as do continuous in-sample intervals
   without [declared bounds](../inference.md#rare-outcomes-in-point-tmle). Requesting either a
   risk ratio or an odds ratio makes every interval in the request experimental, including any
   ATE. A ratio or contrast computed after fitting also reads `experimental`, even with supported

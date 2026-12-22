@@ -252,8 +252,8 @@ study checked this setup, or a stated condition applies, such as too few cluster
 rows), fewer clusters than the study drew, clusters more unequal in size than the study drew
 (one cluster much larger than the rest; a study run on equal clusters covers only equal
 clusters), or a correction step that stopped before it solved its equation (`result.diagnostics.score_equations()`
-fails). The label carries the reason. On a risk curve, one fit can hold both labels: the study
-may have measured
+fails). The label carries the reason. A label belongs to one estimate, so one fit can hold both. On a
+risk curve, or with a treatment that is missing for some rows, the study may have measured
 [some of the fit's estimates and not others](#why-a-difference-can-be-supported-and-its-risks-not).
 The quickstart's `ate` reads `experimental` because the score has
 [no declared bounds](inference.md#when-rare-outcomes-are-missing).
@@ -323,7 +323,8 @@ event and the check time. Plans are matched by what they do, not by the names yo
 "always treat" under any name matches the study's plan that always treats. A few rules decide the
 close cases.
 
-- `a - b` reads as `b - a` does, because reversing a difference only flips its sign.
+- `a - b` reads as `b - a` does, because reversing a difference only flips its sign. A ratio
+  reads the same in either direction too.
 - A check time between two that the study measured counts as measured. One before the first or
   after the last does not.
 - A plan that reads the data, such as "treat if the score is high", matches the study's plan of the
@@ -336,6 +337,12 @@ follow these rules yet: for one outcome at the end of follow-up, after several t
 the label still describes the setup alone. The [technical
 reference](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers) gives
 what each study measured.
+
+The same comparison applies to a one-time treatment whose value is
+[missing for some rows](data-design.md#missing-outcomes-and-missing-treatments). Such a fit reports each arm's average outcome,
+the differences and the ratios, and its study measured some of them. A comparison that you build
+yourself with `result.contrast(...)` is experimental there. Request the difference by name instead,
+with `ATE()`.
 
 ### Labels of ratios and other derived estimates
 

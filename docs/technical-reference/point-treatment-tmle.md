@@ -317,6 +317,31 @@ composite construction is in
 [Stacked CV-TMLE for arm-indexed targets](#stacked-cv-tmle-for-arm-indexed-targets) states the
 cross-fitted contract and its evidence.
 
+### Which composite estimates a study scored
+
+One fit reports every arm mean and every contrast with the reference, and evidence for one of them
+does not carry to another. An error common to two arms cancels in their difference and stays in
+each mean and in both ratios. Two calibrated means do not calibrate their difference, whose
+variance reads their covariance. So each support row of a missing treatment, or of a DR-TMLE with
+an observational missing outcome, lists the functionals that its study scored, by arm code, and any
+other one reads `experimental` with a reason that names the measured ones. The number, the standard
+error and the interval do not change.
+
+| row | fit | functionals scored |
+| --- | --- | --- |
+| `D10.tmle_outcome_treatment` | `TMLE`, two arms | the difference |
+| `D10.tmle_three_arm` | `TMLE`, three arms | the difference between codes 2 and 0 |
+| `D10.outcome`, `D10.outcome_treatment` | `DRTMLE`, two arms | both means, the difference and both ratios |
+| `D10.three_arm` | `DRTMLE`, three arms | the three means, and the difference and both ratios of codes 1 and 0 and of codes 2 and 0 |
+
+A code is the position of an arm in the sorted treatment labels. A comparison also matches when it
+is reversed, because the reversal only changes the sign of the estimate, or of the log ratio, and of
+its curve. `ratio()` is read as the ratio of its two means, whatever `name=` it is given. A
+`contrast()` is an arbitrary function that no study scored, so it is experimental on these rows.
+Request the difference as `ate` to read its own label.
+`tests/unit/test_measured_target_inventory.py` compares the list with the studies' committed
+artifacts, and `tests/unit/test_point_measured_targets.py` pins the label of every reported name.
+
 ### PAR and PAF with missing outcomes
 
 With missing outcomes, PAR and PAF compare two parameters of one observed law. The reference arm is
@@ -1293,7 +1318,9 @@ odds ratio (`or`) takes the whole request outside T53, so every interval in that
 `experimental`, including the ATE. The study did not check either ratio, the ATT or the ATC.
 
 After fitting, `ratio()` and `contrast()` give experimental intervals on these rows, even
-for the difference of two supported means. The original estimates keep their labels.
+for the difference of two supported means. The original estimates keep their labels. A stacked
+mean whose interval is withheld is experimental too: an error common to both arms cancels in
+the ATE and stays in the mean.
 
 No study cell can show that the option was honoured: with the correct mechanism the pooled fit
 is also unbiased in the exact-law limit, with an SE ratio of 1.0001 (binary) and 1.0010

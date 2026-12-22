@@ -2298,7 +2298,7 @@ remainder common to two regimens cancels in the difference and stays in each lev
 | rules, known policies and modified treatment policies | as a class: a row whose study scored one rule covers another rule of the same kind on the same fit. The row's `limits` name the plan that was studied |
 | cause | by its position in the data's cause order |
 | visit | the scored visits and every visit between two scored ones, for the same statistic, regimens and cause |
-| difference | in either direction, since a reversal negates the estimate and reflects the interval |
+| difference or ratio | in either direction. A reversal negates a difference, or a log ratio, together with its curve, and reflects the interval |
 | interval | the kind the cell measured. A `point` reading matches any kind, so a withheld interval can leave a `supported` point estimate |
 | ratio | at the visit and regimens where a ratio cell measured it, whatever the labels of its two levels |
 | simultaneous band | a band needs the row's `band` kind and every member supported |
@@ -2335,6 +2335,9 @@ a row states the shortfall of each red cell it rests on.
 `supported`. The rows of an end-of-study outcome with several decisions, other than the held design
 `G14.end_of_study`, declare no targets yet, so their label describes the configuration alone. So do
 the working-model rows, whose estimates are coefficients.
+
+A row of a one-time treatment can declare targets too, by arm code and without a visit. The
+[missing-treatment rows](point-treatment-tmle.md#which-composite-estimates-a-study-scored) do.
 
 ## Functionals of a fitted result
 
