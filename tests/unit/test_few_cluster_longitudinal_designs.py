@@ -497,3 +497,13 @@ def test_a_key_finished_at_another_bound_is_refused() -> None:
     timing["g_bounds"] = str(study.G_BOUNDS["known"])
     with pytest.raises(ValueError, match="another g_bounds"):
         study.check_bounds(timing, "a key")
+
+
+def test_chain_costs_holds_every_count_of_the_named_chains_only() -> None:
+    chosen = study.chain_costs(["k3_l2_none_end:equal40"])
+    counts = [key[2] for key in study.keys(study.S_L2) if key[:2] == ("k3_l2_none_end", "equal40")]
+    assert sorted(chosen) == [("k3_l2_none_end", "equal40", c) for c in sorted(counts)]
+    packed = [key for shard in study.pack(chosen, 4) for key in shard]
+    assert sorted(packed) == sorted(chosen)
+    with pytest.raises(ValueError, match="unknown design"):
+        study.chain_costs(["k3_l2_none_end:equal"])

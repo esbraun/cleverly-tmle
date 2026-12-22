@@ -32,7 +32,7 @@ import hashlib
 import math
 import re
 import warnings
-from collections.abc import Callable, Iterator, Mapping
+from collections.abc import Callable, Iterable, Iterator, Mapping
 from typing import Any, Final
 
 import numpy as np
@@ -742,6 +742,16 @@ def keys(spec: Spec | None = None) -> list[tuple[str, str, int]]:
     ]
 
 
+def chain_costs(chains: Iterable[str], spec: Spec | None = None) -> dict[Any, float]:
+    """The estimated cost of every key of the named ``DESIGN:SIZES`` chains, for :func:`pack`."""
+    spec = spec or S_L2
+    wanted = {tuple(chain.split(":")) for chain in chains}
+    known = {key[:2] for key in keys(spec)}
+    if not wanted <= known:
+        raise ValueError(f"unknown design and size law: {sorted(wanted - known)}")
+    return {key: estimated_cost(key, spec) for key in keys(spec) if key[:2] in wanted}
+
+
 def declared_cells(spec: Spec | None = None) -> list[tuple[str, str, str, int, Estimand]]:
     """Every declared estimate cell: ``(fit, design, sizes, J, estimand)``."""
     spec = spec or S_L2
@@ -1430,9 +1440,17 @@ def main() -> None:
         choices=sorted(law.LATENT_LOWER),
         help="the clause-1 step pilot passes 'step' (plan 5.0, 5.2), with --stream step",
     )
+    parser.add_argument(
+        "--only",
+        action="append",
+        default=None,
+        metavar="DESIGN:SIZES",
+        help="run only this design and size law, at every count (repeatable)",
+    )
     args = parser.parse_args()
     scratch = args.scratch or args.output.parent / f"{args.output.name}-scratch"
     labels = run_shard(
+        costs=chain_costs(args.only) if args.only else None,
         latent=args.latent,
         stream=args.stream,
         replicates=args.replicates,

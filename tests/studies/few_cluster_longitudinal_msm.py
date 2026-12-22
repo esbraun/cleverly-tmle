@@ -376,9 +376,11 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--scratch", type=Path, default=None)
     parser.add_argument("--latent", default="scaled", choices=sorted(law.LATENT_LOWER))
+    parser.add_argument("--only", action="append", default=None, metavar="DESIGN:SIZES")
     args = parser.parse_args()
     scratch = args.scratch or args.output.parent / f"{args.output.name}-scratch"
     labels = designs.run_shard(
+        costs=designs.chain_costs(args.only, S_L3) if args.only else None,
         stream=args.stream,
         replicates=args.replicates,
         shard=args.shard,
