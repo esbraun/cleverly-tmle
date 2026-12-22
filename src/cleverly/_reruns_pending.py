@@ -31,6 +31,7 @@ SPARSE_ARM_VARIANCE: Final[str] = (
 RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
     {
         "adaptive-iptw-pairing": "the comparison of standard errors before arm leverage scaling",
+        "canonical-multi-arm-tmle": SPARSE_ARM_VARIANCE,
         "canonical-stratified-drtmle": SPARSE_ARM_VARIANCE,
         "case-control-known-prevalence": SPARSE_ARM_VARIANCE,
         "case-control-known-prevalence-small": SPARSE_ARM_VARIANCE,

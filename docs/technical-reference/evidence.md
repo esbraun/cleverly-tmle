@@ -141,6 +141,7 @@ registered repeated-sampling records for [ordinary TMLE](method-evidence/ordinar
 [DR-TMLE](method-evidence/multi-arm-dr-tmle.md),
 [outcome-adaptive C-TMLE](method-evidence/outcome-adaptive-multi-arm-c-tmle.md), and
 [selector C-TMLE](method-evidence/selector-based-multi-arm-c-tmle.md).
+**Rerun pending** for the ordinary multi-arm TMLE.
 
 The per-arm outcome-adaptive design has its own record,
 [outcome-adaptive per-arm C-TMLE](method-evidence/outcome-adaptive-per-arm-c-tmle.md), for the

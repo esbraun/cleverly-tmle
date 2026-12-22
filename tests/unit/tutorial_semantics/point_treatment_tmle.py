@@ -333,8 +333,8 @@ def _check_who_gains(namespace: dict[str, Any]) -> None:
     low1 = rows["ey[1]"]["estimate"] - truth["ey1"]
     assert low0 < 0.0 and low1 < 0.0
     assert abs(low1 - low0) < 0.5 * abs(low0)
-    # "126 degrees of freedom where the others print hundreds or more", "62 of 3,000".
-    assert rows["atc"]["df"] == 126 and rows["atc"]["kish"] == 62
+    # "145 degrees of freedom where the others print hundreds or more", "71 of 3,000".
+    assert rows["atc"]["df"] == 145 and rows["atc"]["kish"] == 71
     assert min(rows[key]["df"] for key in ("att", "ey[0]", "ey[1]")) >= 200
     # The fits are new names: the page's own result and estimate stay the ATE's.
     assert namespace["estimate"] is namespace["result"]["ate"]

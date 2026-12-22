@@ -272,7 +272,7 @@ def check(namespace: dict[str, Any]) -> None:
     assert covers(regimes[OFFER_ALL], offer_all)
     assert covers(regimes[SCREEN], screen)
     assert 0.0 < screen - regimes[SCREEN].ci[0] < 0.001
-    # "offer to all minus screen: 0.056 (0.048, 0.065) ... population value 0.057": the gap
+    # "offer to all minus screen: 0.056 (0.047, 0.065) ... population value 0.057": the gap
     # comes from the joint influence curve, so its interval is narrower than either contrast's.
     given_up = namespace["given_up"]
     assert given_up.psi == pytest.approx(regimes[OFFER_ALL].psi - regimes[SCREEN].psi)
@@ -639,7 +639,7 @@ def _check_bound_and_surfaces(namespace: dict[str, Any]) -> None:
     regimes = namespace["regime_result"]
     text = stored_output(NOTEBOOK, "bound")
     assert "robustness value, screen: 0.394 (0.364 at the 95% limit)" in text
-    assert "robustness value, offer to all: 0.405 (0.377 at the 95% limit)" in text
+    assert "robustness value, offer to all: 0.405 (0.376 at the 95% limit)" in text
     assert "every shift above assumes rho = 1" in text
     assert "pulls the screen's lower limit to zero at cf_y = 1: 0.17" in text
     for call, reason in (

@@ -51,7 +51,7 @@ UNPRINTED_DECIMALS = {
 #: The learner-check reading quotes magnitudes of the printed signed gap and shift.
 DERIVED_DECIMALS = {
     "learner-checks-reading: 0.06": ("learner-checks", "-0.06", "magnitude"),
-    "learner-checks-reading: 2.8": ("learner-checks", "-2.759", "magnitude"),
+    "learner-checks-reading: 2.7": ("learner-checks", "-2.744", "magnitude"),
 }
 
 #: The learner-check reading places the population truth, which the declared fit prints.
@@ -238,7 +238,7 @@ def check_refits(namespace: dict[str, Any]) -> None:
     assert abs(placebo) < 0.1 * namespace["estimate"].psi
 
     # "Both slopes have intervals that contain 1"; the in-sample gap "0.06 standard errors" with
-    # the outcome's in-sample error "18% below" its out-of-fold error; the swap "2.8 standard
+    # the outcome's in-sample error "18% below" its out-of-fold error; the swap "2.7 standard
     # errors, far beyond the 0.15" of the seeds; the truth between the two answers; 90 refits.
     learner_checks = namespace["learner_checks"]
     assert [check.name for check in learner_checks.checks] == [
