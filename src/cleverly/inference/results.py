@@ -36,6 +36,7 @@ from .._support import (
     interval_floor,
     outcome_conditions,
     support_for,
+    unchecked_derived,
 )
 from .._typing import FloatArray, IntArray
 from ..exceptions import CapabilityError, RefusalReason
@@ -821,7 +822,7 @@ def smooth_contrast(
     gradient: Callable[[FloatArray], FloatArray] | None = None,
     transform: Transform | None = None,
     support_kind: Kind = "derived",
-    own_target: bool = False,
+    own_target: bool | None = None,
 ) -> ParameterEstimate:
     """Apply the delta method to a smooth function of jointly estimated parameters.
 
@@ -851,9 +852,12 @@ def smooth_contrast(
     ``support_kind`` is the kind every input's support row must license
     (:func:`~cleverly._support.combine_support`): ``"derived"`` for a ratio or a contrast,
     and a restricted-mean kind for a restricted mean of a binned survival curve.
-    ``own_target`` says that the caller checks the derived estimate's own target next, so the
-    records of the inputs before their target check are combined
-    (:func:`~cleverly._support.before_target_check`).
+    ``own_target`` says who checks what the derived estimate estimates. By default nobody does,
+    so on a row that declares the targets its studies measured the result is experimental
+    (:func:`~cleverly._support.unchecked_derived`). ``False`` says that the caller checks it next
+    and that each input must be measured too. ``True`` says that the caller checks it next as a
+    target with cells of its own, so the records of the inputs before their target check are
+    combined (:func:`~cleverly._support.before_target_check`).
     """
     check_transform_scale(scale, transform)
     chosen = select_estimates(estimates, names)
@@ -908,10 +912,7 @@ def smooth_contrast(
         centring=_shared_centring(estimates, chosen),
         inference=status,
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
-        support=combine_support(
-            _input_records((estimates[key].support for key in chosen), own_target),
-            kind=support_kind,
-        ),
+        support=_derived_support(estimates, chosen, own_target, kind=support_kind),
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
@@ -932,6 +933,25 @@ def smooth_contrast(
     if transform is not None:
         return replace(estimate, transform=transform)
     return _difference_of_means(estimate, [estimates[key] for key in chosen])
+
+
+def _derived_support(
+    estimates: Mapping[str, ParameterEstimate],
+    chosen: Sequence[str],
+    own_target: bool | None,
+    *,
+    kind: Kind,
+    quantity: str | None = None,
+) -> Support:
+    """The support of a function of ``chosen``, given who checks its target.
+
+    ``own_target`` is that of :func:`smooth_contrast`.
+    """
+    parents = [estimates[key].support for key in chosen]
+    record = combine_support(
+        _input_records(parents, bool(own_target)), kind=kind, quantity=quantity
+    )
+    return unchecked_derived(record, parents) if own_target is None else record
 
 
 def _input_records(supports: Iterable[Support], own_target: bool) -> list[Support]:
@@ -1605,7 +1625,7 @@ def ratio_contrast(
     cluster: Any = None,
     alpha: float = 0.05,
     name: str,
-    own_target: bool = False,
+    own_target: bool | None = None,
 ) -> ParameterEstimate:
     r"""The risk ratio or odds ratio of two level estimates, with inference on the log scale.
 
@@ -1640,8 +1660,9 @@ def ratio_contrast(
         Significance level of the interval.
     name : str
         The name of the derived estimate.
-    own_target : bool, default=False
-        Whether the caller checks the ratio's own target next, as for :func:`smooth_contrast`.
+    own_target : bool or None, default=None
+        Who checks the ratio's own target, as for :func:`smooth_contrast`. By default nobody
+        does, and a ratio on a row that declares its targets is experimental.
 
     Returns
     -------
@@ -1716,8 +1737,10 @@ def ratio_contrast(
         centring=_shared_centring(estimates, chosen),
         inference=status,
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
-        support=combine_support(
-            _input_records((estimates[key].support for key in chosen), own_target),
+        support=_derived_support(
+            estimates,
+            chosen,
+            own_target,
             kind="derived",
             quantity="risk ratio" if kind == "rr" and not complement else None,
         ),

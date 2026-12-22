@@ -2838,6 +2838,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     name=name,
                     scale=scale,
                     gradient=gradient,
+                    own_target=False,
                 )
 
             return with_target_check(
@@ -2860,6 +2861,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             scale=scale,
             gradient=gradient,
             transform=transform,
+            own_target=False,
         )
         # No study scored an arbitrary function of the estimates, so on a row that declares its
         # targets the contrast is experimental even when each input is measured.

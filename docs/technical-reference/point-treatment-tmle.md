@@ -322,10 +322,11 @@ cross-fitted contract and its evidence.
 One fit reports every arm mean and every contrast with the reference, and evidence for one of them
 does not carry to another. An error common to two arms cancels in their difference and stays in
 each mean and in both ratios. Two calibrated means do not calibrate their difference, whose
-variance reads their covariance. So each support row of a missing treatment, or of a DR-TMLE with
-an observational missing outcome, lists the functionals that its study scored, by arm code, and any
-other one reads `experimental` with a reason that names the measured ones. The number, the standard
-error and the interval do not change.
+variance reads their covariance. So each support row of the table below lists the functionals of
+the arms that its study scored, by arm code. Any other one of such a fit reads `experimental`, with
+a reason that names the measured ones. The rows cover in-sample fits of static arms: a `TMLE` or
+`DRTMLE` with a missing treatment, and a `DRTMLE` with a missing outcome and an observational
+treatment. The number, the standard error and the interval do not change.
 
 | row | fit | functionals scored |
 | --- | --- | --- |
@@ -337,7 +338,9 @@ error and the interval do not change.
 A code is the position of an arm in the sorted treatment labels. A comparison also matches when it
 is reversed, because the reversal only changes the sign of the estimate, or of the log ratio, and of
 its curve. `ratio()` is read as the ratio of its two means, whatever `name=` it is given. A
-`contrast()` is an arbitrary function that no study scored, so it is experimental on these rows.
+`contrast()` is an arbitrary function that no study scored, so it is experimental on these rows. So
+is a direct call of `smooth_contrast` or `ratio_contrast` in `cleverly.inference.results`, which
+sees the estimates and not the fit.
 Request the difference as `ate` to read its own label.
 `tests/unit/test_measured_target_inventory.py` compares the list with the studies' committed
 artifacts, and `tests/unit/test_point_measured_targets.py` pins the label of every reported name.

@@ -1132,6 +1132,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     name=name,
                     scale=scale,
                     gradient=gradient,
+                    own_target=False,
                 )
 
             return self._target_checked(
@@ -1154,6 +1155,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             scale=scale,
             gradient=gradient,
             transform=transform,
+            own_target=False,
         )
         return self._target_checked(
             with_derived_bootstrap(

@@ -14,6 +14,8 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import importlib
+import sys
 import warnings
 from collections.abc import Callable, Iterable
 from dataclasses import replace
@@ -39,8 +41,10 @@ from cleverly._support import (
 )
 from cleverly.estimators import base as base_module
 from cleverly.estimators._arm_leverage import _sparse_support, with_sparse_note
+from cleverly.inference.results import ratio_contrast, smooth_contrast
 from cleverly.sensitivity.evalue import evalue
 from tests.studies import _composite_targets_law as law
+from tests.studies import canonical_composite_drtmle as parent
 
 # The shared fits run once per worker, so one worker takes the module.
 pytestmark = pytest.mark.xdist_group("point_measured_targets")
@@ -152,6 +156,15 @@ class TestEveryReportedName:
                 assert estimate.psi == joint[twin].psi
                 found.add(twin)
         assert found == set(joint.estimates)
+
+    def test_the_guarded_fit_of_a_missing_outcome_alone(self) -> None:
+        scenario = parent.OBSERVATIONAL
+        frame, _ = parent.draw_from_seed(scenario, N, SEED)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = parent.fit_cleverly(frame, parent.LAWS[scenario], simultaneous=False)
+        assert {item.support.row for item in result.estimates.values()} == {"D10.outcome"}
+        assert _supported(result.estimates) == {"ey0", "ey1", "ate", "rr", "or"}
 
     def test_a_target_without_an_arm_pair_is_not_declared(self) -> None:
         """The map holds arm functionals alone, so any other name reads as unmeasured."""
@@ -370,6 +383,14 @@ class TestDerivedRatios:
             labels.append(found.support.label)
         assert labels == ["experimental", "experimental", "supported"]
 
+    def test_an_evalue_that_divides_by_a_mean_reads_its_label_too(self) -> None:
+        """Without its estimator a result cannot retarget, so the ATE is divided by ``ey0``."""
+        result = _shared(law.BINARY)
+        assert result["ate"].support.label == "supported"
+        assert result["ey0"].support.label == "experimental"
+        report = evalue(replace(result, estimator=None), "ate")
+        assert report.support.label == "experimental"
+
 
 def _ordinary(**options: Any) -> Any:
     """An ordinary complete-data fit, whose row licenses more kinds than the composite's."""
@@ -481,27 +502,120 @@ class TestOtherReports:
             support = support_for(Classification(row.key, {}, row), "influence_curve")
             assert "not this estimate" not in support.reason and support.row_record is None
 
-    def test_a_replicate_and_a_jackknife_restamp_name_the_estimate(
-        self, monkeypatch: pytest.MonkeyPatch
+    @pytest.mark.parametrize(
+        "route", ["linearized", "no_df", "retarget", "refit", "failed_refit", "jackknife"]
+    )
+    def test_a_restamp_after_the_fit_names_its_estimate(
+        self, route: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """The callbacks that rebuild a label at a new status pass the estimate's name."""
-        from cleverly.inference.cluster_jackknife import JackknifeVariance, with_jackknife
+        """Each variance route that rebuilds a label passes the name of the estimate it rebuilds.
 
-        estimate = _shared(law.THREE_ARM)["ey[mid]"]
-        seen: list[tuple[str, str]] = []
+        No row on these routes declares targets, so the name shows in no label today. The
+        classifier is wrapped to record the name it was given and to write it into the reason, on
+        the calls that come from the estimator's callbacks alone.
+        """
+        from cleverly.inference import replicate
+        from tests.unit import test_cluster_jackknife as clusters
+        from tests.unit import test_replicate_weights as weights
 
-        def support_of(name: str, status: str) -> Any:
-            seen.append((name, status))
-            return estimate.support
+        # ``cleverly.estimators.tmle`` is also a function, which hides the module's attribute.
+        module = importlib.import_module("cleverly.estimators.tmle")
 
-        record = JackknifeVariance(
-            covariance=None,  # type: ignore[arg-type]
-            gradient=np.ones(1),
-            influence_variance=1.0,
-            failed_refits=(3,),
-        )
-        with_jackknife(estimate, record, support_of=support_of)
-        assert seen == [("ey[mid]", "jackknife_refit_plugin")]
+        seen: list[str | None] = []
+
+        def named(classification: Any, status: Any, *args: Any, **options: Any) -> Any:
+            support = support_for(classification, status, *args, **options)
+            if sys._getframe(1).f_code.co_name != "<lambda>":
+                return support
+            seen.append(options.get("estimand"))
+            return replace(support, reason=f"<{options.get('estimand')}>")
+
+        def with_a_failure(function: Any) -> Any:
+            """``function`` with the first refit reported as failed, so every label is withheld."""
+
+            def failing(estimates: Any, refits: Any, *args: Any, **options: Any) -> Any:
+                refits = [(refits[0][0], None, "failed"), *refits[1:]]
+                return function(estimates, refits, *args, **options)
+
+            return failing
+
+        if route == "jackknife":
+            # The registry refuses a point jackknife; the construction still runs under the patch.
+            monkeypatch.setattr(clusters.cluster_jackknife, "JACKKNIFE_FAMILY_REFUSALS", {})
+            monkeypatch.setattr(module, "jackknife_count_refusal", lambda *args: None)
+            monkeypatch.setattr(
+                module, "jackknife_estimates", with_a_failure(module.jackknife_estimates)
+            )
+        if route == "failed_refit":
+            monkeypatch.setattr(module, "refit_estimates", with_a_failure(module.refit_estimates))
+        if route == "no_df":
+            linearized = replicate.with_linearized
+
+            def without_df(estimate: Any, *args: Any, **options: Any) -> Any:
+                """One estimate on no degree of freedom, which withholds the others too."""
+                found = linearized(estimate, *args, **options)
+                if estimate.name != "ey1":
+                    return found
+                return replace(found, inference=replicate._NO_DF_STATUS, reference_df=None)
+
+            monkeypatch.setattr(replicate, "with_linearized", without_df)
+
+        def fitted() -> Any:
+            if route == "jackknife":
+                return clusters.fit_point(
+                    clusters.point_frame(8), **clusters.glm_learners(cluster_variance="jackknife")
+                )
+            frame, design = weights._brr_frame()
+            options = {"replicate_variance": "refit"} if "refit" in route else {}
+            estimator = weights._tmle(estimands=["ey1", "ey0", "ate"], **options)
+            return weights._fit(estimator, weights._data(frame, replicates=design))
+
+        if route == "retarget":
+            result = fitted()
+            monkeypatch.setattr(module, "support_for", named)
+            estimates, _ = result.estimator.retarget(
+                result.data, result.nuisance, estimands=("ey1", "ey0", "ate")
+            )
+        else:
+            monkeypatch.setattr(module, "support_for", named)
+            estimates = fitted().estimates
+        assert set(estimates) == {"ey1", "ey0", "ate"}
+        if route in ("no_df", "failed_refit", "jackknife"):
+            # A withheld label is the last one written, so it still shows the name.
+            assert not any(item.supplies_inference for item in estimates.values())
+            for name, estimate in estimates.items():
+                assert f"<{name}>" in estimate.support.reason
+        assert set(seen) == {"ey1", "ey0", "ate"}
+
+
+class TestDirectCalls:
+    """The two public functions that see estimates and not their fit."""
+
+    def _direct(self, estimates: Any, first: str, second: str, n: int) -> tuple[Any, Any]:
+        difference = smooth_contrast(estimates, lambda x: x[0] - x[1], [first, second], n=n)
+        return difference, ratio_contrast(estimates, first, second, n=n, name="q")
+
+    def test_no_direct_call_is_supported_on_a_declaring_point_row(self) -> None:
+        result = _shared(law.THREE_ARM, "guarded", "high")
+        assert {"ey[low]", "ey[mid]", "rr[mid vs high]"} <= _supported(result.estimates)
+        for pair in (("ey[low]", "ey[mid]"), ("ey[mid]", "ey[high]")):
+            for found in self._direct(result.estimates, *pair, result.n):
+                assert found.support.label == "experimental"
+                assert "D10.three_arm measured only" in found.support.reason
+        assert result.ratio("ey[mid]", "ey[high]").support.label == "supported"
+
+    def test_no_direct_call_is_supported_on_a_declaring_longitudinal_row(self) -> None:
+        row = next(row for row in _support.registered_rows() if row.id == "G11.nodes4")
+        record = support_for(Classification(row.key, {}, row), "influence_curve")
+        assert record.label == "supported"
+        found = _support.unchecked_derived(record, [record])
+        assert found.label == "experimental"
+        assert "G11.nodes4 measured" in found.reason and "not this estimate" in found.reason
+
+    def test_a_row_without_targets_keeps_its_label(self) -> None:
+        result = _ordinary()
+        for found in self._direct(result.estimates, "ey1", "ey0", result.n):
+            assert found.support.label == "supported"
 
 
 class TestIndependentArithmetic:

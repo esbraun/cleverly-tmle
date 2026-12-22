@@ -5359,6 +5359,35 @@ def qualify_derived(
     return _qualify_point(record, row, target, interval, arms, advice)
 
 
+def unchecked_derived(record: Support, parents: Sequence[Support]) -> Support:
+    """The support of a function of estimates whose target no caller checks.
+
+    :func:`~cleverly.inference.results.smooth_contrast` and
+    :func:`~cleverly.inference.results.ratio_contrast` see estimates and not their fit, so a
+    direct call of either cannot name what it estimates. The result methods can, and check it.
+
+    Parameters
+    ----------
+    record : Support
+        The combined record.
+    parents : sequence of Support
+        The support of each input estimate.
+
+    Returns
+    -------
+    Support
+        ``record`` when no input names a row that declares its targets. Otherwise an
+        experimental record that names what the row measured, a point arm by its code.
+    """
+    rows = (_row_of(parent) for parent in parents)
+    row = next((row for row in rows if row is not None and row.targets is not None), None)
+    if row is None:
+        return record
+    if row.key.kind == "point":
+        return _qualify_point(record, row, None, "wald", None, f" {CUSTOM_CONTRAST_REASON}")
+    return qualify_target(record, None, "wald")
+
+
 def _listed(items: Sequence[str]) -> str:
     """``items`` as one phrase: ``"a"``, ``"a and b"``, ``"a, b and c"``."""
     return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
