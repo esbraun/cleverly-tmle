@@ -3679,8 +3679,13 @@ level $\Gamma / (1 + \Gamma)$ into the tail, where no cell measured the quantile
 regressions. The registry reads each grid value on its own (`MarginalSensitivityRow.limit_licensed`),
 so one grid can print licensed limits at small $\Gamma$ and descriptive limits above 1.5;
 `MarginalSensitivityBounds.descriptive_gammas` lists the descriptive values, and
-`limit_breakdown_licensed` says whether the interval's breakdown $\Gamma$ is a licensed one. Every
-other fit prints its limits as descriptive.
+`limit_breakdown_licensed` says whether the interval's breakdown $\Gamma$ is a licensed one.
+`MarginalSensitivityBounds.studied_gamma` holds the largest measured value, and is `None` on a fit
+that lies outside every row for another reason. Every other fit prints its limits as descriptive.
+
+The summary, the repr, the plot and the combined report print each $\Gamma$ at six significant
+digits. They raise the digits only until distinct values print apart, and until a value above the
+studied $\Gamma$ prints apart from it.
 
 ### Missingness tilt and tipping gamma
 

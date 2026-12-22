@@ -37,6 +37,7 @@ import numpy as np
 from .._continuous_survival_family import is_continuous_survival
 from .._inference_status import supplies_inference
 from .._reruns_pending import pending_limits
+from .._summary import distinct_texts
 from .._support import _in_sample_learners, donsker
 from .._survival_time import time_token
 from .._trial_family import refuse_augmented_trial
@@ -925,6 +926,24 @@ def _within(value: float | None, bounds: tuple[float, float]) -> bool:
     return value is not None and bounds[0] <= value <= bounds[1]
 
 
+def exceeds_studied(strength: float, limit: float) -> bool:
+    """Whether a sensitivity strength lies above the largest one a study measured.
+
+    Parameters
+    ----------
+    strength : float
+        The strength of the reading.
+    limit : float
+        The largest measured strength.
+
+    Returns
+    -------
+    bool
+        ``False`` also for a strength that differs from ``limit`` by rounding only.
+    """
+    return strength > limit * (1.0 + 1e-9)
+
+
 @dataclass(frozen=True)
 class CalibrationScope:
     """The configurations a rule's calibration cells covered.
@@ -1134,14 +1153,12 @@ class CalibrationScope:
             fit.observed_share, self.observed_share_range
         ):
             found.append(f"observed share {fit.observed_share!r}")
-        if self.strength_max is not None and (
-            fit.strength is None or fit.strength > self.strength_max * (1.0 + 1e-9)
-        ):
-            found.append(
-                "strength None (no single strength)"
-                if fit.strength is None
-                else f"strength {fit.strength:.4g} (above {self.strength_max:.4g})"
-            )
+        if self.strength_max is not None:
+            if fit.strength is None:
+                found.append("strength None (no single strength)")
+            elif exceeds_studied(fit.strength, self.strength_max):
+                texts = distinct_texts((fit.strength, self.strength_max), digits=4)
+                found.append(f"strength {texts[fit.strength]} (above {texts[self.strength_max]})")
         return found
 
     def mismatch(self, fit: FitConfiguration | None) -> str | None:
@@ -3359,7 +3376,7 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
     ):
         found.append("a share of observed events, censorings or visits outside the measured range")
     if scope.strength_max is not None and (
-        fit.strength is None or fit.strength > scope.strength_max * (1.0 + 1e-9)
+        fit.strength is None or exceeds_studied(fit.strength, scope.strength_max)
     ):
         found.append(
             "no single sensitivity strength"

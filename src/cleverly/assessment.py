@@ -6048,9 +6048,11 @@ def _tipping_item(
 def _marginal_item(
     report: Any, _result: Any, _arguments: Mapping[str, Any] = _NO_ARGUMENTS
 ) -> AssessmentItem:
+    from .sensitivity._summaries import gamma_texts
+
     rows = report.rows
     facts = [
-        f"{report.estimand} bounds at gamma={rows[-1].gamma:g}: "
+        f"{report.estimand} bounds at gamma={gamma_texts(report)[rows[-1].gamma]}: "
         f"[{rows[-1].lower:.4g}, {rows[-1].upper:.4g}]",
         f"{len(rows)} gamma value(s)",
     ]
