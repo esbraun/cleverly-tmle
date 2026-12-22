@@ -371,7 +371,7 @@ fit's configuration, which
 `cleverly.estimators.dose_response.DOSE_RESPONSE_MEASURED` lists. Every measured configuration is
 cross-fitted, on iid unweighted rows with complete outcomes.
 
-| outcome | fluctuation | strata | pointwise intervals | band | study scenario |
+| outcome | fluctuation | strata | pointwise intervals | band | scenarios of the pointwise intervals |
 | --- | --- | --- | --- | --- | --- |
 | binary | `"logistic"` (default) | none | `supported` | `supported` | `binary`, `tail` |
 | binary | `"logistic"` (default) | baseline strata | `supported` | `experimental` | `strata` |
@@ -387,14 +387,20 @@ stricter and keeps the label. The
 triweight kernel, but on a law whose curve is a line, where kernel bias is zero by construction,
 so it is not evidence for that kernel.
 
-The band reads `supported` only where the study's band cell measured it, on the 15 pairs of the
-binary declaration, with at least 10,000 Mammen draws and the normal reference; another
-`multiplier_kind` or `band_reference` reads `experimental`. The pairs' estimates carry no range, so the
+One cell of the study measures the band's joint coverage: the `binary` scenario at n = 4,000, over
+its 15 pairs. The `tail` scenario fits one pair, so it measures a pointwise interval and is no
+evidence for a band. The band reads `supported` in the configuration of that cell, with at least
+10,000 Mammen draws and the normal reference; another `multiplier_kind` or `band_reference` reads
+`experimental`.
+
+The pairs' estimates carry no range, so the
 band stays on the identity scale and a limit can leave [0, 1]. A pair below the support floor reads `experimental` with
 [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) as its evidence, and a
 band over such a pair reads `experimental` too. The label does not read the learners, the sample
 size, the number or spacing of the pairs, or the law. The study measured declared sieve learners,
-one law family and sizes from 1,000 to 8,000, and each label's `limits` repeat that.
+one law family and sizes from 1,000 to 8,000, and the `limits` of each interval's label repeat that.
+The `limits` of the band's label state the one size and the one family of pairs that its cell
+measured. A band at another size or over other pairs extrapolates from that cell.
 
 When the band is not `supported`, the short summary's band note says so and gives the first
 sentence of the label's reason. `DoseResponseTMLE` refuses a `multiplier_kind`, `alpha` or

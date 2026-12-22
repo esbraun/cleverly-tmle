@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import dataclasses
 import itertools
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -30,6 +31,9 @@ from cleverly.estimators._nuisance import NodePredictions
 from cleverly.estimators.dose_response import (
     DOSE_RESPONSE_BAND_DRAWS,
     DOSE_RESPONSE_BAND_MEASURED,
+    DOSE_RESPONSE_BAND_PAIRS,
+    DOSE_RESPONSE_BAND_ROWS,
+    DOSE_RESPONSE_BAND_SCENARIO,
     DOSE_RESPONSE_KERNEL,
     DOSE_RESPONSE_MEASURED,
     DOSE_RESPONSE_STUDY,
@@ -434,6 +438,52 @@ def test_the_band_reads_its_measured_cell() -> None:
     assert bool(cell["passed"])
     band = study.estimator("binary")
     assert band.n_replicates == DOSE_RESPONSE_BAND_DRAWS
+
+
+def test_the_band_evidence_is_the_joint_cell_alone(fitted) -> None:  # type: ignore[no-untyped-def]
+    """Only the binary 15-pair cell measured joint coverage, and the band's text says so (X206)."""
+    import pandas as pd
+
+    from tests.studies import dose_response as study
+    from tests.studies import dose_response_properties as declared
+    from tests.studies.evidence.registry import ROOT
+
+    # The declaration: the band cell fits this scenario, at this size, over this many pairs.
+    spec = study.SCENARIOS[DOSE_RESPONSE_BAND_SCENARIO]
+    fits = []
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(study, "fit", lambda frame, scenario, **_: fits.append(scenario))
+        declared.band_fit(None)  # type: ignore[arg-type]
+    assert fits == [DOSE_RESPONSE_BAND_SCENARIO]
+    assert declared.PROPERTY_N == spec.n == DOSE_RESPONSE_BAND_ROWS
+    assert len(spec.estimands) == DOSE_RESPONSE_BAND_PAIRS
+    # The committed result: one joint cell, passed at that size.  The tail scenario has one
+    # pair, so no joint coverage can be read from it.
+    table = pd.read_csv(ROOT / "tests" / "canonical" / "dose_response" / "properties.csv")
+    joint = table[table["cell"].str.endswith("__simultaneous_band")]
+    assert list(joint["cell"]) == ["binary_curve__simultaneous_band"]
+    assert joint["passed"].all() and list(joint["n"]) == [DOSE_RESPONSE_BAND_ROWS]
+    assert len(study.SCENARIOS["tail"].estimands) == 1
+
+    pairs, band = dose_response_support(
+        outcome="binary", fluctuation="logistic", strata=False, cross_fitted=True, weighted=False
+    )
+    assert f"scenario {DOSE_RESPONSE_BAND_SCENARIO}, n = 4,000, 15 " in band.reason
+    assert "tail" not in band.reason
+    # The pointwise citation keeps both scenarios and the range of sizes.
+    assert "binary, tail" in pairs.reason
+    assert "Sample sizes 1,000 to 8,000." in pairs.limits
+    # Every fit's band states the one size and family, whatever its own size, and also where a
+    # pair below the floor joins its reasons (``fitted``) or the fit is in-sample.
+    interior = dataclasses.replace(FIT_CURVE, doses=(2.0, 2.5, 3.0))
+    small = _fit(_sample(600, 4), interior)
+    assert small.band.support.label == "supported"
+    in_sample = _fit(_sample(600, 4), interior, cross_fit=False)
+    for result in (fitted, small, in_sample):
+        assert result.band.support.limits == band.limits
+    stated = " ".join(band.limits)
+    assert "n = 4,000 for one family of 15" in stated and "extrapolates" in stated
+    assert "1,000 to 8,000" not in stated
 
 
 def test_an_in_sample_fit_reads_experimental() -> None:
