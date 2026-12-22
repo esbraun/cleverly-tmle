@@ -351,6 +351,7 @@ ONCE: frozenset[str] = frozenset(
         "small_sample_wald_design",
         "snmm_cell_floor_design",
         "snmm_few_folds_design",
+        "snmm_near_floor_design",
         "sparse_arm_support",
         "stochastic_categorical_ltmle_design",
         "stratified_alternating_design",
