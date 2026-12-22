@@ -48,7 +48,7 @@ from cleverly.estimators.direct_effect import LEVELS, declares_intermediate
 from cleverly.exceptions import CapabilityError, PositivityWarning
 from cleverly.interventions import Shift
 from cleverly.learners import ParametricMechanism, ParametricOutcome
-from cleverly.longitudinal import DynamicRegimen
+from cleverly.longitudinal import DynamicRegimen, Separable
 from cleverly.sensitivity._outcome_moments import missing_at_random_sd
 from cleverly.sensitivity.evalue import (
     _INCOMPLETE_INTERMEDIATE_REFUSAL,
@@ -749,18 +749,20 @@ def _competing_study(n: int = 500) -> CausalStudy:
     return CausalStudy(frame, design=design)
 
 
-def _competing_fit(target: Any, *, method: str = "tmle") -> Any:
+SEQUENTIAL = {"outcome_learner": LinearRegression(), "pseudo_learner": LinearRegression()}
+
+
+def _competing_fit(target: Any, *, method: str = "tmle", **options: Any) -> Any:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return _competing_study().estimate(
             target,
             method=method,
-            outcome_learner=LinearRegression(),
-            pseudo_learner=LinearRegression(),
             treatment_learner=LogisticRegression(),
             censoring_learner=LogisticRegression(),
             random_state=11,
             cross_fit=False,
+            **(options or SEQUENTIAL),
         )
 
 
@@ -852,6 +854,23 @@ class TestTheRiskPairsOfASurvivalFit:
         assert "by x" not in str(self._refused(result))
         dynamic = ("cif_regimen[by x, death @ t=2]", "cif_regimen[control, death @ t=2]")
         assert self._refused(result, dynamic).refusal.roadmap == "F34"
+
+    def test_a_separable_plan_is_a_reported_risk_but_no_static_arm(self) -> None:
+        """The fit declares a separable plan apart from its regimens, and reports its risks."""
+        parts = Separable(arms={"relapse": 1, "death": 0}, first="death")
+        result = _competing_fit(
+            RegimeMean({**ARMS, "parts": parts}, horizons=(2,)),
+            outcome_learner=LogisticRegression(),
+            survival_model="hazard",
+            targeting="one_step",
+        )
+        assert len(self._pairs(result)) == 2
+        assert "parts" not in str(self._refused(result))
+        pair = ("cif_regimen[parts, relapse @ t=2]", "cif_regimen[control, relapse @ t=2]")
+        assert set(pair) <= set(result.estimates)
+        refused = self._refused(result, pair)
+        assert "regimens ['parts'] are not static arms" in str(refused)
+        assert refused.refusal.roadmap == "F34"
 
     @pytest.mark.parametrize("method", ["sdr", "tmle"])
     def test_a_pair_whose_ratio_refuses_is_not_offered(self, method: str) -> None:
