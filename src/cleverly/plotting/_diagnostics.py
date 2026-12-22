@@ -1344,7 +1344,7 @@ def _from_summary(name: str, estimate: Any) -> _Replicates:
     from .._inference_status import DEFAULT_POINT_INTERVAL_CLUSTERS
     from .._summary._estimates import additional_support_reason
     from .._summary.vocabulary import BOOTSTRAP_DIAGNOSTIC
-    from .._support import outcome_conditions
+    from .._support import support_conditions
     from ..inference.influence import (
         BOOTSTRAP_INTERVAL_LABELS,
         bootstrap_diagnostic_reason,
@@ -1369,7 +1369,7 @@ def _from_summary(name: str, estimate: Any) -> _Replicates:
     if estimate.support.label == "experimental":
         detail = additional_support_reason(estimate.support.reason)
         found.append(f"{name}: experimental. {detail}".strip())
-    for text in outcome_conditions(f"{summary.support.reason} {estimate.support.reason}"):
+    for text in support_conditions(f"{summary.support.reason} {estimate.support.reason}"):
         found.append(f"{name}: {text}")
     return _Replicates(
         np.asarray(summary.draws, dtype=float),

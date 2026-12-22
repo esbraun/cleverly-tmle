@@ -132,6 +132,7 @@ from .._support import (
     record_refusal_site,
     resolved_policy_maps,
     score_reason,
+    support_conditions,
     support_for,
     with_score_condition,
     without_truncation,
@@ -430,7 +431,7 @@ from ._arm_leverage import (
     sparse_arm_floor,
     with_arm_leverage,
 )
-from ._estimand_kinds import point_estimand_kind
+from ._estimand_kinds import point_arms_read, point_estimand_kind
 from ._nuisance import (
     DrawInference,
     KnownPropensity,
@@ -5506,7 +5507,7 @@ class TMLE:
             # The sentence support_for adds for a condition; a supported label's own
             # sentence ("Row ... covers this configuration.") no longer holds.
             reason = (
-                condition.condition
+                " ".join([condition.condition, *support_conditions(estimate.support.reason)])
                 if estimate.support.label == "supported"
                 else f"{estimate.support.reason} {condition.condition}"
             )
@@ -9498,6 +9499,9 @@ class TMLE:
                 stratum_of=stratum_of,
                 arms=treatment_arms(prepared),
                 centring_of=_conditional_centring(self, prepared, estimates),
+                reads=point_arms_read(
+                    {*estimates, *pooled_report, *fold_evaluated_report}, prepared, self
+                ),
             )
         )
         headline_reference: ClusterReference | None = cluster_reference

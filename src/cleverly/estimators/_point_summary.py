@@ -557,7 +557,7 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
                 floor = summary.cluster_floor or floor
             diagnostic.setdefault(reason, []).append(name)
         if summary.support.label == vocabulary.EXPERIMENTAL:
-            reason = additional_support_reason(summary.support.reason)
+            reason = additional_support_reason(summary.support.reason, estimate.support.reason)
             experimental.setdefault(reason, []).append(name)
         counts.append(summary.n_replicates)
         rows.append(

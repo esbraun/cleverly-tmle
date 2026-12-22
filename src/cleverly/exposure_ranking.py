@@ -22,7 +22,7 @@ from scipy import stats
 from ._assessment_cache import AssessmentCache
 from ._cost_check import cost_checked_call
 from ._inference_status import FEW_CLUSTER_THRESHOLD, is_labelled, supplies_inference
-from ._support import Support
+from ._support import CLUSTER_POPULATION, Support
 from ._warnings import muted
 from .data.causal_data import CausalData, _label_list
 from .estimators.base import TMLEResult, fit_effective_clusters
@@ -204,8 +204,10 @@ def exposure_ranking_support(
     >>> exposure_ranking_support(adjustment="bh", key=key, entries=[row]).label
     'experimental'
     """
+    # An adjusted p-value reads the same intervals, so it carries their standing condition.
+    cluster = [CLUSTER_POPULATION] if key.clustered else []
     if adjustment == "bh":
-        return Support("experimental", BH_REASON)
+        return Support("experimental", " ".join([BH_REASON, *cluster]))
     reasons: list[str] = []
     study = f"The `{EXPOSURE_RANKING_STUDY}` study"
     if key.engine != "TMLE":
@@ -260,7 +262,7 @@ def exposure_ranking_support(
             )
         )
     if reasons:
-        return Support("experimental", " ".join(reasons))
+        return Support("experimental", " ".join([*reasons, *cluster]))
     return Support(
         "supported",
         f"{study} measures the family-wise error rate of this configuration.",

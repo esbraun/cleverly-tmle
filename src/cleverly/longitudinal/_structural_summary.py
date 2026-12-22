@@ -32,7 +32,7 @@ from .._summary import (
     pvalue_text,
     vocabulary,
 )
-from .._summary._estimates import estimates_table, plain_support_reason
+from .._summary._estimates import additional_support_reason, estimates_table, plain_support_reason
 from .._summary._learners import is_parametric, learner_name
 from .._summary._render import decimals_for
 from ..estimators._point_summary import _bands, _decimals_of, _warning_notes
@@ -301,7 +301,7 @@ def _settings(result: StructuralNestedMeanResult) -> SummarySection:
         )
     )
     for reason in reasons:
-        lines.append(f"Why the rows are experimental: {plain_support_reason(reason)}")
+        lines.append(f"Why the rows are experimental: {additional_support_reason(reason)}")
     return SummarySection(vocabulary.SECTION_SETTINGS, tuple(lines))
 
 

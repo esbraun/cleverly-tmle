@@ -39,10 +39,12 @@ from ._support import (
     fit_imbalance,
     option_covered,
     truncation_reason,
+    with_cluster_condition,
 )
 from ._typing import FloatArray, IntArray
 from .bases import Modifiers
 from .data.known_mechanism import divides_by_declaration
+from .estimators.base import treatment_arms
 from .estimators.targeting import _STALL_FACTOR, _UNSOLVED, DEFAULT_MAX_OUTER
 from .exceptions import CapabilityError, DataError, RefusalReason, refuse_inference
 from .fluctuation._score import StopContext, rule_ratio_at
@@ -2187,6 +2189,8 @@ def score_assessment(
     single_codes, paired_codes = score_assessment_codes(**configuration)
     single_support, paired_support = score_assessment_support(**configuration)
     inference, reference_df = _cluster_inference(data.cluster, raw)
+    # The score's effect reads a pair of arms, which only a two-arm fit leaves in no doubt.
+    arms = treatment_arms(data) if len(tuple(fit.nuisance.arms)) == 2 else ()
 
     def estimate(name: str, psi: float, curve: FloatArray, support: Support) -> ParameterEstimate:
         return make_estimate(
@@ -2217,8 +2221,21 @@ def score_assessment(
             estimates[extra[0]] = estimate(*extra, paired_support)
         if data.cluster is not None and data.replicates is None:
             estimates = restamp_cluster_reference(
-                estimates, ClusterReference(np.asarray(data.cluster), weights=raw)
+                estimates,
+                ClusterReference(
+                    np.asarray(data.cluster),
+                    weights=raw,
+                    reads=dict.fromkeys(estimates, ("smallest_arm", arms)) if arms else {},
+                ),
             )
+            # These records are built outside ``support_for``, so each interval takes the
+            # condition here, once its own cluster count has settled whether it is shown.
+            estimates = {
+                label: replace(item, support=with_cluster_condition(item.support))
+                if item.supplies_inference
+                else item
+                for label, item in estimates.items()
+            }
         if data.replicates is not None:
             # A replicate design replaces the clustered variance of every centred curve.
             estimates = replicate_estimates(estimates, data.replicates)

@@ -858,6 +858,7 @@ def with_linearized(
         effective_clusters=None,
         estimand_floor=None,
         floor_reason=None,
+        sampled_clusters=None,
         support=estimate.support if support_of is None else support_of(status, reference),
         leverage=None,
     )

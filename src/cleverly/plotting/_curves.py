@@ -142,14 +142,17 @@ def _spread(values: Sequence[float], gap: float) -> list[float]:
 
 
 def _support_notes(estimates: Sequence[Any], what: str) -> list[str]:
-    """One note per distinct reason the fit's estimates are labelled experimental (rule 3)."""
-    from .._summary._estimates import plain_support_reason
+    """The standing conditions of the intervals drawn, then each reason they are experimental."""
+    from .._summary._estimates import additional_support_reason
+    from .._support import support_conditions
 
+    conditions: dict[str, None] = {}
     reasons: dict[str, None] = {}
     for estimate in estimates:
+        conditions.update(dict.fromkeys(support_conditions(estimate.support.reason)))
         if getattr(estimate.support, "label", "supported") == "experimental":
-            reasons[plain_support_reason(estimate.support.reason)] = None
-    return [f"The {what} is experimental. {reason}" for reason in reasons]
+            reasons[additional_support_reason(estimate.support.reason)] = None
+    return [*conditions, *(f"The {what} is experimental. {reason}".strip() for reason in reasons)]
 
 
 def _withheld_notes(estimates: Sequence[Any]) -> list[str]:

@@ -279,6 +279,15 @@ BOUNDS_ASSUMPTION: Final = (
     "A guessed range or the sample range cannot establish them. Rare costs inside the "
     "bounds may still be absent and the interval may miss the target."
 )
+CLUSTER_POPULATION: Final = (
+    "A clustered interval assumes that the sampled clusters represent the population of "
+    "clusters. A kind of cluster that responds differently may be absent, which the data "
+    "cannot show, or drawn too few times. The interval can then miss the population effect, "
+    "however many rows each cluster has."
+)
+#: The tiers of ``SupportKey.dependence`` whose intervals read a sample of clusters. A
+#: replicate design is none of them: its design, not a cluster sample, defines its population.
+_CLUSTERED_TIERS: Final[frozenset[str]] = frozenset({"clustered", "t", "below_floor"})
 _OUTCOME_CONDITIONS: Final = {
     ("gaussian", "unbounded"): UNDECLARED_BOUNDS,
     ("binomial",): BINARY_ASSUMPTION,
@@ -304,13 +313,39 @@ def outcome_conditions(reason: str) -> tuple[str, ...]:
     return tuple(text for text in _OUTCOME_CONDITIONS.values() if text in reason)
 
 
+def _cluster_condition(key: SupportKey, kind: Kind) -> str | None:
+    """The condition on the sampled clusters, for every interval of a clustered fit.
+
+    It qualifies the interval and never sets the label (X238). No cluster count and no
+    statistic of the sample removes the failure it states, so it reads the design alone.
+    """
+    if kind != "point" and key.dependence in _CLUSTERED_TIERS:
+        return CLUSTER_POPULATION
+    return None
+
+
+def support_conditions(reason: str) -> tuple[str, ...]:
+    """Every standing condition a support reason carries: the outcome's, then the clusters'."""
+    cluster = (CLUSTER_POPULATION,) if CLUSTER_POPULATION in reason else ()
+    return (*outcome_conditions(reason), *cluster)
+
+
+def with_cluster_condition(support: Support) -> Support:
+    """``support`` with the cluster condition stated once, before a closing rate sentence."""
+    if CLUSTER_POPULATION in support.reason:
+        return support
+    bare = _without_rate_sentence(support.reason)
+    rate = support.reason[len(bare) :]
+    return replace(support, reason=f"{bare} {CLUSTER_POPULATION}{rate}".strip())
+
+
 def _joined_reasons(reasons: Iterable[str], records: Iterable[Support]) -> str:
-    """Keep each outcome qualification once, including those of supported parents."""
+    """Keep each standing condition once, including those of supported parents."""
     parts = list(reasons)
     conditions = _unique(
         text
         for reason in [*parts, *(r.reason for r in records)]
-        for text in outcome_conditions(reason)
+        for text in support_conditions(reason)
     )
     for text in conditions:
         parts = [part.replace(text, "").strip() for part in parts]
@@ -369,6 +404,7 @@ def combine_support(
         return combined
     rows = {row.id: row for row in registered_rows()}
     reasons: list[str] = []
+    clustered = False
     if any(
         record.label == "supported" and record.row not in rows and quantity not in record.derives
         for record in records
@@ -378,7 +414,9 @@ def combine_support(
         row = rows.get(row_id)
         if row is None:
             continue
-        # A point-only parent has no interval qualification of its own.
+        # A point-only parent has no interval qualification of its own. The cluster condition
+        # joins the reason below and not ``reasons``, whose entries change the label.
+        clustered = clustered or _cluster_condition(row.key, kind) is not None
         if (
             kind != "point"
             and _outcome_condition(row.key) == UNDECLARED_BOUNDS
@@ -391,16 +429,17 @@ def combine_support(
             reasons.extend(
                 text for shortfall_kind, text in row.shortfalls if shortfall_kind == kind
             )
-    if not reasons:
-        return combined
-    return Support(
-        "experimental",
-        _joined_reasons(
-            [*(() if combined.label == "supported" else (combined.reason,)), *reasons], records
-        ),
-        combined.evidence if combined.label == "experimental" else (),
-        limits=combined.limits,
-    )
+    if reasons:
+        combined = Support(
+            "experimental",
+            _joined_reasons(
+                [*(() if combined.label == "supported" else (combined.reason,)), *reasons],
+                records,
+            ),
+            combined.evidence if combined.label == "experimental" else (),
+            limits=combined.limits,
+        )
+    return with_cluster_condition(combined) if clustered else combined
 
 
 def _without_rate_sentence(reason: str) -> str:
@@ -410,20 +449,25 @@ def _without_rate_sentence(reason: str) -> str:
     return reason
 
 
+def _without_interval_sentences(reason: str) -> str:
+    """``reason`` without the sentences only an interval carries, which a point reason lacks."""
+    return _without_rate_sentence(reason).replace(f" {CLUSTER_POPULATION}", "")
+
+
 def _combine(records: tuple[Support, ...]) -> Support:
     """The combination of :func:`combine_support` without a kind check."""
     first = records[0]
     if all(record == first for record in records[1:]):
         return first
-    bare = _without_rate_sentence(first.reason)
+    bare = _without_interval_sentences(first.reason)
     if all(
         record.label == "supported"
-        and _without_rate_sentence(record.reason) == bare
+        and _without_interval_sentences(record.reason) == bare
         and replace(record, reason=first.reason) == first
         for record in records
     ):
         # One record but for its reason: a point-only estimate's reason lacks the interval's
-        # rate sentence (RATE_CONDITION_SENTENCE).
+        # rate sentence (RATE_CONDITION_SENTENCE) and cluster condition (CLUSTER_POPULATION).
         return max(records, key=lambda record: len(record.reason))
     experimental = [record for record in records if record.label == "experimental"]
     if experimental:
@@ -3776,7 +3820,9 @@ def support_for(
         if kind != "point":
             reasons.append(outcome)
         outcome = None
-    assumption = f" {outcome}" if outcome else ""
+    # A standing condition qualifies the interval and never makes it experimental.
+    cluster = _cluster_condition(classification.key, kind)
+    assumption = "".join(f" {text}" for text in (outcome, cluster) if text)
     if reasons:
         return Support(
             "experimental",

@@ -406,6 +406,7 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "no_inference": "warning",
         "experimental": "note",
         "outcome_assumption": "note",
+        "cluster_population": "note",
         "in_sample_flexible": "warning",
         "weights_capped": "note",
         "weighted_population": "note",
@@ -635,6 +636,20 @@ WEIGHTED_POPULATION_DESIGN: Final[Mapping[str, str]] = MappingProxyType(
 #: Appended to a quoted warning the fit raised more than once.
 REPEATS: Final = " ({count} times)"
 
+#: The lowest coverage of a 95% interval in the rare cells of the study
+#: clustered-site-composition, and the design it was read at.
+RARE_CLUSTER_COVERAGE: Final = "87%"
+RARE_CLUSTER_DESIGN: Final = "26 clusters of unequal size"
+#: The clusters an estimate's interval reads, by ``SampledClusters.group``.
+SAMPLED_CLUSTERS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "all": "{count} sampled ones",
+        "arm": "{count} sampled clusters in that treatment group",
+        "smallest_arm": "{count} sampled clusters in the smaller treatment group",
+        "regimen": "{count} sampled clusters that follow the regimen",
+    }
+)
+
 NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
     {
         "no_inference": (
@@ -653,6 +668,17 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         "experimental": (
             "The numbers are computed as for a validated fit; read {what} with more caution. "
             "The full summary gives the reason."
+        ),
+        "cluster_population": (
+            "{names}: this interval describes a population of clusters from {clusters}. A kind "
+            "of cluster that makes up {share} of the clusters in the population is absent from 1 "
+            "in 20 such samples."
+        ),
+        "cluster_population_limit": (
+            "This is not a safe limit. A more common kind can be drawn too few times, and the "
+            "interval can still miss too often: in simulations where 10% of clusters responded, "
+            f"95% intervals covered as little as {RARE_CLUSTER_COVERAGE} ({RARE_CLUSTER_DESIGN}). "
+            "More rows in the same clusters do not help."
         ),
         "in_sample_flexible": (
             "The models were fitted and evaluated on the same rows. With flexible learners "

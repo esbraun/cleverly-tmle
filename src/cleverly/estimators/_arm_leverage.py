@@ -45,7 +45,7 @@ from .._inference_status import (
     precedent_status,
     supplies_inference,
 )
-from .._support import UNCLASSIFIED, Classification, Support, support_for
+from .._support import UNCLASSIFIED, Classification, Support, support_conditions, support_for
 from .._typing import BoolArray, FloatArray
 from ..data.causal_data import CausalData
 from ..fluctuation.iterative import InitialFit
@@ -1005,7 +1005,11 @@ def with_sparse_note(estimate: ParameterEstimate, note: str) -> ParameterEstimat
         support = replace(
             support,
             label="experimental",
-            reason=" ".join([*([support.reason] if kept else []), record.shown_reason, note]),
+            reason=" ".join(
+                [record.shown_reason, note, *support_conditions(support.reason)]
+                if not kept
+                else [support.reason, record.shown_reason, note]
+            ),
             evidence=tuple(
                 dict.fromkeys([*(support.evidence if kept else ()), record.reopened_by])
             ),
