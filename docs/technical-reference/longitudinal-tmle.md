@@ -2284,9 +2284,9 @@ carried value, the record's at-risk rows and the targeting horizon each fail a c
 ## Which estimates a support row covers
 
 A support row matches a fit by its configuration: engine, splitting, treatment levels, nodes and
-options. On a curve fit the row also states the targets that its gated cells scored, and the label
-of each estimate is read against them. A target is a statistic (a level, a difference, a risk ratio
-or a survival ratio), the regimens it reads, the position of the cause, the visit, and the interval
+options. The row also states the targets that its gated cells scored, and the label of each estimate
+is read against them, on a curve and on an outcome measured once. A target is a statistic (a level,
+a difference, a risk ratio, an odds ratio or a survival ratio), the regimens it reads, the position of the cause, the visit, and the interval
 kinds measured for it. An estimate whose row declares targets and that no target covers reads
 `experimental`, keeps its number, standard error and interval, and names the measured targets in
 its reason. A level and a difference are separate targets because their influence curves differ: a
@@ -2294,15 +2294,18 @@ remainder common to two regimens cancels in the difference and stays in each lev
 
 | part of the target | how an estimate matches it |
 | --- | --- |
-| regimen | by what the plan assigns at each node up to the visit, in the fitted level codes, never by its label. A constant rule or a one-point policy is its static arm. A held node adds nothing. A tilt matches at its factors only, so a factor between two measured ones does not match |
+| regimen | by what the plan assigns at each node up to the visit, in the fitted level codes, never by its label. A constant rule or a one-point policy is its static arm. A held node adds nothing. A tilt, on the odds or on the risk ratio, matches at its factors only, so a factor between two measured ones does not match |
 | rules, known policies and modified treatment policies | as a class: a row whose study scored one rule covers another rule of the same kind on the same fit. The row's `limits` name the plan that was studied |
+| learned rules, tuned caps and fitted policies | as a class too. The policy at a population tuner and the average over the folds are separate targets. A cap tuned by a quantile regression matches only where a cell fitted that tuner |
+| doses of a continuous treatment | one fixed dose at every node, or a dose rule, as a class. A dose that changes by node matches nothing |
+| rules of the parametric g-formula | always as a rule, since the fit applies them to simulated histories |
 | cause | by its position in the data's cause order |
 | visit | the scored visits and every visit between two scored ones, for the same statistic, regimens and cause |
 | difference | in either direction, since a reversal negates the estimate and reflects the interval |
-| interval | the kind the cell measured. A `point` reading matches any kind, so a withheld interval can leave a `supported` point estimate |
+| interval | the kind the cell measured: Wald, percentile, BCa, or the Wald interval of `variance="policy_weighted"`. A `point` reading matches any kind, so a withheld interval can leave a `supported` point estimate |
 | ratio | at the visit and regimens where a ratio cell measured it, whatever the labels of its two levels |
-| simultaneous band | a band needs the row's `band` kind and every member supported |
-| `contrast(function, names)` | never supported on these rows, since no cell measured a user's function |
+| simultaneous band | a band needs the row's `band` kind and every member supported, or the exact set of targets that a passing band cell scored, on `G23.cross_fitted`, `G46.tmle.binary_k5` and `G46.tmle.categorical_k5` |
+| `contrast(function, names)` | never supported on a row that states its targets, since the label cannot read a user's function. For a difference of two plans, name one as `reference=` in the fit |
 
 The bracketing of visits is an interpolation: a cell that passes at two visits bounds no remainder
 between them, and the rows assume that the bias and the variance ratio change smoothly along the
@@ -2312,11 +2315,33 @@ grid.
 | --- | --- |
 | each regimen's level and each difference from the reference, at every visit of the study | `G11`, `G12`, `G13`, `G14.survival`, `G17.survival`, `G18`, `G24.survival.in_sample`, `G27`, `G30.survival`, `G31.survival`, `G32.survival`, `G34.survival`, `G37.in_sample`, `G37.cross_fitted`, `G38.in_sample`, `G38.cross_fitted`, `G44.law_s`, `G48`, `G49`, `G61.levels`, `G61.density`, `G61.classifier`, `G61.vector`, `G62.three_node`, `G62.four_node`, `G63.held.in_sample`, `G63.held.competing`, `G63.held.mtp`, `G63.multinode.in_sample` |
 | the same, at a subset of the visits | `G14.competing`, `G30.competing`, `G37.bounded`, `G38.continuous`, `G45`, `G51`, `G68` |
-| some levels or differences only | `G14.three_arm`, `G14.continuous_time`, `G14.end_of_study`, `G15`, `G16`, `G17.three_arm`, `G24.survival.cross_fitted`, `G24.competing`, `G29.g3`, `G31.competing`, `G31.three_arm`, `G31.weighted`, `G31.weighted_per_horizon`, `G31.clustered`, `G31.clustered_per_horizon`, `G31.isotonic`, `G32.survival_per_horizon`, `G32.competing`, `G34.competing`, `G50`, `G55.scaled_var.survival`, `G55.sample_size.survival`, `G61.cross_fitted`, `G63.held.cross_fitted`, `G63.multinode.cross_fitted`, `G65` |
+| some levels or differences only | `G14.three_arm`, `G14.continuous_time`, `G15`, `G16`, `G17.three_arm`, `G24.survival.cross_fitted`, `G24.competing`, `G29.g3`, `G31.competing`, `G31.three_arm`, `G31.weighted`, `G31.weighted_per_horizon`, `G31.clustered`, `G31.clustered_per_horizon`, `G31.isotonic`, `G32.survival_per_horizon`, `G32.competing`, `G34.competing`, `G50`, `G55.scaled_var.survival`, `G55.sample_size.survival`, `G61.cross_fitted`, `G63.held.cross_fitted`, `G63.multinode.cross_fitted`, `G65` |
 | ratios and restricted means for Wald intervals, and always 1 at visits 2 to 4 for percentile intervals | `G11.nodes4` |
 | restricted means only | `G12.nodes4` |
 
-Two rows need an exception. On `G49` the difference of the arm that sets relapse to level 1 and
+These rows hold an outcome measured once, after one or more decisions. Every target is at the last
+node.
+
+| what the study scored | rows |
+| --- | --- |
+| each regimen's level and each difference from the reference | `G02`, `G03`, `G04`, `G05.cross_fitted`, `G06`, `G07`, `G08.in_sample`, `G10.continuous_cross_fitted`, `G10.categorical`, `G10.rr_tilt`, `G10.continuous_atoms`, `G21`, `G23`, `G24.mtp.in_sample_atoms`, `G24.policy.in_sample`, `G34.in_sample`, `G34.cross_fitted`, `G35.density`, `G36.classifier`, `G39.ltmle.tau3`, `G39.sdr.tau3`, `G43`, `G44.law_c`, `G44.law_i`, `G57`, `G67.linearized_in_sample_brr` |
+| the same, and the risk ratio of always against never | `G44.law_d` |
+| the same, with the odds ratio too, and percentile intervals for always and for always against never | `G01` |
+| each level and each difference, and those of the policy again with `variance="policy_weighted"` | `G10.continuous`, `G24.mtp.in_sample`, `G39.ltmle.tau2`, `G39.sdr.tau2`, `G39.ltmle.tau5`, `G39.sdr.tau5` |
+| some levels and some differences | `G08.cross_fitted`, `G28`, `G29.g1`, `G29.g2_g5`, `G29.g4`, `G33.cross_fitted`, `RZ04`, `RZ05` |
+| one difference only | `G14.end_of_study`, `G24.mtp.cross_fitted`, `G24.policy.cross_fitted`, `G25`, `G26`, `G33.in_sample`, `G33.two_nodes`, `G34.weighted`, `G35.classifier`, `G36.density`, `G55.scaled_var.end_of_study`, `G55.sample_size.end_of_study`, `G64`, `G67.linearized_in_sample_jkn`, `G67.refit_in_sample_brr`, `G67.refit_in_sample_jkn` |
+| levels only, of the tilt, the policy, the tuned policy or the learned rule | `G33.known`, `G34.clustered`, `G39.ltmle.tau3_cross_fitted`, `G39.sdr.tau3_cross_fitted`, `G39.ltmle.tau3_cross_fitted_censored`, `G39.sdr.tau3_cross_fitted_censored`, `G39.ltmle.tau3_revenue`, `G40`, `G41`, `G47`, `G47.three_node` |
+| the level of always, with a percentile interval only | `G05.in_sample` |
+| the level of always, as a point only | `G56` |
+| levels and differences, each with a Wald interval, a BCa interval or both | `G46.tmle.binary_k3`, `G46.tmle.binary_k4`, `G46.tmle.binary_k5`, `G46.tmle.categorical_k3`, `G46.tmle.categorical_k4`, `G46.tmle.categorical_k5`, `G46.tmle.categorical_k5_crossfit`, `G46.sdr.sdr_binary_k3`, `G46.sdr.sdr_binary_k4`, `G46.sdr.sdr_binary_k5`, `G46.sdr.sdr_categorical_k3`, `G46.sdr.sdr_categorical_k4`, `G46.sdr.sdr_categorical_k5`, `G46.sdr.sdr_categorical_k5_crossfit` |
+| none | `G46.tmle.categorical_k5_learned`, `G46.sdr.sdr_categorical_k5_learned` |
+
+The two rows with none cite a control cell whose bias is the point of the check, so no estimate on
+them reads `supported`. `RZ05` scored the level of never as a point. `ratio()` is `supported` only on
+`G01`, `G44.law_d` and `G11.nodes4`, where a cell scored it. `G02`, `G55`, `RZ04` and `RZ05` list the
+`derived` kind, but no study scored a ratio on them.
+
+On the curve rows, two need an exception. On `G49` the difference of the arm that sets relapse to level 1 and
 death to level 0 from arm 0 is exactly zero for death at visit 1, so no cell scored it. The study
 also scored two of its three levels, so a risk under level 2, and a difference that reads it, are
 experimental. `G11.nodes4` also calibrates the percentile
@@ -2332,9 +2357,9 @@ The declarations are in `src/cleverly/_support_rows.py`.
 cell of each study's committed artifacts. It requires that the two agree in both directions, and that
 a row states the shortfall of each red cell it rests on.
 `tests/unit/test_measured_targets.py` refits the studies' own draws and pins which estimates read
-`supported`. The rows of an end-of-study outcome with several decisions, other than the held design
-`G14.end_of_study`, declare no targets yet, so their label describes the configuration alone. So do
-the working-model rows, whose estimates are coefficients.
+`supported`. The structural nested mean rows (`G42`) declare no targets yet, so their label
+describes the configuration alone. So do the working-model rows, whose estimates are
+coefficients.
 
 ## Functionals of a fitted result
 

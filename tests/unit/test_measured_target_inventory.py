@@ -16,6 +16,7 @@ is a stochastic policy there.
 from __future__ import annotations
 
 import functools
+import math
 import re
 from dataclasses import replace
 
@@ -40,7 +41,6 @@ from tests.studies.support_cases import CASES, PLAN_CASES, resolved_plans
 
 ROWS = {row.id: row for row in LONGITUDINAL_ROWS}
 DECLARED = {row.id: row for row in LONGITUDINAL_ROWS if row.targets is not None}
-CURVES = frozenset({"survival", "competing", "repeated"})
 
 #: The primary scenarios whose cleverly fits reach each row: ``row -> (study, scenario)``.
 PRIMARIES: dict[str, tuple[tuple[str, str], ...]] = {
@@ -544,6 +544,11 @@ NAMED_PLANS: dict[str, tuple[str, ...]] = {
         "a known policy that reads L_k and the previous arm",
     ),
     "G63.multinode.cross_fitted": ("a known policy that reads L_k and the previous arm",),
+    **{
+        f"G39.{engine}.tau3_cross_fitted_censored": ("a 12% multiplicative increase",)
+        for engine in ("ltmle", "sdr")
+    },
+    **dict.fromkeys(("RZ04", "RZ05"), ("a known dynamic rule",)),
     **dict.fromkeys(
         (row for row in CELLS if row.startswith("G65.")),
         ("a known policy that treats with probability 0.7",),
@@ -643,6 +648,10 @@ def _calibration_cells(slug: str) -> dict[str, tuple[float, bool]]:
         name: (float(truth), bool(passed))
         for name, truth, passed in zip(names, table["truth"], table["passed"], strict=True)
     }
+
+
+def _full(pattern: str, name: str) -> bool:
+    return re.fullmatch(pattern, name) is not None
 
 
 def _repeated(slug: str, name: str) -> list[tuple[str, str]]:
@@ -771,26 +780,34 @@ def test_a_primary_is_mapped_to_the_row_that_cites_it(row: str) -> None:
 def test_a_repeated_cell_scores_the_estimand_it_is_placed_on() -> None:
     """The true value of the cell is the primary's, so a wrong pattern cannot name its estimand.
 
-    Sibling rows share true values, so this does not check the row.
-
-    The canonical survival studies calibrate on another law than their primary, so their true
-    values differ and are not compared.
+    Sibling rows share true values, so this does not check the row. A ratio cell states the log
+    of its ratio. The cells of :data:`~tests.end_of_study_targets.OTHER_TRUTH` have no primary
+    with their true value and are not compared.
     """
-    compared = 0
+    aliases = {estimand: name for name, estimand in _RIESZ_NAMES.items()}
+    compared, skipped = 0, set()
     for slug in sorted(_studies()):
-        if slug.startswith("canonical-ltmle-survival"):
-            continue
         for name, (truth, _) in _calibration_cells(slug).items():
             for row, estimand in _repeated(slug, name):
+                exempt = [
+                    entry for entry in end.OTHER_TRUTH if entry[0] == slug and _full(entry[1], name)
+                ]
+                if exempt:
+                    skipped.update(exempt)
+                    continue
                 table = _artifact(slug, "summary.csv")
                 scenarios = [scenario for study, scenario in PRIMARIES[row] if study == slug]
-                table = table[(table["estimand"] == estimand)]
+                named = aliases.get(estimand, estimand) if slug == "riesz-regimen" else estimand
+                table = table[table["estimand"] == named]
                 if "untruncated" not in name:
                     table = table[table["scenario"].isin(scenarios)]
                 assert len(table), (slug, name)
-                assert any(abs(value - truth) < 1e-8 for value in table["truth"]), (slug, name)
+                ratio = estimand.startswith(("rr_", "or_", "survival_rr_"))
+                truths = [math.log(value) if ratio else value for value in table["truth"]]
+                assert any(abs(value - truth) < 1e-8 for value in truths), (slug, name)
                 compared += 1
-    assert compared > 100
+    assert compared > 150
+    assert skipped == set(end.OTHER_TRUTH)
 
 
 def test_a_repeated_cell_is_placed_on_the_row_that_cites_it() -> None:
@@ -827,16 +844,24 @@ def test_a_red_check_supports_a_target_only_where_the_row_states_its_shortfall()
         assert words in stated, row
 
 
-def test_every_curve_row_declares_its_targets_and_the_others_are_pinned() -> None:
-    regimens = {row.id: row for row in LONGITUDINAL_ROWS if "regimens" in row.key.family}
-    curves = {name for name, row in regimens.items() if CURVES & row.key.family}
-    assert set(DECLARED) == curves | {"G14.end_of_study"}
-    assert set(regimens) - set(DECLARED) == UNDECLARED
+def test_every_regimen_row_declares_its_targets_and_the_others_are_pinned() -> None:
+    regimens = {row.id for row in LONGITUDINAL_ROWS if "regimens" in row.key.family}
+    assert regimens - set(DECLARED) == UNDECLARED
+    assert set(DECLARED) <= regimens
     assert all(row.targets is None for row in registered_rows() if row.id not in DECLARED)
 
 
 def test_a_row_that_measured_a_class_of_plans_names_the_member_studied() -> None:
-    classes = {"rule", "stochastic", "mtp"}
+    classes = {
+        "rule",
+        "stochastic",
+        "mtp",
+        "tuned",
+        "tuned_fold_average",
+        "fitted_fold_average",
+        "dose",
+        "dose_rule",
+    }
     needing = {
         row.id
         for row in DECLARED.values()
@@ -874,8 +899,9 @@ def test_the_reference_table_places_every_declaring_row_once() -> None:
     """``longitudinal-tmle.md`` groups the declaring rows; a bare id stands for its variants."""
     page = (ROOT / "docs/technical-reference/longitudinal-tmle.md").read_text(encoding="utf-8")
     section = page.split("## Which estimates a support row covers\n")[1].split("\n## ")[0]
-    table = section.split("| what the study scored | rows |\n")[1].split("\n\n")[0]
-    named = re.findall(r"`(G[\w.]+)`", table)
+    tables = section.split("| what the study scored | rows |\n")[1:]
+    lines = [line for table in tables for line in table.split("\n\n")[0].splitlines()]
+    named = [name for line in lines for name in re.findall(r"`((?:G|RZ)[\w.]+)`", line)]
     placed = [
         row
         for name in named

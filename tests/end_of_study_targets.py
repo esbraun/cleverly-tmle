@@ -13,6 +13,7 @@ __all__ = [
     "CELLS",
     "ELSEWHERE",
     "LONG_HORIZON_GATES",
+    "OTHER_TRUTH",
     "POINT_ROWS",
     "PRIMARIES",
     "RED",
@@ -136,7 +137,7 @@ PRIMARIES: dict[str, tuple[tuple[str, str], ...]] = {
     "G10.continuous_cross_fitted": (("longitudinal-mtp", "mtp_continuous_crossfit"),),
     "G10.categorical": (("longitudinal-mtp", "mtp_categorical"),),
     "G10.rr_tilt": (("longitudinal-mtp", "rr_tilt"),),
-    "G10.continuous_atoms": (("mtp-boundaries", "atom_ltmle"), (_VARIANCE, "atom_ltmle_tail")),
+    "G10.continuous_atoms": (("mtp-boundaries", "atom_ltmle"),),
     "G21": (("known-node-mechanisms", "smart_q_correct"),),
     "G23.in_sample": ((_SDR, "sdr_end_of_study"),),
     "G23.cross_fitted": ((_SDR, "sdr_end_of_study_crossfit"),),
@@ -145,7 +146,7 @@ PRIMARIES: dict[str, tuple[tuple[str, str], ...]] = {
         ("mtp-boundaries", "boundaries_sdr"),
         (_VARIANCE, "p4_sdr_tail"),
     ),
-    "G24.mtp.in_sample_atoms": (("mtp-boundaries", "atom_sdr"), (_VARIANCE, "atom_sdr_tail")),
+    "G24.mtp.in_sample_atoms": (("mtp-boundaries", "atom_sdr"),),
     "G24.policy.in_sample": ((_SDR, "sdr_policy"),),
     **{
         f"G28.{row}": (("sequential-baselines", scenario),)
@@ -169,7 +170,7 @@ PRIMARIES: dict[str, tuple[tuple[str, str], ...]] = {
     **{
         f"G39.{engine}.tau{nodes}": (
             (_PRICES, f"pricing_{engine}_tau{nodes}"),
-            *(((_VARIANCE, f"pricing_{engine}_tau{nodes}_tail"),) if nodes > 2 else ()),
+            *(((_VARIANCE, f"pricing_{engine}_tau{nodes}_tail"),) if nodes == 5 else ()),
         )
         for engine in ("ltmle", "sdr")
         for nodes in (2, 3, 5)
@@ -499,21 +500,14 @@ REPEATED: tuple[tuple[str, str, str, str], ...] = (
     ("mtp-boundaries", ".*/p5_sdr__.*", "G24.mtp.in_sample_atoms", "ate_regimen[p5 vs natural]"),
     (_VARIANCE, ".*/p4_twin__.*", "G10.continuous", "ate_regimen[p4 vs natural]"),
     (_VARIANCE, ".*/p4_sdr_twin__.*", "G24.mtp.in_sample", "ate_regimen[p4 vs natural]"),
-    (_VARIANCE, ".*/p5_twin__.*", "G10.continuous_atoms", "ate_regimen[p5 vs natural]"),
-    (_VARIANCE, ".*/p5_sdr_twin__.*", "G24.mtp.in_sample_atoms", "ate_regimen[p5 vs natural]"),
     (
         _VARIANCE,
         ".*/up_oracle_tau5_twin__.*",
         "G39.ltmle.tau5",
         "ate_regimen[price_up vs natural_prices]",
     ),
-    *(
-        (_SDR, f"interval_calibration/{stem}__.*", "G23.cross_fitted", estimand)
-        for stem, estimand in (
-            ("static", _STATIC),
-            ("dynamic", f"ate_regimen[{_CONTINUE} vs never]"),
-        )
-    ),
+    (_SDR, "interval_calibration/static__.*", "G23.cross_fitted", _STATIC),
+    (_SDR, "interval_calibration/dynamic__.*", "G23.cross_fitted", "ey_regimen[treat_if_l2]"),
     *(
         ("sequential-baselines", rf".*/{stem}_{law}_{cell}__.*", f"G28.{law}.{row}", estimand)
         for stem, row in (
@@ -634,7 +628,7 @@ REPEATED: tuple[tuple[str, str, str, str], ...] = (
     ),
     ("option-stopping-ltmle", ".*/l3_sv_newton__.*", "G55.scaled_var.end_of_study", _STATIC),
     ("option-markov-order", r".*/order\d_ate__.*", "G57", _STATIC),
-    ("option-markov-order", ".*/order1_ey__.*", "G57", "ey_regimen[never]"),
+    ("option-markov-order", ".*/order1_ey__.*", "G57", "ey_regimen[always]"),
     *(
         ("riesz-regimen", f".*/A-both_{cell}_n2000__declared", "RZ04", estimand)
         for cell, estimand in (
@@ -680,6 +674,11 @@ ELSEWHERE: tuple[tuple[str, str, str], ...] = (
         "reporting rows of the policy-weighted variance",
     ),
     (
+        _VARIANCE,
+        r"primary/(atom_(ltmle|sdr)|pricing_(ltmle|sdr)_tau3)_tail|.*/p5_(sdr_)?twin__.*",
+        "twins at the exact-law tail size, on rows whose own study scored the same targets",
+    ),
+    (
         "mtp-pricing-censored",
         "primary/.*",
         "in-sample censored fits, which match no support row",
@@ -709,7 +708,53 @@ POINT_ROWS = frozenset({"G56.ltmle.in_sample"})
 RED: dict[tuple[str, str], str] = {
     ("G03", _CALIBRATION.format("static")): "SE ratio",
     ("G04", _CALIBRATION.format("static")): "SE ratio",
+    ("G10.categorical", _CALIBRATION.format("categorical_mtp")): "mtp-longitudinal-limits",
+    ("G24.mtp.in_sample", _CALIBRATION.format("p4_sdr")): "p4_sdr cell",
+    ("G29.g1", _CALIBRATION.format("nice_g1_treat_all")): "X45-finite-sample",
+    **{
+        (f"G39.{engine}.tau5", "ate_regimen[price_down vs natural_prices]"): "price_down contrast"
+        for engine in ("ltmle", "sdr")
+    },
+    **{
+        (f"G40.tau{nodes}", _CALIBRATION.format(f"up_learned_density_tau{nodes}")): (
+            "mtp-pricing-learned-density"
+        )
+        for nodes in (2, 3)
+    },
 }
+
+#: The cells of :data:`REPEATED` and of the curve rows that no primary shares a true value with,
+#: and why: ``(study, family/cell pattern, reason)``.
+OTHER_TRUTH: tuple[tuple[str, str, str], ...] = (
+    *(
+        (slug, ".*", "the cells calibrate on another law than the primary")
+        for slug in (
+            "canonical-ltmle",
+            "canonical-ltmle-crossfit",
+            "canonical-ltmle-survival",
+            "canonical-ltmle-survival-crossfit",
+            "weighted-ltmle",
+            "weighted-ltmle-crossfit",
+        )
+    ),
+    (_SDR, ".*/(static|dynamic)__.*", "the cells calibrate on another law than the primary"),
+    *(
+        (slug, ".*", "the true value follows the rule each draw learned")
+        for slug in (
+            "learned-regimen-ltmle",
+            "learned-regimen-ltmle-three-node",
+            "learned-regimen-ltmle-three-node-adaptive",
+        )
+    ),
+    (_FOLDS, ".*/i_contrast_.*", "the row has no primary"),
+    (_VARIANCE, ".*/up_oracle_tau5_twin__.*", "the row has its primary in mtp-pricing"),
+    ("mtp-tuning", ".*/population_quantile_regression_tau2__.*", "another tuned cap"),
+    (
+        "mtp-tuning-extensions",
+        ".*/population_(quantile_in_jump|regression_atoms)__.*",
+        "another tuned cap",
+    ),
+)
 
 #: The gated estimands of each long-horizon scenario, with their interval.
 LONG_HORIZON_GATES: dict[tuple[str, str], frozenset[str]] = {

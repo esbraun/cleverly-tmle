@@ -4420,6 +4420,15 @@ def _plan_cases() -> tuple[RowCase, ...]:
             for law in ("G2", "G5")
         ),
         _observed(
+            "G23.cross_fitted",
+            "longitudinal-sdr",
+            "dynamic__correctly_specified",
+            "longitudinal_sdr_properties.py:427",
+            "longitudinal_sdr_properties",
+            lambda module: module._calibration_frame("discrete", 2000, 0)[0],
+            lambda module, frame: module.discrete_fit(frame),
+        ),
+        _observed(
             "G36.classifier",
             "vector-mtp",
             "longitudinal_vector_ordered_classifier__correctly_specified",
