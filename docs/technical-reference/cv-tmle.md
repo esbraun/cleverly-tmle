@@ -364,6 +364,7 @@ gives the construction, the preflight, and the sources.
 lists every refusal in its order. The registered
 [stacked arm-indexed missing-outcome CV-TMLE study](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md)
 records the evidence.
+**Rerun pending** for the missing-outcome CV-TMLE.
 
 ## Fold and outcome-scale rules
 
@@ -576,6 +577,7 @@ the exact 99% lower end of its coverage over every draw is at least 0.90, and th
 its variance ratio is at least 0.8649. Every cell passes from 4 training clusters. That holds
 under the study's conditions: equal cluster sizes, equal folds of 2 to 6 clusters at $V = 2$ and
 5, unpenalized logistic learners, and its two binary-outcome laws.
+**Rerun pending** for the fold cluster variance.
 
 At 2 training clusters, 5.5% of the `equal10` draws withhold their interval, which leaves
 all-draw coverage below 0.90, and the estimated propensity's covariate-law cell reads shown
@@ -596,6 +598,7 @@ means share that floor of 8
 or the ATC below 40 clusters, so from 8 to 39 they take `"unmeasured_estimand_plugin"`. The
 floor of 8 is the study's pre-X151 reading; its X151 regeneration reads 10 from over-wide
 intervals alone, which `X151-F5` owns.
+**Rerun pending** for the few-cluster floors.
 
 Below 40 clusters with positive weight mass, intervals use a Student $t$ reference. The table gives
 what each source recommends. $J$ is the cluster count, which Nugent et al. write as $N$.
@@ -619,6 +622,7 @@ fold-evaluated, the counts from which
 stacked floor holds for an estimated mechanism at `g_bounds="auto"` or at fixed bounds at least as
 wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10. These are the studies' pre-X151
 readings ([few clusters](inference.md#few-clusters)).
+**Rerun pending** for the few-cluster floors.
 
 Every other estimate takes the floor of its kind that
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) measures: the arm

@@ -1,5 +1,10 @@
 # Clustered point-treatment CV-TMLE at unequal cluster sizes
 
+**Rerun pending.** Its over-wide cells rest on a larger sparse-arm leverage correction than the
+package now applies.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates cluster-robust inference for cross-fitted point-treatment TMLE when the
 clusters differ in size and the size enters the outcome. Each replication draws 200 clusters. The
 size of each cluster is uniform on 2 to 18 rows, so a draw holds about 2,000 rows. The law is

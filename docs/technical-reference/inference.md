@@ -1093,6 +1093,7 @@ all-draw coverage is at least 0.90, and the 99% lower end of the variance ratio 
 clusters. The conditions are equal cluster sizes, equal folds of 2 to 6 clusters at $V = 2$ and 5,
 unpenalized logistic learners and two binary-outcome laws. At 2 training clusters, the all-draw
 coverage falls below 0.90 or the shown coverage leaves the band.
+**Rerun pending** for the fold cluster variance.
 
 A validation fold of 2 clusters passes when its complement is large, so the limit is the training
 complement and not the validation fold. `MINIMUM_FOLD_TRAINING_CLUSTERS` holds the floor per
@@ -1145,6 +1146,7 @@ and for the point families also in
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md), which measured the
 ATE again on unequal-share and unequal-arm laws and raised three floors to 9. A floor holds for
 the measured contrast alone. These floors are the pre-X151 readings of `few-cluster-floor-tmle` (run at `a28732b7`) and `few-cluster-point-estimands`; their X151 regenerations read higher floors from over-wide intervals alone, which `X151-F5` owns, and the floors are kept until it re-declares them.
+**Rerun pending** for the few-cluster floors.
 
 `POINT_ESTIMAND_FLOORS` holds the floor of every other estimate kind of the four point families,
 from [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md), and
@@ -1155,6 +1157,7 @@ and [`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md). An entr
 its family's floor and can lie above the default. An estimate with no entry reads 40, because no
 study measured it below 40 clusters. A fit outside the families keeps the default of its kind,
 `DEFAULT_POINT_INTERVAL_CLUSTERS` (10) or `DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS` (20).
+**Rerun pending** for the few-cluster floors.
 
 | fit family | measured contrast and its floor | the two arm means | every other estimate |
 | --- | --- | --- | --- |
@@ -1777,7 +1780,7 @@ and `multi-arm-mar-drtmle`, measure the Mammen logit band at 1,000 draws.
 
 | registered study | shapes it measures |
 | --- | --- |
-| [stacked arm-indexed missing-outcome CV-TMLE](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | the arm means and contrasts of four laws, through `CausalStudy` |
+| [stacked arm-indexed missing-outcome CV-TMLE](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | the arm means and contrasts of four laws, through `CausalStudy`. **Rerun pending** for the missing-outcome CV-TMLE. |
 | [ordinary multi-arm TMLE](method-evidence/ordinary-multi-arm-tmle.md) | three arm means, two differences, two risk ratios and two odds ratios |
 | [ordinary end-of-study longitudinal TMLE](method-evidence/ordinary-end-of-study-longitudinal-tmle.md) | three regimen means and two contrasts |
 | [ordinary survival-curve longitudinal TMLE](method-evidence/ordinary-survival-curve-longitudinal-tmle.md) | the risk curve of one plan over two horizons, and all ten parameters of three plans |

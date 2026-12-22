@@ -545,6 +545,7 @@ ran the subsample ladder and the drift check on data sets of 1,000 rows from one
 pipelines whose behaviour was known
 ([the study](../technical-reference/method-evidence/learner-assessment-point.md)). It confirms
 that both compute what they claim, and it measured how often each one fires on each pipeline.
+**Rerun pending** for the learner readings.
 
 The subsample ladder at 70% rejected the standard error on 44% and 45% of the data sets of two
 pipelines that work. It rejected on every data set of a pipeline that fits and scores its outcome
@@ -874,6 +875,7 @@ treatment models it chooses from. In
 of each working pipeline it was checked on, and failed a pipeline with a wrong outcome model in 27
 to 30 of 30 samples
 ([refutation operations](../technical-reference/validation-methods.md#refutation-operations), "The reassignment plasmode").
+**Rerun pending** for the reassignment readings.
 
 ## One network for every time point
 

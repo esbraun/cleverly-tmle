@@ -482,6 +482,7 @@ hold their level on the true mechanisms, densities and ratios, that each detects
 fitted without a variable it depends on and the regression slopes an overfitted regression, and
 that the ladder separates an in-sample `LTMLE` pipeline from a cross-fitted one. The valid
 pipelines' ladders rejected upward often there too (71 of 200 `LTMLE` fits at the 0.7 rung).
+**Rerun pending** for the learner readings.
 
 The registered [learner-assessment study on the remaining families](method-evidence/learner-assessment-families.md)
 measures the history test at three laws: static mediation at $n = 2000$ with three covariates
@@ -564,6 +565,7 @@ pipeline from valid ones for both outcome types (`tests/canonical/reassignment_p
 valid pipeline's gated arm and detected the misspecified one in 27 to 30 of 30 samples. Its arms
 license a verdict for the ATE of a cross-fitted TMLE fit only; any other fit gets readings, so
 `flagged` is `None`.
+**Rerun pending** for the reassignment readings.
 
 On a continuous-time survival fit, besides `learners()`, the analyst checks the hazard and
 censoring learners through `result.diagnostics.nuisance_models().calibration`: the censored PIT
