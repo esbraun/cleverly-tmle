@@ -22,6 +22,7 @@ import numpy as np
 import pandas as pd
 import pytest
 from sklearn.dummy import DummyClassifier, DummyRegressor
+from sklearn.ensemble import RandomForestClassifier
 from sklearn.linear_model import LinearRegression, LogisticRegression, Ridge
 from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures, SplineTransformer, StandardScaler
@@ -126,6 +127,15 @@ class UndeclaredLogistic(LogisticRegression):
     """A learner class that declares its family alone."""
 
     cleverly_learner_family: ClassVar[str] = "parametric"
+
+
+class BrokenDeclaration(LogisticRegression):
+    """A learner class whose declared width cannot be read."""
+
+    cleverly_learner_family: ClassVar[str] = "parametric"
+
+    def cleverly_design_columns(self, columns: int) -> None:
+        """No count."""
 
 
 def products() -> Any:
@@ -253,6 +263,10 @@ FITTED: dict[str, Callable[[], Any]] = {
 }
 
 
+#: The learners whose own arm argument these tests set for two arms.
+_TWO_ARMS = frozenset({"main_terms", "arm_interactions"})
+
+
 def fitted_design(learner: Any, x: np.ndarray) -> np.ndarray:
     """The columns the fitted ``learner`` regresses on, a constant one left out."""
     if isinstance(learner, GLM):
@@ -275,19 +289,28 @@ class TestTheCount:
         rng = np.random.default_rng(1)
         w = rng.normal(size=(2_000, 4))
         a = np.arange(2_000) % 2.0
-        counted = design_columns(learner, 5, 1)
+        counted = design_columns(learner, 5, 1, indicators=True)
         design = fitted_design(learner, np.column_stack([a, w]))
-        if name.startswith("spline"):
-            # The bases of the binary treatment span one column, and the count reads them as
-            # those of a continuous input. The continuous inputs count at their rank.
-            assert design_columns(learner, 4).total == rank(fitted_design(learner, w))
-            assert counted.within_arm == rank(fitted_design(learner, w))
-        else:
-            assert counted.total == design.shape[1]
-            assert counted.within_arm == rank(design[a == 1.0])
+        assert counted.total == rank(design)
+        assert counted.within_arm == rank(design[a == 1.0])
+        # Continuous inputs alone, or a dose, repeat nothing but the intercept.
+        assert design_columns(learner, 4).total == rank(fitted_design(FITTED[name](), w))
         crossed = "products" in name or "interactions" in name or "degree" in name
         assert counted.treatment_products == crossed
         assert not counted.lower_bound
+
+    @pytest.mark.parametrize("arms", [3, 5])
+    @pytest.mark.parametrize("name", [name for name in FITTED if name not in _TWO_ARMS])
+    def test_products_of_arm_indicators_do_not_count(self, name: str, arms: int) -> None:
+        rng = np.random.default_rng(1)
+        codes = np.arange(3_000) % arms
+        indicators = (codes[:, None] == np.arange(1, arms)).astype(float)
+        x = np.column_stack([indicators, rng.normal(size=(3_000, 2))])
+        learner = FITTED[name]()
+        counted = design_columns(learner, arms + 1, arms - 1, indicators=True)
+        design = fitted_design(learner, x)
+        assert counted.total == rank(design)
+        assert counted.within_arm == rank(design[codes == 1])
 
     def test_a_wide_basis_is_counted_without_being_built(
         self, monkeypatch: pytest.MonkeyPatch
@@ -380,10 +403,12 @@ def zero_weight_shares() -> CausalData:
     return data_of(frame, id="g", weights="w")
 
 
-def replicate_file(covariates: int = 2) -> CausalData:
+def replicate_file(covariates: int = 2, *, whole: bool = False) -> CausalData:
     """A JK1 file on 40 equal PSUs with weights rounded to two decimals."""
     frame = frame_of(800, covariates)
     psu = np.arange(800) // 20
+    if whole:
+        frame["A"] = psu % 2.0
     base = np.round(np.random.default_rng(5).uniform(1.0, 2.0, 40), 2)[psu]
     frame["w"] = base
     names = []
@@ -424,7 +449,7 @@ CASES: dict[str, Case] = {
     ),
     "spline": Case(
         lambda: plain(500, 1),
-        10,
+        6,
         500,
         "rows",
         False,
@@ -589,11 +614,11 @@ def _constant_within(arms: Any, codes: Any, rows: Any) -> bool:
     return bool(all(np.all((share == 0.0) | (share == 1.0)) for share in shares))
 
 
-def _all_bases(step: Any, design: DesignColumns, treatment: int) -> Any:
+def _all_bases(step: Any, design: DesignColumns, treatment: int, indicators: bool) -> Any:
     if isinstance(step, SplineTransformer):
         bases = step.n_knots + step.degree - 1
         return replace(design, total=bases * design.total), bases * treatment
-    return _EXPANDED(step, design, treatment)
+    return _EXPANDED(step, design, treatment, indicators)
 
 
 _EXPANDED = _design_width._expanded
@@ -605,7 +630,7 @@ MUTATIONS: dict[str, tuple[Any, str, Callable[[], Any], tuple[str, ...]]] = {
     "covariates for columns": (
         _design_width,
         "_expanded",
-        lambda: lambda step, design, treatment: (design, treatment),
+        lambda: lambda step, design, treatment, indicators: (design, treatment),
         ("basis", "spline", "learned_pipeline"),
     ),
     "n for the Kish size": (
@@ -731,7 +756,7 @@ class TestTheLabel:
         """At 100 clusters T12 matches, and the text claims no narrow interval."""
         support = label_of(tmle(), clustered(100, 20, 20), row="T12")
         assert support.label == "experimental"
-        assert "21 columns to 100 clusters (0.210 per cluster)" in support.reason
+        assert "21 columns to 100 effective clusters (0.210 per cluster)" in support.reason
         assert "This label extends to 0.20 per cluster." in support.reason
         assert "narrow" not in support.reason
         assert label_of(tmle(), clustered(100, 20, 19), row="T12").label == "supported"
@@ -743,8 +768,11 @@ class TestTheLabel:
         assert classification.row.id == "T11.in_sample"
         reason = design_width_reason(classification, "wald_t")
         assert reason is not None
-        assert "4 columns to 10 clusters (0.400 per cluster)" in reason
-        assert "This label extends to 0.20 per cluster, or to 3 columns on 10 clusters." in reason
+        assert "4 columns to 10 effective clusters (0.400 per cluster)" in reason
+        assert (
+            "This label extends to 0.20 per cluster, or to 3 columns on 10 effective clusters."
+            in reason
+        )
 
     def test_a_ratio_that_rounds_to_its_limit_prints_more_digits(self) -> None:
         reason = label_of(tmle(), plain(1_049, 20)).reason
@@ -758,19 +786,18 @@ class TestTheLabel:
         assert "This label extends to 0.02 for this kind of interval." in reason
         assert "narrow" not in reason
 
-    @pytest.mark.parametrize(
-        "option", [("replicate_variance", "refit"), ("cluster_variance", "jackknife")]
-    )
-    def test_a_refit_variance_carries_the_neutral_text(self, option: tuple[str, str]) -> None:
-        classification = classify(tmle(), plain(500, 20), ("ate",))
-        key = classification.key
-        refit = replace(
-            classification, key=replace(key, options=(*dict(key.options).items(), option))
-        )
-        reason = design_width_reason(refit, "wald")
+    @pytest.mark.parametrize("route", ["linearized", "refit"])
+    def test_a_replicate_refit_carries_the_neutral_text(self, route: Any) -> None:
+        """One replicate file, wide on rows treated whole: only the linearized text says narrow."""
+        data = replicate_file(9, whole=True)
+        classification = classify(tmle(replicate_variance=route), data, ("ate",))
+        reason = design_width_reason(classification, "wald_t")
         assert reason is not None
-        assert "narrow" not in reason
-        assert NARROW in str(design_width_reason(classification, "wald"))
+        assert "10 columns to 38.3 effective clusters (0.261 per cluster)" in reason
+        assert (NARROW in reason) == (route == "linearized")
+        assert ("This label extends to 0.02 for this kind of interval." in reason) == (
+            route == "refit"
+        )
 
     def test_the_point_of_an_ordinary_fit_keeps_its_label(self) -> None:
         classification = classify(tmle(), plain(500, 20), ("ate",))
@@ -785,6 +812,14 @@ class TestTheLabel:
         assert reason is not None
         assert "at most 6 columns on at least 2,000 rows" in reason
         assert "a different target" in reason
+        assert "does not declare" not in reason
+
+    def test_an_undeclared_learned_rule_says_why(self) -> None:
+        estimator = tmle(**learned(UndeclaredLogistic()))
+        classification = classify(estimator, plain(2_000, 2), ("value",))
+        reason = str(design_width_reason(classification, "wald"))
+        assert "at least 3 columns" in reason
+        assert "does not declare how many columns it fits (cleverly_design_columns)" in reason
 
     def test_a_transform_that_cannot_be_read_names_its_error(self) -> None:
         rejecting = make_pipeline(
@@ -910,6 +945,18 @@ class TestSurfaces:
         assert text.count("This label extends to 0.02 for this kind of interval.") == 1
         assert text.count(NARROW) == (detail == "full")
         assert text.count(OPENING) == 1 + (detail == "full")
+
+    def test_a_flexible_mechanism_keeps_its_own_advice(self) -> None:
+        """Fewer covariates do not help the mechanism, so both notes are printed."""
+        forest = RandomForestClassifier(n_estimators=5, min_samples_leaf=50, random_state=0)
+        fit = quiet(tmle(treatment_learner=forest), plain(500, 20))
+        assert {"wide_design", "in_sample_flexible"} <= set(fit.summary().note_codes)
+
+    def test_an_unread_width_does_not_claim_too_many_columns(self) -> None:
+        fit = quiet(tmle(outcome_learner=BrokenDeclaration()), plain(2_000, 2))
+        note = fit.summary().note("wide_design").text
+        assert "could not count the columns" in note
+        assert "too many columns" not in note
 
     def test_exported_rows_and_the_plot_carry_it(self, wide: Any) -> None:
         exported = wide.to_frame()

@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from .._design_width import in_sample_advice, states_wide_design
+from .._design_width import in_sample_advice, states_unread_width, states_wide_design
 from .._inference_status import (
     BOUNDARY_NODE_BAND_NOTE,
     DEFAULT_POINT_INTERVAL_CLUSTERS,
@@ -805,21 +805,22 @@ def _fit_notes(
             learners.append(specs["missingness"])
         if data.intermediate is not None:
             learners.append(specs["intermediate"])
-        wide = [
-            name
-            for name, estimate in result.estimates.items()
-            if estimate.supplies_inference and states_wide_design(estimate.support.reason)
-        ]
-        if wide:
-            # The width's own advice takes the place of the generic one.
-            advice = in_sample_advice(needs_bounds=_lacks_outcome_support(result))
-            notes.append(
-                note(
-                    "wide_design",
-                    vocabulary.NOTE_TEXTS["wide_design"].format(names=_listed(wide), advice=advice),
-                )
-            )
-        elif any(not is_parametric(learner) for learner in learners):
+        advice = in_sample_advice(needs_bounds=_lacks_outcome_support(result))
+        for text, states in (
+            ("wide_design", states_wide_design),
+            ("unread_design", states_unread_width),
+        ):
+            named = [
+                name
+                for name, estimate in result.estimates.items()
+                if estimate.supplies_inference and states(estimate.support.reason)
+            ]
+            if named:
+                words = vocabulary.NOTE_TEXTS[text].format(names=_listed(named), advice=advice)
+                notes.append(note("wide_design", words))
+                # The width's own advice covers the outcome model, the first learner, alone.
+                learners = learners[1:]
+        if any(not is_parametric(learner) for learner in learners):
             text = vocabulary.NOTE_TEXTS["in_sample_flexible"]
             if not iptw and _lacks_outcome_support(result):
                 text = f"{text} {vocabulary.NOTE_TEXTS['in_sample_flexible_bounds']}"

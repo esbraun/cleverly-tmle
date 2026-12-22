@@ -40,6 +40,7 @@ __all__ = [
     "design_width",
     "design_width_reason",
     "in_sample_advice",
+    "states_unread_width",
     "states_wide_design",
     "wide_design_advice",
 ]
@@ -70,12 +71,12 @@ WidthUnit = Literal[
 
 _UNIT_WORDS: Final[dict[str, tuple[str, str]]] = {
     "rows": ("effective rows", "row"),
-    "clusters": ("clusters", "cluster"),
-    "equal_clusters": ("clusters", "cluster"),
+    "clusters": ("effective clusters", "cluster"),
+    "equal_clusters": ("effective clusters", "cluster"),
     "arm_rows": ("effective rows in the smallest treatment group", "row"),
-    "arm_clusters": ("clusters in the smallest treatment group", "cluster"),
-    "arm_equal_clusters": ("clusters in the smallest treatment group", "cluster"),
-    "learned_rule": ("rows", "row"),
+    "arm_clusters": ("effective clusters in the smallest treatment group", "cluster"),
+    "arm_equal_clusters": ("effective clusters in the smallest treatment group", "cluster"),
+    "learned_rule": ("effective rows", "row"),
 }
 
 
@@ -156,7 +157,9 @@ def _ratio(columns: int, units: float) -> float:
 # ------------------------------------------------------------------------------ the columns
 
 
-def design_columns(learner: Any, columns: int, treatment_columns: int = 0) -> DesignColumns:
+def design_columns(
+    learner: Any, columns: int, treatment_columns: int = 0, *, indicators: bool = False
+) -> DesignColumns:
     """The columns ``learner`` fits beside its intercept, without fitting it to the data.
 
     It reads every class that :func:`~cleverly._support.donsker` accepts. A linear, penalized or
@@ -176,6 +179,9 @@ def design_columns(learner: Any, columns: int, treatment_columns: int = 0) -> De
         The columns of the outcome design, treatment columns included.
     treatment_columns : int, default 0
         How many of them, leading the design, hold the treatment.
+    indicators : bool, default False
+        Whether those are indicators of treatment groups. The product of two of them is zero and
+        a power of one repeats it, so neither counts.
 
     Returns
     -------
@@ -202,10 +208,11 @@ def design_columns(learner: Any, columns: int, treatment_columns: int = 0) -> De
     """
     if not 0 <= treatment_columns <= columns:
         raise ValueError(f"{treatment_columns} treatment columns do not fit {columns} columns")
-    return _fitted(learner, DesignColumns(columns, columns - treatment_columns), treatment_columns)
+    design = DesignColumns(columns, columns - treatment_columns)
+    return _fitted(learner, design, treatment_columns, indicators)
 
 
-def _fitted(learner: Any, design: DesignColumns, treatment: int) -> DesignColumns:
+def _fitted(learner: Any, design: DesignColumns, treatment: int, indicators: bool) -> DesignColumns:
     """The columns ``learner`` fits to ``design``, whose first ``treatment`` columns are A's."""
     from sklearn.dummy import DummyClassifier, DummyRegressor
     from sklearn.pipeline import Pipeline
@@ -220,7 +227,7 @@ def _fitted(learner: Any, design: DesignColumns, treatment: int) -> DesignColumn
     from .learners.parametric import ParametricMechanism, ParametricOutcome
 
     if isinstance(learner, tuple):
-        return _widest(_fitted(item, design, treatment) for item in learner)
+        return _widest(_fitted(item, design, treatment, indicators) for item in learner)
     cls = type(learner)
     marker = getattr(cls, LEARNER_FAMILY_MARKER, None)
     if marker == "known" or getattr(cls, DENSITY_MARKER, None) == "known":
@@ -231,9 +238,12 @@ def _fitted(learner: Any, design: DesignColumns, treatment: int) -> DesignColumn
         return DesignColumns(0, 0)
     if cls is GLM:
         order = int(learner.interactions)
+        within = _products(design.within_arm, order)
         return DesignColumns(
-            _products(design.total, order),
-            _products(design.within_arm, order),
+            within + treatment * (1 + _products(design.within_arm, order - 1))
+            if indicators
+            else _products(design.total, order),
+            within,
             design.treatment_products or _crosses(design, treatment, order),
             design.lower_bound,
         )
@@ -245,14 +255,18 @@ def _fitted(learner: Any, design: DesignColumns, treatment: int) -> DesignColumn
         *transforms, (_, final) = learner.steps
         for _, step in transforms:
             if step is not None and step != "passthrough":
-                design, treatment = _expanded(step, design, treatment)
-        return _fitted(final, design, treatment)
+                design, treatment = _expanded(step, design, treatment, indicators)
+                # Products of an indicator are no longer indicators.
+                indicators = indicators and not design.treatment_products
+        return _fitted(final, design, treatment, indicators)
     if cls is SuperLearner:
         candidates = [
             item[1] if isinstance(item, tuple) and len(item) == 2 else item
             for item in learner.library
         ]
-        return _widest(_fitted(candidate, design, treatment) for candidate in candidates)
+        return _widest(
+            _fitted(candidate, design, treatment, indicators) for candidate in candidates
+        )
     if cls in _parametric_classes() or cls in _donsker_classes():
         return design
     raise TypeError(f"the width of {cls.__name__} is not readable")
@@ -319,7 +333,9 @@ def _declared(learner: Any, design: DesignColumns, treatment: int) -> DesignColu
     return DesignColumns(total, within, design.treatment_products or crossed, design.lower_bound)
 
 
-def _expanded(step: Any, design: DesignColumns, treatment: int) -> tuple[DesignColumns, int]:
+def _expanded(
+    step: Any, design: DesignColumns, treatment: int, indicators: bool
+) -> tuple[DesignColumns, int]:
     """``design`` after one fixed-basis transform, and its treatment columns.
 
     The transform is cloned and fitted to a small synthetic matrix, which gives its output width
@@ -335,9 +351,12 @@ def _expanded(step: Any, design: DesignColumns, treatment: int) -> tuple[DesignC
         bases = int(fitted.n_features_out_) // design.total
         # With its bias the bases of an input sum to one, and without it the last is left out.
         own = bases - 1 if step.include_bias else bases
+        # The bases of an indicator take two values each, so they span one column.
+        held = treatment if indicators else own * treatment
+        covariates = design.total - treatment
         return (
-            replace(design, total=own * design.total, within_arm=own * design.within_arm),
-            own * treatment,
+            replace(design, total=held + own * covariates, within_arm=own * design.within_arm),
+            held,
         )
     if type(step) is PolynomialFeatures:
 
@@ -358,6 +377,21 @@ def _expanded(step: Any, design: DesignColumns, treatment: int) -> tuple[DesignC
                 degree=(max(1, min(reduced, high)), high), include_bias=False
             )
             within = width(grouped, design.within_arm)
+        if indicators and treatment and high >= 1:
+            # Two indicators multiply to zero and a power repeats one, so each group adds itself
+            # and its products with the covariate terms one degree lower.
+            covariates = design.total - treatment
+            lowest = max(int(low) - 1, 0) if step.interaction_only else 0
+
+            def terms(first: int, last: int) -> int:
+                if covariates == 0 or last < first:
+                    return 0
+                return width(
+                    clone(step).set_params(degree=(first, last), include_bias=False), covariates
+                )
+
+            own = int(lowest == 0) + terms(max(1, lowest), int(high) - 1)
+            total = terms(max(1, int(low)), int(high)) + treatment * own
         crossed = _crosses(design, treatment, int(high))
         return (
             replace(
@@ -556,7 +590,9 @@ def _read_width(estimator: Any, data: Any, row: str | None, *, learned: bool) ->
 
     by_arm = bool(getattr(estimator, "outcome_by_arm", False))
     columns, treatment = _input_columns(data, by_arm=by_arm)
-    design = design_columns(estimator.outcome_learner, columns, treatment)
+    design = design_columns(
+        estimator.outcome_learner, columns, treatment, indicators=bool(data.has_arms)
+    )
     candidates = _candidates(data, design, by_arm=by_arm)
     if learned:
         # Rows are counted even beside clusters, which no in-sample learned-rule study ran.
@@ -606,7 +642,7 @@ _UNREAD_OPENING: Final[str] = "The number of columns the outcome model fits"
 
 
 def states_wide_design(reason: str) -> bool:
-    """Whether a support reason holds a sentence of :func:`design_width_reason`.
+    """Whether a support reason holds the sentence of a width past its limit.
 
     It reads the saved text, so a loaded result and a derived estimate answer as the fit did.
     The sentence of a learned rule does not count: its advice is in its fit warning.
@@ -619,9 +655,26 @@ def states_wide_design(reason: str) -> bool:
     Returns
     -------
     bool
-        ``True`` when the outcome regression was past its limit or unread.
+        ``True`` when the outcome regression was past its limit. A width that could not be read
+        answers :func:`states_unread_width`.
     """
-    return f"{_WIDE_OPENING} " in reason or f"{_UNREAD_OPENING} " in reason
+    return f"{_WIDE_OPENING} " in reason
+
+
+def states_unread_width(reason: str) -> bool:
+    """Whether a support reason says that the width could not be read.
+
+    Parameters
+    ----------
+    reason : str
+        An estimate's ``support.reason``.
+
+    Returns
+    -------
+    bool
+        ``True`` when no limit on the width was checked.
+    """
+    return f"{_UNREAD_OPENING} " in reason
 
 
 def _count_text(units: float) -> str:
@@ -636,8 +689,8 @@ def design_width_reason(classification: Classification, kind: Kind) -> str | Non
     """The sentence of a width past its limit, for one kind of estimate.
 
     Only an influence-curve interval reads the training residuals, so only its sentence says that
-    the interval can be too narrow. A bootstrap interval, a replicate variance that refits and a
-    cluster jackknife say how far the label extends. The width moves an interval and not its
+    the interval can be too narrow. A bootstrap interval, and a replicate variance that refits say
+    how far the label extends. The width moves an interval and not its
     estimate, so an ordinary point estimate takes no sentence, while the value of a learned rule
     does, because its point is biased.
 
@@ -670,11 +723,20 @@ def design_width_reason(classification: Classification, kind: Kind) -> str | Non
     if learned:
         assert width.studied is not None
         most, fewest = width.studied
+        undeclared = (
+            "The learner's class does not declare how many columns it fits "
+            f"({DESIGN_COLUMNS_DECLARATION}), so its width cannot be compared with those studies. "
+            if width.lower_bound
+            else ""
+        )
         return (
-            f"The rule was learned and evaluated on the same {_count_text(width.units)} rows with "
+            f"The rule was learned and evaluated on the same {_count_text(width.units)} "
+            f"{_UNIT_WORDS[width.unit][0]} with "
             f"{least}{_columns_text(width.columns)}. The studies of such a rule ran at most "
             f"{most} columns on at least {_count_text(fewest)} rows. With more columns or fewer "
-            "rows the estimated value can be too high and its interval can miss. " + advice
+            "rows the estimated value can be too high and its interval can miss. "
+            + undeclared
+            + advice
         )
     assert width.limit is not None
     units, unit = _UNIT_WORDS[width.unit]
@@ -695,11 +757,7 @@ def design_width_reason(classification: Classification, kind: Kind) -> str | Non
         )
         return f"{opening}. This label extends to {limit} per {unit}{beyond}. {advice}"
     options = dict(classification.key.options)
-    refit = (
-        kind in _REFIT_KINDS
-        or options.get("replicate_variance") == "refit"
-        or options.get("cluster_variance") == "jackknife"
-    )
+    refit = kind in _REFIT_KINDS or options.get("replicate_variance") == "refit"
     if refit:
         extent = (
             f"This label extends to {limit} for this kind of interval."

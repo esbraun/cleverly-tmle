@@ -662,7 +662,13 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         ),
         "wide_design": (
             "The outcome model has too many columns for the rows or clusters it was both fitted "
-            "and evaluated on, so no validation study supports the interval of {names}. {advice}"
+            "and evaluated on, so the support label does not extend to the interval of {names}. "
+            "{advice}"
+        ),
+        "unread_design": (
+            "cleverly could not count the columns of the outcome model, which was fitted and "
+            "evaluated on the same rows, so the support label does not extend to the interval of "
+            "{names}. {advice}"
         ),
         "in_sample_flexible_bounds": (
             "Cross-fitting a continuous outcome also needs the lowest and highest values it can "
