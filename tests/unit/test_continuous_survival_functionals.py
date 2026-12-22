@@ -688,8 +688,11 @@ def test_the_evalue_reads_the_ratio_of_the_two_arms_risks() -> None:
     ],
 )
 def test_the_evalue_refuses_anything_but_the_pair(estimand: Any) -> None:
-    with pytest.raises(CapabilityError, match="cif_regimen\\[treated, death @ t=2\\]"):
+    with pytest.raises(CapabilityError, match="reads the risk ratio") as refused:
         evalue(_fit(), estimand)
+    # The refusal names a pair that this fit reports.
+    pair = ("cif_regimen[treated, death @ t=1]", "cif_regimen[control, death @ t=1]")
+    assert repr(pair) in str(refused.value)
 
 
 # ------------------------------------------------- the unit of time (review B1) and the scale

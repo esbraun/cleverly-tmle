@@ -657,12 +657,14 @@ def _survival_risks(result: Any) -> _SurvivalRisks:
     from ..longitudinal.regimen import Regimen
 
     index = getattr(result, "parameter_index", None) or {}
-    plans = {plan.label: plan for plan in result.config.regimens}
+    regimens = result.config.regimens
+    # A separable plan is declared apart from the regimens, and its risks are reported too.
+    plans = {plan.label for plan in (*regimens, *result.config.separable)}
     return _SurvivalRisks(
         # A contrast carries the label "a vs b", which names no regimen of the fit.
         risks={name: key for name, key in index.items() if key[0] in plans},
         times=tuple(sorted({key[2] for key in index.values()})),
-        static=frozenset(label for label, plan in plans.items() if type(plan) is Regimen),
+        static=frozenset(plan.label for plan in regimens if type(plan) is Regimen),
         n_regimens=len(plans),
         reference=result.config.reference,
         branch="time_to_event_rr",
