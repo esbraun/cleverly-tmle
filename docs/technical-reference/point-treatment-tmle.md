@@ -710,7 +710,9 @@ der Laan (2011), Section 3.2.1, for a general $V$ (`fit_two_phase`).
    declared treatment mechanism, whose bounds are refused when they would move it. The fit then
    raises a `PositivityWarning` that names the column and the rows moved; a `sampling_bounds`
    below the smallest declared $\pi$ keeps the declaration.
-2. The first pass is the point TMLE at weights $C/\pi_n$. A column-pivoted QR at relative
+2. The first pass is the point TMLE at weights $C/\pi_n$. Its curves read the fitted propensity,
+   because they build the weights of the estimate: `calibrate_propensity` applies to the second pass
+   only. A column-pivoted QR at relative
    tolerance $10^{-10}$ selects a basis of its full-data curves $D^F_n = \mathrm{IC}/\tilde w$ on
    phase two, the arm curves of every contrast included, and `phase_one_learner` regresses each
    basis curve on $V$ among the phase-two rows not certain, giving $G_{n,j}$ on every row.
