@@ -516,7 +516,8 @@ def replay_differences(
     audit rows are there."""
     files = key_files(directory)
     out = key_differences(key, files, spec=spec, gates=gates, looks=looks)
-    if len(files.moments) and not files.audited:
+    # The audit rows are the first slice's, so a key that lost all of it has none.
+    if (files.moments["block"] == 0).any() and not files.audited:
         out.append("the audit rows are missing")
     return out
 

@@ -3,8 +3,8 @@
 Each study's driver runs every key of one small design on constructed draws, and
 :func:`~tests.studies.few_cluster_longitudinal_record.write_record` combines the keys into the files
 the study will commit. The tests recompute the verdicts, figures, unreadable rows and floors, and
-damage each file and each stamp in turn. A study's committed record joins the same checks as soon
-as its artifacts exist (:func:`test_a_committed_record_is_its_moments`).
+damage each file and each stamp in turn. The same checks on a study's committed record are
+``test_few_cluster_longitudinal_committed_record.py``'s, which reads it at the declared boundaries.
 
 The looks and the interim boundary are scaled down so that a cell can pass or fail early within 180
 draws. The declared boundaries have their own tests in ``test_few_cluster_sequential.py``.
@@ -36,6 +36,7 @@ from tests.studies import few_cluster_longitudinal_record as record
 from tests.studies import few_cluster_moments as fm
 from tests.studies import few_cluster_sequential as seq
 from tests.studies.evidence import property_failures as pf
+from tests.studies.evidence.inference import clopper_pearson
 
 pytestmark = pytest.mark.xdist_group("few_cluster_longitudinal_record")
 
@@ -67,7 +68,7 @@ SPECS = {
 
 def _script(fit: str, sizes: str, clusters: int, estimand: str, position: int) -> dict:
     """What one constructed cell does: its SE scale, its paired ratio, and the draws it loses."""
-    out = {"scale": 1.0, "paired": 0.5, "whole": 0, "alone": 0}
+    out = {"scale": 1.0, "paired": 0.5, "whole": 0, "alone": 0, "withheld": 0}
     last = position == 2
     if fit.startswith("ltmle_in_sample_estimated") and last and clusters <= 8:
         out["scale"] = 0.3  # covers nothing: red to 8 clusters
@@ -79,6 +80,7 @@ def _script(fit: str, sizes: str, clusters: int, estimand: str, position: int) -
         out["paired"] = 0.95  # the control has no power, and the gates do not license it
     if fit.startswith("ltmle_in_sample") and clusters == 39 and position == 0:
         out["alone"] = 90  # two draws of 180, within the allowance
+        out["withheld"] = 60  # and three with no interval
     return out
 
 
@@ -137,6 +139,7 @@ def _constructed_rows(
                         "se": se,
                         "iid": script["paired"] * se * (1.0 + 0.02 * np.sin(kept)),
                         "kind": e.kind,
+                        "held": kept % script["withheld"] == 7 if script["withheld"] else False,
                     }
                 )
             )
@@ -156,7 +159,8 @@ def _constructed_rows(
     arms = []
     for arm, role in designs.ARMS:
         se, critical = readings[arm]
-        half = critical * se
+        held = wide["held"] | math.isnan(critical)
+        half = (critical * se).where(~held)
         low, high = wide["estimate"] - half, wide["estimate"] + half
         arms.append(
             pd.DataFrame(
@@ -172,8 +176,8 @@ def _constructed_rows(
                     "std_error": se,
                     "covered": ((low <= 0.25) & (high >= 0.25)).astype(int),
                     "rejected": ((low > 0.0) | (high < 0.0)).astype(int),
-                    "withheld": int(math.isnan(critical)),
-                    "trigger": "",
+                    "withheld": held.astype(int),
+                    "trigger": np.where(wide["held"], "constant arm", ""),
                     "reference_df": DF,
                     "half_width": half,
                     "kind": wide["kind"],
@@ -399,6 +403,8 @@ def _flip(column: str):
         (_damage(record.AUDIT, lambda f: f.loc[f["estimate_cell"] != f["estimate_cell"][0]]), "1 cells"),
         (_damage(record.TIMING, _nudge("replicates", 60)), "ran"),
         (_damage(record.RUN, lambda s: s | {"stream": "pilot"}), "stream"),
+        (_damage(record.RUN, lambda s: s | {"commit": "a+changes"}), "clean commit"),
+        (_damage(record.RUN, lambda s: s | {"g_bounds": {}}), "g_bounds"),
         (lambda here: (here / record.LOOKS).unlink(), "missing"),
     ],
 )  # fmt: skip
@@ -650,25 +656,239 @@ def test_the_imputed_bounds_are_the_worst_candidates(lost: int) -> None:
     pairs = list(zip(fills, halves, strict=True))
     assert bounds["G2-"] == pytest.approx(min((f.mean() - h) / sd for f, h in pairs))
     assert bounds["G2+"] == pytest.approx(max((f.mean() + h) / sd for f, h in pairs))
-    assert bounds["C1"] > whole["C1"].toward_pass and bounds["C2"] > whole["C2"].toward_pass
+    # The ratios: every lost draw at an error extreme or the mean, with extreme standard errors.
+    sc, si = (frame[f"std_error__{arm}"].to_numpy() for arm in (fm.POSITIVE_ARM, fm.CONTROL_ARM))
+    ends: dict[str, list[float]] = {"C1": [], "C2": []}
+    for error in (e.min(), e.max(), e.mean()):
+        for cluster in (sc.min(), sc.max()):
+            more = pd.concat([frame, frame.iloc[:lost].assign(replicate=range(n, n + lost))])
+            new = more["replicate"].to_numpy() >= n
+            more.loc[new, "estimate"] = error
+            more.loc[new, f"std_error__{fm.POSITIVE_ARM}"] = cluster
+            more.loc[new, f"std_error__{fm.CONTROL_ARM}"] = si.max()
+            full = fm.combine(
+                [fm.moments(more, arms=(fm.POSITIVE_ARM, fm.CONTROL_ARM), audit=0)], blocks=False
+            ).iloc[0]
+            for name in ends:
+                ends[name].append(seq.ratio_bound(full, 2.0, paired=name == "C1").toward_pass)
+    assert bounds["C1"] == pytest.approx(max(ends["C1"]))
+    assert bounds["C2"] == pytest.approx(max(ends["C2"]))
+    assert max(ends["C2"][:4]) != pytest.approx(max(ends["C2"][4:]))  # the extremes decide
 
 
-# -------------------------------------------------------------------------- the committed record
+# ------------------------------------------------------------------------- figures and refusals
 
 
-@pytest.mark.parametrize("study", [designs, msm], ids=["s-l2", "s-l3"])
-def test_a_committed_record_is_its_moments(study, monkeypatch: pytest.MonkeyPatch) -> None:
-    """The same checks on the study's committed record, six keys replayed. Until the
-    study has run, its record directory must hold none of the record's files."""
-    spec = designs.S_L2 if study is designs else msm.S_L3
-    here = record.gates_path(spec).parent
-    if not (here / record.PROPERTIES).exists():
-        assert not any((here / name).exists() for name in record.FILES)
-        return
-    monkeypatch.setattr(seq, "FIRST_FAIL_LOOK", 3_000)
-    monkeypatch.setattr(seq, "Z_INTERIM", 3.89)
-    monkeypatch.setattr(seq, "LOST_SHARE", 0.01)
-    found = record.record_differences(
-        here, spec=spec, table=pd.read_csv(here / pilot.GATES), replayed=designs.keys(spec)[::200]
+def test_every_figure_recomputes_from_the_rows(run) -> None:
+    """On a cell with lost and withheld draws, whose readings part the requested, kept and shown
+    draws from one another."""
+    inside, _ = _fits(run)
+    positive, control = _rows(run, inside, "equal40", 39, 0)
+    spec = run.settings["spec"]
+    key = (spec.designs[0], "equal40", 39)
+    n = int(positive["requested_draws"])
+    rows = _constructed_rows(key, replicates=n, fits=(inside,), spec=spec)
+    mine = rows.loc[rows["cell"] == positive.name]
+    other = rows.loc[rows["cell"] == control.name]
+    shown = mine["withheld"] == 0
+    kept, seen, hits = len(mine), int(shown.sum()), int(mine["covered"].sum())
+    assert n > kept > seen
+    error = mine["estimate"] - mine["truth"]
+    coverage = hits / n
+    sd = error.std()
+    interval = clopper_pearson(hits, seen, confidence_level=0.99)
+    expected = {
+        "replicates": kept,
+        "failed_replicates": n - kept,
+        "withheld_draws": kept - seen,
+        "all_draw_coverage": coverage,
+        "all_draw_coverage_se": math.sqrt(coverage * (1 - coverage) / n),
+        "shown_ci_lower": interval.low,
+        "shown_ci_upper": interval.high,
+        "bias": error.mean(),
+        "bias_se": sd / math.sqrt(kept),
+        "empirical_se": sd,
+        "se_ratio": mine["std_error"][shown].mean() / error[shown].std(),
+    }
+    for name, value in expected.items():
+        assert positive[name] == pytest.approx(value, rel=1e-4), name
+    row = fm.combine([fm.from_rows(rows, arms=looks.ARM_NAMES)], blocks=False)
+    row = row.set_index("cell").loc[positive.name.rsplit("__", 1)[0]]
+    for table, prefix, reading in (
+        (positive, "se_ratio", fm.se_ratio(row, 0.99)),
+        (control, "paired_se_ratio", fm.paired_ratio(row, 0.99)),
+    ):
+        assert table[f"{prefix}_ci_lower"] == pytest.approx(reading.low, rel=1e-4)
+        assert table[f"{prefix}_ci_upper"] == pytest.approx(reading.high, rel=1e-4)
+    ratio = other["std_error"][shown.to_numpy()].mean() / mine["std_error"][shown].mean()
+    assert control["paired_se_ratio"] == pytest.approx(ratio, rel=1e-4)
+    assert control["all_draw_coverage"] == pytest.approx(other["covered"].sum() / n, rel=1e-4)
+
+
+def _one_cell(change=None, *, kept: int = 120, lost: int = 0, look: int = 120):
+    """A one-cell key decided at ``look`` on alternating errors, its rows changed by ``change``."""
+    draws = np.arange(kept)
+    frame = pd.DataFrame({"cell": "c", "replicate": draws, "truth": 0.0})
+    frame["estimate"] = np.where(draws % 2, -1.0, 1.0) * (1.0 + 0.01 * np.cos(draws))
+    for arm in looks.ARM_NAMES:
+        frame[f"std_error__{arm}"] = 0.5 if arm == fm.CONTROL_ARM else 1.0
+        frame[f"withheld__{arm}"] = 0
+        frame[f"covered__{arm}"] = 1.0
+        frame[f"rejected__{arm}"] = 0.0
+        frame[f"half_width__{arm}"] = 2.0
+    if change is not None:
+        change(frame)
+    moments = fm.moments(frame, arms=looks.ARM_NAMES, audit=0)
+    row = fm.combine([moments], blocks=False).iloc[0].to_dict()
+    decided = seq.decide(row, look=look, lost=lost, licensed=True)
+    stored = {"cell": "c", "fit": "f", "look": look, "decision": decided.decision, "lost": lost}
+    files = looks.KeyFiles(
+        looks=pd.DataFrame([stored | {"licensed": True, "heavy": False}]),
+        lost=pd.DataFrame(),
+        moments=moments,
+        timing=pd.DataFrame({"fit": ["f"], "replicates": [look]}),
     )
-    assert found == []
+    return files, decided.decision
+
+
+def test_a_cells_own_tails_and_non_finite_estimates_bar_an_early_pass() -> None:
+    def tail(frame: pd.DataFrame) -> None:
+        frame.loc[0, f"std_error__{fm.POSITIVE_ARM}"] = 3.0
+
+    def gap(frame: pd.DataFrame) -> None:
+        frame.loc[0, "estimate"] = np.nan
+
+    settings = {"looks": (120, 180)}
+    clean, decision = _one_cell()
+    assert decision == seq.PASS and record.key_summary(clean, **settings)["passed"].all()
+    for change, column in ((tail, "heavy"), (gap, "nonfinite")):
+        files, decision = _one_cell(change)
+        rows = record.key_summary(files, **settings)
+        assert decision != seq.PASS and not rows["passed"].any()
+        assert rows[column].astype(bool).all()
+        assert record.verdict_differences(rows) == []
+
+
+def test_rows_that_do_not_give_their_cells_decision_are_refused() -> None:
+    files, _ = _one_cell()
+    files.looks["decision"] = seq.FAIL
+    with pytest.raises(ValueError, match="its rows read True"):
+        record.key_summary(files, looks=(120, 180))
+
+
+@pytest.mark.parametrize("look", [3_000, 8_000])
+def test_a_cell_that_keeps_one_draw_is_red_and_not_an_error(look: int) -> None:
+    """Its imputed spread is rounding noise, whose ratio interval can end past every float."""
+    overflowed = 0
+    for seed in range(60):
+        value, se = np.random.default_rng(seed).uniform(0.01, 1.0, 2)
+
+        def one(frame: pd.DataFrame, value: float = value, se: float = se) -> None:
+            frame["estimate"] = value
+            for arm in looks.ARM_NAMES:
+                frame[f"std_error__{arm}"] = se / (2.0 if arm == fm.CONTROL_ARM else 1.0)
+
+        files, _ = _one_cell(one, kept=1, lost=look - 1, look=look)
+        rows = record.key_summary(files, looks=(look,))
+        assert not rows["passed"].any() and len(record.unreadable_rows(rows)) == 2
+        row = fm.combine([files.moments], blocks=False).iloc[0].to_dict()
+        filled = seq._with_points(row, look - 1, value, se, se / 2.0)
+        overflowed += math.isinf(seq.ratio_bound(filled, seq.Z_FINAL, paired=False).toward_pass)
+    assert overflowed  # the case occurs among these draws
+
+
+@pytest.mark.parametrize("kept", [170, None])
+@pytest.mark.parametrize("run", ["s-l2"], indirect=True)
+def test_a_key_that_loses_its_audit_draws_still_combines(
+    run, tmp_path: Path, monkeypatch, kept: int | None
+) -> None:
+    """Every fit of the first slice is lost, so the driver writes no audit rows."""
+    spec, table = run.settings["spec"], run.settings["table"]
+    keys = designs.keys(spec)[:2]
+
+    def rows(key, *, first=0, replicates, fits, **settings: object):
+        out = _constructed_rows(key, first=first, replicates=replicates, fits=fits, **settings)
+        if key != keys[1]:
+            return out
+        place = dict(zip(("design", "sizes", "clusters"), key, strict=True))
+        left = out.loc[out["replicate"] == kept].reset_index(drop=True)
+        # The kept draw loses nothing; every other one loses its whole fit.
+        left.attrs["cpu"] = out.attrs["cpu"]
+        left.attrs["lost"] = [r for r in out.attrs["lost"] if r["replicate"] == kept] + [
+            {"fit": fit, **place, "replicate": r, "error": "ValueError: e", "estimand": ""}
+            for fit in fits
+            for r in range(first, replicates)
+            if r != kept
+        ]
+        return left
+
+    monkeypatch.setattr(designs, "key_rows", rows)
+    monkeypatch.setattr(seq, "FIRST_FAIL_LOOK", 10**6)  # the key runs to its last look
+    gates = looks.gates_of(table, spec)
+    for key in keys:
+        label = designs.key_label(key)
+        looks.run_key(
+            key, spec=spec, output=tmp_path / "run" / label, scratch=tmp_path / "s" / label,
+            gates=gates, looks=SMALL_LOOKS,
+        )  # fmt: skip
+    assert not (tmp_path / "run" / designs.key_label(keys[1]) / record.AUDIT).exists()
+    frames, _ = record.combine(tmp_path / "run", keys=keys, **run.settings)
+    listed = frames[record.UNREADABLE]
+    gone = frames[record.PROPERTIES]["cell"].str.contains(f"__{keys[1][1]}__j{keys[1][2]}__")
+    assert set(listed["cell"]) >= set(frames[record.PROPERTIES].loc[gone, "cell"])
+
+
+@pytest.mark.parametrize("run", ["s-l2"], indirect=True)
+def test_a_missing_audit_file_is_refused(few) -> None:
+    (few.root / few.labels[1] / record.AUDIT).unlink()
+    with pytest.raises(ValueError, match="audit rows are missing"):
+        record.combine(few.root, **few.settings)
+
+
+@pytest.mark.parametrize("run", ["s-l2"], indirect=True)
+def test_a_verdict_the_rule_does_not_give_is_refused(few, monkeypatch) -> None:
+    real = record.key_summary
+
+    def wrong(*args: object, **settings: object) -> pd.DataFrame:
+        return real(*args, **settings).assign(coverage_bound=0.5, paired_ratio_bound=0.9)
+
+    monkeypatch.setattr(record, "key_summary", wrong)
+    with pytest.raises(ValueError, match="do not read as the rule"):
+        record.combine(few.root, **few.settings)
+
+
+def test_a_record_over_the_file_limit_is_refused(run, tmp_path: Path, monkeypatch) -> None:
+    monkeypatch.setattr(record, "combine", lambda *_, **__: ({record.PROPERTIES: run.summary}, {}))
+    monkeypatch.setattr(record, "FILE_BYTES", 1_000)
+    with pytest.raises(ValueError, match="over the limit"):
+        record.write_record(tmp_path, tmp_path / "record", **run.settings)
+
+
+def test_no_floor_falls_below_the_families_contrast_floor(run) -> None:
+    """With every row green, each key reads its contrast floor or its shipped entry, though the
+    cross-fitted ladder starts at 4; and a clause licensed at some counts only is refused."""
+    spec, table = run.settings["spec"], run.settings["table"]
+    green = run.summary.assign(
+        passed=True, final_look=True, decision_lost=0, heavy=False, nonfinite=0,
+        paired_ratio_bound=0.5, se_ratio_bound=1.0,
+    )  # fmt: skip
+    for (family, design, kind), route in record.routes(green, spec, table).items():
+        base = record.CONTRAST_FLOORS_BEFORE[family]
+        assert route.floor == record.SHIPPED_BEFORE.get((family, design, kind), base)
+        assert not route.owners
+    mixed = table.copy()
+    mixed.loc[mixed.index[mixed["gated"]][0], "licensed"] = False
+    with pytest.raises(ValueError, match="licensed in part"):
+        record.routes(green, spec, mixed)
+
+
+def test_undecided_rows_are_counted_apart(run) -> None:
+    """A row still open when its cell failed on the other row is red with no failure of its own."""
+    table = pd.read_csv(run.here / record.FLOORS)
+    assert (table["undecided"] == 0).all()
+    summary = run.summary.copy()
+    red = summary.index[~summary["passed"] & (summary["gated_decision"] == seq.FAIL)][0]
+    summary.loc[red, "gated_decision"] = seq.OPEN
+    routes = record.routes(summary, run.settings["spec"], run.settings["table"])
+    again = record.floor_table(routes, summary)
+    assert again["undecided"].sum() == 1 and (again["reds"] == table["reds"]).all()

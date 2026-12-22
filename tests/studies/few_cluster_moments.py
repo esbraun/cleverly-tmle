@@ -256,7 +256,16 @@ def _log_interval(log_ratio: float, variance: float, n: float, level: float) -> 
         return Ratio(math.nan, math.nan, math.nan)
     z = float(norm.ppf(0.5 + level / 2.0))
     half = z * math.sqrt(variance / n)
-    return Ratio(math.exp(log_ratio), math.exp(log_ratio - half), math.exp(log_ratio + half))
+    return Ratio(math.exp(log_ratio), _exp(log_ratio - half), _exp(log_ratio + half))
+
+
+def _exp(value: float) -> float:
+    """``math.exp``, infinite past the largest float: one kept draw with every lost one imputed at
+    its error has a spread of rounding noise, so its ratio's interval can be that wide."""
+    try:
+        return math.exp(value)
+    except OverflowError:
+        return math.inf
 
 
 def se_ratio(row: Mapping[str, float], level: float) -> Ratio:

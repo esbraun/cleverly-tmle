@@ -21,6 +21,11 @@ draws imputed, and the look may pass a cell at all: the lost share is within its
 estimate is finite, and an interim look does not pass heavy-tailed standard errors. The control
 row reads clause 1 on every law, as S-l1's does; ``gated_decision`` reads it on licensed laws only,
 and the floors do too.
+
+A cell can fail early on one row while the other row has neither passed nor failed. That other row
+is red, since no look passed it, but its ``gated_decision`` is ``open``: it shows no failure of its
+own. ``point-floors.csv`` counts these rows apart (``undecided``). Likewise the red of an unlicensed
+clause 1 says only that the control had not cleared its ceiling when its cell was decided.
 """
 
 from __future__ import annotations
@@ -102,6 +107,8 @@ FILES: Final[tuple[str, ...]] = (
 #: :func:`verdict_differences` checks that the rounded bounds give it too.
 FIGURE_DIGITS: Final[int] = 5
 BOUND_DIGITS: Final[int] = 8
+#: GitHub's limit on one file.
+FILE_BYTES: Final[int] = 100_000_000
 #: The columns published at :data:`BOUND_DIGITS`.
 BOUNDS: Final[frozenset[str]] = frozenset({*BOUND_COLUMNS.values(), "lost_share_bound"})
 
@@ -484,8 +491,14 @@ def routes(
     return out
 
 
-def floor_table(routes_: Mapping[tuple[str, str, str], floor.Route]) -> pd.DataFrame:
-    """``point-floors.csv``: each key's floor, route, shipped entry and reds."""
+def floor_table(
+    routes_: Mapping[tuple[str, str, str], floor.Route], summary: pd.DataFrame
+) -> pd.DataFrame:
+    """``point-floors.csv``: each key's floor, route, shipped entry and reds, and how many of the
+    reds were undecided when their cell failed on its other row."""
+    undecided = {
+        f"{FAMILY}/{cell}" for cell in summary.loc[summary["gated_decision"] == seq.OPEN, "cell"]
+    }
     return pd.DataFrame(
         [
             {
@@ -497,6 +510,7 @@ def floor_table(routes_: Mapping[tuple[str, str, str], floor.Route]) -> pd.DataF
                 "route": route.route,
                 "shipped": SHIPPED_BEFORE.get((family, design, kind)),
                 "reds": len(route.owners),
+                "undecided": len(undecided & route.owners.keys()),
                 "unowned": len(route.defect_suspects),
             }
             for (family, design, kind), route in sorted(routes_.items())
@@ -629,6 +643,8 @@ def combine(
         MOMENTS: ["cell", "block"],
         TIMING: ["design", "sizes", "clusters", "fit"],
     }
+    if not parts[MOMENTS]:
+        raise ValueError("the run kept no draw")
     empty = {LOST: pd.DataFrame(columns=list(designs.LOST_COLUMNS))}
     out = {
         name: pd.concat(frames, ignore_index=True).sort_values(order[name], ignore_index=True)
@@ -680,10 +696,12 @@ def write_record(
     record, :data:`FILES`, into ``artifacts``."""
     here = Path(artifacts)
     record, stamp = combine(output, spec=spec, table=table, looks=looks, keys=keys)
-    floors = floor_table(routes(record[PROPERTIES], spec, table))
+    floors = floor_table(routes(record[PROPERTIES], spec, table), record[PROPERTIES])
     here.mkdir(parents=True, exist_ok=True)
     for name in (PROPERTIES, UNREADABLE, TIMING):
         write_csv(record[name], here / name)
+        if (size := (here / name).stat().st_size) > FILE_BYTES:
+            raise ValueError(f"{name} takes {size} bytes, over the limit of {FILE_BYTES}")
     write_csv(floors, here / FLOORS)
     for name in (LOOKS, LOST, MOMENTS):
         # A run that lost no estimate alone holds no name there, and one that lost none no row.
@@ -772,6 +790,10 @@ def record_differences(
         for name, value in (("study", spec.slug), ("stream", "property"), ("looks", list(looks)))
         if stamp.get(name) != value
     ]
+    if str(stamp.get("commit", "+changes")).endswith("+changes") or not stamp.get("versions"):
+        out.append("the run names no clean commit or no versions")
+    if stamp.get("g_bounds") != {name: str(value) for name, value in designs.G_BOUNDS.items()}:
+        out.append(f"the run's g_bounds is {stamp.get('g_bounds')}")
     lost = read_rows(here / LOST)
     lost = lost.assign(estimand=lost["estimand"].fillna(""))
     moments = read_rows(here / MOMENTS)
@@ -810,7 +832,7 @@ def record_differences(
     ]
     if verdicts:  # the floors read the verdicts
         return out
-    floors = floor_table(routes(summary, spec, table))
+    floors = floor_table(routes(summary, spec, table), summary)
     published = pd.read_csv(here / FLOORS).astype({"shipped": "Int64"})
     if not published.equals(floors.astype(published.dtypes.to_dict())):
         out.append(f"{FLOORS} is not the summary's")
@@ -838,9 +860,12 @@ def _audit_differences(
         stored = by_key[key].set_index("cell").sort_index()
         mine = dataset.field("estimate_cell").isin(list(stored.index))
         rebuilt = designs.rebuild_rows(rows.to_table(filter=mine).to_pandas())
-        again = fm.from_rows(
-            rebuilt, arms=looks_.ARM_NAMES, audit=designs.AUDIT_REPLICATES
-        ).set_index("cell")
+        again = fm.from_rows(rebuilt, arms=looks_.ARM_NAMES, audit=designs.AUDIT_REPLICATES)
+        # Every audit draw is block 0's, so a cell has one row.
+        if sorted(again["cell"]) != list(stored.index):
+            out.append(f"{designs.key_label(key)}: block 0 holds other draws than its audit rows")
+            continue
+        again = again.set_index("cell").sort_index()
         wrong = [
             column
             for column in stored
