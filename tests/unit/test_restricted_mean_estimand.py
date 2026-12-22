@@ -608,6 +608,25 @@ def g14_engine() -> Any:
     return _quiet(lambda: point_study.fit("survival", frame))
 
 
+def test_only_the_measured_horizon_gets_the_g14_license() -> None:
+    from tests.studies import point_survival_properties as survival
+
+    frame = survival.draw("survival_t5", 2000, 191214)
+    result = survival.fit_label("survival_t5", frame, simultaneous=True)
+    assert len(result.simultaneous.bands) == 15
+    assert result.simultaneous.support.row == "G14.survival"
+    for tau in (5, 4, 5, 6):
+        estimate = result.rmst("arm1", tau, versus="arm0")
+        if tau == 5:
+            assert estimate.support.row == "G14.survival"
+        else:
+            assert estimate.support.label == "experimental"
+            assert estimate.support.reason == (
+                f"Row G14.survival has no calibration for this restricted mean difference at visit {tau}. "
+                "It measured the difference between the two static arms at visit 5 on the unit grid."
+            )
+
+
 class TestSupport:
     def test_the_measured_difference_reads_supported(self, g14_contrast: Any) -> None:
         for name in ("rmst_regimen[arm1 vs arm0 @ t=5]", "rmtl_regimen[arm1 vs arm0 @ t=5]"):
