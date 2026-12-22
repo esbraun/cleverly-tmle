@@ -579,8 +579,9 @@ class RefutationTest:
     perturbation : str or None
         What the test changed, where one test has two forms. The placebo records
         ``"treatment"`` when it replaced the treatment, and ``"band_position"`` when it moved
-        each dose's position within a declared band that is a function. ``None`` on every other
-        test, and when the record does not say.
+        each dose's position within a declared band that is a function. The added noise column
+        records ``"baseline"``, or ``"baseline_and_visits"`` under ``noise_nodes=True``.
+        ``None`` when the record does not say.
     """
 
     name: str
@@ -614,7 +615,9 @@ class RefutationTest:
     evidence: str = ""
     withheld: str = ""
     fail_only: bool = False
-    perturbation: Literal["treatment", "band_position"] | None = None
+    perturbation: (
+        Literal["treatment", "band_position", "baseline", "baseline_and_visits"] | None
+    ) = None
 
     @property
     def verdict(self) -> str:
@@ -5012,10 +5015,18 @@ _SUBSET_SENTENCE = (
     "This compares the scatter of subsample refits with the sampling reference for your "
     "standard error. It cannot indicate bias."
 )
-_NOISE_SENTENCE = (
-    "The target does not change when an irrelevant column joins the adjustment set. The "
-    "paired shift describes how far the learners move at this sample size, and no reference "
+_PAIRED_SHIFT_SENTENCE = (
+    "The paired shift describes how far the learners move at this sample size, and no reference "
     "law gives it a verdict."
+)
+_NOISE_SENTENCE = (
+    "The target does not change when an irrelevant column joins the adjustment set. "
+    + _PAIRED_SHIFT_SENTENCE
+)
+#: The same sentence when each visit takes a column too (``noise_nodes=True``).
+_NODE_NOISE_SENTENCE = (
+    "The target does not change when irrelevant columns join the covariates measured at baseline "
+    "and at each visit. " + _PAIRED_SHIFT_SENTENCE
 )
 _NEGATIVE_CONTROL_SENTENCE = (
     "Under negative-control assumptions that this report does not check, a non-null "
@@ -5130,8 +5141,18 @@ def _noise_record(
     mean_kind: Literal["arithmetic", "geometric"],
     unit: str,
     is_ratio: bool,
+    nodes: bool,
 ) -> RefutationTest:
-    """The random-common-cause record: a paired shift, descriptive on every family."""
+    """The random-common-cause record: a paired shift, descriptive on every family.
+
+    ``nodes`` says whether every node of a longitudinal fit took a column too.
+    """
+    sentence = _NODE_NOISE_SENTENCE if nodes else _NOISE_SENTENCE
+    added = (
+        "an irrelevant covariate at baseline and another at each visit"
+        if nodes
+        else "an irrelevant covariate"
+    )
     return RefutationTest(
         name="random_common_cause",
         estimand=estimand,
@@ -5140,19 +5161,20 @@ def _noise_record(
         expectation=f"~ {original:.4g}",
         passed=None,
         detail=(
-            f"adding an irrelevant covariate moved the estimate by {shift:+.4g} "
+            f"adding {added} moved the estimate by {shift:+.4g} "
             f"{unit} {'on the log scale ' if is_ratio else ''}against the "
             "original fit, under its seed and folds"
         ),
         standard_errors=tuple(se for _, se in fits),
         mean_kind=mean_kind,
         rung="L0",
-        scope_sentence=_NOISE_SENTENCE,
-        conditions=(_NOISE_SENTENCE,),
+        scope_sentence=sentence,
+        conditions=(sentence,),
         evidence=_interpretation.PLAIN_NONE,
         statistic=shift,
         statistic_name=f"paired shift in {unit}",
         extras=tuple(extras),
+        perturbation="baseline_and_visits" if nodes else "baseline",
     )
 
 
@@ -7387,6 +7409,7 @@ def _refute_fit(
                     mean_kind=mean_kind,
                     unit=unit,
                     is_ratio=is_ratio,
+                    nodes=noise_nodes,
                 )
             )
 
