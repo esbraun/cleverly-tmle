@@ -3085,7 +3085,7 @@ The two studied counts give no basis for interpolating between them or extrapola
 | T21, 320 intact core bins | natural course, +0.25 uncapped and +0.5 with cap 3 | both shifts |
 | T21, 20 intact core bins | none | +0.5 with cap 3 only, with both nuisance models correct |
 | T21, any other count, lost core bins or unknown grid | none | none |
-| [T-point-shift-learned-density](method-evidence/point-shift-learned-density.md#result), learned density with stacked cross-fitting and 40 core bins | natural course, +0.5 and +1 uncapped and +0.5 with cap 5 | all three shifts |
+| [T-point-shift-learned-density](method-evidence/point-shift-learned-density.md#result), learned density with stacked cross-fitting and explicit `density_bins=40` | natural course, +0.5 and +1 uncapped and +0.5 with cap 5 | all three shifts |
 
 At 20 core bins the evidence comes solely from a Python interval calibration check.
 The capped difference can qualify alongside experimental means and an experimental +0.25
@@ -3113,11 +3113,16 @@ gap without changing estimates, intervals, inference status or diagnostics
 assigned outside the observed range. A supported shift can trigger it, and a shift outside
 the study can stay within that range.
 
-When retargeting, T21 checks the fitted grid and verifies the saved policy names, order
-and fixed maps against the request across all draws. Missing or inconsistent records
-leave the fit experimental. The saved reference determines every requested difference,
-even if the receiving estimator names another reference. Requesting only means drops the
-comparison check, while changing the bin setting leaves the fitted grid in force.
+When retargeting, both rows check the original density, splitting scheme and actual folds
+on every draw. Declaring a known density on the receiving estimator cannot qualify a
+learned fit for T21. Neither row covers repeated splits or a supplied split plan.
+T21 uses the fitted core grid even if the receiving estimator changes the bin setting.
+The learned row requires explicit `density_bins=40` on both estimators.
+
+Both rows verify the saved policy names, order and fixed maps against the request.
+The saved reference determines every requested difference, even if the receiving
+estimator names another reference. Requesting only means drops the comparison check.
+Missing or inconsistent records leave the fit experimental.
 
 The two support rows above, the six `T-point-mtp-tuning` rows and the two
 `T-two-phase-tmle.shift` rows all lack evidence for nonidentity `Scale`, `Piecewise` and declared `ModifiedPolicy` maps.
@@ -3264,7 +3269,7 @@ SE ratio 1.0382 with coverage 0.9583 under a declared outcome range, and the exa
 in sample 0.9570.
 
 The study used three folds and a correctly specified
-outcome regression. The learned row requires stacked cross-fitting and 40 core bins, while
+outcome regression. The learned row requires stacked cross-fitting and explicit `density_bins=40`, while
 the fold count and learner settings can differ. An in-sample learned density reads
 `experimental`. Even the default booster in the probe can match the learned row despite its
 SE ratio of 3.91. The analyst chooses and [checks the learners](nuisance-learners.md#checks-of-one-fits-learners)
