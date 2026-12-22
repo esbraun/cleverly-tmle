@@ -186,9 +186,8 @@ def point_row(
     engine : tuple of str, default ("tmle",)
         The engine axis.
     kinds : frozenset of str, default Wald
-        What the row licenses. A row with a Wald kind that covers ``P1`` and ``P2`` also
-        licenses ``derived``: a difference or a ratio of two arm means is the ``P1`` or ``P2``
-        estimand that the row's study measured.
+        A Wald row covering ``P1`` and ``P2`` also lists ``derived``. This is a necessary
+        condition. The result must match a measured target and interval procedure too.
     cells : sequence of str, default ()
         The licensing study cells.
     limits : sequence of str, default ()
@@ -343,6 +342,180 @@ def _ctmle(strategy: str, design: str = "None") -> tuple[str, ...]:
 
 def _guard(*names: str) -> dict[str, Any]:
     return {"guard": tuple(names)}
+
+
+@dataclass(frozen=True)
+class RatioCell:
+    """One study of pointwise log ratios of arm means.
+
+    Parameters
+    ----------
+    study : str
+        Study slug.
+    cell : str
+        Row cell identifying the measured design.
+    engine : str
+        Estimator family. The row key also checks the full engine and its options.
+    stacked : bool
+        Whether the study stacked out-of-fold estimates.
+    arms : int
+        Number of treatment levels.
+    reference : int
+        Code of the reference arm in the fitted order.
+    repeats : int
+        Number of splits combined on the log scale.
+    folds : int or None
+        Required fold count where the procedure specifies it.
+    kinds : tuple of str
+        Ratios whose intervals were scored.
+    procedure : str
+        Study name for the scored interval.
+    """
+
+    study: str
+    cell: str
+    engine: str = "tmle"
+    stacked: bool = False
+    arms: int = 2
+    reference: int = 0
+    repeats: int = 1
+    folds: int | None = None
+    kinds: tuple[str, ...] = ("rr", "or")
+    procedure: str = "plugin"
+
+
+# Only pointwise interval coverage counts. A row can also cite studies of other targets,
+# bands or refits, none of which should appear on the post-fit ratio.
+POINT_RATIOS: Final[dict[str, RatioCell]] = {
+    "T01.binary": RatioCell("canonical-tmle", "binary"),
+    "T02.binary": RatioCell("canonical-cvtmle", "binary", stacked=True),
+    "T05.binary": RatioCell("repeated-crossfit-tmle", "binary", stacked=True, repeats=3, folds=5),
+    "T06": RatioCell("weighted-tmle", "binary_biased_sample"),
+    "T08": RatioCell("canonical-multi-arm-tmle", "multi_arm_binary", arms=3),
+    # normal_reference scored the actual plugin interval (which can use t). Neither
+    # the fixed J-2 diagnostic nor the iid control measures the cluster procedure.
+    "T12": RatioCell(
+        "clustered-in-sample-tmle", "few_cluster_reference", procedure="normal_reference"
+    ),
+    "T26.binary": RatioCell(
+        "stacked-mar-arm-indexed-cvtmle", "binary_mar_two_arm_stacked", stacked=True
+    ),
+    "T26.three_arm": RatioCell(
+        "stacked-mar-arm-indexed-cvtmle", "binary_mar_three_arm_stacked", stacked=True, arms=3
+    ),
+    "T30": RatioCell("cde-tmle", "binary_cde_z0_mar"),
+    "T31": RatioCell("known-treatment-mechanism", "binary_q_correct"),
+    "D02": RatioCell(
+        "canonical-multi-arm-drtmle", "multi_arm_binary_drtmle", "drtmle", stacked=True, arms=3
+    ),
+    "D12": RatioCell(
+        "multi-arm-drtmle-foldwise", "multi_arm_binary_drtmle", "drtmle", stacked=True, arms=3
+    ),
+    "D09": RatioCell("multi-arm-mar-drtmle", "three_arm_mar_randomized", "drtmle", arms=3),
+    "D10.outcome": RatioCell("composite-missing-drtmle", "binary_observational_mar", "drtmle"),
+    "D10.outcome_treatment": RatioCell(
+        "composite-missing-drtmle", "binary_mar_outcome_and_treatment", "drtmle"
+    ),
+    "D10.three_arm": RatioCell(
+        "composite-missing-drtmle", "three_arm_mar_outcome_and_treatment", "drtmle", arms=3
+    ),
+    "C11.binary": RatioCell(
+        "ctmle-oat-per-arm-parametric", "binary_active__ate__corrected", "collaborative_tmle"
+    ),
+    "C11.stacked": RatioCell(
+        "ctmle-oat-per-arm-parametric-crossfit",
+        "crossfit_1500__log_rr__corrected",
+        "collaborative_tmle",
+        stacked=True,
+        folds=5,
+    ),
+    "C11.k_arms": RatioCell(
+        "ctmle-oat-per-arm-parametric-extensions",
+        "three_arm__log_rr_0_vs_1__corrected",
+        "collaborative_tmle",
+        arms=3,
+        reference=1,
+    ),
+    "C11.weighted": RatioCell(
+        "ctmle-oat-per-arm-parametric-extensions", "weighted__log_rr__corrected", "collaborative_tmle"
+    ),
+    **{
+        f"AI.known_arms.{form}{suffix}": RatioCell(
+            study,
+            f"interval_calibration/rr__{prefix}known_arms{tag}__correctly_specified",
+            "adaptive_iptw",
+            stacked=True,
+            repeats=count,
+        )
+        for form, prefix in (("targeted", ""), ("one_step", "one_step_"))
+        for suffix, study, tag, count in (
+            ("", "adaptive-iptw", "", 1),
+            (".repeated", "adaptive-iptw-repeats", "_repeated", 5),
+        )
+    },
+    "T-case-control.design-i": RatioCell(
+        "case-control-known-prevalence", "case_control_design_i_j1_rr", kinds=("rr",)
+    ),
+    "T-case-control.design-ii": RatioCell(
+        "case-control-known-prevalence", "case_control_design_ii_j2_rr", kinds=("rr",)
+    ),
+    "RZ01": RatioCell(
+        "riesz-point",
+        "riesz-point:interval_calibration/D-both_rr_n2000__declared",
+        "riesz_tmle",
+        stacked=True,
+        kinds=("rr",),
+    ),
+}
+
+
+def point_ratio_study(
+    row: SupportRow,
+    key: SupportKey,
+    *,
+    kind: str,
+    top: float,
+    bottom: float,
+    reference: float,
+    stacked: bool,
+    folds: int,
+    repeats: int,
+    alpha: float,
+    intermediate: float | None = None,
+) -> str | None:
+    """Match a fitted arm pair to a study of its two-sided log Wald interval."""
+    cell = POINT_RATIOS.get(row.id)
+    if cell is None or cell.study not in row.evidence or cell.cell not in row.cells:
+        return None
+    if row.id == "T30" and (
+        intermediate not in (0, 1) or f"binary_cde_z{int(intermediate)}_mar" not in row.cells
+    ):
+        return None
+    # The extensions study also scored the three_arm_active primary against code 0
+    # with the same in-sample corrected score stack. Both contrasts use the fit's reference.
+    primary = row.id == "C11.k_arms" and reference == 0
+    if (
+        "derived" not in row.kinds
+        or any(k == "derived" for k, _ in row.shortfalls)
+        or not key.is_covered_by(row.key)
+        or key.kind != "point"
+        or key.outcome != BINARY
+        or key.engine[0] != cell.engine
+        or key.treatment != (("binary",) if cell.arms == 2 else ("arms3",))
+        or kind not in cell.kinds
+        or top == bottom
+        or top not in range(cell.arms)
+        or bottom not in range(cell.arms)
+        or reference not in (top, bottom)
+        or (reference != cell.reference and not primary)
+        or stacked != cell.stacked
+        or repeats != cell.repeats
+        or (cell.folds is not None and folds != cell.folds)
+        or abs(alpha - 0.05) > 1e-15
+        or cell.procedure != ("normal_reference" if row.id == "T12" else "plugin")
+    ):
+        return None
+    return cell.study
 
 
 def _t_rows() -> tuple[SupportRow, ...]:
