@@ -1,0 +1,251 @@
+"""Point inference support follows the operation measured on the registered fit."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+from scipy.special import expit
+from sklearn.linear_model import LogisticRegression
+
+from cleverly import plotting
+from cleverly._summary._estimates import plain_support_reason
+from cleverly._support import RATE_CONDITION_SENTENCE, TRUNCATION_OPENING, Support
+from cleverly.estimators import TMLE
+from cleverly.inference import Transform
+from cleverly.inference.results import ratio_contrast, smooth_contrast
+from tests.unit.test_outcome_tail import BINARY
+
+SEED = 47610
+PAIR = ("ey1", "ey0")
+GAP = "No registered study checks this point contrast and its interval construction."
+TARGETS = (*PAIR, "ate", "rr", "or")
+
+
+def _frame() -> pd.DataFrame:
+    rng = np.random.default_rng(SEED)
+    w, z = rng.standard_normal((2, 1200))
+    a = rng.binomial(1, expit(0.65 * w - 0.4 * z))
+    y = rng.binomial(1, expit(-1 + 0.75 * a + 0.5 * w - 0.5 * z))
+    return pd.DataFrame({"A": a, "W": w, "Z": z, "Y": y})
+
+
+def _fit(
+    stacked: bool = False, *, frame: Any = None, weights: str | None = None, **options: Any
+) -> Any:
+    settings = {
+        "cross_fit": stacked,
+        "n_folds": 3,
+        "simultaneous": stacked,
+        "estimands": TARGETS,
+        "n_jobs": 1,
+        "random_state": SEED,
+        "outcome_learner": LogisticRegression(max_iter=1000, random_state=SEED),
+        "treatment_learner": LogisticRegression(max_iter=1000, random_state=SEED),
+        **options,
+    }
+    return (
+        TMLE(**settings)
+        .fit(
+            _frame() if frame is None else frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["W", "Z"],
+            weights=weights,
+        )
+        .single()
+    )
+
+
+@pytest.fixture(scope="module")
+def ordinary() -> Any:
+    return _fit()
+
+
+@pytest.fixture(scope="module")
+def stacked() -> Any:
+    return _fit(True)
+
+
+def _same_ratio(ratio: Any, registered: Any) -> None:
+    assert ratio.psi == pytest.approx(registered.psi)
+    assert ratio.log_psi == pytest.approx(registered.log_psi)
+    np.testing.assert_allclose(ratio.influence_curve, registered.influence_curve, atol=1e-12)
+    assert ratio.covariance_rule == registered.covariance_rule
+    assert ratio.std_error == pytest.approx(registered.std_error, rel=1e-12)
+    assert ratio.reference_df == registered.reference_df
+    assert ratio.effective_df == pytest.approx(registered.effective_df)
+    np.testing.assert_allclose(ratio.ci, registered.ci, rtol=1e-12)
+
+
+def _supported(ratio: Any, row: str, study: str) -> None:
+    support = ratio.support
+    assert support.label == "supported"
+    assert support.row == row
+    assert support.evidence == (study,)
+    assert GAP not in support.reason
+
+
+@pytest.mark.parametrize("kind", ["rr", "or"])
+def test_native_ratios_keep_only_their_own_evidence(ordinary: Any, stacked: Any, kind: str) -> None:
+    for fit, row, study, other in (
+        (ordinary, "T01.binary", "canonical-tmle", "full-refit-bootstrap-and-derived-contrasts"),
+        (stacked, "T02.binary", "canonical-cvtmle", "default-simultaneous-bands"),
+    ):
+        inputs = [fit[k].support for k in (*PAIR, "ate")]
+        assert all(s.label == "supported" and s.row == row and other in s.evidence for s in inputs)
+        ratio = fit.ratio(*PAIR, name="renamed", kind=kind)
+        _same_ratio(ratio, fit[kind])
+        _supported(ratio, row, study)
+        assert ratio.support.limits == inputs[0].limits
+        for condition in (BINARY, RATE_CONDITION_SENTENCE):
+            assert ratio.support.reason.count(condition) == inputs[0].reason.count(condition)
+        reverse = fit.ratio(*PAIR[::-1], kind=kind)
+        _supported(reverse, row, study)
+        assert reverse.psi == pytest.approx(1 / ratio.psi)
+        np.testing.assert_allclose(reverse.influence_curve, -ratio.influence_curve)
+        assert reverse.variance == pytest.approx(ratio.variance)
+        assert reverse.effective_df == pytest.approx(ratio.effective_df)
+        assert reverse.ci == pytest.approx(tuple(1 / x for x in ratio.ci[::-1]))
+        assert inputs == [fit[k].support for k in (*PAIR, "ate")]
+
+
+def _experimental(estimate: Any, row: str) -> None:
+    support = estimate.support
+    assert support.label == "experimental"
+    assert support.row is support.row_record is None
+    assert not support.derives and not support.evidence
+    assert "covers this configuration" not in support.reason
+    assert row in support.reason and GAP in support.reason
+    assert "custom function" in support.reason
+    assert support.reason.count(BINARY) == 1
+
+
+def _surfaces(estimate: Any) -> None:
+    import matplotlib.pyplot as plt
+
+    reason = estimate.support.reason
+    for record in (estimate.to_dict(), estimate.to_frame(backend="pandas").iloc[0]):
+        assert record["support"] == "experimental"
+        assert record["support_reason"] == reason
+        assert not record["support_evidence"]
+    plain = plain_support_reason(reason)
+    assert estimate.summary().note("experimental").text == plain
+    assert GAP in " ".join(estimate.summary(detail="full").as_text().split())
+    fig = plotting.forest(estimate)
+    try:
+        assert any(f"experimental. {plain}" in note for note in plotting.notes(fig))
+        (line,) = [
+            artist
+            for ax in fig.axes
+            for artist in ax.collections
+            if artist.get_gid() == "cleverly-interval"
+        ]
+        (segment,) = line.get_segments()
+        np.testing.assert_allclose(segment[:, 0], estimate.ci)
+    finally:
+        plt.close(fig)
+
+
+@pytest.mark.parametrize(
+    "function,gradient,name,scale",
+    [
+        (
+            lambda p: 1 / (p[0] - p[1]),
+            lambda p: np.array([-1, 1]) / (p[0] - p[1]) ** 2,
+            "ate",
+            "level",
+        ),
+        (
+            lambda p: 1 - p[1] / p[0],
+            lambda p: np.array([p[1] / p[0] ** 2, -1 / p[0]]),
+            "paf",
+            "fraction",
+        ),
+        (
+            lambda p: (p[0] - p[1]) * (2 - p[0] - p[1]),
+            lambda p: np.array([2 - 2 * p[0], -2 + 2 * p[1]]),
+            "rr",
+            "difference",
+        ),
+    ],
+)
+def test_unmeasured_intervals(
+    ordinary: Any, stacked: Any, function: Any, gradient: Any, name: str, scale: str
+) -> None:
+    fit, row = (ordinary, "T01.binary") if name == "rr" else (stacked, "T02.binary")
+    assert 0 < fit["ey0"].psi < fit["ey1"].psi < 1
+    assert abs(np.asarray(fit.covariance(list(PAIR)))[0, 1]) > 1e-9
+    assert all(fit[k].support.label == "supported" for k in PAIR)
+    exact = fit.contrast(function, PAIR, name=name, scale=scale, gradient=gradient)
+    numeric = fit.contrast(function, PAIR, name=name, scale=scale)
+    for estimate in (exact, numeric):
+        _experimental(estimate, row)
+        assert estimate.support.limits == fit["ey1"].support.limits
+    _surfaces(exact)
+    np.testing.assert_allclose(numeric.ci, exact.ci, rtol=1e-6)
+
+
+def test_matching_the_local_derivative_or_log_interval_is_insufficient(ordinary: Any) -> None:
+    a = ordinary["ey1"].psi
+    mimic = ordinary.contrast(
+        lambda p: p[0] - p[1] + (p[0] - a) ** 2,
+        PAIR,
+        gradient=lambda p: np.array([1 + 2 * (p[0] - a), -1]),
+        name="ate",
+    )
+    assert mimic.components is not None
+    assert mimic.ci == pytest.approx(ordinary["ate"].ci)
+    _experimental(mimic, "T01.binary")
+    for options in ({"scale": "ratio"}, {"transform": Transform.log()}):
+        quotient = ordinary.contrast(
+            lambda p: p[0] / p[1],
+            PAIR,
+            name="rr",
+            gradient=lambda p: np.array([1 / p[1], -p[0] / p[1] ** 2]),
+            **options,
+        )
+        np.testing.assert_allclose(quotient.ci, ordinary["rr"].ci, rtol=1e-12)
+        _experimental(quotient, "T01.binary")
+    fraction = ordinary.contrast(
+        lambda p: 1 - p[1] / p[0], PAIR, scale="level", transform=Transform.logit()
+    )
+    _experimental(fraction, "T01.binary")
+
+
+def test_caps_mixed_inputs_and_direct_calls_cannot_supply_evidence(ordinary: Any) -> None:
+    capped = _fit(True, g_bounds=(0.35, 0.65))
+    for value in (
+        capped.ratio(*PAIR),
+        capped.contrast(lambda p: 1 - p[1] / p[0], PAIR, scale="fraction"),
+        capped.contrast(lambda p: 1 / (p[0] - p[1]), PAIR, scale="level"),
+    ):
+        assert value.support.label == "experimental"
+        assert value.support.reason.count(TRUNCATION_OPENING) == 1
+    for source in (ordinary, capped):
+        inputs = {
+            "ey1": ordinary["ey1"],
+            "ey0": replace(ordinary["ey0"], support=source["ey0"].support),
+        }
+        ratio = ratio_contrast(inputs, *PAIR, n=ordinary.n, name="rr")
+        difference = smooth_contrast(inputs, lambda p: p[0] - p[1], PAIR, n=ordinary.n)
+        for value in (ratio, difference):
+            assert value.support.label == "experimental"
+            if source is capped:
+                assert TRUNCATION_OPENING in value.support.reason
+
+
+def test_longitudinal_and_rowless_records(ordinary: Any) -> None:
+    for support in (
+        Support("supported", "Measured.", row="G01"),
+        Support("supported", "Mediation blocks.", derives=("risk ratio",)),
+    ):
+        inputs = {k: replace(ordinary[k], support=support) for k in PAIR}
+        ratio = ratio_contrast(inputs, *PAIR, n=ordinary.n, name="rr")
+        assert ratio.support.label == "supported"
+        difference = smooth_contrast(inputs, lambda p: p[0] - p[1], PAIR, n=ordinary.n)
+        assert difference.support.label == ("supported" if support.row else "experimental")
+        assert GAP not in difference.support.reason

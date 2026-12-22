@@ -771,6 +771,7 @@ class TestADerivedEstimate:
         )
         ratio = result.ratio("ey1", "ey0")
         parent = result["ey1"].support
+        assert ratio.support.reason.count(BINARY) == parent.reason.count(BINARY) == 1
         assert ratio.support.row == parent.row == "T01.binary"
         assert ratio.support.limits == parent.limits
         assert ratio.support.evidence == ("canonical-tmle",)
