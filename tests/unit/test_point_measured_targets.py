@@ -41,7 +41,7 @@ from cleverly._support import (
 )
 from cleverly.estimators import base as base_module
 from cleverly.estimators._arm_leverage import _sparse_support, with_sparse_note
-from cleverly.inference.results import ratio_contrast, smooth_contrast
+from cleverly.inference.results import linear_functional, ratio_contrast, smooth_contrast
 from cleverly.sensitivity.evalue import evalue
 from tests.studies import _composite_targets_law as law
 from tests.studies import canonical_composite_drtmle as parent
@@ -576,6 +576,8 @@ class TestOtherReports:
             estimates, _ = result.estimator.retarget(
                 result.data, result.nuisance, estimands=("ey1", "ey0", "ate")
             )
+            # The labels show no exchange of two names on this route, so read the order.
+            assert seen == list(estimates)
         else:
             monkeypatch.setattr(module, "support_for", named)
             estimates = fitted().estimates
@@ -589,11 +591,13 @@ class TestOtherReports:
 
 
 class TestDirectCalls:
-    """The two public functions that see estimates and not their fit."""
+    """The public functions that see estimates and not their fit."""
 
-    def _direct(self, estimates: Any, first: str, second: str, n: int) -> tuple[Any, Any]:
+    def _direct(self, estimates: Any, first: str, second: str, n: int) -> tuple[Any, ...]:
         difference = smooth_contrast(estimates, lambda x: x[0] - x[1], [first, second], n=n)
-        return difference, ratio_contrast(estimates, first, second, n=n, name="q")
+        weights = {first: 1.0, second: -1.0}
+        total = linear_functional(estimates, weights, n=n, name="q", scale="difference")
+        return difference, ratio_contrast(estimates, first, second, n=n, name="q"), total
 
     def test_no_direct_call_is_supported_on_a_declaring_point_row(self) -> None:
         result = _shared(law.THREE_ARM, "guarded", "high")

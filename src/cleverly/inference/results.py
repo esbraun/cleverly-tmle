@@ -1853,7 +1853,7 @@ def derived_bootstrap(
     alpha: float,
     derived: ParameterEstimate | None = None,
     cluster: IntArray | None = None,
-    own_target: bool = False,
+    own_target: bool | None = None,
 ) -> BootstrapSummary | None:
     """The bootstrap summary of a derived estimate, from its inputs' replicate draws.
 
@@ -1889,9 +1889,10 @@ def derived_bootstrap(
     cluster : ndarray or None, default=None
         ``(n,)`` cluster codes of the fit. A BCa acceleration sums the curve within clusters
         when the bootstrap resampled clusters.
-    own_target : bool, default=False
-        Whether the caller checks the derived estimate's own target next, as for
-        :func:`smooth_contrast`.
+    own_target : bool or None, default=None
+        Who checks the derived estimate's own target, as for :func:`smooth_contrast`. By
+        default nobody does, and a summary on a row that declares its targets is
+        experimental.
 
     Returns
     -------
@@ -1938,7 +1939,7 @@ def derived_bootstrap(
     else:
         summary = replicates.interval("derived", alpha)
     kept = [item for item in summaries if item is not None]
-    parents = _input_records((item.support for item in kept), own_target)
+    parents = _input_records((item.support for item in kept), bool(own_target))
     support = combine_support(parents, kind="derived")
     if interval == "percentile":
         # Name experimental inputs before identical reasons can coalesce. Keep
@@ -1952,6 +1953,8 @@ def derived_bootstrap(
             named.append(record)
         if named != parents:
             support = replace(support, reason=combine_support(named, kind="derived").reason)
+    if own_target is None:
+        support = unchecked_derived(support, parents)
     summary = _finalize_bootstrap(
         support,
         interval,
@@ -2043,7 +2046,7 @@ def linear_functional(
     name: str,
     scale: Scale,
     support_kind: Kind = "derived",
-    own_target: bool = False,
+    own_target: bool | None = None,
 ) -> ParameterEstimate:
     r"""A constant plus a weighted sum of estimates, with its exact influence curve.
 
@@ -2074,8 +2077,9 @@ def linear_functional(
         must license. A restricted mean of a binned survival curve passes
         ``"restricted_mean"``, and the difference of two regimens' restricted means
         ``"restricted_mean_difference"``.
-    own_target : bool, default=False
-        Whether the caller checks the target of the sum next, as for :func:`smooth_contrast`.
+    own_target : bool or None, default=None
+        Who checks the target of the sum, as for :func:`smooth_contrast`. By default nobody
+        does, and a sum on a row that declares its targets is experimental.
 
     Returns
     -------

@@ -338,11 +338,11 @@ the label still describes the setup alone. The [technical
 reference](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers) gives
 what each study measured.
 
-The same comparison applies to some fits of a one-time treatment: `TMLE` or `DRTMLE` without
-cross-fitting when the treatment is [missing for some
-rows](data-design.md#missing-outcomes-and-missing-treatments), and `DRTMLE` when only the outcome
-is and the treatment was not randomized. Such a fit reports each arm's average outcome, the
-differences and the ratios, and its study measured some of them. A comparison that you build
+The same comparison applies to some fits of a one-time treatment with a yes/no outcome and no
+cross-fitting. They are `TMLE` or `DRTMLE` when both the treatment and the outcome are [missing for
+some rows](data-design.md#missing-outcomes-and-missing-treatments), and `DRTMLE` when only the
+outcome is missing and the treatment was not randomized. Such a fit reports each arm's average
+outcome, the differences and the ratios, and its study measured all or some of them. A comparison that you build
 yourself with `result.contrast(...)` is experimental there. Request the difference by name instead,
 with `ATE()`.
 
@@ -352,9 +352,10 @@ A derived estimate, computed from other estimates, such as a ratio or a contrast
 only when its support entry lists derived estimates (the `derived` kind) and every input is
 `supported`. For risks over time the study must have measured that ratio itself: a study of the
 ratio at the last check covers it there, even where the two risks alone read `experimental`. The
-fits with a missing treatment or outcome above follow the same rule: `result.ratio(...)` of two
-arms reads whether the study measured that ratio. A
-restricted mean (the average time free of the event up to a set horizon) read from a
+fits with missing treatments or outcomes above follow the same rule: `result.ratio(...)` of two
+arms is `supported` only when the study measured that ratio, even if both averages are `supported`.
+
+A restricted mean (the average time free of the event up to a set horizon) read from a
 grid of check times needs its own kind instead. There is one kind for a single treatment plan's mean
 and one for a difference of two plans, since a study that checked the difference does not check
 each plan's mean.

@@ -5362,9 +5362,9 @@ def qualify_derived(
 def unchecked_derived(record: Support, parents: Sequence[Support]) -> Support:
     """The support of a function of estimates whose target no caller checks.
 
-    :func:`~cleverly.inference.results.smooth_contrast` and
-    :func:`~cleverly.inference.results.ratio_contrast` see estimates and not their fit, so a
-    direct call of either cannot name what it estimates. The result methods can, and check it.
+    The functions of :mod:`cleverly.inference.results`, such as
+    :func:`~cleverly.inference.results.smooth_contrast`, see estimates and not their fit, so a
+    direct call cannot name what it estimates. The result methods can, and check it.
 
     Parameters
     ----------

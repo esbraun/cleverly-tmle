@@ -961,8 +961,9 @@ A selection that mixes statuses either takes the parameter status or raises `Val
 A support row can declare the targets its studies measured
 ([point fits](point-treatment-tmle.md#which-composite-estimates-a-study-scored),
 [longitudinal fits](longitudinal-tmle.md#which-estimates-a-support-row-covers)). The result methods
-check the derived estimate against that list. A direct call of `smooth_contrast` or `ratio_contrast`
-sees the estimates and not what they estimate, so on such a row its result reads `experimental`.
+check the derived estimate against that list. A direct call of `smooth_contrast`,
+`ratio_contrast`, `linear_functional` or `derived_bootstrap` sees the estimates and not what they
+estimate, so on such a row its result reads `experimental`.
 
 `tests/unit/test_inference.py::TestTheInferenceStatus` checks the inheritance, both `ValueError`
 selections, and the band refusal.

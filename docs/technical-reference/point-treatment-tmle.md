@@ -322,11 +322,13 @@ cross-fitted contract and its evidence.
 One fit reports every arm mean and every contrast with the reference, and evidence for one of them
 does not carry to another. An error common to two arms cancels in their difference and stays in
 each mean and in both ratios. Two calibrated means do not calibrate their difference, whose
-variance reads their covariance. So each support row of the table below lists the functionals of
+variance reads their covariance.
+
+So each support row of the table below lists the functionals of
 the arms that its study scored, by arm code. Any other one of such a fit reads `experimental`, with
-a reason that names the measured ones. The rows cover in-sample fits of static arms: a `TMLE` or
-`DRTMLE` with a missing treatment, and a `DRTMLE` with a missing outcome and an observational
-treatment. The number, the standard error and the interval do not change.
+a reason that names the measured ones. The rows cover in-sample fits of static arms with a
+binary outcome: a `TMLE` or `DRTMLE` with both the treatment and the outcome missing for some rows,
+and a `DRTMLE` with only the outcome missing and an observational treatment. The number, the standard error and the interval do not change.
 
 | row | fit | functionals scored |
 | --- | --- | --- |
