@@ -2937,6 +2937,26 @@ class TMLE:
             and not flags.get("fit_treatment", True)
         )
 
+    def _uses_submodel_alpha(
+        self, data: CausalData, estimands: Sequence[str], *, fits_outcome: bool | None
+    ) -> bool:
+        """Whether learning or targeting reads the logistic outcome bound."""
+        if self._assessment_method == "adaptive_iptw":
+            return False
+        # Retargets reuse the rule learned on the original fit. Frozen replays skip learning.
+        if (
+            self.learned_rule is not None
+            and not isinstance(self.learned_rule, FrozenLearnedRule)
+            and self.learned_rule.loss == "ep"
+        ):
+            return True
+        if self.fluctuation != "logistic":
+            return False
+        if fits_outcome is None:
+            return not self._fits_no_learner(data, estimands)
+        # A retarget can read a richer nuisance fit than this request alone would fit.
+        return fits_outcome or not _reads_observed_law_only(data, tuple(estimands))
+
     def _plan_flags(self, data: CausalData, estimands: Sequence[str]) -> dict[str, bool]:
         """Which nuisances :meth:`_nuisances` asks :func:`fit_nuisances` for.
 
@@ -8530,6 +8550,7 @@ class TMLE:
             data,
             estimands,
             source="TMLE.retarget",
+            fits_outcome=nuisance.fits_outcome,
             conditions=conditions,
             g_bounds=g_bounds,
             g_bounds_conditional=g_bounds_conditional,

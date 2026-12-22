@@ -446,6 +446,8 @@ def estimates_table(
             # A long list that names every row says less than "every row".
             listed = vocabulary.EVERY_ROW if len(names) == len(items) > 3 else _names(names)
             sentences.append(vocabulary.EXPERIMENTAL_REASONS[kind].format(names=listed))
+        if any("submodel_alpha" in estimates[name].support.reason for name in experimental):
+            sentences.append(vocabulary.SUBMODEL_ALPHA_NOTE)
         if tail:
             sentences.append(f"{_names(tail)}: {UNDECLARED_BOUNDS}")
         with_interval = any(inferential[name] for name in experimental)
