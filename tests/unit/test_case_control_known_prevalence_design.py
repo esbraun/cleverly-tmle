@@ -318,6 +318,84 @@ def test_case_control_derived_target_ignores_display_name(design: str) -> None:
     assert study.SLUG not in product.support.evidence
 
 
+def test_matched_target_gate_independent_of_sparse_arms() -> None:
+    from cleverly._support import classify_key, support_for
+    from cleverly.estimators.base import fit_effective_clusters
+
+    design = "design_ii_j2"
+    fit = _reported(law.draw(design, 2000, 14), design, "rr", "or")
+    classification = classify_key(*point_key(fit.estimator, fit.data, tuple(fit.estimates)))
+    effective = fit_effective_clusters(fit.data)
+    assert effective.count == 2000 and effective.rounded >= 40
+    assert classification.key.dependence == "clustered"
+    row = classification.row
+    assert row is not None and row.id == "T-case-control.design-ii"
+    assert any("X151-F5" in limit and "conservative" in limit for limit in row.limits)
+    for status in ("influence_curve", "no_cluster_variance_plugin"):
+        risk = support_for(classification, status, estimand="rr")
+        assert risk.label == "supported" and risk.evidence == row.evidence
+        assert risk.row == row.id and risk.limits == row.limits
+        _check_or(support_for(classification, status, estimand="or"), row)
+        for unknown in (None, "unmeasured"):
+            assert support_for(classification, status, estimand=unknown).label == "experimental"
+    for estimate in fit.estimates.values():
+        assert estimate.support.row == row.id and estimate.support.limits == row.limits
+        sparse = estimate.leverage.label_count < 160
+        assert estimate.inference == ("sparse_arm_plugin" if sparse else "influence_curve")
+        if estimate.name == "rr":
+            assert estimate.support.label == ("experimental" if sparse else "supported")
+        else:
+            _check_or(estimate.support, row)
+
+
+def test_matched_ratios_below_the_cluster_floor() -> None:
+    from cleverly._support import CLUSTER_COUNT, classify_key
+    from cleverly.estimators.base import fit_effective_clusters
+
+    design = "design_ii_j2"
+    fit = _reported(law.draw(design, 300, 14), design, "rr", "or")
+    classification = classify_key(*point_key(fit.estimator, fit.data, tuple(fit.estimates)))
+    assert dict(classification.key.options)[CLUSTER_COUNT] == 300
+    assert fit_effective_clusters(fit.data).rounded < 40
+    assert classification.key.dependence == "t"
+    assert classification.row is None
+    for estimate in fit.estimates.values():
+        assert estimate.support.row is None and estimate.support.label == "experimental"
+
+
+def test_ratios_with_estimated_prevalence_and_without_case_control() -> None:
+    design = "design_i_j1"
+    frame = law.draw(design, 2000, 14)
+    declaration = CaseControl(prevalence=law.PREVALENCE, prevalence_se=0.01)
+    estimated = _reported(frame, design, "rr", "or", case_control=declaration)
+    ordinary = _reported(frame, design, "ey1", "ey0", "rr", "or", case_control=None)
+    for name in ("rr", "or"):
+        record = estimated.estimates[name].support
+        assert record.label == "experimental" and record.row is None
+        assert "No registered study" in record.reason
+        assert ordinary.estimates[name].support.label == "supported"
+        assert ordinary.ratio("ey1", "ey0", kind=name).support.label == "supported"
+
+
+def test_sparse_arm_restamp_keeps_both_reasons() -> None:
+    from cleverly._inference_status import STATUS_RECORDS
+    from cleverly._support import classify_key
+
+    design = "design_i_j1"
+    fit = _reported(law.draw(design, 100, 14), design, "rr", "or")
+    row = classify_key(*point_key(fit.estimator, fit.data, tuple(fit.estimates))).row
+    assert row is not None
+    sparse = STATUS_RECORDS["sparse_arm_plugin"]
+    assert sparse.shown_reason is not None and sparse.reopened_by is not None
+    for estimate in fit.estimates.values():
+        assert estimate.inference == "sparse_arm_plugin"
+        assert estimate.support.label == "experimental"
+        assert sparse.shown_reason in estimate.support.reason
+        assert sparse.reopened_by in estimate.support.evidence
+    _check_or(fit.estimates["or"].support, row)
+    assert OR_REASON not in fit.estimates["rr"].support.reason
+
+
 def test_the_registered_rows_are_the_declared_rows() -> None:
     """``cleverly._support_rows`` holds the rows the study declared before its run, unchanged.
 
