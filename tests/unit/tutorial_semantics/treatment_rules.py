@@ -301,8 +301,6 @@ def _check_rule_options(namespace: dict[str, Any]) -> None:
     assert {estimate.support.label for estimate in by_group.estimates.values()} == {"experimental"}
     assert all("measured 5 folds only" in e.support.reason for e in by_group.estimates.values())
     # "the overall row, 0.7168, mixes the two groups by their shares".
-    for name in by_group.to_frame()["estimand"]:
-        assert by_group[name].support.label == "supported"
     overall = by_group["ey_learned_rule[learned rule]"]
     assert round(overall.psi, 4) == 0.7168 and overall.psi != namespace["value"].psi
     # "The default `CrossFitting()` ... with ten folds of 200 it gives the same value".

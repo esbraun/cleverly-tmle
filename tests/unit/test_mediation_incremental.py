@@ -348,7 +348,7 @@ def test_a_cross_fitted_binary_fit_carries_the_supported_label() -> None:
     result = MediationTMLE(
         functional="incremental",
         interventions=INTERVENTIONS,
-        n_folds=2,
+        n_folds=10,
         g_bounds=1e-6,
         random_state=0,
         **oracle_learners(""),
