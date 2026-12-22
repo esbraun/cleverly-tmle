@@ -240,7 +240,7 @@ positivity, so the first-order limit theory is unchanged.
 
 | case | what the correction does |
 | --- | --- |
-| several nodes | approximate. On the two-node designs with a thin later cell of the tests, the expected variance over the truth is within 0.01 of 1, against 0.90 or less without it |
+| several nodes | approximate. On the two-node designs with a thin later cell of the tests, the expected variance over the truth is within 0.01 of 1 for the estimates that rest on the thin cell, against 0.90 or less without it |
 | unequal weights | partial. A row's variance grows as the square of its weight and its information as the weight. On a thin cell of six rows with weights from 0.5 to 2, the ratio rises from 0.72 to 0.95, and the interval stays short |
 | levels and `ey_reference` | approximate. Their own terms, beside the curve of $\psi$, also read the fitted blips and are not corrected |
 | a data-adaptive learner | none for the learner's own error, which can lower coverage further on a thin cell |
@@ -617,7 +617,10 @@ two-fold split with a GLM at $n=500$ gave coverage of 0.91 in the $[6,12)$ band.
 
 The study ran before the [leverage correction](#the-leverage-correction). Its rule tolerated
 coverage from 0.92 to 0.98, so a pass is not evidence of coverage at 0.95. An audit then measured
-0.93 on two laws near the floor, and the correction followed.
+0.93 on two laws near the floor, and the correction followed. The few-fold study predates it too. Refitting
+some of its draws reproduced the committed first-order intervals exactly, and the corrected ones were
+wider by about 7% in $[5,10)$ and 3% in $[10,20)$. Coverage of both studies' one-split cells can only
+rise, so the floors of 5 and of five folds stand.
 
 **After fitting.** For each coefficient, `result.structural_diagnostics.identification_ratio`
 divides the weighted mean square of its treatment residual by the feature's second moment
@@ -778,13 +781,13 @@ the tests below give the exact-law evidence.
 | W5 | on law M the second treatment reads a covariate the period state omits, and the full history recovers the truth | `test_w5_the_full_history_removes_the_markov_restriction` |
 | W6 | the structural label survives `save()` and `load()` | `test_w6_the_structural_label_survives_save_and_load` |
 | W7 | each refusal carries its reason code, including the redirected designs, the dose and reference refusals, and the refusals of `check_model` | the `test_w7_*` tests |
-| W13 | the leverage correction equals its definition with an independent matrix root. Over exact expectations, the corrected sum of squares is unbiased on a thin cell, by row and by cluster, and equals HC2 for one binary node. A weighted, unequally clustered fit equals a closed form that reads the weight shares. The controls drop the later node's leverage, transpose the share, use the row's share for the cluster's, keep the centring divisor, or read row shares on the weighted fit, and each fails | `tests/unit/test_structural_leverage.py` |
 | W8 | each standard error and the simultaneous bands sum the curve within a cluster. The data share a cluster effect, so a variance that ignores the clusters differs from the hand calculation | `test_w8_the_variance_sums_the_curve_within_a_cluster`, `test_w8_the_bands_and_the_joint_covariance_read_the_clusters`. A control that drops `cluster=` fails both: `test_w8_dropping_the_cluster_from_the_variance_fails_the_witness` |
 | W9 | `check_model` reports the closed-form gap between the structural and the nonparametric contrasts on law L, and its covariance, degrees of freedom and p-value follow from the curves, at the cluster level | `test_check_model_statistic_on_exact_law_l`, `test_check_model_covariance_degrees_of_freedom_and_clusters` |
 | W10 | the share of rows with an extreme class probability equals the mass of the extreme cell | `test_the_extreme_share_is_the_mass_of_the_cells_near_zero_or_one` |
 | W11 | a fit inside `G42.two_nodes` reads `supported` and its band reads `experimental`. A fit that no row covers and the model check read `experimental`. The key covers a fit when a row names it, and the shown and withheld statuses keep their intervals | `tests/unit/test_structural_support.py` |
 | W12 | a repeated fit keys `split_source`, `outer_folds`, `repeats` and `units`. `G42.repeated` covers drawn `2 x 11` and `2 x 13` fits at n = 500, and leaves `experimental`, each with its sentence, a `2 x 12` fit, 499 units, 3, 4, 5 and 10 folds, frozen folds, three levels, weights and clusters. A cluster-capped fit keys a single split. The range options cover 500 units and not 499, and 11 and 13 splits and not 12 | `TestARepeatedFitKeysItsSplits` and `TestTheSplitOptionsCompare` in `tests/unit/test_structural_support.py` |
 | W12 | the splits are distinct partitions: a label-swapped split reads one partition; seven clusters redraw their repeated partitions and fit 11 distinct ones, counted in `fold_redraws`; two and four clusters, a spent pool, frozen copies, a label-swapped frozen copy, repeated frozen seeds (at five folds too) and distinct seeds that draw one partition are refused in the fit, the refit and its preview; a learner redraw never repeats a kept partition, and at two to four folds never keeps one. Eleven frozen copies of one five-fold split key a single split and read `supported` with its estimates | the distinct-split tests of `tests/unit/test_structural_repeats.py` |
+| W13 | the leverage correction equals its definition with an independent matrix root. Over exact expectations, the corrected sum of squares is unbiased on a thin cell, by row and by cluster, and equals HC2 for one binary node. A weighted, unequally clustered fit equals a closed form that reads the weight shares. The controls drop the later node's leverage, transpose the share, use the row's share for the cluster's, keep the centring divisor, or read row shares on the weighted fit, and each fails | `tests/unit/test_structural_leverage.py` |
 | M1 | dropping the adjustment for later blips fails W1 on S3 | `test_m1_dropping_the_later_blip_adjustment_misses_the_truth_by_its_limit` |
 | M2 | residualizing on the period state fails W5 | `test_m2_a_period_state_treatment_nuisance_misses_by_the_limit` |
 | M3 | a wrong reference level fails W1 on law K | `test_m3_the_wrong_reference_moves_the_level_blips_and_the_reference_mean` |

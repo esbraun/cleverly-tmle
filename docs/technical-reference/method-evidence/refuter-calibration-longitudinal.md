@@ -1,5 +1,13 @@
 # Longitudinal refutation verdict rules
 
+**Recorded before** the [leverage
+correction](../structural-dynamic-effects.md#the-leverage-correction) of the structural nested mean
+standard errors. It moves only cell SN1. Refitting its 200 base fits changes the standard error by
+factors of 1.0007 to 1.0009, and the subset rule rejects the same 14 of 200, so the result stands.
+The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study calibrates three decision rules that `cleverly.refute` prints on a longitudinal fit.
 Each rule reads a refutation statistic and rejects at the 0.05 level. The
 [refutation operations](../validation-methods.md#refutation-operations) section of the validation

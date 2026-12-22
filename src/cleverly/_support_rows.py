@@ -6954,6 +6954,10 @@ def _structural_rows() -> list[SupportRow]:
         "with one early-stopped booster on law N. The interval needs nuisance fits that meet "
         "the rate condition, which the analyst checks. A booster of fixed size kept a bias at "
         "n = 512,000 in an earlier draft of the study.",
+        "Every cell of the study laws holds many rows. A fit whose least informed cell holds "
+        "fewer than 10 rows' worth of information raises a PositivityWarning that names the "
+        "estimates resting on it. The standard errors correct for leverage, which is exact for "
+        "equal weights and one node; on a thin cell with unequal weights they stay short.",
         "The study reports 21 passing paired comparisons with EconML DynamicDML on laws S2, "
         "S3, K, C and M only. The Markov comparisons are descriptive.",
     )

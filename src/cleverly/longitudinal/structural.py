@@ -1526,7 +1526,9 @@ class StructuralNestedMean:
         coefficient is weakly identified.  It truncates nothing, and it refuses nothing.  A
         feature whose rows never take some level of its node is refused before any learner, and
         so is a discrete node whose weakest cell contrast holds less information than
-        :data:`CELL_INFORMATION_FLOOR`, which no setting lowers.
+        :data:`CELL_INFORMATION_FLOOR`, which no setting lowers.  Below
+        :data:`THIN_CELL_INFORMATION` the fit warns and names the estimates that rest on the
+        cell, whatever this margin is.
     min_eigenvalue : float, default=1e-8
         The floor of the smallest standardized eigenvalue of each diagonal Jacobian block.
         A smaller block raises.
@@ -1604,6 +1606,13 @@ class StructuralNestedMean:
     node's history at a time rather than one design per node.  Building the rows on demand
     gathers them from the baseline and the time-varying blocks, which made a fit 1.5 to 1.8
     times slower than holding every history at 100,000 rows by 100 covariates.
+
+    A unit pulls the linear fit toward itself, so its residual is too small by its own leverage.
+    The reported curves multiply unit :math:`i`'s curve of the blips by
+    :math:`(I - M_i)^{-1/2}`, where :math:`M_i` is its share of the Jacobian (a cluster's, with
+    ``id=``).  The correction vanishes with ``n`` where every cell holds many rows.  A fit in
+    which one row or cluster alone identifies a blip is refused.
+    ``result.psi_curve`` is the curve without the correction.
 
     Examples
     --------
