@@ -1006,38 +1006,46 @@ cluster size.
 
 A clustered interval treats the clusters as independent draws from a population of clusters, and
 its limit theory is in the number of clusters. The variance formula reads the spread between the
-sampled cluster totals. When a kind of cluster with share $p$ of the population is absent from the
-sample, that spread omits it, and no statistic of the sample can show the omission. The chance of
-that is $(1-p)^J$ for $J$ independent clusters. `CLUSTER_POPULATION` in
-`src/cleverly/_support.py` states the condition on every record of a clustered interval, band and
-p-value, supported or experimental. It is a standing assumption, as the known bounds of an outcome
-are. It moves no label, reference, degrees of freedom or interval, and it raises no Python warning.
+sampled cluster totals. When a kind of cluster that responds differently is rare, two things can go
+wrong at a finite number of clusters. The sample can hold none of the kind, and then no statistic of
+the sample shows the omission. Or it can hold too few of them for the spread to be estimated well.
+Either way the interval can miss the population average far more often than its level says.
 
-The summary's `cluster_population` note reports
+`CLUSTER_POPULATION` in `src/cleverly/_support.py` states the condition on every record of a
+clustered interval, band and p-value, supported or experimental. A fit with replicate weights is the
+exception, because its survey design defines the population and the variance. The condition is a
+standing assumption, as the known bounds of an outcome are. It moves no label, reference, degrees of
+freedom or interval, and it raises no Python warning.
+
+A kind with share $p$ of the population is absent from $J$ independent clusters with probability
+$(1-p)^J$. The summary's `cluster_population` note reports
 $p^*=1-0.05^{1/J}$ (`absent_cluster_share` in `cleverly.inference.cluster`), the share at which a
 kind is absent from 1 in 20 samples. $J$ is a count of the design (`sampled_clusters`), not the
 effective number of clusters below.
 
 | estimate | the clusters $J$ counts |
 | --- | --- |
-| an arm mean | those with positive weight and an observed outcome in the arm |
-| a contrast or ratio, ATT and ATC included | the smallest such count over the arms it reads |
+| the mean of one treatment arm | those with positive weight and an observed outcome in the arm |
+| a contrast or ratio of arms, ATT, ATC, or a population-attributable or natural-course estimate | the smallest such count over the arms it reads |
 | a baseline stratum | the same, among the stratum's rows |
-| a longitudinal regimen | those with a row that follows the regimen to an observed outcome. An event seen before censoring counts as observed |
+| a longitudinal regimen with fixed or rule-assigned treatments | those with a row that follows the regimen to an observed outcome. An event seen before censoring counts as observed |
 | a continuous treatment, or a policy over continuous nodes | those with an observed outcome |
-| a stochastic or learned rule, a structural or blip coefficient | none. The note states the condition with no number |
+| any other point-treatment rule, a stochastic plan, a structural or blip coefficient | none. The note states the condition with no number |
 
 `ParameterEstimate.sampled_clusters` holds the count. A derived estimate takes the smallest count of
 its inputs, and no count when an input has none.
 
-The label does not fall at some count or when the data look uneven, for two reasons. The samples
-that miss a kind of cluster are the ones that look regular, so a rule that reads the outcomes would
-label the good draws and pass the bad ones. And $p^*$ falls slowly with $J$, so no count removes
-the failure: a kind with a 1.5% share is absent from 1 in 20 samples of 200 clusters.
+No cluster count and no rule on the cluster totals changes the label. $p^*$ falls slowly with $J$, so
+no count removes the failure: a kind with a 1.5% share is absent from 1 in 20 samples of 200
+clusters. A rule on the totals cannot tell the bad samples from the good ones in general. A sample
+with one or two responding clusters has a few dominant totals, and a sample with none looks like a
+constant effect. Which of the two makes up most of the bad samples depends on the number and sizes of
+the clusters.
+
 `tests/unit/test_cluster_population.py` checks the counts, the formula against simulated absence,
 and that the condition moves no interval. The study `clustered-site-composition` measures the
-interval where a tenth of the clusters respond to treatment, beside two laws of the same cluster
-sizes where the failure cannot occur.
+interval where a tenth of the clusters respond to treatment, beside laws of the same cluster sizes
+where half or all of them respond.
 
 ### Unequal cluster sizes
 

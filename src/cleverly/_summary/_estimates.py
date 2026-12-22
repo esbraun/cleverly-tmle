@@ -278,12 +278,12 @@ def cluster_population_note(estimates: Mapping[str, Any]) -> Note | None:
             groups.setdefault(estimate.sampled_clusters, []).append(name)
     if not groups:
         return None
+    # The rows without a count come last, so the limit sentence follows the percentages.
+    unnumbered = groups.pop(None, None)
     sentences = []
     for sampled, names in groups.items():
+        assert sampled is not None
         listed = vocabulary.EVERY_ROW if len(names) == len(estimates) > 3 else _names(names)
-        if sampled is None:
-            sentences.append(f"{listed}: {CLUSTER_POPULATION}")
-            continue
         sentences.append(
             vocabulary.NOTE_TEXTS["cluster_population"].format(
                 names=listed,
@@ -292,12 +292,16 @@ def cluster_population_note(estimates: Mapping[str, Any]) -> Note | None:
                 absent=vocabulary.ABSENT_SAMPLES,
             )
         )
-    if any(sampled is not None for sampled in groups):
+    if groups:
         sentences.append(
             vocabulary.NOTE_TEXTS["cluster_population_limit"].format(
                 **vocabulary.RARE_CLUSTER_READING
             )
         )
+    if unnumbered:
+        every = len(unnumbered) == len(estimates) > 3
+        listed = vocabulary.EVERY_ROW if every else _names(unnumbered)
+        sentences.append(f"{listed}: {CLUSTER_POPULATION}")
     return note("cluster_population", " ".join(sentences))
 
 

@@ -330,11 +330,33 @@ def support_conditions(reason: str) -> tuple[str, ...]:
     return (*outcome_conditions(reason), *cluster)
 
 
-def without_support_conditions(reason: str) -> str:
-    """A support reason without its standing conditions, for a caller that states them apart."""
-    for text in support_conditions(reason):
-        reason = reason.replace(f"{text} ", "").replace(text, "")
-    return reason.strip()
+def without_cluster_condition(reason: str) -> str:
+    """A support reason without the condition on the clusters, for a caller that states it apart."""
+    return reason.replace(f"{CLUSTER_POPULATION} ", "").replace(CLUSTER_POPULATION, "").strip()
+
+
+def stated_support(support: Any) -> tuple[tuple[str, ...], str]:
+    """What a caveat states about one record: its conditions, and why it is experimental.
+
+    An outcome condition can be the only reason for an experimental label, so it stays in that
+    reason. The condition on the clusters never sets a label, so it is always stated apart.
+
+    Parameters
+    ----------
+    support : Support
+        The record, or any object with its ``label`` and ``reason``.
+
+    Returns
+    -------
+    tuple of (tuple of str, str)
+        The conditions to state on their own, and the reason of an experimental label, empty for
+        a supported record.
+    """
+    conditions = support_conditions(support.reason)
+    if support.label != "experimental":
+        return conditions, ""
+    apart = tuple(text for text in conditions if text == CLUSTER_POPULATION)
+    return apart, without_cluster_condition(support.reason)
 
 
 def with_cluster_condition(support: Support) -> Support:
@@ -4971,6 +4993,30 @@ def longitudinal_policy_maps(
                 maps.append((subject, policy_map_kind(node)))
     reason = policy_map_reason(maps, STUDIED_POLICY_MAPS.get(classification.row.id))
     return _with_policy_maps(classification, reason)
+
+
+def experimental_for(support: Support, sentence: str) -> Support:
+    """``support`` made experimental by one condition of the fit, found after classification.
+
+    Parameters
+    ----------
+    support : Support
+        The estimate's record.
+    sentence : str
+        The sentence :func:`support_for` adds for the condition.
+
+    Returns
+    -------
+    Support
+        The experimental record. The opening of a supported record ("Row ... covers this
+        configuration.") no longer holds, so only its standing conditions stay.
+    """
+    reason = (
+        " ".join([sentence, *support_conditions(support.reason)])
+        if support.label == "supported"
+        else f"{support.reason} {sentence}"
+    )
+    return replace(support, label="experimental", reason=reason)
 
 
 def replay_support(support: Support, reason: str | None) -> Support:

@@ -47,8 +47,14 @@ reading holds only if all of these hold:
 7. ``other_laws``: every ``common`` and ``constant`` cell of the same sizes, count and way of
    fitting passes.
 
-The degrees of freedom need no clause: a row whose reference is not the one the package's rule
-gives for the drawn clusters stops the run (:func:`_checked_inference`).
+The reference needs no clause. A row stops the run when its degrees of freedom are not the ones
+the package's rule gives for the drawn clusters, or when its interval is not the SE times the
+critical value at those degrees and the leverage cap (:func:`_checked_inference`). The design
+test holds the rule itself to values worked out without the package.
+
+On the pilots alone a correct estimator ends the run with no defect suspect with probability at
+least 0.89, a bound over every cell and clause. The largest parts are the predictive intervals of
+``as_predicted`` (0.055) and the cells declared green (0.055).
 
 A red cell that is not a ``rare`` ``ate`` or ``ey1`` cell, a red in a cell declared ``green``,
 and a red whose shortfall reading fails are each a defect suspect, and nothing is registered
@@ -60,7 +66,7 @@ row ``X238-rare-clusters``. No cell is re-sized, dropped or relabelled after a v
 experimental intervals, the draws with each warning, the mean leverage factor, and coverage
 overall, among supported intervals, and by the number of responding clusters. A cell is put on
 ``convergence_hold`` when more than :data:`HOLD_SHARE` of its draws raised ``ConvergenceWarning``:
-no conclusion is then drawn on it. Fewer are solver stops within rounding of the optimum in the
+no conclusion is then drawn on it, whatever ``readings.csv`` says of it. Fewer are solver stops within rounding of the optimum in the
 pilots, and the count is published. ``readings.csv`` holds the clauses above
 for each ``rare`` cell of ``ate`` and ``ey1``.
 
@@ -212,8 +218,8 @@ def published_cells() -> tuple[str, ...]:
 
 #: The limit of the standardized bias in the reading of a red cell.
 READING_BIAS: Final[float] = 0.10
-#: How far the mean leverage factor may lie from :func:`leverage_factor`, relatively. The fits
-#: lie within 0.007, and dropping the factor moves it by 0.019 or more in every design.
+#: How far the mean leverage factor may lie from :func:`leverage_factor`, relatively. The cell
+#: means lie within 0.007 (a single fit within about 0.02), and dropping the factor moves it by 0.019 or more in every design.
 CORRECTION_TOLERANCE: Final[float] = 0.012
 #: The share of draws with a ``ConvergenceWarning`` above which a cell is on hold.
 HOLD_SHARE: Final[float] = 0.01
@@ -268,10 +274,11 @@ def _multiplier(estimate: Any) -> float:
 
 
 def _checked_inference(estimate: Any, frame: pd.DataFrame) -> None:
-    """Stop the run unless the SE and the reference are those of the drawn clusters.
+    """Stop the run unless the SE, the reference and the interval are the drawn clusters'.
 
-    The SE is recomputed here from the drawn labels, and the degrees of freedom are the ones
-    the package's rule gives for them. A fit whose estimate or SE is not finite is left to the
+    The SE is recomputed here from the drawn labels. The degrees of freedom are the ones the
+    package's rule gives for them. The interval must be the SE times the t quantile at those
+    degrees, or at the leverage record's when it has fewer. A fit whose estimate or SE is not finite is left to the
     row validator, which records a failed replication.
     """
     reported = float(estimate.plugin_std_error)
@@ -290,6 +297,19 @@ def _checked_inference(estimate: Any, frame: pd.DataFrame) -> None:
     if estimate.reference_df != expected:
         raise AssertionError(
             f"the fit reports reference_df {estimate.reference_df}, expected {expected}"
+        )
+    record = estimate.leverage
+    degrees = min(
+        math.inf if expected is None else float(expected),
+        math.inf if record is None else float(record.df),
+    )
+    low, high = estimate.ci
+    used = (high - low) / 2.0 / reported
+    critical = float(t.ppf(1.0 - estimate.alpha / 2.0, degrees))
+    if not math.isclose(used, critical, rel_tol=1e-9):
+        raise AssertionError(
+            f"the interval uses the critical value {used!r}, expected {critical!r} at "
+            f"{degrees} degrees of freedom"
         )
 
 

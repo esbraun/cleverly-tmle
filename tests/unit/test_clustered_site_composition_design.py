@@ -12,6 +12,7 @@ from __future__ import annotations
 import dataclasses
 import functools
 import math
+import warnings
 from typing import Any
 
 import numpy as np
@@ -19,6 +20,7 @@ import pandas as pd
 import pytest
 from scipy.stats import betabinom, norm, t
 
+from cleverly.inference import ParameterEstimate
 from cleverly.utils.quantiles import beta_quantile
 from tests.studies import clustered_site_composition as study
 from tests.studies import clustered_site_composition_properties as properties
@@ -196,6 +198,62 @@ def test_a_fit_on_the_normal_reference_stops_the_row(
     monkeypatch.setattr(properties, "fit_result", normal)
     with pytest.raises(AssertionError, match="reports reference_df None, expected"):
         properties._cell_rows(key, properties._draw(key))
+
+
+def test_an_interval_on_the_normal_reference_stops_the_row(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mutation: the interval ignores the degrees of freedom the estimate still reports."""
+    key = (properties.SMOKE_STREAM, Design("in_sample", "rare", "unequal", 52), 0, 1)
+    frame = properties._draw(key)
+    monkeypatch.setattr(ParameterEstimate, "_capped_reference", lambda self: None)
+    with pytest.raises(AssertionError, match=r"the interval uses the critical value 1\.9"):
+        properties._cell_rows(key, frame)
+
+
+def hand_reference(frame: pd.DataFrame, curve: np.ndarray) -> tuple[float, float]:
+    """The degrees of freedom from the cluster sizes alone, and under the curve's correlation.
+
+    The first is Kish's count of the sizes less 2. The second is the Bell-McCaffrey count of
+    ``sum(((J - 1) / J) * (S_g - s_g S)**2 / (1 - s_g)**2)`` less 1, by matrices, with
+    ``Var(S_g) = n_g + rho (n_g**2 - n_g)`` and ``rho`` the one-way ANOVA intraclass
+    correlation of the curve.
+    """
+    groups = pd.Series(curve).groupby(frame["cluster"].to_numpy())
+    sizes, n, count = groups.size().to_numpy(float), len(frame), groups.ngroups
+    between = float((sizes * (groups.mean() - curve.mean()) ** 2).sum()) / (count - 1)
+    within = float(((curve - groups.transform("mean")) ** 2).sum()) / (n - count)
+    typical = (n - (sizes**2).sum() / n) / (count - 1)
+    rho = max(0.0, (between - within) / (between + (typical - 1) * within))
+    shares = sizes / n
+    centred = np.eye(count) - np.outer(shares, np.ones(count))
+    centred *= (math.sqrt((count - 1) / count) / (1 - shares))[:, None]
+    variance = centred @ np.diag(sizes + rho * (sizes**2 - sizes)) @ centred.T
+    correlated = np.trace(variance) ** 2 / np.trace(variance @ variance) - 1
+    return n**2 / float((sizes**2).sum()) - 2, float(correlated)
+
+
+@pytest.mark.parametrize("design", study.DESIGNS, ids=str)
+def test_the_reference_is_the_one_worked_out_by_hand(design: Design) -> None:
+    """The rule, apart from the package: a rule that gave the normal or ``J - 2`` fails here."""
+    frame = properties._draw((properties.SMOKE_STREAM, design, 0, 1))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = study.fit_result(frame, design.splitting, fold_seed=0)
+    correlated = design.law != "constant"
+    for estimand in study.ESTIMANDS:
+        by_size, by_curve = hand_reference(frame, np.asarray(result[estimand].influence_curve))
+        if design.sizes == "equal":
+            assert by_size == pytest.approx(design.clusters - 2)
+            expected = by_size
+        elif estimand == "ey0" or not correlated:
+            expected = by_size
+        else:
+            expected = min(by_size, by_curve)
+            assert expected < design.clusters - 3
+        reported = result[estimand].reference_df
+        if expected + 2.5 >= 40:
+            assert reported is None, (estimand, expected)
+        else:
+            assert reported == pytest.approx(expected, rel=1e-9), (estimand, by_size, by_curve)
 
 
 # ------------------------------------------------------------------------------ the pilots
@@ -385,11 +443,18 @@ def simulated(sizes: str, clusters: int, replicates: int = 10_000) -> dict[str, 
 
 
 def read(
-    design: Design, estimand: str, se_factor: float, *, shift: float = 0.0, **changes: Any
+    design: Design,
+    estimand: str,
+    se_factor: float,
+    *,
+    shift: float = 0.0,
+    leverage: float = 1.0,
+    **changes: Any,
 ) -> dict[str, Any]:
     """The declared reading of simulated draws whose SEs are multiplied by ``se_factor``.
 
-    ``shift`` moves every estimate by that many empirical SDs.
+    ``shift`` moves every estimate by that many empirical SDs, and ``leverage`` multiplies the
+    recorded leverage factor.
 
     Every other cell passes.
     ``changes`` replaces columns of the cell's own summary row.
@@ -421,7 +486,7 @@ def read(
             "covered": covered,
             "estimate": point,
             "std_error": se,
-            "leverage_multiplier": properties.leverage_factor(design),
+            "leverage_multiplier": leverage * properties.leverage_factor(design),
         }
     )
     return properties.cell_reading(design, estimand, table, frame)
@@ -509,10 +574,13 @@ def test_the_correction_clause_sees_a_dropped_factor(design: Design) -> None:
     assert abs(1.0 / factor - 1.0) > 1.5 * properties.CORRECTION_TOLERANCE
     fitted = smoke_rows().set_index("cell").loc[design.cell("ate"), "leverage_multiplier"]
     assert fitted == pytest.approx(factor, rel=0.05)
-    frame = pd.DataFrame({"leverage_multiplier": np.ones(5)})
-    assert not math.isclose(
-        frame["leverage_multiplier"].mean(), factor, rel_tol=properties.CORRECTION_TOLERANCE
-    )
+
+
+def test_a_dropped_leverage_factor_fails_the_reading() -> None:
+    for design in (EQUAL_26, UNEQUAL_52):
+        reading = read(design, "ey1", 1.0, leverage=1.0 / properties.leverage_factor(design))
+        assert {name for name in CLAUSES if not reading[name]} == {"se_corrected"}
+        assert reading["reading"] == "defect suspect"
 
 
 def test_a_red_cell_declared_green_is_a_defect_suspect() -> None:

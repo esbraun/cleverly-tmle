@@ -65,7 +65,7 @@ from ._continuous_survival_family import (
 from ._declarations import declarations_pass
 from ._inference_status import is_labelled, precedent_status, status_record, supplies_inference
 from ._summary import Detail, Summary, check_detail
-from ._support import support_conditions, without_support_conditions
+from ._support import stated_support
 from ._trial_family import (
     AUGMENTED_TRIAL_FAMILY,
     augmented_trial_refusal,
@@ -5422,9 +5422,10 @@ def _experimental_note(result: Any) -> str:
         support = getattr(estimate, "support", None)
         if support is None:
             continue
-        conditions.extend(support_conditions(support.reason))
+        stated, reason = stated_support(support)
+        conditions.extend(stated)
         if support.label == "experimental":
-            reasons.append(f"experimental: {without_support_conditions(support.reason)}")
+            reasons.append(f"experimental: {reason}")
     return "".join(f"; {reason}" for reason in dict.fromkeys([*reasons, *conditions]))
 
 

@@ -13,6 +13,7 @@ import pickle
 import warnings
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import cloudpickle
@@ -23,13 +24,22 @@ from cleverly import _support, rank_exposures
 from cleverly import load as cleverly_load
 from cleverly._summary import vocabulary
 from cleverly._summary._estimates import additional_support_reason, plain_support_reason
-from cleverly._support import CLUSTER_POPULATION, Support, combine_support
+from cleverly._support import (
+    CLUSTER_POPULATION,
+    UNDECLARED_BOUNDS,
+    Support,
+    combine_support,
+    stated_support,
+    without_cluster_condition,
+)
+from cleverly.assessment import _experimental_note
 from cleverly.datasets import make_binary_outcome, make_clustered
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.inference import influence as influence_module
 from cleverly.inference import results as results_module
 from cleverly.learners import ParametricMechanism, ParametricOutcome
+from cleverly.plotting._curves import _band_note
 from cleverly.sensitivity._derived import _derived_risk_ratio
 from cleverly.sensitivity.evalue import evalue
 from cleverly.sensitivity.positivity import truncation_curve
@@ -150,7 +160,24 @@ class TestAssessmentItem:
     def test_the_nuisance_item_names_the_experimental_reason(self, clustered: Any) -> None:
         item = nuisance_item(clustered)
         reason = clustered["ate"].support.reason
-        assert f"experimental: {reason}" in item.detail
+        assert f"experimental: {without_cluster_condition(reason)}" in item.detail
+        assert item.detail.count(CLUSTER_POPULATION) == 1
+
+    def test_an_outcome_condition_stays_the_reason_when_it_is_the_only_one(self) -> None:
+        # A continuous outcome with no declared bounds is experimental for that alone.
+        fit = SimpleNamespace(
+            estimates={"ate": SimpleNamespace(support=Support("experimental", UNDECLARED_BOUNDS))}
+        )
+        assert _experimental_note(fit) == f"; experimental: {UNDECLARED_BOUNDS}"
+        assert stated_support(
+            Support("experimental", f"{UNDECLARED_BOUNDS} {CLUSTER_POPULATION}")
+        ) == (
+            (CLUSTER_POPULATION,),
+            UNDECLARED_BOUNDS,
+        )
+        assert _band_note(Support("experimental", UNDECLARED_BOUNDS), "band") == [
+            f"The band is experimental. {UNDECLARED_BOUNDS}"
+        ]
 
     @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_supported_fit_adds_no_clause(self) -> None:

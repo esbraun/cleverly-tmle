@@ -24,12 +24,14 @@ from cleverly import _support as s
 from cleverly._summary import vocabulary
 from cleverly._summary._estimates import cluster_population_note
 from cleverly.bases import Linear, Modifiers
+from cleverly.data.causal_data import CausalData
 from cleverly.estimators import TMLE, AdaptiveIPTW
+from cleverly.estimators._estimand_kinds import point_arms_read
 from cleverly.inference.cluster import SampledClusters, absent_cluster_share, sampled_clusters
 from cleverly.inference.delta import Transform
 from cleverly.inference.influence import ClusterReference, fewest_sampled_clusters
 from cleverly.inference.results import smooth_contrast, transform_estimate
-from cleverly.interventions import Incremental, Stochastic
+from cleverly.interventions import Incremental, Shift, Stochastic
 from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, BlipProjection, StructuralNestedMean
 from cleverly.plotting import _core
@@ -361,6 +363,22 @@ def test_a_cluster_without_an_observed_outcome_in_an_arm_is_not_counted() -> Non
     }
 
 
+def test_a_continuous_treatment_counts_the_clusters_with_an_observed_outcome() -> None:
+    frame = _frame((25,) * 40)
+    frame["a"] = frame["a"] + np.random.default_rng(3).normal(size=len(frame))
+    frame["seen"] = frame["site"] < 15
+    frame["y"] = frame["y"].where(frame["seen"])
+    data = CausalData.from_frame(
+        frame, outcome="y", treatment="a", covariates=["w"], id="site", delta="seen",
+        treatment_kind="continuous",
+    )  # fmt: skip
+    assert point_arms_read(["ey_policy"], data, None)["ey_policy"][0] == "all"
+    reference = ClusterReference(
+        np.asarray(data.cluster), reads=point_arms_read(["ey_policy"], data, None)
+    )
+    assert reference.sampled("ey_policy") == SampledClusters(15, "all")
+
+
 def test_a_pairwise_contrast_ignores_the_third_arm() -> None:
     frame = _frame((20,) * 45)
     frame["a"] = np.select([frame.site < 6, frame.site < 20], [2, 1], 0)
@@ -446,6 +464,56 @@ def test_strata_share_one_statement_in_the_assessment_and_the_forest() -> None:
     assert nuisance.detail.count(CLUSTER) == 1
     figure = forest(result)
     assert sum(text.count(CLUSTER) for text in notes(figure)) == 1
+
+
+def test_curve_and_band_notes_state_it_once(sites: Any) -> None:
+    """Estimates that are experimental for different reasons share one statement."""
+    from cleverly.plotting._curves import _band_note, _support_notes
+
+    base = sites["ate"].support
+    records = [
+        replace(base, label="experimental", reason=f"Reason {k}. {CLUSTER}") for k in range(2)
+    ]
+    notes = _support_notes([replace(sites["ate"], support=record) for record in records], "curve")
+    assert notes == [
+        CLUSTER,
+        "The curve is experimental. Reason 0.",
+        "The curve is experimental. Reason 1.",
+    ]
+    assert _band_note(records[0], "band") == [CLUSTER, "The band is experimental. Reason 0."]
+
+
+def test_a_truncation_curve_keeps_it(sites: Any) -> None:
+    from cleverly.sensitivity.positivity import truncation_curve
+
+    curve = _quietly(lambda: truncation_curve(sites, bounds=[0.01, 0.05], estimands=["ate"]))
+    assert [reason.count(CLUSTER) for reason in curve["support_reason"]] == [1, 1]
+
+
+def test_a_condition_found_after_the_fit_keeps_it(sites: Any) -> None:
+    """The quadrature check of a continuous model relabels its estimates."""
+    support = sites["ate"].support
+    assert support.label == "supported"
+    relabelled = s.experimental_for(support, "A coarse rule.")
+    assert relabelled.label == "experimental"
+    assert relabelled.reason.startswith("A coarse rule.") and relabelled.reason.endswith(CLUSTER)
+    again = s.experimental_for(relabelled, "Another one.")
+    assert again.reason == f"{relabelled.reason} Another one."
+
+
+def test_a_two_phase_rebuild_keeps_the_count(whole: Any) -> None:
+    from cleverly.estimators.two_phase import _rebuilt
+
+    fitted = whole["ey1"]
+    rebuilt = _rebuilt(fitted, fitted.influence_curve, fitted.n, whole.data.cluster)
+    assert rebuilt.sampled_clusters == SampledClusters(8, "arm")
+
+
+def test_the_limit_sentence_follows_the_percentages(whole: Any) -> None:
+    """A row without a count comes last, or "this" would point at nothing."""
+    rows = {"ate": replace(whole["ate"], sampled_clusters=None), "ey1": whole["ey1"]}
+    text = cluster_population_note(rows).text
+    assert text.index("ey1:") < text.index("This is not a safe limit.") < text.index("ate:")
 
 
 def test_repeated_splits_keep_the_count_and_the_condition() -> None:
@@ -728,6 +796,22 @@ def test_a_marginal_model_and_a_policy_count_what_their_plans_read() -> None:
     assert set(counts.values()) == {None}, counts
 
 
+def test_a_policy_over_a_continuous_node_counts_the_clusters_still_observed() -> None:
+    frame = _panel()
+    stays = frame["site"].to_numpy() < 15
+    frame["a1"] = np.random.default_rng(4).normal(size=len(frame))
+    frame["c1"] = stays.astype(int)
+    frame["y"] = frame["y"].where(stays)
+    one = {"treatment": ["a1"], "time_varying": [[]], "continuous_treatment": ["a1"]}
+    plans = {"up": Shift(0.2, cap=None), "natural": Shift(0.0, cap=None)}
+    learners = {**LEARNERS, "treatment_learner": LogisticRegression()}
+    estimator = LTMLE(plans, n_folds=1, simultaneous=False, **learners)
+    result = _quietly(
+        lambda: estimator.fit(frame, id="site", censoring=["c1"], **{**COLUMNS, **one})
+    )
+    assert set(_numbers(result).values()) == {15}
+
+
 def _structural(frame: pd.DataFrame) -> Any:
     learners = {**LEARNERS, "outcome_learner": GLM(family="gaussian")}
     return StructuralNestedMean(n_folds=5, regimens={"always": [1, 1], "never": [0, 0]}, **learners)\
@@ -753,18 +837,26 @@ def test_the_other_longitudinal_engines_state_it_without_a_number(
         assert printed.count(CLUSTER) == 1
 
 
-@pytest.fixture(scope="module")
-def conditional() -> Any:
+def _conditional(observed: int = 60) -> Any:
+    """A linear conditional contrast, with outcomes in the first ``observed`` of 60 clusters."""
     frame = _frame((25,) * 60, responds=lambda site: site % 2 == 0)
     frame["score"] = 0.3 + 0.1 * np.tanh(frame.w)
-    study = CausalStudy(
-        frame, design=PointTreatment(outcome="y", treatment="a", adjustment=("w",), cluster="site")
+    frame["seen"] = frame["site"] < observed
+    frame["y"] = frame["y"].where(frame["seen"])
+    design = PointTreatment(
+        outcome="y",
+        treatment="a",
+        adjustment=("w",),
+        cluster="site",
+        missingness="seen" if observed < 60 else None,
     )
     modifiers = Modifiers(["w"], domains={"w": (-4, 4)})
-    return study.identify(ConditionalContrast(modifiers, model=Linear(["w"])))
+    contrast = ConditionalContrast(modifiers, model=Linear(["w"]))
+    return CausalStudy(frame, design=design).identify(contrast)
 
 
-def test_curves_and_scores_state_it(conditional: Any) -> None:
+def test_curves_and_scores_state_it() -> None:
+    conditional = _conditional()
     learners = {
         "outcome_learner": LogisticRegression(),
         "treatment_learner": LogisticRegression(),
@@ -776,6 +868,9 @@ def test_curves_and_scores_state_it(conditional: Any) -> None:
         assert estimate.support.reason.count(CLUSTER) == 1
         assert estimate.sampled_clusters == SampledClusters(60)
     assert "cluster_population" in assessed.summary().note_codes
+    observing = {**learners, "missingness_learner": LogisticRegression()}
+    partly = _quietly(lambda: _conditional(45).assess_score("score", **score, **observing))
+    assert set(_numbers(partly).values()) == {45}
     targeting = _quietly(
         lambda: conditional.targeting_curve("score", n_half_samples=200, **score, **learners)
     )

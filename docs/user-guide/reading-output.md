@@ -281,7 +281,7 @@ label says how the interval behaved in simulations; it does not show that the ef
 Read the label with `result["ate"].support.label`, or in the `support` column of
 `result.to_frame()`. The summary adds a `support` column when any estimate is experimental.
 Even a supported interval can carry a note about what it assumes: the possible outcome values, or,
-with clusters, that the sample holds [every kind of cluster that
+with clusters, that the sample holds enough of [every kind of cluster that
 matters](inference.md#kinds-of-clusters-the-sample-can-miss). [Where the label appears](#where-the-label-appears) lists every place, and the
 [validation grid](../technical-reference/method-evidence/validation-grid.md) lists the studies
 behind the labels.

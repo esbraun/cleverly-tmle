@@ -406,10 +406,11 @@ treating at both time points and at neither, and it reads `supported`. The third
 degrees of freedom of the interval. Below 40 clusters the interval comes from a t distribution
 with the cluster count minus 2 degrees of freedom, which widens it. Clusters of unequal size or
 weight count as fewer ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)). Below 3 clusters the fit
-reports no interval. Whatever the label, the interval assumes that the sampled clinics hold every
-kind of clinic that matters ([kinds of clusters the sample can
-miss](inference.md#kinds-of-clusters-the-sample-can-miss)), and the summary's note counts the
-clinics that followed each plan to an observed outcome.
+reports no interval.
+
+Whatever the label, the interval assumes that the sampled clinics hold enough of every kind of clinic that matters ([kinds of clusters the sample can
+miss](inference.md#kinds-of-clusters-the-sample-can-miss)). The summary's note counts the clinics
+where at least one patient followed the plan to an observed outcome.
 
 How few clusters an interval can rest on depends on the estimate. Simulation studies measured this
 difference, on a cross-fitted fit with two time points, dropout and parametric models such as these,

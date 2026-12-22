@@ -125,6 +125,7 @@ from .._support import (
     band_shape,
     band_support,
     classify_point_fit,
+    experimental_for,
     outcome_conditions,
     point_fit_floor_family,
     point_interval_floor,
@@ -132,7 +133,6 @@ from .._support import (
     record_refusal_site,
     resolved_policy_maps,
     score_reason,
-    support_conditions,
     support_for,
     with_score_condition,
     without_truncation,
@@ -5504,15 +5504,8 @@ class TMLE:
         )
 
         def relabelled(estimate: ParameterEstimate) -> ParameterEstimate:
-            # The sentence support_for adds for a condition; a supported label's own
-            # sentence ("Row ... covers this configuration.") no longer holds.
-            reason = (
-                " ".join([condition.condition, *support_conditions(estimate.support.reason)])
-                if estimate.support.label == "supported"
-                else f"{estimate.support.reason} {condition.condition}"
-            )
             return replace(
-                estimate, support=replace(estimate.support, label="experimental", reason=reason)
+                estimate, support=experimental_for(estimate.support, condition.condition)
             )
 
         # Every estimate of a continuous MSM fit is a coefficient of the projection.
