@@ -12,6 +12,7 @@ reads a design where it does not, beside the wrong reading it must differ from.
 
 from __future__ import annotations
 
+import dataclasses
 import math
 import sys
 import warnings
@@ -241,6 +242,31 @@ def test_the_count_floor_labels_a_concentrated_arm_and_holds_its_factor(
     assert dropped.leverage is not None
     assert dropped.leverage.multiplier == pytest.approx(5.0 + b, rel=1e-12)
     assert not math.isclose(dropped.variance, held)
+
+
+def test_the_concentration_note_prints_the_count_of_the_most_concentrated_arm(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A contrast of an arm at c = 1.09 and one at 60 prints 1.09, on the scale of the floor of 2.
+    The reciprocal of ``1 - 2A + B`` is 12.1 for the first arm and 1.02 for the second."""
+    notes: list[str] = []
+    labelled = _arm_leverage._labelled
+
+    def spy(estimate: Any, classification: Any, note: str) -> Any:
+        notes.append(note)
+        return labelled(estimate, classification, note)
+
+    monkeypatch.setattr(_arm_leverage, "_labelled", spy)
+    thin = dataclasses.replace(ArmLeverage.unit(1.09), residual=1.0)
+    dense = dataclasses.replace(ArmLeverage.unit(60.0), residual=1.0, gradient=-1.0)
+    contrast = _run("ate", _count(thin, dense))
+    assert contrast.inference == SPARSE_ARM_STATUS
+    # A weighted arm past the floor (1 - 2A + B < 1/2) prints a count under 2 too.
+    weighted = _run("ey1", _count(ArmLeverage(0.5, 0.3, 6.0, math.nan)))
+    assert weighted.inference == SPARSE_ARM_STATUS
+    assert notes == [
+        _arm_leverage.CONCENTRATED_LEVERAGE_NOTE.format(count=count) for count in (1.09, 1 / 0.7)
+    ]
 
 
 def test_a_concentrated_weighted_arm_holds_its_clustered_term_at_two() -> None:

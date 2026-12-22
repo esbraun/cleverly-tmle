@@ -89,8 +89,8 @@ UNCORRECTED_ARM_REASON = (
 #: The note of an estimate whose arm holds more than half its fluctuation's leverage in one row or
 #: one cluster (``1 - 2A + B < 1/2``, the count floor).
 CONCENTRATED_LEVERAGE_NOTE = (
-    "More than half the leverage of an arm it reads sits in one row or cluster (effective count "
-    "{count:.2f}, floor 2), so its variance has under one degree of freedom."
+    "More than half the leverage of an arm it reads sits in one row or cluster (effective "
+    "count by leverage {count:.2f}, floor 2), so its variance has under one degree of freedom."
 )
 
 #: Stems whose estimate reads one arm's weight, or the minimum over two arms' weights.
@@ -934,9 +934,9 @@ def with_arm_leverage(
             )
             corrected = _labelled(corrected, classification, note)
         elif record.concentrated:
+            # 1 / (2A - B), the count at unit weights: under 2 exactly where 1 - 2A + B < 1/2.
             smallest = min(
-                1.0 / max(1.0 - 2.0 * arm.leverage + arm.leverage_square, 1e-300)
-                for arm in record.arms
+                1.0 / max(2.0 * arm.leverage - arm.leverage_square, 1e-300) for arm in record.arms
             )
             note = CONCENTRATED_LEVERAGE_NOTE.format(count=smallest)
             corrected = _labelled(corrected, classification, note)
