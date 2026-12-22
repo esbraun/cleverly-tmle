@@ -5,12 +5,11 @@ package now applies.
 The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
 identifies the recorded run.
 
-This record publishes the primary reading of the [gated study](case-control-known-prevalence.md)
-at 500 cases per sample: the same population, the same three designs and the same verdicts, on its
-own seeds. It publishes under the `reporting` policy, so a red verdict would gate nothing, and it
-declares no property cell. A study with no property cells is not a validation row, as
-[adding a method row](../../development/method-benchmarking.md#adding-a-method-row) states, so the
-[validation grid](validation-grid.md) does not list it, and it adds no support row.
+This record repeats the primary checks of the [2,000-case study](case-control-known-prevalence.md)
+at 500 cases per sample, with the same population and three sampling settings but
+its own seeds. It uses the `reporting` policy and declares no property cells. It adds no
+support row and has no entry in the [validation grid](validation-grid.md), as explained in
+[adding a method row](../../development/method-benchmarking.md#adding-a-method-row).
 
 **No canonical implementation is compared.** No package fits this estimator with this variance. A
 zero-row equivalence artifact records the absence of a comparator.
@@ -19,8 +18,8 @@ zero-row equivalence artifact records the absence of a comparator.
 
 | setting | declaration |
 | --- | --- |
-| population, designs, nuisances and truths | as in the [gated study](case-control-known-prevalence.md#what-was-tested) |
-| primary | 1,200 samples per design at 500 cases: the primary arm's `ey1`, `ey0`, `ate` and `rr`, under the gated study's primary verdicts |
+| population, designs, nuisances and truths | as in the [2,000-case study](case-control-known-prevalence.md#what-was-tested) |
+| primary | 1,200 samples per setting at 500 cases, testing both arm means, ATE and log risk ratio under the same primary criteria |
 | seeds | `seed=20271731` and `resampling_seed=20271732` |
 | policy | `reporting` |
 
@@ -45,15 +44,13 @@ zero-row equivalence artifact records the absence of a comparator.
 
 ## Result
 
-Every primary verdict passed (12 of 12), and no fit failed. Coverage runs from 0.9433 to 0.9617
-and the SE ratio from 0.9645 to 1.0277. The largest standardized bias is 0.1490, on design I's
-`ey1` at one control per case, inside the 0.25 margin.
+Eleven of 12 primary checks passed. No fit failed. Across the 12 checks, coverage ranged
+from 0.9475 to 0.9867 and the SE ratio from 0.9862 to 1.1523. The largest absolute
+standardized bias was 0.1490 for the treated mean in design I with one control per case.
 
-The readings do not show the items in this list.
-
-- Interval calibration at this size. The record has no property cell, so only the primary screens
-  read it.
-- A support row. The rows of the gated study hold no sample size, and this record adds none.
+The matched log risk ratio failed the primary SE-ratio screen (`X151-F5`). Its point estimate
+of the SE ratio was 1.1523, but the upper endpoint of its 99% bootstrap interval was 1.2149,
+above the 1.20 limit. The study made no separate interval calibration checks at this size.
 
 ## Measured values
 
@@ -76,10 +73,12 @@ from the committed results and checked at the precision printed.
 | `min_coverage_ci_lower` | 0.9286 | lowest exact 99% primary coverage endpoint, against 0.90 |
 | `min_se_ratio_ci_lower` | 0.9328 | lowest bootstrap primary SE-ratio endpoint |
 | `max_se_ratio_ci_upper` | 1.2149 | highest bootstrap primary SE-ratio endpoint |
-| `performance[cleverly-case-control/design_ii_j2/case_control: ey1]:se_ratio` | 1.0996 | the lowest primary SE ratio |
-| `performance[cleverly-case-control/design_ii_j2/case_control: ey0]:se_ratio` | 1.0839 | the highest primary SE ratio |
-| `performance[cleverly-case-control/design_i_j3/case_control: ey1]:coverage` | 0.9617 | the highest primary coverage |
-| `performance[cleverly-case-control/design_i_j1/case_control: ey1]:standardized_bias` | 0.1490 | the largest standardized bias |
+| `performance[cleverly-case-control/design_i_j1/case_control: ey0]:se_ratio` | 0.9862 | the lowest primary SE ratio |
+| `performance[cleverly-case-control/design_ii_j2/case_control: rr]:se_ratio` | 1.1523 | the highest primary SE ratio |
+| `performance[cleverly-case-control/design_i_j1/case_control: ey0]:coverage` | 0.9475 | the lowest primary coverage |
+| `performance[cleverly-case-control/design_ii_j2/case_control: rr]:coverage` | 0.9867 | the highest primary coverage |
+| `performance[cleverly-case-control/design_ii_j2/case_control: rr]:se_ratio_ci_upper` | 1.2149 | the matched log risk ratio upper endpoint for the SE-ratio screen |
+| `performance[cleverly-case-control/design_i_j1/case_control: ey1]:standardized_bias` | 0.1490 | the largest absolute standardized bias |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals |
 | `margin:nominal_coverage` | 0.9500 | nominal coverage those intervals claim |
@@ -110,9 +109,9 @@ from the committed results and checked at the precision printed.
 
 | limitation | what it means for use |
 | --- | --- |
-| Reporting only | A red verdict here would have gated nothing. The [gated study](case-control-known-prevalence.md) is the evidence of the support rows |
-| No property cell | The record reads the primary screens only, with no calibration band or control |
-| The prevalence is declared exactly | As for the gated study |
+| Reporting only | Only the [2,000-case study](case-control-known-prevalence.md#limitations) provides evidence for the case-control support rows. The matched row requires at least 2,000 sets |
+| Targets | Neither design measured the odds ratio interval |
+| The prevalence is declared exactly | The record does not assess uncertainty in the prevalence |
 
 ## Reproduction
 
