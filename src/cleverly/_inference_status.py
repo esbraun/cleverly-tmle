@@ -211,11 +211,11 @@ ARM_LEVERAGE_ALLOWANCE: Final[float] = 0.0
 ARM_LEVERAGE_EXACT: Final[bool] = True
 
 #: The count below which an arm's leverage is concentrated: where ``1 - 2A + B`` is under
-#: ``1 / ARM_LEVERAGE_COUNT_FLOOR`` (``c < 2`` at unit weights) more than half the leverage sits
-#: in one row or one cluster and the residual variance has under one degree of freedom. The
-#: estimate then takes :data:`SPARSE_ARM_STATUS`, and its factor and degrees of freedom are
-#: held at their values at the floor (``3 + b`` and 1). Derived, not selected: the exact factor
-#: grows without bound as the count falls to 1.
+#: ``1 / ARM_LEVERAGE_COUNT_FLOOR`` (``c < 2`` at unit weights) one row or one cluster holds
+#: more than half the arm's variance share and the residual variance has under one degree of
+#: freedom. The estimate then takes :data:`SPARSE_ARM_STATUS`, and its factor and degrees of
+#: freedom are held at their values at the floor (``3 + b`` and 1). Derived, not selected: the
+#: exact factor grows without bound as the count falls to 1.
 ARM_LEVERAGE_COUNT_FLOOR: Final[float] = 2.0
 
 #: The coefficient ``kappa`` of the clustered arm term: on a clustered fit whose treatment varies

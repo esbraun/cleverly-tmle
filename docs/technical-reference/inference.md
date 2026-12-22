@@ -315,8 +315,9 @@ the ATC are contrasts of the flat arm and the reweighted one. The plug-in outcom
 ATT's share term are not leverage-shrunk and stay out of $R_a$; the factor still applies to the
 whole variance, a conservative bound by that term's share.
 
-Where $1 - 2A + B < 1/2$ ($c < 2$ at unit weights) more than half an arm's leverage sits in one
-row or cluster and its variance has under one degree of freedom. The estimate then takes the
+Where $1 - 2A + B < 1/2$ ($c < 2$ at unit weights) one row or cluster holds more than half an
+arm's variance share and the variance has under one degree of freedom: as
+$1 - 2A + B = 1 - 1/c_S + \sum (\ell_i - q_i)^2$, $c_S$ is below 2 at any weights. The estimate then takes the
 `sparse_arm_plugin` label, with its factor held at $3 + b$ plus the clustered term at $c = 2$,
 and its degrees of freedom at 1 on a clustered fit; the unclustered floor of 5 still applies.
 

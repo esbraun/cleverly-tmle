@@ -1596,8 +1596,9 @@ class ArmLeverage:
         leverage, square = self.leverage, self.leverage_square
         count = max(self.count, LEVERAGE_FACTOR_COUNT_MIN)
         if self.concentrated:
-            # The whole arm is held at c = 2, its clustered term included: a weighted arm can be
-            # concentrated at a Satterthwaite count above 2.
+            # The whole arm is held at c = 2, its clustered term included. A concentrated arm has
+            # c_S < 2 at any weights, as 1 - 2A + B = 1 - 1 / c_S + sum((l - q)^2), so its term
+            # over c_S would pass the held one.
             leverage = square = 1.0 / ARM_LEVERAGE_COUNT_FLOOR
             count = ARM_LEVERAGE_COUNT_FLOOR
         base = (1.0 + (1.0 + allowance) * square) / (1.0 - 2.0 * leverage + square)

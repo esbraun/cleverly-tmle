@@ -262,22 +262,60 @@ def test_the_concentration_note_prints_the_count_of_the_most_concentrated_arm(
     contrast = _run("ate", _count(thin, dense))
     assert contrast.inference == SPARSE_ARM_STATUS
     # A weighted arm past the floor (1 - 2A + B < 1/2) prints a count under 2 too.
-    weighted = _run("ey1", _count(ArmLeverage(0.5, 0.3, 6.0, math.nan)))
+    heavy = _concentrated_weighted_arm()
+    weighted = _run("ey1", _count(heavy))
     assert weighted.inference == SPARSE_ARM_STATUS
     assert notes == [
-        _arm_leverage.CONCENTRATED_LEVERAGE_NOTE.format(count=count) for count in (1.09, 1 / 0.7)
+        _arm_leverage.CONCENTRATED_LEVERAGE_NOTE.format(count=count)
+        for count in (1.09, 1.0 / (2.0 * heavy.leverage - heavy.leverage_square))
     ]
 
 
+def _concentrated_weighted_arm() -> ArmLeverage:
+    """One row of weight 10 beside 12 of weight 1. The heavy row holds 0.89 of the variance share
+    and 0.45 of the leverage, with ``1 - 2A + B`` = 0.41 and ``c_S`` = 1.25."""
+    return arm_leverage(np.ones(13), np.r_[10.0, np.ones(12)])
+
+
+def test_a_concentrated_arm_has_a_satterthwaite_count_under_two() -> None:
+    """``1 - 2A + B = 1 - 1/c_S + sum((l - q)^2)``, so the floor of 1/2 implies ``c_S < 2`` and one
+    row or cluster with more than half the variance share. The converse fails at unequal weights,
+    and the leverage of that row can be under half."""
+    rng = np.random.default_rng(20261222)
+    concentrated = converse_fails = 0
+    for _ in range(2_000):
+        size = int(rng.integers(2, 12))
+        h, w = np.exp(rng.normal(0.0, 1.5, (2, size)))
+        groups = rng.integers(0, size, size) if rng.random() < 0.5 else np.arange(size)
+        mass = np.bincount(groups, weights=w * h**2) / np.sum(w * h**2)
+        share = np.bincount(groups, weights=(w * h) ** 2) / np.sum((w * h) ** 2)
+        arm = arm_leverage(h, w, groups)
+        pieces = 1.0 - 2.0 * arm.leverage + arm.leverage_square
+        gap = float(np.sum((mass - share) ** 2))
+        assert pieces == pytest.approx(1.0 - 1.0 / arm.count + gap, abs=1e-12)
+        if arm.concentrated:
+            concentrated += 1
+            assert arm.count < 2.0
+            assert share.max() > 0.5
+        elif arm.count < 2.0:
+            converse_fails += 1
+    assert concentrated > 100
+    assert converse_fails > 0
+    heavy = _concentrated_weighted_arm()
+    assert heavy.concentrated
+    assert heavy.leverage == pytest.approx((10.0 * 100.0 + 12.0) / (22.0 * 112.0), rel=1e-12)
+
+
 def test_a_concentrated_weighted_arm_holds_its_clustered_term_at_two() -> None:
-    """A weighted arm can be concentrated (1 - 2A + B < 1/2) at a Satterthwaite count above 2:
-    the whole factor, clustered term included, is held at c = 2 (review 1, m1). Reading the term
-    over c_S = 6 instead gives 3 + b + term/6 and fails."""
+    """The whole factor of a concentrated arm, clustered term included, is held at c = 2 (review 1,
+    m1). Reading the term over the arm's own c_S = 1.25 instead gives 3 + b + term/1.25 and
+    fails."""
     b, term = ARM_LEVERAGE_ALLOWANCE, KAPPA
-    arm = ArmLeverage(0.5, 0.3, 6.0, math.nan, cluster_term=term)
+    arm = dataclasses.replace(_concentrated_weighted_arm(), cluster_term=term)
     assert arm.concentrated
+    assert arm.count == pytest.approx(1.25, abs=0.01)
     assert arm.factor(b) == pytest.approx(3.0 + b + term / 2.0, rel=1e-12)
-    assert not math.isclose(arm.factor(b), 3.0 + b + term / 6.0, rel_tol=1e-6)
+    assert not math.isclose(arm.factor(b), 3.0 + b + term / arm.count, rel_tol=1e-6)
 
 
 # ---------------------------------------------------------------------------- the df cap

@@ -86,10 +86,12 @@ UNCORRECTED_ARM_REASON = (
     "widened for an inverse-propensity weight that sits on few rows."
 )
 
-#: The note of an estimate whose arm holds more than half its fluctuation's leverage in one row or
-#: one cluster (``1 - 2A + B < 1/2``, the count floor).
+#: The note of an estimate whose arm is concentrated (``1 - 2A + B < 1/2``, the count floor). One
+#: row or cluster then holds more than half the arm's variance share ``q``, because
+#: ``1 - 2A + B = 1 - sum(q^2) + sum((l - q)^2)`` and ``max(q) >= sum(q^2)``. With unequal weights
+#: its leverage ``l`` can be under half.
 CONCENTRATED_LEVERAGE_NOTE = (
-    "More than half the leverage of an arm it reads sits in one row or cluster (effective "
+    "One row or cluster holds more than half the variance share of an arm it reads (effective "
     "count by leverage {count:.2f}, floor 2), so its variance has under one degree of freedom."
 )
 
