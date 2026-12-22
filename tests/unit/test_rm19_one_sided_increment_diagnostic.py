@@ -16,8 +16,8 @@ from scipy.stats import t as student
 from cleverly.estimators import targeting
 from cleverly.estimators.targeting import TargetingSpec
 from cleverly.fluctuation import mechanism
-from tests.canonical.recorded_before import is_dated
 from tests.canonical.drtmle import regenerate
+from tests.canonical.recorded_before import is_dated
 from tests.diagnostics import rm18_seeds
 from tests.diagnostics import rm18_shared as shared
 from tests.diagnostics.rm19_one_sided_increment import rtrans

@@ -125,6 +125,7 @@ from .._ratio_route import (
 )
 from .._summary._learners import learner_name
 from .._support import (
+    RATE_CONDITION_SENTENCE,
     UNCLASSIFIED,
     Classification,
     Kind,
@@ -136,6 +137,7 @@ from .._support import (
     combine_support,
     longitudinal_bound_reason,
     longitudinal_score_reason,
+    outcome_conditions,
     record_fit,
     regimen_kinds,
     regimen_tilt_measures,
@@ -461,6 +463,7 @@ from .pooled_hazards import check_hazard_pooling, refuse_pooled_designs
 from .ratio_trim import check_ratio_trim, trim_ratios
 from .regimen import (
     Plan,
+    Regimen,
     RegimenSpec,
     attach_policy_numerators,
     declares_data_dependent,
@@ -1391,7 +1394,7 @@ def _restricted_estimates(
     rebuilt: dict[str, ParameterEstimate] = {}
     for name, (constant, weights) in result.restricted_weights.items():
         key = result.restricted_index[name]
-        rebuilt[name] = linear_functional(
+        estimate = linear_functional(
             estimates,
             weights,
             constant=constant,
@@ -1402,6 +1405,7 @@ def _restricted_estimates(
             scale="level" if key[1] is None else "difference",
             support_kind="restricted_mean" if key[1] is None else "restricted_mean_difference",
         )
+        rebuilt[name] = result._qualify_restricted(estimate, key, weights)
     return rebuilt
 
 
@@ -3140,8 +3144,11 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
         :math:`g_m` and each risk :math:`F(g_k)` is weighted by the gap
         :math:`g_{k+1} - g_k`. On a competing-risk fit, :math:`F` is the sum of the
         cause-specific incidences. The estimate inherits the inference status of the risks
-        it sums, and is ``supported`` only when the support row of those risks lists the
-        ``restricted_mean`` kind (``restricted_mean_difference`` with ``versus=``).
+        it sums. Support also requires calibration of the requested arms, time grid,
+        restriction time and interval. On the unit grid at visit 5 the held binary study
+        measured the Wald difference between static arms. The four-decision studies
+        measured that difference and the level under always assigning arm 1. Only that
+        level without cross-fitting has percentile calibration.
 
         When the fit stored this restricted mean (``restricted_horizons=`` on the fit or on
         the study estimand), it returns the stored estimate, which is the same sum: the
@@ -3224,13 +3231,100 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             estimate = self.estimates[stored]
             return estimate if name is None or name == stored else replace(estimate, name=name)
         label, weights, constant, scale = self._restricted_weights(key, spacings)
-        return self._linear(
+        estimate = self._linear(
             weights,
             constant=constant,
             name=name or label,
             scale=scale,
             support_kind="restricted_mean" if key[1] is None else "restricted_mean_difference",
         )
+        return self._qualify_restricted(estimate, key, weights)
+
+    def _static_arm(self, label: str) -> int | None:
+        """The common binary code across decisions, without evaluating a rule."""
+        plan = next((p for p in self.config.regimens if p.label == label), None)
+        if not isinstance(plan, Regimen) or plan.n_times != self.data.n_decisions:
+            return None
+        levels = self.data.treatment_levels[: plan.n_times]
+        if len(levels) != plan.n_times or any(len(pair) != 2 for pair in levels):
+            return None
+        for code in (0, 1):
+            if all(value == pair[code] for value, pair in zip(plan.values, levels, strict=True)):
+                return code
+        return None
+
+    def _qualify_restricted(
+        self, estimate: ParameterEstimate, key: RestrictedKey, weights: Mapping[str, float]
+    ) -> ParameterEstimate:
+        """Check the actual sum against each interval's evidence after combining its inputs."""
+        from .._support import registered_rows
+        from .._support_rows import RESTRICTED_CALIBRATIONS
+
+        bootstrap = estimate.bootstrap
+        if estimate.support.label != "supported" and (
+            bootstrap is None
+            or bootstrap.interval != "percentile"
+            or bootstrap.support.label != "supported"
+        ):
+            return estimate
+
+        regimen, versus, cause, node, measure = key
+        statistic = "level" if versus is None else "difference"
+        labels = (regimen,) if versus is None else (regimen, versus)
+        arms = tuple(self._static_arm(label) for label in labels)
+        grid = self.data.time_grid
+        if grid is None:
+            grid = tuple(range(1, self.data.n_times + 1))
+        tau = self._restriction_time(node)
+        # The recorded coefficients include the spacings in order, first for the
+        # requested arm and then with opposite sign for the reference. Single-event
+        # time lost reflects survival time, as swapping arms reflects a difference.
+        sign = -1.0 if measure == "rmst" else 1.0
+        unit = (sign,) * (node - 1)
+        coefficients = unit if versus is None else unit + (-sign,) * (node - 1)
+
+        def qualify(record: Support, interval: str) -> Support:
+            if record.label != "supported":
+                return record
+            row = next((r for r in registered_rows() if r.id == record.row), None)
+            row_id = record.row or ""
+            cell = RESTRICTED_CALIBRATIONS.get((row_id, interval, statistic))
+            kind = "restricted_mean" if versus is None else "restricted_mean_difference"
+            if (
+                row is not None
+                and kind in row.kinds
+                and cell is not None
+                and cell.evidence in row.evidence
+                and cell.cell in row.cells
+                and not self.data.is_competing
+                and cause is None
+                and node == tau == cell.horizon
+                and grid == cell.grid
+                and tuple(weights.values()) == coefficients
+                and arms in (cell.arms, cell.arms[::-1])
+            ):
+                return record
+            prefix = "percentile " if interval == "percentile" else ""
+            reason = (
+                f"Row {row_id} has no calibration for this {prefix}restricted mean "
+                f"{statistic} at visit {tau:g}."
+            )
+            measured = cell or RESTRICTED_CALIBRATIONS.get((row_id, interval, "level"))
+            if measured is not None:
+                target = (
+                    "the difference between the two static arms"
+                    if len(measured.arms) == 2
+                    else f"the level of static arm {measured.arms[0]}"
+                )
+                reason += f" It measured {target} at visit {measured.horizon} on the unit grid."
+            conditions = list(outcome_conditions(record.reason))
+            if RATE_CONDITION_SENTENCE in record.reason:
+                conditions.append(RATE_CONDITION_SENTENCE)
+            return Support("experimental", " ".join([reason, *conditions]), limits=record.limits)
+
+        if bootstrap is not None and bootstrap.interval == "percentile":
+            bootstrap = replace(bootstrap, support=qualify(bootstrap.support, "percentile"))
+        return replace(estimate, support=qualify(estimate.support, "wald"), bootstrap=bootstrap)
 
     def _restricted_weights(
         self, key: RestrictedKey, spacings: Sequence[float]
@@ -10520,13 +10614,14 @@ class _SequentialEstimator:
         built: dict[str, ParameterEstimate] = {}
         for key, spacings in keys:
             name, combination, constant, scale = result._restricted_weights(key, spacings)
-            built[name] = result._linear(
+            estimate = result._linear(
                 combination,
                 constant=constant,
                 name=name,
                 scale=scale,
                 support_kind="restricted_mean" if key[1] is None else "restricted_mean_difference",
             )
+            built[name] = result._qualify_restricted(estimate, key, combination)
             index[name] = key
             weights[name] = (constant, combination)
         stored = replace(
@@ -11981,8 +12076,10 @@ class LTMLE(_SequentialEstimator):
         ``rmst_regimen[d vs ref @ t=m]``, with ``m`` the node index of :math:`\tau`.  Each
         is read from the targeted risks at the grid times below :math:`\tau` by the
         arithmetic of :meth:`LongitudinalResult.rmst`, which by linearity is the TMLE of the
-        restricted mean.  On the iterated mean, the iterative hazard walk and :class:`SDR`
-        the extra times change no declared risk; on the one-step hazard walk
+        restricted mean. Support requires matching calibration for each stored level or
+        difference, as for :meth:`LongitudinalResult.rmst`. On the iterated mean, the
+        iterative hazard walk and :class:`SDR` the extra times change no declared risk.
+        On the one-step hazard walk
         (``survival_model="hazard", targeting="one_step"``) they join the walk and move the
         declared risks slightly.  The fit refuses a :math:`\tau` whose lower grid times are
         not in ``horizons=``, and a fit that reports no risk curve.
@@ -14396,14 +14493,16 @@ def _refit_bound(
         replayed = replicate_estimates(
             {name: replayed[name] for name in result.estimates}, result.data.replicates
         )
-    reason = _replay_truncation(result, recipe.estimator, bounds)
     # The draw's records are the fit's before the sparse-history label, which the row counts of
     # this replay decide below.
+    fitted = {name: draw.estimates.get(name, result.estimates[name]) for name in result.estimates}
+    reasons = {
+        row: _replay_truncation(result, recipe.estimator, bounds, row)
+        for row in {estimate.support.row for estimate in fitted.values()}
+    }
     estimates = {
-        name: _with_support_of(
-            replayed[name], draw.estimates.get(name, result.estimates[name]), reason
-        )
-        for name in result.estimates
+        name: _with_support_of(replayed[name], source, reasons[source.support.row])
+        for name, source in fitted.items()
     }
     if result.n_repeats == 1:
         labelled = _replayed_history_labels(estimates, [contributors], recipe.estimator)
@@ -14463,7 +14562,7 @@ def _curve_estimates(
 
 
 def _replay_truncation(
-    result: LongitudinalResult, engine: str, bounds: tuple[float, float]
+    result: LongitudinalResult, engine: str, bounds: tuple[float, float], row: str | None
 ) -> str | None:
     """The truncation sentence of a replay at ``bounds``, or ``None`` (X182-F5).
 
@@ -14471,8 +14570,6 @@ def _replay_truncation(
     reads experimental already.
     """
     key = result.config.support_key
-    rows = {estimate.support.row for estimate in result.estimates.values()}
-    row = next(iter(rows)) if len(rows) == 1 else None
     if key is None or row is None or key.engine == ("riesz_tmle",):
         return None
     ratio = str(dict(key.options).get("ratio") or "density")

@@ -61,6 +61,11 @@ diverges while the deviance settles. The quasibinomial learner keeps the last it
 warning, as R's `glm` does. The first declared run stopped on replication 189 and published
 nothing, and the study re-ran under a fresh declaration.
 
+The study's coverage results do not certify the regression models for another population.
+You choose and validate the learners on your data. Use the
+[learner checks](../nuisance-learners.md#checks-of-one-fits-learners) to assess calibration
+at each visit, even when an interval reads `supported`.
+
 ## Accuracy against known truth
 
 <!-- generated: accuracy -->
@@ -209,12 +214,18 @@ efficiency ratio of 1.000 and a coverage of 0.957. The diagnosis finds no defect
 replications the interval reaches past the band from a point of 1.027. By the declared route the
 cell stays red under `reporting`, with the owner row `X13-finite-sample`.
 
-The `rmst_5` cell is the only cell that licenses a restricted mean on this design. Support row
-`G14.survival` lists the `restricted_mean_difference` kind on its strength, so the RMST difference
-up to visit 5 of an in-sample `LTMLE` fit on the held design reads `supported`, whether it is
-computed with `result.rmst(arm, tau, versus=reference)` or stored by
-`RegimeContrast(..., restricted_horizons=(tau,))`. No cell measures a single arm's RMST, and a
-bias common to both arms cancels in a difference, so a level reads `experimental`.
+On the five-visit unit grid, `rmst_5` measured the Wald interval for the RMST difference up to
+visit 5, static arm 1 minus arm 0. For an eligible in-sample `LTMLE` fit with treatment held from
+baseline, `G14.survival` supports that difference (`restricted_mean_difference`) whether computed
+with `result.rmst(arm, 5, versus=reference)` or stored by
+`RegimeContrast(..., restricted_horizons=(5,))`. Reversing the arms negates the difference and
+exchanges the interval endpoints after negation. The same reflection gives the difference in
+restricted mean time lost with one event type.
+
+Stopping at visit 4 omits the visit-4 risk difference from the sum, changing its variance in
+general. Other cut-offs, other grid spacings and percentile intervals lack calibration here.
+Each arm's own RMST also reads `experimental` because a bias common to both arms cancels in
+the difference.
 
 ## Measured values
 
