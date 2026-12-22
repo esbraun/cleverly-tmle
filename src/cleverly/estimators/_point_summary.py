@@ -101,6 +101,21 @@ def _learner_specs(result: TMLEResult) -> dict[str, Any] | None:
     return None
 
 
+def _lacks_outcome_support(result: TMLEResult) -> bool:
+    """Whether the same fit would be refused under cross-fitting for want of ``q_bounds``.
+
+    :meth:`~cleverly.TMLE._outcome_scale_refusal` reads the declaration, and so does this.
+    ``result.config.q_bounds`` is the resolved scale instead: the padded observed range when
+    nothing was declared, and ``None`` when ``(0, 1)`` was.
+    """
+    if result.data.family == "binomial":
+        return False
+    source = result.estimator
+    if source is None:
+        source = getattr(getattr(result, "method", None), "targeting", None)
+    return getattr(source, "q_bounds", None) is None
+
+
 def base_summary_facts(result: TMLEResult) -> SummaryFacts:
     """The facts every point-treatment method reports, and the default of the hook.
 
@@ -780,7 +795,10 @@ def _fit_notes(
         if data.intermediate is not None:
             learners.append(specs["intermediate"])
         if any(not is_parametric(learner) for learner in learners):
-            notes.append(note("in_sample_flexible", vocabulary.NOTE_TEXTS["in_sample_flexible"]))
+            text = vocabulary.NOTE_TEXTS["in_sample_flexible"]
+            if not iptw and _lacks_outcome_support(result):
+                text = f"{text} {vocabulary.NOTE_TEXTS['in_sample_flexible_bounds']}"
+            notes.append(note("in_sample_flexible", text))
     capped = _capped_note(result, clipping)
     if capped is not None:
         notes.append(capped)

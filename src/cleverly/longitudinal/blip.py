@@ -1501,6 +1501,7 @@ class BlipProjection:
         inner._keeps_frozen_g_bounds = True
         inner._fold_first = True
         inner._record_support = False
+        inner._q_bounds_observed = self.q_bounds is None and q_bounds is not None
         return inner, sub
 
     def _prefixed(self, data: LongitudinalData, nodes: Sequence[BlipNode]) -> tuple[int, ...]:

@@ -6501,6 +6501,9 @@ class _SequentialEstimator:
     restricted_horizons: tuple[float, ...] = ()
     #: Whether a fit classifies itself for the support record. A bootstrap replicate sets it off.
     _record_support: bool = True
+    #: Whether ``q_bounds`` holds the observed range and no declaration, as a blip projection
+    #: hands it to its node fits. Only the summary's cross-fitting advice reads it.
+    _q_bounds_observed: bool = False
     #: The rows a study keeps from this fit (``_ReportedRows``); ``None`` keeps every row.
     #: Only the sparse-influence warning reads it, to name a flagged row the result drops.
     _reported_rows: _ReportedRows | None = None
