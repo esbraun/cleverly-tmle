@@ -167,6 +167,7 @@ ONCE: frozenset[str] = frozenset(
         "heavy_ratio_probes",
         "heavy_ratio_reading",
         "inference_status_registry",
+        "in_sample_design_width_design",
         "interval_audit",
         "inverse_weight_calibration_design",
         "inverse_weight_calibration_designs_design",
