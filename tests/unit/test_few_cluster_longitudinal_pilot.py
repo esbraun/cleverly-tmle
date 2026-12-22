@@ -31,7 +31,7 @@ def cells(table: pd.DataFrame) -> pd.DataFrame:
     """Healthy cells: nominal coverage, no bias, honest SEs, nothing lost or withheld."""
     return table.assign(
         hits=380, lost=0, withheld=0, standardized_bias=0.0, se_ratio=1.0, paired_ratio=0.5,
-        draws=DRAWS,
+        draws=DRAWS, se_kurtosis=3.0, se_spread=1.5,
     )  # fmt: skip
 
 
@@ -62,7 +62,7 @@ def _at(frame: pd.DataFrame, **want: object) -> pd.Series:
 
 def _timing(table: pd.DataFrame, seconds: float = 100.0) -> pd.DataFrame:
     keys = table[["fit", "design", "sizes", "clusters"]].drop_duplicates()
-    return keys.assign(replicates=DRAWS, cpu_seconds=seconds)
+    return keys.assign(replicates=DRAWS, cpu_seconds=seconds, share=0.5)
 
 
 def _sizing(cells: pd.DataFrame, follow: pd.DataFrame) -> pd.DataFrame:
@@ -70,6 +70,7 @@ def _sizing(cells: pd.DataFrame, follow: pd.DataFrame) -> pd.DataFrame:
         {
             pilot.CELLS: cells,
             pilot.LICENSING: pilot.licensing_table(cells),
+            pilot.GATES: pilot.gates_table(cells),
             pilot.FOLLOW: follow,
             pilot.TIMING: _timing(cells),
         },
@@ -185,13 +186,13 @@ def test_the_boundary_pass_bound_is_near_one_and_needs_every_component() -> None
 
 
 def test_the_expected_share_prices_easy_and_undecidable_cells(cells: pd.DataFrame) -> None:
-    licensing = pilot.licensing_table(cells)
+    gates = pilot.gates_table(cells)
     one = cells.loc[_at(cells, fit="ltmle_in_sample_known", design=NAMES[0], clusters=20)]
     first = seq.LOOKS[0] / seq.LOOKS[-1]
 
-    def share(**change: float) -> float:
+    def share(heavy: bool = False, **change: float) -> float:
         frame = one.loc[one["sizes"] == "equal40"].assign(**change)
-        (value,) = pilot.expected_share(frame, licensing)["share"]
+        (value,) = pilot.expected_share(frame, gates.assign(heavy=heavy))["share"]
         return float(value)
 
     assert share(hits=392) == pytest.approx(first, abs=0.05)
@@ -200,6 +201,8 @@ def test_the_expected_share_prices_easy_and_undecidable_cells(cells: pd.DataFram
     assert share(hits=200) == pytest.approx(third, abs=0.01)  # a clear red ends at 3,000
     assert share(hits=392, lost=60) == pytest.approx(third, abs=0.01)
     assert share(se_ratio=math.nan) == pytest.approx(1.0)  # an unreadable ratio decides nothing
+    assert share(hits=392, heavy=True) == pytest.approx(1.0)
+    assert share(hits=200, heavy=True) == pytest.approx(third, abs=0.01)
 
 
 def test_withheld_shares_separate_the_mechanisms(cells: pd.DataFrame) -> None:
@@ -255,3 +258,38 @@ def test_lost_records_group_by_cause() -> None:
     assert len(table) == 2
     assert table["whole_fits"].sum() == 2 and table["estimates"].sum() == 1
     assert pilot.lost_table(lost.iloc[:0]).empty
+
+
+def test_the_gates_remove_the_rule_and_carry_the_heavy_tails_down(cells: pd.DataFrame) -> None:
+    clean = pilot.gates_table(cells)
+    assert clean["gated"].all() and clean["licensed"].all() and not clean["heavy"].any()
+    family = "ltmle_in_sample"
+    bad = _at(cells, regimen="adverse", design=NAMES[0], family=family, clusters=39)
+    cells.loc[bad, "withheld"] = 40
+    fit, sizes = f"{family}_estimated", "unequal40"
+    name = cells.loc[_at(cells, design=NAMES[0], regimen="rule"), "estimand"].iloc[0]
+    own = {"fit": fit, "design": NAMES[0], "sizes": sizes, "estimand": name}
+    cells.loc[_at(cells, **own, clusters=10), "se_kurtosis"] = 21.0
+    gates = pilot.gates_table(cells)
+    gone = cells.merge(gates.loc[~gates["gated"]])
+    assert set(gone["regimen"]) == {"adverse"}
+    assert set(gone["family"]) == {family} and set(gone["design"]) == {NAMES[0]}
+    # Its two mechanisms' and every count's cells leave together.
+    whole = _at(cells, regimen="adverse", design=NAMES[0], family=family)
+    assert len(gone) == int(whole.sum())
+    heavy = gates.loc[gates["heavy"]]
+    assert set(heavy["clusters"]) == {6, 7, 8, 9, 10, 11, 12}
+    assert len(heavy) == 7 and (heavy[list(own)] == pd.Series(own)).all(axis=None)
+    # A largest SE many means above the rest flags a cell too.
+    cells["se_kurtosis"] = 3.0
+    cells.loc[_at(cells, **own, clusters=39), "se_spread"] = 11.0
+    assert pilot.gates_table(cells)["heavy"].sum() == len(designs.LADDERS[family])
+
+
+def test_the_pilots_gates_are_the_ones_the_driver_reads(cells: pd.DataFrame) -> None:
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    every = pilot.declared(designs.S_L2)
+    healthy = cells.drop(columns=list(set(every) & set(cells))).iloc[0].to_dict()
+    gates = looks.gates_of(pilot.gates_table(every.assign(**healthy)), designs.S_L2)
+    assert all(gates(cell) == looks.Gate() for cell in every["estimate_cell"])

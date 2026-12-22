@@ -32,7 +32,7 @@ import hashlib
 import math
 import re
 import warnings
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterator, Mapping
 from typing import Any, Final
 
 import numpy as np
@@ -264,9 +264,15 @@ _UNFOLLOWED = re.compile(r"regimen '([^']+)'")
 
 
 def fit_draw(
-    design: law.PanelDesign, frame: Any, clusters: int, family: str, mechanism: str
+    design: law.PanelDesign,
+    frame: Any,
+    clusters: int,
+    family: str,
+    mechanism: str,
+    *,
+    exclude: tuple[str, ...] = (),
 ) -> tuple[Any, tuple[str, ...]]:
-    """One draw's fit, and the regimens it had to drop.
+    """One draw's fit without the ``exclude`` regimens, and the regimens it had to drop.
 
     ``LTMLE`` refuses the whole fit when one regimen has no follower, or no unit with positive
     probability under a policy regimen, in a fold or at a node. Each regimen's estimate does
@@ -280,7 +286,7 @@ def fit_draw(
     outcome = nodes.pop("outcome")
     if design.continuous:
         nodes["continuous_treatment"] = list(nodes["treatment"])
-    estimator = subject(design, clusters, family, mechanism)
+    estimator = subject(design, clusters, family, mechanism, exclude=exclude)
     dropped: list[str] = []
     while True:
         try:
@@ -587,15 +593,19 @@ def fit_rows(
     frame: Any,
     *,
     requested: int,
+    exclude: tuple[str, ...] = (),
 ) -> tuple[list[dict[str, Any]], tuple[str, ...]]:
     """Every arm row of one fit of one draw, and the regimens the fit dropped
-    (:func:`fit_draw`). An estimate reading a dropped regimen writes no row; the caller records
+    (:func:`fit_draw`). The ``exclude`` regimens are not fitted. An estimate reading a dropped regimen writes no row; the caller records
     it as a lost draw of that estimate's cells."""
-    result, dropped = fit_draw(design, frame, clusters, family_of(fit), mechanism_of(fit))
+    result, dropped = fit_draw(
+        design, frame, clusters, family_of(fit), mechanism_of(fit), exclude=exclude
+    )
+    absent = {*dropped, *exclude}
     truths = estimand_truths(design.name)
     rows: list[dict[str, Any]] = []
     for estimand in estimands(design.name):
-        if estimand.regimen in dropped or estimand.versus in dropped:
+        if estimand.regimen in absent or estimand.versus in absent:
             continue
         estimate = result.estimates.get(estimand.name)
         if estimate is None:
@@ -843,10 +853,12 @@ def key_rows(
     checkpoint: Any = None,
     spec: Spec | None = None,
     latent: str = "scaled",
+    exclude: Mapping[str, tuple[str, ...]] | None = None,
 ) -> Any:
     """Every arm row of draws ``first`` to ``replicates - 1`` of one key, each draw fitted by
     every configuration in ``fits`` (default: every configuration that fits the key), with each
-    fit's CPU seconds. ``requested`` (default ``replicates``) is the rows' requested count.
+    fit's CPU seconds. ``requested`` (default ``replicates``) is the rows' requested count. ``exclude`` names, per
+    configuration, the regimens the declaration removed from it: they are neither fitted nor lost.
 
     A fit that raises writes no row at that draw and one lost record (``estimand`` empty); an
     estimate the fit did not report (a regimen it dropped, :func:`fit_draw`) one lost record
@@ -865,7 +877,15 @@ def key_rows(
     design = law.DESIGNS_BY_NAME[name]
     chosen = spec.fits_of(design, clusters) if fits is None else fits
     wanted = replicates if requested is None else requested
-    declared = {e.name for e in spec.estimands(name)}
+    left_out = {fit: (exclude or {}).get(fit, ()) for fit in chosen}
+    declared = {
+        fit: {
+            e.name
+            for e in spec.estimands(name)
+            if e.regimen not in left_out[fit] and e.versus not in left_out[fit]
+        }
+        for fit in chosen
+    }
     rows: list[dict[str, Any]] = []
     lost: list[dict[str, Any]] = []
     follow: list[dict[str, Any]] = []
@@ -914,8 +934,11 @@ def key_rows(
             started = time.process_time()
             try:
                 fitted, _ = spec.fit_rows(
-                    fit, design, sizes, clusters, replicate, frame, requested=wanted
-                )
+                    fit, design, sizes, clusters, replicate, frame, requested=wanted,
+                    exclude=left_out[fit],
+                )  # fmt: skip
+            except (MemoryError, OSError):  # the machine's failure, never the method's
+                raise
             except Exception as error:  # a lost fit is a miss; the accounting reads it
                 lost.append(
                     _lost(fit, key, replicate, f"{type(error).__name__}: {str(error)[:200]}")
@@ -935,7 +958,7 @@ def key_rows(
             rows += fitted
             prefix = f"{fit}-{name}-"
             reported = {str(row["cell"]).split("__")[0].removeprefix(prefix) for row in fitted}
-            for estimand in sorted(declared - reported):
+            for estimand in sorted(declared[fit] - reported):
                 lost.append(
                     _lost(
                         fit,

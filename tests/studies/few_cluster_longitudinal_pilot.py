@@ -4,8 +4,10 @@ The pilots (400 draws per cell at every ladder count, ``--stream pilot``) write 
 per draw key. :func:`compact` reduces them to the committed pilot tables, and :func:`sizing`
 reads those into the declared design:
 
-- the **licensing** of clause 1 per ``(fit, design, sizes, estimand)``, the table the property
-  command reads (:func:`~tests.studies.few_cluster_longitudinal_looks.licensing`), and the size
+- the **gates** of every estimate cell, the table the property command reads
+  (:func:`~tests.studies.few_cluster_longitudinal_looks.gates_of`): whether the cell is in the
+  study, whether clause 1 gates, and whether its standard errors read heavy-tailed;
+- the **licensing** of clause 1 per ``(fit, design, sizes, estimand)`` behind it, and the size
   types a key misses, which take the latent step pilot and then the terminal rule;
 - each key's **predicted floor**, its cells at or above it, and a lower bound on its pass
   probability at the adequacy boundary under the sequential looks;
@@ -19,6 +21,7 @@ A key is one ``(family, design, kind)``: the unit that takes a floor entry.
 
 from __future__ import annotations
 
+import functools
 import math
 from collections.abc import Mapping
 from pathlib import Path
@@ -42,11 +45,17 @@ TIMING: Final = "pilot-timing.csv"
 FOLLOW: Final = "pilot-follow.csv"
 LOST: Final = "pilot-lost.csv"
 LICENSING: Final = "pilot-licensing.csv"
+GATES: Final = "pilot-gates.csv.gz"
 WITHHELD: Final = "pilot-withheld.csv"
 SIZING: Final = "pilot-sizing.csv"
 
-#: The keys of the three part (l) studies (plan 5.0).
-PART_L_KEYS: Final[int] = 740
+#: The keys of the three part (l) studies: S-l1 124, S-l2 448, S-l3 180 (plan 5.9, rev 7.5).
+PART_L_KEYS: Final[int] = 752
+#: The largest over mean SE above which a pilot cell's SEs read heavy-tailed, beside
+#: :data:`~tests.studies.few_cluster_sequential.HEAVY_KURTOSIS`.
+HEAVY_SPREAD: Final[float] = 10.0
+#: The ladder steps below a count whose tails still speak for it.
+HEAVY_STEPS: Final[int] = 2
 #: The posterior probability that removes a design's adverse rule (plan 5.9), at this count.
 ADVERSE_PROBABILITY: Final[float] = 0.90
 ADVERSE_COUNT: Final[int] = 39
@@ -97,6 +106,8 @@ def cell_table(moments: pd.DataFrame, table: pd.DataFrame, draws: int) -> pd.Dat
                 "standardized_bias": bias.get("standardized_bias", math.nan),
                 "se_ratio": fm.se_ratio(row, floor.LEVEL).ratio,
                 "paired_ratio": fm.paired_ratio(row, floor.LEVEL).ratio,
+                "se_kurtosis": seq.se_kurtosis(row),
+                "se_spread": row["scmax"] * row["np"] / row["ps1"] if row["np"] else math.nan,
             }
         )
     out = table.merge(pd.DataFrame(readings), on="estimate_cell", how="left")
@@ -172,9 +183,14 @@ def compact(directory: Path, spec: designs.Spec) -> dict[str, pd.DataFrame]:
     if len(draws) != 1:
         raise ValueError(f"the pilot keys ran {sorted(draws)} draws")
     cells = cell_table(moments, declared(spec), int(draws[0]))
+    gates = gates_table(cells)
+    share = expected_share(cells, gates)
     return {
         CELLS: cells,
-        TIMING: timing,
+        GATES: gates,
+        TIMING: timing.merge(
+            share, on=["fit", "design", "sizes", "clusters"], how="left", validate="one_to_one"
+        ).fillna({"share": 0.0}),
         FOLLOW: follow_table(read("pilot-follow.csv")),
         LOST: lost_table(read("property-lost.csv")),
         LICENSING: licensing_table(cells),
@@ -204,6 +220,46 @@ def size_types_missing(licensing: pd.DataFrame) -> dict[tuple[str, str, str], tu
         have = set(group.loc[group["licensed"], "sizes"])
         out[(str(family), str(design), str(kind))] = tuple(sorted(set(group["sizes"]) - have))
     return out
+
+
+def heavy_flags(cells: pd.DataFrame) -> pd.Series:
+    """Whether each cell's SEs read heavy-tailed (plan 5.9): the pilot cell itself, one of the
+    same estimate at a larger count, or one at most :data:`HEAVY_STEPS` ladder steps below has
+    an SE kurtosis above the sequential rule's bound or a largest SE above :data:`HEAVY_SPREAD`
+    means. Rare large SEs thin out with the count, so one seen at a larger count speaks for
+    the smaller ones; 400 draws alone would miss them."""
+    own = (cells["se_kurtosis"] > seq.HEAVY_KURTOSIS) | (cells["se_spread"] > HEAVY_SPREAD)
+    out = pd.Series(False, index=cells.index)
+    estimate = ["family", "fit", "design", "sizes", "estimand"]
+    for (family, *_), group in cells.assign(own=own).groupby(estimate):
+        if not group["own"].any():
+            continue
+        ladder = designs.LADDERS[str(family)]
+        step = group["clusters"].map(ladder.index)
+        top = int(step[group["own"]].max())
+        out.loc[group.index[(step <= top + HEAVY_STEPS).to_numpy()]] = True
+    return out
+
+
+def removed_rules(cells: pd.DataFrame) -> dict[tuple[str, str], bool]:
+    """The ``(family, design)`` pairs whose adverse rule leaves the study."""
+    adverse = adverse_table(cells)
+    return {(str(r.family), str(r.design)): True for r in adverse.itertuples() if r.removed}
+
+
+def gates_table(cells: pd.DataFrame) -> pd.DataFrame:
+    """The property command's declaration of every cell (:class:`~.looks.Gate`)."""
+    names = ["fit", "design", "sizes", "clusters", "estimand"]
+    removed = removed_rules(cells)
+    gone = [
+        regimen == "adverse" and removed.get((str(family), str(design)), False)
+        for family, design, regimen in zip(
+            cells["family"], cells["design"], cells["regimen"], strict=True
+        )
+    ]
+    out = cells[names].assign(gated=~np.array(gone, dtype=bool), heavy=heavy_flags(cells))
+    licensed = licensing_table(cells)[["fit", "design", "sizes", "estimand", "licensed"]]
+    return out.merge(licensed, how="left", validate="many_to_one")
 
 
 def adverse_table(cells: pd.DataFrame) -> pd.DataFrame:
@@ -265,15 +321,19 @@ def boundary_pass(*, licensed: bool = True) -> float:
     return seq.cell_pass_bound([d * math.sqrt(seq.LOOKS[0]) for d in drifts])
 
 
-def expected_share(cells: pd.DataFrame, licensing: pd.DataFrame) -> pd.DataFrame:
+def expected_share(cells: pd.DataFrame, gates: pd.DataFrame) -> pd.DataFrame:
     """Each configuration's expected draws over the cap, by a plug-in of its pilot readings.
 
     A component's standardized distance at a look is its pilot distance times :math:`\\sqrt n`;
     a cell is decided by a look when all components clear the pass bound there or, from the 3,000
-    look, one is past its fail bound or its losses exceed the allowance. Cells and components
+    look, one is past its fail bound, its losses included; a heavy-tailed cell passes at the cap
+    only, and a cell outside the study is not read. Cells and components
     are taken independent, which overstates how often a configuration continues. This prices
     the run and gates nothing."""
-    frame = cells.merge(licensing[["fit", "design", "sizes", "estimand", "licensed"]])
+    names = ["fit", "design", "sizes", "clusters", "estimand"]
+    frame = cells.merge(gates, on=names, validate="one_to_one")
+    frame = frame.loc[frame["gated"].astype(bool)].reset_index(drop=True)
+    heavy = frame["heavy"].to_numpy(dtype=bool)
     hits, draws = frame["hits"].to_numpy(dtype=float), frame["draws"].to_numpy(dtype=float)
     cover = (hits + 0.5) / (draws + 1.0)
     bias = frame["standardized_bias"].to_numpy(dtype=float)
@@ -289,7 +349,7 @@ def expected_share(cells: pd.DataFrame, licensing: pd.DataFrame) -> pd.DataFrame
             frame["licensed"], paired * floor.ADEQUATE_RATIO / floor.BOUNDARY_RATIO_SD, np.inf
         ),
     ]
-    lost = frame["lost"].to_numpy(dtype=float)
+    lost_share = frame["lost"].to_numpy(dtype=float) / draws
     undecided = np.ones(len(frame))
     configuration = ["fit", "design", "sizes", "clusters"]
     codes = frame.groupby(configuration, sort=True).ngroup().to_numpy()
@@ -306,15 +366,26 @@ def expected_share(cells: pd.DataFrame, licensing: pd.DataFrame) -> pd.DataFrame
             unread, z = np.isnan(drift), drift * math.sqrt(n)
             clears *= np.where(unread, 0.0, stats.norm.cdf(z - seq.Z_INTERIM))
             holds *= np.where(unread, 1.0, stats.norm.cdf(z + seq.Z_FAIL))
-        within = stats.betabinom.cdf(seq.allowance(n), n, lost + 0.5, draws - lost + 0.5)
-        decided = clears * within
+        most, least = lost_limits(n)
+        few = stats.binom.cdf(most, n, lost_share)
+        decided = np.where(heavy, 0.0, clears * few)
         if n >= seq.FIRST_FAIL_LOOK:
-            decided = np.minimum(decided + 1.0 - holds * within, 1.0)
+            under = stats.binom.cdf(least - 1, n, lost_share)
+            decided = np.minimum(decided + 1.0 - holds * under, 1.0)
         undecided = np.minimum(undecided, 1.0 - decided)
         with np.errstate(divide="ignore"):
             logs = np.bincount(codes, weights=np.log1p(-undecided))
         open_share = 1.0 - np.exp(logs)
     return out.drop(columns="code").assign(share=spent / seq.LOOKS[-1]).reset_index(drop=True)
+
+
+@functools.cache
+def lost_limits(look: int) -> tuple[int, int]:
+    """The most lost draws a pass at an interim ``look`` allows and the fewest that fail it."""
+    counts = range(look)
+    most = max(k for k in counts[:200] if seq.lost_bounds(k, look)[1] <= seq.LOST_SHARE)
+    least = next(k for k in counts if seq.lost_bounds(k, look)[0] > seq.LOST_SHARE)
+    return most, least
 
 
 def predicted_floor(group: pd.DataFrame, family: str) -> int:
@@ -360,16 +431,12 @@ def sizing(tables: Mapping[str, pd.DataFrame], spec: designs.Spec) -> pd.DataFra
     """One row per key, then the study rows (chance raises, primary, CPU hours)."""
     cells, licensing = tables[CELLS], tables[LICENSING]
     missing = size_types_missing(licensing)
-    adverse = adverse_table(cells)
-    removed = {
-        (str(r.family), str(r.design)): bool(r.removed) for r in adverse.itertuples() if r.removed
-    }
+    gates = tables[GATES]
+    removed = removed_rules(cells)
     bounds = follow_bounds(tables[FOLLOW], removed)
-    gone = [
-        removed.get((str(f), str(d)), False) and g == "adverse"
-        for f, d, g in zip(cells["family"], cells["design"], cells["regimen"], strict=True)
-    ]
-    kept = cells.loc[~np.array(gone, dtype=bool)]
+    names = ["fit", "design", "sizes", "clusters", "estimand"]
+    kept = cells.merge(gates[[*names, "gated", "heavy"]], on=names, validate="one_to_one")
+    kept = kept.loc[kept["gated"].astype(bool)]
     passes, target = boundary_pass(), floor.key_target(PART_L_KEYS)
     rows: list[dict[str, Any]] = []
     for (family, design, kind), group in kept.groupby(["family", "design", "kind"], sort=True):
@@ -391,18 +458,23 @@ def sizing(tables: Mapping[str, pd.DataFrame], spec: designs.Spec) -> pd.DataFra
                 "cells_at_or_above": above,
                 "boundary_pass": passes**above,
                 "target": target,
+                "heavy_cells": int(group["heavy"].sum()),
                 "missing_size_types": ";".join(missing[key]),
                 "adverse_removed": removed.get(key[:2], False) and klass == "rule",
                 "bound": bounds.get((key[0], key[1], klass), math.nan),
             }
         )
-    share = expected_share(kept, licensing)
-    timing = tables[TIMING].merge(share, on=["fit", "design", "sizes", "clusters"])
+    timing = tables[TIMING]
     per_draw = timing["cpu_seconds"] / timing["replicates"]
     cap = seq.LOOKS[-1] / 3600.0
     raises = sum(1.0 - r["boundary_pass"] for r in rows)
     below = sum(r["boundary_pass"] < target for r in rows)
+    fits = ["fit", "design", "sizes", "clusters"]
+    worst = (kept["lost"] / kept["draws"]).groupby([kept[name] for name in fits]).max()
+    near = worst.between(seq.LOST_SHARE / 2, seq.LOST_SHARE).sum()
     rows += [
+        # At a true lost share near the bound availability is close to a coin flip at any design.
+        {"row": "configurations losing 0.5% to 1%", "value": float(near)},
         {"row": "worst-case chance raises", "value": raises},
         {"row": "keys below target", "value": below},
         {"row": "primary", "value": primary_pick(cells, spec)},

@@ -132,15 +132,120 @@ def test_clause_1_gates_on_a_licensed_law_only() -> None:
     assert "C1_point" in unlicensed[0].statistics
 
 
-def test_losses_decide_by_the_looks_own_allowance() -> None:
-    """11 losses at 1,000 and 25 at 3,000 is not red at 3,000; 31 at 3,000 is red there."""
-    within = _path(lambda n: _records(n), lost=lambda n: {1_000: 11, 2_000: 21}.get(n, 25))
-    assert within[0].decision == seq.OPEN
-    assert seq.locked(within).decision == seq.PASS
-    assert seq.locked(within).look == 3_000
-    over = _path(lambda n: _records(n), lost=lambda n: {1_000: 11, 2_000: 21}.get(n, 31))
-    assert seq.locked(over).decision == seq.FAIL
-    assert seq.locked(over).look == 3_000
+def test_the_lost_share_decides_with_its_own_error_control() -> None:
+    """Interim looks read exact bounds against 0.01: at most (0, 4, 10, 24) losses pass and at
+    least 50 and 76 fail; the final look takes the registered allowance of 80 and no fewer."""
+    healthy = {n: _row(_records(n, coverage=0.99)) for n in seq.LOOKS}
+
+    def decision(look: int, lost: int) -> str:
+        return seq.decide(healthy[look], look=look, lost=lost, licensed=True).decision
+
+    for look, most in zip(seq.LOOKS[:4], (0, 4, 10, 24), strict=True):
+        assert (decision(look, most), decision(look, most + 1)) == (seq.PASS, seq.OPEN)
+    for look, least in ((3_000, 50), (5_000, 76)):
+        assert (decision(look, least - 1), decision(look, least)) == (seq.OPEN, seq.FAIL)
+    assert decision(2_000, 400) == seq.OPEN
+    assert (decision(8_000, 80), decision(8_000, 81)) == (seq.PASS, seq.FAIL)
+
+
+def test_the_g1_denominator_counts_lost_draws() -> None:
+    """Coverage that clears the floor on the kept draws alone is red with 80 lost."""
+    n, lost = 8_000, 80
+    kept = _records(n - lost, coverage=0.912)
+    row = _row(kept)
+    assert seq._clears("G1", seq.coverage_bound(row, n - lost, seq.Z_FINAL).toward_pass)
+    assert seq.decide(row, look=n, lost=lost, licensed=True).decision == seq.FAIL
+
+
+@pytest.mark.parametrize(
+    ("look", "wrong", "level", "direction"),
+    [(1_000, 3.29, seq.Z_INTERIM, "toward_pass"), (3_000, 2.0, seq.Z_FAIL, "toward_fail")],
+)
+def test_an_interim_reading_between_two_levels_stays_open(
+    look: int, wrong: float, level: float, direction: str
+) -> None:
+    """A coverage that a laxer pass or fail level would decide is still undecided."""
+
+    def decides(hits: int, z: float) -> bool:
+        bound = getattr(seq.coverage_bound({f"hits__{fm.POSITIVE_ARM}": hits}, look, z), direction)
+        return bool(seq._clears("G1", bound)) == (direction == "toward_pass")
+
+    hits = next(h for h in range(look) if decides(h, wrong) and not decides(h, level) and (
+        direction == "toward_pass" or h > 0.85 * look
+    ))  # fmt: skip
+    row = _row(_records(look, coverage=hits / look))
+    assert seq.decide(row, look=look, lost=0, licensed=True).decision == seq.OPEN
+
+
+def test_the_ratio_imputation_takes_the_surviving_extremes() -> None:
+    """Sixty lost draws at the largest surviving SE lift clause 2 over its ceiling; at the
+    typical SE they would not."""
+    n, lost = 8_000, 60
+    records = _records(n - lost, sc=1.14, coverage=0.99)
+    column = f"std_error__{fm.POSITIVE_ARM}"
+    records.loc[0, column] = 12.0
+    row = _row(records)
+    assert seq.imputed_pass(row, n, 0, seq.Z_FINAL, ("C2",))["C2"]
+    assert not seq.imputed_pass(row, n, lost, seq.Z_FINAL, ("C2",))["C2"]
+    typical = seq._with_points(row, lost, 0.0, 1.14, 0.5)
+    assert seq._clears("C2", seq.ratio_bound(typical, seq.Z_FINAL, paired=False).toward_pass)
+    # Clause 1: a surviving large control SE lifts the paired ratio likewise.
+    records = _records(n - lost, si=0.77, coverage=0.99)
+    records.loc[0, f"std_error__{fm.CONTROL_ARM}"] = 9.0
+    row = _row(records)
+    assert seq.imputed_pass(row, n, 0, seq.Z_FINAL, ("C1",))["C1"]
+    assert not seq.imputed_pass(row, n, lost, seq.Z_FINAL, ("C1",))["C1"]
+
+
+def test_the_ratio_errors_carry_the_covariances() -> None:
+    """The delta-method SEs against the influence functions, on SEs correlated with the squared
+    error and with each other: dropping either covariance moves the SE by over 5%."""
+    rng = np.random.default_rng(11)
+    n = 4_000
+    e = rng.standard_normal(n)
+    sc = np.sqrt(0.5 + 0.5 * e**2)
+    si = 0.5 * sc * rng.gamma(50, 1 / 50, n)
+    records = _records(n)
+    records["estimate"] = e
+    records[f"std_error__{fm.POSITIVE_ARM}"] = sc
+    records[f"std_error__{fm.CONTROL_ARM}"] = si
+    row = _row(records)
+    square = (e - e.mean()) ** 2
+    parts = {
+        False: (sc / sc.mean(), -square / (2 * square.mean())),
+        True: (si / si.mean(), -sc / sc.mean()),
+    }
+    for paired, (one, other) in parts.items():
+        bound = seq.ratio_bound(row, 2.0, paired=paired)
+        half = math.log(bound.toward_pass / bound.point) / 2.0
+        assert half == pytest.approx(float(np.std(one + other)) / math.sqrt(n), rel=1e-6)
+        dropped = math.sqrt((np.var(one) + np.var(other)) / n)
+        assert abs(dropped / half - 1.0) > 0.05
+
+
+def test_heavy_tailed_standard_errors_pass_at_the_final_look_only() -> None:
+    n = 1_000
+    records = _records(n, coverage=0.99)
+    column = f"std_error__{fm.POSITIVE_ARM}"
+    records[column] = np.where(np.arange(n) % 2, 0.95, 1.05)
+    calm = _row(records)
+    values = records[column].to_numpy()
+    assert seq.se_kurtosis(calm) == pytest.approx(1.0)
+    assert seq.decide(calm, look=n, lost=0, licensed=True).decision == seq.PASS
+    # The pilot's flag holds a cell whose own draws have not shown the tail.
+    assert seq.decide(calm, look=n, lost=0, licensed=True, heavy=True).decision == seq.OPEN
+    assert seq.decide(calm, look=n, lost=0, licensed=True, heavy=True, final=True).decision == (
+        seq.decide(calm, look=n, lost=0, licensed=True, final=True).decision
+    )
+    # Its own draws hold it too: one SE of 6 clears every bound but reads a kurtosis over 20.
+    records.loc[3, column] = 6.0
+    values = records[column].to_numpy()
+    tail = _row(records)
+    centred = values - values.mean()
+    assert seq.se_kurtosis(tail) == pytest.approx(np.mean(centred**4) / np.mean(centred**2) ** 2)
+    assert seq.heavy_tailed(tail)
+    assert all(seq.imputed_pass(tail, n, 0, seq.Z_INTERIM, seq.COMPONENTS).values())
+    assert seq.decide(tail, look=n, lost=0, licensed=True).decision == seq.OPEN
 
 
 def test_imputed_legs_read_at_the_looks_level() -> None:
@@ -198,7 +303,7 @@ def _run(tmp: Path) -> dict:
         spec=designs.S_L2,
         output=tmp / "out",
         scratch=tmp / "scratch",
-        licensed=lambda stem: True,
+        gates=lambda stem: looks.Gate(),
         looks=SMALL_LOOKS,
         stream="probe",
     )
@@ -295,25 +400,70 @@ def test_reshift_recentres_the_se_powers() -> None:
     assert moved["shift"] == 0.3
 
 
-def test_licensing_refuses_an_undeclared_cell() -> None:
+def _gate_table() -> pd.DataFrame:
+    from tests.studies import few_cluster_longitudinal_designs as designs
+
+    names = ["fit", "design", "sizes", "clusters", "estimand"]
+    rows = [(*key, e.name) for *key, e in designs.declared_cells(designs.S_L2)]
+    table = pd.DataFrame(rows, columns=names)
+    return table.assign(gated=True, licensed=table["sizes"] == "equal40", heavy=False)
+
+
+def test_the_gates_refuse_an_undeclared_cell_and_a_flag_that_is_not_one(tmp_path: Path) -> None:
     from tests.studies import few_cluster_longitudinal_designs as designs
     from tests.studies import few_cluster_longitudinal_looks as looks
 
-    rows = {
-        (fit, name, sizes, e.name)
-        for fit, name, sizes, _, e in designs.declared_cells(designs.S_L2)
-    }
-    table = pd.DataFrame(sorted(rows), columns=["fit", "design", "sizes", "estimand"])
-    table["licensed"] = table["sizes"] == "equal40"
-    gate = looks.licensing(table, designs.S_L2)
+    table = _gate_table()
+    path = tmp_path / "gates.csv.gz"
+    table.to_csv(path, index=False)
+    gates = looks.gates_of(pd.read_csv(path), designs.S_L2)
     first = table.iloc[0]
-    assert gate(looks.stem_of(first.fit, first.design, first.estimand, "equal40", 20))
-    assert not gate(looks.stem_of(first.fit, first.design, first.estimand, "unequal40", 20))
-    with pytest.raises(ValueError, match="no declared licensing"):
-        looks.licensing(table.iloc[1:], designs.S_L2)
+    for sizes in ("equal40", "unequal40"):
+        cell = looks.stem_of(first.fit, first.design, first.estimand, sizes, 20)
+        assert gates(cell) == looks.Gate(gated=True, licensed=sizes == "equal40", heavy=False)
+    with pytest.raises(ValueError, match="no declared gate"):
+        looks.gates_of(table.iloc[1:], designs.S_L2)
+    with pytest.raises(ValueError, match="repeats"):
+        looks.gates_of(pd.concat([table, table.iloc[:1]]), designs.S_L2)
+    for bad in (math.nan, "no", 2):
+        wrong = table.iloc[:1].assign(licensed=pd.Series([bad], dtype=object))
+        with pytest.raises(ValueError, match="not a flag"):
+            looks.gates_of(wrong, designs.S_L2)
 
 
-def test_pilot_costs_sum_a_keys_configurations_per_draw() -> None:
+def test_a_removed_regimen_leaves_the_cells_and_the_fit() -> None:
+    from tests.studies import few_cluster_longitudinal_designs as designs
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    key = ("k1_l2_none_end", "equal40", 10)
+    fit = "ltmle_in_sample_known"
+
+    def gates(cell: str) -> looks.Gate:
+        return looks.Gate(gated=not (cell.startswith(fit) and "adverse" in cell))
+
+    assert looks.excluded(key, designs.S_L2, gates) == {fit: ("adverse",)}
+    kept = looks.stems_by_fit(key, designs.S_L2, gates)
+    whole = looks.stems_by_fit(key, designs.S_L2)
+    assert set(whole[fit]) - set(kept[fit]) == {c for c in whole[fit] if "adverse" in c}
+    assert {f: v for f, v in kept.items() if f != fit} == {
+        f: v for f, v in whole.items() if f != fit
+    }
+    with pytest.raises(ValueError, match="gated in part"):
+        looks.excluded(key, designs.S_L2, lambda c: looks.Gate("ate_regimen[adverse vs n" not in c))
+    # The others' rows are those of the whole fit, and nothing is recorded lost.
+    fits = (fit, "ltmle_in_sample_estimated")
+    left = {fit: ("adverse",)}
+    all_rows = designs.key_rows(key, stream="probe", replicates=2, fits=fits)
+    some = designs.key_rows(key, stream="probe", replicates=2, fits=fits, exclude=left)
+    assert not some.attrs["lost"]
+    gone = all_rows["cell"].str.startswith(fit) & all_rows["cell"].str.contains("adverse")
+    columns = ["cell", "replicate", "estimate", "std_error", "covered", "withheld"]
+    pd.testing.assert_frame_equal(
+        some[columns], all_rows.loc[~gone, columns].reset_index(drop=True), rtol=1e-12
+    )
+
+
+def test_pilot_costs_sum_a_keys_expected_seconds() -> None:
     from tests.studies import few_cluster_longitudinal_looks as looks
 
     timing = pd.DataFrame(
@@ -324,9 +474,26 @@ def test_pilot_costs_sum_a_keys_configurations_per_draw() -> None:
             "fit": ["a", "b", "a"],
             "replicates": 400,
             "cpu_seconds": [400.0, 800.0, 200.0],
+            "share": [1.0, 0.125, 0.5],
         }
     )
-    assert looks.pilot_costs(timing) == {("d", "equal40", 4): 3.0, ("d", "equal40", 6): 0.5}
+    assert looks.pilot_costs(timing) == {
+        ("d", "equal40", 4): 8_000 + 2_000.0,
+        ("d", "equal40", 6): 2_000.0,
+    }
+
+
+def test_a_machine_failure_is_not_a_lost_fit(monkeypatch: pytest.MonkeyPatch) -> None:
+    import dataclasses
+
+    from tests.studies import few_cluster_longitudinal_designs as designs
+
+    def out_of_memory(*_: object, **__: object) -> None:
+        raise MemoryError
+
+    spec = dataclasses.replace(designs.S_L2, fit_rows=out_of_memory)
+    with pytest.raises(MemoryError):
+        designs.key_rows(("k1_l2_none_end", "equal40", 10), stream="probe", replicates=1, spec=spec)
 
 
 def test_a_non_finite_estimate_is_never_a_pass() -> None:
@@ -348,6 +515,12 @@ SCRIPT = {
     "ltmle_cross_fitted_estimated_log": (0.96, 0.002, 0.002),  # passes with some lost
     "ltmle_cross_fitted_estimated_logit": (0.96, 0.0, 0.03),  # one cell fails on its losses
 }
+
+
+def _gates(cell: str):
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    return looks.Gate(licensed="_log-" not in cell)
 
 
 def _constructed_rows(key, *, first=0, replicates, fits, **_: object) -> pd.DataFrame:
@@ -405,26 +578,44 @@ def _constructed_rows(key, *, first=0, replicates, fits, **_: object) -> pd.Data
 @pytest.fixture(scope="module")
 def constructed(tmp_path_factory: pytest.TempPathFactory) -> Path:
     """A whole five-look run of the driver on constructed draws."""
+
+    root = tmp_path_factory.mktemp("constructed")
+    with pytest.MonkeyPatch.context() as patch:
+        _drive(patch, root)
+    return root / "out"
+
+
+def _drive(patch: pytest.MonkeyPatch, root: Path, gates=_gates, rows=_constructed_rows) -> None:
     from tests.studies import few_cluster_longitudinal_designs as designs
     from tests.studies import few_cluster_longitudinal_looks as looks
     from tests.studies import few_cluster_longitudinal_msm as msm
 
-    root = tmp_path_factory.mktemp("constructed")
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(designs, "key_rows", _constructed_rows)
-        patch.setattr(designs, "audit_rows", lambda rows, below: pd.DataFrame({"replicate": [0]}))
-        looks.run_key(
-            REPLAY_KEY, spec=msm.S_L3, output=root / "out", scratch=root / "scratch",
-            licensed=lambda cell: "_log-" not in cell,
-        )  # fmt: skip
-    return root / "out"
+    patch.setattr(designs, "key_rows", rows)
+    patch.setattr(designs, "audit_rows", lambda rows, below: pd.DataFrame({"replicate": [0]}))
+    looks.run_key(
+        REPLAY_KEY, spec=msm.S_L3, output=root / "out", scratch=root / "scratch", gates=gates
+    )
 
 
-def _differences(directory: Path, licensed=lambda cell: "_log-" not in cell) -> list[str]:
+def _stop_after(patch: pytest.MonkeyPatch, looks_done: int) -> None:
+    """Kill the driver once ``looks_done`` looks have written their state."""
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    real = looks._write_state
+
+    def dying(path: Path, state: dict) -> None:
+        if state["look"] > looks_done:
+            raise KeyboardInterrupt
+        real(path, state)
+
+    patch.setattr(looks, "_write_state", dying)
+
+
+def _differences(directory: Path, gates=_gates) -> list[str]:
     from tests.studies import few_cluster_longitudinal_looks as looks
     from tests.studies import few_cluster_longitudinal_msm as msm
 
-    return looks.replay_differences(REPLAY_KEY, directory, spec=msm.S_L3, licensed=licensed)
+    return looks.replay_differences(REPLAY_KEY, directory, spec=msm.S_L3, gates=gates)
 
 
 def test_the_committed_record_replays_every_verdict(constructed: Path) -> None:
@@ -470,6 +661,11 @@ def _uncover(frame: pd.DataFrame) -> pd.DataFrame:
         (_tamper("property-moments.parquet", _uncover), "G1_point"),
         (_tamper("property-moments.parquet", lambda f: f.loc[f["block"] != 2]), "differ"),
         (_tamper("property-lost.csv", lambda f: f.iloc[1:]), "kept and lost"),
+        (
+            _tamper("property-moments.parquet", lambda f: f.assign(rid1=f["rid1"] + 1)),
+            "miss the count",
+        ),
+        (lambda d: (d / "property-audit-rows.parquet").unlink(), "audit rows"),
         (_tamper("key.csv", lambda f: f.assign(replicates=f["replicates"] + 1)), "ran"),
     ],
 )
@@ -482,8 +678,60 @@ def test_a_record_that_its_moments_do_not_support_is_caught(
     assert names in " ".join(_differences(copy))
 
 
-def test_the_replay_reads_the_declared_licensing(constructed: Path) -> None:
-    assert any(
-        d.startswith("licensed") or "looks differ" in d
-        for d in _differences(constructed, licensed=lambda cell: True)
+def test_the_replay_reads_the_declared_gates(constructed: Path) -> None:
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    assert _differences(constructed, gates=lambda cell: looks.Gate())
+    assert _differences(
+        constructed, gates=lambda c: looks.Gate(licensed="_log-" not in c, heavy=True)
     )
+
+
+def test_a_restart_under_another_declaration_is_refused(tmp_path: Path) -> None:
+    """The state, the slices alone, and the finished key each carry the declaration."""
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    other = lambda cell: looks.Gate()  # noqa: E731
+    with pytest.MonkeyPatch.context() as patch:
+        _stop_after(patch, 1)
+        with pytest.raises(KeyboardInterrupt):
+            _drive(patch, tmp_path)
+    with pytest.MonkeyPatch.context() as patch, pytest.raises(ValueError, match="gates differ"):
+        _drive(patch, tmp_path, gates=other)
+    shutil.copytree(tmp_path / "scratch", tmp_path / "stateless" / "scratch")
+    (tmp_path / "stateless" / "scratch" / looks.STATE).unlink()
+    with pytest.MonkeyPatch.context() as patch, pytest.raises(ValueError, match="stamp differ"):
+        _drive(patch, tmp_path / "stateless", gates=other)
+    with pytest.MonkeyPatch.context() as patch:
+        _drive(patch, tmp_path)
+    with pytest.MonkeyPatch.context() as patch, pytest.raises(ValueError, match="gates differ"):
+        _drive(patch, tmp_path, gates=other)
+
+
+@pytest.mark.parametrize("name", ["slice-000400.parquet", "slice-000000.json", "audit.parquet"])
+def test_a_partly_restored_key_starts_over_to_the_same_record(
+    constructed: Path, tmp_path: Path, name: str
+) -> None:
+    from tests.studies import few_cluster_longitudinal_looks as looks
+
+    with pytest.MonkeyPatch.context() as patch:
+        _stop_after(patch, 2)
+        with pytest.raises(KeyboardInterrupt):
+            _drive(patch, tmp_path)
+    (tmp_path / "scratch" / name).unlink()
+    with pytest.MonkeyPatch.context() as patch:
+        _drive(patch, tmp_path)
+    for published in (looks.LOOKS_FILE, "property-lost.csv", "key.csv"):
+        assert (tmp_path / "out" / published).read_text() == (constructed / published).read_text()
+    assert _differences(tmp_path / "out") == []
+
+
+def test_draws_that_vanish_without_a_record_stop_the_run(tmp_path: Path) -> None:
+    def leaky(key, **kwargs: object) -> pd.DataFrame:
+        rows = _constructed_rows(key, **kwargs)
+        kept = rows.loc[rows["replicate"] != 7].reset_index(drop=True)
+        kept.attrs = rows.attrs
+        return kept
+
+    with pytest.MonkeyPatch.context() as patch, pytest.raises(RuntimeError, match="999 kept"):
+        _drive(patch, tmp_path, rows=leaky)

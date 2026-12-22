@@ -13,11 +13,17 @@ shift, so the fast suite recomputes every look's statistics.
 
 from __future__ import annotations
 
+import dataclasses
+import functools
+import hashlib
 import json
 import math
+import platform
 import shutil
+import subprocess
 from collections import Counter
 from collections.abc import Callable, Sequence
+from importlib import metadata
 from pathlib import Path
 from typing import Any, Final
 
@@ -44,14 +50,111 @@ def stem_of(fit: str, design: str, estimand: str, sizes: str, clusters: int) -> 
     return designs.cell_name(fit, design, estimand, sizes, clusters, "x").rsplit("__", 1)[0]
 
 
-def stems_by_fit(key: tuple[str, str, int], spec: designs.Spec) -> dict[str, list[str]]:
-    """Every gated estimate cell of each configuration fitting ``key``."""
+@dataclasses.dataclass(frozen=True)
+class Gate:
+    """What the declaration says of one estimate cell: whether it is in the study at all (the
+    pilot removes a design's adverse rule, plan 5.9), whether clause 1 gates, and whether the
+    pilot read heavy-tailed standard errors, which defers a pass to the final look."""
+
+    gated: bool = True
+    licensed: bool = True
+    heavy: bool = False
+
+
+Gates = Callable[[str], Gate]
+
+
+def stems_by_fit(
+    key: tuple[str, str, int], spec: designs.Spec, gates: Gates | None = None
+) -> dict[str, list[str]]:
+    """Every gated estimate cell of each configuration fitting ``key`` (every declared cell
+    without ``gates``)."""
     name, sizes, clusters = key
     design = law.DESIGNS_BY_NAME[name]
-    return {
+    stems = {
         fit: [stem_of(fit, name, e.name, sizes, clusters) for e in spec.estimands(name)]
         for fit in spec.fits_of(design, clusters)
     }
+    if gates is None:
+        return stems
+    return {fit: [cell for cell in cells if gates(cell).gated] for fit, cells in stems.items()}
+
+
+def excluded(
+    key: tuple[str, str, int], spec: designs.Spec, gates: Gates
+) -> dict[str, tuple[str, ...]]:
+    """Per configuration, the regimens none of whose cells is gated: they leave the fit. A
+    regimen with some cells gated and some not is refused, since its fit would report both."""
+    name, sizes, clusters = key
+    out = {}
+    for fit in spec.fits_of(law.DESIGNS_BY_NAME[name], clusters):
+        reads: dict[str, set[bool]] = {}
+        for e in spec.estimands(name):
+            gated = gates(stem_of(fit, name, e.name, sizes, clusters)).gated
+            reads.setdefault(e.regimen, set()).add(gated)
+        mixed = [regimen for regimen, values in reads.items() if len(values) > 1]
+        if mixed:
+            raise ValueError(f"{fit} on {key}: regimens {mixed} are gated in part")
+        gone = tuple(sorted(regimen for regimen, values in reads.items() if values == {False}))
+        if gone:
+            out[fit] = gone
+    return out
+
+
+def stamp_of(
+    key: tuple[str, str, int],
+    spec: designs.Spec,
+    gates: Gates,
+    *,
+    looks: Sequence[int],
+    stream: str,
+) -> dict[str, Any]:
+    """What a key's draws and decisions depend on beside its seeds: the declaration of its
+    cells, the bounds, the looks, the code's commit and the numerical libraries. Every checkpoint
+    carries it, and one with another stamp is refused."""
+    declared = {
+        cell: dataclasses.astuple(gates(cell))
+        for cells in stems_by_fit(key, spec).values()
+        for cell in cells
+    }
+    digest = hashlib.sha256(json.dumps(declared, sort_keys=True).encode()).hexdigest()
+    return {
+        "study": spec.slug,
+        "key": list(key),
+        "stream": stream,
+        "looks": list(looks),
+        "gates": digest,
+        "g_bounds": {name: str(value) for name, value in designs.G_BOUNDS.items()},
+        "commit": _commit(),
+        "versions": {
+            "python": platform.python_version(),
+            **{name: metadata.version(name) for name in ("numpy", "scipy", "pandas")},
+            "scikit-learn": metadata.version("scikit-learn"),
+        },
+    }
+
+
+@functools.cache
+def _commit() -> str:
+    """The checkout's commit, marked when a tracked file differs from it."""
+
+    def git(*args: str) -> str:
+        root = Path(__file__).resolve().parents[2]
+        done = subprocess.run(["git", *args], cwd=root, capture_output=True, text=True, check=True)
+        return done.stdout.strip()
+
+    changed = git("status", "--porcelain", "--untracked-files=no", "--", "src", "tests")
+    return git("rev-parse", "HEAD") + ("+changes" if changed else "")
+
+
+def _refuse_other(stamp: dict[str, Any], found: Any, where: Path) -> None:
+    if found != stamp:
+        other = found if isinstance(found, dict) else {}
+        names = [name for name in stamp if other.get(name) != stamp[name]]
+        raise ValueError(
+            f"{where} was written under another declaration ({', '.join(names)} differ); "
+            "finish it there, or use a new output and scratch directory"
+        )
 
 
 def reshift(block: pd.DataFrame, shift: pd.Series) -> pd.DataFrame:
@@ -68,16 +171,15 @@ def reshift(block: pd.DataFrame, shift: pd.Series) -> pd.DataFrame:
     return out
 
 
-def _record(
-    cell: str, fit: str, look: int, decision: seq.Decision, licensed: bool
-) -> dict[str, Any]:
+def _record(cell: str, fit: str, look: int, decision: seq.Decision, gate: Gate) -> dict[str, Any]:
     """One row of :data:`LOOKS_FILE`."""
     return {
         "cell": cell,
         "fit": fit,
         "look": look,
         "decision": decision.decision,
-        "licensed": licensed,
+        "licensed": gate.licensed,
+        "heavy": gate.heavy,
         "lost": decision.lost,
         "allowance": decision.allowance,
         **decision.statistics,
@@ -130,6 +232,15 @@ def _slice_stem(scratch: Path, first: int) -> Path:
     return scratch / f"slice-{first:06d}"
 
 
+def _slice_done(scratch: Path, first: int) -> bool:
+    """Whether a slice's files are all there (a partly restored directory may lack one)."""
+    stem = _slice_stem(scratch, first)
+    mark = stem.with_suffix(".json")
+    if not (mark.exists() and stem.with_suffix(".parquet").exists()):
+        return False
+    return not json.loads(mark.read_text())["audit"] or (scratch / "audit.parquet").exists()
+
+
 def _slice(
     key: tuple[str, str, int],
     bounds: tuple[int, int],
@@ -140,6 +251,8 @@ def _slice(
     block: int,
     shift: dict[str, float],
     scratch: Path,
+    stamp: dict[str, Any],
+    exclude: dict[str, tuple[str, ...]],
 ) -> dict[str, Any]:
     """One slice's moments, lost records and CPU, written under ``scratch`` (the JSON file is
     the completion mark) and read back when they are there already.
@@ -150,13 +263,22 @@ def _slice(
     first, last = bounds
     stem = _slice_stem(scratch, first)
     mark = stem.with_suffix(".json")
-    if not mark.exists():
+    own = {"stamp": stamp, "fits": list(fits), "draws": [first, last]}
+    if _slice_done(scratch, first):
+        found = json.loads(mark.read_text())
+        _refuse_other(own, {name: found.get(name) for name in own}, mark)
+    else:
         chunks = scratch / f"chunks-{first:06d}"
         rows = designs.key_rows(
             key, stream=stream, first=first, replicates=last, fits=fits, requested=last,
-            checkpoint=chunks, spec=spec,
+            checkpoint=chunks, spec=spec, exclude=exclude,
         )  # fmt: skip
-        spent = {"lost": rows.attrs["lost"], "cpu": rows.attrs["cpu"]}
+        spent = {
+            **own,
+            "audit": first == 0 and not rows.empty,
+            "lost": rows.attrs["lost"],
+            "cpu": rows.attrs["cpu"],
+        }
         rows.attrs = {}  # pandas copies attrs deeply at every operation
         if rows.empty:
             table = pd.DataFrame(columns=["cell", "block", *_empty_row()])
@@ -186,7 +308,7 @@ def run_key(
     spec: designs.Spec,
     output: Path,
     scratch: Path,
-    licensed: Callable[[str], bool],
+    gates: Gates,
     looks: Sequence[int] = seq.LOOKS,
     stream: str = "property",
 ) -> dict[str, Any]:
@@ -194,20 +316,33 @@ def run_key(
     CPU, final state) and return the state. The state and the slices (``slice-*``,
     ``audit.parquet``, a few megabytes a key) are checkpointed under ``scratch``, which a runner
     pushes so that another machine can resume the key; the per-draw rows there
-    (``chunks-*``) stay local. The directory goes once the key is done."""
+    (``chunks-*``) stay local. The directory goes once the key is done. Every checkpoint and the
+    finished key carry :func:`stamp_of`; one with another stamp is refused."""
+    stamp = stamp_of(key, spec, gates, looks=looks, stream=stream)
     if (output / "done").exists():
-        return dict(json.loads((output / STATE).read_text()))
+        finished_state = dict(json.loads((output / STATE).read_text()))
+        _refuse_other(stamp, finished_state.get("stamp"), output)
+        return finished_state
     path = scratch / STATE
     output.mkdir(parents=True, exist_ok=True)
     scratch.mkdir(parents=True, exist_ok=True)
     name, sizes, clusters = key
-    stems = stems_by_fit(key, spec)
-    fresh = {"look": 0, "open": list(stems), "verdicts": {}, "records": []}
+    stems = stems_by_fit(key, spec, gates)
+    exclude = excluded(key, spec, gates)
+    fresh = {
+        "stamp": stamp,
+        "look": 0,
+        "open": [fit for fit, cells in stems.items() if cells],
+        "fits": [],
+        "verdicts": {},
+        "records": [],
+    }
     state: dict[str, Any] = json.loads(path.read_text()) if path.exists() else fresh
+    _refuse_other(stamp, state.get("stamp"), path)
     # A state whose finished looks lack a slice (a partly restored directory) starts over:
     # the draws are seeded by replicate, so the key's results are the same.
     finished = slices(0, looks[state["look"] - 1]) if state["look"] else []
-    if not all(_slice_stem(scratch, first).with_suffix(".json").exists() for first, _ in finished):
+    if not all(_slice_done(scratch, first) for first, _ in finished):
         state = fresh
     parts: list[dict[str, Any]] = []
     shift: dict[str, float] = {}
@@ -216,7 +351,7 @@ def run_key(
         for bounds in slices(0 if index == 0 else looks[index - 1], looks[index]):
             part = _slice(
                 key, bounds, fits, spec=spec, stream=stream, block=index + 1, shift=shift,
-                scratch=scratch,
+                scratch=scratch, stamp=stamp, exclude=exclude,
             )  # fmt: skip
             table = part["moments"]
             for cell, own in zip(table["cell"], table["shift"], strict=True):
@@ -224,7 +359,7 @@ def run_key(
             parts.append(part)
 
     for index in range(state["look"]):  # the finished looks' slices, read back
-        extend(index, ())
+        extend(index, tuple(state["fits"][index]))
     while state["open"] and state["look"] < len(looks):
         index = int(state["look"])
         look = looks[index]
@@ -241,20 +376,33 @@ def run_key(
         verdicts, records = dict(state["verdicts"]), list(state["records"])
         for fit in state["open"]:
             for cell in stems[fit]:
+                kept = round((rows.get(cell) or {"present": 0})["present"])
+                if kept + lost[cell] != look:
+                    raise RuntimeError(
+                        f"{cell}: {kept} kept and {lost[cell]} lost draws at the {look} look"
+                    )
                 if cell in verdicts:
                     continue
                 decision = seq.decide(
                     rows.get(cell) or _empty_row(),
                     look=look,
                     lost=lost[cell],
-                    licensed=licensed(cell),
+                    licensed=gates(cell).licensed,
+                    heavy=gates(cell).heavy,
                     final=index == len(looks) - 1,
                 )
-                records.append(_record(cell, fit, look, decision, licensed(cell)))
+                records.append(_record(cell, fit, look, decision, gates(cell)))
                 if decision.decision != seq.OPEN:
                     verdicts[cell] = {"decision": decision.decision, "look": look}
         still = [fit for fit in state["open"] if any(c not in verdicts for c in stems[fit])]
-        state = {"look": index + 1, "open": still, "verdicts": verdicts, "records": records}
+        state = {
+            "stamp": stamp,
+            "look": index + 1,
+            "open": still,
+            "fits": [*state["fits"], list(state["open"])],
+            "verdicts": verdicts,
+            "records": records,
+        }
         _write_state(path, state)
     _publish(key, output, scratch, state, parts)
     return state
@@ -304,16 +452,16 @@ def replay(
     lost: pd.DataFrame,
     *,
     spec: designs.Spec,
-    licensed: Callable[[str], bool],
+    gates: Gates,
     looks: Sequence[int] = seq.LOOKS,
 ) -> tuple[pd.DataFrame, dict[str, int]]:
     """The sequential rule read again off one key's committed record: a row per cell and look
     up to its deciding look, as :data:`LOOKS_FILE` holds them, and each configuration's draws.
 
-    Only the per-look moment blocks, the lost records and the declared licensing are read, never
-    the stored decisions. The blocks of the first ``i`` looks are blocks 0 to ``i``."""
+    Only the per-look moment blocks, the lost records and the declared gates are read, never the
+    stored decisions. The blocks of the first ``i`` looks are blocks 0 to ``i``."""
     name, sizes, clusters = key
-    stems = stems_by_fit(key, spec)
+    stems = {fit: cells for fit, cells in stems_by_fit(key, spec, gates).items() if cells}
     whole = lost["estimand"].fillna("") == ""
     records: list[dict[str, Any]] = []
     draws: dict[str, int] = {}
@@ -335,10 +483,11 @@ def replay(
                     cumulative[index].get(cell) or _empty_row(),
                     look=look,
                     lost=fits_lost + missed.get(cell, 0),
-                    licensed=licensed(cell),
+                    licensed=gates(cell).licensed,
+                    heavy=gates(cell).heavy,
                     final=index == len(looks) - 1,
                 )
-                records.append(_record(cell, fit, look, decision, licensed(cell)))
+                records.append(_record(cell, fit, look, decision, gates(cell)))
                 if decision.decision == seq.OPEN:
                     still.append(cell)
             undecided = still
@@ -353,7 +502,7 @@ def replay_differences(
     directory: Path,
     *,
     spec: designs.Spec,
-    licensed: Callable[[str], bool],
+    gates: Gates,
     looks: Sequence[int] = seq.LOOKS,
 ) -> list[str]:
     """What the committed files of one key hold that :func:`replay` does not reproduce: every
@@ -363,18 +512,18 @@ def replay_differences(
     lost = pd.read_csv(directory / "property-lost.csv", keep_default_na=False)
     path = directory / "property-moments.parquet"
     moments = pd.read_parquet(path) if path.exists() else pd.DataFrame({"block": []})
-    again, draws = replay(key, moments, lost, spec=spec, licensed=licensed, looks=looks)
+    again, draws = replay(key, moments, lost, spec=spec, gates=gates, looks=looks)
     index = ["cell", "look"]
     left, right = stored.set_index(index).sort_index(), again.set_index(index).sort_index()
     if not left.index.equals(right.index):
         gap = left.index.symmetric_difference(right.index)
         return [f"{len(gap)} looks differ, e.g. {list(gap[:3])}"]
     out = []
-    for column in ("fit", "decision", "licensed", "lost", "allowance"):
+    for column in ("fit", "decision", "licensed", "heavy", "lost", "allowance"):
         wrong = left.index[(left[column] != right[column]).to_numpy()]
         if len(wrong):
             out.append(f"{column}: {len(wrong)} rows differ, e.g. {list(wrong[:3])}")
-    shown = [c for c in right if c.endswith(("_point", "_bound"))]
+    shown = [c for c in right if c.endswith(("_point", "_bound", "_kurtosis"))]
     for column in shown:
         a = pd.to_numeric(left[column]).to_numpy(dtype=float)
         b = right[column].to_numpy(dtype=float)
@@ -384,19 +533,32 @@ def replay_differences(
     ran = pd.read_csv(directory / "key.csv").set_index("fit")["replicates"].to_dict()
     if ran != draws:
         out.append(f"configurations ran {ran}, the replay needs {draws}")
-    kept = moments.groupby("cell")["present"].sum() if len(moments) else pd.Series(dtype=float)
+    if len(moments) and not (directory / "property-audit-rows.parquet").exists():
+        out.append("the audit rows are missing")
+    # Every cell keeps each draw it did not lose, once: the counts and the two id sums.
+    ids = ["present", "rid1", "rid2"]
+    kept = moments.groupby("cell")[ids].sum() if len(moments) else pd.DataFrame(columns=ids)
     name, sizes, clusters = key
-    whole = lost.loc[lost["estimand"] == "", "fit"].value_counts()
-    own = lost.loc[lost["estimand"] != ""].groupby(["fit", "estimand"]).size()
-    single = {
-        stem_of(str(fit), name, str(e), sizes, clusters): int(n) for (fit, e), n in own.items()
-    }
-    short = [
-        cell
-        for fit, cells in stems_by_fit(key, spec).items()
-        for cell in cells
-        if round(kept.get(cell, 0)) + whole.get(fit, 0) + single.get(cell, 0) != draws[fit]
-    ]
+    lost = lost.assign(whole=lost["estimand"] == "")
+    short = []
+    for fit, cells in stems_by_fit(key, spec, gates).items():
+        mine = lost.loc[lost["fit"] == fit]
+        for e in spec.estimands(name):
+            cell = stem_of(fit, name, e.name, sizes, clusters)
+            if cell not in cells:
+                continue
+            gone = mine.loc[mine["whole"] | (mine["estimand"] == e.name), "replicate"]
+            n = draws[fit]
+            want = np.array(
+                [
+                    n - len(gone),
+                    n * (n - 1) // 2 - int(gone.sum()),
+                    (n - 1) * n * (2 * n - 1) // 6 - int((gone**2).sum()),
+                ]
+            )
+            have = kept.loc[cell].to_numpy(dtype=float) if cell in kept.index else np.zeros(3)
+            if not np.array_equal(want, np.round(have)):
+                short.append(cell)
     if short:
         out.append(f"{len(short)} cells whose kept and lost draws miss the count, e.g. {short[:3]}")
     return out
@@ -406,33 +568,44 @@ def replay_differences(
 
 
 def pilot_costs(timing: pd.DataFrame) -> dict[tuple[str, str, int], float]:
-    """Each key's CPU seconds per draw off the pilot's ``key.csv`` rows, which pack the property
-    shards. A key's looks are unknown before the run, so shards balance the cost per draw."""
-    rate = timing["cpu_seconds"] / timing["replicates"]
-    grouped = rate.groupby([timing["design"], timing["sizes"], timing["clusters"]]).sum()
+    """Each key's expected CPU seconds, which pack the property shards: per configuration the
+    pilot's rate (``cpu_seconds`` over ``replicates``) times its expected draws, the ``share`` of
+    the cap that the pilot reading projects."""
+    cost = timing["cpu_seconds"] / timing["replicates"] * timing["share"] * seq.LOOKS[-1]
+    grouped = cost.groupby([timing["design"], timing["sizes"], timing["clusters"]]).sum()
     return {(str(d), str(s), int(c)): float(v) for (d, s, c), v in grouped.items()}
 
 
-def licensing(table: pd.DataFrame, spec: designs.Spec) -> Callable[[str], bool]:
-    """Whether an estimate cell's clause 1 gates, from the declared licensing table (columns
-    ``fit``, ``design``, ``sizes``, ``estimand``, ``licensed``). A cell the table does not
-    declare is refused: no default gates or exempts it."""
-    declared = {
-        (str(r.fit), str(r.design), str(r.sizes), str(r.estimand)): bool(r.licensed)
-        for r in table.itertuples()
-    }
-    by_stem = {
-        stem_of(fit, name, e.name, sizes, clusters): declared.get((fit, name, sizes, e.name))
+def _flag(value: Any, where: str) -> bool:
+    """A declared flag; a blank or any text but ``True`` and ``False`` is refused."""
+    if isinstance(value, bool | np.bool_):
+        return bool(value)
+    if value in ("True", "False"):
+        return bool(value == "True")
+    raise ValueError(f"{where}: {value!r} is not a flag")
+
+
+def gates_of(table: pd.DataFrame, spec: designs.Spec) -> Gates:
+    """Every estimate cell's :class:`Gate`, from the declared table (columns ``fit``,
+    ``design``, ``sizes``, ``clusters``, ``estimand``, ``gated``, ``licensed``, ``heavy``). A
+    declared cell the table lacks or repeats is refused: no default gates or exempts it."""
+    names = ["fit", "design", "sizes", "clusters", "estimand"]
+    if table.duplicated(names).any():
+        raise ValueError("the declared table repeats a cell")
+    by_stem = {}
+    for row in table.to_dict("records"):
+        stem = stem_of(
+            row["fit"], row["design"], row["estimand"], row["sizes"], int(row["clusters"])
+        )
+        by_stem[stem] = Gate(**{f.name: _flag(row[f.name], stem) for f in dataclasses.fields(Gate)})
+    missing = [
+        stem
         for fit, name, sizes, clusters, e in designs.declared_cells(spec)
-    }
-    missing = [stem for stem, value in by_stem.items() if value is None]
+        if (stem := stem_of(fit, name, e.name, sizes, clusters)) not in by_stem
+    ]
     if missing:
-        raise ValueError(f"{len(missing)} cells have no declared licensing, e.g. {missing[:3]}")
-
-    def licensed(cell: str) -> bool:
-        return bool(by_stem[cell])
-
-    return licensed
+        raise ValueError(f"{len(missing)} cells have no declared gate, e.g. {missing[:3]}")
+    return by_stem.__getitem__
 
 
 def run_shard(
@@ -449,11 +622,11 @@ def run_shard(
     costs = pilot_costs(timing)
     if set(costs) != set(designs.keys(spec)):
         raise ValueError("the pilot timing does not cover exactly the study's keys")
-    gate = licensing(table, spec)
+    gates = gates_of(table, spec)
     labels = []
     for key in designs.pack(costs, shards)[shard]:
         label = designs.key_label(key)
-        run_key(key, spec=spec, output=output / label, scratch=scratch / label, licensed=gate)
+        run_key(key, spec=spec, output=output / label, scratch=scratch / label, gates=gates)
         labels.append(label)
     return labels
 
@@ -472,7 +645,7 @@ def main() -> None:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--timing", type=Path, required=True, help="the committed pilot timing")
-    parser.add_argument("--licensing", type=Path, required=True, help="the declared licensing")
+    parser.add_argument("--gates", type=Path, required=True, help="the declared gates")
     args = parser.parse_args()
     labels = run_shard(
         specs[args.study],
@@ -481,7 +654,7 @@ def main() -> None:
         output=args.output,
         scratch=args.scratch,
         timing=pd.read_csv(args.timing),
-        table=pd.read_csv(args.licensing),
+        table=pd.read_csv(args.gates),
     )
     print(f"shard {args.shard} of {args.shards}: {len(labels)} keys done")
 
@@ -489,7 +662,9 @@ def main() -> None:
 __all__ = [
     "LOOKS_FILE",
     "STATE",
-    "licensing",
+    "Gate",
+    "excluded",
+    "gates_of",
     "pilot_costs",
     "replay",
     "replay_differences",
@@ -497,6 +672,7 @@ __all__ = [
     "run_key",
     "run_shard",
     "slices",
+    "stamp_of",
     "stem_of",
     "stems_by_fit",
 ]

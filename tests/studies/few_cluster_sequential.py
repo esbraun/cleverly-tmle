@@ -15,11 +15,16 @@ decided. A cell is one estimate cell of the configuration; its moments row
 The two ratio clauses read the normal bound on the log ratio with the moments' delta-method SE
 (:func:`~tests.studies.few_cluster_moments.se_ratio`, :func:`~...paired_ratio`) at every look.
 
+The *availability* of a cell, its share of lost draws against 0.01, is read beside them.
+
 At looks 1 to 4 a cell passes when every component's one-sided bound at :data:`Z_INTERIM` clears
-its threshold, with the lost draws imputed over their unfavourable candidates and no more lost
-than the allowance ``floor(0.01 n)``. From the 3,000 look a cell fails when any component's
-bound at :data:`Z_FAIL` lies wholly on the failing side, or when it lost more than the
-allowance. At the final look the pass level is :data:`Z_FINAL`, set so that a component's total
+its threshold, with the lost draws imputed over their unfavourable candidates, and the exact upper
+bound of its lost share at the same level is at most 0.01. A cell with heavy-tailed standard
+errors (:data:`HEAVY_KURTOSIS` on its own draws, or flagged by the pilot) passes at the final
+look only: an early look can miss the rare draws that decide its ratios. From the 3,000 look a
+cell fails when any component's bound at :data:`Z_FAIL` lies wholly on the failing side, or when
+the exact lower bound of its lost share exceeds 0.01. The final look takes the registered
+allowance, ``floor(0.01 n)`` lost draws, as a fixed-R study does. At the final look the pass level is :data:`Z_FINAL`, set so that a component's total
 pass probability at its threshold over the five looks is 0.005 (:func:`final_z`), and a cell
 that does not pass is red. A cell's verdict is the one decided at its first deciding look.
 """
@@ -52,6 +57,9 @@ Z_FINAL: Final[float] = 2.584
 PASS_ERROR: Final[float] = 0.005
 #: The registered lost-fit allowance, a share of the look's requested draws.
 LOST_SHARE: Final[float] = 0.01
+
+#: The SE sample kurtosis above which a cell's ratio readings are heavy-tailed (plan 5.7).
+HEAVY_KURTOSIS: Final[float] = 20.0
 
 COVERAGE_FLOOR: Final[float] = 0.90
 BIAS_MARGIN: Final[float] = 0.25
@@ -334,16 +342,50 @@ def allowance(requested: int) -> int:
     return math.floor(LOST_SHARE * requested + 1e-9)
 
 
+def lost_bounds(lost: int, requested: int) -> tuple[float, float]:
+    """The lost share's exact one-sided ends: the lower at :data:`Z_FAIL`, the upper at
+    :data:`Z_INTERIM`. No loss in 1,000 draws is the most a 1,000 look can clear."""
+    low = clopper_pearson(int(lost), int(requested), confidence_level=_two_sided(Z_FAIL)).low
+    high = clopper_pearson(int(lost), int(requested), confidence_level=_two_sided(Z_INTERIM)).high
+    return low, high
+
+
+def se_kurtosis(row: Mapping[str, float]) -> float:
+    """The sample kurtosis of the positive arm's shown SEs, off the shifted power sums
+    (``nan`` with no spread)."""
+    n = float(row["np"])
+    if n < 2:
+        return math.nan
+    d1, d2, d3, d4 = (float(row[f"pd{k}"]) / n for k in range(1, 5))
+    m2 = d2 - d1**2
+    # A spread at the rounding of the sums is a constant SE.
+    if not m2 > 1e-12 * max(d2, (float(row["ps1"]) / n) ** 2):
+        return math.nan
+    return (d4 - 4 * d1 * d3 + 6 * d1**2 * d2 - 3 * d1**4) / m2**2
+
+
+def heavy_tailed(row: Mapping[str, float]) -> bool:
+    """Whether the cell's own draws read heavy-tailed SEs."""
+    return se_kurtosis(row) > HEAVY_KURTOSIS
+
+
 def components_of(*, licensed: bool) -> tuple[str, ...]:
     """The gated components of a cell: C1 gates on a licensed law only (reported otherwise)."""
     return tuple(c for c in COMPONENTS if licensed or c != "C1")
 
 
 def decide(
-    row: Mapping[str, float], *, look: int, lost: int, licensed: bool, final: bool | None = None
+    row: Mapping[str, float],
+    *,
+    look: int,
+    lost: int,
+    licensed: bool,
+    heavy: bool = False,
+    final: bool | None = None,
 ) -> Decision:
     """One cell's decision at ``look`` from its cumulative moments ``row`` and its ``lost``
-    draws (requested is the look's count; lost draws add nothing to the moments). ``final``
+    draws (requested is the look's count; lost draws add nothing to the moments). ``heavy`` is
+    the pilot's flag of heavy-tailed SEs. ``final``
     defaults to ``look`` being the last of :data:`LOOKS`."""
     components = components_of(licensed=licensed)
     final = look == LOOKS[-1] if final is None else final
@@ -356,7 +398,13 @@ def decide(
     allowed = allowance(look)
     # A non-finite estimate fails G2, as in the shared summary.
     finite = float(row.get("nonfinite", 0.0)) == 0
-    within = lost <= allowed and finite
+    lost_low, lost_high = lost_bounds(lost, look)
+    stats |= {"lost_fail_bound": lost_low, "lost_pass_bound": lost_high}
+    stats["se_kurtosis"] = se_kurtosis(row)
+    if final:
+        within = finite and lost <= allowed
+    else:
+        within = finite and lost_high <= LOST_SHARE and not (heavy or heavy_tailed(row))
     passes = within and all(imputed_pass(row, look, lost, z_pass, components).values())
     if passes:
         return Decision(PASS, look, lost, allowed, stats)
@@ -366,7 +414,11 @@ def decide(
         fail_bounds = component_bounds(row, look, Z_FAIL, components)
         for name, bound in fail_bounds.items():
             stats[f"{name}_fail_bound"] = bound.toward_fail
-        if not within or any(_fails(c, b.toward_fail) for c, b in fail_bounds.items()):
+        if (
+            not finite
+            or lost_low > LOST_SHARE
+            or any(_fails(c, b.toward_fail) for c, b in fail_bounds.items())
+        ):
             return Decision(FAIL, look, lost, allowed, stats)
     return Decision(OPEN, look, lost, allowed, stats)
 
@@ -387,6 +439,7 @@ def configuration_open(verdicts: Mapping[str, Decision | None]) -> bool:
 __all__ = [
     "COMPONENTS",
     "FAIL",
+    "HEAVY_KURTOSIS",
     "LOOKS",
     "OPEN",
     "PASS",
@@ -401,7 +454,10 @@ __all__ = [
     "configuration_open",
     "decide",
     "final_z",
+    "heavy_tailed",
     "imputed_pass",
     "locked",
+    "lost_bounds",
     "pass_probability",
+    "se_kurtosis",
 ]

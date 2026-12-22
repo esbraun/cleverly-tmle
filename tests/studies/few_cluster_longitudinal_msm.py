@@ -223,9 +223,12 @@ def fit_rows(
     frame: Any,
     *,
     requested: int,
+    exclude: tuple[str, ...] = (),
 ) -> tuple[list[dict[str, Any]], tuple[str, ...]]:
     """Every arm row of one configuration's fit of one draw. A fit that raises (a regimen no
     unit follows included) raises out: a lost draw of every cell of the fit."""
+    if exclude:
+        raise ValueError("a working model's projection reads every regimen; none can be left out")
     link = FITS[fit][2]
     nodes = law.columns(design)
     outcome = nodes.pop("outcome")
