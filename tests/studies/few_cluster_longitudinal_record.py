@@ -18,7 +18,8 @@ per draw key. :func:`write_record` checks them and writes one record per study:
 
 A resolution run (:func:`~tests.studies.few_cluster_longitudinal_looks.run_resolution`) decides the
 cells that the first run left with neither a verdict nor such a red. Its configurations replace the
-first run's (``property-timing.csv`` holds the CPU of the runs the record keeps), and the stamp names the cells it was for (``resolved``).
+first run's (``property-timing.csv`` holds the CPU of the runs the record keeps), and the stamp
+names the cells it was for (``resolved``).
 
 The verdict rule is the sequential one of plan 5.8 (:func:`~tests.studies.few_cluster_sequential.decide`):
 clauses 1 and 2 are normal bounds on the log ratio with the moments' delta-method standard error,
@@ -919,6 +920,8 @@ def record_differences(
     released = looks_.left_by_run(cells, all_looks)
     if released != set(stamp.get("resolved", ())):
         return [f"the run names other resolved cells than its looks: {sorted(released)[:3]}"]
+    if loose := sorted(released - set(looks_.verdicts_of(all_looks))):
+        return [f"{len(loose)} resolved cells have no verdict, e.g. {loose[:3]}"]
     gates = looks_.released_gates(declared, released)
     timing = pd.read_csv(here / TIMING)
     not_decided = pd.read_csv(here / NOT_DECIDED)

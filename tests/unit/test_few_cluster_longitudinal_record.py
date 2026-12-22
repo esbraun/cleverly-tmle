@@ -1123,7 +1123,7 @@ def _drop_never(frame: pd.DataFrame) -> pd.DataFrame:
         ),
 (_damage(record.RUN, lambda s: s | {"resolved": s["resolved"][1:]}), "resolved cells"),
         (_damage(record.RUN, lambda s: s | {"resolved": []}), "resolved cells"),
-        (_damage(record.LOOKS, _drop_never), "neither a verdict"),
+        (_damage(record.LOOKS, _drop_never), "resolved cells have no verdict"),
         (_damage(record.LOOKS, _reopen), "are not deferred"),
         (_damage(record.LOOKS, _pass), "not their looks'"),
         (_damage(record.TIMING, lambda f: f.loc[f["clusters"] != 30]), "other draws"),
