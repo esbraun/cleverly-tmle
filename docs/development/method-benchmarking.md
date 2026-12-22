@@ -280,14 +280,14 @@ module's clause bindings are found on that subset. The two few-cluster floor mod
 replicates on six groups and four groups. Measured on one core, the whole differential of each
 takes 300 and 190 CPU-seconds.
 
-The job ran 5,892 cases in about 7,600 CPU-seconds when measured, about 35 minutes on four
-workers, so it does not run in the fast tier. Its timeout is 180 minutes, because later studies
-brought main to 91% of the earlier 105.
+The timed groups of the whole differential took about 81,000 CPU-seconds in December 2026, so it
+does not run in the fast tier. The job splits it into parts of about 40 minutes on separate runners.
 
-It runs on every pull request that touches
-`tests/studies/`, `tests/canonical/`, `src/cleverly/`, `pyproject.toml`, `uv.lock`, the workflow
-or `.github/actions/`. A failed `git diff` fails the job instead of skipping it. Make it a
-required check. It always reports, and it skips its steps on other pull requests.
+A pull request runs the subjects of the studies it changes, and a pull request that changes the
+differential itself runs every subject. The daily `full` run on `main` runs every subject
+([CI profiles](testing-strategy.md#ci-profiles-and-the-runner-budget)). To see what a branch would
+run, use `python -m tests.canonical.property_differential --scope <merge base>`. Make the job a
+required check. It always reports, and it fails when the selection fails.
 
 ### Choose the comparator before you write the runner
 
