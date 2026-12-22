@@ -135,8 +135,15 @@ def row_parts(path: Path) -> list[Path]:
 
 
 def row_file_exists(path: Path) -> bool:
-    """Whether the row file ``path`` is published, whole or in parts."""
-    return row_parts(path)[0].exists()
+    """Whether the row file ``path`` is published, whole or in parts.
+
+    A caller branches on the answer, so a lean checkout that leaves out rows of the same directory
+    raises ``RuntimeError`` rather than answer no.
+    """
+    if row_parts(path)[0].exists():
+        return True
+    refuse_partial(path.parent)
+    return False
 
 
 def remove_row_file(path: Path) -> None:

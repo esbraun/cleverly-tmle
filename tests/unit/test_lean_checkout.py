@@ -6,6 +6,7 @@ repository with the file back must pass.
 
 from __future__ import annotations
 
+import fnmatch
 import subprocess
 from pathlib import Path
 
@@ -16,8 +17,9 @@ from tests.studies.evidence.registry import ROOT
 
 PROFILE = ROOT / ".lean-checkout"
 
-#: What a lean checkout may leave out of ``tests/``: row data, by suffix.
-ROW_DATA = (".gz", ".parquet", ".jsonl", ".csv")
+#: What a lean checkout may leave out: row data. A ``.csv`` is a summary table unless its name is
+#: one of the last two.
+ROW_DATA = ("*.gz", "*.parquet", "*.jsonl", "settle.csv", "*replicates*.csv")
 
 #: A lean checkout past this size is not lean. It held 0.42 GB when the profile was written; the
 #: largest new row files need a pattern before the total reaches the limit.
@@ -55,14 +57,19 @@ def test_the_profile_leaves_out_row_data_only(
     split: tuple[frozenset[str], frozenset[str]],
 ) -> None:
     _, left_out = split
-    under_tests = {name for name in left_out if name.startswith("tests/")}
-    assert under_tests, "the profile leaves nothing out"
-    assert {name for name in under_tests if not name.endswith(ROW_DATA)} == set()
-    assert {name.split("/")[0] for name in left_out} <= {"tests", "p0", "p0b", "p0c", "reviews"}
+    assert left_out, "the profile leaves nothing out"
+    others = {
+        name
+        for name in left_out
+        if not any(fnmatch.fnmatchcase(Path(name).name, pattern) for pattern in ROW_DATA)
+    }
+    assert others == set()
 
 
 def test_a_lean_checkout_stays_small(split: tuple[frozenset[str], frozenset[str]]) -> None:
     kept, _ = split
+    if omitted(ROOT):
+        pytest.skip("a lean checkout cannot measure the files it leaves out")
     sizes = {name: (ROOT / name).stat().st_size for name in kept if (ROOT / name).exists()}
     largest = sorted(sizes, key=sizes.__getitem__, reverse=True)[:5]
     assert sum(sizes.values()) < SIZE_LIMIT, (
@@ -110,19 +117,30 @@ def test_a_full_checkout_and_an_outside_directory_omit_nothing(
     assert omitted(repository, root=repository) == ()
 
 
-def test_the_manifest_writer_and_the_driver_refuse(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The mutation control: with either call removed, this test fails."""
+def test_an_unanswered_question_is_refused(repository: Path) -> None:
+    """Git that cannot read the repository must not read as a full checkout."""
+    (repository / ".git" / "HEAD").unlink()
+    with pytest.raises(RuntimeError, match="git cannot say"):
+        refuse_partial(repository / "a", root=repository)
+
+
+def test_every_evidence_writer_refuses(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    """The mutation control: with any one call removed, this test fails."""
     from tests.canonical import regenerate
     from tests.studies import canonical_tmle
-    from tests.studies.evidence import manifest
+    from tests.studies.evidence import document, manifest
 
     def refuse(directory: Path) -> None:
         raise RuntimeError(f"partial {directory.name}")
 
-    monkeypatch.setattr(regenerate, "refuse_partial", refuse)
-    monkeypatch.setattr(manifest, "refuse_partial", refuse)
+    for module in (regenerate, manifest, document):
+        monkeypatch.setattr(module, "refuse_partial", refuse)
     record = canonical_tmle.STUDY
     with pytest.raises(RuntimeError, match=f"partial {record.artifacts.name}"):
-        manifest.write_manifest(Path("unused.json"), record, ())
-    with pytest.raises(RuntimeError, match="partial here"):
-        regenerate.main(canonical_tmle, canonical_tmle, here=Path("here"))
+        manifest.write_manifest(tmp_path / "manifest.json", record, ())
+    with pytest.raises(RuntimeError, match=f"partial {record.artifacts.name}"):
+        document.fill(record)
+    with pytest.raises(RuntimeError, match=f"partial {tmp_path.name}"):
+        manifest.row_file_exists(tmp_path / "replicates.parquet")
+    with pytest.raises(RuntimeError, match=f"partial {tmp_path.name}"):
+        regenerate.main(canonical_tmle, canonical_tmle, here=tmp_path)

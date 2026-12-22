@@ -4,10 +4,7 @@
 # to bring a study's data back. A pattern may name row data only, never code, a manifest or a
 # summary table: tests/unit/test_lean_checkout.py checks both that and the total size.
 /*
-!/p0/
-!/p0b/
-!/p0c/
-!/reviews/
+!/p0*/*.parquet
 !/tests/canonical/**/*.gz
 !/tests/canonical/**/*.parquet
 !/tests/canonical/**/*.jsonl
