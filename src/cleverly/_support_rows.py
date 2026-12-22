@@ -27,9 +27,12 @@ from ._support import (
     KEY_AXES,
     T_BAND_OPTION,
     BandOption,
+    Descriptor,
     Kind,
+    MeasuredTarget,
     SupportKey,
     SupportRow,
+    TargetInterval,
 )
 from .learners.glm import GLM
 from .riesz._refusals import DIRECT_POLICY_CONDITION, DIRECT_SUPPORT_CONDITION, RIESZ_LABEL_TEXT
@@ -55,6 +58,7 @@ __all__ = [
     "PROJECTION_BAND_OPTION",
     "SHORTFALLS",
     "STUDIED_G_BOUNDS",
+    "STUDIED_PLANS",
     "STUDIED_POLICY_MAPS",
     "STUDIED_SHIFT_PAIRS",
     "TAIL_NOTES",
@@ -8854,36 +8858,295 @@ def _deep_ltmle_stack_rows() -> tuple[SupportRow, ...]:
     return (replace(base, key=replace(base.key, options=(*base.key.options, *joint))),)
 
 
+# ------------------------------------------------------------------ the measured targets
+
+
+def _levels(
+    *regimens: Descriptor,
+    visits: tuple[int, int],
+    causes: tuple[int, ...] = (0,),
+    interval: TargetInterval = "wald",
+) -> tuple[MeasuredTarget, ...]:
+    """The level of each regimen, scored over ``visits``."""
+    return tuple(
+        MeasuredTarget("level", (regimen,), visits, causes, interval) for regimen in regimens
+    )
+
+
+def _differences(
+    *regimens: Descriptor,
+    reference: Descriptor,
+    visits: tuple[int, int],
+    causes: tuple[int, ...] = (0,),
+    interval: TargetInterval = "wald",
+) -> tuple[MeasuredTarget, ...]:
+    """The difference of each regimen from ``reference``, scored over ``visits``."""
+    return tuple(
+        MeasuredTarget("difference", (regimen, reference), visits, causes, interval)
+        for regimen in regimens
+    )
+
+
+def _curves(
+    *regimens: Descriptor,
+    reference: Descriptor,
+    visits: tuple[int, int],
+    causes: tuple[int, ...] = (0,),
+) -> tuple[MeasuredTarget, ...]:
+    """The level of every regimen and the difference of each from ``reference``."""
+    return (
+        *_levels(reference, *regimens, visits=visits, causes=causes),
+        *_differences(*regimens, reference=reference, visits=visits, causes=causes),
+    )
+
+
+#: The separable arms of the separable-effects law, whose causes are relapse and death in that
+#: order with death counted first: each acts on one cause as level 1 and on the other as level 0.
+_SEPARABLE_RELAPSE: Final = "separable(1,0;first=1)"
+_SEPARABLE_DEATH: Final = "separable(0,1;first=1)"
+
+#: ``stay`` of the hazard-multinode law, which draws the first treatment and then keeps it. Its
+#: descriptor changes with the visit, so each visit is declared by itself.
+_STAY: Final[tuple[MeasuredTarget, ...]] = tuple(
+    target
+    for visit, stay in ((2, ("stochastic", "rule")), (3, ("stochastic", "rule", "rule")))
+    for target in (
+        MeasuredTarget("level", (stay,), (visit, visit)),
+        MeasuredTarget("difference", (stay, "0"), (visit, visit)),
+    )
+)
+
+
+def _measured_targets() -> dict[str, tuple[MeasuredTarget, ...]]:
+    """The targets each longitudinal row's studies scored, by row id.
+
+    A target is listed when a gated check scored it on a fit that reaches the row, and it
+    passed or the row states its shortfall.
+    ``tests/unit/test_measured_target_inventory.py`` reads the committed artifacts and fails on a
+    target no check scored.
+    """
+    # A rule that treats everyone at the first decision is the always plan at visit 1.
+    two_visits = (
+        *_levels("0", "1", visits=(1, 2)),
+        *_levels("rule", visits=(2, 2)),
+        *_differences("1", reference="0", visits=(1, 2)),
+        *_differences("rule", reference="0", visits=(2, 2)),
+    )
+    three_visits = (
+        *_levels("0", "1", visits=(1, 3)),
+        *_levels("rule", visits=(2, 3)),
+        *_differences("1", reference="0", visits=(1, 3)),
+        *_differences("rule", reference="0", visits=(2, 3)),
+    )
+    two_causes = tuple(replace(target, causes=(0, 1)) for target in two_visits)
+    tilts = _curves("x0.5", "x2", reference="natural", visits=(1, 3))
+    late = _curves("1", reference="0", visits=(5, 5))
+    difference = _differences("1", reference="0", visits=(5, 5))
+    second_cause = _differences("1", reference="0", visits=(4, 4), causes=(1,))
+    clustered = _levels("0", visits=(5, 5))
+    shifted = _curves("mtp", reference="natural", visits=(1, 5))
+    separable = (
+        *_levels("0", "1", _SEPARABLE_RELAPSE, _SEPARABLE_DEATH, visits=(1, 3), causes=(0, 1)),
+        *_differences("1", _SEPARABLE_DEATH, reference="0", visits=(1, 3), causes=(0, 1)),
+        # The arm keeps level 0 for death, so its first-visit death difference is exactly zero.
+        *_differences(_SEPARABLE_RELAPSE, reference="0", visits=(1, 3)),
+        *_differences(_SEPARABLE_RELAPSE, reference="0", visits=(2, 3), causes=(1,)),
+    )
+    points = tuple(
+        replace(target, interval="point")
+        for target in (
+            *_levels("1", visits=(2, 2)),
+            *_differences("1", reference="0", visits=(2, 2)),
+        )
+    )
+    trimmed = _levels("1", "stochastic", visits=(3, 3), interval="point")
+    held_five = _curves("1", reference="0", visits=(1, 5))
+    held_competing = _curves("1", reference="0", visits=(2, 4), causes=(0, 1))
+    return {
+        "G11": two_visits,
+        "G11.nodes4": (
+            *_levels("1", visits=(2, 4), interval="percentile"),
+            MeasuredTarget("risk_ratio", ("1", "0"), (4, 4)),
+            MeasuredTarget("survival_ratio", ("1", "0"), (4, 4)),
+        ),
+        "G12": two_visits,
+        "G12.nodes4": (),
+        "G13.in_sample": two_causes,
+        "G13.cross_fitted": two_causes,
+        "G14.survival": held_five,
+        "G14.competing": held_competing,
+        "G14.three_arm": _differences("2", reference="0", visits=(3, 3)),
+        "G14.continuous_time": _differences("1", reference="0", visits=(4, 4)),
+        "G14.end_of_study": _differences("1", reference="0", visits=(2, 2)),
+        "G15": difference,
+        "G16": clustered,
+        "G17.survival": held_five,
+        "G17.three_arm": (
+            *_levels("0", "2", visits=(1, 3)),
+            *_differences("1", "2", reference="0", visits=(1, 3)),
+        ),
+        "G18.stochastic": _curves("stochastic", reference="natural", visits=(1, 5)),
+        "G18.policy": shifted,
+        "G24.survival.in_sample": two_visits,
+        "G24.survival.cross_fitted": _differences("1", reference="0", visits=(2, 2)),
+        "G24.competing": _differences("1", reference="0", visits=(2, 2), causes=(1,)),
+        "G27": three_visits,
+        "G29.g3": (
+            *_levels("1", visits=(2, 4)),
+            *_levels("1", visits=(4, 4), causes=(1,)),
+            *_differences("1", reference="0", visits=(4, 4)),
+        ),
+        "G30.survival": held_five,
+        "G30.competing": held_competing,
+        "G31.survival": held_five,
+        "G31.competing": second_cause,
+        "G31.three_arm": _differences("rule", "stochastic", reference="0", visits=(3, 3)),
+        "G31.weighted": difference,
+        "G31.weighted_per_horizon": difference,
+        "G31.clustered": clustered,
+        "G31.clustered_per_horizon": clustered,
+        "G31.isotonic": (*_levels("0", visits=(1, 1)), *_levels("1", visits=(2, 2))),
+        "G32.survival": held_five,
+        "G32.survival_per_horizon": difference,
+        "G32.competing": second_cause,
+        "G34.survival.in_sample": tilts,
+        "G34.survival.cross_fitted": tilts,
+        "G34.competing": _differences("x2", reference="natural", visits=(3, 3)),
+        "G37.in_sample": tilts,
+        "G37.cross_fitted": tilts,
+        "G37.bounded": _curves("x0.5", "x2", reference="natural", visits=(3, 3)),
+        "G38.in_sample": three_visits,
+        "G38.cross_fitted": three_visits,
+        "G38.continuous": _curves("1", "rule", reference="0", visits=(3, 3)),
+        "G44.law_s": _curves("1", reference="0", visits=(1, 3)),
+        "G45.mean_model": _curves("1", reference="0", visits=(3, 5)),
+        "G45.hazard_model": _curves("1", reference="0", visits=(3, 5)),
+        "G48.in_sample": two_visits,
+        "G48.cross_fitted": two_visits,
+        "G48.hazard": _curves("1", "2", reference="0", visits=(1, 3)),
+        "G49.in_sample": separable,
+        "G49.cross_fitted": separable,
+        "G50.in_sample": points,
+        "G50.cross_fitted": points,
+        "G51.estimated": late,
+        "G51.declared": late,
+        "G55.scaled_var.survival": (*difference, *_levels("1", visits=(5, 5))),
+        "G55.sample_size.survival": difference,
+        "G61.levels": shifted,
+        "G61.density": shifted,
+        "G61.classifier": shifted,
+        "G61.cross_fitted": (
+            *_levels("mtp", visits=(5, 5)),
+            *_differences("mtp", reference="natural", visits=(5, 5)),
+        ),
+        "G61.vector": _curves("mtp", reference="natural", visits=(1, 1)),
+        "G62.three_node": (
+            *_curves("1", "rule", "stochastic", reference="0", visits=(1, 3)),
+            *_STAY,
+        ),
+        "G62.four_node": _curves("1", "stochastic", reference="0", visits=(1, 4)),
+        "G63.held.in_sample": held_five,
+        "G63.held.competing": _curves("1", reference="0", visits=(1, 4), causes=(0, 1)),
+        "G63.held.mtp": shifted,
+        "G63.held.cross_fitted": (*difference, *_levels("1", visits=(5, 5))),
+        "G63.multinode.in_sample": _curves("1", "rule", "stochastic", reference="0", visits=(1, 3)),
+        "G63.multinode.cross_fitted": _differences("1", "stochastic", reference="0", visits=(3, 3)),
+        "G65.iterative.in_sample": trimmed,
+        "G65.iterative.cross_fitted": trimmed,
+        "G65.one_step.in_sample": trimmed,
+        "G65.one_step.cross_fitted": trimmed,
+        "G68": _curves("1", reference="0", visits=(3, 5)),
+    }
+
+
+_TREAT_THEN_L2: Final = (
+    "The rule studied treats at the first decision, then continues if L2 is positive. Another "
+    "rule takes the same label, on the theory alone."
+)
+_TREAT_AFTER_OUTCOME: Final = (
+    "The rule studied treats at the first visit, then treats after a positive outcome. Another "
+    "rule takes the same label, on the theory alone."
+)
+
+#: The rule or policy studied, for a row whose targets name one by its class and whose other
+#: limits do not say which one it was.
+STUDIED_PLANS: Final[Mapping[str, str]] = {
+    **dict.fromkeys(
+        (
+            "G11",
+            "G12",
+            "G13.in_sample",
+            "G13.cross_fitted",
+            "G24.survival.in_sample",
+            "G48.in_sample",
+            "G48.cross_fitted",
+        ),
+        _TREAT_THEN_L2,
+    ),
+    **dict.fromkeys(
+        ("G27", "G38.in_sample", "G38.cross_fitted", "G38.continuous"), _TREAT_AFTER_OUTCOME
+    ),
+    "G18.stochastic": (
+        "The policy studied is known and treats with probability 0.5 to 1, by two baseline "
+        "covariates. Another known policy takes the same label, on the theory alone."
+    ),
+    "G18.policy": (
+        "The policy studied lowers a six-level dose by one level and keeps the lowest level. "
+        "Another modified treatment policy takes the same label, on the theory alone."
+    ),
+    "G31.three_arm": (
+        "The rule studied gives arm 1 where a binary covariate is one and arm 0 elsewhere. The "
+        "known policy studied draws among three arms with probabilities that depend on the same "
+        "covariate. Another rule or known policy takes the same label, on the theory alone."
+    ),
+}
+
+
+def _with_targets(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
+    """Attach the measured targets and the studied plans to their rows."""
+    measured = _measured_targets()
+    return tuple(
+        replace(
+            row,
+            targets=measured.get(row.id),
+            limits=(*row.limits, *((STUDIED_PLANS[row.id],) if row.id in STUDIED_PLANS else ())),
+        )
+        for row in rows
+    )
+
+
 #: A learned regimen (``LearnedRegimen``, X11 (b) and (b2)) keys the regimen kind ``learned``,
 #: and its node count is the length of the treatment axis. The row ``G47`` of the
 #: ``learned-regimen-ltmle`` study covers the cross-fitted censored two-node fit with every
 #: option at its default, and ``G47.three_node`` of ``learned-regimen-ltmle-three-node`` the same
 #: fit at three nodes; every other composition of that kind, four or more nodes included, matches
 #: no row and reads experimental.
-LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
-    (
-        *_long_rows(),
-        *_categorical_long_rows(),
-        *_long_horizon_rows(),
-        *_learned_regimen_rows(),
-        *_eliminated_rows(),
-        *_separable_rows(),
-        *_survival_ctmle_rows(),
-        *_survival_dr_tmle_rows(),
-        *_hazard_msm_rows(),
-        *_hazard_mtp_rows(),
-        *_known_sample_weights_long_rows(),
-        *_replicate_long_rows(),
-        *_hazard_multinode_rows(),
-        *_hazard_time_varying_rows(),
-        *_hazard_time_varying_multinode_rows(),
-        *_x76_stopping_long_rows(),
-        *_x76_trim_rows(),
-        *_x80_trim_hazard_rows(),
-        *_x76_markov_rows(),
-        *_blip_rows(),
-        *_riesz_regimen_rows(),
-        *_deep_ltmle_stack_rows(),
+LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_targets(
+    _with_shortfalls(
+        (
+            *_long_rows(),
+            *_categorical_long_rows(),
+            *_long_horizon_rows(),
+            *_learned_regimen_rows(),
+            *_eliminated_rows(),
+            *_separable_rows(),
+            *_survival_ctmle_rows(),
+            *_survival_dr_tmle_rows(),
+            *_hazard_msm_rows(),
+            *_hazard_mtp_rows(),
+            *_known_sample_weights_long_rows(),
+            *_replicate_long_rows(),
+            *_hazard_multinode_rows(),
+            *_hazard_time_varying_rows(),
+            *_hazard_time_varying_multinode_rows(),
+            *_x76_stopping_long_rows(),
+            *_x76_trim_rows(),
+            *_x80_trim_hazard_rows(),
+            *_x76_markov_rows(),
+            *_blip_rows(),
+            *_riesz_regimen_rows(),
+            *_deep_ltmle_stack_rows(),
+        )
     )
 )
 

@@ -287,6 +287,7 @@ from the committed results and checked at the precision printed.
 | saturated cell means at every slot | the study does not test a flexible learner. The claim rests on the finite-dimensional class |
 | one discrete law at n = 16,000 | smaller samples and other laws are not claimed |
 | two causes and baseline covariates only | covariates after baseline are refused; more causes are not measured |
+| treatment levels 0 and 1 of the three | a risk under level 2, a separable arm that uses it, and a difference that reads either are experimental ([targets](../longitudinal-tmle.md#which-estimates-a-support-row-covers)) |
 | death counted first within a time step | the other order is a different estimand and is not measured |
 | robustness cells on the engine with the exact mechanism | `LTMLE` with one wrong hazard learner is not measured |
 | 0.7% of cross-fitted fits stop short of the tolerance, nearly all at a cell with no event of a cause | they warn and are kept; their coverage is part of every cross-fitted row |
