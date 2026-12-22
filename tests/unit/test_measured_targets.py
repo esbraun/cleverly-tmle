@@ -479,7 +479,8 @@ class TestPlans:
             assert not any(item.covers(target, "wald") for item in _row_targets("G11"))
 
     def test_a_dose_that_changes_by_node_is_no_studied_dose(self) -> None:
-        result = _fit("G29.g4", regimens={"held": (1.0,) * 3, "raised": (0.5, 0.5, 1.0)})
+        plans = {"held": (1.0,) * 3, "raised": (0.5, 0.5, 1.0)}
+        result = _fit("G29.g4", regimens=plans, reference="held")
         targets = result._targets()
         assert targets["ey_regimen[held]"].regimens == ("dose",)
         assert targets["ey_regimen[raised]"].regimens == (("dose", "dose", "dose"),)

@@ -255,7 +255,9 @@ yes-or-no outcome, and the default way of learning the weights described below. 
 and checks its models on the same rows (`cross_fit=False`). The study covers that fit, and also
 the fit with out-of-fold predictions, where models fitted on other rows predict each row. The
 policy-weighted interval of [When few customers carry the interval](#when-few-customers-carry-the-interval)
-needs `cross_fit=False`.
+needs `cross_fit=False`. The label is read for each estimate: with out-of-fold predictions the study
+measured the average outcome under new prices, and not its difference from the current ones, which
+reads `experimental`.
 
 ### Keep the new doses inside the band
 
@@ -336,7 +338,8 @@ example's.
 
 With the default way of learning the ratio, the
 [price study](../technical-reference/method-evidence/mtp-pricing.md) covers two and three time
-points, out-of-fold predictions at three, and revenue at three. At five time points, on a price
+points, out-of-fold predictions at three, and revenue at three. The last two measured the average
+under the new prices only, so the difference from current prices reads `experimental` there. At five time points, on a price
 cut, its default interval covered the truth about 92% of the time instead of 95%. So a five-period
 fit reads `experimental` unless it takes the policy-weighted interval below. Customers who drop
 out between prices are covered only at three time points with out-of-fold predictions
@@ -445,17 +448,17 @@ A fit with a node of three or more levels carries the label of the registered st
 when it matches that study's rows. Any other such fit is labelled `experimental`. The studies
 also bound the size of a tilt. Divide its largest factor by its smallest, counting 1 for a level
 it leaves alone: the studies reach 2 on two-level nodes and 4 on three-level nodes, and a wider
-tilt is labelled `experimental` with a reason that gives both numbers. For event risks over time,
-the studies checked no change and the factors 0.5 and 2, so a risk under another factor reads
-`experimental`.
+tilt is labelled `experimental` with a reason that gives both numbers. The label checks each factor
+too. On a yes-or-no treatment the studies checked no change and the factors 0.5 and 2, so an
+estimate under another factor reads `experimental`.
 
 `IPSI` fits Kennedy's odds tilt. The `ipsi` function of R's `lmtp` package fits a different plan,
 `RiskRatioTilt(delta)` from `cleverly.interventions`. With `delta` below 1, each treated person
 keeps their treatment with chance `delta` at each time point, and with `delta` above 1, each
 untreated person stays untreated with chance `1 / delta`. Declare it as a node, as in
 `DynamicRegimen("rr 0.5", (RiskRatioTilt(0.5),) * 2)`, and fit it with the default method. Its
-study fitted `delta` 0.25, so a fit reads `supported` for `delta` from 0.25 to 1 and
-`experimental` for `delta` above 1.
+study fitted `delta` 0.25, so an estimate reads `supported` at that `delta` and `experimental` at
+any other.
 [Incremental interventions over time](../technical-reference/longitudinal-tmle.md#incremental-interventions-over-time)
 states the contract.
 
