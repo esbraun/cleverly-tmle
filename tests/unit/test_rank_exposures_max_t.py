@@ -20,7 +20,8 @@ import numpy as np
 import pandas as pd
 import pytest
 from scipy import stats
-from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.tree import DecisionTreeClassifier
 
 from cleverly import rank_exposures, rank_exposures_plan
 from cleverly._summary import vocabulary
@@ -36,6 +37,8 @@ from cleverly.exposure_ranking import (
     ExposureRankingResult,
     _bh_adjust,
     _canonical_key,
+    _canonical_step_down,
+    _canonical_step_down,
     _max_t_statistics,
     _null_draws,
     _row_correlation,
@@ -267,6 +270,48 @@ def _correlated_frame() -> pd.DataFrame:
     return pd.DataFrame({"Y": y, "W": w, "X1": x1, "X2": x2, "X3": x3})
 
 
+def _null_pair_frame() -> pd.DataFrame:
+    """``X`` has an effect, and ``N1`` and ``N2`` have none."""
+    rng = np.random.default_rng(16)
+    n = 600
+    w = rng.normal(size=n)
+    x, n1, n2 = (rng.binomial(1, 0.5, n) for _ in range(3))
+    y = rng.binomial(1, 1.0 / (1.0 + np.exp(-(-0.3 + 1.5 * x + 0.6 * w))))
+    return pd.DataFrame({"Y": y, "W": w, "X": x, "N1": n1, "N2": n2})
+
+
+def _strong_pair_frame() -> pd.DataFrame:
+    """Two effects of five residual standard deviations each on a continuous outcome."""
+    rng = np.random.default_rng(0)
+    n = 4_000
+    w = rng.normal(size=n)
+    x1, x2 = rng.binomial(1, 0.5, n), rng.binomial(1, 0.5, n)
+    return pd.DataFrame(
+        {"Y": 5.0 * x1 + 5.0 * x2 + w + rng.normal(size=n), "W": w, "X1": x1, "X2": x2}
+    )
+
+
+def _null_pair_frame() -> pd.DataFrame:
+    """``X`` has an effect, and ``N1`` and ``N2`` have none."""
+    rng = np.random.default_rng(SEEDPAIR)
+    n = 600
+    w = rng.normal(size=n)
+    x, n1, n2 = (rng.binomial(1, 0.5, n) for _ in range(3))
+    y = rng.binomial(1, 1.0 / (1.0 + np.exp(-(-0.3 + 1.5 * x + 0.6 * w))))
+    return pd.DataFrame({"Y": y, "W": w, "X": x, "N1": n1, "N2": n2})
+
+
+def _strong_pair_frame() -> pd.DataFrame:
+    """Two effects of five residual standard deviations each on a continuous outcome."""
+    rng = np.random.default_rng(0)
+    n = 4_000
+    w = rng.normal(size=n)
+    x1, x2 = rng.binomial(1, 0.5, n), rng.binomial(1, 0.5, n)
+    return pd.DataFrame(
+        {"Y": 5.0 * x1 + 5.0 * x2 + w + rng.normal(size=n), "W": w, "X1": x1, "X2": x2}
+    )
+
+
 def _estimator(**overrides: Any) -> TMLE:
     settings: dict[str, Any] = {
         "outcome_learner": LogisticRegression(max_iter=1000),
@@ -295,6 +340,214 @@ def _run(frame: Any = None, **options: Any) -> ExposureRankingResult:
 @pytest.fixture(scope="module")
 def ranked() -> ExposureRankingResult:
     return _run()
+
+
+class TestTheListingOrder:
+    """The order of ``candidates=`` moves nothing in the ranking (EFA-017).
+
+    The learners are seeded trees that split on one randomly chosen column at a time, so they
+    read the position of each column.
+    """
+
+    ORDERS = tuple(itertools.permutations(("X1", "X2", "Z")))
+
+    @staticmethod
+    def _trees() -> TMLE:
+        settings: dict[str, Any] = {"max_depth": 3, "max_features": 1, "random_state": 0}
+        return _estimator(
+            outcome_learner=DecisionTreeClassifier(**settings),
+            treatment_learner=DecisionTreeClassifier(**settings),
+            cross_fit=True,
+            n_folds=3,
+        )
+
+    def _tree_run(self, **options: Any) -> ExposureRankingResult:
+        return _run(estimator=self._trees(), **options)
+
+    @staticmethod
+    def _estimates(result: ExposureRankingResult) -> dict[tuple[str, str], float]:
+        return {(entry.candidate, entry.parameter): entry.estimate.psi for entry in result}
+
+    def _largest_move(self, runs: list[ExposureRankingResult]) -> float:
+        tables = [self._estimates(run) for run in runs]
+        return max(abs(table[row] - tables[0][row]) for table in tables for row in tables[0])
+
+    @pytest.mark.parametrize(
+        "options",
+        [
+            pytest.param({}, id="max_t"),
+            pytest.param({"multiplier_seed": 7}, id="another_seed"),
+            pytest.param({"adjustment": "bh"}, id="bh"),
+            pytest.param({"covariates": ("W", "Z", "X2", "X1")}, id="fixed_covariates"),
+            pytest.param({"adjust_for_other_candidates": False}, id="no_mutual_adjustment"),
+        ],
+    )
+    def test_every_order_gives_the_same_table(self, options: dict[str, Any]) -> None:
+        """Estimates, standard errors, intervals, raw and adjusted p-values, adjustment sets
+        and row order, compared exactly and without sorting the rows here."""
+        reference, *others = (self._tree_run(candidates=order, **options) for order in self.ORDERS)
+        for other in others:
+            pd.testing.assert_frame_equal(other.to_frame(), reference.to_frame(), check_exact=True)
+            if reference.correlation is not None:
+                np.testing.assert_array_equal(other.correlation, reference.correlation)
+        for entry in reference:
+            if "covariates" in options:
+                expected = tuple(c for c in options["covariates"] if c != entry.candidate)
+            elif "adjust_for_other_candidates" in options:
+                expected = ("W",)
+            else:
+                expected = ("W", *(c for c in ("X1", "X2", "Z") if c != entry.candidate))
+            assert entry.adjustment_set == expected
+
+    def test_the_listing_order_mutation_moves_the_estimates(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A constant key keeps the listing order in each stable sort: these learners then give
+        other estimates, so the comparison above can fail."""
+        module = importlib.import_module("cleverly.exposure_ranking")
+        monkeypatch.setattr(module, "_canonical_key", lambda label: 0)
+        assert self._largest_move([self._tree_run(candidates=o) for o in self.ORDERS]) > 1e-3
+
+    def test_the_order_of_the_covariates_is_the_callers(self) -> None:
+        given = ("Z", "X2", "W", "X1")
+        runs = [self._tree_run(covariates=order) for order in (given, given[::-1])]
+        for run, order in zip(runs, (given, given[::-1]), strict=True):
+            for entry in run:
+                assert entry.adjustment_set == tuple(c for c in order if c != entry.candidate)
+        assert self._largest_move(runs) > 1e-3
+
+    def test_the_other_candidates_join_with_digit_runs_as_numbers(self) -> None:
+        frame = _frame().rename(columns={"X1": "X10"})
+        ranked = _run(frame, candidates=("X10", "Z", "X2"))
+        sets = {entry.candidate: entry.adjustment_set for entry in ranked}
+        assert sets == {"X10": ("W", "X2", "Z"), "Z": ("W", "X2", "X10"), "X2": ("W", "X10", "Z")}
+
+    def test_equal_adjusted_p_values_are_ordered_by_their_own(self) -> None:
+        """``N1`` and ``N2`` have no effect and tie after the adjustment. ``N2`` has the smaller
+        p-value of its own, so it comes first although its name sorts second."""
+        frame = _null_pair_frame()
+        for order in itertools.permutations(("N1", "N2", "X")):
+            table = _run(frame, candidates=order, adjustment="bh").to_frame()
+            rows = table.set_index("candidate")
+            assert rows.loc["N1", "p_value_adjusted"] == rows.loc["N2", "p_value_adjusted"]
+            assert rows.loc["N2", "p_value"] < rows.loc["N1", "p_value"]
+            assert list(table["candidate"]) == ["X", "N2", "N1"]
+
+    def test_rows_that_tie_on_both_p_values_follow_their_names(self) -> None:
+        """Two effects so clear that both p-values sit at the same floor: only the canonical
+        order of the rows separates them."""
+        frame = _strong_pair_frame()
+        estimator = _estimator(
+            outcome_learner=LinearRegression(), treatment_learner=LogisticRegression()
+        )
+        for order in itertools.permutations(("X1", "X2")):
+            table = _run(frame, candidates=order, estimator=estimator).to_frame()
+            assert table["p_value"].nunique() == table["p_value_adjusted"].nunique() == 1
+            assert list(table["candidate"]) == ["X1", "X2"]
+
+
+class TestTheListingOrder:
+    """The order of ``candidates=`` moves nothing in the ranking (EFA-017).
+
+    The learners are seeded trees that split on one randomly chosen column at a time, so they
+    read the position of each column.
+    """
+
+    ORDERS = tuple(itertools.permutations(("X1", "X2", "Z")))
+
+    @staticmethod
+    def _trees() -> TMLE:
+        settings: dict[str, Any] = {"max_depth": 3, "max_features": 1, "random_state": 0}
+        return _estimator(
+            outcome_learner=DecisionTreeClassifier(**settings),
+            treatment_learner=DecisionTreeClassifier(**settings),
+            cross_fit=True,
+            n_folds=3,
+        )
+
+    def _tree_run(self, **options: Any) -> ExposureRankingResult:
+        return _run(estimator=self._trees(), **options)
+
+    @staticmethod
+    def _estimates(result: ExposureRankingResult) -> dict[tuple[str, str], float]:
+        return {(entry.candidate, entry.parameter): entry.estimate.psi for entry in result}
+
+    def _largest_move(self, runs: list[ExposureRankingResult]) -> float:
+        tables = [self._estimates(run) for run in runs]
+        return max(abs(table[row] - tables[0][row]) for table in tables for row in tables[0])
+
+    @pytest.mark.parametrize(
+        "options",
+        [
+            pytest.param({}, id="max_t"),
+            pytest.param({"multiplier_seed": 7}, id="another_seed"),
+            pytest.param({"adjustment": "bh"}, id="bh"),
+            pytest.param({"covariates": ("W", "Z", "X2", "X1")}, id="fixed_covariates"),
+            pytest.param({"adjust_for_other_candidates": False}, id="no_mutual_adjustment"),
+        ],
+    )
+    def test_every_order_gives_the_same_table(self, options: dict[str, Any]) -> None:
+        """Estimates, standard errors, intervals, raw and adjusted p-values, adjustment sets
+        and row order, compared exactly and without sorting the rows here."""
+        reference, *others = (self._tree_run(candidates=order, **options) for order in self.ORDERS)
+        for other in others:
+            pd.testing.assert_frame_equal(other.to_frame(), reference.to_frame(), check_exact=True)
+            if reference.correlation is not None:
+                np.testing.assert_array_equal(other.correlation, reference.correlation)
+        for entry in reference:
+            if "covariates" in options:
+                expected = tuple(c for c in options["covariates"] if c != entry.candidate)
+            elif "adjust_for_other_candidates" in options:
+                expected = ("W",)
+            else:
+                expected = ("W", *(c for c in ("X1", "X2", "Z") if c != entry.candidate))
+            assert entry.adjustment_set == expected
+
+    def test_the_listing_order_mutation_moves_the_estimates(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A constant key keeps the listing order in each stable sort: these learners then give
+        other estimates, so the comparison above can fail."""
+        module = importlib.import_module("cleverly.exposure_ranking")
+        monkeypatch.setattr(module, "_canonical_key", lambda label: 0)
+        assert self._largest_move([self._tree_run(candidates=o) for o in self.ORDERS]) > 1e-3
+
+    def test_the_order_of_the_covariates_is_the_callers(self) -> None:
+        given = ("Z", "X2", "W", "X1")
+        runs = [self._tree_run(covariates=order) for order in (given, given[::-1])]
+        for run, order in zip(runs, (given, given[::-1]), strict=True):
+            for entry in run:
+                assert entry.adjustment_set == tuple(c for c in order if c != entry.candidate)
+        assert self._largest_move(runs) > 1e-3
+
+    def test_the_other_candidates_join_with_digit_runs_as_numbers(self) -> None:
+        frame = _frame().rename(columns={"X1": "X10"})
+        ranked = _run(frame, candidates=("X10", "Z", "X2"))
+        sets = {entry.candidate: entry.adjustment_set for entry in ranked}
+        assert sets == {"X10": ("W", "X2", "Z"), "Z": ("W", "X2", "X10"), "X2": ("W", "X10", "Z")}
+
+    def test_equal_adjusted_p_values_are_ordered_by_their_own(self) -> None:
+        """``N1`` and ``N2`` have no effect and tie after the adjustment. ``N2`` has the smaller
+        p-value of its own, so it comes first although its name sorts second."""
+        frame = _null_pair_frame()
+        for order in itertools.permutations(("N1", "N2", "X")):
+            table = _run(frame, candidates=order, adjustment="bh").to_frame()
+            rows = table.set_index("candidate")
+            assert rows.loc["N1", "p_value_adjusted"] == rows.loc["N2", "p_value_adjusted"]
+            assert rows.loc["N2", "p_value"] < rows.loc["N1", "p_value"]
+            assert list(table["candidate"]) == ["X", "N2", "N1"]
+
+    def test_rows_that_tie_on_both_p_values_follow_their_names(self) -> None:
+        """Two effects so clear that both p-values sit at the same floor: only the canonical
+        order of the rows separates them."""
+        frame = _strong_pair_frame()
+        estimator = _estimator(
+            outcome_learner=LinearRegression(), treatment_learner=LogisticRegression()
+        )
+        for order in itertools.permutations(("X1", "X2")):
+            table = _run(frame, candidates=order, estimator=estimator).to_frame()
+            assert table["p_value"].nunique() == table["p_value_adjusted"].nunique() == 1
+            assert list(table["candidate"]) == ["X1", "X2"]
 
 
 class TestTheRun:
@@ -383,36 +636,40 @@ class TestTheRun:
         ]
 
     def test_the_candidate_order_moves_no_adjusted_p_value(
-        self, ranked: ExposureRankingResult, monkeypatch: pytest.MonkeyPatch
+        self, ranked: ExposureRankingResult
     ) -> None:
-        """Every order of the candidates gives the same adjusted p-values. The control draws
-        in the order the rows were fitted, which hands the same normal vectors to other rows
-        under a permutation, and must fail the comparison."""
+        """Every order of the rows gives the same adjusted p-values. The control draws in the
+        order given, which hands the same normal vectors to other rows under a permutation, and
+        must fail the comparison."""
+        labels = [f"{entry.candidate}: {entry.parameter}" for entry in ranked]
+        pvalues = np.array([entry.estimate.pvalue for entry in ranked])
+        correlation = ranked.correlation
+        assert correlation is not None
 
-        def adjusted(result: ExposureRankingResult) -> dict[tuple[str, str], float]:
-            return {(e.candidate, e.parameter): e.adjusted_pvalue for e in result}
+        def spread(procedure: Any) -> float:
+            """The largest move of any row's adjusted p-value over the row orders."""
+            runs = []
+            for order in itertools.permutations(range(len(labels))):
+                index = list(order)
+                moved = np.empty(len(labels))
+                moved[index] = procedure(
+                    [labels[i] for i in index], pvalues[index], correlation[np.ix_(index, index)]
+                )
+                runs.append(moved)
+            return float(np.ptp(np.array(runs), axis=0).max())
 
-        reference = adjusted(ranked)
-        orders = list(itertools.permutations(("X1", "X2", "Z")))
-        for order in orders:
-            moved = adjusted(_run(candidates=order))
-            assert moved.keys() == reference.keys()
-            np.testing.assert_allclose(
-                [moved[row] for row in reference], list(reference.values()), rtol=0, atol=1e-12
+        def in_given_order(labels: Any, pvalues: Any, correlation: Any) -> np.ndarray:
+            return _step_down(
+                _max_t_statistics(pvalues), pvalues, _null_draws(correlation, 10_000, 0)
             )
-        module = importlib.import_module("cleverly.exposure_ranking")
-        monkeypatch.setattr(
-            module,
-            "_canonical_step_down",
-            lambda labels, pvalues, correlation, draws, seed: _step_down(
-                _max_t_statistics(pvalues), pvalues, _null_draws(correlation, draws, seed)
-            ),
+
+        shipped = spread(
+            lambda labels, pvalues, correlation: _canonical_step_down(
+                labels, pvalues, correlation, 10_000, 0
+            )
         )
-        mutated = [adjusted(_run(candidates=order)) for order in orders]
-        spread = max(
-            abs(one[row] - other[row]) for one in mutated for other in mutated for row in reference
-        )
-        assert spread > 1e-3
+        assert shipped <= 1e-12
+        assert spread(in_given_order) > 1e-3
 
     def test_keep_fits_false_gives_the_same_adjustment(self, ranked: ExposureRankingResult) -> None:
         dropped = _run(keep_fits=False)
