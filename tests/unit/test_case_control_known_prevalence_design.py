@@ -396,6 +396,43 @@ def test_sparse_arm_restamp_keeps_both_reasons() -> None:
     assert OR_REASON not in fit.estimates["rr"].support.reason
 
 
+def test_labelled_arms_keep_their_target_through_derived_bootstrap() -> None:
+    from cleverly._support import classify_key
+    from cleverly.inference.bootstrap import BootstrapResult
+    from cleverly.inference.results import attach_bootstrap
+
+    design = "design_i_j1"
+    frame = law.draw(design, 2000, 14)
+    frame["A"] = frame["A"].map({0.0: "control", 1.0: "treated"})
+    fit = _reported(frame, design, "ey")
+    top, bottom = "ey[treated]", "ey[control]"
+    assert set(fit.estimates) == {top, bottom}
+    assert all(e.support.label == "supported" for e in fit.estimates.values())
+    classification = classify_key(*point_key(fit.estimator, fit.data, tuple(fit.estimates)))
+    row = classification.row
+    assert row is not None
+    assert fit.ratio(top, bottom).support.label == "supported"
+    _check_or(fit.ratio(top, bottom, kind="or", name="rr").support, row)
+    # The design refuses bootstrap fitting. Attach synthetic draws only to exercise
+    # the separate record built when a derived result already has parent summaries.
+    draws = BootstrapResult(
+        draws={top: np.linspace(0.11, 0.16, 200), bottom: np.linspace(0.07, 0.04, 200)},
+        n_requested=200,
+        n_failed=0,
+        resampling="iid",
+    )
+    fitted = attach_bootstrap(fit, draws, classification=classification)
+    odds = fitted.ratio(top, bottom, kind="or", name="rr")
+    _check_or(odds.bootstrap.support, row)
+    risk = fitted.ratio(top, bottom)
+    assert risk.support.label == "supported"
+    assert risk.bootstrap.support.label == "experimental"
+    for estimate in fitted.estimates.values():
+        reason = estimate.bootstrap.support.reason
+        assert reason in odds.bootstrap.support.reason
+        assert reason in risk.bootstrap.support.reason
+
+
 def test_the_registered_rows_are_the_declared_rows() -> None:
     """``cleverly._support_rows`` holds the rows the study declared before its run, unchanged.
 
