@@ -190,6 +190,8 @@ def plan(args: argparse.Namespace) -> list[tuple[str, int, int, tuple[int, ...]]
     reading = json.loads(Path(args.reading).read_text())
     if not reading["instrument_holds"]:
         raise SystemExit("refused: the reading's controls do not all return their verdicts")
+    if reading["environment"]["code"] != _environment()["code"]:
+        raise SystemExit("refused: the reading is of another commit's draws")
     if args.stream == "conditional":
         lines = {e: found["two_folds"] for e, found in reading["outcomes"].items()}
         wanted = [e for e, line in lines.items()
@@ -511,7 +513,9 @@ def read(args: argparse.Namespace) -> None:
         "outcomes": outcomes if holds else {},
         "reported": read_reported(streams["reported"]) if len(streams["reported"]) else {},
         "conditional": (
-            read_conditional(streams["conditional"], gated) if len(streams["conditional"]) else {}
+            read_conditional(streams["conditional"], gated)
+            if holds and len(streams["conditional"])
+            else {}
         ),
         "critical_values": {str(level): float(stats.norm.isf(level)) for level in study.LEVELS},
     }

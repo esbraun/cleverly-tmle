@@ -45,15 +45,15 @@
  "family": {
   "right, excess 0": {
    "estimators": 0.9850561875000001,
-   "with_controls": 0.9850561875000001
+   "with_controls": 0.9825935470312501
   },
   "right, excess 0.01": {
    "estimators": 0.9775936406250001,
-   "with_controls": 0.9775936406250001
+   "with_controls": 0.9751496565234377
   },
   "right, excess 0.02": {
    "estimators": 0.931851237909961,
-   "with_controls": 0.931851237909961
+   "with_controls": 0.9295216098151862
   },
   "right, excess 0.04": {
    "estimators": 0.0,
@@ -74,7 +74,7 @@
   "aa sdr:cs": 1.0,
   "aa ipsi:cs": 1.0,
   "aa blip:cs": 1.0,
-  "aa tmle:ad": 1.0,
+  "aa tmle:ad": 0.9975,
   "excess tmle:cs": 1.0,
   "excess ltmle:cs": 1.0,
   "excess sdr:cs": 1.0,
@@ -734,8 +734,7 @@
    "scenario": "right, excess 0.04",
    "lines": {
     "k_defect": 0.0175,
-    "k_sensitivity": 0.01,
-    "not_shown_to_cover": 0.0025,
+    "k_sensitivity": 0.0125,
     "undetermined": 0.97
    },
    "five_folds": {
@@ -786,7 +785,8 @@
    "estimator": "ltmle",
    "scenario": "right, excess 0.04",
    "lines": {
-    "not_shown_to_cover": 0.015,
+    "k_sensitivity": 0.0025,
+    "not_shown_to_cover": 0.0125,
     "undetermined": 0.985
    },
    "five_folds": {
@@ -1391,8 +1391,7 @@
     "blip:ad": {
      "blowup k2 pass": 1.0,
      "blowup k5 pass": 1.0,
-     "calibration conservative": 0.43,
-     "calibration over_conservative": 0.57,
+     "calibration over_conservative": 1.0,
      "cell passes": 0.0,
      "excess k2 pass": 1.0,
      "excess k5 pass": 1.0,

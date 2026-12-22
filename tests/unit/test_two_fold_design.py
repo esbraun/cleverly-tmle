@@ -61,24 +61,31 @@ def test_the_finite_truths_are_the_g_formula(law: str) -> None:
     np.testing.assert_allclose(list(truth.values()), [always, always - never], atol=1e-10)
 
 
-@pytest.mark.parametrize("law", ["S", "present"])
-def test_the_finite_static_curve_is_the_closed_form(law: str) -> None:
-    """The complex-step curve of ``E[Y]`` under "always" against its sequential formula."""
+def _static_curve(law: str, arm: int) -> np.ndarray:
+    """The efficient curve of ``E[Y]`` under a static arm, by its sequential formula."""
     t = laws.TABLES[law]
-    mean = _finite_mean(law, 1)
+    mean = _finite_mean(law, arm)
     expected = []
     for w, a1, c1, l2, a2, c2, y in laws.present.SUPPORT:
-        q2 = [t["Q"][w, 1, level, 1] for level in (0, 1)]
-        q1 = (1.0 - t["P_L2"][w, 1]) * q2[0] + t["P_L2"][w, 1] * q2[1]
+        q2 = [t["Q"][w, arm, level, arm] for level in (0, 1)]
+        q1 = (1.0 - t["P_L2"][w, arm]) * q2[0] + t["P_L2"][w, arm] * q2[1]
         value = q1 - mean
-        if a1 == 1 and c1 == 1:
-            cumulative = t["G1"][w] * t["C1"][w, 1]
+        if a1 == arm and c1 == 1:
+            g1, g2 = t["G1"][w], t["G2"][w, arm, l2]
+            cumulative = (g1 if arm else 1.0 - g1) * t["C1"][w, arm]
             value += (q2[l2] - q1) / cumulative
-            if a2 == 1 and c2 == 1:
-                value += (y - q2[l2]) / (cumulative * t["G2"][w, 1, l2] * t["C2"][w, 1, l2, 1])
+            if a2 == arm and c2 == 1:
+                cumulative *= (g2 if arm else 1.0 - g2) * t["C2"][w, arm, l2, arm]
+                value += (y - q2[l2]) / cumulative
         expected.append(value)
-    found = laws._finite_curve(law, "ey_regimen[always]")
-    np.testing.assert_allclose(found, expected, atol=1e-10)
+    return np.array(expected)
+
+
+@pytest.mark.parametrize("law", ["S", "present"])
+def test_the_finite_static_curves_are_the_closed_form(law: str) -> None:
+    always, never = _static_curve(law, 1), _static_curve(law, 0)
+    for name, expected in zip(laws.STATIC_ESTIMANDS, (always, always - never), strict=True):
+        np.testing.assert_allclose(laws._finite_curve(law, name), expected, atol=1e-10)
 
 
 def test_the_continuous_conditionals_redraw_the_generator() -> None:
@@ -495,7 +502,30 @@ def _args(**changes: Any) -> argparse.Namespace:
     return argparse.Namespace(**{**base, **changes})
 
 
-def test_the_driver_plans_the_declared_draws(tmp_path: Any) -> None:
+def test_the_run_key_reads_the_laws_and_the_pilot_rows(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A change to a finite law or to the pilot rows, committed or not, changes the key."""
+    answers = {"ls-files": "one", "status": ""}
+    asked: list[tuple[str, ...]] = []
+
+    def git(*args: str) -> str:
+        asked.append(args)
+        return answers.get(args[0], "x")
+
+    monkeypatch.setattr(run.floor_run, "_git", git)
+    monkeypatch.setattr(run.floor_run, "_tree_state", lambda: "")
+    before = run._environment()
+    answers["ls-files"] = "two"
+    assert run._environment()["code"] != before["code"]
+    answers["status"] = " M tests/discrete_law_blip.py"
+    assert run._environment()["tree"] != before["tree"]
+    assert all(args[-2:] == run._ALSO_READ for args in asked if args[0] in answers)
+
+
+def test_the_driver_plans_the_declared_draws(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    environment = {"code": {"src": "a"}}
+    monkeypatch.setattr(run, "_environment", lambda: environment)
     assert run.plan(_args()) == [
         (f"{e}:cs", 0, 12_000, (10, 5, 2)) for e in laws.ESTIMATORS
     ]  # fmt: skip
@@ -505,12 +535,17 @@ def test_the_driver_plans_the_declared_draws(tmp_path: Any) -> None:
     reading = tmp_path / "reading.json"
     cells = {f"{e}:cs": {"next_folds": []} for e in laws.ESTIMATORS}
     cells["sdr:cs"] = {"next_folds": [10, 5]}
-    reading.write_text(json.dumps({"cells": cells, "outcomes": {}, "instrument_holds": True}))
+    found = {"cells": cells, "outcomes": {}, "environment": environment}
+    reading.write_text(json.dumps({**found, "instrument_holds": True}))
     assert run.plan(_args(look=2, reading=reading)) == [("sdr:cs", 12_000, 48_000, (10, 5))]
-    reading.write_text(json.dumps({"cells": cells, "outcomes": {}, "instrument_holds": False}))
+    reading.write_text(json.dumps({**found, "instrument_holds": False}))
     for stage in ({"look": 2}, {"stream": "conditional"}):
         with pytest.raises(SystemExit, match="controls do not all"):
             run.plan(_args(reading=reading, **stage))
+    other = {**found, "environment": {"code": {"src": "b"}}, "instrument_holds": True}
+    reading.write_text(json.dumps(other))
+    with pytest.raises(SystemExit, match="another commit"):
+        run.plan(_args(look=2, reading=reading))
     with pytest.raises(SystemExit, match="needs --reading"):
         run.plan(_args(look=2))
     with pytest.raises(SystemExit, match="only a smoke"):
@@ -621,6 +656,35 @@ def test_the_reading_stops_a_clean_cell_and_sends_an_open_one_on() -> None:
 
 
 @pytest.mark.usefixtures("quick")
+def test_the_reading_of_a_kept_defect_uses_every_draw(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The first look finds a defect and leaves the clause open; the draws after it are clean."""
+    monkeypatch.setitem(study.LOOKS, "tmle:cs", (3_000, 12_000))
+    rows = pd.concat([_fabricated("tmle:cs", 3_000, 0.11),
+                      _fabricated("tmle:cs", 12_000, 0.0, start=3_000)])  # fmt: skip
+    found = run.read_cell("tmle:cs", rows, stopped=False)
+    first, last = found["looks"]
+    assert (first["gates"]["excess k2"], first["clause"]) == ("defect", "undetermined")
+    assert last["gates"]["excess k2"] != "defect"
+    assert (found["gates"]["excess k2"], found["clause"]) == ("defect", "covers")
+
+
+def test_the_sizing_reads_the_clause_of_a_kept_defect(monkeypatch: pytest.MonkeyPatch) -> None:
+    asked = []
+    passed: dict[tuple[str, int], Any] = {(g, k): "pass" for g in study.GATES for k in (2, 5)}
+
+    def read_look(*args: Any, due: bool = False, **options: Any) -> study.Look:
+        asked.append(due)
+        if len(asked) == 1:
+            return study.Look({**passed, ("excess", 2): "defect"}, "undetermined")
+        return study.Look(passed, "covers" if due else None)
+
+    monkeypatch.setattr(study, "read_look", read_look)
+    state = sizing.simulate_cell("tmle:cs", sizing.pilot("tmle:cs"), (300, 600), [1])[0]
+    assert asked == [False, True]
+    assert (state.gates["excess", 2], state.clause) == ("defect", "covers")
+
+
+@pytest.mark.usefixtures("quick")
 @pytest.mark.parametrize("missing", ["draw == 17", "folds == 2 and split >= 3", "folds == 5",
                                      "folds == 10 and draw == 5"])  # fmt: skip
 def test_the_reading_refuses_a_missing_fit(missing: str) -> None:
@@ -654,11 +718,15 @@ def test_a_whole_reading_from_files(tmp_path: Any, monkeypatch: pytest.MonkeyPat
         return dict(json.loads((output / "reading.json").read_text()))
 
     cells = list(dict.fromkeys(c.cell for c in study.CONTROLS.values()))
-    control = write("control", [
-        _fabricated(name, 14_000, 0.10 if name == "sdr:present" else 0.0, seed=40 + i,
-                    fits=[fit[:2] for fit in run._fits("control", (), name)])
-        for i, name in enumerate(cells)
-    ])  # fmt: skip
+
+    def controls(excess: float) -> Any:
+        return write("control", [
+            _fabricated(name, 14_000, excess if name == "sdr:present" else 0.0, seed=40 + i,
+                        fits=[fit[:2] for fit in run._fits("control", (), name)])
+            for i, name in enumerate(cells)
+        ])  # fmt: skip
+
+    control = controls(0.10)
     gated = write("gated", [
         _fabricated(name, 3_000, 0.25 if name == "sdr:cs" else 0.0, seed=60 + i)
         for i, name in enumerate(study.LOOKS)
@@ -677,6 +745,10 @@ def test_a_whole_reading_from_files(tmp_path: Any, monkeypatch: pytest.MonkeyPat
     # Without a control, or with one that fails, no outcome is written.
     held = read(gated)
     assert (held["instrument_holds"], held["outcomes"]) == (False, {})
+    held = read(controls(0.0), gated, write("conditional", [repeated]))
+    assert held["controls_missing"] == []
+    assert not held["controls"]["real two folds sdr:present"]["as_declared"]
+    assert (held["instrument_holds"], held["outcomes"], held["conditional"]) == (False, {}, {})
     with pytest.raises(SystemExit, match="fit twice"):
         read(control, control)
     with pytest.raises(SystemExit, match="different code"):

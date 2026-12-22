@@ -60,24 +60,34 @@ that realized another fold count is a design bug: fix it and declare the study a
 intervals do not at n = 500.  Pilot ratios below use the exact curve as a control variate.
 
 - ``ltmle:cs`` (1.074 and 1.058) and ``sdr:cs`` (1.055 and 1.063) will probably read
-  *over_conservative* on at least one estimand.  At n = 2,000 the ratios fall to 1.00 to 1.02, so
-  this is a finite-sample excess of the saturated fit and no defect was found.
-- ``tmle:ad`` (1.050) may read *over_conservative* at its first look.
+  *over_conservative* at ten folds on at least one estimand, and ``tmle:ad`` (1.050) may at its
+  first look.  At n = 2,000 the first two fall to 1.00 to 1.02.  This is a finite-sample excess of
+  the saturated fit, and no defect was found.
 - ``blip:cs`` covers 0.88 to 0.94 with an SE ratio near 1, and its A1 coefficients will probably
   read *n_defect*.  The coverage rises with n and does not depend on the fold count.
-- Every other cell has a ten-fold ratio of 0.98 to 1.04 and should read *calibrated* there.  Two
-  folds may add *k_effect*, which is what the study is for.
+- Every other cell has a ten-fold ratio of 0.98 to 1.04 and should read *calibrated* there.
+- At two folds ``ltmle:cs``, ``sdr:cs`` and ``ipsi:cs`` will read *k_effect* at the pilot's values.
 
-Such a reading leaves every K gate as it is.  It withholds the n = 500 claim from that estimator's
-rows, which keep their own registered sample size.  An *n_defect* or *k_effect* whose 99% SE-ratio
-interval contains 1, whose coverage interval reaches 0.95 and whose diagnosis finds no defect is a
-finite-sample red.  It goes to the roadmap's red-cell owners with its numbers.  Any other is a
-defect suspect and is diagnosed before the study registers.  The pilot's diagnosis of
-``blip:cs`` above stands for a reading that agrees with it.
+The chance that every cell reads *calibrated* is at least 0.90 for the sizing's right method and
+about 0 with these shortfalls.  They leave every K gate and every outcome line as they are.
+
+**Routes of a calibration reading.**  Row X310 owns each of them.
+
+- *k_effect*: a finding about the fold count, reported beside the gates.  It needs no diagnosis.
+- *over_conservative* in ``ltmle:cs``, ``sdr:cs`` or ``tmle:ad``, at a ratio of at most 1.12:
+  diagnosed above.  It is published red.
+- *n_defect* in ``blip:cs``, with an SE ratio inside :data:`RATIO_BAND` and coverage of at least
+  0.88: diagnosed above.  It is published red as an under-covering cell, not as a finite-sample red.
+- *n_defect* elsewhere whose 99% SE-ratio interval contains 1, whose coverage interval reaches 0.95
+  and whose diagnosis finds no defect: a finite-sample red, published red.
+- Anything else is a defect suspect, and it is diagnosed before the study registers.
+
+A cell whose worst reading is not *calibrated* withholds the n = 500 claim from its estimator's
+rows, which keep their own registered sample size.
 
 **Publication.**  The study registers as :data:`PUBLICATION_POLICY` once every estimator has an
-outcome.  A cell with more than :data:`FAILURE_BOUND` of its fits withheld or failed licenses no
-row.  The record holds the per-fit rows of every stream, ``reading.json`` and this declaration's
+outcome.  A cell whose share of withheld or failed fits is above :data:`FAILURE_BOUND`, by
+its 99% lower bound, licenses no row.  The record holds the per-fit rows of every stream, ``reading.json`` and this declaration's
 gates, and it adds no gate.
 """
 
