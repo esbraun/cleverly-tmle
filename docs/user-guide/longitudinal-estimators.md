@@ -41,7 +41,7 @@ network per fold ([the Deep LTMLE joint learner](../technical-reference/longitud
 It needs the optional extra `cleverly[torch]`. A fit with the network alone is marked
 experimental. A fit that blends the network with a chain of regressions,
 `joint_initial="stack"`, is supported on any cross-fitted survival panel of five time points
-with censoring, any static plan or known rule (the study measured always and never treat), and
+with censoring, for the risks of always and never treating and their difference at times 3 to 5, and
 the Wald interval, with a slightly wide interval and a small bias stated as limits. The label does
 not read the network, the chain of regressions, the sample size or the data: the
 [validation study](../technical-reference/method-evidence/deep-ltmle-stack.md) measured one

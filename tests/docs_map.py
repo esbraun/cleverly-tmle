@@ -322,6 +322,7 @@ AREAS: tuple[Area, ...] = (
             S + "_support_rows.py",
             S + "_adaptive_evidence.py",
             S + "_reruns_pending.py",
+            S + "longitudinal/_target_descriptors.py",
         ),
         (TR + "index.md",),
         see=(UG + "reading-output.md", TR + "scope-and-refusals.md"),

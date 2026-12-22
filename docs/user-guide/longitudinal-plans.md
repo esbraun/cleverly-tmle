@@ -445,7 +445,9 @@ A fit with a node of three or more levels carries the label of the registered st
 when it matches that study's rows. Any other such fit is labelled `experimental`. The studies
 also bound the size of a tilt. Divide its largest factor by its smallest, counting 1 for a level
 it leaves alone: the studies reach 2 on two-level nodes and 4 on three-level nodes, and a wider
-tilt is labelled `experimental` with a reason that gives both numbers.
+tilt is labelled `experimental` with a reason that gives both numbers. For event risks over time,
+the studies checked no change and the factors 0.5 and 2, so a risk under another factor reads
+`experimental`.
 
 `IPSI` fits Kennedy's odds tilt. The `ipsi` function of R's `lmtp` package fits a different plan,
 `RiskRatioTilt(delta)` from `cleverly.interventions`. With `delta` below 1, each treated person
