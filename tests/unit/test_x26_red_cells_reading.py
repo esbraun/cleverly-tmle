@@ -1,4 +1,4 @@
-r"""The diagnostics of the two red cells of ``omitted-variable-bound-plugin-se`` (X26).
+r"""The diagnostics of the red cells of ``omitted-variable-bound-plugin-se`` (X26).
 
 ``tests/diagnostics/x26_red_cells/agreement.py`` is rule 2 of the red-cell policy.  On 20 draws of
 ``multinomial_logistic_crossfit`` it compares the package curve of the plug-in

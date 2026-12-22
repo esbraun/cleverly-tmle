@@ -1487,7 +1487,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "T08",
         ("wald",),
         LIMIT,
-        "X315-calibrated-variance: the interval of the medium against high and low against high contrasts is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
+        "X315-calibrated-variance: the interval of the medium against high contrasts and of the low against high risk ratio is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
         "",
     ),
     (
@@ -1497,7 +1497,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "T08",
         ("wald",),
         LIMIT,
-        "X315-calibrated-variance: the interval of the medium against high and low against high contrasts is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
+        "X315-calibrated-variance: the interval of the medium against high contrasts and of the low against high risk ratio is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
         "",
     ),
     (
@@ -1507,7 +1507,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "T08",
         ("wald",),
         LIMIT,
-        "X315-calibrated-variance: the interval of the medium against high and low against high contrasts is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
+        "X315-calibrated-variance: the interval of the medium against high contrasts and of the low against high risk ratio is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
         "",
     ),
     (
@@ -1517,7 +1517,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "T08",
         ("wald",),
         LIMIT,
-        "X315-calibrated-variance: the interval of the medium against high and low against high contrasts is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
+        "X315-calibrated-variance: the interval of the medium against high contrasts and of the low against high risk ratio is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
         "",
     ),
     (

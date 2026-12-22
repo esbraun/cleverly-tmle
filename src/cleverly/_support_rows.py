@@ -2916,10 +2916,10 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
 MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
     # The X151 rerun at release 0.2.12 (2026-12-22).
     "T08": (
-        "X315-calibrated-variance: the interval of the medium against high and low against "
-        "high contrasts is conservative with the variance read at the calibrated propensity: "
-        "coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031,"
-        " past the 1.2 bound",
+        "X315-calibrated-variance: the interval of the medium against high contrasts and of "
+        "the low against high risk ratio is conservative with the variance read at the calibrated "
+        "propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to "
+        "1.2031, past the 1.2 bound",
     ),
     "C11.binary": (
         "X313-held-factor: the arm-0 mean's interval on the U-shaped law with the cubic basis"

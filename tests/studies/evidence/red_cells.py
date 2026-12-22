@@ -1212,9 +1212,10 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "cleverly-deep-ltmle-stack/deep_ltmle_stack_survival/risk_regimen[always @ t=5]",
         ),
     ),
-    # The consolidated X151 re-run at 4940e26b.  The calibrated propensity widens nearly every fit
-    # of these two studies by 1% to 2% and moves no estimate; refits with the calibration off
-    # return the earlier standard errors.  Every reading is over-wide, never short.
+    # The consolidated X151 re-run at 4940e26b.  The calibrated propensity adds about 2% to the
+    # standard errors of the first study and about 1% to the two cells of the second, and moves no
+    # estimate; refits with the calibration off return the earlier standard errors.  Every reading
+    # is over-wide, never short.
     "X315-calibrated-variance": (
         *_keys(
             "canonical-multi-arm-tmle",

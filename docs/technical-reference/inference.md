@@ -465,9 +465,9 @@ The study leaves these limits, which the declaration states before the run:
   clears the ATE, whose SE ratio falls from 1.068 to 1.043. The arm-0 mean is over-wide at 1.071,
   because the factor is held at 3 on its labelled fits. `X313-held-factor` keeps that cell in the
   [red-cell ledger](method-evidence/red-cells.md).
-- **Width on well-supported fits.** The calibration adds 1 to 2 percent to the standard error of most
-  estimates in the ordinary multi-arm study at n = 1,500 and the omitted-variable bound study at
-  n = 1,000. `X315-calibrated-variance` keeps the six red rows. The two bounds pass at n = 4,000.
+- **Width on well-supported fits.** The calibration adds about 2 percent to the standard errors of
+  the ordinary multi-arm study at n = 1,500, and about 1 percent to the two unbalanced ATC bounds of
+  the omitted-variable bound study at n = 1,000. `X315-calibrated-variance` keeps the six red rows. The two bounds pass at n = 4,000.
 - **The factor alone.** With the calibration in place, removing only the leverage factor is
   no longer expected to fail a coverage gate, so the study reports that reading and gates on none. The factor's own evidence is exact: the trace expectations in
   `tests/unit/test_arm_leverage_derived.py`.

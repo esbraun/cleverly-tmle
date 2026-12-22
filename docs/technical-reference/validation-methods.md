@@ -2346,7 +2346,7 @@ The correction of the point assumes a smooth mechanism, a small remainder and a 
 The three correction keys refuse the limits when one assumption fails. The point bounds remain.
 
 The property study of the corrected limits has run. The reported standard error is calibrated in 44
-of 48 positive cells, and the other four read conservative. The
+of 48 positive cells, and the other four read too wide. The
 [study page](method-evidence/omitted-variable-bound-plugin-standard-error.md) states the result.
 
 **Conditions.** The limits inherit the conditions of Theorem 4, and add the conditions in the

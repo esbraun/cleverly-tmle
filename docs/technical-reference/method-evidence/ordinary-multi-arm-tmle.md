@@ -15,9 +15,8 @@ point estimate is unchanged. Four of the nine `cleverly` estimates now fail the 
 SE ratios are 1.119 to 1.126, and their 99% intervals end at 1.200 to 1.203 against the limit of 1.2.
 Their coverage is 0.966 to 0.971, so the intervals are too wide and not too short.
 
-Most of that width
-is common to both implementations: R `tmle3` reads 1.093 to 1.098 on the same contrasts and samples.
-The calibration adds about 2 percent. The [red-cell ledger](red-cells.md) lists the four rows under
+Most of that width is common to both implementations: R `tmle3` reads 1.093 to 1.098 on the same
+contrasts and samples. The calibration adds about 2 percent. The [red-cell ledger](red-cells.md) lists the four rows under
 `X315-calibrated-variance`. The study stays `gated`: a named exception admits these four rows and no
 other.
 

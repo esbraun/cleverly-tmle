@@ -87,8 +87,8 @@ accounting turns them red. The package refused 32 of 10,000 replicates, all with
 with 99% intervals that contain 1.
 
 The `X315-calibrated-variance` owner holds six rows whose intervals read too wide since release
-0.2.12. The variance at a calibrated propensity adds 1 to 2 percent to their standard errors and
-changes no estimate. The two bounds of the plug-in study pass at $n = 4000$. The `X313-held-factor`
+0.2.12. The variance at a calibrated propensity adds 1 to 2 percent to the standard errors of these
+six rows and changes no estimate. The two bounds of the plug-in study pass at $n = 4000$. The `X313-held-factor`
 owner holds one row whose labelled fits hold the leverage factor at 3.
 
 A red row stays red under the `reporting` policy. It is read again only under the condition its

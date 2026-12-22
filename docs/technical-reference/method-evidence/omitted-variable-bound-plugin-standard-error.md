@@ -392,7 +392,8 @@ every cell. No verdict reads it.
 ## Result
 
 Every primary test passed. The property study has 80 cells. The 32 controls all leave the band on
-their declared side, so the instrument can fail. 44 of the 48 positive cells pass. The four red cells are named in the [red cells](#red-cells) section.
+their declared side, so the instrument can fail. 44 of the 48
+positive cells pass. The [red cells](#red-cells) section names the other four.
 
 | part | reading |
 | --- | --- |
@@ -427,7 +428,9 @@ The upper bounds of the two multinomial parameters pass, with SE ratios of 1.029
 **The cause in the unbalanced law.** The rerun reads the influence curve at a calibrated propensity.
 On 40 refitted draws, the fit with the calibration off returns the standard error of the earlier run,
 and the calibration adds 1.2 percent on average. The earlier ratios were 1.035 and 1.037, inside the
-band. The [red-cell ledger](red-cells.md) lists the two cells under `X315-calibrated-variance`.
+band. Under the [policy](#red-cell-policy), the lower bound reads refusal-limited (rule 7) and the upper
+bound reads conservative (rule 8). The cause is known, so the [red-cell ledger](red-cells.md) lists
+both under `X315-calibrated-variance`, the owner of that cause.
 
 **Rule 2: the diagnosis.** The diagnostic `tests/diagnostics/x26_red_cells/agreement.py` compares
 the package curve of the plug-in $\hat\nu^2$ on 20 replicates of each scenario. The replicates are
@@ -611,7 +614,7 @@ from the committed results and checked at the precision printed.
 | $\hat B$ is a package value | The study rebuilds the curve and the bias curve of each bound. The exact-law witnesses in `tests/unit/test_omitted_variable_plugin_second_order.py` check $\hat B$. The package now computes it in row blocks, which match the study's dense values within 1e-10 for fold condition numbers up to 1e4. Above that the dense values carry a rounding error of up to about 2e-5, and the row-block value is the accurate one |
 | Refusals are failed replicates | A refusal fails the cells of one parameter. A cell that loses more than 1 percent of its replicates ends with the verdict `bound exceeded`. No cell did: the largest loss is 32 of 10,000 replicates |
 | Two cross-fitted cells read refusal-limited | The lower bounds of the ATE and the ATT of arm 2 against arm 0 on `multinomial_logistic_crossfit` have SE ratios near 1.05, and their 99% intervals end just below 1.07. Both are red only through the worst-case fill of 32 lost replicates. A user of the cross-fitted three-arm limits at $n = 1000$ should expect a reported standard error up to 7 percent above the sampling spread. At $n = 4000$ the rerun reads SE ratios of 0.999 and 1.005, so the excess contracts |
-| The ATC of the unbalanced law reads too wide at $n = 1000$ | Its two bounds have SE ratios of 1.049 and 1.051, and 0.189 of the sample is treated. The calibrated propensity adds 1.4 percent of that. At $n = 4000$ the ratios are 1.017 and 1.016, inside the band |
+| The ATC of the unbalanced law reads too wide at $n = 1000$ | Its two bounds have SE ratios of 1.049 and 1.051, and 0.189 of the sample is treated. The rerun, which reads a calibrated propensity, raised them by 1.4 percent. At $n = 4000$ the ratios are 1.017 and 1.016, inside the band |
 | Three scenarios declare wide truncation bounds | `multinomial_logistic`, `multinomial_logistic_crossfit` and `binary_unbalanced` declare `g_bounds=(0.005, 0.995)`. The automatic bounds refuse 27 to 52 percent of draws on those laws. The study does not test an active clip. The exact-law witness covers it |
 | There is no cross-implementation evidence | No maintained implementation reports limits for the plug-in $\nu^2$ |
 | Correctly specified mechanisms only | Each logistic model is correct for its law. A misspecified model covers $\nu^2$ of its own limit, which the study does not test |
