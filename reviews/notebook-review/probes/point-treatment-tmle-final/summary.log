@@ -1,6 +1,6 @@
 seeds 6000 to 6199, 200 draws
-commit a8f91c23d0222d7ca7017fe2ae9eeb14dcfe2e2c; cleverly 0.2.8
-numpy 2.5.5; pandas 3.1.1; scikit-learn 1.9.1
+commit cdc5949bdfbffa34057862a130f87e442de6a863; cleverly 0.2.11
+numpy 2.5.4; pandas 3.1.1; scikit-learn 1.9.1
 
 Step 6, the headline fit
   bias +0.0003 (MC SE 0.0004)
@@ -9,12 +9,12 @@ Step 6, the headline fit
 
 Step 8, the learner combinations
   flex_q_lin_g  coverage 0.950 (MC SE 0.015; 190 of 200); mean |miss| 0.0044; bias -0.0006
-  lin_q_flex_g  coverage 0.975 (MC SE 0.011; 195 of 200); mean |miss| 0.0053; bias -0.0022
-  both_linear   coverage 0.150 (MC SE 0.025; 30 of 200); mean |miss| 0.0218; bias -0.0218
+  lin_q_flex_g  coverage 0.980 (MC SE 0.010; 196 of 200); mean |miss| 0.0053; bias -0.0022
+  both_linear   coverage 0.155 (MC SE 0.026; 31 of 200); mean |miss| 0.0218; bias -0.0218
   both-linear miss larger than either one-flexible miss: 0.960 (MC SE 0.014; 192 of 200)
 
 Step 9, the assessment and the truncation curve
-  no attention row: 1.000 (MC SE 0.000; 200 of 200)
+  no attention row: 0.005 (MC SE 0.005; 1 of 200)
   propensity calibration slope, 5% / 50% / 95%: [0.91, 0.96, 1.02]
   truncation at the default bound is zero: 1.000 (MC SE 0.000; 200 of 200)
   bound 0.05: truncation positive 0.805 (MC SE 0.028; 161 of 200); median truncated share 0.0007; median |psi move| 0.00001, max 0.00146
@@ -43,16 +43,16 @@ Step 10, the shown draw at the law's nu^2 (truth.py)
   mean doubly robust nu^2 over the draws 4.479: shortfall 0.072 in nu^2, 0.037 in the bias scale
 
 Who gains: the conditional effects and the counterfactual means, on the flexible fit
-  att  coverage 0.955 (MC SE 0.015; 191 of 200); bias +0.0002 (MC SE 0.0004); mean SE 0.0060; |bias| / mean SE 0.04; SE/SD 1.03; rule: chance
-  atc  coverage 0.960 (MC SE 0.014; 192 of 200); bias +0.0003 (MC SE 0.0005); mean SE 0.0063; |bias| / mean SE 0.05; SE/SD 0.97; rule: chance
+  att  coverage 0.955 (MC SE 0.015; 191 of 200); bias +0.0002 (MC SE 0.0004); mean SE 0.0059; |bias| / mean SE 0.04; SE/SD 1.03; rule: chance
+  atc  coverage 0.955 (MC SE 0.015; 191 of 200); bias +0.0003 (MC SE 0.0005); mean SE 0.0063; |bias| / mean SE 0.05; SE/SD 0.97; rule: chance
   ey0  coverage 0.970 (MC SE 0.012; 194 of 200); bias +0.0002 (MC SE 0.0003); mean SE 0.0045; |bias| / mean SE 0.04; SE/SD 0.99; rule: chance
   ey1  coverage 0.930 (MC SE 0.018; 186 of 200); bias +0.0005 (MC SE 0.0004); mean SE 0.0054; |bias| / mean SE 0.10; SE/SD 0.95; rule: chance
   ATT estimate above ATC estimate: 1.000 (MC SE 0.000; 200 of 200)
-  ATT and ATC intervals do not overlap: 0.685 (MC SE 0.033; 137 of 200)
+  ATT and ATC intervals do not overlap: 0.690 (MC SE 0.033; 138 of 200)
   ey0 and ey1 both below their truths: 0.280 (MC SE 0.032; 56 of 200)
-  atc df 5% / 50% / 95%: [51.0, 273.0, 738.0]; kish 5% / 50% / 95%: [25.0, 131.0, 328.0]
-  att df 5% / 50% / 95%: [297.0, 916.0, 1443.0]; kish 5% / 50% / 95%: [141.0, 397.0, 582.0]
-  atc misses with df below 200: 4 of 8
+  atc df 5% / 50% / 95%: [35.0, 191.0, 545.0]; kish 5% / 50% / 95%: [28.0, 147.0, 340.0]
+  att df 5% / 50% / 95%: [268.0, 856.0, 1465.0]; kish 5% / 50% / 95%: [129.0, 394.0, 622.0]
+  atc misses with df below 200: 6 of 9
 
 Step 10, the four benchmarks and the tipping point
   discharge_risk     cf_d 5% / 50% / 95%: [0.0, 0.066, 0.148]; cf_y 50%: 1.000
@@ -60,8 +60,8 @@ Step 10, the four benchmarks and the tipping point
   medication_burden  cf_d 5% / 50% / 95%: [0.0, 0.043, 0.103]; cf_y 50%: 0.109
   age                cf_d 5% / 50% / 95%: [0.0, 0.0, 0.06]; cf_y 50%: 0.130
   largest cf_d is prior_utilization's: 0.565 (MC SE 0.035; 113 of 200)
-  tipping cf_d 5% / 50% / 95%: [0.192, 0.215, 0.243]
-  tipping / largest benchmarked cf_d 5% / 50% / 95%: [1.16, 2.4, 4.61]
+  tipping cf_d 5% / 50% / 95%: [0.191, 0.215, 0.243]
+  tipping / largest benchmarked cf_d 5% / 50% / 95%: [1.17, 2.4, 4.61]
   tipping above the largest benchmarked cf_d: 0.970 (MC SE 0.012; 194 of 200)
   tipping above three times the largest benchmarked cf_d: 0.280 (MC SE 0.032; 56 of 200)
   discharge_risk bounds' 95% limits exclude zero: 0.985 (MC SE 0.009; 197 of 200)

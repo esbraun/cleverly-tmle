@@ -119,12 +119,12 @@ def _assert_committed_numbers() -> None:
         assert match, pattern
         return float(match.group(1))
 
-    assert "commit " in summary and "cleverly 0.2.8" in summary
+    assert "commit " in summary and "cleverly 0.2.11" in summary
     assert round(number(summary, r"mean SE [\d.]+; SE/SD (\S+)\n"), 2) == 0.98
     assert "SE/SD 0.98\n  coverage 0.945 (MC SE 0.016; 189 of 200)" in summary
-    assert "lin_q_flex_g  coverage 0.975 (MC SE 0.011; 195 of 200)" in summary
+    assert "lin_q_flex_g  coverage 0.980 (MC SE 0.010; 196 of 200)" in summary
     assert "flex_q_lin_g  coverage 0.950 (MC SE 0.015; 190 of 200)" in summary
-    assert "both_linear   coverage 0.150 (MC SE 0.025; 30 of 200)" in summary
+    assert "both_linear   coverage 0.155 (MC SE 0.026; 31 of 200)" in summary
     assert round(number(summary, r"lin_q_flex_g .*bias (\S+)"), 4) == -0.0022
     assert round(number(summary, r"flex_q_lin_g .*bias (\S+)"), 4) == -0.0006
     assert round(number(summary, r"both_linear .*bias (\S+)"), 4) == -0.0218
@@ -140,17 +140,17 @@ def _assert_committed_numbers() -> None:
     assert round(number(plugin, r"bias (\S+)"), 3) == -0.018
     assert "seeds 6000 to 6199, 200 draws" in plugin
     # "Who gains": the counts and the rule the dropdown quotes, each anchored to its row.
-    for label, count in (("att", 191), ("atc", 192), ("ey0", 194), ("ey1", 186)):
+    for label, count in (("att", 191), ("atc", 191), ("ey0", 194), ("ey1", 186)):
         line = next(row for row in summary.splitlines() if row.startswith(f"  {label} "))
         assert f"; {count} of 200)" in line, label
         assert line.endswith("rule: chance"), label
         # "about a tenth of the average standard error or less" (ey1 is 0.102).
         assert number(line, r"\|bias\| / mean SE (\S+);") <= 0.11, label
     assert "ATT estimate above ATC estimate: 1.000 (MC SE 0.000; 200 of 200)" in summary
-    # "In this sample the two intervals do not overlap": they do not on only 137 of 200 draws.
-    assert "ATT and ATC intervals do not overlap: 0.685 (MC SE 0.033; 137 of 200)" in summary
-    assert number(summary, r"atc df .*kish 5% / 50% / 95%: \[(\S+),") == 25.0
-    assert number(summary, r"atc df .*kish 5% / 50% / 95%: \[\S+, \S+, (\S+)\]") == 328.0
+    # "In this sample the two intervals do not overlap": they do not on only 138 of 200 draws.
+    assert "ATT and ATC intervals do not overlap: 0.690 (MC SE 0.033; 138 of 200)" in summary
+    assert number(summary, r"atc df .*kish 5% / 50% / 95%: \[(\S+),") == 28.0
+    assert number(summary, r"atc df .*kish 5% / 50% / 95%: \[\S+, \S+, (\S+)\]") == 340.0
     # No multiplier: "three times" fails the 90%-of-draws rule, and "more than any recorded
     # characteristic" holds on at least 180 of 200 draws.
     assert number(summary, r"tipping above three times .*; (\d+) of 200") < 180
