@@ -38,7 +38,6 @@ RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
         "clustered-few-cluster-tmle": "the cluster and arm leverage adjustments",
         "clustered-unequal-cvtmle": SPARSE_ARM_VARIANCE,
         "ctmle-oat-per-arm-parametric": SPARSE_ARM_VARIANCE,
-        "few-cluster-adaptive-learners": "the cluster and arm leverage adjustments",
         "few-cluster-arm-means": SPARSE_ARM_VARIANCE,
         "few-cluster-floor-stacked": SPARSE_ARM_VARIANCE,
         "few-cluster-floor-tmle": SPARSE_ARM_VARIANCE,

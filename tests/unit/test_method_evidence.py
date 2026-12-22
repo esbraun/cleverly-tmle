@@ -80,7 +80,11 @@ from tests.studies.evidence.registry import (
     property_record_files,
     registered,
 )
-from tests.studies.evidence.schema import truth_on_inference_scale, validate_replicates
+from tests.studies.evidence.schema import (
+    INFERENCE_SCALES,
+    truth_on_inference_scale,
+    validate_replicates,
+)
 from tests.studies.evidence.seeds import replicate_seed
 
 STUDIES = registered()
@@ -6268,7 +6272,7 @@ class TestDeclaredRules:
         writers = {
             f"tests.studies.{path.stem}"
             for path in (ROOT / "tests" / "studies").glob("*.py")
-            if property_failures.verdict_writes(path.read_text())
+            if property_failures.verdict_writes(path.read_text(encoding="utf-8"))
         }
         assert sorted(writers - reached) == []
 
@@ -6528,3 +6532,26 @@ def test_a_record_names_only_declared_families_as_row_gated() -> None:
         dataclasses.replace(
             record, bias_row_families=record.bias_row_families | {"selector_necessity"}
         )
+
+
+def test_a_range_logit_interval_keeps_the_identity_inference_scale() -> None:
+    # ``inference_scale`` is the scale of the row's standard error, not the interval rule: a
+    # bounded mean forms a logit interval while its standard error and inference value stay on
+    # the level scale, so writing ``interval_scale`` into the column would mislabel the row.
+    from cleverly.inference import make_estimate
+
+    curve = np.random.default_rng(0).normal(size=200)
+    level = make_estimate(
+        "ey1", 0.9, curve, n=200, rule_widened=False, scale="level", bounds=(0.0, 1.0)
+    )
+    assert level.interval_scale == "range_logit"
+    assert level.interval_scale not in INFERENCE_SCALES
+    assert level.inference_value == truth_on_inference_scale("ey1", level.psi, "identity")
+    low, high = level.ci
+    # The witness: the interval is not the symmetric Wald interval on the recorded error.
+    assert not math.isclose(high - level.psi, level.psi - low, rel_tol=1e-3)
+    ratio = make_estimate(
+        "rr", 1.5, curve, n=200, rule_widened=False, scale="ratio", log_psi=math.log(1.5)
+    )
+    assert ratio.interval_scale == "log"
+    assert ratio.inference_value == truth_on_inference_scale("rr", 1.5, "log")

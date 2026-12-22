@@ -1,5 +1,15 @@
 # Structural nested mean model
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales and the refusal of a
+one-split two-fold fit. The refused fits are the model check's two-fold size and power cells, which
+carry no support row, and its ten-fold cells are unchanged. Recomputing the committed bounded level
+intervals on the range-logit scale turns no passing coverage-gated verdict red. A MOVER contrast
+interval is built from those level intervals and is asymptotically the Wald interval, and the
+skew-t interval uses a t quantile and a skew term of order 1/n, so the result stands. The
+[recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `StructuralNestedMean`, the linear structural nested mean model of Lewis and
 Syrgkanis (2021). The estimator fits the blip coefficients by g-estimation with cross-fitted
 nuisances. It also reports the reference mean `ey_reference` and the levels and contrasts of

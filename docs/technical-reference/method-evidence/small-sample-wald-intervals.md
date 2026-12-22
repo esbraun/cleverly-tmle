@@ -1,5 +1,12 @@
 # Small-sample Wald intervals
 
+**Recorded before** a change to which of these intervals the estimator withholds. A replay of 12
+replicates of every group at the current code gives the committed withheld trigger on all 936 rows,
+and every committed withheld row sits in a reported diagnostic cell, so the result stands. The
+[recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures a small-sample rule for the 95% Wald interval of a TMLE estimate in a small
 stratum or a sparse arm. A bounded binary-outcome mean or difference takes the normal interval on
 the range-logit scale, `Transform.range_logit(*bounds)` with `cleverly.inference.wald_ci`. Any

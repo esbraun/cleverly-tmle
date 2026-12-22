@@ -1,5 +1,15 @@
 # Long-horizon categorical longitudinal TMLE
 
+**Recorded before** two changes: the estimator now withholds inference for an LTMLE or SDR regimen
+estimate near a positivity violation, and it forms its intervals on the range-logit and MOVER
+scales. A replay of every property cell at n = 4,000 withholds inference only in the reporting
+support-loss cells, which gate no row. Recomputing the committed bounded level intervals on the
+range-logit scale turns no passing coverage-gated verdict red. A MOVER contrast interval is built
+from those level intervals and is asymptotically the Wald interval, and the skew-t interval uses a
+t quantile and a skew term of order 1/n, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `LTMLE` with three-level treatment nodes at three, four and five decisions, in sample and
 cross-fitted over five folds. The laws come from `tests/discrete_law_longitudinal_horizon.py`, which gives the
 exact truth of every estimand. The comparator is R

@@ -1130,8 +1130,7 @@ The reason states what one study measured, for information only.
 [`few-cluster-adaptive-learners`](method-evidence/few-cluster-adaptive-learners.md) fits the
 default learner library for every nuisance at 10, 20 and 40 clusters. Stacked `TMLE` covered 0.937
 to 0.953 and cross-fitted `LTMLE` 0.941 at 20 clusters, on equal clusters with binary
-outcomes. Those readings license no row and no label. **Rerun pending** for adaptive learners
-with few clusters.
+outcomes. Those readings license no row and no label.
 
 The study's in-sample cells read coverage
 0.906 to 0.919 and a variance ratio of 0.72 to 0.88, which is the Donsker failure that
