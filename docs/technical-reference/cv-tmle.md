@@ -595,9 +595,9 @@ means share that floor of 8
 ([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)).
 
 The ATT and the ATC share that floor of 8 too
-([`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)). The floor
-of 8 is the study's pre-X151 reading; its X151 regeneration reads 10 from over-wide intervals
-alone, which `X151-F5` owns.
+([`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)). These floors are
+the pre-X151 readings. The X151 regeneration of `few-cluster-floor-tmle` reads 10 for the ATE, and
+that of `few-cluster-point-estimands` reads 15 for the ATT and the ATC. `X151-F5` owns both.
 
 Below 40 clusters with positive weight mass, intervals use a Student $t$ reference. The table gives
 what each source recommends. $J$ is the cluster count, which Nugent et al. write as $N$.

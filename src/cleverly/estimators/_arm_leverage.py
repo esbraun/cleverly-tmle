@@ -47,6 +47,7 @@ from ..data.causal_data import CausalData
 from ..inference.influence import LeverageCorrection, ParameterEstimate, apply_leverage
 from ..inference.influence import arm_variance_share as _share
 from ..targets.base import arm_alias, parameter_name, stratum_alias
+from ..utils.text import distinct_texts
 from ._nuisance import NuisanceEstimates, UnfittedPropensity
 
 __all__ = [
@@ -414,15 +415,17 @@ def with_arm_leverage(
         corrected = apply_leverage(estimate, record)
         floor = estimand_floor(name, cross_fit)
         if label_count < floor:
+            held, needed = distinct_texts(label_count, floor, spec=".0f")
             note = (
                 f"The inverse-propensity weight of an arm it reads sits on about "
-                f"{label_count:.0f} effective rows (floor {floor:.0f})."
+                f"{held} effective rows (floor {needed})."
             )
             corrected = _labelled(corrected, classification, note)
         elif CLUSTER_ARM_LABEL and count.varies_within_clusters and factor_count < floor:
+            held, needed = distinct_texts(factor_count, floor, spec=".0f")
             note = (
                 f"The inverse-propensity weight of an arm it reads sits in about "
-                f"{factor_count:.0f} effective clusters (floor {floor:.0f})."
+                f"{held} effective clusters (floor {needed})."
             )
             corrected = _labelled(corrected, classification, note)
         out[name] = corrected

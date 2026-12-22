@@ -3,7 +3,7 @@
 A floor-family fit reads each estimate's status at the floor of its kind
 (:data:`~cleverly._inference_status.POINT_ESTIMAND_FLOORS`,
 :data:`~cleverly._inference_status.LONGITUDINAL_ESTIMAND_FLOORS`), or at 40 under
-``unmeasured_estimand_plugin`` when no study measured it, with the reason. The tests patch the
+``unmeasured_estimand_plugin`` when no study sets its floor, with the reason. The tests patch the
 tables to known floors, so a lookup that falls back to a default, a dropped reason or a
 misclassified kind each fails. Test 7, the snapshot, is ``test_estimand_floor_snapshot.py``.
 """

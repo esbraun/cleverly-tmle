@@ -1581,8 +1581,9 @@ where fewer than 3 effective clusters remain. A withheld draw counts as a miss, 
 `t_reference` cell there is red, at all-draw coverage 0.74 to 0.80 and shown coverage 0.97 to 1.00.
 
 Every cell of the family reads one contrast, so the floor certifies that contrast and no other
-estimate. The ATT, the ATC, the ratios and any other contrast read 40, because no study measured
-them below 40 clusters, and take `unmeasured_estimand_plugin` below it (X54 (l)). The one arm-mean
+estimate. The ATT, the ATC, the ratios and the other kinds take the floors that
+[`few-cluster-point-estimands`](few-cluster-point-estimands.md) measures, and a kind without one
+reads 40 and takes `unmeasured_estimand_plugin` below it (X54 (l)). The one arm-mean
 measurement below an old floor is the primary's: in-sample `LTMLE` at 10 clusters, where
 `ey_regimen[never]` covers 0.932 with a 99% lower end of 0.909 and SE ratio 0.920, and passes. On
 the pre-X151 record it covered 0.914 with a lower end of 0.889 and SE ratio 0.887, and was red. The

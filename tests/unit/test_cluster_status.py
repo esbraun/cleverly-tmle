@@ -746,7 +746,7 @@ def ship_arm_floor(monkeypatch: pytest.MonkeyPatch, floor: int) -> None:
 
 def assert_arm_floor(result: Any, floor: int) -> None:
     """Each estimate reads its own floor: the ATE the family's, the two arm means ``floor``, the
-    ATT, which no study measured, 40 (X54 (l)). A labelled estimate shows its interval on the
+    ATT, which has no floor in these tests, 40 (X54 (l)). A labelled estimate shows its interval on the
     fit's t reference."""
     clusters = result.data.n_clusters
     own = {
@@ -771,8 +771,8 @@ def assert_arm_floor(result: Any, floor: int) -> None:
 @pytest.mark.usefixtures("mechanism_tables")
 class TestTheArmMeansReadTheirOwnFloor:
     """X54 part (k): a family's arm means read its arm-mean floor
-    (:data:`~cleverly._inference_status.POINT_ESTIMAND_FLOORS`). An estimate no study measured,
-    the ATT here, reads 40 (X54 (l)). The tests ship a floor in the table."""
+    (:data:`~cleverly._inference_status.POINT_ESTIMAND_FLOORS`). An estimate without a floor
+    of its own, the ATT here, reads 40 (X54 (l)). The tests ship a floor in the table."""
 
     def test_one_below_a_lowered_floor_the_arm_means_are_labelled(
         self, monkeypatch: pytest.MonkeyPatch

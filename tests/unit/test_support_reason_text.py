@@ -40,7 +40,7 @@ from cleverly._support import (
     nuisance_floor_reason,
     truncation_reason,
 )
-from cleverly.estimators import TMLE
+from cleverly.estimators import TMLE, _arm_leverage
 from cleverly.estimators.dose_response import _pair_support, dose_response_support
 from cleverly.estimators.mediation import mediation_support
 from cleverly.inference.results import ratio_contrast, smooth_contrast
@@ -54,7 +54,7 @@ from tests.studies import point_survival_properties as iterated
 from tests.unit import _capability_sweep_support as sweep
 from tests.unit.test_estimand_floors import point_fit
 
-#: Standard errors at cleverly-tmle 6afacaede, before any text of this module changed.
+#: Standard errors before any text of this module changed; main at 67e12827d gives the same.
 STORED: dict[str, dict[str, float]] = {
     "iterated mean": {
         "risk_regimen[arm0 @ t=5]": 0.0178572494371,
@@ -167,6 +167,30 @@ class TestComparedNumbers:
         )
         assert "a factor ratio of 2.0000001;" in support.reason
         assert "measured ratios up to 2." in support.reason
+
+    @pytest.mark.parametrize(
+        ("factor", "label", "text"),
+        [
+            (30.0, 19.6, "about 19.6 effective rows (floor 20)"),
+            (30.0, 12.0, "about 12 effective rows (floor 20)"),
+            (19.6, 30.0, "about 19.6 effective clusters (floor 20)"),
+        ],
+    )
+    def test_an_arm_count_just_below_the_floor(
+        self, monkeypatch: pytest.MonkeyPatch, factor: float, label: float, text: str
+    ) -> None:
+        monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_LABEL", True)
+        result = point_fit("tmle_fold_evaluated_known", 25, estimands=("ate",))
+        classification = _support.classify(result.estimator, result.data, ("ate",))
+        count = _arm_leverage.ArmCount(factor, label, 30.0, True)
+        out = _arm_leverage.with_arm_leverage(
+            {"ate": replace(result.estimates["ate"], leverage=None)},
+            [{"ate": count}],
+            cross_fit=True,
+            classification=classification,
+        )["ate"]
+        assert out.support.label == "experimental"
+        assert text in out.support.reason
 
     @pytest.mark.parametrize("cross_fit", [False, True])
     def test_a_fitted_nuisance_bound_just_above_the_studied_one(self, cross_fit: bool) -> None:
