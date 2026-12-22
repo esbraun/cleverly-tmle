@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import warnings
 from dataclasses import replace
+from pathlib import Path
 from typing import Literal
 
 import pandas as pd
@@ -25,6 +26,7 @@ from cleverly.validation._interpretation import (
 from tests.studies import refuter_calibration_band as study
 
 ARTIFACTS = study.STUDY.artifacts
+ROOT = Path(__file__).resolve().parents[2]
 
 
 def _rows() -> list[VerdictEvidence]:
@@ -174,3 +176,19 @@ def test_a_covered_fit_gets_a_verdict_and_a_smaller_one_does_not() -> None:
     # PJ1's configuration at the calibrated n prints a verdict. Below n_min it is descriptive.
     assert _pj1_placebo(2000) is not None
     assert _pj1_placebo(1500) is None
+
+
+def test_the_study_page_quotes_the_recorded_rejections() -> None:
+    """X262: the prose under Result and the generated table give one count per size cell."""
+    table = pd.read_csv(ARTIFACTS / "properties.csv").set_index("cell")
+    counts = {
+        cell: round(row.rejection_rate * row.replicates)
+        for cell in ("PJ1", "LJ1")
+        for row in [table.loc[f"{cell}__placebo"]]
+    }
+    page = " ".join((ROOT / study.STUDY.document).read_text(encoding="utf-8").split())
+    trials = int(table.loc["LJ1__placebo"].replicates)
+    assert (
+        f"The size cells reject in {counts['PJ1']} (PJ1) and {counts['LJ1']} (LJ1) of {trials} "
+        "trials" in page
+    )

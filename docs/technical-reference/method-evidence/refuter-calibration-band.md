@@ -76,7 +76,7 @@ The cell name gives the configuration, then the reading.
 
 ## Result
 
-All four property cells pass. The size cells reject in 10 (PJ1) and 11 (LJ1) of 200 trials, below
+All four property cells pass. The size cells reject in 10 (PJ1) and 12 (LJ1) of 200 trials, below
 the limit of 20. The power cells detect the defect in 50 (PJ1) and 49 (LJ1) of 50 trials, above the
 floor of 38. The registry `VERDICT_EVIDENCE` therefore holds one placebo row for each cell. Each
 row's scope is the configuration that its cells recorded in `cells.csv`.
