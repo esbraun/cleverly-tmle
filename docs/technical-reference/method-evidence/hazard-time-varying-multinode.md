@@ -471,7 +471,7 @@ from the committed results and checked at the precision printed.
 | static arms, a known rule and a known policy | a modified treatment policy or an odds tilt of a declared mechanism at any node is refused on this design (H27) |
 | the witnesses below their floor | the policy's prefix sits between 1 and 3 SEs, and the covariate term at 0.80 SEs; each also rests on its unit-test mutation control |
 | the untargeted arms at n = 8,000 | at n = 2,000 the untargeted `outcome_correct` plug-in carries a finite-sample bias of about a quarter of its SD, from the study's continuation learner (see [the pilot](#the-pilot)); the arms that read it run at n = 8,000 |
-| support rows | the support key's `later_covariates` option on the unheld treatment axis keeps these fits off `G62` and `G63.held`. `G63.multinode.in_sample` licenses the in-sample fit and its band, and `G63.multinode.cross_fitted` the five-fold fit without a band |
+| support rows | the support key's `later_covariates` option on the unheld treatment axis keeps these fits off `G62` and `G63.held`. `G63.multinode.in_sample` licenses the in-sample fit and its band, and `G63.multinode.cross_fitted` the five-fold fit without a band, for the always and policy differences from never at visit 3 alone ([targets](../longitudinal-tmle.md#which-estimates-a-support-row-covers)) |
 | no comparator | R `ltmle` and `lmtp` reach this estimand by the iterated-mean algorithm only, which `canonical-ltmle-survival` already ties to the in-package fit, so they would add transitive evidence only |
 
 ## Reproduction

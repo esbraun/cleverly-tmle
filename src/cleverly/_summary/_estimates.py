@@ -203,7 +203,11 @@ def plain_support_reason(reason: str) -> str:
         r"Nearest row: \S+(?: \([^)]*\))?, differing on ([^.]*)\.", nearest, without_roadmap(reason)
     )
     text = text.replace("covers this configuration", "covers this kind of fit")
-    text = re.sub(r"\bRow \S+ licenses", "The validation study licenses", text)
+    text = re.sub(
+        r"\bRow \S+ (licenses|measured|did not measure|has no calibration)",
+        r"The validation study \1",
+        text,
+    )
     text = text.replace("registered study", "validation study")
     text = _ID.sub("", text)
     text = re.sub(r"\(\s*[,;]?\s*\)", "", text)

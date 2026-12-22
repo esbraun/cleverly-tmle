@@ -438,6 +438,15 @@ class TestLaterReaders:
         assert "because the validation study of this kind of fit measured other estimates" in text
         assert "a feature the validation study" not in text
 
+    def test_the_figure_notes_name_the_measured_targets(self) -> None:
+        plotting = pytest.importorskip("cleverly.plotting")
+        result = _study("G15")
+        for figure in (plotting.curve(result), plotting.forest(result)):
+            notes = " ".join(plotting.notes(figure))
+            assert "The validation study measured only the difference" in notes
+            assert "not this estimate" in notes
+            assert "G15" not in notes
+
     def test_save_and_load_keep_the_labels_and_the_ratio(self, tmp_path: Any) -> None:
         result = _study("G11.nodes4")
         result.save(tmp_path / "fit.pkl")

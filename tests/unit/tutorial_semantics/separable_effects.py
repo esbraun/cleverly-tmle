@@ -73,17 +73,25 @@ def _check_association(namespace: dict[str, Any]) -> None:
     assert true < simple < 0.0
 
 
+def _labels(fit: Any, row: str) -> dict[str, str]:
+    """Each estimate's label, after checking that every one matched ``row``."""
+    assert {fit[name].support.row for name in fit} == {row}
+    return {name: fit[name].support.label for name in fit}
+
+
+def _no_pill_only(fit: Any) -> dict[str, str]:
+    return {name: "supported" if "[no pill," in name else "experimental" for name in fit}
+
+
 def _check_fit(namespace: dict[str, Any]) -> None:
     protocol, result, risk = namespace["protocol"], namespace["result"], namespace["risk"]
     assert protocol == heart_failure_protocol()
     assert_protocol_recorded(NOTEBOOK, "protocol", protocol, result)
     assert namespace["design"].grid == (30.0, 60.0, 90.0)
     assert result.data.n_times == 3 and result.data.treatment_held
-    # The six risks read supported from the study's in-sample row; effects-reading explains the
-    # label ("whether a simulation study checks that kind of estimate").
-    for name in result:
-        support = result[name].support
-        assert support.label == "supported" and support.row == "G49.in_sample"
+    # estimate-reading: "the no-pill rows read supported and rows that use the highest level do
+    # not". The study scored levels 0 and 1 of its three.
+    assert _labels(result, "G49.in_sample") == _no_pill_only(result)
     # "0.1935, against 0.3792 with no pill".
     assert _near(result[risk("high dose", "readmission")].psi, 0.1935, 4)
     assert _near(result[risk("no pill", "readmission")].psi, 0.3792, 4)
@@ -99,13 +107,13 @@ def _check_effects(namespace: dict[str, Any]) -> None:
     effects, known = namespace["effects"], namespace["known"]
     pairs, result, risk = namespace["pairs"], namespace["result"], namespace["risk"]
     assert tuple(pairs) == PARTS
-    # The whole medicine and the fluid part are typed RegimeContrast estimates that a study
-    # covers; the potassium part is derived from them and reads experimental ("computed from two
-    # fitted differences, a step the separable-effects study does not check").
+    # The whole medicine and the fluid part are typed RegimeContrast estimates of a fit a study
+    # covers, at a level it did not score; the potassium part is derived from them ("computed from
+    # two fitted differences, a step the study does not check"). "Every row reads experimental."
     for cause in ("readmission", "death"):
         for part in ("whole medicine", "fluid part"):
             support = effects[cause, part].support
-            assert support.label == "supported" and support.row == "G49.in_sample"
+            assert support.label == "experimental" and support.row == "G49.in_sample"
             # The typed difference is the result.contrast difference of the same two risks.
             plan, base = pairs[part]
             derived = result.contrast(
@@ -200,8 +208,8 @@ def _check_sensitivity(namespace: dict[str, Any]) -> None:
     # "Leaving out older moves each by less than half a standard error."
     for part in ("whole medicine", "fluid part"):
         assert abs(moves["older", part]["move in SEs"]) < 0.5
-    # method-evidence: "The leave-one-out refits read supported".
-    assert {m["label"] for m in namespace["moves"]} == {"supported"}
+    # The refits estimate the same high-dose differences, so they keep the same label.
+    assert {m["label"] for m in namespace["moves"]} == {"experimental"}
 
 
 def _check_order(namespace: dict[str, Any]) -> None:
@@ -216,9 +224,9 @@ def _check_order(namespace: dict[str, Any]) -> None:
         estimates[order] = estimate
     assert _near(100 * estimates["death"].psi, -13.6, 1)
     assert _near(100 * estimates["readmission"].psi, -16.5, 1)
-    # "Only the death-first fit is checked by the study: every estimate of the readmission-first
-    # fit reads experimental, even its plain high-dose rows."
-    assert estimates["death"].support.label == "supported"
+    # "The study checked death-first fits alone, so no estimate of a readmission-first fit can read
+    # supported": that fit matches no row, and the death-first fit matches the study's.
+    assert estimates["death"].support.row == "G49.in_sample"
     for estimand in other:
         assert other[estimand].support.label == "experimental"
         assert other[estimand].support.row is None
@@ -228,14 +236,18 @@ def _check_order(namespace: dict[str, Any]) -> None:
 
 def _check_monthly(namespace: dict[str, Any]) -> None:
     curve, changes = namespace["curve"], namespace["changes"]
-    assert len(curve) == 18 and set(curve["support"]) == {"supported"}
+    assert len(curve) == 18
+    # "the no-pill risks read supported on every day, and the other risks and all the differences
+    # read experimental".
+    assert set(curve.loc[curve["regimen"].eq("no pill"), "support"]) == {"supported"}
+    assert set(curve.loc[curve["regimen"].ne("no pill"), "support"]) == {"experimental"}
     # "Every interval contains its true value", a relation of this draw.
     assert ((curve["ci_lower"] <= curve["true"]) & (curve["true"] <= curve["ci_upper"])).all()
     # "the death risks on days 60 and 90 sit below the truth for all three plans".
     late_death = curve[curve["cause"].eq("death") & curve["time"].ge(60.0)]
     assert len(late_death) == 6 and (late_death["psi"] < late_death["true"]).all()
     # The timing reading, read from the typed contrasts of the three-day fit.
-    assert set(changes["support"]) == {"supported"}
+    assert set(changes["support"]) == {"experimental"}
     table = changes.pivot_table(index=["cause", "regimen"], columns="time", values="per 100")
     whole, fluid = "high dose vs no pill", "high dose with supplement vs no pill"
     for day, printed in zip((30.0, 90.0), (9.0, 23.5), strict=True):
@@ -264,9 +276,7 @@ def _check_monthly(namespace: dict[str, Any]) -> None:
 
 def _check_cross_fit(namespace: dict[str, Any]) -> None:
     cross_fit, result = namespace["cross_fit"], namespace["result"]
-    for name in result:
-        support = cross_fit[name].support
-        assert support.label == "supported" and support.row == "G49.cross_fitted"
+    assert _labels(cross_fit, "G49.cross_fitted") == _no_pill_only(result)
     # "differ from the in-sample ones by at most 0.0006".
     assert _near(namespace["gap"], 0.0006, 4)
     slopes = namespace["held_out"].set_index("model")["calibration_slope"]
@@ -305,7 +315,7 @@ def check_refits(namespace: dict[str, Any]) -> None:
     fluid = namespace["effects"]["readmission", "fluid part"]
     # `refute` reads the typed fluid-part difference of the effects table.
     assert contrast_fit[fluid_name].psi == pytest.approx(fluid.psi, abs=1e-12)
-    assert contrast_fit[fluid_name].support.label == "supported"
+    assert contrast_fit[fluid_name].support.row == "G49.in_sample"
     tests = {test.name: test for test in namespace["refutation"].tests}
     assert list(tests) == ["placebo", "subset", "random_common_cause"]
     for test in tests.values():

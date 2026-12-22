@@ -712,7 +712,7 @@ set `horizons=` before it.
 [collaborative TMLE of a risk curve](method-evidence/survival-ctmle.md) reads the points at the
 paper's laws with a correct outcome model, in sample and with two outer folds for the initial
 fit. Every gated bias passes, and at OR 15 the RMSE of the risk of arm 1 is 0.54 times that of
-hazard `LTMLE` with the full treatment model. The support rows G50 cover those fits, points only,
+hazard `LTMLE` with the full treatment model. The support rows G50 cover the treated risk and the difference at visit 2 of those fits, points only,
 with `hazard_pooling="pooled"`; another configuration reads experimental. The study declares no
 property cell, so the validation grid does not list it.
 

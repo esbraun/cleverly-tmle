@@ -64,6 +64,10 @@ WEEKS = (1, 2, 3)
 DRAWS = 400
 
 
+def _experimental(fit: Any) -> set[str]:
+    return {key for key, e in fit.estimates.items() if e.support.label != "supported"}
+
+
 def _key(plan: str, week: int) -> str:
     return f"ate_regimen[{plan} vs never @ t={week}]"
 
@@ -140,8 +144,9 @@ def _check_fits(namespace: dict[str, Any]) -> None:
     held = {key: covers(estimate, truth[key]) for key, estimate in result.estimates.items()}
     assert [key for key, value in held.items() if not value] == [_key("win_back", 3)]
     assert [round(value, 3) for value in result[_key("win_back", 3)].ci] == [0.012, 0.080]
-    # Every row is supported (G27 in-sample repeated LTMLE).
-    assert {estimate.support.label for estimate in result.estimates.values()} == {"supported"}
+    # "Win-back's week-1 row also reads experimental": G27's rule gives everyone level 1 at the
+    # first time point, so no cell scored a rule that reads the record there.
+    assert _experimental(result) == {_key("win_back", 1)}
     # The simultaneous bands hold the truth that the pointwise interval misses, marked experimental.
     printed = stored_output(NOTEBOOK, "ltmle")
     assert "ate_regimen[win_back vs never @ t=3]   [0.0004, 0.0910]" in printed
@@ -342,8 +347,8 @@ def _check_refutation_limits(namespace: dict[str, Any]) -> None:
 
 def _check_sdr(namespace: dict[str, Any]) -> None:
     result, sdr_result, truth = namespace["result"], namespace["sdr_result"], namespace["truth"]
-    labels = {estimate.support.label for estimate in sdr_result.estimates.values()}
-    assert labels == {"supported"}
+    # "SDR's win-back row for week 1 reads experimental, as LTMLE's does."
+    assert _experimental(sdr_result) == {_key("win_back", 1)}
     # "SDR's estimates match LTMLE's to within a few thousandths in every row".
     gaps = [abs(sdr_result[key].psi - result[key].psi) for key in result.estimates]
     assert 0.0 < max(gaps) < 0.005
@@ -361,7 +366,8 @@ def _check_means(namespace: dict[str, Any]) -> None:
     means, result, truth = namespace["means_result"], namespace["result"], namespace["truth"]
     plans = ("never", *PLANS)
     assert set(means.estimates) == {_ey(plan, week) for plan in plans for week in WEEKS}
-    assert {estimate.support.label for estimate in means.estimates.values()} == {"supported"}
+    # "Of the nine rows, only win-back's week-1 share reads experimental".
+    assert _experimental(means) == {_ey("win_back", 1)}
     assert figure_title(namespace["means_fig"]) == "What share orders each week under each plan?"
     notes = " ".join(plotting.notes(namespace["means_fig"]))
     assert "At the last one the interval is drawn as a bar" in notes

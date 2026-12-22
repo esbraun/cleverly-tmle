@@ -33,6 +33,7 @@ from cleverly._support import (
 )
 from cleverly._support_rows import LONGITUDINAL_ROWS, STUDIED_PLANS
 from cleverly.longitudinal._target_descriptors import plan_descriptors
+from tests.documents import ROOT
 from tests.studies.evidence.registry import registered
 from tests.studies.support_cases import CASES, resolved_plans
 
@@ -487,3 +488,18 @@ def test_the_inventory_fails_on_a_declaration_no_check_scored() -> None:
     assert _unscored(replace(row, targets=(wide,))) == [wide]
     first_cause = replace(DECLARED["G31.competing"].targets[0], causes=(0,))  # type: ignore[index]
     assert _unscored(replace(DECLARED["G31.competing"], targets=(first_cause,))) == [first_cause]
+
+
+def test_the_reference_table_places_every_declaring_row_once() -> None:
+    """``longitudinal-tmle.md`` groups the declaring rows; a bare id stands for its variants."""
+    page = (ROOT / "docs/technical-reference/longitudinal-tmle.md").read_text(encoding="utf-8")
+    section = page.split("## Which estimates a support row covers\n")[1].split("\n## ")[0]
+    table = section.split("| what the study scored | rows |\n")[1].split("\n\n")[0]
+    named = re.findall(r"`(G[\w.]+)`", table)
+    placed = [
+        row
+        for name in named
+        for row in DECLARED
+        if row == name or (name not in DECLARED and row.startswith(f"{name}."))
+    ]
+    assert sorted(placed) == sorted(DECLARED)
