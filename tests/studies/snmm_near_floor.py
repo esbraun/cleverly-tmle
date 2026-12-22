@@ -57,27 +57,29 @@ difference between the two arms can be set beside the learner's error. The weigh
 support the limits of the weighted and clustered support rows; nothing here claims nominal coverage for
 them.
 
-**Size.** The two excluded pilots pool to coverage 0.9482 to 0.9498 on the six rare targets, and 60,000
-kept fits per rare law is the least the plan allows. The bands are projected from the cell-floor
-study's committed draws, with the widening of the correction and the change from ten folds to five
-measured on 3,840 smoke fits. On those values every coverage and SE-ratio gate passes together with
-probability above 0.999, and 0.98 once the error of the projected band ratios is averaged in (about 0.90 with the error
-of the pilots' coverages as well, most of it from the 4,000 pilot fits of ``dense``). ``balanced`` sets its own size: both its levels are thin, so the
+**Size.** The two excluded pilots pool to coverage 0.9482 to 0.9498 on the six rare targets, and
+60,000 kept fits per rare law is the least the plan allows. The bands are projected from the
+cell-floor study's committed draws, with the widening of the correction and the change from ten
+folds to five measured on 3,840 smoke fits. On those values every coverage and SE-ratio gate passes
+together with probability above 0.999, and 0.98 once the error of the projected band ratios is
+averaged in (about 0.90 with the error of the pilots' coverages as well, most of it from the 4,000
+pilot fits of ``dense``). ``balanced`` sets its own size: both its levels are thin, so the
 correction widens by 1.03 there and not by 1.08, and its projected SE ratio is 0.975 at n = 500 and
 0.961 at n = 2,000. An interval that covers 0.937 passes one rare target with probability below 1e-6
 (``tests/unit/test_snmm_near_floor_design.py``).
 
 **Red reading,** declared before the run. A red coverage gate with a green SE ratio points at the
 reference degrees of freedom or the skew term. A red SE ratio points at the correction or at
-nuisance error; ``balanced`` at n = 2,000 is the likeliest one, because its projected ratio of 0.961 is
-nearest the band's edge of 0.93. A red mutation gate means the study cannot see the defect it was built for. Neither
-moves a band, a size, a law or a seed, and no rerun buys a pass.
+nuisance error; ``balanced`` at n = 2,000 is the likeliest one, because its projected ratio of 0.961
+is nearest the band's edge of 0.93. A red mutation gate means the study cannot see the defect it was
+built for. Neither moves a band, a size, a law or a seed, and no rerun buys a pass.
 
 **Truths.** The blips and the regimen contrast are exact under each law. The event K >= 6 and the
 information band are functions of the treatments and the history, so they leave the node-2 blips
-exactly unchanged. They can move the first blip where A2 depends on L2: under ``r04b`` it and the ungated
-contrast move by -0.003, below 1% and about 4% of the standard deviations of those estimates. The levels are the unconditional law's. Conditioning moves the mean of W a little, so the level rows
-read against a slightly shifted target and state no verdict.
+exactly unchanged. They can move the first blip where A2 depends on L2: under ``r04b`` it and the
+ungated contrast move by -0.003, below 1% and about 4% of the standard deviations of those
+estimates. The levels are the unconditional law's. Conditioning moves the mean of W a little, so the
+level rows read against a slightly shifted target and state no verdict.
 """
 
 from __future__ import annotations
