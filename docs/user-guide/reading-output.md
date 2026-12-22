@@ -164,7 +164,10 @@ close to right. The correction weights each patient by one over their predicted 
 they got.
 
 `Out-of-fold predictions: no` means both models were fitted and scored on every row
-(`cross_fit=False`). That is sound for simple models like these linear and logistic regressions.
+(`cross_fit=False`). That is sound for simple models like these linear and logistic regressions
+while they stay narrow: at most one column in the outcome model for every 50 rows. A wider model
+partly fits the noise in its own rows, so its errors look smaller than they are and the interval
+comes out too narrow. The estimate then reads `experimental`, and the reason gives both counts.
 With flexible models, such as random forests, boosting or the default library, it can make the
 interval too narrow, so the estimate then reads `experimental`. For those, keep the default,
 cross-fitting: each row's predictions come from models trained without that row, like out-of-fold

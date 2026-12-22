@@ -120,7 +120,7 @@ class TestTheLaws:
             w = frame[law.covariate_names(design)].to_numpy()
             chance: Any = design.treated
             if design.law == "confounded":
-                chance = expit(0.7 * w.sum(axis=1) / math.sqrt(design.covariates))
+                chance = expit(0.5 * w.sum(axis=1) / math.sqrt(design.covariates))
             elif design.law == "skedastic":
                 chance = np.where(w[:, 0] > 1.0, 0.2, 0.5)
             a, y = frame["A"].to_numpy(), frame["Y"].to_numpy()

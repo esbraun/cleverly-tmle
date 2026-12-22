@@ -123,8 +123,8 @@ The question summary lists the conditions the answer rests on: a well-defined tr
 interference between people, no hidden confounding, and overlap (every kind of person had some
 chance of each treatment). The data cannot confirm the first three.
 
-The two models here match how the data were simulated, so `cross_fit=False` is safe. On your own
-data, use flexible models and keep the default out-of-fold fitting; a continuous outcome then needs
+The two models here match how the data were simulated and fit 5 columns to 2,000 rows, so
+`cross_fit=False` is safe. On your own data, use flexible models and keep the default out-of-fold fitting; a continuous outcome then needs
 its known range passed to `estimate()` as `q_bounds=(lower, upper)`. The
 [full quickstart](https://esbraun.github.io/cleverly-tmle/getting-started/quickstart.html)
 explains the settings. The assessment's E-value of 3.52 means a missing confounder would need a

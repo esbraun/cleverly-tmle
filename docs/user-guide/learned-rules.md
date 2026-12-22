@@ -128,6 +128,12 @@ them pass. Trees, boosting, forests, networks and the default library make the f
 `InSampleLearnerWarning`. A class of your own can declare that it passes with
 `cleverly_learner_family = "donsker"`, a statement cleverly does not test.
 
+The label also stops at the size that was studied: an outcome model of at most 6 columns on at
+least 2,000 rows, counting product terms and the treatment. A wider model chooses the rule partly
+from noise in the rows that then score it, so the reported value comes out too high: with 39 columns
+on 2,000 rows, by more than one standard error. Such a fit reads `experimental` and says why. If the
+model is your own class, state its column count with `cleverly_design_columns`.
+
 The pipeline above passes as it is:
 
 ```python

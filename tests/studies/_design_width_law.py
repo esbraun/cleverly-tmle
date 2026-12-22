@@ -20,7 +20,7 @@ law              one draw
 ``skedastic``    ``W_1 = 1{W_0 > 1}``, ``A ~ B(.2)`` where ``W_1 = 1`` and ``B(.5)`` elsewhere,
                  ``Y = .1 A + exp(W_0 / 2) N(0, 1)``
 ``logistic``     ``A ~ B(pi)``, ``Y ~ B(expit(-.5 + S + .6 A))``
-``confounded``   the same outcome, ``A ~ B(expit(.7 S))``
+``confounded``   the same outcome, ``A ~ B(expit(.5 S))``
 ``weighted``     ``logistic``, with independent lognormal weights whose Kish size is about ``.8 n``
 ``missing``      ``logistic``, with each outcome observed with probability .6
 ``flat``         ``A ~ B(.5)``, ``Y ~ B(.35 + .1 A)``: no covariate matters
@@ -251,7 +251,7 @@ def _independent(design: Design, rng: np.random.Generator) -> pd.DataFrame:
         w[:, 1] = w[:, 0] > 1.0
         propensity = np.where(w[:, 1] == 1.0, 0.2, 0.5)
     elif law == "confounded":
-        propensity = expit(0.7 * index)
+        propensity = expit(0.5 * index)
     a = (rng.random(n) < propensity).astype(int)
     if law in {"linear", "spectrum"}:
         signal = index if law == "linear" else w[:, 0]
