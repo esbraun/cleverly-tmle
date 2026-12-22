@@ -1333,3 +1333,101 @@ class TestIngestionRefusalsNameTheProblem:
         assert "indicator column leaves their values as they are" in message
         assert "W1_missing" not in message
         pd.testing.assert_frame_equal(frame, before)
+
+
+class TestInvalidAssignmentProbabilitiesAreNamed:
+    """The refusal names each invalid column and its arm (EFA-069)."""
+
+    @staticmethod
+    def _build(frame: pd.DataFrame, probabilities: object, treatment: str = "A") -> CausalData:
+        return CausalData.from_frame(
+            frame,
+            outcome="Y",
+            treatment=treatment,
+            covariates=["W1", "W2"],
+            treatment_probabilities=probabilities,  # type: ignore[arg-type]
+        )
+
+    def _refusal(self, frame: pd.DataFrame, probabilities: object, treatment: str = "A") -> str:
+        before = frame.copy(deep=True)
+        with pytest.raises(DataError, match="finite and strictly between 0 and 1") as caught:
+            self._build(frame, probabilities, treatment)
+        pd.testing.assert_frame_equal(frame, before)
+        return str(caught.value).split("strictly between 0 and 1. Invalid: ")[1]
+
+    @pytest.mark.parametrize("mapping", [{0: "p0", 1: "p1"}, {1: "p1", 0: "p0"}])
+    @pytest.mark.parametrize("value", [np.nan, 0.0, 1.0, np.inf])
+    def test_each_column_is_named_with_its_arm(self, mapping: dict[int, str], value: float) -> None:
+        clean = _frame().assign(p0=0.4, p1=0.6)
+        assert self._build(clean, mapping).known_treatment is not None
+        named = {
+            "p0": "column 'p0' for P(A = 0) on 1 row(s)",
+            "p1": "column 'p1' for P(A = 1) on 2 row(s)",
+        }
+        gaps = {"p0": [3], "p1": [5, 8]}
+        for columns in (["p0"], ["p1"], ["p0", "p1"]):
+            bad = clean.copy()
+            for column in columns:
+                bad.loc[gaps[column], column] = value
+            assert self._refusal(bad, mapping) == "; ".join(named[c] for c in columns)
+
+    def test_three_arms_map_through_the_level_order(self) -> None:
+        frame = _frame().assign(A=np.array(["c", "a", "b", "a"] * 50), pa=0.2, pb=0.3, pc=0.5)
+        frame.loc[0, "pb"] = np.nan
+        text = self._refusal(frame, {"c": "pc", "b": "pb", "a": "pa"})
+        assert text == "column 'pb' for P(A = 'b') on 1 row(s)"
+
+    def test_unnamed_forms_name_the_arm(self) -> None:
+        frame, p = _frame(), np.full(200, 0.6)
+        p[:2] = np.nan
+        q = np.full(200, 0.4)
+        assert self._refusal(frame, {0: q, 1: p}) == "P(A = 1) on 2 row(s)"
+        assert self._refusal(frame, np.column_stack([p, q])) == "P(A = 0) on 2 row(s)"
+        # The caller wrote the second arm alone, so its complement is not blamed. The
+        # complement of 1e-17 rounds to 1, which is what refuses that row.
+        p[2] = 1e-17
+        assert self._refusal(frame, p) == "P(A = 1) on 3 row(s)"
+
+    def test_the_row_sum_keeps_its_own_refusal(self) -> None:
+        with pytest.raises(DataError, match="must sum to one"):
+            self._build(_frame().assign(p0=0.4, p1=0.5), {0: "p0", 1: "p1"})
+
+
+class TestInvalidNodeProbabilitiesAreNamed:
+    """The longitudinal check names the arms too."""
+
+    @staticmethod
+    def _refusal(probabilities: object, columns: object = None) -> str:
+        from cleverly.data.known_mechanism import known_node_mechanisms
+
+        def build(value: object) -> object:
+            return known_node_mechanisms(
+                treatment_probabilities=value,
+                censoring_probabilities=None,
+                n=4,
+                treatment_names=["A1"],
+                treatment_levels=[(0, 1)],
+                continuous_nodes=[False],
+                censoring_names=[],
+                treatment_columns=columns,  # type: ignore[arg-type]
+            )
+
+        with pytest.raises(DataError) as caught:
+            build(probabilities)
+        return str(caught.value)
+
+    def test_a_partial_gap_names_the_arm_and_skips_rows_not_at_risk(self) -> None:
+        off = np.array([np.nan, np.nan, 0.5, 0.5])
+        on = np.array([np.nan, 0.5, 0.5, 0.5])
+        text = self._refusal({"A1": {1: on, 0: off}}, {"A1": ((1, "q1"), (0, "q0"))})
+        assert "some but not all arms on 1 row(s)" in text
+        assert text.endswith("Missing: column 'q0' for P(A1 = 0) on 1 row(s)")
+        text = self._refusal({"A1": {1: on, 0: off}})
+        assert text.endswith("Missing: P(A1 = 0) on 1 row(s)")
+
+    def test_a_value_out_of_range_names_the_arm_the_caller_wrote(self) -> None:
+        wrong = np.array([np.nan, 1.5, 0.5, 0.5])
+        text = self._refusal(wrong[:, None])
+        assert text.endswith("must lie in [0, 1] where it is given. Invalid: P(A1 = 1) on 1 row(s)")
+        cube = np.stack([wrong, np.where(np.isnan(wrong), wrong, 0.5)], axis=1)[:, None, :]
+        assert self._refusal(cube).endswith("Invalid: P(A1 = 0) on 1 row(s)")

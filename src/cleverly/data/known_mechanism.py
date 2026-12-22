@@ -73,7 +73,7 @@ from typing import Any, Literal
 import numpy as np
 
 from .._refusal import Refusal, RefusalReason
-from .._typing import FloatArray
+from .._typing import BoolArray, FloatArray
 from ..exceptions import CapabilityError, DataError
 
 __all__ = [
@@ -803,12 +803,14 @@ def known_mechanism(
     if not levels:
         raise CapabilityError.from_refusal(CONTINUOUS_REFUSAL)
     source: KnownSource
+    second_arm_only = False
     if isinstance(supplied, Mapping):
         values = _probabilities_from_levels(supplied, levels, n=n, treatment_name=treatment_name)
         source = "columns" if columns else "mapping"
     else:
         source = "array"
         values = np.array(supplied, dtype=float, copy=True)
+        second_arm_only = values.ndim == 1
         if values.ndim == 1:
             if len(levels) != 2:
                 raise DataError(
@@ -832,12 +834,60 @@ def known_mechanism(
             f"treatment_probabilities must be (n, {len(levels)}) in the level order "
             f"{levels}, or a mapping keyed by those levels; got {values.shape}"
         )
-    if not np.all(np.isfinite(values)) or np.any(values <= 0.0) or np.any(values >= 1.0):
-        raise DataError("treatment_probabilities must be finite and strictly between 0 and 1")
+    invalid = ~(np.isfinite(values) & (values > 0.0) & (values < 1.0))
+    if np.any(invalid):
+        raise DataError(
+            "treatment_probabilities must be finite and strictly between 0 and 1. Invalid: "
+            + _invalid_arms(
+                invalid, levels, treatment_name, columns=columns, second_arm_only=second_arm_only
+            )
+        )
     if not np.allclose(values.sum(axis=1), 1.0, rtol=0.0, atol=_ROW_SUM_TOLERANCE):
         raise DataError("each row of treatment_probabilities must sum to one")
     ordered = tuple(sorted(columns, key=lambda pair: _level_index(pair[0], levels)))
     return KnownMechanism(values, source, ordered, law)
+
+
+def _invalid_arms(
+    invalid: BoolArray,
+    levels: Sequence[Any],
+    treatment_name: str,
+    *,
+    columns: Sequence[tuple[Any, str]] = (),
+    second_arm_only: bool = False,
+) -> str:
+    """Name each arm whose declared probability is invalid, with its row count.
+
+    Parameters
+    ----------
+    invalid : ndarray of bool
+        ``(n, K)`` the invalid entries, in arm-code order.
+    levels : sequence
+        The treatment levels, in arm-code order.
+    treatment_name : str
+        The treatment's name.
+    columns : sequence of (level, str)
+        The ``(level, column)`` pairs of a column-name declaration, or ``()``.
+    second_arm_only : bool
+        Whether the caller wrote the second arm's probability alone. The first arm's is then
+        its complement, so a row that fails in either arm is a row of the second.
+
+    Returns
+    -------
+    str
+        For example ``"column 'p0' for P(A = 0) on 1 row(s)"``.
+    """
+    levels = list(levels)
+    if second_arm_only:
+        invalid, levels = invalid.any(axis=1)[:, None], levels[1:]
+    names = {_level_index(label, levels): name for label, name in columns}
+    parts = []
+    for arm in np.flatnonzero(invalid.any(axis=0)).tolist():
+        probability = f"P({treatment_name} = {levels[arm]!r})"
+        if arm in names:
+            probability = f"column {names[arm]!r} for {probability}"
+        parts.append(f"{probability} on {int(invalid[:, arm].sum())} row(s)")
+    return "; ".join(parts)
 
 
 def _level_index(label: Any, levels: list[Any]) -> int:
@@ -1103,6 +1153,8 @@ def known_node_mechanisms(
                 treatment[time] = _node_matrix(
                     _probabilities_from_levels(per_node, levels, n=n, treatment_name=node),
                     node,
+                    levels,
+                    columns=(treatment_columns or {}).get(node, ()),
                 )
                 if treatment_columns and node in treatment_columns:
                     by_node_columns[time] = treatment_columns[node]
@@ -1125,7 +1177,10 @@ def known_node_mechanisms(
                 for time in range(n_nodes):
                     column = values[:, time]
                     treatment[time] = _node_matrix(
-                        np.column_stack([1.0 - column, column]), treatment_names[time]
+                        np.column_stack([1.0 - column, column]),
+                        treatment_names[time],
+                        treatment_levels[time],
+                        second_arm_only=True,
                     )
             elif values.ndim == 3:
                 widths = {len(levels) for levels in treatment_levels}
@@ -1136,7 +1191,9 @@ def known_node_mechanisms(
                         "the nodes have different level sets"
                     )
                 for time in range(n_nodes):
-                    treatment[time] = _node_matrix(values[:, time, :], treatment_names[time])
+                    treatment[time] = _node_matrix(
+                        values[:, time, :], treatment_names[time], treatment_levels[time]
+                    )
             else:
                 raise DataError(
                     "treatment_probabilities is an (n, T) array, an (n, T, K) array, or a "
@@ -1180,15 +1237,29 @@ def known_node_mechanisms(
     )
 
 
-def _node_matrix(values: FloatArray, node: str) -> FloatArray:
-    """Check one node's ``(n, K)`` matrix where it is finite."""
+def _node_matrix(
+    values: FloatArray,
+    node: str,
+    levels: Sequence[Any],
+    *,
+    columns: Sequence[tuple[Any, str]] = (),
+    second_arm_only: bool = False,
+) -> FloatArray:
+    """Check one node's ``(n, K)`` matrix where it is finite.
+
+    ``levels``, ``columns`` and ``second_arm_only`` name the invalid arms, as
+    :func:`_invalid_arms` reads them.
+    """
     matrix = np.asarray(values, dtype=float)
-    rows = np.all(np.isfinite(matrix), axis=1)
-    partial = np.any(np.isfinite(matrix), axis=1) & ~rows
+    given = np.isfinite(matrix)
+    rows = np.all(given, axis=1)
+    partial = np.any(given, axis=1) & ~rows
     if np.any(partial):
+        gaps = ~given & partial[:, None]
         raise DataError(
-            f"treatment_probabilities at node {node!r} is NaN in some but not all arms on "
-            f"{int(np.count_nonzero(partial))} row(s); a row is either declared or not at risk"
+            f"treatment_probabilities at node {node!r} is missing or non-finite in some but not "
+            f"all arms on {int(np.count_nonzero(partial))} row(s); a row is either declared or "
+            "not at risk. Missing: " + _invalid_arms(gaps, levels, node, columns=columns)
         )
     finite = matrix[rows]
     # A node may assign an arm with certainty, as a SMART does for the units it does not
@@ -1196,7 +1267,15 @@ def _node_matrix(values: FloatArray, node: str) -> FloatArray:
     # fit refuses it where an at-risk unit took that arm or a regimen assigns it.
     if np.any(finite < 0.0) or np.any(finite > 1.0):
         raise DataError(
-            f"treatment_probabilities at node {node!r} must lie in [0, 1] where it is given"
+            f"treatment_probabilities at node {node!r} must lie in [0, 1] where it is given. "
+            "Invalid: "
+            + _invalid_arms(
+                (finite < 0.0) | (finite > 1.0),
+                levels,
+                node,
+                columns=columns,
+                second_arm_only=second_arm_only,
+            )
         )
     if not np.allclose(finite.sum(axis=1), 1.0, rtol=0.0, atol=_ROW_SUM_TOLERANCE):
         raise DataError(f"each row of treatment_probabilities at node {node!r} must sum to one")
