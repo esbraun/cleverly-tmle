@@ -551,6 +551,9 @@ def bin_edges(values: FloatArray, n_bins: int, *, name: str | None = None) -> Fl
     return _refined_grid(values, n_bins, name)[0]
 
 
+_STANDARD_BIN_EDGES = bin_edges
+
+
 def _refined_grid(values: FloatArray, n_bins: int, name: str | None) -> tuple[FloatArray, int]:
     """Return the refined edges and the core count after dropping tied quantiles."""
     a = np.asarray(values, dtype=float).reshape(-1)
@@ -1049,7 +1052,7 @@ class DensityDiagnostics:
         refinement; ``None`` for explicit ``edges=``.
     realized_core_bins : int or None
         The number of core bins after dropping tied quantiles and before refinement.
-        Explicit edges have no known core.
+        The count is unknown for explicit edges or a replacement edge builder.
     """
 
     n_bins: int
@@ -1783,7 +1786,12 @@ def _grid(
     core = realized_core = None
     if edges is None:
         core = default_density_bins(grid_values.size) if n_bins is None else n_bins
-        grid, realized_core = _refined_grid(grid_values, core, name)
+        builder = bin_edges
+        if builder is _STANDARD_BIN_EDGES:
+            grid, realized_core = _refined_grid(grid_values, core, name)
+        else:
+            # The final edges alone cannot distinguish core bins from refinements.
+            grid = builder(grid_values, core, name=name)
     else:
         grid = np.asarray(edges, dtype=float)
     if grid.ndim != 1 or grid.size < 3 or np.any(np.diff(grid) <= 0.0):

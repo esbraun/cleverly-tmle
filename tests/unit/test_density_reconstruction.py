@@ -189,6 +189,10 @@ def _histogram_read(knots: Any, values: Any) -> np.ndarray:
     return np.asarray(np.where((v >= e[0]) & (v <= e[-1]), out, 0.0), dtype=float)
 
 
+def _equal_mass(values: Any, n_bins: int, *, name: str | None = None) -> np.ndarray:
+    return _equal_mass_edges(np.asarray(values, dtype=float), n_bins, name)
+
+
 def _segments(link: np.ndarray) -> list[tuple[int, int]]:
     """``(first, last)`` bins of each multi-bin segment of one row."""
     out, start = [], None
@@ -283,8 +287,7 @@ def test_w1_the_histogram_reading_fails_the_small_sample_bound(
 
 def test_w1_the_equal_mass_grid_fails_a_clause(monkeypatch: pytest.MonkeyPatch) -> None:
     """The control: the equal-mass grid (no refinement) breaks the 20,000 bound on G."""
-    # Disable refinement for both the oracle edges and the fitted grid.
-    monkeypatch.setattr(density_module, "_refine", lambda values, core: core)
+    monkeypatch.setattr(density_module, "bin_edges", _equal_mass)
     assert max(_gaps("G", 20000, range(2))) > 0.05
 
 
@@ -751,6 +754,55 @@ def test_w4d_explicit_edges_are_kept_and_built_edges_are_the_whole_sample_s() ->
     np.testing.assert_array_equal(density.edges, built)
     np.testing.assert_array_equal(density.occupied, bin_occupancy(a, built))
     assert diagnostics.core_bins == diagnostics.realized_core_bins == 12
+
+
+def test_w4d_a_replacement_grid_cannot_certify_the_core(monkeypatch: pytest.MonkeyPatch) -> None:
+    dose = np.arange(100, dtype=float)
+    mask = dose < 80
+    alternate = np.linspace(-1.0, 80.0, 21)
+    calls: list[tuple[int, str | None]] = []
+
+    def builder(values: np.ndarray, n_bins: int, *, name: str | None) -> np.ndarray:
+        calls.append((n_bins, name))
+        np.testing.assert_array_equal(values, dose[mask])
+        return alternate
+
+    with monkeypatch.context() as patch:
+        patch.setattr(density_module, "bin_edges", builder)
+        grid = _grid(dose, mask, 20, None, "A")
+        np.testing.assert_array_equal(grid.edges, alternate)
+        np.testing.assert_array_equal(grid.occupied, bin_occupancy(dose[mask], alternate))
+        assert grid.n_total == grid.core == 20
+        assert grid.realized_core is None
+        explicit = _grid(dose, mask, None, [-1.0, 40.0, 80.0], "A")
+        assert explicit.core is explicit.realized_core is None
+        assert calls == [(20, "A")]
+    restored = _grid(dose, mask, 20, None, "A")
+    np.testing.assert_array_equal(restored.edges, bin_edges(dose[mask], 20))
+    assert restored.realized_core == 20
+
+
+def test_w4d_the_pre_fix_control_fits_the_unrefined_grid() -> None:
+    from tests.studies import mtp_density_tails_fits as fits
+
+    frame = law.draw("G", 2000, 2)
+    dose = frame["A"].to_numpy()
+    core = _equal_mass_edges(dose, 10, None)
+    refined = bin_edges(dose, 10)
+    assert refined.size > core.size
+    with fits.reading("pre_fix"):
+        density, diagnostics = fit_conditional_density(
+            law.OracleHazard(tuple(core), "G"),
+            frame[["W1", "W2"]].to_numpy(),
+            dose,
+            np.ones(dose.size),
+            Folds.single(dose.size),
+            n_bins=10,
+        )
+        np.testing.assert_array_equal(density.edges, core)
+        assert diagnostics.core_bins == 10
+        assert diagnostics.realized_core_bins is None
+    np.testing.assert_array_equal(_grid(dose, None, 10, None, None).edges, refined)
 
 
 def test_w4e_the_preflight_reads_the_refined_grid(monkeypatch: pytest.MonkeyPatch) -> None:
