@@ -71,7 +71,7 @@ print(quick.summary())
 ```
 
 ```text
-effect 1.463, 95% CI [1.338, 1.588]
+effect 1.463, 95% CI [1.336, 1.590]
 ```
 
 `run_all()` runs every analysis that needs no new model fit, and lists the rest under `on request`.
@@ -130,7 +130,7 @@ print(bounds.summary())
 ```text
       estimate            range   95% one-sided limits
 ------------------------------------------------------------------------------
-ate      1.463   [1.359, 1.566]         [1.254, 1.671]
+ate      1.463   [1.359, 1.566]         [1.253, 1.673]
 ==============================================================================
 Robustness value
             robustness value
@@ -174,7 +174,7 @@ Question:   how far left-out            Outcome-side strength:    0.995 (cf_y)
 ...
       estimate            range   95% one-sided limits
 ------------------------------------------------------------------------------
-ate      1.463   [1.205, 1.721]         [1.099, 1.827]
+ate      1.463   [1.205, 1.721]         [1.097, 1.829]
 ```
 
 `W1` explains almost all the outcome variation the others leave (0.995) but adds little to
@@ -200,7 +200,7 @@ print(evalue.summary())
                              risk ratio    E-value
 ------------------------------------------------------------------------------
 estimate                          1.998       3.41
-95% limit nearest the null        1.884       3.17
+95% limit nearest the null        1.882       3.17
 ```
 
 The `risk ratio` column is the effect itself on the risk-ratio scale. On a continuous outcome, as
@@ -235,9 +235,9 @@ print(odds_bounds.summary())
 ```text
 gamma      lower      upper   95% interval for the range
 ------------------------------------------------------------------------------
-1          1.463      1.463               [1.338, 1.588]
-1.5        1.133      1.790               [1.005, 1.916]
-2          0.907      2.013               [0.776, 2.143]
+1          1.463      1.463               [1.337, 1.588]
+1.5        1.133      1.790               [1.004, 1.917]
+2          0.907      2.013               [0.776, 2.144]
 ...
 Warnings:
 [1] No validation study licenses the interval for the range for this kind of
