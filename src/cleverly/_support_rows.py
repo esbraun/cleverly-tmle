@@ -5059,6 +5059,50 @@ _LONG_BOOTSTRAP_UNBANDED: Final[frozenset[Kind]] = _LONG_BOOTSTRAP - {"band"}
 #: The kinds of a row whose cells measured a restricted mean level and its difference.
 _RESTRICTED_DIFFERENCE: Final[frozenset[Kind]] = frozenset({"restricted_mean_difference"})
 _RESTRICTED: Final[frozenset[Kind]] = frozenset({"restricted_mean", "restricted_mean_difference"})
+
+
+@dataclass(frozen=True)
+class _RestrictedCalibration:
+    """A measured restricted mean on a unit grid, with arms in study order."""
+
+    evidence: str
+    cell: str
+    grid: tuple[int, ...]
+    arms: tuple[int, ...]
+    horizon: int = 5
+
+
+_REFIT_EVIDENCE = "full-refit-bootstrap-and-derived-contrasts"
+_FOUR_VISITS = (1, 2, 3, 4)
+
+#: Indexed by fit row, interval and statistic. The four-decision study restricts one
+#: visit beyond the last risk. The held-treatment study stops at the last visit.
+RESTRICTED_CALIBRATIONS: Final[Mapping[tuple[str, str, str], _RestrictedCalibration]] = (
+    MappingProxyType(
+        {
+            ("G14.survival", "wald", "difference"): _RestrictedCalibration(
+                "point-treatment-survival", "rmst_5", (1, 2, 3, 4, 5), (1, 0)
+            ),
+            ("G11.nodes4", "wald", "level"): _RestrictedCalibration(
+                _REFIT_EVIDENCE, "rmst_survival", _FOUR_VISITS, (1,)
+            ),
+            ("G11.nodes4", "wald", "difference"): _RestrictedCalibration(
+                _REFIT_EVIDENCE, "rmst_contrast_survival", _FOUR_VISITS, (1, 0)
+            ),
+            ("G11.nodes4", "percentile", "level"): _RestrictedCalibration(
+                _REFIT_EVIDENCE, "boot_rmst_survival", _FOUR_VISITS, (1,)
+            ),
+            ("G12.nodes4", "wald", "level"): _RestrictedCalibration(
+                _REFIT_EVIDENCE, "rmst_crossfit", _FOUR_VISITS, (1,)
+            ),
+            ("G12.nodes4", "wald", "difference"): _RestrictedCalibration(
+                _REFIT_EVIDENCE, "rmst_contrast_crossfit", _FOUR_VISITS, (1, 0)
+            ),
+        }
+    )
+)
+
+
 _TWO: Final[tuple[str, ...]] = ("2", "2")
 _OUTCOME_KINDS: Final[frozenset[str]] = frozenset(
     {"end_of_study", "survival", "competing", "repeated"}
@@ -5359,7 +5403,7 @@ def long_row(
 def _long_rows() -> tuple[SupportRow, ...]:
     """The longitudinal rows (``G``): ``LTMLE``, ``SDR`` and the sequential baselines."""
     xf = ("cross_fitted",)
-    boot = "full-refit-bootstrap-and-derived-contrasts"
+    boot = _REFIT_EVIDENCE
     rows: list[SupportRow] = [
         long_row(
             "G01",
@@ -5520,6 +5564,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             cells=[
                 "boot_risk2_survival",
                 "boot_risk4_survival",
+                "boot_rmst_survival",
                 "rmst_survival",
                 "rmst_contrast_survival",
             ],
