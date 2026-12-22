@@ -77,11 +77,18 @@ PRIMARIES: dict[str, tuple[tuple[str, str], ...]] = {
     "G49.cross_fitted": (("separable-effects", "cross_fitted"),),
     "G50.in_sample": tuple(
         ("survival-ctmle", scenario)
-        for scenario in ("or1_qcorrect", "or10_qcorrect", "or15_qcorrect", "s2_or15_qcorrect")
+        for scenario in (
+            "or1_qcorrect",
+            "or10_qcorrect",
+            "or15_qcorrect",
+            "or15_qcorrect_n2000",
+            "s2_or10_qcorrect",
+            "s2_or15_qcorrect",
+        )
     ),
     "G50.cross_fitted": (("survival-ctmle", "or10_qcorrect_crossfit"),),
-    "G51.estimated": (("survival-dr-tmle", "both_1k"), ("survival-dr-tmle", "both_16k")),
-    "G51.declared": (("survival-dr-tmle", "known_1k"), ("survival-dr-tmle", "known_16k")),
+    "G51.estimated": tuple(("survival-dr-tmle", f"both_{n}k") for n in (1, 4, 16)),
+    "G51.declared": tuple(("survival-dr-tmle", f"known_{n}k") for n in (1, 4, 16)),
     "G55.scaled_var.survival": (("option-stopping-ltmle", "L4"),),
     "G61.levels": (("hazard-mtp", "levels"),),
     "G61.density": (("hazard-mtp", "gaussian_density"),),
@@ -93,6 +100,7 @@ PRIMARIES: dict[str, tuple[tuple[str, str], ...]] = {
     "G63.held.competing": (("hazard-time-varying", "competing"),),
     "G63.held.mtp": (("hazard-time-varying", "three_arm"),),
     "G63.multinode.in_sample": (("hazard-time-varying-multinode", "multinode"),),
+    "G65.iterative.in_sample": (("option-ratio-trim-hazard", "LH"),),
     "G68": (("deep-ltmle-stack", "deep_ltmle_stack_survival"),),
 }
 
@@ -289,8 +297,18 @@ REPEATED: tuple[tuple[str, str, str, str], ...] = (
             ("relapse_dynamic_t2", "ate_regimen[continue_if_l2 vs never, relapse @ t=2]"),
         )
     ),
-    ("deep-ltmle-stack", r".*/ate_t(\d)__.*", "G68", r"ate_regimen[always vs never @ t=\1]"),
-    ("deep-ltmle-stack", r".*/risk_(\w+)_t(\d)__.*", "G68", r"risk_regimen[\1 @ t=\2]"),
+    (
+        "deep-ltmle-stack",
+        r".*/ate_t(\d)__stacked_initial",
+        "G68",
+        r"ate_regimen[always vs never @ t=\1]",
+    ),
+    (
+        "deep-ltmle-stack",
+        r".*/risk_(\w+)_t(\d)__stacked_initial",
+        "G68",
+        r"risk_regimen[\1 @ t=\2]",
+    ),
     (
         "eliminated-competing-events",
         ".*/hazard_a1_t3__.*",
@@ -446,30 +464,86 @@ REPEATED: tuple[tuple[str, str, str, str], ...] = (
     ),
 )
 
-#: The calibration cells of these studies that score no target of a declaring row, and why.
+#: The primary scenarios (``primary/<scenario>``) and calibration cells of these studies that score
+#: no target of a declaring row, and why. A pattern names its cells, so a new cell fails until it
+#: is placed.
 ELSEWHERE: tuple[tuple[str, str, str], ...] = (
-    (_BOOT, ".*/(boot_(ate|ey)_.*|(or|rr)_end_of_study__.*)", "end-of-study and point rows"),
-    (_BOOT, ".*/(boot_)?rmst_.*", "restricted means, which have their own calibration table"),
-    (_X13, ".*/rmst_5__.*", "restricted means, which have their own calibration table"),
-    ("hazard-multinode", ".*/msm_.*", "working-model coefficients"),
+    (
+        _BOOT,
+        r"primary/end_of_study_ratio|.*/(boot_(ate|ey)_(clustered|crossfit|end_of_study)"
+        r"|boot_ate_point_tmle|(or|rr)_end_of_study)__correctly_specified",
+        "end-of-study and point rows",
+    ),
+    (
+        _BOOT,
+        r".*/(boot_rmst_survival|rmst_(contrast_)?(survival|crossfit))__correctly_specified",
+        "restricted means, which have their own calibration table",
+    ),
+    (
+        _X13,
+        ".*/rmst_5__correctly_specified",
+        "restricted means, which have their own calibration table",
+    ),
+    (
+        "deep-ltmle-stack",
+        r".*/(ate|risk_always|risk_never)_t[35]__stacked_declared",
+        "a declared mechanism, which matches no support row",
+    ),
+    (
+        "hazard-multinode",
+        "primary/msm|.*/msm_dose(_W1)?__correctly_specified",
+        "working-model coefficients",
+    ),
     (
         "longitudinal-incremental-dropout",
-        ".*/(mean_x2|dropout_|msm_|weighted_).*",
+        r"primary/dropout_folds_[15]|.*/mean_x2__cluster_robust"
+        r"|.*/(dropout_contrast_x2(_in_sample)?|msm_log_delta|weighted_contrast_x0_5)"
+        "__correctly_specified",
         "end-of-study rows",
     ),
-    ("longitudinal-repeated-crossfit", ".*/[cdim]_.*", "end-of-study rows"),
+    (
+        "longitudinal-repeated-crossfit",
+        r"primary/law_(c|d_ltmle|d_sdr|m)"
+        r"|.*/(c_static|d_(ltmle|sdr)_(static|dynamic)|i_contrast_x(0_5|2)|m_duration)"
+        "__correctly_specified",
+        "end-of-study rows",
+    ),
     (
         "longitudinal-repeated-outcome",
-        ".*__(continuous_gaussian|crossfit_glm|crossfit_boosted)",
+        r".*/(always|never|rule|(always|rule)_vs_never)_t3"
+        "__(continuous_gaussian|crossfit_glm|crossfit_boosted)",
         "fits that match no support row",
     ),
-    ("longitudinal-sdr", ".*/(static|dynamic|msm|mtp|policy)_.*", "end-of-study rows"),
-    ("option-stopping-ltmle", ".*/l3_.*", "end-of-study rows"),
-    ("parametric-gformula", ".*/nice_g[1245]_.*", "end-of-study rows"),
+    (
+        "longitudinal-sdr",
+        r"primary/sdr_(end_of_study(_crossfit)?|mtp|policy)"
+        r"|.*/(static|dynamic|msm_identity|msm_logit|mtp_up|policy_mix)__correctly_specified"
+        r"|clustered_calibration/clusters_20(0)?__known_ratio"
+        r"|weighted_calibration/selection_weighted(_n2400)?__correctly_specified",
+        "end-of-study rows",
+    ),
+    (
+        "option-stopping-ltmle",
+        "primary/L3|.*/l3_s[sv]_newton__widened",
+        "end-of-study rows",
+    ),
+    (
+        "parametric-gformula",
+        r"primary/g[1245]_nice"
+        r"|.*/nice_g[1245]_(contrast|dose|odds_x2|policy_b|rule|rule_dose|shift|treat_all"
+        "|treat_none)__correctly_specified",
+        "end-of-study rows",
+    ),
 )
 
 #: The property families that read an estimate's bias or its interval.
-CALIBRATION_FAMILIES = ("interval_calibration", "standardized_bias", "clustered_inference")
+CALIBRATION_FAMILIES = (
+    "interval_calibration",
+    "standardized_bias",
+    "clustered_inference",
+    "clustered_calibration",
+    "weighted_calibration",
+)
 
 #: The gated checks that read red, whose rows must state the shortfall: the words that state it.
 RED: dict[tuple[str, str], str] = {
@@ -487,7 +561,7 @@ RED: dict[tuple[str, str], str] = {
 }
 
 #: Rows whose studies report points alone, so their primaries scored no interval.
-POINT_ROWS = frozenset({"G50.in_sample", "G50.cross_fitted"})
+POINT_ROWS = frozenset({"G50.in_sample", "G50.cross_fitted", "G65.iterative.in_sample"})
 
 #: What the limits of a row that declares a rule, a stochastic policy or a modified treatment
 #: policy call the member studied, where :data:`STUDIED_PLANS` does not say it.
@@ -616,6 +690,19 @@ def _repeated(slug: str, name: str) -> list[tuple[str, str]]:
     ]
 
 
+def _primary_scenarios(slug: str) -> set[str]:
+    """Every primary scenario of a study that a cleverly fit scored."""
+    table = _artifact(slug, "performance-tests.csv")
+    return set(table.loc[table["implementation"].str.startswith("cleverly"), "scenario"])
+
+
+def _elsewhere(slug: str, name: str) -> list[str]:
+    """The reasons :data:`ELSEWHERE` gives for a scenario or cell."""
+    return [
+        why for study, pattern, why in ELSEWHERE if study == slug and re.fullmatch(pattern, name)
+    ]
+
+
 def _studies() -> set[str]:
     return {slug for entries in (PRIMARIES, CELLS) for row in entries.values() for slug, *_ in row}
 
@@ -686,17 +773,35 @@ def test_every_calibration_cell_of_a_study_is_placed_once(slug: str) -> None:
     """A cell is a declaration's own, a repeat of a scored target, or evidence for another row."""
     own = [name for row in CELLS.values() for study, name, *_ in row if study == slug]
     for name in _calibration_cells(slug):
-        elsewhere = [
-            why
-            for study, pattern, why in ELSEWHERE
-            if study == slug and re.fullmatch(pattern, name)
-        ]
-        placed = own.count(name) + len(_repeated(slug, name)) + len(elsewhere)
+        placed = own.count(name) + len(_repeated(slug, name)) + len(_elsewhere(slug, name))
         assert placed == 1, (slug, name, placed)
 
 
+@pytest.mark.parametrize("slug", sorted(_studies()))
+def test_every_primary_scenario_of_a_study_is_placed_once(slug: str) -> None:
+    mapped = [name for row in PRIMARIES.values() for study, name in row if study == slug]
+    for scenario in sorted(_primary_scenarios(slug)):
+        placed = mapped.count(scenario) + len(_elsewhere(slug, f"primary/{scenario}"))
+        assert placed == 1, (slug, scenario, placed)
+
+
+@pytest.mark.parametrize("row", sorted(PRIMARIES))
+def test_a_primary_is_mapped_to_the_row_that_cites_it(row: str) -> None:
+    """The scenarios a row names in its ``cells`` are its own, and the folds match its key."""
+    for slug in {study for study, _ in PRIMARIES[row]}:
+        mapped = {name for study, name in PRIMARIES[row] if study == slug}
+        cited = set(ROWS[row].cells) & _primary_scenarios(slug)
+        assert not cited or cited == mapped, (row, cited ^ mapped)
+        folds = {match[1] for name in mapped if (match := re.search(r"folds_(\d)$", name))}
+        if folds:
+            splitting = "in_sample" if folds == {"1"} else "cross_fitted"
+            assert splitting in ROWS[row].key.splitting, row
+
+
 def test_a_repeated_cell_scores_the_estimand_it_is_placed_on() -> None:
-    """The true value of the cell is the primary's, so a wrong pattern cannot place it.
+    """The true value of the cell is the primary's, so a wrong pattern cannot name its estimand.
+
+    Sibling rows share true values, so this does not check the row.
 
     The canonical survival studies calibrate on another law than their primary, so their true
     values differ and are not compared.
@@ -716,6 +821,19 @@ def test_a_repeated_cell_scores_the_estimand_it_is_placed_on() -> None:
                 assert any(abs(value - truth) < 1e-8 for value in table["truth"]), (slug, name)
                 compared += 1
     assert compared > 100
+
+
+def test_a_repeated_cell_is_placed_on_the_row_that_cites_it() -> None:
+    checked = 0
+    for slug in _studies():
+        for name in _calibration_cells(slug):
+            stem = name.split("/")[1].split("__")[0]
+            citing = {row for row in DECLARED if slug in ROWS[row].evidence}
+            citing = {row for row in citing if {stem, name} & set(ROWS[row].cells)}
+            for row, _ in _repeated(slug, name):
+                assert not citing or row in citing, (slug, name, row, citing)
+                checked += bool(citing)
+    assert checked > 20
 
 
 def test_a_study_fit_reaches_the_row_its_primary_is_mapped_to() -> None:
