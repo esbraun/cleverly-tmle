@@ -609,7 +609,6 @@ Exact-law tests pin each new construction: `tests/unit/test_stratified_increment
 [stratified incremental MSM study](method-evidence/stratified-incremental-msm.md), the
 [stratified identity-link MSM study](method-evidence/stratified-msm-identity.md), and the
 [stratified DR-TMLE study](method-evidence/stratified-dr-tmle.md).
-**Rerun pending** for stratified DR-TMLE.
 
 With `cv_evaluation=True` a stratified fit reports the arm means, their linear contrasts, the
 regime means and their contrasts, and the [learned-rule value](#learned-rules).
