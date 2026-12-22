@@ -62,6 +62,7 @@ from ..inference.multiplier import (
     BandReference,
     MultiplierKind,
     SimultaneousBands,
+    band_columns,
     check_band_draws,
     simultaneous_bands,
 )
@@ -688,8 +689,12 @@ class DoseResponseResult(Mapping[str, ParameterEstimate]):
             columns of :meth:`ParameterEstimate.to_dict <cleverly.ParameterEstimate.to_dict>`
             (``estimand``, ``psi``, ``support``, ``std_err``, ``ci_lower``, ``ci_upper``,
             ``p_value``, the scale, interval-scale, inference-status and support reason
-            columns), then ``band_lower``,
-            ``band_upper``, ``rows``, ``kish`` and ``low_support``.
+            columns), then the band's columns, ``rows``, ``kish`` and ``low_support``. The
+            band's columns are ``band_lower`` and ``band_upper``, its limits, and
+            ``band_support``, ``band_support_reason``, ``band_support_evidence`` and
+            ``band_support_limits``, the label of the band as a whole
+            (``result.band.support``). That label can be ``experimental`` where the pair's own
+            ``support`` is ``supported``.
         """
         stratified = any(cell.stratum is not None for cell in self.pair_support)
         rows = [self.estimates[support.name].to_dict() for support in self.pair_support]
@@ -701,8 +706,7 @@ class DoseResponseResult(Mapping[str, ParameterEstimate]):
         if stratified:
             columns["stratum"] = [support.stratum for support in self.pair_support]
         columns.update({key: [row.get(key) for row in rows] for key in keys})
-        columns["band_lower"] = [self.band.bands[s.name][0] for s in self.pair_support]
-        columns["band_upper"] = [self.band.bands[s.name][1] for s in self.pair_support]
+        columns.update(band_columns(self.band, [s.name for s in self.pair_support], "band"))
         columns["rows"] = [support.rows for support in self.pair_support]
         columns["kish"] = [support.kish for support in self.pair_support]
         columns["low_support"] = [support.below_floor for support in self.pair_support]

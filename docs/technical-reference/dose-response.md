@@ -43,7 +43,7 @@ estimator = DoseResponseTMLE(
     random_state=0,
 )
 result = estimator.fit(frame, outcome="Y", treatment="A", covariates=["W"])
-print(result.to_frame()[["bandwidth", "dose", "psi", "band_lower", "band_upper"]])
+print(result.to_frame()[["bandwidth", "dose", "psi", "band_lower", "band_upper", "band_support"]])
 ```
 
 `cleverly.plotting.curve(result)` draws one series per bandwidth, with the band. The
@@ -401,6 +401,11 @@ size, the number or spacing of the pairs, or the law. The study measured declare
 one law family and sizes from 1,000 to 8,000, and the `limits` of each interval's label repeat that.
 The `limits` of the band's label state the one size and the one family of pairs that its cell
 measured. A band at another size or over other pairs extrapolates from that cell.
+
+`to_frame()` prints the band's label beside its limits, in `band_support` and its reason, evidence
+and limits ([the band's columns](inference.md#simultaneous-bands)). The pair's own label stays in
+`support`. `cleverly.plotting.curve` notes each label apart, and with `band="none"` it says that no
+band is drawn.
 
 When the band is not `supported`, the short summary's band note says so and gives the first
 sentence of the label's reason. `DoseResponseTMLE` refuses a `multiplier_kind`, `alpha` or
