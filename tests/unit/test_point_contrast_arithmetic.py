@@ -200,3 +200,116 @@ def test_unmeasured_intervals(binary: Any) -> None:
         np.testing.assert_allclose(numeric.ci, exact.ci, rtol=1e-6)
         if mapped is not None:
             assert np.all(~np.isclose(exact.ci, mapped))
+
+
+def test_historical_first_order_projection_with_unequal_counts() -> None:
+    """Undo the two marginal factors before applying the old minimum-count rule."""
+    index = np.arange(120)
+    curves = np.stack([np.sin(index), np.sin(index + 1) + 0.25])
+    counts = np.array([40.0, 85.0])
+    factors = 1 + 2 / counts
+    inputs = {
+        name: apply_leverage(
+            make_estimate(
+                name,
+                psi,
+                curve,
+                n=index.size,
+                rule_widened=False,
+                covariance_rule="second_moment",
+            ),
+            LeverageCorrection(count, count, 0.0, exact=False),
+        )
+        for name, psi, curve, count in zip(_NAMES, (0.6, 0.2), curves, counts, strict=True)
+    }
+    public = estimate_covariance(inputs, _NAMES)
+    raw = public / np.sqrt(np.outer(factors, factors))
+    np.testing.assert_allclose(raw, curves @ curves.T / index.size**2)
+    slope = np.array([1.0, -1.0])
+    expected = (slope @ raw @ slope) * (1 + 2 / counts.min())
+    difference = smooth_contrast(
+        inputs,
+        lambda p: p[0] - p[1],
+        _NAMES,
+        gradient=lambda p: slope,
+        n=index.size,
+    )
+    assert difference.covariance_rule == "second_moment"
+    assert difference.leverage is not None and not difference.leverage.exact
+    assert difference.variance == pytest.approx(expected, rel=1e-12)
+    assert expected != pytest.approx(slope @ public @ slope)
+    assert expected != pytest.approx((slope @ curves).var(ddof=1) / index.size * factors.max())
+
+
+def test_fixed_weight_ratio_uses_weighted_arm_curves() -> None:
+    frame = _frame()
+    frame["weight"] = 0.5 + expit(frame.W)
+    fit = _fit(frame, weights="weight")
+    a, b = (fit[name] for name in _NAMES)
+    curve = a.influence_curve / a.psi - b.influence_curve / b.psi
+    weights = frame.weight.to_numpy()
+    unweighted = curve * weights.mean() / weights
+    assert not np.allclose(curve, unweighted)
+    assert curve.var() != pytest.approx(unweighted.var())
+    post = fit.ratio(*_NAMES, name="weighted")
+    registered = fit["rr"]
+    for estimate in (post, registered):
+        assert (estimate.support.label, estimate.support.row) == ("supported", "T06")
+        assert estimate.psi == pytest.approx(a.psi / b.psi)
+        np.testing.assert_allclose(estimate.influence_curve, curve, atol=1e-12)
+        assert estimate.leverage.cap_count is not None
+        assert estimate.std_error == pytest.approx(
+            np.sqrt(curve.var(ddof=1) / len(frame) * registered.leverage.multiplier)
+        )
+    assert post.effective_df == pytest.approx(registered.effective_df)
+    np.testing.assert_allclose(post.ci, registered.ci)
+
+
+def test_unequal_clusters_use_the_plugin_reference() -> None:
+    from cleverly.inference.cluster import cluster_reference_df, effective_clusters
+
+    frame = _frame()
+    sizes = np.tile([10, 14], 50)
+    clusters = np.repeat(np.arange(len(sizes)), sizes)
+    frame["cluster"] = clusters
+    fit = _fit(frame, id="cluster")
+    masks = [frame.A.to_numpy() == arm for arm in (1, 0)]
+    a, b = (fit[name] for name in _NAMES)
+    curve = a.influence_curve / a.psi - b.influence_curve / b.psi
+    effective = effective_clusters(clusters, curve=curve, arms=masks)
+    reference = cluster_reference_df(effective)
+    fluctuation = fit.fluctuations["mean"]
+    mechanism = fluctuation.variance_mechanism
+    probabilities = (
+        fit.nuisance.bounded_propensity(fit.config.g_bounds)
+        if mechanism is None
+        else mechanism.mean
+    )
+    counts = []
+    for arm, mask in zip((1, 0), masks, strict=True):
+        mass = probabilities[mask, fit.nuisance.propensity.column_for(arm)] ** -2
+        counts.append(mass.sum() ** 2 / (mass @ mass))
+    cap = min(counts) - 1
+    df = min(reference, cap) if reference is not None else cap
+    diagnostic_df = len(sizes) - 2
+    assert np.isfinite(df) and df != pytest.approx(diagnostic_df)
+    totals = np.bincount(clusters, weights=curve)
+    shares = sizes / sizes.sum()
+    adjusted = (totals - shares * totals.sum()) / (1 - shares)
+    raw = (1 - 1 / len(sizes)) * (adjusted @ adjusted) / len(frame) ** 2
+    registered = fit["rr"]
+    se = np.sqrt(raw * registered.leverage.multiplier)
+    assert se > 0
+    value = a.psi / b.psi
+    limits = value * np.exp(_SIDES * t.isf(0.025, df) * se)
+    diagnostic = value * np.exp(_SIDES * t.isf(0.025, diagnostic_df) * se)
+    assert np.all(~np.isclose(limits, diagnostic, rtol=1e-8, atol=1e-10))
+    for estimate in (registered, fit.ratio(*_NAMES, name="clustered")):
+        assert (estimate.support.label, estimate.support.row) == ("supported", "T12")
+        assert estimate.reference_df == reference
+        assert estimate.leverage.df == pytest.approx(cap)
+        assert estimate.effective_df == pytest.approx(df)
+        assert estimate.psi == pytest.approx(value)
+        assert estimate.std_error == pytest.approx(se)
+        np.testing.assert_allclose(estimate.influence_curve, curve, atol=1e-12)
+        np.testing.assert_allclose(estimate.ci, limits, rtol=1e-9)
