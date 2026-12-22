@@ -4563,15 +4563,26 @@ redraws with $E_L$ ties (Besag's 2004 lecture notes, Section 2.2.1; Fischer and 
 2401.07365v5, eq. (8)). The ties count as losses, so a node the fixed-$M$ test flags at the family
 threshold never stops early, and the sequential and fixed-$M$ flags agree.
 
-A clustered fit reads
-one row per cluster and refuses below 100 clusters. `plan_only=True` builds no default basis: it
-prints each node's $n_t$, the basis's column count $c$ (an upper bound of $\dim B$, which drops
-collinear columns) and $M$, and a bound on the whole call: the basis, its QR and the merge of its
-blocks, $n_t c M$ multiply-adds of projections per level and the redrawn labels, priced at rates
-measured once per session, each over at least a quarter second so a CPU quota throttles it as it throttles
-the call, with a margin of a quarter for machine load. A callable
-`history_basis` is called on each node's rows to read its width, so a full call builds it twice.
-`learners()` warns once, before the first node, when the bound is above ten minutes.
+A clustered fit reads one row per cluster and refuses below 100 clusters. With
+`plan_only=True`, the check skips the default basis and reports each node's $n_t$, the basis
+width $c$ (an upper bound on $\dim B$ after dropping collinear columns), $M$ and a time bound
+for the whole call. The bound includes building and factoring the basis, drawing labels and
+forming residuals, and $M(n_t c + b c^2)$ multiply-adds per nonreference level for projection
+and merging across $b$ row blocks. It allows one millisecond per block and level for the
+observed labels and for each chunk of up to 256 redraws, then adds 25% for changes in load.
+A callable `history_basis` runs on each node's rows to measure its width, so a full call builds
+it twice. `learners()` warns once before the first node if the bound exceeds ten minutes.
+
+The check measures each rate once per process over at least a quarter second to account
+for CPU quotas. In a fresh process, the default basis adds at least one second for four
+measurements. A callable basis supplies its own elapsed time, leaving three rates to measure
+(QR, draws and projections) at a cost of at least 0.75 seconds.
+
+The check times draws and projections
+separately in the order the test runs them, using two blocks of 8,192 rows, 256 redraws and
+33 basis columns. Once either phase reaches a quarter second, each phase finishes its own
+measurement independently. Each needs at least five blocks unless it reaches half a second
+first. A block always runs to completion, so a slow multiplication can exceed that time.
 
 The basis is built and factored in row blocks: a blocked Householder QR (TSQR) of the $n_t \times c$
 basis gives an orthonormal factor held once, and the SVD of its $c \times c$ triangular factor

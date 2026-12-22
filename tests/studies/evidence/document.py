@@ -25,6 +25,7 @@ from typing import Any
 import pandas as pd
 
 from tests.studies.evidence import descriptions, property_verdicts
+from tests.studies.evidence.checkout import refuse_partial
 from tests.studies.evidence.claims import citation, load
 from tests.studies.evidence.comparison import DESCRIPTIVE_CONCLUSION
 from tests.studies.evidence.manifest import write_lines
@@ -1723,6 +1724,7 @@ def fill(record: StudyRecord) -> list[str]:
     # outright on a name the second does not report.  This is the same rule
     # ``tests.documents.pipe_table`` applies for the gate that reads these tables.
     bounds = _section(lines, record.anchor, document)
+    refuse_partial(record.artifacts)
     data = load(record)
     changed: list[str] = []
 

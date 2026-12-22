@@ -8,7 +8,7 @@ name: ci
 #
 # - `pr`, on a pull request: one interpreter for the `every` tier (3.11, the oldest supported),
 #   the `once` tier, and the property differential of the studies the change edits.
-#   About 440 runner-minutes.
+#   About 500 runner-minutes.
 # - `push`, on each push to `main`: the `pr` jobs again on the merged commit, without the
 #   differential. It catches two merges that each passed alone and break together. A push that
 #   starts a `full` run skips its own, which that run contains.
@@ -240,6 +240,9 @@ jobs:
   # of tests each. Four shards gave 45, too close to where runners were lost (#766). When a
   # row's shards pass about 45 minutes, merge a `full` run's timings into the table first, then
   # add shards.
+  # Seven `once` shards, at about 38,700 CPU-seconds (main run 51012982128), give about 23 minutes
+  # of tests each. Five took 36 to 47 minutes there, and up to 61 on the slower runners of a pull
+  # request (2026-12-22, run 50998000135).
   tests:
     name: tests (${{ matrix.python-version }} ${{ matrix.tier }}, shard ${{ matrix.shard }}/${{ matrix.shards }})
     needs: scope
@@ -267,11 +270,13 @@ jobs:
             {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 4, "shards": 6},
             {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 5, "shards": 6},
             {"python-version": "3.11", "resolution": "locked", "tier": "every", "shard": 6, "shards": 6},
-            {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 1, "shards": 5},
-            {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 2, "shards": 5},
-            {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 3, "shards": 5},
-            {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 4, "shards": 5},
-            {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 5, "shards": 5}',
+            {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 1, "shards": 7},
+            {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 2, "shards": 7},
+            {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 3, "shards": 7},
+            {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 4, "shards": 7},
+            {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 5, "shards": 7},
+            {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 6, "shards": 7},
+            {"python-version": "3.13", "resolution": "locked", "tier": "once", "shard": 7, "shards": 7}',
             needs.scope.outputs.full == 'true' && ',{"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 1, "shards": 6},
             {"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 2, "shards": 6},
             {"python-version": "3.12", "resolution": "locked", "tier": "every", "shard": 3, "shards": 6},
