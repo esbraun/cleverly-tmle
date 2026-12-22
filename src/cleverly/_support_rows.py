@@ -3333,11 +3333,17 @@ STUDIED_POLICY_MAPS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
     }
 )
 
+#: Intact core counts for primary reporting and the single property contrast.
+T21_PRIMARY_BINS: Final = 320
+T21_PROPERTY_BINS: Final = 20
+T21_PROPERTY_SHIFT: Final = (0.5, 3.0)
+
+
 #: The fixed (delta, cap) pairs with interval evidence, beyond the natural course.
 #: These rows restrict both the kind of map and the policies and comparisons within it.
 STUDIED_SHIFT_PAIRS: Final[Mapping[str, tuple[tuple[float, float | None], ...]]] = MappingProxyType(
     {
-        "T21": ((0.25, None), (0.5, 3.0)),
+        "T21": ((0.25, None), T21_PROPERTY_SHIFT),
         "T-point-shift-learned-density": ((0.5, None), (1.0, None), (0.5, 5.0)),
     }
 )
@@ -3390,10 +3396,11 @@ _SHIFT_PAIR_LIMITS: Final[Mapping[str, str]] = {
     )
     for row_id, evidence in {
         "T21": (
-            "With known density in sample on 320 bins at n = 2,000, Python and R lmtp each "
-            "passed the primary checks for all three means and both differences over 800 "
-            "draws. The separate 4,000-draw calibration on 20 bins checked only the capped "
-            "difference. The row does not require 320 bins."
+            "With known density in sample at n = 2,000, primary evidence requires 320 core bins. "
+            "Python and R lmtp passed the checks for all three means and both differences "
+            "over 800 draws. At 20 core bins only the +0.5 shift with cap 3 versus natural "
+            "course has Python property evidence over 4,000 draws with both nuisances "
+            "correct. Both grids require intact core bins before tail refinement."
         ),
         "T-point-shift-learned-density": (
             "The row requires stacked cross-fitting on 40 core bins. The study used three "

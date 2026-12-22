@@ -31,7 +31,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
 
@@ -52,6 +52,9 @@ from .data.known_mechanism import (
     estimates_declared_tilt,
     tilts_node_declarations,
 )
+
+if TYPE_CHECKING:
+    from .interventions.policy import _PolicyMap
 
 __all__ = [
     "ADAPTIVE_IN_SAMPLE_REASON",
@@ -3329,6 +3332,10 @@ class Classification:
         axes. ``None`` when there are no rows.
     conditions : tuple of Refusal
         The group-A conditions the fit meets. Each one makes the fit experimental.
+    t21_gaps : tuple of str
+        Failures of grid or policy provenance, rebuilt separately from saved conditions.
+    t21_targets : frozenset of str or None
+        At 20 core bins, names of contrasts with property evidence. Otherwise ``None``.
     """
 
     key: SupportKey
@@ -3336,10 +3343,14 @@ class Classification:
     row: SupportRow | None = None
     nearest: tuple[str, tuple[str, ...]] | None = None
     conditions: tuple[Refusal, ...] = ()
+    t21_gaps: tuple[str, ...] = ()
+    t21_targets: frozenset[str] | None = None
 
     @property
     def label(self) -> SupportLabel:
         """``"supported"`` when a row matched and no condition applies."""
+        if self.t21_gaps or self.t21_targets == frozenset():
+            return "experimental"
         return "supported" if self.row is not None and not self.conditions else "experimental"
 
 
@@ -3563,6 +3574,7 @@ def support_for(
     kind: Kind | None = None,
     *,
     policy: bool = False,
+    name: str | None = None,
 ) -> Support:
     """What one estimate carries, from its fit's classification and its final status.
 
@@ -3593,6 +3605,8 @@ def support_for(
         Whether the estimate reads ``variance="policy_weighted"``. Its interval then needs
         the ``wald_policy`` kind, whichever variance it reports, unless its status withholds
         the interval.
+    name : str or None, default None
+        Reported parameter name. Only identified contrasts can use T21 property evidence.
 
     Returns
     -------
@@ -3666,6 +3680,19 @@ def support_for(
             if classification.key.dependence == "t":
                 # The few-cluster regime gate cites its finding; B2 is theory and cites none.
                 evidence.append("F28")
+    qualification = ""
+    reasons.extend(classification.t21_gaps)
+    if classification.t21_targets is not None:
+        if name not in classification.t21_targets:
+            reasons.append(
+                "T21 has no 20-core-bin calibration for this estimate. Only the +0.5 shift "
+                "with cap 3 versus natural course was checked with both nuisances correct."
+            )
+        else:
+            qualification = (
+                " At 20 core bins this contrast has Python property evidence only, with both "
+                "nuisances correct. This gives no robustness or comparator claim."
+            )
     for condition in classification.conditions:
         reasons.append(_sentence(condition.condition))
         if condition.roadmap is not None:
@@ -3698,7 +3725,7 @@ def support_for(
     assert row is not None
     return Support(
         "supported",
-        f"Row {row.id} covers this configuration.{assumption}"
+        f"Row {row.id} covers this configuration.{qualification}{assumption}"
         + ("" if kind == "point" else f" {RATE_CONDITION_SENTENCE}"),
         row.evidence,
         row=row.id,
@@ -4718,6 +4745,126 @@ def point_policy_maps(
     return _with_policy_maps(classification, reason)
 
 
+def _t21_grid_reason(core: int | None, realized: int | None) -> str | None:
+    """Read the intact quantile core, independently of the number of tail bins."""
+    from ._support_rows import T21_PRIMARY_BINS, T21_PROPERTY_BINS
+
+    if core is None or realized is None:
+        reason = "The fitted density core grid is unknown."
+    elif realized < core:
+        reason = "The fitted density lost core bins to tied quantiles."
+    elif core in (T21_PRIMARY_BINS, T21_PROPERTY_BINS):
+        return None
+    else:
+        reason = f"T21 used {core} core bins in this fit."
+    return (
+        f"{reason} Primary evidence requires 320 core bins. At 20 core bins only the "
+        "+0.5 shift with cap 3 versus natural course has interval calibration with "
+        "both nuisances correct."
+    )
+
+
+def _t21_maps_match(policy_set: Any, records: tuple[_PolicyMap, ...]) -> bool:
+    """Verify each declaration against the corresponding cached arm in array order."""
+    names = tuple(record.name for record in records)
+    return (
+        bool(names)
+        and len(set(names)) == len(names)
+        and getattr(policy_set, "names", None) == names
+        and getattr(policy_set, "_map_records", None) == records
+    )
+
+
+def _t21_reference(policy_set: Any) -> str | None:
+    """Decode the cached zero-based reference without falling back to a declaration."""
+    names = getattr(policy_set, "names", None)
+    code = getattr(policy_set, "reference", None)
+    if (
+        not isinstance(names, tuple)
+        or isinstance(code, bool)
+        or not isinstance(code, (int, float, np.integer, np.floating))
+        or not 0 <= code < len(names)
+        or code != int(code)
+    ):
+        return None
+    name = names[int(code)]
+    return name if isinstance(name, str) and names.count(name) == 1 else None
+
+
+def _t21_grid(draws: Sequence[Any]) -> tuple[int | None, int | None]:
+    """Require a complete and consistent diagnostic across draws."""
+    grid = None
+    for draw in draws:
+        diagnostics = getattr(draw, "diagnostics", None)
+        density = diagnostics.get("density") if isinstance(diagnostics, Mapping) else None
+        counts = tuple(
+            getattr(density, key, None) for key in ("core_bins", "realized_core_bins", "n_bins")
+        )
+        if not all(isinstance(n, (int, np.integer)) and n >= 2 for n in counts):
+            return None, None
+        core, realized, total = counts
+        if realized > min(core, total) or (grid is not None and grid != counts):
+            return None, None
+        grid = counts
+    return (None, None) if grid is None else (grid[0], grid[1])
+
+
+def _t21_support(
+    classification: Classification,
+    policies: Sequence[object],
+    estimands: Sequence[str],
+    reference: str | None,
+    core: int | None,
+    realized: int | None,
+    draws: Sequence[Any] | None = None,
+) -> Classification:
+    """Apply T21 after row matching. Fitted draws replace all provisional readings."""
+    from ._support_rows import T21_PROPERTY_BINS, T21_PROPERTY_SHIFT
+    from .interventions.policy import _policy_records
+    from .targets.base import parameter_name, parameter_stem
+
+    records = _policy_records(policies)
+    gaps = []
+    reason = _t21_grid_reason(core, realized)
+    if reason is not None:
+        gaps.append(reason)
+    if draws is None:
+        if reference is None and records:
+            reference = records[0].name
+    else:
+        sets = [getattr(draw, "policies", None) for draw in draws]
+        if not sets or not all(_t21_maps_match(s, records) for s in sets):
+            gaps.append("The fitted policies could not be verified against the request.")
+        references = {_t21_reference(s) for s in sets}
+        reference = references.pop() if len(references) == 1 else None
+        if reference is None:
+            gaps.append(
+                "The fitted policy reference is missing, invalid or inconsistent across draws."
+            )
+
+    # A receiver can ask for different targets. Rebuild the whole-fit comparison veto
+    # even for fixed policies, using only the reference that targeting actually reads.
+    classification = point_policy_maps(
+        classification,
+        policies,
+        estimands=estimands if reference is not None else (),
+        reference=reference,
+    )
+    targets = None
+    if core == T21_PROPERTY_BINS and reason is None:
+        eligible = set()
+        if any(parameter_stem(stem) == "ate_policy" for stem in estimands):
+            ref = next((r for r in records if r.name == reference), None)
+            if ref is not None:
+                for arm in records:
+                    if (ref.role == "natural" and arm.pair == T21_PROPERTY_SHIFT) or (
+                        arm.role == "natural" and ref.pair == T21_PROPERTY_SHIFT
+                    ):
+                        eligible.add(parameter_name("ate_policy", arm=arm.name, versus=ref.name))
+        targets = frozenset(eligible)
+    return replace(classification, t21_gaps=tuple(gaps), t21_targets=targets)
+
+
 def resolved_policy_maps(
     classification: Classification | None,
     estimator: Any,
@@ -4727,7 +4874,8 @@ def resolved_policy_maps(
     """``classification`` with each fitted policy read as the maps its nuisances resolved.
 
     A point fit classifies before its policies are fitted, and calls this once the nuisances
-    exist (:func:`point_policy_maps`). A fit that declares no
+    exist (:func:`point_policy_maps`). T21 also verifies fixed maps, the cached reference
+    and the fitted core grid. Elsewhere a fit that declares no
     :class:`~cleverly.interventions.FittedPolicy` is returned as it is.
 
     Parameters
@@ -4749,6 +4897,13 @@ def resolved_policy_maps(
     from .interventions.fitted import FittedPolicy
 
     policies = tuple(getattr(estimator, "policies", None) or ())
+    if (
+        classification is not None
+        and classification.row is not None
+        and classification.row.id == "T21"
+    ):
+        draws = tuple(nuisances)
+        return _t21_support(classification, policies, estimands, None, *_t21_grid(draws), draws)
     if classification is None or not any(isinstance(p, FittedPolicy) for p in policies):
         return classification
     resolved = [
@@ -4929,9 +5084,21 @@ def classify(
     classification = point_nuisance_floor(
         classification, estimator, data, nuisance_bound=nuisance_bound
     )
+    policies = tuple(getattr(estimator, "policies", None) or ())
+    if classification.row is not None and classification.row.id == "T21":
+        from .learners.density import default_density_bins
+
+        core = getattr(estimator, "density_bins", None)
+        if core is None:
+            core = default_density_bins(data.n)
+        elif not isinstance(core, (int, np.integer)) or core < 2:
+            core = None
+        return _t21_support(
+            classification, policies, estimands, getattr(estimator, "reference", None), core, core
+        )
     return point_policy_maps(
         classification,
-        tuple(getattr(estimator, "policies", None) or ()),
+        policies,
         estimands=estimands,
         reference=getattr(estimator, "reference", None),
     )

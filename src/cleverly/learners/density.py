@@ -525,8 +525,8 @@ def bin_edges(values: FloatArray, n_bins: int, *, name: str | None = None) -> Fl
     - the other pieces are merged from the outer end inward until each bin holds at least
       ``min(TAIL_ROWS, m)`` of the ``m`` observations of its stretch.
 
-    Core edges are never removed, so without ties the grid has at least ``n_bins`` bins, and a core bin
-    that is not split keeps its share of the rows.  ``name`` is the column the values belong
+    Core edges are never removed, so without ties the grid has at least ``n_bins`` bins.
+    An unsplit core bin keeps its share of the rows.  ``name`` is the column the values belong
     to, which a refusal names; a vector node fits one density per continuous component.
 
     Parameters
