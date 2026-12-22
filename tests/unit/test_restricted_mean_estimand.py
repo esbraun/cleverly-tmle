@@ -137,7 +137,7 @@ def _from_risks(result: Any, name: str) -> Any:
     """A stored restricted mean computed again from the risks, outside the stored lookup."""
     unstored = replace(result, restricted_index={})
     regimen, versus, cause, node, measure = result.restricted_index[name]
-    tau = unstored._restriction_time(node)
+    tau = node if unstored.data.time_grid is None else unstored._restriction_time(node)
     if measure == "rmst":
         return unstored.rmst(regimen, tau, versus=versus)
     return unstored.rmtl(regimen, tau, cause, versus=versus)
@@ -900,6 +900,60 @@ def test_each_calibration_names_its_declared_target(g14_pair: Any) -> None:
             if statistic == "difference":
                 truth -= grid_law.rmst_truth("never", 5)
             assert boot.TRUTHS[cell.cell] == pytest.approx(truth)
+
+
+def test_percentile_support_checks_the_measured_level_after_its_parents(four_nodes: Any) -> None:
+    from cleverly.inference.bootstrap import BootstrapResult
+    from cleverly.inference.results import attach_bootstrap
+    from tests.studies import full_refit_bootstrap_properties as boot
+    from tests.studies.support_cases import CASES, classification
+
+    result, row = four_nodes
+    found = classification(next(c for c in CASES if c.row == row))
+    assert found.row is not None and found.row.id == row
+    # Distinct, asymmetric series make swapped percentile endpoints observable.
+    draws = {
+        name: estimate.psi + i * np.linspace(0, 0.01, 200) ** 2
+        for i, (name, estimate) in enumerate(result.estimates.items(), 1)
+    }
+    raw = BootstrapResult(draws, 200, 0, "iid", {name: np.full(200, np.nan) for name in draws})
+    attached = attach_bootstrap(result, raw, classification=found)
+    engine = LTMLE(boot.GRID_REGIMENS, reference="never", restricted_horizons=(4, 5))
+    stored = engine._with_restricted(attached)
+    assert len(stored.restricted_index) == 12
+    for name, (arm, versus, _, tau, _) in stored.restricted_index.items():
+        estimate = stored.estimates[name]
+        computed = _from_risks(stored, name)
+        summary = estimate.bootstrap
+        assert estimator_module._exact_replay_equal(summary, computed.bootstrap)
+        assert summary.n_replicates == summary.n_requested == 200
+        assert summary.level == 0.95 and not summary.diagnostic
+        assert np.isfinite(summary.ci).all()
+        if versus:
+            _check_difference(estimate, row, tau)
+        if row == "G11.nodes4" and arm == "always" and tau == 5 and versus is None:
+            assert summary.support.label == "supported" and summary.support.row == row
+        else:
+            assert summary.support.label == "experimental"
+            if row == "G11.nodes4":
+                assert (
+                    "no calibration for this percentile restricted mean" in summary.support.reason
+                )
+            else:
+                assert "bootstrap" in summary.support.reason
+    low, high = stored.rmst("always", 5).bootstrap.ci
+    assert stored.rmtl("always", 5).bootstrap.ci == pytest.approx((5 - high, 5 - low))
+    if row == "G11.nodes4":
+        parent = "risk_regimen[always @ t=1]"
+        draws[parent][-1] = np.nan
+        incomplete = attach_bootstrap(result, raw, classification=found)
+        failed = incomplete.rmst("always", 5)
+        assert failed.support.label == "supported"
+        assert failed.bootstrap.support.label == "experimental"
+        assert (
+            f"{parent} has 199 usable refits out of 200 requested"
+            in failed.bootstrap.support.reason
+        )
 
 
 class TestSupport:
