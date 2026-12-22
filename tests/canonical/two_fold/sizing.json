@@ -1,0 +1,1409 @@
+{
+ "simulations": 400,
+ "looks": {
+  "tmle:cs": [
+   12000,
+   48000
+  ],
+  "ltmle:cs": [
+   12000,
+   48000
+  ],
+  "sdr:cs": [
+   12000,
+   48000
+  ],
+  "ipsi:cs": [
+   12000,
+   48000
+  ],
+  "blip:cs": [
+   12000,
+   48000
+  ],
+  "tmle:ad": [
+   5000,
+   20000
+  ],
+  "ltmle:ad": [
+   4000,
+   16000
+  ],
+  "sdr:ad": [
+   5000,
+   20000
+  ],
+  "ipsi:ad": [
+   4000,
+   10000
+  ],
+  "blip:ad": [
+   6000,
+   24000
+  ]
+ },
+ "family": {
+  "right, excess 0": {
+   "estimators": 0.9850561875000001,
+   "with_controls": 0.9850561875000001
+  },
+  "right, excess 0.01": {
+   "estimators": 0.9775936406250001,
+   "with_controls": 0.9775936406250001
+  },
+  "right, excess 0.02": {
+   "estimators": 0.931851237909961,
+   "with_controls": 0.931851237909961
+  },
+  "right, excess 0.04": {
+   "estimators": 0.0,
+   "with_controls": 0.0
+  },
+  "right, excess 0.08": {
+   "estimators": 0.0,
+   "with_controls": 0.0
+  },
+  "pilot": {
+   "estimators": 0.0,
+   "with_controls": 0.0
+  }
+ },
+ "controls": {
+  "aa tmle:cs": 1.0,
+  "aa ltmle:cs": 1.0,
+  "aa sdr:cs": 1.0,
+  "aa ipsi:cs": 1.0,
+  "aa blip:cs": 1.0,
+  "aa tmle:ad": 1.0,
+  "excess tmle:cs": 1.0,
+  "excess ltmle:cs": 1.0,
+  "excess sdr:cs": 1.0,
+  "excess ipsi:cs": 1.0,
+  "excess blip:cs": 1.0,
+  "excess tmle:ad": 1.0,
+  "exploding SE ipsi:cs": 1.0,
+  "exploding SE tmle:cs": 1.0,
+  "real two folds sdr:present": 1.0,
+  "blow-up tmle:cs": 1.0,
+  "shift tmle:cs": 1.0,
+  "shift ltmle:cs": 1.0
+ },
+ "estimators": [
+  {
+   "estimator": "tmle",
+   "scenario": "right, excess 0",
+   "lines": {
+    "no_k_defect": 1.0
+   },
+   "five_folds": {
+    "pass": 1.0
+   },
+   "right": 1.0,
+   "cells": {
+    "tmle:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 12000.0,
+     "mean draws at ten and five folds": 12000.0
+    },
+    "tmle:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 5487.5,
+     "mean draws at ten and five folds": 5487.5
+    }
+   }
+  },
+  {
+   "estimator": "ltmle",
+   "scenario": "right, excess 0",
+   "lines": {
+    "no_k_defect": 1.0
+   },
+   "five_folds": {
+    "pass": 1.0
+   },
+   "right": 0.9975,
+   "cells": {
+    "ltmle:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 12180.0,
+     "mean draws at ten and five folds": 12180.0
+    },
+    "ltmle:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 0.9975,
+     "calibration over_conservative": 0.0025,
+     "cell passes": 0.9975,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 4270.0,
+     "mean draws at ten and five folds": 4270.0
+    }
+   }
+  },
+  {
+   "estimator": "sdr",
+   "scenario": "right, excess 0",
+   "lines": {
+    "no_k_defect": 1.0
+   },
+   "five_folds": {
+    "pass": 1.0
+   },
+   "right": 0.9975,
+   "cells": {
+    "sdr:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0025,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 12540.0,
+     "mean draws at ten and five folds": 12540.0
+    },
+    "sdr:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 5600.0,
+     "mean draws at ten and five folds": 5600.0
+    }
+   }
+  },
+  {
+   "estimator": "ipsi",
+   "scenario": "right, excess 0",
+   "lines": {
+    "no_k_defect": 1.0
+   },
+   "five_folds": {
+    "pass": 1.0
+   },
+   "right": 0.99,
+   "cells": {
+    "ipsi:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 0.995,
+     "calibration k_effect": 0.005,
+     "cell passes": 0.995,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 12000.0,
+     "mean draws at ten and five folds": 12000.0
+    },
+    "ipsi:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 0.995,
+     "calibration over_conservative": 0.005,
+     "cell passes": 0.995,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 4000.0,
+     "mean draws at ten and five folds": 4000.0
+    }
+   }
+  },
+  {
+   "estimator": "blip",
+   "scenario": "right, excess 0",
+   "lines": {
+    "no_k_defect": 1.0
+   },
+   "five_folds": {
+    "pass": 1.0
+   },
+   "right": 1.0,
+   "cells": {
+    "blip:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 14160.0,
+     "mean draws at ten and five folds": 14160.0
+    },
+    "blip:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 6315.0,
+     "mean draws at ten and five folds": 6315.0
+    }
+   }
+  },
+  {
+   "estimator": "tmle",
+   "scenario": "right, excess 0.01",
+   "lines": {
+    "no_k_defect": 1.0
+   },
+   "five_folds": {
+    "pass": 1.0
+   },
+   "right": 1.0,
+   "cells": {
+    "tmle:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 12000.0,
+     "mean draws at ten and five folds": 12000.0
+    },
+    "tmle:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 8450.0,
+     "mean draws at ten and five folds": 8450.0
+    }
+   }
+  },
+  {
+   "estimator": "ltmle",
+   "scenario": "right, excess 0.01",
+   "lines": {
+    "no_k_defect": 1.0
+   },
+   "five_folds": {
+    "pass": 1.0
+   },
+   "right": 0.9975,
+   "cells": {
+    "ltmle:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 15240.0,
+     "mean draws at ten and five folds": 15240.0
+    },
+    "ltmle:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0025,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 8710.0,
+     "mean draws at ten and five folds": 8710.0
+    }
+   }
+  },
+  {
+   "estimator": "sdr",
+   "scenario": "right, excess 0.01",
+   "lines": {
+    "no_k_defect": 1.0
+   },
+   "five_folds": {
+    "pass": 1.0
+   },
+   "right": 0.9975,
+   "cells": {
+    "sdr:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0025,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 17310.0,
+     "mean draws at ten and five folds": 17310.0
+    },
+    "sdr:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 10212.5,
+     "mean draws at ten and five folds": 10212.5
+    }
+   }
+  },
+  {
+   "estimator": "ipsi",
+   "scenario": "right, excess 0.01",
+   "lines": {
+    "no_k_defect": 1.0
+   },
+   "five_folds": {
+    "pass": 1.0
+   },
+   "right": 0.9825,
+   "cells": {
+    "ipsi:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 0.9875,
+     "calibration k_effect": 0.01,
+     "calibration over_conservative": 0.0025,
+     "cell passes": 0.9875,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 12000.0,
+     "mean draws at ten and five folds": 12000.0
+    },
+    "ipsi:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 0.995,
+     "calibration over_conservative": 0.005,
+     "cell passes": 0.995,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 4165.0,
+     "mean draws at ten and five folds": 4165.0
+    }
+   }
+  },
+  {
+   "estimator": "blip",
+   "scenario": "right, excess 0.01",
+   "lines": {
+    "no_k_defect": 1.0
+   },
+   "five_folds": {
+    "pass": 1.0
+   },
+   "right": 1.0,
+   "cells": {
+    "blip:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 33330.0,
+     "mean draws at ten and five folds": 33330.0
+    },
+    "blip:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 13155.0,
+     "mean draws at ten and five folds": 13155.0
+    }
+   }
+  },
+  {
+   "estimator": "tmle",
+   "scenario": "right, excess 0.02",
+   "lines": {
+    "no_k_defect": 0.985,
+    "undetermined": 0.015
+   },
+   "five_folds": {
+    "pass": 0.9975,
+    "undetermined": 0.0025
+   },
+   "right": 0.9825,
+   "cells": {
+    "tmle:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 12000.0,
+     "mean draws at ten and five folds": 12000.0
+    },
+    "tmle:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.985,
+     "excess k2 pass": 0.9875,
+     "excess k2 undetermined": 0.0125,
+     "excess k5 pass": 0.9975,
+     "excess k5 undetermined": 0.0025,
+     "gates pass": 0.985,
+     "reversed": 0.0025,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 16850.0,
+     "mean draws at ten and five folds": 16850.0
+    }
+   }
+  },
+  {
+   "estimator": "ltmle",
+   "scenario": "right, excess 0.02",
+   "lines": {
+    "no_k_defect": 0.995,
+    "undetermined": 0.005
+   },
+   "five_folds": {
+    "pass": 0.995,
+    "undetermined": 0.005
+   },
+   "right": 0.9925,
+   "cells": {
+    "ltmle:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0025,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 38010.0,
+     "mean draws at ten and five folds": 38010.0
+    },
+    "ltmle:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.995,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 0.995,
+     "excess k5 undetermined": 0.005,
+     "gates pass": 0.995,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 15370.0,
+     "mean draws at ten and five folds": 15370.0
+    }
+   }
+  },
+  {
+   "estimator": "sdr",
+   "scenario": "right, excess 0.02",
+   "lines": {
+    "no_k_defect": 0.985,
+    "undetermined": 0.015
+   },
+   "five_folds": {
+    "pass": 1.0
+   },
+   "right": 0.985,
+   "cells": {
+    "sdr:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 1.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 40260.0,
+     "mean draws at ten and five folds": 40260.0
+    },
+    "sdr:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.985,
+     "excess k2 pass": 0.985,
+     "excess k2 undetermined": 0.015,
+     "excess k5 pass": 1.0,
+     "gates pass": 0.985,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 18687.5,
+     "mean draws at ten and five folds": 18687.5
+    }
+   }
+  },
+  {
+   "estimator": "ipsi",
+   "scenario": "right, excess 0.02",
+   "lines": {
+    "no_k_defect": 0.9975,
+    "undetermined": 0.0025
+   },
+   "five_folds": {
+    "pass": 1.0
+   },
+   "right": 0.9925,
+   "cells": {
+    "ipsi:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 0.995,
+     "calibration k_effect": 0.0025,
+     "calibration over_conservative": 0.0025,
+     "cell passes": 0.995,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 14880.0,
+     "mean draws at ten and five folds": 14880.0
+    },
+    "ipsi:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.9975,
+     "excess k2 pass": 0.9975,
+     "excess k2 undetermined": 0.0025,
+     "excess k5 pass": 1.0,
+     "gates pass": 0.9975,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 6820.0,
+     "mean draws at ten and five folds": 6820.0
+    }
+   }
+  },
+  {
+   "estimator": "blip",
+   "scenario": "right, excess 0.02",
+   "lines": {
+    "no_k_defect": 0.9775,
+    "undetermined": 0.0225
+   },
+   "five_folds": {
+    "pass": 0.985,
+    "undetermined": 0.015
+   },
+   "right": 0.9775,
+   "cells": {
+    "blip:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.9825,
+     "excess k2 pass": 0.995,
+     "excess k2 undetermined": 0.005,
+     "excess k5 pass": 0.9875,
+     "excess k5 undetermined": 0.0125,
+     "gates pass": 0.9825,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 48000.0,
+     "mean draws at ten and five folds": 48000.0
+    },
+    "blip:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.995,
+     "excess k2 pass": 0.9975,
+     "excess k2 undetermined": 0.0025,
+     "excess k5 pass": 0.9975,
+     "excess k5 undetermined": 0.0025,
+     "gates pass": 0.995,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 23865.0,
+     "mean draws at ten and five folds": 23865.0
+    }
+   }
+  },
+  {
+   "estimator": "tmle",
+   "scenario": "right, excess 0.04",
+   "lines": {
+    "k_defect": 0.0175,
+    "k_sensitivity": 0.01,
+    "not_shown_to_cover": 0.0025,
+    "undetermined": 0.97
+   },
+   "five_folds": {
+    "defect": 0.02,
+    "undetermined": 0.98
+   },
+   "right": 0.0,
+   "cells": {
+    "tmle:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 0.0175,
+     "excess k2 pass": 0.01,
+     "excess k2 undetermined": 0.9725,
+     "excess k5 defect": 0.0125,
+     "excess k5 pass": 0.0075,
+     "excess k5 undetermined": 0.98,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 48000.0,
+     "mean draws at ten and five folds": 48000.0
+    },
+    "tmle:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 0.0125,
+     "excess k2 pass": 0.0125,
+     "excess k2 undetermined": 0.975,
+     "excess k5 defect": 0.0075,
+     "excess k5 pass": 0.0075,
+     "excess k5 undetermined": 0.985,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 19737.5,
+     "mean draws at ten and five folds": 20000.0
+    }
+   }
+  },
+  {
+   "estimator": "ltmle",
+   "scenario": "right, excess 0.04",
+   "lines": {
+    "not_shown_to_cover": 0.015,
+    "undetermined": 0.985
+   },
+   "five_folds": {
+    "defect": 0.0325,
+    "undetermined": 0.9675
+   },
+   "right": 0.0,
+   "cells": {
+    "ltmle:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 0.0075,
+     "excess k2 undetermined": 0.9925,
+     "excess k5 defect": 0.015,
+     "excess k5 pass": 0.0025,
+     "excess k5 undetermined": 0.9825,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 48000.0,
+     "mean draws at ten and five folds": 48000.0
+    },
+    "ltmle:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 0.0075,
+     "excess k2 undetermined": 0.9925,
+     "excess k5 defect": 0.0175,
+     "excess k5 undetermined": 0.9825,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 16000.0,
+     "mean draws at ten and five folds": 16000.0
+    }
+   }
+  },
+  {
+   "estimator": "sdr",
+   "scenario": "right, excess 0.04",
+   "lines": {
+    "not_shown_to_cover": 0.02,
+    "undetermined": 0.98
+   },
+   "five_folds": {
+    "defect": 0.02,
+    "undetermined": 0.98
+   },
+   "right": 0.0,
+   "cells": {
+    "sdr:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 0.0075,
+     "excess k2 undetermined": 0.9925,
+     "excess k5 defect": 0.005,
+     "excess k5 pass": 0.0025,
+     "excess k5 undetermined": 0.9925,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 48000.0,
+     "mean draws at ten and five folds": 48000.0
+    },
+    "sdr:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 0.0125,
+     "excess k2 undetermined": 0.9875,
+     "excess k5 defect": 0.015,
+     "excess k5 undetermined": 0.985,
+     "gates pass": 0.0,
+     "reversed": 0.0025,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 20000.0,
+     "mean draws at ten and five folds": 20000.0
+    }
+   }
+  },
+  {
+   "estimator": "ipsi",
+   "scenario": "right, excess 0.04",
+   "lines": {
+    "k_defect": 0.01,
+    "k_sensitivity": 0.005,
+    "not_shown_to_cover": 0.005,
+    "undetermined": 0.98
+   },
+   "five_folds": {
+    "defect": 0.015,
+    "undetermined": 0.985
+   },
+   "right": 0.0,
+   "cells": {
+    "ipsi:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 0.01,
+     "excess k2 undetermined": 0.99,
+     "excess k5 defect": 0.01,
+     "excess k5 undetermined": 0.99,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 48000.0,
+     "mean draws at ten and five folds": 48000.0
+    },
+    "ipsi:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 0.01,
+     "excess k2 undetermined": 0.99,
+     "excess k5 defect": 0.005,
+     "excess k5 undetermined": 0.995,
+     "gates pass": 0.0,
+     "reversed": 0.0025,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 9940.0,
+     "mean draws at ten and five folds": 10000.0
+    }
+   }
+  },
+  {
+   "estimator": "blip",
+   "scenario": "right, excess 0.04",
+   "lines": {
+    "k_defect": 0.01,
+    "undetermined": 0.99
+   },
+   "five_folds": {
+    "defect": 0.02,
+    "undetermined": 0.98
+   },
+   "right": 0.0,
+   "cells": {
+    "blip:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 0.005,
+     "excess k2 undetermined": 0.995,
+     "excess k5 defect": 0.01,
+     "excess k5 undetermined": 0.99,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 48000.0,
+     "mean draws at ten and five folds": 48000.0
+    },
+    "blip:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 0.005,
+     "excess k2 undetermined": 0.995,
+     "excess k5 defect": 0.01,
+     "excess k5 undetermined": 0.99,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 23910.0,
+     "mean draws at ten and five folds": 24000.0
+    }
+   }
+  },
+  {
+   "estimator": "tmle",
+   "scenario": "right, excess 0.08",
+   "lines": {
+    "k_defect": 1.0
+   },
+   "five_folds": {
+    "defect": 1.0
+   },
+   "right": 0.0,
+   "cells": {
+    "tmle:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 1.0,
+     "excess k5 defect": 1.0,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 12000.0,
+     "mean draws at ten and five folds": 12000.0
+    },
+    "tmle:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 0.9675,
+     "excess k2 undetermined": 0.0325,
+     "excess k5 defect": 1.0,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 5000.0,
+     "mean draws at ten and five folds": 5150.0
+    }
+   }
+  },
+  {
+   "estimator": "ltmle",
+   "scenario": "right, excess 0.08",
+   "lines": {
+    "k_defect": 0.7475,
+    "not_shown_to_cover": 0.2525
+   },
+   "five_folds": {
+    "defect": 1.0
+   },
+   "right": 0.0,
+   "cells": {
+    "ltmle:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 1.0,
+     "excess k5 defect": 1.0,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 45750.0,
+     "mean draws at ten and five folds": 45750.0
+    },
+    "ltmle:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 1.0,
+     "excess k5 defect": 1.0,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 7240.0,
+     "mean draws at ten and five folds": 7270.0
+    }
+   }
+  },
+  {
+   "estimator": "sdr",
+   "scenario": "right, excess 0.08",
+   "lines": {
+    "k_defect": 1.0
+   },
+   "five_folds": {
+    "defect": 1.0
+   },
+   "right": 0.0,
+   "cells": {
+    "sdr:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 1.0,
+     "excess k5 defect": 1.0,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 33330.0,
+     "mean draws at ten and five folds": 33330.0
+    },
+    "sdr:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 1.0,
+     "excess k5 defect": 1.0,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 5000.0,
+     "mean draws at ten and five folds": 5000.0
+    }
+   }
+  },
+  {
+   "estimator": "ipsi",
+   "scenario": "right, excess 0.08",
+   "lines": {
+    "k_defect": 1.0
+   },
+   "five_folds": {
+    "defect": 1.0
+   },
+   "right": 0.0,
+   "cells": {
+    "ipsi:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 0.995,
+     "calibration k_effect": 0.005,
+     "cell passes": 0.0,
+     "excess k2 defect": 1.0,
+     "excess k5 defect": 1.0,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 12000.0,
+     "mean draws at ten and five folds": 12000.0
+    },
+    "ipsi:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 0.9975,
+     "calibration over_conservative": 0.0025,
+     "cell passes": 0.0,
+     "excess k2 defect": 1.0,
+     "excess k5 defect": 1.0,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 4000.0,
+     "mean draws at ten and five folds": 4000.0
+    }
+   }
+  },
+  {
+   "estimator": "blip",
+   "scenario": "right, excess 0.08",
+   "lines": {
+    "k_defect": 1.0
+   },
+   "five_folds": {
+    "defect": 1.0
+   },
+   "right": 0.0,
+   "cells": {
+    "blip:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 1.0,
+     "excess k5 defect": 1.0,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 12000.0,
+     "mean draws at ten and five folds": 12000.0
+    },
+    "blip:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 1.0,
+     "excess k5 defect": 1.0,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 6000.0,
+     "mean draws at ten and five folds": 6000.0
+    }
+   }
+  },
+  {
+   "estimator": "tmle",
+   "scenario": "pilot",
+   "lines": {
+    "k_sensitivity": 1.0
+   },
+   "five_folds": {
+    "pass": 1.0
+   },
+   "right": 0.0,
+   "cells": {
+    "tmle:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 0.995,
+     "calibration over_conservative": 0.005,
+     "cell passes": 0.995,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 12000.0,
+     "mean draws at ten and five folds": 12000.0
+    },
+    "tmle:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 0.825,
+     "calibration over_conservative": 0.175,
+     "cell passes": 0.0,
+     "excess k2 defect": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 defect": 0.01,
+     "shift k2 pass": 0.015,
+     "shift k2 undetermined": 0.975,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 20000.0,
+     "mean draws at ten and five folds": 20000.0
+    }
+   }
+  },
+  {
+   "estimator": "ltmle",
+   "scenario": "pilot",
+   "lines": {
+    "k_defect": 1.0
+   },
+   "five_folds": {
+    "pass": 1.0
+   },
+   "right": 0.0,
+   "cells": {
+    "ltmle:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration k_effect": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 16230.0,
+     "mean draws at ten and five folds": 16230.0
+    },
+    "ltmle:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 0.0025,
+     "calibration over_conservative": 0.9975,
+     "cell passes": 0.0,
+     "excess k2 defect": 0.0025,
+     "excess k2 undetermined": 0.9975,
+     "excess k5 pass": 1.0,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 4000.0,
+     "mean draws at ten and five folds": 4000.0
+    }
+   }
+  },
+  {
+   "estimator": "sdr",
+   "scenario": "pilot",
+   "lines": {
+    "k_defect": 1.0
+   },
+   "five_folds": {
+    "defect": 0.7325,
+    "undetermined": 0.2675
+   },
+   "right": 0.0,
+   "cells": {
+    "sdr:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration k_effect": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 12090.0,
+     "mean draws at ten and five folds": 12090.0
+    },
+    "sdr:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration calibrated": 0.2875,
+     "calibration k_effect": 0.6975,
+     "calibration n_defect": 0.0075,
+     "calibration over_conservative": 0.0075,
+     "cell passes": 0.0,
+     "excess k2 defect": 1.0,
+     "excess k5 defect": 0.7325,
+     "excess k5 undetermined": 0.2675,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 5000.0,
+     "mean draws at ten and five folds": 19025.0
+    }
+   }
+  },
+  {
+   "estimator": "ipsi",
+   "scenario": "pilot",
+   "lines": {
+    "k_defect": 1.0
+   },
+   "five_folds": {
+    "pass": 0.055,
+    "undetermined": 0.945
+   },
+   "right": 0.0,
+   "cells": {
+    "ipsi:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration k_effect": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 1.0,
+     "excess k5 pass": 0.055,
+     "excess k5 undetermined": 0.945,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 47820.0,
+     "mean draws at ten and five folds": 47820.0
+    },
+    "ipsi:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration over_conservative": 1.0,
+     "cell passes": 0.0,
+     "excess k2 defect": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 0.0,
+     "reversed": 0.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 4000.0,
+     "mean draws at ten and five folds": 4000.0
+    }
+   }
+  },
+  {
+   "estimator": "blip",
+   "scenario": "pilot",
+   "lines": {
+    "no_k_defect": 0.995,
+    "undetermined": 0.005
+   },
+   "five_folds": {
+    "pass": 0.995,
+    "undetermined": 0.005
+   },
+   "right": 0.0,
+   "cells": {
+    "blip:cs": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration n_defect": 1.0,
+     "cell passes": 0.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 0.995,
+     "excess k5 undetermined": 0.005,
+     "gates pass": 0.995,
+     "reversed": 1.0,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 38820.0,
+     "mean draws at ten and five folds": 38820.0
+    },
+    "blip:ad": {
+     "blowup k2 pass": 1.0,
+     "blowup k5 pass": 1.0,
+     "calibration conservative": 0.43,
+     "calibration over_conservative": 0.57,
+     "cell passes": 0.0,
+     "excess k2 pass": 1.0,
+     "excess k5 pass": 1.0,
+     "gates pass": 1.0,
+     "reversed": 0.4225,
+     "shift k2 pass": 1.0,
+     "shift k5 pass": 1.0,
+     "mean draws at two folds": 11535.0,
+     "mean draws at ten and five folds": 11535.0
+    }
+   }
+  }
+ ]
+}
