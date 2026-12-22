@@ -10,12 +10,14 @@ passes together.
 from __future__ import annotations
 
 import functools
+from pathlib import Path
 
 import numpy as np
 import pandas as pd
 import pytest
 from scipy.stats import norm
 
+from tests.canonical import regenerate
 from tests.studies import _composite_targets_law as law
 from tests.studies import canonical_composite_tmle_targets as study
 from tests.studies import composite_drtmle_properties as parent
@@ -144,10 +146,16 @@ class TestTheDeclaration:
             20267853,
         )
         assert study.STUDY.publication_policy == "reporting"
-        assert (study.N, study.PRIMARY_REPLICATES) == (3_000, 2_000)
+        assert (study.PRIMARY_N, study.PRIMARY_REPLICATES) == (3_000, 2_000)
         assert properties.CALIBRATION_REPLICATES == 10_000
         assert properties.CORRECTED_REPLICATES == 1_600
         assert study.STUDY.margins == MARGINS
+
+    def test_the_driver_reads_its_sizes(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The run form passes no size, so the driver takes both from the study module."""
+        monkeypatch.setattr("sys.argv", ["regenerate"])
+        arguments = regenerate._arguments(study, Path(__file__).parent, None)
+        assert (arguments.n, arguments.replicates) == (3_000, 2_000)
 
     def test_the_seeds_are_the_study_s_own(self) -> None:
         seeds = {
@@ -220,7 +228,7 @@ class TestTheLaws:
         table = rows_of(properties.CALIBRATION)
         sd = float(table.loc[table["cell"] == cell, "sd"].iloc[0])
         assert sd == pytest.approx(
-            law.efficiency_sd(scenario, name) / np.sqrt(study.N),
+            law.efficiency_sd(scenario, name) / np.sqrt(study.PRIMARY_N),
             rel=5.0 / np.sqrt(2 * pilot.CALIBRATION_DRAWS),
         )
 
@@ -253,7 +261,7 @@ class TestTheInstrumentsHaveSomethingToMeasure:
         base = {
             "property": properties.BIAS,
             "replicate": np.arange(draws),
-            "n": study.N,
+            "n": study.PRIMARY_N,
             "requested_replicates": draws,
             "failed_replicates": 0,
             "truth": 0.2,

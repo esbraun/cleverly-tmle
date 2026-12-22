@@ -32,7 +32,9 @@ with a wrong nuisance.  The targets of one fit share its draws.
 - ``corrected_mar_inference`` reads the rule of ``composite-missing-drtmle`` for its other two
   pairs, on that study's drift tables: a positive is unbiased, its 99% lower coverage limit is at
   least 0.90 and its SE ratio lies in [0.80, 1.20]; the ``both_wrong`` control is biased beyond
-  the margin.
+  the margin.  The wrong mechanism lowers the effective count of an arm, so most
+  ``mechanism_drift`` fits carry the sparse-arm status.  The cells read robustness and not the
+  calibration of a supported fit.
 - ``common_error`` is reported.  It adds one SD of ``ey1`` to both means of the two-arm law.  The
   difference does not move, and the intervals of the means undercover: evidence on a difference
   could not support the means.
@@ -83,7 +85,7 @@ FAILURE_BOUND = study.FAILURE_BOUND
 CRITICAL = float(norm.ppf(1.0 - STUDY.margins.alpha / 2.0))
 SHRUNKEN_SE_FACTOR = 0.70
 
-N = study.N
+N = study.PRIMARY_N
 #: The replications of each setting and law, sized by the committed pilot so that every gated cell
 #: of the study passes together with probability at least 0.90.  The design test recomputes it.
 CALIBRATION_REPLICATES = 10_000

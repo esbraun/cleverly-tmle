@@ -55,7 +55,7 @@ FAILURE_BOUND = 0.01
 IMPLEMENTATION = "cleverly"
 
 #: Just above the size at which the arm floor of the support label holds on both laws.
-N = 3_000
+PRIMARY_N = 3_000
 PRIMARY_REPLICATES = 2_000
 
 #: The short name of each law in a cell name.
@@ -146,7 +146,7 @@ STUDY = StudyRecord(
     anchor="arm-functionals-of-the-composite-tmle",
     scenarios={scenario: estimands(scenario) for scenario in law.SCENARIOS},
     replicates=PRIMARY_REPLICATES,
-    n=N,
+    n=PRIMARY_N,
     seed=SEED,
     resampling_seed=RESAMPLING_SEED,
     margins=Margins(),

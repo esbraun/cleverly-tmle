@@ -17,8 +17,15 @@ the guarded ``low vs mid`` pair, on the two missing-treatment laws of
 What a result licenses.  A target of the ordinary composite TMLE is declared on its support row
 only if its calibration cell and its bias cell pass under all three settings (``tables``,
 ``drift``, ``saturated``).  A target of the guarded pair is declared only if its calibration and
-bias cells and its two one-wrong cells pass.  In both cases every control of the target's law
-must pass too.  Any other target stays undeclared, and its label stays experimental.
+bias cells and its two one-wrong cells pass.  In both cases the target's primary truth row
+(``tables``, or ``guarded`` for the pair) and every control of its law must pass too.  Any other
+target stays undeclared, and its label stays experimental.
+
+The one-wrong cells are a check of robustness.  The wrong mechanism of ``mechanism_drift`` lowers
+the effective count of an arm, so most of its fits (32 of 40 in the design review) carry the
+sparse-arm status, which withholds the label.  A pass there says that the interval survives a
+wrong mechanism.  It does not say that such a fit reads supported.  The calibration cells, whose
+nuisances are correct, are the evidence for the label.
 
 Red-cell reading (declared before any run).
 
@@ -28,7 +35,10 @@ Red-cell reading (declared before any run).
   1, the upper limit of its coverage interval is at or above 0.95, and the diagnosis finds no
   defect.  It then gets an owner row in the roadmap's Red-cell owners table.  Every other red
   calibration positive is a defect suspect.
-* A red ``target_bias`` or ``corrected_mar_inference`` positive is a defect suspect.
+* A red primary row, ``target_bias`` positive or ``corrected_mar_inference`` positive is a defect
+  suspect.
+* A cell that is red only through the failure accounting is diagnosed as a failed fit.  Its target
+  stays undeclared.
 * A control with ``passed=False`` means that the instrument missed a known fault.  Nothing on its
   law is declared until that is diagnosed.
 * ``common_error`` is reported and turns no cell red.

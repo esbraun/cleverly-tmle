@@ -324,11 +324,12 @@ does not carry to another. An error common to two arms cancels in their differen
 each mean and in both ratios. Two calibrated means do not calibrate their difference, whose
 variance reads their covariance.
 
-So each support row of the table below lists the functionals of
-the arms that its study scored, by arm code. Any other one of such a fit reads `experimental`, with
-a reason that names the measured ones. The rows cover in-sample fits of static arms with a
-binary outcome: a `TMLE` or `DRTMLE` with both the treatment and the outcome missing for some rows,
-and a `DRTMLE` with only the outcome missing and an observational treatment. The number, the standard error and the interval do not change.
+So each support row of the table below lists the functionals of the arms that its study scored, by
+arm code. Any other one of such a fit reads `experimental`, with a reason that names the measured
+ones. The rows cover in-sample fits of static arms with a binary outcome: a `TMLE` or `DRTMLE` with
+both the treatment and the outcome missing for some rows, and a two-arm `DRTMLE` with only the
+outcome missing and an observational treatment. The number, the standard error and the interval do
+not change.
 
 | row | fit | functionals scored |
 | --- | --- | --- |
@@ -341,8 +342,8 @@ A code is the position of an arm in the sorted treatment labels. A comparison al
 is reversed, because the reversal only changes the sign of the estimate, or of the log ratio, and of
 its curve. `ratio()` is read as the ratio of its two means, whatever `name=` it is given. A
 `contrast()` is an arbitrary function that no study scored, so it is experimental on these rows. So
-is a direct call of `smooth_contrast` or `ratio_contrast` in `cleverly.inference.results`, which
-sees the estimates and not the fit.
+is a direct call of a function in `cleverly.inference.results`, such as `smooth_contrast` or
+`linear_functional`, which sees the estimates and not the fit.
 Request the difference as `ate` to read its own label.
 `tests/unit/test_measured_target_inventory.py` compares the list with the studies' committed
 artifacts, and `tests/unit/test_point_measured_targets.py` pins the label of every reported name.
