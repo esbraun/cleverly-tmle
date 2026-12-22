@@ -1124,9 +1124,9 @@ rebuilds the first four columns from the code.
 
 The rows on an arm's first event of a cause, on an arm's follow-up, on an infinite jump, on an
 underflowing received-arm survival, on a non-finite initial curve, on a library with no
-finite cross-validated loss, on a sample with no event or an empty arm, on the fold count and on
-a missing column read the drawn data, not the request, so they raise
-`DataError` before any nuisance is fitted, and a repeated-sampling study records such
+finite cross-validated loss, on a sample with no event or an empty arm, on the fold count, on
+a missing column and on a text or category covariate read the drawn data, not the request, so they
+raise `DataError` before any nuisance is fitted, and a repeated-sampling study records such
 a draw as a lost replicate. The withheld bootstrap warns and returns the fit, and `n_bootstrap=`,
 `bootstrap_interval=`, an empty `baseline` or a setting in the last row set wrongly raises
 `ValueError` (at construction, or at fit for `baseline`). The other rows raise

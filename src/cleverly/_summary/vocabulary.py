@@ -656,6 +656,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "this can make the interval too narrow; cross-fitting (cross_fit=True, or "
             "CrossFitting() in a study method) gives out-of-fold predictions."
         ),
+        "in_sample_flexible_bounds": (
+            "Cross-fitting a continuous outcome also needs the lowest and highest values it can "
+            "take, declared as q_bounds=(lower, upper). They come from how the outcome is "
+            "measured, not from the smallest and largest values in the data. Without them "
+            "cleverly refuses to cross-fit it."
+        ),
         "weights_capped": (
             "cleverly limited the estimated treatment probabilities to [{low}, {high}] for "
             "{count} of {n} rows{split} ({reads})."
