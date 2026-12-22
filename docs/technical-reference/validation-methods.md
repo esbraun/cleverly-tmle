@@ -5828,8 +5828,8 @@ only by Monte Carlo error. Drawing in label order, with ties in $t$ broken in th
 leaves the adjusted p-values unchanged by any reordering of the rows; a draw in fit order
 would hand the same normal vectors to other rows and move them by Monte Carlo error.
 
-**The listing order.** With seeded learners, the order of `candidates=` moves no number of the
-table. A learner can read the position of a column, so under `adjust_for_other_candidates=True`
+**The listing order.** With seeded learners and a `random_state` on the estimator, which fixes
+its folds, the order of `candidates=` moves no number of the table. A learner can read the position of a column, so under `adjust_for_other_candidates=True`
 the other candidates join each design after `covariates=`, in the same sorted order of their names
 that the draws use. The order of `covariates=` is the caller's and is kept, so changing it can
 move the fit of such a learner. Entries are sorted by adjusted p-value, then by the row's own

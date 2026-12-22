@@ -117,10 +117,13 @@ The adjustment is a *step-down max-T* (`adjustment="max_t"`, the default). Every
 uses the same rows, so the estimates move together. The adjustment measures how strongly they move
 together from each fit's per-row contributions to its estimate, then simulates 10,000 sets of test
 statistics with that pattern and no real effects (`multiplier_draws=`, seeded by
-`multiplier_seed=0`). With seeded learners, a rerun gives the same estimates, intervals and
-p-values, whatever order the candidates are listed in. A row's adjusted p-value is the share of
+`multiplier_seed=0`). With seeded learners and a `random_state=` on the estimator, which
+fixes its folds, a rerun gives the same estimates, intervals and p-values, whatever order the
+candidates are listed in. A row's adjusted p-value is the share of
 those simulated sets whose largest statistic, among the rows not yet called significant, reaches
-the row's own. The guarantee is a large-sample one: it holds as the number of people grows, with the
+the row's own.
+
+The guarantee is a large-sample one: it holds as the number of people grows, with the
 list of candidates fixed, when each candidate's own test is correct. Because the p-values come from
 a simulation, they carry a small random error, about 0.002 near 0.05 with 10,000 draws, and
 another `multiplier_seed` can move them by that much.

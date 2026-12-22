@@ -1499,8 +1499,8 @@ def rank_exposures(
     candidates : str or sequence of str
         Columns to fit as the treatment, one at a time. A single string names one column.
     covariates : str or sequence of str
-        Baseline adjustment columns, shared by every candidate. A single string names one
-        column.
+        Baseline adjustment columns, shared by every candidate and passed to the learners in
+        this order. A single string names one column.
     estimand : str
         Alias targeted for each candidate.
     estimator : TMLE or None
@@ -1511,7 +1511,8 @@ def rank_exposures(
         Whether the other candidates join the baseline covariates. Set it false when
         they are descendants, colliders, or otherwise should not be conditioned on. They
         follow ``covariates`` in the sorted order of their names, digit runs compared as
-        numbers, so the order of ``candidates`` does not move a fit whose learners are seeded.
+        numbers, so the order of ``candidates`` does not move a fit when the learners are seeded
+        and the estimator has a ``random_state``.
     adjustment : {"max_t", "bh"}
         The multiplicity adjustment: the step-down max-T (family-wise error rate) or
         Benjamini--Hochberg (false discovery rate, experimental).
@@ -1652,8 +1653,9 @@ def rank_exposures(
         raw.extend((candidate, estimate.name, adjustment_set, estimate) for estimate in estimates)
         del result, estimates, fit_summary
 
-    # From here on, nothing reads the order in which the call listed the candidates. The sort is
-    # stable, so each candidate's parameters keep their order.
+    # The correlation, the adjustment and the entries follow the sorted names, not the order in
+    # which the call listed the candidates. The sort is stable, so each candidate's parameters
+    # keep their order.
     raw.sort(key=lambda item: _canonical_key(item[0]))
     estimates = [item[3] for item in raw]
     if any(estimate.influence_curve.shape != (n_rows,) for estimate in estimates):
@@ -1794,7 +1796,8 @@ def rank_exposures_plan(
     estimator : TMLE or None
         Template estimator; ``None`` uses ``TMLE(estimands=estimand)``.
     adjust_for_other_candidates : bool
-        Whether the other candidates join each candidate's adjustment set.
+        Whether the other candidates join each candidate's adjustment set, in the sorted
+        order of their names.
     adjustment : {"max_t", "bh"}
         The multiplicity adjustment, checked as the run checks it.
     multiplier_draws : int
