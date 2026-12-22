@@ -286,8 +286,9 @@ that nothing is missing.
 
 The test needs that array, so it is not one of the defaults, and a fit of the time to an event
 (survival or competing risks) refuses it. A control that the covariates you adjust for fully
-determine is refused, or reported without a test statistic, because its estimate is 0 whatever the
-bias. If your outcome model is a classifier and the control is continuous, pass a regression model
+determine has an estimate of 0 whatever the bias, so the call refuses it when it can tell. A control
+whose standard error is only rounding error gets no test statistic, and the report says whether its
+estimate is at no effect or away from it, as it is for a control computed from the treatment. If your outcome model is a classifier and the control is continuous, pass a regression model
 for the control with `negative_control_learner=`, for example
 `negative_control_learner=LinearRegression()`. `negative_control_kind="pre_treatment"` declares a control
 measured before the treatment. The call then refuses a control equal to a covariate you adjust for,
@@ -455,8 +456,15 @@ needs instead, and `plasmode` refuses some fits that the other two take, such as
 
 `placebo_mode="draw"` draws the placebo treatment from its overall distribution instead of shuffling
 it, and a panel over time always draws a whole treatment history (`"markov"`). On a fit of a
-treatment that repeats over time, `noise_nodes=True` adds a noise column at every time point (node);
-a fit of one treatment refuses it.
+treatment that repeats over time, `noise_nodes=True` adds a noise column at baseline and another at
+every time point (node); a fit of one treatment refuses it. The report says which columns were
+added, and the test's `perturbation` records it as `"baseline"` or `"baseline_and_visits"`.
+
+When you declared the range of a dose as a function of the covariates, a plain shuffle could hand a
+row a dose outside its own range. The placebo then moves each dose's position within its range
+instead (`perturbation="band_position"`). That placebo dose has no effect, but it can still depend
+on the covariates through the range, so a rejection can also mean that your treatment model cannot
+follow it.
 
 ### A later treatment as a control
 

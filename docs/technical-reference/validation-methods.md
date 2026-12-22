@@ -4042,7 +4042,9 @@ data set from the one the checks passed.
 
 The support check also runs with every row at the smallest and the largest pooled position. On a panel with up to four banded
 nodes, it runs at each combination of the two extremes across the nodes. A regimen with a tuned cap or a fitted policy gets the
-per-draw check only. The banded placebo prints a verdict on the two configurations of the
+per-draw check only.
+
+The banded placebo prints a verdict on the two configurations of the
 [band-rank placebo study](method-evidence/refuter-calibration-band.md). On any other fit it reads
 descriptively. Both cells measured one classifier for the density ratio, a logistic regression on
 quadratic terms and the policy's breaks. The scope does not name the classifier, so a fit inside it
