@@ -183,6 +183,9 @@ from the committed results and checked at the precision printed.
 - **Two laws, in sample.** One censored two-node law and one five-visit survival law at
   n = 2,000. Competing risks, repeated outcomes, cross-fitting, SDR and dynamic or stochastic
   plans under a rule read experimental.
+- **The last visit of the survival law.** Its cells scored the visit-5 difference and, under
+  `"scaled_var"`, arm 1's risk at visit 5. The fit's other risks and differences read experimental
+  ([targets](../longitudinal-tmle.md#which-estimates-a-support-row-covers)).
 - **No band.** The simultaneous band under a rule is not measured, and the bootstrap is refused.
 - **No comparator.** No package widens a Wald interval by its remaining score.
 

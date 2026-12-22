@@ -19,11 +19,13 @@ You choose and validate the nuisance learners for your analysis. A support label
 certify a learner. [Checks of one fit's learners](nuisance-learners.md#checks-of-one-fits-learners)
 lists the diagnostics available for each method.
 
-A study entry records what was measured. For binary-treatment point TMLE arm targets,
-[population outcome conditions](inference.md#rare-outcomes-in-point-tmle) also govern interval
-support. Continuous fits without declared bounds read experimental even on measured rows
-(`T01.continuous`, `T07`, the continuous in-sample rows of `T52`, `T53`, `T55` and `T59`).
-This includes known-score ATT and ATC and both in-sample replicate variance methods.
+A study entry records what was measured. For binary-treatment point TMLE arm targets, [population
+outcome conditions](inference.md#rare-outcomes-in-point-tmle) also govern interval support.
+Continuous fits without declared bounds read experimental even on measured rows (`T01.continuous`,
+`T07`, the continuous in-sample rows of `T52`, `T53`, `T55` and `T59`). This includes known-score
+ATT and ATC and both in-sample replicate variance methods. On a curve over time the label is also
+read [per estimate](longitudinal-tmle.md#which-estimates-a-support-row-covers): a study that scored
+a difference supports it, and not the two risks it is built from.
 
 | implementation family | theory and citation | `cleverly` implementation | external provenance | correctness evidence |
 | --- | --- | --- | --- | --- |

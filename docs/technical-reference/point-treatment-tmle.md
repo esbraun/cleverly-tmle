@@ -1275,12 +1275,24 @@ at a product rate, and double robustness is unchanged. A per-arm fit helps where
 regression misses an arm-by-covariate interaction. An arm with few rows gives its regression
 few rows to learn from.
 
-**Evidence.** The registered study
-[`option-outcome-by-arm`](method-evidence/option-outcome-by-arm.md) measures the interval of the
-per-arm fit in sample and stacked, on binary, continuous and bounded outcomes, and a
-double-robustness pair with per-arm intercepts. For the means, ATE, risk ratio and odds ratio,
-`T53.in_sample.binary` and the stacked binary and bounded rows can support intervals. The
-interval on `T53.in_sample.continuous` reads experimental without declared bounds. A per-arm fit of the ATT or the ATC reads `experimental`.
+**Evidence.** The [per-arm study](method-evidence/option-outcome-by-arm.md) checked ATE
+interval calibration in four settings. Its primary accuracy checks also measured coverage for
+both arm means on the binary law in sample. For independent observations and two treatment
+arms, these are the Wald intervals that can read `supported` under the usual conditions.
+
+| fit | outcome | eligible estimates on the T53 rows |
+| --- | --- | --- |
+| in sample | binary | ATE and both arm means |
+| in sample | continuous without declared bounds | none, even for the ATE |
+| stacked | binary or bounded | ATE only |
+
+Request `ate` directly, alone or with either or both arm means. On a stacked fit the means
+read `experimental` even when the ATE reads `supported`. Asking for a risk ratio (`rr`) or an
+odds ratio (`or`) takes the whole request outside T53, so every interval in that fit reads
+`experimental`, including the ATE. The study did not check either ratio, the ATT or the ATC.
+
+After fitting, `ratio()` and `contrast()` give experimental intervals on these rows, even
+for the difference of two supported means. The original estimates keep their labels.
 
 No study cell can show that the option was honoured: with the correct mechanism the pooled fit
 is also unbiased in the exact-law limit, with an SE ratio of 1.0001 (binary) and 1.0010
