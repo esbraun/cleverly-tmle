@@ -222,6 +222,8 @@ def test_sizing_has_every_key_and_drops_a_removed_adverse_rule(
     assert set(keys.index) == set(cells.groupby(["family", "design", "kind"]).groups)
     assert not keys["adverse_removed"].astype(bool).any()
     value = before.dropna(subset=["value"]).set_index("row")["value"]
+    assert value["primary"] == 10 and value["keys below target"] == 0
+    assert value["chance of any false red"] < pilot.STUDY_ERROR
     assert 0 < value["expected cpu hours"] <= value["cpu hours at the cap"]
     pairs = len(_timing(cells))
     assert value["cpu hours at the cap"] == pytest.approx(pairs * 100 / DRAWS * 8_000 / 3_600)
@@ -297,3 +299,15 @@ def test_the_pilots_gates_are_the_ones_the_driver_reads(cells: pd.DataFrame) -> 
     healthy = cells.drop(columns=list(set(every) & set(cells))).iloc[0].to_dict()
     gates = looks.gates_of(pilot.gates_table(every.assign(**healthy)), designs.S_L2)
     assert all(gates(cell) == looks.Gate() for cell in every["estimate_cell"])
+
+
+def test_the_primary_keeps_to_its_share_of_the_study_error(cells: pd.DataFrame) -> None:
+    """At 372 of 400 the pass probability at 8,000 is 0.93: over the old 0.90 bar, under 0.95."""
+    first = _at(
+        cells, fit=designs.PRIMARY_FIT, design=designs.PRIMARY_DESIGN,
+        sizes=designs.PRIMARY_SIZES, estimand=designs.PRIMARY_ESTIMAND, clusters=10,
+    )  # fmt: skip
+    cells.loc[first, "hits"] = 372
+    assert 0.90 < floor.predictive_g1(372, DRAWS, designs.PRIMARY_REPLICATES) < 0.95
+    clusters, chance = pilot.primary_pick(cells, designs.S_L2)
+    assert clusters == 20 and chance > 1.0 - pilot.PRIMARY_ERROR

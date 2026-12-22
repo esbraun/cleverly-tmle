@@ -1313,9 +1313,9 @@ FAMILY: Final[str] = floor.FAMILY
 RED_OWNER: Final[str] = "X54-estimand-floor"
 #: The primary (plan 5.2): the first of cross-fitted rule against never on (2, 2, censored,
 #: end), ``equal40``, known mechanism, at 10, 20 and 39 clusters whose pilot predictive G1 pass
-#: probability at 3,000 reaches 0.90. Declared at its first candidate; the pilot's design test
+#: probability at 8,000 reaches 0.95. Declared at its first candidate; the pilot's design test
 #: confirms or moves it before the declaration.
-PRIMARY_REPLICATES: Final[int] = 3_000
+PRIMARY_REPLICATES: Final[int] = 8_000
 PRIMARY_FIT: Final[str] = "ltmle_cross_fitted_known"
 PRIMARY_DESIGN: Final[str] = "k2_l2_censored_end"
 PRIMARY_SIZES: Final[str] = "equal40"

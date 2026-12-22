@@ -292,7 +292,7 @@ S_L3: Final[designs.Spec] = designs.Spec(
 #: The primary (plan 5.3): the first of cross-fitted ``msm_identity``'s coefficient on ``s`` on
 #: (2, 2, censored, end), ``equal40``, known mechanism, at 10, 20 and 39 clusters, by 5.0's
 #: rule. Declared at its first candidate; the pilot's design test confirms or moves it.
-PRIMARY_REPLICATES: Final[int] = 3_000
+PRIMARY_REPLICATES: Final[int] = 8_000
 PRIMARY_FIT: Final[str] = "ltmle_cross_fitted_known_identity"
 PRIMARY_DESIGN: Final[str] = "k2_l2_censored_end"
 PRIMARY_ESTIMAND: Final[str] = "msm_regimen[s]"

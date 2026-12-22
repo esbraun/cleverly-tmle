@@ -49,8 +49,10 @@ GATES: Final = "pilot-gates.csv.gz"
 WITHHELD: Final = "pilot-withheld.csv"
 SIZING: Final = "pilot-sizing.csv"
 
-#: The keys of the three part (l) studies: S-l1 124, S-l2 448, S-l3 180 (plan 5.9, rev 7.5).
-PART_L_KEYS: Final[int] = 752
+#: The most a study may risk of any false red when the method holds (plan 5.0, rev 7.6), over
+#: its primary and every property key together, and the primary's share of it.
+STUDY_ERROR: Final[float] = 0.10
+PRIMARY_ERROR: Final[float] = 0.05
 #: The largest over mean SE above which a pilot cell's SEs read heavy-tailed, beside
 #: :data:`~tests.studies.few_cluster_sequential.HEAVY_KURTOSIS`.
 HEAVY_SPREAD: Final[float] = 10.0
@@ -408,9 +410,9 @@ def predicted_floor(group: pd.DataFrame, family: str) -> int:
     )
 
 
-def primary_pick(cells: pd.DataFrame, spec: designs.Spec) -> int:
+def primary_pick(cells: pd.DataFrame, spec: designs.Spec) -> tuple[int, float]:
     """The first candidate count whose pilot predictive G1 pass probability at the primary's
-    replications reaches 0.90 (plan 5.0)."""
+    replications reaches one minus :data:`PRIMARY_ERROR` (plan 5.0), and that probability."""
     from tests.studies import few_cluster_longitudinal_msm as msm
 
     module: Any = designs if spec.slug == designs.S_L2.slug else msm
@@ -423,8 +425,8 @@ def primary_pick(cells: pd.DataFrame, spec: designs.Spec) -> int:
     for clusters in module.PRIMARY_CANDIDATES:
         row = rows.loc[clusters]
         chance = floor.predictive_g1(int(row.hits), int(row.draws), module.PRIMARY_REPLICATES)
-        if chance >= 0.90:
-            return int(clusters)
+        if chance >= 1.0 - PRIMARY_ERROR:
+            return int(clusters), chance
     raise ValueError("no primary candidate reaches the pass probability")
 
 
@@ -438,7 +440,10 @@ def sizing(tables: Mapping[str, pd.DataFrame], spec: designs.Spec) -> pd.DataFra
     names = ["fit", "design", "sizes", "clusters", "estimand"]
     kept = cells.merge(gates[[*names, "gated", "heavy"]], on=names, validate="one_to_one")
     kept = kept.loc[kept["gated"].astype(bool)]
-    passes, target = boundary_pass(), floor.key_target(PART_L_KEYS)
+    passes = boundary_pass()
+    keys = kept.groupby(["family", "design", "kind"]).ngroups
+    target = 1.0 - (STUDY_ERROR - PRIMARY_ERROR) / keys
+    primary, chance = primary_pick(cells, spec)
     rows: list[dict[str, Any]] = []
     for (family, design, kind), group in kept.groupby(["family", "design", "kind"], sort=True):
         key = (str(family), str(design), str(kind))
@@ -478,7 +483,10 @@ def sizing(tables: Mapping[str, pd.DataFrame], spec: designs.Spec) -> pd.DataFra
         {"row": "configurations losing 0.5% to 1%", "value": float(near)},
         {"row": "worst-case chance raises", "value": raises},
         {"row": "keys below target", "value": below},
-        {"row": "primary", "value": primary_pick(cells, spec)},
+        {"row": "primary", "value": primary},
+        {"row": "primary pass probability", "value": chance},
+        # A union bound: the primary's predictive miss and every property cell on its boundary.
+        {"row": "chance of any false red", "value": 1.0 - chance + raises},
         {"row": "cpu hours at the cap", "value": float(per_draw.sum() * cap)},
         {
             "row": "expected cpu hours",
