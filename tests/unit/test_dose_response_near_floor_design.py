@@ -460,6 +460,18 @@ class TestTheCommittedRun:
             list(engine.DOSE_RESPONSE_NEAR_FLOOR_STRATUM_COVERAGE), abs=5.01e-4
         )
 
+        arm = study.ARMS[study.STRATA]
+        ((bandwidth, dose),) = arm.pairs
+        limits = engine.dose_response_support(
+            outcome="binary",
+            fluctuation="logistic",
+            strata=True,
+            cross_fitted=True,
+            weighted=False,
+        )[0].limits
+        cell = f"At bandwidth {bandwidth:g} and dose {dose:g} in one stratum, at n = {arm.n:,} "
+        assert any(limit.startswith(cell) for limit in limits)
+
     def test_the_page_prints_the_interval_table(self) -> None:
         page = (study.ROOT / study.STUDY.document).read_text(encoding="utf-8")
         for row in self._table().itertuples():
