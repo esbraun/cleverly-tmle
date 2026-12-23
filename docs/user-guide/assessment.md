@@ -55,11 +55,15 @@ robustness value               Left-out variables with both strengths at 0.514
                                not.
 confounding bound inputs       see report.report('elements')
 confounding grid               see report.report('contour')
-E-value                        An unmeasured confounder would need a risk
-                               ratio of 3.52 with both the treatment and the
-                               outcome, beyond the measured covariates, to
-                               explain away the estimate; 3.34 to move the
-                               interval to the null.
+E-value                        With equal links to the treatment and the
+                               outcome, an unmeasured confounder would need a
+                               risk ratio of 3.52 with each (approximate,
+                               because the effect was converted to a risk
+                               ratio), beyond the measured covariates, to
+                               explain away the estimate, and 3.34 to move the
+                               interval to the null; a weaker link to one
+                               needs a stronger link to the other, and
+                               sensitivity.evalue(...).plot() draws the pairs.
 ==============================================================================
 Checks
 check              result   finding
@@ -131,12 +135,13 @@ next step.
 
 ### Read the confounding rows
 
-The `unmeasured confounding`, `robustness value`, `confounding bound inputs`, `confounding grid`
-and `E-value` rows are sensitivity analyses: each says how strong a missing confounder would have
-to be to move the estimate. Here a confounder would need both of its strengths at about half
-(0.514) to move the estimate to 0, or a risk ratio of about 3.5 with both the treatment and the
-outcome. [Sensitivity analysis](sensitivity.md) explains each number and how to judge it against a
-covariate you recorded.
+The `unmeasured confounding`, `robustness value`, `confounding bound inputs`, `confounding grid` and
+`E-value` rows are sensitivity analyses: each says how strong a missing confounder would have to be
+to move the estimate. Here a confounder would need both of its strengths at about half (0.514) to
+move the estimate to 0, or equal risk ratios of about 3.5 with the treatment and the outcome. The
+3.5 is approximate, because the effect was converted to a risk ratio, and a weaker link to one needs
+a stronger link to the other. [Sensitivity analysis](sensitivity.md) explains each number and how to
+judge it against a covariate you recorded.
 
 ### Run the slower checks before you report
 

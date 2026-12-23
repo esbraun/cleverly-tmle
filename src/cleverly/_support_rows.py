@@ -3238,22 +3238,28 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         " is conservative where the leverage factor is held at 3: coverage 0.9607, SE ratio "
         "1.0715 (99% interval 1.0572 to 1.0862), past the 1.07 bound",
     ),
+    "T-two-phase-tmle.case-cohort.declared": (
+        "X315-calibrated-variance: the case-cohort ATE's interval on the declared route "
+        "is conservative with the variance read at the calibrated propensity: coverage "
+        "0.9700, SE ratio 1.0391, with a 99% upper end of 1.0722, past the 1.07 bound",
+    ),
+    "T-two-phase-tmle.case-cohort.fitted": (
+        "X315-calibrated-variance: the case-cohort ATE's interval on the fitted routes is"
+        " conservative with the variance read at the calibrated propensity: coverage "
+        "0.9700 to 0.9725, SE ratio 1.0380 to 1.0394, with 99% upper ends to 1.0715, past"
+        " the 1.07 bound",
+    ),
     "T-case-control.design-i": (
         "X315-calibrated-variance: design I's interval is conservative for the mean under no "
         "treatment and the risk ratio, with the variance read at the calibrated propensity: "
         "coverage 0.9569 to 0.9614, SE ratio 1.0436 to 1.0647, with 99% upper ends to 1.0975, "
         "past the 1.07 bound",
     ),
-    # X151-F5 (2026-12-13): conservative intervals after the sparse-arm leverage correction.
-    "T26.three_arm": (
-        "X151-F5: law L3's interval at its low contrasts is conservative after the sparse-"
-        "arm leverage correction: coverage 0.9439 to 0.9709, SE ratio 0.9879 to 1.0737 for "
-        "the ATE and the risk ratio, past the 1.07 bound",
-    ),
+    # X313-few-cluster-width: conservative intervals after the sparse-arm leverage correction.
     "T10.fold_evaluated": (
-        "X151-F5: the fold-evaluated t interval with a cluster covariate is conservative "
-        "after the sparse-arm leverage correction: coverage 0.9541 to 0.9698, SE ratio "
-        "1.0184 to 1.0786",
+        "X313-few-cluster-width: the fold-evaluated t interval with a cluster covariate is "
+        "conservative after the sparse-arm leverage correction: coverage 0.9541 to 0.9698, SE "
+        "ratio 1.0184 to 1.0786",
     ),
     # X238 (2026-12-22): clustered-site-composition, a kind of cluster that is rare.
     "T11.in_sample": (
@@ -3292,8 +3298,8 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         "RM18-boundary: bias -0.000902, coverage 0.8965 to 0.9627, SE ratio 0.9888",
     ),
     "D03": (
-        "X151-F5: the paired calibration leg at stratum V=2 reads a calibration excess "
-        "bound of 0.0618 against 0.0500 at resolution 0.0725, underpowered; the estimate "
+        "X8-drtmle-small-stratum: the paired calibration leg at stratum V=2 reads a calibration "
+        "excess bound of 0.0618 against 0.0500 at resolution 0.0725, underpowered; the estimate "
         "difference is -0.0011 to 0.0015 within 0.0083 and the coverage difference bound 0",
         "X8-drtmle-small-stratum: bias 0.0023 to 0.0112, coverage 0.9000, SE ratio 0.9388",
         "X8-drtmle-one-sided-bias: bias 0.0136 to 0.0185, margin 0.0067, SE ratio 0.9902",
@@ -10108,10 +10114,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "It measures the clustered interval of point TMLE, DR-TMLE and in-sample LTMLE below the "
         "old floors to set CLUSTER_INTERVAL_FLOORS for the measured contrast, which the t-tier "
         "rows read. Its red rows, held by X54-cluster-floor, are cells below a family's floor, "
-        "the primary's arm mean below the arm-mean floor, and the five-covariate stacked control "
-        "at 10 clusters, superseded as a study defect (exact-propensity bounds on a fitted "
-        "mechanism) and re-measured by few-cluster-floor-stacked. No support row was declared "
-        "before the run, so the study licenses none and moves no label."
+        "jackknife comparisons, and the five-covariate stacked control at 10 clusters, "
+        "superseded as a study defect (exact-propensity bounds on a fitted mechanism) and "
+        "re-measured by few-cluster-floor-stacked. Seven more, held by "
+        "X313-few-cluster-width, are controls at 9 and 10 clusters whose paired "
+        "interval is slightly too wide. No support row was declared before the run, so the "
+        "study licenses none and moves no label."
     ),
     "few-cluster-floor-cross-fitted-ltmle": (
         "It measures the clustered interval of cross-fitted LTMLE below the old floor to set "
@@ -10133,8 +10141,9 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "LONGITUDINAL_ESTIMAND_FLOORS, which the t-tier rows read for an arm "
         "mean. Its red rows, held by X54-estimand-floor, are cells below a family's arm-mean "
         "floor, IID controls on an ATE law that cannot show the cluster effect, and transfer "
-        "checks below the shipped contrast floor. No support row was declared before the run, "
-        "so the study licenses none and moves no label."
+        "checks that agree with the committed cell they are compared with or lie below its "
+        "floor. No support row was declared before the run, so the study licenses none and moves "
+        "no label."
     ),
     "few-cluster-point-estimands": (
         "It measures the clustered interval of every other estimate of point TMLE and DR-TMLE "
@@ -10243,6 +10252,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "cleverly.estimators.dose_response."
         "DOSE_RESPONSE_MEASURED, not a support row, records the configurations the study "
         "licenses, and a pair below the Kish floor reads experimental (low_dose_support_plugin)."
+    ),
+    "dose-response-near-floor": (
+        "It measures the interval of DoseResponseTMLE pairs just above the Kish floor, which is "
+        "no Target and no fit of a point row. cleverly.estimators.dose_response."
+        "DOSE_RESPONSE_NEAR_FLOOR_MEASURED, not a support row, records the configurations it "
+        "measures, and the limits of those pairs carry its numbers."
     ),
     "missingness-tilt-inference": (
         "It measures the targeted missingness tilt's intervals off gamma = 0, a sensitivity "

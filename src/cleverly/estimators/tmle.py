@@ -11109,6 +11109,7 @@ class TMLE:
                     inference=estimate.inference,
                     bounds=estimate.bounds,
                     outcome_family=estimate.outcome_family,
+                    skew_interval=estimate.skew_interval,
                     # The embedded curve's mean is the stratum's own residual.
                     rule_widened=estimate.rule_widened,
                     # The embedding keeps the curve's mean, so the mean it carries by
@@ -11934,6 +11935,7 @@ def _carry_cell_status(
                 reads_out_of_range=inherited,
             ),
             outcome_family=None if source is None else source.outcome_family,
+            skew_interval=source is not None and source.skew_interval,
         )
     return out
 

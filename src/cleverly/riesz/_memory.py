@@ -2,7 +2,7 @@
 
 A direct fit learns each member's representer on each outer training fold, one fold at a time
 (:func:`cleverly.riesz.min_distance.fit_members`). Its peak above the arrays live at entry is
-the sum of the terms of :func:`terms` times :data:`COEFFICIENTS`: the live problems' unpacked
+based on the sum of :func:`terms` times :data:`COEFFICIENTS`: the live problems' unpacked
 Grams and boundedness bases, the members' accumulators (an unpacked Gram and its packed copy
 each), the members' packed triangles (one per inner fold), one ``eigh`` call (its copy of the
 matrix, the eigenvectors and LAPACK's ``dsyevd`` workspace, ``32 p^2`` bytes), the linear
@@ -16,7 +16,10 @@ accumulator and one set of triangles. The dictionaries are read by
 the largest over the planned dictionaries (:func:`largest_phase`): each fold's and node's own
 columns, training rows and cache decision, and their maxima together. The stage's
 history and member states, built before the fit, are counted exactly in bytes
-(``StageCounts.history``) outside the fitted terms.
+(``StageCounts.history``) outside the fitted terms. The guard also adds one fold of sorted
+support, one digest input chunk and the retained digest payload before applying the margin.
+A truncated policy appendix start adds backing arrays to preserve the reduction stride.
+These additions are outside the original calibration.
 
 The point guard (:mod:`cleverly.estimators._memory`) and the longitudinal guard
 (:mod:`cleverly.longitudinal._memory_guard`) each add the phase to their own prediction, with
@@ -43,7 +46,8 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 
 from ..exceptions import MethodConfigurationError, RefusalReason
-from ._moments import BLOCK_BYTES, cached
+from ._moments import BLOCK_BYTES, block_rows, cached
+from .dictionary import DIGEST_ROWS, StageDictionary
 
 __all__ = [
     "COEFFICIENTS",
@@ -56,8 +60,11 @@ __all__ = [
     "ProgramLimit",
     "StageCounts",
     "check_program",
+    "digest_bytes",
+    "fold_size",
     "largest_phase",
     "phase_bytes",
+    "policy_start_bytes",
     "program_allowance",
     "program_bytes",
     "program_limit",
@@ -140,6 +147,8 @@ class StageCounts:
     clustered : bool, default=False
         Whether the rows carry cluster units: the inner folds deal whole clusters, so one inner
         fold can hold nearly every training row.
+    digests : int, default=0
+        Bytes retained for continuous columns and fold indices across all fitted stages.
     """
 
     n: int
@@ -153,6 +162,7 @@ class StageCounts:
     shared: bool = False
     history: float = 0.0
     clustered: bool = False
+    digests: int = 0
 
     @property
     def cached(self) -> bool:
@@ -222,30 +232,115 @@ def phase_bytes(counts: StageCounts) -> float:
     return fitted + reserved + counts.history
 
 
-def largest_phase(counts: StageCounts, dictionaries: Sequence[tuple[int, int]]) -> float:
-    """The largest phase over a stage's planned dictionaries, before :data:`MARGIN`.
+def digest_bytes(
+    dictionaries: Sequence[StageDictionary], *, time: int = 1, horizons: Sequence[int] = (1,)
+) -> int:
+    """Count one stage's retained SHA-256 digests across its fitted horizons.
 
-    ``counts`` carries the widest dictionary and the most training rows together; each planned
-    dictionary is priced again with its own columns and rows, so a narrower dictionary whose
-    block cache fits the threshold is counted with its cache.
+    Parameters
+    ----------
+    dictionaries : sequence of StageDictionary
+        One draw's outer folds, sharing a classification on the stage's eligible rows.
+    time : int, default=1
+        The node number.
+    horizons : sequence of int, default=(1,)
+        The fitted endpoints. A point treatment has one stage and endpoint.
+
+    Returns
+    -------
+    int
+        One digest per continuous column and one per fold if any column needs support.
+    """
+    continuous = sum(dictionaries[0].continuous)
+    if not continuous:
+        return 0
+    return 32 * (continuous + len(dictionaries)) * sum(time <= h for h in horizons)
+
+
+def fold_size(dictionary: StageDictionary, tuning: str) -> tuple[int, int, int]:
+    """Price the sorted vectors shared by one fold's members and solver passes.
+
+    Parameters
+    ----------
+    dictionary : StageDictionary
+        The planned dictionary.
+    tuning : str
+        The direct fit's penalty tuning.
+
+    Returns
+    -------
+    tuple of int
+        Columns, training rows and bytes of sorted support.
+    """
+    rows = int(dictionary.n_train)
+    return int(dictionary.n_columns), rows, 8 * rows * dictionary.support_count(tuning)
+
+
+def policy_start_bytes(dictionary: StageDictionary, members: int) -> int:
+    """Bound the backing arrays for a policy's truncated appendix start.
+
+    While the next block is built, the previous block's starts are still live in
+    ``FoldMoments``. The two blocks partition distinct training rows. An intercept
+    alone shares one strided view across all policies.
+
+    Parameters
+    ----------
+    dictionary : StageDictionary
+        The planned dictionary.
+    members : int
+        Number of policies.
+
+    Returns
+    -------
+    int
+        Extra bytes to preserve the full helper's row stride in weighted reductions.
+    """
+    from .min_distance import low_size
+
+    p = dictionary.n_columns
+    keep = low_size(p)
+    width = dictionary.low_width
+    if keep >= width:
+        return 0
+    rows = min(dictionary.n_train, 2 * block_rows(p))
+    return 8 * rows * width * (1 if keep == 1 else members)
+
+
+def largest_phase(
+    counts: StageCounts,
+    dictionaries: Sequence[tuple[int, int] | tuple[int, int, int] | tuple[int, int, int, int]],
+) -> float:
+    """The largest phase over the planned dictionaries, before :data:`MARGIN`.
+
+    Each fold uses its own cache decision and sorted support. The candidate combining
+    maxima includes the largest support and largest policy start backing allocation.
+    Resident digests and one contiguous hashing chunk are common to all candidates.
 
     Parameters
     ----------
     counts : StageCounts
         The stage's counts, with ``p`` and ``n_train`` the maxima over the dictionaries.
-    dictionaries : sequence of (int, int)
-        Each planned dictionary's columns and training rows.
+    dictionaries : sequence of tuples
+        Each fold's columns, training rows, sorted bytes and policy start backing bytes.
+        Omitted byte counts default to zero.
 
     Returns
     -------
     float
         Bytes.
     """
-    sizes = [phase_bytes(counts)]
-    sizes.extend(
-        phase_bytes(replace(counts, p=int(p), n_train=int(n_train))) for p, n_train in dictionaries
-    )
-    return max(sizes)
+    synthetic = phase_bytes(counts)
+    largest = synthetic
+    support_max = backing_max = 0
+    for fold in dictionaries:
+        support = 0 if len(fold) == 2 else fold[2]
+        backing = fold[3] if len(fold) == 4 else 0
+        backing_max = max(backing_max, backing)
+        support_max = max(support_max, support)
+        stage = replace(counts, p=int(fold[0]), n_train=int(fold[1]))
+        largest = max(largest, phase_bytes(stage) + support + backing)
+    chunk = 8 * min(counts.n, DIGEST_ROWS) if counts.digests else 0
+    return max(largest, synthetic + support_max + backing_max) + counts.digests + chunk
 
 
 def program_allowance(p: int) -> int:

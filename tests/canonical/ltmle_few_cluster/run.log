@@ -1,22 +1,22 @@
 === clustered-few-cluster-tmle declared run
-command: 'C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\.venv\Scripts\python.exe' 'C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\tests\canonical\ltmle_few_cluster\regenerate.py' --output 'C:\Users\erics\fix4\s2' --jobs 16
-commit: cc7195fe0b1d30f40e21697e8c9c1fce16d72223; upstream cc7195fe0b1d30f40e21697e8c9c1fce16d72223
+command: '<home>\x151-rerun\ltmle_few_cluster\tmle\.venv\Scripts\python.exe' '<home>\x151-rerun\ltmle_few_cluster\tmle\tests\canonical\ltmle_few_cluster\regenerate.py' --output <home>/x151-rerun/ltmle_few_cluster/out1 --jobs 16
+commit: 4940e26bc9fcdb626c9f03544899c95fdf31a680; upstream 4940e26bc9fcdb626c9f03544899c95fdf31a680
 clean tree: True
-cleverly 0.2.4 from C:\Users\erics\Documents\Projects\cleverly-tmle\.claude\worktrees\bridge-cse_015s36CovjrPUAHmto78haDg\src\cleverly\__init__.py
-python 3.13.16; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
-installed distributions: 112, sha256 abd701a921e373fce350777589111aafe00d4dd021197fb228e5726e03d9d302
+cleverly 0.2.11 from <home>\x151-rerun\ltmle_few_cluster\tmle\src\cleverly\__init__.py
+python 3.13.18; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 112, sha256 e99aff32fe6d0454024bd16729317089dff51a010ea3d1e8e315a1582edb9c30
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 16
-started: 2026-11-13T00:51:41+00:00
-note: resumed from /cache/clustered-few-cluster-tmle/1be472a091ef/run_study__reference-results, reused 0 groups
-finished: 2026-11-13T01:37:37+00:00
-wall seconds: 2755.6
+started: 2026-12-23T05:04:54+00:00
+note: resumed from /cache/clustered-few-cluster-tmle/6cc6c22507b9/run_study__reference-results, reused 0 groups
+finished: 2026-12-23T06:09:56+00:00
+wall seconds: 3901.6
 exit code: 0
-sha256 equivalence.csv: e7ab3531a63f71e70ff868bb4b996e60890c188e75e3bbdd9695d224a301cb32
-sha256 manifest.json: e98bea752ac6eb2a651ef5a7b328eaafdae147712cb017137033e2bb93f8ce50
-sha256 performance-tests.csv: 44fd3aa222a89db37b795d4931527c7b00c5284c7ce4ccde0b5b7b34b4d08cb5
-sha256 properties.csv: 7835039e4e0786cc2adeaaf852e81ab8fd6a1f7096c402ae3c00d5c022cf1e03
-sha256 property-replicates.parquet: 40c2472d10201503fde7c3ec05423bb0703dfe2f79d0f1aeb133d32af9bf9850
-sha256 replicates.parquet: 0b78c6284c1645922430261cb763791b703b6e698da302dc62494fb3b44259e3
-sha256 summary.csv: 0a27e496aa9129821c54fc3726e6837aab26a223a8dad1509924d87922e6af13
+sha256 equivalence.csv: e901060c68712e13c19a1c0c301d195b9c73977d056e390ef3cfa8eb46680b82
+sha256 manifest.json: a7581afa1f8f0e94b8c05925c8d6ce55d13ec11460bb8e490ab5cd1e85bfcbac
+sha256 performance-tests.csv: 982f3709855df071458394eee38f54798efcd789b59869da73a3afa845acc48a
+sha256 properties.csv: 7b4cf64fde356ad394d24092b229749b6fd9aaf34ca532e34494c5389e02eacc
+sha256 property-replicates.parquet: a3e3e6afe5871dc9c7739fd7b686fe825830e7419223d5991771aef3a1838716
+sha256 replicates.parquet: 30abcd3b12bc2216aaab4a070b30a6639cf8765f64078b1d455937ebd295dd62
+sha256 summary.csv: aa73275ebc5509a5b490e6a3d7774ecb5db2755cf4945592c18708c0bf0b4bb8
 

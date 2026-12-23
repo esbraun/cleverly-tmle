@@ -1984,8 +1984,8 @@ class ParameterEstimate:
         it: ``"binomial"`` for a binary outcome and ``"gaussian"`` for a continuous one.
         ``None`` when the builder does not record it. A contrast keeps the family its inputs
         share. It decides :attr:`effective_df`, and on an unclustered estimate of a
-        ``"gaussian"`` outcome :attr:`ci` is the skew-widened t interval
-        (:func:`~cleverly.inference.skew_widened_ci`).
+        ``"gaussian"`` outcome, or one with :attr:`skew_interval`, :attr:`ci` is the
+        skew-widened t interval (:func:`~cleverly.inference.skew_widened_ci`).
     components : tuple of ParameterEstimate or None
         The two bounded means ``(minuend, subtrahend)`` of one fit that a bounded difference
         is the difference of, when its builder records them, and ``None`` otherwise. A
@@ -2063,6 +2063,12 @@ class ParameterEstimate:
         stored difference does. A continuous-time survival risk and difference declare it only
         while ``cleverly.survival.result.CURVE_T_RISKS`` is on; it is off, because the t did not
         ship.
+    skew_interval : bool
+        Whether an unclustered estimate takes the skew-widened t interval whatever its
+        :attr:`outcome_family`, as an estimate of a continuous outcome does. A dose-response
+        pair declares it. A clustered, transformed or ratio estimate, one with a
+        :attr:`reference_df` or a :attr:`curve_t_reference`, and one that takes the range-logit
+        or MOVER interval ignore it and keep their own rule.
     leverage : LeverageCorrection or None
         The small-sample leverage correction of an inverse-propensity arm estimate
         (:func:`apply_leverage`), or ``None``. With it :attr:`variance` already carries
@@ -2218,6 +2224,7 @@ class ParameterEstimate:
     floor_reason: str | None = None
     sampled_clusters: SampledClusters | None = None
     curve_t_reference: bool = False
+    skew_interval: bool = False
     leverage: LeverageCorrection | None = None
     propensity_calibration: PropensityCalibration | None = None
     partition: FoldPartition | None = field(default=None, compare=False, repr=False)
@@ -2303,10 +2310,11 @@ class ParameterEstimate:
         On a clustered estimate, and on any that carries a :attr:`reference_df`,
         :attr:`reference_df` capped by :attr:`leverage`. On any other,
         ``max(small_sample_df, 5)`` when it declares :attr:`curve_t_reference` (its interval
-        and test then read that t) or when :attr:`outcome_family` is ``"gaussian"``, and
-        ``None``, the normal reference, otherwise: for a binary outcome and for an estimate
-        whose family is not recorded alike. The skew-widened interval of an unclustered
-        estimate of a continuous outcome reads it (:attr:`interval_scale` ``"skew_t"``).
+        and test then read that t), when :attr:`outcome_family` is ``"gaussian"``, or when it
+        declares :attr:`skew_interval` and takes that interval, and ``None``, the normal
+        reference, otherwise: for a binary outcome and for an estimate whose family is not
+        recorded alike. The skew-widened interval reads it (:attr:`interval_scale`
+        ``"skew_t"``).
         """
         if self.n_clusters < self.n or self.reference_df is not None:
             return self._capped_reference()
@@ -2314,7 +2322,9 @@ class ParameterEstimate:
             return self._curve_df()
         if self._mover_arms() is not None and self.leverage is not None:
             return min(self._leverage_arm_df(arm) for arm in self._mover_arms() or ())
-        if self.outcome_family == "gaussian" and self.small_sample_df is not None:
+        if self.small_sample_df is not None and (
+            self.outcome_family == "gaussian" or (self.skew_interval and self._takes_skew())
+        ):
             if self.leverage is None:
                 return max(self.small_sample_df, 5.0)
             return max(min(self.small_sample_df, self.leverage.df), 5.0)
@@ -2372,7 +2382,8 @@ class ParameterEstimate:
         ``(0, 1)`` on the ``"level"`` scale) or an estimate under :attr:`range_interval`,
         ``"mover"`` for a bounded difference whose :attr:`components` the interval reads,
         ``"skew_t"`` for an unclustered estimate of a continuous outcome (:attr:`outcome_family`
-        ``"gaussian"``) on a scale other than a ratio, and ``"identity"`` otherwise.
+        ``"gaussian"``), or one that declares :attr:`skew_interval`, on a scale other than a
+        ratio, and ``"identity"`` otherwise.
         """
         if self.transform is not None:
             return self.transform.name
@@ -2443,31 +2454,43 @@ class ParameterEstimate:
             return None
         return minuend, subtrahend
 
+    def _takes_skew(self) -> bool:
+        """Whether the estimate takes the skew-widened interval, its df aside.
+
+        :attr:`effective_df` and :meth:`_skew_reference` both read it, so an estimate that
+        declares :attr:`skew_interval` has a df only where its interval uses one. It reads no df
+        itself: :meth:`_skew_reference` reads :attr:`effective_df`, which would recurse.
+        """
+        return (
+            (self.outcome_family == "gaussian" or self.skew_interval)
+            and self.transform is None
+            and not self.curve_t_reference
+            and self.scale != "ratio"
+            and self.n_clusters >= self.n
+            and self.reference_df is None
+            and self.acceleration is not None
+            and bool(np.isfinite(self.acceleration))
+            and self._range_scale() is None
+            and self._mover_arms() is None
+        )
+
     def _skew_reference(self) -> tuple[float, float] | None:
         """``(df, acceleration)`` of the skew-widened interval, or ``None`` when it does not apply.
 
-        An unclustered estimate of a continuous outcome with no transform, no t reference (nor
-        :attr:`curve_t_reference`) and a scale other than a ratio, whose :attr:`effective_df` and
+        An unclustered estimate of a continuous outcome, or one that declares
+        :attr:`skew_interval`, with no transform, no t reference (nor :attr:`curve_t_reference`)
+        and a scale other than a ratio, whose :attr:`effective_df` and
         :attr:`acceleration` are known. An estimate that also takes the range-logit scale keeps it,
         as :attr:`interval_scale` reads the range-logit scale first: no builder sets :attr:`bounds`
         on a continuous outcome, but a copy made with ``dataclasses.replace`` can, and its interval,
         test and scale then agree.
         """
-        if (
-            self.transform is not None
-            or self.curve_t_reference
-            or self._range_scale() is not None
-            or self.scale == "ratio"
-            or self.outcome_family != "gaussian"
-            or self.n_clusters < self.n
-            or self.reference_df is not None
-            or self.acceleration is None
-            or not np.isfinite(self.acceleration)
-        ):
+        if not self._takes_skew():
             return None
         df = self.effective_df
         if df is None:
             return None
+        assert self.acceleration is not None
         return float(df), float(self.acceleration)
 
     def _mover_interval(
@@ -2718,8 +2741,9 @@ class ParameterEstimate:
         status, which only a hand-built estimate can, keeps the identity interval.
 
         A bounded difference with usable :attr:`components` takes correlated MOVER on the two
-        means' logit-scale intervals, and an unclustered estimate of a continuous outcome
-        takes the skew-widened t at :attr:`effective_df` with :attr:`acceleration`
+        means' logit-scale intervals, and an unclustered estimate of a continuous outcome, or
+        one with :attr:`skew_interval`, takes the skew-widened t at :attr:`effective_df` with
+        :attr:`acceleration`
         (:attr:`interval_scale` ``"mover"`` and ``"skew_t"``). On either, ``widen`` adds the
         remaining score to each side's half-width.
 
@@ -3789,7 +3813,8 @@ def interval_reference(
     interval rather than a normal ``psi +/- z * se`` rebuilt beside it. The rule is the
     estimate's: its :attr:`~ParameterEstimate.reference_df` (set over the target's rows and
     clusters), its scale or transform, the range-logit scale of a bounded mean, the
-    skew-widened t of an unclustered continuous outcome, and correlated MOVER for a bounded
+    skew-widened t of an unclustered continuous outcome or of an estimate that declares
+    ``skew_interval``, and correlated MOVER for a bounded
     difference.
 
     With no ``psi``, ``std_error`` or ``influence_curve`` the limits are the estimate's own
@@ -4003,6 +4028,7 @@ def make_estimate(
     outcome_family: OutcomeFamily | None = None,
     range_interval: bool = False,
     curve_t_reference: bool = False,
+    skew_interval: bool = False,
     predictable_variance: float | None = None,
     policy: PolicyCovariance | None = None,
     gradient: FloatArray | None = None,
@@ -4085,6 +4111,9 @@ def make_estimate(
         Whether the interval and test read a Student t at ``max(small_sample_df, 5)``, the
         curve's moment degrees of freedom floored at 5
         (:attr:`ParameterEstimate.curve_t_reference`).
+    skew_interval : bool, default=False
+        Whether an unclustered estimate takes the skew-widened t interval whatever its
+        ``outcome_family`` (:attr:`ParameterEstimate.skew_interval`).
     predictable_variance : float or None, default=None
         The estimate's predictable variation on its inference scale, under the
         ``"switched"`` rule only, which refuses ``policy``, ``gradient``, ``node`` and
@@ -4324,6 +4353,7 @@ def make_estimate(
         outcome_family=outcome_family,
         range_interval=range_interval,
         curve_t_reference=curve_t_reference,
+        skew_interval=skew_interval,
         switched=switched,
         partition=partition,
         centring=None if cluster is None or centring is None else np.asarray(centring, dtype=float),
@@ -4687,6 +4717,7 @@ def median_estimates(
             bounds=parts[0].bounds,
             outcome_family=parts[0].outcome_family,
             curve_t_reference=all(part.curve_t_reference for part in parts),
+            skew_interval=all(part.skew_interval for part in parts),
             rule_widened=any(part.rule_widened for part in parts),
             score_offset=score_offset,
             # Every draw shares one replicate design, so the median carries the record and

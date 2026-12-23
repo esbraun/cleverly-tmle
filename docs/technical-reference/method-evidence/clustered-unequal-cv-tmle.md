@@ -100,7 +100,7 @@ IID control works on its own terms, and is red with its pair.
 On 40
 [fresh draws](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x315_calibrated_variance/reading.csv)
 the calibrated propensity moves this standard error by 0.1 percent, so the calibration is not the
-cause. The leverage correction is what remains, and it is large with so few clusters. The [red-cell ledger](red-cells.md) lists the pair under `X151-F5`.
+cause. The leverage correction is what remains, and it is large with so few clusters. The [red-cell ledger](red-cells.md) lists the pair under `X313-few-cluster-width`.
 
 The normal arm on the same fits covers 0.955, so the $t_{30}$ quantile adds about one percentage point
 of coverage.

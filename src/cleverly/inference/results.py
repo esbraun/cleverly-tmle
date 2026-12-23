@@ -1005,6 +1005,10 @@ def smooth_contrast(
         support=support,
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
+        # A ratio or a transformed contrast has its own scale, so it drops the skew-widened rule.
+        skew_interval=scale != "ratio"
+        and transform is None
+        and all(estimates[key].skew_interval for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
     estimate = with_leverage(

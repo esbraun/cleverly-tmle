@@ -2723,6 +2723,22 @@ class TestPublishedVerdicts:
                 f"{row.cell} publishes passed={row.passed} against its own coverage floor"
             )
 
+        # ``dose-response-near-floor`` (X290): a gated pair answers to the lower end of its exact
+        # coverage interval against the declared floor, and each narrowed control to the upper
+        # end against the declared ceiling.
+        near_floor = published["property"].isin({"near_floor_binary", "near_floor_gaussian"})
+        if near_floor.any():
+            declared = study.runner()
+            for row in published.loc[near_floor].itertuples():
+                expected = (
+                    row.coverage_ci_upper < declared.CONTROL_CEILING
+                    if row.role == "control"
+                    else row.coverage_ci_lower >= declared.COVERAGE_FLOOR
+                )
+                assert bool(row.passed) is bool(expected), (
+                    f"{row.cell} publishes passed={row.passed} against its own coverage endpoint"
+                )
+
         overfitting = published.loc[published["property"] == "crossfit_overfitting"]
         if overfitting.empty:
             pytest.skip("study declares no cross-fit overfitting cells")
@@ -3161,6 +3177,10 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # ``snmm-near-floor`` (X231): a gated or control cell answers to every declared gate that
         # decides it, recomputed from the committed rows. Checked row by row above.
         "near_floor_calibration",
+        # ``dose-response-near-floor`` (X290): a gated pair against its coverage floor and a
+        # narrowed control against its ceiling.  Checked row by row above.
+        "near_floor_binary",
+        "near_floor_gaussian",
     }
 )
 
@@ -3504,6 +3524,8 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # ``in-sample-design-width``: the arm means at the limits, and two ridge penalties.
         "arm_means",
         "penalty_contrast",
+        # X290: the heavy-tailed, sieve and stratified pairs of the near-floor dose study.
+        "near_floor_reported",
     }
 )
 
