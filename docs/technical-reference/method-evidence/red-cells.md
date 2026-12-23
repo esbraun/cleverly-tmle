@@ -86,10 +86,14 @@ accounting turns them red. The package refused 32 of 10,000 replicates, all with
 `truncation_active`. The rerun at $n = 4000$ lost no replicate and reads SE ratios of 0.999 and 1.005,
 with 99% intervals that contain 1.
 
-The `X315-calibrated-variance` owner holds six rows whose intervals read too wide since release
-0.2.12. The variance at a calibrated propensity adds 1 to 2 percent to the standard errors of these
-six rows and changes no estimate. The two bounds of the plug-in study pass at $n = 4000$. The `X313-held-factor`
-owner holds one row whose labelled fits hold the leverage factor at 3.
+The `X315-calibrated-variance` owner holds nine rows with over-wide intervals in release
+0.2.12. Calibrating the propensity for the variance adds about 1 to 2 percent to the standard
+errors of four multi-arm contrasts and two plug-in bounds without changing their point estimates.
+Both bounds pass at $n = 4000$.
+The other three rows are [case-control calibration checks](case-control-known-prevalence.md#result)
+in design I for the untreated mean and the risk ratio.
+
+The `X313-held-factor` owner holds one row whose labelled fits hold the leverage factor at 3.
 
 A red row stays red under the `reporting` policy. It is read again only under the condition its
 owner names. The ledger moves no margin and changes no verdict.
