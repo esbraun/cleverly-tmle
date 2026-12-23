@@ -4056,7 +4056,9 @@ Both cells measured one classifier for the density ratio, a logistic regression 
 quadratic terms and the policy's breaks. The scope does not name the classifier, so a fit inside it
 that uses another one also gets the verdict. That extension holds under the product-rate
 condition, which no cell measured. A ratio of conditional densities is another method rather than
-another classifier, and no cell ran it.
+another classifier, and no cell ran it. You
+[choose and check your learners](../user-guide/methods-learners.md#choosing-and-checking-learners)
+even when the placebo gives a verdict.
 
 | case | `refute()` | reason code |
 | --- | --- | --- |

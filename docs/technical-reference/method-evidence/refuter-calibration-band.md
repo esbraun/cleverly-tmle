@@ -154,6 +154,9 @@ from the committed results and checked at the precision printed.
 | The stale-row power is approximate | The probe sizes the population shift of the placebo. The shift of one trial varies about it. LJ1's stale-row cell detected 49 of 50 |
 | The primary SE ratio is under-resolved | Its 99% interval, 0.976 to 1.099, contains 1 but leaves the band [0.93, 1.07]. The primary phase is a sanity check, and no rule row reads it |
 
+You [choose and check your learners](../../user-guide/methods-learners.md#choosing-and-checking-learners).
+A placebo verdict does not establish that they fit your data well.
+
 ## Reproduction
 
 The [fixture README](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/refuter_calibration_band/README.md)
