@@ -51,6 +51,7 @@ def test_registered_arm_keys_keep_their_rows_and_point_support(
     # Synthetic keys check routing only. The fits below exercise the final reports.
     arms = {"P1", "P2", "P3", "P4"}
     matches = {}
+    case_control = set()
     for row in ROWS.values():
         key = row.key
         if (key.kind, key.engine, key.treatment) != (
@@ -64,7 +65,18 @@ def test_registered_arm_keys_keep_their_rows_and_point_support(
         matches[row.id] = condition
         classified = s.classify_key(key, {})
         assert classified.row == row
-        point = s.support_for(classified, "influence_curve", kind="point")
+        # Both case-control designs measured RR. An unnamed target has no such evidence.
+        estimand = None
+        if key.weighting == "case_control":
+            case_control.add(row.id)
+            estimand = "rr"
+            for kind in ("point", "wald"):
+                unnamed = s.support_for(classified, "influence_curve", kind=kind)
+                assert (unnamed.label, unnamed.row) == ("experimental", row.id)
+                assert unnamed.limits == row.limits and not unnamed.evidence
+                assert "It did not measure this contrast." in unnamed.reason
+                assert unnamed.reason.count(condition) == 1
+        point = s.support_for(classified, "influence_curve", kind="point", estimand=estimand)
         assert (point.label, point.row, point.limits, point.evidence) == (
             "supported",
             row.id,
@@ -72,11 +84,11 @@ def test_registered_arm_keys_keep_their_rows_and_point_support(
             row.evidence,
         )
         df = 31 if key.dependence == "replicate" else None
-        interval = s.support_for(classified, "influence_curve", df)
+        interval = s.support_for(classified, "influence_curve", df, estimand=estimand)
         assert (interval.row, interval.limits) == (row.id, row.limits)
         with monkeypatch.context() as control:
             control.setattr(s, "_outcome_condition", lambda key: None)
-            prior = s.support_for(classified, "influence_curve", df)
+            prior = s.support_for(classified, "influence_curve", df, estimand=estimand)
         if condition == UNBOUNDED:
             assert prior.label == "supported"
             assert condition not in point.reason
@@ -85,11 +97,14 @@ def test_registered_arm_keys_keep_their_rows_and_point_support(
         else:
             assert point.reason.count(condition) == interval.reason.count(condition) == 1
             assert replace(interval, reason=interval.reason.replace(" " + condition, "")) == prior
+            if row.id in case_control:
+                assert interval.label == "supported" and interval.evidence == row.evidence
             if interval.label == "supported":
                 assert interval.reason == f"{point.reason} {s.RATE_CONDITION_SENTENCE}"
                 assert s.combine_support([point, interval]) == interval
             if row.id.startswith("T59.linearized_stacked_"):
                 assert interval.label == "supported"
+    assert case_control == {"T-case-control.design-i", "T-case-control.design-ii"}
     assert Counter(matches.values()) == {BINARY: 40, BOUNDED: 14, UNBOUNDED: 15}
     assert {name for name, condition in matches.items() if condition == UNBOUNDED} == UNDECLARED
     assert ROWS["T01.continuous"].limits == (
