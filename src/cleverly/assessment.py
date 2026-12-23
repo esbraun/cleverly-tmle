@@ -31,6 +31,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
         SensitivityElements,
         SimulatedConfoundingResult,
     )
+    from .sensitivity.missingness import TippingClaim
 
 from ._assessment_cache import (
     _EVICTION_RULE,
@@ -6028,6 +6029,43 @@ def _missingness_item(
     return AssessmentItem("missingness", AssessmentStatus.COMPLETED, "; ".join(facts))
 
 
+def _tipping_qualification(claim: TippingClaim, *, crossed: bool) -> str:
+    """Why the limits an interval tipping search read are descriptive, as one clause."""
+    if claim.studied is None or claim.causes is None:
+        follows = (
+            "the confidence limit it follows is"
+            if crossed
+            else "the confidence limits the search read are"
+        )
+        return f"; {follows} descriptive: no coverage evidence covers this configuration"
+    from ._summary import distinct_texts
+    from .validation._interpretation import level_texts
+
+    studied, causes = claim.studied, claim.causes
+    gammas = studied.gammas or ()
+    levels = studied.levels or ()
+    texts = distinct_texts((*claim.span, *gammas))
+    measured = ", ".join(texts[value] for value in gammas)
+    reasons = []
+    if causes.level:
+        reasons.append(
+            f"it measured {level_texts(levels)} limits and not "
+            f"{level_texts([claim.level], beside=levels)}"
+        )
+    if causes.outside:
+        reasons.append(f"it covers no gamma outside {texts[gammas[0]]} to {texts[gammas[-1]]}")
+    if causes.between:
+        reasons.append(
+            f"it measured gamma {measured} only, and a gamma between them is covered only when "
+            "the estimate itself is supported"
+        )
+    low, high = claim.span
+    return (
+        f"; this reads the confidence limits at gamma {texts[low]} to {texts[high]}, which are "
+        f"descriptive because the study does not cover all of them: {'; '.join(reasons)}"
+    )
+
+
 def _tipping_item(
     report: Any, _result: Any, _arguments: Mapping[str, Any] = _NO_ARGUMENTS
 ) -> AssessmentItem:
@@ -6037,25 +6075,25 @@ def _tipping_item(
     # a different one.
     null = tipping_null(_result, _arguments.get("estimand"), _arguments.get("null_hypothesis"))
     shown = "the null" if null is None else f"{null:g}"
-    lower, upper = _arguments.get("search", (-8.0, 8.0))
+    search = _arguments.get("search", (-8.0, 8.0))
+    lower, upper = search
     detail = (
         f"no crossing of {shown} in [{float(lower):g}, {float(upper):g}]"
         if report is None
         else f"tipping gamma {float(report):.4g} (null {shown})"
     )
-    if _arguments.get("use_ci") and report is not None:
-        from .sensitivity.missingness import tipping_interval_reading
+    if _arguments.get("use_ci"):
+        from .sensitivity.missingness import tipping_claim
 
-        reading = tipping_interval_reading(
+        claim = tipping_claim(
             _result,
             _arguments.get("estimand"),
+            None if report is None else float(report),
+            search,
             directed=_arguments.get("arm_gamma") is not None,
         )
-        if reading is not None and not reading.licensed:
-            detail += (
-                "; the confidence limit it follows is descriptive: no coverage evidence "
-                "covers this configuration"
-            )
+        if claim is not None and not claim.reading.licensed:
+            detail += _tipping_qualification(claim, crossed=report is not None)
     return AssessmentItem("tipping_gamma", AssessmentStatus.COMPLETED, detail)
 
 

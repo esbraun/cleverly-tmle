@@ -3793,6 +3793,15 @@ an excluded fit, because their spread off $\gamma = 0$ is a diagnostic.
 `tipping_interval_refusal` gives the sentence, and the argument-aware capability row quotes it.
 The default point search answers for every row.
 
+The interval search returns the crossing nearest 0 on either side. A returned $g$ therefore also
+claims that no limit crosses nearer 0, so it speaks for every $\gamma$ of the search between
+$-|g|$ and $|g|$, and `None` speaks for the whole search. The value is licensed only when
+[each interval in that span](#targeted-missingness-tilt) is: a fit the study covers, 95% limits,
+a span inside $[-1, 2]$ and an estimate that reads `supported`. The default search runs from $-8$
+to 8, so a result of `None` there is descriptive, and a crossing at 1.5 is descriptive unless
+`search=` starts at $-1$ or above. A returned 0 reads the fit's own interval alone and carries no
+qualification. The function returns a number, so the combined report's row gives the reading.
+
 `fit_wide_tilt_refusal` holds every refusal that no argument lifts. `missingness_tilt()` and
 `tipping_gamma()` raise its sentence first, and both capability rows quote it. The table is
 ordered, and each rule assumes that the rules above it passed.
@@ -3916,10 +3925,52 @@ The registered study [`missingness-tilt-inference`](method-evidence/missingness-
 these intervals at $\gamma \in \{-1, 1, 2\}$ and registers the 17 `missingness_tilt_interval`
 rules of `_tilt_rows()`. The rows cover binary outcomes only, because each scope names the
 outcome family `binomial`, so the tilt interval of a continuous outcome reads descriptive. They
-also need `TMLE` with the study's correctly specified GLM learners, two arms and $n \ge 1000$,
-and they cover the in-sample, stacked cross-fitted, fold-evaluated and weighted fits that the
-study measured. Every other fit, `atc`, `or` and `paf` among them, prints its interval as
-descriptive.
+also need `TMLE`, two arms and $n \ge 1000$, and they cover the in-sample, stacked cross-fitted,
+fold-evaluated and weighted fits that the study measured. An in-sample fit needs learners in the
+Donsker classes. The study ran correctly specified GLMs, and another learner is covered under the
+product-rate condition, which no cell measured. Every other fit, `atc`, `or` and `paf` among them,
+prints its interval as descriptive.
+
+On a fit that a row covers, each interval has its own reading, by its $\gamma$ and its level.
+
+| interval | reading |
+| --- | --- |
+| $\gamma = 0$ | none. The row is the fit's own estimate, and its support label applies |
+| $\gamma \in \{-1, 1, 2\}$ at 95% | licensed by the study's own cells |
+| another nonzero $\gamma$ in $(-1, 2)$ at 95%, on an estimate that reads `supported` | licensed by interpolation between the cells |
+| the same $\gamma$, on an estimate that does not read `supported` | descriptive |
+| $\gamma < -1$ or $\gamma > 2$, so $-2$ and $-1.5$ of the default grid | descriptive |
+| any nonzero $\gamma$ at another level | descriptive |
+| any `arm_gamma`, with equal multipliers too | descriptive. No cell gave a direction |
+
+*Between the cells.* At each fixed $\gamma$ the targeted tilt solves the efficient influence curve
+of its own functional, so its interval is pointwise valid under the conditions above. The curve,
+the update and the interval are smooth in $\gamma$, and the study measured both ends of the range
+and one value inside it. No registered cell measured another value. On the study's law, the excess
+kurtosis of each target's influence curve stays at or below its largest value at the three cells
+at every step of 0.05 in $[-1, 2]$, and so does the absolute skewness, except for the unweighted `att` (0.611
+against 0.585) and `par` (0.582 against 0.571).
+`tests/unit/test_missingness_tilt_interval_registry.py` computes both from the law by quadrature,
+without simulation. That is a property
+of one law, and it does not measure coverage.
+
+*Why the estimate must be supported.* As $\gamma$ tends to 0 the tilted interval tends to the
+fit's own, and the study has no cell there. That interval's evidence is the estimate's support
+label, so a tilt at 0.05 must not read better than the row at 0 beside it. No cell says how far
+from 0 the label stops mattering, so the rule covers every unmeasured value in the range. A
+measured $\gamma$ rests on its own cells and does not need the label.
+
+*Outside the range.* Above 2 the influence curve's tails grow fast: the excess kurtosis of `ate`
+at $\gamma = 5$ is more than ten times its largest value at the three cells. Below $-1$ no cell
+bounds that side. The range is signed, because the outcome's mean is not one half and a tilt of
+$-2$ is not the mirror image of a tilt of 2.
+
+*Another level.* Coverage at 95% and an SE ratio near 1 do not determine the coverage at 80% or
+99%, which depends on other quantiles of the studentized estimate.
+
+`MissingnessTilt.readings` holds the reading of each interval, and `MissingnessTilt.descriptive`
+lists the `(estimand, gamma)` pairs that no study licenses. The numbers print either way. The
+summary, the figure and the combined report name every cause that holds.
 
 ### The scope rule
 
