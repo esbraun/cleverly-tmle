@@ -7,15 +7,24 @@ leaves a fit outside it descriptive.
 
 from __future__ import annotations
 
+import json
 import warnings
 from dataclasses import replace
 from pathlib import Path
-from typing import Literal
+from types import SimpleNamespace
+from typing import Any, Literal
 
+import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import t
+from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from cleverly.validation import refute
+from cleverly.estimators import TMLE
+from cleverly.interventions import ModifiedPolicy, Piece, Support
+from cleverly.learners import GLM
+from cleverly.longitudinal import LTMLE
+from cleverly.validation import RefutationCheckpoint, refute
 from cleverly.validation._interpretation import (
     VERDICT_EVIDENCE,
     CalibrationCell,
@@ -26,6 +35,7 @@ from cleverly.validation._interpretation import (
 )
 from cleverly.validation.refute import RefutationTest
 from tests.studies import refuter_calibration_band as study
+from tests.unit import _refute_checkpoint_support as support
 
 ARTIFACTS = study.STUDY.artifacts
 ROOT = Path(__file__).resolve().parents[2]
@@ -64,7 +74,7 @@ def _cells() -> dict[str, CalibrationCell]:
             placebo_draw=str(recorded["placebo_draw"]),
             # The historical table predates this axis. Both study.estimator branches fix
             # classifier explicitly, checked on actual fits in the public regressions below.
-            ratio_route="classifier",
+            ratio_route=recorded.get("ratio_route", "classifier"),
         )
         kind: Literal["size", "power"] = "size" if row.property == "refuter_size" else "power"
         cells[f"{row.property}/{row.cell}"] = CalibrationCell(
@@ -238,3 +248,266 @@ def test_only_the_measured_ratio_route_is_licensed(cell: str) -> None:
             # Change just size or just power. The other endpoint cannot supply its route.
             mutation = replace(cells[key], configuration=changed)
             assert check_scope_containment(row, {**cells, key: mutation})
+
+
+# The study uses closures for the shift. Give those same pieces module-level functions
+# so the checkpoint can identify the policy across processes.
+def _knee(h: Any) -> np.ndarray:
+    return np.asarray(study.point_upper(h)) - study.P_SHIFT
+
+
+def _up(a: Any, h: Any) -> np.ndarray:
+    return np.asarray(a) + study.P_SHIFT
+
+
+def _inverse(b: Any, h: Any) -> np.ndarray:
+    return np.asarray(b) - study.P_SHIFT
+
+
+def _jacobian(b: Any, h: Any) -> np.ndarray:
+    return np.ones_like(b, dtype=float)
+
+
+def _original(cell: str, route: str | None, bins: int | None) -> Any:
+    point = cell == "PJ1"
+    frame = study.draw_point(2400, seed=4103) if point else study.draw_panel(2800, seed=5101)
+    seed = 4201 if point else 5209
+    if route == "published":
+        return study.fit_cell(cell, frame, seed)
+    options: dict[str, Any] = dict(
+        ratio=route,
+        density_bins=bins,
+        treatment_learner=LogisticRegression(max_iter=2000),
+        n_folds=5,
+        simultaneous=False,
+        random_state=seed,
+    )
+    if point:
+        pieces = (Piece(-np.inf, _knee, _up, _inverse, _jacobian), Piece(_knee, np.inf))
+        policy = ModifiedPolicy("up", pieces=pieces, policy_kind="known")
+        model = TMLE(
+            policies=[study.NATURAL, policy],
+            cross_fit=True,
+            outcome_learner=LinearRegression(),
+            q_bounds=study.P_Q_BOUNDS,
+            **options,
+        )
+        return model.fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W2"],
+            treatment_support=Support(study.point_lower, study.point_upper),
+        ).single()
+    return LTMLE(
+        study.REGIMENS,
+        reference="natural",
+        outcome_learner=GLM(),
+        pseudo_learner=GLM(),
+        **options,
+    ).fit(frame, continuous_treatment=study.PANEL_SUPPORTS, **study.PANEL_COLUMNS)
+
+
+def _with_route(result: Any, route: str | None) -> Any:
+    metadata = None if route is None else replace(result.config.ratio_route, route=route)
+    return replace(result, config=replace(result.config, ratio_route=metadata))
+
+
+def _controlled(
+    monkeypatch: pytest.MonkeyPatch,
+    result: Any,
+    cell: str,
+    routes: list[str | None],
+    *,
+    offset: float = 0.0,
+) -> list[tuple[float, float]]:
+    """Vary provenance independently of the nondegenerate t reading."""
+    pairs: list[tuple[float, float]] = []
+    target = study.CELLS[cell].estimand
+
+    def refit(self: Any, data: Any, **kwargs: Any) -> Any:
+        index = len(pairs)
+        psi, se = offset + (index - 9.5) / 100, (index + 1) / 100
+        pairs.append((psi, se))
+        draw = _with_route(result, routes[index])
+        estimate = SimpleNamespace(psi=psi, plugin_std_error=se)
+        return replace(draw, estimates={**draw.estimates, target: estimate})
+
+    monkeypatch.setattr(type(result.estimator), "refit", refit)
+    return pairs
+
+
+def _report(result: Any, cell: str, count: int = 20, **options: Any) -> Any:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return refute(
+            result,
+            estimand=study.CELLS[cell].estimand,
+            random_state=4303 if cell == "PJ1" else 5303,
+            n_replicates=count,
+            **{"tests": ("placebo",), **options},
+        )
+
+
+def _check_reading(report: Any, result: Any, cell: str, pairs: list[tuple[float, float]]) -> None:
+    test = report["placebo"]
+    assert test.estimand == study.CELLS[cell].estimand
+    assert test.original == result[test.estimand].psi
+    assert not test.failures
+    assert list(zip(test.values, test.standard_errors, strict=True)) == pairs
+    values = np.array([x for x, _ in pairs])
+    statistic = values.mean() / (values.std(ddof=1) / np.sqrt(len(values)))
+    assert test.statistic == pytest.approx(statistic)
+    assert test.statistic_pvalue == pytest.approx(
+        2 * t.sf(abs(statistic), len(values) - 1), abs=1e-20
+    )
+
+
+def _descriptive(report: Any, reason: str) -> None:
+    test = report["placebo"]
+    assert test.rung == "L0" and test.verdict == "descriptive"
+    assert test.passed is report.passed is None
+    with pytest.raises(TypeError):
+        bool(report)
+    row = report.to_frame().iloc[0]
+    assert row["rung"] == "L0" and row["verdict"] == "descriptive" and pd.isna(row["passed"])
+    texts = [
+        test.scope_sentence,
+        test.evidence,
+        " ".join(test.conditions),
+        test.withheld,
+        report.summary().as_text(),
+        report.summary(detail="full").as_text(),
+    ]
+    for text in texts:
+        normalized = " ".join(text.split())
+        assert "classifier density ratio" in normalized and reason in normalized
+        assert "L2" not in normalized and "passed" not in normalized and "failed" not in normalized
+
+
+@pytest.mark.parametrize("cell", ["PJ1", "LJ1"])
+@pytest.mark.parametrize(
+    "request_route,bins,expected",
+    [
+        ("published", None, "classifier"),
+        ("classifier", None, "classifier"),
+        ("density", None, "density"),
+        (None, None, "classifier"),
+        (None, 30, "density"),
+    ],
+)
+def test_the_resolved_route_and_count_both_matter(
+    monkeypatch: pytest.MonkeyPatch,
+    cell: str,
+    request_route: str | None,
+    bins: int | None,
+    expected: str,
+) -> None:
+    result = _original(cell, request_route, bins)
+    assert result.config.ratio_route.route == expected
+    flat = study.trial_configuration(result, study.CELLS[cell])
+    assert flat["ratio_route"] == expected
+    for count in (20, 19):
+        pairs = _controlled(monkeypatch, result, cell, [expected] * count)
+        report = _report(result, cell, count)
+        assert len(pairs) == count
+        _check_reading(report, result, cell, pairs)
+        test = report["placebo"]
+        if expected == "density":
+            _descriptive(report, "The original fit used conditional density estimation")
+        elif count == 20:
+            assert test.rung == "L2" and test.passed is report.passed is True
+        else:
+            assert test.rung == "L0" and test.passed is report.passed is None
+            with pytest.raises(TypeError):
+                bool(report)
+        if count == 19:
+            assert "19" in test.scope_sentence and "19" in test.evidence
+
+
+@pytest.fixture(scope="module", params=["PJ1", "LJ1"])
+def classified(request: pytest.FixtureRequest) -> tuple[str, Any]:
+    cell = request.param
+    return cell, _original(cell, "classifier", None)
+
+
+@pytest.mark.parametrize("offset", [0.0, 0.3])
+def test_one_unverified_source_withholds_either_decision(
+    classified: tuple[str, Any],
+    offset: float,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cell, result = classified
+    for parent, draw, reason in [
+        ("classifier", "classifier", ""),
+        ("density", "classifier", "The original fit used conditional density estimation"),
+        (None, "classifier", "could not be verified for the original fit"),
+        ("other", "classifier", "could not be verified for the original fit"),
+        ("classifier", "density", "A placebo refit used conditional density estimation"),
+        ("classifier", None, "could not be verified for a placebo refit"),
+        ("classifier", "other", "could not be verified for a placebo refit"),
+    ]:
+        original = _with_route(result, parent)
+        routes: list[str | None] = ["classifier"] * 20
+        routes[7] = draw
+        pairs = _controlled(monkeypatch, result, cell, routes, offset=offset)
+        report = _report(original, cell)
+        assert len(pairs) == 20
+        _check_reading(report, original, cell, pairs)
+        if reason:
+            _descriptive(report, reason)
+        else:
+            assert report["placebo"].passed is (offset == 0.0)
+            assert report["placebo"].rung == "L2"
+        assert result.config.ratio_route.route == "classifier"
+
+
+def test_a_bad_placebo_draw_does_not_change_the_subset_reading(
+    classified: tuple[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    cell, result = classified
+    reports = []
+    for route in ("classifier", "density"):
+        routes = ["classifier"] * 40
+        routes[7] = route
+        pairs = _controlled(monkeypatch, result, cell, routes)
+        reports.append(_report(result, cell, tests=("placebo", "subset")))
+        assert len(pairs) == 40
+    clean, changed = reports
+    assert clean["placebo"].passed is True and changed["placebo"].passed is None
+    assert clean["subset"].values
+    support.walk(clean["subset"], changed["subset"])
+
+
+@pytest.mark.parametrize("route", ["classifier", "density", None])
+def test_a_checkpoint_preserves_every_contributing_route(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    route: str | None,
+) -> None:
+    result = _original("PJ1", "classifier", None)
+    checkpoint = RefutationCheckpoint(tmp_path)
+    routes = ["classifier"] * 20
+    if route == "density":
+        routes[2] = route
+    pairs = _controlled(monkeypatch, result, "PJ1", routes)
+    with pytest.raises(support.Stop):
+        _report(result, "PJ1", checkpoint=checkpoint, progress=support.stopper(5))
+    assert len(pairs) == 5
+    if route is None:
+        # A formerly valid checkpoint has no route field at all.
+        path = sorted((tmp_path / "placebo").glob("draw-*.json"))[2]
+        record = json.loads(path.read_text(encoding="utf-8"))
+        assert record["fields"].pop("ratio_route") == "classifier"
+        path.write_text(json.dumps(record), encoding="utf-8")
+    for _ in range(2):
+        report = _report(result, "PJ1", checkpoint=checkpoint)
+        assert len(pairs) == 20
+        _check_reading(report, result, "PJ1", pairs)
+        if route == "classifier":
+            assert report["placebo"].rung == "L2" and report.passed is True
+        elif route == "density":
+            _descriptive(report, "A placebo refit used conditional density estimation")
+        else:
+            _descriptive(report, "could not be verified for a placebo refit")
