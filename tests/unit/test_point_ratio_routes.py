@@ -56,7 +56,12 @@ def _restricted(means: Any, full: Any, row: str) -> None:
             result = fit.ratio(*PAIR, kind=kind)
             assert result.support.label == "experimental"
             assert reason in result.support.reason
-            assert result.support == combine_support([fit[k].support for k in PAIR], kind="derived")
+            assert result.support == combine_support(
+                [fit[k].support for k in PAIR], kind="derived", arm_ratio=kind
+            )
+            if row.startswith("T-case-control"):
+                missing = "It did not measure the odds ratio interval."
+                assert (missing in result.support.reason) == (kind == "or")
             if kind == "rr" or direct:
                 _same_ratio(result, full[kind])
     assert full["rr"].support.label == "experimental"

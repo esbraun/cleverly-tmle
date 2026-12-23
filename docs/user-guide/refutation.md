@@ -470,6 +470,12 @@ instead (`perturbation="band_position"`). That placebo dose has no effect, but i
 on the covariates through the range, so a rejection can also mean that your treatment model cannot
 follow it.
 
+For this placebo, a pass or fail requires a classifier to estimate the density ratio
+in the original fit and every refit. If any fit used conditional densities or the report cannot
+verify the method, you get the numbers without a pass or fail. The
+[band-rank study](../technical-reference/method-evidence/refuter-calibration-band.md)
+gives the other conditions for a pass or fail.
+
 ### A later treatment as a control
 
 `future_treatment` runs on fits over time only, and a fit of one treatment refuses it. Pass
@@ -619,8 +625,11 @@ The refutation tests also run on a longitudinal fit.
 `result.diagnostics.refute()` refits the stored estimator with the original folds. Its placebo
 draws a new treatment history for every unit, so every plan contrast should be about zero. A
 [simulation study](../technical-reference/method-evidence/refuter-calibration-longitudinal.md)
-backs a pass or fail for the placebo and negative-control tests on the fits it covers, and other
-fits print their numbers without one. The subset test prints its reading with no pass or fail on
+backs a pass or fail for the placebo and negative-control tests on the fits it covers. For doses
+whose range depends on covariates, the [placebo conditions](#placebo-and-noise-options) apply.
+Other fits print their numbers without a pass or fail.
+
+The subset test prints its reading with no pass or fail on
 every longitudinal fit, for the reason given under the subset test above, and a tuple of shares
 runs on longitudinal TMLE, sequentially doubly robust and incremental fits. On an incremental fit
 whose tilts are all 1 and whose people are never censored, the estimate is the mean of the

@@ -5279,7 +5279,7 @@ def _case_control_rows() -> tuple[SupportRow, ...]:
     targets = ("ey1", "ey0", "ate", "rr")
 
     def row(kind: str, dependence: str, designs: tuple[str, ...]) -> SupportRow:
-        return point_row(
+        base = point_row(
             f"T-case-control.design-{kind.lower()}",
             ["case-control-known-prevalence"],
             families=("P1", "P2"),
@@ -5291,6 +5291,7 @@ def _case_control_rows() -> tuple[SupportRow, ...]:
             cells=[f"case_control_{design}_{t}" for design in designs for t in targets],
             limits=[_CASE_CONTROL_LIMITS],
         )
+        return replace(base, wald_estimands=frozenset(targets))
 
     return (
         row("I", "iid", ("design_i_j1", "design_i_j3")),
@@ -10284,8 +10285,9 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     "case-control-known-prevalence-small": (
         "It publishes the case-control-known-prevalence law, designs and primary reading at 500 "
         "cases under the reporting policy, has no property cell, and licenses no configuration. "
-        "The gated record case-control-known-prevalence is the evidence of the T-case-control "
-        "rows."
+        "The original case-control-known-prevalence study at 2,000 cases established the "
+        "T-case-control rows. Its current reporting record retains both rows with the "
+        "design I calibration limitation under X315-calibrated-variance."
     ),
     "variable-importance": (
         "It measures the step-down max-T adjustment of rank_exposures, a joint claim over "
