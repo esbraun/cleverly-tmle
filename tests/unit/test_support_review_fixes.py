@@ -204,7 +204,10 @@ class TestTheDerivedKind:
         """The control: with the kind dropped from the row the same ratio reads experimental."""
         listed = ROWS["T01.binary"]
         support = Support("supported", "Row T01.binary covers this configuration.", row=listed.id)
-        assert combine_support([support, support], kind="derived", interval="wald").label == "supported"
+        assert (
+            combine_support([support, support], kind="derived", interval="wald").label
+            == "supported"
+        )
         rows = {**ROWS, listed.id: replace(listed, kinds=listed.kinds - {"derived"})}
         original = registered_rows
         import cleverly._support as module

@@ -118,7 +118,9 @@ def test_combined_records_keep_the_condition_once(
     _without(monkeypatch)
     before = _support(row, _wald(row))
     for parents, records in {"point": [point, point], "interval": [before, before]}.items():
-        assert _unconditioned(derived[parents]) == s.combine_support(records, kind="derived", interval="wald")
+        assert _unconditioned(derived[parents]) == s.combine_support(
+            records, kind="derived", interval="wald"
+        )
 
 
 def test_a_combination_that_compares_the_whole_reason_would_be_experimental(

@@ -456,6 +456,10 @@ class CellMeansBackoff(BaseEstimator):
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The cells of as many binary columns, less the one the intercept holds."""
+        return 2**columns - 1
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CellMeansBackoff:
         matrix = np.asarray(X, dtype=float)
         self.cells_ = CellMeans().fit(matrix, y, sample_weight=sample_weight)

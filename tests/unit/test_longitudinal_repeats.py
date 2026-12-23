@@ -972,7 +972,9 @@ def test_support_follows_the_precedent_status(monkeypatch: pytest.MonkeyPatch) -
         assert result[name].inference == "constant_node_plugin"
         assert result[name].support == draws[1 if name == LEVEL_B else 2]
     contrast = result.contrast(lambda v: v[0] - v[1], [LEVEL_B, REF])
-    expected = combine_support((result[LEVEL_B].support, result[REF].support), kind="derived", interval="wald")
+    expected = combine_support(
+        (result[LEVEL_B].support, result[REF].support), kind="derived", interval="wald"
+    )
     # The record of the second draw's own inputs, which a precedent copy would report.
     assert expected != combine_support((level[1], ref[1]), kind="derived", interval="wald")
     assert contrast.support == expected

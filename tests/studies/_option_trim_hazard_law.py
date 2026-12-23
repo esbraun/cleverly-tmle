@@ -365,6 +365,10 @@ class WBlind(BaseEstimator, ClassifierMixin):
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """Every column but the first."""
+        return columns - 1
+
     def fit(self, design: Any, target: Any, sample_weight: Any = None) -> WBlind:
         self.model_ = Logistic().fit(np.asarray(design, dtype=float)[:, 1:], target, sample_weight)
         self.classes_ = self.model_.classes_

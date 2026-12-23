@@ -438,8 +438,14 @@ class TestMediationDerived:
         licensed = replace(rowless, derives=("risk ratio",))
         for record in (rowless, unknown):
             assert combine_support([record, record]) == record
-            assert combine_support([record], kind="derived", interval="wald").reason == NO_ROW_DERIVED_REASON
-        assert combine_support([licensed], kind="derived", quantity="risk ratio", interval="wald") == licensed
+            assert (
+                combine_support([record], kind="derived", interval="wald").reason
+                == NO_ROW_DERIVED_REASON
+            )
+        assert (
+            combine_support([licensed], kind="derived", quantity="risk ratio", interval="wald")
+            == licensed
+        )
         assert combine_support([licensed], kind="derived", interval="wald").label == "experimental"
         row = next(
             row

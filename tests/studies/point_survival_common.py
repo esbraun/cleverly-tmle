@@ -586,6 +586,10 @@ class CellMeans(BaseEstimator):
     #: :func:`cleverly._support.learner_family` reads it as parametric.
     cleverly_learner_family = "parametric"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The cells of as many binary columns, less the one the intercept holds."""
+        return 2**columns - 1
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CellMeans:
         matrix = np.round(np.asarray(X, dtype=float), 9)
         target = np.asarray(y, dtype=float).reshape(-1)
