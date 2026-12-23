@@ -5,12 +5,14 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from joblib import parallel_config
 from sklearn import config_context
 from sklearn.linear_model import LogisticRegression
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
 from cleverly import ATE, CausalStudy, PointTreatment
+from cleverly.learners import SuperLearner
 
 _SEED = 7139
 _C = 0.03
@@ -214,3 +216,69 @@ def test_treatment_pipeline_matches_direct_folds(
                     np.testing.assert_array_equal(assignments, baseline)
                     reference = estimates.setdefault(depth > 0, result["ate"].psi)
                     assert result["ate"].psi == pytest.approx(reference, abs=1e-10, rel=1e-10)
+
+
+def _scaled_prediction(
+    x: np.ndarray,
+    a: np.ndarray,
+    w: np.ndarray,
+    train: np.ndarray,
+    test: np.ndarray,
+    *,
+    weighted: bool,
+) -> tuple[Any, np.ndarray]:
+    scale = StandardScaler().fit(x[train], sample_weight=w[train] if weighted else None)
+    model = LogisticRegression(C=_C).fit(
+        scale.transform(x[train]), a[train], sample_weight=w[train]
+    )
+    return scale, model.predict_proba(scale.transform(x[test]))
+
+
+@pytest.mark.parametrize("backend", ["threading", "loky"])
+def test_parallel_candidate_uses_requested_scaler_weights(backend: str) -> None:
+    frame = _frame()
+    x = frame[["x"]].to_numpy()
+    a = frame.a.to_numpy()
+    raw = frame.w.to_numpy()
+    w = raw * (len(x) / raw.sum())
+    baseline = None
+    with config_context(enable_metadata_routing=True), parallel_config(backend=backend):
+        for jobs, keep in ((1, True), (1, False), (2, False), (2, True)):
+            candidate = _learner(3, routing=True, weight_scaler=True)
+            ensemble = SuperLearner(
+                library=[("nested", candidate)],
+                task="classification",
+                n_folds=2,
+                n_jobs=jobs,
+                random_state=_SEED,
+            )
+            result = _estimate(frame, ensemble, weighted=True, jobs=jobs, keep=keep)
+            if baseline is None:
+                baseline = result
+            assert result["ate"].psi == pytest.approx(baseline["ate"].psi, abs=1e-10, rel=1e-10)
+            for repeat, reference in zip(result.repeats, baseline.repeats, strict=True):
+                nuisance = repeat.nuisance
+                folds = nuisance.folds
+                np.testing.assert_array_equal(folds.assignment, reference.nuisance.folds.assignment)
+                for train, test in folds:
+                    scale, pred = _scaled_prediction(x, a, w, train, test, weighted=True)
+                    _, wrong = _scaled_prediction(x, a, w, train, test, weighted=False)
+                    assert np.max(np.abs(pred - wrong)) > 1e-5
+                    np.testing.assert_allclose(
+                        nuisance.propensity.values[test], pred, atol=1e-10, rtol=1e-10
+                    )
+                    if keep:
+                        fitted = nuisance.fitted_learners["propensity"][folds.assignment[test[0]]]
+                        assert fitted.learner_names_ == ("nested",)
+                        actual = fitted.fitted_learners_[0]["scale"]
+                        np.testing.assert_allclose(
+                            actual.mean_, scale.mean_, atol=1e-10, rtol=1e-10
+                        )
+                        np.testing.assert_allclose(actual.var_, scale.var_, atol=1e-10, rtol=1e-10)
+                        for inner, valid in fitted.folds_:
+                            _, cv = _scaled_prediction(
+                                x, a, w, train[inner], train[valid], weighted=True
+                            )
+                            np.testing.assert_allclose(
+                                fitted.cv_predictions_[valid, 0], cv[:, 1], atol=1e-10, rtol=1e-10
+                            )
