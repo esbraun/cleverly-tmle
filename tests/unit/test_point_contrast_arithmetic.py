@@ -20,15 +20,20 @@ _NAMES = ("ey1", "ey0")
 _SIDES = np.array([-1.0, 1.0])
 
 
-def _frame() -> pd.DataFrame:
+def _frame(n: int = 1200, *, clustered: bool = True) -> pd.DataFrame:
     rng = np.random.default_rng(47610)
-    w, z = rng.standard_normal((2, 1200))
-    a = rng.binomial(1, expit(0.65 * w - 0.4 * z))
+    w, z = rng.standard_normal((2, n))
+    # Keep 100 clusters of 10 and 14 for the T12 controls. Milder treatment
+    # selection gives both arms ample effective rows at this fixed size.
+    score = 0.65 * w - 0.4 * z
+    a = rng.binomial(1, expit(score / 2 if clustered else score))
     y = rng.binomial(1, expit(-1 + 0.75 * a + 0.5 * w - 0.5 * z))
     return pd.DataFrame({"W": w, "Z": z, "A": a, "Y": y})
 
 
-def _fit(frame: pd.DataFrame, stacked: bool = False, **options: Any) -> Any:
+def _fit(
+    frame: pd.DataFrame, stacked: bool = False, *, means_only: bool = False, **options: Any
+) -> Any:
     return (
         TMLE(
             cross_fit=stacked,
@@ -36,7 +41,7 @@ def _fit(frame: pd.DataFrame, stacked: bool = False, **options: Any) -> Any:
             simultaneous=stacked,
             random_state=47610,
             n_jobs=1,
-            estimands=(*_NAMES, "ate", "rr", "or"),
+            estimands=_NAMES if means_only else (*_NAMES, "ate", "rr", "or"),
             treatment_learner=(
                 GLM(family="binomial")
                 if "id" in options
@@ -51,7 +56,8 @@ def _fit(frame: pd.DataFrame, stacked: bool = False, **options: Any) -> Any:
 
 @pytest.fixture(scope="module", params=[False, True], ids=["in_sample", "stacked"])
 def binary(request: pytest.FixtureRequest) -> Any:
-    frame = _frame()
+    # Keep the original stacked probe. In-sample fits have a higher arm floor.
+    frame = _frame(1200 if request.param else 4800, clustered=False)
     fit = _fit(frame, request.param)
     for name in (*_NAMES, "ate", "rr", "or"):
         support = fit[name].support
@@ -242,7 +248,7 @@ def test_historical_first_order_projection_with_unequal_counts() -> None:
 
 
 def test_fixed_weight_ratio_uses_weighted_arm_curves() -> None:
-    frame = _frame()
+    frame = _frame(7200, clustered=False)
     frame["weight"] = 0.5 + expit(frame.W)
     fit = _fit(frame, weights="weight")
     a, b = (fit[name] for name in _NAMES)
@@ -379,3 +385,14 @@ def test_cluster_reference_binds_before_the_arm_cap() -> None:
     assert post.std_error == pytest.approx(registered.std_error)
     np.testing.assert_allclose(post.ci, np.exp(_SIDES * t.isf(0.025, input_df) * post.std_error))
     assert not np.allclose(post.ci, limits)
+
+    # T12 has no wald_t permission for these inputs. Omitting the registered
+    # ratio from the report cannot license the different input-based limits.
+    means = _fit(frame, id="cluster", means_only=True)
+    assert "rr" not in means.estimates
+    derived = means.ratio(*_NAMES)
+    assert derived.support.label == "experimental"
+    assert derived.reference_df == pytest.approx(input_df)
+    assert derived.reference_df != pytest.approx(registered.reference_df)
+    np.testing.assert_allclose(derived.ci, post.ci)
+    assert not np.allclose(derived.ci, registered.ci)
