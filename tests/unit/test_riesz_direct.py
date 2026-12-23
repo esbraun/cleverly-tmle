@@ -2244,3 +2244,23 @@ def test_only_active_fold_support_is_live(monkeypatch: pytest.MonkeyPatch, decla
     indices.clear()
     rep.dictionaries[0].knots[-1]
     assert digests == [1] and indices == ids[:1]
+
+
+def test_scheduled_tensor_of_kind_sieve_still_reads_raw_values() -> None:
+    h = np.random.default_rng(69).uniform(-1, 1, size=(100, 2))
+    names = ("W1", "W2")
+    sieve = Sieve(Tensor(COSINES["W1"], COSINES["W2"]), _growing)
+    d = fit_dictionary(
+        sieve,
+        h,
+        np.arange(len(h)) % 2 == 0,
+        names=names,
+        declared_continuous=(False, False),
+        n_max=100,
+    )
+    assert d.kind == "sieve" and not d.default
+    working = d._working("theorem")
+    assert len(working.knots) == 0
+    np.testing.assert_array_equal(
+        working.evaluate(h)[:, 1:], sieve.at(50).evaluate({"W1": h[:, 0], "W2": h[:, 1]})
+    )

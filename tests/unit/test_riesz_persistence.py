@@ -531,6 +531,7 @@ def _eager_case(case: str) -> tuple[Any, dict[str, Any]]:
 def test_eager_training_support_reproduces_the_complete_fit(
     case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from collections import Counter
     from functools import wraps
 
     from cleverly.riesz import _moments, dictionary, min_distance
@@ -549,6 +550,14 @@ def test_eager_training_support_reproduces_the_complete_fit(
     monkeypatch.setattr(nodes, "_stage_history", with_extremes)
 
     calls = []
+    gathers = Counter()
+    original_sort = dictionary._sorted_column
+
+    def sorted_column(h: Any, rows: Any, column: int) -> Any:
+        gathers[id(rows), column] += 1
+        return original_sort(h, rows, column)
+
+    monkeypatch.setattr(dictionary, "_sorted_column", sorted_column)
 
     def count(target: Any, name: str) -> None:
         method = getattr(target, name)
@@ -565,11 +574,12 @@ def test_eager_training_support_reproduces_the_complete_fit(
 
     def run() -> tuple[Any, Any]:
         calls.clear()
+        gathers.clear()
         effect, options = _eager_case(case)
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
             plan = effect.planned_fits("riesz_tmle", **options)
-            assert not calls
+            assert not calls and not gathers
             result = effect.estimate("riesz_tmle", **options)
         assert "fit" in calls and "coordinate_descent" in calls
         return result, (
@@ -594,6 +604,17 @@ def test_eager_training_support_reproduces_the_complete_fit(
         )
 
     actual, counts = run()
+    expected = Counter()
+    for rep in {id(a.direct): a.direct for a in _stages(actual)}.values():
+        for d, train in zip(rep.dictionaries, rep.train_rows, strict=True):
+            if case == "missing":
+                # Declared appendix CV retains just the first ECDF, across all inner solves.
+                expected[id(train), 0] = 1
+            else:
+                for column, continuous in enumerate(d.continuous):
+                    if continuous:
+                        expected[id(train), column] = 2 + len(rep.members)
+    assert expected == gathers
     with monkeypatch.context() as patch:
         for module in (direct.direct_module, nodes):
             patch.setattr(module, "_bind_dictionaries", eager)
