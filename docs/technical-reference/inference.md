@@ -617,6 +617,15 @@ weight, and every count is the Kish size $(\sum w)^2/\sum w^2$ of its weights.
 | `outcome_by_arm=True`, or a model with treatment-by-covariate terms | also the units of the smallest treatment group, against the columns that vary within it |
 
 The .20 cap is the size that the study ran, 20 columns on 100 clusters, and not a derived limit.
+
+**Events.** The leverage of a logistic regression follows $v = p(1-p)$. The share of the residual
+variance that the fit absorbs is about $d/K_v$, with $K_v$ the Kish size of $wv$. For a rare outcome
+$K_v$ is about $4E$ or more, where $E = (\sum wy)^2/\sum w^2y$ is the effective number of events. So
+the regression of a binary outcome must also keep $d \le .02 \cdot 4E$, one column per 12.5 events,
+and the count is of non-events where those are fewer. With `outcome_by_arm=True` the count is taken
+within each treatment group, and with treatment-by-covariate terms over all rows and within each
+group. It reads the outcome and none of the fitted risks, and it goes by row whatever the clusters.
+
 When several ratios apply, the one furthest past its limit gives the reason.
 
 **The columns.** $d$ counts the encoded covariates and treatment columns after any fixed basis is
@@ -653,7 +662,8 @@ measured:
 
 **Learned rules.** A rule that is chosen and scored on the same rows has a value that reads too
 high, and the formula says nothing about bias. The in-sample learned-rule rows, `T43` and
-`T57.in_sample`, therefore stop at the size their studies ran: 6 columns on at least 2,000 rows.
+`T57.in_sample`, therefore stop at the size their studies ran: 6 columns on at least 2,000 rows. A yes-or-no outcome
+must also have the 12.5 events per column.
 
 **Other intervals.** A bootstrap interval, or a replicate variance that refits the learners, does not
 read training residuals. No study measured those routes past the limit, so they also read
@@ -687,13 +697,9 @@ The losses therefore do not compound over nodes. `SDR` regresses a transformed o
 same sum. `tests/unit/test_design_width_longitudinal.py` computes both sides exactly in the errors
 for `LTMLE` and `SDR` and matches the formula within .01 up to .10 column a row, and within .013 at .20.
 
-**Events.** The leverage of a logistic regression follows $v = p(1-p)$. The share of the residual
-variance that the fit absorbs is about $d/K_v$, with $K_v$ the Kish size of $wv$. For a rare outcome
-$K_v$ is about $4E$ or more, where $E = (\sum wy)^2/\sum w^2y$ is the effective number of events. So
-a regression of a binary target must also keep $d \le .02 \cdot 4E$, one column per 12.5 events, and
-the count is of non-events where those are fewer. The count reads the outcome and none of the
-fitted risks. At a node before the last the target is a later prediction, and $E$ sums those
-predictions.
+**Events.** A regression of a binary target must also keep one column per
+[12.5 effective events](#width-of-an-in-sample-outcome-model), or non-events where those are fewer.
+At a node before the last the target is a later prediction, and $E$ sums those predictions.
 
 A continuous outcome counts no events, because its scaled values would move with `q_bounds`. Nor
 does an `SDR` node before the last, whose transformed target leaves $[0, 1]$. A categorical target

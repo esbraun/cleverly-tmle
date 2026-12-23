@@ -165,7 +165,8 @@ they got.
 
 `Out-of-fold predictions: no` means both models were fitted and scored on every row
 (`cross_fit=False`). That is sound for simple models like these linear and logistic regressions
-while they stay narrow: at most one column in the outcome model for every 50 rows. A wider model
+while they stay narrow: at most one column in the outcome model for every 50 rows and, for a
+yes-or-no outcome, for every 12.5 events (or non-events, if they are rarer). A wider model
 partly fits the noise in its own rows, so its errors look smaller than they are and the interval
 comes out too narrow. The estimate then reads `experimental`, and the reason gives both counts. A
 treatment decided more than once has [fewer rows to count](longitudinal-plans.md#count-the-rows-behind-each-plan).

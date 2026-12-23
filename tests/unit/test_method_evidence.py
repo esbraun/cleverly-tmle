@@ -3297,6 +3297,11 @@ SAME_DRAW_FAMILIES = {
         frozenset({"narrow_past_limit", "names_width"}),
         frozenset({"learned_rule_bias", "names_width"}),
     ),
+    # Its sibling on events, whose reported arm means are means of the same fits.
+    "in-sample-design-width-events": (
+        frozenset({"interval_calibration", "inside_limit", "label_supported", "arm_means"}),
+        frozenset({"narrow_past_limit", "names_width"}),
+    ),
     # Its longitudinal sibling, whose reported levels are means of the same fits.
     "in-sample-design-width-longitudinal": (
         frozenset({"interval_calibration", "inside_limit", "levels"}),

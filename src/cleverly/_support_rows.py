@@ -10267,6 +10267,8 @@ STUDIED_G_BOUNDS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
 #: group (:mod:`cleverly._design_width`). It is a tolerance and not a theorem: the largest
 #: two-decimal ratio at which ``2 Phi(1.96 (1 - d/m)) - 1`` loses at most half a percentage point
 #: of coverage. It comes from that formula, not from where a study cell failed.
+#: A regression of a binary outcome keeps it also on four times its effective events, or non-events
+#: where those are fewer: one column for 12.5 of them.
 DESIGN_WIDTH_LIMIT: Final[float] = 0.02
 
 #: The most columns per cluster when treatment shares do not differ between clusters, beside

@@ -9711,6 +9711,86 @@ STUDY_CELLS.update(
     }
 )
 
+#: ``in-sample-design-width-events`` (X237 part B): each design of
+#: ``tests/studies/_design_width_events_law.py``, which this module cannot import;
+#: ``tests/unit/test_in_sample_design_width_events_design.py`` pins the names.
+_EW_SLUG = "in-sample-design-width-events"
+_EW_UNEVEN = "a correct logistic regression of an outcome with very uneven risks"
+_EW_AT_LIMIT = {
+    "uneven_4k": f"{_EW_UNEVEN}, 16 columns on 4,000 rows with about 239 events",
+    "rare_4k": (
+        "a correct logistic regression of a rare outcome, 5 columns on 4,000 rows with about 86 "
+        "events"
+    ),
+    "by_arm_8k": (
+        f"{_EW_UNEVEN} within each arm, 13 columns on 8,000 rows with about 209 events in the "
+        "arm that has fewer"
+    ),
+    "weighted_4k": (
+        f"{_EW_UNEVEN} with sampling weights, 12 columns on 4,000 rows with about 192 effective "
+        "events"
+    ),
+}
+_EW_PAST = {
+    "uneven_wide": f"{_EW_UNEVEN}, 80 columns on 4,000 rows with about 239 events",
+    "rare_wide": (
+        "a correct logistic regression of a rare outcome, 80 columns on 4,000 rows with about 86 "
+        "events"
+    ),
+}
+STUDY_SCENARIOS[(_EW_SLUG, "uneven_4k")] = (
+    f"{_EW_AT_LIMIT['uneven_4k']}, treatment randomized to half the rows"
+)
+STUDY_CELLS.update(
+    {
+        **{
+            (_EW_SLUG, "interval_calibration", f"{name}__correctly_specified"): (
+                f"{words}: the ATE interval",
+                "SE ratio and coverage intervals both inside their calibration bands, and the "
+                "standardized bias inside +-0.25",
+            )
+            for name, words in _EW_AT_LIMIT.items()
+        },
+        **{
+            (_EW_SLUG, "narrow_past_limit", name): (
+                f"{words}: the ATE interval",
+                "the SE-ratio interval must end below "
+                + ("0.97" if name == "rare_wide" else "0.95"),
+            )
+            for name, words in _EW_PAST.items()
+        },
+        **{
+            (_EW_SLUG, "label_supported", name): (
+                f"{words}: the share of draws whose ATE interval reads `supported`",
+                _DW_SHARE,
+            )
+            for name, words in _EW_AT_LIMIT.items()
+        },
+        **{
+            (_EW_SLUG, "inside_limit", name): (
+                f"{words}: the share of draws whose label finds the width inside its limit",
+                _DW_SHARE,
+            )
+            for name, words in _EW_AT_LIMIT.items()
+        },
+        **{
+            (_EW_SLUG, "names_width", name): (
+                f"{words}: the share of draws whose label names the width",
+                "every completed fit, and " + _DW_SHARE,
+            )
+            for name, words in _EW_PAST.items()
+        },
+        **{
+            (_EW_SLUG, "arm_means", f"{name}__{mean}"): (
+                f"{words}: the interval of the arm-{mean[2]} mean",
+                _DW_NONE,
+            )
+            for name, words in _EW_AT_LIMIT.items()
+            for mean in ("ey1", "ey0")
+        },
+    }
+)
+
 #: ``projection-methods`` (P1 PR 3): the DR-TMLE projection and the per-arm outcome-adaptive
 #: C-TMLE projection on law P, in sample.  The groups and cell names are those of
 #: ``tests/studies/projection_methods.py``, which this module cannot import;
