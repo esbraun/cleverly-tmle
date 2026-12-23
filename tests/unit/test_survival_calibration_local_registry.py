@@ -85,6 +85,9 @@ def _configuration(cell: str, run: str, share: float) -> FitConfiguration:
         causes=2 if law.competing else 1,
         variance=None,
         observed_share=share,
+        # The study declares no weights, and a censored PIT names no treatment plan.
+        weighted=False,
+        target=None,
     )
 
 

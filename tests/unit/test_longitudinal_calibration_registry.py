@@ -127,6 +127,9 @@ def _configuration(cell: str, clock: str, instrument: str, share: float) -> FitC
         causes=2 if continuous else None,
         coarsened=True,
         observed_share=share,
+        # The study declares no weights, and a path reading names no treatment plan.
+        weighted=False,
+        target=None,
     )
 
 

@@ -2833,8 +2833,8 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
                 sentence=(
                     f"The 95% limits of this bound covered at the nominal level on {law} at "
                     "n = 2,000: unweighted in-sample TMLE, saturated logistic nuisances, "
-                    "cf_y 0.3, cf_d 0.2. Another learner in the Donsker classes is covered under the "
-                    "rate condition, which no cell measured; another law is not covered."
+                    "cf_y 0.3, cf_d 0.2. Another learner in the Donsker classes is covered under "
+                    "the rate condition, which no cell measured; another law is not covered."
                 ),
                 study=(
                     "ovb-limit-coverage",
@@ -2869,8 +2869,8 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
             sentence=(
                 "The risk-ratio interval behind this limit covered at the nominal level in "
                 "each of three strata of a binary law at n = 2,000: unweighted in-sample TMLE, "
-                "logistic nuisances. Another learner in the Donsker classes is covered under the "
-                "rate condition, which no cell measured; another law is not covered."
+                "logistic nuisances. Another learner in the Donsker classes is covered under "
+                "the rate condition, which no cell measured; another law is not covered."
             ),
             study=(
                 "evalue-limit-coverage",
@@ -3580,8 +3580,9 @@ VERDICT_EVIDENCE: tuple[VerdictEvidence, ...] = (
 def _design_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> int:
     """How many of method, outcome family and treatment kind put ``fit`` outside ``scope``.
 
-    A longitudinal row restricts more axes than a point row, so the count of all mismatches
-    alone would name an unrelated method's row as the nearest.
+    A longitudinal row restricts more axes than a point row, and two methods' rows can differ
+    from a fit on as many axes, so the count of all mismatches alone would name the row of an
+    unrelated method as the nearest.
     """
     if fit is None:
         return 0

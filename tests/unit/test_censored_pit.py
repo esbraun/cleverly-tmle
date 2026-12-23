@@ -681,6 +681,8 @@ def _configuration(family: str, causes: int, share: float | None) -> FitConfigur
         causes=causes,
         variance=None,
         observed_share=share,
+        weighted=False,
+        target=None,
     )
 
 
@@ -733,6 +735,8 @@ def _scope(**change: Any) -> CalibrationScope:
         "event_share_range": None,
         "observed_share_range": (0.17, 0.48),
         "variances": {None},
+        "weighted": {False},
+        "targets": {None},
     }
     return CalibrationScope(**{**literal, **change})
 
