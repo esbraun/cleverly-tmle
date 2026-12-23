@@ -104,12 +104,15 @@ and not the target. `tests/unit/test_two_phase.py` checks the augmented two-phas
 Gateaux derivative on an exact law. A mutated augmentation, and under user weights a $G$ that
 regresses the curve divided by the whole pass weight, are controls that must fail. It also checks that every sampling and targeting equation is
 solved, and that a constant probability with an empty $V$ reduces to the complete-case fit and an
-all-certain cohort to the ordinary fit. `tests/unit/test_case_control.py` checks the design weights,
+all-certain cohort to the ordinary fit.
+
+`tests/unit/test_case_control.py` checks the design weights,
 the stratified variance in expectation, and the prevalence term against a Monte Carlo over the
 prevalence, with an uncentred direction and a dropped $a_0$ as controls. The gated
 [two-phase study](method-evidence/two-phase-tmle.md) and
 [case-control study](method-evidence/case-control-known-prevalence.md) pass every primary row, and
-every property cell except three design-I interval cells that read slightly too wide. They back the support rows `T-two-phase-tmle` and `T-case-control`. **Rerun pending** for two-phase TMLE.
+every property cell except three design-I interval cells that read slightly too wide. They back the
+support rows `T-two-phase-tmle` and `T-case-control`. **Rerun pending** for two-phase TMLE.
 
 The registered [ordinary weighted longitudinal
 study](method-evidence/ordinary-weighted-end-of-study-longitudinal-tmle.md) and [cross-fitted

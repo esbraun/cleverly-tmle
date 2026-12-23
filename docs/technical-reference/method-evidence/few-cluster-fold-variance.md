@@ -165,10 +165,11 @@ Every IID control sees the cluster effect. Every deflated control fails the posi
 training clusters. At 2 training clusters on `cluster_covariate` the deflated interval still covers
 0.932 and 0.933, inside the band, so the rule cannot see a variance 36 percent too small there. The
 margin at 4 is thin: the estimated `cluster_covariate__v2_j8` control fails with its lower end at
-0.9197, against 0.92. The positive rule gates the variance ratio's lower end only. With an
-estimated propensity on few training clusters, a few draws report an SE of up to 6.5 SDs of the
-estimate and carry the mean squared SE. The coverage band's upper leg
-still gates a variance too large on typical draws.
+0.9197, against 0.92.
+
+The positive rule gates the variance ratio's lower end only. With an estimated propensity on few
+training clusters, a few draws report an SE of up to 6.5 SDs of the estimate and carry the mean
+squared SE. The coverage band's upper leg still gates a variance too large on typical draws.
 
 ## The declared route
 

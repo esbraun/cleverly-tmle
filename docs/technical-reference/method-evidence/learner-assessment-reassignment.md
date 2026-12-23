@@ -183,7 +183,9 @@ inside their bands.
 
 Both primary rows hold their margins, in the rerun at release 0.2.12 on the same draws. P-ok2 on L1
 at $n = 1000$ covers 0.972 with an SE ratio of 1.028. P-ok3 on L2 at $n = 4000$ covers 0.966 with an SE
-ratio of 1.073. The release before it read L1 too wide, at 1.135. The record had declared before the
+ratio of 1.073. The release before it read L1 too wide, at 1.135.
+
+The record had declared before the
 first run that the L2 coverage row could be red, as the measured standard-error shortfall of the
 fixed-capacity booster propensity; it was not. The rerun repeated the primary phase only. The rows of
 the declared run, which the property table maps, are the earlier ones.

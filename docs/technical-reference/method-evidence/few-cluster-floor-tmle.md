@@ -1641,6 +1641,7 @@ move the floors registered here. Second, the declaration ships an admissible (C)
 The stacked jackknife is withheld anyway, as a declared departure: its admissibility was read
 against the stacked (A) on the same configurations, the five-covariate one included, and that (A)
 was under redeclaration. The departure withheld a construction and widened no claim.
+
 The first run of `few-cluster-floor-stacked` decided the stacked jackknife: admissible from 10
 clusters, so it ships as an option from there. Its rerun at release 0.2.12 keeps the option,
 although the jackknife falls short of a default interval that covers above nominal.

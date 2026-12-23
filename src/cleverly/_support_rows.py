@@ -2926,12 +2926,13 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         " is conservative where the leverage factor is held at 3: coverage 0.9607, SE ratio "
         "1.0715 (99% interval 1.0572 to 1.0862), past the 1.07 bound",
     ),
-    # X151-F5 (2026-12-13): conservative intervals after the sparse-arm leverage correction.
-    "T-case-control.design-ii": (
-        "X151-F5: design II's interval is conservative after the sparse-arm leverage "
-        "correction: coverage 0.9508 to 0.9717, SE ratio 1.0087 to 1.0828 for the ATE, ey1 "
-        "and the risk ratio, past the 1.07 bound",
+    "T-case-control.design-i": (
+        "X315-calibrated-variance: design I's interval is conservative for the mean under no "
+        "treatment and the risk ratio, with the variance read at the calibrated propensity: "
+        "coverage 0.9569 to 0.9614, SE ratio 1.0436 to 1.0647, with 99% upper ends to 1.0975, "
+        "past the 1.07 bound",
     ),
+    # X151-F5 (2026-12-13): conservative intervals after the sparse-arm leverage correction.
     "T26.three_arm": (
         "X151-F5: law L3's interval at its low contrasts is conservative after the sparse-"
         "arm leverage correction: coverage 0.9439 to 0.9709, SE ratio 0.9879 to 1.0737 for "
@@ -4986,9 +4987,8 @@ _CASE_CONTROL_LIMITS: Final[str] = (
     "for the arm means, the ATE and the risk ratio, with logistic outcome and treatment "
     "models on the covariates and the band's indicators, and a prevalence declared exactly "
     "(prevalence_se = 0). Design I at one and three controls per case, design II at two "
-    "controls matched per case. In design I the interval of the mean under no treatment and of "
-    "the risk ratio is slightly conservative, with SE ratios up to 1.06. An estimated prevalence "
-    "(prevalence_se > 0) is not measured here."
+    "controls matched per case. An estimated prevalence (prevalence_se > 0) is not measured "
+    "here."
 )
 
 

@@ -95,7 +95,9 @@ The study was rerun at release 0.2.12, on the same draws, with the smaller spars
 correction. Every point estimate is unchanged. The covariate pair is the only red one, and it reads
 too wide. The $t_{30}$ interval covers 0.963, with the 99% interval 0.954 to 0.970, and its SE ratio is
 1.048, with the 99% interval 1.018 to 1.079 against the band's 1.07. The earlier run read 1.079. The
-IID control works on its own terms, and is red with its pair. On 40
+IID control works on its own terms, and is red with its pair.
+
+On 40
 [refitted draws](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x315_calibrated_variance/reading.csv)
 the calibrated propensity moves this standard error by 0.1 percent, so the calibration is not the
 cause. The leverage correction is what remains, and it is large with so few clusters. The [red-cell ledger](red-cells.md) lists the pair under `X151-F5`.

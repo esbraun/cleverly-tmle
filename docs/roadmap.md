@@ -539,7 +539,9 @@ The `X54-training-floor` owner holds the positive cells of `few-cluster-fold-var
 below their configuration's training floor, declared before the run. It covers only their
 coverage band and G1 legs, under one of two readings. A red below the predicted floor reads as the
 training-floor limit the pilot showed. A red at or above it, or a red count above a passing count,
-reads as a finite-sample miss. In the first registered run it held the three cells at 2 training
+reads as a finite-sample miss.
+
+In the first registered run it held the three cells at 2 training
 clusters under the training-floor reading, with both floors at 4, and
 `MINIMUM_FOLD_TRAINING_CLUSTERS` ships them. Those cells pass in the rerun at release 0.2.12, so it
 holds no cell. It is a standing record of a reading, and it gates no release.

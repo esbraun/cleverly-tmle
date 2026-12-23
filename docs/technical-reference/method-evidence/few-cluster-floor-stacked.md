@@ -564,7 +564,9 @@ as `(0.01, 0.99)` as well as for `"auto"`.
 The declared rule read (C) admissible from 10 clusters in the first run, its first count with two
 clusters in every fold. In the rerun (C) falls short of an (A) that covers above nominal: (C) itself
 covers 0.939 to 0.957 at those counts. So the declared rule no longer finds (C) admissible, and the
-option rests on the first run and on (C)'s own coverage. The rerun does not re-decide (A) against
+option rests on the first run and on (C)'s own coverage.
+
+The rerun does not re-decide (A) against
 Wang et al.'s inflation (B): the stacked part (c) result of `few-cluster-floor-tmle` stands, so the package keeps (A). No support row lists the
 jackknife, so its intervals carry the experimental label. Below 10 clusters no cell measured it,
 and a stacked fit refuses it with code `inference_gap`. Under `"auto"` each leave-one-cluster-out
