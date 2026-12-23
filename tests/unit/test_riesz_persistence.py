@@ -478,3 +478,159 @@ def test_support_round_trip_and_mutation(declared: bool) -> None:
     original.history.observed[minimum, 0] = 99
     for rep in (original, copied(), restored()):
         refused(rep)
+
+
+# Replay the full numerical fit against pre-compaction, eager training transforms.
+
+
+def _eager_case(case: str) -> tuple[Any, dict[str, Any]]:
+    from cleverly.riesz import DirectRiesz
+
+    options: dict[str, Any] = {
+        "n_folds": 2,
+        "random_state": 5,
+        "outcome_learner": direct.LogisticRegression(max_iter=1000),
+    }
+    if case == "regimen":
+        effect = longitudinal._panel_study(600, 4).identify(longitudinal.CONTRAST)
+        options.update(
+            longitudinal.PANEL_LEARNERS, simultaneous=False, representer=DirectRiesz(penalty=0.5)
+        )
+    elif case == "missing":
+        effect = mar._study().identify(ATE())
+        # Exclude the first continuous variable, even though it starts the appendix fit.
+        options["representer"] = DirectRiesz(
+            dictionary=direct.Sieve(
+                direct.Cosine(["W2"], 6, domains={"W2": (-5.0, 5.0)}), {1: 5, 500: 6}
+            ),
+            tuning="appendix",
+        )
+    elif case == "policy":
+        policies = [
+            direct.Shift(0.5, cap=None, name="up"),
+            direct.Shift(-0.2, cap=None, name="down"),
+        ]
+        design = direct.PointTreatment(
+            outcome="Y",
+            treatment="D",
+            adjustment=("W1", "W2"),
+            treatment_kind="continuous",
+            treatment_support=direct.DOSE_SUPPORT,
+        )
+        effect = direct.CausalStudy(direct._dose_law(400, 15), design=design).identify(
+            direct.ModifiedTreatmentPolicy(policies)
+        )
+        options["representer"] = DirectRiesz(tuning="appendix", penalty=0.5)
+    else:
+        design = direct.PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+        effect = direct.CausalStudy(direct._arm_law(300, 3)[0], design=design).identify(ATE())
+    return effect, options
+
+
+@pytest.mark.parametrize("case", ["arm", "missing", "policy", "regimen"])
+def test_eager_training_support_reproduces_the_complete_fit(
+    case: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from functools import wraps
+
+    from cleverly.riesz import _moments, dictionary, min_distance
+    from cleverly.riesz import longitudinal as nodes
+
+    monkeypatch.setattr(_moments, "_NO_CACHE", case == "missing")
+    monkeypatch.setattr(_moments, "_BLOCK_ROWS", 61)
+    stage_history = nodes._stage_history
+
+    def with_extremes(data: Any, masks: Any, time: int, label: str) -> Any:
+        history = stage_history(data, masks, time, label)
+        h = history.observed.copy()
+        h[~masks.at_risk(time), 0] = 1e4
+        return dataclasses.replace(history, observed=h, states={1.0: h})
+
+    monkeypatch.setattr(nodes, "_stage_history", with_extremes)
+
+    calls = []
+
+    def count(target: Any, name: str) -> None:
+        method = getattr(target, name)
+
+        @wraps(method)
+        def counted(*args: Any, **kwargs: Any) -> Any:
+            calls.append(name)
+            return method(*args, **kwargs)
+
+        monkeypatch.setattr(target, name, counted)
+
+    count(longitudinal.LinearRegression if case == "regimen" else direct.LogisticRegression, "fit")
+    count(min_distance, "coordinate_descent")
+
+    def run() -> tuple[Any, Any]:
+        calls.clear()
+        effect, options = _eager_case(case)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            plan = effect.planned_fits("riesz_tmle", **options)
+            assert not calls
+            result = effect.estimate("riesz_tmle", **options)
+        assert "fit" in calls and "coordinate_descent" in calls
+        return result, (
+            plan.total_fits,
+            plan.min_fits,
+            [(r.role, r.fits, r.candidate_fits) for r in plan.rows],
+            tuple(calls),
+        )
+
+    def eager(dictionaries: Any, history: Any, trains: Any) -> Any:
+        return tuple(
+            dataclasses.replace(
+                d,
+                _metadata_only=False,
+                knots=tuple(
+                    np.sort(history.observed[rows, c])
+                    for c, flag in enumerate(d.continuous)
+                    if flag
+                ),
+            )
+            for d, rows in zip(dictionaries, trains, strict=True)
+        )
+
+    actual, counts = run()
+    with monkeypatch.context() as patch:
+        for module in (direct.direct_module, nodes):
+            patch.setattr(module, "_bind_dictionaries", eager)
+        patch.setattr(dictionary.StageDictionary, "_working", lambda self, tuning=None: self)
+        reference, eager_counts = run()
+    assert counts == eager_counts
+    excluded = False
+    for a, b in zip(_stages(actual), _stages(reference), strict=True):
+        rep = a.direct
+        h = rep.history.observed
+        materialized = []
+        for f, d in enumerate(rep.dictionaries):
+            rows = np.flatnonzero((a.folds != f) & a.moment_rows)
+            np.testing.assert_array_equal(rows, rep.train_rows[f])
+            assert d.knots.source.observed is h
+            materialized.append(dataclasses.replace(d, knots=tuple(d.knots)))
+            np.testing.assert_array_equal(d.evaluate(h), b.direct.dictionaries[f].evaluate(h))
+            np.testing.assert_array_equal(d.low_columns(h), b.direct.dictionaries[f].low_columns(h))
+            if case == "policy":
+                shifted = next(iter(rep.history.states.values()))
+                assert not np.array_equal(np.sort(shifted[rows, -1]), d.knots[-1])
+            if case == "regimen" and (~a.moment_rows).any():
+                excluded = True
+                assert h[:, 0].max() == 1e4 and d.knots[0].max() < 1e4
+            assert np.any(
+                d.low_columns(h)[:, 1]
+                != np.searchsorted(np.sort(h[:, 0]), h[:, 0], side="right") / len(h)
+            )
+        # This compares the entire stage, including every fit (scales, coefficients,
+        # grid, loss path and chosen level), all state predictions and diagnostics.
+        expanded = dataclasses.replace(rep, dictionaries=tuple(materialized))
+        _assert_same(dataclasses.replace(a, direct=expanded), b)
+    assert excluded == (case == "regimen")
+    assert actual.estimates.keys() == reference.estimates.keys()
+    for name, x in actual.estimates.items():
+        y = reference.estimates[name]
+        assert (x.psi, x.inference) == (y.psi, y.inference)
+        np.testing.assert_array_equal(x.influence_curve, y.influence_curve)
+        if x.inference == "influence_curve":
+            assert x.ci == y.ci
