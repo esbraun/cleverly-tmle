@@ -312,14 +312,14 @@ def estimated_cost(subject: str) -> int:
     int
         At least one.
     """
-    module, _ = subject_of(subject)
-    factor = getattr(module, "DIFFERENTIAL_COST_FACTOR", 1)
     if _declares_subset(subject):
+        module, _ = subject_of(subject)
+        factor = getattr(module, "DIFFERENTIAL_COST_FACTOR", 1)
         return max(1, len(subject_rows(subject)) * kind_count(subject) * factor)
     if subject in SYNTHETIC_MODULES:
         return len(KINDS)
     path = _STUDIES[subject].artifact("property-replicates.parquet")
-    return max(1, row_count(path) * kind_count(subject) * factor)
+    return max(1, row_count(path) * kind_count(subject))
 
 
 @functools.cache

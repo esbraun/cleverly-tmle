@@ -3162,6 +3162,9 @@ Two density studies measured pointwise Wald intervals for fixed additive shifts.
 On the in-sample known-density row [T21](method-evidence/continuous-modified-treatment-policies.md#limits),
 eligibility depends on the [fitted core grid](nuisance-learners.md#what-the-checks-do-not-establish) and the individual estimate.
 The two studied counts give no basis for interpolating between them or extrapolating to finer grids.
+T21 is an in-sample fit, so an outcome model past its
+[width limit](inference.md#width-of-an-in-sample-outcome-model) makes every estimate experimental
+at either count.
 
 | density and design | eligible means | eligible differences against natural course, either direction |
 | --- | --- | --- |
