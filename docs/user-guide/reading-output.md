@@ -258,6 +258,17 @@ may have measured
 The quickstart's `ate` reads `experimental` because the score has
 [no declared bounds](inference.md#when-rare-outcomes-are-missing).
 
+For example, the [derivative collaborative TMLE study](../technical-reference/method-evidence/ctmle-derivative.md#theory-properties)
+checked the average treatment effect with two treatment options. With three options it checked
+only the second minus the first, in the order the fit uses. If the order is 0, 1, 2, the
+difference in risk between 1 and 0 can be `supported` while 2 versus 0 is `experimental`.
+Adding each option's risk, a risk ratio or an odds ratio leaves the difference's label
+unchanged. Those extra estimates are `experimental`.
+
+Check the note for a second reason. If [too few observations carry most of the weight](../technical-reference/inference.md#arm-leverage-correction)
+for either option, the interval for the difference is `experimental` even when the study
+checked that comparison.
+
 Read a bootstrap interval's own label in `estimate.bootstrap.support.label`.
 For a [two-sided percentile interval](../technical-reference/inference.md#bootstrap), a covered fit
 also needs 95% confidence and 200 usable refits out of exactly 200 requested.
@@ -284,7 +295,9 @@ label says how the interval behaved in simulations; it does not show that the ef
 
 Read the label with `result["ate"].support.label`, or in the `support` column of
 `result.to_frame()`. The summary adds a `support` column when any estimate is experimental.
-Even a supported interval can carry a note about the possible outcome values. [Where the label appears](#where-the-label-appears) lists every place, and the
+Even a supported interval can carry a note about what it assumes: the possible outcome values, or,
+with clusters, that the sample holds enough of [every kind of cluster that
+matters](inference.md#kinds-of-clusters-the-sample-can-miss). [Where the label appears](#where-the-label-appears) lists every place, and the
 [validation grid](../technical-reference/method-evidence/validation-grid.md) lists the studies
 behind the labels.
 
@@ -294,10 +307,10 @@ behind the labels.
 
 | place | what it shows |
 | --- | --- |
-| `repr(estimate)` | `experimental` for an experimental estimate and a short reminder such as `rare costs possible` when an outcome assumption applies |
-| `result.summary()` | a `support` column, only when an estimate is experimental, and an `experimental` note below the table that says in plain words why. `summary(detail="full")` prints each reason under Settings |
+| `repr(estimate)` | `experimental` for an experimental estimate and a short reminder of a condition: `binary only`, `true bounds` or `rare costs` for the outcome, and `see cluster note` for an interval with clusters |
+| `result.summary()` | a `support` column, only when an estimate is experimental, and an `experimental` note below the table that says in plain words why. `summary(detail="full")` prints each reason under Settings. With clusters, a `cluster_population` note gives the number of clusters behind each interval |
 | `estimate.support` | a `Support` record with `label`, `reason`, `evidence`, `row` (the support entry) and `limits` |
-| `estimate.to_dict()` and `result.to_frame()` | `support` on every row. An experimental row adds `support_reason` and `support_evidence`. A supported row with an outcome assumption also includes `support_reason`. A row with limits adds `support_limits` |
+| `estimate.to_dict()` and `result.to_frame()` | `support` on every row. An experimental row adds `support_reason` and `support_evidence`. A supported row with a condition on the outcome or on the clusters also includes `support_reason`. A row with limits adds `support_limits` |
 | `estimate.bootstrap.support` and `bootstrap_support` | the label of the percentile interval, which a support entry can cover apart from the usual interval built from the standard error (the Wald interval) |
 | `result.simultaneous.support` | the label of the band that covers several estimates at once. It can read `experimental` where every estimate reads `supported` |
 | `simultaneous_support` in `result.to_frame()`, `band_support` in the dose-response table and in `curve()` tables | the same band label, beside the band's limits. `_reason`, `_evidence` and `_limits` columns follow it |

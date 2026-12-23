@@ -5780,7 +5780,8 @@ confounding is absent. See [negative controls](../references.md#negative-control
 contains no information about any of them.
 
 Read each replicate's `support_reason` with its `support` label. For ordinary binary-treatment
-point TMLE, even a supported arm estimate can depend on a [population outcome assumption](inference.md#rare-outcomes-in-point-tmle).
+point TMLE, even a supported arm estimate can depend on a [population outcome assumption](inference.md#rare-outcomes-in-point-tmle), and every
+clustered interval depends on its [population of clusters](inference.md#a-population-of-clusters).
 The study measures coverage on the specified law. Its result does not change that assumption.
 
 **What it tells you.** Three numbers, from

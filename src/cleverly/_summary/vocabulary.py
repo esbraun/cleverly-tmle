@@ -432,6 +432,7 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "no_inference": "warning",
         "experimental": "note",
         "outcome_assumption": "note",
+        "cluster_population": "note",
         "in_sample_flexible": "warning",
         "weights_capped": "note",
         "weighted_population": "note",
@@ -665,6 +666,31 @@ WEIGHTED_POPULATION_DESIGN: Final[Mapping[str, str]] = MappingProxyType(
 #: Appended to a quoted warning the fit raised more than once.
 REPEATS: Final = " ({count} times)"
 
+#: The samples that miss a kind of cluster with the share the cluster note prints
+#: (:func:`~cleverly.inference.cluster.absent_cluster_share` at its default level).
+ABSENT_SAMPLES: Final = "1 in 20"
+#: The rare cells of the study clustered-site-composition: the share of clusters that respond,
+#: the interval's level, its lowest coverage and the design that coverage was read at.
+RARE_CLUSTER_READING: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "rare": "10%",
+        "level": "95%",
+        "coverage": "87.6%",
+        "design": "26 clusters of unequal size",
+    }
+)
+#: The clusters an estimate's interval reads, by ``SampledClusters.group``.
+SAMPLED_CLUSTERS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "all": "{count} sampled ones with observed outcomes",
+        "arm": "{count} sampled clusters with observed outcomes in that treatment group",
+        "smallest_arm": (
+            "{count} sampled clusters with observed outcomes in the group that has the fewest"
+        ),
+        "regimen": "{count} sampled clusters with observed outcomes under the regimen",
+    }
+)
+
 NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
     {
         "no_inference": (
@@ -683,6 +709,17 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         "experimental": (
             "The numbers are computed as for a validated fit; read {what} with more caution. "
             "The full summary gives the reason."
+        ),
+        "cluster_population": (
+            "{names}: this interval describes a population of clusters from {clusters}. A kind "
+            "of cluster that makes up {share} of the clusters in the population is absent from "
+            "{absent} such samples."
+        ),
+        "cluster_population_limit": (
+            "This is not a safe limit. A more common kind can be drawn too few times, and the "
+            "interval can still miss too often: in simulations where {rare} of clusters responded, "
+            "{level} intervals covered as little as {coverage} ({design}). "
+            "More rows in the same clusters do not help."
         ),
         "in_sample_flexible": (
             "The models were fitted and evaluated on the same rows. With flexible learners "

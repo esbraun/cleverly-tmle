@@ -39,7 +39,7 @@ from .._summary import (
 )
 from .._summary._cells import number_cell
 from .._summary._estimates import additional_support_reason, plain_support_reason, without_roadmap
-from .._support import outcome_conditions
+from .._support import CLUSTER_POPULATION, outcome_conditions
 from ..inference._summaries import _df_text
 from ..inference.influence import spread_name
 
@@ -1012,8 +1012,11 @@ def evalue_summary(value: EValue, detail: Detail) -> Summary:
         )
     if value.support.label == "experimental":
         notes.append(note("experimental", plain_support_reason(value.support.reason)))
-    elif conditions := outcome_conditions(value.support.reason):
-        notes.append(note("outcome_assumption", " ".join(conditions)))
+    else:
+        if conditions := outcome_conditions(value.support.reason):
+            notes.append(note("outcome_assumption", " ".join(conditions)))
+        if CLUSTER_POPULATION in value.support.reason:
+            notes.append(note("cluster_population", CLUSTER_POPULATION))
     if value.limit_descriptive:
         notes.append(_descriptive("E-value of the limit"))
     sections: list[SummarySection] = []

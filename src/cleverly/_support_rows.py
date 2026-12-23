@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from types import MappingProxyType
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from ._reruns_pending import pending_limits
 from ._support import (
@@ -157,6 +157,7 @@ def point_row(
     kinds: frozenset[Kind] = _WALD,
     cells: Sequence[str] = (),
     limits: Sequence[str] = (),
+    derivative_target: Literal["binary", "multi_arm"] | None = None,
     tilt_ratio: float | None = None,
 ) -> SupportRow:
     """One support row of a point-treatment estimator, with the defaults of an ordinary fit.
@@ -195,6 +196,8 @@ def point_row(
         The licensing study cells.
     limits : sequence of str, default ()
         The stated limits of the row.
+    derivative_target : str or None, default None
+        The derivative study design when the families describe a mixed report.
     tilt_ratio : float or None, default None
         The largest odds-tilt factor ratio the row's study measured, on a row of incremental
         tilts (X157-F3), and ``None`` on every other row.
@@ -220,9 +223,18 @@ def point_row(
         qualifiers=frozenset(qualifiers),
         options=tuple(sorted(merged.items())),
     )
-    if {"P1", "P2"} <= key.family and kinds & {"wald", "wald_t"}:
+    if derivative_target is None and {"P1", "P2"} <= key.family and kinds & {"wald", "wald_t"}:
         kinds = kinds | {"derived"}
-    return SupportRow(row_id, key, kinds, tuple(evidence), tuple(cells), None, tuple(limits))
+    return SupportRow(
+        row_id,
+        key,
+        kinds,
+        tuple(evidence),
+        tuple(cells),
+        None,
+        tuple(limits),
+        derivative_target=derivative_target,
+    )
 
 
 def rows_over(
@@ -2578,6 +2590,8 @@ def _c_rows() -> tuple[SupportRow, ...]:
         point_row(
             "C10.in_sample",
             [study],
+            derivative_target="binary",
+            limits=("Only the binary ATE and its corrected 95% pointwise interval were checked.",),
             families=("P1",),
             engine=derivative,
             options={"submodel_alpha": 0.995},
@@ -2586,6 +2600,8 @@ def _c_rows() -> tuple[SupportRow, ...]:
         point_row(
             "C10.stacked",
             [study],
+            derivative_target="binary",
+            limits=("Only the binary ATE and its corrected 95% pointwise interval were checked.",),
             families=("P1",),
             engine=derivative,
             options={"submodel_alpha": 0.995},
@@ -2595,6 +2611,11 @@ def _c_rows() -> tuple[SupportRow, ...]:
         point_row(
             "C10.multi_arm",
             [study],
+            derivative_target="multi_arm",
+            limits=(
+                "Only the difference between the second and first encoded arms "
+                "(1 vs 0 in the study) and its corrected 95% pointwise interval were checked.",
+            ),
             families=("P1", "P2"),
             engine=derivative,
             options={"submodel_alpha": 0.995},
@@ -2604,6 +2625,8 @@ def _c_rows() -> tuple[SupportRow, ...]:
         point_row(
             "C10.missing_outcome",
             [study],
+            derivative_target="binary",
+            limits=("Only the binary ATE and its corrected 95% pointwise interval were checked.",),
             families=("P1",),
             engine=derivative,
             options={"submodel_alpha": 0.995},
@@ -2613,6 +2636,8 @@ def _c_rows() -> tuple[SupportRow, ...]:
         point_row(
             "C10.clustered",
             [study],
+            derivative_target="binary",
+            limits=("Only the binary ATE and its corrected 95% pointwise interval were checked.",),
             families=("P1",),
             engine=derivative,
             options={"submodel_alpha": 0.995},
@@ -2944,6 +2969,23 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         "X151-F5: the fold-evaluated t interval with a cluster covariate is conservative "
         "after the sparse-arm leverage correction: coverage 0.9541 to 0.9698, SE ratio "
         "1.0184 to 1.0786",
+    ),
+    # X238 (2026-12-22): clustered-site-composition, a kind of cluster that is rare.
+    "T11.in_sample": (
+        "X238-rare-clusters: where a tenth of the clusters respond to treatment, the interval "
+        "of the ATE and ey1 covers 0.9193 and 0.9088 at 26 equal clusters, 0.8977 and 0.8756 at "
+        "26 clusters of 30 to 140 rows, and 0.9165 and 0.9065 at 52 such clusters; not measured "
+        "at 13 clusters",
+    ),
+    "T11.stacked": (
+        "X238-rare-clusters: where a tenth of the clusters respond to treatment, the interval "
+        "of the ATE and ey1 at 26 clusters covers 0.9178 and 0.9104 at equal sizes, and 0.9038 "
+        "and 0.8840 at 30 to 140 rows a cluster; not measured at 13 clusters",
+    ),
+    "T12": (
+        "X238-rare-clusters: where a tenth of the clusters respond to treatment, the interval "
+        "of the ATE and ey1 covers 0.9339 and 0.9226 at 52 equal clusters, and 0.9389 and 0.9342 "
+        "at 104",
     ),
     "T15": (
         "F3-constant-arm-replicate: coverage 0.9222 to 0.9506, SE ratio 0.9316 to 1.0113, "
@@ -9733,6 +9775,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "two red rows are deflated controls at 2 training clusters, below the floor, where a "
         "variance made too small still covers. No support row was declared before the run, so the "
         "study licenses none and moves no label."
+    ),
+    "clustered-site-composition": (
+        "It measures the clustered interval of in-sample and stacked TMLE when a tenth, half or "
+        "all of the clusters respond to treatment, at 26 to 104 clusters of 42 or of 30 to 140 "
+        "rows. It licenses no row and moves no label: its readings where a tenth respond are "
+        "stated limits of T11.in_sample, T11.stacked and T12."
     ),
     "few-cluster-floor-tmle": (
         "It measures the clustered interval of point TMLE, DR-TMLE and in-sample LTMLE below the "

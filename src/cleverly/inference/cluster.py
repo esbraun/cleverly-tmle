@@ -52,6 +52,8 @@ __all__ = [
     "WITHIN_TEST_LEVEL",
     "EffectiveClusters",
     "FoldPartition",
+    "SampledClusters",
+    "absent_cluster_share",
     "band_scores",
     "cluster_inference_status",
     "cluster_reference_df",
@@ -70,6 +72,7 @@ __all__ = [
     "influence_variance",
     "positive_mass_clause",
     "rounded_clusters",
+    "sampled_clusters",
     "smallest_training_clusters",
     "stacked_second_moment_covariance",
     "stacked_second_moment_variance",
@@ -1545,6 +1548,124 @@ def unmeasured_estimand_status(
     if default == "few_cluster_plugin":
         return below
     return status if default == "influence_curve" else default
+
+
+#: Which clusters a :class:`SampledClusters` count reads: every cluster of the estimate's rows,
+#: those with a row in its one arm, those with a row in the smallest of its arms, or those with
+#: a row that follows its regimen at every node.
+ClusterGroup = Literal["all", "arm", "smallest_arm", "regimen"]
+
+
+@dataclass(frozen=True)
+class SampledClusters:
+    """How many sampled clusters could have shown a kind of cluster to one estimate (X238).
+
+    Parameters
+    ----------
+    count : int
+        The clusters counted (:func:`sampled_clusters`).
+    group : {"all", "arm", "smallest_arm", "regimen"}
+        Which clusters they are. ``"all"`` whenever the arms leave no cluster out.
+    """
+
+    count: int
+    group: ClusterGroup = "all"
+
+
+def sampled_clusters(
+    cluster: IntArray,
+    *,
+    weights: FloatArray | None = None,
+    rows: BoolArray | None = None,
+    arms: Sequence[BoolArray] = (),
+    group: ClusterGroup = "all",
+) -> SampledClusters:
+    """The clusters that could have shown a kind of cluster to one estimate.
+
+    A kind of cluster that responds to treatment shows only in clusters that hold rows of the
+    arm. The count is therefore the smallest, over ``arms``, number of clusters with positive
+    weight mass and at least one row in the arm, among ``rows``. It is a design count beside
+    :func:`effective_clusters`, and no status, reference or interval reads it.
+
+    Parameters
+    ----------
+    cluster : ndarray of int
+        The cluster label of each row.
+    weights : ndarray of float or None, default=None
+        The observation weight of each row. ``None`` reads one per row.
+    rows : ndarray of bool or None, default=None
+        The rows the estimate reads, such as one baseline stratum. ``None`` reads all.
+    arms : sequence of ndarray of bool, default=()
+        The arm indicators the estimate reads. Empty for an estimate with no arms by design,
+        such as a continuous exposure's, which counts every cluster.
+    group : {"all", "arm", "smallest_arm", "regimen"}, default="all"
+        What ``arms`` are, recorded when they leave a cluster out.
+
+    Returns
+    -------
+    SampledClusters
+        The count and the clusters it reads.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from cleverly.inference.cluster import sampled_clusters
+    >>> cluster = np.repeat(np.arange(10), 4)
+    >>> treated = cluster < 3
+    >>> sampled_clusters(cluster)
+    SampledClusters(count=10, group='all')
+    >>> sampled_clusters(cluster, arms=[treated, ~treated], group="smallest_arm")
+    SampledClusters(count=3, group='smallest_arm')
+    """
+    labels = np.asarray(cluster).reshape(-1)
+    keep = np.ones(labels.size, dtype=bool)
+    if weights is not None:
+        keep &= np.asarray(weights, dtype=float).reshape(-1) > 0.0
+    if rows is not None:
+        keep &= np.asarray(rows, dtype=bool).reshape(-1)
+    total = int(np.unique(labels[keep]).size)
+    counts = [
+        int(np.unique(labels[keep & np.asarray(arm, dtype=bool).reshape(-1)]).size) for arm in arms
+    ]
+    fewest = min(counts, default=total)
+    return SampledClusters(fewest, group) if fewest < total else SampledClusters(total)
+
+
+def absent_cluster_share(n_clusters: int, level: float = 0.05) -> float:
+    r"""The largest share a kind of cluster can have and be absent from ``level`` of samples.
+
+    :math:`p^* = 1 - \ell^{1/J}` solves :math:`(1 - p)^J = \ell`, the chance that ``J``
+    independent clusters hold none of a kind with share :math:`p` of the clusters. It is not a
+    safe limit: a more common kind can still be drawn too few times for the interval to cover.
+
+    Parameters
+    ----------
+    n_clusters : int
+        The sampled clusters :math:`J` (:func:`sampled_clusters`).
+    level : float, default=0.05
+        The share :math:`\ell` of samples that hold no cluster of the kind.
+
+    Returns
+    -------
+    float
+        The share of the population's clusters.
+
+    Raises
+    ------
+    ValueError
+        When ``n_clusters`` is below 1 or ``level`` is outside (0, 1).
+
+    Examples
+    --------
+    >>> from cleverly.inference.cluster import absent_cluster_share
+    >>> round(absent_cluster_share(26), 3)
+    0.109
+    """
+    if not n_clusters >= 1:
+        raise ValueError(f"n_clusters must be at least 1; got {n_clusters!r}")
+    if not 0.0 < level < 1.0:
+        raise ValueError(f"level must be inside (0, 1); got {level!r}")
+    return float(-np.expm1(np.log(level) / n_clusters))
 
 
 def follow_share(

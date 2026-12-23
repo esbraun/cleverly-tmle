@@ -45,6 +45,7 @@ import numpy as np
 from scipy.special import digamma
 
 from ._pooled_targeting import TARGETING_SPAN_RTOL, solve_pooled, span_basis
+from ._support import CLUSTER_POPULATION
 from ._typing import FloatArray, IntArray
 from .data.known_mechanism import divides_by_declaration
 from .exceptions import CapabilityError, DataError, Refusal, RefusalReason
@@ -171,7 +172,10 @@ REASONS: Final[Mapping[str, str]] = {
         "outcome with an estimated mechanism only"
     ),
     "weights": "observation weights: the weighted rank positions follow grf's code, with no study",
-    "clusters": "clustered rows: the half-samples draw whole clusters, with no study",
+    "clusters": (
+        "clustered rows: the half-samples draw whole clusters, with no study. "
+        + CLUSTER_POPULATION.removesuffix(".")
+    ),
     "missing": "missing outcomes: the scores divide by the response mechanism, with no study",
     "multi_arm": "a pair of arms of a multi-arm treatment, with no study",
     "not_cross_fitted": "the ATE fit is not cross-fitted, which no study measures",
