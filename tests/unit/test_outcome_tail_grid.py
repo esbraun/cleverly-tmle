@@ -208,7 +208,9 @@ def test_arm_means_derived_difference_band_bootstrap_and_retarget() -> None:
         _check_fit(result, "T01.continuous")
         assert result["ey1"].psi != result["ey0"].psi
         contrast = result.contrast(lambda p: p[0] - p[1], ("ey1", "ey0"))
-        assert contrast.support == result["ey1"].support
+        assert contrast.support.label == "experimental"
+        assert contrast.support.reason.count(UNBOUNDED) == 1
+        assert "No registered study checks this point contrast" in contrast.support.reason
         for record, kind in [
             (result.simultaneous, "simultaneous band"),
             (result["ey1"].bootstrap, "bootstrap interval"),
@@ -219,7 +221,7 @@ def test_arm_means_derived_difference_band_bootstrap_and_retarget() -> None:
         assert [str(w.message) for w in caught if w.category is OutcomeTailWarning] == [UNBOUNDED]
         caught.clear()
         estimates, _ = result.estimator.retarget(result.data, result.nuisance, estimands=("ate",))
-        assert estimates["ate"].support == contrast.support
+        assert estimates["ate"].support == result["ey1"].support
         assert [str(w.message) for w in caught if w.category is OutcomeTailWarning] == [UNBOUNDED]
 
 
