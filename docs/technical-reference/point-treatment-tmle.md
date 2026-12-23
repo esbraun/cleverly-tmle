@@ -1758,6 +1758,13 @@ it the fit refuses before any learner. Constant weights tilt nothing, so they ne
 | `"target"` | the tilted law's mechanism: randomization before sampling, as in a case-cohort subsample of a trial whose weights undo the subsampling, or weights that read $W$ only | divides by it. Every claim above holds, with $P_w$ in place of $P_0$ |
 | `"sample"` | the mechanism of the rows as drawn, which the weights may tilt because they read $A$ or $Y$ | estimates $\hat g_w(a\mid W) \propto g_0(a\mid W)\,\hat r(a\mid W)$, where $\hat r$ is the treatment learner's classification of $A$ on $W$ with weights $v = w/g_0(A\mid W)$, normalised to mean one in each training fold |
 
+When TMLE learns a discrete treatment mechanism with unequal design weights, each classifier's
+`fit` must name `sample_weight`. This includes the final classifier of a nested pipeline and
+every candidate in a treatment ensemble. Accepting `**kwargs` alone gives no assurance that the
+classifier uses the weights. Without a declaration, each training fold receives its rows of the
+design weights normalized to mean one over the full sample. Only the sample-law tilt above
+rescales $v$ within each training fold. See [pipeline weight routing](nuisance-learners.md#what-a-learner-must-provide).
+
 The `"sample"` route rests on $P_v(A=a\mid W) = m(a,W)/\sum_{a'}m(a',W)$, so the normalised
 product is $P_w(A=a\mid W)$ for any positive $g_0$. The result is an estimated mechanism, and the
 fit is an ordinary estimated-mechanism TMLE. Its remainder is
