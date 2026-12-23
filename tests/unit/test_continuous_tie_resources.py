@@ -11,9 +11,11 @@ import pandas as pd
 import pytest
 
 import cleverly as cl
+from cleverly.exceptions import MethodConfigurationError, RefusalReason
 from cleverly.sensitivity import ConfounderStrengthGrid
 from cleverly.sensitivity import _simulated_confounding_continuous as cc
 from cleverly.survival._memory import ContinuousSurvivalMemoryError
+from cleverly.utils import memory
 
 _SEED = 81723
 _MIB = 1 << 20
@@ -188,3 +190,85 @@ def test_seeded_dense_draw_is_shared_across_cells_and_reproducible(
     np.testing.assert_array_equal(levels[0].cause, levels[1].cause)
     np.testing.assert_array_equal(levels[0].tie, levels[1].tie)
     assert [c.estimate for c in first.cells] == [c.estimate for c in reversed(second.cells)]
+
+
+def test_preparation_refuses_before_replay_or_refit(monkeypatch: pytest.MonkeyPatch) -> None:
+    fit = _fit(4, 1, None)
+    predicted = cc._preparation_bytes(600, 4, 2)
+    forbidden = Mock(side_effect=pytest.fail.Exception("work began before refusal"))
+    monkeypatch.setattr(cc, "fit_replay_models", forbidden)
+    monkeypatch.setattr(cc, "_known_state", forbidden)
+    monkeypatch.setattr(np.random, "default_rng", forbidden)
+    monkeypatch.setattr(fit.estimator, "_for_estimate_refits", forbidden)
+    for budget, available in ((predicted - 1, 2 * predicted), (None, predicted - 1)):
+        fit.estimator.max_memory_bytes = budget
+        read = Mock(return_value=available)
+        monkeypatch.setattr(memory, "available_memory", read)
+        with pytest.raises(MethodConfigurationError) as error:
+            _surface(fit, (0.0, 0.05))
+        refusal = error.value.refusal
+        assert refusal.reason == RefusalReason.INVALID_DECLARATION
+        assert "continuous simulated-confounding replay preparation" in refusal.condition
+        assert "n=600" in refusal.condition and "J=4" in refusal.condition
+        assert f"{predicted:,} bytes" in refusal.condition
+        assert f"{predicted - 1:,} bytes" in refusal.condition
+        assert (
+            "available now" if budget is None else "budget max_memory_bytes"
+        ) in refusal.condition
+        assert refusal.alternative and "refit" in refusal.alternative.lower()
+        assert "max_memory_bytes" in refusal.alternative
+        assert str(predicted) in refusal.alternative.replace(",", "")
+        assert read.call_count == int(budget is None)
+    grid = ConfounderStrengthGrid((0.0,), (0.0,))
+    request = cc.ContinuousRequest((0.0,), (), "estimate_difference", None)
+    with pytest.raises(MethodConfigurationError, match="replay preparation"):
+        cc.continuous_surface(
+            fit, next(iter(fit.estimates)), grid, request, _SEED, _replay_models=Mock()
+        )
+    forbidden.assert_not_called()
+
+
+def test_anchor_preparation_accepts_exact_or_unknown_budget(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    fit = _fit(4, 1, None)
+    predicted = cc._preparation_bytes(600, 4, 2)
+    replay = Mock(wraps=cc.replay_cell)
+    monkeypatch.setattr(cc, "replay_cell", replay)
+    for budget, available in ((predicted, 1), (None, predicted * 2), (None, None)):
+        fit.estimator.max_memory_bytes = budget
+        read = Mock(return_value=available)
+        monkeypatch.setattr(memory, "available_memory", read)
+        replay.reset_mock()
+        _surface(fit, (0.0,))
+        assert read.call_count == int(budget is None)
+        replay.assert_called_once()
+
+
+def test_prediction_scales_linearly_in_units_and_causes_and_quadratically_in_width() -> None:
+    cost = cc._preparation_bytes
+    n, J, q = 2**56, 96, 2**36
+    base = cost(n, J, q)
+    assert type(base) is int
+    assert base > 8 * n * J > 2**63
+    assert cost(n * 3, J, q) - base == 2 * (cost(n * 2, J, q) - base) > 0
+    assert cost(n, J * 3, q) - base == 2 * (cost(n, J * 2, q) - base) > 0
+    second = cost(n, J, 3 * q) - 2 * cost(n, J, 2 * q) + base
+    assert second == cost(n, J, 4 * q) - 2 * cost(n, J, 3 * q) + cost(n, J, 2 * q)
+    assert second >= 2 * 8 * q * q
+
+
+@pytest.mark.parametrize("simultaneous", [1, 24])
+def test_prediction_covers_live_draw_and_zero_replay_arrays(simultaneous: int) -> None:
+    n, J, q = 600, 24, 2
+    # Count masks and indices as doubles. Include the complete uniform matrix, design,
+    # eta, levels and retained model coefficients and baseline atom times and heights.
+    retained = (J + 3) * n + n * q + 2 * J * n + (J + 1) * q + 2 * n
+    # h, tied, plus a winner slice with its jump copy, indicators and tie weights,
+    # cumulative sums and one column's sorting, group, suffix and trial vectors.
+    draw = 2 * J * n + 4 * J * 200 + 8 * simultaneous
+    # Latent times and first-time mask, then source rows and stacked weights or
+    # weights and cumulative sums for units with multiple jumps.
+    tied_units = 500 if simultaneous > 1 else 0
+    zero = 2 * J * n + 2 * J * tied_units + 8 * n
+    assert cc._preparation_bytes(n, J, q) >= 8 * (retained + max(draw, zero))
