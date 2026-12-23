@@ -5483,13 +5483,28 @@ outcome family and treatment kind, and then on all axes. On a tie, the first row
 
 A verdict needs `L2` or above. A `CalibrationScope` has these axes: method, estimand kind, outcome
 family, treatment kind, cross-fitting, inference status, known mechanism, arm count, node count,
-weights, targeting scheme, bounds on n, covariates per row, minimum event count, and cluster count.
+weights, the declared target, the fit's settings, targeting scheme, density-ratio route, bounds on
+n, covariates per row, minimum event count, and cluster count.
 A longitudinal row also names the number of treatment decisions, the node whose outcome the
-estimand reads, the survival model, the kinds of the regimens and the settings that
-`FitConfiguration.procedure` lists. A setting outside that list prints no difference. Two flags restrict it further: whether
+estimand reads, the survival model and the kinds of the regimens. Two flags restrict it further: whether
 the row covers an in-sample fit with a learner outside the Donsker classes
 (`in_sample_adaptive`), and whether it covers missing or censored data (`coarsened`: a missing outcome or treatment, or censoring). An
 unset axis covers every value.
+
+The declared target is what a policy, regime, treatment plan or working model does, such as
+`band-capped shift +0.5 and natural course`, and not the name you gave it. A target that
+`cleverly` cannot describe, such as a function of your own, is covered by no row. The settings are
+the ones that `FitConfiguration.procedure` lists, on a point fit as well as on a longitudinal one:
+a declared `g_bounds=`, one-step targeting, targeting looser than the default, the guard and the
+reduced regressions of a `DRTMLE`, and others. A row covers the settings that its study ran. It
+therefore refuses a declared bound that no cell ran, even one that clips no fitted value, because
+the fit does not record everything the bound touched. `tests/unit/test_verdict_setting_homes.py`
+lists every constructor and `fit` argument of each class that a row names, with the axis that
+holds it or a fit which shows that the reading does not depend on it.
+
+A weighted fit prints a verdict on the four `+weighted` rows of the
+[targeted missingness tilt](method-evidence/missingness-tilt.md) only. Every other study ran
+unweighted rows.
 
 No axis pins a nuisance learner. A cross-fitted fit with another
 learner is covered under the product-rate condition, which no cell measured, and each row's
@@ -5504,14 +5519,14 @@ raises `TypeError` for `None`, so a descriptive report never reads as a pass.
 | `dummy_outcome`, `simulated_outcome` | bias band | `L2` on a point fit, at 400 draws or more |
 | `dummy_outcome`, `simulated_outcome` | standard-error ratio band and coverage band | `L2` on a point fit where the covariate part of the influence curve is zero, and at 400 draws or more. Not printed on a fit whose status withholds an interval |
 | `dummy_outcome`, `simulated_outcome` on a longitudinal fit | all three bands | descriptive until a registered study adds a row |
-| `placebo` on a longitudinal fit | t | `L2` on the seven configurations of the [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md): `LTMLE`, `SDR`, `IPSI`, the three baselines and `StructuralNestedMean`, each with the settings its cell ran, two treatment decisions, the contrast at the last node, one split, unweighted rows and $n \ge 1000$; the cells ran GLM nuisances. The survival cell ran the iterated mean, so a hazard fit prints no verdict |
+| `placebo` on a longitudinal fit | t | `L2` on the seven configurations of the [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md): `LTMLE`, `SDR`, `IPSI`, the three baselines and `StructuralNestedMean`, each with the settings its cell ran, two treatment decisions, static plans that differ at every decision (for `IPSI`, the odds `x2` against `x1`), the contrast at the last node, one split, unweighted rows and $n \ge 1000$; the cells ran GLM nuisances. The survival cell ran the iterated mean, so a hazard fit prints no verdict |
 | `subset` on a longitudinal fit | rho | descriptive. The same study registered it on all seven configurations, and the rows were withdrawn: its size there was 0.045 for `SDR`, but on another two-node law inside that configuration (nonlinear outcome regressions, treatment models correct through basis columns, $n = 2500$; a valid pipeline: bias 0.04 SD, SE ratio 0.96, coverage 0.946) it rejected 76 of 600 data sets (0.127) |
 | `negative_control_outcome` on a longitudinal fit | z | `L2` on the six end-of-study configurations of the same study, with the same limits, for a Gaussian control |
-| `placebo` on a point fit | t | `L2` on the configurations of the [point refutation study](method-evidence/refuter-calibration-point.md): `TMLE` on a Gaussian and a binary outcome, greedy `CTMLE`, and `DRTMLE` with a declared and an estimated mechanism. Each covers the ATE of two arms, five folds, every outcome recorded and $n \ge 2000$. The cells ran GLM nuisances, and on the binary outcome a depth-2 booster too; another learner is covered under the product-rate condition, which no cell measured |
-| `negative_control_outcome` on a point fit | z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE` with a declared mechanism |
+| `placebo` on a point fit | t | `L2` on the configurations of the [point refutation study](method-evidence/refuter-calibration-point.md): `TMLE` on a Gaussian and a binary outcome, greedy `CTMLE`, and `DRTMLE(reduced_crossfit="pooled")` with a declared and an estimated mechanism. The default `DRTMLE` fits its reduced regressions fold by fold, which no cell ran, so it prints no verdict. Each row covers the ATE of two arms, five folds, unweighted rows, every outcome recorded and $n \ge 2000$. The cells ran GLM nuisances, and on the binary outcome a depth-2 booster too; another learner is covered under the product-rate condition, which no cell measured |
+| `negative_control_outcome` on a point fit | z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE(reduced_crossfit="pooled")` with a declared mechanism, with the same limits |
 | `subset` on a point fit | rho | descriptive. The same study registered it on T1, T2 and D1, and the rows were withdrawn: its size there was 0.025 to 0.045, but on another law inside T1's configuration (X130's law L1 with GLM nuisances on its basis columns, a valid pipeline: bias 0.008 SD, SE ratio 0.97, coverage 0.94) it rejected 165 of 1,200 data sets (0.14) at $n = 2000$ and 4000. No scope axis separates the two laws |
-| `placebo` with the band-rank draw | t | `L2` on the PJ1 and LJ1 configurations of the [band-rank placebo study](method-evidence/refuter-calibration-band.md): `TMLE` of the policy `up` on a covariate band, and `LTMLE` with three banded nodes. Both require five folds, $n \ge 2000$ and a verified classifier density ratio in the original fit and every placebo refit. The cells ran one classifier, a quadratic logistic regression. Another classifier is covered under the product-rate condition, which no cell measured |
-| `placebo`, `subset` on a continuous-time survival fit | t, rho | `L2` on a risk difference of the [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)'s configuration: the default `ContinuousSurvivalTMLE` with two causes, its switched variance, ten folds, $n \ge 1000$, and a target time holding 43% to 79% of the observed events. Its size rule allows 122 rejections in 1,000 trials, a looser tolerance than the other rows, and the subset rule's measured false-alarm rate is 0.076 to 0.093. |
+| `placebo` with the band-rank draw | t | `L2` on the PJ1 and LJ1 configurations of the [band-rank placebo study](method-evidence/refuter-calibration-band.md): `TMLE` of a shift of 0.5 capped at a covariate band, and `LTMLE` of a shift of 0.25 capped at the band of each of three nodes, each against the natural course and under any name. Both require five folds, unweighted rows, $n \ge 2000$ and a verified classifier density ratio in the original fit and every placebo refit. The cells ran one classifier, a quadratic logistic regression. Another classifier is covered under the product-rate condition, which no cell measured |
+| `placebo`, `subset` on a continuous-time survival fit | t, rho | `L2` on a risk difference of the [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)'s configuration: the default `ContinuousSurvivalTMLE` with two causes, its switched variance, ten folds, unweighted rows, three target times in the fit, $n \ge 1000$, and a target time holding 43% to 79% of the observed events. Its size rule allows 122 rejections in 1,000 trials, a looser tolerance than the other rows, and the subset rule's measured false-alarm rate is 0.076 to 0.093. |
 | `placebo`, `subset`, `random_common_cause`, `negative_control_outcome`, `future_treatment` on any other fit | t, rho, paired shift, z | descriptive until a registered study adds a row |
 
 The equivalence bands are `|bias| <= 0.20` standard deviations of the draws, a standard-error ratio

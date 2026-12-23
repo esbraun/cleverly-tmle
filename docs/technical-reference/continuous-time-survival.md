@@ -654,7 +654,8 @@ states both rules ("Counting the refits before they run" and "Refuting a sample 
 The [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)
 calibrates the placebo `t` and the subset `rho` on a risk difference, so each prints a verdict on a
 fit inside its scope: two causes, n of at least 1,000, the default hazard libraries and treatment
-learner, the switched variance, ten-fold cross-fitting, 20 refits, at least 17 events in every arm
+learner, the default targeting and automatic `g_bounds`, three target times and no restricted
+horizon, unweighted rows, the switched variance, ten-fold cross-fitting, 20 refits, at least 17 events in every arm
 and cause by the target time, and a target time holding 43% to 79% of the observed events. The
 study's size rule tolerates more than the 17-of-200 rule does (no more than 122 rejections in 1,000
 trials), and the subset rule's measured false-alarm rate is 0.076 to 0.093, against a nominal 0.05.

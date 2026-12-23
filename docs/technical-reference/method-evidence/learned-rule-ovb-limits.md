@@ -426,7 +426,7 @@ from the committed results and checked at the precision printed.
 | limitation | what it means for use |
 | --- | --- |
 | There is no cross-implementation evidence | No maintained package computes this bound for a learned-rule value |
-| One law, size, strength and learner per cell | Each row needs the cell's learners, plug-in rule, fold count, unweighted rows and pooled targeting at $n \ge 2000$, and a bias multiplier at most the cells' 0.274; a fit outside any of these prints the descriptive sentence and names the covered configuration |
+| One law, size, strength and learner per cell | Each row needs the cell's learners, plug-in rule, fold count, unweighted rows and pooled targeting at $n \ge 2000$, and a bias multiplier at most the cells' 0.274. A declared `g_bounds=`, one-step targeting or targeting looser than the default is outside the rows too. A fit outside any of these prints the descriptive sentence and names the covered configuration |
 | The law, and $n$ above 2,000, are not keyed | As for the shipped `ovb_limit` rows, a fit on another law with the cell's settings reads licensed; above $n = 2{,}000$ the covariate cap admits more covariates than the cells had |
 | The scope names the measured parameters | Another comparator than `Static(0)` or the natural course, another stratum coding, or the optimal value with an estimated $g$ is outside the rows |
 | The split-mean row does not key the split count | The configuration records no split count, so the `learned_rule+split_mean` row covers any `repeats` though S3 measured five. The limit combines the splits as one draw at every count, the argument the estimate's own row T38 rests on, and the row's sentence says the count was not measured |
