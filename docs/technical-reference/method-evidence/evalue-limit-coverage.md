@@ -79,8 +79,8 @@ license.
 The `stratum` row does not cite the passing `rr[V=2]` cells. In that stratum the weights concentrate
 on too few effective rows in one arm. The arm-count floor came after this run and withholds the
 estimate's interval on nearly every draw (`sparse_arm_plugin`), so its E-value limit stays
-descriptive. `tests/unit/test_sensitivity_limit_coverage_registry.py` checks a fresh draw. Coverage across the full set of draws does not establish coverage conditional on
-sparse arms.
+descriptive. `tests/unit/test_sensitivity_limit_coverage_registry.py` checks a fresh draw. Coverage
+across the full set of draws does not establish coverage conditional on sparse arms.
 
 ## Measured values
 

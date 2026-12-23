@@ -683,10 +683,10 @@ read training residuals. No study measured those routes past the limit, so they 
 [targeted missingness tilt](validation-methods.md#targeted-missingness-tilt) read the same residuals,
 so on a fit past the limit they read descriptive at every nonzero $\gamma$. The limits of the
 [omitted-variable bounds](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
-and of the [E-value](validation-methods.md#e-value) read them too, so on a fit past the limit both
-read descriptive and name the width. The limits of an in-sample learned rule are descriptive at any
-width, because no study measured them. `LTMLE` with `n_folds=1` has the same problem and no such condition
-yet.
+read them too, and those of the [E-value](validation-methods.md#e-value) do when the interval behind
+them does. On a fit past the limit both read descriptive and name the width. The limits of an
+in-sample learned rule are descriptive at any width, because no registry row covers them. `LTMLE`
+with `n_folds=1` has the same problem and no such condition yet.
 
 ## Calibrated variance propensity
 

@@ -50,8 +50,8 @@ records ``"per_arm_product"``.
 
 **Readings without coverage evidence.**  A confidence-limit E-value reads an interval, so it
 is calibrated only where that interval's coverage is.  The branches this module shipped
-before X82 part G read intervals with registered coverage evidence.  Each configuration
-part G adds resolves its limit through the registry of
+before X82 part G have no registry row, so their limit gets a reading only when the
+in-sample outcome model is past its width limit.  Each configuration part G adds resolves its limit through the registry of
 :mod:`cleverly.validation._interpretation`, instrument :data:`EVALUE_LIMIT_INSTRUMENT`.
 The ``evalue-limit-coverage`` study registers rows for ``stratum`` and ``time_to_event``
 on its measured configurations.  Every other configuration prints with the registry's
@@ -1097,8 +1097,8 @@ def evalue(result: TMLEResult, estimand: str | tuple[str, str] | None = None) ->
     A contrast within a baseline stratum reads that stratum's rows. A controlled direct
     effect inverts a product of one bounding factor per arm. A ``TimeToEvent`` fit takes
     two reported risks at one horizon, and the E-value reads their risk ratio. These
-    configurations print their confidence-limit E-value as descriptive until a coverage
-    study registers them (``EValue.limit_reading``).
+    configurations print their confidence-limit E-value as descriptive wherever no
+    coverage study covers the fit (``EValue.limit_reading``).
 
     Parameters
     ----------

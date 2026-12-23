@@ -148,7 +148,7 @@ configuration only, as the table below states.
 
 Every row also requires in-sample TMLE, the saturated logistic learner above for every nuisance,
 influence-curve inference, no declared mechanism, no repeats, $n \ge 2000$, at most 0.001
-adjustment columns per row, a smallest event count of 250 (O1, O2) or 350 (O3, O4), and a bias
+adjustment columns per row, a smallest event count of 250 (O1, O2) or 325 (O3, O4), and a bias
 multiplier $|\rho|\sqrt{c_y c_d/(1 - c_d)}$ of at most the cells' 0.274.
 
 The cells read each end plus or minus 1.96 standard errors, so each limit is a one-sided 97.5%
@@ -159,7 +159,7 @@ The `intermediate` row does not cite the passing cells at `Z = 1`. The arm-count
 this run and withholds the interval of that estimate on nearly every draw of this law
 (`sparse_arm_plugin`), so its limits stay descriptive here.
 `tests/unit/test_sensitivity_limit_coverage_registry.py` checks a fresh draw. The row does not key
-the level, so it also licenses the limits at `Z = 1` of a fit whose arms clear the floor.
+the level of `Z`, so it also licenses the limits at `Z = 1` of a fit whose arms clear the floor.
 
 ## Measured values
 

@@ -4150,7 +4150,7 @@ def read_limits(
     :func:`resolve` reads the fit's configuration. The support label of the estimate behind the
     limits can then withdraw the license in two ways. An in-sample outcome model past its width
     limit, or one that could not be checked, leaves training residuals that are too small, and
-    the limits read them as the estimate's own interval does; no cell measured such a fit. And a
+    the limits read them where the estimate's own interval does; no cell measured such a fit. And a
     limit of a learned rule or of the optimal rule never reads better than the estimate it
     adjusts.
 

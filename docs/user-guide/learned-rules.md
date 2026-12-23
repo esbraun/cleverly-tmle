@@ -210,11 +210,10 @@ holding for every rule. Its range reaches further above the estimate than below 
 causes could also make another rule the best one. Its one-sided confidence limits add to each
 end of the range the sampling uncertainty of the estimate and of that shift.
 
-A simulation study
-covers them at `level=0.975`, not at the default 0.95, when the treatment probabilities are known,
-as in a randomized trial, and the fit matches the one it measured. Otherwise the output labels them
-descriptive. The bound runs
-with every setting the fit takes, including a comparison with a fixed policy.
+A simulation study covers them at `level=0.975`, not at the default 0.95, when the treatment
+probabilities are known, as in a randomized trial, and the fit matches the one it measured.
+Otherwise the output labels them descriptive. The bound runs with every setting the fit takes,
+including a comparison with a fixed policy.
 
 When the treatment probabilities are estimated, `benchmark()` runs on this fit too. It reports the
 largest strength that leaving out the named covariates shows over every rule of the remaining
