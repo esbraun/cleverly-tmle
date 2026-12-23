@@ -339,11 +339,20 @@ what each study measured.
 
 ### Labels of ratios and other derived estimates
 
-A derived estimate, computed from other estimates, such as a ratio or a contrast, is `supported`
-only when its support entry lists derived estimates (the `derived` kind) and every input is
-`supported`. For risks over time the study must have measured that ratio itself: a study of the
-ratio at the last check covers it there, even where the two risks alone read `experimental`. A
-restricted mean (the average time free of the event up to a set horizon) read from a
-grid of check times needs its own kind instead. There is one kind for a single treatment plan's mean
-and one for a difference of two plans, since a study that checked the difference does not check
-each plan's mean.
+For a treatment given once, check the label on the comparison itself. Two risks can both
+read `supported` while their ratio reads `experimental`. A study must have checked that ratio
+for the same treatment groups and the same way of building the interval. For example, the
+[binary outcome study](../technical-reference/method-evidence/canonical-point-treatment-tmle.md)
+checked risk and odds ratios with 95% intervals built on the log scale.
+
+Use [the fitted average effect or the built-in ratio](inference.md#ratios-differences-and-tests-of-estimates)
+when it answers your question. A function you pass to `result.contrast()` reads `experimental`,
+even if it reproduces a measured result on your data. Read `estimate.support.reason` for the
+gap and each input's `support.evidence` for the studies behind that input. The
+[bootstrap interval](inference.md#change-the-level-or-add-a-bootstrap) has its own label.
+
+For [risks over time](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers),
+a study that measured the ratio at the last check can cover it there even when the two risks
+alone read `experimental`. A restricted mean is the average time free of the event up to a
+set horizon. A study that checks a difference of two such means need not have checked either
+plan's mean separately.
