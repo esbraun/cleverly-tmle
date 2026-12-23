@@ -468,7 +468,7 @@ def test_support_competes_by_fold_and_digests_accumulate() -> None:
 def test_digest_bytes_count_each_included_node_and_skip_discrete_stages() -> None:
     from cleverly.riesz.dictionary import fit_dictionary
 
-    history = np.arange(30.0).reshape(10, 3)
+    history = np.zeros((10, 3))
     horizons = (1, 2, 4)
     for time, c, copies in [(1, 1, 3), (2, 2, 2), (3, 0, 1), (4, 3, 1)]:
         d = fit_dictionary(
@@ -596,13 +596,13 @@ def test_a_narrower_dictionary_that_caches_sets_the_phase() -> None:
     """Implementation review 4, M2: the cache is decided per planned dictionary. With the
     maxima of columns and rows together the cache does not fit, while a narrower node's does:
     the phase is that node's, cache included."""
-    template = _stage(p=370, n_train=27_000, tuning="appendix", cache_threshold=300 * 2**20)
+    template = _stage(p=865, n_train=27_000, tuning="appendix", cache_threshold=300 * 2**20)
     assert not template.cached
-    wide = dataclasses.replace(template, p=370, n_train=8_106)
+    wide = dataclasses.replace(template, p=865, n_train=8_106)
     narrow = dataclasses.replace(template, p=344, n_train=27_000)
     assert narrow.cached
     assert riesz_memory.terms(narrow)["block"] >= 16 * 2 * 27_000 * 344
-    largest = riesz_memory.largest_phase(template, [(370, 8_106), (344, 27_000)])
+    largest = riesz_memory.largest_phase(template, [(865, 8_106), (344, 27_000)])
     assert largest == max(riesz_memory.phase_bytes(stage) for stage in (template, wide, narrow))
 
 
