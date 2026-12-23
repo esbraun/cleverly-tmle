@@ -165,6 +165,13 @@ def _arm_measured(
     )
 
 
+#: The limit of the composite TMLE rows (study ``composite-tmle-targets``).
+_COMPOSITE_TARGETS_LIMIT: Final[str] = (
+    "The study covers one binary-outcome law with a three-level covariate for this number of arms, "
+    "at n = 3,000, with exact tables, saturated regressions or a constant outcome regression. It "
+    "measured no flexible learner (composite-tmle-targets)."
+)
+
 #: Every pair of three arm codes.
 _ARM_PAIRS: Final[tuple[tuple[int, int], ...]] = ((1, 0), (2, 0), (1, 2))
 
@@ -2302,9 +2309,9 @@ def _d_rows() -> tuple[SupportRow, ...]:
             cells=["three_arm_mar_outcome_and_treatment", "guarded__three_arm"],
             limits=[
                 "The high-arm truth row is red (composite-high-arm).",
-                "For the comparison of arm codes 1 and 2 with a wrong treatment mechanism, most "
-                "fits of the study had an arm below the sparse-arm floor, so that cell reads "
-                "robustness only (composite-tmle-targets).",
+                "With a wrong treatment mechanism, most of the study's fits that compare arm codes "
+                "1 and 2 had an arm below the sparse-arm floor. That check shows robustness and "
+                "is not evidence for the label (composite-tmle-targets).",
             ],
             # The laws' reference arm is "high", code 0, beside "low" and "mid". The second study
             # scored "low" against "mid".
@@ -2316,6 +2323,7 @@ def _d_rows() -> tuple[SupportRow, ...]:
             families=("P1", "P2"),
             missing=("outcome", "treatment"),
             cells=["binary_mar_outcome_and_treatment"],
+            limits=[_COMPOSITE_TARGETS_LIMIT],
             targets=_arm_measured((0, 1), ((1, 0),), ((1, 0),)),
         ),
         point_row(
@@ -2325,6 +2333,7 @@ def _d_rows() -> tuple[SupportRow, ...]:
             missing=("outcome", "treatment"),
             treatment=("arms3",),
             cells=["three_arm_mar_outcome_and_treatment"],
+            limits=[_COMPOSITE_TARGETS_LIMIT],
             targets=_arm_measured((0, 1, 2), _ARM_PAIRS, _ARM_PAIRS),
         ),
         # X83: the default cross-fitted fit, foldwise reduced regressions on the

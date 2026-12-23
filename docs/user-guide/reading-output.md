@@ -253,7 +253,7 @@ rows), fewer clusters than the study drew, clusters more unequal in size than th
 (one cluster much larger than the rest; a study run on equal clusters covers only equal
 clusters), or a correction step that stopped before it solved its equation (`result.diagnostics.score_equations()`
 fails). The label carries the reason. A label belongs to one estimate, so one fit can hold both. On a
-risk curve, or with a treatment that is missing for some rows, the study may have measured
+risk curve, the study may have measured
 [some of the fit's estimates and not others](#why-a-difference-can-be-supported-and-its-risks-not).
 The quickstart's `ate` reads `experimental` because the score has
 [no declared bounds](inference.md#when-rare-outcomes-are-missing).

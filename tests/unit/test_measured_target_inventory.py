@@ -1113,6 +1113,14 @@ def test_a_point_row_declares_exactly_what_its_studies_scored(row: str) -> None:
     assert set(found) == {_undirected(target) for target in _measured_arms(row)}
 
 
+def test_every_control_of_the_targets_study_passed() -> None:
+    """The study declares no target of a law while one of the law's controls is red."""
+    table = _artifact(_TARGETS, "properties.csv")
+    controls = table[table["role"] == "control"]
+    assert len(controls) == 45
+    assert controls["passed"].all()
+
+
 def test_a_red_point_check_is_pinned_and_stated() -> None:
     red = {
         (row, check)
