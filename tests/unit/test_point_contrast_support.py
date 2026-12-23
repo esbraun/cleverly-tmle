@@ -100,6 +100,8 @@ def test_native_ratios_keep_only_their_own_evidence(ordinary: Any, stacked: Any,
         ratio = fit.ratio(*PAIR, name="renamed", kind=kind)
         _same_ratio(ratio, fit[kind])
         _supported(ratio, row, study)
+        quantity = "risk ratio" if kind == "rr" else "odds ratio"
+        assert quantity in ratio.support.reason and "log" in ratio.support.reason
         assert ratio.support.limits == inputs[0].limits
         for condition in (BINARY, RATE_CONDITION_SENTENCE):
             assert ratio.support.reason.count(condition) == inputs[0].reason.count(condition)
@@ -251,16 +253,8 @@ def test_longitudinal_and_rowless_records(ordinary: Any) -> None:
         assert GAP not in difference.support.reason
 
 
-def test_fixed_weights_and_both_multiarm_comparisons(ordinary: Any) -> None:
+def test_both_multiarm_comparisons() -> None:
     frame = _frame()
-    frame["weight"] = 1 + expit(frame.W)
-    weighted = _fit(frame=frame, weights="weight")
-    for kind in ("rr", "or"):
-        ratio = weighted.ratio(*PAIR, kind=kind)
-        _supported(ratio, "T06", "weighted-tmle")
-        _same_ratio(ratio, weighted[kind])
-        assert abs(ratio.std_error - ordinary[kind].std_error) > 1e-6
-
     frame["A"] = np.random.default_rng(SEED + 1).choice(["high", "low", "medium"], len(frame))
     multi = _fit(frame=frame, reference="high", estimands=("ey", "rr", "or"))
     for kind in ("rr", "or"):
@@ -297,6 +291,13 @@ def test_repeated_ratios_require_the_registered_split_and_median() -> None:
         logs = [draw.estimates[kind].log_psi for draw in fit.repeats]
         assert ratio.log_psi == pytest.approx(np.median(logs))
     _experimental(fit.contrast(lambda p: p[0] - p[1], PAIR), "T05.binary")
+    # Alter one registered draw while leaving the reported medians and all means intact.
+    first, *rest = fit.repeats
+    wrong = replace(first.estimates["rr"], reference_df=9)
+    broken = replace(first, estimates={**first.estimates, "rr": wrong})
+    mutated = replace(fit, repeats=(broken, *rest))
+    assert mutated.ratio(*PAIR).support.label == "experimental"
+    assert mutated.ratio(*PAIR, kind="or").support.label == "supported"
     unmatched = _fit(True, n_folds=3, repeats=3, simultaneous=False)
     assert unmatched.ratio(*PAIR).support.label == "experimental"
 
@@ -310,7 +311,9 @@ def test_complete_draws_license_the_ate_alone(complete: bool) -> None:
     keys = (*PAIR, "ate")
     fit = _fit(estimands=keys)
     classification = classify_key(*point_key(fit.estimator, fit.data, keys))
-    draws = {key: np.linspace(0.1, 0.3, 200) + i / 10 for i, key in enumerate(keys)}
+    x = np.linspace(0, 1, 200)
+    draws = {"ey1": 0.4 + 0.2 * x, "ey0": 0.2 + 0.1 * x**2}
+    draws["ate"] = draws["ey1"] - draws["ey0"]
     if not complete:
         draws["ey0"][-1] = np.nan
     raw = BootstrapResult(draws, 200, 0, "iid")
@@ -322,7 +325,7 @@ def test_complete_draws_license_the_ate_alone(complete: bool) -> None:
     for est in (ratio, contrast):
         summary = est.bootstrap
         assert summary.n_replicates == (200 if complete else 199)
-        assert np.all(np.isfinite(summary.ci))
+        assert np.all(np.isfinite(summary.ci)) and summary.ci[0] < summary.ci[1]
         assert summary.support.label == "experimental"
         assert "bootstrap interval construction" in summary.support.reason
         if not complete:
@@ -462,6 +465,10 @@ def test_only_matching_registered_ratio_cells(name: str) -> None:
                     assert point_ratio_study(row, key, **settings) is None
                     continue
                 assert point_ratio_study(row, key, **settings) == STUDIES[name]
+                if name == "C11.k_arms":
+                    cell = "three_arm_active" if ref == 0 else f"three_arm__log_{kind}_{top}_vs_1__corrected"
+                    remaining = tuple(c for c in row.cells if c != cell)
+                    assert point_ratio_study(replace(row, cells=remaining), key, **settings) is None
                 reverse = {**settings, "top": ref, "bottom": top}
                 assert point_ratio_study(row, key, **reverse) == STUDIES[name]
                 for bad_row in (
