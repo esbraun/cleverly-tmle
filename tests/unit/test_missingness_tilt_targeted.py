@@ -733,6 +733,34 @@ def test_the_report_names_every_cause_of_a_descriptive_tipping_value(
     assert f"the confidence limits at gamma -{reach:g} to {reach:g}, which are" in item.detail
 
 
+def test_a_wide_outcome_model_qualifies_every_tipping_value() -> None:
+    """A span is withdrawn by the width even where every gamma in it is covered otherwise."""
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import PolynomialFeatures, StandardScaler
+
+    from cleverly.assessment import INTERPRETERS
+    from tests.studies import missingness_tilt_inference as study
+
+    frame, _ = study.draw_scenario(study.IN_SAMPLE, 1000, 0)
+    learner = make_pipeline(
+        PolynomialFeatures(6, include_bias=False),
+        StandardScaler(),
+        LogisticRegression(max_iter=2000),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        wide = study.fit(frame, study.IN_SAMPLE, estimands=SUPPORTED, outcome_learner=learner)
+    words = "the outcome model has too many columns"
+    arguments = {"estimand": "ate", "use_ci": True}
+    for tipping, others in ((0.5, ()), (1.0, ()), (3.0, (OUTSIDE_WORDS,))):
+        detail = INTERPRETERS["tipping_gamma"](tipping, wide, arguments).detail
+        assert words in detail and all(text in detail for text in others)
+        assert BETWEEN_WORDS not in detail
+        # Control: the study's own outcome model at the same value.
+        narrow = INTERPRETERS["tipping_gamma"](tipping, _study_fit(SUPPORTED), arguments).detail
+        assert words not in narrow
+
+
 def test_an_uncovered_fit_keeps_the_general_qualification() -> None:
     from cleverly.assessment import INTERPRETERS
 

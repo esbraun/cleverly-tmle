@@ -251,6 +251,7 @@ from the committed results and checked at the precision printed.
 | Correctly specified GLM learners only | The tilted parameter is not doubly robust in $\bar{Q}$, so a flexible or misspecified outcome regression moves the target even with a correct $g$ and $\pi$. A row covers another learner under the product-rate condition, which needs a consistent $\bar{Q}$, and no cell measured it |
 | One law, $n \ge 1000$ | A smaller fit reads descriptive. The law has two covariates and a rare binary outcome |
 | Three values of $\gamma$ | The cells are at $-1$, 1 and 2. A value between them rests on interpolation and needs a supported estimate. The default grid's $-2$ and $-1.5$ read descriptive |
+| Outcome models inside the width limit | An in-sample fit whose outcome model has too many columns, or a number that could not be read, reads descriptive at every nonzero $\gamma$, by the [width limit](../inference.md#width-of-an-in-sample-outcome-model) of its estimate |
 | 95% intervals only | Coverage at 95% does not determine coverage at another level, so an 80% or 99% interval reads descriptive |
 | Binary outcomes only | Every row's scope names the outcome family `binomial`. The tilt interval of a continuous outcome (`+continuous`) reads descriptive |
 | Binary treatment only | A multi-arm fit (`+multi_arm`) is covered by no row |

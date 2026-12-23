@@ -7,7 +7,8 @@ continuous outcome, another tilt, another level or an unreadable fit stays descr
 
 A row covers 95% intervals at a gamma from -1 to 2 (X286). The three measured gammas are licensed
 by their own cells. The values between them rest on the pointwise theory, and are licensed only
-beside an estimate that reads supported.
+beside an estimate that reads supported. No gamma is licensed on an in-sample fit whose outcome
+model is past the width limit, or whose width could not be read.
 """
 
 from __future__ import annotations
@@ -18,12 +19,15 @@ import warnings
 from collections.abc import Callable
 from dataclasses import replace
 from functools import cache
-from typing import Any
+from typing import Any, ClassVar
 
 import numpy as np
 import pandas as pd
 import pytest
 from scipy.special import expit, logit
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import PolynomialFeatures, StandardScaler
 
 import cleverly.validation._interpretation as interpretation
 from cleverly.sensitivity.missingness import (
@@ -278,14 +282,85 @@ def test_between_the_cells_the_estimate_decides() -> None:
     assert missingness_tilt(supported, gammas).descriptive == ()
 
 
-def test_an_unreadable_label_counts_as_not_supported() -> None:
+class UncountedLogistic(LogisticRegression):
+    """A Donsker learner whose declared number of columns cannot be read."""
+
+    cleverly_learner_family: ClassVar[str] = "parametric"
+
+    def cleverly_design_columns(self, columns: int) -> None:
+        """No count."""
+
+
+def _outcome_learner(width: str) -> Any:
+    """The study's outcome learner at ``"narrow"``, else one the width limit withdraws."""
+    if width == "narrow":
+        return study.outcome_learner()
+    if width == "unread":
+        return UncountedLogistic(max_iter=1000)
+    # 83 columns from the treatment and the two covariates, on about 700 observed outcomes.
+    return make_pipeline(
+        PolynomialFeatures(6, include_bias=False),
+        StandardScaler(),
+        LogisticRegression(max_iter=2000),
+    )
+
+
+@cache
+def _width_fit(width: str, scenario: str = study.IN_SAMPLE) -> Any:
+    """The scenario's ATE alone, so that only the width can make its label experimental."""
+    frame = study.draw_scenario(scenario, 1000, 0)[0]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return study.fit(
+            frame, scenario, estimands=("ate",), outcome_learner=_outcome_learner(width)
+        )
+
+
+@pytest.mark.parametrize("width", ["wide", "unread"])
+def test_the_width_of_an_in_sample_outcome_model_withdraws_every_gamma(width: str) -> None:
+    gammas = (*BETWEEN, *study.GAMMAS)
+    result = _width_fit(width)
+    assert _labels(result) == {"experimental"}
+    tilt = missingness_tilt(result, gammas)
+    assert tilt.descriptive == _pairs(result, gammas)
+    opening = {"wide": "The outcome model has too many", "unread": "The number of columns"}
+    for _, _, reading in tilt.readings:
+        assert reading.rung == "L0" and reading.evidence is not None
+        assert reading.sentence.startswith(opening[width])
+    # Controls: the study's own learner in sample, and the same learner out of fold.
+    for control in (_width_fit("narrow"), _width_fit(width, study.CROSS_FIT)):
+        assert _labels(control) == {"supported"}
+        assert missingness_tilt(control, gammas).descriptive == ()
+
+
+def test_dropping_the_width_is_seen(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Mutation control: without the width, the label's rule alone licenses the measured gammas."""
+    monkeypatch.setattr(interpretation, "_tilt_width", lambda support: None)
+    gammas = (*BETWEEN, *study.GAMMAS)
+    assert _descriptive_gammas(_width_fit("wide"), gammas) == set(BETWEEN)
+
+
+def test_the_width_withdraws_a_fit_with_another_reason_too() -> None:
+    """The width sentence is found beside the reason of an estimate no row covers."""
+    frame = study.draw_scenario(study.IN_SAMPLE, 1000, 0)[0]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = study.fit(frame, study.IN_SAMPLE, outcome_learner=_outcome_learner("wide"))
+    assert _descriptive_gammas(_experimental(), study.GAMMAS) == set()
+    assert missingness_tilt(result, study.GAMMAS).descriptive == _pairs(result, study.GAMMAS)
+
+
+def test_an_unreadable_label_licenses_nothing() -> None:
+    """Such a label says neither that the estimate is supported nor that the width was checked."""
     row = next(row for row in _rows() if row.rule == "contrast")
     licensed = interpretation.Resolution("L2", True, row.sentence, row)
-    assert not interpretation.cap_between_cells(licensed, None, 0.5).licensed
-    assert interpretation.cap_between_cells(licensed, None, 1.0) is licensed
+    for gamma in (0.5, 1.0):
+        assert not interpretation.cap_tilt(licensed, None, gamma).licensed
+    supported = _supported()["ey0"].support
+    assert interpretation.cap_tilt(licensed, supported, 1.0) is licensed
     # A row that restricts no tilt is returned unchanged.
     free = replace(licensed, evidence=replace(row, scope=replace(row.scope, tilts=None)))
-    assert interpretation.cap_between_cells(free, None, 0.5) is free
+    assert interpretation.cap_tilt(free, None, 0.5) is free
 
 
 def _descriptive_gammas(result: Any, gammas: tuple[float, ...]) -> set[float]:
@@ -323,7 +398,7 @@ def test_dropping_an_axis_or_the_cap_is_seen(monkeypatch: pytest.MonkeyPatch) ->
         # An absolute cutoff would license -2 because the study measured +2.
         assert _descriptive_gammas(supported, OUTSIDE) == {2.001, 5.0}
     with monkeypatch.context() as patch:
-        patch.setattr(interpretation, "cap_between_cells", lambda reading, support, gamma: reading)
+        patch.setattr(interpretation, "cap_tilt", lambda reading, support, gamma: reading)
         assert _descriptive_gammas(experimental, BETWEEN) == set()
 
 
@@ -335,6 +410,8 @@ def test_the_summary_causes_agree_with_the_readings() -> None:
         _experimental(),
         _fit_at(study.IN_SAMPLE, 0.8),
         _fit_at(study.NATURAL_COURSE, 0.8),
+        _width_fit("wide"),
+        _width_fit("unread"),
     ):
         tilt = missingness_tilt(result, gammas)
         studied = dict(tilt.studied)

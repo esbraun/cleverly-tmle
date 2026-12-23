@@ -45,6 +45,7 @@ from ..inference.influence import spread_name
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._inference_status import InferenceStatus
+    from ..validation._interpretation import TiltWidth
     from ._mechanism_stack import MechanismRefusal
     from ._objects import MissingnessTilt, RobustnessValue, SensitivityContour
     from .evalue import EValue
@@ -1305,12 +1306,12 @@ def _tilt_gamma_texts(tilt: MissingnessTilt) -> dict[float, str]:
 def _descriptive_tilt_notes(tilt: MissingnessTilt) -> list[Note]:
     """Why each tilted interval that no study licenses is descriptive.
 
-    An estimand outside every study gets one note. Otherwise the level, the gammas outside
-    the studied range, and the unmeasured gammas beside an estimate that is not supported
-    each get their own, and every cause that holds prints. Estimands with the same cause and
-    gammas share a note.
+    An estimand outside every study gets one note. Otherwise the level, the outcome model's
+    width, the gammas outside the studied range, and the unmeasured gammas beside an estimate
+    that is not supported each get their own, and every cause that holds prints. Estimands with
+    the same cause and gammas share a note.
     """
-    from ..validation._interpretation import level_texts
+    from ..validation._interpretation import TILT_WIDTH_CLAUSES, level_texts
 
     gammas: dict[str, list[float]] = {}
     for name, gamma in tilt.descriptive:
@@ -1324,6 +1325,7 @@ def _descriptive_tilt_notes(tilt: MissingnessTilt) -> list[Note]:
 
     # Each cause's key holds what its note prints apart from the estimands' names.
     levels: dict[tuple[float, ...], list[str]] = {}
+    widths: dict[TiltWidth, list[str]] = {}
     outside: dict[tuple[tuple[float, ...], tuple[float, ...]], list[str]] = {}
     between: dict[tuple[tuple[float, ...], tuple[float, ...]], list[str]] = {}
     for name, values in gammas.items():
@@ -1333,6 +1335,8 @@ def _descriptive_tilt_notes(tilt: MissingnessTilt) -> list[Note]:
         causes = study.causes(sorted(values), tilt.level)
         if causes.level:
             levels.setdefault(study.levels or (), []).append(name)
+        if causes.width is not None:
+            widths.setdefault(causes.width, []).append(name)
         if causes.outside:
             outside.setdefault((causes.outside, study.gammas or ()), []).append(name)
         if causes.between:
@@ -1345,6 +1349,15 @@ def _descriptive_tilt_notes(tilt: MissingnessTilt) -> list[Note]:
                     what=f"interval off a gamma of zero for {_names(names)}",
                     level=level_texts([tilt.level], beside=measured_levels),
                     measured=level_texts(measured_levels, beside=[tilt.level]),
+                ),
+            )
+        )
+    for width, names in widths.items():
+        notes.append(
+            note(
+                "tilt_descriptive_width",
+                TEXTS["tilt_descriptive_width"].format(
+                    names=_names(names), cause=TILT_WIDTH_CLAUSES[width]
                 ),
             )
         )
