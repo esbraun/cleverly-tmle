@@ -185,7 +185,8 @@ including `W1` (`cf_y` of 0.995), while the treatment-side strength is small (`c
 
 You could tell a manager, "We tested a missing factor that explains almost all the remaining
 outcome variation but adds little to predicting treatment. Under those assumptions, the estimated
-effect could fall from 1.46 to 1.21. Even the 95% lower limit of 1.10 stays above zero."
+effect could fall from 1.463 to 1.205. Even the one-sided 95% lower limit of 1.097 stays above
+zero."
 
 :::{dropdown} Details
 Adding `W1` reduces the residual variance from 1.969323 (`w1_strength.sigma2_short`) to
