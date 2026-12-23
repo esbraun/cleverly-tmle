@@ -333,6 +333,8 @@ intermediate's learner at S5 and none elsewhere, unweighted rows, pooled targeti
 influence-curve inference and the cell's covariates per row. A binary outcome also needs at
 least 390 outcomes of each kind in each arm, or 420 at S5. The bias multiplier
 $|\rho|\sqrt{c_y c_d/(1 - c_d)}$ may not exceed the cells' 0.274 (cf_y 0.3, cf_d 0.2, rho 1).
+Each cell read its limits at one-sided 97.5%, and the rows cover that level only. The package
+default is a one-sided 95% limit, which no gated cell measured.
 
 A weaker confounder is licensed too, but only two strengths carry evidence. The cells measured
 0.274, and at zero strength the limits equal the estimate's own interval at the matching level

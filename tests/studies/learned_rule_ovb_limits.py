@@ -25,7 +25,7 @@ S10   reporting   ``ey_optimal_rule``, ``cross_fit=False``                    2
 ====  ==========  ==========================================================  =========
 
 A cell gates only when the estimate it bounds reads supported, because a limit's label is never
-better than its estimate's (``cap_by_estimate``). S8 to S10 bound estimates that read
+better than its estimate's. S8 to S10 bound estimates that read
 experimental, so they report and add no registry row. Every target varies by replication: it
 is :math:`\theta_n \pm S\sigma_0\bar\nu_n` at the fit's own fold rules, refit and checked on
 every row, and on the optimal value's upper side :math:`\theta_s + S\sigma_0\nu_{\sup}` (S7) or

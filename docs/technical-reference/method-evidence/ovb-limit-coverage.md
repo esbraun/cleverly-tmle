@@ -141,14 +141,23 @@ configuration only, as the table below states.
 | rule | covered configuration |
 | --- | --- |
 | `response` | `ate` or `ey1`, binary outcome, two arms |
-| `intermediate` | the `ate` at a level of `Z`, binary outcome, two arms |
+| `intermediate` | the `ate` at `Z = 0`, binary outcome, two arms |
 | `regime` | `ey_regime[coin]` or `ate_regime[coin vs always]`, binary outcome |
 | `msm` | `msm[W2]` or `msm[a:W2]`, binary outcome |
 | `shift` | `ey_policy[+1]` or `ate_policy[+1 vs natural course]`, a dose on declared atoms |
 
 Every row also requires in-sample TMLE, the saturated logistic learner above for every nuisance,
 influence-curve inference, no declared mechanism, no repeats, $n \ge 2000$, at most 0.001
-adjustment columns per row, and a smallest event count of 250 (O1, O2) or 350 (O3, O4).
+adjustment columns per row, a smallest event count of 250 (O1, O2) or 350 (O3, O4), and a bias
+multiplier $|\rho|\sqrt{c_y c_d/(1 - c_d)}$ of at most the cells' 0.274.
+
+The cells read each end plus or minus 1.96 standard errors, so each limit is a one-sided 97.5%
+limit and the rows cover that level only. The gate judged the two limits of an end together, not
+each side. The package default is a one-sided 95% limit, which this study did not measure.
+
+The `intermediate` row does not cite the passing cells at `Z = 1`. The arm-count floor came after
+this run, and on 199 of 200 fresh draws it withholds the interval of that estimate
+(`sparse_arm_plugin`), so its limits stay descriptive.
 
 ## Measured values
 

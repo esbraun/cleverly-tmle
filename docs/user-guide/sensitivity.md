@@ -225,8 +225,9 @@ fixed cutoff, and the package does not compute your covariates' risk ratios. Ask
 whether any factor you know of could make both the treatment and the outcome about 3.4 times as
 likely. The two links can trade off, one below the E-value if the other is above it.
 
-Some setups have no simulation study for their interval-limit E-value yet; a note then calls it
-descriptive, and `EValue.limit_descriptive` is true. The [E-value
+Some setups have no simulation study for their interval-limit E-value yet. Others have one that
+measured only 95% intervals, or an outcome model with too many columns for the rows it was both
+fitted and evaluated on. A note then calls the value descriptive and gives the reason, and `EValue.limit_descriptive` is true. The [E-value
 reference](../technical-reference/validation-methods.md#e-value) lists those setups.
 `evalue.plot()` draws the trade-off: each curve holds the weakest pairs of links that could explain
 the estimate, or its interval limit, away, and the E-value is the point where the two links are
@@ -424,6 +425,13 @@ change the curve.
 A `method="riesz_tmle"` fit that learned its weights directly has no treatment model, so it
 refuses the plug-in estimator and runs the default, doubly robust one.
 
+The example's limits need no note. A fit with missing outcomes, a learned rule, a shifted treatment or
+another added feature prints one when no study checked limits like yours. The studies checked
+one-sided 97.5% limits, so at the default 95% those fits call their limits descriptive, and
+`level=0.975` asks for the limits that were checked. The note also names a confounder stronger than
+the studies tried, and an outcome model with too many columns for the rows it was both fitted and
+evaluated on, which can make any fit's limits too narrow.
+
 The bound withholds its limits when a cap on extreme weights binds or nearly binds, when its bias
 correction is unstable, or when the corrected term is not positive. More rows, or a cap on the
 predicted chances (`g_bounds`) that the fitted treatment model does not approach, can clear the
@@ -436,8 +444,9 @@ key.
 A [simulation study](../technical-reference/method-evidence/marginal-bound-limit-coverage.md) backs
 the interval for the range for the average effect of a two-arm `TMLE` fit cross-fitted on five
 folds with at least 8,000 rows; an arm is one treatment group. It measured `gamma=1.5`, so it backs
-the interval up to that value only; the summary marks the interval at a larger `gamma` as
-descriptive, meaning no study checked its coverage there. The study ran its own regression
+the interval up to that value only, and at the default `level=0.95` only. The summary marks the
+interval at a larger `gamma` or another level as descriptive, meaning no study checked its
+coverage there. The study ran its own regression
 models, and it covers yours under the usual condition that they predict well enough as the
 sample grows, which no simulation checked.
 
