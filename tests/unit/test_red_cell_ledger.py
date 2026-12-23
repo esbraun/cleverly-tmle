@@ -101,7 +101,7 @@ def test_the_ledger_has_no_findings(rows: list[RedRow]) -> None:
 
 #: The owners of the over-wide reds of the leverage correction (Eric, 2026-12-13: ship them as
 #: they are): the few-cluster rows, and the rest.  Undercoverage is not part of that decision.
-OVER_WIDTH_OWNERS = ("X151-F5", "X313-few-cluster-width")
+OVER_WIDTH_OWNERS = ("X313-few-cluster-width",)
 
 
 def _readings(measured: str, name: str) -> list[tuple[float, float]]:

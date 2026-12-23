@@ -136,7 +136,8 @@ faster than the spread.
 The other three reds sit in stratum 2, which holds about 400 of the 2,000 rows. The two truth rows
 of `ey[1][V=2]` cover 0.900 and 0.8925 in the two implementations on the same draws. The
 `v2_ate__correctly_specified` cell has an SE-ratio interval that ends at 0.9294 against a floor of
-0.93. The owner `X8-drtmle-small-stratum` records the reading. The study was declared under
+0.93. The paired calibration leg of `ate[V=2]` is underpowered, with a bound of 0.062 against 0.05.
+The owner `X8-drtmle-small-stratum` records these readings. The study was declared under
 `reporting`.
 
 ## Measured values and declared margins

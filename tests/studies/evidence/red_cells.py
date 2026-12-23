@@ -596,8 +596,14 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "double_robustness/v1_ate__treatment_correct",
         "double_robustness/v2_ate__treatment_correct",
     ),
-    # The smallest stratum of the stratified DR-TMLE study, red in both implementations alike.
+    # The smallest stratum of the stratified DR-TMLE study.  The truth row and the property cell
+    # are finite-sample; the paired leg is underpowered, with the package's interval the wider one.
     "X8-drtmle-small-stratum": (
+        *_keys(
+            "canonical-stratified-drtmle",
+            "paired",
+            "stratified_both_correct/ate[V=2]",
+        ),
         *_keys(
             "canonical-stratified-drtmle",
             "truth",
@@ -1313,21 +1319,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "ctmle-oat-per-arm-parametric",
         "property",
         "interval_calibration/kappa_cubic__ey0__corrected",
-    ),
-    # Eric 2026-12-13: ship 0.2.11 with the F5 sparse-arm leverage widening as it is; these
-    # rows read over-wide intervals (SE ratio above 1, coverage at or above nominal) or
-    # controls the widened reference no longer separates.  0.2.12 replaces the multiplier.
-    "X151-F5": (
-        *_keys(
-            "adaptive-iptw-pairing",
-            "accounting",
-            "hook/agreement (paired replicates)",
-        ),
-        *_keys(
-            "canonical-stratified-drtmle",
-            "paired",
-            "stratified_both_correct/ate[V=2]",
-        ),
     ),
     # The exact leverage factor, read on clusters, widens a few-cluster interval.  The 0.2.12
     # factor lowers the count of these rows without closing them; X313 carries the width.
