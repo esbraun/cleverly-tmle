@@ -79,6 +79,7 @@ __all__ = [
     "sparse_arm_floor",
     "uncorrected_arm_note",
     "with_arm_leverage",
+    "with_draw_leverage",
     "with_sparse_note",
 ]
 
@@ -959,10 +960,7 @@ def with_arm_leverage(
         per_draw = [draw[name] for draw in counts if draw is not None and name in draw]
         if not per_draw or not supplies_inference(estimate.inference):
             continue
-        if not all(
-            math.isfinite(draw.factor_count) and math.isfinite(draw.label_count)
-            for draw in per_draw
-        ):
+        if not all(_readable(draw) for draw in per_draw):
             continue
         record, count = _record(estimate, per_draw)
         corrected = apply_leverage(estimate, record)
@@ -1006,6 +1004,44 @@ def with_arm_leverage(
             )
         out[name] = corrected
     return out
+
+
+def _readable(count: ArmCount) -> bool:
+    """Whether both counts of an estimand of one draw are finite."""
+    return math.isfinite(count.factor_count) and math.isfinite(count.label_count)
+
+
+def with_draw_leverage(
+    estimates: Mapping[str, ParameterEstimate], counts: Mapping[str, ArmCount]
+) -> dict[str, ParameterEstimate]:
+    """One draw's own estimates under the correction at that draw's counts, without the label.
+
+    A repeated fit corrects its median report, so its stored draws carry no record. An estimate
+    derived in each draw reads its arms off the records this gives, and is then taken back to its
+    uncorrected variance (:func:`~cleverly.inference.influence.without_leverage`) before the
+    median.
+
+    Parameters
+    ----------
+    estimates : mapping of str to ParameterEstimate
+        One draw's estimates.
+    counts : mapping of str to ArmCount
+        The draw's counts (:func:`arm_counts`, or the corrected ones of :func:`regime_counts`).
+
+    Returns
+    -------
+    dict of str to ParameterEstimate
+        The estimates, each with a count corrected at it.
+    """
+    return {
+        name: apply_leverage(estimate, _record(estimate, [counts[name]])[0])
+        if name in counts
+        and _readable(counts[name])
+        and supplies_inference(estimate.inference)
+        and estimate.leverage is None
+        else estimate
+        for name, estimate in estimates.items()
+    }
 
 
 def uncorrected_arm_note(count: float, floor: float, what: str) -> str | None:

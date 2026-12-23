@@ -1015,6 +1015,7 @@ def smooth_contrast(
                 float(slope) * _reported_slope(item)
                 for slope, item in zip(slopes, inputs, strict=True)
             ],
+            total_variance=float(estimate.variance),
         ),
     )
     if transform is not None:
@@ -1880,6 +1881,7 @@ def ratio_contrast(
         shared_leverage(
             [top, bottom],
             [slopes[0] * _reported_slope(top), slopes[1] * _reported_slope(bottom)],
+            total_variance=float(estimate.variance),
         ),
     )
 

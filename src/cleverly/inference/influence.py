@@ -3472,8 +3472,60 @@ _SECOND_MOMENT_CLUSTER_REFUSAL = (
 )
 
 
+def without_leverage(
+    estimate: ParameterEstimate,
+) -> tuple[ParameterEstimate, LeverageCorrection | None]:
+    """A derived estimate at its variance before the leverage correction, and its record.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        An estimate whose record states the variance it was applied to
+        (:attr:`LeverageCorrection.total_variance`), or one without a record.
+
+    Returns
+    -------
+    tuple of ParameterEstimate and LeverageCorrection or None
+        The uncorrected estimate and the record to apply later.
+    """
+    record = estimate.leverage
+    if record is None:
+        return estimate, None
+    return replace(estimate, leverage=None, variance=record.total_variance), record
+
+
+def combined_leverage(records: Sequence[LeverageCorrection]) -> LeverageCorrection:
+    """The one correction of a median over draws, from each draw's own.
+
+    The rule a fitted estimate of a repeated fit takes: the smallest counts and the smallest cap
+    over the draws, with the arms of the draw whose multiplier is largest.
+
+    Parameters
+    ----------
+    records : sequence of LeverageCorrection
+        One record per draw, not empty.
+
+    Returns
+    -------
+    LeverageCorrection
+        The correction of the median estimate.
+    """
+    caps = [record.cap_count for record in records if record.cap_count is not None]
+    return replace(
+        max(records, key=lambda record: record.multiplier),
+        factor_count=min(record.factor_count for record in records),
+        label_count=min(record.label_count for record in records),
+        row_factor_count=min(record.row_factor_count for record in records),
+        cap_count=min(caps) if caps else None,
+        total_variance=math.nan,
+    )
+
+
 def shared_leverage(
-    estimates: Sequence[ParameterEstimate], gradient: Sequence[float] | None = None
+    estimates: Sequence[ParameterEstimate],
+    gradient: Sequence[float] | None = None,
+    *,
+    total_variance: float = math.nan,
 ) -> LeverageCorrection | None:
     """The leverage correction of an estimate derived from ``estimates``, or ``None``.
 
@@ -3495,6 +3547,8 @@ def shared_leverage(
     gradient : sequence of float or None, default=None
         The derived estimate's gradient in each input, on the input's inference scale, in
         the order of ``estimates``.
+    total_variance : float, default=nan
+        The derived estimate's variance before the correction, which the record keeps.
 
     Returns
     -------
@@ -3519,6 +3573,7 @@ def shared_leverage(
         if exact
         else 0.0,
         cap_count=min(caps) if exact and caps else None,
+        total_variance=total_variance,
     )
 
 
