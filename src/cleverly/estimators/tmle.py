@@ -5633,6 +5633,8 @@ class TMLE:
                         (estimate.support for estimate in banded.values()),
                         options=(self.multiplier_kind, self.band_scale, self.band_reference),
                         draws=int(self.n_multiplier),
+                        names=bands.bands.keys() if bands.bands.keys() == banded.keys() else None,
+                        alpha=bands.alpha,
                         shape=band_shape(weighted=data.is_weighted, cluster=data.cluster),
                     ),
                 ),
