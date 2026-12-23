@@ -303,7 +303,8 @@ from the committed results and checked at the precision printed.
 | --- | --- |
 | There is no cross-implementation evidence | No package fits this estimator with this variance. The rows rest on accuracy against the known truth and on the property cells |
 | The prevalence is declared exactly | Every fit declared $q_0$ or $q_0(1 \mid m)$ with `prevalence_se = 0`. An estimated prevalence adds a term to the curve that no cell measured. The rows key the exact value, so a design-I fit with `prevalence_se > 0` reads `experimental` |
-| One population and one size | The study fits one logistic population at 2,000 cases. A fit on another population can match the same row. Eligibility also depends on the target and, for matched sets, the cluster checks |
+| Slightly wide intervals in design I | The SE-ratio upper bounds exceeded 1.07 for the untreated mean at one and three controls per case and the log risk ratio at one control per case (`X315-calibrated-variance`) |
+| One population and one size | The study measured the arm means, ATE and risk ratio on one logistic population at 2,000 cases. A fit on another population can match the same row. The odds ratio remains `experimental` in both designs |
 | 2,000 matched sets | The design-II row covers a matched fit only with 2,000 matched sets or more, the count its cells drew, and sets no more unequal than they drew; a smaller matched study reads `experimental` (X182-F13, F14) |
 | Correct models | The logistic models were correct for the study population. A support label does not certify your models. You [choose and validate the outcome and treatment learners](../../user-guide/methods-learners.md#choosing-and-checking-learners) on your data |
 | In-sample fits only | A cross-fitted case-control fit is admitted and reads `experimental`, since the rows key in-sample fitting. Clustered rows and the other compositions of [X7](../../roadmap.md#x7-two-phase-and-outcome-dependent-sampling) refuse |
