@@ -256,6 +256,7 @@ from ..inference.influence import (
     ParameterEstimate,
     PropensityCalibration,
     bounded_status,
+    carry_support,
     constant_outcome_cells,
     has_t_reference,
     make_estimate,
@@ -1421,6 +1422,40 @@ def score_verdict_support(
         config=replace(result.config, support_conditions=updated.conditions),
     )
     return result, updated
+
+
+def _carry_support(result: TMLEResult) -> TMLEResult:
+    """``result`` with no supported copy of an estimate that is itself experimental.
+
+    The arm correction and the sparse-arm label reach ``result.estimates`` alone
+    (``TMLE._with_leverage``). Each draw and the fold-level reports hold the same estimates
+    without them, so :func:`~cleverly.inference.influence.carry_support` lowers their labels.
+
+    Parameters
+    ----------
+    result : TMLEResult
+        The fit's report, after the arm correction.
+
+    Returns
+    -------
+    TMLEResult
+        ``result`` with only the ``support`` of some copies changed.
+    """
+    repeats = tuple(
+        repeat
+        if repeat.estimates is None
+        else replace(repeat, estimates=carry_support(repeat.estimates, result.estimates))
+        for repeat in result.repeats
+    )
+    extra = dict(result.extra)
+    detail = extra.get("cv_tmle")
+    if isinstance(detail, CVTargeting):
+        extra["cv_tmle"] = replace(
+            detail,
+            pooled=carry_support(detail.pooled, result.estimates),
+            fold_evaluated=carry_support(detail.fold_evaluated, result.estimates),
+        )
+    return replace(result, repeats=repeats, extra=extra)
 
 
 class TMLE:
@@ -5170,7 +5205,9 @@ class TMLE:
         incremental tilt, a working model, an effect modifier, a missing treatment and an
         intermediate level take the sparse-arm label below the floor without a correction: the
         correction is not derived for them (X151-F5 0.2.12 plan, section 2.1). A continuous
-        treatment has no arm and is left unchanged.
+        treatment has no arm and is left unchanged. The draws and the fold-level reports keep
+        their uncorrected numbers, and none reads supported where the result does not
+        (:func:`_carry_support`).
         """
         estimates = self._leveraged(
             result.estimates,
@@ -5185,7 +5222,7 @@ class TMLE:
                 else None
             ),
         )
-        return replace(result, estimates=estimates)
+        return _carry_support(replace(result, estimates=estimates))
 
     def _leveraged(
         self,
@@ -9634,6 +9671,7 @@ class TMLE:
                 fold_estimates=fold_estimates,
                 epsilon=epsilon,
                 fold_epsilon=fold_epsilon,
+                headline="fold_evaluated" if self.cv_evaluation else "pooled",
                 pooled=_in_report_order(pooled_report, requested),
                 fold_evaluated=_in_report_order(fold_evaluated_report, requested),
                 backend=data.backend,

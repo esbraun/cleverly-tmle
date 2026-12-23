@@ -333,7 +333,8 @@ plan's result and the difference between plans, at every check time. Many simula
 measured only some of these, often the difference at the last check. On such a fit the difference
 reads `supported` and the two risks it is built from read `experimental`. The difference does not
 vouch for the risks: a bias that both plans share cancels when one is subtracted from the other, and
-stays in each risk.
+stays in each risk. A one-time treatment fitted with both `targeting_scheme="fold"` and
+`fold_evaluation=True` reads the same way: only the difference between the treatments was measured.
 
 The label compares each risk or difference with what the study measured: the plans, the kind of
 event and the check time. Plans are matched by what they do, not by the names you give them, so
