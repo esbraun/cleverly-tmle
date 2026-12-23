@@ -1751,6 +1751,8 @@ for that configuration. The rows `T01.binary`, `T31`, `G01`, `G11.nodes4`, `T49.
 `T50.in_sample` list it. The [known treatment study](method-evidence/known-treatment-mechanism.md)
 covers `T31`. Each row also requires the [measured percentile settings](#bootstrap).
 
+On `G01` the cells scored the mean of always treating and its difference from never, so other means
+and differences keep an experimental percentile interval.
 On `G11.nodes4` the cells scored the always-1 risk at visits 2 and 4, so other risks and every
 difference keep an experimental percentile interval
 ([targets](longitudinal-tmle.md#which-estimates-a-support-row-covers)).

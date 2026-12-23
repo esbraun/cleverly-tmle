@@ -311,7 +311,7 @@ whether the interval covers the effect for a score with no declared range.
 
 ### Why a difference can be supported and its risks not
 
-A fit of [event risks over time](survival.md), or of an outcome measured at each time, reports each
+A fit with several treatment decisions, or of [event risks over time](survival.md), reports each
 plan's result and the difference between plans, at every check time. Many simulation studies
 measured only some of these, often the difference at the last check. On such a fit the difference
 reads `supported` and the two risks it is built from read `experimental`. The difference does not
@@ -332,8 +332,8 @@ close cases.
 - When a fit reports no interval, the label describes the estimate itself, which can still read
   `supported`.
 
-The reason in `estimate.support.reason` lists what the study measured. One group of fits does not
-follow these rules yet: for one outcome at the end of follow-up, after several treatment decisions,
+The reason in `estimate.support.reason` lists what the study measured. One method does not
+follow these rules yet: for [structural nested mean models](../technical-reference/structural-dynamic-effects.md),
 the label still describes the setup alone. The [technical
 reference](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers) gives
 what each study measured.
@@ -350,10 +350,13 @@ name instead, with `ATE()`.
 
 A derived estimate, computed from other estimates, such as a ratio or a contrast, is `supported`
 only when its support entry lists derived estimates (the `derived` kind) and every input is
-`supported`. For risks over time the study must have measured that ratio itself: a study of the
-ratio at the last check covers it there, even where the two risks alone read `experimental`. The
-fits with missing treatments or outcomes above follow the same rule: `result.ratio(...)` of two
-arms is `supported` only when the study measured that ratio, even if both averages are `supported`.
+`supported`. For a fit with several treatment decisions, or of risks over time, the study must have
+measured that ratio itself: a study of the ratio at the last check covers it there, even where the
+two risks alone read `experimental`. The fits with missing treatments or outcomes above follow the
+same rule: `result.ratio(...)` of two arms is `supported` only when the study measured that ratio,
+even if both averages are `supported`. Your own function passed to `contrast()` reads
+`experimental` on all of these fits. To compare two plans, name one of them as `reference=` when you
+fit.
 
 A restricted mean (the average time free of the event up to a set horizon) read from a
 grid of check times needs its own kind instead. There is one kind for a single treatment plan's mean
