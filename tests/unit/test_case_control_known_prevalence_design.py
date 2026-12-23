@@ -515,7 +515,7 @@ def test_the_cells() -> None:
     every = [cell for design in law.DESIGNS for cell in properties._design_cells(design)]
     declared = [f"{p}/{c}" for p, cells in study.PROPERTY_CELLS.items() for c in cells]
     assert sorted(every) == sorted(declared)
-    assert study.STUDY.publication_policy == "reporting"  # X151-F5 over-wide j2 cells
+    assert study.STUDY.publication_policy == "reporting"  # X315 over-wide design-I cells
     assert study.STUDY.bias_row_families == frozenset({study.BIAS})
 
 

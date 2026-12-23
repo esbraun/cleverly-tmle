@@ -34,9 +34,11 @@ import pandas as pd
 import pytest
 from scipy.special import expit, logit
 
+import cleverly._support as support_module
 from cleverly.data import CausalData
 from cleverly.estimators import TMLE
 from tests.studies import _option_adjustment_laws as laws
+from tests.unit.test_outcome_tail import BINARY, BOUNDED
 
 #: Rows per ``(W1, W2, Z)`` cell are ``8 M``.
 M = 8
@@ -300,20 +302,6 @@ class TestTheStudyFits:
         assert learner.offset == pytest.approx(laws.SLOW_OFFSET / 16_000**0.25, rel=1e-15)
         assert laws.outcome_learner(laws.SETTINGS["ldb_parametric"], 16_000).offset == 0.0
 
-    @pytest.mark.parametrize(
-        ("setting", "row"), [("lda_in_sample", "T54.in_sample"), ("lda_stacked", "T54.stacked")]
-    )
-    def test_a_declared_fit_reads_its_t54_row(self, setting: str, row: str) -> None:
-        """The restriction reaches the support key: the declared fit lands on ``T54``.
-
-        Dropping the option from the key would put the declared fit on ``T01.binary``, which
-        this test refuses.
-        """
-        frame = laws.draw("LDA", 400, 0)
-        for estimate in laws.fit(frame, setting).estimates.values():
-            assert (estimate.support.label, estimate.support.row) == ("supported", row)
-            assert any("instrument_slow_outcome" in limit for limit in estimate.support.limits)
-
     def test_the_same_fit_without_the_declaration_reads_t01(self) -> None:
         frame = laws.draw("LDA", 400, 0)
         free = (
@@ -327,8 +315,6 @@ class TestTheStudyFits:
     def test_without_t54_a_declared_fit_matches_no_row(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        import cleverly._support as support_module
-
         rows = support_module.registered_rows()
         monkeypatch.setattr(
             support_module,
@@ -338,3 +324,169 @@ class TestTheStudyFits:
         declared = laws.fit(laws.draw("LDA", 400, 0), "lda_in_sample")["ate"].support
         assert (declared.label, declared.row) == ("experimental", None)
         assert "treatment_adjustment" in declared.reason
+
+
+ATE_ONLY = "This study checked only the ATE interval for this fitting mode."
+MODES = ("in_sample", "stacked")
+
+
+def _regular_fit(mode: str, names: tuple[str, ...], **options: Any) -> Any:
+    return laws.fit(
+        laws.draw("LDA", 2000, 712),
+        f"lda_{mode}",
+        estimands=names,
+        random_state=712,
+        n_jobs=1,
+        **options,
+    )
+
+
+def _check_interval(estimate: Any) -> None:
+    assert estimate.inference == "influence_curve"
+    assert 0 < estimate.std_error < np.inf
+    lower, upper = estimate.ci
+    assert -np.inf < lower < estimate.psi < upper < np.inf
+
+
+def _check_report(result: Any, names: tuple[str, ...]) -> None:
+    assert set(result.estimates) == set(names)
+    table = result.to_frame().set_index("estimand")
+    for name, estimate in result.estimates.items():
+        _check_interval(estimate)
+        assert table.loc[name, "support"] == estimate.support.label
+        assert table.loc[name, "support_reason"] == estimate.support.reason
+    summary = result.summary().table("estimates")
+    if "experimental" in table.support.values:
+        assert [cell.value for cell in summary.column("support")] == list(table.support)
+    else:
+        assert "support" not in summary.columns
+
+
+def _check_unmatched(support: Any, condition: str = BINARY) -> None:
+    assert (support.label, support.row, support.evidence) == ("experimental", None, ())
+    assert support.reason.startswith("No registered study covers this configuration. Nearest row:")
+    assert support.reason.count(condition) == 1
+    assert ATE_ONLY not in support.reason
+
+
+class TestIntervalEvidence:
+    @pytest.mark.parametrize("mode", MODES)
+    @pytest.mark.parametrize(
+        "names",
+        [
+            ("rr",),
+            ("or",),
+            ("ate", "rr"),
+            ("ate", "or"),
+            ("rr", "or"),
+            ("ate", "rr", "or"),
+            ("att",),
+            ("atc",),
+        ],
+    )
+    def test_outside_measured_families(self, mode: str, names: tuple[str, ...]) -> None:
+        result = _regular_fit(mode, names)
+        _check_report(result, names)
+        retargeted, _ = result.estimator.retarget(result.data, result.nuisance, estimands=names)
+        for name in names:
+            support = result[name].support
+            _check_unmatched(support)
+            assert result.repeats[0].estimates[name].support == retargeted[name].support == support
+
+    @pytest.mark.parametrize("mode", MODES)
+    @pytest.mark.parametrize("names", [("ate",), ("ey1",), ("ey0",), ("ey1", "ey0", "ate")])
+    def test_ate_and_means(self, mode: str, names: tuple[str, ...]) -> None:
+        result = _regular_fit(mode, names)
+        _check_report(result, names)
+        row = next(r for r in support_module.registered_rows() if r.id == f"T54.{mode}")
+        retargeted, _ = result.estimator.retarget(result.data, result.nuisance, estimands=names)
+        for name in names:
+            support = result[name].support
+            restricted = mode == "stacked" and name != "ate"
+            assert support.row == row.id
+            assert support.label == ("experimental" if restricted else "supported")
+            assert support.evidence == (() if restricted else ("option-treatment-adjustment",))
+            assert support.reason.count(BINARY) == 1
+            assert support.reason.count(ATE_ONLY) == int(restricted)
+            assert support.limits == row.limits
+            assert any("instrument_slow_outcome" in limit for limit in support.limits)
+            assert result.repeats[0].estimates[name].support == retargeted[name].support == support
+
+    @pytest.mark.parametrize("options", [{"repeats": 2}, {"cv_evaluation": True}])
+    def test_other_splitting_keys(self, options: dict[str, Any]) -> None:
+        result = _regular_fit("stacked", laws.ESTIMANDS, **options)
+        _check_report(result, laws.ESTIMANDS)
+        reports = [result.estimates, *(r.estimates for r in result.repeats)]
+        if "cv_evaluation" in options:
+            cv = result.extra["cv_tmle"]
+            reports.extend([cv.pooled, cv.fold_evaluated])
+        for report in reports:
+            for name in laws.ESTIMANDS:
+                _check_unmatched(report[name].support)
+
+    @pytest.mark.parametrize("mode", MODES)
+    def test_continuous_outcome(self, mode: str) -> None:
+        frame = laws.draw("LDA", 2000, 712)
+        frame["Y"] = (frame["Y"] + np.random.default_rng(712).uniform(size=len(frame))) / 2
+        result = laws.fit(frame, f"lda_{mode}", outcome_learner=None, q_bounds=(0.0, 1.0), n_jobs=1)
+        for estimate in result.estimates.values():
+            _check_unmatched(estimate.support, BOUNDED)
+
+    @pytest.mark.parametrize(
+        ("mode", "row"), [("in_sample", "T01.binary"), ("stacked", "T02.binary")]
+    )
+    def test_unrestricted_ratios(self, mode: str, row: str) -> None:
+        frame = laws.draw("LDA", 2000, 712)
+        names = ("ate", "rr", "or")
+        result = (
+            laws.estimator(laws.SETTINGS[f"lda_{mode}"], len(frame), estimands=names, n_jobs=1)
+            .fit(frame, outcome="Y", treatment="A", covariates=list(laws.COVARIATES))
+            .single()
+        )
+        _check_report(result, names)
+        for name in names:
+            support = result[name].support
+            assert (support.label, support.row) == ("supported", row)
+
+    @pytest.mark.parametrize("mode", MODES)
+    def test_derived_intervals(self, mode: str) -> None:
+        names = ("ey1", "ey0")
+        result = _regular_fit(mode, names)
+        one, zero = (result[name].psi for name in names)
+        assert 0 < zero < one < 1
+        odds = one * (1 - zero) / (zero * (1 - one))
+        parents = tuple(result[name].support for name in names)
+        stacked = mode == "stacked"
+        assert all(p.label == ("experimental" if stacked else "supported") for p in parents)
+        for estimate, expected in (
+            (result.ratio(*names, kind="rr"), one / zero),
+            (result.ratio(*names, kind="or"), odds),
+            (result.contrast(lambda p: p[0] - p[1], names), one - zero),
+            (result.contrast(lambda p: p[0] / p[1], names), one / zero),
+            (result.contrast(lambda p: p[0] * (1 - p[1]) / (p[1] * (1 - p[0])), names), odds),
+        ):
+            assert estimate.psi == pytest.approx(expected)
+            _check_interval(estimate)
+            assert tuple(result[name].support for name in names) == parents
+            support = estimate.support
+            assert (support.label, support.evidence) == ("experimental", ())
+            assert support.reason.count(BINARY) == 1
+            reason = f"Row T54.{mode} licenses no derived estimate for this estimate."
+            assert support.reason.count(reason) == 1
+            assert support.reason.count(ATE_ONLY) == int(stacked)
+
+    def test_registered_cells(self) -> None:
+        rows = {r.id: r for r in support_module.registered_rows() if r.id.startswith("T54.")}
+        assert set(rows) == {"T54.in_sample", "T54.stacked"}
+        for mode in MODES:
+            row = rows[f"T54.{mode}"]
+            assert row.key.family == {"P1"}
+            assert row.key.outcome == ("binomial",)
+            assert row.key.splitting == (mode,)
+            assert dict(row.key.options)["treatment_adjustment"] is True
+            assert row.kinds == {"point", "wald"}
+            assert row.wald_estimands == ({"ate"} if mode == "stacked" else None)
+            cells = [f"interval_calibration/{mode}__correctly_specified"]
+            if mode == "in_sample":
+                cells.extend(["double_robustness/treatment_correct", "ey1", "ey0"])
+            assert sorted(row.cells) == sorted(cells)

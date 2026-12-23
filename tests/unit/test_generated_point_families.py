@@ -92,6 +92,15 @@ IDENTITY = BernoulliAdjustmentOutcome(
 
 
 class TestCatalog:
+    def test_arm_effects_read_labels_and_never_codes(self) -> None:
+        # Label 0 is the upper arm here, and the lower arm's code.
+        process = GaussianAdjustmentOutcome(arm_effects={-1: 0.0, 0: 0.5})
+        terms = arm_term(process, [0.0, 1.0], arm_codes=(0.0, 1.0), levels=(-1, 0))
+        assert terms.tolist() == [0.0, 0.5]
+        coded = GaussianAdjustmentOutcome(arm_effects={0: 0.0, 1: 0.5})
+        with pytest.raises(ValueError, match="names 0, which is not a declared arm of"):
+            arm_term(coded, [0.0, 1.0], arm_codes=(0.0, 1.0), levels=(10, 20))
+
     def test_arm_effects_map_labels_to_terms(self) -> None:
         process = GaussianAdjustmentOutcome(arm_effects={"a": 0.0, "b": 0.5, "c": -1.0})
         terms = arm_term(
@@ -128,12 +137,13 @@ class TestTruths:
 
     covariates = np.array([[-1.0, 0.5], [0.0, -0.5], [1.0, 0.0], [2.0, 1.0]])
 
-    def _data(self, treatment: Any, weights: Any = None) -> Any:
+    def _data(self, treatment: Any, weights: Any = None, levels: tuple[int, ...] = (0, 1)) -> Any:
         from types import SimpleNamespace
 
         return SimpleNamespace(
-            arm_codes=(0.0, 1.0),
-            treatment_levels=(0, 1),
+            arm_codes=tuple(float(code) for code in range(len(levels))),
+            treatment_levels=levels,
+            arm_code=lambda label: float(levels.index(label)),
             treatment=np.asarray(treatment, dtype=float),
             weights=np.ones(4) if weights is None else np.asarray(weights, dtype=float),
             covariates=self.covariates,
@@ -198,10 +208,8 @@ class TestTruths:
         assert odds == pytest.approx((one / (1 - one)) / (zero / (1 - zero)))
 
     def test_per_arm_gaussian_contrasts_are_the_declared_differences(self) -> None:
-        from types import SimpleNamespace
-
         process = GaussianAdjustmentOutcome(arm_effects={0: 0.0, 1: 0.5, 2: -1.0})
-        data = SimpleNamespace(arm_codes=(0.0, 1.0, 2.0), treatment_levels=(0, 1, 2))
+        data = self._data([0, 1, 2, 1], levels=(0, 1, 2))
         target = PointTarget("difference", "all", 2.0, 1.0)
         means = arm_means(process, self.covariates, target.codes, data)
         assert target.truth(means, np.ones(4)) == pytest.approx(-1.5)

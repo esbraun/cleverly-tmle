@@ -77,7 +77,10 @@ def _rows(result: Any) -> set[tuple[str, str | None]]:
 def test_a_rule_on_the_continuous_laws_reads_their_row(law: str) -> None:
     result = study.fit("nice", law, _frame(law), n_draws=2, rule_fit=True)
     assert "ey_regimen[rule]" in result.estimates
-    assert _rows(result) == {("supported", "G29.g2_g5")}
+    assert {row for _, row in _rows(result)} == {"G29.g2_g5"}
+    # The study scored each level. No cell scored a difference of the rule.
+    assert _supported(result) == {name for name in result.estimates if name.startswith("ey_")}
+    assert "ate_regimen[rule vs treat_none]" in result.estimates
 
 
 def test_a_rule_on_the_competing_risks_law_reads_experimental(

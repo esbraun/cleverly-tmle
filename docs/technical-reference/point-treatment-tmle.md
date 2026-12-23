@@ -9,7 +9,8 @@ inverse propensity gives you an estimate whose variance depends on the worst-beh
 
 Point-treatment TMLE gives you a plug-in estimate of a parameter you named before you fitted
 anything. You [choose and validate the learners](../user-guide/methods-learners.md#choosing-and-checking-learners)
-for the outcome regression and the treatment mechanism.
+for the outcome regression and the treatment mechanism. Use `result.assess()` for diagnostics.
+A supported interval does not certify either learner.
 
 | your situation | what this method buys | what it costs |
 | --- | --- | --- |
@@ -609,7 +610,6 @@ Exact-law tests pin each new construction: `tests/unit/test_stratified_increment
 [stratified incremental MSM study](method-evidence/stratified-incremental-msm.md), the
 [stratified identity-link MSM study](method-evidence/stratified-msm-identity.md), and the
 [stratified DR-TMLE study](method-evidence/stratified-dr-tmle.md).
-**Rerun pending** for stratified DR-TMLE.
 
 With `cv_evaluation=True` a stratified fit reports the arm means, their linear contrasts, the
 regime means and their contrasts, and the [learned-rule value](#learned-rules).
@@ -839,10 +839,11 @@ passes its 8 primary rows and 28 gated property cells on a shift family and a ca
 at n = 4,000, with every control failing as designed; R `txshift` 0.4.0, its comparator on the
 shift family, agrees on all 1,200 of the study's draws within 0.21 subject standard errors. The
 [case-control study](method-evidence/case-control-known-prevalence.md) at 2,000 cases reports
-12 of 12 primary checks and 49 of 52 gated property cells passing. The matched ATE, treated
-mean and risk ratio failed calibration with over-wide intervals (`X151-F5`). Reporting records publish the primary
+12 of 12 primary checks and 49 of 52 gated property cells passing. In design I the untreated mean
+at one and three controls per case and the risk ratio at one failed calibration on the high side
+(`X315-calibrated-variance`). Reporting records publish the primary
 reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
-[500 cases](method-evidence/case-control-known-prevalence-small.md). **Rerun pending** for two-phase TMLE and the case-control TMLE.
+[500 cases](method-evidence/case-control-known-prevalence-small.md). **Rerun pending** for two-phase TMLE.
 
 ## Variations
 
@@ -1456,17 +1457,23 @@ raw-scale outcome stub.
 | mutation: fit $g$ on the full set | the classifier then returns $g_0$, the error becomes 0, and the witness fails |
 | spy learner | the mechanism learner sees exactly $W_g$ at every site. The other learners see the full set |
 
-**Advice.** To exclude instruments, omit them from `adjustment=`. Then the outcome regression and
-the treatment mechanism both use $W_g$, and the interval is covered. Use `treatment_adjustment=`
-when the outcome regression needs the columns and the treatment mechanism does not.
+**Advice.** To exclude instruments, omit them from `adjustment=`. Both models then use $W_g$.
+Use `treatment_adjustment=` when the outcome regression needs the columns and you can justify
+the restriction on the treatment mechanism.
 
-**Evidence.** The registered study
-[`option-treatment-adjustment`](method-evidence/option-treatment-adjustment.md) backs the support
-rows `T54.in_sample` and `T54.stacked`, which cover a declared restriction for the means, the
-ATE, the risk ratio and the odds ratio; the ATT and the ATC read `experimental`
-([scope and refusals](scope-and-refusals.md#targeting-and-fitting-option-refusals)). It reads
-the interval under the restriction, in sample and stacked, and double robustness with the mechanism on $W_g$. It also
-reads case B with an instrument $Z$, an outcome GLM on $W$ and the constructed outcome error
+**Evidence.** For a binary outcome under the restriction, the
+[study](method-evidence/option-treatment-adjustment.md) tests ATE interval calibration in
+sample and stacked. Each fit requests both arm means, but only the in-sample primary analysis
+reports their coverage. With the ATE and both means together, `T54.in_sample` supports all
+three intervals and `T54.stacked` supports only the ATE interval.
+
+A request that includes a risk ratio or an odds ratio makes every estimate in that fit
+`experimental`. The same label applies to the ATT, ATC and post-fit ratios and contrasts,
+even a difference of supported means. Request `ate` directly for that difference
+([scope and refusals](scope-and-refusals.md#targeting-and-fitting-option-refusals)).
+
+The study also checks double robustness with the mechanism on $W_g$. It examines case B
+with an instrument $Z$, an outcome GLM on $W$ and the constructed outcome error
 $n^{-1/4} Z$ on the logit scale. That fit's exact-law bias is 0.95, 1.35 and 1.91 standard
 deviations at n = 1,000, 4,000 and 16,000, and with the mechanism on the whole set it stays
 below 0.001. Without the constructed error, the case-B fit is unbiased, but its reported
@@ -2340,7 +2347,6 @@ the fold-evaluated point carries a ratio bias of order $V/J$, and the stacked po
 at 200 clusters in 5 folds the [unequal-size study](method-evidence/clustered-unequal-cv-tmle.md)
 measured 0.13 and 0.02 empirical SDs for the arm-indexed fit it read before `cv_evaluation=True`
 refused such clusters ([clusters of unequal mass](cv-tmle.md#clusters-of-unequal-mass)).
-**Rerun pending** for unequal clusters.
 
 The registered [stacked study](method-evidence/learned-rule-stacked.md) calibrates the stacked
 learned-rule interval at nominal n = 2,000 with ten folds and the RM30 logistic learners, in

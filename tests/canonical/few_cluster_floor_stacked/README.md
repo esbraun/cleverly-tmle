@@ -17,7 +17,10 @@ checkpoints) ran on 4 cores. Every count from 6 passes in every configuration, s
 `CLUSTER_INTERVAL_FLOORS["tmle_stacked"]` is 6, for a declared mechanism and for an estimated one at
 `g_bounds="auto"` or a fixed bound at least as wide as `(0.01, 0.99)`. The jackknife is admissible
 from 10 clusters and ships as an option from there. Its 12 red cells, at 4 and 5 clusters, are owned
-by `X54-cluster-floor` in `docs/roadmap.md`. The pilot's tables stay here as the declaration's record.
+by `X54-cluster-floor` in `docs/roadmap.md`. That was the first run. The shipped floor was later
+raised to 9, and the committed artifacts are a rerun at release 0.2.12 on the same draws: every
+interval passes from 6 clusters, 44 property cells and one primary row are red, and the evidence
+page reads them. The pilot's tables stay here as the declaration's record.
 
 ## Run
 

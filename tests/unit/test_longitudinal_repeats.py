@@ -934,6 +934,8 @@ def test_support_follows_the_precedent_status(monkeypatch: pytest.MonkeyPatch) -
     reads its inputs under the reported status and record.
     """
     row = next(row for row in registered_rows() if row.id == "G39.ltmle.tau5")
+    # The fit is not the row's own, so the row checks no target: the status alone sets the label.
+    row = replace(row, targets=None)
     classify = estimator_module.classify_longitudinal_fit
 
     def on_the_row(*args: Any, **kwargs: Any) -> Any:

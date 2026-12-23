@@ -1,11 +1,12 @@
 # The case-control TMLE with a known prevalence
 
 The registered study `case-control-known-prevalence` (X7 study S2) uses the `reporting`
-policy. All 12 primary checks and 49 of 52 gated property cells passed. Eight diagnostics
-have no verdict. In design II the treated mean, ATE and log risk ratio failed calibration
-on the high side (`X151-F5`). Neither design measured the odds ratio interval.
+policy. In the 0.2.12 rerun all 12 primary checks and 49 of 52 gated property cells passed. Eight diagnostics
+have no verdict. In design I the untreated mean at one and three controls per case and
+the log risk ratio at one failed calibration on the high side (`X315-calibrated-variance`).
+Neither design measured the odds ratio interval.
 
-**Rerun pending.** The [study report](../../../docs/technical-reference/method-evidence/case-control-known-prevalence.md)
+The [study report](../../../docs/technical-reference/method-evidence/case-control-known-prevalence.md)
 describes the recorded results and support limits. The design, sizing rule and original
 decision rule are in `tests/studies/case_control_known_prevalence.py`. The law and exact-law
 constants are in `tests/studies/_case_control_known_prevalence_law.py`.
