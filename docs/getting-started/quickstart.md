@@ -258,7 +258,7 @@ The ties can also be unequal: 3 with one and about 4.3 with the other would do a
 the pair, not each tie alone. On this scale, a factor with both ties below 3.5, or with either tie
 below 2.05, could not explain the effect away. For any other pair, look at the curve that
 `result.sensitivity.evalue().plot()` draws. The interval gives way a little sooner: equal ties of
-3.34 each would be enough to make it reach zero.
+about 3.34 each would be enough to make it reach zero.
 
 [Sensitivity analysis](../user-guide/sensitivity.md) covers the other checks, and [plot
 results](../examples/plots.ipynb) draws the overlap, balance and sensitivity figures.

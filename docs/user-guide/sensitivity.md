@@ -221,7 +221,7 @@ approximation.
 An E-value of 1 means no confounding at all is needed, so larger means more robust. There is no
 fixed cutoff, and the package does not compute your covariates' risk ratios. Judge the two links as
 a pair, because a weaker link to one can be offset by a stronger link to the other. On this scale, a
-factor with both links below 3.4, or with either link below 2.0 (the risk ratio itself), could not
+factor with both links below 3.4, or with either link below about 2.0 (the risk ratio itself), could not
 explain the estimate away. For any other pair, read the curve that `evalue.plot()` draws. The
 interval gives way sooner: two links of 3.17 each are enough to move its limit to no effect.
 
