@@ -168,9 +168,9 @@ checks on [Diagnostics](assessment.md) look for signs of a poor treatment model.
 
 ### Compare with a covariate you recorded
 
-A strength of 0.05 or 0.5 means little until you compare it with something you know. The benchmark
-refits without a recorded covariate, measures how much leaving it out hurts both models, and hands
-those two strengths to the bound:
+Choose a covariate you know well that matters for both treatment and outcome. The benchmark
+refits both models without it and uses the change in each model to set the strengths of a
+hypothetical missing confounder.
 
 ```python
 w1_strength = linear_fit.sensitivity.benchmark(covariates=("W1",), random_state=1)
@@ -187,12 +187,22 @@ Question:   how far left-out            Outcome-side strength:    0.995 (cf_y)
 ate      1.463   [1.205, 1.721]         [1.097, 1.829]
 ```
 
-`W1` explains almost all the outcome variation the others leave (0.995) but adds little to
-predicting the treatment (0.016). Under the bound's assumptions, the sentence for a manager is: "A
-missing factor as strong as `W1` could at worst lower the estimated effect from 1.46 to 1.21, or to
-1.10 allowing for sampling uncertainty, so it would not erase the effect." Name your own covariates
-in `covariates=`: ones you understand well and believe matter for both the treatment and the
-outcome, so that you can judge whether a missing confounder could be as strong.
+`W1` explains about half the outcome variation left after accounting for treatment and the other
+covariates. The benchmark asks what would happen if a missing factor reduced the remaining
+variation by the same amount again. That would explain almost all the variation left **after**
+including `W1` (`cf_y` of 0.995), while the treatment-side strength is small (`cf_d` of 0.016).
+
+You could tell a manager, "We tested a missing factor that explains almost all the remaining
+outcome variation but adds little to predicting treatment. Under those assumptions, the estimated
+effect could fall from 1.463 to 1.205. Even the one-sided 95% lower limit of 1.097 stays above
+zero."
+
+:::{dropdown} Details
+Adding `W1` reduces the residual variance from 1.969323 (`w1_strength.sigma2_short`) to
+0.986889 (`w1_strength.sigma2_long`), a drop of 0.982434. As a share of the variance **before**
+adding `W1`, that drop is $0.982434 / 1.969323 \approx 0.498869$. The bound uses the same drop
+as a share of the variance **after** adding `W1`, so $0.982434 / 0.986889 \approx 0.995486$.
+:::
 
 ## The E-value: link strength that explains the effect away
 
