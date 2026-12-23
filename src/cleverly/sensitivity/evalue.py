@@ -1110,7 +1110,7 @@ def evalue(result: TMLEResult, estimand: str | tuple[str, str] | None = None) ->
     Returns
     -------
     EValue
-        The association needed to explain the estimate and the interval away.
+        The equal-strength associations needed to explain the estimate and the interval away.
 
     Raises
     ------

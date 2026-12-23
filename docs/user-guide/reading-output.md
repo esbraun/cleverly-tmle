@@ -217,11 +217,11 @@ A `support` column appears when an estimate is `experimental`, and a note below 
 why. [Read the support label](#read-the-support-label) explains the two labels.
 
 The word "licenses" in a warning means "covers". For example, the E-value says how strongly a
-missing confounder would need to be tied to both the treatment and the outcome to explain the
-effect away, and its "limit" version does the same for the end of the confidence interval nearer
-no effect. "No validation study licenses the E-value of the limit" means no study covers that
-number. You can still report it, with a plain caveat such as "this E-value describes this sample;
-no simulation study has checked it for this kind of analysis".
+missing confounder would need to be tied to both the treatment and the outcome, if the two links
+were equally strong, to explain the effect away, and its "limit" version does the same for the end
+of the confidence interval nearer no effect. "No validation study licenses the E-value of the limit"
+means no study covers that number. You can still report it, with a plain caveat such as "this
+E-value describes this sample; no simulation study has checked it for this kind of analysis".
 
 On a fit without clusters a note often says that an interval need not be centred on the estimate:
 it was built on the log-odds scale of a proportion, from two proportions' intervals, or widened on

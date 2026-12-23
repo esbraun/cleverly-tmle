@@ -127,8 +127,9 @@ The two models here match how the data were simulated, so `cross_fit=False` is s
 data, use flexible models and keep the default out-of-fold fitting; a continuous outcome then needs
 its known range passed to `estimate()` as `q_bounds=(lower, upper)`. The
 [full quickstart](https://esbraun.github.io/cleverly-tmle/getting-started/quickstart.html)
-explains the settings. The assessment's E-value of 3.52 means a missing confounder would need a
-risk ratio of 3.52 with both treatment and outcome to explain the effect away.
+explains the settings. The assessment's E-value of 3.52 is an approximate risk ratio:
+a missing confounder tied equally strongly to treatment and outcome would need 3.52 with each to
+explain the effect away. A weaker tie to one needs a stronger tie to the other.
 
 `effect.available_methods()` lists the estimators that can answer the question and why the others
 cannot; the

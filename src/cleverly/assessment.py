@@ -6783,7 +6783,9 @@ def _structural_sensitivity_rows() -> tuple[AssessmentCapability, ...]:
             "evalue",
             _STRUCTURAL_EVALUE_REFUSAL,
             artifacts=("structured arm contrast", "ratio or derivation artifacts"),
-            interpretation="minimum risk-ratio association needed to explain away an effect",
+            interpretation=(
+                "equal-strength risk-ratio associations needed to explain away an effect"
+            ),
         ),
         refused(
             "missingness",
@@ -7738,7 +7740,9 @@ class SensitivityFacade(_CapabilityFacade):
             "evalue",
             _family(self._result),
             artifacts=("structured arm contrast", "ratio or derivation artifacts"),
-            interpretation="minimum risk-ratio association needed to explain away an effect",
+            interpretation=(
+                "equal-strength risk-ratio associations needed to explain away an effect"
+            ),
             methods=POINT_METHODS_WITH_IPTW if _family(self._result) == "point" else None,
             available=available,
             status=status,
@@ -8214,7 +8218,9 @@ class SensitivityFacade(_CapabilityFacade):
         Returns
         -------
         EValue
-            The minimum risk-ratio association that would explain the effect away.
+            The risk ratio that a confounder's associations with the treatment and with the
+            outcome would each need, if equal, to explain the effect away. Unequal
+            associations can trade off.
 
         See Also
         --------

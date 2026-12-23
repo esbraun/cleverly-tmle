@@ -9,6 +9,7 @@ draws and a mutation of the fold that the consistency guard refuses.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import replace
 from typing import Any
 
@@ -22,12 +23,14 @@ import matplotlib.pyplot as plt
 
 from cleverly import ATE, CausalStudy, PointTreatment
 from cleverly._refusal import RefusalReason
+from cleverly._summary import number_text
 from cleverly.datasets import make_linear_ate
 from cleverly.exceptions import CapabilityError
 from cleverly.plotting import _evalue as module
 from cleverly.plotting import confounding, notes
 from cleverly.plotting._core import key_labels, subtitle_text
-from cleverly.sensitivity import EValue, evalue_from_rr
+from cleverly.sensitivity import EValue, _summaries, evalue_from_rr
+from tests.documents import ROOT
 from tests.unit._direct_effect_support import binary_cde_frame, fit_cde
 from tests.unit._plotting_checks import assert_style, assert_text_inside
 from tests.unit.test_evalue_part_g import SKEWED_LAW
@@ -265,6 +268,144 @@ class TestNotes:
         flagged = replace(above, support=per_arm.support)
         text = next(n.text for n in flagged.summary().notes if n.code == "experimental")
         assert text in notes(confounding(flagged))
+
+
+@pytest.fixture(scope="module")
+def quickstart() -> Any:
+    """The fit of the README and the quickstart."""
+    frame, _ = make_linear_ate(n=2_000, seed=7)
+    design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3", "W4"))
+    return (
+        CausalStudy(frame, design=design)
+        .identify(ATE(reference=0))
+        .estimate(
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(C=np.inf, max_iter=1000),
+            cross_fit=False,
+            random_state=7,
+        )
+    )
+
+
+def _row(summary: Any, name: str) -> str:
+    """One row of a printed table, its wrapped lines joined."""
+    lines = str(summary).splitlines()
+    (start,) = [i for i, line in enumerate(lines) if re.match(rf"{re.escape(name)}\s{{2,}}", line)]
+    end = start + 1
+    while end < len(lines) and lines[end].startswith("  "):
+        end += 1
+    return " ".join(" ".join(lines[start:end]).split())
+
+
+def _paragraphs(path: str, *, after: str, before: str) -> str:
+    """The text of a page from one phrase up to another, on one line."""
+    text = " ".join((ROOT / path).read_text(encoding="utf-8").split())
+    assert text.count(after) == 1
+    start = text.index(after)
+    return text[start : text.index(before, start)]
+
+
+def _printed(pattern: str, text: str) -> str:
+    (found,) = re.findall(pattern, text)
+    return str(found)
+
+
+class TestTheReadingAgreesWithTheCurve:
+    """The E-value is the equal-strength point of a curve, and every short text says so.
+
+    A battery row prints the reading up to its first full stop and none of its notes, so the
+    equal-strength condition, the conversion and the trade-off have to sit in one sentence.
+    """
+
+    QUALIFICATIONS = ("equal links", "approximate", "stronger link to the other")
+
+    def test_the_curve_admits_an_unequal_pair(self, quickstart: Any) -> None:
+        evalue = quickstart.sensitivity.evalue()
+        vertices = _curve(confounding(evalue, max_strength=8), module.GID_EVALUE_ESTIMATE)
+        assert np.interp(3.0, vertices[:, 0], vertices[:, 1]) == pytest.approx(4.3256, abs=1e-2)
+        nearest = vertices[np.argmin(np.abs(vertices[:, 0] - 3.0))]
+        assert tuple(nearest) == pytest.approx((3.002088, 4.320616), abs=1e-3)
+        assert factor(3.0, 3.0) < evalue.risk_ratio <= factor(3.0, 4.5)
+
+    def test_the_calculation_is_unchanged(self, quickstart: Any) -> None:
+        evalue = quickstart.sensitivity.evalue()
+        assert evalue.approximate
+        assert (evalue.point, evalue.limit, evalue.risk_ratio) == pytest.approx(
+            (3.5202, 3.3414, 2.0515), abs=1e-3
+        )
+
+    @pytest.mark.parametrize("battery", ["assess", "run_all"])
+    def test_a_battery_row_keeps_every_qualification(self, quickstart: Any, battery: str) -> None:
+        evalue = quickstart.sensitivity.evalue()
+        reading = evalue.summary().reading
+        assert _printed(r"a risk ratio of ([\d.]+) with each", reading) == number_text(
+            evalue.point, 2
+        )
+        report = quickstart.assess() if battery == "assess" else quickstart.sensitivity.run_all()
+        row = _row(report.summary(), "E-value")
+        assert row.endswith(reading)
+        for phrase in self.QUALIFICATIONS:
+            assert phrase in row
+        # A bare call refuses on some fits, so the pointer marks where the arguments go.
+        assert "evalue().plot()" not in row
+
+    def test_a_second_sentence_would_drop_out_of_the_battery(
+        self, quickstart: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Mutation control: the trade-off in a sentence of its own never reaches the row."""
+        phrase = "stronger link to the other"
+        assert phrase in _row(quickstart.assess().summary(), "E-value")
+        split = _summaries.TEXTS["evalue_trade_off"].replace("; a weaker", ". A weaker")
+        assert split != _summaries.TEXTS["evalue_trade_off"]
+        monkeypatch.setattr(_summaries, "TEXTS", {**_summaries.TEXTS, "evalue_trade_off": split})
+        assert phrase in quickstart.sensitivity.evalue().summary().reading
+        assert phrase not in _row(quickstart.assess().summary(), "E-value")
+
+    def test_the_readme_prints_this_fit(self, quickstart: Any) -> None:
+        point = number_text(quickstart.sensitivity.evalue().point, 2)
+        text = _paragraphs(
+            "README.md", after="The assessment's E-value of", before="`effect.available_methods()`"
+        )
+        assert _printed(r"E-value of ([\d.]+) is an approximate risk ratio", text) == point
+        assert _printed(r"tied equally strongly .* would need ([\d.]+) with each", text) == point
+        assert "A weaker tie to one needs a stronger tie to the other." in text
+
+    def test_the_quickstart_prints_this_fit_and_its_pairs(self, quickstart: Any) -> None:
+        evalue = quickstart.sensitivity.evalue()
+        ratio = evalue.risk_ratio
+        text = _paragraphs(
+            "docs/getting-started/quickstart.md",
+            after="The E-value row asks the same question",
+            before="[Sensitivity analysis](../user-guide/sensitivity.md)",
+        )
+        assert "the conclusion stands" not in text
+        assert "tied equally strongly" in text and "approximate" in text
+        assert _printed(r"about ([\d.]+) to explain", text) == number_text(evalue.point, 1)
+        assert _printed(r"both ties below ([\d.]+),", text) == number_text(evalue.point, 1)
+        assert _printed(r"about ([\d.]+) here", text) == number_text(ratio, 2)
+        assert _printed(r"either tie below ([\d.]+),", text) == number_text(ratio, 2)
+        assert _printed(r"equal ties of ([\d.]+) each", text) == number_text(evalue.limit, 2)
+        # The unequal pair: the partner of a tie of 3 on the level set of the estimate.
+        partner = ratio * (3.0 - 1.0) / (3.0 - ratio)
+        assert factor(3.0, partner) == pytest.approx(ratio, rel=1e-12)
+        assert _printed(r"3 with one and about ([\d.]+) with the other", text) == number_text(
+            partner, 1
+        )
+        # Ties that leave the estimate standing can still move the interval to the null.
+        assert evalue.risk_ratio_ci[0] < factor(3.45, 3.45) < ratio
+
+    def test_the_reference_limits_the_one_link_rule_to_a_single_factor(self) -> None:
+        text = _paragraphs(
+            "docs/technical-reference/validation-methods.md",
+            after="### E-value ",
+            before="VanderWeele (2010) assumes",
+        )
+        assert "For a single bounding factor and $RR>1$" in text
+        assert "one with either association below $RR$" in text
+        assert "One link below the risk ratio is not enough to rule it out." in text
+        # The witness of the last line, at a ratio of 4: one link of 1.5 is below the ratio and
+        # below its square root, and the product of the two arms' factors still passes it.
+        assert factor(1.5, 9.0) * factor(10.0, 10.0) > 4.0
 
 
 class TestConventions:
