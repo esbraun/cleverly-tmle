@@ -1308,6 +1308,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         if kind == "or":
             refuse_odds_ratio(self.config.family)
         label = name or self._ratio_name(numerator, denominator, kind)
+        # A reciprocal has a generic display name. Verify its log interval in _point_ratio.
+        arm_ratio = kind if self._ratio_arms(numerator, denominator) is not None else None
         if self._median_draws > 1:
             # Per draw, then the median rule, as contrast() does; no bootstrap is attached.
             select_estimates(self.estimates, (numerator, denominator))
@@ -1319,6 +1321,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     numerator,
                     denominator,
                     kind=kind,
+                    arm_ratio=arm_ratio,
                     n=self.n,
                     cluster=self.data.cluster,
                     alpha=self.config.alpha_sig,
@@ -1345,6 +1348,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             numerator,
             denominator,
             kind=kind,
+            arm_ratio=arm_ratio,
             n=self.n,
             cluster=self.data.cluster,
             alpha=self.config.alpha_sig,
@@ -1357,6 +1361,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             (numerator, denominator),
             ratio_function(kind, complement=False),
             cluster=self.data.cluster,
+            arm_ratio=arm_ratio,
         )
 
     def _point_ratio(
@@ -1376,7 +1381,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         pair = self._ratio_arms(numerator, denominator)
         inputs = [self.estimates[name] for name in (numerator, denominator)]
         parents = [item.support for item in inputs]
-        combined = combine_support(parents, kind="derived")
+        combined = combine_support(
+            parents, kind="derived", arm_ratio=kind if pair is not None else None
+        )
         if ratio.support.label == "supported":
             # A rowless license on a shared helper cannot identify a fitted arm pair.
             ratio = replace(ratio, support=point_contrast_gap(combined, parents, point_fit=True))
