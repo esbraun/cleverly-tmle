@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -228,3 +230,179 @@ def _sweep(fit: Any) -> None:
     assert set(narrow["estimand"]) == set(fit)
     assert set(narrow["support"]) == {"experimental"}
     assert all("narrower" in reason for reason in narrow["support_reason"])
+
+
+def test_native_identity_survives_cache_hits_and_rejects_ambiguity(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    binary = _fit("in_sample", ("ate",), reference=None)
+    _check(binary["ate"], "in_sample", measured=True)
+    reverse = _fit("in_sample", ("ate",), reference=1)
+    _check(reverse["ate"], "in_sample")
+    frame = _frame("multi_arm")
+    frame["A"] = frame["A"].map({0.0: "0", 1.0: "01 vs 0", 2.0: "1"})
+    relabelled = _fit("multi_arm", ("ate",), frame=frame, reference="0")
+    _check(relabelled["ate[01 vs 0 vs 0]"], "multi_arm", measured=True)
+    _check(relabelled["ate[1 vs 0]"], "multi_arm")
+    changed = _fit("multi_arm", ("ate",), reference=2)
+    for e in changed.values():
+        _check(e, "multi_arm")
+    fit = _fit("multi_arm", ("ate",))
+    _check(fit[FIRST], "multi_arm", measured=True)
+    resolve = _support._derivative_estimands
+    assert resolve(fit.estimator, fit.data, ("ate",)) == {FIRST}
+    for missing in ((), ("ey",), (FIRST,), ("ate", "ate")):
+        assert not resolve(fit.estimator, fit.data, missing)
+    monkeypatch.setattr(type(fit.data), "arm_label", lambda self, code: min(code, 1.0))
+    assert not resolve(fit.estimator, fit.data, ("ate",))
+
+
+def test_procedure_is_required_even_with_a_measured_name() -> None:
+    fit = _fit("in_sample", ("ate",))
+    e = fit["ate"]
+    classification = _support.classify(fit.estimator, fit.data, ("ate",))
+    one, zero = e.components
+
+    def check(candidate: Any, kind: Any = "wald") -> Any:
+        return _support.support_for(
+            classification,
+            candidate.inference,
+            kind=kind,
+            estimand="ate",
+            completed_estimate=candidate,
+        )
+
+    assert check(e) == e.support and e.support.label == "supported"
+    for mutated in (
+        replace(e, alpha=0.1),
+        replace(e, reference_df=10.0),
+        replace(e, scale="level"),
+        replace(e, components=None),
+        replace(e, components=(zero, one)),
+        replace(e, components=(replace(one, name="other"), zero)),
+        replace(e, leverage=None),
+    ):
+        record = check(mutated)
+        assert record.label == "experimental" and PROCEDURE in record.reason
+        assert SLUG not in record.evidence
+    for kind in ("point", "wald_t", "bootstrap", "band", "derived"):
+        assert check(e, kind).label == "experimental"
+    from cleverly.sensitivity._derived import _derived_risk_ratio
+
+    _unmatched(_derived_risk_ratio(fit, "ate"))
+
+
+def test_only_the_completed_headline_and_equivalent_sweep_qualify(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from cleverly.estimators import tmle
+
+    fit = _fit("stacked", ALL)
+    _check(fit["ate"], "stacked", measured=True)
+    (draw,) = fit.repeats
+    raw, fluctuations = fit.estimator.retarget(fit.data, draw.nuisance, estimands=ALL)
+
+    def provisional(e: Any) -> None:
+        assert e.support.label == "experimental" and PROCEDURE in e.support.reason
+        assert "F44" not in e.support.evidence and SLUG not in e.support.evidence
+
+    for report in (draw.estimates, raw):
+        provisional(report["ate"])
+        assert report["ate"].leverage is None
+        provisional(report["rr"])
+        assert "binary ATE" in report["rr"].support.reason
+    correct = fit.estimator._retarget_leverage
+    completed = correct(fit, raw, requested_stems=ALL, fluctuations=[fluctuations])
+    assert completed["ate"].support == fit["ate"].support
+    assert completed["ate"].ci == pytest.approx(fit["ate"].ci, rel=1e-9)
+    for settings in (
+        {"requested_stems": ALL},
+        {"fluctuations": [fluctuations]},
+        {"requested_stems": ALL, "fluctuations": [{}]},
+    ):
+        assert correct(fit, raw, **settings)["ate"].support.label == "experimental"
+    with monkeypatch.context() as patch:
+        patch.setattr(tmle, "arm_counts", lambda *args, **kwargs: {})
+        skipped = correct(fit, raw, requested_stems=ALL, fluctuations=[fluctuations])
+        provisional(skipped["ate"])
+    with monkeypatch.context() as patch:
+        patch.setattr(
+            tmle, "score_reason", lambda check: "Unsolved equation in the regression control."
+        )
+        unsolved = _fit("stacked", ALL)
+        provisional(unsolved.repeats[0].estimates["ate"])
+        assert "Unsolved equation" in unsolved["ate"].support.reason
+        assert unsolved["ate"].support.label == "experimental"
+        _sweep(unsolved)
+    repeated = _fit("stacked", ("ate",), repeats=3)
+    assert len(repeated.repeats) == 3
+    assert repeated["ate"].support.label == "experimental"
+    assert SLUG not in repeated["ate"].support.evidence
+
+
+def test_mixed_reporting_and_persistence(tmp_path: Path) -> None:
+    import matplotlib.pyplot as plt
+
+    from cleverly import load
+    from cleverly.plotting import _core
+
+    fit = _fit("multi_arm", ALL, simultaneous=True)
+    assert fit.simultaneous is not None
+    assert fit.simultaneous.support.label == "experimental"
+    assert SLUG not in fit.simultaneous.support.evidence
+    renamed = fit.contrast(lambda v: v[0] - v[1], ["ey[2.0]", "ey[0.0]"], name=FIRST)
+    assert renamed.support.label == "experimental" and SLUG not in renamed.support.evidence
+    _check(fit[FIRST], "multi_arm", measured=True)
+    frame = fit.to_frame().set_index("estimand")
+    for name, e in fit.items():
+        record = e.support
+        assert _support.before_target_check(record) == record
+        assert frame.loc[name, "support"] == record.label
+        assert frame.loc[name, "support_limits"] == ";".join(record.limits)
+        if name != FIRST:
+            assert frame.loc[name, "support_reason"] == record.reason
+            assert frame.loc[name, "support_evidence"] == ";".join(record.evidence)
+    for summary in (fit.summary(), fit.summary(detail="full")):
+        assert [cell.value for cell in summary.table("estimates").column("support")] == [
+            e.support.label for e in fit.values()
+        ]
+    assert "second and first encoded arms" in str(fit.summary(detail="full"))
+    fig = fit.plot()
+    try:
+        assert {t.get_text() for ax in fig.axes for t in ax.get_yticklabels()} == set(fit)
+        notes = _core.note_text(fig)
+        assert "experimental" in notes and "second and first encoded arms" in notes
+        assert FIRST not in notes
+        assert all(name in notes for name in fit if name != FIRST)
+    finally:
+        plt.close(fig)
+    path = tmp_path / "mixed.joblib"
+    fit.save(path)
+    restored = load(path)
+    for name, e in fit.items():
+        assert restored[name].support == e.support
+        assert restored[name].ci == e.ci
+    _sweep(restored)
+
+
+def test_restriction_changes_no_estimates(monkeypatch: pytest.MonkeyPatch) -> None:
+    restricted = _fit("multi_arm", ALL)
+    classify = _support.classify_key
+
+    def unrestricted(*args: Any, **kwargs: Any) -> Any:
+        result = classify(*args, **kwargs)
+        if result.row is not None and result.row.id == "C10.multi_arm":
+            return replace(result, row=replace(result.row, derivative_target=None))
+        return result
+
+    monkeypatch.setattr(_support, "classify_key", unrestricted)
+    control = _fit("multi_arm", ALL)
+    assert control[SECOND].support.label == "supported"
+    assert restricted[SECOND].support.label == "experimental"
+    for name, e in restricted.items():
+        other = control[name]
+        assert e.inference == other.inference
+        np.testing.assert_allclose(e.influence_curve, other.influence_curve, rtol=1e-12, atol=1e-14)
+        assert (e.psi, e.std_error, *e.ci) == pytest.approx(
+            (other.psi, other.std_error, *other.ci), rel=1e-12, abs=1e-14
+        )
