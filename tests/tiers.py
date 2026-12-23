@@ -281,6 +281,7 @@ ONCE: frozenset[str] = frozenset(
         "per_replicate_truth",
         "point_mtp_tuning_design",
         "point_only_scenarios",
+        "point_ratio_evidence",
         "point_shift_learned_density_design",
         "point_survival_crossfit_method_study",
         "point_survival_curve_crossfit_study",
