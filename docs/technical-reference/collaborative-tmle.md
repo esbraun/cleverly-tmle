@@ -540,6 +540,24 @@ The Python lasso and learner sequences (C09) used 0.9995 for their point estimat
 Their R comparator and fixed replay used 0.995, which gives no support for a Python sequence
 fit at that bound.
 
+For binary treatment, only the ATE (second encoded arm minus first) can qualify under C10.
+The study checked it in sample, with cross-fitting, with missing outcomes, and with
+cross-fitting and cluster-robust variance.
+With three arms, only the second minus the first qualifies (1 vs 0 in the study).
+In the [property results](method-evidence/ctmle-derivative.md#theory-properties),
+`interval_calibration` for `multi_arm` checks coverage of this difference.
+The `multi_arm_treatment_correct` row checks bias and the standard error ratio for the same
+difference without testing coverage. The R comparison covers only binary scenarios.
+
+Adding arm risks, risk ratios or odds ratios to a report leaves the eligible difference's
+support unchanged. Those estimates and every other arm comparison remain `experimental`.
+Interval support requires the usual 95% pointwise interval after the
+[arm leverage correction](inference.md#arm-leverage-correction) on the main result or an
+equivalent `truncation_curve` point. Intervals from individual draws and direct `retarget`
+calls remain `experimental`. A low effective count in either arm (F44) can independently
+make the interval experimental, even for the measured difference.
+
+The recorded coverage predates changes to the standard errors and interval limits.
 All six truth tests pass. On `binary_declared_pair`, the Python interval covered the truth in
 743 of 800 fits. The stated limit on `C10.in_sample` preserves the earlier result of 741 of 800.
 The parity witness passes on `binary_declared_pair` and `binary_constant_q`. All 21 property cells pass,
