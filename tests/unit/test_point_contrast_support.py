@@ -25,9 +25,9 @@ GAP = "No registered study checks this point contrast and its interval construct
 TARGETS = (*PAIR, "ate", "rr", "or")
 
 
-def _frame() -> pd.DataFrame:
+def _frame(n: int = 1200) -> pd.DataFrame:
     rng = np.random.default_rng(SEED)
-    w, z = rng.standard_normal((2, 1200))
+    w, z = rng.standard_normal((2, n))
     a = rng.binomial(1, expit(0.65 * w - 0.4 * z))
     y = rng.binomial(1, expit(-1 + 0.75 * a + 0.5 * w - 0.5 * z))
     return pd.DataFrame({"A": a, "W": w, "Z": z, "Y": y})
@@ -50,7 +50,9 @@ def _fit(
     return (
         TMLE(**settings)
         .fit(
-            _frame() if frame is None else frame,
+            # Keep the stacked audit sample. The same 1,200 rows leave the
+            # control arm below the higher in-sample effective-count floor.
+            _frame(1200 if stacked else 3600) if frame is None else frame,
             outcome="Y",
             treatment="A",
             covariates=["W", "Z"],
@@ -135,8 +137,13 @@ def _surfaces(estimate: Any) -> None:
         assert record["support_reason"] == reason
         assert not record["support_evidence"]
     plain = plain_support_reason(reason)
-    assert estimate.summary().note("experimental").text == plain
-    assert GAP in " ".join(estimate.summary(detail="full").as_text().split())
+    short = estimate.summary().note("experimental").text
+    assert "experimental" in short and "full summary gives the reason" in short
+    full = estimate.summary(detail="full")
+    detail = plain_support_reason(reason.replace(BINARY, "").strip())
+    assert f"Why experimental: {detail}" in full.section("Settings").lines
+    assert plain_support_reason(GAP) in detail
+    assert " ".join(full.as_text().split()).count(BINARY) == 1
     fig = plotting.forest(estimate)
     try:
         assert any(f"experimental. {plain}" in note for note in plotting.notes(fig))
@@ -200,7 +207,16 @@ def test_matching_the_local_derivative_or_log_interval_is_insufficient(ordinary:
         name="ate",
     )
     assert mimic.components is not None
-    assert mimic.ci == pytest.approx(ordinary["ate"].ci)
+    # A callback reads the individually corrected arm components. The fitted
+    # ATE uses its own common factor on both raw arms.
+    difference = ordinary.contrast(
+        lambda p: p[0] - p[1], PAIR, gradient=lambda p: np.array([1.0, -1.0])
+    )
+    assert mimic.psi == pytest.approx(ordinary["ate"].psi)
+    assert mimic.interval_scale == ordinary["ate"].interval_scale == "mover"
+    assert mimic.ci == pytest.approx(difference.ci, abs=1e-13)
+    assert not np.allclose(mimic.ci, ordinary["ate"].ci, rtol=1e-12, atol=1e-13)
+    _experimental(difference, "T01.binary")
     _experimental(mimic, "T01.binary")
     for options in ({"scale": "ratio"}, {"transform": Transform.log()}):
         quotient = ordinary.contrast(
@@ -307,8 +323,9 @@ def test_means_only_require_the_registered_reference_and_corrections(stacked: bo
 
 def test_means_only_cluster_reference_must_match_the_ratio_curve() -> None:
     from cleverly.learners import GLM
+    from tests.unit import test_point_contrast_arithmetic as arithmetic
 
-    frame = _frame()
+    frame = arithmetic._frame()
     frame["cluster"] = np.repeat(np.arange(100), np.tile([10, 14], 50))
 
     def fit(names: tuple[str, ...]) -> Any:

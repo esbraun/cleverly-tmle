@@ -50,7 +50,7 @@ def test_riesz_analytic_twin_and_direct_representer(arm: str, row: str) -> None:
     from tests.studies import riesz_point as study
     from tests.studies.riesz_study_tools import fit_arm
 
-    frame, _ = study.draw_from_seed(study.SCENARIO, 1200, 47610)
+    frame, _ = study.draw_from_seed(study.SCENARIO, 4000, 47610)
     means = fit_arm(study.ARMS[arm], frame, 0, estimands=PAIR)
     full = fit_arm(study.ARMS[arm], frame, 0, estimands=TARGETS)
     for fit in (means, full):
@@ -104,7 +104,8 @@ def test_point_designs(row: str) -> None:
 def test_declared_prevalence(design: str) -> None:
     from tests.studies import _case_control_known_prevalence_law as law
 
-    sample = law.draw(design, 700, 47610)
+    # The matched design starts at 2,000 sets, irrespective of the number of rows.
+    sample = law.draw(design, 2000 if design == "design_ii_j2" else 700, 47610)
     fitted = law.fit("case_control", design, sample, 0)
     _compare_refit(fitted, "T-case-control.design-" + design.split("_")[1])
 
@@ -133,7 +134,7 @@ def test_guarded_multiarm_and_missingness(row: str) -> None:
             "D10.outcome_treatment": composite.BINARY,
             "D10.three_arm": composite.THREE_ARM,
         }[row]
-        frame, _ = composite.draw_from_seed(scenario, 1500, 47610)
+        frame, _ = composite.draw_from_seed(scenario, 8000, 47610)
         full = composite.fit_cleverly(frame, composite.LAWS[scenario], simultaneous=False)
     _compare_refit(full, row)
 
@@ -173,7 +174,7 @@ def test_corrected_score_stacks(row: str, reference: str | None) -> None:
     weighted = row == "C11.weighted"
     multi = reference is not None
     law = "three_arm_active" if multi else "binary_active_weighted" if weighted else "binary_active"
-    sample = controls.sample(law, 1500, 47610)
+    sample = controls.sample(law, 6000 if multi else 1500, 47610)
     settings = controls.Fit(
         "main",
         ("ey", "ate", "rr", "or") if multi else TARGETS,
