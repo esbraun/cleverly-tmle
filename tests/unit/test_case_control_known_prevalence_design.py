@@ -325,7 +325,13 @@ def test_case_control_derived_target_ignores_display_name(design: str) -> None:
 
 
 def test_matched_target_gate_independent_of_sparse_arms() -> None:
-    from cleverly._support import classify_key, support_for
+    from cleverly._support import (
+        BINARY_ASSUMPTION,
+        CLUSTER_POPULATION,
+        classify_key,
+        combine_support,
+        support_for,
+    )
     from cleverly.estimators.base import fit_effective_clusters
 
     design = "design_ii_j2"
@@ -340,6 +346,20 @@ def test_matched_target_gate_independent_of_sparse_arms() -> None:
     for limit in row.limits:
         assert "X151-F5" not in limit
         assert "X315-calibrated-variance" not in limit
+    # Classify the arm means on this same matched design before deriving the two ratios.
+    names = ("ey1", "ey0")
+    arms = classify_key(*point_key(fit.estimator, fit.data, names))
+    assert arms.row == row
+    parents = [support_for(arms, "influence_curve", estimand=name) for name in names]
+    assert all(parent.label == "supported" for parent in parents)
+    odds = combine_support(parents, kind="derived", arm_ratio="or")
+    _check_or(odds, row)
+    assert odds.reason.count(OR_REASON) == 1
+    ratio = combine_support(parents, kind="derived", quantity="risk ratio", arm_ratio="rr")
+    assert ratio == parents[0]
+    for record in (odds, ratio):
+        assert record.reason.count(CLUSTER_POPULATION) == 1
+        assert record.reason.count(BINARY_ASSUMPTION) == 1
     for status in ("influence_curve", "no_cluster_variance_plugin"):
         risk = support_for(classification, status, estimand="rr")
         assert risk.label == "supported" and risk.evidence == row.evidence
