@@ -7,9 +7,11 @@ whose width is a round number.
 
 from __future__ import annotations
 
+import ast
 import warnings
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from pathlib import Path
 from typing import Any, ClassVar
 
 import numpy as np
@@ -30,6 +32,7 @@ from cleverly._design_width import (
     states_unread_width,
     states_wide_design,
 )
+from cleverly.estimators import _arm_leverage
 from cleverly.longitudinal import (
     IPSI,
     LTMLE,
@@ -331,7 +334,7 @@ class Fitted:
 
 
 def fitted(
-    frame: pd.DataFrame,
+    frame: Any,
     roles: dict[str, Any],
     regimens: Any,
     *,
@@ -886,6 +889,45 @@ class TestKindsAndRoutes:
         assert {item.ratio.columns for item in fit.ratios if item.visit == 2} == {14}
         assert past_names(fit.result) == set(fit.result.estimates)
 
+    @pytest.mark.parametrize("route", ["linearized", "refit", "jackknife"])
+    def test_a_variance_from_refits_reads_no_training_residual(self, route: str) -> None:
+        """Only the influence curve is built from the residuals of the rows that fitted it."""
+        shown = clustered_visits(route).estimates[AT_TWO].support.reason
+        assert states_wide_design(shown)
+        assert ("can be too small" in shown) == (route == "linearized")
+        assert ("for this kind of interval" in shown) == (route != "linearized")
+
+    def test_a_policy_weighted_variance_has_a_kind_of_its_own(self) -> None:
+        frame, roles = panel(500, visits=2, baseline=12, varying=0)
+        fit = fitted(frame, roles, static(2), variance="policy_weighted").result
+        layers = [item.support.width for item in fit.estimates.values()]
+        kinds = {(item.kind, item.interval) for item in layers if item is not None}
+        assert kinds == {("wald_policy", "policy")}
+
+
+def clustered_visits(route: str) -> LongitudinalResult:
+    """The panel of :func:`two_visits` in 125 sites of 24, whose variance takes one route."""
+    frame, roles = counted(21, 2, 1_500)
+    sites = 125
+    site = np.arange(len(frame)) // 2 % sites
+    frame["weight"] = 1.0
+    roles.pop("censoring")
+    settings: dict[str, Any] = {}
+    if route == "jackknife":
+        frame["site"] = site
+        roles |= {"id": "site"}
+        settings["cluster_variance"] = "jackknife"
+    else:
+        names = [f"r{group}" for group in range(sites)]
+        kept = site[:, None] != np.arange(sites)
+        frame[names] = kept * sites / (sites - 1)
+        design = cleverly.ReplicateDesign(columns=tuple(names), type="JK1")
+        roles |= {"weights": "weight", "replicates": design}
+        if route == "refit":
+            settings["replicate_variance"] = "refit"
+    data = LongitudinalData.from_frame(frame, **roles)
+    return fitted(data, {}, static(2), **{**STATIC_LEARNERS, **settings}).result
+
 
 # --------------------------------------------------------------------------------- surfaces
 
@@ -937,6 +979,26 @@ class TestSurfaces:
             assert estimate.support == wide.estimates[name].support
         loose = _refit_bound(wide, wide.repeats[0], (0.2, 1.0)).estimates
         assert loose[AT_TWO].support.reason.count(SENTENCE) == 1
+
+    def test_the_total_risk_names_the_wide_horizon(self) -> None:
+        frame, roles = panel(
+            4_000, visits=2, baseline=4, varying=0, kind="competing", risks=(0.02, 0.3)
+        )
+        fit = fitted(frame, roles, static(2)).result
+        wide_at = {
+            (plan, time)
+            for plan in ("always", "never")
+            for time in (1, 2)
+            if any(
+                plan in name and " vs " not in name and name.endswith(f"t={time}]")
+                for name in past_names(fit)
+            )
+        }
+        assert wide_at
+        totals = fit.incidence_total()
+        for row in totals.itertuples():
+            if (row.regimen, row.time) in wide_at:
+                assert row.support == "experimental"
 
     def test_a_reader_that_fails_leaves_the_fit(
         self, narrow: LongitudinalResult, monkeypatch: pytest.MonkeyPatch
@@ -1074,6 +1136,49 @@ class TestTheWidthRule:
             _support.experimental_for(base, "Another condition fails.").reason
         )
 
+    def test_a_sparse_history_keeps_its_note_beside_the_width(
+        self, wide: LongitudinalResult
+    ) -> None:
+        record = wide.estimates[AT_TWO].support
+        noted = _arm_leverage._noted(record, "Few people follow the plan.", True)
+        assert noted.reason.count(SENTENCE) == 1
+        assert "Few people follow the plan." in noted.reason
+        assert _support.without_width(noted) == _arm_leverage._noted(
+            _support.without_width(record), "Few people follow the plan.", True
+        )
+
+    def test_the_counts_of_a_percentile_summary_come_first(self) -> None:
+        """Too few refits is a condition of its own, and the width is written after it."""
+        fit = two_visits(21, n_bootstrap=20)
+        summary = fit.estimates[AT_TWO].bootstrap
+        assert summary is not None
+        ratio = fit.contrast(
+            lambda value: value[0] / value[1], [AT_TWO, "risk_regimen[never @ t=2]"]
+        ).bootstrap
+        assert ratio is not None
+        reason = ratio.support.reason
+        assert reason.count(SENTENCE) == 1
+        assert reason.index("20 usable refits") < reason.index("failed refits")
+        assert reason.index("failed refits") < reason.index(SENTENCE)
+
+    def test_a_percentile_restricted_mean_reads_its_own_pairs(self) -> None:
+        """The pair moves the percentile interval of the average, and neither its Wald interval
+        nor the percentile interval of a risk.
+        """
+        pair = StudiedDesign(
+            31, 1_500.0, "plan_rows", "restricted_mean", "percentile", "outcome", 4, 4
+        )
+        fit = five_visits(31, n_bootstrap=4, simultaneous=False)
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(_support_rows, "STUDIED_DESIGNS", studied("G14.survival", pair))
+            mean = fit.rmst("always", 5)
+        assert mean.bootstrap is not None
+        assert not states_wide_design(mean.bootstrap.support.reason)
+        assert states_wide_design(mean.support.reason)
+        level = fit.estimates["risk_regimen[always @ t=4]"].bootstrap
+        assert level is not None
+        assert states_wide_design(level.support.reason)
+
     def test_a_point_takes_no_sentence_and_keeps_the_ratios(self, wide: LongitudinalResult) -> None:
         record = wide.estimates[AT_TWO].support
         layer = record.width
@@ -1083,6 +1188,72 @@ class TestTheWidthRule:
         assert shown.label == "supported"
         assert shown.width is not None
         assert shown.width.ratios == layer.ratios
+
+    def test_every_step_that_writes_a_record_is_known(self) -> None:
+        """A new step must work beneath the width, or write its record before the width is read."""
+        root = Path(cleverly.__file__).parent
+        found = {
+            (path.relative_to(root).as_posix(), step)
+            for name in REACHED
+            for path in (sorted((root / name).rglob("*.py")) or [root / name])
+            for step in record_writers(ast.parse(path.read_text(encoding="utf-8")))
+        }
+        known = [(path, step) for part in (BENEATH, BEFORE) for path in part for step in part[path]]
+        assert found == set(known)
+        assert len(known) == len(set(known))
+
+
+#: The modules whose functions can write the record of a longitudinal estimate.
+REACHED = (
+    "_support.py",
+    "inference/results.py",
+    "estimators/_arm_leverage.py",
+    "longitudinal",
+    "study.py",
+)
+#: The steps that read a record without its width, by :func:`~cleverly._support.under_width` or by
+#: :func:`~cleverly._support.without_width`, and write the width last.
+BENEATH = {
+    "_support.py": {
+        "with_width",
+        "with_cluster_condition",
+        "_combined",
+        "_combine",
+        "experimental_for",
+        "_unmeasured",
+        "_qualify_point",
+        "replay_support",
+        "band_support",
+    },
+    "inference/results.py": {"derived_bootstrap"},
+    "estimators/_arm_leverage.py": {"_noted"},
+    "longitudinal/estimator.py": {"LongitudinalResult._qualify_restricted.qualify"},
+}
+#: The steps that run before any width is read, and constants.
+BEFORE = {
+    "_support.py": {"", "_configuration_support"},
+    "inference/results.py": {"_finalize_bootstrap", "attach_bootstrap.summary"},
+    "estimators/_arm_leverage.py": {"_sparse_support.noted"},
+    "study.py": {""},
+}
+
+
+def record_writers(tree: ast.Module) -> set[str]:
+    """The functions that build a support record, or replace its label or its reason."""
+    found: set[str] = set()
+
+    def walk(node: ast.AST, scope: tuple[str, ...]) -> None:
+        for child in ast.iter_child_nodes(node):
+            named = isinstance(child, ast.FunctionDef | ast.ClassDef)
+            if isinstance(child, ast.Call):
+                called = getattr(child.func, "id", getattr(child.func, "attr", ""))
+                changed = {item.arg for item in child.keywords}
+                if called == "Support" or (called == "replace" and "reason" in changed):
+                    found.add(".".join(scope))
+            walk(child, (*scope, child.name) if named else scope)
+
+    walk(tree, ())
+    return found
 
 
 # ---------------------------------------------------------------------------- broken readings
