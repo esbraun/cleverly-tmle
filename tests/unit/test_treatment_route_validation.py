@@ -8,6 +8,7 @@ import pytest
 from sklearn import config_context, get_config
 from sklearn.base import clone
 from sklearn.linear_model import LogisticRegression
+from sklearn.metrics import get_scorer
 from sklearn.model_selection import StratifiedKFold
 from sklearn.neighbors import KNeighborsClassifier
 from sklearn.pipeline import Pipeline
@@ -19,7 +20,7 @@ from cleverly.learners._fitting import FitRoutingError
 from cleverly.learners._training_share import _TrainingShare
 from cleverly.learners.crossfit import Folds
 from cleverly.learners.library import default_library
-from cleverly.learners.super_learner import SuperLearner
+from cleverly.learners.super_learner import SuperLearner, validate_weighted_fit
 
 
 def _scores(model: Any) -> dict[Any, Any]:
@@ -216,3 +217,30 @@ def test_numerical_failure_still_drops_candidate() -> None:
     with pytest.warns(UserWarning, match="dropping learner"):
         model.fit(np.ones((120, 1)), np.arange(120) % 2)
     assert model.learner_names_ == ("valid",)
+
+
+class _RoutingFailure(LogisticRegression):
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+        raise FitRoutingError("configuration in nested candidate")
+
+
+def test_candidate_catch_propagates_routing_errors() -> None:
+    nested = SuperLearner(library=[LogisticRegression(), _RoutingFailure()], n_folds=2)
+    model = SuperLearner(library=[LogisticRegression(), nested], n_folds=2)
+    with pytest.raises(FitRoutingError, match="configuration in nested candidate"):
+        model.fit(np.ones((120, 1)), np.arange(120) % 2)
+
+
+def test_explicit_lasso_requests_are_preserved() -> None:
+    with config_context(enable_metadata_routing=True):
+        explicit = get_scorer("neg_log_loss").set_score_request(sample_weight=False)
+        lookalike = dict(default_library("classification"))["lasso"]
+        lookalike.set_params(model__scoring=explicit)
+        ensemble = SuperLearner(library=[("lasso", lookalike)])
+        validate_weighted_fit(ensemble, task="classification", groups=False)
+        assert lookalike[-1].scoring is explicit
+        assert explicit.get_metadata_routing().score.requests["sample_weight"] is False
+        lookalike[-1].set_fit_request(sample_weight=False)
+        with pytest.raises(FitRoutingError, match="final fit at model"):
+            validate_weighted_fit(ensemble, task="classification", groups=False)
+        assert explicit.get_metadata_routing().score.requests["sample_weight"] is False
