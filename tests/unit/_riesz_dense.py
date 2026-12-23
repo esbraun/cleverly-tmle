@@ -4,8 +4,9 @@ X141 part 2 streams the minimum-distance Lasso's training rows a block at a time
 (:func:`cleverly.riesz.min_distance.fit_streamed`). This module is the solver it replaced,
 copied unchanged apart from the name of its entry point, so the unit tests and the
 equivalence study (C1) compare the streamed fit with the dense one on live inputs.
-``test_riesz_streamed.py`` checks it bit for bit against records main wrote
-(``_riesz_dense_golden.npz``).
+``test_riesz_streamed.py`` compares the fit with main's ``_riesz_dense_golden.npz`` records
+within rounding bounds. It checks the policy-theorem sweep count against the live first
+eligible stop.
 """
 
 from __future__ import annotations
