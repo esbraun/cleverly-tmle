@@ -13,9 +13,10 @@ import math
 import numpy as np
 import pandas as pd
 import pytest
-from scipy.stats import beta, binom, norm
+from scipy.stats import binom, norm
 
 from cleverly.exceptions import CleverlyError
+from cleverly.utils.quantiles import beta_quantile
 from tests.canonical import property_differential
 from tests.studies import snmm_cell_floor as floor
 from tests.studies import snmm_near_floor as study
@@ -92,8 +93,8 @@ def test_the_band_tunings_are_the_cell_floor_studys() -> None:
 def _pass_probability(coverage: float, size: int, low: float, high: float) -> float:
     """The chance that the exact 99% interval of ``size`` fits lies inside the band."""
     hits = np.arange(int((low - 0.01) * size), min(int((high + 0.01) * size), size))
-    lower = beta.ppf(0.005, hits, size - hits + 1)
-    upper = beta.ppf(0.995, hits + 1, size - hits)
+    lower = beta_quantile(0.005, hits, size - hits + 1)
+    upper = beta_quantile(0.995, hits + 1, size - hits)
     inside = hits[(lower >= low) & (upper <= high)]
     return float(binom.cdf(inside[-1], size, coverage) - binom.cdf(inside[0] - 1, size, coverage))
 
@@ -147,7 +148,7 @@ def test_the_size_gives_the_gates_the_stated_power() -> None:
             joint *= 1 - _pass_probability(0.937, cell.kept, *study.COVERAGE_BANDS["rare"])
     # The shared coverage floor of the primary phase, at the lowest coverage a rare gate admits.
     hits = np.arange(study.PRIMARY_REPLICATES + 1)
-    lower = beta.ppf(0.005, hits[1:], study.PRIMARY_REPLICATES - hits[1:] + 1)
+    lower = beta_quantile(0.005, hits[1:], study.PRIMARY_REPLICATES - hits[1:] + 1)
     least = hits[1:][lower >= study.STUDY.margins.coverage_floor][0]
     joint *= float(binom.sf(least - 1, study.PRIMARY_REPLICATES, 0.94)) ** 16
     assert joint > 0.999
@@ -459,8 +460,8 @@ def test_the_se_ratio_reads_the_root_mean_square() -> None:
 
 def test_the_exact_interval_is_the_gates() -> None:
     interval = clopper_pearson(57_000, 60_000, confidence_level=0.99)
-    assert interval.low == pytest.approx(beta.ppf(0.005, 57_000, 3_001))
-    assert interval.high == pytest.approx(beta.ppf(0.995, 57_001, 3_000))
+    assert interval.low == pytest.approx(beta_quantile(0.005, 57_000, 3_001))
+    assert interval.high == pytest.approx(beta_quantile(0.995, 57_001, 3_000))
 
 
 def test_the_synthetic_rows_read_through_every_gate() -> None:
