@@ -2757,7 +2757,7 @@ class TMLE:
             The declared conditional support of a continuous dose,
             :class:`~cleverly.interventions.Support`.  The fit refuses, before any learner, an
             observed dose outside it and a policy that assigns a row a dose outside it
-            (DÃ­az et al. 2023, Assumption 1).  A vector treatment maps each continuous
+            (Díaz et al. 2023, Assumption 1).  A vector treatment maps each continuous
             component to its support, given the covariates, the categorical components and
             the doses before it in column order.  Each branch of a joint policy is checked
             on the components it assigns.  The density route reads each dose's density over
@@ -7742,7 +7742,7 @@ class TMLE:
 
         Both directions matter.  A policy reads the treatment that a unit received,
         :math:`d(A, W)`.  On a continuous treatment its density ratio is Equation (3) of
-        DÃ­az, Williams, Hoffman and Schenck (2023); on a categorical one it is their discrete
+        Díaz, Williams, Hoffman and Schenck (2023); on a categorical one it is their discrete
         formula, and a policy must map levels to levels.  A risk-ratio tilt sets a binary
         treatment coded 0 and 1.  A ``Rule`` is :math:`d(W)`, a different policy.  A
         continuous treatment with no ``policies=`` has no estimand at all, since every

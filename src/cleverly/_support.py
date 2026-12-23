@@ -3453,7 +3453,7 @@ def riesz_policy_form(
     ``Support`` with finite numeric bounds is declared, and the piece's bounds are numbers (not
     callables) that cover it.
     That is the form whose density ratio Remark 2 (i) and CNS Assumption 9 can bound, given the
-    declared smoothness of the map (DÃƒÆ’Ã‚Â­az et al. 2023, Assumption 4), which no object can show.
+    declared smoothness of the map (Díaz et al. 2023, Assumption 4), which no object can show.
 
     Parameters
     ----------
