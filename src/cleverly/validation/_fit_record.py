@@ -254,7 +254,8 @@ def _policy_text(
         text = f"band-capped {text}"
     else:
         return UNNAMED
-    slack = _SAME_MOVE * np.maximum(1.0, np.abs(limit))
+    # A support with no upper end on some rows gives an infinite limit there.
+    slack = _SAME_MOVE * np.maximum(1.0, np.abs(np.where(np.isfinite(limit), limit, 0.0)))
     aimed = a + size
     explained = np.where(moved, aimed <= limit + slack, aimed >= limit - slack)
     return text if explained.all() else UNNAMED
