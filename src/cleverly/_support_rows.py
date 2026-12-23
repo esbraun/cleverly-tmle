@@ -10041,8 +10041,9 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     "case-control-known-prevalence-small": (
         "It publishes the case-control-known-prevalence law, designs and primary reading at 500 "
         "cases under the reporting policy, has no property cell, and licenses no configuration. "
-        "The gated record case-control-known-prevalence is the evidence of the T-case-control "
-        "rows."
+        "The original case-control-known-prevalence study at 2,000 cases established the "
+        "T-case-control rows. Its current reporting record retains both rows with the "
+        "design I calibration limitation under X315-calibrated-variance."
     ),
     "variable-importance": (
         "It measures the step-down max-T adjustment of rank_exposures, a joint claim over "
