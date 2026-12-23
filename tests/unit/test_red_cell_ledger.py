@@ -144,16 +144,32 @@ OWNED_EXCEPTION_KEY = RedKey(
     "truth",
     "cleverly-drtmle-foldwise/stratified_both_correct/ey[1][V=2]",
 )
-#: An owned exception: X151-F5 holds the over-wide parametric C-TMLE cell (Eric, 2026-12-18).
-OWNED_PARAMETRIC_KEY = RedKey(
-    "ctmle-oat-per-arm-parametric",
-    "property",
-    "interval_calibration/kappa_cubic__ate__corrected",
-)
+#: The owned exceptions: over-wide rows of the two gated studies re-run at 4940e26b, each with the
+#: owner that closes it (Eric, 2026-12-22).
+OWNED_EXCEPTIONS = {
+    **{
+        RedKey(
+            "canonical-multi-arm-tmle",
+            "truth",
+            f"cleverly-multi-arm-tmle/multi_arm_binary/{estimand}",
+        ): "X315-calibrated-variance"
+        for estimand in (
+            "ate[medium vs high]",
+            "or[medium vs high]",
+            "rr[low vs high]",
+            "rr[medium vs high]",
+        )
+    },
+    RedKey(
+        "ctmle-oat-per-arm-parametric",
+        "property",
+        "interval_calibration/kappa_cubic__ey0__corrected",
+    ): "X313-held-factor",
+}
 #: Each exception and the dated written decision of the project owner that granted it.
 EXCEPTION_DECISIONS = {
     ACCEPTED_KEY: "2026-11-10",
-    OWNED_PARAMETRIC_KEY: "2026-12-18",
+    **dict.fromkeys(OWNED_EXCEPTIONS, "2026-12-22"),
 }
 
 
@@ -167,11 +183,22 @@ def test_the_exceptions_admit_exactly_the_decided_rows() -> None:
 def test_the_selective_row_is_unowned_and_the_green_stratified_row_is_released() -> None:
     assert ACCEPTED_KEY not in OWNERS
     assert OWNED_EXCEPTION_KEY not in OWNERS
-    assert OWNERS[OWNED_PARAMETRIC_KEY] == "X151-F5"
+    assert {key: OWNERS.get(key) for key in OWNED_EXCEPTIONS} == OWNED_EXCEPTIONS
+
+
+def test_the_owned_exceptions_admit_only_over_wide_rows(rows: list[RedRow]) -> None:
+    """The decision covers intervals that are too wide, so an accepted row may not read short."""
+    accepted = [row for row in rows if row.key in OWNED_EXCEPTIONS]
+    assert len(accepted) == len(OWNED_EXCEPTIONS)
+    for row in accepted:
+        ratios = _readings(row.measured, "SE ratio")
+        coverage = _readings(row.measured, "coverage")
+        assert ratios and all(low > 1.0 for low, _ in ratios), row
+        assert coverage and all(high >= 0.95 for _, high in coverage), row
 
 
 def _exception_id(key: RedKey) -> str:
-    return key.slug if key.kind != "accounting" else f"{key.slug}/{key.key}"
+    return f"{key.slug}/{key.key}"
 
 
 @pytest.mark.parametrize("key", sorted(EXCEPTION_DECISIONS), ids=_exception_id)
