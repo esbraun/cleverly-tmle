@@ -2099,3 +2099,148 @@ def test_metadata_peak_stays_below_a_masked_history(declared: bool) -> None:
     assert history_kinds(
         levels, np.array([True, True, True, False]), continuous=(False, False, True)
     ) == (False, True, True)
+
+
+@pytest.mark.parametrize("size", [None, 1, 5, 13])
+def test_appendix_prefix_uses_history_order_and_training_ties(size: int | None) -> None:
+    from types import SimpleNamespace
+
+    owner = np.array(
+        [[0, 0, 2, 0], [1, 0, 2, 1], [1, 1, 2, 1], [2, 0, 2, 0], [99, 1, 3, 2], [-99, 0, 2, 1]],
+        dtype=float,
+    )
+    h = owner.view()
+    query = np.array([[1, 1, 2, 0], [0.5, 0, 3, 1], [1.5, 1, 2, 0.5]])
+    names = ("x", "b", "a", "z")
+    rows = np.arange(4, dtype=np.int64)
+    basis: Any = None
+    if size == 1:
+        basis = Linear(["z"])
+    elif size is not None:
+        basis = Sieve(Cosine(["z"], 16, domains={"z": (-1.0, 3.0)}), {1: size, 5: 16})
+    meta = fit_dictionary(
+        basis,
+        h,
+        np.arange(6) < 4,
+        names=names,
+        declared_continuous=(False, False, False, True),
+        n_max=6,
+        metadata_only=True,
+    )
+    with pytest.raises(ValueError):
+        meta.evaluate(query)
+    (d,) = direct_module._bind_dictionaries((meta,), SimpleNamespace(observed=h), [rows.view()])
+    assert rows.flags.writeable and owner.flags.writeable and h.flags.writeable
+    assert d.continuous == (True, False, False, True)
+    expected = np.column_stack(
+        [
+            np.ones(3),
+            *((h[rows, c] <= query[:, c, None]).mean(axis=1) for c in (0, 3)),
+            query[:, 1] == 1,
+        ]
+    )
+    np.testing.assert_array_equal(d.low_columns(query), expected)
+    keep = low_size(d.n_columns)
+    if size:
+        assert keep == {1: 1, 5: 2, 13: 4}[size]
+    working = d._working("appendix")
+    np.testing.assert_array_equal(working.low_columns(query), expected[:, :keep])
+    moved = dataclasses.replace(d, knots=tuple(k + 100 for k in d.knots))
+    if keep > 1:
+        assert not np.array_equal(moved._working("appendix").low_columns(query), expected[:, :keep])
+    if size:
+        np.testing.assert_array_equal(moved.evaluate(query), d.evaluate(query))
+        np.testing.assert_array_equal(
+            d.evaluate(query)[:, 1:], d.basis.evaluate({"z": query[:, 3]})
+        )
+    else:
+        assert not np.array_equal(moved.evaluate(query), d.evaluate(query))
+        assert not np.any(d.evaluate(query)[1, 1:])
+    owner[0, 0] = 100
+    with pytest.raises(ValueError, match="training data changed"):
+        d.low_columns(query)
+
+
+def test_support_hash_reads_only_one_bounded_column_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.riesz import dictionary
+
+    h = np.arange(9001 * 4, dtype=float).reshape(-1, 4)
+    sha = dictionary.sha256
+    sizes = []
+
+    class Count:
+        def __init__(self) -> None:
+            self.inner = sha()
+
+        def update(self, chunk: memoryview) -> None:
+            sizes.append(chunk.nbytes)
+            self.inner.update(chunk)
+
+        def digest(self) -> bytes:
+            return self.inner.digest()
+
+    monkeypatch.setattr(dictionary, "sha256", Count)
+    assert dictionary._column_digest(h, 2) == sha(h[:, 2].tobytes()).digest()
+    assert sum(sizes) == 8 * len(h) and max(sizes) <= 8 * 4096
+
+
+@pytest.mark.parametrize("declared", [False, True])
+def test_only_active_fold_support_is_live(monkeypatch: pytest.MonkeyPatch, declared: bool) -> None:
+    import weakref
+
+    from cleverly.riesz import _moments, dictionary
+    from cleverly.riesz.diagnostics import direct_diagnostics
+
+    gather = dictionary._sorted_column
+    column_digest = dictionary._column_digest
+    rows_digest = dictionary._rows_digest
+    digests = []
+    indices = []
+    gathers = []
+    live: list[tuple[int, Any]] = []
+
+    def gather_spy(h: Any, rows: Any, c: int) -> Any:
+        assert all(ref() is None or owner == id(rows) for owner, ref in live)
+        k = gather(h, rows, c)
+        assert k.flags.owndata and k.flags.c_contiguous
+        gathers.append((id(rows), c))
+        live.append((id(rows), weakref.ref(k)))
+        return k
+
+    def digest_spy(h: Any, c: int) -> bytes:
+        digests.append(c)
+        return column_digest(h, c)
+
+    def rows_spy(rows: Any) -> bytes:
+        indices.append(id(rows))
+        return rows_digest(rows)
+
+    monkeypatch.setattr(dictionary, "_sorted_column", gather_spy)
+    monkeypatch.setattr(dictionary, "_column_digest", digest_spy)
+    monkeypatch.setattr(dictionary, "_rows_digest", rows_spy)
+    monkeypatch.setattr(_moments, "_BLOCK_ROWS", 17)
+    monkeypatch.setattr(_moments, "_NO_CACHE", True)
+    basis = Cosine(["W2"], 5, domains={"W2": (-1.0, 1.0)}) if declared else None
+    result = _fit(
+        _arm_law(300, 3)[0],
+        n_folds=2,
+        representer=DirectRiesz(dictionary=basis, tuning="appendix", penalty=1.25),
+    )
+    rep = result.stacks[0][0].direct
+    ids = list(map(id, rep.train_rows))
+    # Solve, predict jointly, then two members' diagnostic traversals (two passes each).
+    passes = 1 if declared else 4
+    order = [(i, c) for i in ids for c in range(1 if declared else 2)]
+    assert gathers == order * passes
+    assert digests == [0, 1] + [c for _, c in gathers]
+    assert indices == ids * (1 + passes)
+    assert all(ref() is None for _, ref in live)
+    gathers.clear()
+    rep.evaluate(1.0)
+    direct_diagnostics(rep, 1.0, result.data.weights)
+    assert gathers == ([] if declared else order * 2)
+    assert all(ref() is None for _, ref in live)
+    digests.clear()
+    indices.clear()
+    rep.dictionaries[0].knots[-1]
+    assert digests == [1] and indices == ids[:1]
