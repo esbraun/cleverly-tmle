@@ -43,9 +43,11 @@ __all__ = [
     "design_columns",
     "design_width",
     "design_width_reason",
+    "event_units",
     "in_sample_advice",
     "longitudinal_advice",
     "open_regressions",
+    "rarest_class",
     "regression_width_reason",
     "states_unread_width",
     "states_wide_design",
@@ -65,14 +67,15 @@ _TOLERANCE: Final[float] = 1e-9
 #: ``"rows"``: the effective rows of the regression. ``"clusters"``: its effective clusters, when
 #: treatment shares differ between them. ``"equal_clusters"``: its effective clusters, when they
 #: do not. ``"arm_rows"``, ``"arm_clusters"`` and ``"arm_equal_clusters"``: the same three in the
-#: smallest treatment group. ``"learned_rule"``: the effective rows of an in-sample learned rule.
+#: smallest treatment group. ``"events"``: four times the effective events of a binary outcome, or
+#: non-events where those are fewer. ``"arm_events"``: the same in the treatment group with the
+#: fewest. ``"learned_rule"``: the effective rows of an in-sample learned rule.
 #:
 #: A longitudinal regression (:mod:`cleverly.longitudinal._node_widths`) has its own.
 #: ``"plan_*"``: the rows or clusters that follow a plan and are still observed. ``"risk_*"``:
 #: those at risk at a visit, over all plans. ``"level_*"``: those on a plan in its smallest
 #: combination of treatment levels, for a learner with treatment products. ``"persons"``: the
-#: people of a fit that pools visits. ``"events"``: four times the effective events, or
-#: non-events where those are fewer.
+#: people of a fit that pools visits. It shares ``"events"``.
 WidthUnit = Literal[
     "rows",
     "clusters",
@@ -80,6 +83,7 @@ WidthUnit = Literal[
     "arm_rows",
     "arm_clusters",
     "arm_equal_clusters",
+    "arm_events",
     "learned_rule",
     "plan_rows",
     "plan_clusters",
@@ -107,6 +111,10 @@ _UNIT_WORDS: Final[dict[str, tuple[str, str]]] = {
     "arm_rows": ("effective rows in the smallest treatment group", "row"),
     "arm_clusters": ("effective clusters in the smallest treatment group", "cluster"),
     "arm_equal_clusters": ("effective clusters in the smallest treatment group", "cluster"),
+    "arm_events": (
+        "effective events, or non-events if fewer, in the treatment group with the fewest",
+        "event",
+    ),
     "learned_rule": ("effective rows", "row"),
     "plan_rows": ("effective rows that follow the plan and are still observed", "row"),
     "plan_clusters": (
@@ -133,12 +141,14 @@ _UNIT_WORDS: Final[dict[str, tuple[str, str]]] = {
     "events": ("effective events, or non-events if fewer", "event"),
 }
 
-#: The units of a longitudinal regression.
+#: The units that only a longitudinal regression has.
 _LONGITUDINAL_UNITS: Final[frozenset[str]] = frozenset(
     unit
     for unit in _UNIT_WORDS
-    if unit.startswith(("plan_", "risk_", "level_")) or unit in ("persons", "events")
+    if unit.startswith(("plan_", "risk_", "level_")) or unit == "persons"
 )
+#: The units that hold four times a count of events.
+_EVENT_UNITS: Final[frozenset[str]] = frozenset({"events", "arm_events"})
 
 
 @dataclass(frozen=True)
@@ -175,7 +185,7 @@ class DesignWidth:
     columns : int
         The columns of the ratio that governs.
     units : float
-        Its effective units.
+        Its effective units. Four times the events in the two units of events.
     unit : str
         What it counts, a :data:`WidthUnit`.
     limit : float or None
@@ -293,7 +303,7 @@ class StudiedDesign:
     columns : int
         The most columns that ran.
     units : float
-        The fewest units that ran. Four times the events in the unit ``"events"``.
+        The fewest units that ran. Four times the events in the two units of events.
     unit : str
         What they count, a :data:`WidthUnit`.
     kind : str or None, default None
@@ -326,14 +336,16 @@ class StudiedDesign:
 
     def __post_init__(self) -> None:
         scope = (self.kind, self.interval, self.role, self.visit, self.horizon)
-        longitudinal = self.unit in _LONGITUDINAL_UNITS
+        longitudinal = self.unit in _LONGITUDINAL_UNITS or (
+            self.unit == "events" and self.kind is not None
+        )
         if any((value is None) is longitudinal for value in scope):
             raise ValueError(
                 f"a studied design in {self.unit!r} names "
                 f"{'all' if longitudinal else 'none'} of its kind, interval, role, visit and "
                 f"horizon; got {scope}"
             )
-        if self.unit == "events" and self.units < 4.0 * self.columns:
+        if self.unit in _EVENT_UNITS and self.units < 4.0 * self.columns:
             raise ValueError("a studied design needs at least one event per column")
 
     def answers(self, item: RegressionWidth, kind: str, interval: str) -> bool:
@@ -710,6 +722,48 @@ def _kish(weights: FloatArray) -> float:
     return float(scaled.sum() ** 2 / np.sum(scaled**2))
 
 
+def event_units(mass: FloatArray, weights: FloatArray) -> float:
+    r"""The effective count of one class of an outcome.
+
+    With one row a person it is :math:`(\sum_i w_i y_i)^2 / \sum_i w_i^2 y_i`, the Kish size of
+    the rows of the class. ``y`` may be a prediction in ``[0, 1]``. A person whose rows hold more
+    of the class than one weight counts once.
+
+    Parameters
+    ----------
+    mass : FloatArray
+        ``(n,)`` the sum of ``w y`` over the rows of each person.
+    weights : FloatArray
+        ``(n,)`` the weight of each person.
+
+    Returns
+    -------
+    float
+        The count, zero when no row holds the class.
+    """
+    squares = float(np.sum(mass * np.maximum(weights, mass)))
+    return float(mass.sum()) ** 2 / squares if squares > 0.0 else 0.0
+
+
+def rarest_class(target: FloatArray, weights: FloatArray) -> float:
+    """The smaller :func:`event_units` of a target in ``[0, 1]`` and of its complement.
+
+    Parameters
+    ----------
+    target : numpy.ndarray
+        The target of each row.
+    weights : numpy.ndarray
+        The weight of each row.
+
+    Returns
+    -------
+    float
+        The effective events, or non-events where those are fewer.
+    """
+    share = np.clip(target, 0.0, 1.0)
+    return min(event_units(weights * part, weights) for part in (share, 1.0 - share))
+
+
 def _input_columns(data: Any, *, by_arm: bool) -> tuple[int, int]:
     """The columns of the outcome design and how many hold the treatment.
 
@@ -785,6 +839,16 @@ def _candidates(data: Any, design: DesignColumns, *, by_arm: bool) -> list[_Cand
         if grouped:
             smallest = min(_kish(weights[arm]) for arm in arms)
             found.append(_Candidate(within, smallest, "arm_rows", DESIGN_WIDTH_LIMIT))
+    if data.family == "binomial":
+        # A regression reads its events row by row, also beside clusters.
+        outcome = np.asarray(data.outcome, dtype=float)[fitted]
+        # One regression per treatment group has no pooled count.
+        if not by_arm:
+            events = 4.0 * rarest_class(outcome, weights)
+            found.append(_Candidate(design.total, events, "events", DESIGN_WIDTH_LIMIT))
+        if grouped:
+            fewest = 4.0 * min(rarest_class(outcome[arm], weights[arm]) for arm in arms)
+            found.append(_Candidate(within, fewest, "arm_events", DESIGN_WIDTH_LIMIT))
     return found
 
 
@@ -872,15 +936,20 @@ def _read_width(estimator: Any, data: Any, row: str | None, *, learned: bool) ->
         read = np.asarray(data.observed, dtype=bool) & np.asarray(data.treatment_recorded)
         units = _kish(weights[read])
         inside = not design.lower_bound and _answers(LEARNED_RULE_DESIGN, design.total, units)
-        return DesignWidth(
-            design.total,
-            units,
-            "learned_rule",
-            None,
-            LEARNED_RULE_DESIGN,
-            past=not inside,
-            lower_bound=design.lower_bound,
-        )
+        few = [item for item in candidates if item.unit in _EVENT_UNITS]
+        fewest = max(few, key=lambda item: item.excess, default=None)
+        if not inside or fewest is None or fewest.excess <= 1.0 + _TOLERANCE:
+            return DesignWidth(
+                design.total,
+                units,
+                "learned_rule",
+                None,
+                LEARNED_RULE_DESIGN,
+                past=not inside,
+                lower_bound=design.lower_bound,
+            )
+        # Inside the studied size, a rare outcome narrows the interval as on any other fit.
+        candidates = few
     studied = {
         pair.unit: (pair.columns, pair.units)
         for pair in STUDIED_DESIGNS.get(row or "", ())
@@ -1029,13 +1098,16 @@ def design_width_reason(classification: Classification, kind: Kind) -> str | Non
     assert width.limit is not None
     units, unit = _UNIT_WORDS[width.unit]
     capped = width.unit in ("equal_clusters", "arm_equal_clusters")
+    events = width.unit in _EVENT_UNITS
+    scale = 4.0 if events else 1.0
     limit = f"{width.limit:.2f}"
-    ratio = f"{width.ratio:.3f}"
-    if float(ratio) <= width.limit:
-        ratio = distinct_texts(width.ratio, width.limit, spec=".3g")[0]
+    value = scale * width.ratio
+    ratio = f"{value:.3f}"
+    if float(ratio) <= scale * width.limit:
+        ratio = distinct_texts(value, scale * width.limit, spec=".3g")[0]
     opening = (
         f"{_WIDE_OPENING} {least}{_columns_text(width.columns)} to "
-        f"{_count_text(width.units)} {units} ({least}{ratio} per {unit})"
+        f"{_count_text(width.units / scale)} {units} ({least}{ratio} per {unit})"
     )
     if capped:
         beyond = (
@@ -1046,6 +1118,23 @@ def design_width_reason(classification: Classification, kind: Kind) -> str | Non
         return f"{opening}. This label extends to {limit} per {unit}{beyond}. {advice}"
     options = dict(classification.key.options)
     refit = kind in _REFIT_KINDS or options.get("replicate_variance") == "refit"
+    if events:
+        extent = f"This label needs at least {1.0 / (scale * width.limit):g} events per column"
+        beyond = (
+            ""
+            if width.studied is None
+            else f", or at most {width.studied[0]} columns on "
+            f"{_count_text(width.studied[1] / scale)} events"
+        )
+        if refit:
+            return (
+                f"{opening} and is evaluated on the same rows. {extent}{beyond} for this kind of "
+                f"interval. {advice}"
+            )
+        return (
+            f"{opening} and is evaluated on the same rows. {extent}{beyond}. With fewer the "
+            f"residuals the interval reads can be too small, and the interval too narrow. {advice}"
+        )
     if refit:
         extent = (
             f"This label extends to {limit} for this kind of interval."

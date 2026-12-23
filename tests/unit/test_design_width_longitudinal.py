@@ -30,6 +30,7 @@ import cleverly
 from cleverly import _support, _support_rows
 from cleverly._design_width import (
     StudiedDesign,
+    event_units,
     states_unread_width,
     states_wide_design,
 )
@@ -48,7 +49,7 @@ from cleverly.longitudinal import (
 )
 from cleverly.longitudinal import _node_widths as widths_module
 from cleverly.longitudinal import estimator as estimator_module
-from cleverly.longitudinal._node_widths import NodeRatio, NodeWidths, WidthLog, event_units
+from cleverly.longitudinal._node_widths import NodeRatio, NodeWidths, WidthLog
 from cleverly.longitudinal.estimator import _refit_bound
 from cleverly.msm import MSM
 

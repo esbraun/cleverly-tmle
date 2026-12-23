@@ -35,6 +35,7 @@ from .._design_width import (
     _Candidate,
     _kish,
     design_columns,
+    event_units,
 )
 
 if TYPE_CHECKING:
@@ -46,7 +47,6 @@ __all__ = [
     "NodeRatio",
     "NodeWidths",
     "WidthLog",
-    "event_units",
     "logging_widths",
     "width_log",
 ]
@@ -149,29 +149,6 @@ class NodeWidths:
 
 
 # --------------------------------------------------------------------------------- the units
-
-
-def event_units(mass: FloatArray, weights: FloatArray) -> float:
-    r"""The effective count of one class of an outcome.
-
-    With one row a person it is :math:`(\sum_i w_i y_i)^2 / \sum_i w_i^2 y_i`, the Kish size of
-    the rows of the class. ``y`` may be a prediction in ``[0, 1]``. A person whose rows hold more
-    of the class than one weight counts once.
-
-    Parameters
-    ----------
-    mass : FloatArray
-        ``(n,)`` the sum of ``w y`` over the rows of each person.
-    weights : FloatArray
-        ``(n,)`` the weight of each person.
-
-    Returns
-    -------
-    float
-        The count, zero when no row holds the class.
-    """
-    squares = float(np.sum(mass * np.maximum(weights, mass)))
-    return float(mass.sum()) ** 2 / squares if squares > 0.0 else 0.0
 
 
 def _rarest(target: FloatArray, weights: FloatArray, person: FloatArray, *, codes: bool) -> float:

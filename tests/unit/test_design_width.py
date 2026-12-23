@@ -454,6 +454,24 @@ def dose(clusters: int | None = None) -> CausalData:
     return data_of(frame, **roles)
 
 
+def rare(
+    events: int, *, treated: int | None = None, flip: bool = False, **roles: Any
+) -> CausalData:
+    """2,000 rows, 4 columns, with ``events`` events, ``treated`` of them (half) treated."""
+    frame = frame_of(2_000, 3)
+    own = events // 2 if treated is None else treated
+    arm = np.arange(2_000) // 2
+    frame["Y"] = np.where(frame["A"] == 1.0, arm < own, arm < events - own).astype(float)
+    if flip:
+        frame["Y"] = 1.0 - frame["Y"]
+    if "weights" in roles:
+        # Weight 3 on half of the events gives them an effective count of 0.8 of their number.
+        frame["w"] = np.where((frame["Y"] == 1.0) & (arm % 2 == 0), 3.0, 1.0)
+    if "id" in roles:
+        frame["g"] = np.arange(2_000) // 20
+    return data_of(frame, **roles)
+
+
 def zero_weight_shares() -> CausalData:
     """100 clusters of 20 with equal shares, beside rows of weight 0 that are all treated."""
     frame = frame_of(2_400, 9)
@@ -528,6 +546,25 @@ CASES: dict[str, Case] = {
     "rare_arm_products": Case(
         lambda: rare_arm(3), 6, 100, "arm_rows", True, {"outcome_learner": GLM(interactions=2)}
     ),
+    # The events of a binary outcome: 4 columns need 50.
+    "events": Case(lambda: rare(50), 4, 200, "events", False),
+    "few_events": Case(lambda: rare(48), 4, 192, "events", True),
+    "few_non_events": Case(lambda: rare(48, flip=True), 4, 192, "events", True),
+    "weighted_events": Case(lambda: rare(60, weights="w"), 4, 192, "events", True),
+    "clustered_events": Case(lambda: rare(48, id="g"), 4, 192, "events", True),
+    # Three columns in each regression, 70 events treated and 30 not.
+    "events_by_arm": Case(
+        lambda: rare(100, treated=70), 3, 120, "arm_events", True, {"outcome_by_arm": True}
+    ),
+    "events_products": Case(
+        lambda: rare(100, treated=90),
+        6,
+        40,
+        "arm_events",
+        True,
+        {"outcome_learner": GLM(interactions=2)},
+    ),
+    "learned_events": Case(lambda: rare(48), 4, 192, "events", True, learned(GLM())),
     # A dose has no arms, and its clusters are its units.
     "dose": Case(dose, 5, 400, "rows", False),
     "dose_clusters": Case(lambda: dose(40), 5, 40, "clusters", True),
@@ -567,8 +604,9 @@ CASES: dict[str, Case] = {
     "cap_pair_treated_whole": Case(
         lambda: clustered(10, 40, 2, whole=True), 3, 10, "clusters", True, row="T11.in_sample"
     ),
+    # The pair answers the clusters, which leaves the 286 events.
     "studied_whole": Case(
-        lambda: clustered(40, 20, 2, whole=True), 3, 40, "clusters", False, row="T11.in_sample"
+        lambda: clustered(40, 20, 2, whole=True), 3, 1_144, "events", False, row="T11.in_sample"
     ),
     "studied_columns": Case(
         lambda: clustered(40, 20, 3, whole=True), 4, 40, "clusters", True, row="T11.in_sample"
@@ -750,6 +788,34 @@ MUTATIONS: dict[str, tuple[Any, str, Callable[[], Any], tuple[str, ...]]] = {
         lambda: _patched_data(observed=lambda data: np.ones(data.n, dtype=bool)),
         ("missing",),
     ),
+    "the prevalent class alone": (
+        _design_width,
+        "rarest_class",
+        lambda: lambda target, weights: _design_width.event_units(weights * target, weights),
+        ("few_non_events",),
+    ),
+    "events without their weights": (
+        _design_width,
+        "rarest_class",
+        lambda: lambda target, weights: float(min(target.sum(), (1.0 - target).sum())),
+        ("weighted_events",),
+    ),
+    "events of both arms together": (
+        _design_width,
+        "_candidates",
+        lambda: _patched_candidates(
+            lambda found: [item for item in found if item.unit != "arm_events"]
+        ),
+        ("events_by_arm", "events_products"),
+    ),
+    "no events": (
+        _design_width,
+        "_candidates",
+        lambda: _patched_candidates(
+            lambda found: [item for item in found if not item.unit.endswith("events")]
+        ),
+        ("few_events", "few_non_events", "clustered_events", "learned_events"),
+    ),
     "a studied ratio for a studied pair": (
         _design_width,
         "_answers",
@@ -835,6 +901,39 @@ class TestTheLabel:
             "This label extends to 0.20 per cluster, or to 3 columns on 10 effective clusters."
             in reason
         )
+
+    def test_few_events_name_the_rule(self) -> None:
+        support = label_of(tmle(), rare(48), row="T01.binary")
+        assert support.label == "experimental"
+        assert (
+            "The outcome model fits 4 columns to 48 effective events, or non-events if fewer "
+            "(0.083 per event) and is evaluated on the same rows. This label needs at least 12.5 "
+            "events per column. With fewer the residuals the interval reads can be too small, and "
+            "the interval too narrow. Cross-fit (cross_fit=True)"
+        ) in support.reason
+        assert label_of(tmle(), rare(50), row="T01.binary").label == "supported"
+        classification = classify(tmle(), rare(48), ("ate",))
+        refit = design_width_reason(classification, "bootstrap")
+        assert refit is not None
+        assert "events per column for this kind of interval." in refit
+        assert "narrow" not in refit
+        assert design_width_reason(classification, "point") is None
+
+    def test_a_continuous_outcome_counts_no_events(self) -> None:
+        frame = frame_of(2_000, 3, family="gaussian")
+        frame["Y"] = np.where(np.arange(2_000) < 10, frame["Y"], 0.0)
+        width = design_width(tmle(), data_of(frame), ("ate",))
+        assert width is not None
+        assert (width.unit, width.past) == ("rows", False)
+
+    def test_an_arm_names_its_events(self) -> None:
+        classification = classify(tmle(outcome_by_arm=True), rare(100, treated=70), ("ate",))
+        reason = design_width_reason(classification, "wald")
+        assert reason is not None
+        assert (
+            "3 columns to 30 effective events, or non-events if fewer, in the treatment group "
+            "with the fewest (0.100 per event)"
+        ) in reason
 
     def test_a_ratio_that_rounds_to_its_limit_prints_more_digits(self) -> None:
         reason = label_of(tmle(), plain(1_049, 20)).reason
