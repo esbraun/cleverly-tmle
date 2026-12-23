@@ -566,8 +566,10 @@ treatment, and a dose shift with a known dose density.
 
 For case-control samples, support requires a binary treatment, exact prevalence and an
 in-sample fit. The study measured only the two arm means, the average treatment effect and
-the risk ratio. The odds ratio and other unmeasured transformations remain `experimental`,
-even when you compute them from supported arm means.
+the risk ratio. When both fitted risks and the 95% interval qualify, the built-in
+[`ratio()`](inference.md#ratios-differences-and-tests-of-estimates) can report a supported
+risk ratio in either direction. The odds ratio and custom functions passed to `contrast()` remain
+`experimental`, even when both risks are supported.
 
 Matched samples also need at least 2,000 sets and must pass the checks on differences in set
 size. Without matching, intervals ran slightly wide for the untreated mean at one and three

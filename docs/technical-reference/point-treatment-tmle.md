@@ -794,11 +794,17 @@ regression and the tilt are fitted unweighted. It records no learner.
 contrasts of a binary treatment, and for a shift of a continuous dose on the density route with
 a known density, each with $\pi$ declared or fitted. For a binary treatment, the case-control rows
 `T-case-control.design-i` and `T-case-control.design-ii` cover only the arm means, ATE and
-risk ratio fitted in sample with an exact prevalence (`prevalence_se = 0`). Neither design
-measured the odds ratio interval, so the odds ratio reads `experimental` even when reported
-alongside a supported risk ratio. A design-I fit with an estimated prevalence also reads
-`experimental`. The [matched-set limits](method-evidence/case-control-known-prevalence.md#limitations)
-still apply. Every other admitted fit reads experimental.
+risk ratio fitted in sample with an exact prevalence (`prevalence_se = 0`). A design-I fit
+with an estimated prevalence reads `experimental`. The
+[matched-set limits](method-evidence/case-control-known-prevalence.md#limitations) still apply.
+Other admitted fits outside these rows read `experimental`.
+
+Support for a case-control [post-fit risk ratio](inference.md#transformed-parameters) from
+`result.ratio()` requires supported arm means and a match to the measured comparison and
+pointwise 95% log Wald interval. Reversing the arms negates the log risk ratio and its influence curve, so the
+reciprocal interval has the same coverage and retains the same limitations. Neither design
+measured the odds ratio interval. The odds ratio in either direction and any custom function
+passed to `result.contrast()` remain `experimental`, regardless of the display name.
 
 **Refusals.** Each composition below raises `CapabilityError` before any learner, with the text of
 `two_phase.DESIGN_REFUSALS`. An `implementation_gap` names
