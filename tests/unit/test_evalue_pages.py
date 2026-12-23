@@ -83,7 +83,7 @@ class TestThePagesPrintTheirFits:
         text = _paragraphs(
             "docs/getting-started/quickstart.md",
             after="The E-value row asks the same question",
-            before="[Sensitivity analysis](../user-guide/sensitivity.md)",
+            before="covers the other checks",
         )
         assert "the conclusion stands" not in text
         assert "tied equally strongly" in text and "approximate" in text
