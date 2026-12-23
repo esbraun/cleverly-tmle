@@ -86,7 +86,9 @@ def test_registered_arm_keys_keep_their_rows_and_point_support(
             assert point.reason.count(condition) == interval.reason.count(condition) == 1
             assert replace(interval, reason=interval.reason.replace(" " + condition, "")) == prior
             if interval.label == "supported":
-                assert interval.reason == f"{point.reason} {s.RATE_CONDITION_SENTENCE}"
+                clusters = "" if key.dependence in ("iid", "replicate") else s.CLUSTER_POPULATION
+                sentences = (point.reason, clusters, s.RATE_CONDITION_SENTENCE)
+                assert interval.reason == " ".join(filter(None, sentences))
                 assert s.combine_support([point, interval]) == interval
             if row.id.startswith("T59.linearized_stacked_"):
                 assert interval.label == "supported"

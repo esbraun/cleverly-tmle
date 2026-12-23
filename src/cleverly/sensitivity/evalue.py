@@ -73,8 +73,8 @@ from .._support import (
     UNCLASSIFIED,
     Support,
     combine_support,
-    outcome_conditions,
     record_refusal_site,
+    support_conditions,
 )
 from .._trial_family import refuse_augmented_trial
 from ..assessment import AssessmentStatus
@@ -372,7 +372,7 @@ class EValue:
             "support": self.support.label,
             **(
                 {"support_reason": self.support.reason}
-                if outcome_conditions(self.support.reason)
+                if support_conditions(self.support.reason)
                 else {}
             ),
             "bias_factor": self.bias_factor,
