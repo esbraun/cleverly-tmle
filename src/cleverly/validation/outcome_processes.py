@@ -113,9 +113,7 @@ def arm_term(
     lookup: dict[float, float] = {}
     for arm, effect in declared:
         matches = [
-            float(code)
-            for code, level in zip(arm_codes, levels, strict=True)
-            if level == arm or code == arm
+            float(code) for code, level in zip(arm_codes, levels, strict=True) if level == arm
         ]
         if not matches:
             raise ValueError(

@@ -682,9 +682,10 @@ class TestContrastDirection:
             refute(result, tests=("simulated_outcome",), n_replicates=10)
         assert result.estimator.calls == []
 
-    def test_an_absent_key_endpoint_falls_back_to_the_declared_arms(self) -> None:
+    def test_an_absent_key_endpoint_falls_back_to_the_fitted_reference(self) -> None:
         result = _eligible_result()
-        # A key with neither endpoint named contrasts the second arm against the first.
+        # A key with neither endpoint named contrasts the other arm against the fit's reference.
+        result.config = SimpleNamespace(reference_arm=0.0)
         result.parameter_keys["ate"] = replace(
             result.parameter_keys["ate"], value=None, reference=None
         )
