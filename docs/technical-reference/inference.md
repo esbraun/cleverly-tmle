@@ -1963,11 +1963,15 @@ Bootstrap configuration is refused for engines that cannot implement it. An engi
 accept and then discard this configuration. `TMLE` and `LTMLE` both take `n_bootstrap=`, and each
 replicate refits the whole estimator. The
 [longitudinal bootstrap contract](longitudinal-tmle.md#the-full-refit-bootstrap) states what a
-replicate resamples and refits. The
+replicate resamples and refits.
+
+The
 [full-refit bootstrap study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md)
 measures the percentile interval with correctly specified cell-mean nuisances on finite binary
 laws, at $n = 1000$, and at 1,500 rows in 60 clusters for the cluster bootstrap. No result covers
-a data-adaptive nuisance.
+a data-adaptive nuisance. You choose and
+[validate the nuisance learners](nuisance-learners.md#checks-of-one-fits-learners) on your data.
+A supported percentile interval does not certify those learners.
 
 A support row lists the `bootstrap` kind when a registered cell measured the percentile interval
 for that configuration. The rows `T01.binary`, `T31`, `G01`, `G11.nodes4`, `T49.in_sample` and
@@ -1979,11 +1983,20 @@ and differences keep an experimental percentile interval.
 On `G11.nodes4` the cells scored the always-1 risk at visits 2 and 4, so other risks and every
 difference keep an experimental percentile interval
 ([targets](longitudinal-tmle.md#which-estimates-a-support-row-covers)).
-On `T01.binary`, bootstrap support requires a request confined to
-arm means and the ATE (family P1). Adding a risk ratio (P2) makes the bootstrap experimental
-for both parameters, even when the ordinary intervals are supported
-(`tests/unit/test_support_review_fixes.py`). A point-treatment ratio or custom contrast
-built after fitting has no matching percentile study, even with all 200 draws usable.
+
+On `T01.binary` and `T31`, the studies measured percentile coverage only for the ATE.
+For example, if you request `ey0`, `ey1` and `ate` together at the measured settings,
+only `ate` can have a supported percentile interval. Both arm means retain their numerical
+percentile intervals with the label `experimental`. The analytic intervals have separate
+support labels.
+
+On `T01.binary` the entire request must also stay within family P1 (arm means and the ATE).
+Requesting `ate` and the risk ratio `rr` (P2) together makes both percentile intervals
+experimental (`tests/unit/test_support_review_fixes.py`). With a known treatment mechanism
+on `T31`, the same request leaves `ate` eligible and `rr` experimental.
+
+A point-treatment ratio or custom contrast built after fitting has no matching percentile
+study, even with all 200 draws usable.
 
 The experimental label also applies to a cross-fitted point fit, whose replicates redraw
 the split. Its label carries the reason that names

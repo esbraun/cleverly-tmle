@@ -530,13 +530,20 @@ class TestOtherReports:
         options: dict[str, Any] = {"n_bootstrap": 200}
         plain = _ordinary(**options)
         row = self._row(plain)
-        assert plain["ey1"].bootstrap.support.label == "supported"
-        _with_targets(monkeypatch, row, [ATE, replace(LEVEL_PAIR[1], interval="percentile")])
+        # The percentile study of this row scored the ATE alone (X287).
+        assert plain["ate"].bootstrap.support.label == "supported"
+        assert plain["ey1"].bootstrap.support.label == "experimental"
+        with monkeypatch.context() as patch:
+            _with_targets(patch, row, [*LEVEL_PAIR, replace(ATE, interval="percentile")])
+            result = _ordinary(**options)
+        assert _supported(result.estimates) == {"ey1", "ey0"}
+        assert result["ate"].bootstrap.support.label == "supported"
+        assert result["ey1"].bootstrap.support.label == "experimental"
+        assert result.ratio("ey1", "ey0").bootstrap.support.label == "experimental"
+        _with_targets(monkeypatch, row, [ATE])
         result = _ordinary(**options)
         assert _supported(result.estimates) == {"ate"}
-        assert result["ey1"].bootstrap.support.label == "supported"
         assert result["ate"].bootstrap.support.label == "experimental"
-        assert result.ratio("ey1", "ey0").bootstrap.support.label == "experimental"
 
     def test_a_longitudinal_row_is_left_to_its_own_check(self) -> None:
         rows = [r for r in _support.registered_rows() if r.targets and r.key.kind != "point"]
