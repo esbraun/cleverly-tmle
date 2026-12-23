@@ -909,7 +909,9 @@ class TestSurfaces:
         report = wide.assess()
         items = [*report.validation.items, *report.diagnostics.items, *report.sensitivity.items]
         assert sum(SENTENCE in item.detail for item in items) >= 1
-        assert wide.curve().to_frame() is not None
+        curve = wide.curve()
+        assert set(curve.loc[curve["time"] == 2, "support"]) == {"experimental"}
+        assert set(curve.loc[curve["time"] == 1, "support"]) == {"supported"}
 
     def test_a_loaded_result_answers_as_the_fit(
         self, wide: LongitudinalResult, tmp_path: Any
