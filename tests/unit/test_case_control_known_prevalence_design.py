@@ -273,6 +273,12 @@ def test_design_i_support_by_reported_target(design: str) -> None:
     mixed = _reported(frame, design, *law.TARGETS, "or")
     row = classify_key(*point_key(mixed.estimator, mixed.data, tuple(mixed.estimates))).row
     assert row is not None and row.id == "T-case-control.design-i"
+    assert any(
+        "X315-calibrated-variance" in limit
+        and "conservative" in limit
+        and "mean under no treatment and the risk ratio" in limit
+        for limit in row.limits
+    )
     restored = loads(dumps(mixed))
     for name, estimate in mixed.estimates.items():
         record = estimate.support
@@ -330,7 +336,10 @@ def test_matched_target_gate_independent_of_sparse_arms() -> None:
     assert classification.key.dependence == "clustered"
     row = classification.row
     assert row is not None and row.id == "T-case-control.design-ii"
-    assert any("X151-F5" in limit and "conservative" in limit for limit in row.limits)
+    # The rerun cleared the matched limitation. The new warning belongs to Design I.
+    for limit in row.limits:
+        assert "X151-F5" not in limit
+        assert "X315-calibrated-variance" not in limit
     for status in ("influence_curve", "no_cluster_variance_plugin"):
         risk = support_for(classification, status, estimand="rr")
         assert risk.label == "supported" and risk.evidence == row.evidence
