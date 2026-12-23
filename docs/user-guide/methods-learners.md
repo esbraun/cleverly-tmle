@@ -523,7 +523,8 @@ treatment groups lower the number allowed
 For a treatment decided more than once, the limit applies at each time point to the rows that still
 follow the plan and are still observed, and a yes-or-no outcome also needs 12.5 events per column
 ([how to count them](longitudinal-plans.md#count-the-rows-behind-each-plan)).
-Cross-fit instead, or choose fewer covariates before you look at the outcomes. A class of your own
+
+Past the limit, cross-fit, or choose fewer covariates before you look at the outcomes. A class of your own
 that builds its own terms should state how many: define `cleverly_design_columns(self, inputs)`,
 which returns the number of fitted columns for a given number of input columns.
 

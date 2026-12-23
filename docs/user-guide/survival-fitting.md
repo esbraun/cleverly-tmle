@@ -53,6 +53,11 @@ hazard_curve = CausalStudy(frame, design=design).estimate(
 print(hazard_curve.curve()[["estimand", "psi", "ci_lower", "ci_upper"]])
 ```
 
+Without cross-fitting, as here, each hazard model also needs enough events: 12.5 for every column it
+fits, among the people still at risk at its time point
+([how to count them](longitudinal-plans.md#count-the-rows-behind-each-plan)). An estimate that reads
+a wider model is `experimental`. For a rare event, cross-fit.
+
 The risks of each arm do not decrease over the four grid times. The Settings block of
 `summary(detail="full")` says whether the correction step converged; if it did not, the estimate
 is not fully corrected, so say so when you report it. With the default `targeting="iterative"`, a hazard curve can

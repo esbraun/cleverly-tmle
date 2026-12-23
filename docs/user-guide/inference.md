@@ -464,7 +464,8 @@ gives it.
 | `result.diagnostics.influence()` | reports how few rows carry each influence curve. Call it directly: `run_all()` does not include it | a diagnostic, with no label |
 
 The BCa label checks the plan family of the fit, and that the study gated the BCa interval of the
-quantity you read. It does not check $n$ or the learners.
+quantity you read. It does not check $n$. Of the learners it checks only that an in-sample outcome
+model has [enough rows and events for its columns](longitudinal-plans.md#count-the-rows-behind-each-plan).
 The long-horizon studies gate the BCa interval at $n$ from 4,000 to 128,000, and the first note of
 each row lists its sizes. At three and four decisions, BCa is `supported` for static and dynamic
 plans only. A known stochastic policy at those decisions reads `experimental`.
