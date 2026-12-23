@@ -445,6 +445,8 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "mover": "note",
         "repeated_splits": "note",
         "simultaneous_bands": "note",
+        "dose_few_rows": "note",
+        "dose_past_band": "note",
         "bootstrap_diagnostic": "note",
         "bootstrap_experimental": "note",
         "score_unsolved": "warning",
@@ -783,12 +785,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         "skew_widened": (
             "The interval of {names} is built from a t distribution with the degrees of freedom "
             "in the df column, which widens it when a few rows carry most of the uncertainty, "
-            "and it is widened further on the side where a skewed outcome makes misses more "
+            "and it is widened further on the side where {cause} makes misses more "
             "likely, so it need not be centred on the estimate. The p-value is the level at "
             "which the interval would just reach the null value."
         ),
         "skew_widened_large_df": (
-            "The interval of {names} is widened on the side where a skewed outcome makes misses "
+            "The interval of {names} is widened on the side where {cause} makes misses "
             "more likely, so it need not be centred on the estimate. Its t distribution has "
             "{df_floor} or more degrees of freedom, so it is close to the normal one. The "
             "p-value is the level at which the interval would just reach the null value."
@@ -825,6 +827,18 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "targets. A fixed rule's value has the same target in every split. Its {spread} "
             "is computed from each observation's contribution to the estimate, averaged over "
             "the splits."
+        ),
+        "dose_few_rows": (
+            "A few rows carry most of the uncertainty of the interval of {names}, because of a "
+            "large dose weight or an uncommon or extreme outcome, so its coverage can stay "
+            "below its level. More rows near the dose help; a wider bandwidth can also help, but "
+            "it estimates a more smoothed mean."
+        ),
+        "dose_past_band": (
+            "At {names} the row's own interval reaches past the simultaneous band on at least "
+            "one side, because the band carries no small-sample correction. For a statement "
+            "about all rows, take the further limit on each side there. For one row chosen "
+            "before the fit, read its own interval."
         ),
         "simultaneous_bands": (
             "The bands cover all {count} rows at once with {level} probability; use them "
@@ -5963,6 +5977,8 @@ DOSE_KERNEL: Final = "Kernel"
 DOSE_COUNT: Final = "Doses"
 DOSE_BANDWIDTHS: Final = "Bandwidths"
 DOSE_FOLDS_WORD: Final = "{k} folds"
+#: What makes a dose pair's influence curve skewed, for the ``skew_widened`` note.
+DOSE_SKEW_CAUSE: Final = "a large dose weight or an uncommon or extreme outcome"
 DOSE_SETTINGS_DECLARATION: Final = (
     "Declared doses {doses}; bandwidths {bandwidths}; dose range [{low}, {high}]; kernel "
     "{kernel}. Each row is the curve averaged over doses within one bandwidth of its dose."

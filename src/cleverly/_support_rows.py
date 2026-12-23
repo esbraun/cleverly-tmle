@@ -10253,6 +10253,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "DOSE_RESPONSE_MEASURED, not a support row, records the configurations the study "
         "licenses, and a pair below the Kish floor reads experimental (low_dose_support_plugin)."
     ),
+    "dose-response-near-floor": (
+        "It measures the interval of DoseResponseTMLE pairs just above the Kish floor, which is "
+        "no Target and no fit of a point row. cleverly.estimators.dose_response."
+        "DOSE_RESPONSE_NEAR_FLOOR_MEASURED, not a support row, records the configurations it "
+        "measures, and the limits of those pairs carry its numbers."
+    ),
     "missingness-tilt-inference": (
         "It measures the targeted missingness tilt's intervals off gamma = 0, a sensitivity "
         "reading of a fit and no fit of a point row. The missingness_tilt_interval instrument, "

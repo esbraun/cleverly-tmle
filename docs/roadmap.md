@@ -105,7 +105,7 @@ The readiness labels are defined under
 | [X57](#x57-joint-intervention-axes-and-tilt-compositions) Joint intervention axes and tilt compositions | 6 | [natural extension](technical-reference/hard-stop-review.md) | the shipped single-axis fits and the MNAR tilt |
 | [X85](#x85-typed-study-requests-for-the-risk-ratio-tilt) Typed study requests for the risk-ratio tilt | 6 | natural extension | the shipped `RiskRatioTilt` fit and the shipped typed policy requests |
 | [X10](#x10-continuous-dose-msm-with-a-second-mechanism) Continuous-dose MSM with a second mechanism | 6 | source audit | the shipped continuous-dose MSM targeting, missing-outcome arm targeting, and controlled-direct-effect targeting |
-| [X95](#x95-dose-response-intervals-below-the-support-floor) Dose-response intervals below the support floor | 6 | no new theory for part (a), a support diagnostic that tracks the interval's error and a registered study at small bandwidths and tail doses; part (b), clustered rows, needs a few-cluster rule for the multiplier band; part (e) holds the study route's refused designs and method settings | the shipped `DoseResponseTMLE` and its support report |
+| [X95](#x95-dose-response-intervals-below-the-support-floor) Dose-response intervals below the support floor | 6 | no new theory for part (a), a support diagnostic that tracks the interval's error and a registered study at small bandwidths and tail doses; part (b), clustered rows, needs a few-cluster rule for the multiplier band; part (f), a small-sample correction for the band, needs a calibration study; part (e) holds the study route's refused designs and method settings | the shipped `DoseResponseTMLE` and its support report |
 | [X98](#x98-score-assessment-compositions) Score assessment compositions | 6 | natural extension for part (a), a joint band over the pairs and a registered study; no new theory for parts (b) and (c); source audit for part (d) | the shipped `assess_score` and its pooled fluctuation |
 
 ### Collaborative and doubly robust TMLE
@@ -1955,7 +1955,14 @@ refusal test.
 `DoseResponseTMLE` labels a pair whose clever covariate has a node Kish effective size below the
 declaration's `support_floor` with the `low_dose_support_plugin` status: its interval is shown and
 experimental. The default floor of 60 was accepted by an acceptance study on fresh seeds, which
-measured the intervals near it; this item is about the intervals below it.
+measured the intervals near it; this item is about the intervals below it and about the band.
+
+The
+[near-floor study](technical-reference/method-evidence/dose-response-near-floor.md) measures the
+shipped interval at four supported pairs just above the floor, at n = 2,000 with the true nuisances,
+where it covers 0.946 to 0.962. Reported without a gate, it covers 0.940 at one stratified pair, and
+0.939 to 0.944 among the supported fits of a heavy-tailed law. Every coverage quoted below is that of
+the Wald interval, which a pair took before it took the skew-widened $t$.
 
 The X93 pilot read the sample Kish size, which the label used then. It found that this fitted Kish
 size does not separate the intervals that under-cover from those that do not. At the tail pair
@@ -1973,7 +1980,7 @@ covered 0.937, and the 1,646 fits below it covered 0.933. The stratified pair at
 0.927 with an SE ratio of 0.96. Its mean node Kish size was 139, and all 4,000 fits were above the
 floor.
 
-This item has five parts.
+This item has six parts.
 
 - (a) Find a support diagnostic that tracks the interval's error, label by it, and measure the
   interval near the new threshold, at small bandwidths and at tail doses, in a registered study.
@@ -2001,6 +2008,11 @@ This item has five parts.
   `bootstrap_resampling`) and treatment screening (`screen_treatment`). Repeats need a median
   rule for each pair and for the band. The bootstrap needs a refit of the curve per draw. Once
   implemented, each setting reads experimental until a registered study measures it.
+- (f) A small-sample correction for the simultaneous band. A pair's own interval reads its moment
+  degrees of freedom and its acceleration, and the band reads neither, so near the floor a pair's
+  interval can reach past the band (`result.band_shortfalls`). The first candidate is the envelope
+  of the band and the pairs' intervals, which contains the band and so cannot lower its joint
+  coverage. It needs a study of its joint coverage and its width.
 
 ### X98. Score assessment compositions
 

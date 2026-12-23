@@ -37,6 +37,7 @@ def bound_limits(estimate: ParameterEstimate, **options: Any) -> IntervalReferen
             inference="influence_curve",
             bounds=None,
             outcome_family=None,
+            skew_interval=False,
             components=None,
         )
     read = interval_reference(estimate, **options)
