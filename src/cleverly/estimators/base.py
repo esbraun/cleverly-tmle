@@ -1730,7 +1730,10 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         return DiagnosticsFacade(self)
 
     def validate(self) -> ValidationReport:
-        """Run the inexpensive method-appropriate checks without refitting.
+        """Run validation, including applicable inverse-weight calibration.
+
+        Calibration can simulate indicators or bootstrap replicates and, for
+        two-phase designs, fit augmentation models.
 
         Returns
         -------
@@ -1776,9 +1779,34 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             raise CapabilityError.from_refusal(OPERATION_REFUSALS["validate"])
         return validate_result(self)
 
+    def assessment_work(self) -> dict[str, Any]:
+        """Estimate inverse-weight simulation work before a default assessment.
+
+        This summarizes stored scores and forms groups without fitting models,
+        drawing random numbers or reading or changing cached reports. The estimate
+        also applies to explicit include_refits=False. It does not predict time.
+
+        Returns
+        -------
+        dict
+            A fresh mapping with sample size, adjustment width, operation availability,
+            omission reason, (name, grouped rows) pairs, joint family size, reference,
+            draws per member and cap rows. The unit for per_reading and
+            per_assessment_upper_bound is indicator draws or bootstrap replicates.
+            A finite cache budget allows two readings through eviction between
+            validation and diagnostics. Cache flags show current residency only.
+            Reuse is expected with the nuisance answer or both aggregate answers,
+            cold otherwise and uncertain under a budget. The mapping also flags
+            possible two-phase augmentation fits and gives the call to skip this row.
+        """
+        from ..assessment import _assessment_work
+
+        return _assessment_work(self)
+
     def assess(
         self,
         *,
+        include_redraws: bool = True,
         include_refits: bool = False,
         include_retargets: bool = False,
         arguments: Mapping[str, Mapping[str, Any]] | None = None,
@@ -1788,8 +1816,16 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
 
         Parameters
         ----------
+        include_redraws : bool
+            By default, include inverse-weight calibration even with refits off.
+            False defers the entire nuisance_models operation on both surfaces,
+            even for cached or analytic answers. This skips predictive performance,
+            split diagnostics and calibration slopes as well as inverse-weight
+            calibration, preserving the joint testing family on a later full call.
         include_refits : bool
-            Run requested operations that refit nuisance models.
+            Run requested operations that refit nuisance models. This requires
+            redraws enabled. Two-phase calibration can fit augmentation models
+            even when this flag is False.
         include_retargets : bool
             Include moderate retargets; cheap E-value retargets run by default.
         arguments : mapping or None
@@ -1804,6 +1840,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
 
         See Also
         --------
+        TMLEResult.assessment_work : Preview the default simulation cost.
         TMLEResult.validate : Run the stored-artifact validation checks.
         cleverly.assessment.DiagnosticsFacade.run_all : Run diagnostics alone.
 
@@ -1824,6 +1861,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         ...     cross_fit=False,
         ...     random_state=0,
         ... )
+        >>> result.assessment_work()["n"]
+        80
         >>> result.assess().validation.passed
         True
         """
@@ -1831,6 +1870,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
 
         return assess_result(
             self,
+            include_redraws=include_redraws,
             include_refits=include_refits,
             include_retargets=include_retargets,
             arguments=arguments,

@@ -205,10 +205,13 @@ def structural() -> Any:
 def two_causes() -> Any:
     """A competing-risks hazard fit whose hazard of each cause has its own Super Learner."""
     frame, _ = make_point_survival(n=600, seed=3, n_times=3, causes=2)
+    # Even without outer cross-fitting, the stack learns weights on shuffled inner folds.
+    # Some splits give the two causes indistinguishable weights at every node.
     library = SuperLearner(
         library=[("logit", _logistic()), ("ridge_logit", _logistic(C=0.05))],
         task="classification",
         n_folds=3,
+        random_state=0,
     )
     design = TimeToEvent(
         time="time",

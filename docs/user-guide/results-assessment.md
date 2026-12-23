@@ -178,9 +178,9 @@ the row order and the scikit-learn version.
 
 ### Limit the memory of saved answers
 
-A result keeps every check answer it has computed in its assessment cache, so a repeated call
-returns at once. Each call returns its own copy of the report's values, so editing a returned report
-does not change later answers. The fitted models a report holds are the fit's own and are shared.
+A result can reuse earlier checks from its assessment cache. Each call returns its own copy
+of the report's values, so editing a returned report does not change later answers. The fitted
+models a report holds are the fit's own and are shared.
 
 The cache keeps an answer under a key built from the content of every argument, so a pandas
 Series or an array keys by all of its values. An argument with no such key, such as a lambda or a
@@ -206,6 +206,17 @@ and `result.assessment_cache.evict()` drops every answer it may drop now.
 There is no cap by default. A cap trades memory for the time to recompute, and `save()` writes only
 the answers that survive it. `result.assessment_cache.clear()` removes every answer, including the
 refits; a repeated unseeded refit then draws a new seed, as it would after any removal.
+
+On a single-time treatment fit (`TMLEResult`), inspect `result.assessment_work()["reuse"]`
+before [budgeting for the model checks](assessment.md#budget-for-the-model-checks). With no
+cap, `expected` means the cache holds the model report or both the validation and diagnostics
+reports for the default call. Otherwise you see `cold`. With a cap you see `uncertain`, since
+the cache can drop the model report between validation and diagnostics, making both run the
+same simulation.
+
+`result.assess(include_redraws=False)` skips the model checks even when the cache holds
+their answers. The partial report leaves the full checks available through `result.assess()`
+and never replaces a cached model report with a skipped check.
 
 ### Save a fit over time
 
