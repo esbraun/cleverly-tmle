@@ -1279,9 +1279,10 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         if self._median_draws > 1:
             # Per draw, then the median rule, as contrast() does; no bootstrap is attached.
             select_estimates(self.estimates, (numerator, denominator))
+            verified: list[bool] = []
 
             def per_draw(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
-                return ratio_contrast(
+                draw = ratio_contrast(
                     estimates,
                     numerator,
                     denominator,
@@ -1292,11 +1293,20 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     name=label,
                 )
 
+                # Keep a common provisional record for median_estimates. A failed check
+                # in any split rules out a claim even when the median is unchanged.
+                report = self.repeats[len(verified)].estimates
+                checked = self._point_ratio(draw, numerator, denominator, kind, report=report)
+                verified.append(checked.support.label == "supported")
+                return draw
+
             median = median_derived(
                 self._draws_of((numerator, denominator), "ratio()"),
                 per_draw,
                 cluster=self.data.cluster,
             )
+            if not all(verified):
+                return median
             return self._point_ratio(median, numerator, denominator, kind)
         derived = ratio_contrast(
             self.estimates,
@@ -1318,7 +1328,13 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         )
 
     def _point_ratio(
-        self, ratio: ParameterEstimate, numerator: str, denominator: str, kind: RatioKind
+        self,
+        ratio: ParameterEstimate,
+        numerator: str,
+        denominator: str,
+        kind: RatioKind,
+        *,
+        report: Mapping[str, ParameterEstimate] | None = None,
     ) -> ParameterEstimate:
         """Narrow the input verdict to evidence for this fitted arm ratio alone."""
         from .._support_rows import point_ratio_study
@@ -1344,7 +1360,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         ):
             return ratio
         row = next((r for r in registered_rows() if r.id == combined.row), None)
-        if row is None or key.treatment != (("binary",) if self.data.n_arms == 2 else ("arms3",)):
+        expected = "binary" if self.data.n_arms == 2 else f"arms{self.data.n_arms}"
+        if row is None or key.treatment != (expected,):
             return ratio
         top, bottom = pair
         study = point_ratio_study(
@@ -1365,14 +1382,27 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         reverse = top == config.reference_arm
         forward = (denominator, numerator) if reverse else (numerator, denominator)
         registered = self._ratio_name(*forward, kind)
-        native = self.estimates.get(registered)
+        native = (self.estimates if report is None else report).get(registered)
         if native is not None:
-            if native.support.label == "experimental":
-                return replace(ratio, support=native.support)
-            if native.support.row != row.id or not _same_log_interval(ratio, native, reverse=reverse):
+            if report is None:
+                if native.support.label == "experimental":
+                    return replace(ratio, support=native.support)
+                if native.support.row != row.id:
+                    return ratio
+            if not _same_log_interval(ratio, native, reverse=reverse):
                 return ratio
         elif kind in config.estimands:
             return ratio
+        elif self.data.cluster is not None:
+            # A post-fit ratio takes the minimum input reference. With unequal
+            # clusters the registered reference can depend on the ratio curve itself.
+            reference = ClusterReference(
+                self.data.cluster,
+                weights=self.data.weights if self.data.is_weighted else None,
+                arms=treatment_arms(self.data),
+            )
+            if ratio.reference_df != reference.reference_df(registered, ratio.influence_curve):
+                return ratio
         # When the report contains only means, the registered target uses the same
         # log influence function on the same arm curves. Reversing the subtraction
         # negates both gradients, leaving squared residual shares and df invariant.
@@ -1386,7 +1416,11 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
     def _ratio_arms(self, numerator: str, denominator: str) -> tuple[float, float] | None:
         """Resolve only arm means actually selected for this fit."""
         data = self.data
-        if self.config.parameter_axis != "arm" or data.is_continuous_treatment:
+        if (
+            self.config.parameter_axis != "arm"
+            or data.is_vector_treatment
+            or data.is_continuous_treatment
+        ):
             return None
         selected = self.config.estimands
         levels = {
@@ -1399,6 +1433,14 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         top, bottom = levels.get(numerator), levels.get(denominator)
         if top is None or bottom is None or top == bottom:
             return None
+        for name, code in ((numerator, top), (denominator, bottom)):
+            parameter = self.parameter_keys.get(name)
+            if parameter is not None and (
+                parameter.axis != "arm"
+                or parameter.estimand not in ("ey", "ey1", "ey0")
+                or parameter.value != data.arm_label(code)
+            ):
+                return None
         return top, bottom
 
     def _ratio_name(self, numerator: str, denominator: str, kind: str) -> str:
