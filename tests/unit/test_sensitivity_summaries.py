@@ -514,6 +514,13 @@ def test_a_gamma_just_outside_the_studied_range_prints_apart_from_its_end() -> N
     assert rounded.descriptive == () and rounded.summary().tables[0].rows[0][0].text == "2"
 
 
+def test_a_level_just_off_the_studied_one_prints_apart_from_it() -> None:
+    from cleverly.sensitivity.missingness import missingness_tilt
+
+    text = missingness_tilt(_study_fit(ONE, 0.95 - 1e-8), [1.0]).summary().note(LEVEL).text
+    assert "at the 94.999999% level" in text and "measured 95% intervals only" in text
+
+
 def test_an_arm_factor_turns_the_tilt_direction() -> None:
     from tests.unit.summary_fixtures.sensitivity import _missing
 

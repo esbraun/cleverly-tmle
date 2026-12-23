@@ -3926,8 +3926,10 @@ these intervals at $\gamma \in \{-1, 1, 2\}$ and registers the 17 `missingness_t
 rules of `_tilt_rows()`. The rows cover binary outcomes only, because each scope names the
 outcome family `binomial`, so the tilt interval of a continuous outcome reads descriptive. They
 also need `TMLE`, two arms and $n \ge 1000$, and they cover the in-sample, stacked cross-fitted,
-fold-evaluated and weighted fits that the study measured. Every other fit, `atc`, `or` and `paf`
-among them, prints its interval as descriptive.
+fold-evaluated and weighted fits that the study measured. An in-sample fit needs learners in the
+Donsker classes. The study ran correctly specified GLMs, and another learner is covered under the
+product-rate condition, which no cell measured. Every other fit, `atc`, `or` and `paf` among them,
+prints its interval as descriptive.
 
 On a fit that a row covers, each interval has its own reading, by its $\gamma$ and its level.
 
@@ -3946,9 +3948,10 @@ of its own functional, so its interval is pointwise valid under the conditions a
 the update and the interval are smooth in $\gamma$, and the study measured both ends of the range
 and one value inside it. No registered cell measured another value. On the study's law, the excess
 kurtosis of each target's influence curve stays at or below its largest value at the three cells
-throughout $[-1, 2]$, and so does the absolute skewness, except for the unweighted `att` (0.611
+at every step of 0.05 in $[-1, 2]$, and so does the absolute skewness, except for the unweighted `att` (0.611
 against 0.585) and `par` (0.582 against 0.571).
-`tests/unit/test_missingness_tilt_interval_registry.py` computes both exactly. That is a property
+`tests/unit/test_missingness_tilt_interval_registry.py` computes both from the law by quadrature,
+without simulation. That is a property
 of one law, and it does not measure coverage.
 
 *Why the estimate must be supported.* As $\gamma$ tends to 0 the tilted interval tends to the

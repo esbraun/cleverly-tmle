@@ -1307,6 +1307,8 @@ def _descriptive_tilt_notes(tilt: MissingnessTilt) -> list[Note]:
     each get their own, and every cause that holds prints. Estimands with the same cause and
     gammas share a note.
     """
+    from ..validation._interpretation import level_texts
+
     gammas: dict[str, list[float]] = {}
     for name, gamma in tilt.descriptive:
         gammas.setdefault(name, []).append(gamma)
@@ -1338,8 +1340,8 @@ def _descriptive_tilt_notes(tilt: MissingnessTilt) -> list[Note]:
                 "limits_descriptive_level",
                 TEXTS["limits_descriptive_level"].format(
                     what=f"interval off a gamma of zero for {_names(names)}",
-                    level=_level(tilt.level),
-                    measured=" and ".join(_level(value) for value in measured_levels),
+                    level=level_texts([tilt.level], beside=measured_levels),
+                    measured=level_texts(measured_levels, beside=[tilt.level]),
                 ),
             )
         )
