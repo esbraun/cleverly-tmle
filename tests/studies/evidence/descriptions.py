@@ -9500,6 +9500,217 @@ STUDY_CELLS.update(
     }
 )
 
+#: ``in-sample-design-width-longitudinal`` (X237 part B): each design of
+#: ``tests/studies/_design_width_longitudinal_law.py``, which this module cannot import;
+#: ``tests/unit/test_in_sample_design_width_longitudinal_design.py`` pins the names.  A count of
+#: columns is that of the last regression, which the governing limit reads.
+_LW_SLUG = "in-sample-design-width-longitudinal"
+_LW_RARE = "a rare event over four visits, one treatment held, hazard models"
+_LW_UNEVEN = "`LTMLE` with very uneven risks, two visits"
+_LW_AT_LIMIT = {
+    "ltmle_4k": "`LTMLE`, two visits, 18 columns on 4,000 people",
+    "ltmle_16k": "`LTMLE`, two visits, 76 columns on 16,000 people",
+    "confounded_4k": (
+        "`LTMLE` under confounding with later covariates, two visits, 19 columns on 4,000 people"
+    ),
+    "confounded_16k": (
+        "`LTMLE` under confounding with later covariates, three visits, 39 columns on 16,000 people"
+    ),
+    "censored_4k": (
+        "`LTMLE` under confounding and dropout, two visits, 15 columns on 4,000 people"
+    ),
+    "bounded_4k": (
+        "`LTMLE` of an outcome between 0 and 1 under confounding, two visits, 19 columns on 4,000 "
+        "people"
+    ),
+    "sdr_4k": "`SDR` under confounding, two visits, 19 columns on 4,000 people",
+    "sdr_16k": "`SDR` under confounding, three visits, 39 columns on 16,000 people",
+    "ipsi_2k": "`IPSI` at three times the odds of treatment, two visits, 40 columns on 2,000 people",
+    "policies_2k": "`LTMLE` of two stochastic plans, two visits, 40 columns on 2,000 people",
+    "means_held_4k": (
+        "survival by iterated means over four visits, one treatment held, 9 columns on 4,000 people"
+    ),
+    "means_each_8k": (
+        "survival by iterated means over three visits, a treatment at each, 5 columns on 8,000 "
+        "people"
+    ),
+    "hazard_held_2k": (
+        "survival by hazard models over four visits, one treatment held, iterative targeting, "
+        "9 columns on 2,000 people"
+    ),
+    "one_step_held_2k": (
+        "survival by hazard models over four visits, one treatment held, one-step targeting, "
+        "9 columns on 2,000 people"
+    ),
+    "hazard_each_4k": (
+        "survival by hazard models over three visits, a treatment at each, 30 columns on 4,000 "
+        "people"
+    ),
+    "continuation_8k": (
+        "survival by hazard models with later covariates, three visits, 13 columns on 8,000 people"
+    ),
+    "pooled_2k": (
+        "survival by one hazard model pooled over four visits, 30 columns on 2,000 people"
+    ),
+    "weighted_5k": "`LTMLE` with sampling weights, two visits, 18 columns on 5,000 people",
+    "by_row_100": (
+        "`LTMLE` on 100 clusters of 40 people, treatment randomized by person, 18 columns"
+    ),
+    "whole_1900": "`LTMLE` on 1,900 clusters of 5 people treated whole, 8 columns",
+    "msm_4k": (
+        "a working model of the number of treated visits, two visits, 18 columns on 4,000 people"
+    ),
+    "gcomp_2k": "`SequentialGComputation`, two visits, 8 columns on 2,000 people",
+    "gformula_2k": "`ParametricGFormula`, two visits, 40 columns on 2,000 people",
+    "narrow_2k": "`LTMLE`, two visits, 3 columns on 2,000 people",
+    "rare_hazard_10k": f"{_LW_RARE}, 5 columns on 10,000 people",
+    "uneven_8k": f"{_LW_UNEVEN}, 6 columns on 8,000 people",
+    "products_8k": (
+        "`LTMLE` of two stochastic plans with every product of two columns, 36 columns within "
+        "each combination of treatments, on 8,000 people"
+    ),
+    "shift_2k": "`LTMLE` of a shifted dose, two visits, 40 columns on 2,000 people",
+    "competing_4k": (
+        "two competing causes by hazard models over three visits, one treatment held, 13 columns "
+        "on 4,000 people"
+    ),
+    "closing_240": (
+        "`LTMLE` on 240 clusters of 40 people, half of which close before the last visit, 2 columns"
+    ),
+    "steep_2k": (
+        "`LTMLE` with risks spread over the whole range, two visits, 8 columns on 2,000 people"
+    ),
+    "stratum_16k": (
+        "`LTMLE` with the risk and the largest weights in one small group, two visits, 8 columns "
+        "on 16,000 people"
+    ),
+    "early_node_9k": (
+        "`LTMLE` with squares and products in the first visit's model, 14 columns there, on 9,000 "
+        "people"
+    ),
+    "gformula_marker_8k": (
+        "`ParametricGFormula` with a rare covariate that raises a rare risk, two visits, "
+        "10 columns on 8,000 people"
+    ),
+}
+_LW_PAST = {
+    "ltmle_fifth": "`LTMLE`, two visits, 100 columns on 2,000 people",
+    "ltmle_three_fifth": "`LTMLE`, three visits, 100 columns on 4,000 people",
+    "ltmle_audit": (
+        "`LTMLE` of an outcome between 0 and 1, two visits, 200 columns on 2,000 people"
+    ),
+    "sdr_fifth": "`SDR`, two visits, 100 columns on 2,000 people",
+    "hazard_each_quarter": (
+        "survival by hazard models over three visits, a treatment at each, 103 columns on 1,000 "
+        "people"
+    ),
+    "hazard_held_quarter": (
+        "survival by hazard models over four visits, one treatment held, 86 columns on 1,000 people"
+    ),
+    "whole_200": "`LTMLE` on 200 clusters of 20 people treated whole, 8 columns",
+    "closing_200": (
+        "`LTMLE` on 200 clusters of 40 people, half of which close before the last visit, "
+        "20 columns"
+    ),
+    "rare_hazard_wide": f"{_LW_RARE}, 65 columns on 3,500 people",
+    "uneven_wide": f"{_LW_UNEVEN}, 80 columns on 8,000 people",
+}
+_LW_PERSISTENT = (
+    "`LTMLE` with a small group that nearly always has the event, two visits, 14 columns on 8,000 "
+    "people"
+)
+#: The designs that are read beside a twin, with the twin's columns.
+_LW_TWINS = {
+    "confounded_4k": 2,
+    "sdr_16k": 3,
+    "policies_2k": 4,
+    "hazard_held_2k": 2,
+    "weighted_5k": 1,
+    "whole_1900": 1,
+    "rare_hazard_10k": 2,
+    "uneven_8k": 1,
+    "steep_2k": 1,
+    "stratum_16k": 1,
+}
+PROPERTIES.update(
+    {
+        "early_horizon": "a fit too wide at its last visit keeps the label of its first",
+        "twin_ratio": "the same design at a few columns, whose SE ratio divides the wide one's",
+        "levels": "the intervals of the mean under one plan at the width limits, reported",
+    }
+)
+STUDY_SCENARIOS[(_LW_SLUG, "confounded_4k")] = _LW_AT_LIMIT["confounded_4k"]
+STUDY_CELLS.update(
+    {
+        **{
+            (_LW_SLUG, "interval_calibration", f"{name}__correctly_specified"): (
+                f"{words}: the interval of the effect",
+                "SE ratio and coverage intervals both inside their calibration bands, and the "
+                "standardized bias inside +-0.25",
+            )
+            for name, words in _LW_AT_LIMIT.items()
+        },
+        **{
+            (_LW_SLUG, "narrow_past_limit", name): (
+                f"{words}: the interval of the effect",
+                "the SE-ratio interval must end below "
+                + ("0.80" if name == "ltmle_audit" else "0.95"),
+            )
+            for name, words in _LW_PAST.items()
+        },
+        **{
+            (_LW_SLUG, "inside_limit", name): (
+                f"{words}: the share of draws whose label finds the width inside its limit",
+                _DW_SHARE,
+            )
+            for name, words in _LW_AT_LIMIT.items()
+        },
+        **{
+            (_LW_SLUG, "label_supported", name): (
+                f"{_LW_AT_LIMIT[name]}: the share of draws whose interval reads `supported`",
+                _DW_SHARE,
+            )
+            for name in ("censored_4k", "means_held_4k", "hazard_each_4k", "continuation_8k")
+        },
+        **{
+            (_LW_SLUG, "names_width", name): (
+                f"{words}: the share of draws whose label names the width",
+                "every completed fit, and " + _DW_SHARE,
+            )
+            for name, words in _LW_PAST.items()
+        },
+        (_LW_SLUG, "early_horizon", "early_horizon_4k"): (
+            "survival by iterated means over four visits, one treatment held, 20 columns on 4,000 "
+            "people: the share of draws that keep the label of the first visit and name the width "
+            "at the last",
+            "every completed fit, and " + _DW_SHARE,
+        ),
+        **{
+            (_LW_SLUG, "twin_ratio", f"{name}_twin"): (
+                f"the law and size of `{name}` at {count} column{'s' * (count > 1)}: the interval "
+                "of the effect",
+                _DW_NONE,
+            )
+            for name, count in _LW_TWINS.items()
+        },
+        (_LW_SLUG, "twin_ratio", "persistent_8k"): (
+            f"{_LW_PERSISTENT}: the interval of the effect",
+            _DW_NONE,
+        ),
+        (_LW_SLUG, "twin_ratio", "persistent_8k_twin"): (
+            "the law and size of `persistent_8k` at 2 columns: the interval of the effect",
+            _DW_NONE,
+        ),
+        **{
+            (_LW_SLUG, "levels", name): (
+                f"{words}: the interval of the mean under the plan of interest",
+                _DW_NONE,
+            )
+            for name, words in _LW_AT_LIMIT.items()
+        },
+    }
+)
+
 #: ``projection-methods`` (P1 PR 3): the DR-TMLE projection and the per-arm outcome-adaptive
 #: C-TMLE projection on law P, in sample.  The groups and cell names are those of
 #: ``tests/studies/projection_methods.py``, which this module cannot import;

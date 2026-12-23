@@ -3146,6 +3146,7 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "label_supported",
         "inside_limit",
         "names_width",
+        "early_horizon",
         # ``mediation-static``: a robustness control read on its declared side, and the
         # two-arm coverage witness of the submodel.  Checked row by row above.
         "mediation_robustness",
@@ -3295,6 +3296,12 @@ SAME_DRAW_FAMILIES = {
         frozenset({"interval_calibration", "inside_limit", "label_supported"}),
         frozenset({"narrow_past_limit", "names_width"}),
         frozenset({"learned_rule_bias", "names_width"}),
+    ),
+    # Its longitudinal sibling, whose reported levels are means of the same fits.
+    "in-sample-design-width-longitudinal": (
+        frozenset({"interval_calibration", "inside_limit", "levels"}),
+        frozenset({"interval_calibration", "inside_limit", "label_supported", "levels"}),
+        frozenset({"narrow_past_limit", "names_width"}),
     ),
     # ``known-mechanism-sample-weights`` (Fix-16): every cell of a size reads one draw stream,
     # the paired design of method-benchmarking.md, so each control's paired difference against
@@ -3506,6 +3513,9 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # ``in-sample-design-width``: the arm means at the limits, and two ridge penalties.
         "arm_means",
         "penalty_contrast",
+        # ``in-sample-design-width-longitudinal``: the narrow twins, and the levels at the limits.
+        "twin_ratio",
+        "levels",
     }
 )
 

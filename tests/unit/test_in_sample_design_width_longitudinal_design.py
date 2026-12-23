@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import functools
 import math
+import re
 from typing import Any
 
 import numpy as np
@@ -27,7 +28,7 @@ from tests.studies import in_sample_design_width_longitudinal_pilot as pilot
 from tests.studies import in_sample_design_width_longitudinal_properties as properties
 from tests.studies import repeated_sizing as sizing
 from tests.studies._design_width_law import is_inside, names_width
-from tests.studies.evidence import property_failures
+from tests.studies.evidence import descriptions, property_failures
 from tests.studies.evidence.properties import REPLICATE_COLUMNS
 from tests.studies.evidence.registry import Margins, registered
 
@@ -91,6 +92,23 @@ class TestTheDeclaration:
         for cell in properties.declared_cells():
             built.setdefault(cell.property, set()).add(cell.cell)
         assert built == {family: set(cells) for family, cells in study.PROPERTY_CELLS.items()}
+
+    def test_every_cell_is_described(self) -> None:
+        """The words of the evidence page, whose module cannot import the law."""
+        described = {key[1:] for key in descriptions.STUDY_CELLS if key[0] == study.SLUG}
+        assert described == {
+            (family, cell) for family, cells in study.PROPERTY_CELLS.items() for cell in cells
+        }
+        past = descriptions._LW_PAST
+        for name, words in {**descriptions._LW_AT_LIMIT, **past}.items():
+            design = law.DESIGNS[name]
+            assert re.search(rf"\b{design.columns} columns", words), name
+            assert f"{design.units:,} " in words, name
+        for name, columns in descriptions._LW_TWINS.items():
+            assert law.TWINS[f"{name}_twin"].columns == columns
+        for name in study.PROPERTY_CELLS["narrow_past_limit"]:
+            holds = descriptions.STUDY_CELLS[study.SLUG, "narrow_past_limit", name][1]
+            assert holds.endswith(f"{properties.NARROW_CEILING[name]:.2f}")
 
     def test_every_design_has_its_own_stream(self) -> None:
         seeds = [properties.sample_seed(name, index) for name in law.DESIGNS for index in (0, 1)]
