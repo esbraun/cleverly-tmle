@@ -269,9 +269,9 @@ def truncation(
 
         found.append(f"{chosen}: experimental. {plain_support_reason(experimental[0])}")
     else:
-        from .._support import outcome_conditions
+        from .._support import support_conditions
 
-        for text in outcome_conditions(str(reasons[0])):
+        for text in support_conditions(str(reasons[0])):
             found.append(f"{chosen}: {text}")
     if not has_ci:
         found.append(

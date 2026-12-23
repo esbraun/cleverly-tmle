@@ -46,7 +46,7 @@ from .._inference_status import (
     precedent_status,
     supplies_inference,
 )
-from .._support import UNCLASSIFIED, Classification, Support, support_for
+from .._support import UNCLASSIFIED, Classification, Support, support_conditions, support_for
 from .._typing import BoolArray, FloatArray
 from ..data.causal_data import CausalData
 from ..fluctuation.iterative import InitialFit
@@ -1071,7 +1071,11 @@ def _noted(support: Support, note: str, counted: bool) -> Support:
     return replace(
         support,
         label="experimental",
-        reason=" ".join([*([support.reason] if kept else []), shown, note]),
+        reason=" ".join(
+            [support.reason, shown, note]
+            if kept
+            else [shown, note, *support_conditions(support.reason)]
+        ),
         evidence=tuple(dict.fromkeys([*(support.evidence if kept else ()), record.reopened_by])),
         row_record=None
         if support.row_record is None

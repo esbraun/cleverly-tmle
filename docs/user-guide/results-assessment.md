@@ -53,7 +53,9 @@ print(point.psi, point.std_error, point.ci, point.pvalue)
 the summary table. `result.covariance(names)` gives how the estimates vary together.
 
 Keep `support_reason` with the interval when exporting the table. It can record a population
-assumption even for a supported estimate. If you keep `simultaneous_lower` and
+assumption even for a supported estimate, about the [outcome](inference.md#when-rare-outcomes-are-missing)
+or, with clusters, about the
+[clusters you sampled](inference.md#kinds-of-clusters-the-sample-can-miss). If you keep `simultaneous_lower` and
 `simultaneous_upper`, the limits of the band over all the rows, keep `simultaneous_support` too:
 the band has its own label. After loading a saved fit, read the same condition
 in `point.support.reason` ([read the support label](reading-output.md#read-the-support-label)).

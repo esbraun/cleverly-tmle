@@ -97,6 +97,7 @@ clustered-cross-fitted-longitudinal-tmle
 clustered-few-cluster-tmle
 clustered-in-sample-tmle
 clustered-point-treatment-cv-tmle
+clustered-site-composition
 clustered-unequal-cv-tmle
 few-cluster-adaptive-learners
 few-cluster-arm-means

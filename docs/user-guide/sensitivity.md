@@ -10,8 +10,9 @@ is plausible is your judgement about the subject.
 
 Keep the interval's [outcome assumptions](../technical-reference/inference.md#rare-outcomes-in-point-tmle)
 with any sensitivity result based on it. For example, a large E-value for an interval endpoint
-cannot rule out missing a rare cost in the sample. Read the outcome condition in the
-E-value summary notes. The full summary lists any further reasons for an experimental label
+cannot rule out missing a rare cost in the sample. Nor, with clusters, can it rule out
+[a kind of cluster the sample missed](inference.md#kinds-of-clusters-the-sample-can-miss). Read both
+conditions in the E-value summary notes. The full summary lists any further reasons for an experimental label
 under Settings.
 
 A sensitivity analysis differs from a [refutation](refutation.md) test, which checks that the analysis recovers a known answer on changed

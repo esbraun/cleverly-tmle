@@ -231,6 +231,7 @@ from ..inference.cluster_jackknife import (
 )
 from ..inference.delta import Transform
 from ..inference.influence import (
+    ArmsRead,
     ClusterReference,
     ParameterEstimate,
     Scale,
@@ -5618,12 +5619,64 @@ def _effective(
     )
 
 
+def _arms_read(
+    data: LongitudinalData, contributors: Mapping[str, Sequence[RegimenFit]]
+) -> dict[str, ArmsRead]:
+    """The clusters that could have shown a kind of cluster to each estimate, by its regimens.
+
+    A deterministic regimen reads the rows that follow it to an observed outcome
+    (:func:`_outcome_shown`). A policy plan over continuous nodes has no arms by design, so it
+    reads every row with an observed outcome. A policy over a categorical node weights several
+    arms and has no follow indicator, so its estimates are left out and read no count.
+    """
+    out: dict[str, ArmsRead] = {}
+    for name, fits in contributors.items():
+        followed = [bool(_follow_arms(data, (fit,))) for fit in fits]
+        if any(
+            not own and data.node_kind(time) != "continuous"
+            for fit, own in zip(fits, followed, strict=True)
+            for time in range(1, fit.horizon + 1)
+        ):
+            continue
+        out[name] = (
+            "regimen" if any(followed) else "all",
+            tuple(
+                _outcome_shown(data, fit, followed=own)
+                for fit, own in zip(fits, followed, strict=True)
+            ),
+        )
+    return out
+
+
+def _outcome_shown(data: LongitudinalData, fit: RegimenFit, *, followed: bool) -> BoolArray:
+    """The rows whose outcome under ``fit`` is observed at its horizon.
+
+    A row still under observation after the horizon shows it, and so does a row that had the
+    event earlier, whatever is recorded after. ``followed`` keeps the rows that also took the
+    regimen's treatments up to that point.
+    """
+    shown = np.zeros(data.n, dtype=bool)
+    for time in range(1, fit.horizon + 1):
+        reached = data.uncensored_through(time)
+        if followed:
+            reached = reached & data.followed_through(fit.assignment, time)
+        if time == fit.horizon:
+            shown |= reached
+        elif data.event is not None:
+            shown |= reached & data.event[:, time - 1]
+    return shown
+
+
 def _cluster_reference(
-    data: LongitudinalData, arms_of: Mapping[str, tuple[BoolArray, ...]] | None = None
+    data: LongitudinalData,
+    arms_of: Mapping[str, tuple[BoolArray, ...]] | None = None,
+    contributors: Mapping[str, Sequence[RegimenFit]] | None = None,
 ) -> ClusterReference | None:
     """The clustered reference every estimate of a longitudinal fit reads, ``None`` unclustered.
 
-    ``arms_of`` holds each estimate's follow indicators (:func:`_follow_arms`), keyed by name.
+    ``arms_of`` holds each estimate's follow indicators (:func:`_follow_arms`), keyed by name,
+    and sets its degrees of freedom. ``contributors`` holds the regimen fits each estimate
+    reads, which only its count of sampled clusters takes (:func:`_arms_read`).
     """
     if data.cluster is None:
         return None
@@ -5631,6 +5684,7 @@ def _cluster_reference(
         data.cluster,
         weights=data.weights if data.is_weighted else None,
         arms_of=MappingProxyType(dict(arms_of or {})),
+        reads=MappingProxyType(_arms_read(data, contributors or {})),
     )
 
 
@@ -6029,7 +6083,7 @@ def _estimates(
     # status read: below three it is withheld, below its floor labelled.
     estimates = restamp_cluster_reference(
         estimates,
-        _cluster_reference(data, arms_of),
+        _cluster_reference(data, arms_of, contributors),
         lambda status, df: _support_of(classification, status, df),
         minimum=cluster_interval_floor(family, longitudinal=True),
         floors={name: floor for name, (floor, _) in floor_records.items()},
@@ -6230,7 +6284,7 @@ def _policy_estimates(
         estimates[name] = with_components(estimates[name], level_of[id(fit)], level_of[id(base)])
     estimates = restamp_cluster_reference(
         estimates,
-        _cluster_reference(data),
+        _cluster_reference(data, contributors=contributors),
         lambda status, df: _support_of(classification, status, df, policy=True),
         minimum=DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS,
     )
@@ -6758,7 +6812,7 @@ def _msm_estimates(
             )
     estimates = restamp_cluster_reference(
         estimates,
-        _cluster_reference(data),
+        _cluster_reference(data, contributors=contributors),
         lambda status, df: _support_of(classification, status, df),
         minimum=cluster_interval_floor(family, longitudinal=True),
         floors={name: floor for name, (floor, _) in floor_records.items()},
