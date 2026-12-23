@@ -67,6 +67,47 @@ check missing. Other findings still count. Run `result.assess()` later to get th
 checks. You can still request `include_retargets=True` on a partial report, but
 `include_refits=True` needs redraws enabled because the extra model checks can request calibration.
 
+In the 100,000-row example, the first default assessment took 3.68 seconds, including
+3.22 seconds for redraws. Fitting took 1.47 seconds. Repeating the full assessment on
+the same result took about 3 milliseconds.
+
+:::{dropdown} What took time and what the partial report missed
+
+These [measurements](https://github.com/esbraun/cleverly-beta-plans/tree/b3a681313d8b5b252b6336e08165f4219c824206/rows/X190/evidence)
+come from one machine using one thread and no cache limit. Each call sequence started in a
+fresh process. The first column of times gives the first run, and the second gives the
+median of three more runs, each with a fresh fit on the same data.
+
+| Work on 100,000 rows | First run (seconds) | Later median (seconds) |
+| --- | ---: | ---: |
+| Fit for the default assessment | 1.47 | 1.32 |
+| First default assessment | 3.68 | 3.63 |
+| Time in redraws | 3.22 | 3.20 |
+| Time left after subtracting redraws | 0.46 | 0.44 |
+| Repeat on the same fit | 0.0027 | 0.0029 |
+| First assessment with explicit `include_refits=False` | 3.67 | 3.66 |
+| Preview alone | 0.149 | 0.141 |
+| Partial assessment | 0.211 | 0.196 |
+| Full assessment after a partial one | 3.49 | 3.44 |
+
+The first default assessment took 2.20 seconds longer than fitting (2.50 times as long).
+For the later runs, the median difference was 2.31 seconds and the median ratio was 2.75.
+Each comparison pairs an assessment with its own fit, so the medians need not add up.
+Skipping the model report saved more than the redraw time because it also skipped the
+other model checks.
+
+Fitting trained the outcome and treatment models twice each on 50,000 rows per training
+split. Assessment trained neither model. During the first default assessment, memory use
+started at 454 MiB and peaked at 534 MiB in the samples. The later medians were 645 and
+725 MiB. We sampled the process and its children at the start, end and every 20 milliseconds,
+so brief peaks can go unseen.
+
+In a separate test on 10,000 rows, the model predicted a 20% chance of treatment for
+everyone when the true chance was 50%. The partial report marked the model check
+`deferred`. The next full call flagged both treatment options (`inverse_weight_finding`),
+and the cached report kept the warning.
+:::
+
 ## Run every check at once
 
 Call `assess()` on your fitted result:
