@@ -12,15 +12,18 @@ unmeasured below 40 clusters.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
-from typing import Any, Final, cast
+from collections.abc import Iterable, Sequence
+from typing import TYPE_CHECKING, Any, Final, cast
 
 import numpy as np
 
 from .._inference_status import KIND_RANGES, MEASURED_SHIFT_BOUNDS
 from ..inference.cluster import follow_share
 
-__all__ = ["point_estimand_kind"]
+if TYPE_CHECKING:
+    from ..inference.influence import ArmsRead
+
+__all__ = ["point_arms_read", "point_estimand_kind"]
 
 #: The kinds a name's stem reads on a binary treatment, with no magnitude.
 _BINARY_STEMS: Final[dict[str, str]] = {
@@ -163,6 +166,85 @@ def _shift(item: Any, data: Any, estimator: Any, family: str | None, kind: str) 
         if not abs(float(item.delta)) / sd <= bound:
             return OUTSIDE
     return None
+
+
+#: The stems that read every arm of a categorical treatment: the natural-course family and the
+#: working models, whose projection pools the arms.
+_ALL_ARM_STEMS: Final[frozenset[str]] = frozenset(
+    {"ey_obs", "par", "paf", "msm", "cate_projection", "log_crr_projection"}
+)
+_CONTRAST_STEMS: Final[frozenset[str]] = frozenset({"ate", "rr", "or", "att", "atc"})
+
+
+def _codes_read(name: str, data: Any, objects: dict[str, Any]) -> tuple[float, ...] | None:
+    """The arm codes one estimate of a categorical treatment reads, ``None`` when not known."""
+    from ..interventions import Static
+
+    codes = tuple(data.arm_codes)
+    stem, inside = _split(_stratum(name, data) or name)
+    if stem in _ALL_ARM_STEMS:
+        # A projection of one arm contrast on three or more arms does not say which arms.
+        return codes if len(codes) == 2 or not stem.endswith("_projection") else None
+    if inside is None:
+        if len(codes) != 2:
+            return None
+        if stem in _CONTRAST_STEMS:
+            return codes
+        return {"ey0": codes[:1], "ey1": codes[1:]}.get(stem)
+    by_label: dict[str, float] = {}
+    if stem in ("ey_regime", "ate_regime"):
+        levels = {data.arm_label(code): code for code in codes}
+        by_label = {
+            label: levels[item.level]
+            for label, item in objects.items()
+            if isinstance(item, Static) and item.level in levels
+        }
+    elif stem == "ey" or stem in _CONTRAST_STEMS:
+        by_label = {str(data.arm_label(code)): code for code in codes}
+    if stem in ("ey", "ey_regime"):
+        return (by_label[inside],) if inside in by_label else None
+    # Compose each pair forward: a label may hold the separator itself.
+    pairs = {f"{a} vs {b}": (by_label[a], by_label[b]) for a in by_label for b in by_label}
+    return pairs.get(inside)
+
+
+def point_arms_read(names: Iterable[str], data: Any, estimator: Any) -> dict[str, ArmsRead]:
+    """The arms each point-treatment estimate reads, for its count of sampled clusters.
+
+    Parameters
+    ----------
+    names : iterable of str
+        The reported names.
+    data : CausalData
+        The prepared data.
+    estimator : TMLE, DRTMLE or AdaptiveIPTW
+        The fitted estimator, read for its declared interventions.
+
+    Returns
+    -------
+    dict of str to tuple
+        The ``reads`` of :class:`~cleverly.inference.influence.ClusterReference`. A continuous
+        treatment has no arms by design, so its estimates count every cluster. A cluster with
+        no observed outcome in an arm cannot show how it responds, so each arm holds only the
+        rows whose outcome is observed. An estimate whose arms are not known, such as a
+        stochastic or learned regime's, is left out.
+    """
+    if data.treatment_kind == "vector":
+        return {}
+    observed = np.asarray(data.observed, dtype=bool).reshape(-1)
+    if data.is_continuous_treatment:
+        return dict.fromkeys(names, ("all", (observed,)))
+    treatment = np.asarray(data.treatment, dtype=float).reshape(-1)
+    objects = _interventions(estimator)
+    out: dict[str, ArmsRead] = {}
+    for name in names:
+        codes = _codes_read(name, data, objects)
+        if codes is not None:
+            out[name] = (
+                "arm" if len(codes) == 1 else "smallest_arm",
+                tuple((treatment == code) & observed for code in codes),
+            )
+    return out
 
 
 def point_estimand_kind(

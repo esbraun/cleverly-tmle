@@ -2250,6 +2250,9 @@ IMPLEMENTATIONS: dict[str, str] = {
     "cleverly-clustered-in-sample-tmle": (
         "`cleverly` clustered in-sample TMLE on the normal reference"
     ),
+    "cleverly-clustered-site-composition": (
+        "`cleverly` clustered TMLE when some clusters respond to treatment"
+    ),
     "cleverly-cross-fitted-categorical-ltmle": "`cleverly` cross-fitted categorical LTMLE",
     "cleverly-cross-fitted-ltmle-msm": "`cleverly` cross-fitted longitudinal MSM projection",
     "cleverly-mtp-ltmle": "`cleverly` LTMLE under modified treatment policies",
@@ -14144,6 +14147,55 @@ for _stacked_fit, _stacked_fit_words in _FLOOR_STACKED_FITS.items():
         "every law and count from 10 clusters",
         "the 99% lower end of the pooled paired coverage gain at least -0.01",
     )
+
+#: ``clustered-site-composition`` (X238): the reported interval when a tenth, half or all of the
+#: clusters respond to treatment. Mirrored from ``tests/studies/clustered_site_composition.py``.
+_SITES_SLUG = "clustered-site-composition"
+STUDY_SCENARIOS[(_SITES_SLUG, "common_unequal_j52")] = (
+    "52 clusters of 30 to 140 rows, half of which respond to treatment, an in-sample TMLE with "
+    "logistic regressions, the reported interval"
+)
+_SITES_FITS = {"in_sample": "in-sample TMLE", "stacked": "stacked cross-fitted TMLE"}
+_SITES_TARGETS = {
+    "ate": "the ATE",
+    "ey1": "the treated-arm mean",
+    "ey0": "the untreated-arm mean",
+}
+_SITES_LAWS = {
+    "rare": "a tenth of which respond to treatment",
+    "common": "half of which respond to treatment",
+    "constant": "all of which respond to treatment alike",
+}
+_SITES_SIZES = {"equal": "42 rows", "unequal": "30 to 140 rows"}
+_SITES_POSITIVE = (
+    "the exact 99% lower end of coverage at least 0.90 and bias inside 0.25 empirical SD"
+)
+_SITES_BAND = (
+    ", the 99% SE-ratio interval inside 0.93 to 1.07 and the exact 99% coverage interval inside "
+    "0.92 to 0.98"
+)
+for _site_fit, _site_fit_words in _SITES_FITS.items():
+    for _site_target, _site_target_words in _SITES_TARGETS.items():
+        for _site_law, _site_law_words in _SITES_LAWS.items():
+            for _site_size, _site_size_words in _SITES_SIZES.items():
+                for _site_j in (26, 52, 104) if _site_fit == "in_sample" else (26,):
+                    _site_where = (
+                        f"{_site_fit_words}, {_site_target_words}, {_site_j} clusters of "
+                        f"{_site_size_words}, {_site_law_words}"
+                    )
+                    _site_cell = f"{_site_fit}-{_site_target}__{_site_law}_{_site_size}__j{_site_j}"
+                    _site_band = _SITES_BAND if (_site_size, _site_j) == ("equal", 104) else ""
+                    CELLS[("few_cluster_reference", f"{_site_cell}__reported_interval")] = (
+                        f"{_site_where}: the reported interval",
+                        _SITES_POSITIVE + _site_band,
+                    )
+                    if _site_target != "ey0" and _site_law != "constant":
+                        CELLS[("few_cluster_reference", f"{_site_cell}__iid_control")] = (
+                            f"{_site_where}: the same point and degrees of freedom with the IID "
+                            "row standard error",
+                            "the 99% upper end of the paired ratio of mean IID SE to mean cluster "
+                            "SE below 0.80, and the positive arm's SE-ratio upper end at most 1.20",
+                        )
 
 #: ``few-cluster-arm-means`` and ``few-cluster-arm-means-cross-fitted-ltmle`` (X54 part (k)): the
 #: two arm means of each floor family at every count, the contrast beside them. Mirrored from

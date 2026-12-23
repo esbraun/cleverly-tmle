@@ -75,7 +75,7 @@ from .._inference_status import (
     status_record,
     supplies_inference,
 )
-from .._support import UNCLASSIFIED, Classification, Support, outcome_conditions, support_for
+from .._support import UNCLASSIFIED, Classification, Support, support_conditions, support_for
 from .._typing import BoolArray, FloatArray, IntArray
 from .._warnings import warn as _warn
 from ..data.replicates import ReplicateWeights
@@ -93,14 +93,17 @@ from ..msm import (
 from ..utils.bounds import OutcomeScaler, bound
 from .cluster import (
     FOLD_PARTITION_REFUSAL,
+    ClusterGroup,
     EffectiveClusters,
     FoldPartition,
+    SampledClusters,
     cluster_inference_status,
     cluster_reference_df,
     effective_clusters,
     fold_evaluated_reference_df,
     fold_evaluated_variance,
     influence_variance,
+    sampled_clusters,
     stacked_second_moment_variance,
 )
 from .cluster_jackknife import JackknifeCovariance, JackknifeVariance
@@ -151,6 +154,7 @@ __all__ = [
     "counterfactual_means",
     "curve_acceleration",
     "effect_modification_coefficients",
+    "fewest_sampled_clusters",
     "has_t_reference",
     "interval_reference",
     "ipsi_means",
@@ -180,6 +184,10 @@ __all__ = [
 ]
 
 Scale = Literal["level", "difference", "ratio", "fraction"]
+
+#: What :meth:`ClusterReference.sampled` counts for one estimate: which clusters, and the arm
+#: indicators they hold rows of.
+ArmsRead = tuple[ClusterGroup, tuple[BoolArray, ...]]
 
 #: The outcome family a builder records on an estimate: a binary outcome or a continuous one.
 OutcomeFamily = Literal["binomial", "gaussian"]
@@ -716,6 +724,11 @@ class ClusterReference:
         The arm indicators of each estimate whose arms are its own rather than the fit's
         :attr:`arms`, keyed by estimate name: the follow indicators at each node of the
         regimens a longitudinal estimate reads.
+    reads : mapping of str to tuple, default={}
+        The ``(group, arms)`` whose clusters :meth:`sampled` counts, keyed by estimate name.
+        Empty arms are an estimate with no arms by design. A name missing here has arms its
+        builder does not know, and reads no count. It is kept apart from :attr:`arms_of`, which
+        sets the degrees of freedom: this count only describes the interval (X238).
     """
 
     cluster: IntArray
@@ -729,6 +742,7 @@ class ClusterReference:
     arms_of: Mapping[str, tuple[BoolArray, ...]] = field(
         default_factory=lambda: MappingProxyType({})
     )
+    reads: Mapping[str, ArmsRead] = field(default_factory=lambda: MappingProxyType({}))
 
     def with_fold_evaluated(self, names: Iterable[str], validation_folds: int) -> ClusterReference:
         r"""This record with ``names`` read as fold-evaluated estimates over that many folds.
@@ -797,6 +811,29 @@ class ClusterReference:
             curve=curve,
             arms=self.arms_of.get(name, self.arms) or None,
         )
+
+    def sampled(self, name: str) -> SampledClusters | None:
+        """The clusters that could have shown a kind of cluster to the estimate called ``name``.
+
+        Parameters
+        ----------
+        name : str
+            The estimate name.
+
+        Returns
+        -------
+        SampledClusters or None
+            :func:`~cleverly.inference.cluster.sampled_clusters` over the rows and arms it
+            reads, or ``None`` when its arms are not known or one of them is empty.
+        """
+        read = self.reads.get(name)
+        if read is None:
+            return None
+        group, arms = read
+        sampled = sampled_clusters(
+            self.cluster, weights=self.weights, rows=self._rows(name), arms=arms, group=group
+        )
+        return sampled if sampled.count > 0 else None
 
     def variance(self, name: str, curve: FloatArray) -> float:
         """The cluster-robust variance of the estimate called ``name``.
@@ -947,7 +984,8 @@ def restamp_cluster_reference(
     if reference is None:
         return dict(estimates)
     out: dict[str, ParameterEstimate] = {}
-    for name, estimate in estimates.items():
+    for name, built in estimates.items():
+        estimate = replace(built, sampled_clusters=reference.sampled(name))
         if not supplies_inference(estimate.inference):
             out[name] = estimate
             continue
@@ -1039,10 +1077,12 @@ def stamp_inference(
     stamped: dict[str, ParameterEstimate] = {}
     for name, estimate in estimates.items():
         own = status if isinstance(status, str) else status[name]
-        if not supplies_inference(own):
-            stamped[name] = replace(estimate, inference=own, reference_df=None)
-            continue
         changes: dict[str, Any] = {}
+        if reference is not None:
+            changes["sampled_clusters"] = reference.sampled(name)
+        if not supplies_inference(own):
+            stamped[name] = replace(estimate, inference=own, reference_df=None, **changes)
+            continue
         if is_labelled(own) and estimate.inference == "influence_curve":
             changes["inference"] = own
         if reference is not None:
@@ -1079,6 +1119,31 @@ def has_t_reference(estimates: Mapping[str, ParameterEstimate]) -> bool:
         prints a ``df`` column, and a fit skips its default simultaneous band.
     """
     return any(estimate.reference_df is not None for estimate in estimates.values())
+
+
+def fewest_sampled_clusters(estimates: Sequence[ParameterEstimate]) -> SampledClusters | None:
+    """The sampled-cluster count of an estimate derived from ``estimates``.
+
+    Parameters
+    ----------
+    estimates : sequence of ParameterEstimate
+        The inputs of the derived estimate.
+
+    Returns
+    -------
+    SampledClusters or None
+        The smallest :attr:`ParameterEstimate.sampled_clusters`, or ``None`` when an input has
+        none, since its arms are then not known. Inputs that each read one arm make a derived
+        estimate that reads the smallest of them.
+    """
+    counts = [estimate.sampled_clusters for estimate in estimates]
+    known = [count for count in counts if count is not None]
+    if not known or len(known) < len(counts):
+        return None
+    fewest = min(known, key=lambda item: item.count)
+    if fewest.group == "arm" and len(known) > 1:
+        return replace(fewest, group="smallest_arm")
+    return fewest
 
 
 def reference_label(estimate: ParameterEstimate) -> str:
@@ -1902,6 +1967,11 @@ class ParameterEstimate:
     floor_reason : str or None
         Why no study sets a floor for the estimate below 40 clusters, one of
         :data:`~cleverly._inference_status.UNMEASURED_REASONS`; ``None`` for a measured estimate.
+    sampled_clusters : SampledClusters or None
+        The clusters that could have shown a kind of cluster to the estimate
+        (:func:`~cleverly.inference.cluster.sampled_clusters`), which the summary's note on the
+        population of clusters reads. No status, reference or interval reads it. ``None`` for an
+        unclustered or replicate fit, and when the estimate's arms are not known.
     curve_t_reference : bool
         Whether an unclustered estimate with no :attr:`reference_df` reads a Student t at
         ``max(small_sample_df, 5)`` on the scale it already uses (range-logit, identity, log
@@ -2056,6 +2126,7 @@ class ParameterEstimate:
     effective_clusters: float | None = None
     estimand_floor: int | None = None
     floor_reason: str | None = None
+    sampled_clusters: SampledClusters | None = None
     curve_t_reference: bool = False
     leverage: LeverageCorrection | None = None
     propensity_calibration: PropensityCalibration | None = None
@@ -3003,7 +3074,7 @@ class ParameterEstimate:
         """
         row: dict[str, Any] = {"estimand": self.name, "psi": self.psi}
         row["support"] = self.support.label
-        if self.support.label == "experimental" or outcome_conditions(self.support.reason):
+        if self.support.label == "experimental" or support_conditions(self.support.reason):
             row["support_reason"] = self.support.reason
         if self.support.label == "experimental":
             row["support_evidence"] = ";".join(self.support.evidence)
@@ -4459,6 +4530,7 @@ def median_estimates(
             # its contrasts, covariance and band read the replicate operator.
             replicate=parts[0].replicate,
             propensity_calibration=_median_calibration(parts),
+            sampled_clusters=parts[0].sampled_clusters,
         )
     return out
 

@@ -100,6 +100,7 @@ from ..learners.super_learner import SuperLearnerDiagnostics
 from ..targets import TARGETS, TargetContext, _off_axis_reason, parameter_stem, targets_for
 from ..targets.base import READS_SINK, stratum_alias
 from ..utils.bounds import OutcomeScaler, resolve_g_bounds
+from ._estimand_kinds import point_arms_read
 from ._nuisance import NuisanceEstimates, UnfittedOutcome, fit_fold_mechanisms
 from ._option_support import point_option_conditions
 from ._strata import (
@@ -1823,6 +1824,7 @@ class AdaptiveIPTW(TMLE):
                 strata=data.strata,
                 stratum_of=stratum_of,
                 arms=treatment_arms(data),
+                reads=point_arms_read(estimates, data, self),
             )
         )
         ordered = stamp_inference(

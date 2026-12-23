@@ -47,7 +47,7 @@ import numpy as np
 from .._continuous_survival_family import is_continuous_survival, refuse_continuous_survival
 from .._refusal import Refusal, RefusalReason
 from .._summary import Detail, Summary, check_detail
-from .._support import outcome_conditions
+from .._support import support_conditions
 from .._trial_family import refuse_augmented_trial
 from .._typing import BoolArray, FloatArray
 from .._warnings import suppressed
@@ -1846,7 +1846,7 @@ def truncation_curve(
                     **(
                         {"support_reason": estimate.support.reason}
                         if estimate.support.label == "experimental"
-                        or outcome_conditions(estimate.support.reason)
+                        or support_conditions(estimate.support.reason)
                         else {}
                     ),
                 }

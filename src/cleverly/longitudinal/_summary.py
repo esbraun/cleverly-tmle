@@ -41,7 +41,7 @@ from .._summary import (
     short_repr,
     vocabulary,
 )
-from .._summary._estimates import estimates_table, plain_support_reason
+from .._summary._estimates import additional_support_reason, estimates_table
 from .._summary._learners import is_parametric, learner_name
 from .._summary._render import decimals_for
 from ..estimators._point_summary import (
@@ -1227,7 +1227,7 @@ def _settings(result: LongitudinalResult) -> SummarySection:
     reasons: dict[str, list[str]] = {}
     for name, estimate in estimates.items():
         if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason:
-            reasons.setdefault(plain_support_reason(estimate.support.reason), []).append(name)
+            reasons.setdefault(additional_support_reason(estimate.support.reason), []).append(name)
     for reason, names in reasons.items():
         lines.append(
             f"Why {', '.join(names)} {'is' if len(names) == 1 else 'are'} experimental: {reason}"

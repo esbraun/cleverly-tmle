@@ -125,6 +125,7 @@ from .._support import (
     band_shape,
     band_support,
     classify_point_fit,
+    experimental_for,
     outcome_conditions,
     point_fit_floor_family,
     point_interval_floor,
@@ -430,7 +431,7 @@ from ._arm_leverage import (
     sparse_arm_floor,
     with_arm_leverage,
 )
-from ._estimand_kinds import point_estimand_kind
+from ._estimand_kinds import point_arms_read, point_estimand_kind
 from ._nuisance import (
     DrawInference,
     KnownPropensity,
@@ -5521,15 +5522,8 @@ class TMLE:
         )
 
         def relabelled(estimate: ParameterEstimate) -> ParameterEstimate:
-            # The sentence support_for adds for a condition; a supported label's own
-            # sentence ("Row ... covers this configuration.") no longer holds.
-            reason = (
-                condition.condition
-                if estimate.support.label == "supported"
-                else f"{estimate.support.reason} {condition.condition}"
-            )
             return replace(
-                estimate, support=replace(estimate.support, label="experimental", reason=reason)
+                estimate, support=experimental_for(estimate.support, condition.condition)
             )
 
         # Every estimate of a continuous MSM fit is a coefficient of the projection.
@@ -9514,6 +9508,9 @@ class TMLE:
                 stratum_of=stratum_of,
                 arms=treatment_arms(prepared),
                 centring_of=_conditional_centring(prepared, estimates, reference),
+                reads=point_arms_read(
+                    {*estimates, *pooled_report, *fold_evaluated_report}, prepared, self
+                ),
             )
         )
         headline_reference: ClusterReference | None = cluster_reference
