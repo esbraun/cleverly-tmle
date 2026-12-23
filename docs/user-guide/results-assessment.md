@@ -58,6 +58,11 @@ assumption even for a supported estimate. If you keep `simultaneous_lower` and
 the band has its own label. After loading a saved fit, read the same condition
 in `point.support.reason` ([read the support label](reading-output.md#read-the-support-label)).
 
+When you export percentile bootstrap limits, keep `bootstrap_support` and
+`bootstrap_support_reason` with each row. In the same fit, the percentile interval for the
+average treatment effect can be supported while the intervals for the two arm means are
+experimental.
+
 A fit that withholds its interval, such as a collaborative fit with the default `"greedy"` strategy,
 keeps its point estimate and refuses `std_error`, `ci` and `pvalue` with `CapabilityError`. The
 [inference status](../technical-reference/inference.md#inference-status) table lists each case, and

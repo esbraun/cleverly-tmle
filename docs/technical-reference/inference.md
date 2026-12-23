@@ -1740,7 +1740,9 @@ replicate resamples and refits. The
 [full-refit bootstrap study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md)
 measures the percentile interval with correctly specified cell-mean nuisances on finite binary
 laws, at $n = 1000$, and at 1,500 rows in 60 clusters for the cluster bootstrap. No result covers
-a data-adaptive nuisance.
+a data-adaptive nuisance. You choose and
+[validate the nuisance learners](nuisance-learners.md#checks-of-one-fits-learners) on your data.
+A supported percentile interval does not certify those learners.
 
 A support row lists the `bootstrap` kind when a registered cell measured the percentile interval
 for that configuration. The rows `T01.binary`, `T31`, `G01`, `G11.nodes4`, `T49.in_sample` and

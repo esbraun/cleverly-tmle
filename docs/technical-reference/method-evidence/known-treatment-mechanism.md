@@ -14,8 +14,10 @@ The section
 estimator, its curve and its exact-law evidence.
 
 The study pairs the fit with R `tmle` 2.1.1, which takes the same mechanism as `g1W`. Both sides
-read this package's initial outcome regression. The pairs therefore test the targeting step at a
-declared mechanism, not two outcome fits.
+read this package's initial outcome regression, so the pairs test the targeting step at a
+declared mechanism. You choose and
+[validate the outcome learner](../nuisance-learners.md#checks-of-one-fits-learners) on your data.
+Neither agreement with R nor a support label certifies that learner.
 
 ## What was compared
 
