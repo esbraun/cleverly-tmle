@@ -4045,9 +4045,14 @@ The support check also runs with every row at the smallest and the largest poole
 nodes, it runs at each combination of the two extremes across the nodes. A regimen with a tuned cap or a fitted policy gets the
 per-draw check only.
 
-The banded placebo prints a verdict on the two configurations of the
-[band-rank placebo study](method-evidence/refuter-calibration-band.md). On any other fit it reads
-descriptively. Both cells measured one classifier for the density ratio, a logistic regression on
+The banded placebo prints a verdict only on the two configurations of the
+[band-rank placebo study](method-evidence/refuter-calibration-band.md). The original fit and every
+placebo refit must each use a classifier to estimate the density ratio. With `ratio=None`, the
+fit normally selects a classifier for these policies, but setting `density_bins` selects conditional
+density estimation. If any fit used conditional densities or `refute()` cannot verify the method
+for any fit, including a refit read from a checkpoint, it reports the numbers without a verdict.
+
+Both cells measured one classifier for the density ratio, a logistic regression on
 quadratic terms and the policy's breaks. The scope does not name the classifier, so a fit inside it
 that uses another one also gets the verdict. That extension holds under the product-rate
 condition, which no cell measured. A ratio of conditional densities is another method rather than
@@ -5429,7 +5434,7 @@ raises `TypeError` for `None`, so a descriptive report never reads as a pass.
 | `placebo` on a point fit | t | `L2` on the configurations of the [point refutation study](method-evidence/refuter-calibration-point.md): `TMLE` on a Gaussian and a binary outcome, greedy `CTMLE`, and `DRTMLE` with a declared and an estimated mechanism. Each covers the ATE of two arms, five folds, every outcome recorded and $n \ge 2000$. The cells ran GLM nuisances, and on the binary outcome a depth-2 booster too; another learner is covered under the product-rate condition, which no cell measured |
 | `negative_control_outcome` on a point fit | z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE` with a declared mechanism |
 | `subset` on a point fit | rho | descriptive. The same study registered it on T1, T2 and D1, and the rows were withdrawn: its size there was 0.025 to 0.045, but on another law inside T1's configuration (X130's law L1 with GLM nuisances on its basis columns, a valid pipeline: bias 0.008 SD, SE ratio 0.97, coverage 0.94) it rejected 165 of 1,200 data sets (0.14) at $n = 2000$ and 4000. No scope axis separates the two laws |
-| `placebo` with the band-rank draw | t | `L2` on the PJ1 and LJ1 configurations of the [band-rank placebo study](method-evidence/refuter-calibration-band.md): `TMLE` of the policy `up` on a covariate band, and `LTMLE` with three banded nodes. Each covers a classifier density ratio, five folds and $n \ge 2000$. The cells ran one classifier, a quadratic logistic regression; another classifier is covered under the product-rate condition, which no cell measured |
+| `placebo` with the band-rank draw | t | `L2` on the PJ1 and LJ1 configurations of the [band-rank placebo study](method-evidence/refuter-calibration-band.md): `TMLE` of the policy `up` on a covariate band, and `LTMLE` with three banded nodes. Both require five folds, $n \ge 2000$ and a verified classifier density ratio in the original fit and every placebo refit. The cells ran one classifier, a quadratic logistic regression. Another classifier is covered under the product-rate condition, which no cell measured |
 | `placebo`, `subset` on a continuous-time survival fit | t, rho | `L2` on a risk difference of the [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)'s configuration: the default `ContinuousSurvivalTMLE` with two causes, its switched variance, ten folds, $n \ge 1000$, and a target time holding 43% to 79% of the observed events. Its size rule allows 122 rejections in 1,000 trials, a looser tolerance than the other rows, and the subset rule's measured false-alarm rate is 0.076 to 0.093. |
 | `placebo`, `subset`, `random_common_cause`, `negative_control_outcome`, `future_treatment` on any other fit | t, rho, paired shift, z | descriptive until a registered study adds a row |
 
