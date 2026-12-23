@@ -322,13 +322,24 @@ class TestTheRules:
         # Past the bound no coverage passes.
         perfect = _built({cell: 1.0})
         gone = perfect.index[perfect["cell"] == cell][:321]
-        assert self._read(perfect.drop(gone))["reading"] == "not repaired"
+        past = self._read(perfect.drop(gone))
+        assert (past["gate"], past["reading"]) == ("False", "too many lost fits")
 
-    @pytest.mark.parametrize("suffix", [study.WALD_CONTROL, study.QUARTER_CONTROL])
-    def test_a_red_control_licenses_no_pair_of_its_arm(self, suffix: str) -> None:
-        table = properties.interval_table(_built({f"binary__h1_a0_1__{suffix}": 0.95}))
-        assert set(table.loc[table["arm"] == "binary", "reading"]) == {"not licensed"}
-        assert set(table.loc[table["arm"] == "gaussian", "reading"]) == {"above the floor"}
+    @pytest.mark.parametrize(
+        ("suffix", "binary", "gaussian"),
+        [
+            (study.WALD_CONTROL, "not licensed", "above the floor"),
+            (study.QUARTER_CONTROL, "void", "void"),
+        ],
+    )
+    def test_a_red_control_licenses_no_pair(self, suffix: str, binary: str, gaussian: str) -> None:
+        cell = f"binary__h1_a0_1__{suffix}"
+        rows = _built({cell: 0.95})
+        # A control without rows is no green control.
+        for broken in (rows, rows.loc[rows["cell"] != cell]):
+            table = properties.interval_table(broken)
+            assert set(table.loc[table["arm"] == "binary", "reading"]) == {binary}
+            assert set(table.loc[table["arm"] == "gaussian", "reading"]) == {gaussian}
 
     @staticmethod
     def _read(rows: pd.DataFrame) -> pd.Series:

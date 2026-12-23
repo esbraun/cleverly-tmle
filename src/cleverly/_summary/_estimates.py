@@ -258,7 +258,8 @@ def df_cell(estimate: ParameterEstimate) -> Cell:
     The t reference's degrees of freedom on a clustered estimate (capped by the leverage
     correction when the estimate carries one), the skew-widened or curve t's degrees of
     freedom to one decimal (``250+`` from 250 up) on an unclustered estimate of a continuous
-    outcome or under the leverage correction, and ``normal`` otherwise.
+    outcome, on one that declares ``skew_interval`` or under the leverage correction, and
+    ``normal`` otherwise.
 
     Parameters
     ----------

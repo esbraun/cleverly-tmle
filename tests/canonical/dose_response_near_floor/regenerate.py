@@ -18,7 +18,9 @@ red pair turns it red on every row of the arm and changes no other pair's readin
   pass that gate too.
 * Gate passes, alarm.  The interval improved and stays below nominal.  The label stays, its
   limit quotes the coverage, and EFA-107 closes at that pair as disclosed and not as repaired.
-* Gate passes and a control of the arm is red.  Not licensed: the pair keeps no claim.
+* Gate passes and a Wald control of the arm is red.  Not licensed: the pair keeps no claim.
+* More than 1% of a pair's fits were lost.  The pair reads ``too many lost fits`` whatever its
+  coverage, and the losses are diagnosed first.
 * Gate fails.  Not repaired.  Pairs that carry the few-rows limit read ``experimental`` in that
   configuration, and the row returns to its plan.
 
@@ -32,8 +34,9 @@ is re-sized, re-drawn or downgraded after a verdict is seen.
 * A ``wald_control`` whose upper end does not fall below 0.945 means the arm cannot see the
   defect the interval repairs.  The binary positives then license nothing.
 * A ``quarter_width_control`` that does not fall below 0.945 is an instrument defect, and the
-  run is void.
-* A red primary row is a defect suspect of the estimator, not of the interval: its floor is
+  run is void: every pair reads ``void``.
+* A red primary row changes no pair's reading, and no label is upgraded until it is diagnosed.  It
+  is a defect suspect of the estimator, not of the interval: its floor is
   0.90, and the pilot read coverage above 0.946 with SE ratios of 0.97 to 1.00 and, on 8,000
   draws, a standardized bias of at most 0.01.
 * The ``sieve``, ``strata`` and ``heavy`` cells state no verdict and are never red.  The

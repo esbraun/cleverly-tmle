@@ -53,7 +53,7 @@ control, because the Wald interval can pass there.
 
 **Reported beside the gate:** whether the exact 99% upper end lies below :data:`ALARM` = 0.948,
 the audit's own alarm, and :func:`reading` of the two.  Both count a lost fit as a miss, and a
-red control of the arm leaves its passing pairs ``not licensed``.  ``near-floor-intervals.csv``
+red Wald control leaves the arm's passing pairs ``not licensed``.  ``near-floor-intervals.csv``
 also holds both miss directions, the coverage among supported fits, the df, the acceleration, the
 Wald and the plain t coverage, the nuisance errors and how often a pair reaches past its band.
 
@@ -494,7 +494,15 @@ PILOT: dict[str, tuple[int, int, int]] = {
 }
 
 
-def reading(gate: bool, alarm: bool, *, licensed: bool = True, gaussian: bool = False) -> str:
+def reading(
+    gate: bool,
+    alarm: bool,
+    *,
+    within: bool = True,
+    void: bool = False,
+    licensed: bool = True,
+    gaussian: bool = False,
+) -> str:
     """The declared reading of a gated pair.
 
     Parameters
@@ -503,8 +511,12 @@ def reading(gate: bool, alarm: bool, *, licensed: bool = True, gaussian: bool = 
         Whether the pair passes :data:`COVERAGE_FLOOR`.
     alarm : bool
         Whether its upper end lies below :data:`ALARM`.
+    within : bool
+        Whether the pair lost no more fits than :data:`FAILURE_BOUND`.
+    void : bool
+        Whether a quarter-width control of any arm is red, which voids the run.
     licensed : bool
-        Whether every control of the arm is green.
+        Whether every Wald control of the arm is green.
     gaussian : bool
         Whether the pair is a Gaussian one, which has no defect to repair.
 
@@ -513,6 +525,10 @@ def reading(gate: bool, alarm: bool, *, licensed: bool = True, gaussian: bool = 
     str
         The reading.
     """
+    if void:
+        return "void"
+    if not within:
+        return "too many lost fits"
     if not gate:
         return "below the floor" if gaussian else "not repaired"
     if not licensed:

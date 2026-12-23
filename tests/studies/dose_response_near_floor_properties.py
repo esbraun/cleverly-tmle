@@ -257,12 +257,14 @@ def _limits_with_losses(group: pd.DataFrame, *, lost_as_hits: bool) -> tuple[flo
     return interval.low, interval.high, lost
 
 
-def _licensed(rows: pd.DataFrame, name: str) -> bool:
-    """Whether every control of the arm stays below its ceiling, with a lost fit as a hit."""
+def _controls_green(rows: pd.DataFrame, start: str, suffix: str) -> bool:
+    """Whether every named control stays below its ceiling, with a lost fit as a hit."""
     for cell in study.CONTROL_CELLS:
-        group = rows.loc[rows["cell"] == cell]
-        if not cell.startswith(f"{name}__") or group.empty:
+        if not (cell.startswith(start) and cell.endswith(suffix)):
             continue
+        group = rows.loc[rows["cell"] == cell]
+        if group.empty:
+            return False
         if _limits_with_losses(group, lost_as_hits=True)[1] >= study.CONTROL_CEILING:
             return False
     return True
@@ -297,8 +299,9 @@ def interval_table(rows: pd.DataFrame) -> pd.DataFrame:
     minus that of the ``binary`` arm on the same samples.
 
     ``gate`` and ``alarm`` count a lost fit (``lost``) as a miss, and the gate also fails past
-    :data:`FAILURE_BOUND`, as the failure accounting does.  A red control of the arm leaves its
-    passing pairs ``not licensed``.  A descriptive arm has no gate and no reading.
+    :data:`FAILURE_BOUND`, as the failure accounting does.  A red Wald control leaves the arm's
+    passing pairs ``not licensed``, and a red quarter-width control makes every reading ``void``.
+    ``se_ratio`` is the mean reported SE over the SD of the estimates.  A descriptive arm has no gate and no reading.
 
     Parameters
     ----------
@@ -316,8 +319,9 @@ def interval_table(rows: pd.DataFrame) -> pd.DataFrame:
         When a recomputed limit disagrees with the hit the fit recorded.
     """
     out = []
+    void = not _controls_green(rows, "", study.QUARTER_CONTROL)
     for name, arm in study.ARMS.items():
-        licensed = _licensed(rows, name)
+        licensed = _controls_green(rows, f"{name}__", study.WALD_CONTROL)
         for pair in arm.pairs:
             cell = study.cell_name(name, pair)
             group = rows.loc[rows["cell"] == cell]
@@ -349,7 +353,14 @@ def interval_table(rows: pd.DataFrame) -> pd.DataFrame:
                     "gate": str(bool(gate)) if arm.gated else "",
                     "alarm": bool(alarm),
                     "reading": (
-                        study.reading(gate, alarm, licensed=licensed, gaussian=arm.gaussian)
+                        study.reading(
+                            gate,
+                            alarm,
+                            within=within,
+                            void=void,
+                            licensed=licensed,
+                            gaussian=arm.gaussian,
+                        )
                         if arm.gated
                         else ""
                     ),
@@ -360,6 +371,7 @@ def interval_table(rows: pd.DataFrame) -> pd.DataFrame:
                     **_share("wald_coverage", np.abs(psi - truth) <= CRITICAL * se),
                     **_share("t_coverage", np.abs(psi - truth) <= t * se),
                     **{key: float(np.quantile(df, q)) for key, q in DF_QUANTILES.items()},
+                    "se_ratio": float(se.mean() / psi.std(ddof=1)),
                     "mean_acceleration": float(group["acceleration"].mean()),
                     **_share("past_band", group["past_band"].to_numpy(dtype=bool)),
                     "mean_outcome_error": float(group["outcome_error"].mean()),

@@ -302,10 +302,17 @@ def _reads_a_family(value: ast.expr) -> bool:
     return False
 
 
+def _reads_the_flag(value: ast.expr) -> bool:
+    return any(
+        isinstance(node, ast.Attribute) and node.attr == "skew_interval" for node in ast.walk(value)
+    )
+
+
 def _copy_sites(source: str) -> list[tuple[str, str]]:
     """``(function, how it passes skew_interval)`` of each call that copies an outcome family.
 
-    ``"dropped"`` does not pass it, ``"constant"`` passes a literal and ``"read"`` anything else.
+    ``"dropped"`` does not pass it, ``"read"`` passes a value that reads another estimate's flag,
+    and ``"constant"`` passes anything else.
     """
     found: list[tuple[str, str]] = []
 
@@ -321,8 +328,10 @@ def _copy_sites(source: str) -> list[tuple[str, str]]:
                 and _reads_a_family(words["outcome_family"])
             ):
                 value = words.get("skew_interval")
-                how = "read" if value is not None else "dropped"
-                found.append((owner, "constant" if isinstance(value, ast.Constant) else how))
+                if value is None:
+                    found.append((owner, "dropped"))
+                else:
+                    found.append((owner, "read" if _reads_the_flag(value) else "constant"))
         for child in ast.iter_child_nodes(node):
             visit(child, owner)
 
