@@ -531,10 +531,10 @@ two ATE laws the untreated arm carries almost no cluster dependence, so an IID c
 only failing condition is the paired ratio reads `control unpowered by law` at any count. A red
 transfer check, the ATE at the default truncation, reads below floor when it lies below its
 family's shipped contrast floor. At or above it, a red that agrees with the committed cell it is
-compared with reads `finite-sample (plug-in sizing)`, and any other is a defect suspect. In the 0.2.12 rerun
-the owner holds 246 cells of `few-cluster-arm-means` (170 below a floor, 56 unpowered controls and
-20 transfer checks) and
-2 of `few-cluster-arm-means-cross-fitted-ltmle`. It is a standing record of a reading, and it gates
+compared with reads `finite-sample (plug-in sizing)`, and any other is a defect suspect.
+
+In the 0.2.12 rerun the owner holds 246 cells of `few-cluster-arm-means` (170 below a floor, 56
+unpowered controls and 20 transfer checks) and 2 of `few-cluster-arm-means-cross-fitted-ltmle`. It is a standing record of a reading, and it gates
 no release.
 
 The `X54-training-floor` owner holds the positive cells of `few-cluster-fold-variance` that fall

@@ -502,7 +502,9 @@ of excess, an SE ratio up to 1.2 on the case-control design and in the learner-a
 
 The few-cluster cells that are still red stay published under the `X313-few-cluster-width` owner of the
 [red-cell ledger](method-evidence/red-cells.md). The case-control cells are under
-`X315-calibrated-variance`, and the learner-assessment study now passes. In release 0.2.12 the derived factor, its residual
+`X315-calibrated-variance`, and the learner-assessment study now passes.
+
+In release 0.2.12 the derived factor, its residual
 shares and the weighted count replace the two conservative bounds that caused part of that excess,
 and the clustered term is gone. The reruns ran at commit `4940e26b`, before the version number changed from
 0.2.11. In them fewer cells are red, but the exact

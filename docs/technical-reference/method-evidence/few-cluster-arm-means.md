@@ -4955,8 +4955,9 @@ interval they are paired with has an SE-ratio upper end above 1.20.
 The ATE of each estimated configuration, fitted at `g_bounds="auto"` on the ATE laws, is gated at
 every count. A red at or above the family's shipped ATE floor is chance only when it agrees with
 the committed cell that registered the floor on every condition it fails, and is otherwise a
-defect suspect that would return the floor to 10. Twenty transfer
-rows are red. Nine are stacked rows at 4 and 5 clusters, below the floor of 6 the study was declared
+defect suspect that would return the floor to 10.
+
+Twenty transfer rows are red. Nine are stacked rows at 4 and 5 clusters, below the floor of 6 the study was declared
 against. The other eleven are IID controls of over-wide positives, ten stacked at 6 to 10 clusters
 and one in sample at 6. Each agrees, on the condition it fails, with the committed cell of
 [`few-cluster-floor-stacked`](few-cluster-floor-stacked.md) or
