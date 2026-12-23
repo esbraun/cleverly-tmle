@@ -1935,3 +1935,167 @@ def test_every_fold_reads_the_whole_sample_column_kinds() -> None:
         ("W1", "W3"), history, (False, False), Folds(assignment, 4), DirectRiesz()
     )
     assert {d.continuous for d in dictionaries} == {(True, True)}
+
+
+# ------------------------------------------------------------------ Training support lifetime
+
+
+def _resident_bytes(*roots: Any) -> int:
+    """Union of live array owners reached through stored fields, never sequence iteration."""
+    seen: set[int] = set()
+    spans: list[tuple[int, int]] = []
+
+    def visit(value: Any) -> None:
+        if id(value) in seen:
+            return
+        seen.add(id(value))
+        if isinstance(value, np.ndarray):
+            if isinstance(value.base, np.ndarray):
+                visit(value.base)
+                return
+            assert value.flags.c_contiguous or value.flags.f_contiguous
+            start = value.ctypes.data
+            spans.append((start, start + value.nbytes))
+        elif dataclasses.is_dataclass(value) and not isinstance(value, type):
+            for field in dataclasses.fields(value):
+                visit(getattr(value, field.name))
+        elif isinstance(value, (tuple, list)):
+            for item in value:
+                visit(item)
+        elif isinstance(value, dict):
+            for child in value.values():
+                visit(child)
+
+    visit(roots)
+    total = end = 0
+    for lo, hi in sorted(spans):
+        total += max(0, hi - max(end, lo))
+        end = max(end, hi)
+    return total
+
+
+def test_support_meter_counts_only_distinct_allocations() -> None:
+    x = np.arange(20.0)
+    assert _resident_bytes(x[:1]) == x.nbytes
+    assert _resident_bytes(x, x, x[2:], x[:-2], x.copy()) == 2 * x.nbytes
+    # Separate ndarray roots with overlapping buffer intervals.
+    assert (
+        _resident_bytes(np.frombuffer(x.data, count=15), np.frombuffer(x.data, offset=40))
+        == x.nbytes
+    )
+
+
+def _check_compact(rep: Any, *inputs: Any) -> None:
+    resident = (rep.history, rep.train_rows, inputs)
+    assert _resident_bytes(resident, rep.dictionaries) == _resident_bytes(resident)
+
+
+@pytest.mark.parametrize(
+    "n,width,selected,folds", [(241, 6, 1, 2), (300, 10, 5, 5), (1000, 100, 5, 10)]
+)
+def test_declared_dictionary_retains_no_sorted_payload(
+    n: int, width: int, selected: int, folds: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from cleverly.riesz import dictionary
+
+    rng = np.random.default_rng(19)
+    names = tuple(f"W{i}" for i in range(width))
+    frame = pd.DataFrame(rng.uniform(-1, 1, (n, width)), columns=names)
+    frame["A"] = rng.binomial(1, 0.5, n)
+    frame["Y"] = rng.binomial(1, 0.5, n)
+    effect = CausalStudy(
+        frame, design=PointTreatment(treatment="A", outcome="Y", adjustment=names)
+    ).identify(ATE())
+    options = {
+        "method": "riesz_tmle",
+        "n_folds": folds,
+        "random_state": 0,
+        "outcome_learner": LogisticRegression(max_iter=1000),
+        "representer": DirectRiesz(dictionary=Linear(list(names[:selected]))),
+    }
+
+    with monkeypatch.context() as patch, warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+
+        def unexpected(*args: Any, **kwargs: Any) -> None:
+            pytest.fail("declared theorem fit or replay sorted training support")
+
+        patch.setattr(dictionary, "_sorted_column", unexpected)
+        effect.planned_fits(**options)
+        stages = effect.estimate(**options).stacks[0]
+        rep = stages[0].direct
+        assert all(s.direct is rep for s in stages)
+        inputs = [frame[c].to_numpy(copy=False) for c in frame]
+        _check_compact(rep, inputs)
+        for s in stages:
+            np.testing.assert_array_equal(rep.evaluate(s.level), s.alpha)
+        _check_compact(rep, inputs)
+
+    h = rep.history.observed
+    assert tuple(rep.history.names) == names
+    eager = []
+    for fold, (d, rows) in enumerate(zip(rep.dictionaries, rep.train_rows, strict=True)):
+        np.testing.assert_array_equal(rows, np.flatnonzero(rep.folds != fold))
+        knots = tuple(np.sort(h[rows, c]) for c in range(width))
+        eager.append(dataclasses.replace(d, knots=knots))
+        assert len(d.knots) == width
+        for k, expected in zip(d.knots, knots, strict=True):
+            np.testing.assert_array_equal(k, expected)
+    expected_bytes = 8 * sum(len(r) * width for r in rep.train_rows)
+    assert _resident_bytes(eager) == expected_bytes
+    if width == 100:
+        assert expected_bytes == 7_200_000
+        assert _resident_bytes([d.knots[selected:] for d in eager]) == 6_840_000
+    if n % folds:
+        assert len({len(r) for r in rep.train_rows}) > 1
+    _check_compact(rep, inputs)
+    with pytest.raises(AssertionError):
+        _check_compact(dataclasses.replace(rep, dictionaries=tuple(eager)), inputs)
+
+
+@pytest.mark.parametrize("declared", [True, False])
+def test_metadata_peak_stays_below_a_masked_history(declared: bool) -> None:
+    import tracemalloc
+
+    from cleverly.riesz.dictionary import history_kinds
+
+    h = np.random.default_rng(12).normal(size=(2000, 128))
+    mask = h[:, 0] > -0.6
+    names = tuple(f"W{i}" for i in range(h.shape[1]))
+    flags = (declared,) * len(names)
+    basis = Linear([names[0]])
+    matrix = 8 * int(mask.sum()) * len(names)
+
+    def peak(operation: Callable[[], Any]) -> int:
+        tracing = tracemalloc.is_tracing()
+        if not tracing:
+            tracemalloc.start()
+        try:
+            tracemalloc.reset_peak()
+            baseline = tracemalloc.get_traced_memory()[0]
+            operation()
+            return tracemalloc.get_traced_memory()[1] - baseline
+        finally:
+            if not tracing:
+                tracemalloc.stop()
+
+    assert peak(lambda: h[mask]) >= matrix
+    assert peak(lambda: history_kinds(h, mask, continuous=flags)) < matrix // 4
+    assert (
+        peak(
+            lambda: fit_dictionary(
+                basis,
+                h,
+                mask,
+                names=names,
+                declared_continuous=flags,
+                n_max=len(h),
+                metadata_only=True,
+            )
+        )
+        < matrix // 4
+    )
+    levels = np.array([[0, 0, 0], [1, 1, 0], [1, 2, 0], [2, 3, 0]], dtype=float)
+    assert history_kinds(
+        levels, np.array([True, True, True, False]), continuous=(False, False, True)
+    ) == (False, True, True)
