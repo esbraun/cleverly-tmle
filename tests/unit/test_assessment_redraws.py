@@ -40,7 +40,7 @@ def _unexpected(*args: Any, **kwargs: Any) -> None:
 
 def _preview(result: Any, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     cache = result.assessment_cache
-    before = (tuple(cache), cache.__getstate__())
+    before = (tuple(cache), cache.__getstate__(), dict(cache._used))
     with monkeypatch.context() as trap:
         trap.setattr(random, "resolve_assessment_seed", _unexpected)
         trap.setattr(wc, "_member_draws", _unexpected)
@@ -48,7 +48,7 @@ def _preview(result: Any, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         trap.setattr(LinearRegression, "fit", _unexpected)
         trap.setattr(LogisticRegression, "fit", _unexpected)
         work = result.assessment_work()
-    assert before == (tuple(cache), cache.__getstate__())
+    assert before == (tuple(cache), cache.__getstate__(), dict(cache._used))
     return work
 
 
