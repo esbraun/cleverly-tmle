@@ -899,8 +899,7 @@ def smooth_contrast(
     carried.update(_replicate_arguments(estimates, chosen, replicate, carried))
     parents = _input_records((estimates[key].support for key in chosen), own_target)
     support = combine_support(parents, kind=support_kind)
-    if support_kind == "derived":
-        support = point_contrast_gap(support, parents, custom=True)
+    support = point_contrast_gap(support, parents, custom=True)
     estimate = make_estimate(
         name or f"contrast({', '.join(chosen)})",
         value,
