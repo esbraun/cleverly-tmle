@@ -710,7 +710,7 @@ You judge the movement in the estimates yourself.
 
 Preparation needs working space for each person and event type. Resolving ties takes more work
 when several types have a positive chance of occurring at the same recorded time for that person.
-A smaller grid saves refits but leaves the [preparation cost](../technical-reference/validation-methods.md#continuous-time-survival-replay)
+A smaller grid saves refits but leaves the [preparation cost](../technical-reference/validation-methods.md#simulated-common-cause-stress-surface)
 unchanged. If preparation exceeds the memory budget and the machine has enough free memory,
 refit the original analysis with `max_memory_bytes` at least as large as the error recommends.
 :::
