@@ -185,6 +185,7 @@ the committed results and checked at the precision printed.
 
 | limit | what it means for use |
 | --- | --- |
+| percentile coverage on `T31` | The study measured the percentile interval only for the ATE. Other targets retain experimental percentile intervals even when their analytic intervals are supported. |
 | parametric outcome regressions only | a flexible outcome learner has fast-tier evidence only |
 | the ATT and the ATC are paired at the correct outcome regression only | at a wrong outcome regression, R `tmle` runs a different construction. The property cells measure the ATT and the ATC against the truth there |
 | one binary and one three-arm law, each with a mechanism that depends on one stratum | a mechanism that depends on a continuous covariate has exact-law evidence only |

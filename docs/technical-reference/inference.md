@@ -1752,10 +1752,17 @@ and differences keep an experimental percentile interval.
 On `G11.nodes4` the cells scored the always-1 risk at visits 2 and 4, so other risks and every
 difference keep an experimental percentile interval
 ([targets](longitudinal-tmle.md#which-estimates-a-support-row-covers)).
-On `T01.binary`, bootstrap support requires a request confined to
-arm means and the ATE (family P1). Adding a risk ratio (P2) makes the bootstrap experimental
-for both parameters, even when the ordinary intervals are supported
-(`tests/unit/test_support_review_fixes.py`).
+
+On `T01.binary` and `T31`, the studies measured percentile coverage only for the ATE.
+For example, if you request `ey0`, `ey1` and `ate` together at the measured settings,
+only `ate` can have a supported percentile interval. Both arm means retain their numerical
+percentile intervals with the label `experimental`. The analytic intervals have separate
+support labels.
+
+On `T01.binary` the entire request must also stay within family P1 (arm means and the ATE).
+Requesting `ate` and the risk ratio `rr` (P2) together makes both percentile intervals
+experimental (`tests/unit/test_support_review_fixes.py`). With a known treatment mechanism
+on `T31`, the same request leaves `ate` eligible and `rr` experimental.
 
 The experimental label also applies to a cross-fitted point fit, whose replicates redraw
 the split. Its label carries the reason that names

@@ -120,10 +120,15 @@ stored means. Reversing a difference or taking time lost with one event type ref
 interval and preserves coverage.
 
 The in-sample end-of-study, in-sample survival and point-treatment bootstrap cells passed. So
-the support rows `G01`, `G11.nodes4` and `T01.binary` list the `bootstrap` kind. The point cell is an
-in-sample `TMLE` fit, so the row covers the in-sample point `TMLE` fit only. A cross-fitted point
-bootstrap, a clustered bootstrap and every `DRTMLE` bootstrap keep the interval names and carry the
-label `experimental`. `CTMLE` prints every bootstrap as a diagnostic. `tests/unit/test_ltmle_bootstrap.py`
+the support rows `G01`, `G11.nodes4` and `T01.binary` list the `bootstrap` kind. For `T01.binary`,
+`boot_ate_point_tmle` measured percentile coverage only for the ATE from an in-sample `TMLE`
+fit. An error common to both arm means cancels in their difference, so coverage for the ATE
+cannot establish coverage for either arm mean. The ATE qualifies only when the request
+contains no targets outside family P1 and uses the [measured settings](../inference.md#bootstrap).
+
+A cross-fitted point bootstrap, a clustered bootstrap and every `DRTMLE` bootstrap keep the
+interval names and carry the label `experimental`. `CTMLE` prints every bootstrap as a diagnostic.
+`tests/unit/test_ltmle_bootstrap.py`
 checks each setting. This study measured only correctly specified nuisances, and roadmap F2
 holds the data-adaptive case.
 
