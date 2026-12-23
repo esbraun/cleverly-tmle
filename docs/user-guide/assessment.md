@@ -57,9 +57,10 @@ check. For a case-control bootstrap the unit counts whole resamples. Zero draws 
 mean extra model fits in a two-phase sample (`may_fit_augmentation`).
 
 If the work exceeds your budget, use `result.assess(include_redraws=False)` for a partial report.
-This skips the **whole model report**, even if cached or free of simulation. You lose prediction
-accuracy, checks across training splits, calibration slopes (whether predictions are too extreme)
-and the weight check. The slopes and weights share a threshold that depends on which tests run.
+This skips the **whole model report**, even if cached or free of simulation. The partial report
+leaves out measures of prediction accuracy, checks across training splits, calibration slopes
+(whether predictions are too extreme) and the weight check. The slopes and weights share a
+threshold that depends on which tests run.
 
 An available model check now reads `deferred`, and validation cannot pass with that required
 check missing. Other findings still count. Run `result.assess()` later to get the full default
