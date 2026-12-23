@@ -3812,6 +3812,7 @@ def _derivative_interval(estimate: ParameterEstimate, name: str | None, clustere
         or tuple((arm.key, arm.gradient) for arm in estimate.leverage.arms)
         != (("arm:1", 1.0), ("arm:0", -1.0))
         or estimate.alpha != 0.05
+        or estimate.rule_widened
         or estimate.transform is not None
         or estimate.reference_df is not None
         or estimate.curve_t_reference
@@ -3831,6 +3832,7 @@ def _derivative_interval(estimate: ParameterEstimate, name: str | None, clustere
             arm.name != f"{name}[arm {code}]"
             or arm.scale != "level"
             or arm.alpha != estimate.alpha
+            or arm.rule_widened
             or arm.transform is not None
             or arm.reference_df is not None
             or arm.curve_t_reference

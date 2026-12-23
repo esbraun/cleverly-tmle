@@ -275,6 +275,8 @@ def test_procedure_is_required_even_with_a_measured_name() -> None:
     assert check(e) == e.support and e.support.label == "supported"
     for mutated in (
         replace(e, alpha=0.1),
+        replace(e, rule_widened=True),
+        replace(e, components=(replace(one, rule_widened=True), zero)),
         replace(e, reference_df=10.0),
         replace(e, scale="level"),
         replace(e, components=None),
