@@ -118,7 +118,8 @@ reports 12 of 12 primary checks and 49 of 52 gated property cells passing for th
 ATE and risk ratio. Matched intervals for the treated mean, ATE and risk ratio were over-wide
 (`X151-F5`). Neither case-control design measured the odds ratio, which remains experimental.
 
-**Rerun pending** for two-phase TMLE and the case-control TMLE.
+**Rerun pending** for the [two-phase TMLE](method-evidence/two-phase-tmle.md) and the
+[case-control TMLE](method-evidence/case-control-known-prevalence.md).
 
 The registered [ordinary weighted longitudinal
 study](method-evidence/ordinary-weighted-end-of-study-longitudinal-tmle.md) and [cross-fitted
