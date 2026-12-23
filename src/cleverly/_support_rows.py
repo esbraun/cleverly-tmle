@@ -689,8 +689,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
             limits=[
                 "The study compares the fit with zEpid on one binary-outcome law with complete "
                 "data, and its property cells draw bounded outcomes.",
-                "Every cell has two equal folds. The label does not check the number of folds, and "
-                "more folds leave fewer rows for the update of each fold.",
+                "Every cross-fitted cell has two equal folds. The label does not check the number "
+                "of folds, and more folds leave fewer rows for the update of each fold.",
             ],
             targets=_arm_measured(differences=((1, 0),)),
         )

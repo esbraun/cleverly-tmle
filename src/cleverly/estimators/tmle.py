@@ -256,6 +256,7 @@ from ..inference.influence import (
     ParameterEstimate,
     PropensityCalibration,
     bounded_status,
+    carry_support,
     constant_outcome_cells,
     has_t_reference,
     make_estimate,
@@ -1428,9 +1429,7 @@ def _carry_support(result: TMLEResult) -> TMLEResult:
 
     The arm correction and the sparse-arm label reach ``result.estimates`` alone
     (``TMLE._with_leverage``). Each draw and the fold-level reports hold the same estimates
-    without them, so a copy that read supported takes the support record of the result's
-    estimate. A copy that is experimental keeps its own reason. Its numbers and its status stay,
-    because its interval is what it was.
+    without them, so :func:`~cleverly.inference.influence.carry_support` lowers their labels.
 
     Parameters
     ----------
@@ -1442,28 +1441,19 @@ def _carry_support(result: TMLEResult) -> TMLEResult:
     TMLEResult
         ``result`` with only the ``support`` of some copies changed.
     """
-
-    def carried(copies: Mapping[str, ParameterEstimate]) -> dict[str, ParameterEstimate]:
-        found = dict(copies)
-        for name, estimate in copies.items():
-            reported = result.estimates.get(name)
-            if (
-                reported is not None
-                and reported.support.label == "experimental"
-                and estimate.support.label == "supported"
-            ):
-                found[name] = replace(estimate, support=reported.support)
-        return found
-
     repeats = tuple(
-        repeat if repeat.estimates is None else replace(repeat, estimates=carried(repeat.estimates))
+        repeat
+        if repeat.estimates is None
+        else replace(repeat, estimates=carry_support(repeat.estimates, result.estimates))
         for repeat in result.repeats
     )
     extra = dict(result.extra)
     detail = extra.get("cv_tmle")
     if isinstance(detail, CVTargeting):
         extra["cv_tmle"] = replace(
-            detail, pooled=carried(detail.pooled), fold_evaluated=carried(detail.fold_evaluated)
+            detail,
+            pooled=carry_support(detail.pooled, result.estimates),
+            fold_evaluated=carry_support(detail.fold_evaluated, result.estimates),
         )
     return replace(result, repeats=repeats, extra=extra)
 

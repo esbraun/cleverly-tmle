@@ -332,7 +332,7 @@ measured ones. The number, the standard error and the interval do not change.
 The `D10` rows cover in-sample fits of static arms with a binary outcome: a `TMLE` or `DRTMLE` with
 both the treatment and the outcome missing for some rows, and a two-arm `DRTMLE` with only the
 outcome missing and an observational treatment. The other rows cover complete-data `TMLE` fits of
-two arms, each with one option whose study scored the difference alone.
+two arms, each at settings whose study scored the difference alone.
 
 The [observational missing-data study](method-evidence/observational-missing-data-dr-tmle.md)
 scored the `DRTMLE` rows and one difference of each `TMLE` row. The

@@ -24,7 +24,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
-from sklearn.linear_model import LogisticRegression
+from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly
 from cleverly import (
@@ -37,9 +37,11 @@ from cleverly import (
     _support,
 )
 from cleverly._inference_status import SPARSE_ARM_STATUS, STATUS_RECORDS
-from cleverly.estimators import TMLE
+from cleverly.datasets import make_longitudinal
+from cleverly.estimators import TMLE, _arm_leverage
 from cleverly.estimators import base as base_module
 from cleverly.exceptions import CapabilityError
+from cleverly.longitudinal import LTMLE
 from cleverly.methods import ModelSpec
 
 # ``cleverly.estimators.tmle`` is also a function, which hides the module's attribute.
@@ -297,6 +299,9 @@ class TestTheReportTheResultDoesNotCarry:
         support = detail.fold_evaluated["ate"].support
         assert support.label == "experimental" and support.reason.startswith(FOLD_REASON)
         assert detail.summary().note("cv_other_report").text == FOLD_NOTE
+        # The label notes come from the report that the result carries.
+        text = " ".join(str(detail.summary()).split())
+        assert "cleverly marks ey[0], ey[1] experimental" in text
 
     def test_a_restamp_keeps_the_report_experimental(self) -> None:
         result = _shared("fold")
@@ -390,6 +395,49 @@ class TestCopiesOfAnExperimentalEstimate:
         support = result.ratio("ey[1]", "ey[0]").support
         assert support.label == "experimental"
         assert support.reason.count(SPARSE) == 1
+
+
+def test_a_longitudinal_draw_follows_the_sparse_history_label(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The longitudinal engine labels a sparse history on its report alone, so it carries too."""
+    frame, _ = make_longitudinal(n=600, seed=3, censoring=True, backend="pandas")
+
+    def fit() -> Any:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return LTMLE(
+                {"always": (1, 1), "never": (0, 0)},
+                reference="never",
+                outcome_learner=LogisticRegression(),
+                pseudo_learner=LinearRegression(),
+                treatment_learner=LogisticRegression(),
+                censoring_learner=LogisticRegression(),
+                n_folds=1,
+                simultaneous=False,
+                random_state=0,
+            ).fit(
+                frame,
+                outcome="Y",
+                treatment=["A1", "A2"],
+                baseline=["W1", "W2"],
+                time_varying=[[], ["L2"]],
+                censoring=["C1", "C2"],
+            )
+
+    plain = fit()
+    assert {item.support.row for item in plain.estimates.values()} == {"G01"}
+    assert _supported(plain.estimates) == _supported(plain.repeats[0].estimates) != set()
+    # A floor above every count makes each history sparse and changes no number.
+    monkeypatch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 1e6)
+    sparse = fit()
+    draw = sparse.repeats[0].estimates
+    for name, estimate in sparse.estimates.items():
+        assert estimate.inference == SPARSE_ARM_STATUS
+        assert draw[name].support == estimate.support
+        assert draw[name].support.label == "experimental"
+        assert draw[name].inference == plain.repeats[0].estimates[name].inference
+        assert draw[name].psi == plain.repeats[0].estimates[name].psi
 
 
 @pytest.mark.parametrize("treated", [20, 400])

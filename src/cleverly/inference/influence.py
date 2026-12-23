@@ -151,6 +151,7 @@ __all__ = [
     "bootstrap_is_diagnostic",
     "bootstrap_line",
     "bounded_status",
+    "carry_support",
     "constant_outcome_cells",
     "counterfactual_mean_parts",
     "counterfactual_means",
@@ -1126,6 +1127,40 @@ def stamp_inference(
         )
         for name, estimate in stamped.items()
     }
+
+
+def carry_support(
+    copies: Mapping[str, ParameterEstimate], reported: Mapping[str, ParameterEstimate]
+) -> dict[str, ParameterEstimate]:
+    """``copies`` with none supported where the result's own estimate is experimental.
+
+    A result can label an estimate after its draws and side reports were stamped, as the
+    sparse-arm rule does. A copy that read supported then takes the support record of the
+    result's estimate. A copy that is experimental keeps its own reason.
+
+    Parameters
+    ----------
+    copies : mapping of str to ParameterEstimate
+        One draw, or another report of the same fit, keyed by estimand.
+    reported : mapping of str to ParameterEstimate
+        The estimates of the result, after the last step that labels them.
+
+    Returns
+    -------
+    dict of str to ParameterEstimate
+        ``copies`` in the same order. Only ``support`` changes: the numbers and the status
+        stay, because the interval of the copy is what it was.
+    """
+    found = dict(copies)
+    for name, estimate in copies.items():
+        own = reported.get(name)
+        if (
+            own is not None
+            and own.support.label == "experimental"
+            and estimate.support.label == "supported"
+        ):
+            found[name] = replace(estimate, support=own.support)
+    return found
 
 
 def has_t_reference(estimates: Mapping[str, ParameterEstimate]) -> bool:

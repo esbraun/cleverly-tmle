@@ -236,6 +236,7 @@ from ..inference.influence import (
     ParameterEstimate,
     Scale,
     bounded_status,
+    carry_support,
     family_of,
     has_t_reference,
     make_estimate,
@@ -8492,6 +8493,12 @@ class _SequentialEstimator:
             )
             if unprojected is not None:
                 unprojected = _checked_targets(unprojected, targets)
+        # The sparse-history label and the replicate and jackknife variances reach the report
+        # alone, so no draw keeps a label the report lost.
+        repeats = tuple(
+            replace(repeat, estimates=carry_support(repeat.estimates, estimates))
+            for repeat in repeats
+        )
         if self._estimator in _RANGE_CAUSE and parameter_index is not None:
             # Without a working model every draw files each name under the same
             # (regimen, cause, horizon) index, so draw 0's index gives each level's horizon.
