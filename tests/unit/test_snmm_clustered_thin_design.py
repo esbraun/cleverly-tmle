@@ -18,6 +18,7 @@ from scipy import stats
 
 from cleverly.exceptions import CleverlyError
 from cleverly.longitudinal import structural
+from cleverly.utils.quantiles import beta_quantile
 from tests.canonical import property_differential
 from tests.studies import snmm_clustered_thin as study
 from tests.studies import snmm_clustered_thin_properties as properties
@@ -43,10 +44,10 @@ def test_the_cells_sizes_and_bands_are_the_declared_ones() -> None:
         "sizes": 60_000,
         "packed": 60_000,
         "dense": 20_000,
-        "dense40": 60_000,
+        "dense40": 160_000,
         **dict.fromkeys(("uneven", "mid", "few", "weighted", "skewed"), 10_000),
     }
-    assert sum(cell.kept for cell in study.CELLS.values()) == 370_000
+    assert sum(cell.kept for cell in study.CELLS.values()) == 470_000
     assert {name: cell.gated for name, cell in study.CELLS.items() if cell.gated} == {
         "spread0": ("first", "modifier"),
         "spread1": ("modifier", "contrast", "level_a"),
@@ -68,7 +69,21 @@ def test_the_cells_sizes_and_bands_are_the_declared_ones() -> None:
     assert clusters["dense40"] == (40, 2_000) and clusters["few"] == (30, 1_200)
     assert study.COVERAGE_BANDS == {"thin": (0.94, 0.97), "dense": (0.935, 0.965)}
     assert (study.SE_RATIO_BAND, study.WIDTH_LIMIT) == ((0.93, 1.07), 1.005)
-    assert study.WITHHELD_LIMIT == 0.01
+    assert (study.WITHHELD_LIMIT, study.LOW_COUNT, study.NOMINAL) == (0.01, 3.8, 0.95)
+    assert (study.REPORTED, study.PRIMARY_REPLICATES) == (10_000, 2_000)
+
+
+def test_the_laws_and_seeds_are_the_declared_ones() -> None:
+    packed = {"packed": (4, 2, 2, 2), "uneven": (6, 2, 2, 2, 1), "mid": 20, "few": 10}
+    for name, cell in study.CELLS.items():
+        assert cell.thin == packed.get(name), name
+        assert cell.shared == (1.0 if name in ("packed", "uneven") else 0.5), name
+        rare = {"spread1": 1, "dense": None, "dense40": None}.get(name, 0)
+        assert cell.rare == rare, name
+        assert (cell.weighted, cell.skewed) == (name == "weighted", name == "skewed"), name
+    assert (study.LEAST_ROWS, study.THIN_MASS, study.LOG_WEIGHT_SD) == (6, 0.000514, 0.5)
+    seeds = (study.SEED, study.RESAMPLING_SEED, study.PROPERTY_SEED, study.SMOKE_SEED)
+    assert (*seeds, study.PILOT_SEED) == tuple(range(2026122331, 2026122336))
 
 
 def test_the_roles_follow_the_gates() -> None:
@@ -95,21 +110,78 @@ def test_the_size_gives_the_gates_the_stated_power() -> None:
         assert _pass_probability(coverage, size, *thin) > 0.9999
     assert _pass_probability(0.92, size, *thin) < 1e-100
     assert _pass_probability(0.945, study.DENSE_KEPT, *dense) > 0.9995
-    assert _pass_probability(0.940, size, *dense) == pytest.approx(0.993, abs=1e-3)
     # The moment control covers 0.914 to 0.917 in the pilot, so it fails the band from below.
     assert _pass_probability(0.917, size, *thin) < 1e-6
-    # The misses of every gated coverage at 0.945, and of the SE ratios at the pilot's lowest.
-    misses = sum(
-        1 - _pass_probability(0.945, cell.kept, *study.COVERAGE_BANDS[cell.kind])
-        for cell, _ in GATED
-    )
-    assert len(GATED) == 9 + 8 and misses < 0.04
-    assert _ratio_probability(0.95, size) > 0.999
+    # The reason for the size of ``dense40``: its modifier covers about 0.939.
+    assert _pass_probability(0.9392, study.SWITCH_KEPT, *dense) > 0.999
+    assert _pass_probability(0.9392, size, *dense) == pytest.approx(0.950, abs=2e-3)
+
+
+#: The coverage and the root-mean-square SE ratio of each gated estimate, pooled over the sizing pilot
+#: and the design review's fits, both on roots of their own.
+PROJECTED = {
+    ("spread0", "first"): (0.9540, 1.007),
+    ("spread0", "modifier"): (0.9551, 1.006),
+    ("spread1", "modifier"): (0.9538, 0.993),
+    ("spread1", "contrast"): (0.9517, 0.991),
+    ("spread1", "level_a"): (0.9507, 0.991),
+    ("sizes", "first"): (0.9540, 1.018),
+    ("sizes", "modifier"): (0.9529, 1.017),
+    ("packed", "first"): (0.9569, 0.976),
+    ("packed", "modifier"): (0.9556, 0.977),
+    ("dense", "first"): (0.9462, 0.994),
+    ("dense", "second"): (0.9474, 1.002),
+    ("dense", "modifier"): (0.9445, 1.000),
+    ("dense", "contrast"): (0.9473, 0.997),
+    ("dense40", "first"): (0.948, 0.995),
+    ("dense40", "second"): (0.949, 0.992),
+    ("dense40", "modifier"): (0.9392, 0.985),
+    ("dense40", "contrast"): (0.948, 0.994),
+}
+#: The highest pooled coverage of the fit-wide control, and of the moment control.
+CONTROLS = {study.FIT_WIDE: (9, 0.902), study.MOMENT: (2, 0.911)}
+
+
+def test_the_whole_study_passes_together_with_the_stated_probability() -> None:
+    assert set(PROJECTED) == {(cell.name, estimate) for cell, estimate in GATED}
+    each = {}
+    for (name, estimate), (coverage, ratio) in PROJECTED.items():
+        cell = study.CELLS[name]
+        band = study.COVERAGE_BANDS[cell.kind]
+        each[name, estimate] = _pass_probability(coverage, cell.kept, *band) * _ratio_probability(
+            ratio, cell.kept
+        )
+    rest = 1.0
+    for count, coverage in CONTROLS.values():
+        # The exact interval lies wholly below 0.95, which is also outside the band's floor.
+        hits = np.arange(study.THIN_KEPT)
+        below = hits[beta_quantile(0.995, hits + 1, study.THIN_KEPT - hits) < study.NOMINAL][-1]
+        rest *= float(stats.binom.cdf(below, study.THIN_KEPT, coverage)) ** count
+    # The primary phase: its coverage floor at the lowest projected coverages, its bias margin of a
+    # quarter of an SD, and its SE-ratio band. The mean SE over the SD is 0.89 for the two thin
+    # estimates of ``packed`` in the sizing pilot and above 0.95 elsewhere, and its Monte Carlo SE is
+    # 0.71 / sqrt(size).
+    size, margins = study.PRIMARY_REPLICATES, study.STUDY.margins
+    hits = np.arange(1, size + 1)
+    least = hits[beta_quantile(0.005, hits, size - hits + 1) >= margins.coverage_floor][0]
+    rows = len(study.PRIMARY_CELLS) * len(study.TARGETS)
+    primary = float(stats.binom.sf(least - 1, size, 0.9392)) * float(
+        stats.binom.sf(least - 1, size, 0.9445)
+    ) ** (rows - 1)
+    half = stats.norm.ppf(0.995) / math.sqrt(size)
+    primary *= float(1 - 2 * stats.norm.sf((0.25 - half) * math.sqrt(size))) ** rows
+    error = 0.71 / math.sqrt(size)
+    floor = margins.se_ratio_sanity[0] + stats.norm.ppf(0.995) * error
+    for ratio, count in ((0.89, 2), (0.95, rows - 2)):
+        primary *= float(stats.norm.sf((floor - ratio) / error)) ** count
+    joint = rest * primary * math.prod(each.values())
+    assert rows == 24 and joint > 0.99
+    assert joint / each["dense40", "modifier"] > 0.99
 
 
 def test_a_smoke_and_the_pilot_never_draw_a_declared_sample() -> None:
     whole, smoke = properties.payloads(), properties.payloads(3)
-    assert len(whole) == len(set(whole)) == 370_000
+    assert len(whole) == len(set(whole)) == 470_000
     assert {key[3] for key in whole} == {study.PROPERTY_SEED}
     assert {key[3] for key in smoke} == {study.SMOKE_SEED}
     assert len({cell.code for cell in study.CELLS.values()}) == len(study.CELLS)

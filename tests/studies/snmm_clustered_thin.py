@@ -13,21 +13,21 @@ the thin rows, which are drawn among the rows with ``A1 = 1`` after ``W``, ``A1`
 outcome is ``W + 0.8 L2 + A1 + (0.4 + 0.6 A1) A2 + u_g + e``. The thin rows never depend on the
 noise, so the truths are exact.
 
-============  ===============================  =========================================  ======
+============  ===============================  =========================================  =======
 cell          clusters, SD of ``u_g``          thin rows                                  kept
-============  ===============================  =========================================  ======
+============  ===============================  =========================================  =======
 ``spread0``   250 of 8, 0.5                    A2 = 0, six or more, scattered             60,000
 ``spread1``   250 of 8, 0.5                    A2 = 1, six or more, scattered             60,000
 ``sizes``     50 of 24 and 100 of 8, 0.5       A2 = 0, six or more, scattered             60,000
 ``packed``    200 of 10, 1                     A2 = 0, in four clusters (4, 2, 2, 2)      60,000
 ``dense``     50 of 24 and 100 of 8, 0.5       none                                       20,000
-``dense40``   40 of 50, 0.5                    none                                       60,000
+``dense40``   40 of 50, 0.5                    none                                       160,000
 ``uneven``    200 of 10, 1                     A2 = 0, in five clusters (6, 2, 2, 2, 1)   10,000
 ``mid``       250 of 8, 0.5                    A2 = 0, 20 rows, scattered                 10,000
 ``few``       30 of 40, 0.5                    A2 = 0, 10 rows, scattered                 10,000
 ``weighted``  as ``spread0``                   as ``spread0``, lognormal weights          10,000
 ``skewed``    as ``spread0``                   as ``spread0``, centred exponential noise  10,000
-============  ===============================  =========================================  ======
+============  ===============================  =========================================  =======
 
 "Six or more" is Binomial(2,000, 0.000514) given at least six. A packed cell reads its clusters in
 random order and gives each count to the next cluster that holds as many rows with ``A1 = 1``.
@@ -59,7 +59,13 @@ count of clusters that decide it, the share of fits below 3.8, the share that re
 of fits that lose their simultaneous band because one of their estimates reads a t.
 
 **Size.** An interval that covers 0.945 passes one thin gate with probability 0.996 and one that covers
-0.92 with probability below 1e-100 (``tests/unit/test_snmm_clustered_thin_design.py``).
+0.92 with probability below 1e-100. At the values of the excluded pilots every gate and the primary phase
+pass together with probability above 0.99, with the modifier of ``dense40`` or without it
+(``tests/unit/test_snmm_clustered_thin_design.py``). That estimate sets the size of its cell. It has
+39.99 deciding clusters, so it reads the normal reference just above the switch at 40, and covers about
+0.939. The library read the same interval before this rule, and the switch belongs to every clustered
+estimate, so the gate keeps its band and the cell takes 160,000 fits. At 60,000 the gate would pass
+with probability 0.95.
 
 **Red reading,** declared before the run. Thin coverage red with a green SE ratio points at the degrees
 of freedom. ``packed`` alone points at the within-cluster correlation of the thin rows. A red SE ratio
@@ -200,6 +206,8 @@ class Cell:
 
 
 THIN_KEPT: Final[int] = 60_000
+#: The modifier of ``dense40`` covers about 0.939, near the edge of its band.
+SWITCH_KEPT: Final[int] = 160_000
 DENSE_KEPT: Final[int] = 20_000
 REPORTED: Final[int] = 10_000
 _EARLY: Final = ("first", "modifier")
@@ -233,7 +241,7 @@ CELLS: Final[Mapping[str, Cell]] = {
             moment=True,
         ),
         Cell("dense", "dense", 5, DENSE_KEPT, UNEQUAL, rare=None, gated=TARGETS, widths=TARGETS),
-        Cell("dense40", "dense", 6, THIN_KEPT, (50,) * 40, rare=None, gated=TARGETS),
+        Cell("dense40", "dense", 6, SWITCH_KEPT, (50,) * 40, rare=None, gated=TARGETS),
         Cell("uneven", "reported", 7, REPORTED, TENS, shared=1.0, thin=(6, 2, 2, 2, 1)),
         Cell("mid", "reported", 8, REPORTED, EIGHTS, thin=20),
         Cell("few", "reported", 9, REPORTED, (40,) * 30, thin=10),
@@ -463,7 +471,7 @@ def kept_fit(cell: Cell, rngs: Any) -> Kept:
         if not all(result[name].supplies_inference for name in ESTIMATES.values()):
             lost["withheld"] += 1
             continue
-        arms = {
+        arms: dict[str, Any] = {
             SHIPPED: lambda name, result=result: result[name],
             FIT_WIDE: functools.partial(fit_wide, result),
             MOMENT: functools.partial(moment, result),
