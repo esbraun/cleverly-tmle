@@ -622,7 +622,7 @@ draws a new treatment history for every unit, so every plan contrast should be a
 backs a pass or fail for the placebo and negative-control tests on the fits it covers, and other
 fits print their numbers without one. Weighted rows, one starting treatment held over every visit,
 a contrast at an earlier visit or `survival_model="hazard"` each put a fit outside it, and
-`summary(detail="full")` names every way your fit differs.
+`summary(detail="full")` names every recorded difference.
 
 The subset test prints its reading with no pass or fail on
 every longitudinal fit, for the reason given under the subset test above, and a tuple of shares

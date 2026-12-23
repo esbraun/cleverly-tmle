@@ -197,7 +197,9 @@ from the committed results and checked at the precision printed.
 | Gross miscalibration only | A rule with true size 0.08 passes a size cell with probability 0.663. The check does not certify the size to two decimals |
 | One law and one size per cell | Each row covers $n \ge 1000$ at no more than 0.003 covariates per row. A smaller fit or a wider history prints no verdict |
 | Two nodes and two arms, with a treatment decision at each node | A fit with another node count, or with one baseline treatment held over the nodes, prints no verdict. Neither does a contrast at an earlier time |
-| The fits as declared | L1 ran the iterated mean, so a hazard fit prints no verdict. Neither does a weighted fit, a fit that combines several splits, declared treatment or censoring probabilities, or L1 with `isotonic=True` or with `node_bounds=` narrower than 0 to 1. B2 covers the Hajek form only |
+| The fits as declared | L1 ran the iterated mean, so a hazard fit prints no verdict. Neither does a weighted fit, a fit that combines several splits, a `with_markov_order` restriction, or declared treatment or censoring probabilities |
+| L1's settings | No verdict with `isotonic=True`, `node_bounds=` narrower than 0 to 1, an `alpha=` other than the default, a joint network, an eliminated event, or targeting looser than the default (a larger `tol=`, a smaller `max_iter=`, another `stopping=`) |
+| The baselines' settings | B2 covers the Hajek form with the automatic `g_bounds`. B3 covers `n_draws=10` with the default `n_derivative_draws` |
 | One pair of regimens per cell | I1 covers the odds `x2` against the natural course, and every other cell two static regimens, in either direction. A dynamic, stochastic or modified treatment policy, or another tilt, prints no verdict |
 | GLM nuisances only | Another learner is covered under the product-rate condition, which no cell measured. An in-sample fit with a learner outside the Donsker classes prints no verdict |
 | No negative-control row on a survival fit | `refute` refuses a negative-control outcome on a survival fit, because no replacement keeps the risk sets |

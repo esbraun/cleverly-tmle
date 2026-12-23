@@ -9,18 +9,20 @@ verdict and names those conditions. Before X320 every one of them read the measu
 
 from __future__ import annotations
 
+import copy
 import functools
 import math
 import warnings
 from collections.abc import Callable
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pytest
 from sklearn.linear_model import LogisticRegression
 
-from cleverly.datasets import make_point_survival
+from cleverly.datasets import make_longitudinal_competing, make_point_survival
 from cleverly.exceptions import CapabilityError
 from cleverly.interventions import Incremental, Shift, Stochastic
 from cleverly.learners import GLM
@@ -45,6 +47,7 @@ from cleverly.validation._interpretation import (
     VERDICT_EVIDENCE,
     FitConfiguration,
     VerdictEvidence,
+    _longitudinal_procedure,
     fit_configuration,
     path_calibration_configuration,
     plain_mismatches,
@@ -183,7 +186,7 @@ def ipsi(delta: float) -> Any:
     return end_of_study(IPSI(plans, reference="natural course", **_SEQUENTIAL))
 
 
-def gformula(draws: int) -> Any:
+def gformula(draws: int, **settings: Any) -> Any:
     return end_of_study(
         ParametricGFormula(
             STATIC,
@@ -195,8 +198,39 @@ def gformula(draws: int) -> Any:
             treatment_learner=GLM(),
             simultaneous=False,
             random_state=3,
+            **settings,
         )
     )
+
+
+_SURVIVAL_GLMS: dict[str, Any] = {
+    "outcome_learner": GLM(),
+    "pseudo_learner": GLM(),
+    "treatment_learner": GLM(),
+    "censoring_learner": GLM(),
+    "n_folds": 5,
+    "simultaneous": False,
+    "random_state": 3,
+}
+
+
+@quietly
+def eliminated() -> Any:
+    """L1's fit of a risk under a prevented competing event: one more mechanism, another risk."""
+    frame, _ = make_longitudinal_competing(2_000, seed=11)
+    columns = study.COLUMNS["survival"] | {
+        "outcome": {"relapse": ["R1", "R2"], "death": ["D1", "D2"]}
+    }
+    return LTMLE(STATIC, reference="never", competing_learner=GLM(), **_SURVIVAL_GLMS).fit(
+        frame, **columns, eliminate=["death"]
+    )
+
+
+@quietly
+def markov() -> Any:
+    """L1's fit with each model restricted to the current visit's covariates."""
+    data = LongitudinalData.from_frame(study.draw_survival(N, 7), **study.COLUMNS["survival"])
+    return LTMLE(STATIC, reference="never", **_SURVIVAL_GLMS).fit(data.with_markov_order(0))
 
 
 @functools.cache
@@ -270,6 +304,54 @@ PLACEBO: dict[str, tuple[Callable[[], Any], str, list[str]]] = {
         lambda: survival(settings=(("isotonic", True),)),
         AT_2,
         ["procedure 'isotonic'"],
+    ),
+    "prediction_bounds": (
+        lambda: survival(settings=(("alpha", 0.9),)),
+        AT_2,
+        ["procedure 'prediction bounds'"],
+    ),
+    "looser_tolerance": (
+        lambda: survival(settings=(("tol", 0.1),)),
+        AT_2,
+        ["procedure 'looser targeting'"],
+    ),
+    "fewer_iterations": (
+        lambda: survival(settings=(("max_iter", 1),)),
+        AT_2,
+        ["procedure 'looser targeting'"],
+    ),
+    "stopping_rule": (
+        lambda: survival(settings=(("stopping", "sample_size"),)),
+        AT_2,
+        ["procedure 'looser targeting'"],
+    ),
+    "eliminated_event": (
+        lambda: eliminated(),
+        AT_2,
+        ["procedure 'eliminated event'"],
+    ),
+    "markov_order": (
+        lambda: markov(),
+        AT_2,
+        ["procedure 'markov order 0'"],
+    ),
+    "declared_ipw_bounds": (
+        lambda: end_of_study(
+            SequentialIPW(
+                STATIC,
+                reference="never",
+                treatment_learner=GLM(),
+                g_bounds=(0.2, 1.0),
+                simultaneous=False,
+            )
+        ),
+        END,
+        ["procedure 'hajek, declared bounds'"],
+    ),
+    "fewer_derivative_draws": (
+        lambda: gformula(10, n_derivative_draws=2),
+        END,
+        ["procedure 'draws=10, derivative draws=2'"],
     ),
     "held_sdr": (
         lambda: end_of_study(SDR(STATIC, reference="never", **_SEQUENTIAL), held=True),
@@ -420,6 +502,11 @@ EVALUE: dict[str, tuple[Callable[[], Any], int, list[str]]] = {
         5,
         ["procedure 'pooled hazards'"],
     ),
+    "prediction_bounds": (
+        lambda: time_to_event(alpha=0.9),
+        5,
+        ["procedure 'hazards by node, prediction bounds'"],
+    ),
     "declared_censoring": (
         lambda: time_to_event(declared=True),
         5,
@@ -500,6 +587,23 @@ def test_a_constant_dynamic_regimen_is_a_static_one() -> None:
     same = placebo(survival(), AT_2)["placebo"]
     assert test.rung == "L2" and test.passed is same.passed
     assert test.statistic_pvalue == pytest.approx(same.statistic_pvalue, rel=1e-9)
+
+
+def test_a_tighter_or_steadier_solver_keeps_the_verdict() -> None:
+    """These settings reach the solution of the same equations, so they withdraw nothing."""
+    settings = (("max_iter", 100), ("tol", 1e-12), ("step_bound", 0.5))
+    result = survival(settings=settings)
+    assert result[AT_2].psi == pytest.approx(survival()[AT_2].psi, rel=1e-6)
+    assert placebo(result, AT_2)["placebo"].rung == "L2"
+
+
+def test_a_joint_network_is_another_procedure() -> None:
+    """Read from a stand-in, because the network needs the optional ``torch``."""
+    result = survival()
+    joint = copy.copy(result.estimator)
+    joint.joint_learner = GLM()
+    stand_in = SimpleNamespace(estimator=joint, config=result.config, data=result.data)
+    assert _longitudinal_procedure(stand_in) == ["joint network"]
 
 
 def test_node_bounds_at_the_full_range_change_nothing() -> None:

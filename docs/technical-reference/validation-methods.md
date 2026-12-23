@@ -3494,8 +3494,8 @@ instrument `evalue_limit` and one rule per configuration. Two configurations on 
 Each row also requires a binary or survival outcome and $n \geq 2{,}000$. The cells ran logistic
 learners; another learner in the Donsker classes is covered under the rate condition, which no cell
 measured. The `time_to_event` row covers only the algorithm that its cell ran: `targeting="iterative"`,
-a hazard per node, estimated censoring, unweighted rows, no `isotonic=`, and no `node_bounds=`
-narrower than 0 to 1. A fit outside a row prints its limit as descriptive. `EValue.limit_reading` holds the
+a hazard per node, estimated censoring, unweighted rows, no `isotonic=`, no `node_bounds=`
+narrower than 0 to 1, the default `alpha=`, and targeting no looser than the default. A fit outside a row prints its limit as descriptive. `EValue.limit_reading` holds the
 resolution, and `EValue.limit_descriptive` is true for a descriptive limit. A `DRTMLE` fit with an
 estimated mechanism also states that its remainder is linear in the mechanism error.
 
@@ -5409,8 +5409,8 @@ A verdict needs `L2` or above. A `CalibrationScope` has these axes: method, esti
 family, treatment kind, cross-fitting, inference status, known mechanism, arm count, node count,
 weights, targeting scheme, bounds on n, covariates per row, minimum event count, and cluster count.
 A longitudinal row also names the number of treatment decisions, the node whose outcome the
-estimand reads, the survival model, the kinds of the regimens and the settings of the method that
-change its refits. Two flags restrict it further: whether
+estimand reads, the survival model, the kinds of the regimens and the settings that
+`FitConfiguration.procedure` lists. A setting outside that list prints no difference. Two flags restrict it further: whether
 the row covers an in-sample fit with a learner outside the Donsker classes
 (`in_sample_adaptive`), and whether it covers missing or censored data (`coarsened`: a missing outcome or treatment, or censoring). An
 unset axis covers every value.

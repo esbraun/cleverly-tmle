@@ -27,6 +27,7 @@ covered configuration in one line.
 
 from __future__ import annotations
 
+import inspect
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from itertools import product
@@ -42,7 +43,11 @@ from .._summary import distinct_texts
 from .._support import _in_sample_learners, donsker
 from .._survival_time import time_token
 from .._trial_family import refuse_augmented_trial
-from ..data.known_mechanism import divided_treatment_at, divides_by_declaration
+from ..data.known_mechanism import (
+    divided_censoring_at,
+    divided_treatment_at,
+    divides_by_declaration,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..estimators.base import TMLEResult
@@ -237,9 +242,14 @@ class FitConfiguration:
         The kinds of the regimens the estimand of a longitudinal fit reads, as
         :func:`regimen_kinds` names them. ``None`` where they cannot be named.
     procedure : str or None
-        The settings of a longitudinal method that change its refits and that no other axis
-        holds, such as ``"hajek"``, ``"draws=10"`` or ``"hazards by node"``. ``None`` where the
-        method has none.
+        The settings of a longitudinal method that no other axis holds, joined by ``", "``:
+        the IPW normalization (``"hajek"``) and its ``"declared bounds"``, the simulation draws
+        (``"draws=10"``) and any declared ``"derivative draws=2"``, ``"hazards by node"`` or
+        ``"pooled hazards"``, ``"intercept blips"`` or ``"feature blips"``, a ``"joint
+        network"``, a ``"markov order 1"``, an ``"eliminated event"``, ``"isotonic"``,
+        narrowed ``"node bounds"``, ``"prediction bounds"`` other than the default
+        (``alpha=``), and ``"looser targeting"`` than the default (``tol=``, ``max_iter=``,
+        ``stopping=``). ``None`` where none applies.
     placebo_draw : str or None
         The draw of the placebo test that asks: ``"permute"``, ``"draw"``, ``"markov"``, or
         the band-rank form of one of them, ``"band_permute"``, ``"band_draw"`` or
@@ -632,18 +642,61 @@ def regimen_kinds(regimens: Iterable[Any], label: str) -> str | None:
     return " and ".join(sorted(_regimen_kind(item) for item in matches[0]))
 
 
-def _longitudinal_procedure(result: Any) -> str | None:
+def _longitudinal_procedure(result: Any) -> list[str]:
     """The method settings behind the initial fits, for :attr:`FitConfiguration.procedure`."""
     estimator = result.estimator
+    data = result.data
     method = type(estimator).__name__
+    settings: list[str] = []
     if method == "SequentialIPW":
-        return str(result.config.normalization)
-    if method == "ParametricGFormula":
-        return f"draws={int(estimator.n_draws)}"
-    if _survival_model(result) == "hazard":
+        settings.append(str(result.config.normalization))
+        # A binding bound changes this estimator and leaves its inference status as it was. On
+        # ``LTMLE`` and ``SDR`` a binding bound withholds the interval, so that axis records it.
+        if result.config.g_bounds_spec != "auto":
+            settings.append("declared bounds")
+    elif method == "ParametricGFormula":
+        settings.append(f"draws={int(estimator.n_draws)}")
+        if int(estimator.n_derivative_draws) != max(int(estimator.n_draws), 10):
+            settings.append(f"derivative draws={int(estimator.n_derivative_draws)}")
+    elif _survival_model(result) == "hazard":
         pooled = getattr(estimator, "hazard_pooling", "node") == "pooled"
-        return "pooled hazards" if pooled else "hazards by node"
-    return None
+        settings.append("pooled hazards" if pooled else "hazards by node")
+    if getattr(estimator, "joint_learner", None) is not None:
+        # One network fits every sequential mean in place of the backward regressions, so this
+        # is another algorithm and not another learner.
+        settings.append("joint network")
+    if data.markov_order is not None:
+        settings.append(f"markov order {int(data.markov_order)}")
+    if data.eliminated:
+        settings.append("eliminated event")
+    return settings
+
+
+def _targeting_settings(result: Any) -> list[str]:
+    """The settings that change the targeted fit and not the initial one."""
+    config = result.config
+    estimator = result.estimator
+    settings = []
+    if config.isotonic:
+        settings.append("isotonic")
+    # Bounds at the full range do nothing.
+    if any((lower, upper) != (0.0, 1.0) for _, _, lower, upper in config.node_bounds):
+        settings.append("node bounds")
+    defaults = {
+        name: parameter.default
+        for name, parameter in inspect.signature(type(estimator).__init__).parameters.items()
+    }
+    if getattr(estimator, "alpha", None) != defaults.get("alpha"):
+        settings.append("prediction bounds")
+    # Settings that can stop the targeting before its equations are solved. A tighter one, or
+    # another path to the same solution (``step_bound``, ``iterate``), changes no equation.
+    if "tol" in defaults and (
+        estimator.tol > defaults["tol"]
+        or estimator.max_iter < defaults["max_iter"]
+        or getattr(estimator, "stopping", "relative") != "relative"
+    ):
+        settings.append("looser targeting")
+    return settings
 
 
 def _survival_model(result: Any) -> str | None:
@@ -651,6 +704,21 @@ def _survival_model(result: Any) -> str | None:
     if str(result.config.outcome_kind) not in ("survival", "competing"):
         return None
     return str(result.config.survival_model)
+
+
+def _declared_censoring(data: Any) -> bool:
+    """Whether the fit divides by a declared censoring factor.
+
+    A declaration read in the sample beside weights is estimated, so it is not one. Neither is
+    a declared retention of one at every row, because such a node censors no one.
+    """
+    if not data.has_censoring:
+        return False
+    declared = (divided_censoring_at(data, time) for time in range(1, data.n_times + 1))
+    return any(
+        values is not None and bool(np.any(values[np.isfinite(values)] != 1.0))
+        for values in declared
+    )
 
 
 def _longitudinal_configuration(result: Any, estimand: str) -> FitConfiguration:
@@ -666,21 +734,13 @@ def _longitudinal_configuration(result: Any, estimand: str) -> FitConfiguration:
     config = result.config
     # A working-model coefficient has no entry: it reads no one regimen or node.
     label, _, horizon = (result.parameter_index or {}).get(estimand, (None, None, None))
-    # Two settings that change the targeted fit and not the initial hazards, so the path
-    # readings, which share ``axes``, do not record them. Bounds at the full range do nothing.
-    settings = [axes.procedure] if axes.procedure is not None else []
-    if config.isotonic:
-        settings.append("isotonic")
-    if any((lower, upper) != (0.0, 1.0) for _, _, lower, upper in config.node_bounds):
-        settings.append("node bounds")
-    # A node with no censoring in the data (``no_censoring_nodes``) is not a declaration.
-    mechanism = getattr(result, "mechanism", None)
-    declared = bool(getattr(mechanism, "known_censoring_nodes", ()) or ())
+    # The path readings, which share ``axes``, read the initial hazards and not these settings.
+    settings = [*_longitudinal_procedure(result), *_targeting_settings(result)]
     return replace(
         axes,
         estimand_kind=parameter_stem(estimand),
         inference=str(result[estimand].inference),
-        known_mechanism=axes.known_mechanism or declared,
+        known_mechanism=axes.known_mechanism or _declared_censoring(result.data),
         horizon=None if horizon is None else int(horizon),
         regimens=None if label is None else regimen_kinds(config.regimens, label),
         procedure=", ".join(settings) or None,
@@ -733,11 +793,19 @@ def _longitudinal_axes(result: Any) -> FitConfiguration:
         nodes=int(data.n_times),
         decisions=int(data.n_decisions),
         survival_model=survival_model,
-        procedure=_longitudinal_procedure(result),
+        procedure=", ".join(_longitudinal_procedure(result)) or None,
         weighted=bool(data.is_weighted),
         # Every other fit records a value of ``targeting`` that it does not use.
         targeting=str(result.config.targeting) if survival_model == "hazard" else None,
     )
+
+
+def _hazard_targeting(scope: CalibrationScope) -> frozenset[str | None] | None:
+    """The targeting schemes a scope prints: those of a longitudinal hazard fit.
+
+    A point row's scheme prints only where a fit differs on it.
+    """
+    return None if scope.decisions is None else scope.targeting_schemes
 
 
 def _cross_fitting_axis(folds: int, repeats: int) -> str:
@@ -1398,7 +1466,7 @@ class CalibrationScope:
             ("regimen kinds", self.regimens),
             ("procedures", self.procedures),
             ("weighted", self.weighted),
-            ("targeting schemes", self.targeting_schemes),
+            ("targeting schemes", _hazard_targeting(self)),
         ):
             # An axis that covers only fits that record no value says nothing about them.
             if recorded is not None and recorded != {None}:
@@ -3515,7 +3583,7 @@ def _plain_recorded(scope: CalibrationScope) -> list[str]:
         (scope.regimens, lambda value: f"treatment plans {value}"),
         (scope.procedures, lambda value: f"setting {value}"),
         (scope.weighted, lambda value: "weighted rows" if value else "unweighted rows"),
-        (scope.targeting_schemes, lambda value: f"targeting scheme {value}"),
+        (_hazard_targeting(scope), lambda value: f"targeting scheme {value}"),
     )
     return [
         _either(phrase(value) for value in covered if value is not None)

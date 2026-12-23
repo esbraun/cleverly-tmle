@@ -12,6 +12,7 @@ import dataclasses
 import functools
 import inspect
 import warnings
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -412,8 +413,11 @@ def test_a_design_axis_prints_plainly(
     assert _interpretation.plain_mismatches(scope, _fit(**{field: other})) == [phrase]
     assert _interpretation.plain_mismatches(scope, _fit()) == [none]
     # The studied fits name the axis too, so a reader sees what the fit is compared with.
-    assert _interpretation.plain_scope(scope) != "every kind of fit"
-    assert scope.describe() != "every configuration"
+    # The targeting scheme prints for the longitudinal rows alone, which name their decisions.
+    base = CalibrationScope(decisions=frozenset({2}) if field == "targeting" else None)
+    named = replace(base, **{scoped: frozenset({covered})})
+    assert _interpretation.plain_scope(named) != _interpretation.plain_scope(base)
+    assert named.describe() != base.describe()
     # A scope that covers only fits with no value says nothing about them.
     empty = CalibrationScope(**{scoped: frozenset({None})})
     assert _interpretation.plain_scope(empty) == "every kind of fit"
