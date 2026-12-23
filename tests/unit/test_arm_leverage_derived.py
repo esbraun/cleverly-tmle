@@ -738,12 +738,9 @@ def _forty_clusters(seed: int = 1) -> pd.DataFrame:
 
 
 def _half_width(
-    monkeypatch: pytest.MonkeyPatch, frame: pd.DataFrame, threshold: int, shape: str
+    monkeypatch: pytest.MonkeyPatch, frame: pd.DataFrame, threshold: int
 ) -> tuple[float, ParameterEstimate]:
     monkeypatch.setattr(cluster_module, "FEW_CLUSTER_THRESHOLD", threshold)
-    monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_SHAPE", shape)
-    # The D6 kappa: the shipped one is 0 (the 0.2.12 selection), under which no shape adds a term.
-    monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_ALLOWANCE", KAPPA)
     estimator = TMLE(**{**FAST_KWARGS, "estimands": ("ey1",), "g_bounds": (0.01, 0.99)})
     fitted = estimator.fit(
         frame,
@@ -757,26 +754,19 @@ def _half_width(
     return (estimate.ci[1] - estimate.ci[0]) / 2.0, estimate
 
 
-def test_the_reference_shape_is_continuous_at_forty_clusters(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    """One 40-cluster draw (c_fac about 27, the K1 term positive on both sides), with the
-    few-cluster reference toggled on (threshold 41) and off (40): K1's half-widths agree within
-    0.5%; the bracket K0 jumps by about 2% and fails the same tolerance."""
+def test_the_interval_is_continuous_at_forty_clusters(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One 40-cluster draw, with the few-cluster reference toggled on (threshold 41) and off (40).
+    The degrees of freedom of the clustered rule lie below K - 2 on both sides, so the interval is
+    the same one. The mutation that drops them jumps from t(38) to the normal quantile."""
     frame = _forty_clusters()
-    with_reference, estimate = _half_width(monkeypatch, frame, 41, "reference")
+    with_reference, estimate = _half_width(monkeypatch, frame, 41)
     assert estimate.reference_df == 38
-    assert estimate.leverage is not None
-    count = estimate.leverage.arms[0].count
-    assert 20.0 < count < 39.0
-    assert estimate.leverage.arms[0].cluster_term > 0.0
-    without, estimate = _half_width(monkeypatch, frame, 40, "reference")
+    assert estimate.leverage is not None and estimate.leverage.cluster_df is not None
+    assert 20.0 < estimate.leverage.cluster_df < 38.0
+    without, estimate = _half_width(monkeypatch, frame, 40)
     assert estimate.reference_df is None
-    assert estimate.leverage is not None and estimate.leverage.arms[0].cluster_term > 0.0
-    assert abs(with_reference / without - 1.0) < 0.005
-    bracket_on, _ = _half_width(monkeypatch, frame, 41, "bracket")
-    bracket_off, _ = _half_width(monkeypatch, frame, 40, "bracket")
-    assert abs(bracket_on / bracket_off - 1.0) > 0.01
+    assert without == pytest.approx(with_reference, rel=1e-12)
+    assert stats.t.ppf(0.975, 38) / stats.norm.ppf(0.975) > 1.03
 
 
 # ---------------------------------------------------------------------------- the switch

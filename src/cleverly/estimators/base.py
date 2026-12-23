@@ -171,6 +171,7 @@ class _DrawCorrection:
 
     def __init__(self, result: Any) -> None:
         self._counts = result.estimator._correction_counts(result)
+        self._reference = result.estimator._leverage_reference(result.data, result.estimates)
         self._started = 0
         self._records: list[LeverageCorrection] = []
 
@@ -185,7 +186,7 @@ class _DrawCorrection:
         return (
             estimates
             if self._counts is None
-            else with_draw_leverage(estimates, self._counts[index])
+            else with_draw_leverage(estimates, self._counts[index], self._reference)
         )
 
     def uncorrected(self, estimate: ParameterEstimate) -> ParameterEstimate:
@@ -1631,7 +1632,12 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             for draw in self.repeats
         ]
         corrected = with_arm_leverage(
-            combined, counts, cross_fit=config.cross_fit, classification=None
+            combined,
+            counts,
+            cross_fit=config.cross_fit,
+            classification=None,
+            draws=draws,
+            reference=reference,
         )
         if data.case_control is not None:
             # Saved draws precede the case-control curve map. The native report

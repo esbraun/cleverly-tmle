@@ -1,0 +1,674 @@
+"""The clustered arm correction on fitted estimates and on contrasts built from them (X313).
+
+Each fit is read back row by row. The residual part of an arm, ``w h (Y - Q*)`` times ``n / W`` and
+the arm's slope, is written out here from the fit's propensity and targeted regression, and so is
+the plug-in part. Their sum has to be the stored influence curve, which fixes the scale of every
+arm: an ATT's share of treated weight, the slope of an attributable risk or fraction, the outcome's
+range and the fold weights. The multiplier and the degrees of freedom are then compared with a dense
+calculation on those rows.
+"""
+
+from __future__ import annotations
+
+import functools
+import math
+from typing import Any
+
+import numpy as np
+import pandas as pd
+import pytest
+from sklearn.linear_model import LinearRegression, LogisticRegression
+
+from cleverly.estimators import TMLE, _arm_leverage
+from cleverly.estimators.serialize import dumps, loads
+from cleverly.estimators.tmle import _stored_variance
+from cleverly.inference import influence
+from cleverly.inference.cluster import cluster_terms, deciding_clusters_df, fold_cluster_terms
+from cleverly.interventions import Rule, Static
+
+pytestmark = pytest.mark.filterwarnings("ignore")
+
+NAMES = ("ate", "ey1", "ey0", "att", "atc", "par", "paf", "rr", "or")
+
+
+@functools.cache
+def _frame(outcome: str, by_cluster: bool = False, seed: int = 3) -> pd.DataFrame:
+    rng = np.random.default_rng(seed)
+    sizes = rng.integers(8, 30, 24)
+    g = np.repeat(np.arange(24), sizes)
+    n = g.size
+    x = rng.normal(size=n)
+    shared = 0.4 * rng.normal(size=24)[g]
+    if by_cluster:
+        a = rng.permutation((np.arange(24) % 3 == 0).astype(int))[g]
+    else:
+        a = rng.binomial(1, 1.0 / (1.0 + np.exp(0.9 - 0.7 * x + shared)))
+    index = -0.2 + 0.5 * a + 0.6 * x + shared
+    y: Any
+    if outcome == "binary":
+        y = rng.binomial(1, 1.0 / (1.0 + np.exp(-index)))
+    else:
+        y = np.clip(20.0 + 6.0 * index + 4.0 * rng.normal(size=n), 0.0, 40.0)
+    s = rng.binomial(1, 0.4 + 0.2 * (g % 2))
+    w = np.exp(0.5 * rng.normal(size=n))
+    # Every cluster at one total weight, which fold evaluation needs, over unequal row counts.
+    even = w / np.bincount(g, weights=w)[g]
+    return pd.DataFrame({"y": y, "a": a, "x": x, "s": s, "w": w, "even": even, "g": g})
+
+
+@functools.cache
+def _fit(
+    kind: str = "plain", outcome: str = "binary", by_cluster: bool = False, repeats: int = 1
+) -> Any:
+    names = (
+        NAMES if outcome == "binary" else tuple(n for n in NAMES if n not in ("paf", "rr", "or"))
+    )
+    options: dict[str, Any] = {"cross_fit": False}
+    roles: dict[str, Any] = {}
+    covariates = ["x"]
+    if kind == "weighted":
+        roles["weights"] = "w"
+    if kind == "strata":
+        names = ("ate", "ey1", "ey0")
+        roles["strata"] = ["s"]
+        covariates = ["x", "s"]
+    if kind == "folds":
+        names = ("ate", "ey1", "ey0")
+        options = {"cross_fit": True, "n_folds": 4, "cv_evaluation": True}
+        roles["weights"] = "even"
+    if kind == "jackknife":
+        names = ("ate", "ey1", "ey0", "att")
+        options = {"cross_fit": True, "n_folds": 3, "cluster_variance": "jackknife"}
+    if kind == "crossfit":
+        options = {"cross_fit": True, "n_folds": 3, "repeats": repeats}
+    if kind == "regimes":
+        options["interventions"] = [
+            Static(1, name="treat"),
+            Static(0, name="ctrl"),
+            Rule(
+                lambda frame: (np.asarray(frame["x"]) > -1.0).astype(int),
+                name="most",
+                rule_kind="known",
+            ),
+        ]
+    else:
+        options["estimands"] = names
+    return (
+        TMLE(
+            outcome_learner=LogisticRegression(max_iter=1000)
+            if outcome == "binary"
+            else LinearRegression(),
+            treatment_learner=LogisticRegression(max_iter=1000),
+            random_state=0,
+            simultaneous=False,
+            **options,
+        )
+        .fit(
+            _frame(outcome, by_cluster),
+            outcome="y",
+            treatment="a",
+            covariates=covariates,
+            id="g",
+            **roles,
+        )
+        .single()
+    )
+
+
+class Rows:
+    """One fitted estimate row by row: its residual parts and its plug-in part."""
+
+    def __init__(self, fit: Any, name: str) -> None:
+        self.fit, self.name = fit, name
+        self.estimate = fit.estimates[name]
+        data, repeat = fit.data, fit.repeats[0]
+        self.cluster = np.unique(np.asarray(data.cluster), return_inverse=True)[1]
+        self.n = data.n
+        self.w = np.asarray(data.weights, dtype=float)
+        a = np.asarray(data.treatment, dtype=float)
+        y = np.asarray(data.outcome, dtype=float)
+        stem, _, label = name.partition("[")
+        scope = np.ones(self.n, bool)
+        if label:
+            code = {data.stratum_label(c): c for c in range(data.n_strata)}[label.rstrip("]")]
+            scope = np.asarray(data.strata) == code
+        group = stem if stem in ("att", "atc") else "mean"
+        fluctuation = repeat.fluctuations[group]
+        unscale = repeat.nuisance.scaler.unscale_levels
+        q = {arm: np.asarray(unscale(v)) for arm, v in fluctuation.targeted.arms.items()}
+        observed = np.asarray(unscale(fluctuation.targeted.observed))
+        mechanism = _stored_variance(repeat.fluctuations)
+        config, prop = fit.config, repeat.nuisance.propensity
+        bounds = config.g_bounds_conditional if group != "mean" else config.g_bounds
+        if mechanism is None:
+            g = np.asarray(repeat.nuisance.bounded_propensity(bounds))
+        else:
+            g = mechanism.conditional if group != "mean" else mechanism.mean
+        column = {arm: g[:, prop.column_for(arm)] for arm in (0.0, 1.0)}
+        # (arm, clever covariate) of the estimate's blocks.
+        one, zero = (1.0, 1.0 / column[1.0]), (0.0, 1.0 / column[0.0])
+        flat = np.ones(self.n)
+        blocks = {
+            "ey1": [one],
+            "ey0": [zero],
+            "ate": [one, zero],
+            "rr": [one, zero],
+            "or": [one, zero],
+            "par": [zero],
+            "paf": [zero],
+            "att": [(1.0, flat), (0.0, column[1.0] / column[0.0])],
+            "atc": [(1.0, column[0.0] / column[1.0]), (0.0, flat)],
+        }[stem]
+        self.mass = self.w * scope
+        if stem == "att":
+            self.mass = self.mass * (a == 1)
+        if stem == "atc":
+            self.mass = self.mass * (a == 0)
+        partition = self.estimate.partition
+        self.folds = None if partition is None else [np.asarray(i) for i in partition.folds]
+        scale = np.full(self.n, self.n / self.mass.sum())
+        blocks_of = [np.arange(self.n)] if self.folds is None else self.folds
+        for index in blocks_of:
+            scale[index] = self.n / (len(blocks_of) * self.mass[index].sum())
+        self.scale = scale
+
+        def mean(values: np.ndarray) -> np.ndarray:
+            out = np.zeros(self.n)
+            for index in blocks_of:
+                out[index] = np.average(values[index], weights=self.mass[index])
+            return out
+
+        mu = {arm: mean(q[arm]) for arm in q}
+        ey = mean(y)
+        slopes = {
+            "ey1": [1.0],
+            "ey0": [1.0],
+            "ate": [1.0, -1.0],
+            "att": [1.0, -1.0],
+            "atc": [1.0, -1.0],
+            "par": [-1.0],
+            "paf": [-1.0 / ey[0]],
+            "rr": [1.0 / mu[1.0][0], -1.0 / mu[0.0][0]],
+            "or": [1.0 / (m[0] * (1.0 - m[0])) * s for m, s in ((mu[1.0], 1.0), (mu[0.0], -1.0))],
+        }[stem]
+        self.arms = []
+        self.residual = []
+        for (arm, h), slope in zip(blocks, slopes, strict=True):
+            mask = scope & (a == arm)
+            self.arms.append((slope, mask, h))
+            self.residual.append(slope * scale * self.w * h * mask * (y - observed))
+        centred = {arm: q[arm] - mu[arm] for arm in q}
+        plug = {
+            "ey1": centred[1.0],
+            "ey0": centred[0.0],
+            "ate": centred[1.0] - centred[0.0],
+            "att": centred[1.0] - centred[0.0],
+            "atc": centred[1.0] - centred[0.0],
+            "par": (y - ey) - centred[0.0],
+            "paf": -centred[0.0] / ey + mu[0.0] * (y - ey) / ey**2,
+            "rr": centred[1.0] / mu[1.0] - centred[0.0] / mu[0.0],
+            "or": centred[1.0] / (mu[1.0] * (1 - mu[1.0]))
+            - centred[0.0] / (mu[0.0] * (1 - mu[0.0])),
+        }[stem]
+        self.plug = scale * self.mass * plug
+        # The curve reads the mechanism fitted for the variance, not the one of the targeting
+        # step, so its residual part has a small nonzero mean, which the stored curve removes.
+        centre = np.sum(self.residual, axis=0)
+        strata = np.zeros(self.n, int) if data.strata is None else np.asarray(data.strata)
+        for index in blocks_of:
+            for code in np.unique(strata[index][scope[index]]):
+                rows = index[strata[index] == code]
+                self.plug[rows] -= self.w[rows] * (centre[rows].sum() / self.w[rows].sum())
+
+        if self.folds is not None:
+            # A fold-evaluated curve is centred at the average of the fold estimates. The
+            # variance centres it again inside each fold, so the level of a fold is not read.
+            for index in self.folds:
+                gap = np.asarray(self.estimate.influence_curve)[index].sum()
+                gap -= (centre + self.plug)[index].sum()
+                self.plug[index] += self.w[index] * gap / self.w[index].sum()
+
+    @property
+    def curve(self) -> np.ndarray:
+        return np.sum(self.residual, axis=0) + self.plug
+
+    def by_cluster(self, values: np.ndarray) -> np.ndarray:
+        return np.bincount(self.cluster, weights=values)
+
+    def terms(self, curve: np.ndarray) -> np.ndarray:
+        if self.folds is None:
+            return cluster_terms(curve, self.cluster, self.mass).variance
+        return fold_cluster_terms(curve, self.folds, self.cluster, self.mass).variance
+
+    @functools.cached_property
+    def h(self) -> np.ndarray:
+        """The matrix of the variance terms, one cluster's total moved at a time."""
+        j = int(self.cluster.max()) + 1
+        base = self.terms(self.curve)
+        columns = []
+        for g in range(j):
+            moved = self.curve.copy()
+            moved[np.flatnonzero(self.cluster == g)[0]] += 1.0
+            columns.append(self.terms(moved) - base)
+        return np.column_stack(columns)
+
+
+def dense(inputs: list[tuple[float, Rows]], corrected: bool = True) -> dict[str, float]:
+    """The correction of ``sum_i g_i psi_i`` from the rows of its inputs."""
+    first = inputs[0][1]
+    n, j = first.n, first.h.shape[0]
+    terms = sum(g * rows.h @ rows.by_cluster(rows.curve) for g, rows in inputs)
+    # The arms: one entry per block of rows and weight, at the sum of its gradients.
+    merged: dict[bytes, list[Any]] = {}
+    for g, rows in inputs:
+        for slope, mask, clever in rows.arms:
+            key = (rows.w * clever * mask * rows.scale).tobytes()
+            merged.setdefault(key, [0.0, rows, mask, clever])[0] += g * slope
+    base = float(np.sum(terms**2))
+    plug, decided = np.array(terms), np.zeros(j)
+    factors, parts, blocks, levels = [], [], [], []
+    indicator = np.equal.outer(np.arange(j), first.cluster).astype(float)
+    for slope, rows, mask, clever in merged.values():
+        if abs(slope) < 1e-12:
+            continue
+        y = np.asarray(rows.fit.data.outcome, dtype=float)
+        wh = rows.w * clever * mask
+        relative = rows.scale * rows.mass.sum() / n
+        fit = np.diag(wh) - np.outer(wh * clever, wh) / (wh @ clever)
+        square = float(np.sum(wh**2))
+        totals = indicator @ (relative[:, None] * fit)
+        covariance = totals @ totals.T / square
+        group = rows.name.split("[")[0]
+        fluctuation = rows.fit.repeats[0].fluctuations[group if group in ("att", "atc") else "mean"]
+        observed = np.asarray(
+            rows.fit.repeats[0].nuisance.scaler.unscale_levels(fluctuation.targeted.observed)
+        )
+        total = rows.by_cluster(rows.scale * wh * (y - observed))
+        q = rows.by_cluster((relative * wh) ** 2) / square
+        level = float(np.trace(rows.h @ covariance @ rows.h.T))
+        variance = float(total @ total) / max(float(np.trace(covariance)), 0.5 * float(q.sum()))
+        own = slope * rows.h @ total
+        plug = plug - own
+        levels.append(level)
+        factors.append(min(max(1.0 / level, 1.0), 2.0))
+        parts.append(float(own @ own))
+        blocks.append(slope**2 * variance * rows.h @ covariance @ rows.h.T)
+        decided += slope**2 * variance * q
+    weight = np.array([abs(g) for g, _ in inputs])
+    share = weight @ np.stack([r.by_cluster(r.mass) / r.mass.sum() for _, r in inputs])
+    share = share / weight.sum()
+    curve = np.zeros(n)
+    # The plug-in part is centred on the mean mass, over the clusters any input reads.
+    mass = np.zeros(n)
+    for g in range(j):
+        mass[np.flatnonzero(first.cluster == g)[0]] = share[g]
+    stand_in = object.__new__(Rows)
+    stand_in.__dict__.update(cluster=first.cluster, mass=mass, folds=first.folds)
+    probe = np.array(sum(rows.curve for _, rows in inputs))
+    stand_in.residual, stand_in.plug = [probe], curve
+    scale = np.ones(j)
+    if first.folds is not None:
+        for index in first.folds:
+            held = np.unique(first.cluster[index])
+            scale[held] = 1.0 / (len(first.folds) * share[held].sum())
+    rest = stand_in.h @ np.diag((scale * share) ** 2) @ stand_in.h.T
+    v_p = float(plug @ plug) / float(np.trace(rest))
+    blocks.append(v_p * rest)
+    decided += v_p * (scale * share) ** 2
+    bounded = min(
+        base + sum((m - 1.0) * part for m, part in zip(factors, parts, strict=True)),
+        max(factors, default=1.0) * base,
+    )
+    m = [*factors, 1.0] if corrected else [1.0] * len(blocks)
+    mean = sum(a * float(np.trace(b)) for a, b in zip(m, blocks, strict=True))
+    spread = sum(
+        (m[i] ** 2 if i == k else 1.0) * float(np.sum(p * r))
+        for i, p in enumerate(blocks)
+        for k, r in enumerate(blocks)
+    )
+    return {
+        "base": base / n**2,
+        "multiplier": bounded / base if corrected else 1.0,
+        "unbounded": 1.0 + sum((a - 1.0) * b for a, b in zip(factors, parts, strict=True)) / base,
+        "largest": max(factors, default=1.0),
+        "d1": mean**2 / spread,
+        "d2": deciding_clusters_df(decided),
+    }
+
+
+def _agrees(record: Any, exact: dict[str, float], rel: float = 1e-8) -> None:
+    assert record.multiplier == pytest.approx(exact["multiplier"], rel=rel)
+    df = max(min(record.label_count - 1.0, exact["d1"], exact["d2"]), 1.0)
+    assert record.df == pytest.approx(df, rel=rel)
+    assert record.cluster_df == pytest.approx(min(exact["d1"], exact["d2"]), rel=rel)
+
+
+CASES = [
+    *[("plain", "binary", name) for name in NAMES],
+    *[("plain", "continuous", name) for name in ("ate", "ey1", "att", "atc", "par")],
+    *[("weighted", "binary", name) for name in NAMES],
+    *[("strata", "binary", name) for name in ("ate[s=0]", "ey1[s=1]", "ate")],
+    *[("folds", "binary", name) for name in ("ate", "ey1", "ey0")],
+]
+
+
+@pytest.mark.parametrize(("kind", "outcome", "name"), CASES)
+def test_a_fitted_estimate_takes_the_dense_correction(kind: str, outcome: str, name: str) -> None:
+    fit = _fit(kind, outcome)
+    rows = Rows(fit, name)
+    estimate, record = rows.estimate, rows.estimate.leverage
+    # The rows are the stored curve, so each residual part is on the curve's scale.
+    np.testing.assert_allclose(rows.curve, estimate.influence_curve, atol=1e-9 * rows.n)
+    for arm, residual in zip(record.arms, rows.residual, strict=True):
+        np.testing.assert_allclose(
+            arm.gradient * arm.clusters.total,
+            rows.by_cluster(residual),
+            atol=1e-8 * np.max(np.abs(residual)),
+        )
+    exact = dense([(1.0, rows)])
+    assert record.total_variance == pytest.approx(exact["base"], rel=1e-10)
+    assert estimate.variance == pytest.approx(exact["base"] * exact["multiplier"], rel=1e-8)
+    _agrees(record, exact)
+    assert estimate.effective_df <= record.df
+
+
+def test_the_scale_of_each_arm_is_needed() -> None:
+    """The mutations: an attributable risk or fraction at slope 1, an ATT at the whole mass, and a
+    continuous outcome at range 1. Each leaves part of the arm's residual in the plug-in part, and
+    moves the degrees of freedom."""
+    for outcome, name, wrong in (
+        ("binary", "par", -1.0),
+        ("binary", "paf", None),
+        ("binary", "att", None),
+        ("continuous", "ate", 1.0 / 40.0),
+    ):
+        fit = _fit("plain", outcome)
+        rows = Rows(fit, name)
+        record = rows.estimate.leverage
+        factor = wrong
+        if name == "paf":
+            factor = -float(np.mean(fit.data.outcome))
+        if name == "att":
+            factor = float(np.mean(np.asarray(fit.data.treatment) == 1))
+        arms = [
+            influence.replace(
+                arm, clusters=influence.replace(arm.clusters, total=factor * arm.clusters.total)
+            )
+            for arm in record.arms
+        ]
+        item = influence.ClusterInput(
+            1.0,
+            arms[0].clusters.centring,
+            arms[0].clusters.read,
+            totals=rows.by_cluster(rows.curve),
+        )
+        form = influence.ClusterForm([item], [(arm.gradient, arm.clusters) for arm in arms])
+        assert abs(min(form.reference_df, form.deciding_df) / record.cluster_df - 1.0) > 0.005, name
+
+
+@pytest.mark.parametrize(
+    ("kind", "names", "gradient"),
+    [
+        ("plain", ("att", "ate"), (1.0, -1.0)),
+        ("plain", ("ey1", "ey0"), (1.0, -1.0)),
+        ("plain", ("att", "atc"), (0.5, 0.5)),
+        ("weighted", ("att", "ate"), (1.0, -1.0)),
+        ("strata", ("ate[s=0]", "ate[s=1]"), (1.0, -1.0)),
+        ("strata", ("ate[s=0]", "ate"), (1.0, -1.0)),
+        ("folds", ("ate", "ey0"), (1.0, 2.0)),
+    ],
+)
+def test_a_contrast_reads_each_input_at_its_own_centring(
+    kind: str, names: tuple[str, str], gradient: tuple[float, float]
+) -> None:
+    fit = _fit(kind)
+    weights = np.array(gradient)
+    built = fit.contrast(lambda p: weights @ np.asarray(p), list(names), gradient=lambda p: weights)
+    exact = dense([(g, Rows(fit, name)) for g, name in zip(gradient, names, strict=True)])
+    assert built.leverage.total_variance == pytest.approx(exact["base"], rel=1e-10)
+    _agrees(built.leverage, exact)
+
+
+def test_an_input_without_an_arm_is_plug_in() -> None:
+    """``ey1 - ey_obs`` corrects its treated arm alone, as the attributable risk corrects its
+    reference arm. The natural-course mean has no record."""
+    fit = (
+        TMLE(
+            outcome_learner=LogisticRegression(max_iter=1000),
+            treatment_learner=LogisticRegression(max_iter=1000),
+            cross_fit=False,
+            simultaneous=False,
+            estimands=("ey1", "ey0", "ey_obs", "par"),
+        )
+        .fit(_frame("binary"), outcome="y", treatment="a", covariates=["x"], id="g")
+        .single()
+    )
+    assert fit["ey_obs"].leverage is None
+    treated = fit.contrast(lambda p: p[0] - p[1], ["ey1", "ey_obs"])
+    assert [arm.key for arm in treated.leverage.arms] == ["arm:1"]
+    assert treated.leverage.multiplier <= treated.leverage.arms[0].factor(0.0)
+    risk = fit.contrast(lambda p: p[0] - p[1], ["ey_obs", "ey0"])
+    assert risk.leverage.multiplier == pytest.approx(fit["par"].leverage.multiplier, rel=1e-8)
+    assert risk.leverage.df == pytest.approx(fit["par"].leverage.df, rel=1e-8)
+    assert risk.ci == pytest.approx(fit["par"].ci, rel=1e-6)
+
+
+def test_the_bound_holds_a_contrast_whose_inputs_share_rows() -> None:
+    """The residual parts of an ATT and an ATE largely cancel in the base variance and not in the
+    added term. The unbounded sum passes the largest factor, which the reported one never does."""
+    fit = _fit("plain", by_cluster=True)
+    inputs = [(1.0, Rows(fit, "att")), (-1.0, Rows(fit, "ate"))]
+    exact = dense(inputs)
+    assert exact["unbounded"] > 1.05 * exact["largest"]
+    built = fit.contrast(lambda p: p[0] - p[1], ["att", "ate"])
+    assert built.leverage.multiplier == pytest.approx(exact["largest"], rel=1e-8)
+
+
+def test_regimes_that_share_rows_take_the_bounded_form() -> None:
+    fit = _fit("regimes")
+    apart = fit.contrast(lambda p: p[0] - p[1], ["ey_regime[ctrl]", "ey_regime[treat]"])
+    fitted = fit["ate_regime[ctrl vs treat]"]
+    assert apart.leverage.multiplier == pytest.approx(fitted.leverage.multiplier, rel=1e-8)
+    assert apart.leverage.df == pytest.approx(fitted.leverage.df, rel=1e-8)
+    names = ["ey_regime[most]", "ey_regime[treat]"]
+    shared = fit.contrast(lambda p: p[0] - p[1], names)
+    assert fit["ate_regime[most vs treat]"].leverage is None
+    assert shared.leverage.multiplier >= 1.0
+    assert shared.leverage.multiplier <= max(arm.factor(0.0) for arm in shared.leverage.arms)
+
+
+def test_a_contrast_of_an_unreadable_record_takes_no_factor() -> None:
+    """A record without cluster totals gives no parts to correct. The contrast takes the smallest
+    df of its inputs, and never the factor of independent rows (the mutation)."""
+    fit = _fit("plain")
+    one, zero = fit["ey1"], fit["ey0"]
+    arms = tuple(influence.replace(arm, clusters=None) for arm in one.leverage.arms)
+    broken = influence.replace(one, leverage=influence.replace(one.leverage, arms=arms))
+    cluster = np.asarray(fit.data.cluster)
+    record = influence.shared_leverage([broken, zero], [1.0, -1.0], cluster=cluster)
+    assert record.multiplier == 1.0
+    assert record.df == min(one.leverage.df, zero.leverage.df)
+    with pytest.raises(ValueError, match="cluster="):
+        influence.shared_leverage([one, zero], [1.0, -1.0])
+
+
+@pytest.mark.parametrize("by_cluster", [False, True])
+def test_no_clustered_estimate_takes_the_factor_of_independent_rows(by_cluster: bool) -> None:
+    """The mutation control of the row: the replaced rule multiplied the whole variance by
+    ``(c + 1) / (c - 1)`` or more."""
+    fit = _fit("plain", by_cluster=by_cluster)
+    for estimate in fit.estimates.values():
+        record = estimate.leverage
+        assert record.cluster_multiplier is not None and record.cluster_df is not None
+        replaced = [
+            influence.replace(arm, clusters=None).factor(record.allowance) for arm in record.arms
+        ]
+        assert record.multiplier < min(replaced) - 0.01
+        assert record.multiplier == record.cluster_multiplier
+
+
+def test_the_count_floor_labels_and_does_not_hold(monkeypatch: pytest.MonkeyPatch) -> None:
+    """One cluster treats 110 of its 1000 rows, and the 23 others 35 of 70. Its treated rows weigh
+    9 against 2, so the arm's variance count is below 2 at about 200 effective rows. The estimate
+    is labelled for it, and its factor and its df are not held at 3 and at 1 as the replaced rule
+    held them."""
+    rng = np.random.default_rng(11)
+    g = np.r_[np.zeros(1000, int), np.repeat(np.arange(1, 24), 70)]
+    a = np.r_[np.arange(1000) < 110, np.tile(np.arange(70) < 35, 23)].astype(int)
+    x = (g == 0) + 0.01 * rng.normal(size=g.size)
+    y = rng.binomial(1, 0.4 + 0.2 * a)
+    frame = pd.DataFrame({"y": y, "a": a, "x": x, "g": g})
+
+    def fit() -> Any:
+        return (
+            TMLE(
+                outcome_learner=LogisticRegression(),
+                treatment_learner=LogisticRegression(C=1e4, max_iter=1000),
+                cross_fit=False,
+                simultaneous=False,
+                estimands=("ey1", "ey0"),
+            )
+            .fit(frame, outcome="y", treatment="a", covariates=["x"], id="g")
+            .single()
+        )
+
+    fitted = fit()
+    one, zero = fitted["ey1"], fitted["ey0"]
+    assert one.leverage.concentrated and not zero.leverage.concentrated
+    note = _arm_leverage.CONCENTRATED_LEVERAGE_NOTE.split(" (")[0]
+    assert note in one.support.reason and note not in (zero.support.reason or "")
+    assert "degree of freedom" not in note
+    assert one.leverage.multiplier <= 2.0
+    assert one.leverage.df == max(one.leverage.cluster_df, 1.0)
+    assert one.leverage.df > 1.0
+    # The mutation: where no share counts as concentrated the label goes, and the interval stays.
+    monkeypatch.setattr(influence, "ARM_LEVERAGE_COUNT_FLOOR", 1e9)
+    bare = fit()["ey1"]
+    assert note not in (bare.support.reason or "")
+    assert bare.ci == one.ci
+
+
+def test_a_jackknife_variance_keeps_its_value_and_takes_the_degrees_of_freedom() -> None:
+    plain, refit = _fit("crossfit"), _fit("jackknife")
+    for name in ("ate", "ey1", "ey0", "att"):
+        estimate = refit[name]
+        assert estimate.jackknife is not None
+        assert not estimate.leverage.scales_variance
+        assert estimate.leverage.multiplier == 1.0
+        assert estimate.variance == estimate.jackknife.jackknife_variance
+        exact = dense([(1.0, Rows(plain, name))], corrected=False)
+        assert estimate.leverage.cluster_df == pytest.approx(
+            min(exact["d1"], exact["d2"]), rel=1e-8
+        )
+    built = refit.contrast(lambda p: p[0] - p[1], ["ey1", "ey0"])
+    assert built.leverage.multiplier == 1.0
+    assert built.leverage.cluster_df == pytest.approx(refit["ate"].leverage.cluster_df, rel=1e-8)
+
+
+def test_a_fold_evaluated_estimate_never_passes_its_pooled_count() -> None:
+    fit = _fit("folds")
+    for estimate in fit.estimates.values():
+        assert estimate.effective_df <= fit.data.n_clusters - 4
+
+
+def test_a_median_takes_the_largest_multiplier_and_the_smallest_df() -> None:
+    fit = _fit("crossfit", repeats=3)
+    counts = fit.estimator._correction_counts(fit)
+    reference = fit.estimator._leverage_reference(fit.data, fit.estimates)
+    for name, estimate in fit.estimates.items():
+        records = [
+            _arm_leverage._record(draw.estimates[name], [count[name]], None, reference)[0]
+            for draw, count in zip(fit.repeats, counts, strict=True)
+        ]
+        assert len({record.cluster_df for record in records}) == 3
+        assert name not in ("ate", "ey1", "atc") or len({r.multiplier for r in records}) == 3
+        record = estimate.leverage
+        assert record.multiplier == max(item.multiplier for item in records)
+        assert record.cluster_df == min(item.cluster_df for item in records)
+
+
+def test_the_covariance_carries_each_estimates_own_factor() -> None:
+    fit = _fit("plain")
+    names = ["ey1", "ey0", "att"]
+    matrix = fit.covariance(names)
+    for index, name in enumerate(names):
+        assert matrix[index, index] == pytest.approx(fit[name].variance, rel=1e-12)
+
+
+def test_a_truncation_row_at_the_fitted_bound_is_the_fit() -> None:
+    for repeats in (1, 3):
+        fit = _fit("crossfit", repeats=repeats)
+        bound = fit.config.g_bounds[0]
+        row = fit.diagnostics.truncation_curve([bound]).to_frame()
+        row = row[row["estimand"] == "ate"].iloc[0]
+        assert row["std_err"] == pytest.approx(fit["ate"].std_error, rel=1e-8)
+        assert row["ci_lower"] == pytest.approx(fit["ate"].ci[0], rel=1e-8)
+
+
+def test_zero_weight_rows_and_a_weight_rescale_change_nothing() -> None:
+    frame = _frame("binary")
+
+    def fit(data: pd.DataFrame) -> Any:
+        return (
+            TMLE(
+                outcome_learner=LogisticRegression(max_iter=1000, tol=1e-10),
+                treatment_learner=LogisticRegression(max_iter=1000, tol=1e-10),
+                cross_fit=False,
+                simultaneous=False,
+                estimands=("ate", "att"),
+            )
+            .fit(data, outcome="y", treatment="a", covariates=["x"], id="g", weights="w")
+            .single()
+        )
+
+    plain = fit(frame)
+    for changed in (frame.assign(w=5.0 * frame["w"]), frame.assign(g=100 - frame["g"])):
+        other = fit(changed)
+        for name in ("ate", "att"):
+            assert other[name].leverage.multiplier == pytest.approx(
+                plain[name].leverage.multiplier, rel=1e-6
+            )
+            assert other[name].leverage.df == pytest.approx(plain[name].leverage.df, rel=1e-6)
+
+
+def test_the_fields_survive_a_round_trip() -> None:
+    fit = _fit("plain")
+    restored = loads(dumps(fit))
+    for name, estimate in fit.estimates.items():
+        other = restored[name]
+        assert other.ci == estimate.ci
+        assert other.leverage == estimate.leverage
+        for arm, again in zip(estimate.leverage.arms, other.leverage.arms, strict=True):
+            np.testing.assert_array_equal(arm.clusters.total, again.clusters.total)
+    built = restored.contrast(lambda p: p[0] - p[1], ["ey1", "ey0"])
+    assert built.ci == fit.contrast(lambda p: p[0] - p[1], ["ey1", "ey0"]).ci
+
+
+def test_one_row_in_each_cluster_takes_the_clustered_rule() -> None:
+    """The base variance is that of the same rows without ``id``. The factor is the level of the
+    clustered form, below the factor of independent rows, which carries a second-order allowance
+    that the clustered rule leaves to the degrees of freedom."""
+    frame = _frame("binary").iloc[:120].copy()
+    frame["row"] = np.arange(120)
+
+    def fit(**roles: str) -> Any:
+        return (
+            TMLE(
+                outcome_learner=LogisticRegression(max_iter=1000),
+                treatment_learner=LogisticRegression(max_iter=1000),
+                cross_fit=False,
+                simultaneous=False,
+                estimands=("ey1", "ate"),
+            )
+            .fit(frame, outcome="y", treatment="a", covariates=["x"], **roles)
+            .single()
+        )
+
+    plain, single = fit(), fit(id="row")
+    for name in ("ey1", "ate"):
+        one, other = single[name], plain[name]
+        assert one.leverage.total_variance == pytest.approx(other.leverage.total_variance)
+        assert 1.0 < one.leverage.multiplier < other.leverage.multiplier
+        assert one.leverage.cluster_df is not None and other.leverage.cluster_df is None
+        assert one.effective_df == pytest.approx(one.leverage.df)
+        assert math.isclose(one.std_error, other.std_error, rel_tol=0.1)

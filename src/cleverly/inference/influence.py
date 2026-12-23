@@ -96,18 +96,27 @@ from ..msm import (
 from ..utils.bounds import OutcomeScaler, bound
 from .cluster import (
     FOLD_PARTITION_REFUSAL,
+    ArmTotals,
+    ClusterForm,
     ClusterGroup,
+    ClusterInput,
     ClusterTerms,
     EffectiveClusters,
     FoldPartition,
     SampledClusters,
     _df_value,
     cluster_inference_status,
+    cluster_reads,
     cluster_reference_df,
+    cluster_sums,
+    deciding_clusters_df,
     effective_clusters,
+    fold_codes,
     fold_evaluated_reference_df,
     fold_evaluated_variance,
+    fold_scales,
     influence_variance,
+    level_factor,
     rounded_clusters,
     sampled_clusters,
     stacked_second_moment_variance,
@@ -1708,6 +1717,13 @@ class ArmLeverage:
         stratum ``s=0`` and ``"regime:always"`` for the followers of a regime: a contrast built
         after the fit merges two inputs' arms only when they share it. Empty for an arm built
         without one.
+    clusters : ArmTotals or None, default=None
+        The arm's leverage and residual totals by cluster on a clustered fit
+        (:class:`~cleverly.inference.cluster.ArmTotals`), ``None`` on independent rows.
+    level : float, default=nan
+        On a clustered fit, the expectation of the arm's part of the uncorrected variance
+        relative to the variance the arm adds
+        (:attr:`~cleverly.inference.cluster.ClusterForm.levels`). ``nan`` on independent rows.
 
     Attributes
     ----------
@@ -1722,6 +1738,8 @@ class ArmLeverage:
     cluster_term: float = 0.0
     rows: float = math.nan
     key: str = ""
+    clusters: ArmTotals | None = field(default=None, repr=False, compare=False)
+    level: float = math.nan
 
     @classmethod
     def unit(cls, count: float, cluster_term: float = 0.0) -> ArmLeverage:
@@ -1740,8 +1758,13 @@ class ArmLeverage:
         """``(1 + (1 + b) B) / (1 - 2A + B) + term / c_S`` at the allowance ``b``.
 
         A :attr:`concentrated` arm is held at the count floor: ``A = B = 1 / 2`` and the count
-        2, which gives ``3 + b`` plus the clustered term over 2.
+        2, which gives ``3 + b`` plus the clustered term over 2. An arm of a clustered fit
+        takes ``1 / level`` between 1 and 2 (:func:`~cleverly.inference.cluster.level_factor`),
+        with no allowance: its cluster-robust variance already divides each cluster's total by
+        one minus its share.
         """
+        if self.clusters is not None:
+            return level_factor(self.level)
         leverage, square = self.leverage, self.leverage_square
         count = max(self.count, LEVERAGE_FACTOR_COUNT_MIN)
         if self.concentrated:
@@ -1796,6 +1819,15 @@ class LeverageCorrection:
         fit.
     total_variance : float, default=nan
         The influence-curve variance before the correction.
+    cluster_multiplier : float or None, default=None
+        On a clustered fit, the corrected variance over the uncorrected one
+        (:attr:`~cleverly.inference.cluster.ClusterForm.multiplier`): each arm's
+        :meth:`ArmLeverage.factor` multiplies that arm's residual part alone. ``None`` on
+        independent rows.
+    cluster_df : float or None, default=None
+        On a clustered fit, the smaller of the Bell-McCaffrey degrees of freedom of the reported
+        variance and those of the clusters that decide the estimate
+        (:attr:`~cleverly.inference.cluster.ClusterForm.reference_df` and ``deciding_df``).
 
     Attributes
     ----------
@@ -1825,6 +1857,8 @@ class LeverageCorrection:
     cap_count: float | None = None
     row_factor_count: float = math.nan
     total_variance: float = math.nan
+    cluster_multiplier: float | None = None
+    cluster_df: float | None = None
 
     def _arms(self) -> tuple[ArmLeverage, ...]:
         """:attr:`arms`, or one arm of unit weights at ``factor_count``."""
@@ -1857,7 +1891,12 @@ class LeverageCorrection:
 
     @property
     def concentrated(self) -> bool:
-        """Whether an arm of a derived record is held at the count floor."""
+        """Whether an arm of a derived record is below the count floor.
+
+        One row or one cluster then holds more than half of the arm's variance share, and the
+        estimate is labelled. On independent rows the arm's factor and the degrees of freedom are
+        held there. On a clustered fit both are continuous through the floor.
+        """
         return self.exact and any(arm.concentrated for arm in self._arms())
 
     @property
@@ -1866,8 +1905,11 @@ class LeverageCorrection:
 
         First-order: ``1 + (2 + allowance) / factor_count``, the count floored at 1.01. With
         :attr:`exact`: ``1 + sum_a s_a (m_a - 1)``, with ``m_a`` each arm's
-        :meth:`ArmLeverage.factor` and ``s_a`` its :attr:`shares`.
+        :meth:`ArmLeverage.factor` and ``s_a`` its :attr:`shares`. On a clustered fit it is
+        :attr:`cluster_multiplier`.
         """
+        if self.cluster_multiplier is not None:
+            return self.cluster_multiplier
         if not self.exact:
             return 1.0 + (2.0 + self.allowance) / max(self.factor_count, LEVERAGE_FACTOR_COUNT_MIN)
         arms = self._arms()
@@ -1881,14 +1923,27 @@ class LeverageCorrection:
         """The cap on the estimate's degrees of freedom, floored at 1.
 
         ``label_count - 1``; with :attr:`cap_count`, the smaller of that and ``cap_count - 1``;
-        1 on a :attr:`concentrated` record.
+        1 on a :attr:`concentrated` record. On a clustered fit, the smaller of
+        ``label_count - 1`` and :attr:`cluster_df`.
         """
+        if self.cluster_df is not None:
+            return max(min(self.label_count - 1.0, self.cluster_df), LEVERAGE_DF_MIN)
         if self.concentrated:
             return LEVERAGE_DF_MIN
         count = self.label_count
         if self.exact and self.cap_count is not None:
             count = min(count, self.cap_count)
         return max(count - 1.0, LEVERAGE_DF_MIN)
+
+    @property
+    def reference_floor(self) -> float:
+        """The smallest df an interval on the unclustered scales reads under this record.
+
+        5 on independent rows. 1 on a fit whose clusters hold one row each, which reads those
+        scales with the clustered correction, so that its interval does not move when a second
+        row joins a cluster.
+        """
+        return 5.0 if self.cluster_df is None else LEVERAGE_DF_MIN
 
 
 @dataclass(frozen=True)
@@ -2317,7 +2372,7 @@ class ParameterEstimate:
         if self.outcome_family == "gaussian" and self.small_sample_df is not None:
             if self.leverage is None:
                 return max(self.small_sample_df, 5.0)
-            return max(min(self.small_sample_df, self.leverage.df), 5.0)
+            return max(min(self.small_sample_df, self.leverage.df), self.leverage.reference_floor)
         return self._curve_df()
 
     def _curve_df(self) -> float | None:
@@ -2341,13 +2396,14 @@ class ParameterEstimate:
         """The t df an unclustered ``arm`` reads under this estimate's :attr:`leverage`.
 
         The cap, or the arm's own curve df when it declares :attr:`curve_t_reference` and that
-        df is smaller, floored at 5.
+        df is smaller, floored at 5, or at 1 on a fit of singleton clusters
+        (:attr:`LeverageCorrection.reference_floor`).
         """
         assert self.leverage is not None
         cap = self.leverage.df
         if arm.curve_t_reference and arm.small_sample_df is not None:
             cap = min(float(arm.small_sample_df), cap)
-        return max(cap, 5.0)
+        return max(cap, self.leverage.reference_floor)
 
     def _capped_reference(self) -> float | None:
         """:attr:`reference_df`, capped by :attr:`leverage` on a clustered estimate.
@@ -3511,13 +3567,222 @@ def combined_leverage(records: Sequence[LeverageCorrection]) -> LeverageCorrecti
         The correction of the median estimate.
     """
     caps = [record.cap_count for record in records if record.cap_count is not None]
+    clustered = [record.cluster_df for record in records if record.cluster_df is not None]
     return replace(
         max(records, key=lambda record: record.multiplier),
         factor_count=min(record.factor_count for record in records),
         label_count=min(record.label_count for record in records),
         row_factor_count=min(record.row_factor_count for record in records),
         cap_count=min(caps) if caps else None,
+        cluster_df=min(clustered) if clustered else None,
         total_variance=math.nan,
+    )
+
+
+def _fold_numbers(estimate: ParameterEstimate, cluster: Any) -> IntArray | None:
+    """The validation fold of each cluster of a fold-evaluated estimate, else ``None``."""
+    if estimate.partition is None or estimate.partition.cluster is None:
+        return None
+    return fold_codes(cluster, estimate.partition.folds)
+
+
+def clustered_leverage(
+    estimate: ParameterEstimate,
+    record: LeverageCorrection,
+    cluster: Any,
+    centring: FloatArray | None,
+) -> LeverageCorrection:
+    """The correction of a fitted clustered estimate, from its arms' cluster totals.
+
+    Each arm of ``record`` holds its leverage by cluster, and its residual totals in units of the
+    outcome. This divides the totals by the mass the estimate averages over, as its curve does,
+    places the arm in the estimate's centring, and reads the multiplier and the degrees of freedom
+    off :class:`~cleverly.inference.cluster.ClusterForm`.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        The uncorrected estimate, with the curve its variance reads.
+    record : LeverageCorrection
+        A derived record whose arms carry :attr:`ArmLeverage.clusters`.
+    cluster : ndarray of int
+        ``(n,)`` cluster codes.
+    centring : ndarray or None
+        ``(n,)`` the mass the estimate averages over; ``None`` reads one per row.
+
+    Returns
+    -------
+    LeverageCorrection
+        ``record`` with its clustered fields. Where a residual total cannot be read the
+        multiplier is the largest arm's, and the degrees of freedom count the clusters that hold
+        the arm with the fewest.
+    """
+    curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
+    folds = _fold_numbers(estimate, cluster)
+    shares, read = cluster_reads(curve, cluster, centring, folds)
+    # A curve averages over the fit's n rows, and the estimate over its own mass.
+    whole = float(curve.size) if centring is None else float(np.sum(centring))
+    scale = curve.size / whole * fold_scales(shares, folds)
+    arms = []
+    for arm in record.arms:
+        assert arm.clusters is not None
+        placed = replace(arm.clusters, total=arm.clusters.total * scale, centring=shares, read=read)
+        arms.append(replace(arm, clusters=placed))
+    fitted = ClusterInput(1.0, shares, read, totals=cluster_sums(curve, cluster))
+    corrected = estimate.jackknife is None and estimate.replicate is None
+    return _formed(record, [fitted], arms, folds, corrected)
+
+
+def _formed(
+    record: LeverageCorrection,
+    inputs: Sequence[ClusterInput],
+    arms: Sequence[ArmLeverage],
+    folds: IntArray | None,
+    corrected: bool,
+) -> LeverageCorrection:
+    """``record`` with ``arms`` and the multiplier and degrees of freedom of their form."""
+    held = [arm.clusters for arm in arms if arm.clusters is not None]
+    readable = all(
+        item.readable and math.isfinite(arm.gradient) for arm, item in zip(arms, held, strict=True)
+    )
+    form = ClusterForm(
+        inputs,
+        [
+            (arm.gradient, item)
+            if readable
+            else (1.0, replace(item, total=np.zeros(item.total.size)))
+            for arm, item in zip(arms, held, strict=True)
+        ],
+        folds,
+        corrected=corrected,
+    )
+    if readable:
+        multiplier, df = form.multiplier, min(form.reference_df, form.deciding_df)
+    else:
+        multiplier = max(form.factors)
+        df = min(
+            deciding_clusters_df(fold_scales(item.centring, folds) ** 2 * item.share)
+            for item in held
+            if item.centring is not None
+        )
+    return replace(
+        record,
+        arms=tuple(replace(arm, level=level) for arm, level in zip(arms, form.levels, strict=True)),
+        cluster_multiplier=multiplier if corrected else 1.0,
+        cluster_df=df,
+    )
+
+
+def _shared_clustered(
+    estimates: Sequence[ParameterEstimate],
+    gradient: Sequence[float],
+    record: LeverageCorrection,
+    cluster: Any,
+) -> LeverageCorrection:
+    """The correction of a clustered contrast, on the sum of its inputs' variance terms.
+
+    Each input reads its own clusters and centring mass, so the terms of its curve are centred on
+    its own (:class:`~cleverly.inference.cluster.ClusterInput`). An input without a record has no
+    arm, and its whole curve is plug-in. An arm whose gradients cancel adds nothing. If an input's
+    record holds no readable cluster totals the contrast takes no factor and the smallest degrees
+    of freedom of its inputs.
+    """
+    records = [estimate.leverage for estimate in estimates]
+    held = [arm for item in records if item is not None for arm in item.arms]
+    if not all(
+        item is None
+        or (
+            item.arms
+            and all(
+                arm.clusters is not None and arm.clusters.readable and math.isfinite(arm.gradient)
+                for arm in item.arms
+            )
+        )
+        for item in records
+    ):
+        return replace(
+            record,
+            arms=(),
+            cluster_multiplier=1.0,
+            cluster_df=min(item.df for item in records if item is not None),
+        )
+    folds = next(
+        (codes for item in estimates if (codes := _fold_numbers(item, cluster)) is not None), None
+    )
+    inputs = []
+    merged: dict[tuple[Any, ...], ArmLeverage] = {}
+    for index, (estimate, item, slope) in enumerate(zip(estimates, records, gradient, strict=True)):
+        curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
+        own = item.arms if item is not None else ()
+        mass = [arm.clusters for arm in own if arm.clusters is not None]
+        shares, read = cluster_reads(curve, cluster, estimate.centring, folds)
+        if mass:
+            # The arms hold the mass of a variance whose estimate does not store it. The arms of
+            # an estimate that is itself a contrast can hold several, and it is centred on their
+            # mean here, for its plug-in part alone.
+            size = [abs(arm.gradient) for arm in own]
+            shares = np.asarray(
+                np.average([_placed(entry)[0] for entry in mass], axis=0, weights=size)
+            )
+            read = np.any([_placed(entry)[1] for entry in mass], axis=0)
+        elif estimate.centring is None and estimate.cluster_terms is not None:
+            # A plug-in input that stores its terms alone averages over the mass the others do.
+            others = [arm.clusters for arm in held if arm.clusters is not None]
+            shares = np.asarray(np.mean([_placed(entry)[0] for entry in others], axis=0))
+        stored = None if estimate.cluster_terms is None else estimate.cluster_terms.variance
+        inputs.append(
+            ClusterInput(
+                float(slope),
+                shares,
+                read,
+                totals=cluster_sums(curve, cluster),
+                terms=stored,
+            )
+        )
+        for position, arm in enumerate(own):
+            key = (arm.key,) if arm.key else ("", index, position)
+            known = merged.get(key)
+            weight = float(slope) * arm.gradient + (0.0 if known is None else known.gradient)
+            merged[key] = replace(arm, gradient=weight)
+    arms = [arm for arm in merged.values() if arm.gradient != 0.0]
+    corrected = all(item is None or item.scales_variance for item in records)
+    return _formed(record, inputs, arms, folds, corrected)
+
+
+def _placed(arm: ArmTotals) -> tuple[FloatArray, BoolArray]:
+    """The centring shares and the read clusters of an arm placed in an estimate."""
+    assert arm.centring is not None and arm.read is not None
+    return arm.centring, arm.read
+
+
+def scaled_leverage(
+    record: LeverageCorrection | None, slope: float, total_variance: float
+) -> LeverageCorrection | None:
+    """The record of an estimate whose curve is multiplied by ``slope``.
+
+    The multiplier and the degrees of freedom do not change. Each arm's gradient follows the curve,
+    so a contrast built from the mapped estimate reads its arms on the mapped scale.
+
+    Parameters
+    ----------
+    record : LeverageCorrection or None
+        The correction before the map.
+    slope : float
+        The factor of the curve.
+    total_variance : float
+        The mapped estimate's variance before the correction.
+
+    Returns
+    -------
+    LeverageCorrection or None
+        The mapped record, ``None`` for ``None``.
+    """
+    if record is None:
+        return None
+    return replace(
+        record,
+        arms=tuple(replace(arm, gradient=slope * arm.gradient) for arm in record.arms),
+        total_variance=total_variance,
     )
 
 
@@ -3526,6 +3791,7 @@ def shared_leverage(
     gradient: Sequence[float] | None = None,
     *,
     total_variance: float = math.nan,
+    cluster: Any = None,
 ) -> LeverageCorrection | None:
     """The leverage correction of an estimate derived from ``estimates``, or ``None``.
 
@@ -3549,6 +3815,10 @@ def shared_leverage(
         the order of ``estimates``.
     total_variance : float, default=nan
         The derived estimate's variance before the correction, which the record keeps.
+    cluster : ndarray of int or None, default=None
+        The cluster codes of a clustered fit. The record then splits the contrast's own
+        variance into its arms' residual parts and its plug-in part
+        (:class:`~cleverly.inference.cluster.ClusterForm`).
 
     Returns
     -------
@@ -3560,6 +3830,17 @@ def shared_leverage(
         return None
     exact = all(record.exact for record in records)
     caps = [record.cap_count for record in records if record.cap_count is not None]
+    if any(record.cluster_df is not None for record in records):
+        if cluster is None or gradient is None:
+            raise ValueError("the correction of a clustered contrast needs cluster= and gradient=")
+        clustered = LeverageCorrection(
+            factor_count=min(record.factor_count for record in records),
+            label_count=min(record.label_count for record in records),
+            allowance=max(record.allowance for record in records),
+            exact=True,
+            total_variance=total_variance,
+        )
+        return _shared_clustered(estimates, gradient, clustered, cluster)
     return LeverageCorrection(
         factor_count=min(record.factor_count for record in records),
         label_count=min(record.label_count for record in records),

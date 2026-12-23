@@ -1790,6 +1790,7 @@ def truncation_curve(
             nuisance_bound=lower if mechanism else None,
             fluctuations=[draw[1] for draw in retargeted],
             requested_stems=names,
+            draw_reports=[draw[0] for draw in retargeted],
         )
         # A retarget of `ey` answers every arm, and a fit narrowed to one arm asked for
         # one row. Dropping the extra names is the ordinary case; missing a requested one

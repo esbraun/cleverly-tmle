@@ -859,8 +859,9 @@ def test_a_weighted_fit_reproduces_the_selection_emulation(
     _assert_fit_reproduces_the_emulation(result, seen)
 
 
-@pytest.mark.parametrize("exact", [False, True], ids=["first_order", "derived"])
-def test_a_clustered_fit_reproduces_the_selection_emulation(exact: bool) -> None:
+def test_a_clustered_fit_reproduces_the_selection_emulation() -> None:
+    """The replay switch keeps the first-order rule the selection studies ran. The reported rule
+    of a clustered fit is checked in ``test_clustered_leverage.py``."""
     seen: dict[str, Any] = {}
     original = TMLE_MODULE.with_arm_leverage
 
@@ -870,7 +871,7 @@ def test_a_clustered_fit_reproduces_the_selection_emulation(exact: bool) -> None
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(TMLE_MODULE, "with_arm_leverage", recording)
-        patch.setattr(_arm_leverage, "ARM_LEVERAGE_EXACT", exact)
+        patch.setattr(_arm_leverage, "ARM_LEVERAGE_EXACT", False)
         result = (
             _estimator()
             .fit(
@@ -1075,9 +1076,9 @@ def test_a_clustered_fit_caps_the_cluster_reference() -> None:
     assert estimate.leverage.factor_count == pytest.approx(_vs_cl(h, cluster), rel=1e-10)
     assert estimate.leverage.factor_count < estimate.leverage.label_count
     reference = math.inf if estimate.reference_df is None else estimate.reference_df
-    assert estimate.effective_df == pytest.approx(
-        min(reference, estimate.leverage.label_count - 1.0), rel=1e-12
-    )
+    assert estimate.leverage.cluster_df is not None
+    capped = min(estimate.leverage.label_count - 1.0, estimate.leverage.cluster_df)
+    assert estimate.effective_df == pytest.approx(min(reference, max(capped, 1.0)), rel=1e-12)
 
 
 def test_a_three_arm_fit_takes_the_smaller_arm_count() -> None:

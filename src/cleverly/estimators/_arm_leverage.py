@@ -47,16 +47,20 @@ from .._inference_status import (
     supplies_inference,
 )
 from .._support import UNCLASSIFIED, Classification, Support, support_conditions, support_for
-from .._typing import BoolArray, FloatArray
+from .._typing import BoolArray, FloatArray, IntArray
 from ..data.causal_data import CausalData
 from ..fluctuation.iterative import InitialFit
+from ..inference.cluster import ArmTotals
 from ..inference.influence import (
     ARM_LEVERAGE_COUNT_FLOOR,
     ArmLeverage,
+    ClusterReference,
     LeverageCorrection,
     ParameterEstimate,
     apply_leverage,
     arm_leverage,
+    clustered_leverage,
+    combined_leverage,
 )
 from ..inference.influence import arm_variance_share as _share
 from ..targets.base import arm_alias, parameter_name, stratum_alias
@@ -96,7 +100,7 @@ UNCORRECTED_ARM_REASON = (
 #: its leverage ``l`` can be under half.
 CONCENTRATED_LEVERAGE_NOTE = (
     "One row or cluster holds more than half the variance share of an arm it reads (effective "
-    "count by leverage {count}, floor {floor}), so its variance has under one degree of freedom."
+    "count by leverage {count}, floor {floor})."
 )
 
 #: Stems whose estimate reads one arm's weight, or the minimum over two arms' weights.
@@ -375,18 +379,23 @@ def _estimand_blocks(
     return out
 
 
-def _gradient(stem: str, sign: float, mean: float) -> float:
+def _gradient(stem: str, sign: float, mean: float, natural: float) -> float:
     """The delta-method gradient of a ``stem`` estimand in one arm's mean, on its interval scale.
 
-    1 or -1 on the difference scale (an arm mean, a difference, an ATT or ATC, and the one arm a
-    population attributable risk or fraction reads); ``1 / mu`` on the log risk-ratio scale and
-    ``1 / (mu (1 - mu))`` on the log odds-ratio scale, signed. ``nan`` where the arm's mean is
+    1 or -1 on the difference scale (an arm mean, a difference, an ATT or ATC); ``1 / mu`` on
+    the log risk-ratio scale and ``1 / (mu (1 - mu))`` on the log odds-ratio scale, signed.
+    A population attributable risk ``E[Y] - mu`` reads -1 and a fraction ``1 - mu / E[Y]`` reads
+    ``-1 / E[Y]``, with ``natural`` the natural-course mean ``E[Y]``. ``nan`` where the mean is
     not read or the gradient is not finite, which hands the share to the larger factor.
     """
     if stem == "rr":
         value = 1.0 / mean if mean != 0.0 else math.nan
     elif stem == "or":
         value = 1.0 / (mean * (1.0 - mean)) if 0.0 < mean < 1.0 else math.nan
+    elif stem == "par":
+        value = -1.0
+    elif stem == "paf":
+        value = -1.0 / natural if natural != 0.0 else math.nan
     else:
         value = 1.0
     return sign * value if math.isfinite(value) else math.nan
@@ -442,7 +451,9 @@ def arm_counts(
         gradients of the derived contrast factor); ``None`` reads the initial regression. A
         mapping holds each targeting group's fit: an ATT reads the ``att`` group's residuals, an
         ATC the ``atc`` group's and every other estimand the ``mean`` group's, each falling back
-        to the ``mean`` group's where its own is absent. The arm means read the ``mean`` group.
+        to the ``mean`` group's where its own is absent. The arm means read the ``mean`` group,
+        and the natural-course mean of an attributable fraction the ``natural_course`` group on
+        a fit with missing outcomes.
 
     Returns
     -------
@@ -480,7 +491,10 @@ def arm_counts(
         dict(targeted) if isinstance(targeted, Mapping) else {"mean": targeted}
     )
     mean_fit = fits.get("mean")
+    codes, n_clusters = _cluster_coding(cluster)
+    span = _outcome_span(nuisance)
     residual, predictions = _residuals(nuisance, data, mean_fit)
+    natural_course = _natural_course(nuisance, data, fits.get("natural_course"))
     group_residual = {
         group: _residuals(nuisance, data, fit)[0]
         for group, fit in fits.items()
@@ -492,6 +506,7 @@ def arm_counts(
             data, propensity, conditional, missingness, column, reference, rows
         )
         means = {arm: _arm_mean(predictions.get(arm), weights, rows) for arm in column}
+        natural = _arm_mean(natural_course, weights, rows)
         for name, ((factor_members, label_members, signed), stem) in blocks.items():
             label_count = min(_share(h) for _, h in label_members)
             row_factor_count = min(_share(h) for _, h in factor_members)
@@ -506,10 +521,12 @@ def arm_counts(
                     _piece(
                         h,
                         weights[mask],
-                        None if cluster is None else cluster[mask],
+                        None if codes is None else codes[mask],
                         None if own is None else own[mask],
+                        n_clusters,
+                        span,
                     ),
-                    gradient=_gradient(stem, sign, means[arm]),
+                    gradient=_gradient(stem, sign, means[arm], natural),
                     # The stratum scopes the identity: a post-fit contrast of one arm across
                     # two strata reads two row blocks.
                     key=f"{kind}:{arm:g}" if stratum is None else f"{kind}:{arm:g}@{stratum}",
@@ -523,10 +540,73 @@ def arm_counts(
     return out
 
 
-def _piece(h: FloatArray, w: FloatArray, cluster: Any, residual: FloatArray | None) -> ArmLeverage:
-    """One block's pieces, its weight ``h`` split into ``w`` and the clever covariate."""
+def _piece(
+    h: FloatArray,
+    w: FloatArray,
+    cluster: IntArray | None,
+    residual: FloatArray | None,
+    n_clusters: int = 0,
+    span: float = 1.0,
+) -> ArmLeverage:
+    """One block's pieces, its weight ``h`` split into ``w`` and the clever covariate.
+
+    On a clustered fit ``cluster`` numbers all ``n_clusters`` clusters of the fit, and the piece
+    keeps the block's leverage and its residual totals by cluster, in units of the outcome:
+    ``span`` is the width of the scale the residuals are on.
+    """
     clever = np.divide(h, w, out=np.zeros_like(h), where=w > 0.0)
-    return replace(arm_leverage(clever, w, cluster, residual), rows=_share(h))
+    piece = replace(arm_leverage(clever, w, cluster, residual), rows=_share(h))
+    if cluster is None:
+        return piece
+
+    def shares(values: FloatArray) -> FloatArray:
+        total = np.bincount(cluster, weights=values, minlength=n_clusters)
+        whole = float(np.sum(total))
+        return np.asarray(total / whole if whole > 0.0 else total, dtype=float)
+
+    fitted = np.full(h.size, math.nan) if residual is None else span * h * residual
+    return replace(
+        piece,
+        clusters=ArmTotals(
+            mass=shares(h * clever),
+            share=shares(h * h),
+            total=np.bincount(cluster, weights=fitted, minlength=n_clusters).astype(float),
+        ),
+    )
+
+
+def _cluster_coding(cluster: Any) -> tuple[IntArray | None, int]:
+    """Every row's cluster number in sorted label order, and the number of clusters."""
+    if cluster is None:
+        return None, 0
+    labels, codes = np.unique(np.asarray(cluster).reshape(-1), return_inverse=True)
+    return codes.reshape(-1), int(labels.size)
+
+
+def _outcome_span(nuisance: NuisanceEstimates) -> float:
+    """The width of the outcome scale the residuals of :func:`_residuals` are divided by."""
+    scaler: OutcomeScaler | None = getattr(nuisance, "scaler", None)
+    return 1.0 if scaler is None else float(scaler.range)
+
+
+def _natural_course(
+    nuisance: NuisanceEstimates, data: CausalData, targeted: InitialFit | None
+) -> FloatArray | None:
+    """The values whose weighted mean is the natural-course mean ``E[Y]``, ``None`` when unread.
+
+    The outcome on a complete fit, and the prediction of the ``natural_course`` fluctuation on a
+    fit with missing outcomes.
+    """
+    if targeted is not None:
+        scaler: OutcomeScaler | None = getattr(nuisance, "scaler", None)
+        if scaler is None:
+            return None
+        return np.asarray(scaler.unscale_levels(np.asarray(targeted.observed)), dtype=float)
+    try:
+        outcome = np.asarray(data.outcome, dtype=float)
+    except (TypeError, ValueError, AttributeError):
+        return None
+    return outcome if bool(np.all(np.isfinite(outcome))) else None
 
 
 def _residuals(
@@ -715,6 +795,8 @@ def regime_counts(
     if isinstance(targeted, Mapping):
         targeted = targeted.get("mean")
     residual, _ = _residuals(nuisance, data, targeted)
+    numbered, n_clusters = _cluster_coding(cluster)
+    span = _outcome_span(nuisance)
     index = np.arange(data.n)
     arm = treatment.astype(int)
     columns = np.array([prop.column_for(float(code)) for code in data.arm_codes])
@@ -740,8 +822,10 @@ def regime_counts(
                 _piece(
                     blocks[code][1],
                     weights[blocks[code][0]],
-                    None if cluster is None else cluster[blocks[code][0]],
+                    None if numbered is None else numbered[blocks[code][0]],
                     None if residual is None else residual[blocks[code][0]],
+                    n_clusters,
+                    span,
                 ),
                 gradient=sign,
                 # The stratum scopes the identity, as in arm_counts.
@@ -849,14 +933,48 @@ def _labelled(
     )
 
 
+def _clustered_record(
+    estimates: Sequence[ParameterEstimate],
+    per_draw: Sequence[ArmCount],
+    reference: ClusterReference,
+    total_variance: float,
+) -> LeverageCorrection:
+    """The correction of a clustered estimate, from each draw's own curve and arms.
+
+    Each draw has its own arms, curve and centring, so it has its own multiplier and degrees of
+    freedom (:func:`~cleverly.inference.influence.clustered_leverage`). The report takes the
+    largest multiplier and the smallest degrees of freedom over the draws.
+    """
+    records = []
+    for estimate, draw in zip(estimates, per_draw, strict=True):
+        record = LeverageCorrection(
+            draw.factor_count,
+            draw.label_count,
+            ARM_LEVERAGE_ALLOWANCE,
+            exact=True,
+            arms=draw.arms,
+            row_factor_count=draw.row_factor_count,
+        )
+        records.append(
+            clustered_leverage(
+                estimate, record, reference.cluster, reference.centring(estimate.name)
+            )
+        )
+    return replace(combined_leverage(records), total_variance=total_variance)
+
+
 def _record(
-    estimate: ParameterEstimate, per_draw: Sequence[ArmCount]
+    estimate: ParameterEstimate,
+    per_draw: Sequence[ArmCount],
+    draws: Sequence[ParameterEstimate] | None = None,
+    reference: ClusterReference | None = None,
 ) -> tuple[LeverageCorrection, ArmCount]:
     """The correction of ``estimate`` at the counts of its draws, and the counts it read.
 
     The first-order record reads the smallest counts over the draws. The derived record reads
     the arms of the draw whose derived factor is largest, the smallest label count, and the
-    smallest Satterthwaite count as its cap inside the scope.
+    smallest Satterthwaite count as its cap inside the scope. On a clustered fit the derived record
+    is :func:`_clustered_record`, which reads each draw's estimate in ``draws``.
     """
     count = ArmCount(
         min(draw.factor_count for draw in per_draw),
@@ -883,6 +1001,11 @@ def _record(
             total_variance=total,
         )
         return record, count
+    if all(arm.clusters is not None for draw in per_draw for arm in draw.arms):
+        if reference is None:
+            raise ValueError("the correction of a clustered estimate needs reference=")
+        own = [estimate] if draws is None else draws
+        return _clustered_record(own, per_draw, reference, total), count
     in_scope = ARM_DF_CAP_SCOPE == "every" or count.weighted
     cap = min(min(arm.count for arm in draw.arms) for draw in per_draw) if in_scope else None
     best: LeverageCorrection | None = None
@@ -926,6 +1049,8 @@ def with_arm_leverage(
     cross_fit: bool,
     classification: Classification | None,
     complete_design: bool = False,
+    draws: Sequence[Mapping[str, ParameterEstimate] | None] | None = None,
+    reference: ClusterReference | None = None,
 ) -> dict[str, ParameterEstimate]:
     """Every arm estimate of a report under the leverage correction and the sparse-arm label.
 
@@ -943,6 +1068,11 @@ def with_arm_leverage(
     complete_design : bool, default False
         Whether the single fitted draw supplied its targeted arm regressions. Only a
         completed correction on that draw can license a derivative interval.
+    draws : sequence of mapping, or None, default=None
+        Each draw's own uncorrected report, whose curves a clustered correction reads. ``None``
+        reads ``estimates`` as the report of the one draw.
+    reference : ClusterReference or None, default=None
+        The clusters and the centring mass of each estimate of a clustered fit.
 
     Returns
     -------
@@ -956,13 +1086,24 @@ def with_arm_leverage(
         for name in _arm_names(estimates):
             out[name] = _labelled(estimates[name], classification, None, counted=False)
         return out
+    if reference is not None and draws is None and len(counts) > 1:
+        raise ValueError("a clustered correction after repeated splits needs draws=")
     for name, estimate in estimates.items():
         per_draw = [draw[name] for draw in counts if draw is not None and name in draw]
         if not per_draw or not supplies_inference(estimate.inference):
             continue
         if not all(_readable(draw) for draw in per_draw):
             continue
-        record, count = _record(estimate, per_draw)
+        own = None
+        if reference is not None and draws is not None:
+            own = [
+                report[name]
+                for report, held in zip(draws, counts, strict=True)
+                if held is not None and name in held and report is not None and name in report
+            ]
+            if len(own) != len(per_draw):
+                raise ValueError(f"a draw with a count of {name!r} holds no estimate of it")
+        record, count = _record(estimate, per_draw, own, reference)
         corrected = apply_leverage(estimate, record)
         # Observe completion here. A provisional draw or a skipped correction cannot
         # qualify just because the sparse-arm label is absent.
@@ -1012,7 +1153,9 @@ def _readable(count: ArmCount) -> bool:
 
 
 def with_draw_leverage(
-    estimates: Mapping[str, ParameterEstimate], counts: Mapping[str, ArmCount]
+    estimates: Mapping[str, ParameterEstimate],
+    counts: Mapping[str, ArmCount],
+    reference: ClusterReference | None = None,
 ) -> dict[str, ParameterEstimate]:
     """One draw's own estimates under the correction at that draw's counts, without the label.
 
@@ -1027,6 +1170,8 @@ def with_draw_leverage(
         One draw's estimates.
     counts : mapping of str to ArmCount
         The draw's counts (:func:`arm_counts`, or the corrected ones of :func:`regime_counts`).
+    reference : ClusterReference or None, default=None
+        The clusters and the centring mass of each estimate of a clustered fit.
 
     Returns
     -------
@@ -1034,7 +1179,7 @@ def with_draw_leverage(
         The estimates, each with a count corrected at it.
     """
     return {
-        name: apply_leverage(estimate, _record(estimate, [counts[name]])[0])
+        name: apply_leverage(estimate, _record(estimate, [counts[name]], None, reference)[0])
         if name in counts
         and _readable(counts[name])
         and supplies_inference(estimate.inference)

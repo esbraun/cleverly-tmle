@@ -626,9 +626,14 @@ def _stored_variance(fluctuations: Mapping[str, Fluctuation]) -> VarianceMechani
     return None
 
 
+#: The groups whose own fluctuation :func:`_targeted_outcome` returns beside the ``mean`` one.
+GROUPS_READ: Final = ("att", "atc", "natural_course")
+
+
 def _targeted_outcome(fluctuations: Mapping[str, Fluctuation]) -> dict[str, InitialFit] | None:
     """The targeted outcome regression of each group, which the arm counts read residuals
-    from: an ATT's residual part reads the ``att`` group's fit.
+    from: an ATT's residual part reads the ``att`` group's fit, and the natural-course mean of a
+    fit with missing outcomes the ``natural_course`` group's.
 
     The ``mean`` key holds the ``mean`` group's fit, else the first group's; ``None`` for a draw
     with no fluctuation.
@@ -637,7 +642,7 @@ def _targeted_outcome(fluctuations: Mapping[str, Fluctuation]) -> dict[str, Init
     if first is None:
         return None
     out = {"mean": first.targeted}
-    out.update({g: f.targeted for g, f in fluctuations.items() if g in ("att", "atc")})
+    out.update({g: f.targeted for g, f in fluctuations.items() if g in GROUPS_READ})
     return out
 
 
@@ -5184,6 +5189,7 @@ class TMLE:
                 if len(result.repeats) == len(nuisances)
                 else None
             ),
+            draw_reports=[repeat.estimates for repeat in result.repeats],
         )
         return replace(result, estimates=estimates)
 
@@ -5196,6 +5202,7 @@ class TMLE:
         classification: Classification | None,
         intermediate_value: float | None,
         fluctuations: Sequence[Mapping[str, Fluctuation]] | None = None,
+        draw_reports: Sequence[Mapping[str, ParameterEstimate] | None] | None = None,
     ) -> dict[str, ParameterEstimate]:
         """``estimates`` under the correction at the bounds of ``config``.
 
@@ -5203,7 +5210,8 @@ class TMLE:
         target group; the counts then read the variance propensity the curves read
         (:func:`_stored_variance`), so a fit whose curve reads the raw one, such as a DR-TMLE,
         counts the raw one. Without them the counts
-        calibrate the fitted mechanism at ``config``'s bounds.
+        calibrate the fitted mechanism at ``config``'s bounds. ``draw_reports`` holds each draw's
+        own estimates, whose curves the correction of a clustered fit reads.
         """
         if data.treatment_kind != "discrete":
             # A density ratio has no arm and so no row count: exempt, and documented as out of
@@ -5214,7 +5222,10 @@ class TMLE:
             [None] * len(nuisances) if fluctuations is None else list(fluctuations)
         )
         variances = self._draw_mechanisms(data, config, nuisances, draws)
+        # A fit of one split reports its draw.
+        reports = draw_reports if len(nuisances) > 1 else None
         if not self._composes(nuisances[0], intermediate_value):
+            clusters = self._leverage_reference(data, estimates)
             if nuisances[0].regimes is None:
                 counts = self._arm_draw_counts(data, config, nuisances, draws, variances)
                 return with_arm_leverage(
@@ -5231,12 +5242,42 @@ class TMLE:
                         and config.reference_arm == reference
                         and config.alpha_sig == 0.05
                     ),
+                    draws=reports,
+                    reference=clusters,
                 )
             regime = self._regime_draw_counts(data, config, nuisances, draws, variances)
             if all(item is not None for item in regime):
-                return self._regime_leveraged(estimates, regime, config, classification)
+                return self._regime_leveraged(
+                    estimates, regime, config, classification, reports, clusters
+                )
         return self._composition_labelled(
             estimates, data, config, nuisances, variances, classification, intermediate_value
+        )
+
+    def _leverage_reference(
+        self, data: CausalData, estimates: Mapping[str, ParameterEstimate]
+    ) -> ClusterReference | None:
+        """The clusters and each estimate's centring mass, as the variances of a report read them.
+
+        ``None`` on independent rows. A jackknife variance and a fold-evaluated one leave the mass
+        off the estimate, so it is read again from the data.
+        """
+        if data.cluster is None:
+            return None
+        codes = (
+            {}
+            if data.strata is None
+            else {str(data.stratum_label(code)): code for code in range(data.n_strata)}
+        )
+        named = {name: _stratum_of(name, estimates, data) for name in estimates}
+        return ClusterReference(
+            data.cluster,
+            weights=data.weights if data.is_weighted else None,
+            strata=data.strata,
+            stratum_of={name: codes[label] for name, label in named.items() if label is not None},
+            centring_of=_conditional_centring(
+                data, estimates, self._reference_arm(data), self._known_score(data, "att")
+            ),
         )
 
     def _composes(self, nuisance: NuisanceEstimates, intermediate_value: float | None) -> bool:
@@ -5343,6 +5384,8 @@ class TMLE:
         regime: Sequence[tuple[dict[str, ArmCount], dict[str, float]] | None],
         config: TMLEConfig,
         classification: Classification | None,
+        draws: Sequence[Mapping[str, ParameterEstimate] | None] | None = None,
+        reference: ClusterReference | None = None,
     ) -> dict[str, ParameterEstimate]:
         """A deterministic regime fit's estimates, corrected or labelled (X151-F5 0.2.12).
 
@@ -5358,6 +5401,8 @@ class TMLE:
             corrected,
             cross_fit=config.cross_fit,
             classification=classification,
+            draws=draws,
+            reference=reference,
         )
         floor = sparse_arm_floor(config.cross_fit)
         smallest = min(
@@ -5456,6 +5501,7 @@ class TMLE:
         nuisance_bound: float | None = None,
         fluctuations: Sequence[Mapping[str, Fluctuation]] | None = None,
         requested_stems: Sequence[str] | None = None,
+        draw_reports: Sequence[Mapping[str, ParameterEstimate]] | None = None,
     ) -> dict[str, ParameterEstimate]:
         """Retargeted ``estimates`` of ``result`` under the fit's arm leverage correction.
 
@@ -5464,7 +5510,8 @@ class TMLE:
         (X151-F5) to the combined estimates, at the counts of every draw read at the bounds of
         the sweep, so a retarget at the fit's own bounds reproduces the reported estimate. An
         unset bound is the fit's. ``fluctuations``, each draw's retargeted fluctuations, give
-        the counts the variance propensity the retargeted curves read (:meth:`_leveraged`).
+        the counts the variance propensity the retargeted curves read (:meth:`_leveraged`), and
+        ``draw_reports``, each draw's retargeted estimates, the curves of a clustered fit.
         """
         config = replace(
             result.config,
@@ -5504,6 +5551,7 @@ class TMLE:
             classification,
             result.intermediate_value,
             fluctuations=fluctuations,
+            draw_reports=draw_reports,
         )
 
     def _msm_quadrature_check(
