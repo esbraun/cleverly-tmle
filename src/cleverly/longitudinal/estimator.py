@@ -14711,7 +14711,7 @@ def _replayed_history_labels(
             continue
         note = uncorrected_arm_note(count, _arm_leverage.ARM_SUPPORT_FLOOR, _HISTORY_ROWS)
         if note is not None:
-            out[name] = with_sparse_note(estimate, note)
+            out[name] = with_sparse_note(estimate, note, counted=not math.isnan(count))
     return out
 
 
