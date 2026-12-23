@@ -2928,6 +2928,17 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         " is conservative where the leverage factor is held at 3: coverage 0.9607, SE ratio "
         "1.0715 (99% interval 1.0572 to 1.0862), past the 1.07 bound",
     ),
+    "T-two-phase-tmle.case-cohort.declared": (
+        "X315-calibrated-variance: the case-cohort ATE's interval on the declared route "
+        "is conservative with the variance read at the calibrated propensity: coverage "
+        "0.9700, SE ratio 1.0391, with a 99% upper end of 1.0722, past the 1.07 bound",
+    ),
+    "T-two-phase-tmle.case-cohort.fitted": (
+        "X315-calibrated-variance: the case-cohort ATE's interval on the fitted routes is"
+        " conservative with the variance read at the calibrated propensity: coverage "
+        "0.9700 to 0.9725, SE ratio 1.0380 to 1.0394, with 99% upper ends to 1.0715, past"
+        " the 1.07 bound",
+    ),
     "T-case-control.design-i": (
         "X315-calibrated-variance: design I's interval is conservative for the mean under no "
         "treatment and the risk ratio, with the variance read at the calibrated propensity: "

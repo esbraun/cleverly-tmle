@@ -833,14 +833,17 @@ the complete-case and the ordinary fit, the certainty stratum, fill invariance, 
 and the refits. `tests/unit/test_case_control.py` checks the weights of both designs, the stratified
 variance in expectation, the prevalence term against a Monte Carlo over the prevalence, and the
 cluster variance over matched sets. The gated [two-phase study](method-evidence/two-phase-tmle.md)
-passes its 8 primary rows and 28 gated property cells on a shift family and a case-cohort family
-at n = 4,000, with every control failing as designed; R `txshift` 0.4.0, its comparator on the
-shift family, agrees on all 1,200 of the study's draws within 0.21 subject standard errors. The
+passes its 8 primary rows and 25 of its 28 gated property cells on a shift family and a case-cohort
+family at n = 4,000, with every control failing as designed. The other three read slightly too wide
+on the case-cohort family, with SE ratios of 1.04. R `txshift` 0.4.0, its comparator on the
+shift family, agrees on all 1,200 of the study's draws within 0.21 subject standard errors.
+
+The
 [case-control study](method-evidence/case-control-known-prevalence.md) passes its 12 primary rows
 and 49 of its 52 gated property cells in both designs at 2,000 cases. The other three read
 slightly too wide in design I, with SE ratios of 1.04 to 1.06. Reporting records publish the primary
 reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
-[500 cases](method-evidence/case-control-known-prevalence-small.md). **Rerun pending** for two-phase TMLE.
+[500 cases](method-evidence/case-control-known-prevalence-small.md).
 
 ## Variations
 

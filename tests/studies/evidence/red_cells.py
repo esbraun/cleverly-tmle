@@ -1228,6 +1228,13 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "interval_calibration/case_control_design_i_j1_rr__gated",
             "interval_calibration/case_control_design_i_j3_ey0__gated",
         ),
+        *_keys(
+            "two-phase-tmle",
+            "property",
+            "interval_calibration/augmented_booster_case_cohort__gated",
+            "interval_calibration/augmented_declared_case_cohort__gated",
+            "interval_calibration/augmented_parametric_case_cohort__gated",
+        ),
     ),
     # The same re-run.  C-TMLE does not calibrate; the fits that widen this cell sit at the
     # leverage factor held at 3 and carry the sparse-arm label.

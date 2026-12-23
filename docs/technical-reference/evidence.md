@@ -111,8 +111,8 @@ the stratified variance in expectation, and the prevalence term against a Monte 
 prevalence, with an uncentred direction and a dropped $a_0$ as controls. The gated
 [two-phase study](method-evidence/two-phase-tmle.md) and
 [case-control study](method-evidence/case-control-known-prevalence.md) pass every primary row, and
-every property cell except three design-I interval cells that read slightly too wide. They back the
-support rows `T-two-phase-tmle` and `T-case-control`. **Rerun pending** for two-phase TMLE.
+every property cell except three interval cells each that read slightly too wide. They back the
+support rows `T-two-phase-tmle` and `T-case-control`.
 
 The registered [ordinary weighted longitudinal
 study](method-evidence/ordinary-weighted-end-of-study-longitudinal-tmle.md) and [cross-fitted
