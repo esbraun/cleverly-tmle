@@ -4745,20 +4745,18 @@ def _x76_adjustment_rows() -> tuple[SupportRow, ...]:
                 _ADJUSTMENT_LIMIT,
             ],
         ),
-        replace(
-            point_row(
-                "T54.stacked",
-                slug,
-                families=families,
-                splitting=("stacked",),
-                options=declared,
-                cells=["interval_calibration/stacked__correctly_specified"],
-                limits=[
-                    "With stacked predictions, the study checks ATE calibration only.",
-                    _ADJUSTMENT_LIMIT,
-                ],
-            ),
-            wald_estimands=frozenset({"ate"}),
+        point_row(
+            "T54.stacked",
+            slug,
+            families=families,
+            splitting=("stacked",),
+            options=declared,
+            cells=["interval_calibration/stacked__correctly_specified"],
+            limits=[
+                "With stacked predictions, the study checks ATE calibration only.",
+                _ADJUSTMENT_LIMIT,
+            ],
+            targets=_arm_measured(differences=((1, 0),)),
         ),
     )
 

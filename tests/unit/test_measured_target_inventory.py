@@ -1042,6 +1042,13 @@ POINT_SCORED: dict[str, tuple[tuple[str, str, str], ...]] = {
         )
         for outcome in ("binary", "bounded")
     },
+    "T54.stacked": (
+        (
+            "option-treatment-adjustment",
+            "interval_calibration/stacked__correctly_specified",
+            "ate",
+        ),
+    ),
 }
 #: The red checks of a declared target, and the words of the limit that states the shortfall.
 POINT_RED = {
