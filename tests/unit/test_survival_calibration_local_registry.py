@@ -45,7 +45,7 @@ POWER_CELLS = {"survival": ("D1", "D2"), "censoring": ("D3", "D4")}
 
 
 def _rows() -> list[VerdictEvidence]:
-    return [row for row in VERDICT_EVIDENCE if row.study[:1] == (study.STUDY.slug,)]
+    return [row for row in VERDICT_EVIDENCE if study.STUDY.slug in row.study_ids]
 
 
 def _row(curve: str) -> VerdictEvidence:
@@ -123,8 +123,8 @@ def test_the_study_registers_one_row_per_curve() -> None:
 def test_each_row_names_its_size_and_power_cells(curve: str) -> None:
     row = _row(curve)
     expected = {f"{cell}/{curve}" for cell in (*SIZE_CELLS, *POWER_CELLS[curve])}
-    assert set(row.study[1:]) == expected
-    assert set(row.study[1:]) == set(_cells(curve))
+    assert set(row.cells) == expected
+    assert set(row.cells) == set(_cells(curve))
     for cell in SIZE_CELLS:
         assert study.CELLS[cell].role(curve) == study.SIZE
     for cell in POWER_CELLS[curve]:

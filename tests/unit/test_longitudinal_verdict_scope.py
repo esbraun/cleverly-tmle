@@ -691,7 +691,7 @@ def test_only_the_band_rows_escape_the_design_axes() -> None:
     refuses a placebo on one whose support moves with the covariates.
     """
     unrestricted = {
-        row.study[0]
+        row.study_ids[0]
         for row in VERDICT_EVIDENCE
         if any(value is not None for value in row.scope.nodes or ()) and row.scope.decisions is None
     }
@@ -735,16 +735,17 @@ def _licensed_fits() -> list[tuple[VerdictEvidence, FitConfiguration]]:
     """Each longitudinal row of the two studies, with the configuration of its measured fit."""
     out = []
     for row in VERDICT_EVIDENCE:
-        if row.study[:1] == (study.STUDY.slug,):
-            cell = row.study[1].split("/")[1].split("__")[0]
+        if study.STUDY.slug in row.study_ids:
+            cell = row.cells[0].split("/")[1].split("__")[0]
             fit = fit_configuration(measured(cell), study.CELLS[cell].estimand)
             if row.instrument == "placebo":
                 fit = replace(fit, replicates=20, placebo_draw="markov")
             else:
                 fit = replace(fit, replicates=1)
             out.append((row, fit))
-        elif row.study[:1] == (evalue_study.STUDY.slug,) and row.rule == "time_to_event":
-            out.append((row, fit_configuration(time_to_event(), evalue_study.NUMERATOR)))
+        elif evalue_study.STUDY.slug in row.study_ids and row.rule == "time_to_event":
+            fit = fit_configuration(time_to_event(), evalue_study.NUMERATOR)
+            out.append((row, replace(fit, level=0.95)))
     return out
 
 
@@ -757,7 +758,7 @@ def test_changing_one_axis_withdraws_the_licence_and_names_it() -> None:
             if field == "decisions" and fit.decisions == value:
                 value = 2
             changed = replace(fit, **{field: value})
-            assert row.scope.mismatches(changed) == [f"{axis} {value!r}"], (row.study, field)
+            assert row.scope.mismatches(changed) == [f"{axis} {value!r}"], (row.studies, field)
             assert len(plain_mismatches(row.scope, changed)) == 1
             assert not resolve(row.instrument, row.rule, changed).licensed
 
@@ -800,7 +801,7 @@ def test_an_unrelated_fit_is_compared_with_its_own_kind_of_study() -> None:
         next(
             len(row.scope.mismatches(fit))
             for row in VERDICT_EVIDENCE
-            if row.study[1:2] == (f"refuter_size/{cell}__placebo",)
+            if row.cells[:1] == (f"refuter_size/{cell}__placebo",)
         )
         for cell in ("L1", "LJ1")
     )

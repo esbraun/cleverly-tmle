@@ -68,7 +68,7 @@ def _form(instrument: str) -> str:
 
 
 def _rows() -> list[VerdictEvidence]:
-    return [row for row in VERDICT_EVIDENCE if row.study[:1] == (study.STUDY.slug,)]
+    return [row for row in VERDICT_EVIDENCE if study.STUDY.slug in row.study_ids]
 
 
 def _row(key: tuple[str, str, str]) -> VerdictEvidence:

@@ -1767,31 +1767,47 @@ def bound_features(result: TMLEResult, parameter: ArmParameter) -> tuple[str, ..
 
 
 def _limit_reading(
-    result: TMLEResult, estimand: str, features: tuple[str, ...], strength: float | None
+    result: TMLEResult,
+    estimand: str,
+    features: tuple[str, ...],
+    strength: float | None,
+    level: float,
 ) -> Resolution | None:
-    """Ask the registry what the confidence limits of a part G configuration may print.
+    """Ask the registry what the confidence limits of a bound may print.
 
-    The shipped configuration has no feature and returns ``None`` without asking, so it
-    keeps its output.  ``strength`` is the bias multiplier the limits are read at, which a
-    row may bound; ``None`` when the limits have no single strength.  The import is local
-    because :mod:`cleverly.validation` imports this package.
+    ``strength`` is the bias multiplier the limits are read at, and ``None`` when the limits
+    have no single strength. ``level`` is the coverage of each one-sided limit. A bound with no
+    feature has no registry row, so it returns ``None``, except when the estimate's support
+    label states an in-sample outcome model past its width limit or one that could not be
+    checked. The import is local because :mod:`cleverly.validation` imports this package.
     """
-    if not features:
-        return None
-    from ..validation._interpretation import cap_by_estimate, fit_configuration, resolve
+    from ..validation._interpretation import (
+        fit_configuration,
+        read_limits,
+        read_plain_limits,
+        width_fault,
+    )
 
+    try:
+        support = result[estimand].support
+    except (AttributeError, KeyError, TypeError):
+        support = None
+    width = width_fault(support)
+    if not features:
+        return read_plain_limits(width)
     try:
         fit = replace(fit_configuration(result, estimand), strength=strength)
     except (AttributeError, KeyError, TypeError, ValueError):
         # An unreadable configuration licenses only through an unrestricted, exact row.
         fit = None
-    reading = resolve(OVB_LIMIT_INSTRUMENT, "+".join(features), fit)
-    # A learned-rule limit never reads better than the estimate it adjusts (X11 (n2)).
-    try:
-        support = result[estimand].support
-    except (AttributeError, KeyError, TypeError):
-        support = None
-    return cap_by_estimate(reading, support, features)
+    return read_limits(
+        OVB_LIMIT_INSTRUMENT,
+        "+".join(features),
+        fit,
+        level,
+        width=width,
+        supported=getattr(support, "label", None) == "supported",
+    )
 
 
 def _rva_strength(rva: float | None, rho: float) -> float | None:
@@ -3262,7 +3278,8 @@ class SensitivityBounds:
         -------
         bool
             ``True`` when :attr:`limit_reading` holds a resolution the registry does not
-            license.
+            license. ``False`` when it is ``None``, which means "not assessed" and not
+            "licensed".
         """
         return self.limit_reading is not None and not self.limit_reading.licensed
 
@@ -3501,8 +3518,10 @@ def _one_sided_quantile(level: float) -> float:
     The limits themselves read the estimate's own interval rule through
     :func:`~cleverly.inference.interval_reference`; this checks the level up front.
     """
-    if not 0.5 <= level < 1.0:
-        raise ValueError(f"level must lie in [0.5, 1); got {level}")
+    if not 0.5 < level < 1.0:
+        raise ValueError(
+            f"level must lie in (0.5, 1); got {level}. At 0.5 a one-sided limit is the bound itself"
+        )
     return one_sided_quantile(level)
 
 
@@ -3587,7 +3606,8 @@ def omitted_variable_bounds(
         How adversarially the two are aligned. ``1.0`` is the worst case.  A benchmark
         does not set it.  Pass ``rho=benchmark.rho`` to use the benchmark's alignment.
     level : float
-        Coverage level of the reported limits.
+        Coverage of each one-sided limit, in ``(0.5, 1)``. The registered studies measured the
+        limits at some levels only, and ``limit_reading`` marks them descriptive at another.
     null_hypothesis : float
         Value the robustness values are measured against.
     nu2_estimator : {"auto", "doubly_robust", "plugin"}
@@ -3630,7 +3650,7 @@ def omitted_variable_bounds(
         If ``nu2_estimator`` is not one of :data:`NU2_ESTIMATORS`, if ``cf_y`` lies
         outside ``[0, 1]`` or ``cf_d`` outside ``[0, 1)``, if ``|rho|`` exceeds one, if
         ``cf_y``, ``cf_d`` or ``rho`` is a boolean, or if ``level`` lies outside
-        ``[0.5, 1)``.  With ``benchmark=``, also if ``cf_y=`` or
+        ``(0.5, 1)``.  With ``benchmark=``, also if ``cf_y=`` or
         ``cf_d=`` is passed, or if the benchmark is of another estimand or another fit.
     CapabilityError
         On every refusal :func:`sensitivity_elements` raises: a fit the rule table
@@ -3715,8 +3735,10 @@ def omitted_variable_bounds(
         plugin_mechanism=elements.plugin_mechanism,
         nu2_correction=elements.nu2_correction,
         features=elements.features,
-        limit_reading=_limit_reading(result, estimand, elements.features, strength),
-        rva_reading=_limit_reading(result, estimand, elements.features, _rva_strength(rva, rho)),
+        limit_reading=_limit_reading(result, estimand, elements.features, strength, level),
+        rva_reading=_limit_reading(
+            result, estimand, elements.features, _rva_strength(rva, rho), level
+        ),
         assumption=(
             _consistent_mechanism_assumption(result, mechanism_learner)
             if assume_consistent_mechanism
@@ -4902,7 +4924,7 @@ def robustness_value(
     rho : float
         How adversarially the two sensitivity parameters are aligned.
     level : float
-        Coverage level used for the confidence-limit value.
+        Coverage of the one-sided limit that the confidence-limit value reads, in ``(0.5, 1)``.
     null_hypothesis : float
         Value the strength is measured against.
     nu2_estimator : {"auto", "doubly_robust", "plugin"}
@@ -4933,7 +4955,7 @@ def robustness_value(
     ------
     ValueError
         If ``nu2_estimator`` is not one of :data:`NU2_ESTIMATORS`, or if ``|rho|``
-        exceeds one, or if ``level`` lies outside ``[0.5, 1)``.
+        exceeds one, or if ``level`` lies outside ``(0.5, 1)``.
     CapabilityError
         On every refusal :func:`sensitivity_elements` raises: a fit the rule table
         refuses, an estimand the bound does not cover, or a doubly robust estimate of
@@ -5000,9 +5022,10 @@ def robustness_value(
         }
         return RobustnessValue(values, **context, refusal=refusal)
     values |= {"rv": rv, spread_name("rva", status): rva, "max_bias": scale}
-    reading = _limit_reading(result, estimand, elements.features, _rva_strength(rva, rho))
+    reading = _limit_reading(result, estimand, elements.features, _rva_strength(rva, rho), level)
     if reading is not None:
         values |= {"limit_licensed": reading.licensed, "limit_sentence": reading.sentence}
+        context["causes"] = reading.causes
     return RobustnessValue(values, **context)
 
 

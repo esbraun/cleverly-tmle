@@ -17,15 +17,18 @@ from __future__ import annotations
 
 from dataclasses import replace
 from functools import cache
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
+from scipy.stats import norm
 
 from cleverly.validation._interpretation import (
     VERDICT_EVIDENCE,
     FitConfiguration,
+    StudyCells,
     VerdictEvidence,
     fit_configuration,
     resolve,
@@ -37,9 +40,24 @@ from tests.studies.evidence import descriptions
 
 STUDIES = {study.STUDY.slug: study for study in (ovb_study, evalue_study)}
 
+#: The level each study read its limits at: 1.96 standard errors about each end of the bound,
+#: which is one-sided .975, and the reported two-sided interval of the risk ratio.
+LEVELS = {
+    ovb_study.STUDY.slug: float(norm.cdf(ovb_study.TWO_SIDED)),
+    evalue_study.STUDY.slug: 0.95,
+}
+#: The bias multiplier at which every O cell reads its bounds.
+(STRENGTH,) = {spec.strength for spec in ovb_study.CELLS.values()}
+
 
 def _rows() -> list[VerdictEvidence]:
-    return [row for row in VERDICT_EVIDENCE if row.study[:1] and row.study[0] in STUDIES]
+    return [row for row in VERDICT_EVIDENCE if not set(row.study_ids).isdisjoint(STUDIES)]
+
+
+def _cited(row: VerdictEvidence) -> StudyCells:
+    """The row's record of one of the two studies this module reads."""
+    (record,) = [record for record in row.studies if record.study in STUDIES]
+    return record
 
 
 #: The axes that ``cells.csv`` predates (X320), as E4 declares its fit: one treatment held from
@@ -85,6 +103,8 @@ def _configurations(slug: str) -> dict[str, FitConfiguration]:
             clusters=None,
             arms=int(row.arms),
             nodes=None if row.nodes == "" else int(float(row.nodes)),
+            strength=STRENGTH if slug == ovb_study.STUDY.slug else None,
+            level=LEVELS[slug],
             **(E4_DESIGN if row.scenario == "E4" else {}),
         )
     return configurations
@@ -92,9 +112,9 @@ def _configurations(slug: str) -> dict[str, FitConfiguration]:
 
 def _named(row: VerdictEvidence) -> list[tuple[str, FitConfiguration]]:
     """Each named property cell with the primary configuration of its estimand."""
-    configurations = _configurations(row.study[0])
+    configurations = _configurations(_cited(row).study)
     named = []
-    for cell in row.study[1:]:
+    for cell in _cited(row).cells:
         family, rest = cell.split("/", 1)
         assert family == "interval_calibration"
         estimand = rest.split("__", 1)[0]
@@ -114,13 +134,13 @@ def test_the_studies_register_one_row_per_rule() -> None:
 
 @pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.rule}")
 def test_each_row_names_passing_cells(row: VerdictEvidence) -> None:
-    properties = pd.read_csv(STUDIES[row.study[0]].STUDY.artifacts / "properties.csv")
+    properties = pd.read_csv(STUDIES[_cited(row).study].STUDY.artifacts / "properties.csv")
     passed = {
         f"{record.property}/{record.cell}": bool(record.property_passed)
         for record in properties.itertuples()
     }
-    assert len(row.study) > 1
-    for cell in row.study[1:]:
+    assert _cited(row).cells
+    for cell in _cited(row).cells:
         assert passed[cell], cell
 
 
@@ -151,16 +171,18 @@ def _primary_event_counts(cell: str) -> np.ndarray:
 
 
 def _floored(row: VerdictEvidence) -> bool:
-    return row.study[0] == ovb_study.STUDY.slug and row.scope.min_event_count_min is not None
+    return ovb_study.STUDY.slug in row.study_ids and row.scope.min_event_count_min is not None
 
 
 def _check_scope(row: VerdictEvidence, configuration: FitConfiguration) -> None:
-    """E3's third stratum fell below the arm floor on the configuration draw (X151-F5)."""
+    """E3's third stratum fell below the arm floor (X151-F5), so the row does not name it."""
     if row.instrument == "evalue_limit" and configuration.estimand_kind == "rr[V=2]":
-        assert row.scope.mismatches(configuration) == ["inference status 'sparse_arm_plugin'"]
+        assert row.scope.mismatches(configuration) == [
+            "estimand kind 'rr[V=2]'",
+            "inference status 'sparse_arm_plugin'",
+        ]
         assert not resolve(row.instrument, row.rule, configuration).licensed
-        configuration = replace(configuration, inference="influence_curve")
-        assert resolve(row.instrument, row.rule, configuration).licensed
+        return
     assert row.scope.mismatches(configuration) == []
 
 
@@ -177,7 +199,7 @@ def test_each_row_covers_every_cell_it_names(row: VerdictEvidence) -> None:
 def test_each_event_floor_lies_inside_the_primary_draws(row: VerdictEvidence) -> None:
     floor = row.scope.min_event_count_min
     assert floor is not None
-    cells = {cell.split("/", 1)[1].split("_", 1)[0] for cell in row.study[1:]}
+    cells = {cell.split("/", 1)[1].split("_", 1)[0] for cell in _cited(row).cells}
     for cell in cells:
         counts = _primary_event_counts(cell)
         assert counts.min() <= floor <= np.percentile(counts, 5), (cell, floor)
@@ -272,6 +294,8 @@ def test_the_estimate_cap_leaves_the_shipped_intermediate_row_licensed(
     from cleverly.sensitivity import omitted_variable as ov
     from cleverly.validation import _interpretation as interpretation
 
+    # What the capped reading of a learned rule says, on the shipped rows' instrument.
+    said = "the estimate that these limits adjust is experimental"
     (row,) = [
         item for item in _rows() if item.instrument == "ovb_limit" and item.rule == "intermediate"
     ]
@@ -279,16 +303,17 @@ def test_the_estimate_cap_leaves_the_shipped_intermediate_row_licensed(
     assert interpretation.resolve("ovb_limit", "intermediate", configuration).licensed
     # The shipped path: ``_limit_reading`` reads the fit's configuration and its estimate's
     # support label, and forwards the fit's features to the cap.
-    estimate = type("Estimate", (), {"support": type("Support", (), {"label": "experimental"})()})
+    support = SimpleNamespace(label="experimental", reason="")
+    estimate = type("Estimate", (), {"support": support})
     result = type("Result", (), {"__getitem__": lambda self, name: estimate()})()
     monkeypatch.setattr(interpretation, "fit_configuration", lambda *args: configuration)
-    reading = ov._limit_reading(result, "ate_cde", ("intermediate",), None)
+    reading = ov._limit_reading(result, "ate_cde", ("intermediate",), STRENGTH, 0.975)
     assert reading is not None and reading.licensed
-    assert interpretation.ESTIMATE_CAP_SENTENCE not in reading.sentence
+    assert said not in reading.sentence
     monkeypatch.setattr(interpretation, "_CAPPED_FEATURES", frozenset({"intermediate"}))
-    widened = ov._limit_reading(result, "ate_cde", ("intermediate",), None)
+    widened = ov._limit_reading(result, "ate_cde", ("intermediate",), STRENGTH, 0.975)
     assert widened is not None and not widened.licensed
-    assert interpretation.ESTIMATE_CAP_SENTENCE in widened.sentence
+    assert said in widened.sentence
 
 
 @pytest.mark.parametrize("scenario", ["E3", "E4"])
@@ -303,7 +328,7 @@ def test_a_fresh_study_fit_reads_its_own_evalue_row(scenario: str) -> None:
         row
         for row in _rows()
         if row.instrument == "evalue_limit"
-        and any(cell.split("/")[1].startswith(scenario) for cell in row.study[1:])
+        and any(cell.split("/")[1].startswith(scenario) for cell in _cited(row).cells)
     )
     frame, _ = evalue_study.draw_from_seed(
         scenario, 2000, stream_seed(evalue_study.STUDY, "configuration", scenario)
@@ -312,7 +337,9 @@ def test_a_fresh_study_fit_reads_its_own_evalue_row(scenario: str) -> None:
     # The study records each row's configuration this way (``evalue_limit_coverage``).
     for parameter in evalue_study.SCENARIOS[scenario]:
         name = parameter if scenario == "E3" else evalue_study.NUMERATOR
-        configuration = fit_configuration(result, name)
+        configuration = replace(
+            fit_configuration(result, name), level=1.0 - float(result.config.alpha_sig)
+        )
         _check_scope(row, configuration)
         if scenario == "E3":
             report = result.sensitivity.evalue(name)
