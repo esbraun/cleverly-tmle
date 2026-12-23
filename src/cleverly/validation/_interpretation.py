@@ -35,6 +35,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 import numpy as np
 
 from .._continuous_survival_family import is_continuous_survival
+from .._design_width import states_unread_width, states_wide_design
 from .._inference_status import supplies_inference
 from .._reruns_pending import pending_limits
 from .._summary import distinct_texts
@@ -1049,7 +1050,7 @@ class CalibrationScope:
     tilts : frozenset of float or None
         The measured missingness tilts (:attr:`FitConfiguration.tilt`). The scope covers the
         closed, signed range from the smallest to the largest of them, and
-        :func:`cap_between_cells` adds a condition on the values between them. A fit that
+        :func:`cap_tilt` adds the conditions that the estimate's support label sets. A fit that
         records no tilt lies outside a restricted range.
     levels : frozenset of float or None
         The covered confidence levels (:attr:`FitConfiguration.level`). A fit that records no
@@ -3268,6 +3269,21 @@ PLAIN_BETWEEN_CELLS = (
     "The study measured gamma {measured} only, and a gamma between them is covered only when "
     "the estimate itself is supported, which this one is not."
 )
+#: How the outcome model of the fit's own estimate stands against the width limit, when that
+#: withdraws a tilted interval at every gamma.
+TiltWidth = Literal["wide", "unread"]
+#: The same, as the clause that a sentence, a summary note and an assessment row print.
+TILT_WIDTH_CLAUSES: Final[Mapping[TiltWidth, str]] = {
+    "wide": (
+        "the outcome model has too many columns for the rows or clusters it was both fitted and "
+        "evaluated on, which can make a tilted interval too narrow at every gamma"
+    ),
+    "unread": (
+        "the number of columns in the outcome model, which was fitted and evaluated on the same "
+        "rows, could not be checked, and too many can make a tilted interval too narrow at "
+        "every gamma"
+    ),
+}
 
 
 def _reads_supported(support: Any) -> bool:
@@ -3275,14 +3291,32 @@ def _reads_supported(support: Any) -> bool:
     return getattr(support, "label", None) == "supported"
 
 
-def cap_between_cells(reading: Resolution, support: Any, gamma: float) -> Resolution:
-    """Withdraw a tilted interval's license at an unmeasured gamma of an unsupported estimate.
+def _tilt_width(support: Any) -> TiltWidth | None:
+    """How a support label states an outcome model past the width limit, if it does.
 
-    As gamma tends to zero the tilted interval tends to the estimate's own, for which the
-    study of the tilt has no cell, so near zero the evidence is the estimate's support label.
-    No cell says how far from zero that stops mattering, so the rule covers every gamma that
-    the row's study did not measure.  A measured gamma keeps its license, which rests on its
-    own cells.
+    A label that could not be read leaves the width unchecked.
+    """
+    reason = getattr(support, "reason", None)
+    if not isinstance(reason, str) or states_unread_width(reason):
+        return "unread"
+    return "wide" if states_wide_design(reason) else None
+
+
+def cap_tilt(reading: Resolution, support: Any, gamma: float) -> Resolution:
+    """Withdraw a tilted interval's license where the estimate's support label rules it out.
+
+    The label acts in two ways.
+
+    *Width.* An in-sample outcome model with too many columns leaves training residuals that
+    are too small, and the tilted influence curve reads them at every gamma as the estimate's
+    own curve does.  No cell measured such a fit, so a width past its limit, or one that could
+    not be checked, withdraws the license at every gamma, measured ones too.
+
+    *Between the cells.* As gamma tends to zero the tilted interval tends to the estimate's own,
+    for which the study of the tilt has no cell, so near zero the evidence is the estimate's
+    support label. No cell says how far from zero that stops mattering, so the rule covers every
+    gamma that the row's study did not measure. A measured gamma rests on its own cells,
+    whatever else the label says.
 
     Parameters
     ----------
@@ -3302,6 +3336,11 @@ def cap_between_cells(reading: Resolution, support: Any, gamma: float) -> Resolu
     row = reading.evidence
     if not reading.licensed or row is None or row.scope.tilts is None:
         return reading
+    width = _tilt_width(support)
+    if width is not None:
+        clause = TILT_WIDTH_CLAUSES[width]
+        text = f"{clause[0].upper()}{clause[1:]}, so this interval is descriptive."
+        return Resolution(rung="L0", licensed=False, sentence=text, evidence=row, plain=text)
     if _measured(gamma, row.scope.tilts) or _reads_supported(support):
         return reading
     measured = _listed(row.scope.tilts)
@@ -3325,12 +3364,17 @@ class TiltCauses:
     outside : tuple of float
         The gammas outside the range the study measured.
     between : tuple of float
-        The unmeasured gammas inside that range, when the estimate is not supported.
+        The unmeasured gammas inside that range, when the estimate is not supported. Empty
+        beside a ``width``, which already covers them.
+    width : {"wide", "unread"} or None
+        Why the fit's outcome model withdraws every interval: ``"wide"`` for one past the
+        width limit and ``"unread"`` for one that could not be checked.
     """
 
     level: bool = False
     outside: tuple[float, ...] = ()
     between: tuple[float, ...] = ()
+    width: TiltWidth | None = None
 
 
 @dataclass(frozen=True)
@@ -3345,11 +3389,15 @@ class StudiedTilts:
         The measured confidence levels, or ``None`` where the row restricts none.
     supported : bool
         Whether the estimate that the tilt moves reads ``supported``.
+    width : {"wide", "unread"} or None
+        How the estimate's support label states an in-sample outcome model that is past the
+        width limit or could not be checked, or ``None`` when it states neither.
     """
 
     gammas: tuple[float, ...] | None
     levels: tuple[float, ...] | None
     supported: bool
+    width: TiltWidth | None = None
 
     def causes(self, gammas: Iterable[float], level: float) -> TiltCauses:
         """Every reason why the intervals at ``gammas`` and ``level`` are not licensed.
@@ -3372,7 +3420,7 @@ class StudiedTilts:
         if studied is not None:
             values = tuple(gammas)
             outside = tuple(value for value in values if _outside(value, studied))
-            if not self.supported:
+            if not self.supported and self.width is None:
                 between = tuple(
                     value
                     for value in values
@@ -3382,6 +3430,7 @@ class StudiedTilts:
             level=self.levels is not None and not _measured(level, self.levels),
             outside=outside,
             between=between,
+            width=self.width,
         )
 
     def unmeasured_between(self, lower: float, upper: float) -> float | None:
@@ -3446,6 +3495,7 @@ def studied_tilts(
                 gammas=None if tilts is None else tuple(sorted(tilts)),
                 levels=None if levels is None else tuple(sorted(levels)),
                 supported=_reads_supported(support),
+                width=_tilt_width(support),
             )
     return None
 

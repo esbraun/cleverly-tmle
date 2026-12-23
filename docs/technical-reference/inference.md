@@ -656,7 +656,9 @@ high, and the formula says nothing about bias. The in-sample learned-rule rows, 
 
 **Other intervals.** A bootstrap interval, or a replicate variance that refits the learners, does not
 read training residuals. No study measured those routes past the limit, so they also read
-`experimental` there, without a stated direction. `LTMLE` with `n_folds=1` has the same problem and
+`experimental` there, without a stated direction. The intervals of the
+[targeted missingness tilt](validation-methods.md#targeted-missingness-tilt) read the same residuals,
+so on a fit past the limit they read descriptive at every nonzero $\gamma$. `LTMLE` with `n_folds=1` has the same problem and
 no such condition yet.
 
 ## Calibrated variance propensity

@@ -4567,6 +4567,7 @@ T4_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "limits_descriptive_level": "warning",
         "tilt_descriptive_gamma": "warning",
         "tilt_descriptive_between": "warning",
+        "tilt_descriptive_width": "warning",
         "rv_limit": "note",
         "alignment_stated": "note",
         "joint_strength": "note",
@@ -4950,6 +4951,10 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "No validation study licenses the interval for {names} at gamma {gammas}: the "
             "study of this kind of fit measured gamma {measured} only, and a gamma between "
             "them is covered only when the estimate itself is supported, which it is not here, "
+            "so read those rows as descriptive."
+        ),
+        "tilt_descriptive_width": (
+            "No validation study licenses the interval off a gamma of zero for {names}: {cause}, "
             "so read those rows as descriptive."
         ),
         "uniform_benchmark": (

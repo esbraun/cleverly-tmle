@@ -58,8 +58,9 @@ sampling variability of a tilted estimate, and can understate it badly.  On an o
 ``par`` and ``paf`` are re-targeted at each :math:`\gamma`
 (:mod:`cleverly.sensitivity._tilt_targeting`), and each row carries the estimate,
 standard error and interval of that targeted tilt.  A registered study measured those
-intervals at 95% and :math:`\gamma` = -1, 1 and 2, so a row outside that range, or at another
-level, reads descriptive (:func:`missingness_tilt`).  A regime mean, an MSM coefficient,
+intervals at 95% and :math:`\gamma` = -1, 1 and 2, so a row outside that range, at another
+level, or beside an in-sample outcome model past the width limit reads descriptive
+(:func:`missingness_tilt`).  A regime mean, an MSM coefficient,
 and every parameter of a fit the targeted tilt excludes keep the plug-in point, and
 report the MAR standard error on its inference scale, centred on the tilted point, under
 the ``plugin_`` names: a diagnostic and not a confidence interval.  The row at
@@ -543,7 +544,9 @@ def missingness_tilt(
     On a fit it covers, those three intervals are licensed.  Another nonzero ``gamma``
     between -1 and 2 is licensed when the estimate itself is supported.  Every other
     ``gamma``, so -2 and -1.5 of the default grid, any other level and any ``arm_gamma``
-    keeps its numbers and reads descriptive:
+    keeps its numbers and reads descriptive.  So does every nonzero ``gamma`` of an in-sample
+    fit whose support label says that the outcome model has too many columns, or that they
+    could not be counted, because the tilt's standard error reads the same residuals.
     :attr:`~cleverly.sensitivity.MissingnessTilt.descriptive` lists those rows, and the
     summary and the figure say why.
 
@@ -687,11 +690,11 @@ class _TiltEvidence:
 
     def reading(self, gamma: float, level: float) -> Resolution:
         """What the registry licenses for the interval at a nonzero ``gamma`` and ``level``."""
-        from ..validation._interpretation import cap_between_cells, resolve
+        from ..validation._interpretation import cap_tilt, resolve
 
         fit = None if self.fit is None else replace(self.fit, tilt=gamma, level=level)
         reading = resolve(TILT_INTERVAL_INSTRUMENT, self.rule, fit)
-        return cap_between_cells(reading, self.support, gamma)
+        return cap_tilt(reading, self.support, gamma)
 
     def studied(self) -> StudiedTilts | None:
         """The gammas and levels the study of this kind of fit measured, if there is one."""
@@ -1280,12 +1283,12 @@ def tipping_claim(
 ) -> TippingClaim | None:
     """The span of limits a returned tipping value speaks for, and what the registry licenses.
 
-    ``tipping_gamma`` returns the crossing nearest zero on either side, so a crossing ``g``
-    also claims that no limit between ``-|g|`` and ``|g|`` inside the search crosses.  No
-    crossing claims that of the whole search.  The covered gammas form a range and
-    :func:`~cleverly.validation._interpretation.cap_between_cells` treats every unmeasured
-    gamma in it alike, so the ends of the span and one unmeasured gamma inside it decide for
-    the whole span.
+    ``tipping_gamma`` returns the crossing nearest zero on either side, so a crossing ``g`` also
+    claims that no limit between ``-|g|`` and ``|g|`` inside the search crosses. No crossing
+    claims that of the whole search. The covered gammas form a range and
+    :func:`~cleverly.validation._interpretation.cap_tilt` treats every unmeasured gamma in it
+    alike, and withdraws all of them or none for the outcome model's width, so the ends of the
+    span and one unmeasured gamma inside it decide for the whole span.
 
     Parameters
     ----------

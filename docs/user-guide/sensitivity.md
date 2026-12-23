@@ -498,6 +498,8 @@ between -1 and 2 is covered only when the estimate itself is labelled `supported
 range, or at another confidence level, the numbers still print and the summary says why they are
 descriptive. The default grid runs from -2 to 2, so its rows at -2 and -1.5 are descriptive.
 Giving the arms different tilts with `arm_gamma=` makes every shifted interval descriptive too.
+So does an outcome model with too many columns for the rows it was both fitted and evaluated on,
+because the shifted intervals can then be too narrow, as the main analysis's own interval can.
 
 `tipping_gamma(use_ci=True)` searches from -8 to 8 unless you pass `search=`, and its answer also
 says that nothing nearer zero, on either side, changes the conclusion. When that claim reaches

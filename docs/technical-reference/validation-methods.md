@@ -3941,6 +3941,7 @@ On a fit that a row covers, each interval has its own reading, by its $\gamma$ a
 | the same $\gamma$, on an estimate that does not read `supported` | descriptive |
 | $\gamma < -1$ or $\gamma > 2$, so $-2$ and $-1.5$ of the default grid | descriptive |
 | any nonzero $\gamma$ at another level | descriptive |
+| any nonzero $\gamma$, $-1$, 1 and 2 included, on an in-sample fit whose outcome model is past the [width limit](inference.md#width-of-an-in-sample-outcome-model) or could not be checked against it | descriptive |
 | any `arm_gamma`, with equal multipliers too | descriptive. No cell gave a direction |
 
 *Between the cells.* At each fixed $\gamma$ the targeted tilt solves the efficient influence curve
@@ -3958,7 +3959,16 @@ of one law, and it does not measure coverage.
 fit's own, and the study has no cell there. That interval's evidence is the estimate's support
 label, so a tilt at 0.05 must not read better than the row at 0 beside it. No cell says how far
 from 0 the label stops mattering, so the rule covers every unmeasured value in the range. A
-measured $\gamma$ rests on its own cells and does not need the label.
+measured $\gamma$ rests on its own cells, so of everything the label can say only the outcome
+model's width reaches it.
+
+*Why the width reaches every $\gamma$.* An in-sample outcome model with too many columns shrinks
+its training residuals, and the tilted influence curve reads those residuals at every $\gamma$, as
+the curve of the estimate itself does. The study's fits are all inside the limit, so no cell speaks
+for a fit past it. The rule reads the estimate's support label, where
+[the width](inference.md#width-of-an-in-sample-outcome-model) is stated, and has no limit of its
+own for the tilt. `tests/unit/test_missingness_tilt_interval_registry.py` checks it on a fit of
+each kind.
 
 *Outside the range.* Above 2 the influence curve's tails grow fast: the excess kurtosis of `ate`
 at $\gamma = 5$ is more than ten times its largest value at the three cells. Below $-1$ no cell

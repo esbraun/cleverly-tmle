@@ -51,6 +51,7 @@ T4_CODES = {
     "limits_descriptive_level",
     "tilt_descriptive_gamma",
     "tilt_descriptive_between",
+    "tilt_descriptive_width",
     "rv_limit",
     "alignment_stated",
     "joint_strength",
@@ -411,6 +412,33 @@ def test_the_tilt_names_every_cause_of_a_descriptive_interval(
         },
     }
     assert [item.text for item in warned] == [expected[code] for code in codes]
+
+
+def test_a_wide_outcome_model_is_named_once_for_the_whole_tilt() -> None:
+    """The width stands in for the cause between the cells, and beside the other causes."""
+    import matplotlib.pyplot as plt
+
+    from cleverly import plotting
+    from cleverly.sensitivity.missingness import missingness_tilt
+    from cleverly.validation._interpretation import TILT_WIDTH_CLAUSES
+    from tests.unit.summary_fixtures.sensitivity import _missing_wide
+
+    tilt = built("tilt_wide")
+    assert tilt.descriptive == (("ate", 0.5), ("ate", 1.0))
+    warned = [item for item in tilt.summary().notes if item.kind == "warning"]
+    text = TEXTS["tilt_descriptive_width"].format(names="ate", cause=TILT_WIDTH_CLAUSES["wide"])
+    assert [(item.code, item.text) for item in warned] == [("tilt_descriptive_width", text)]
+    full = " ".join(tilt.summary(detail="full").as_text().split())
+    assert "Evidence for the interval of ate at gamma 0.5, 1: The outcome model has too" in full
+    figure = tilt.plot(estimand="ate")
+    assert text in plotting.notes(figure)
+    plt.close(figure)
+    # A gamma outside the range keeps its own note.
+    far = missingness_tilt(_missing_wide(), [5.0]).summary()
+    assert [item.code for item in far.notes if item.kind == "warning"] == [
+        "tilt_descriptive_width",
+        OUTSIDE,
+    ]
 
 
 def test_a_fit_outside_the_tilt_study_names_only_that() -> None:

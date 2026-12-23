@@ -6039,7 +6039,7 @@ def _tipping_qualification(claim: TippingClaim, *, crossed: bool) -> str:
         )
         return f"; {follows} descriptive: no coverage evidence covers this configuration"
     from ._summary import distinct_texts
-    from .validation._interpretation import level_texts
+    from .validation._interpretation import TILT_WIDTH_CLAUSES, level_texts
 
     studied, causes = claim.studied, claim.causes
     gammas = studied.gammas or ()
@@ -6052,6 +6052,8 @@ def _tipping_qualification(claim: TippingClaim, *, crossed: bool) -> str:
             f"it measured {level_texts(levels)} limits and not "
             f"{level_texts([claim.level], beside=levels)}"
         )
+    if causes.width is not None:
+        reasons.append(TILT_WIDTH_CLAUSES[causes.width])
     if causes.outside:
         reasons.append(f"it covers no gamma outside {texts[gammas[0]]} to {texts[gammas[-1]]}")
     if causes.between:
