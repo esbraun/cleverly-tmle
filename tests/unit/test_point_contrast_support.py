@@ -282,6 +282,61 @@ def test_fitted_targets_and_alpha_are_required(ordinary: Any) -> None:
     assert mismatch.ratio(*PAIR).support.label == "experimental"
 
 
+@pytest.mark.parametrize("stacked", [False, True])
+def test_means_only_require_the_registered_reference_and_corrections(stacked: bool) -> None:
+    fit = _fit(stacked, estimands=("ey",))
+    full = _fit(stacked)
+    pair = ("ey[1]", "ey[0]")
+    row = "T02.binary" if stacked else "T01.binary"
+    for name in pair:
+        assert fit[name].support.label == "supported"
+        assert fit[name].reference_df is None
+        assert fit[name].leverage is not None
+    missing = {name: replace(fit[name], leverage=None) for name in pair}
+    shifted = {**fit.estimates, pair[0]: replace(fit[pair[0]], reference_df=9)}
+    for kind in ("rr", "or"):
+        post = fit.ratio(*pair, kind=kind)
+        _supported(post, row, STUDIES[row])
+        _same_ratio(post, full[kind])
+        for estimates in (missing, shifted):
+            broken = replace(fit, estimates=estimates).ratio(*pair, kind=kind)
+            assert broken.psi == pytest.approx(post.psi)
+            assert not np.allclose(broken.ci, post.ci)
+            assert broken.support.label == "experimental"
+
+
+def test_means_only_cluster_reference_must_match_the_ratio_curve() -> None:
+    from cleverly.learners import GLM
+
+    frame = _frame()
+    frame["cluster"] = np.repeat(np.arange(100), np.tile([10, 14], 50))
+
+    def fit(names: tuple[str, ...]) -> Any:
+        return (
+            TMLE(
+                cross_fit=False,
+                simultaneous=False,
+                estimands=names,
+                treatment_learner=GLM(family="binomial"),
+                outcome_learner=LogisticRegression(max_iter=1000),
+            )
+            .fit(frame, outcome="Y", treatment="A", covariates=["W", "Z"], id="cluster")
+            .single()
+        )
+
+    means = fit(PAIR)
+    registered = fit(TARGETS)["rr"]
+    post = means.ratio(*PAIR)
+    _supported(post, "T12", STUDIES["T12"])
+    _same_ratio(post, registered)
+    assert registered.reference_df is None
+    shifted = {**means.estimates, "ey1": replace(means["ey1"], reference_df=9)}
+    changed = replace(means, estimates=shifted).ratio(*PAIR)
+    assert changed.reference_df == 9
+    assert not np.allclose(changed.ci, registered.ci)
+    assert changed.support.label == "experimental"
+
+
 def test_repeated_ratios_require_the_registered_split_and_median() -> None:
     fit = _fit(True, n_folds=5, repeats=3, simultaneous=False)
     for kind in ("rr", "or"):
