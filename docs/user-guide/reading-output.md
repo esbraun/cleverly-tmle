@@ -311,7 +311,7 @@ whether the interval covers the effect for a score with no declared range.
 
 ### Why a difference can be supported and its risks not
 
-A fit of [event risks over time](survival.md), or of an outcome measured at each time, reports each
+A fit with several treatment decisions, or of [event risks over time](survival.md), reports each
 plan's result and the difference between plans, at every check time. Many simulation studies
 measured only some of these, often the difference at the last check. On such a fit the difference
 reads `supported` and the two risks it is built from read `experimental`. The difference does not
@@ -331,8 +331,8 @@ close cases.
 - When a fit reports no interval, the label describes the estimate itself, which can still read
   `supported`.
 
-The reason in `estimate.support.reason` lists what the study measured. One group of fits does not
-follow these rules yet: for one outcome at the end of follow-up, after several treatment decisions,
+The reason in `estimate.support.reason` lists what the study measured. One method does not
+follow these rules yet: for [structural nested mean models](../technical-reference/structural-dynamic-effects.md),
 the label still describes the setup alone. The [technical
 reference](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers) gives
 what each study measured.
@@ -351,8 +351,13 @@ even if it reproduces a measured result on your data. Read `estimate.support.rea
 gap and each input's `support.evidence` for the studies behind that input. The
 [bootstrap interval](inference.md#change-the-level-or-add-a-bootstrap) has its own label.
 
-For [risks over time](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers),
-a study that measured the ratio at the last check can cover it there even when the two risks
-alone read `experimental`. A restricted mean is the average time free of the event up to a
-set horizon. A study that checks a difference of two such means need not have checked either
-plan's mean separately.
+For a fit with several treatment decisions or
+[risks over time](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers),
+the study must have measured the ratio itself. A ratio checked at the last visit can read
+`supported` there even when the two risks alone read `experimental`. To compare two plans,
+name one as `reference=` when you fit. A function you pass to `contrast()` on such a fit
+reads `experimental`.
+
+A restricted mean is the average time free of the event up to a set horizon. A mean read
+from a grid of visit times and a difference of two plans' means have separate support
+entries. A study that checked the difference need not have checked either mean alone.
