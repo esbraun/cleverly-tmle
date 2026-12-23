@@ -278,6 +278,7 @@ def test_unequal_clusters_use_the_plugin_reference() -> None:
     curve = a.influence_curve / a.psi - b.influence_curve / b.psi
     effective = effective_clusters(clusters, curve=curve, arms=masks)
     reference = cluster_reference_df(effective)
+    assert reference is None
     fluctuation = fit.fluctuations["mean"]
     mechanism = fluctuation.variance_mechanism
     probabilities = (
@@ -313,3 +314,68 @@ def test_unequal_clusters_use_the_plugin_reference() -> None:
         assert estimate.std_error == pytest.approx(se)
         np.testing.assert_allclose(estimate.influence_curve, curve, atol=1e-12)
         np.testing.assert_allclose(estimate.ci, limits, rtol=1e-9)
+
+
+def test_cluster_reference_binds_before_the_arm_cap() -> None:
+    """Paired clusters have opposite outcomes and identical covariates in both arms."""
+    from cleverly.inference.cluster import effective_clusters
+
+    sizes = np.repeat([4, 16], 30)
+    j = len(sizes)
+    n = int(sizes.sum())
+    clusters = np.repeat(np.arange(j), sizes)
+    # Each pair shares its covariates. Each person in arm 0 has a match in
+    # arm 1 with the opposite outcome, and both outcomes flip in the twin.
+    rng = np.random.default_rng(47610)
+    blocks = [np.repeat(rng.normal(size=(size // 2, 2)), 2, axis=0) for size in sizes[::2]]
+    covariates = np.vstack([np.tile(block, (2, 1)) for block in blocks])
+    frame = pd.DataFrame(covariates, columns=["W", "Z"])
+    frame["cluster"] = clusters
+    frame["A"] = np.arange(n) % 2
+    frame["Y"] = (frame.A + clusters) % 2
+    fit = _fit(frame, id="cluster")
+    registered = fit["rr"]
+    post = fit.ratio(*_NAMES, name="clustered")
+    masks = [frame.A.to_numpy() == arm for arm in (1, 0)]
+    curve = 2.0 * (-1.0) ** clusters
+    np.testing.assert_allclose(registered.influence_curve, curve, atol=1e-10)
+    np.testing.assert_allclose(post.influence_curve, curve, atol=1e-10)
+    assert registered.psi == pytest.approx(1.0)
+    assert registered.support.row == "T12"
+    assert registered.support.label == post.support.label == "experimental"
+
+    # Both masks occupy exactly half of every cluster. The design count is
+    # above 40, but the ratio has ICC 1. Construct the full covariance of the
+    # adjusted totals, independently of the production scalar moment formula.
+    design = n**2 / (sizes @ sizes)
+    effective = effective_clusters(clusters, curve=curve, arms=masks)
+    assert effective.rounded >= 40 and effective.effective == pytest.approx(design)
+    shares = sizes / n
+    adjust = (np.eye(j) - shares[:, None]) / (1 - shares[:, None])
+    covariance = adjust @ np.diag(sizes**2) @ adjust.T
+    df_count = 1 + np.trace(covariance) ** 2 / np.sum(covariance**2)
+    assert effective.df_count == pytest.approx(df_count)
+    assert effective.rounded_df < 40
+    expected = df_count - 2
+    # Each propensity is one half, hence each row count equals its arm size.
+    cap = n / 2 - 1
+    assert 0 < expected < j - 2 < cap
+    assert registered.leverage.df == pytest.approx(cap)
+    assert registered.reference_df == pytest.approx(expected)
+    assert registered.effective_df == pytest.approx(expected)
+    assert registered.std_error > 0
+    limits = np.exp(_SIDES * t.isf(0.025, expected) * registered.std_error)
+    np.testing.assert_allclose(registered.ci, limits, rtol=1e-10)
+    for wrong in (cap, j - 2):
+        alternative = np.exp(_SIDES * t.isf(0.025, wrong) * registered.std_error)
+        assert np.all(~np.isclose(limits, alternative))
+
+    # The two arm curves have within-cluster variation. Their minimum
+    # reference differs from the fitted log ratio's curve-specific reference.
+    input_df = min(fit[name].reference_df for name in _NAMES)
+    assert expected < input_df < cap
+    assert post.reference_df == pytest.approx(input_df)
+    assert post.effective_df == pytest.approx(input_df)
+    assert post.std_error == pytest.approx(registered.std_error)
+    np.testing.assert_allclose(post.ci, np.exp(_SIDES * t.isf(0.025, input_df) * post.std_error))
+    assert not np.allclose(post.ci, limits)
