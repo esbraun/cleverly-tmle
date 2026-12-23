@@ -483,6 +483,9 @@ def test_support_round_trip_and_mutation(declared: bool) -> None:
 # Replay the full numerical fit against pre-compaction, eager training transforms.
 
 
+_WEIGHTED_STARTS = {"policy-intercept": 1, "policy-prefix": 2}
+
+
 def _eager_case(case: str) -> tuple[Any, dict[str, Any]]:
     from cleverly.riesz import DirectRiesz
 
@@ -505,29 +508,36 @@ def _eager_case(case: str) -> tuple[Any, dict[str, Any]]:
             ),
             tuning="appendix",
         )
-    elif case == "policy":
+    elif case.startswith("policy"):
         policies = [
             direct.Shift(0.5, cap=None, name="up"),
             direct.Shift(-0.2, cap=None, name="down"),
         ]
+        weighted = case in _WEIGHTED_STARTS
         design = direct.PointTreatment(
             outcome="Y",
             treatment="D",
+            weights="wt" if weighted else None,
             adjustment=("W1", "W2"),
             treatment_kind="continuous",
             treatment_support=direct.DOSE_SUPPORT,
         )
-        effect = direct.CausalStudy(direct._dose_law(400, 15), design=design).identify(
+        frame = direct._dose_law(1024 if weighted else 400, 15)
+        basis = None
+        if weighted:
+            frame["wt"] = 10.0 ** np.random.default_rng(23).uniform(-2, 2, len(frame))
+            basis = direct.Linear(["D"] if _WEIGHTED_STARTS[case] == 1 else ["W1", "W2", "D"])
+        effect = direct.CausalStudy(frame, design=design).identify(
             direct.ModifiedTreatmentPolicy(policies)
         )
-        options["representer"] = DirectRiesz(tuning="appendix", penalty=0.5)
+        options["representer"] = DirectRiesz(dictionary=basis, tuning="appendix", penalty=0.5)
     else:
         design = direct.PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
         effect = direct.CausalStudy(direct._arm_law(300, 3)[0], design=design).identify(ATE())
     return effect, options
 
 
-@pytest.mark.parametrize("case", ["arm", "missing", "policy", "regimen"])
+@pytest.mark.parametrize("case", ["arm", "missing", "policy", "regimen", *_WEIGHTED_STARTS])
 def test_eager_training_support_reproduces_the_complete_fit(
     case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -538,7 +548,40 @@ def test_eager_training_support_reproduces_the_complete_fit(
     from cleverly.riesz import longitudinal as nodes
 
     monkeypatch.setattr(_moments, "_NO_CACHE", case == "missing")
-    monkeypatch.setattr(_moments, "_BLOCK_ROWS", 61)
+    width = _WEIGHTED_STARTS.get(case)
+    monkeypatch.setattr(_moments, "_BLOCK_ROWS", 257 if width else 61)
+    moments = []
+    if width:
+        accumulate = _moments.FoldMoments.accumulate_members
+
+        def weighted_moments(cls: Any, blocks: Any, weights: Any, *, low: bool) -> Any:
+            assert low and np.max(weights) > 1000 * np.min(weights) > 0
+            assert blocks.source.history.policy
+            # Record the actual inner sums and their individual block contributions.
+            # Multiplication by the cell compacts the observed side. The policy
+            # intervention has no such multiplication, so its row stride matters.
+            low_columns = blocks.low_columns
+
+            def record(i: int) -> Any:
+                _, rows = blocks.parts[i]
+                assert len(rows) >= 128
+                wb = weights[rows]
+                starts = low_columns(i)
+                for observed, star in starts:
+                    assert star.shape == (len(rows), width)
+                    moments.append((wb @ star, (observed * wb[:, None]).T @ observed, star.strides))
+                return starts
+
+            with monkeypatch.context() as spy:
+                spy.setattr(blocks, "low_columns", record)
+                sums = accumulate(blocks, weights, low=low)
+            for member in sums:
+                moments.append((member.low_moment, member.low_gram))
+            return sums
+
+        monkeypatch.setattr(
+            _moments.FoldMoments, "accumulate_members", classmethod(weighted_moments)
+        )
     stage_history = nodes._stage_history
 
     def with_extremes(data: Any, masks: Any, time: int, label: str) -> Any:
@@ -604,10 +647,15 @@ def test_eager_training_support_reproduces_the_complete_fit(
         )
 
     actual, counts = run()
+    actual_moments = moments.copy()
+    moments.clear()
     expected = Counter()
     for rep in {id(a.direct): a.direct for a in _stages(actual)}.values():
         for d, train in zip(rep.dictionaries, rep.train_rows, strict=True):
-            if case == "missing":
+            if width:
+                if width == 2:
+                    expected[id(train), 0] = 1
+            elif case == "missing":
                 # Declared appendix CV retains just the first ECDF, across all inner solves.
                 expected[id(train), 0] = 1
             else:
@@ -620,6 +668,11 @@ def test_eager_training_support_reproduces_the_complete_fit(
             patch.setattr(module, "_bind_dictionaries", eager)
         patch.setattr(dictionary.StageDictionary, "_working", lambda self, tuning=None: self)
         reference, eager_counts = run()
+    if width:
+        assert actual_moments and moments
+        _assert_same(actual_moments, moments, "weighted appendix start")
+        # The full helper had four columns before slicing (intercept, W1, W2, D).
+        assert {entry[2] for entry in moments if len(entry) == 3} == {(4 * 8, 8)}
     assert counts == eager_counts
     excluded = False
     for a, b in zip(_stages(actual), _stages(reference), strict=True):
@@ -633,7 +686,7 @@ def test_eager_training_support_reproduces_the_complete_fit(
             materialized.append(dataclasses.replace(d, knots=tuple(d.knots)))
             np.testing.assert_array_equal(d.evaluate(h), b.direct.dictionaries[f].evaluate(h))
             np.testing.assert_array_equal(d.low_columns(h), b.direct.dictionaries[f].low_columns(h))
-            if case == "policy":
+            if case.startswith("policy"):
                 shifted = next(iter(rep.history.states.values()))
                 assert not np.array_equal(np.sort(shifted[rows, -1]), d.knots[-1])
             if case == "regimen" and (~a.moment_rows).any():
