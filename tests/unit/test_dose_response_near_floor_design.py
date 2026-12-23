@@ -454,9 +454,10 @@ class TestTheCommittedRun:
         for outcome, quoted in engine.DOSE_RESPONSE_NEAR_FLOOR_COVERAGE.items():
             coverage = table.loc[outcomes[outcome], "coverage"]
             assert quoted == pytest.approx((coverage.min(), coverage.max()), abs=5.01e-4)
-        stratum = float(table.loc[study.STRATA, "coverage"])
-        assert pytest.approx(stratum, abs=5.01e-4) == (
-            engine.DOSE_RESPONSE_NEAR_FLOOR_STRATUM_COVERAGE
+        columns = ["coverage", "coverage_ci_lower", "coverage_ci_upper"]
+        stratum = table.loc[study.STRATA, columns].astype(float).tolist()
+        assert stratum == pytest.approx(
+            list(engine.DOSE_RESPONSE_NEAR_FLOOR_STRATUM_COVERAGE), abs=5.01e-4
         )
 
     def test_the_page_prints_the_interval_table(self) -> None:
@@ -472,3 +473,10 @@ class TestTheCommittedRun:
                 row.reading or "reported",
             ]
             assert f"| {' | '.join(printed)} |" in page
+            below = 1.0 - row.supported_replicates / row.replicates
+            above_the_floor = (
+                f"| `{row.arm}` | ({row.bandwidth:g}, {row.dose:g}) | {below:.1%} | "
+                f"{row.supported_coverage:.3f} ({row.supported_coverage_ci_lower:.3f} to "
+                f"{row.supported_coverage_ci_upper:.3f}) |"
+            )
+            assert (above_the_floor in page) == (below > 0.0)

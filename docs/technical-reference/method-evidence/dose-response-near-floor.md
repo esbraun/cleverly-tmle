@@ -93,8 +93,8 @@ A row of a reported arm states no verdict.
 
 ## Result
 
-Every gate and control passes, no pair raises the alarm, and no fit was lost. The Wald column reads the
-same fits as the shipped one. The two miss columns split the shipped interval's misses by side: the truth
+Every gate and control passes, no gated pair raises the alarm, and no fit was lost. The Wald column reads
+the same fits as the shipped one. The two miss columns split the shipped interval's misses by side: the truth
 above the interval, and the truth below it.
 
 | arm | $(h, a_0)$ | coverage (99% interval) | Wald coverage | truth above | truth below | reading |
@@ -119,14 +119,32 @@ above the interval, and the truth below it.
   0.939. Without the skew part, the same $t$ would cover 0.943 to 0.950. The misses stay lopsided: at
   every pair the truth lies above the interval more often than below it.
 - **Gaussian pairs.** The shipped interval covers 0.957 to 0.962, and the Wald interval 0.944 to 0.950.
-  The interval is a little wide here. The $t$ gives nearly all of the extra width, because the curve
-  has almost no skewness on this law.
-- **Learned nuisances.** On the same samples, the learned fits cover as well as the true-nuisance
-  fits or better, by up to 0.015.
+  The interval is a little wide here. The $t$ gives nearly all of the extra coverage. The skew part
+  still widens one side of each interval, by the sampling noise of the acceleration, and accounts for
+  about 40% of the extra width.
+- **Learned nuisances.** On the same samples, the learned fits cover about 0.015 more than the
+  true-nuisance fits at the two upper doses. At the two lower doses the difference is within its Monte
+  Carlo error.
 - **A stratum.** The pair (1, 0.25) in $V = 1$ covers 0.940 at n = 8,000. Its reported standard error is
   about 4% too small, which the interval does not repair.
-- **A heavy tail.** The two pairs cover 0.945 and 0.942. Nearly all misses have the truth above the
-  interval, because a sample often lacks the rows that would show the skew.
+- **A heavy tail.** The two pairs cover 0.945 and 0.942 over all fits. About nine in ten misses have the
+  truth above the interval, which is consistent with samples that lack the rows that would show the skew.
+
+Every gated fit and every stratified fit is above the support floor. Some `sieve` and `heavy` fits are
+below it. The library labels those `experimental`, and the table above counts them. Among the fits
+above the floor, which a user would see as `supported`:
+
+| arm | $(h, a_0)$ | fits below the floor | coverage above the floor (99% interval) |
+| --- | --- | --- | --- |
+| `sieve` | (1, 0.1) | 3.9% | 0.951 (0.942 to 0.960) |
+| `sieve` | (1, 4.9) | 32.9% | 0.963 (0.953 to 0.972) |
+| `sieve` | (0.5, 0.25) | 5.1% | 0.953 (0.943 to 0.961) |
+| `sieve` | (0.5, 4.75) | 35.6% | 0.966 (0.956 to 0.975) |
+| `heavy` | (0.8, 3.8) | 7.8% | 0.944 (0.937 to 0.951) |
+| `heavy` | (1.2, 3.8) | 34.1% | 0.939 (0.930 to 0.947) |
+
+At the last pair the whole interval lies below 0.948, the study's alarm line, so the interval
+under-covers there even in fits that read `supported`.
 
 A pair's own interval reaches past the fit's simultaneous band on at least one side in 10% to 25% of the
 gated fits, and in more than 90% of the fits of the heavy law.
@@ -196,7 +214,7 @@ committed results. The table under [Result](#result) reads
 | limit | what it means for use |
 | --- | --- |
 | true nuisances under the gate | the gates license nothing about learned nuisances. The `sieve` arm is reported without a verdict |
-| four pairs of one law | another dose, bandwidth or law extrapolates. On the heavy-tailed law the interval covers 0.942 to 0.945 |
+| four pairs of one law | another dose, bandwidth or law extrapolates. On the heavy-tailed law the interval covers 0.942 to 0.945, and 0.939 to 0.944 among fits above the floor |
 | n = 2,000 | other sizes near the floor are not measured under a gate |
 | strata | one stratified pair is reported and none is gated. It covers 0.940 |
 | the band | its joint coverage is not measured here, and it has no small-sample correction ([X95](../../roadmap.md#x95-dose-response-intervals-below-the-support-floor) part (f)) |

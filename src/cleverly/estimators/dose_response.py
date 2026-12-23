@@ -1209,7 +1209,8 @@ DOSE_RESPONSE_SCENARIO_SIZES: Final[Mapping[str, tuple[int, int]]] = {
 
 #: The registered study that measures the pairs' current interval, the skew-widened t, near the
 #: support floor: these pairs, written ``(bandwidth, dose)``, at this size, in these
-#: configurations.  The band and the stratified pairs never cite it.
+#: configurations.  It is never the evidence of the band or of a stratified pair, whose limits quote
+#: the one stratified cell that it reports without a gate.
 DOSE_RESPONSE_NEAR_FLOOR_STUDY: Final[str] = "dose-response-near-floor"
 DOSE_RESPONSE_NEAR_FLOOR_PAIRS: Final[tuple[tuple[float, float], ...]] = (
     (1.0, 0.1),
@@ -1225,7 +1226,11 @@ DOSE_RESPONSE_NEAR_FLOOR_COVERAGE: Final[dict[str, tuple[float, float]]] = {
     "continuous": (0.957, 0.962),
 }
 #: The coverage of the one stratified pair the study reports, at n = 8,000 with learned nuisances.
-DOSE_RESPONSE_NEAR_FLOOR_STRATUM_COVERAGE: Final[float] = 0.940
+DOSE_RESPONSE_NEAR_FLOOR_STRATUM_COVERAGE: Final[tuple[float, float, float]] = (
+    0.940,
+    0.930,
+    0.949,
+)
 DOSE_RESPONSE_NEAR_FLOOR_MEASURED: Final[frozenset[tuple[str, str, bool]]] = frozenset(
     {("binary", "logistic", False), ("continuous", "linear", False)}
 )
@@ -1307,13 +1312,14 @@ def _pair_limits(configuration: tuple[str, str, bool]) -> tuple[str, ...]:
     )
     if configuration[2]:
         pairs, n = DOSE_RESPONSE_SCENARIO_SIZES["strata"]
+        coverage, low, high = DOSE_RESPONSE_NEAR_FLOOR_STRATUM_COVERAGE
         cells = [
             f"Measured at n = {n:,} over {pairs // 2} doses at one bandwidth in each of two "
             f"strata, with {before}.",
-            "No registered cell gates a stratified pair near the support floor. At the lowest pair "
-            f"of one stratum, the current interval covered "
-            f"{DOSE_RESPONSE_NEAR_FLOOR_STRATUM_COVERAGE:.3f} "
-            f"({DOSE_RESPONSE_NEAR_FLOOR_STUDY}, reported).",
+            "At bandwidth 1 and dose 0.25 in one stratum, at n = 8,000 with declared sieve "
+            f"learners, the current interval covered {coverage:.3f} (99% interval {low:.3f} to "
+            f"{high:.3f}), below the nominal 0.95 ({DOSE_RESPONSE_NEAR_FLOOR_STUDY}, reported "
+            "without a gate).",
         ]
     elif configuration[0] == "binary":
         pairs, n = DOSE_RESPONSE_SCENARIO_SIZES["binary"]

@@ -1958,7 +1958,9 @@ measured the intervals near it; this item is about the intervals below it and ab
 Every coverage quoted below is that of the Wald interval, which a pair took before it took the
 skew-widened $t$. The
 [near-floor study](technical-reference/method-evidence/dose-response-near-floor.md) measures the
-shipped interval at four supported pairs just above the floor, where it covers 0.946 to 0.962.
+shipped interval at four supported pairs just above the floor, at n = 2,000 with the true nuisances,
+where it covers 0.946 to 0.962. Reported without a gate, it covers 0.940 at one stratified pair, and
+0.939 to 0.944 among the supported fits of a heavy-tailed law.
 
 The X93 pilot read the sample Kish size, which the label used then. It found that this fitted Kish
 size does not separate the intervals that under-cover from those that do not. At the tail pair

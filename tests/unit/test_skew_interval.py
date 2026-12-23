@@ -281,6 +281,7 @@ def test_a_withheld_estimate_takes_the_plain_identity_limits(status: str) -> Non
 
 #: Copies of an estimate's outcome family that do not pass the flag, with the reason.
 EXEMPT = {
+    ("estimators/base.py", "_unreported_ratio"): "a ratio is on the log scale",
     ("inference/results.py", "transform_estimate"): "a transform has its own scale",
     ("inference/results.py", "ratio_contrast"): "a ratio is on the log scale",
 }

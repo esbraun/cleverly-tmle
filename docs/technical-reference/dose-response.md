@@ -379,7 +379,7 @@ contains the Wald interval on every sample, so no pair loses coverage. Two limit
   standard error's own expansion differs, so the correction is approximate here.
 - $\nu$ and $a$ are read from the same few rows. Under a heavy-tailed $1/\hat g$ a sample often
   lacks the rows that would show the skew, and the interval can still under-cover: at two pairs of
-  such a law it covered 0.945 and 0.942.
+  such a law it covered 0.945 and 0.942, and 0.944 and 0.939 among the fits above the floor.
 
 | what the fit reports | when | where |
 | --- | --- | --- |
@@ -419,7 +419,8 @@ fit's configuration, which
 cross-fitted, on iid unweighted rows with complete outcomes. The label of an unstratified pair in a
 measured configuration also cites the
 [near-floor study](method-evidence/dose-response-near-floor.md), which measures the shipped interval at
-four pairs just above the floor at $n$ = 2,000. No stratified pair and no band cites it.
+four pairs just above the floor at $n$ = 2,000. No stratified pair and no band lists it as
+evidence. The `limits` of a stratified pair quote the one stratified cell that it reports without a gate.
 
 | outcome | fluctuation | strata | pointwise intervals | band | scenarios of the pointwise intervals |
 | --- | --- | --- | --- | --- | --- |
@@ -451,7 +452,7 @@ band over such a pair reads `experimental` too.
 The label does not read the learners, the sample
 size, the number or spacing of the pairs, or the law. The study measured declared sieve learners,
 one law family and sizes from 1,000 to 8,000, and scored the Wald interval, which the shipped
-interval contains. The `limits` of each interval's label repeat that.
+interval contains. The `limits` of each interval's label name the cells and their sizes.
 The `limits` of the band's label state the one size and the one family of pairs that its cell
 measured. A band at another size or over other pairs extrapolates from that cell.
 
