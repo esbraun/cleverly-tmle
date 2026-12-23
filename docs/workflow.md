@@ -220,6 +220,7 @@ TMLE](user-guide/methods-learners.md#collaborative-tmle) says when to switch.
 adjustment did its job. It also runs sensitivity analyses that need no refit. The
 adjustment should make the outcome model's errors, weighted using the treatment model, average to
 zero. The interval relies on that, so look for `equations solved` in the Checks table.
+
 A sensitivity analysis asks how strong a missing confounder would have to be to change the answer.
 It gives the confounder two strengths, each from 0 (none) to 1 (all). One measures how much
 of the outcome it would explain beyond the covariates. The other measures how much it would

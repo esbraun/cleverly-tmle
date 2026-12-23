@@ -835,7 +835,9 @@ calibration within groups is a necessary condition only.
 with `result.assessment_work()`. The preview groups scores to determine the reference and
 family size $K$, including eligible slopes. The cap applies to $B$ times `work_rows` for one
 reading. Count grouped members even when they contribute no test to $K$ if the reading
-still simulates them. For independent redraws, `per_reading` counts indicator draws.
+still simulates them.
+
+For independent redraws, `per_reading` counts indicator draws.
 For a case-control bootstrap it counts $B$ replicates per grouped member. Each replicate
 resamples the full strata or whole matched sets, including units with zero moment vectors.
 
