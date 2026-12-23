@@ -565,7 +565,6 @@ pipeline from valid ones for both outcome types (`tests/canonical/reassignment_p
 valid pipeline's gated arm and detected the misspecified one in 27 to 30 of 30 samples. Its arms
 license a verdict for the ATE of a cross-fitted TMLE fit only; any other fit gets readings, so
 `flagged` is `None`.
-**Rerun pending** for the reassignment readings.
 
 On a continuous-time survival fit, besides `learners()`, the analyst checks the hazard and
 censoring learners through `result.diagnostics.nuisance_models().calibration`: the censored PIT
