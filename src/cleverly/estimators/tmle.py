@@ -225,6 +225,7 @@ from ..inference.cluster import (
     cluster_inference_status,
     cross_validated_variance,
     fewest_clusters,
+    fold_centring,
     influence_variance,
     smallest_training_clusters,
     unequal_positive_cluster_mass,
@@ -9158,6 +9159,7 @@ class TMLE:
                         n=data.n,
                         cluster=data.cluster,
                         alpha=level,
+                        centring=_fold_mass(data, self),
                     ),
                     pooled,
                 )
@@ -9451,7 +9453,13 @@ class TMLE:
             ]  # regimes ride along on `nuisance`, and are sliced per fold below
             fold_evaluated = _carry_cell_status(
                 _average_over_folds(
-                    per_fold, tuple(pooled), indices, n=data.n, cluster=data.cluster, alpha=level
+                    per_fold,
+                    tuple(pooled),
+                    indices,
+                    n=data.n,
+                    cluster=data.cluster,
+                    alpha=level,
+                    centring=_fold_mass(data, self),
                 ),
                 pooled,
             )
@@ -11892,6 +11900,14 @@ def _carry_cell_status(
     return out
 
 
+def _fold_mass(data: CausalData, estimator: Any) -> FloatArray | None:
+    """The centring mass of a clustered fold-evaluated report, ``None`` on independent rows."""
+    if data.cluster is None:
+        return None
+    learned = getattr(estimator, "learned_rule", None) is not None
+    return fold_centring(data.cluster, data.weights, learned=learned)
+
+
 def _average_over_folds(
     per_fold: Sequence[Mapping[str, ParameterEstimate]],
     supported: Sequence[str],
@@ -11900,6 +11916,7 @@ def _average_over_folds(
     n: int,
     cluster: IntArray | None,
     alpha: float,
+    centring: FloatArray | None = None,
 ) -> dict[str, ParameterEstimate]:
     """Assemble the original fold-evaluated CV-TMLE from its fold-wise pieces.
 
@@ -11917,7 +11934,9 @@ def _average_over_folds(
     full-sample mean represents the equal ``1/V`` fold average even when fold sizes differ.
     A common validation update need not make any one fold's score zero, which is why
     :func:`cross_validated_variance` uses the uncentred fold second moments for rows; the
-    cluster branch centres within each fold.
+    cluster branch centres within each fold, on ``centring``
+    (:func:`~cleverly.inference.cluster.fold_centring`), which the partition carries so the
+    joint covariance reads the same mass.
 
     A clustered fit without a learned rule whose fold denominators are random never reaches
     this average: its request refuses first (:func:`fold_evaluated_cluster_refusal`). The
@@ -11932,7 +11951,9 @@ def _average_over_folds(
     partition = (
         None
         if cluster is None
-        else FoldPartition(tuple(indices), np.asarray(cluster), form="second_moment")
+        else FoldPartition(
+            tuple(indices), np.asarray(cluster), form="second_moment", centring=centring
+        )
     )
 
     for name in supported:
@@ -11963,7 +11984,7 @@ def _average_over_folds(
             name=name,
             psi=psi,
             influence_curve=influence_curve,
-            variance=cross_validated_variance(fold_curve, indices, cluster),
+            variance=cross_validated_variance(fold_curve, indices, cluster, centring=centring),
             n=n,
             n_clusters=n_clusters,
             scale=scale,

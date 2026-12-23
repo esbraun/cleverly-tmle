@@ -3762,7 +3762,8 @@ def _bound_std_error(
         fold_curve = np.empty(n)
         for test in tests:
             fold_curve[test] = combined[test] * len(tests) * test.size / n
-        return float(np.sqrt(cross_validated_variance(fold_curve, tests, cluster)))
+        mass = None if cluster is None else np.asarray(result.data.weights, dtype=float)
+        return float(np.sqrt(cross_validated_variance(fold_curve, tests, cluster, centring=mass)))
     return float(np.sqrt(variance_operator(result.data).variance(combined, centring=centring)))
 
 

@@ -64,6 +64,7 @@ __all__ = [
     "cross_validated_variance",
     "effective_clusters",
     "fewest_clusters",
+    "fold_centring",
     "fold_evaluated_covariance",
     "fold_evaluated_reference_df",
     "fold_evaluated_variance",
@@ -411,6 +412,7 @@ def cross_validated_variance(
     influence_curve: FloatArray,
     folds: Iterable[IntArray],
     cluster: IntArray | None = None,
+    centring: FloatArray | None = None,
 ) -> float:
     r"""Variance of a CV-TMLE estimator, averaged over validation folds.
 
@@ -445,8 +447,9 @@ def cross_validated_variance(
     With ``cluster``, each fold contributes the cluster-robust variance of its own rows,
     :math:`J_v\,\widehat{\mathrm{var}}(S_{vj};\,\mathrm{ddof}=1)/n_v^2`, where
     :math:`S_{vj}` sums the curve over the rows of cluster :math:`j` in fold :math:`v`
-    and :math:`J_v` counts the clusters of the fold. That is
-    :func:`influence_variance` applied to the fold rows. The fold curve is centred at the
+    and :math:`J_v` counts the clusters of the fold that hold centring mass. That is
+    :func:`influence_variance` applied to the fold rows at equal cluster masses, and at
+    unequal ones the variance is that function's. The fold curve is centred at the
     fold's own plug-in :math:`\hat\psi_v`, so its plug-in part sums to zero inside the
     fold. An uncentred second moment of the :math:`J_v` cluster sums therefore keeps only
     :math:`(J_v-1)/J_v` of the between-cluster variance of that part, and a fold of four
@@ -468,6 +471,9 @@ def cross_validated_variance(
     cluster : ndarray or None, default=None
         ``(n,)`` cluster codes. Each cluster must lie whole in one fold. ``None`` treats
         the rows as independent.
+    centring : ndarray or None, default=None
+        ``(n,)`` centring mass of each row with ``cluster``, as in
+        :func:`influence_variance`. ``None`` reads one per row.
 
     Returns
     -------
@@ -525,7 +531,8 @@ def cross_validated_variance(
                 "fold-evaluated variance compares cluster totals inside each fold, so every "
                 "validation fold needs at least 2 clusters"
             )
-        contributions.append(influence_variance(ic[index], codes[index]))
+        own = None if centring is None else np.asarray(centring, dtype=float)[index]
+        contributions.append(influence_variance(ic[index], codes[index], centring=own))
     return float(sum(contributions) / n_folds**2)
 
 
@@ -632,11 +639,15 @@ class FoldPartition:
         rows as independent.
     form : {"second_moment", "fold_centered"}, default="second_moment"
         How the variance reads the folds (:data:`FoldForm`).
+    centring : ndarray or None, default=None
+        ``(n,)`` centring mass of each row with ``cluster``, which the variance inside each
+        fold reads (:func:`fold_centring`). ``None`` reads one per row.
     """
 
     folds: tuple[IntArray, ...]
     cluster: IntArray | None = None
     form: FoldForm = "second_moment"
+    centring: FloatArray | None = None
 
     def _cache_token(self) -> tuple[str, str]:
         """A digest of the partition, so a cache key never reads a truncated array repr."""
@@ -647,7 +658,43 @@ class FoldPartition:
         if self.cluster is not None:
             hasher.update(b"cluster")
             hasher.update(np.ascontiguousarray(self.cluster, dtype=np.int64).tobytes())
+        if self.centring is not None:
+            hasher.update(b"centring")
+            hasher.update(np.ascontiguousarray(self.centring, dtype=float).tobytes())
         return (self.form, hasher.hexdigest())
+
+
+def fold_centring(cluster: IntArray, weights: FloatArray, *, learned: bool) -> FloatArray:
+    """The centring mass a clustered fold-evaluated report reads inside each fold.
+
+    A learned-rule value is a weighted mean over the fold's rows, so its mass is the weights.
+    Every other clustered fold-evaluated fit is admitted only when each cluster of positive
+    weight holds the same mass of each requested estimand, whether the total weight or an arm's.
+    One mass per such cluster, spread over its rows, is then every estimand's own mass up to a
+    constant, and a cluster of weight zero has none.
+
+    Parameters
+    ----------
+    cluster : ndarray of int
+        ``(n,)`` cluster codes.
+    weights : ndarray
+        ``(n,)`` the observation weights, one per row on an unweighted fit.
+    learned : bool
+        Whether the fit reports a learned rule's value.
+
+    Returns
+    -------
+    ndarray
+        ``(n,)`` the mass of each row.
+    """
+    mass = np.asarray(weights, dtype=float).reshape(-1)
+    if learned:
+        return mass
+    _, inverse, counts = np.unique(
+        np.asarray(cluster).reshape(-1), return_inverse=True, return_counts=True
+    )
+    held = np.bincount(inverse, weights=mass) > 0.0
+    return np.asarray(np.where(held, 1.0 / counts, 0.0)[inverse], dtype=float)
 
 
 def fold_evaluated_covariance(
@@ -665,7 +712,9 @@ def fold_evaluated_covariance(
     :func:`cross_validated_variance`:
     :math:`n^{-2}\sum_v J_v\,\widehat{\mathrm{cov}}(S_{v\cdot})`, with :math:`S_{vj}` the
     sum of the stored curves over the rows of cluster :math:`j` in fold :math:`v` and the
-    ``ddof=1`` covariance over the fold's :math:`J_v` clusters.
+    ``ddof=1`` covariance over the fold's :math:`J_v` clusters. At unequal cluster masses
+    inside a fold (:attr:`FoldPartition.centring`) the fold's part is
+    :func:`influence_covariance` on those masses, as the stored variance reads them.
 
     Under the ``"fold_centered"`` form, the curve is each fold's own influence function and
     the matrix is :math:`n^{-1} V^{-1}\sum_v \widehat{\mathrm{cov}}_v(D_v)`, the centred
@@ -707,7 +756,9 @@ def fold_evaluated_covariance(
                 "a clustered fold-evaluated covariance needs at least 2 clusters in every "
                 "validation fold"
             )
-        covariance += sums.shape[0] * np.cov(sums, rowvar=False, ddof=1).reshape(k, k)
+        own = None if partition.centring is None else np.asarray(partition.centring)[index]
+        part = influence_covariance(ic[index], codes[index], centring=own)
+        covariance += part * float(index.size) ** 2
     return covariance / float(n) ** 2
 
 

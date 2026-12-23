@@ -827,8 +827,8 @@ def multiplier_critical_value(
 
 def _band_terms(
     items: Sequence[tuple[str, ParameterEstimate]], cluster: IntArray | None
-) -> dict[str, FloatArray | None]:
-    """What a band's members read of their clusters: ``centring=`` or ``cluster_scores=``.
+) -> tuple[FloatArray | None, FloatArray | None]:
+    """What a band's members read of their clusters: ``(centring, cluster_scores)``.
 
     The ``(n, k)`` centring masses, ``None`` when all read one per row. A member derived from
     estimates with different masses has no mass and stores its terms
@@ -846,16 +846,13 @@ def _band_terms(
             else estimate.cluster_terms.band
             for _, estimate in items
         ]
-        return {"cluster_scores": np.column_stack(columns)}
+        return None, np.column_stack(columns)
     own = [estimate.centring for _, estimate in items]
     if all(item is None for item in own):
-        return {"centring": None}
+        return None, None
     n = items[0][1].influence_curve.shape[0]
-    return {
-        "centring": np.column_stack(
-            [np.ones(n) if item is None else np.asarray(item, dtype=float) for item in own]
-        )
-    }
+    masses = [np.ones(n) if item is None else np.asarray(item, dtype=float) for item in own]
+    return np.column_stack(masses), None
 
 
 def _floored(critical: float, alpha: float) -> float:
@@ -1060,6 +1057,7 @@ def simultaneous_bands(
             band_reference=band_reference,
         )
     _check_cluster_codes(items, cluster)
+    centring, cluster_scores = _band_terms(items, cluster)
     critical = multiplier_critical_value(
         ic,
         se,
@@ -1069,7 +1067,8 @@ def simultaneous_bands(
         n_replicates=n_replicates,
         kind=kind,
         random_state=random_state,
-        **_band_terms(items, cluster),
+        centring=centring,
+        cluster_scores=cluster_scores,
     )
     if band_reference == "normal":
         bands, scales = _band_endpoints(items, critical, band_scale)
@@ -1325,7 +1324,8 @@ def _t_bands(
     draw_critical_values: tuple[float, ...] = (),
 ) -> SimultaneousBands:
     """The ``"t"`` band: the shipped band body once per estimate, at its own :math:`c_j`."""
-    nus, values = t_critical_values(critical, ic, cluster, **_band_terms(items, cluster))
+    centring, cluster_scores = _band_terms(items, cluster)
+    nus, values = t_critical_values(critical, ic, cluster, centring, cluster_scores)
     bands: dict[str, tuple[float, float]] = {}
     scales: dict[str, str] = {}
     for item, value in zip(items, values, strict=True):
@@ -1804,6 +1804,7 @@ def median_bands(
     critical_values: list[float] = []
     for draw in stamped:
         draw_items = _checked_items(draw)
+        centring, cluster_scores = _band_terms(draw_items, cluster)
         critical_values.append(
             multiplier_critical_value(
                 np.column_stack([estimate.influence_curve for _, estimate in draw_items]),
@@ -1816,7 +1817,8 @@ def median_bands(
                 n_replicates=n_replicates,
                 kind=kind,
                 random_state=random_state,
-                **_band_terms(draw_items, cluster),
+                centring=centring,
+                cluster_scores=cluster_scores,
             )
         )
     critical = float(np.median(critical_values))

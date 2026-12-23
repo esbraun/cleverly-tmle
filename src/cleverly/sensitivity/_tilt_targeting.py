@@ -882,13 +882,21 @@ def targeted_tilt_estimates(
 
     if folds is None:
         return report(None), converged
-    from ..estimators.tmle import _average_over_folds
+    from ..estimators.tmle import _average_over_folds, _fold_mass
 
     # The fold-evaluated construction: the equal 1/V average of the fold plug-ins, with the
     # cross-validated variance, assembled exactly as the fit assembles its own report.
     per_fold = [report(rows) for rows in folds]
     names = [target.name for target in targets]
-    averaged = _average_over_folds(per_fold, names, folds, n=n, cluster=data.cluster, alpha=alpha)
+    averaged = _average_over_folds(
+        per_fold,
+        names,
+        folds,
+        n=n,
+        cluster=data.cluster,
+        alpha=alpha,
+        centring=_fold_mass(data, result.estimator),
+    )
     if point_only:
         return {name: TiltPoint(float(averaged[name].psi)) for name in averaged}, converged
     return averaged, converged
