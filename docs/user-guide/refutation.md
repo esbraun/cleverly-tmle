@@ -620,7 +620,11 @@ The refutation tests also run on a longitudinal fit.
 draws a new treatment history for every unit, so every plan contrast should be about zero. A
 [simulation study](../technical-reference/method-evidence/refuter-calibration-longitudinal.md)
 backs a pass or fail for the placebo and negative-control tests on the fits it covers, and other
-fits print their numbers without one. The subset test prints its reading with no pass or fail on
+fits print their numbers without one. Weighted rows, one starting treatment held over every visit,
+a contrast at an earlier visit or `survival_model="hazard"` each put a fit outside it, and
+`summary(detail="full")` names every way your fit differs.
+
+The subset test prints its reading with no pass or fail on
 every longitudinal fit, for the reason given under the subset test above, and a tuple of shares
 runs on longitudinal TMLE, sequentially doubly robust and incremental fits. On an incremental fit
 whose tilts are all 1 and whose people are never censored, the estimate is the mean of the
