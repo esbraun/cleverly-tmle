@@ -156,10 +156,10 @@ The test fails on four states.
 | [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) | 4 | continuous-time survival refutation verdict rules |
 | [`X92-paired-conservative`](../../roadmap.md#red-cell-owners) | 1 | Targeting curves (TOC, cumulative gain, AUTOC, Qini) |
 | [`X54-supplement-width`](../../roadmap.md#red-cell-owners) | 2 | the boundary-node supplement of LTMLE |
-| [`X315-calibrated-variance`](../../roadmap.md#red-cell-owners) | 6 | ordinary multi-arm point-treatment TMLE, omitted-variable bound plug-in standard error |
+| [`X315-calibrated-variance`](../../roadmap.md#red-cell-owners) | 9 | ordinary multi-arm point-treatment TMLE, omitted-variable bound plug-in standard error, The case-control TMLE with a known prevalence |
 | [`X313-held-factor`](../../roadmap.md#red-cell-owners) | 1 | outcome-adaptive per-arm C-TMLE with a parametric outcome |
 | [`X151-F5`](../../roadmap.md#red-cell-owners) | 465 | DR-TMLE with baseline strata, clustered point-treatment CV-TMLE at unequal cluster sizes, stacked arm-indexed missing-outcome CV-TMLE, learner-assessment readings, the centred fold cluster variance at few clusters per fold, the clustered interval floor of point TMLE and in-sample LTMLE, the clustered interval floor of stacked cross-fitted TMLE, the clustered interval floor of the arm means, the clustered interval floors of the other point estimates, Adaptive-propensity IPTW against drtmle |
-| total | 1029 | 53 studies |
+| total | 1028 | 52 studies |
 <!-- /generated -->
 
 ## The red rows
@@ -1195,10 +1195,9 @@ same text as the "measured" column of its study page.
 | [full-refit bootstrap and derived contrasts](full-refit-bootstrap-and-derived-contrasts.md) | property | `interval_calibration/boot_ate_clustered__correctly_specified` | positive | its own rule | coverage 0.9123 to 0.9342, SE ratio 0.9496 to 1.0065 | [`X20-bootstrap`](../../roadmap.md#red-cell-owners) |
 | [full-refit bootstrap and derived contrasts](full-refit-bootstrap-and-derived-contrasts.md) | property | `interval_calibration/boot_ate_crossfit__correctly_specified` | positive | its own rule | coverage 0.9741 to 0.9857, SE ratio 1.2019 to 1.3336 | [`X20-bootstrap`](../../roadmap.md#red-cell-owners) |
 | [full-refit bootstrap and derived contrasts](full-refit-bootstrap-and-derived-contrasts.md) | property | `interval_calibration/boot_ey_crossfit__correctly_specified` | positive | its own rule | coverage 0.9730 to 0.9848, SE ratio 1.1663 to 1.3066 | [`X20-bootstrap`](../../roadmap.md#red-cell-owners) |
-| [The case-control TMLE with a known prevalence](case-control-known-prevalence.md) | property | `interval_calibration/case_control_design_ii_j2_ate__gated` | positive | its own rule | coverage 0.9533 to 0.9699, SE ratio 1.0157 to 1.0805 | **none** |
-| [The case-control TMLE with a known prevalence](case-control-known-prevalence.md) | property | `interval_calibration/case_control_design_ii_j2_ey1__gated` | positive | its own rule | coverage 0.9554 to 0.9717, SE ratio 1.0087 to 1.0710 | **none** |
-| [The case-control TMLE with a known prevalence](case-control-known-prevalence.md) | property | `interval_calibration/case_control_design_ii_j2_rr__gated` | positive | its own rule | coverage 0.9508 to 0.9679, SE ratio 1.0160 to 1.0828 | **none** |
-| [The case-control TMLE with a known prevalence at 500 cases](case-control-known-prevalence-small.md) | truth | `cleverly-case-control/design_ii_j2/case_control: rr` | cleverly-case-control | its truth gate | bias -0.0065 to 0.0109, coverage 0.9867, SE ratio 1.1523 | **none** |
+| [The case-control TMLE with a known prevalence](case-control-known-prevalence.md) | property | `interval_calibration/case_control_design_i_j1_ey0__gated` | positive | its own rule | coverage 0.9490 to 0.9664, SE ratio 1.0330 to 1.0975 | [`X315-calibrated-variance`](../../roadmap.md#red-cell-owners) |
+| [The case-control TMLE with a known prevalence](case-control-known-prevalence.md) | property | `interval_calibration/case_control_design_i_j1_rr__gated` | positive | its own rule | coverage 0.9475 to 0.9652, SE ratio 1.0125 to 1.0760 | [`X315-calibrated-variance`](../../roadmap.md#red-cell-owners) |
+| [The case-control TMLE with a known prevalence](case-control-known-prevalence.md) | property | `interval_calibration/case_control_design_i_j3_ey0__gated` | positive | its own rule | coverage 0.9523 to 0.9692, SE ratio 1.0192 to 1.0837 | [`X315-calibrated-variance`](../../roadmap.md#red-cell-owners) |
 <!-- /generated -->
 
 ## Reporting studies with no red row
@@ -1272,5 +1271,6 @@ row. A move to `gated` is a separate registry decision.
 | [held-out cell of the per-estimate t reference band](band-t-reference-held-out.md) | 10 | 0 |
 | [Ratio trimming on the hazard LTMLE](option-ratio-trim-hazard.md) | 17 | 0 |
 | [The augmented two-phase TMLE at n = 1,000](two-phase-tmle-small.md) | 8 | 0 |
+| [The case-control TMLE with a known prevalence at 500 cases](case-control-known-prevalence-small.md) | 12 | 0 |
 | [structural nested mean model, repeated two-fold splits](structural-nested-mean-repeated.md) | 384 | 0 |
 <!-- /generated -->

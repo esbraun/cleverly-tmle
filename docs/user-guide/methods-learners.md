@@ -877,9 +877,9 @@ Elsewhere it prints its readings and says no calibration covers the fit.
 
 `refute(tests=("reassignment",))` runs the same test directly, and `ReassignmentLaw` changes the
 treatment models it chooses from. In
-[that study](../technical-reference/method-evidence/learner-assessment-reassignment.md), the check failed none of the 80 to 120 samples
-of each working pipeline it was checked on, and failed a pipeline with a wrong outcome model in 27
-to 30 of 30 samples
+[that study](../technical-reference/method-evidence/learner-assessment-reassignment.md), the check
+failed none of the 80 to 120 samples of each working pipeline it was checked on, and failed a
+pipeline with a wrong outcome model in 27 to 30 of 30 samples
 ([refutation operations](../technical-reference/validation-methods.md#refutation-operations), "The reassignment plasmode").
 
 ## One network for every time point

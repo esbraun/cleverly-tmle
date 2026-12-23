@@ -9212,8 +9212,8 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "It measures the centred fold cluster variance of cross-fitted TMLE to set "
         "MINIMUM_FOLD_TRAINING_CLUSTERS, below which an estimate takes few_cluster_plugin. Its "
         "two red rows are deflated controls at 2 training clusters, below the floor, where a "
-        "variance made too small still covers. No support row was declared before the run, so the study licenses none and "
-        "moves no label."
+        "variance made too small still covers. No support row was declared before the run, so the "
+        "study licenses none and moves no label."
     ),
     "few-cluster-floor-tmle": (
         "It measures the clustered interval of point TMLE, DR-TMLE and in-sample LTMLE below the "
