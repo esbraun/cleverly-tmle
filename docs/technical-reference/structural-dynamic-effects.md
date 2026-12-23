@@ -250,7 +250,7 @@ positivity, so the first-order limit theory is unchanged.
 its matrix. The [clustered variance](inference.md#few-clusters) already divides the total of
 cluster $g$ by one minus its share $s_g$ of the centring mass, so the corrected curve also takes the
 factor $(1 - s_g)\sqrt{J/(J-1)}$, which cancels that divisor. The mass is the weights on a weighted
-fit and the rows otherwise. The re-centring of the clustered variance stays, and on unequal
+fit and the rows otherwise, and $J$ counts the clusters with positive mass. The re-centring of the clustered variance stays, and on unequal
 clusters it leaves a small upward term.
 
 Exactness by cluster needs $V_g = M_g V$, which correlation within clusters breaks. The error can then

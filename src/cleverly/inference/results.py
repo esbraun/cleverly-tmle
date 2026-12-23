@@ -1129,8 +1129,14 @@ def transform_estimate(
     Raises
     ------
     ValueError
-        When the value has no finite value or slope under ``transform``.
+        When the value has no finite value or slope under ``transform``, or when an estimate
+        that carries its variance by cluster gets no ``cluster``.
     """
+    if estimate.cluster_terms is not None and cluster is None:
+        raise ValueError(
+            f"{estimate.name} carries its variance by cluster, so transform_estimate needs the "
+            "cluster codes of its fit. Pass cluster=result.data.cluster."
+        )
     slope = _transform_slope(estimate.psi, transform)
     carried: dict[str, Any] = (
         {}
