@@ -5644,7 +5644,9 @@ def band_support(
         supports = tuple(before_target_check(support) for support in supports)
     if supports and classification is not None:
         # Each estimate of the fit carries the fit's conditions and width already, so the
-        # band's own kind reads the row alone and the combination states each one once.
+        # band's own kind reads the row alone. The combination drops a repeated reason only when
+        # the whole reason repeats, so members whose reasons differ elsewhere, as with a
+        # sparse-arm sentence, can each state the width.
         classification = replace(classification, conditions=(), design_width=None)
     kind_support = support_for(
         classification, status, None, kind=kind, shown_reasons=uncounted_arm_reasons(supports)

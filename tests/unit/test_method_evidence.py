@@ -3237,8 +3237,8 @@ SAME_DRAW_FAMILIES = {
         ),
     ),
     # ``in-sample-design-width`` (X237): the label and the interval of one fit.  The claim is
-    # about the pair: the draws whose interval is calibrated are the draws the label supports,
-    # and the draws whose interval is too narrow or biased are the draws whose label says so.
+    # about the pair: a design's calibration reads every draw, and its label cell reads the share
+    # of those same draws that the label supports, or whose label names the width.
     "in-sample-design-width": (
         frozenset({"interval_calibration", "inside_limit"}),
         frozenset({"interval_calibration", "inside_limit", "label_supported"}),

@@ -517,7 +517,9 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "The in-sample cells draw clusters of 2 to 18 rows.",
                 "An in-sample outcome model holds at most 1 column per 50 clusters when treatment "
                 "shares differ between clusters, or 3 columns on 40 or more clusters "
-                "(in-sample-design-width, whole_40: the ATE, clusters of 20 rows).",
+                "(in-sample-design-width, whole_40: the ATE, clusters of 20 rows). When the "
+                "shares do not differ, it holds at most .20 columns per cluster, gated at 100 "
+                "clusters only, or 3 columns on 10 or more clusters.",
             ],
         ),
         "splitting",
@@ -562,7 +564,9 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "measured.",
                 "An outcome model holds at most 1 column per 50 clusters when treatment shares "
                 "differ between clusters, or 3 columns on 40 or more clusters "
-                "(in-sample-design-width, whole_80: the ATE on 80 clusters of 20 rows).",
+                "(in-sample-design-width, whole_80: the ATE on 80 clusters of 20 rows). When the "
+                "shares do not differ, it holds at most .20 columns per cluster, gated at 100 "
+                "clusters only.",
             ],
         )
     )
@@ -1322,8 +1326,10 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "with a correct logistic treatment model. Binary outcome and treatment, iid "
                 "rows, no weights. Rule learners, known treatment probabilities, weights, "
                 "clusters, strata, continuous outcomes and more than two arms match no row. "
-                "The key holds neither n nor the learner beyond its family, so another n or "
-                "another parametric learner reads supported and was not measured.",
+                "A fit with fewer than 2,000 rows, or an outcome model of more than 6 columns, "
+                "reads experimental. Within that size the key holds neither n nor the learner "
+                "beyond its family, so a larger n or another parametric learner reads supported "
+                "and was not measured.",
                 "The target is Psi_{d_n}(P0), the value of the one rule learned on every row. "
                 "At this size the calibration verdicts cannot tell it from the fold-average "
                 "target of the cross-fitted fit: the SD of the gap between the two targets is "
@@ -1691,7 +1697,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "with a correctly specified parametric logistic outcome model, so its limit rule is the "
         "optimal rule of the setting. The key holds neither the learner, the law nor n, so a "
         "misspecified or flexible learner, a law with ties, a steeper margin or another n reads "
-        "supported and was not measured.",
+        "supported and was not measured. T57.in_sample alone narrows this: fewer than 2,000 rows, "
+        "more than 6 outcome-model columns or an adaptive learner reads experimental.",
         "The interval covers the optimal value only up to the regret, the gap between the "
         "optimal value and the value of the fold rules. Its mean is 0.0012 to 0.0028 across "
         "the labels, and the calibration standardized bias against the fixed truth runs from "

@@ -611,8 +611,8 @@ weight, and every count is the Kish size $(\sum w)^2/\sum w^2$ of its weights.
 | replicate weights | as for clusters, with the sampling units |
 | `outcome_by_arm=True`, or a model with treatment-by-covariate terms | also the units of the smallest treatment group, against the columns that vary within it |
 
-The .20 cap is the size that the study ran, 20 columns on 100 clusters, and not a derived limit. When several ratios apply, the one furthest past
-its limit gives the reason.
+The .20 cap is the size that the study ran, 20 columns on 100 clusters, and not a derived limit.
+When several ratios apply, the one furthest past its limit gives the reason.
 
 **The columns.** $d$ counts the encoded covariates and treatment columns after any fixed basis is
 expanded, such as `PolynomialFeatures`, `SplineTransformer` or `GLM(interactions=2)`. It counts the
@@ -630,12 +630,13 @@ same ratio. In the study below, the fits on 40 clusters treated whole read `T11.
 reference, and the same design on 80 clusters reads `T12`, with a normal reference.
 
 **What the study measured.** The [in-sample width study](method-evidence/in-sample-design-width.md)
-fitted 22 designs at a limit, 20,000 samples each. Every ATE interval covered between .945 and .957,
+fitted 22 designs inside or at a limit, 19 of them at or near one, with 20,000 samples each. Every ATE interval covered between .945 and .957,
 and the SE over the sampling SD lay between .976 and 1.010. Past the limit, 100 columns on 1,000
 rows covered .921 to .925, and 250 columns .817 to .856. The package applies the same limits to
 every other point estimand, by the same argument about the training residuals. These uses were not
 measured:
 
+- an outcome regression that is misspecified
 - the calibration of ATT, ATC and ratio intervals (the arm means are reported, not gated)
 - clusters of unequal size or with weights: every clustered design has 20 rows in each cluster
 - the smallest treatment group's clusters, replicate-weight units, and a continuous dose with

@@ -1,9 +1,10 @@
 # The width of in-sample outcome regressions
 
 This study measures how many columns the outcome regression of an in-sample point TMLE
-(`cross_fit=False`) may hold before its 95% interval is too narrow. The support label takes its limits
-from here: one column per 50 effective rows or clusters, and .20 columns per cluster where treatment
-shares do not differ between clusters. [Width of an in-sample outcome
+(`cross_fit=False`) may hold before its 95% interval is too narrow. It checks the
+limits of the support label: one column per 50 effective rows or clusters, and .20 columns per
+cluster where treatment shares do not differ between clusters. The first limit comes from the
+formula for the loss, not from this study. [Width of an in-sample outcome
 model](../inference.md#width-of-an-in-sample-outcome-model) states the rule and its derivation.
 
 **No canonical implementation is compared.** The interval is the package's own, and each cell is read
@@ -16,8 +17,8 @@ against an exact truth. A zero-row equivalence artifact records the absence of a
 | fit | `TMLE(cross_fit=False)` with one parametric outcome learner, every other option at its default |
 | laws | independent standard normal covariates that enter through their scaled sum, or a decaying spectrum for ridge; clusters of 20 rows with a random mean each |
 | outcome regressions | correctly specified, or a constant arm difference with irrelevant covariates in the clustered laws; unpenalized least squares or logistic regression, except in the ridge designs |
-| mechanisms | the treated share in the randomized designs, and a logistic regression on every covariate in `confounded`, `skedastic`, `mechanism` and the clustered designs at a limit |
-| designs at a limit | 22, from 1,000 to 8,000 rows and from 40 to 200 clusters, R = 20,000 each |
+| mechanisms | the treated share in the randomized designs, and a logistic regression on every covariate in `confounded`, `skedastic`, `mechanism`, `learned_rule` and the clustered designs at a limit |
+| designs inside or at a limit | 22, of which 19 at or near one, from 800 to 8,000 rows and from 40 to 200 clusters, R = 20,000 each |
 | designs past a limit | 7 controls, R = 8,000 each, and 2 reported ridge designs |
 | truth | closed form or Gauss-Hermite quadrature; for the learned rule, the value of the rule that each replicate learned |
 | primary budget | 2,800 replications of `logistic_1k` for the ATE and both arm means, on their own stream |
@@ -196,7 +197,10 @@ A ridge penalty does not remove the loss. At a quarter of a column per row the i
 and 50 times the penalty raises that to 0.9298, still short of 0.95. The label therefore counts the
 columns that a penalized learner is offered.
 
-The label kept `supported` on at least 99.68% of the draws of each gated design. On `whole_40` it kept
+The label kept `supported` on at least 99.67% of the draws of each of the 15 designs gated on it.
+Five more, `ols_1k`, `ols_4k`, `ridge_1k`, `skedastic_4k` and `narrow_ols_1k`, have an unbounded
+outcome with no declared range, so they read `experimental` for that reason on every draw. Their
+gate is that no width reason appears. On `whole_40` it kept
 92.88%: there the sparse-arm floor, and not the width, holds back the rest.
 
 ## Measured values

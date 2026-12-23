@@ -742,8 +742,8 @@ def design_width_reason(classification: Classification, kind: Kind) -> str | Non
     """The sentence of a width past its limit, for one kind of estimate.
 
     Only an influence-curve interval reads the training residuals, so only its sentence says that
-    the interval can be too narrow. A bootstrap interval, and a replicate variance that refits say
-    how far the label extends. The width moves an interval and not its
+    the interval can be too narrow. For a bootstrap interval, or a replicate variance that refits,
+    the sentence says only how far the label extends. The width moves an interval and not its
     estimate, so an ordinary point estimate takes no sentence, while the value of a learned rule
     does, because its point is biased.
 
