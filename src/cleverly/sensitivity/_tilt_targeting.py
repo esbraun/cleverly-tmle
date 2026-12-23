@@ -755,6 +755,7 @@ def targeted_tilt_estimates(
                 # (range-logit, MOVER or skew-widened t), as on the reported estimate.
                 bounds=reported.bounds,
                 outcome_family=reported.outcome_family,
+                skew_interval=reported.skew_interval,
             )
             if arms is None or reported.bounds != (-1.0, 1.0):
                 return estimate
@@ -773,6 +774,7 @@ def targeted_tilt_estimates(
                     rule_widened=False,
                     bounds=(0.0, 1.0),
                     outcome_family=reported.outcome_family,
+                    skew_interval=reported.skew_interval,
                 )
                 for side, (arm_psi, arm_curve) in zip(("arm", "versus"), arms, strict=True)
             )

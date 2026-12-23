@@ -2040,6 +2040,7 @@ class AdaptiveIPTW(TMLE):
                         log_psi=estimate.log_psi,
                         covariance_rule=estimate.covariance_rule,
                         outcome_family=estimate.outcome_family,
+                        skew_interval=estimate.skew_interval,
                         rule_widened=estimate.rule_widened,
                     )
                     stratum_of[name] = code
