@@ -182,28 +182,71 @@ def test_binary_ate_percentile_support_depends_on_refits(study: bool, tmp_path: 
 )
 @pytest.mark.parametrize("known", [False, True], ids=["estimated", "known"])
 def test_point_percentile_support_by_target(estimands: tuple[str, ...], known: bool) -> None:
+    plain = _binary_ate(0, estimands=estimands, known=known)
     fit = _binary_ate(200, estimands=estimands, known=known)
+    table = fit.to_frame().set_index("estimand")
     expected = {"ey[0.0]", "ey[1.0]", "ate"} if "ey" in estimands else set(estimands)
     assert set(fit.estimates) == set(fit.bootstrap.draws) == expected
     excluded = not known and "rr" in estimands
     for name in expected:
         estimate = fit[name]
-        assert estimate.support.label == "supported"
+        baseline = plain[name]
+        assert baseline.support.label == "supported" and estimate.support == baseline.support
+        assert estimate.psi == pytest.approx(baseline.psi)
+        assert estimate.std_error == pytest.approx(baseline.std_error)
+        assert estimate.ci == pytest.approx(baseline.ci)
         summary = estimate.bootstrap
+        draws = fit.bootstrap.draws[name]
+        raw = fit.bootstrap.interval(name, ALPHA)
+        assert raw.support == _support.UNCLASSIFIED
+        np.testing.assert_array_equal(summary.draws, draws)
+        np.testing.assert_array_equal(raw.draws, draws)
+        assert summary.std_error == pytest.approx(np.std(draws, ddof=1))
+        assert summary.std_error == pytest.approx(raw.std_error)
+        assert summary.ci == pytest.approx(raw.ci)
+        assert summary.ci == pytest.approx(np.quantile(draws, [0.025, 0.975]))
         assert summary.n_requested == summary.n_replicates == 200
         assert summary.n_failed == 0 and np.isfinite(summary.draws).all()
         assert summary.level == pytest.approx(0.95)
         record = summary.support
         assert record.row == ("T31" if known else "T01.binary")
+        assert record.limits == baseline.support.limits
+        assert _support.outcome_conditions(record.reason) == _support.outcome_conditions(
+            baseline.support.reason
+        )
+        if not excluded:
+            assert _support.RATE_CONDITION_SENTENCE in record.reason
+        for row in (estimate.to_dict(), table.loc[name]):
+            assert row["support"] == "supported"
+            assert row["bootstrap_support"] == record.label
+            assert row["bootstrap_support_reason"] == record.reason
+            assert row["bootstrap_std_err"] == pytest.approx(raw.std_error)
+            assert row["bootstrap_ci_lower"] == pytest.approx(raw.ci[0])
+            assert row["bootstrap_ci_upper"] == pytest.approx(raw.ci[1])
+            assert row["bootstrap_n_requested"] == row["bootstrap_n_usable"] == 200
+            assert row["bootstrap_n_failed"] == 0
+            assert row["bootstrap_level"] == pytest.approx(0.95)
         if name == "ate" and not excluded:
+            assert record.evidence == baseline.support.evidence
+            assert "experimental" not in repr(summary)
             assert record.label == "supported" and record.evidence
         else:
             assert record.label == "experimental" and not record.evidence
+            assert "experimental" in repr(summary) and "study 200" not in repr(summary)
             if excluded:
                 assert "P1 only" in record.reason
             else:
                 assert "measured the ATE only" in record.reason
-                assert f"percentile interval for {name}." in record.reason
+                reason = f"percentile interval for {name}."
+                assert reason in record.reason
+                for report in (fit.summary(), estimate.summary(), summary.summary()):
+                    assert reason in " ".join(str(report).split())
+
+    if {"ey0", "ey1"} <= expected:
+        derived = fit.contrast(lambda p: p[0] - p[1], ["ey1", "ey0"], name="ate")
+        assert derived.bootstrap.support.label == "experimental"
+        for name in ("ey0", "ey1"):
+            assert f"percentile interval for {name}." in derived.bootstrap.support.reason
 
 
 # ------------------------------------------------------------------ T2: the BCa interval
