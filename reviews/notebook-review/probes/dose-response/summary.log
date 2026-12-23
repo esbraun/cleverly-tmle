@@ -3,51 +3,51 @@ draws: 200 (seeds 20000 to 20199)
 per pair:
                  true   bias  se_ratio  cover  cover_above_floor  below_floor  kish_median  ic_kish_median  ic_kish_below_25
 bandwidth dose                                                                                                              
-2.5       5.0   0.405  0.004     0.748  0.845              0.845        0.000      207.759          80.413             0.070
+2.5       5.0   0.405  0.004     0.748  0.850              0.850        0.000      207.759          80.413             0.070
           10.0  0.487 -0.000     1.006  0.940              0.940        0.000      513.945         197.961             0.005
           15.0  0.532 -0.001     1.005  0.940              0.940        0.000      663.657         290.463             0.000
-          20.0  0.556  0.001     1.010  0.945              0.945        0.005      514.690         244.293             0.045
-          25.0  0.568  0.005     1.050  0.960              0.969        0.675       43.141          18.676             0.555
-          30.0  0.575  0.029     3.348  0.985                NaN        1.000        0.075           3.145             1.000
-5.0       5.0   0.402  0.004     0.670  0.815              0.815        0.000      237.323          73.348             0.055
+          20.0  0.556  0.001     1.018  0.950              0.950        0.005      514.690         250.198             0.035
+          25.0  0.568 -0.000     1.060  0.960              0.985        0.675       43.141          29.019             0.465
+          30.0  0.575  0.006     1.388  0.985                NaN        1.000        0.075           5.897             0.990
+5.0       5.0   0.402  0.004     0.670  0.820              0.820        0.000      237.323          73.348             0.055
           10.0  0.484 -0.001     0.978  0.960              0.960        0.000      986.088         404.273             0.000
           15.0  0.530 -0.001     0.937  0.940              0.940        0.000     1293.829         632.548             0.000
-          20.0  0.555  0.000     1.009  0.965              0.965        0.010      892.053         370.149             0.070
-          25.0  0.568  0.007     0.973  0.960              0.949        0.805       22.108          12.029             0.720
-          30.0  0.575  0.026     3.687  0.985                NaN        1.000        0.046           3.222             1.000
+          20.0  0.555 -0.000     1.008  0.965              0.965        0.010      892.053         377.813             0.050
+          25.0  0.568  0.001     1.092  0.975              0.974        0.805       22.108          19.704             0.585
+          30.0  0.575  0.002     1.365  0.985                NaN        1.000        0.046           6.024             0.990
 
-band covers all 12 pairs: 0.895 (99% interval 0.826 to 0.939)
-band covers every pair above the floor: 0.895
+band covers all 12 pairs: 0.890 (99% interval 0.820 to 0.935)
+band covers every pair above the floor: 0.900
 
 share of draws on which each relation holds:
-  0.585  every interval covers
-  0.895  every band covers
-  0.940  band separates 5% from 20% at bandwidth 5
-  0.775  band separates 5% from 20% at bandwidth 2.5
+  0.610  every interval covers
+  0.890  every band covers
+  0.945  band separates 5% from 20% at bandwidth 5
+  0.770  band separates 5% from 20% at bandwidth 2.5
   0.760  band separates 5% from 20% at both
-  0.830  band separates 5% from 15% at bandwidth 5
-  0.795  both series rise from 5% to 20%
-  0.185  rise 5% to 20% at bandwidth 5 is 0.12 to 0.14
-  0.205  narrow band at 30% runs below 0 and above 1
+  0.825  band separates 5% from 15% at bandwidth 5
+  0.790  both series rise from 5% to 20%
+  0.190  rise 5% to 20% at bandwidth 5 is 0.12 to 0.14
+  0.025  narrow band at 30% runs below 0 and above 1
   0.130  flagged pairs are exactly the page's three
   1.000  both 30% pairs flagged
   0.805  wide window at 25% flagged
   0.675  narrow window at 25% flagged
   0.010  some pair at 20% or below flagged
   1.000  wide interval narrower at 15%
-  0.215  wide interval wider at 25%
+  0.200  wide interval wider at 25%
   0.950  wide Kish smaller at 25%
   0.960  quadrature shift below 0.05
   1.000  equations solved passed
   1.000  overlap needs attention
   0.990  models check completed
-  0.030  influence Kish below 25 at 20%, both bandwidths
+  0.025  influence Kish below 25 at 20%, both bandwidths
 
 pointwise coverage at doses 15 to 25 by influence-curve Kish size:
                 mean  size
 ic_kish                   
-(0.0, 10.0]    0.978   183
-(10.0, 25.0]   0.979    95
-(25.0, 50.0]   0.902    82
-(50.0, 100.0]  0.911    79
-(100.0, inf]   0.951   761
+(0.0, 10.0]    1.000   133
+(10.0, 25.0]   0.979    94
+(25.0, 50.0]   0.923    91
+(50.0, 100.0]  0.941   102
+(100.0, inf]   0.950   780

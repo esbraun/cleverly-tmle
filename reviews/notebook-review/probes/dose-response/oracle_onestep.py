@@ -45,7 +45,9 @@ for seed in range(40000, 42000):
         )
         terms = integral + CURVE.weight(h, a0, dose) * (y - q_obs) / density
         estimate, se = terms.mean(), terms.std(ddof=1) / np.sqrt(4_000)
-        shipped = make_estimate("pair", estimate, terms - estimate, n=4_000, skew_interval=True)
+        shipped = make_estimate(
+            "pair", estimate, terms - estimate, n=4_000, rule_widened=False, skew_interval=True
+        )
         low, high = shipped.ci
         covers[(h, a0)].append(low <= truth[(h, a0)] <= high)
         ratios[(h, a0)][0].append(se)
