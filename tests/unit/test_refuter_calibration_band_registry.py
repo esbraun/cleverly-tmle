@@ -249,6 +249,12 @@ def test_only_the_measured_ratio_route_is_licensed(cell: str) -> None:
             # Change just size or just power. The other endpoint cannot supply its route.
             mutation = replace(cells[key], configuration=changed)
             assert check_scope_containment(row, {**cells, key: mutation})
+            # Even a second cell with the right route cannot rescue this endpoint if
+            # the classifier ran with a different number of draws.
+            other = replace(cells[key], configuration=replace(measured, replicates=19))
+            extra = f"{key}_other"
+            combined = replace(row, study=(*row.study, extra))
+            assert check_scope_containment(combined, {**cells, key: mutation, extra: other})
 
 
 # The study uses closures for the shift. Give those same pieces module-level functions
