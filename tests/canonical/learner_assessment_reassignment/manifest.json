@@ -5,13 +5,13 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-learner-assessment-reassignment",
-      "cleverly_version": "0.2.10",
-      "cleverly_commit": "f6a1e1c8fc607a46a6fa45e8f1a82f65dc73f6d9",
+      "cleverly_version": "0.2.11",
+      "cleverly_commit": "4940e26bc9fcdb626c9f03544899c95fdf31a680",
       "cleverly_worktree_clean": true,
       "python": "3.13.14",
-      "numpy": "2.5.5",
+      "numpy": "2.5.4",
       "scipy": "1.18.1",
-      "pandas": "3.1.2",
+      "pandas": "3.1.1",
       "scikit_learn": "1.9.1",
       "joblib": "1.6.0",
       "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
@@ -78,22 +78,22 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/learner_assessment_reassignment_record.py": "3957490653e62a14efb553a4896c50d5e2c35f256c3820342a47fef254912c52",
-    "tests/studies/learner_assessment_reassignment_properties.py": "fa1e4d714efb628254acd020ac283736d273d4fcc4a18672b4696dfa0151b89d",
-    "tests/studies/learner_assessment_reassignment.py": "7ad55c61388b7526a63c313866695a9b251c72b8a4a79b2f9558c738ca7004d7",
+    "tests/studies/learner_assessment_reassignment_record.py": "1f1b22604d192f054d37fc4c11fb883665e28ef69f51667c0096e141845e606b",
+    "tests/studies/learner_assessment_reassignment_properties.py": "f17e6647f76e91612bd332de718ed7f928a73976f119c6120b252439a2a75d7e",
+    "tests/studies/learner_assessment_reassignment.py": "7b0c41adf5b550fcaecdca51353a97cd83449816f30d98183440356da94939aa",
     "tests/studies/_learner_assessment_laws.py": "987d6e0bc850b1149c3dc451de8cbfb289a6b0de864864e404d1b8ee5fff1b83",
     "tests/studies/_learner_assessment_rules.py": "f6c57c0267dbd468dafd0e7439c8106236f091d9a4a773d9c81ca97318910522",
-    "tests/studies/evidence/properties.py": "6c4f58258d6741b733cbfab29567aeb099d762a75a16ae12624332b617c025cd",
-    "tests/studies/evidence/property_verdicts.py": "b9d424ec87046a4664d94dae4386d790e1d20bb1372d5145e1937e2c03caec8a",
-    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/properties.py": "fbc56215897f64cc87c2d8de94bbc158d533020515e65bea4f9adc9fe7219ee6",
+    "tests/studies/evidence/property_verdicts.py": "130a9bf804b15a7101fc2987ec7d9b4abf25112c8b8f6168c51e61b814855e0e",
+    "tests/studies/evidence/schema.py": "f2b33975a3d2ddcad70259b6a1176e959d3dbf7f935283aced3f2172eb2c259c",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
   "reference_sha256": {},
   "sha256": {
-    "replicates.parquet": "e56504a0909975f33a7a1ca4522b4fac3c511b4999858f248856428289b979e9",
-    "summary.csv": "4a78e8557f1fb64f83608460c94cf2da3fdae6a5f280dbde604c5e6bc10a887c",
+    "replicates.parquet": "947d355c16491e193c18e0348b8c0f761122d56c3c4c511deec693aafa641362",
+    "summary.csv": "ea8d51091dbb08fa2d5f69a99f9598009faff81d00e639ba8ca2912b86758c86",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "1baa2b59a99e77e77f8bda0c1dbeb6aba88e382f34b4aff0626bcfc91c3b6ef2",
+    "performance-tests.csv": "75d5a139df311590e5d93b0764a3b345d3778d154587bd4d07b643df03b54cdb",
     "property-replicates.parquet": "384b814fdf911f5ea9e647a8c81c41c06b268a3897d7131af670373cf2c43491",
     "properties.csv": "29ae464a36de0a5fd1aac54d7ee4c5f65ad09f47eddf5b65aeec47ff432b5368"
   }
