@@ -46,7 +46,13 @@ from cleverly.inference.influence import (
     ratio_estimates,
 )
 from cleverly.inference.multiplier import multiplier_critical_value
-from cleverly.inference.results import _rule_covariance, estimate_covariance, smooth_contrast
+from cleverly.inference.results import (
+    _rule_covariance,
+    estimate_covariance,
+    smooth_contrast,
+    transform_estimate,
+)
+from cleverly.interventions import LearnedRule
 from cleverly.learners import GLM
 from cleverly.longitudinal import StructuralNestedMean
 from cleverly.plotting._diagnostics import _variance_gap
@@ -989,6 +995,32 @@ def test_the_public_ratio_estimates_takes_the_mass() -> None:
         assert estimate.variance == influence_variance(estimate.influence_curve, CODES, WEIGHTS)
 
 
+def test_a_transform_scales_the_terms_a_mixed_contrast_carries() -> None:
+    """Without the slope, the variance and the band terms keep the identity scale's size."""
+    estimates = _cached(**FITS[0]).estimates
+    settings: dict[str, Any] = {
+        "n": N,
+        "cluster": CODES,
+        "gradient": lambda _: np.array([1.0, 0.5]),
+    }
+
+    def combined(psi: Any) -> float:
+        return float(psi[0] + 0.5 * psi[1])
+
+    plain = smooth_contrast(estimates, combined, ["ey1", "att"], **settings)
+    direct = smooth_contrast(
+        estimates, combined, ["ey1", "att"], transform=Transform.log(), **settings
+    )
+    mapped = transform_estimate(plain, Transform.log(), cluster=CODES)
+    assert plain.cluster_terms is not None and abs(plain.psi - 1.0) > 0.05
+    assert mapped.variance == pytest.approx(plain.variance / plain.psi**2, rel=1e-10)
+    assert mapped.variance == pytest.approx(direct.variance, rel=1e-10)
+    for field in ("variance", "band"):
+        np.testing.assert_allclose(
+            getattr(mapped.cluster_terms, field), getattr(direct.cluster_terms, field), rtol=1e-10
+        )
+
+
 # ----------------------------------------------------------------------- the fold-evaluated rule
 
 
@@ -1050,6 +1082,11 @@ class TestTheFoldEvaluatedEstimatesReadTheirOwnMass:
             estimate = report[name]
             own = _fold_brute(estimate, mass)
             assert uncorrected_variance(estimate) == pytest.approx(own, rel=1e-9), name
+            np.testing.assert_allclose(
+                estimate.cluster_terms.band,
+                cluster_terms(estimate.influence_curve, CODES, mass).band,
+                rtol=1e-12,
+            )
             # Mutation control: one equal mass per cluster gives another number.
             equal = _fold_brute(estimate, 1.0 / np.bincount(CODES)[CODES])
             assert abs(equal / own - 1.0) > 1e-3, name
@@ -1069,6 +1106,25 @@ class TestTheFoldEvaluatedEstimatesReadTheirOwnMass:
         )
         quadratic = covariance[0, 0] + covariance[1, 1] - 2 * covariance[0, 1]
         assert uncorrected_variance(gap) == pytest.approx(quadratic, rel=1e-9)
+
+    @pytest.mark.parametrize("weighted", [True, False])
+    def test_a_learned_rule_reads_the_weights(self, weighted: bool) -> None:
+        result = _fit(
+            weighted=weighted,
+            cross_fit=True,
+            cv_evaluation=True,
+            n_folds=5,
+            learned_rule=LearnedRule(),
+            estimands=("ey_learned_rule",),
+        )
+        name = next(key for key in result.estimates if key.startswith("ey_learned_rule"))
+        estimate = result.estimates[name]
+        own = _fold_brute(estimate, WEIGHTS if weighted else np.ones(N))
+        assert uncorrected_variance(estimate) == pytest.approx(own, rel=1e-9)
+        assert result.covariance([name])[0, 0] == pytest.approx(estimate.variance, rel=1e-10)
+        # Mutation control: equal shares, the de-meaned form, give another number.
+        equal = _fold_brute(estimate, 1.0 / np.bincount(CODES)[CODES])
+        assert abs(equal / own - 1.0) > 1e-3
 
     def test_a_weighted_fit_with_unequal_rows_reports_one_variance(self) -> None:
         sizes = np.bincount(CODES)

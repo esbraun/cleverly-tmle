@@ -3747,7 +3747,9 @@ def _bound_std_error(
 
     ``centring`` is the bounded estimate's stored centring mass, which a clustered variance
     reads (:attr:`~cleverly.inference.ParameterEstimate.centring`; ``None`` for the weights),
-    so at zero strength the limits are the interval of an ATT or a stratum estimate too. At a
+    so at zero strength the limits are the interval of an ATT or a stratum estimate too. A
+    fold-evaluated estimate without a learned rule is the exception: its limits read the
+    centred rule on the weights, not its fold-wise variance. At a
     nonzero strength the curve adds the bias curve, which is zero outside the same stratum,
     and the mass stays the estimate's: a convention.
     """

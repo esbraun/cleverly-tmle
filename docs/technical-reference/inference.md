@@ -745,10 +745,11 @@ the cluster form reads.
 
 Inside each validation fold, a clustered estimate reads its own centring mass on the fold's rows
 ([unequal cluster sizes](#unequal-cluster-sizes)). Its stored variance, `covariance()` and a contrast
-share the per-cluster terms this gives. The masses matter for a learned-rule fit, which the refusal of
-unequal masses exempts, and for the fold-evaluated report beside a `targeting_scheme="fold"` fit,
-which is computed at any cluster sizes. `tests/unit/test_cluster_centring.py` checks both against a
-jackknife inside each fold.
+share the per-cluster terms this gives. Three kinds of estimate can meet unequal masses there: a
+learned rule's, which the refusal of unequal masses exempts; an ATT or ATC with
+`conditional_form="known_score"`, whose mass that refusal does not read; and those of the
+fold-evaluated report beside a `targeting_scheme="fold"` fit, which is computed at any cluster sizes.
+`tests/unit/test_cluster_centring.py` checks each against a jackknife inside each fold.
 
 The skew-widened t of an unclustered fold-evaluated estimate reads its
 curve uncentered, as for `"second_moment"`; the stored curves have mean zero to rounding. The
@@ -1139,7 +1140,7 @@ while its coverage does not rise with it.
 | path | variance at unequal sizes |
 | --- | --- |
 | in sample, and the stacked cross-fitted report | the leveraged cluster variance above |
-| `cv_evaluation=True` | refused, with a redirection to the stacked report, when the clusters differ in a requested estimand's denominator mass; a learned-rule fit is exempt ([CV-TMLE](cv-tmle.md#clusters-of-unequal-mass)). Where it runs, the centered cluster variance inside each validation fold, with 2 clusters of positive weight mass in each fold. A learned-rule fit takes the leveraged form on its weights in each fold, and the fold-evaluated report of a `targeting_scheme="fold"` fit takes it on each estimate's mass |
+| `cv_evaluation=True` | refused, with a redirection to the stacked report, when the clusters differ in a requested estimand's denominator mass; a learned-rule fit is exempt ([CV-TMLE](cv-tmle.md#clusters-of-unequal-mass)). Where it runs, the centered cluster variance inside each validation fold, with 2 clusters of positive weight mass in each fold. At unequal masses in a fold ([covariance rules](#covariance-rules)), the leveraged form on the estimate's mass |
 | `targeting_scheme="fold"`, `DRTMLE` cross-fitted, and `repeats` above 1 | the variance of the shipped construction. Each sums the curve within clusters |
 | baseline strata | the leveraged cluster variance of the stratum curve, embedded at $n/n_s$, on the stratum's own centring mass and over the clusters the stratum reads |
 | longitudinal node and policy estimates in a weighted fit | the leveraged cluster variance at row shares, a convention |
