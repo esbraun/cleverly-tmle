@@ -207,3 +207,19 @@ def test_unavailable_fit_property_claims_no_support(error):
     model = Unavailable()
     assert not supports_sample_weight(model) and not names_sample_weight(model)
     assert not accepts_groups(model) and not accepts_units(model)
+
+
+@pytest.mark.parametrize("configured", [None, [], (), ("X_val",), ["X_val"], ["sample_weight"]])
+def test_routing_off_matches_native_transform_input(configured):
+    with config_context(enable_metadata_routing=False):
+        model = Pipeline([("leaf", _Record())], transform_input=configured)
+        weights = VECTORS["sample_weight"]
+        try:
+            model.fit(X, Y, leaf__sample_weight=weights)
+        except ValueError as error:
+            assert "transform_input" in str(error)
+            with pytest.raises(MethodConfigurationError, match="transform_input"):
+                fit_learner(model, X, Y, weights)
+        else:
+            fitted = fit_learner(model, X, Y, weights)
+            np.testing.assert_array_equal(fitted[-1].received_["sample_weight"], weights)

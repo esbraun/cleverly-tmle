@@ -402,9 +402,19 @@ def _check_pipeline(
         preceding = True
 
 
+# Pipeline.fit permits its own default without routing. When the default names
+# validation data, it also permits an empty collection to disable transformation.
+_DEFAULT_TRANSFORM_INPUT = Pipeline([]).transform_input
+
+
 def _check_transform_input(pipeline: Pipeline) -> None:
-    """With routing off even a nested Pipeline.fit refuses transform_input."""
-    if pipeline.transform_input is not None:
+    """Mirror Pipeline.fit's routing-off check before fitting any earlier step."""
+    configured = pipeline.transform_input
+    if (
+        configured is not None
+        and configured != _DEFAULT_TRANSFORM_INPUT
+        and (configured or _DEFAULT_TRANSFORM_INPUT is None)
+    ):
         raise FitRoutingError(
             "The `transform_input` parameter can only be set if metadata routing is enabled."
         )
