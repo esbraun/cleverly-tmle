@@ -186,6 +186,13 @@ _MULTI_ARM_ACCEPTED = (
     "99% upper ends of 1.200 to 1.203 against the limit of 1.2, and coverage of 0.966 to 0.971. "
     "X315-calibrated-variance owns them."
 )
+_TWO_PHASE_ACCEPTED = (
+    'Eric, 2026-12-23 16:01Z, on the X151 decision card "Accept 3 slightly-too-wide two-phase '
+    'rows, shown as failing?": "Accept them, X315 owns the fix". The re-run at 4940e26b moves no '
+    "estimate. The calibrated propensity variance of 0.2.12 adds 1.4% to these standard errors. "
+    "The three cells read SE ratios of 1.038 to 1.039, with 99% upper ends of 1.070 to 1.072 "
+    "against the band's 1.07, and coverage inside its band. X315-calibrated-variance owns them."
+)
 #: The red verdicts of ``gated`` studies admitted by a named exception.  Each row stays red in
 #: the committed tables, and the ledger does not require the ``reporting`` policy for it.  A row
 #: :data:`OWNERS` does not list was accepted as valid; a row it lists stays owned until its ask
@@ -240,6 +247,17 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
         ),
         replicates_sha256="f06213f6e0f6506dd075d0fab3131335bc4817801ebd24039c1e64dadcc19b5e",
     ),
+    **{
+        RedKey(
+            "two-phase-tmle",
+            "property",
+            f"interval_calibration/augmented_{route}_case_cohort__gated",
+        ): AcceptedRow(
+            reason=_TWO_PHASE_ACCEPTED,
+            replicates_sha256="3b88c556c84fb5e09f643f3bad63df6f2e0d9b1e20a56b71a86e27c771b1080f",
+        )
+        for route in ("booster", "declared", "parametric")
+    },
 }
 
 

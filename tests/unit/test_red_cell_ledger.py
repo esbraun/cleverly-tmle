@@ -167,10 +167,21 @@ OWNED_EXCEPTIONS = {
         "interval_calibration/kappa_cubic__ey0__corrected",
     ): "X313-held-factor",
 }
+#: The two-phase cells the re-run of 0.2.12 widened, granted a day after the rows above.
+TWO_PHASE_EXCEPTIONS = {
+    RedKey(
+        "two-phase-tmle",
+        "property",
+        f"interval_calibration/augmented_{route}_case_cohort__gated",
+    ): "X315-calibrated-variance"
+    for route in ("booster", "declared", "parametric")
+}
+OWNED_EXCEPTIONS |= TWO_PHASE_EXCEPTIONS
 #: Each exception and the dated written decision of the project owner that granted it.
 EXCEPTION_DECISIONS = {
     ACCEPTED_KEY: "2026-11-10",
     **dict.fromkeys(OWNED_EXCEPTIONS, "2026-12-22"),
+    **dict.fromkeys(TWO_PHASE_EXCEPTIONS, "2026-12-23"),
 }
 
 
