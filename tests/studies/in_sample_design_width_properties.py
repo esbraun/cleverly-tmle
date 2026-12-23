@@ -185,6 +185,17 @@ def _draw(key: _Key) -> pd.DataFrame:
     return law.draw(law.DESIGNS[name], sample_seed(name, replicate))
 
 
+#: The cells whose truth is a quantity of each replicate: the value of the rule it learned.
+REPLICATE_TRUTH_CELLS = frozenset({"learned_rule"})
+
+
+def replicate_truth(cell: str, replicate: int) -> float:
+    """The exact value of the rule that one replicate of ``cell`` learned, redrawn and refitted."""
+    if cell not in REPLICATE_TRUTH_CELLS:
+        raise ValueError(f"{cell} has a truth that does not vary by replication")
+    return law.replicate_truth(law.DESIGNS[cell], _draw((cell, replicate, CONTROL_REPLICATES)))
+
+
 def _cell_of(key: _Key) -> str:
     family, cell, _ = interval_cell(key[0])
     return f"{family}/{cell}"

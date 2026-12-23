@@ -814,6 +814,11 @@ point-treatment estimate kind, which also raised three point ATE floors to 9. Th
 binary outcome on the normal reference at 40, 60 and 100 clusters, for the arm means, the ATE and
 both ratios. **Rerun pending** for few-cluster TMLE and the few-cluster floors.
 
+The [in-sample width study](method-evidence/in-sample-design-width.md) measures how many columns an
+in-sample outcome regression may hold, on independent rows and on 40 to 200 clusters. It sets the
+[width limits](inference.md#width-of-an-in-sample-outcome-model) that every in-sample point `TMLE`
+label reads. Its designs at a limit keep a calibrated ATE interval, and its designs past one do not.
+
 ## What this table says is missing
 
 Read down the **not covered** column and one thing recurs: the **theorem** column is empty

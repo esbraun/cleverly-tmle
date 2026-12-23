@@ -626,12 +626,15 @@ a wide mechanism spreads the weights, which the standard error and the
 **Studied designs past the limit.** `T11.in_sample` and `T12` also cover 3 columns on 40 clusters
 whose treatment shares differ, and `T11.in_sample` covers 3 columns on 10 clusters whose shares do
 not. A pair answers for fits with no more columns and no fewer clusters, not for other fits at the
-same ratio. The fits on 40 clusters treated whole read `T11.in_sample`, with a *t* reference. The
-study ran the same design on 80 clusters, which read `T12`, with a normal reference.
+same ratio. In the study below, the fits on 40 clusters treated whole read `T11.in_sample`, with a *t*
+reference, and the same design on 80 clusters reads `T12`, with a normal reference.
 
-**What the study measured.** The study calibrates intervals for the ATE at the limits. The package
-applies the same limits to every other point estimand, by the same argument about the training
-residuals. These uses were not measured:
+**What the study measured.** The [in-sample width study](method-evidence/in-sample-design-width.md)
+fitted 22 designs at a limit, 20,000 samples each. Every ATE interval covered between .945 and .957,
+and the SE over the sampling SD lay between .976 and 1.010. Past the limit, 100 columns on 1,000
+rows covered .921 to .925, and 250 columns .817 to .856. The package applies the same limits to
+every other point estimand, by the same argument about the training residuals. These uses were not
+measured:
 
 - the calibration of ATT, ATC and ratio intervals (the arm means are reported, not gated)
 - clusters of unequal size or with weights: every clustered design has 20 rows in each cluster

@@ -56,6 +56,7 @@ case-control-known-prevalence
 case-control-known-prevalence-small
 controlled-direct-effect-tmle
 deterministic-point-treatment-regimes
+in-sample-design-width
 known-mechanism-sample-weights
 known-score-att
 known-treatment-mechanism

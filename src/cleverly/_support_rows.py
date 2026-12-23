@@ -515,6 +515,9 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "cv_evaluation=True refuses clusters whose size (or total weight, or treated "
                 "count for att) differs.",
                 "The in-sample cells draw clusters of 2 to 18 rows.",
+                "An in-sample outcome model holds at most 1 column per 50 clusters when treatment "
+                "shares differ between clusters, or 3 columns on 40 or more clusters "
+                "(in-sample-design-width, whole_40: the ATE, clusters of 20 rows).",
             ],
         ),
         "splitting",
@@ -557,6 +560,9 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "Cluster-randomized assignment measured only at treatment probability 1/2 with "
                 "sizes 2 to 18; stratified or matched cluster-randomized designs are not "
                 "measured.",
+                "An outcome model holds at most 1 column per 50 clusters when treatment shares "
+                "differ between clusters, or 3 columns on 40 or more clusters "
+                "(in-sample-design-width, whole_80: the ATE on 80 clusters of 20 rows).",
             ],
         )
     )

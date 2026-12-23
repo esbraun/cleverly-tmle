@@ -1491,6 +1491,22 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own limit"
                 )
 
+        shares = {"label_supported", "inside_limit", "names_width"}
+        width = published.loc[published["property"].isin({"narrow_past_limit", *shares})]
+        for row in width.itertuples():
+            declared = study.properties()
+            if row.role == property_verdicts.DIAGNOSTIC_ROLE:
+                expected = True
+            elif row.property == "narrow_past_limit":
+                expected = row.se_ratio_ci_upper < declared.NARROW_CEILING[row.cell]
+            elif row.property == "names_width":
+                expected = row.coverage_ci_lower >= declared.EVERY_DRAW
+            else:
+                expected = row.coverage_ci_lower >= declared.SHARE_FLOOR
+            assert bool(row.passed) is bool(expected), (
+                f"{row.property}/{row.cell} publishes passed={row.passed} against its own endpoint"
+            )
+
         root_n = published.loc[published["property"] == "root_n_and_efficiency"]
         for row in root_n.itertuples():
             expected = (
@@ -2733,6 +2749,8 @@ def _alternatives_hold(frame: pd.DataFrame) -> bool:
 #: positive row's equivalence interval inside the margin, a control's outside it.
 BIAS_GATED_PROPERTIES = frozenset(
     {
+        # ``in-sample-design-width``: a rule scored on its own rows, biased upward.
+        "learned_rule_bias",
         # R1 ``riesz_tmle`` union-model bias: a positive inside the margin, a both-wrong control
         # wholly outside it. ``riesz-direct``'s ``ladder_bias`` holds positives only.
         "union_bias",
@@ -3078,6 +3096,12 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "patience_witness",
         "late_confounder_stop",
         "greedy_late_confounder",
+        # ``in-sample-design-width`` (X237): an SE ratio below each control's ceiling, and
+        # shares of labels above their floors.  Checked row by row below.
+        "narrow_past_limit",
+        "label_supported",
+        "inside_limit",
+        "names_width",
         # ``mediation-static``: a robustness control read on its declared side, and the
         # two-arm coverage witness of the submodel.  Checked row by row above.
         "mediation_robustness",
@@ -3211,6 +3235,15 @@ SAME_DRAW_FAMILIES = {
                 "ordered_whole_path",
             }
         ),
+    ),
+    # ``in-sample-design-width`` (X237): the label and the interval of one fit.  The claim is
+    # about the pair: the draws whose interval is calibrated are the draws the label supports,
+    # and the draws whose interval is too narrow or biased are the draws whose label says so.
+    "in-sample-design-width": (
+        frozenset({"interval_calibration", "inside_limit"}),
+        frozenset({"interval_calibration", "inside_limit", "label_supported"}),
+        frozenset({"narrow_past_limit", "names_width"}),
+        frozenset({"learned_rule_bias", "names_width"}),
     ),
     # ``known-mechanism-sample-weights`` (Fix-16): every cell of a size reads one draw stream,
     # the paired design of method-benchmarking.md, so each control's paired difference against
@@ -3416,6 +3449,9 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         "calibration_reading",
         # ``mediation-incremental``: the ``g`` tilt's readings and the paired displacement.
         "g_targeting_necessity_reading",
+        # ``in-sample-design-width``: the arm means at the limits, and two ridge penalties.
+        "arm_means",
+        "penalty_contrast",
     }
 )
 

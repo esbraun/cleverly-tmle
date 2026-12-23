@@ -580,7 +580,12 @@ def measured(row: Any) -> str:
     if family in {"label_supported", "inside_limit", "names_width"}:
         # ``in-sample-design-width``: the row's ``covered`` column holds an event of the label.
         return f"share {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
-    if family in {"narrow_past_limit", "arm_means", "penalty_contrast"}:
+    if family == "arm_means":
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {render(float(row.se_ratio))}"
+        )
+    if family in {"narrow_past_limit", "penalty_contrast"}:
         # The same study: a control or a reading of the interval's width.
         return (
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "

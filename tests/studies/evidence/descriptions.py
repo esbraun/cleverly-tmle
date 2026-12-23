@@ -9413,6 +9413,20 @@ _DW_PENALTY = {
     "ridge_quarter": "ridge regression, 250 columns on 1,000 rows",
     "ridge_strong_quarter": "ridge regression at 50 times the penalty, 250 columns on 1,000 rows",
 }
+PROPERTIES.update(
+    {
+        "narrow_past_limit": "past the width limit the interval of the ATE is too narrow",
+        "learned_rule_bias": (
+            "a rule that is learned and scored on the same rows reads its value too high past its "
+            "studied width"
+        ),
+        "label_supported": "a fit at the width limit keeps the label `supported`",
+        "inside_limit": "the label finds a fit at the width limit inside it",
+        "names_width": "the label of a fit past the width limit names the width",
+        "arm_means": "the intervals of the arm means at the width limits, reported",
+        "penalty_contrast": "the interval past the width limit under two ridge penalties, reported",
+    }
+)
 _DW_NONE = "none. The row is a reading and states no verdict"
 _DW_SHARE = "the lower end of the exact 99% interval of the share at or above 0.99"
 _DW_REPORTED_SHARES = ("mechanism_4k", "whole_40")
