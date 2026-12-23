@@ -3247,6 +3247,21 @@ the observed outcome, so a zero strength returns the data:
 | event of cause $k$ at $u$ | on its jump at $u$: $E_k \in [\Lambda_{0k}(u^-), \Lambda_{0k}(u))$ | a tied set $S$ drawn from its exact posterior, $P(S) \propto \prod_{i \in S} p_i \prod_{i \notin S}(1 - p_i)\, h_k / (h_k + \sum_{i \in S} h_i)$ with $p_i = 1 - e^{-h_i}$ at $u$; members on their jump at $u$, the rest past $u$ | past $\Lambda_{0c}(u^-)$, so $C \ge u$ |
 | censored at $c$ | past $\Lambda_{0k}(c)$ | past $\Lambda_{0k}(c)$ | on its jump at $c$ |
 
+For one observed event, write $P_0(S)$ for the independent Bernoulli mass in the table and
+$w(S)=h_k/(h_k+\sum_{i\in S}h_i)$ for the winner's share. Order the $d$ positive competing
+jumps from largest to smallest, breaking ties by cause index. Group sets by their first
+included competitor $r$. The group has prior mass $b_r=p_r\exp(-\sum_{i<r}h_i)$ and
+$w(S)\le a_r=h_k/(h_k+h_r)$. The empty group has $b_0=\exp(-\sum_i h_i)$ and $a_0=1$.
+
+Draw a group with probability $b_r a_r/B$, where $B=\sum_{r=0}^d b_r a_r$.
+Accept the empty set immediately. Otherwise include $r$, exclude its predecessors, draw the
+remaining competitors independently at their original probabilities and accept with probability
+$w(S)/a_r$. The joint mass of proposing $S$ and accepting is $P_0(S)w(S)/B$, so repeating
+independent trials until acceptance gives the posterior in the table. Each included jump is
+at most $h_r$, so for $d>1$ acceptance is at least $1/d$, the expected trial count is at most
+$d$, and the probability of needing more than $t$ trials is at most $(1-1/d)^t$.
+There is no fixed retry limit.
+
 A level on a jump is drawn additively in hazard units, with one `nextafter` that keeps a rounded
 level inside the jump. On a continuous baseline the level is $\Lambda_0(t)$ exactly. A unit
 censored at the last observed time where a grouped baseline has no atom was censored by the end
@@ -3262,8 +3277,41 @@ When several causes land on one atom, a tie uniform $R_X$ picks
 one in proportion to their shifted jumps. That is a convention of the replay, and $R_X$ is
 conditioned so that the observed cause wins at zero strength. An event is recorded before
 censoring at the same time. A unit followed past $\tau$, the largest observed time, is censored
-at $\tau$. The coupling streams are the $J + 3$ rows of one uniform draw from `coupling_seed`: one
-per cause, censoring, the tied set, and $R_X$.
+at $\tau$.
+
+The coupling streams are the $J + 3$ rows of one uniform draw from `coupling_seed`: one
+per cause, censoring, the tied set, and $R_X$. With no competitor the winner stands alone.
+With one, the set uniform selects directly between the empty and singleton groups.
+With more, its 53 bits seed a generator for that unit alone. Retries leave the other streams
+untouched, so the same seed and data reproduce the draws across grid orders and sufficient
+memory budgets.
+
+Preparation builds the standardized design and fits one Cox model per cause plus one for
+censoring if anyone is censored before the last observed time. It computes predictors and baseline
+jumps, draws levels by observed winner and checks the zero replay once per surface.
+After the $O(nJ)$ scan of jumps, sampling sets takes expected work
+$O(\sum_u [d_u\log(d_u+1)+d_u^2])$ for competitor counts $d_u$ at event units $u$.
+Beyond the rectangular arrays, the scan uses $O(n)$ space for counts and indices and the
+proposal uses $O(J)$ scratch space for one unit at a time. The memory prediction includes both.
+
+The level draw loops over all causes within each winner group for baseline lookups.
+The zero replay and each moved cell invert the baselines and look up jumps again for ties.
+Optional calibration runs once per surface. Each moved cell that completes replay refits the
+estimator once for its point estimate, skipping the bootstrap.
+
+Let $n$ count units, $J$ count causes, $m=J+1$ and $q$ equal one plus the number of baseline
+columns. The predicted extra bytes through the zero check are
+
+$$
+8\left(16nm+16nq+10q^2+12mq+64n+32m\right).
+$$
+
+The prediction counts masks and indices as eight-byte slots and adds scratch arrays across
+phases. It excludes existing data, Python objects, internal solver workspace, calibration and
+refits. Before fitting replay models, the surface raises `MethodConfigurationError` if this
+estimate exceeds the estimator's `max_memory_bytes` or, by default, available memory when
+known. If physical memory permits, refit with at least the byte count in the error.
+Each refit still has its own [memory check](continuous-time-survival.md#memory).
 
 **Reading.** At zero strength the replayed data equal the observed data for any models that pass
 the replay's numerical check, and the anchor cell is the original estimate. Suppose the
@@ -3280,6 +3328,8 @@ surface claims no bound.
 | item | law | witness |
 | --- | --- | --- |
 | identity | the general path at zero strength returns `time`, `event` and `treatment`, and a preflight checks it before any cell; a mismatch is a package defect that every non-anchor cell records | `test_simulated_confounding_continuous.py`: array equality on the sweep fit, its restricted-mean kind, a one-cause fit, an uncensored fit, a named cause, and a fit with times rounded to 0.1 (event-event and event-censoring ties). On the step law below, every unit observed at the shared atom keeps its cause, tied sets of two causes included, and the raw tie uniform reassigns some. A broken level makes every non-anchor cell record the package defect. A plain level for a censored unit's cause and a plain $E_c$ for an event unit each break it. In a treatment-only cell every unflipped unit is bit-identical, and a redraw of every unit's censoring breaks that |
+| tied sets | conditioning on acceptance gives the winner-weighted posterior | `test_continuous_tie_law.py` integrates one trial against exhaustive small sets and checks dense zero replay. Dropping the winner's share or misassigning cause indices changes the masses |
+| preparation | one draw serves the grid after a single preparation budget check | `test_continuous_tie_resources.py` checks 24 causes, reproducibility across grid orders and budgets, live arrays and refusal before model fitting |
 | known hazards | with constant proportional cause hazards supplied through the model seam, $T' = \min(T e^{-\gamma U}, \tau)$ and $D' = D$ below $\tau$; a named cause moves only its own latent time | equal to relative $10^{-12}$. The sign flip of $\gamma$, and a named cause that shifts every cause, each fail |
 | exact discrete law | on a step law with two causes sharing an atom and censoring sharing an atom with a cause, the replayed $(T', D')$ is the grouped law above and $(T^{e\prime}, D^{e\prime})$ is independent of $C'$, whose law is the censoring law at $A'$ | the coded replay integrated over its uniforms on exact breakpoint cells equals the declared law to $10^{-12}$ in every stratum of $(L, A, A')$ and at four $(U, \gamma)$. Rev 1's conditioning of the other causes past a shared atom, the event model read at $A'$, $E_c$ kept at the observed arm, and $E_c$ conditioned past $\Lambda_{0c}(T)$ instead of $\Lambda_{0c}(T^-)$ each fail it |
 | correct-model control | at n = 2,000, treatment strength 0.3 and $\gamma = 0.5$ with the true models, each cause's Cox fit on $(L, U)$ within each observed arm reads $\gamma$, and censoring's within each perturbed arm reads 0 | each $\lvert t \rvert$ below 4. Reading the event at $A'$, and keeping the observed censoring, each push one past 8 |
@@ -3306,10 +3356,9 @@ after the unit left follow-up, is computed rather than refused
 
 A replay model with a non-finite linear predictor, or a zero or non-finite
 jump at an observed unit's own time, fails every non-anchor cell with that reason, and
-`replay_models` records each fit. The replay is $J + 1$ Cox fits per surface and one refit per
-non-anchor cell. An error while drawing the levels, like a failed preflight, is recorded as every
-non-anchor cell's failure. The reading is descriptive: no verdict, and no sign or monotonicity claim for
-the estimate.
+`replay_models` records each fit. If the level draw or the zero check fails, every non-anchor
+cell records the failure and skips the refit. The surface describes movement without grading
+the result or assuming a direction or monotonic trend.
 
 ### E-value
 
