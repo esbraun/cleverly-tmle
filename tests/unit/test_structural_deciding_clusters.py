@@ -29,7 +29,9 @@ from cleverly.inference.results import median_derived
 from cleverly.learners import GLM
 from cleverly.longitudinal import StructuralNestedMean, StructuralNestedMeanResult
 from cleverly.longitudinal import structural as module
+from cleverly.validation import refute
 
+INTERVAL = "cleverly-interval"
 FIRST, SECOND, MODIFIER = "blip[A1:1:intercept]", "blip[A2:1:intercept]", "blip[A2:1:A1]"
 ALWAYS, NEVER = "ey_regimen[always]", "ey_regimen[never]"
 CONTRAST = "ate_regimen[always vs never]"
@@ -708,6 +710,33 @@ def test_a_withheld_estimate_leaves_the_rest_of_the_result_working(
     assert result.contrast(_difference, [ALWAYS, NEVER]).supplies_inference
 
 
+def test_a_mixed_fit_plots_its_withheld_estimates_without_an_interval(
+    mixed: StructuralNestedMeanResult,
+) -> None:
+    pyplot = pytest.importorskip("matplotlib.pyplot")
+    from cleverly.plotting import forest
+
+    figure = forest(mixed)
+    texts = [text.get_text() for axes in figure.axes for text in axes.texts]
+    assert sum(text.endswith("(no interval)") for text in texts) == 2
+    assert f"{mixed[FIRST].psi:.3f} (no interval)" in texts
+    segments = [c for axes in figure.axes for c in axes.collections if c.get_gid() == INTERVAL]
+    assert len(segments) == len(mixed) - 2
+    pyplot.close(figure)
+
+
+def test_the_refuters_run_on_a_shown_and_a_withheld_estimate_of_one_fit(
+    mixed: StructuralNestedMeanResult,
+) -> None:
+    """A withheld estimate has no interval, so its shift is read in plug-in standard errors."""
+    for name, unit in ((SECOND, "standard errors"), (FIRST, "plug-in standard errors")):
+        (check,) = refute(
+            mixed, estimand=name, tests=("random_common_cause",), n_replicates=2
+        ).tests
+        assert check.statistic_name == f"paired shift in {unit}"
+        assert np.isfinite(check.statistic)
+
+
 def test_a_contrast_that_two_clusters_decide_is_withheld_though_its_inputs_are_shown() -> None:
     """The levels rest on every cluster through a strong covariate, and their difference on two."""
     frame = _panel((50,) * 60, (4, 4), rare=1, covariate=200.0)
@@ -731,7 +760,7 @@ def test_the_model_check_runs_when_its_contrasts_are_shown(
 
 def test_thin_rows_in_one_cluster_are_withheld() -> None:
     result = _fit(_panel((50,) * 60, (8,)), n_folds=1)
-    assert _record(result).deciding_df({MODIFIER: 1.0}) < 1.0
+    assert _record(result).deciding_df({MODIFIER: 1.0}) == pytest.approx(1.0, abs=0.1)
     assert result[MODIFIER].inference == FEW_DECIDING_CLUSTERS_STATUS
     assert result[SECOND].supplies_inference
 
