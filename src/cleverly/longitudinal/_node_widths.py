@@ -23,13 +23,14 @@ from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from .._design_width import (
     _TOLERANCE,
     DesignColumns,
+    Role,
     WidthUnit,
     _Candidate,
     _kish,
@@ -44,18 +45,11 @@ if TYPE_CHECKING:
 __all__ = [
     "NodeRatio",
     "NodeWidths",
-    "Role",
     "WidthLog",
     "event_units",
     "logging_widths",
     "width_log",
 ]
-
-#: What a regression models. ``"outcome"``: one node of an iterated mean, or the outcome model of
-#: a parametric g-formula. ``"hazard"``: one node's hazard, or the pooled one.
-#: ``"continuation"``: the later hazards given an earlier node's history. ``"covariate"`` and
-#: ``"treatment"``: the other models of a parametric g-formula.
-Role = Literal["outcome", "hazard", "continuation", "covariate", "treatment"]
 
 
 @dataclass(frozen=True)
@@ -65,7 +59,7 @@ class NodeRatio:
     Parameters
     ----------
     role : str
-        What the regression models, a :data:`Role`.
+        What the regression models, a :data:`~cleverly._design_width.Role`.
     plan : str or None
         The plan whose estimates read it. ``None`` when every plan does.
     cause : str or None

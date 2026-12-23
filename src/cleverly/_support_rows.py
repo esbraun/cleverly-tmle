@@ -19,7 +19,7 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, Final, Literal
 
-from ._design_width import WidthUnit
+from ._design_width import StudiedDesign
 from ._reruns_pending import pending_limits
 from ._support import (
     CLUSTER_COUNT,
@@ -10269,10 +10269,13 @@ CLUSTER_WIDTH_CAP: Final[float] = 0.20
 #: whose fits read ``T11.in_sample``. ``T12`` takes the same pair, because the width moves the
 #: standard error and not the reference: ``whole_80`` of that study is the same design at the
 #: fewest whole-treated clusters that read ``T12``, under its normal reference.
-STUDIED_DESIGNS: Final[Mapping[str, tuple[tuple[int, int, WidthUnit], ...]]] = MappingProxyType(
+STUDIED_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingProxyType(
     {
-        "T11.in_sample": ((3, 40, "clusters"), (3, 10, "equal_clusters")),
-        "T12": ((3, 40, "clusters"),),
+        "T11.in_sample": (
+            StudiedDesign(3, 40, "clusters"),
+            StudiedDesign(3, 10, "equal_clusters"),
+        ),
+        "T12": (StudiedDesign(3, 40, "clusters"),),
     }
 )
 

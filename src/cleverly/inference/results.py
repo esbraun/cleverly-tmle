@@ -31,13 +31,17 @@ from .._support import (
     Classification,
     Kind,
     Support,
+    TargetInterval,
     before_target_check,
     combine_support,
     interval_floor,
+    joint_ratios,
     support_conditions,
     support_for,
     unchecked_derived,
     uncounted_arm_reasons,
+    with_width,
+    without_width,
 )
 from .._typing import FloatArray, IntArray
 from ..exceptions import CapabilityError, RefusalReason
@@ -977,7 +981,9 @@ def smooth_contrast(
         centring=centring,
         inference=status,
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
-        support=_derived_support(estimates, chosen, own_target, kind=support_kind),
+        support=_derived_support(
+            estimates, chosen, own_target, _shown_interval(status, rule), kind=support_kind
+        ),
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
@@ -1000,10 +1006,18 @@ def smooth_contrast(
     return _difference_of_means(estimate, [estimates[key] for key in chosen])
 
 
+def _shown_interval(status: str, rule: str) -> TargetInterval:
+    """The interval that an estimate with this status and covariance rule shows."""
+    if not supplies_inference(status):
+        return "point"
+    return "policy" if rule == "policy_weighted" else "wald"
+
+
 def _derived_support(
     estimates: Mapping[str, ParameterEstimate],
     chosen: Sequence[str],
     own_target: bool | None,
+    interval: TargetInterval,
     *,
     kind: Kind,
     quantity: str | None = None,
@@ -1014,7 +1028,7 @@ def _derived_support(
     """
     parents = [estimates[key].support for key in chosen]
     record = combine_support(
-        _input_records(parents, bool(own_target)), kind=kind, quantity=quantity
+        _input_records(parents, bool(own_target)), kind=kind, quantity=quantity, interval=interval
     )
     return unchecked_derived(record, parents) if own_target is None else record
 
@@ -1822,6 +1836,7 @@ def ratio_contrast(
             estimates,
             chosen,
             own_target,
+            _shown_interval(status, rule),
             kind="derived",
             quantity="risk ratio" if kind == "rr" and not complement else None,
         ),
@@ -1935,6 +1950,7 @@ def derived_bootstrap(
     derived: ParameterEstimate | None = None,
     cluster: IntArray | None = None,
     own_target: bool | None = None,
+    support_kind: Kind = "derived",
 ) -> BootstrapSummary | None:
     """The bootstrap summary of a derived estimate, from its inputs' replicate draws.
 
@@ -1974,6 +1990,9 @@ def derived_bootstrap(
         Who checks the derived estimate's own target, as for :func:`smooth_contrast`. By
         default nobody does, and a summary on a row that declares its targets is
         experimental.
+    support_kind : str, default="derived"
+        The :data:`~cleverly._support.Kind` that the width of the inputs' regressions is read for
+        (:func:`~cleverly._support.with_width`). The rows are checked for ``"derived"``.
 
     Returns
     -------
@@ -2020,8 +2039,11 @@ def derived_bootstrap(
     else:
         summary = replicates.interval("derived", alpha)
     kept = [item for item in summaries if item is not None]
-    parents = _input_records((item.support for item in kept), bool(own_target))
-    support = combine_support(parents, kind="derived")
+    # The width of the inputs is written last, so the counts that each step below puts in front
+    # of a reason stay in front of it.
+    layered = _input_records((item.support for item in kept), bool(own_target))
+    parents = [without_width(item) for item in layered]
+    support = combine_support(parents, kind="derived", interval=interval)
     if interval == "percentile":
         # Name experimental inputs before identical reasons can coalesce. Keep
         # the original combined row, limits, evidence and derived-kind decision.
@@ -2033,7 +2055,8 @@ def derived_bootstrap(
                     record = replace(record, reason=f"{counts} {record.reason}")
             named.append(record)
         if named != parents:
-            support = replace(support, reason=combine_support(named, kind="derived").reason)
+            joined = combine_support(named, kind="derived", interval=interval)
+            support = replace(support, reason=joined.reason)
     if own_target is None:
         support = unchecked_derived(support, parents)
     summary = _finalize_bootstrap(
@@ -2045,6 +2068,10 @@ def derived_bootstrap(
         derived.name if derived is not None else "Derived estimate",
         incomplete=int(np.count_nonzero(~np.all(np.isfinite(matrix), axis=1))),
     )
+    ratios = joint_ratios(layered)
+    if ratios:
+        wide = with_width(summary.support, ratios, support_kind, interval)
+        summary = replace(summary, support=wide)
     # A derived estimate below its floor of 40 (:func:`derived_floor`) labels its bootstrap
     # interval as its inputs' do below theirs.
     unmeasured = derived is not None and derived.inference in ESTIMAND_FLOOR_STATUSES
@@ -2071,6 +2098,7 @@ def with_derived_bootstrap(
     *,
     cluster: IntArray | None = None,
     own_target: bool = False,
+    support_kind: Kind = "derived",
 ) -> ParameterEstimate:
     """``derived`` with the bootstrap summary :func:`derived_bootstrap` gives, if any."""
     summary = derived_bootstrap(
@@ -2082,6 +2110,7 @@ def with_derived_bootstrap(
         derived=derived,
         cluster=cluster,
         own_target=own_target,
+        support_kind=support_kind,
     )
     return derived if summary is None else derived.with_bootstrap(summary)
 

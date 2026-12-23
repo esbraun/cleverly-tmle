@@ -134,7 +134,7 @@ def test_interval_kinds_and_status_precedence() -> None:
         if kind not in row.kinds:
             assert f"Row {row.id} licenses no" in support.reason
         # Even a point-only parent on a row licensing derived intervals is insufficient.
-        combined = s.combine_support([point], kind=kind)
+        combined = s.combine_support([point], kind=kind, interval="wald")
         assert combined.label == "experimental" and combined.reason.count(UNBOUNDED) == 1
 
 

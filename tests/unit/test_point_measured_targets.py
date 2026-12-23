@@ -774,7 +774,7 @@ def _let_a_contrast_read_the_row_record(patch: pytest.MonkeyPatch) -> None:
         if kind is not None:
             return original(self, derived, names, kind)
         records = [_support.before_target_check(self.estimates[name].support) for name in names]
-        return replace(derived, support=_support.combine_support(records, kind="derived"))
+        return replace(derived, support=_support.combine_support(records, kind="derived", interval="wald"))
 
     patch.setattr(base_module.TMLEResult, "_target_checked", skipped)
 

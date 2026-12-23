@@ -19,6 +19,7 @@ The limits and the designs the studies ran are in :mod:`cleverly._support_rows`.
 from __future__ import annotations
 
 import math
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, Final, Literal
@@ -28,18 +29,24 @@ import numpy as np
 from .utils.text import distinct_texts
 
 if TYPE_CHECKING:
-    from ._support import Classification, Kind
+    from ._support import Classification, Kind, TargetInterval
     from ._typing import BoolArray, FloatArray
 
 __all__ = [
     "DESIGN_COLUMNS_DECLARATION",
     "DesignColumns",
     "DesignWidth",
+    "RegressionWidth",
+    "Role",
+    "StudiedDesign",
     "WidthUnit",
     "design_columns",
     "design_width",
     "design_width_reason",
     "in_sample_advice",
+    "longitudinal_advice",
+    "open_regressions",
+    "regression_width_reason",
     "states_unread_width",
     "states_wide_design",
     "wide_design_advice",
@@ -87,6 +94,12 @@ WidthUnit = Literal[
     "events",
 ]
 
+#: What a longitudinal regression models. ``"outcome"``: one node of an iterated mean, or the
+#: outcome model of a parametric g-formula. ``"hazard"``: one node's hazard, or the pooled one.
+#: ``"continuation"``: the later hazards given an earlier node's history. ``"covariate"`` and
+#: ``"treatment"``: the other models of a parametric g-formula.
+Role = Literal["outcome", "hazard", "continuation", "covariate", "treatment"]
+
 _UNIT_WORDS: Final[dict[str, tuple[str, str]]] = {
     "rows": ("effective rows", "row"),
     "clusters": ("effective clusters", "cluster"),
@@ -95,7 +108,37 @@ _UNIT_WORDS: Final[dict[str, tuple[str, str]]] = {
     "arm_clusters": ("effective clusters in the smallest treatment group", "cluster"),
     "arm_equal_clusters": ("effective clusters in the smallest treatment group", "cluster"),
     "learned_rule": ("effective rows", "row"),
+    "plan_rows": ("effective rows that follow the plan and are still observed", "row"),
+    "plan_clusters": (
+        "effective clusters of the rows that follow the plan and are still observed",
+        "cluster",
+    ),
+    "plan_equal_clusters": (
+        "effective clusters of the rows that follow the plan and are still observed",
+        "cluster",
+    ),
+    "risk_rows": ("effective rows at risk", "row"),
+    "risk_clusters": ("effective clusters of the rows at risk", "cluster"),
+    "risk_equal_clusters": ("effective clusters of the rows at risk", "cluster"),
+    "level_rows": ("effective rows on the plan in its smallest treatment group", "row"),
+    "level_clusters": (
+        "effective clusters on the plan in its smallest treatment group",
+        "cluster",
+    ),
+    "level_equal_clusters": (
+        "effective clusters on the plan in its smallest treatment group",
+        "cluster",
+    ),
+    "persons": ("effective people it reads", "person"),
+    "events": ("effective events, or non-events if fewer", "event"),
 }
+
+#: The units of a longitudinal regression.
+_LONGITUDINAL_UNITS: Final[frozenset[str]] = frozenset(
+    unit
+    for unit in _UNIT_WORDS
+    if unit.startswith(("plan_", "risk_", "level_")) or unit in ("persons", "events")
+)
 
 
 @dataclass(frozen=True)
@@ -164,6 +207,164 @@ class DesignWidth:
     def ratio(self) -> float:
         """The columns per unit, infinite when a unit count is zero."""
         return _ratio(self.columns, self.units)
+
+
+@dataclass(frozen=True)
+class RegressionWidth:
+    """One ratio past its limit, of one regression that a longitudinal estimate reads.
+
+    A support record keeps these (:class:`~cleverly._support.WidthLayer`), so a quantity built
+    from the estimate later, or from a loaded one, answers for its own kind of interval.
+
+    Parameters
+    ----------
+    role : str or None
+        What the regression models, a :data:`Role`. ``None`` when the widths of the fit could not
+        be read.
+    plan : str or None
+        The plan whose rows it is fitted on, ``None`` when the plans share it.
+    cause : str or None
+        The cause it models. ``None`` without competing causes.
+    visit : int or None
+        The visit that fits it, ``None`` for a fit pooled over the visits.
+    horizon : int
+        The horizon of the estimate that reads it.
+    shared : bool
+        Whether the horizons share the regression, as they share a hazard.
+    columns : int
+        The columns of the ratio.
+    units : float
+        Its units. Four times the events in the unit ``"events"``.
+    unit : str
+        What it counts, a :data:`WidthUnit`.
+    limit : float
+        The most columns per unit the label extends to.
+    lower_bound : bool
+        Whether ``columns`` is only a lower bound.
+    row : str or None
+        The support row of the fit, whose studied designs can answer the ratio.
+    refits : bool
+        Whether the variance of the fit comes from refits.
+    advice : str
+        What to do about it (:func:`longitudinal_advice`).
+    unread : str or None, default None
+        The error that kept the widths from being read, or ``None``.
+    """
+
+    role: Role | None
+    plan: str | None
+    cause: str | None
+    visit: int | None
+    horizon: int
+    shared: bool
+    columns: int
+    units: float
+    unit: WidthUnit
+    limit: float
+    lower_bound: bool
+    row: str | None
+    refits: bool
+    advice: str
+    unread: str | None = None
+
+    @property
+    def excess(self) -> float:
+        """The ratio relative to its limit, infinite for widths that could not be read."""
+        return math.inf if self.unread else _ratio(self.columns, self.units) / self.limit
+
+    @property
+    def regression(self) -> tuple[Any, ...]:
+        """What tells one regression from another. Its rows and its events share it."""
+        horizon = None if self.shared else self.horizon
+        return (self.role, self.plan, self.cause, self.visit, horizon)
+
+
+@dataclass(frozen=True)
+class StudiedDesign:
+    """A design past a limit that a registered study of a support row ran and passed.
+
+    It answers a fit with no more columns and no fewer units of the same kind. On a longitudinal
+    row it also names what the study's cell measured, and answers nothing else: the evidence of a
+    restricted mean does not license the risks it sums, and a late regression that is a small part
+    of a five-visit estimate says nothing about an estimate at that visit.
+
+    Parameters
+    ----------
+    columns : int
+        The most columns that ran.
+    units : float
+        The fewest units that ran. Four times the events in the unit ``"events"``.
+    unit : str
+        What they count, a :data:`WidthUnit`.
+    kind : str or None, default None
+        The :data:`~cleverly._support.Kind` of the cell's estimate. This and the fields after it
+        are ``None`` on a point row, whose design answers every kind, and all given otherwise.
+    interval : str or None, default None
+        The :data:`~cleverly._support.TargetInterval` of the cell.
+    role : str or None, default None
+        The :data:`Role` of the regression.
+    visit : int or None, default None
+        The first visit of a regression that it answers.
+    horizon : int or None, default None
+        The first horizon of an estimate that it answers.
+
+    Raises
+    ------
+    ValueError
+        When some of the last five fields are missing, when the unit is not of that kind of row,
+        or when the design has less than one event per column.
+    """
+
+    columns: int
+    units: float
+    unit: WidthUnit
+    kind: Kind | None = None
+    interval: TargetInterval | None = None
+    role: Role | None = None
+    visit: int | None = None
+    horizon: int | None = None
+
+    def __post_init__(self) -> None:
+        scope = (self.kind, self.interval, self.role, self.visit, self.horizon)
+        longitudinal = self.unit in _LONGITUDINAL_UNITS
+        if any((value is None) is longitudinal for value in scope):
+            raise ValueError(
+                f"a studied design in {self.unit!r} names "
+                f"{'all' if longitudinal else 'none'} of its kind, interval, role, visit and "
+                f"horizon; got {scope}"
+            )
+        if self.unit == "events" and self.units < 4.0 * self.columns:
+            raise ValueError("a studied design needs at least one event per column")
+
+    def answers(self, item: RegressionWidth, kind: str, interval: str) -> bool:
+        """Whether it answers one ratio of an estimate that shows ``interval``.
+
+        Parameters
+        ----------
+        item : RegressionWidth
+            The ratio.
+        kind : str
+            The kind of the estimate.
+        interval : str
+            The interval it shows.
+
+        Returns
+        -------
+        bool
+            ``False`` for a lower bound, whose true width is unknown.
+        """
+        return (
+            not item.lower_bound
+            and item.unread is None
+            and (kind, interval, item.role, item.unit)
+            == (self.kind, self.interval, self.role, self.unit)
+            and self.visit is not None
+            and self.horizon is not None
+            # A fit pooled over the visits is as late as the last visit it holds.
+            and (item.horizon if item.visit is None else item.visit) >= self.visit
+            and item.horizon >= self.horizon
+            and _answers((self.columns, self.units), item.columns, item.units)
+        )
 
 
 def _ratio(columns: int, units: float) -> float:
@@ -680,7 +881,11 @@ def _read_width(estimator: Any, data: Any, row: str | None, *, learned: bool) ->
             past=not inside,
             lower_bound=design.lower_bound,
         )
-    studied = {unit: (most, fewest) for most, fewest, unit in STUDIED_DESIGNS.get(row or "", ())}
+    studied = {
+        pair.unit: (pair.columns, pair.units)
+        for pair in STUDIED_DESIGNS.get(row or "", ())
+        if pair.kind is None
+    }
     open_ratios = [
         item
         for item in candidates
@@ -711,6 +916,18 @@ _REFIT_KINDS: Final[frozenset[str]] = frozenset({"bootstrap", "bootstrap_bca", "
 _WIDE_OPENING: Final[str] = "The outcome model fits"
 _UNREAD_OPENING: Final[str] = "The number of columns the outcome model fits"
 
+_ROLE_WORDS: Final[dict[Role, str]] = {
+    "outcome": "outcome model",
+    "hazard": "hazard model",
+    "continuation": "model of the later hazards",
+    "covariate": "model of a covariate",
+    "treatment": "model of the natural treatment",
+}
+#: The opening of a longitudinal width sentence. It holds no text of the user's.
+_WIDE_NODE: Final[re.Pattern[str]] = re.compile(
+    rf"(?:At visit \d+|Over all visits) the (?:{'|'.join(_ROLE_WORDS.values())}) .*?fits "
+)
+
 
 def states_wide_design(reason: str) -> bool:
     """Whether a support reason holds the sentence of a width past its limit.
@@ -729,7 +946,7 @@ def states_wide_design(reason: str) -> bool:
         ``True`` when the outcome regression was past its limit. A width that could not be read
         answers :func:`states_unread_width`.
     """
-    return f"{_WIDE_OPENING} " in reason
+    return f"{_WIDE_OPENING} " in reason or _WIDE_NODE.search(reason) is not None
 
 
 def states_unread_width(reason: str) -> bool:
@@ -841,6 +1058,147 @@ def design_width_reason(classification: Classification, kind: Kind) -> str | Non
         f"{opening} and is evaluated on the same rows. Above {limit} the residuals the interval "
         "reads can be too small, and the interval too narrow. The count is of columns offered to "
         f"the learner, not of those a penalty keeps. {advice}"
+    )
+
+
+def open_regressions(
+    items: Iterable[RegressionWidth], kind: Kind, interval: TargetInterval
+) -> tuple[RegressionWidth, ...]:
+    """The ratios of an estimate that no studied design of the fit's row answers.
+
+    Parameters
+    ----------
+    items : iterable of RegressionWidth
+        The ratios past their limits.
+    kind : str
+        The kind of the estimate.
+    interval : str
+        The interval it shows. The width moves an interval and not its estimate, so ``"point"``
+        leaves none open.
+
+    Returns
+    -------
+    tuple of RegressionWidth
+        In the order given.
+    """
+    from ._support_rows import STUDIED_DESIGNS
+
+    if interval == "point":
+        return ()
+    return tuple(
+        item
+        for item in items
+        if not any(
+            pair.answers(item, kind, interval) for pair in STUDIED_DESIGNS.get(item.row or "", ())
+        )
+    )
+
+
+def regression_width_reason(
+    items: Sequence[RegressionWidth], kind: Kind, interval: TargetInterval
+) -> str:
+    """The sentences of a longitudinal estimate that reads regressions past their limits.
+
+    They name the regression with the largest excess and count the others.
+
+    Parameters
+    ----------
+    items : sequence of RegressionWidth
+        The ratios that remain (:func:`open_regressions`), at least one.
+    kind : str
+        The kind of the estimate.
+    interval : str
+        The interval it shows. A percentile or BCa interval, a studentized bootstrap band and a
+        variance from refits read no training residual, so their sentence says only how far the
+        label extends.
+
+    Returns
+    -------
+    str
+        The sentences, with the advice.
+    """
+    item = max(items, key=lambda one: one.excess)
+    if item.unread is not None:
+        return (
+            f"{_UNREAD_OPENING} could not be read "
+            f"({item.unread}), so no limit on it was checked. {item.advice}"
+        )
+    assert item.role is not None
+    where = "Over all visits" if item.visit is None else f"At visit {item.visit}"
+    named = [] if item.plan is None else [f'plan "{item.plan}"']
+    named += [] if item.cause is None else [f'cause "{item.cause}"']
+    owner = f"of {' and '.join(named)} " if named else ""
+    least = "at least " if item.lower_bound else ""
+    events = item.unit == "events"
+    units = item.units / 4.0 if events else item.units
+    words, unit = _UNIT_WORDS[item.unit]
+    if events and item.role in ("covariate", "treatment"):
+        words, unit = "effective rows in its smallest class", "row"
+    limit = 4.0 * item.limit if events else item.limit
+    value = _ratio(item.columns, units)
+    ratio = f"{value:.3f}"
+    if float(ratio) <= limit:
+        ratio = distinct_texts(value, limit, spec=".3g")[0]
+    opening = (
+        f"{where} the {_ROLE_WORDS[item.role]} {owner}"
+        f"fits {least}{_columns_text(item.columns)} to {_count_text(units)} {words} "
+        f"({least}{ratio} per {unit})"
+    )
+    others = len({one.regression for one in items} - {item.regression})
+    also = ""
+    if others:
+        counted = "1 other regression" if others == 1 else f"{others} other regressions"
+        also = f"The estimate reads {counted} past the limit too. "
+    refit = item.refits or kind in _REFIT_KINDS or interval in ("percentile", "bca")
+    extent = (
+        f"This label needs at least {1.0 / limit:g} {unit}s per column"
+        if events
+        else f"This label extends to {limit:.2f} per {unit}"
+    )
+    if item.unit.endswith("equal_clusters"):
+        return f"{opening}. {extent}. {also}{item.advice}"
+    if refit:
+        return (
+            f"{opening} and is evaluated on the same rows. {extent} for this kind of interval. "
+            f"{also}{item.advice}"
+        )
+    if events:
+        return (
+            f"{opening} and is evaluated on the same rows. {extent}. With fewer the residuals the "
+            f"interval reads can be too small, and the interval too narrow. {also}{item.advice}"
+        )
+    return (
+        f"{opening} and is evaluated on the same rows. Above {limit:.2f} the residuals the "
+        "interval reads can be too small, and the interval too narrow. The count is of columns "
+        f"offered to the learner, not of those a penalty keeps. {also}{item.advice}"
+    )
+
+
+def longitudinal_advice(estimator: str, *, needs_bounds: bool) -> str:
+    """What to do about a wide regression of an in-sample longitudinal fit.
+
+    Parameters
+    ----------
+    estimator : str
+        The fitted method, the ``estimator`` of the result's configuration.
+    needs_bounds : bool
+        Whether cross-fitting the outcome would first need its bounds declared.
+
+    Returns
+    -------
+    str
+        One or two sentences. The two g-computation estimators cannot be cross-fitted.
+    """
+    if estimator in ("gcomp", "parametric_gformula"):
+        return (
+            "Adjust for fewer covariates chosen before looking at the outcomes, or fit LTMLE with "
+            "n_folds of two or more."
+        )
+    if needs_bounds:
+        return in_sample_advice(needs_bounds=True)
+    return (
+        "Cross-fit (n_folds of two or more, or cross_fitting=CrossFitting() on a study), or "
+        "adjust for fewer covariates chosen before looking at the outcomes."
     )
 
 

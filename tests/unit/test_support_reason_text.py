@@ -438,9 +438,9 @@ class TestMediationDerived:
         licensed = replace(rowless, derives=("risk ratio",))
         for record in (rowless, unknown):
             assert combine_support([record, record]) == record
-            assert combine_support([record], kind="derived").reason == NO_ROW_DERIVED_REASON
-        assert combine_support([licensed], kind="derived", quantity="risk ratio") == licensed
-        assert combine_support([licensed], kind="derived").label == "experimental"
+            assert combine_support([record], kind="derived", interval="wald").reason == NO_ROW_DERIVED_REASON
+        assert combine_support([licensed], kind="derived", quantity="risk ratio", interval="wald") == licensed
+        assert combine_support([licensed], kind="derived", interval="wald").label == "experimental"
         row = next(
             row
             for row in _support.registered_rows()
@@ -449,7 +449,7 @@ class TestMediationDerived:
             and _support._outcome_condition(row.key) is None
         )
         covered = Support("supported", "Covered.", row.evidence, row=row.id)
-        assert combine_support([covered, covered], kind="derived") == covered
+        assert combine_support([covered, covered], kind="derived", interval="wald") == covered
 
 
 # --------------------------------------------------------------------------- X233
