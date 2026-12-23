@@ -33,9 +33,10 @@ print(work["per_assessment_upper_bound"], work["unit"])
 print(work["members"], work["draws_per_member"], work["reuse"])
 ```
 
-Use the first line to budget for one default assessment. The second shows how many rows
-each model check uses, how many redraws it plans and whether it can
-reuse earlier results. The preview itself summarizes predictions and groups rows, without
+Use the first line to budget for one default assessment. The second shows the grouped row
+count for each probability the weight check examines, the redraw count and the
+[prospect of reuse](results-assessment.md#limit-the-memory-of-saved-answers).
+The preview itself summarizes predictions and groups rows, without
 fitting models, drawing random numbers or changing the cache.
 
 Suppose you have 100,000 independent rows and 100 adjustment columns. If the check uses all
