@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from cleverly._support_rows import MEASURED_LIMITS
 from tests.studies.evidence.red_cells import RedKey, RedRow
 
 __all__ = [
@@ -72,6 +73,9 @@ LIMIT_OWNERS = frozenset(
         "X8-drtmle-one-sided-bias",
         "X8-identity-small-stratum",
         "X8-drtmle-small-stratum",
+        # A tenth of the clusters respond to treatment, so a sample can hold few of them
+        # (Eric, 2026-12-22: keep the label, state the limit).
+        "X238-rare-clusters",
         "X16-plugin-variance",
         "X19-competing-calibration",
         "X45-finite-sample",
@@ -1532,6 +1536,28 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
     ),
 )
 
+#: The cells of ``clustered-site-composition`` where a tenth of the clusters respond (X238): each
+#: is a stated limit of the row that covers its design (Eric, 2026-12-22).
+_X238: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = tuple(
+    (
+        "clustered-site-composition",
+        "property",
+        f"few_cluster_reference/{cell}__reported_interval",
+        row,
+        ("wald_t",),
+        LIMIT,
+        MEASURED_LIMITS[row][0],
+        "",
+    )
+    for cell, row in (
+        ("in_sample-ate__rare_unequal__j26", "T11.in_sample"),
+        ("in_sample-ey1__rare_unequal__j26", "T11.in_sample"),
+        ("in_sample-ey1__rare_unequal__j52", "T11.in_sample"),
+        ("stacked-ate__rare_unequal__j26", "T11.stacked"),
+        ("stacked-ey1__rare_unequal__j26", "T11.stacked"),
+    )
+)
+
 #: The committed decisions, one per positive red row.
 DISPOSITIONS: Mapping[RedKey, Disposition] = {
     RedKey(slug, kind, key): Disposition(row, kinds, disposition, limit, flag)
@@ -1544,6 +1570,7 @@ DISPOSITIONS: Mapping[RedKey, Disposition] = {
         *_X121,
         *_X94_STACK,
         *_X151_F5,
+        *_X238,
     )
 }
 
@@ -1609,8 +1636,11 @@ NO_SHORTFALL: Mapping[RedKey, str] = {
     },
 }
 
-#: The study that names the row where the red row's own study is exempt from the support rows.
-ROW_STUDY: Mapping[str, str] = {"learned-rule-cvtmle-boundary": "learned-rule-cvtmle"}
+#: The studies that name the rows where the red row's own study is exempt from the support rows.
+ROW_STUDY: Mapping[str, tuple[str, ...]] = {
+    "clustered-site-composition": ("clustered-few-cluster-tmle",),
+    "learned-rule-cvtmle-boundary": ("learned-rule-cvtmle",),
+}
 
 
 def kinds_of(positive: PositiveRow) -> tuple[str, ...]:

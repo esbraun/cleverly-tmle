@@ -17,7 +17,8 @@ says whether the estimate or its band is
 [experimental](../user-guide/reading-output.md#labels-warnings-and-notes), so that its interval
 has no coverage claim. For point TMLE arm estimates, check the notes for
 [assumptions about possible outcomes](../user-guide/inference.md#when-rare-outcomes-are-missing)
-even when the interval is supported. The figure does not mark an experimental result, so read the notes, or
+even when the interval is supported. With clusters, the notes also say that the interval describes
+[a population of clusters](../user-guide/inference.md#kinds-of-clusters-the-sample-can-miss). The figure does not mark an experimental result, so read the notes, or
 the result's `summary()`, before you publish a figure. Each function's documentation says what
 its notes cover.
 

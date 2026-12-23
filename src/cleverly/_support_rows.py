@@ -2970,6 +2970,23 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         "after the sparse-arm leverage correction: coverage 0.9541 to 0.9698, SE ratio "
         "1.0184 to 1.0786",
     ),
+    # X238 (2026-12-22): clustered-site-composition, a kind of cluster that is rare.
+    "T11.in_sample": (
+        "X238-rare-clusters: where a tenth of the clusters respond to treatment, the interval "
+        "of the ATE and ey1 covers 0.9193 and 0.9088 at 26 equal clusters, 0.8977 and 0.8756 at "
+        "26 clusters of 30 to 140 rows, and 0.9165 and 0.9065 at 52 such clusters; not measured "
+        "at 13 clusters",
+    ),
+    "T11.stacked": (
+        "X238-rare-clusters: where a tenth of the clusters respond to treatment, the interval "
+        "of the ATE and ey1 at 26 clusters covers 0.9178 and 0.9104 at equal sizes, and 0.9038 "
+        "and 0.8840 at 30 to 140 rows a cluster; not measured at 13 clusters",
+    ),
+    "T12": (
+        "X238-rare-clusters: where a tenth of the clusters respond to treatment, the interval "
+        "of the ATE and ey1 covers 0.9339 and 0.9226 at 52 equal clusters, and 0.9389 and 0.9342 "
+        "at 104",
+    ),
     "T15": (
         "F3-constant-arm-replicate: coverage 0.9222 to 0.9506, SE ratio 0.9316 to 1.0113, "
         "failures 1 of 2000 (worst case fails)",
@@ -9764,6 +9781,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "two red rows are deflated controls at 2 training clusters, below the floor, where a "
         "variance made too small still covers. No support row was declared before the run, so the "
         "study licenses none and moves no label."
+    ),
+    "clustered-site-composition": (
+        "It measures the clustered interval of in-sample and stacked TMLE when a tenth, half or "
+        "all of the clusters respond to treatment, at 26 to 104 clusters of 42 or of 30 to 140 "
+        "rows. It licenses no row and moves no label: its readings where a tenth respond are "
+        "stated limits of T11.in_sample, T11.stacked and T12."
     ),
     "few-cluster-floor-tmle": (
         "It measures the clustered interval of point TMLE, DR-TMLE and in-sample LTMLE below the "

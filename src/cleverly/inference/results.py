@@ -34,7 +34,7 @@ from .._support import (
     before_target_check,
     combine_support,
     interval_floor,
-    outcome_conditions,
+    support_conditions,
     support_for,
     uncounted_arm_reasons,
 )
@@ -64,6 +64,7 @@ from .influence import (
     ParameterEstimate,
     Scale,
     _median_adjusted_variance,
+    fewest_sampled_clusters,
     make_estimate,
     median_estimates,
     minimum_reference_df,
@@ -921,7 +922,7 @@ def smooth_contrast(
     psis = [estimate.psi for estimate in inputs]
     slopes = _delta_gradient(function, psis, gradient=gradient)
     estimate = with_leverage(
-        replace(estimate, **floors),
+        replace(estimate, **floors, sampled_clusters=fewest_sampled_clusters(inputs)),
         shared_leverage(
             inputs,
             [
@@ -1103,6 +1104,7 @@ def transform_estimate(
         transform=transform,
         # The slope is one constant, so the variance ratio is the source estimate's.
         propensity_calibration=estimate.propensity_calibration,
+        sampled_clusters=estimate.sampled_clusters,
     )
 
 
@@ -1731,7 +1733,7 @@ def ratio_contrast(
     slopes = [sign / psi if kind == "rr" else sign / (psi * (1.0 - psi)) for psi in (psi_a, psi_b)]
     slopes[1] = -slopes[1]
     return with_leverage(
-        replace(estimate, **floors),
+        replace(estimate, **floors, sampled_clusters=fewest_sampled_clusters([top, bottom])),
         shared_leverage(
             [top, bottom],
             [slopes[0] * _reported_slope(top), slopes[1] * _reported_slope(bottom)],
@@ -1788,7 +1790,7 @@ def _finalize_bootstrap(
                 f"The study checked a two-sided {(1 - measured_alpha) * 100:g}% interval "
                 f"with {count} requested refits. Support requires all {count} to be usable."
             )
-        reasons.extend(outcome_conditions(provisional.reason))
+        reasons.extend(support_conditions(provisional.reason))
         if RATE_CONDITION_SENTENCE in provisional.reason:
             reasons.append(RATE_CONDITION_SENTENCE)
     else:
@@ -2239,7 +2241,7 @@ def attach_bootstrap(
             reason = (
                 f"{support.reason} {experimental_reason}"
                 if estimate.support.label == "experimental" and support.reason
-                else " ".join([experimental_reason, *outcome_conditions(support.reason)])
+                else " ".join([experimental_reason, *support_conditions(support.reason)])
             )
             support = replace(support, reason=reason)
         return replace(
