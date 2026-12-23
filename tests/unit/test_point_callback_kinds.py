@@ -2,6 +2,7 @@
 
 import numpy as np
 
+from cleverly._summary._estimates import plain_support_reason
 from cleverly._support import Kind, combine_support
 from cleverly.inference.results import smooth_contrast
 from tests.unit.test_point_contrast_support import GAP, PAIR, SEED, _fit, _frame
@@ -30,3 +31,5 @@ def test_point_callbacks_cannot_borrow_a_different_input_kind() -> None:
         assert GAP in estimate.support.reason
         assert estimate.support.row is None
         assert not estimate.support.evidence
+        assert "T01.binary" in estimate.support.reason
+        assert "Input rows are" not in plain_support_reason(estimate.support.reason)

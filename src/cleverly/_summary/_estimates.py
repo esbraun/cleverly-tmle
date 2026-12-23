@@ -242,6 +242,8 @@ def plain_support_reason(reason: str) -> str:
         r"The validation study \1",
         text,
     )
+    # Drop the whole provenance sentence before stripping individual row ids.
+    text = re.sub(r"\bInput rows are [\w.-]+(?:, [\w.-]+)*\.", "", text)
     text = text.replace("registered study", "validation study")
     text = _ID.sub("", text)
     text = re.sub(r"\(\s*[,;]?\s*\)", "", text)
