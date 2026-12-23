@@ -54,11 +54,13 @@ from ..inference.cluster import (
     EffectiveClusters,
     effective_clusters,
 )
-from ..inference.delta import Transform
+from ..inference.delta import Transform, log_odds_ratio_influence, log_ratio_influence
 from ..inference.influence import (
     ClusterReference,
     ParameterEstimate,
     Scale,
+    make_estimate,
+    median_estimates,
     minimum_reference_df,
     spread_name,
     stamp_inference,
@@ -1379,6 +1381,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             or pair is None
             or config.family != "binomial"
             or config.cv_evaluation
+            or config.crossfit.aggregate != "median"
+            or config.crossfit.repeats != self._median_draws
+            or any(draw.folds.n_folds != config.n_folds for draw in self.repeats)
             or not ratio.supplies_inference
             or ratio.covariance_rule != "centered"
             or ratio.transform is not None
@@ -1418,27 +1423,90 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     return replace(ratio, support=native.support)
                 if native.support.row != row.id:
                     return ratio
-            if not _same_log_interval(ratio, native, reverse=reverse):
-                return ratio
         elif kind in config.estimands:
             return ratio
-        elif self.data.cluster is not None:
-            # A post-fit ratio takes the minimum input reference. With unequal
-            # clusters the registered reference can depend on the ratio curve itself.
-            reference = ClusterReference(
-                self.data.cluster,
-                weights=self.data.weights if self.data.is_weighted else None,
-                arms=treatment_arms(self.data),
-            )
-            if ratio.reference_df != reference.reference_df(registered, ratio.influence_curve):
-                return ratio
-        # When the report contains only means, the registered target uses the same
-        # log influence function on the same arm curves. Reversing the subtraction
-        # negates both gradients, leaving squared residual shares and df invariant.
+        else:
+            native = self._unreported_ratio(registered, forward, kind, report)
+        if native is None or not _same_log_interval(ratio, native, reverse=reverse):
+            return ratio
         quantity = "risk ratio" if kind == "rr" else "odds ratio"
         claim = f"Row {row.id} measures this {quantity} and its 95% log-scale Wald interval."
         reason = " ".join((claim, *kept_conditions(combined)))
         return replace(ratio, support=replace(combined, reason=reason, evidence=(study,)))
+
+    def _unreported_ratio(
+        self,
+        name: str,
+        forward: tuple[str, str],
+        kind: RatioKind,
+        report: Mapping[str, ParameterEstimate] | None,
+    ) -> ParameterEstimate | None:
+        """Rebuild the registered interval from the saved binary arm fits.
+
+        Each registered log target projects the two arm curves before the median.
+        Its reference is the ratio curve's own reference. The correction is applied
+        once to the report, using the stored variance mechanisms of every split.
+        """
+        from ._arm_leverage import arm_counts, with_arm_leverage
+        from .tmle import _stored_variance, _targeted_outcome
+
+        data = self.data
+        config = self.config
+        reference = (
+            None
+            if data.cluster is None
+            else ClusterReference(
+                data.cluster,
+                weights=data.weights if data.is_weighted else None,
+                arms=treatment_arms(data),
+            )
+        )
+        project = log_ratio_influence if kind == "rr" else log_odds_ratio_influence
+        draws = []
+        reports = [report] if report is not None else [draw.estimates for draw in self.repeats]
+        for estimates in reports:
+            if estimates is None or any(key not in estimates for key in forward):
+                return None
+            a, b = (estimates[key] for key in forward)
+            try:
+                value, curve = project(a.psi, a.influence_curve, b.psi, b.influence_curve)
+            except ValueError:
+                return None
+            expected = make_estimate(
+                name,
+                float(np.exp(value)),
+                curve,
+                n=self.n,
+                cluster=data.cluster,
+                scale="ratio",
+                alpha=config.alpha_sig,
+                log_psi=value,
+                reference_df=None if reference is None else reference.reference_df(name, curve),
+                centring=None if reference is None else reference.centring(name),
+                rule_widened=a.rule_widened or b.rule_widened,
+            )
+            draws.append({name: expected})
+        if report is not None:
+            return draws[0][name]
+        combined = median_estimates(draws)
+        if self.intermediate_value is not None or self.repeats[0].nuisance.treatment_observation is not None:
+            # The composition routes carry a common sparse-arm label, without a
+            # variance correction. The parents have already passed that check.
+            return combined[name]
+        counts = [
+            arm_counts(
+                draw.nuisance,
+                data,
+                config,
+                config.reference_arm,
+                variance=_stored_variance(draw.fluctuations),
+                targeted=_targeted_outcome(draw.fluctuations),
+            )
+            for draw in self.repeats
+        ]
+        return with_arm_leverage(
+            combined, counts, cross_fit=config.cross_fit, classification=None
+        )[name]
 
     def _ratio_arms(self, numerator: str, denominator: str) -> tuple[float, float] | None:
         """Resolve only arm means actually selected for this fit."""
