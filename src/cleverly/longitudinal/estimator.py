@@ -2153,7 +2153,8 @@ class LongitudinalRepeat:
 
     A fit with ``repeats=R`` holds ``R`` of these in :attr:`LongitudinalResult.repeats`.
     Each is the complete single-draw fit at its own fold assignment and seed, so draw ``r``
-    equals a fit with ``repeats=1`` at ``random_state=seed``.
+    equals a fit with ``repeats=1`` at ``random_state=seed`` in every number and status. Its
+    evidence label is never ``supported`` where the report's is experimental.
 
     Parameters
     ----------
@@ -2196,6 +2197,10 @@ class LongitudinalRepeat:
         positivity check reads in place of the selected :attr:`mechanism`
         (:func:`~cleverly.longitudinal.collaborative.full_set_mechanism`).  ``None`` on
         every other fit, whose check reads :attr:`mechanism`.
+    replaced_support : dict of str to Support
+        The draw's own support record of each estimate that took the report's experimental one
+        (:func:`~cleverly.inference.influence.carry_support`). A truncation replay starts from
+        it, because each bound decides the sparse-history label from its own row counts.
     """
 
     folds: Folds
@@ -2212,6 +2217,31 @@ class LongitudinalRepeat:
     joint: JointFit | None = None
     fitted_learners: FittedLearners | None = field(default=None, repr=False, compare=False)
     at_risk_mechanism: Mechanism | None = None
+    replaced_support: dict[str, Support] = field(default_factory=dict)
+
+
+def _following_report(
+    draw: LongitudinalRepeat, reported: Mapping[str, ParameterEstimate]
+) -> LongitudinalRepeat:
+    """``draw`` with no supported estimate where the report's is experimental."""
+    carried = carry_support(draw.estimates, reported)
+    return replace(
+        draw,
+        estimates=carried,
+        replaced_support={
+            name: estimate.support
+            for name, estimate in draw.estimates.items()
+            if carried[name].support != estimate.support
+        },
+    )
+
+
+def _own_estimates(draw: LongitudinalRepeat) -> dict[str, ParameterEstimate]:
+    """The estimates of ``draw`` with the support records it had before the report's."""
+    return {
+        name: replace(estimate, support=draw.replaced_support.get(name, estimate.support))
+        for name, estimate in draw.estimates.items()
+    }
 
 
 @contextmanager
@@ -8495,10 +8525,7 @@ class _SequentialEstimator:
                 unprojected = _checked_targets(unprojected, targets)
         # The sparse-history label and the replicate and jackknife variances reach the report
         # alone, so no draw keeps a label the report lost.
-        repeats = tuple(
-            replace(repeat, estimates=carry_support(repeat.estimates, estimates))
-            for repeat in repeats
-        )
+        repeats = tuple(_following_report(repeat, estimates) for repeat in repeats)
         if self._estimator in _RANGE_CAUSE and parameter_index is not None:
             # Without a working model every draw files each name under the same
             # (regimen, cause, horizon) index, so draw 0's index gives each level's horizon.
@@ -14727,7 +14754,8 @@ def _refit_bound(
         )
     # The draw's records are the fit's before the sparse-history label, which the row counts of
     # this replay decide below.
-    fitted = {name: draw.estimates.get(name, result.estimates[name]) for name in result.estimates}
+    own = _own_estimates(draw)
+    fitted = {name: own.get(name, result.estimates[name]) for name in result.estimates}
     reasons = {
         row: _replay_truncation(result, recipe.estimator, bounds, row)
         for row in {estimate.support.row for estimate in fitted.values()}
@@ -14887,7 +14915,7 @@ def _fitted_replay_matches(
     # are compared as reported estimates themselves, and the fit stamps their support after
     # the recursion, so they are stripped too.  The draw's own estimates of the reported
     # names: on a one-draw fit they are the reported estimates.
-    reported = result.estimates if result.n_repeats == 1 else draw.estimates
+    reported = result.estimates if result.n_repeats == 1 else _own_estimates(draw)
     fitted = {
         name: replace(reported[name], bootstrap=None, components=None) for name in result.estimates
     }

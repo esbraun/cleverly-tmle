@@ -1149,7 +1149,8 @@ def carry_support(
     -------
     dict of str to ParameterEstimate
         ``copies`` in the same order. Only ``support`` changes: the numbers and the status
-        stay, because the interval of the copy is what it was.
+        stay, because the interval of the copy is what it was. The levels in the
+        ``components`` of a contrast are left as they are.
     """
     found = dict(copies)
     for name, estimate in copies.items():

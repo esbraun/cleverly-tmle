@@ -302,6 +302,7 @@ class TestTheReportTheResultDoesNotCarry:
         # The label notes come from the report that the result carries.
         text = " ".join(str(detail.summary()).split())
         assert "cleverly marks ey[0], ey[1] experimental" in text
+        assert "cleverly marks ate" not in text
 
     def test_a_restamp_keeps_the_report_experimental(self) -> None:
         result = _shared("fold")
