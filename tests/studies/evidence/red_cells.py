@@ -1257,6 +1257,12 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "paired",
             "stratified_both_correct/ate[V=2]",
         ),
+        # The IID control separates, and fails on the over-wide paired interval alone.
+        *_keys(
+            "clustered-few-cluster-tmle",
+            "property",
+            "few_cluster_reference/drtmle_crossfit__equal10__j10__iid_t_control",
+        ),
         *_keys(
             "clustered-unequal-cvtmle",
             "property",

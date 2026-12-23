@@ -27,7 +27,6 @@ The `moved` column says which results the change moves. The `owner` column names
 
 | manifest | sha256 | section | moved | owner |
 | --- | --- | --- | --- | --- |
-| `ltmle_few_cluster` | `e98bea752ac6eb2a651ef5a7b328eaafdae147712cb017137033e2bb93f8ce50` | `clustered-few-cluster-tmle.md#clustered-tmle-intervals-on-a-t-reference-at-few-clusters` | clustered interval coverage and standard errors | fix 6 |
 | `adaptive_iptw_pairing` | `06fe89652042340f8c80cdba2246c6694f6aef12f80a4678c663244a22df613e` | `adaptive-iptw-pairing.md#adaptive-propensity-iptw-against-drtmle` | agreement with R on unscaled standard errors | fix 6 |
 | `few_cluster_point_estimands` | `69a613b358ce236080dcd5e3ac6b58ea74ed22984497a7e291e5a7aa91f0a07a` | `few-cluster-point-estimands.md#the-clustered-interval-floors-of-the-other-point-estimates` | clustered interval coverage and standard errors | fix 6 |
 | `few_cluster_arm_means` | `98819d3b69bef95d324b37d22d1bd4820c147be979a6ac5d6fb2bb7c3dc142bf` | `few-cluster-arm-means.md#the-clustered-interval-floor-of-the-arm-means` | clustered interval coverage and standard errors | fix 6 |

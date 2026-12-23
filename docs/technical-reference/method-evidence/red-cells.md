@@ -158,8 +158,8 @@ The test fails on four states.
 | [`X54-supplement-width`](../../roadmap.md#red-cell-owners) | 2 | the boundary-node supplement of LTMLE |
 | [`X315-calibrated-variance`](../../roadmap.md#red-cell-owners) | 12 | ordinary multi-arm point-treatment TMLE, omitted-variable bound plug-in standard error, The augmented two-phase TMLE, The case-control TMLE with a known prevalence |
 | [`X313-held-factor`](../../roadmap.md#red-cell-owners) | 1 | outcome-adaptive per-arm C-TMLE with a parametric outcome |
-| [`X151-F5`](../../roadmap.md#red-cell-owners) | 464 | DR-TMLE with baseline strata, clustered point-treatment CV-TMLE at unequal cluster sizes, stacked arm-indexed missing-outcome CV-TMLE, the centred fold cluster variance at few clusters per fold, the clustered interval floor of point TMLE and in-sample LTMLE, the clustered interval floor of stacked cross-fitted TMLE, the clustered interval floor of the arm means, the clustered interval floors of the other point estimates, Adaptive-propensity IPTW against drtmle |
-| total | 1030 | 52 studies |
+| [`X151-F5`](../../roadmap.md#red-cell-owners) | 465 | DR-TMLE with baseline strata, clustered point-treatment CV-TMLE at unequal cluster sizes, clustered TMLE intervals on a t reference at few clusters, stacked arm-indexed missing-outcome CV-TMLE, the centred fold cluster variance at few clusters per fold, the clustered interval floor of point TMLE and in-sample LTMLE, the clustered interval floor of stacked cross-fitted TMLE, the clustered interval floor of the arm means, the clustered interval floors of the other point estimates, Adaptive-propensity IPTW against drtmle |
+| total | 1031 | 53 studies |
 <!-- /generated -->
 
 ## The red rows
@@ -188,6 +188,7 @@ same text as the "measured" column of its study page.
 | [DR-TMLE with baseline strata](stratified-dr-tmle.md) | property | `interval_calibration/v2_ate__correctly_specified` | positive | its own rule | coverage 0.9372 to 0.9626, SE ratio 0.9592 to 1.0438, empirical efficiency ratio 1.0348 to 1.1237, reported efficiency ratio 1.0626 to 1.0999 | [`X8-drtmle-small-stratum`](../../roadmap.md#red-cell-owners) |
 | [clustered point-treatment CV-TMLE at unequal cluster sizes](clustered-unequal-cv-tmle.md) | property | `clustered_inference/cluster_robust_fold_evaluated_cluster_covariate` | positive | its own rule | coverage 0.9541 to 0.9698, SE ratio 1.0184 to 1.0786, paired coverage gain 0.4245 to 0.4650 | [`X151-F5`](../../roadmap.md#red-cell-owners) |
 | [clustered point-treatment CV-TMLE at unequal cluster sizes](clustered-unequal-cv-tmle.md) | property | `clustered_inference/iid_control_fold_evaluated_cluster_covariate` | control | the family's joint clause | coverage 0.4973 to 0.5382, SE ratio 0.3489 to 0.3692, paired coverage gain 0.4245 to 0.4650 | [`X151-F5`](../../roadmap.md#red-cell-owners) |
+| [clustered TMLE intervals on a t reference at few clusters](clustered-few-cluster-tmle.md) | property | `few_cluster_reference/drtmle_crossfit__equal10__j10__iid_t_control` | control | its own rule | paired IID/cluster SE ratio 0.6699 to 0.6831, paired positive SE-ratio upper endpoint 1.2525 | [`X151-F5`](../../roadmap.md#red-cell-owners) |
 | [selector-based point-treatment C-TMLE](selector-based-point-treatment-c-tmle.md) | property | `selector_necessity/collaborative` | positive | its own rule | bias 0.0015 to 0.0037, margin 0.0030, RMSE ratio 0.2410 | [`F18`](../../roadmap.md#f18-selector-path-c-tmle-inference) |
 | [selector-based point-treatment C-TMLE](selector-based-point-treatment-c-tmle.md) | property | `selector_necessity/empty_control` | control | the family's joint clause | bias 0.0495 to 0.0511, margin 0.0022, RMSE ratio 0.2410 | [`F18`](../../roadmap.md#f18-selector-path-c-tmle-inference) |
 | [selector-based point-treatment C-TMLE](selector-based-point-treatment-c-tmle.md) | property | `type_i_error/sharp_null` | positive | its own rule | rejection 0.0700, 0.0412 to 0.1095 | [`F18`](../../roadmap.md#f18-selector-path-c-tmle-inference) |
@@ -1211,7 +1212,6 @@ row. A move to `gated` is a separate registry decision.
 <!-- generated: reporting-without-red -->
 | study | verdicts it publishes | red rows |
 | --- | --- | --- |
-| [clustered TMLE intervals on a t reference at few clusters](clustered-few-cluster-tmle.md) | 59 | 0 |
 | [clustered in-sample TMLE on the normal reference at 40 to 100 clusters](clustered-in-sample-tmle.md) | 93 | 0 |
 | [clustered cross-fitted end-of-study longitudinal TMLE](clustered-cross-fitted-longitudinal-tmle.md) | 25 | 0 |
 | [cross-fitted clustered longitudinal TMLE on a t reference at few clusters](few-cluster-cross-fitted-longitudinal-tmle.md) | 13 | 0 |
