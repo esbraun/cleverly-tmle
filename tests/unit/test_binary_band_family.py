@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from importlib import import_module
 from typing import Any
 
 import numpy as np
@@ -169,7 +170,8 @@ def test_the_ten_member_source_is_in_sample():
 
 
 def test_the_returned_family_counts_after_filtering(monkeypatch):
-    monkeypatch.setattr("cleverly.estimators.tmle.band_member", lambda e: e.name != "rr")
+    module = import_module("cleverly.estimators.tmle")
+    monkeypatch.setattr(module, "band_member", lambda e: e.name != "rr")
     result = fit()
     assert "rr" in result.estimates and "rr" not in result.simultaneous.bands
     assert result.simultaneous.support.label == "experimental"
