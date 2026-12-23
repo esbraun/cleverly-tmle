@@ -373,3 +373,108 @@ def test_a_shipped_result_is_not_read() -> None:
     _assert_same(
         shipped.estimates["ate"].influence_curve, _round_trip(shipped)["ate"].influence_curve
     )
+
+
+# Change detection is a property of the original training support, including after reload.
+
+
+@pytest.mark.parametrize("declared", [False, True])
+def test_support_round_trip_and_mutation(declared: bool) -> None:
+    import pickle
+
+    from cleverly.riesz import DirectRiesz
+
+    basis = direct.Linear(["W2"]) if declared else None
+    result = direct._fit(
+        direct._arm_law(300, 3)[0],
+        n_folds=2,
+        representer=DirectRiesz(dictionary=basis, penalty=1.25),
+    )
+    original = result.stacks[0][0].direct
+
+    def restored() -> Any:
+        loaded = _round_trip(result)
+        assert all(s.direct is loaded.stacks[0][0].direct for s in loaded.stacks[0])
+        return loaded.stacks[0][0].direct
+
+    def copied() -> Any:
+        return pickle.loads(pickle.dumps(original))
+
+    def check(rep: Any) -> None:
+        direct._check_compact(rep)
+        source = rep.dictionaries[0].knots.source
+        assert source.observed is rep.history.observed
+        assert sum(map(len, source.digests)) == 32 * 2
+        for d, rows in zip(rep.dictionaries, rep.train_rows, strict=True):
+            assert d.knots.source is source and d.knots.rows is rows
+            assert len(d.knots.digest) == 32 and not rows.flags.writeable
+            expected = np.sort(rep.history.observed[rows, 0])
+            d.knots[0][:] = 99
+            np.testing.assert_array_equal(d.knots[-2], expected)
+            np.testing.assert_array_equal(d.knots[:1][0], expected)
+        for member in original.members:
+            np.testing.assert_array_equal(rep.evaluate(member.level), member.alpha)
+            for state, target in member.at.items():
+                np.testing.assert_array_equal(rep.evaluate(member.level, state), target)
+        direct._check_compact(rep)
+
+    query = original.history.observed.copy()
+
+    def columns(d: Any) -> Any:
+        return d.low_columns(query) if declared else d.evaluate(query)
+
+    train = original.train_rows[0]
+    minimum = train[np.argmin(query[train, 0])]
+    baseline = columns(original.dictionaries[0])
+
+    def refused(rep: Any) -> None:
+        with pytest.raises(
+            ValueError, match=r"^Riesz dictionary training data changed after fitting\.$"
+        ):
+            columns(rep.dictionaries[0])
+
+    for reload in (copied, restored):
+        rep = reload()
+        check(rep)
+        rows = rep.train_rows[0]
+        with pytest.raises(ValueError):
+            rows[0] = 0
+        first = int(np.argmin(query[rows, 0]))
+        test = np.flatnonzero(rep.folds == 0)
+        other = test[np.argmax(query[test, 0])]
+        replacement = rows.copy()
+        replacement[first] = other
+        d = rep.dictionaries[0]
+        eager = dataclasses.replace(
+            d, knots=tuple(np.sort(query[replacement, c]) for c in range(2))
+        )
+        assert not np.array_equal(columns(eager), baseline)
+        try:
+            rows.flags.writeable = True
+        except ValueError:
+            assert not rows.flags.writeable
+        else:
+            rows[first] = other
+            refused(rep)
+
+        rep = reload()
+        state = next(iter(rep.history.states.values()))
+        assert np.shares_memory(state, rep.history.observed)
+        if state.flags.writeable:
+            state[minimum, 0] = 99
+            refused(rep)
+        else:
+            with pytest.raises(ValueError):
+                state[0, 0] = 99
+
+    check(original)
+    rows = original.train_rows[0]
+    altered = query.copy()
+    altered[minimum, 0] = 99
+    eager = dataclasses.replace(
+        original.dictionaries[0], knots=tuple(np.sort(altered[rows, c]) for c in range(2))
+    )
+    assert not np.array_equal(columns(eager), baseline)
+    original.history.observed[minimum, 0] = 99
+    for rep in (original, copied(), restored()):
+        refused(rep)
