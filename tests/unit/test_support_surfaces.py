@@ -22,7 +22,6 @@ import pytest
 
 from cleverly import _support, rank_exposures
 from cleverly import load as cleverly_load
-from cleverly._summary import vocabulary
 from cleverly._summary._estimates import additional_support_reason, plain_support_reason
 from cleverly._support import (
     CLUSTER_POPULATION,
@@ -276,7 +275,8 @@ class TestBootstrapAndBand:
         assert result.simultaneous.support.label == "experimental"
         summary = result.summary()
         bands = summary.note("simultaneous_bands").text
-        assert vocabulary.NOTE_TEXTS["bands_experimental"] in bands
+        assert "experimental bands target" in bands and "cover all" not in bands
+        assert plain_support_reason(result.simultaneous.support.reason) in bands
         assert "bootstrap_experimental" in summary.note_codes
 
     def test_a_band_at_a_shown_status_is_experimental_and_marked(self) -> None:

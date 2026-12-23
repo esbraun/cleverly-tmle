@@ -48,7 +48,12 @@ from .._summary import (
     share_text,
     vocabulary,
 )
-from .._summary._estimates import additional_support_reason, estimates_table, without_roadmap
+from .._summary._estimates import (
+    additional_support_reason,
+    band_coverage_note,
+    estimates_table,
+    without_roadmap,
+)
 from .._summary._learners import is_parametric, learner_name
 from ..data.treatment_covariates import treatment_mechanism_restriction
 from ..inference.cluster import (
@@ -503,11 +508,7 @@ def _bands(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTable,
         for name, (low, high) in bands.bands.items()
     )
     table = SummaryTable(("", vocabulary.BAND), rows, title=f"Simultaneous {level} bands")
-    sentences = [
-        vocabulary.NOTE_TEXTS["simultaneous_bands"].format(count=len(bands.bands), level=level)
-    ]
-    if bands.support.label == vocabulary.EXPERIMENTAL:
-        sentences.append(vocabulary.NOTE_TEXTS["bands_experimental"])
+    sentences = [band_coverage_note(bands.support, len(bands.bands), level)]
     outside = [name for name in result.estimates if name not in bands.bands]
     # An estimate with the boundary-node supplement has an interval, and the band leaves it
     # out for another reason (X54 part (i)).

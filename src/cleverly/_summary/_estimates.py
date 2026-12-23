@@ -29,6 +29,7 @@ from .._support import (
     CLUSTER_POPULATION,
     UNCLASSIFIED,
     UNDECLARED_BOUNDS,
+    Support,
     outcome_conditions,
     support_conditions,
 )
@@ -286,6 +287,30 @@ def plain_support_reason(reason: str) -> str:
 
 #: The degrees of freedom a df cell prints in full; at this many and above it reads "250+".
 DF_SHOWN_BELOW: float = 250.0
+
+
+def band_coverage_note(support: Support, count: int, level: str) -> str:
+    """Describe the joint coverage target and any gap in its evidence.
+
+    Parameters
+    ----------
+    support : Support
+        The joint record, independent of the marginal labels.
+    count : int
+        Number of rows in the returned band.
+    level : str
+        Nominal confidence level as a percentage.
+
+    Returns
+    -------
+    str
+        The opening text of the simultaneous bands note.
+    """
+    if support.label == vocabulary.EXPERIMENTAL:
+        return vocabulary.NOTE_TEXTS["experimental_joint_coverage"].format(
+            count=count, level=level, reason=plain_support_reason(support.reason)
+        )
+    return vocabulary.NOTE_TEXTS["simultaneous_bands"].format(count=count, level=level)
 
 
 def df_cell(estimate: ParameterEstimate) -> Cell:

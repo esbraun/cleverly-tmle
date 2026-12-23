@@ -667,6 +667,8 @@ def bands_summary(bands: SimultaneousBands, detail: Detail) -> Summary:
     Summary
         The summary.
     """
+    from .._summary._estimates import band_coverage_note
+
     level = level_text(bands.alpha)
     widths = [
         (high - low) / (2.0 * bands.critical_value)
@@ -694,13 +696,9 @@ def bands_summary(bands: SimultaneousBands, detail: Detail) -> Summary:
     ]
     if t_reference:
         header.append((vocabulary.REFERENCE, vocabulary.BAND_REFERENCE_NAMES["t"]))
-    sentences = [
-        vocabulary.NOTE_TEXTS["simultaneous_bands"].format(count=len(bands.bands), level=level)
-    ]
+    sentences = [band_coverage_note(bands.support, len(bands.bands), level)]
     if t_reference:
         sentences.append(vocabulary.NOTE_TEXTS["bands_t_reference"])
-    if bands.support.label == vocabulary.EXPERIMENTAL:
-        sentences.append(vocabulary.NOTE_TEXTS["bands_experimental"])
     notes = [note("simultaneous_bands", " ".join(sentences))]
     if conditions := outcome_conditions(bands.support.reason):
         notes.append(note("outcome_assumption", " ".join(conditions)))

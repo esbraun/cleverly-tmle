@@ -117,9 +117,10 @@ def test_joint_limits_change_on_the_same_folds(anchor, added):
     assert all(name in band.support.reason for name in added)
     check_exports(result)
     for detail in ("short", "full"):
-        note = result.summary(detail=detail).note("simultaneous_bands").text
-        assert "target 95% joint coverage" in note and "cover all" not in note
-        assert all(name in note for name in added)
+        for view in (result, band):
+            note = view.summary(detail=detail).note("simultaneous_bands").text
+            assert "target 95% joint coverage" in note and "cover all" not in note
+            assert all(name in note for name in added)
 
 
 def test_pair_checks_detect_a_shift_and_a_deletion(anchor):
