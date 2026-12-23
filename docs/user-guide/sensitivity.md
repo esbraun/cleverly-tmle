@@ -697,14 +697,18 @@ grid cell with both strengths at zero gives the original estimate.
 [The stress surface](../technical-reference/validation-methods.md#simulated-common-cause-stress-surface)
 gives the replay and its checks.
 
-On a fit with exact times, the confounder scales each person's event rate of every event type
-up or down, and new event and censoring times are drawn from models the analysis fits for this
-purpose. Censoring is again drawn afresh only where the treatment changed, and both strengths at
-zero give back the recorded times and the original estimate. Each grid cell other than that one
-refits the whole analysis, so a 3 by 3 grid costs 8 refits: seconds at a few hundred people, and
-minutes for a large cross-fitted fit. The surface prints numbers, not a pass or fail.
-[Continuous-time survival replay](../technical-reference/validation-methods.md#simulated-common-cause-stress-surface)
-gives the law and its checks.
+With exact times, the analysis fits its own models and checks once per grid that zero strengths
+reproduce the recorded times and event types. Even a grid containing only that pair needs this
+preparation. The zero pair returns the original estimate. Each other pair changes the treatment
+or scales event rates, then refits the whole analysis. Censoring changes only for people whose
+treatment changes. A 3 by 3 grid that includes the zero pair therefore costs eight refits.
+You judge the movement in the estimates yourself.
+
+Preparation needs working space for each person and event type. Resolving ties takes more work
+when several types have a positive chance of occurring at the same recorded time for that person.
+A smaller grid saves refits but leaves the [preparation cost](../technical-reference/validation-methods.md#continuous-time-survival-replay)
+unchanged. If preparation exceeds the memory budget and the machine has enough free memory,
+refit the original analysis with `max_memory_bytes` at least as large as the error recommends.
 :::
 
 Both analyses, and the checks that generate new outcomes (`dummy_outcome`, `simulated_outcome`,

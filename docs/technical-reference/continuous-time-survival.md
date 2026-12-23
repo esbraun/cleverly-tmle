@@ -626,7 +626,7 @@ refutation, the truncation curve and the simulated common cause refit that copy.
 | `diagnostics.corrections()` | `not_applicable` | the engine uses no correction system |
 | `diagnostics.refute()` | runs; a verdict on a risk difference inside the calibrated scope, descriptive (`passed=None`) elsewhere | the placebo on `ate_regimen` (null 0) and `rr_regimen` (null 1), `random_common_cause` and `subset` on any estimate, each refitting the stored estimator on a perturbed copy of the data; the continuous-time survival part of [refutation operations](validation-methods.md#refutation-operations) states the draws, nulls, limits and refusals |
 | `diagnostics.truncation_curve()` | runs, descriptive | the walk rerun at each floor on $\hat\pi(a \mid L) \hat S_c(u^- \mid a, L)$ from refitted initial hazards, after an exact replay of the fit at its own floor; [truncation stability](validation-methods.md#truncation-stability) states the grid and columns |
-| `sensitivity.simulated_confounding(estimand=..., grid=...)` | runs, descriptive; deferred without a grid and an estimand | refits the stored estimator once per cell on event and censoring times redrawn from the replay's own Cox fits, with each cause-specific log-hazard shifted by $\gamma U$ and censoring redrawn where the flip changed the treatment; the fit's fold plan is reused under its own seed. A cell that drives the initial survival to zero is a recorded failure. [Continuous-time survival replay](validation-methods.md#simulated-common-cause-stress-surface) states the law and its checks |
+| `sensitivity.simulated_confounding(estimand=..., grid=...)` | runs, descriptive; deferred without a grid and an estimand | returns the original estimate at zero strengths and refits the stored estimator once per other cell. The replay shifts the selected cause-specific log-hazards by $\gamma U$ and redraws censoring where the treatment changed. The estimator reuses its fold plan under its own seed. A cell that drives the initial survival to zero is a recorded failure. [Continuous-time survival replay](validation-methods.md#continuous-time-survival-replay) states the law and its checks |
 | `sensitivity.omitted_confounding()`, `robustness_value()`, `elements()`, `contour()`, `benchmark()` | refused, [F16](../roadmap.md#f16-longitudinal-sensitivity-bound-estimation) | the point-treatment bound reads the Riesz representer of a mean of one outcome regression, and none is derived for a cause-specific risk under censoring |
 | `sensitivity.marginal_bounds()` | refused, F16 | the point-treatment bound tilts the outcome regression of an arm mean, and no tilt of the cause-specific hazards is derived |
 | `sensitivity.missingness()`, `tipping_gamma()` | refused, F16 | the tilt perturbs a missing-at-random outcome, and no tilt of independent censoring in continuous time is derived |
@@ -643,8 +643,10 @@ agrees, and requires `refute`, `truncation_curve` and `simulated_confounding` to
 `tests/unit/test_simulated_confounding_continuous.py` checks the replay.
 
 A refute with the default tests and replicates costs 60 refits of the fit (40 on an arm risk), and the curve one refit
-of the nuisances plus one walk per floor. A simulated common-cause surface costs one refit per cell
-other than the anchor, so a 3 by 3 grid costs 8 refits. At n = 4,000 with ten covariates a default fit took about 30 s on one
+of the nuisances plus one walk per floor. Even for the zero pair alone, a simulated common-cause
+surface fits its own Cox models, draws latent levels and checks the replay at zero once.
+A 3 by 3 grid containing that pair adds eight estimator refits.
+At n = 4,000 with ten covariates a default fit took about 30 s on one
 core with two causes, and the walk's share grows about as $n^2$ ([Run time](#run-time)), and the curve holds one extra copy of the initial hazard
 jumps and the weight product, about 600 MB, while it runs. `planned_refits()` counts a refute's
 refits before they run, which leave out the fit's own bootstrap, and `refute(result, sample_limit=m)` refits on
@@ -969,6 +971,8 @@ $3 \times 8 n q^2$ term predicted 16 GiB and refused the fit on a 13 GiB machine
 
 Every refit of a result, and so every refutation, assessment replay and truncation curve, uses the
 fit's `max_memory_bytes`, and a truncation curve holds no more than its fit.
+The simulated common-cause surface also checks its [preparation arrays](validation-methods.md#continuous-time-survival-replay)
+against that budget before fitting the replay models.
 
 With `n_jobs=` above one on `ContinuousSurvivalTMLE` (or `Runtime(n_jobs=...)` on the study
 route), the nuisance fits and each pass's blocks run on that many threads. The nuisance phase runs
