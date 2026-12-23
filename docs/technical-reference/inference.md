@@ -697,7 +697,7 @@ inherits the rule of its inputs.
 | --- | --- | --- | --- |
 | `"centered"` | every estimate except the ones below. This is the default | the sample covariance of the curves above, at the observation or cluster unit | the same centered value, except on a repeated fit |
 | `"second_moment"` | the stacked cross-fitted missing-outcome `NaturalCourseMean`, requested alone, and the adaptive TMLE with `form="pooled"` | $n^{-2}\sum_i D_{ij}D_{ik}$, the raw second moment | the same raw second moment |
-| `"fold_evaluated"` | every fold-evaluated estimate (`cv_evaluation=True`, the stratum mixtures of a stratified fold-evaluated fit) and the adaptive TMLE with `form="cv"` | rows: $n^{-2}\sum_i \phi_{ij}\phi_{ik}$ on the stored curves $\phi$, which carry the $n/(Vn_v)$ fold weights; clusters: $n^{-2}\sum_v J_v\widehat{\mathrm{cov}}(S_{v\cdot})$ over the cluster sums of each validation fold; adaptive TMLE: $n^{-1}V^{-1}\sum_v\widehat{\mathrm{cov}}_v(D_v)$, centered within each fold | the same cross-validated value |
+| `"fold_evaluated"` | every fold-evaluated estimate (`cv_evaluation=True`, the stratum mixtures of a stratified fold-evaluated fit) and the adaptive TMLE with `form="cv"` | rows: $n^{-2}\sum_i \phi_{ij}\phi_{ik}$ on the stored curves $\phi$, which carry the $n/(Vn_v)$ fold weights; clusters: the leveraged matrix of [unequal cluster sizes](#unequal-cluster-sizes) in each validation fold, summed over the folds, which is $n^{-2}\sum_v J_v\widehat{\mathrm{cov}}(S_{v\cdot})$ at equal cluster masses; adaptive TMLE: $n^{-1}V^{-1}\sum_v\widehat{\mathrm{cov}}_v(D_v)$, centered within each fold | the same cross-validated value |
 
 The stacked natural-course estimator reports $P_nD^2/n$ as its variance. Its curve has mean zero to
 targeting tolerance, for two reasons:
@@ -744,7 +744,17 @@ uncentered fold second moments, or from centered fold cluster variances with `id
 ([CV-TMLE](cv-tmle.md#the-algorithm-as-implemented)), and declares `"fold_evaluated"`, so the
 covariance diagonal and the variance of a contrast are read from the same matrix. On a clustered
 fit each estimate carries the fit's validation partition (`ParameterEstimate.partition`), which
-the cluster form reads. The skew-widened t of an unclustered fold-evaluated estimate reads its
+the cluster form reads.
+
+Inside each validation fold, a clustered estimate reads its own centring mass on the fold's rows
+([unequal cluster sizes](#unequal-cluster-sizes)). Its stored variance, `covariance()` and a contrast
+share the per-cluster terms this gives. Three kinds of estimate can meet unequal masses there: a
+learned rule's, which the refusal of unequal masses exempts; an ATT or ATC with
+`conditional_form="known_score"`, whose mass that refusal does not read; and those of the
+fold-evaluated report beside a `targeting_scheme="fold"` fit, which is computed at any cluster sizes.
+`tests/unit/test_cluster_centring.py` checks each against a jackknife inside each fold.
+
+The skew-widened t of an unclustered fold-evaluated estimate reads its
 curve uncentered, as for `"second_moment"`; the stored curves have mean zero to rounding. The
 adaptive TMLE's cv form reads the terms its variance sums: each row's deviation from its fold's
 mean, scaled by $\sqrt{n/(V n_v)}$.
@@ -1055,9 +1065,19 @@ all of the clusters of the same sizes respond, it is 0.9470 or more.
 ### Unequal cluster sizes
 
 Every target builder writes the curve as $D_i=\phi_i-c_i\hat\psi$, with $c_i$ the row's centring
-mass: its weight (1 unweighted); its weight on the treated rows for `att` and on the reference arm
-for `atc`; the subject weight for `LTMLE`; the total weight for working-model, structural and blip
-coefficients. The cluster total is $S_j=A_j-s_j\sum_h A_h$ at the truth, with $s_j$ the
+mass. Each estimate reads its own:
+
+| estimate | centring mass $c_i$ |
+| --- | --- |
+| a mean over all rows, or a contrast of such means | the row's weight $w_i$ (1 unweighted) |
+| `att`, and `att[a]` on more than two arms | $w_i$ on the rows of that arm, and 0 elsewhere |
+| `atc` | $w_i$ on the rows of the reference arm |
+| `att` or `atc` of a fit that uses a known propensity $g_0$ in its curve | $w_i\,g_0(a\mid W_i)$, with $a$ the arm conditioned on |
+| any of these in a baseline stratum $s$ | the mass above on the rows of $s$, and 0 elsewhere |
+| `LTMLE` | the subject weight |
+| working-model, structural and blip coefficients | the row's weight |
+
+The cluster total is $S_j=A_j-s_j\sum_h A_h$ at the truth, with $s_j$ the
 cluster's share of the centring mass. The point estimate is a ratio of cluster totals, and the
 variance is the delta-method variance of that ratio at $\mu_I$.
 
@@ -1079,9 +1099,31 @@ A TMLE curve is also centred along its targeting direction, whose leverage is th
 of $\sum H^2Q(1-Q)$. Using the mass shares there is a convention. So is the mass-share leverage of
 working-model coefficients, whose exact leverage is a matrix.
 
-A cluster of zero centring mass has $s_j=0$ and its total enters unchanged. It stays in $m$, the
-survey domain convention, so the variance reads every cluster of the data. One cluster holding all
-the centring mass leaves no variance, which is `nan`.
+The count $m$ holds the clusters the estimate reads: those with positive centring mass or a nonzero
+curve. A cluster outside a baseline stratum, or with weight 0 on every row, is in neither, and
+deleting it does not move the estimate. It therefore leaves $m$, and the stratum's variance equals
+that of the same curve on the stratum's clusters alone. A cluster of zero centring mass whose curve
+is not zero, such as a cluster of controls for `att`, has $s_j=0$, stays in $m$, and enters with its
+total unchanged. One cluster holding all the centring mass leaves no variance, which is `nan`.
+
+A derived estimate can combine estimates of different masses, such as the difference of two strata,
+or an ATT minus an ATE. Each input's cluster totals are re-centred and leveraged on that input's
+mass first, and the gradient then combines them:
+
+$$
+\widehat{\operatorname{Var}}(g^\top\hat\psi)=g^\top\widehat\Sigma g,\qquad
+\widehat\Sigma_{kl}=\frac{1}{n^2}\sum_j T_{jk}T_{jl},\qquad
+T_{jk}=\sqrt{\frac{m_k-1}{m_k}}\,\frac{S_{jk}-s_{jk}\sum_h S_{hk}}{1-s_{jk}} .
+$$
+
+$\widehat\Sigma$ is the matrix before the [arm leverage correction](#arm-leverage-correction).
+`covariance()` scales row and column $k$ by the square root of estimate $k$'s correction factor, so its
+diagonal is the reported variance. A contrast takes one factor of its own, so the identity holds
+before the factors.
+
+`tests/unit/test_cluster_centring.py` checks each mass against the curve it centres, each stratum
+against a fit of its clusters' curve alone, and each contrast against the quadratic form. Its
+mutation controls restore the marginal mass, the full cluster count and the first input's mass.
 
 ### The effective number of clusters
 
@@ -1148,9 +1190,9 @@ while its coverage does not rise with it.
 | path | variance at unequal sizes |
 | --- | --- |
 | in sample, and the stacked cross-fitted report | the leveraged cluster variance above |
-| `cv_evaluation=True` | refused, with a redirection to the stacked report, when the clusters differ in a requested estimand's denominator mass; a learned-rule fit is exempt ([CV-TMLE](cv-tmle.md#clusters-of-unequal-mass)). Where it runs, the centered cluster variance inside each validation fold, with 2 clusters of positive weight mass in each fold |
+| `cv_evaluation=True` | refused, with a redirection to the stacked report, when the clusters differ in a requested estimand's denominator mass; a learned-rule fit is exempt ([CV-TMLE](cv-tmle.md#clusters-of-unequal-mass)). Where it runs, the centered cluster variance inside each validation fold, with 2 clusters of positive weight mass in each fold. At unequal masses in a fold ([covariance rules](#covariance-rules)), the leveraged form on the estimate's mass |
 | `targeting_scheme="fold"`, `DRTMLE` cross-fitted, and `repeats` above 1 | the variance of the shipped construction. Each sums the curve within clusters |
-| baseline strata | the stratum curve, embedded at $n/n_s$ and summed over the full cluster vector |
+| baseline strata | the leveraged cluster variance of the stratum curve, embedded at $n/n_s$, on the stratum's own centring mass and over the clusters the stratum reads |
 | longitudinal node and policy estimates in a weighted fit | the leveraged cluster variance at row shares, a convention |
 
 The variance holds at any sizes, but the support label reads how unequal the clusters are
@@ -1211,7 +1253,7 @@ or $\max(K_{df}-2,1)$ when that is smaller below 40.
 | a marginal estimate of the fit | $\max(K_{df}-2,1)$ on the estimate's own curve and centring, $J-2$ at equal masses |
 | a baseline-stratum estimate | the same, on the clusters of the stratum |
 | a fold-evaluated estimate over $V$ validation folds: the `cv_evaluation=True` report and the `fold_evaluated` report of `cv_targeting` | $J-V$ at every cluster count, the pooled within-fold count, or $\max(K_{df}-2,1)$ when smaller and the rounded counts lie below 40. From 40 clusters too, so it is never `None` |
-| a derived estimate: `contrast()`, `ratio()`, and the median over `repeats` | the smallest `reference_df` of its inputs. `None` counts as infinite. Its variance reads the centring mass of the first input, in input order, that has one of its own, so a contrast of an ATT with an ATE reads the treated mass in either order, a convention |
+| a derived estimate: `contrast()`, `ratio()`, and the median over `repeats` | the smallest `reference_df` of its inputs. `None` counts as infinite. Its variance re-centres each input on that input's own mass ([Unequal cluster sizes](#unequal-cluster-sizes)), and its leverage factor is its own |
 | an in-fit `rr` or `or` | the value of the arm means it reads |
 | every estimate of a `"no_cluster_variance_plugin"` fit | `None`. The diagnostic keeps the normal reference |
 
@@ -1433,6 +1475,7 @@ positive weight mass when some clusters have zero mass.
 `tests/unit/test_longitudinal_cluster_status.py`, `tests/unit/test_few_cluster_reference.py` and
 `tests/unit/test_cluster_interval_floors.py` hold a witness, a control, and a mutation for each
 rule, and `tests/unit/test_effective_clusters.py` for $K$, $I$, $T_w$, $K_{df}$ and the variance.
+`tests/unit/test_cluster_centring.py` holds them for the centring mass of each estimate.
 [References](../references.md#grouped-folds-and-clustered-cross-fitting) gives the sources.
 
 ### Cluster jackknife

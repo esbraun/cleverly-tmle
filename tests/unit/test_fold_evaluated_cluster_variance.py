@@ -236,9 +236,9 @@ class TestTheFitVarianceCalibrates:
         seen: list[tuple[float, float]] = []
         original = tmle_module.cross_validated_variance
 
-        def recording(curve: Any, folds: Any, cluster: Any = None) -> float:
+        def recording(curve: Any, folds: Any, cluster: Any = None, centring: Any = None) -> float:
             folds = [np.asarray(fold) for fold in folds]
-            new = original(curve, folds, cluster)
+            new = original(curve, folds, cluster, centring)
             seen.append(
                 (by_hand(np.asarray(curve), folds, np.asarray(cluster), centred=False), new)
             )

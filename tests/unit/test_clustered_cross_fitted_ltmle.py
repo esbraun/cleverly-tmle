@@ -111,7 +111,8 @@ def cluster_variance(curve: Any, cluster: Any, centring: Any = None) -> float:
 
     :math:`\\frac{J-1}{J}\\sum_c ((S_c - s_c \\sum S)/(1 - s_c))^2 / n^2`, with :math:`s_c` the
     cluster's share of the centring mass (the subject weights of a weighted fit, one per row
-    otherwise). At equal shares it is :math:`J\\,\\widehat{\\mathrm{var}}(S_c)/n^2`.
+    otherwise). At equal shares it is :math:`J\\,\\widehat{\\mathrm{var}}(S_c)/n^2`. A cluster of
+    zero mass and a zero curve is not in the estimate, so ``J`` leaves it out.
     """
     curve = np.asarray(curve, dtype=float)
     codes = np.asarray(cluster)
@@ -119,7 +120,7 @@ def cluster_variance(curve: Any, cluster: Any, centring: Any = None) -> float:
     mass = np.ones(codes.size) if centring is None else np.asarray(centring, dtype=float)
     totals = np.bincount(codes, weights=mass)
     shares = totals / totals.sum()
-    j = sums.size
+    j = np.count_nonzero((totals > 0) | (np.bincount(codes, weights=np.abs(curve)) > 0))
     leveraged = (sums - shares * sums.sum()) / (1.0 - shares)
     return float((j - 1) / j * np.sum(leveraged**2) / curve.size**2)
 

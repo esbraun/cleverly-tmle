@@ -413,7 +413,8 @@ difference, with one degree of freedom per contrast.
 A cross-fitted check refits both estimators on `n_splits` seeded sample splits (default 5). The
 fit's own split is the first. The statistic reads the mean difference over the splits. Its
 covariance is the mean cross-split covariance of the curves plus the between-split covariance
-divided by `n_splits` (Chernozhukov et al. 2018, Section 3.4).
+divided by `n_splits` (Chernozhukov et al. 2018, Section 3.4). On a clustered fit the first part is the
+leveraged cluster matrix at the row weights ([unequal cluster sizes](inference.md#unequal-cluster-sizes)).
 
 One split leaves split noise out of
 the covariance. At two folds and `n=1,000` that check rejected a correct model in 18% of 1,000

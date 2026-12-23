@@ -335,6 +335,14 @@ keeps `reference_df=None` on every estimate, and no stratum count below 3 reache
 `cluster_reference_df`. A fit at `"few_cluster_plugin"` shows its interval, so each estimate
 takes the degrees of freedom of its own rows.
 
+The stamp also sets the clustered variance on the estimate's own centring mass, the $c_i$ of its
+curve $\phi_i-c_i\hat\psi$ ([unequal cluster sizes](technical-reference/inference.md#unequal-cluster-sizes)).
+Code that computes a clustered variance, covariance or band after the stamp must read
+`ParameterEstimate.centring`, or `ParameterEstimate.cluster_terms` for a derived or fold-evaluated
+estimate. `tests/unit/test_cluster_centring.py` scans the package for calls of the functions in its
+`READERS` table, and of a variance operator, that pass neither. Its list of exceptions gives a reason
+for each. It does not see a variance written out by hand or a record rebuilt with `replace`.
+
 A derived estimate takes the smallest `reference_df` of its inputs at its own `make_estimate`
 call. Every interval, p-value and sensitivity limit reads the reference
 through `wald_ci`, `wald_statistic`, `reference_quantile` or `one_sided_quantile` in

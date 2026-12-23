@@ -1814,8 +1814,8 @@ def _variance_gap(
     The curve implies ``total / ((m - 1) n)`` on ``m = n`` rows, or ``m total / ((m - 1) n^2)``
     on ``m`` clusters of equal centring mass, as :func:`~cleverly.inference.influence_variance`
     computes it. At unequal masses that function reads the leveraged cluster sums instead, so
-    the clustered curve is also compared with its value there, on unit centring and on the
-    fit's row weights. Under
+    the clustered curve is also compared with its value there, on the centring mass or the
+    cluster terms the estimate stores, on unit centring and on the fit's row weights. Under
     the ``second_moment`` rule it implies ``mean(IC**2) / n`` instead, so a centred curve
     gets no note for that divisor alone. An estimate under the arm leverage correction is
     compared on its variance before the multiplier, which :func:`_leverage_line` names. A fit
@@ -1834,11 +1834,20 @@ def _variance_gap(
         return None
     if cluster is not None and units != rows:
         from ..inference import influence_variance
+        from ..inference.cluster import terms_variance
 
+        terms = getattr(estimate, "cluster_terms", None)
+        if terms is not None and math.isclose(
+            terms_variance(terms.variance, rows), reported, rel_tol=1e-6, abs_tol=0.0
+        ):
+            return None
         curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
         data = getattr(result, "data", None)
         weights = data.weights if data is not None and getattr(data, "is_weighted", False) else None
-        for centring in (None, weights) if weights is not None else (None,):
+        candidates = [getattr(estimate, "centring", None), None, weights]
+        for index, centring in enumerate(candidates):
+            if index != 1 and centring is None:
+                continue
             try:
                 leveraged = influence_variance(curve, np.asarray(cluster), centring=centring)
             except ValueError:

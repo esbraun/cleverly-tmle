@@ -431,7 +431,9 @@ def test_every_surface_states_the_condition_once(options: dict[str, Any], tmp_pa
         assert derived.sampled_clusters == SampledClusters(40)
         assert "cluster_population" in derived.summary().note_codes
     doubled = transform_estimate(
-        estimate, Transform("twice", lambda v: 2.0 * v, lambda v: v / 2.0, lambda v: 2.0)
+        estimate,
+        Transform("twice", lambda v: 2.0 * v, lambda v: v / 2.0, lambda v: 2.0),
+        cluster=result.data.cluster,
     )
     assert doubled.sampled_clusters == SampledClusters(40)
     value = evalue(result, "ate")
