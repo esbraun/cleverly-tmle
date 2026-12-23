@@ -3297,15 +3297,15 @@ SAME_DRAW_FAMILIES = {
         frozenset({"narrow_past_limit", "names_width"}),
         frozenset({"learned_rule_bias", "names_width"}),
     ),
-    # Its sibling on events, whose reported arm means are means of the same fits.
+    # Its sibling on events.
     "in-sample-design-width-events": (
-        frozenset({"interval_calibration", "inside_limit", "label_supported", "arm_means"}),
+        frozenset({"interval_calibration", "inside_limit", "label_supported"}),
         frozenset({"narrow_past_limit", "names_width"}),
     ),
-    # Its longitudinal sibling, whose reported levels are means of the same fits.
+    # Its longitudinal sibling.
     "in-sample-design-width-longitudinal": (
-        frozenset({"interval_calibration", "inside_limit", "levels"}),
-        frozenset({"interval_calibration", "inside_limit", "label_supported", "levels"}),
+        frozenset({"interval_calibration", "inside_limit"}),
+        frozenset({"interval_calibration", "inside_limit", "label_supported"}),
         frozenset({"narrow_past_limit", "names_width"}),
     ),
     # ``known-mechanism-sample-weights`` (Fix-16): every cell of a size reads one draw stream,

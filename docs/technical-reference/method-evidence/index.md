@@ -58,6 +58,7 @@ composite-tmle-targets
 controlled-direct-effect-tmle
 deterministic-point-treatment-regimes
 in-sample-design-width
+in-sample-design-width-events
 known-mechanism-sample-weights
 known-score-att
 known-treatment-mechanism

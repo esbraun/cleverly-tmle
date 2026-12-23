@@ -667,7 +667,11 @@ reference, and the same design on 80 clusters reads `T12`, with a normal referen
 **What the study measured.** The [in-sample width study](method-evidence/in-sample-design-width.md)
 fitted 22 designs inside or at a limit, 19 of them at or near one, with 20,000 samples each. Every ATE interval covered between .945 and .957,
 and the SE over the sampling SD lay between .976 and 1.010. Past the limit, 100 columns on 1,000
-rows covered .921 to .925, and 250 columns .817 to .856. The package applies the same limits to
+rows covered .921 to .925, and 250 columns .817 to .856. For rare outcomes, the [study of
+events](method-evidence/in-sample-design-width-events.md) fitted four designs at one column per 12.5
+events. Their ATE intervals covered between .944 and .954, and the ratios lay between .976 and 1.004.
+At 80 columns on 4,000 rows, inside the limit on rows but past the one on events, the ratios were .921
+and .939. The package applies the same limits to
 every other point estimand, by the same argument about the training residuals. These uses were not
 measured:
 
