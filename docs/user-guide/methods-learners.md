@@ -1270,23 +1270,27 @@ summarized. Each default runs the shipped step. The [settings reference](setting
 | `conditional_form="known_score"` | on a design that declares `treatment_probabilities=`, the ATT and ATC average every unit's effect weighted by its declared chance of the conditioning arm, which is the efficient form when those chances are known ([declare the design](data-design.md)) |
 
 `ModelSpec(outcome_by_arm=True)` fits one outcome regression for each treatment arm.
-For the average treatment effect, request `ate` alone or with the arm means. The
-[per-arm study](../technical-reference/method-evidence/option-outcome-by-arm.md#limitations)
-checked the ATE interval in sample and across folds. It checked the arm means only for
-binary outcomes in sample. Adding a risk or odds ratio to the request makes every interval
-in that fit `experimental`, including the ATE. Ratios and contrasts calculated after fitting
-also read `experimental`.
-
+The [per-arm study](../technical-reference/method-evidence/option-outcome-by-arm.md#limitations)
+checked the average treatment effect (ATE) interval in sample and across folds.
 With separate regressions by arm or either
 [stopping rule](../technical-reference/point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate)
 above, intervals for a continuous outcome without declared bounds read `experimental`.
 The same label applies to the ATT and ATC with those options.
 
 `PointTreatment(treatment_adjustment=[...])` restricts the treatment model to a subset of
-the adjustment variables. This changes the [statistical model](../technical-reference/point-treatment-tmle.md#treatment-mechanism-covariates)
-and has its own [study](../technical-reference/method-evidence/option-treatment-adjustment.md).
-With either model choice, you [pick and check the learners](#choosing-and-checking-learners)
-for your data.
+the adjustment variables. This changes the [statistical model](../technical-reference/point-treatment-tmle.md#treatment-mechanism-covariates).
+The [study of this restriction](../technical-reference/method-evidence/option-treatment-adjustment.md#limitations)
+checked the ATE interval for binary outcomes in sample and across folds.
+
+With either option on its own, request `ate` alone or with the arm means. Both studies
+checked intervals for the arm means only for binary outcomes in sample. When you combine
+predictions across folds, the arm mean intervals read `experimental` even when the ATE
+interval is supported. Adding a risk or odds ratio makes every estimate in the request
+`experimental`, including the ATE. Ratios and contrasts calculated after fitting also
+read `experimental`.
+
+You [pick and check the learners](#choosing-and-checking-learners) for your data.
+Use `result.assess()` for diagnostics. A supported interval does not certify the learners.
 
 `CollaborativeTMLEMethod(patience=p)` stops the search over treatment models early, once `p`
 candidates after the best one so far fail to beat its cross-validated fit. With a search whose order is fixed in
