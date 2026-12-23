@@ -116,12 +116,6 @@ def test_a_transform_keeps_the_correction() -> None:
     fit = _fit(3, False)
     built = fit.contrast(lambda p: p[0] / p[1], ["ey1", "ey0"], transform=Transform.log())
     assert built.leverage.multiplier == pytest.approx(fit["rr"].leverage.multiplier, rel=1e-7)
-    if built.interval_scale == "mover":
-        # On one split of independent rows a built difference takes MOVER limits from the means'
-        # own corrected variances and the fitted one from its own multiplier, so the limits
-        # differ in the fourth digit (test_arm_leverage.py). A median carries no components.
-        assert fitted.interval_scale == "mover" and built.n_clusters == built.n
-        return
     assert built.ci == pytest.approx(fit["rr"].ci, rel=1e-7)
 
 

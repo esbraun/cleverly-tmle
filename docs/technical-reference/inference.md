@@ -325,7 +325,7 @@ clusters' totals of $\ell$ and $q$, and only the label reads them.
 
 The interval and the test read a Student $t$ with $\max(c - 1, 1)$ degrees of freedom,
 or with the smaller of that and the estimate's own small-sample degrees of freedom, floored at 5
-on an unclustered estimate. Under the derived factor, on an unclustered fit with observation weights that are
+on a fit without `id=`. Under the derived factor, on an unclustered fit with observation weights that are
 not all equal the degrees of freedom are also capped at $c_S - 1$, the Satterthwaite count of the weighted plug-in
 variance (the smallest over a contrast's arms); weights that are all equal read as unweighted. The interval keeps its scale: the range-logit interval, MOVER and the
 skew-widened interval read the $t$ on the scale they already use, and the components of a MOVER
@@ -590,7 +590,9 @@ $$
 C_a = \operatorname{diag}(q) - q\ell^\top - \ell q^\top + \Big(\sum_g q_g\Big)\,\ell\ell^\top ,
 $$
 
-with $\ell$ and $q$ the clusters' totals of the shares above. The arm's level is
+with $\ell$ and $q$ the clusters' totals of the shares above. On a fold-evaluated estimate $C_a$ is
+multiplied on both sides by the diagonal matrix of the clusters' fold weights, $1/V$ over the share
+of the averaging mass in the cluster's fold. The arm's level is
 $E_a = \operatorname{tr}(H C_a H^\top)$: the expectation of its part of the variance over the
 truth. Its factor is $m_a = \min(\max(1/E_a, 1), 2)$, which never narrows an interval. The
 corrected variance is

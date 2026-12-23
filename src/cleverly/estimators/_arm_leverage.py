@@ -69,7 +69,7 @@ from ..inference.influence import arm_variance_share as _share
 from ..targets.base import arm_alias, parameter_name, stratum_alias
 from ..utils.bounds import OutcomeScaler
 from ..utils.text import distinct_texts
-from ._nuisance import NuisanceEstimates, UnfittedPropensity
+from ._nuisance import NuisanceEstimates, UnfittedPropensity, WeightedOutcome
 from ._propensity_calibration import VarianceMechanism
 
 __all__ = [
@@ -497,7 +497,14 @@ def arm_counts(
     codes, n_clusters = _cluster_coding(cluster)
     span = _outcome_span(nuisance)
     residual, predictions = _residuals(nuisance, data, mean_fit)
+    parts = _weighted_parts(mean_fit, cluster)
+    if parts and nuisance.scaler is not None:
+        predictions = {
+            arm: np.asarray(nuisance.scaler.unscale_levels(values), dtype=float)
+            for arm, (_, values) in parts.items()
+        }
     natural_course = _natural_course(nuisance, data, fits.get("natural_course"))
+    treatment = np.asarray(data.treatment, dtype=float)
     group_residual = {
         group: _residuals(nuisance, data, fit)[0]
         for group, fit in fits.items()
@@ -519,6 +526,12 @@ def arm_counts(
                 else min(_share(h, cluster[mask]) for mask, h in factor_members)
             )
             own = group_residual.get(stem, residual) if stem in ("att", "atc") else residual
+            # The residual part of an ATT or an ATC divides by the weight of the arm it
+            # conditions on, also where its curve is centred on a known propensity's mass.
+            averaged = weights * rows
+            for _, arm, _, kind in signed:
+                if kind == "flat":
+                    averaged = averaged * (treatment == arm)
             exact = tuple(
                 replace(
                     _piece(
@@ -526,8 +539,9 @@ def arm_counts(
                         weights[mask],
                         None if codes is None else codes[mask],
                         None if own is None else own[mask],
-                        n_clusters,
+                        None if codes is None else _Averaged.over(averaged, codes, n_clusters),
                         span,
+                        parts[arm][0][mask] if arm in parts else None,
                     ),
                     gradient=_gradient(stem, sign, means[arm], natural),
                     # The stratum scopes the identity: a post-fit contrast of one arm across
@@ -543,37 +557,70 @@ def arm_counts(
     return out
 
 
+class _Averaged(NamedTuple):
+    """The mass a residual part divides by: ``n`` over its total, and its shares by cluster."""
+
+    scale: float
+    shares: FloatArray
+
+    @classmethod
+    def over(cls, mass: FloatArray, cluster: IntArray, n_clusters: int) -> _Averaged:
+        """The record of the ``(n,)`` ``mass``."""
+        total = np.bincount(cluster, weights=mass, minlength=n_clusters)
+        whole = float(np.sum(total))
+        if not whole > 0.0:
+            return cls(math.nan, np.asarray(total, dtype=float))
+        return cls(mass.size / whole, np.asarray(total / whole, dtype=float))
+
+
+def _weighted_parts(
+    fit: InitialFit | None, cluster: Any
+) -> Mapping[float, tuple[FloatArray, FloatArray]]:
+    """The parts of a clustered :class:`WeightedOutcome`, empty for any other fit."""
+    return fit.parts if cluster is not None and isinstance(fit, WeightedOutcome) else {}
+
+
 def _piece(
     h: FloatArray,
     w: FloatArray,
     cluster: IntArray | None,
     residual: FloatArray | None,
-    n_clusters: int = 0,
+    averaged: _Averaged | None = None,
     span: float = 1.0,
+    part: FloatArray | None = None,
 ) -> ArmLeverage:
     """One block's pieces, its weight ``h`` split into ``w`` and the clever covariate.
 
-    On a clustered fit ``cluster`` numbers all ``n_clusters`` clusters of the fit, and the piece
-    keeps the block's leverage and its residual totals by cluster, in units of the outcome:
-    ``span`` is the width of the scale the residuals are on.
+    On a clustered fit ``cluster`` numbers the clusters of the fit, ``averaged`` is the mass the
+    residual part divides by, and the piece keeps the block's leverage and its residual totals by
+    cluster, on the scale of the estimate's curve before any fold weight. ``span`` is the width of
+    the scale the residuals are on. ``part`` is the residual term of the curve per unit weight
+    where the fit holds that and not a residual (:class:`WeightedOutcome`).
     """
     clever = np.divide(h, w, out=np.zeros_like(h), where=w > 0.0)
     piece = replace(arm_leverage(clever, w, cluster, residual), rows=_share(h))
-    if cluster is None:
+    if cluster is None or averaged is None:
         return piece
+    n_clusters = averaged.shares.size
 
     def shares(values: FloatArray) -> FloatArray:
         total = np.bincount(cluster, weights=values, minlength=n_clusters)
         whole = float(np.sum(total))
         return np.asarray(total / whole if whole > 0.0 else total, dtype=float)
 
-    fitted = np.full(h.size, math.nan) if residual is None else span * h * residual
+    if part is not None:
+        fitted = averaged.scale * span * w * part
+    elif residual is not None:
+        fitted = averaged.scale * span * h * residual
+    else:
+        fitted = np.full(h.size, math.nan)
     return replace(
         piece,
         clusters=ArmTotals(
             mass=shares(h * clever),
             share=shares(h * h),
             total=np.bincount(cluster, weights=fitted, minlength=n_clusters).astype(float),
+            centring=averaged.shares,
         ),
     )
 
@@ -798,6 +845,7 @@ def regime_counts(
     if isinstance(targeted, Mapping):
         targeted = targeted.get("mean")
     residual, _ = _residuals(nuisance, data, targeted)
+    parts = _weighted_parts(targeted, cluster)
     numbered, n_clusters = _cluster_coding(cluster)
     span = _outcome_span(nuisance)
     index = np.arange(data.n)
@@ -820,6 +868,11 @@ def regime_counts(
             if cluster is None
             else min(_share(blocks[code][1], cluster[blocks[code][0]]) for code in codes)
         )
+        averaged = (
+            None
+            if numbered is None
+            else _Averaged.over(weights * scopes[stratum], numbered, n_clusters)
+        )
         pieces = tuple(
             replace(
                 _piece(
@@ -827,8 +880,9 @@ def regime_counts(
                     weights[blocks[code][0]],
                     None if numbered is None else numbered[blocks[code][0]],
                     None if residual is None else residual[blocks[code][0]],
-                    n_clusters,
+                    averaged,
                     span,
+                    parts[code][0][blocks[code][0]] if code in parts else None,
                 ),
                 gradient=sign,
                 # The stratum scopes the identity, as in arm_counts.
@@ -840,6 +894,7 @@ def regime_counts(
         )
         return ArmCount(factor, label, label, varies, pieces, weighted)
 
+    scopes = dict(estimate_scopes(data))
     corrected: dict[str, ArmCount] = {}
     labelled: dict[str, float] = {}
     for stratum, rows in estimate_scopes(data):

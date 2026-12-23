@@ -1739,7 +1739,7 @@ class ArmLeverage:
     rows: float = math.nan
     key: str = ""
     clusters: ArmTotals | None = field(default=None, repr=False, compare=False)
-    level: float = math.nan
+    level: float = field(default=math.nan, compare=False)
 
     @classmethod
     def unit(cls, count: float, cluster_term: float = 0.0) -> ArmLeverage:
@@ -2126,10 +2126,10 @@ class ParameterEstimate:
         route), and the estimate's degrees of freedom are capped at
         :attr:`LeverageCorrection.df`. An unclustered estimate reads a Student t at
         ``max(min(small_sample_df, df), 5)`` when it declares :attr:`curve_t_reference` and at
-        ``max(df, 5)`` otherwise, on the scale it already uses: range-logit, identity, log, a
-        transform, the skew-widened t (whose df is ``max(min(small_sample_df, df), 5)``) and
-        MOVER, whose two means each read that t at their own small-sample df and the
-        difference's multiplier. A clustered estimate reads the t at
+        ``max(df, 5)`` otherwise (``df`` alone on a fit with one row in each cluster), on the scale
+        it already uses: range-logit, identity, log, a transform, the skew-widened t (whose df is
+        ``max(min(small_sample_df, df), 5)``) and MOVER, whose two means each read that t at their
+        own small-sample df and the difference's multiplier. A clustered estimate reads the t at
         ``min(reference_df, df)``, or at ``df`` without a :attr:`reference_df`, and
         :attr:`reference_df` itself keeps the cluster reference.
     propensity_calibration : PropensityCalibration or None
@@ -3595,9 +3595,9 @@ def clustered_leverage(
 ) -> LeverageCorrection:
     """The correction of a fitted clustered estimate, from its arms' cluster totals.
 
-    Each arm of ``record`` holds its leverage by cluster, and its residual totals in units of the
-    outcome. This divides the totals by the mass the estimate averages over, as its curve does,
-    places the arm in the estimate's centring, and reads the multiplier and the degrees of freedom
+    Each arm of ``record`` holds its leverage by cluster, and its residual totals on the scale of
+    the curve. This gives the totals the fold weights of a fold-evaluated curve, places the arm in
+    the estimate's centring, and reads the multiplier and the degrees of freedom
     off :class:`~cleverly.inference.cluster.ClusterForm`.
 
     Parameters
@@ -3621,12 +3621,13 @@ def clustered_leverage(
     curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
     folds = _fold_numbers(estimate, cluster)
     shares, read = cluster_reads(curve, cluster, centring, folds)
-    # A curve averages over the fit's n rows, and the estimate over its own mass.
-    whole = float(curve.size) if centring is None else float(np.sum(centring))
-    scale = curve.size / whole * fold_scales(shares, folds)
     arms = []
     for arm in record.arms:
-        assert arm.clusters is not None
+        assert arm.clusters is not None and arm.clusters.centring is not None
+        # Before it is placed an arm holds the mass its residual part divides by, whose fold
+        # shares set the fold weights of that part. The curve can centre on another mass (the
+        # known propensity's, for an ATT of a declared mechanism).
+        scale = fold_scales(arm.clusters.centring, folds)
         placed = replace(arm.clusters, total=arm.clusters.total * scale, centring=shares, read=read)
         arms.append(replace(arm, clusters=placed))
     fitted = ClusterInput(1.0, shares, read, totals=cluster_sums(curve, cluster))
@@ -3685,20 +3686,14 @@ def _shared_clustered(
     Each input reads its own clusters and centring mass, so the terms of its curve are centred on
     its own (:class:`~cleverly.inference.cluster.ClusterInput`). An input without a record has no
     arm, and its whole curve is plug-in. An arm whose gradients cancel adds nothing. If an input's
-    record holds no readable cluster totals the contrast takes no factor and the smallest degrees
-    of freedom of its inputs.
+    record holds no cluster arrays the contrast takes no factor and the smallest degrees of
+    freedom of its inputs. Arrays whose residual totals are not finite take the fallback of a
+    fitted estimate (:func:`clustered_leverage`).
     """
     records = [estimate.leverage for estimate in estimates]
     held = [arm for item in records if item is not None for arm in item.arms]
     if not all(
-        item is None
-        or (
-            item.arms
-            and all(
-                arm.clusters is not None and arm.clusters.readable and math.isfinite(arm.gradient)
-                for arm in item.arms
-            )
-        )
+        item is None or (item.arms and all(arm.clusters is not None for arm in item.arms))
         for item in records
     ):
         return replace(

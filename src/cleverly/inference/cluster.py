@@ -820,8 +820,8 @@ class ArmTotals:
         ``(J,)`` the fitted residual total :math:`\sum_{i \in g} w_i h_i \hat e_i` at gradient 1,
         as the estimate's influence curve holds it. Not finite where the residuals were not read.
     centring : ndarray or None, default=None
-        ``(J,)`` the cluster's share of the mass the estimate averages over, or ``None`` before
-        the arm is placed in an estimate.
+        ``(J,)`` the cluster's share of the mass the estimate averages over. Before the arm is
+        placed in an estimate it is the mass the residual part divides by.
     read : ndarray of bool or None, default=None
         ``(J,)`` the clusters the estimate's variance reads. A control cluster of an ATT has a
         centring share of 0 and is read.

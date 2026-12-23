@@ -353,6 +353,91 @@ def test_the_diagonal_reads_the_fold_scale_squared(monkeypatch: pytest.MonkeyPat
     assert max(abs(a / b - 1.0) for a, b in zip(wrong.levels, exact["levels"], strict=True)) > 1e-3
 
 
+def _strata(monkeypatch: pytest.MonkeyPatch, name: str) -> tuple[float, float]:
+    """The ``d_1`` of a difference of two strata that split 8 and 16 clusters, and a misreading.
+
+    It is the ``d_1`` of a refit variance, whose factors are 1. In a corrected one the factor of an
+    arm that is the whole stratum undoes a common scale of its terms.
+    """
+    rng = np.random.default_rng(9)
+    inside = [np.r_[np.full(8, 1.0 / 8.0), np.zeros(16)], np.r_[np.zeros(8), np.full(16, 1 / 16)]]
+    items, arms = [], []
+    for sign, share in zip((1.0, -1.0), inside, strict=True):
+        total = np.sqrt(share) * rng.normal(size=24)
+        total -= share * total.sum()
+        items.append(ClusterInput(sign, share, share > 0, totals=total))
+        arms.append((sign, ArmTotals(share, share, total, share, share > 0)))
+    exact = ClusterForm(items, arms, corrected=False).reference_df
+    if name == "one centring for all inputs":
+        whole, read = np.full(24, 1.0 / 24.0), np.ones(24, bool)
+        items = [dataclasses.replace(item, centring=whole, read=read) for item in items]
+        arms = [(g, dataclasses.replace(arm, centring=whole, read=read)) for g, arm in arms]
+    else:
+        plain = module._Centred.__init__
+
+        def common(self: Any, centring: Any, read: Any, folds: Any) -> None:
+            plain(self, centring, read, folds)
+            self.scale = np.where(
+                read, math.sqrt(23.0 / 24.0) / (1.0 - np.asarray(centring, dtype=float)), 0.0
+            )
+
+        monkeypatch.setattr(module._Centred, "__init__", common)
+    return exact, ClusterForm(items, arms, corrected=False).reference_df
+
+
+@pytest.mark.parametrize("name", ["one centring for all inputs", "one common (J - 1) / J"])
+def test_a_difference_of_strata_reads_each_centring(
+    monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    exact, wrong = _strata(monkeypatch, name)
+    # Two arms of 8 and 16 equal clusters whose variances weigh v1 and v2.
+    assert 7.0 < exact < 22.0
+    assert abs(wrong / exact - 1.0) > 5e-4
+
+
+@pytest.mark.parametrize("name", ["plug-in dropped", "every m = 1", "shares by row"])
+def test_the_reference_df_reads_every_part(name: str) -> None:
+    """Three misreadings of ``d_1``: without the plug-in block, at factors of 1 for a corrected
+    variance, and with an arm's rows counted in place of its variance shares."""
+    design = _design("by_cluster")
+    form, pieces = _pieces(design)
+    exact = _oracle(design, pieces)["d1"]
+    assert form.reference_df == pytest.approx(exact, rel=1e-9)
+    assert max(form.factors) > 1.05
+    item, arms = pieces["input"], pieces["arms"]
+    if name == "every m = 1":
+        wrong = ClusterForm([item], arms, corrected=False).reference_df
+    elif name == "plug-in dropped":
+        silent = np.sum([gradient * arm.total for gradient, arm in arms], axis=0)
+        wrong = ClusterForm([dataclasses.replace(item, totals=silent)], arms).reference_df
+    else:
+        counted = []
+        for (gradient, arm), (_, mask, _) in zip(arms, design.arms, strict=True):
+            rows = np.bincount(design.cluster, weights=mask, minlength=arm.share.size)
+            rows = rows / rows.sum()
+            counted.append((gradient, dataclasses.replace(arm, share=rows, mass=rows)))
+        wrong = ClusterForm([item], counted).reference_df
+    assert abs(wrong / exact - 1.0) > 5e-3
+
+
+def test_the_plug_in_block_reads_the_fold_scale(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The mutation drops ``D_c`` from the plug-in block alone, the third read of the scale."""
+    design = _design("folds_weighted")
+    _, pieces = _pieces(design)
+    exact = _oracle(design, pieces)
+    original, calls = module.fold_scales, []
+
+    def arms_only(centring: Any, folds: Any) -> Any:
+        calls.append(1)
+        value = original(centring, folds)
+        return value if len(calls) <= len(pieces["arms"]) else np.ones_like(value)
+
+    monkeypatch.setattr(module, "fold_scales", arms_only)
+    wrong = ClusterForm([pieces["input"]], pieces["arms"], design.codes)
+    assert len(calls) == len(pieces["arms"]) + 1
+    assert abs(wrong.reference_df / exact["d1"] - 1.0) > 1e-3
+
+
 # --------------------------------------------------------------------- exact values
 
 
