@@ -3900,6 +3900,16 @@ def _cluster_limit_text(limit: tuple[float, float], count: int) -> str:
     )
 
 
+def _reads_events_in_sample(row: SupportRow) -> bool:
+    """Whether the row's intervals read the training residuals of a model of a binary outcome."""
+    key = row.key
+    return (
+        "in_sample" in key.splitting
+        and not {"ipw", "adaptive_iptw"} & {*key.engine}
+        and "binomial" in key.outcome
+    )
+
+
 def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
     """Attach the shortfall, limit, ``t`` band and band-draw tables to their rows.
 
@@ -3909,7 +3919,8 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
     :data:`STUDIED_POLICY_MAPS` and the cluster imbalance of each row of
     :data:`CLUSTER_LIMITS` and fewest clusters of :data:`CLUSTER_COUNTS`, which also join the
     row's key as the options ``cluster_size`` and ``cluster_count``. A
-    ``t`` band cell measured the band at :data:`DEFAULT_BAND_DRAWS` draws.
+    ``t`` band cell measured the band at :data:`DEFAULT_BAND_DRAWS` draws. An in-sample row of a
+    binary outcome takes :data:`~cleverly._studied_widths.CONCENTRATED_LIMIT`.
     """
     out = []
     for row in rows:
@@ -3924,6 +3935,7 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
                     *MEASURED_LIMITS.get(row.id, ()),
                     *POLICY_NOTES.get(row.id, ()),
                     *ADAPTIVE_LEARNER_NOTES.get(row.id, ()),
+                    *((CONCENTRATED_LIMIT,) if _reads_events_in_sample(row) else ()),
                     *(
                         (
                             _SHIFT_PAIR_LIMITS.get(
@@ -9987,17 +9999,10 @@ def _with_targets(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
                 *row.limits,
                 *((STUDIED_PLANS[row.id],) if row.id in STUDIED_PLANS else ()),
                 *width_limits(row.id),
-                *((CONCENTRATED_LIMIT,) if _reads_events_in_sample(row) else ()),
             ),
         )
         for row in rows
     )
-
-
-def _reads_events_in_sample(row: SupportRow) -> bool:
-    """Whether the row's intervals read the training residuals of a model of a binary outcome."""
-    key = row.key
-    return "in_sample" in key.splitting and "ipw" not in key.engine and "binomial" in key.outcome
 
 
 #: A learned regimen (``LearnedRegimen``, X11 (b) and (b2)) keys the regimen kind ``learned``,

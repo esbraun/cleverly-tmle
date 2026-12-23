@@ -642,6 +642,9 @@ the regression of a binary outcome must also keep $d \le .02 \cdot 4E$, one colu
 and the count is of non-events where those are fewer. With `outcome_by_arm=True` the count is taken
 within each treatment group, and with treatment-by-covariate terms over all rows and within each
 group. It reads the outcome and none of the fitted risks, and it goes by row whatever the clusters.
+The bound on $K_v$ needs a residual variance that is spread over many rows. When a few uncertain
+rows hold most of it, the loss can be larger than the count says ([three such
+designs](#width-of-a-longitudinal-regression)), so cross-fit such an outcome.
 
 When several ratios apply, the one furthest past its limit gives the reason.
 

@@ -3645,8 +3645,8 @@ TiltWidth = Literal["wide", "unread"]
 #: The same, as the clause that a sentence, a summary note and an assessment row print.
 TILT_WIDTH_CLAUSES: Final[Mapping[TiltWidth, str]] = {
     "wide": (
-        "the outcome model has too many columns for the rows or clusters it was both fitted and "
-        "evaluated on, which can make a tilted interval too narrow at every gamma"
+        "the outcome model has too many columns for the rows, clusters or events it was both "
+        "fitted and evaluated on, which can make a tilted interval too narrow at every gamma"
     ),
     "unread": (
         "the number of columns in the outcome model, which was fitted and evaluated on the same "

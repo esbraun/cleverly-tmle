@@ -201,6 +201,8 @@ class DesignWidth:
         Whether cross-fitting the outcome would first need its bounds declared.
     unread : str or None, default None
         The error that kept the width from being read, or ``None``.
+    learned : bool, default False
+        Whether the fit scores a rule that it learned on the same rows.
     """
 
     columns: int
@@ -212,6 +214,7 @@ class DesignWidth:
     lower_bound: bool = False
     needs_bounds: bool = False
     unread: str | None = None
+    learned: bool = False
 
     @property
     def ratio(self) -> float:
@@ -869,8 +872,9 @@ def design_width(
 
     Each ratio of columns to units is compared with its own limit. A design that a study of
     ``row`` ran answers the ratio of its unit first. The largest ratio that remains, relative to
-    its limit, governs. An in-sample learned rule has no ratio: choosing a rule and scoring it on
-    the same rows biases its value upward, so its label holds only up to the size its studies ran.
+    its limit, governs. An in-sample learned rule has no ratio to its rows: choosing a rule and
+    scoring it on the same rows biases its value upward, so its label holds only up to the size its
+    studies ran, and there its events are read as on any fit.
 
     Parameters
     ----------
@@ -917,7 +921,7 @@ def design_width(
             past=True,
             unread=type(error).__name__,
         )
-    return replace(width, needs_bounds=needs_bounds)
+    return replace(width, needs_bounds=needs_bounds, learned=learned)
 
 
 def _read_width(estimator: Any, data: Any, row: str | None, *, learned: bool) -> DesignWidth:
@@ -1002,7 +1006,8 @@ def states_wide_design(reason: str) -> bool:
     """Whether a support reason holds the sentence of a width past its limit.
 
     It reads the saved text, so a loaded result and a derived estimate answer as the fit did.
-    The sentence of a learned rule does not count: its advice is in its fit warning.
+    The sentence on the size of a learned rule's studies does not count. The one on its events
+    does.
 
     Parameters
     ----------
@@ -1105,9 +1110,11 @@ def design_width_reason(classification: Classification, kind: Kind) -> str | Non
     ratio = f"{value:.3f}"
     if float(ratio) <= scale * width.limit:
         ratio = distinct_texts(value, scale * width.limit, spec=".3g")[0]
+    # No ratio is printed over no event at all.
+    per = f" ({least}{ratio} per {unit})" if width.units > 0.0 else ""
     opening = (
         f"{_WIDE_OPENING} {least}{_columns_text(width.columns)} to "
-        f"{_count_text(width.units / scale)} {units} ({least}{ratio} per {unit})"
+        f"{_count_text(width.units / scale)} {units}{per}"
     )
     if capped:
         beyond = (
@@ -1309,7 +1316,7 @@ def wide_design_advice(width: DesignWidth) -> str:
         One or two sentences (:func:`in_sample_advice`). An outcome with no declared bounds is
         not sent to a cross-fit that cleverly would refuse.
     """
-    if width.unit == "learned_rule":
+    if width.learned:
         return (
             "Cross-fitting (cross_fit=True) evaluates each rule on rows that did not learn it, "
             "and estimates the cross-fitted learned-rule value, a different target."

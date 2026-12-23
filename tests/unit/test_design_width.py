@@ -34,6 +34,7 @@ from cleverly import load as cleverly_load
 from cleverly._design_width import (
     DesignColumns,
     DesignWidth,
+    StudiedDesign,
     design_columns,
     design_width,
     design_width_reason,
@@ -455,10 +456,15 @@ def dose(clusters: int | None = None) -> CausalData:
 
 
 def rare(
-    events: int, *, treated: int | None = None, flip: bool = False, **roles: Any
+    events: int,
+    *,
+    treated: int | None = None,
+    flip: bool = False,
+    covariates: int = 3,
+    **roles: Any,
 ) -> CausalData:
-    """2,000 rows, 4 columns, with ``events`` events, ``treated`` of them (half) treated."""
-    frame = frame_of(2_000, 3)
+    """2,000 rows with ``events`` events, ``treated`` of them (half) treated."""
+    frame = frame_of(2_000, covariates)
     own = events // 2 if treated is None else treated
     arm = np.arange(2_000) // 2
     frame["Y"] = np.where(frame["A"] == 1.0, arm < own, arm < events - own).astype(float)
@@ -563,6 +569,39 @@ CASES: dict[str, Case] = {
         "arm_events",
         True,
         {"outcome_learner": GLM(interactions=2)},
+    ),
+    "events_by_arm_treated": Case(
+        lambda: rare(100, treated=30), 3, 120, "arm_events", True, {"outcome_by_arm": True}
+    ),
+    # 15 of the 30 events have weight 3, so they count for 24.
+    "weighted_events_by_arm": Case(
+        lambda: rare(100, treated=70, weights="w"),
+        3,
+        96,
+        "arm_events",
+        True,
+        {"outcome_by_arm": True},
+    ),
+    # The three columns on every event are nearer the limit than the one within each arm.
+    "events_products_pooled": Case(
+        lambda: rare(30, covariates=1),
+        3,
+        120,
+        "events",
+        True,
+        {"outcome_learner": GLM(interactions=2)},
+    ),
+    "learned_events_by_arm": Case(
+        lambda: rare(100, treated=90, covariates=2),
+        3,
+        40,
+        "arm_events",
+        True,
+        learned(GLM(interactions=2)),
+    ),
+    # Past the size its studies ran, that is what the reason names.
+    "learned_wide_events": Case(
+        lambda: rare(48, covariates=19), 20, 2_000, "learned_rule", True, learned(GLM())
     ),
     "learned_events": Case(lambda: rare(48), 4, 192, "events", True, learned(GLM())),
     # A dose has no arms, and its clusters are its units.
@@ -918,6 +957,31 @@ class TestTheLabel:
         assert "events per column for this kind of interval." in refit
         assert "narrow" not in refit
         assert design_width_reason(classification, "point") is None
+
+    def test_a_learned_rule_with_few_events_keeps_its_own_advice(self) -> None:
+        classification = classify(tmle(**learned(GLM())), rare(48), ("value",))
+        reason = str(design_width_reason(classification, "wald"))
+        assert "4 columns to 48 effective events" in reason
+        assert reason.endswith("the cross-fitted learned-rule value, a different target.")
+
+    def test_a_studied_design_names_its_events(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        pair = {"T01.binary": (StudiedDesign(3, 160, "events"),)}
+        monkeypatch.setattr(_support_rows, "STUDIED_DESIGNS", pair)
+        reason = label_of(tmle(), rare(48), row="T01.binary").reason
+        assert "at least 12.5 events per column, or at most 3 columns on 40 events." in reason
+        assert label_of(tmle(), rare(40, covariates=2), row="T01.binary").label == "supported"
+
+    def test_an_arm_without_events_prints_no_ratio(self) -> None:
+        classification = classify(tmle(outcome_by_arm=True), rare(70, treated=70), ("ate",))
+        reason = str(design_width_reason(classification, "wald"))
+        assert "3 columns to 0 effective events" in reason
+        assert "inf" not in reason.split(" and is evaluated")[0]
+
+    def test_the_summary_names_the_events(self) -> None:
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            printed = " ".join(quiet(tmle(), rare(48)).summary().split())
+        assert "too many columns for the rows, clusters or events it was both fitted" in printed
 
     def test_a_continuous_outcome_counts_no_events(self) -> None:
         frame = frame_of(2_000, 3, family="gaussian")

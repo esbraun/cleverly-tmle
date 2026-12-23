@@ -729,9 +729,9 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "CrossFitting() in a study method) gives out-of-fold predictions."
         ),
         "wide_design": (
-            "The outcome model has too many columns for the rows or clusters it was both fitted "
-            "and evaluated on, so the support label does not extend to the interval of {names}. "
-            "{advice}"
+            "The outcome model has too many columns for the rows, clusters or events it was both "
+            "fitted and evaluated on, so the support label does not extend to the interval of "
+            "{names}. {advice}"
         ),
         "unread_design": (
             "cleverly could not count the columns of the outcome model, which was fitted and "

@@ -517,8 +517,9 @@ continuous outcome then needs `q_bounds`.
 A linear or logistic regression is simple enough only while it is narrow. In a fit without
 cross-fitting, an outcome model with more than one column for every 50 rows also reads
 `experimental`, because its interval can be too narrow. A model of a yes-or-no outcome also needs at
-least 12.5 events for every column, or non-events if they are rarer: 200 events allow 16 columns,
-however many rows there are. Columns count the treatment, dummy variables, product terms and spline
+least 12.5 events for every column, or non-events if they are rarer: 200 events allow at most 16
+columns, even with many thousands of rows. When the outcome is almost settled for most people and
+uncertain for a few, cross-fit even inside both limits. Columns count the treatment, dummy variables, product terms and spline
 terms, also those a penalty shrinks to zero. Clusters and small treatment groups lower the number allowed
 ([in-sample width](../technical-reference/inference.md#width-of-an-in-sample-outcome-model)).
 For a treatment decided more than once, both limits apply at each time point to the rows that still
