@@ -260,11 +260,14 @@ The label cannot answer either question for you.
 
 A small group can decide an answer. Suppose almost everyone who was treated at the first visit was
 treated at the second, and 7 people were not. The effect of the first treatment then rests on
-those 7. The fit widens its standard errors for this, refuses when the least informed group holds
+those 7.
+
+The fit widens its standard errors for this, refuses when the least informed group holds
 less information than 5 comparable people, and warns below 10. The warning names the group and the
 estimates it decides, and `result.structural_diagnostics.limiting_cell` holds the same facts. Read
 an estimate that the warning names as the answer of a very small study
 ([the leverage correction](../technical-reference/structural-dynamic-effects.md#the-leverage-correction)).
+
 If your data have clusters or unequal weights, the interval of such an estimate is still too narrow. In a
 [study of this case](../technical-reference/method-evidence/snmm-near-floor.md), 95% intervals
 contained the truth about 89% of the time with clusters and 94% with unequal weights. The same study

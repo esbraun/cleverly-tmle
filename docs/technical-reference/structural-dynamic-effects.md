@@ -641,8 +641,9 @@ coverage from 0.92 to 0.98, so a pass is not evidence of coverage at 0.95. An au
 0.93 on two laws near the floor, and the correction followed. The few-fold study predates it too. Refitting
 some of its draws reproduced the committed first-order intervals exactly, and the corrected ones were
 wider by about 7% in $[5,10)$ and 3% in $[10,20)$. The one-split cells of both studies are
-expected to cover more often, so the floors of 5 and of five folds stand. The
-[near-floor study](method-evidence/snmm-near-floor.md) then measured the corrected intervals. On
+expected to cover more often, so the floors of 5 and of five folds stand.
+
+The [near-floor study](method-evidence/snmm-near-floor.md) then measured the corrected intervals. On
 three laws with six or more rows at the rare level they covered 0.947 to 0.950, and the first-order
 intervals of the same fits 0.932 to 0.935. On the six laws of the cell-floor study in $[5,10)$ they
 covered 0.947 to 0.957. Its gates are exact 99% intervals inside $[0.94, 0.97]$ for the three laws and
