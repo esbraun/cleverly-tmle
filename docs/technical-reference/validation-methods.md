@@ -1987,7 +1987,7 @@ study measured.
 | `response` | in-sample `TMLE`, `ate` or `ey1`, binary outcome missing at random, at least 250 events |
 | `intermediate` | in-sample `TMLE`, the CDE at a level of a binary intermediate, at least 250 events |
 | `regime` | in-sample `TMLE`, the study's regime `coin` (arm 1 with probability 0.7) or its difference from `always`, at least 325 events |
-| `msm` | in-sample `TMLE`, a coefficient of the study's linear working model with one modifier, at least 325 events |
+| `msm` | in-sample `TMLE`, `msm[W2]` or `msm[a:W2]` of the study's linear working model, at least 325 events |
 | `shift` | in-sample `TMLE`, the study's shift `+1`, capped at 3, or its difference from the natural course, on a dose with declared atoms and the density route |
 
 Every row also requires a binary outcome, unweighted rows, the default settings (or
@@ -5507,13 +5507,15 @@ the fit does not record everything the bound touched.
 
 `tests/unit/test_verdict_setting_homes.py`
 lists every constructor and `fit` argument of each class that a row names, with the axis that
-holds it or a fit which shows that the reading does not depend on it. One gap is open: the rows of
+holds it or a fit which shows that the reading does not depend on it. A seed, a resource, a band
+setting and a data column carry a stated reason and no fit. One gap is open: the rows of
 the E-value, omitted-variable and marginal-bound limits do not restrict the confidence level, so a
 limit at a level that no cell ran still reads as covered.
 
-A weighted fit prints a verdict on the four `+weighted` rows of the
-[targeted missingness tilt](method-evidence/missingness-tilt.md) only. Every other study ran
-unweighted rows.
+Of the rows that rest on a simulation study, only the four `+weighted` rows of the
+[targeted missingness tilt](method-evidence/missingness-tilt.md) cover a weighted fit. Every other
+study ran unweighted rows. The known-answer tests `dummy_outcome` and `simulated_outcome` rest on an
+exact reference, so they still give a pass or fail on a weighted point fit.
 
 No axis pins a nuisance learner. A cross-fitted fit with another
 learner is covered under the product-rate condition, which no cell measured, and each row's

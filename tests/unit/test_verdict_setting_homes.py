@@ -835,7 +835,8 @@ def _entries() -> list[tuple[str, Home]]:
     return out
 
 
-#: The procedure settings whose binding fit is a case of another module.
+#: The procedure settings whose binding fit is a case of another module. The case of
+#: ``joint_learner`` is a stand-in, because the network needs ``torch``.
 RECORDED_ELSEWHERE: Final = {
     "intermediate": "test_verdict_limits",
     "strata": "test_verdict_limits",
