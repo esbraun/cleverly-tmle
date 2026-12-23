@@ -37,7 +37,7 @@ from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, SDR
 from tests import discrete_law_longitudinal_horizon as law_
 from tests import longitudinal_horizon_plans as plans_
-from tests.discrete_law import PROBS, SUPPORT
+from tests.discrete_law import G, PROBS, SUPPORT
 from tests.discrete_law_longitudinal import CellMeans
 from tests.studies import canonical_ltmle
 from tests.unit.test_ltmle_bootstrap import _end_columns
@@ -45,7 +45,13 @@ from tests.unit.test_ltmle_bootstrap import _end_columns
 ALPHA = 0.05
 
 
-def _binary_ate(requested: int, *, study: bool) -> Any:
+def _binary_ate(
+    requested: int,
+    *,
+    study: bool = False,
+    estimands: tuple[str, ...] = ("ate",),
+    known: bool = False,
+) -> Any:
     index = np.random.default_rng(18633).choice(len(SUPPORT), 1000, p=PROBS.ravel())
     frame = pd.DataFrame(np.asarray(SUPPORT, float)[index], columns=["W", "A", "Y"])
     settings: dict[str, Any] = {
@@ -61,8 +67,14 @@ def _binary_ate(requested: int, *, study: bool) -> Any:
         design = PointTreatment(outcome="Y", treatment="A", adjustment=("W",))
         return CausalStudy(frame, design=design).identify(ATE()).estimate(**settings)
     return (
-        TMLE(estimands=("ate",), **settings)
-        .fit(frame, outcome="Y", treatment="A", covariates=["W"])
+        TMLE(estimands=estimands, **settings)
+        .fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["W"],
+            treatment_probabilities=G[frame["W"].to_numpy(dtype=int)] if known else None,
+        )
         .single()
     )
 
@@ -153,6 +165,45 @@ def test_binary_ate_percentile_support_depends_on_refits(study: bool, tmp_path: 
                 assert "95%" in text and "200" in text
             else:
                 assert "experimental" not in text
+
+
+@pytest.mark.parametrize(
+    "estimands",
+    [
+        ("ey0",),
+        ("ey1",),
+        ("ate",),
+        ("rr",),
+        ("ey0", "ey1", "ate"),
+        ("ate", "ey1", "ey0"),
+        ("ey", "ate"),
+        ("ate", "rr"),
+    ],
+)
+@pytest.mark.parametrize("known", [False, True], ids=["estimated", "known"])
+def test_point_percentile_support_by_target(estimands: tuple[str, ...], known: bool) -> None:
+    fit = _binary_ate(200, estimands=estimands, known=known)
+    expected = {"ey[0.0]", "ey[1.0]", "ate"} if "ey" in estimands else set(estimands)
+    assert set(fit.estimates) == set(fit.bootstrap.draws) == expected
+    excluded = not known and "rr" in estimands
+    for name in expected:
+        estimate = fit[name]
+        assert estimate.support.label == "supported"
+        summary = estimate.bootstrap
+        assert summary.n_requested == summary.n_replicates == 200
+        assert summary.n_failed == 0 and np.isfinite(summary.draws).all()
+        assert summary.level == pytest.approx(0.95)
+        record = summary.support
+        assert record.row == ("T31" if known else "T01.binary")
+        if name == "ate" and not excluded:
+            assert record.label == "supported" and record.evidence
+        else:
+            assert record.label == "experimental" and not record.evidence
+            if excluded:
+                assert "P1 only" in record.reason
+            else:
+                assert "measured the ATE only" in record.reason
+                assert f"percentile interval for {name}." in record.reason
 
 
 # ------------------------------------------------------------------ T2: the BCa interval
