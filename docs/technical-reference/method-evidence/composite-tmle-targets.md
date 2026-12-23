@@ -70,8 +70,8 @@ These rows read the `tables` fits, and the `guarded` fits under the names that b
 | L3: three-arm binary-outcome observational law with a MAR outcome and a MAR treatment whose recording depends on the treatment | `rr[mid vs high]` | marginal risk ratio, mid versus high, reported on the log scale | `cleverly` | -0.0037 to 0.0034 | 0.9470 | 0.9847 | pass |
 <!-- /generated -->
 
-The rows of `low` against `mid` read lowest, with coverage from 0.9340 to 0.9400 and SE ratios from
-0.9524 to 0.9591. They pass, and the six rows share one set of 2,000 draws. The calibration cells
+The rows of `low` against `mid` have the lowest SE ratios, from 0.9524 to 0.9591, with coverage
+from 0.9340 to 0.9400. They pass, and the six rows share one set of 2,000 draws. The calibration cells
 below read the same intervals on 10,000 separate draws. There the SE ratio of this pair runs from
 0.9945 to 1.0003 in the `tables`, `saturated` and `guarded` settings, so the study shows no lasting
 shortfall.
