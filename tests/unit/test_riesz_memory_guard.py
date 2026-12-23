@@ -437,11 +437,88 @@ def test_the_point_history_counts_each_policy_state(monkeypatch: pytest.MonkeyPa
     _quiet(effect.planned_fits, _point_method())
     (stage,) = seen
     assert stage.shared and stage.members == 2
+    assert stage.digests == 32 * (4 + 5)
     assert stage.history == 8 * n * 4 * (2 + 2) + 8 * n * 2
     seen.clear()
     _quiet(_point(n).planned_fits, _point_method())
     (stage,) = seen
     assert not stage.shared and stage.history == 8 * n * stage.members
+
+
+def test_support_competes_by_fold_and_digests_accumulate() -> None:
+    template = _stage(p=370, n_train=27_000, tuning="appendix", cache_threshold=300 * 2**20)
+    wide = dataclasses.replace(template, n_train=8_106)
+    narrow = dataclasses.replace(template, p=344)
+    assert narrow.cached and not template.cached
+    folds = [(370, 8_106, 8 * 8_106 * 8), (344, 27_000, 8 * 27_000 * 2)]
+    peak = max(fold[2] for fold in folds)
+    for threshold in (0, template.cache_threshold):
+
+        def price(stage: riesz_memory.StageCounts, threshold: int = threshold) -> float:
+            return riesz_memory.phase_bytes(dataclasses.replace(stage, cache_threshold=threshold))
+
+        expected = max(
+            price(template) + peak, price(wide) + folds[0][2], price(narrow) + folds[1][2]
+        )
+        assert expected == (price(narrow) + folds[1][2] if threshold else price(template) + peak)
+        counts = dataclasses.replace(template, cache_threshold=threshold, digests=640)
+        assert riesz_memory.largest_phase(counts, folds) == expected + 640 + 8 * 4096
+
+
+def test_digest_bytes_count_each_included_node_and_skip_discrete_stages() -> None:
+    from cleverly.riesz.dictionary import fit_dictionary
+
+    history = np.arange(30.0).reshape(10, 3)
+    horizons = (1, 2, 4)
+    for time, c, copies in [(1, 1, 3), (2, 2, 2), (3, 0, 1), (4, 3, 1)]:
+        d = fit_dictionary(
+            None,
+            history,
+            np.ones(10, dtype=bool),
+            names=("x", "y", "z"),
+            declared_continuous=tuple(i < c for i in range(3)),
+            n_max=10,
+        )
+        assert riesz_memory.digest_bytes((d, d), time=time, horizons=horizons) == (
+            32 * (c + 2) * copies if c else 0
+        )
+
+
+@pytest.mark.parametrize("route", ["arms", "theorem", "appendix", "regimen"])
+def test_repeated_preview_prices_only_active_support(
+    monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    seen: list[tuple[riesz_memory.StageCounts, Any, float]] = []
+    phase = riesz_memory.largest_phase
+
+    def spy(stage: riesz_memory.StageCounts, dictionaries: Any) -> float:
+        value = phase(stage, dictionaries)
+        seen.append((stage, dictionaries, value))
+        return value
+
+    monkeypatch.setattr(riesz_memory, "largest_phase", spy)
+    n = 1000
+    if route == "regimen":
+        effect = _regimen(n)
+        method = _regimen_method(repeats=3)
+        stages, k = 3 * 2 * 2, 3
+    else:
+        effect = _point(n)
+        strategy = DirectRiesz()
+        if route in ("theorem", "appendix"):
+            strategy = DirectRiesz(dictionary=_wide_basis(9), tuning=route)
+        method = _point_method(repeats=3, representer=strategy)
+        stages, k = 3, {"arms": 3, "theorem": 0, "appendix": 2}[route]
+    _quiet(effect.planned_fits, method)
+    ((counts, folds, total),) = seen
+    digests = stages * 32 * (3 + 5)
+    assert counts.digests == digests
+    assert len(folds) == stages * 5
+    assert all(
+        support == np.empty((rows, k), dtype=np.float64).nbytes for _, rows, support in folds
+    )
+    plain = dataclasses.replace(counts, digests=0)
+    assert total == riesz_memory.phase_bytes(plain) + 8 * counts.n_train * k + 8 * n + digests
 
 
 def _readings() -> tuple[list[str], np.ndarray, np.ndarray]:
@@ -519,13 +596,13 @@ def test_a_narrower_dictionary_that_caches_sets_the_phase() -> None:
     """Implementation review 4, M2: the cache is decided per planned dictionary. With the
     maxima of columns and rows together the cache does not fit, while a narrower node's does:
     the phase is that node's, cache included."""
-    template = _stage(p=865, n_train=27_000, tuning="appendix", cache_threshold=300 * 2**20)
+    template = _stage(p=370, n_train=27_000, tuning="appendix", cache_threshold=300 * 2**20)
     assert not template.cached
-    wide = dataclasses.replace(template, p=865, n_train=8_106)
+    wide = dataclasses.replace(template, p=370, n_train=8_106)
     narrow = dataclasses.replace(template, p=344, n_train=27_000)
     assert narrow.cached
     assert riesz_memory.terms(narrow)["block"] >= 16 * 2 * 27_000 * 344
-    largest = riesz_memory.largest_phase(template, [(865, 8_106), (344, 27_000)])
+    largest = riesz_memory.largest_phase(template, [(370, 8_106), (344, 27_000)])
     assert largest == max(riesz_memory.phase_bytes(stage) for stage in (template, wide, narrow))
 
 
