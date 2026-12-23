@@ -2,8 +2,8 @@
 
 The width condition (:mod:`cleverly._design_width`) must leave a row its evidence: at least 99.5%
 of the draws of every gated cell of a supported in-sample row stay inside their limit. This module
-fits one replicate of each study's primary, and one registered case of every row, at the sizes the
-studies ran. It draws the cells whose units are random near a limit, recomputes the designs that
+fits one replicate of each study's primary, and one registered case of every point row, at the sizes
+the studies ran. It draws the cells whose units are random near a limit, recomputes the designs that
 :data:`~cleverly._support_rows.STUDIED_DESIGNS` takes from a registered study, and pins the one
 registered cell that moves.
 """
@@ -11,9 +11,12 @@ registered cell that moves.
 from __future__ import annotations
 
 import importlib
+import io
+import json
 import warnings
 from typing import Any
 
+import pandas as pd
 import pytest
 
 from cleverly import _support
@@ -37,6 +40,7 @@ from tests.studies import (
 )
 from tests.studies import clustered_few_cluster_tmle as few
 from tests.studies import clustered_in_sample_tmle as clustered
+from tests.studies import longitudinal_width_counts as counts
 from tests.studies.evidence.registry import registered
 
 #: The least share of a cell's draws that must stay inside the limit.
@@ -274,3 +278,107 @@ def test_the_learned_rule_design_is_its_studies() -> None:
 
     fewest = min(learned_rule_in_sample.PRIMARY_N, learned_rule_optimal_compositions.PRIMARY_N)
     assert (InteractionLogistic().cleverly_design_columns(3), fewest) == LEARNED_RULE_DESIGN
+
+
+# ----------------------------------------------------------------------- longitudinal studies
+
+
+def longitudinal_studies() -> list[str]:
+    """The registered studies whose cells score an in-sample longitudinal row."""
+    return sorted({slug for slug, cell in counts.scored() if cell.startswith("primary/")})
+
+
+def designs_of(row: str, kind: str, interval: str) -> list[counts.Design]:
+    """The designs that the package registers for one row and one kind of interval."""
+    return [
+        (pair.role, pair.unit, pair.visit, pair.horizon, pair.columns, pair.units)
+        for pair in STUDIED_DESIGNS.get(row, ())
+        if (pair.kind, pair.interval) == (kind, interval)
+    ]
+
+
+def counted(slug: str, draws: range, cells: frozenset[str] | None, **settings: Any) -> Any:
+    out = io.StringIO()
+    counts.Counter(slug, out, draws, cells).run(**settings)
+    return counts.collect(out.getvalue().splitlines())
+
+
+@pytest.mark.parametrize("slug", longitudinal_studies())
+def test_a_replicate_of_each_longitudinal_primary_keeps_its_targets(slug: str) -> None:
+    """Every scored estimate reads regressions inside the limit, or answered by a design."""
+    found = counted(slug, range(1), None, properties_too=False)
+    assert found
+    for shown, cells in found.items():
+        for cell, draws in cells.items():
+            assert counts.kept(draws, designs_of(*shown)) == 1.0, (shown, cell)
+
+
+def registered_designs() -> list[tuple[Any, ...]]:
+    return [
+        (row, pair.kind, pair.interval, *design)
+        for row, pairs in STUDIED_DESIGNS.items()
+        for pair in pairs
+        if pair.kind is not None
+        for design in [
+            (pair.role, pair.unit, pair.visit, pair.horizon, pair.columns, float(pair.units))
+        ]
+    ]
+
+
+def test_the_longitudinal_designs_are_the_counted_ones() -> None:
+    """``tests/studies/longitudinal_width_counts.py`` derives them, and nothing else sets one."""
+    table = pd.read_csv(counts.DESIGNS)
+    recorded = [tuple(row) for row in table.itertuples(index=False)]
+    assert sorted(registered_designs()) == sorted(recorded)
+
+
+def test_every_counted_cell_passed_and_keeps_its_draws() -> None:
+    table = pd.read_csv(counts.CELLS)
+    for item in table.itertuples():
+        targets = counts.scored()[item.study, item.cell]
+        assert (item.row, item.kind, item.interval, item.target) in targets
+        assert item.kept >= KEPT, (item.row, item.cell)
+    assert table.loc[table.inside < KEPT, "draws"].min() >= counts.DRAWS
+    past = {tuple(row) for row in table.loc[table.inside < KEPT, ["row", "kind"]].to_numpy()}
+    assert past == {(row, kind) for row, kind, *_ in registered_designs()}
+
+
+def test_a_recount_of_one_cell_agrees_with_its_record() -> None:
+    """The survival contrast at visit 2, past the limit in most draws and answered in all."""
+    cell = "interval_calibration/static_t2__correctly_specified"
+    slug = "canonical-ltmle-survival"
+    draws = counted(slug, range(40), frozenset({cell}))["G11", "wald", "wald"]
+    (own,) = [found for (_, name, _), found in draws.items() if name == cell]
+    table = pd.read_csv(counts.CELLS)
+    record = table[(table.study == slug) & (table.cell == cell) & (table.kind == "wald")]
+    assert counts.kept(own, ()) == pytest.approx(record.inside.item(), abs=0.25)
+    assert counts.kept(own, designs_of("G11", "wald", "wald")) == 1.0
+
+
+@pytest.mark.parametrize("slug", sorted(counts.MASKED))
+def test_the_count_without_a_fit_reads_what_a_fit_reads(slug: str) -> None:
+    """The last node of a five-visit plan holds the only ratios past the limit."""
+    module = importlib.import_module(counts.MASKED[slug][0])
+    scenario = next(name for name in module.SCENARIO_N if name.endswith("categorical_k5_high"))
+    cell = f"primary/{scenario}"
+    line = next(line for line in counts.masked(slug, range(1)) if line["cell"] == cell)
+    ((shown, quick),) = [
+        (shown, cells[slug, cell, "ey_regimen[high]"])
+        for shown, cells in counts.collect([json.dumps(line)]).items()
+        if (slug, cell, "ey_regimen[high]") in cells
+    ]
+    assert quick[0]
+    fitted = counted(slug, range(1), frozenset({cell}), properties_too=False)
+    assert fitted[shown][slug, cell, "ey_regimen[high]"] == quick
+
+
+def test_the_designs_of_a_cell_hold_all_but_its_extreme_draws() -> None:
+    """Dropping a design, or counting one event fewer per column, is seen."""
+    group = ("outcome", "events", 2, 2)
+    draws = [{group: (3, float(40 + index))} for index in range(1_000)]
+    (design,) = counts.candidates(draws)
+    assert design == (*group, 3, 45.0)
+    assert counts.kept(draws, [design]) == KEPT
+    assert counts.kept(draws, []) == 0.0
+    assert counts.candidates([{group: (3, 11.0)}] * 6 + draws[6:]) == []
+    assert counts.pruned([draws, [{group: (3, 90.0)}] * 10]) == [design]

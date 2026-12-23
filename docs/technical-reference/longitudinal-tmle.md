@@ -2312,6 +2312,7 @@ remainder common to two regimens cancels in the difference and stays in each lev
 | interval | the kind the cell measured: Wald, percentile, BCa, or the Wald interval of `variance="policy_weighted"`. A `point` reading matches any kind, so a withheld interval can leave a `supported` point estimate |
 | ratio | at the visit and regimens where a ratio cell measured it, whatever the labels of its two levels |
 | simultaneous band | a band needs the row's `band` kind and every member supported, or the exact set of targets that a passing band cell scored, on `G23.cross_fitted`, `G46.tmle.binary_k5` and `G46.tmle.categorical_k5` |
+| width of the in-sample regressions | matched apart from the target. A regression past the limit needs a [studied design](inference.md#width-of-a-longitudinal-regression) of the row for the same kind of interval |
 | `contrast(function, names)` | never supported on a row that states its targets, since the label cannot read a user's function. For a difference of two plans, name one as `reference=` in the fit |
 
 The bracketing of visits is an interpolation: a cell that passes at two visits bounds no remainder
@@ -2924,7 +2925,10 @@ others drop the loss weight, read a refit of one fold's mechanism model, or carr
 back into the folds.
 
 `n_folds=1` keeps the canonical single-fold recursion. Each node regresses the targeted prediction
-from node $t + 1$, and each fluctuation solves over the rows its regression was fitted on.
+from node $t + 1$, and each fluctuation solves over the rows its regression was fitted on. Those
+regressions are scored on the rows that fitted them, so an estimate that reads one with more than
+.02 columns per effective row, or per four events, reads `experimental`
+([width of a longitudinal regression](inference.md#width-of-a-longitudinal-regression)).
 
 The package also computes specializations and compositions that Section 5.2 does not state. The
 [Eligibility rule](../roadmap.md#eligibility) admits a natural extension of a published result.

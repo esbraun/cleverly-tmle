@@ -658,11 +658,78 @@ high, and the formula says nothing about bias. The in-sample learned-rule rows, 
 read training residuals. No study measured those routes past the limit, so they also read
 `experimental` there, without a stated direction. The intervals of the
 [targeted missingness tilt](validation-methods.md#targeted-missingness-tilt) read the same residuals,
-so on a fit past the limit they read descriptive at every nonzero $\gamma$. `LTMLE` with `n_folds=1` has the same problem and
-no such condition yet. Neither do the limits of the
+so on a fit past the limit they read descriptive at every nonzero $\gamma$. No such condition is on the limits of the
 [omitted-variable bounds](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
 and of a stratum's [E-value](validation-methods.md#e-value), so on a fit past the
 limit, read them with the caution that its own estimate states.
+
+## Width of a longitudinal regression
+
+An in-sample longitudinal fit (`n_folds=1`) runs several regressions, each on its own rows, and the
+rows shrink as people leave a plan or drop out. So the [limit of .02](#width-of-an-in-sample-outcome-model)
+applies to each regression that an estimate reads, on the rows that fitted it. An estimate past the
+limit reads `experimental`, and the reason names the visit, the plan and both counts. The estimate
+and its interval do not change.
+
+**Size of the loss.** Take least squares at each node $t$ with $d_t$ columns on the $m_t$ rows that
+still follow the plan, baseline covariates, known constant mechanisms and constant error variance
+$\sigma^2$ at the last node $K$. Write $m_0 = n$.
+
+- The coefficient error at node $K$ adds about $\frac{\sigma^2}{m_K}(1 - \frac{m_K}{n})\frac{r}{1-r}$ to
+  the variance $\sigma^2/m_K$, with $r = d_K/m_K$.
+- The influence curve reads training residuals whose mean square is $\sigma^2(1 - r)$. Part of what
+  they lose returns through the spread of the first node's predictions.
+- To first order the reported standard error over the sampling SD is
+  $1 - \sum_t d_t(1/m_t - 1/m_{t-1})$, which is at least $1 - \max_t(d_t)/m_K$.
+
+The losses therefore do not compound over nodes. `SDR` regresses a transformed outcome and has the
+same sum. `tests/unit/test_design_width_longitudinal.py` computes both sides exactly in the errors
+for `LTMLE` and `SDR` and matches the formula within .01.
+
+**Events.** The leverage of a logistic regression follows $v = p(1-p)$. The share of the residual
+variance that the fit absorbs is about $d/K_v$, with $K_v$ the Kish size of $wv$. For a rare outcome
+$K_v$ is about $4E$ or more, where $E = (\sum wy)^2/\sum w^2y$ is the effective number of events. So
+a regression of a binary target must also keep $d \le .02 \cdot 4E$, one column per 12.5 events, and
+the count is of non-events where those are fewer. The count reads the outcome and none of the
+fitted risks. At a node before the last the target is a later prediction, and $E$ sums those
+predictions.
+
+A continuous outcome counts no events, because its scaled values would move with `q_bounds`. Nor
+does an `SDR` node before the last, whose transformed target leaves $[0, 1]$. A categorical target
+takes its rarest class. $E$ is read before a declared node bound rescales the target, so for a bound
+with a positive lower end the count can be too large.
+
+**The effective units.** Each entry is a Kish size of the observation weights.
+
+| regression | $m$ |
+| --- | --- |
+| node $t$ of `LTMLE`, `SDR` or `SequentialGComputation` | the rows that follow the plan and stay observed through $t$. At a node with a policy, the rows whose treatment the policy can draw |
+| node $t$ of `IPSI` | every row observed through $t$ |
+| hazard at a visit | the rows at risk and observed there, over all plans. A later cause leaves out the rows that had an earlier cause's event |
+| pooled hazard | the people, not the person-visits, because one person's residuals share one leverage |
+| later hazards given an earlier history, in a hazard fit with covariates after baseline | the people on the plan who enter the next visit |
+| each model of `ParametricGFormula` whose score enters its curve | the rows that fitted it, or the people when it pools visits |
+| a learner with treatment-by-covariate terms | also the rows on the plan in its smallest combination of treatment levels, against the columns that vary within it |
+| clusters | the clusters of those rows when the share that follows the plan and stays observed differs between clusters, or the plan is a policy. Otherwise the rows, and at most .20 columns per cluster |
+
+An iterated mean of one cause reads that cause alone, and a hazard fit reads every cause. An
+estimate at horizon $h$ reads visits $1$ to $h$. A contrast, a restricted mean, a working-model
+coefficient and a band read every regression of their members, and the reason names the worst.
+The counts of columns follow the rules above. The mechanisms, a cross-fitted fit, `SequentialIPW`
+and a learner that is not a linear or GLM class are not counted.
+
+**Studied designs past the limit.** Some registered cells ran and passed past the limit. Each such
+design answers for fits of its support row with no more columns and no fewer units, for the kind of
+interval the cell measured, at the cell's visit and horizon or later. It answers for nothing else: a
+restricted mean that passed does not license the risks it averages, and a Wald interval that passed
+does not license a percentile interval or a band. The row's `limits` say where a design for an early
+or a shared regression rests on the calibration of a later estimate.
+
+**What the count does not see.** The bound on $K_v$ assumes that the residual variance is spread over
+many rows. When a few uncertain rows hold most of it, the loss can be larger than the count says.
+Three designs at the edge of the rule show it: covariates that nearly determine a common outcome,
+heavy weights on a stratum of risk .6, and a state that most people keep from visit to visit.
+Cross-fit such an outcome.
 
 ## Calibrated variance propensity
 

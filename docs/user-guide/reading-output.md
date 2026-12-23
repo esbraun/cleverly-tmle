@@ -167,7 +167,8 @@ they got.
 (`cross_fit=False`). That is sound for simple models like these linear and logistic regressions
 while they stay narrow: at most one column in the outcome model for every 50 rows. A wider model
 partly fits the noise in its own rows, so its errors look smaller than they are and the interval
-comes out too narrow. The estimate then reads `experimental`, and the reason gives both counts.
+comes out too narrow. The estimate then reads `experimental`, and the reason gives both counts. A
+treatment decided more than once has [fewer rows to count](longitudinal-plans.md#count-the-rows-behind-each-plan).
 
 With flexible models, such as random forests, boosting or the default library, fitting on
 every row can make the interval too narrow, so the estimate then reads `experimental`. For those, keep the default,

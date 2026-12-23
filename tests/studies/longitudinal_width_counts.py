@@ -1,0 +1,594 @@
+r"""The designs that registered in-sample longitudinal cells ran past the width limits.
+
+:data:`~cleverly._support_rows.STUDIED_DESIGNS` answers a wide regression only for a design that a
+passing cell of the row ran. This module derives those designs. It refits the first draws of each
+cell at the cell's own size, keeps every ratio past a limit that each scored estimate reads, and
+takes, for one row and one kind of interval, the most columns and the fewest units that together
+hold :data:`KEPT` of the draws of every cell.
+
+Run it in two steps, the first in as many shards as there are machines::
+
+    python -m tests.studies.longitudinal_width_counts count OUT --draws 2000 --jobs 4
+    python -m tests.studies.longitudinal_width_counts derive OUT
+
+``count`` first fits :data:`PILOT_DRAWS` draws of every cell, and goes on only with the cells whose
+mean log excess lies within :data:`MARGIN` standard deviations of a limit. ``derive`` writes
+:data:`DESIGNS` and :data:`CELLS`, which ``tests/unit/test_design_width_studies.py`` reads.
+
+The five-visit cells with a categorical treatment take hours to fit and read few followers, so
+:func:`masked` counts the followers and the events of their last node from the data alone. A test
+compares it with a fit.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import fileinput
+import functools
+import importlib
+import json
+import math
+import re
+import warnings
+from collections import defaultdict
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from concurrent.futures import ProcessPoolExecutor
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+import numpy as np
+import pandas as pd
+
+from cleverly._support import registered_rows
+from cleverly._support_rows import BAND_CELLS, DESIGN_WIDTH_LIMIT, RESTRICTED_CALIBRATIONS
+from cleverly.longitudinal import estimator as engine
+from cleverly.longitudinal import hazard, hazard_backward
+from tests import end_of_study_targets as end
+from tests.studies import long_horizon_properties
+from tests.studies.evidence import replication
+from tests.studies.evidence.registry import registered
+
+#: The least share of a cell's draws that must keep every ratio inside a limit or a design.
+KEPT = 0.995
+DRAWS = 2_000
+PILOT_DRAWS = 10
+MARGIN = 5.0
+
+HERE = Path(__file__).resolve().parent
+DESIGNS = HERE / "longitudinal_width_designs.csv"
+CELLS = HERE / "longitudinal_width_cells.csv"
+
+#: One ratio: role, plan, cause, visit, horizon, columns, units, unit, limit and whether the columns
+#: are a lower bound.
+Ratio = Sequence[Any]
+#: One regression group past a limit: role, unit, visit and horizon.
+Group = tuple[str, str, int, int]
+#: A studied design: a group, its columns and its units.
+Design = tuple[str, str, int, int, int, float]
+#: A row, a kind of estimate and the interval it shows.
+Shown = tuple[str, str, str]
+
+
+# ----------------------------------------------------------------------------- what was scored
+
+
+@functools.cache
+def in_sample_rows() -> frozenset[str]:
+    """The longitudinal support rows of an in-sample fit."""
+    return frozenset(
+        row.id
+        for row in registered_rows()
+        if row.key.kind != "point" and "in_sample" in row.key.splitting
+    )
+
+
+_KINDS = {
+    "wald": "wald",
+    "percentile": "bootstrap",
+    "bca": "bootstrap_bca",
+    "policy": "wald_policy",
+    "point": "point",
+}
+
+
+@functools.cache
+def scored() -> dict[tuple[str, str], frozenset[tuple[str, str, str, str]]]:
+    """The passed targets of each cell: its row, the kind, the interval and the estimate.
+
+    They come from the inventory that ties every declared target of a row to a passing cell. A
+    band stands for every member, and a restricted mean for the arms it sums.
+    """
+    from tests.unit import test_measured_target_inventory as inventory
+
+    found: dict[tuple[str, str], set[tuple[str, str, str, str]]] = defaultdict(set)
+
+    def add(row: str, slug: str, cell: str, name: str, interval: str) -> None:
+        kind = "wald_t" if row == "G06" else _KINDS[interval]
+        if re.match(r"(survival_)?(rr|or)_regimen", name):
+            kind = "derived"
+        found[slug, cell].add((row, kind, interval, name))
+
+    for row in sorted(in_sample_rows()):
+        for slug, scenario in inventory.PRIMARIES.get(row, ()):
+            table = inventory._artifact(slug, "performance-tests.csv")
+            table = table[
+                (table.scenario == scenario) & table.implementation.str.startswith("cleverly")
+            ]
+            gates = end.LONG_HORIZON_GATES.get((slug, scenario))
+            for name, passed in zip(table.estimand, table.passed, strict=True):
+                if passed and (gates is None or name in gates):
+                    stem = name.removesuffix("__bca")
+                    shown = "point" if row in inventory.POINT_ROWS else "wald"
+                    target = inventory._RIESZ_NAMES.get(stem, stem)
+                    add(row, slug, f"primary/{scenario}", target, "bca" if stem != name else shown)
+        for slug, cell, name, interval in inventory.CELLS.get(row, ()):
+            table = inventory._artifact(slug, "properties.csv")
+            family, label = cell.split("/")
+            if table[(table.property == family) & (table.cell == label)].passed.item():
+                add(row, slug, cell, name, interval)
+        for slug in sorted({entry[0] for entry in inventory.REPEATED if entry[2] == row}):
+            for cell, (_, passed) in inventory._calibration_cells(slug).items():
+                for place, name in inventory._repeated(slug, cell):
+                    if passed and place == row:
+                        add(row, slug, cell, name, "wald")
+    slugs = {record.artifacts.name: record.slug for record in registered()}
+    for row in sorted(in_sample_rows() & set(BAND_CELLS)):
+        for name in BAND_CELLS[row]:
+            directory, band = name.split(":")
+            setting = band.split("/")[-1].removesuffix("__simultaneous_band")
+            cell = f"simultaneous_coverage/{setting}__simultaneous_band"
+            found[slugs[directory], cell].add((row, "band", "wald", "*"))
+    for (row, shown_as, statistic), study in RESTRICTED_CALIBRATIONS.items():
+        if row in in_sample_rows():
+            kind = "restricted_mean" if statistic == "level" else "restricted_mean_difference"
+            cell = f"interval_calibration/{study.cell}__correctly_specified"
+            found[study.evidence, cell].add((row, kind, shown_as, f"arms{study.arms}"))
+    return {cell: frozenset(targets) for cell, targets in found.items()}
+
+
+#: The plan names of arm 1 and of arm 0 in the studies of a restricted mean.
+_ARMS = {"1": ("always", "arm1"), "0": ("never", "arm0")}
+_RULE = "treat then continue if l2 positive"
+
+
+def members(cell: str, name: str, reported: Iterable[str]) -> list[str]:
+    """The reported estimates whose regressions the target ``name`` of a cell reads."""
+    names = list(reported)
+    if name == "*":
+        curve = ("risk_regimen[always", "cif_regimen[always")
+        return [item for item in names if "curve_always" not in cell or item.startswith(curve)]
+    if name.startswith("arms"):
+        arms = [plan for arm in re.findall(r"\d", name) for plan in _ARMS[arm]]
+        return [
+            item for item in names if item.startswith(tuple(f"risk_regimen[{a} @" for a in arms))
+        ]
+    # A ratio reads the regressions of the difference of the same two plans.
+    name = re.sub(r"^(survival_)?(rr|or)_regimen", "ate_regimen", name)
+    aliases = [name, *(name.replace(_RULE, short) for short in ("treat_if_l2", "continue_if_l2"))]
+    for alias in aliases:
+        if alias in names:
+            return [alias]
+    # A long-horizon scenario reports the two levels of a contrast that it scores.
+    levels = [f"ey_regimen[{plan}]" for plan in name.split("[", 1)[1][:-1].split(" vs ")]
+    found = [item for item in levels if item in names]
+    if not found:
+        raise LookupError(f"{cell} scores {name}, and its fit reports {names}")
+    return found
+
+
+# ------------------------------------------------------------------------------------- the count
+
+
+def _faster(walk: Any) -> Any:
+    """A hazard walk with larger steps. The count reads the regressions and not the walk."""
+
+    def run(*args: Any, **kwargs: Any) -> Any:
+        kwargs["step_size"] *= 10
+        kwargs["tol"] = max(kwargs["tol"], 1e-3)
+        return walk(*args, **kwargs)
+
+    return run
+
+
+def _ratios(widths: Any) -> tuple[list[Ratio], dict[str, list[int]]]:
+    """Every ratio of a fit, and the ratios that each reported estimate reads."""
+    ratios: dict[tuple[Any, ...], int] = {}
+    reads: dict[str, list[int]] = {}
+    for name, fits in widths.contributors.items():
+        read = set()
+        for fit in fits:
+            for item in widths.widths.read((fit.regimen.label,), (fit.cause,), fit.horizon):
+                ratio = (
+                    *(item.role, item.plan, item.cause, item.visit, fit.horizon),
+                    *(item.ratio.columns, round(item.ratio.units, 3), item.ratio.unit),
+                    *(item.ratio.limit, item.lower_bound),
+                )
+                read.add(ratios.setdefault(ratio, len(ratios)))
+        reads[name] = sorted(read)
+    return [list(ratio) for ratio in ratios], reads
+
+
+class Counter:
+    """Refits the scored cells of one study and writes the ratios of each fit as a JSON line."""
+
+    def __init__(self, slug: str, out: Any, draws: range, near: frozenset[str] | None) -> None:
+        self.slug, self.out, self.draws, self.near = slug, out, draws, near
+
+    def run(self, *, properties_too: bool = True) -> None:
+        """Both phases of the study, or its primary alone, with each loop answered by :meth:`fit`."""
+        record = next(item for item in registered() if item.slug == self.slug)
+        runner = importlib.import_module(record.runner_module)
+        properties = importlib.import_module(record.properties_module)
+        with (
+            warnings.catch_warnings(),
+            mock.patch.object(replication, "fit_replicates", self.fit),
+            mock.patch.object(
+                engine._SequentialEstimator,
+                "_attach_bootstrap",
+                lambda _, result, *args, **kwargs: result,
+            ),
+            mock.patch.object(hazard, "walk_curve", _faster(hazard.walk_curve)),
+            mock.patch.object(hazard_backward, "walk_curve", _faster(hazard_backward.walk_curve)),
+        ):
+            warnings.simplefilter("ignore")
+            runner.draw_and_fit(replicates=self.draws.stop, n=record.n, n_jobs=1)
+            if not properties_too:
+                return
+            # The tables are built from three draws a cell, and only the fits are wanted.
+            with contextlib.suppress(ValueError, KeyError, IndexError):
+                properties.generate_property_rows(n_jobs=1)
+
+    def cells(self, label: str, key: Any, cell_of: Any, scenarios_of: Any) -> str:
+        """The cells that one key fits, joined by ``;``."""
+        if self.slug.startswith("long-horizon") and label != "primary":
+            return ";".join(long_horizon_properties.cells_of(key))
+        found = cell_of(key) if scenarios_of is None else scenarios_of(key)
+        names = [found] if isinstance(found, str) else [str(name) for name in found]
+        return ";".join(f"primary/{name}" if label == "primary" else name for name in names)
+
+    def fit(
+        self,
+        keys: Sequence[Any],
+        fit_one: Any,
+        *,
+        label: str,
+        cell_of: Any,
+        draw: Any = None,
+        scenarios_of: Any = None,
+        **_: Any,
+    ) -> replication.Outcomes:
+        """In place of :func:`~tests.studies.evidence.replication.fit_replicates`."""
+        groups: dict[str, list[Any]] = defaultdict(list)
+        for key in keys:
+            groups[self.cells(label, key, cell_of, scenarios_of)].append(key)
+        kept: list[Any] = []
+        values: list[Any] = []
+
+        def fitted(key: Any) -> list[Any]:
+            seen: list[Any] = []
+
+            def watched(*args: Any, **kwargs: Any) -> Any:
+                seen.append(original(*args, **kwargs))
+                return seen[-1]
+
+            original = engine._FitWidths
+            with mock.patch.object(engine, "_FitWidths", watched):
+                value = fit_one(key, None if draw is None else draw(key))
+            if len(kept) < 3:
+                kept.append(key)
+                values.append(value)
+            return seen
+
+        for cell, members_ in groups.items():
+            wanted = {name for name in cell.split(";") if (self.slug, name) in scored()}
+            if self.near is not None:
+                wanted &= self.near
+            if not wanted:
+                continue
+            for index in self.draws:
+                if index >= len(members_):
+                    break
+                for widths in fitted(members_[index]):
+                    if widths.row is not None:
+                        ratios, reads = _ratios(widths)
+                        self.write(cell, index, widths.row, widths.widths.unread, ratios, reads)
+        if not kept:
+            fitted(keys[0])
+        return replication.Outcomes(
+            keys=kept,
+            fitted=values,
+            failed=[],
+            failures=pd.DataFrame(columns=list(replication.FAILURE_FIELDS)),
+            reused=0,
+            substituted=False,
+        )
+
+    def write(
+        self,
+        cell: str,
+        index: int,
+        row: str,
+        unread: str | None,
+        ratios: Sequence[Ratio],
+        reads: Mapping[str, Sequence[int]],
+    ) -> None:
+        line = {"study": self.slug, "cell": cell, "draw": index, "row": row, "unread": unread}
+        self.out.write(json.dumps({**line, "ratios": ratios, "reads": reads}) + "\n")
+
+
+# ------------------------------------------------------------------- the counts without a fit
+
+#: The module and the property tag of each study whose five-visit categorical cells
+#: :func:`masked` counts.
+MASKED = {
+    "long-horizon-sdr": ("tests.studies.canonical_long_horizon_sdr", "S3"),
+    "long-horizon-categorical-ltmle": (
+        "tests.studies.canonical_long_horizon_categorical_ltmle",
+        "S2",
+    ),
+}
+_PLANS = {"low": (0,) * 5, "high": (2,) * 5, "switch": (2, 2, 2, 2, 0)}
+
+
+def last_node(frame: pd.DataFrame, plan: Sequence[int]) -> tuple[float, float]:
+    """The followers of a five-visit plan, and four times their events or non-events."""
+    follows = np.ones(len(frame), bool)
+    for visit, level in enumerate(plan, start=1):
+        follows &= (frame[f"A{visit}"] == level) & (frame[f"C{visit}"] == 1)
+    outcome = frame.loc[follows, "Y"].to_numpy(float)
+    return float(follows.sum()), 4.0 * float(min(outcome.sum(), (1.0 - outcome).sum()))
+
+
+def masked(slug: str, draws: range) -> Iterator[dict[str, Any]]:
+    """The lines of :class:`Counter` for the last node of the five-visit categorical cells."""
+    module = importlib.import_module(MASKED[slug][0])
+    tag = MASKED[slug][1]
+    samples: list[tuple[str, Any]] = [
+        (f"primary/{name}", lambda i, name=name, n=n: module.draw_scenario(name, n, i)[0])
+        for name, n in module.SCENARIO_N.items()
+        if re.search(r"categorical_k5_(high|static|switch)$", name)
+    ]
+    for cells in long_horizon_properties.fit_sets(tag):
+        static = [name for name in cells.cells() if "static_contrast__k5__known" in name]
+        if cells.K == 5 and cells.m == 3 and static:
+            key = (tag, cells.name)
+            samples.append(
+                (
+                    f"interval_calibration/{static[0].split('/')[-1]}",
+                    lambda i, key=key, n=cells.n: long_horizon_properties.draw((*key, i, 0, n)),
+                )
+            )
+    for cell, sample in samples:
+        targets = {
+            name: re.split(" vs ", name.split("[", 1)[1][:-1])
+            for _, _, _, name in scored()[slug, cell]
+        }
+        targets = {name: plans for name, plans in targets.items() if set(plans) <= set(_PLANS)}
+        ((row, *_), *_) = scored()[slug, cell]
+        for draw in draws:
+            frame = sample(draw)
+            ratios: list[Ratio] = []
+            reads: dict[str, list[int]] = {}
+            for name, plans in targets.items():
+                reads[name] = []
+                for plan in plans:
+                    rows, events = last_node(frame, _PLANS[plan])
+                    for units, unit in ((rows, "plan_rows"), (events, "events")):
+                        reads[name].append(len(ratios))
+                        where = ["outcome", plan, None, 5, 5]
+                        ratios.append([*where, 5, units, unit, DESIGN_WIDTH_LIMIT, False])
+            line = {"study": slug, "cell": cell, "draw": draw, "row": row, "unread": None}
+            yield {**line, "ratios": ratios, "reads": reads}
+
+
+# ----------------------------------------------------------------------------------- the designs
+
+
+def past(ratios: Sequence[Ratio], read: Iterable[int]) -> dict[Group, tuple[int, float]]:
+    """The regressions past a limit in one draw: the most columns and the fewest units of each."""
+    found: dict[Group, tuple[int, float]] = {}
+    for index in read:
+        role, _, _, visit, horizon, columns, units, unit, limit, lower = ratios[index]
+        if units and columns <= limit * units * (1 + 1e-9):
+            continue
+        if lower:
+            raise ValueError(f"a learner past the limit declares no width: {ratios[index]}")
+        # A regression pooled over the visits is as late as its horizon.
+        group = (role, unit, horizon if visit is None else visit, horizon)
+        most, fewest = found.get(group, (columns, units))
+        found[group] = (max(most, columns), min(fewest, units))
+    return found
+
+
+def answered(draw: Mapping[Group, tuple[int, float]], designs: Iterable[Design]) -> bool:
+    """Whether a design answers every regression past a limit in one draw."""
+    return all(
+        any(
+            group[:2] == design[:2]
+            and group[2] >= design[2]
+            and group[3] >= design[3]
+            and columns <= design[4]
+            and units >= design[5] * (1 - 1e-9)
+            for design in designs
+        )
+        for group, (columns, units) in draw.items()
+    )
+
+
+Draws = Sequence[Mapping[Group, tuple[int, float]]]
+
+
+def candidates(draws: Draws) -> list[Design]:
+    """The designs of one cell: those of its draws, but for the most extreme .5% of them.
+
+    A draw with less than one event per column counts among the .5%. When there are more of those,
+    the cell gives no design.
+    """
+    usable = [
+        draw
+        for draw in draws
+        if all(group[1] != "events" or units >= 4 * d for group, (d, units) in draw.items())
+    ]
+    spare = int((1 - KEPT) * len(draws) + 1e-9) - (len(draws) - len(usable))
+    if spare < 0:
+        return []
+    groups = sorted({group for draw in usable for group in draw})
+    # A draw is as extreme as its lowest rank of units per column, over the regressions.
+    rank = np.ones(len(usable))
+    for group in groups:
+        size = np.array(
+            [draw[group][1] / draw[group][0] if group in draw else np.inf for draw in usable]
+        )
+        order = np.argsort(np.argsort(size, kind="stable"), kind="stable")
+        rank = np.minimum(rank, np.where(np.isfinite(size), (order + 1) / len(usable), 1.0))
+    held = [usable[index] for index in np.argsort(rank, kind="stable")[spare:]]
+    return [
+        (
+            *group,
+            max(draw[group][0] for draw in held if group in draw),
+            math.floor(min(draw[group][1] for draw in held if group in draw) * 100) / 100,
+        )
+        for group in groups
+        if any(group in draw for draw in held)
+    ]
+
+
+def kept(draws: Draws, designs: Iterable[Design]) -> float:
+    """The share of draws whose every ratio is inside a limit or a design."""
+    designs = tuple(designs)
+    return sum(answered(draw, designs) for draw in draws) / len(draws)
+
+
+def pruned(cells: Iterable[Draws]) -> list[Design]:
+    """The designs of one row and kind: those of its cells, without any that no cell needs."""
+    pending = [draws for draws in cells if kept(draws, ()) < KEPT]
+    found = {draws_id: candidates(draws) for draws_id, draws in enumerate(pending)}
+    live = [draws for draws_id, draws in enumerate(pending) if found[draws_id]]
+    designs = sorted({design for items in found.values() for design in items})
+    for design in sorted(designs, key=lambda item: (-item[2], -item[3], item[5])):
+        rest = [item for item in designs if item != design]
+        if all(kept(draws, rest) >= KEPT for draws in live):
+            designs = rest
+    return designs
+
+
+Counted = dict[Shown, dict[tuple[str, str, str], list[dict[Group, tuple[int, float]]]]]
+
+
+def collect(texts: Iterable[str]) -> Counted:
+    """The ratios past a limit in each draw of each scored target, from the lines of a count."""
+    found: dict[Any, dict[Any, dict[int, Any]]] = defaultdict(lambda: defaultdict(dict))
+    for text in texts:
+        line = json.loads(text)
+        if line["unread"]:
+            raise ValueError(f"a width was not read: {line['unread']}")
+        for cell in line["cell"].split(";"):
+            for row, kind, interval, name in scored().get((line["study"], cell), ()):
+                if row != line["row"]:
+                    continue
+                reads = line["reads"]
+                read = {i for member in members(cell, name, reads) for i in reads[member]}
+                place = found[row, kind, interval][line["study"], cell, name]
+                place[line["draw"]] = past(line["ratios"], read)
+    return {
+        shown: {cell: [draws[i] for i in sorted(draws)] for cell, draws in cells.items()}
+        for shown, cells in found.items()
+    }
+
+
+def derive(texts: Iterable[str]) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """The designs of every row and kind, and what each counted cell keeps with them."""
+    designs, cells = [], []
+    for shown, counted in sorted(collect(texts).items()):
+        own = pruned(counted.values())
+        designs += [(*shown, *design) for design in own]
+        for cell, draws in sorted(counted.items()):
+            shares = (round(kept(draws, ()), 5), round(kept(draws, own), 5))
+            cells.append((*shown, *cell, len(draws), *shares))
+    shown_columns = ["row", "kind", "interval"]
+    return (
+        pd.DataFrame(
+            designs,
+            columns=[*shown_columns, "role", "unit", "visit", "horizon", "columns", "units"],
+        ),
+        pd.DataFrame(
+            cells,
+            columns=[*shown_columns, "study", "cell", "target", "draws", "inside", "kept"],
+        ),
+    )
+
+
+# ----------------------------------------------------------------------------------- the command
+
+
+def near_a_limit(path: Path) -> frozenset[str]:
+    """The cells of a pilot count in which some target may pass a limit."""
+    logs: dict[tuple[str, str], list[float]] = defaultdict(list)
+    with path.open(encoding="utf-8") as lines:
+        for text in lines:
+            line = json.loads(text)
+            for name, read in line["reads"].items():
+                worst = (
+                    max(
+                        (line["ratios"][i][5] / line["ratios"][i][6] / line["ratios"][i][8])
+                        if line["ratios"][i][6]
+                        else math.inf
+                        for i in read
+                    )
+                    if read
+                    else 0.0
+                )
+                logs[line["cell"], name].append(math.log(max(worst, 1e-9)))
+    return frozenset(
+        cell
+        for (cells, _), values in logs.items()
+        for cell in cells.split(";")
+        if max(values) > math.log(0.9) or np.mean(values) + MARGIN * np.std(values) > 0
+    )
+
+
+def count(task: tuple[str, Path, int, int, int]) -> str:
+    """One shard of one study: a pilot count, and then the cells near a limit."""
+    slug, out, draws, shard, shards = task
+    pilot = out / f"{slug}.pilot.{shard}.jsonl"
+    with pilot.open("w", encoding="utf-8") as handle:
+        Counter(slug, handle, range(PILOT_DRAWS), None).run()
+    near = near_a_limit(pilot)
+    with (out / f"{slug}.{shard}.jsonl").open("w", encoding="utf-8") as handle:
+        if near:
+            Counter(slug, handle, range(shard, draws, shards), near).run()
+        if slug in MASKED:
+            for line in masked(slug, range(shard, draws, shards)):
+                handle.write(json.dumps(line) + "\n")
+    return slug
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("step", choices=["count", "derive"])
+    parser.add_argument("out", type=Path)
+    parser.add_argument("--draws", type=int, default=DRAWS)
+    parser.add_argument("--jobs", type=int, default=1)
+    options = parser.parse_args()
+    if options.step == "derive":
+        with fileinput.input(sorted(options.out.glob("*.jsonl")), encoding="utf-8") as texts:
+            designs, cells = derive(texts)
+        designs.to_csv(DESIGNS, index=False, lineterminator="\n")
+        cells.to_csv(CELLS, index=False, lineterminator="\n")
+        return
+    options.out.mkdir(parents=True, exist_ok=True)
+    shards = options.jobs
+    tasks = [
+        (slug, options.out, options.draws, shard, shards)
+        for slug in sorted({slug for slug, _ in scored()})
+        for shard in range(shards)
+    ]
+    with ProcessPoolExecutor(options.jobs) as pool:
+        for slug in pool.map(count, tasks):
+            print(slug, flush=True)
+
+
+if __name__ == "__main__":
+    main()
