@@ -30,7 +30,6 @@ SPARSE_ARM_VARIANCE: Final[str] = (
 #: Each registered study whose rerun is pending, and the change its committed run predates.
 RERUNS_PENDING: Final[Mapping[str, str]] = MappingProxyType(
     {
-        "adaptive-iptw-pairing": "the comparison of standard errors before arm leverage scaling",
         "few-cluster-point-estimands": SPARSE_ARM_VARIANCE,
     }
 )

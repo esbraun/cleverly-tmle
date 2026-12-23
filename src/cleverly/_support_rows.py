@@ -3298,8 +3298,8 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         "RM18-boundary: bias -0.000902, coverage 0.8965 to 0.9627, SE ratio 0.9888",
     ),
     "D03": (
-        "X151-F5: the paired calibration leg at stratum V=2 reads a calibration excess "
-        "bound of 0.0618 against 0.0500 at resolution 0.0725, underpowered; the estimate "
+        "X8-drtmle-small-stratum: the paired calibration leg at stratum V=2 reads a calibration "
+        "excess bound of 0.0618 against 0.0500 at resolution 0.0725, underpowered; the estimate "
         "difference is -0.0011 to 0.0015 within 0.0083 and the coverage difference bound 0",
         "X8-drtmle-small-stratum: bias 0.0023 to 0.0112, coverage 0.9000, SE ratio 0.9388",
         "X8-drtmle-one-sided-bias: bias 0.0136 to 0.0185, margin 0.0067, SE ratio 0.9902",
