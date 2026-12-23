@@ -17,7 +17,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from types import MappingProxyType
-from typing import Any, Final
+from typing import Any, Final, Literal
 
 from ._reruns_pending import pending_limits
 from ._support import (
@@ -157,6 +157,7 @@ def point_row(
     kinds: frozenset[Kind] = _WALD,
     cells: Sequence[str] = (),
     limits: Sequence[str] = (),
+    derivative_target: Literal["binary", "multi_arm"] | None = None,
     tilt_ratio: float | None = None,
 ) -> SupportRow:
     """One support row of a point-treatment estimator, with the defaults of an ordinary fit.
@@ -195,6 +196,8 @@ def point_row(
         The licensing study cells.
     limits : sequence of str, default ()
         The stated limits of the row.
+    derivative_target : str or None, default None
+        The derivative study design when the families describe a mixed report.
     tilt_ratio : float or None, default None
         The largest odds-tilt factor ratio the row's study measured, on a row of incremental
         tilts (X157-F3), and ``None`` on every other row.
@@ -220,9 +223,18 @@ def point_row(
         qualifiers=frozenset(qualifiers),
         options=tuple(sorted(merged.items())),
     )
-    if {"P1", "P2"} <= key.family and kinds & {"wald", "wald_t"}:
+    if derivative_target is None and {"P1", "P2"} <= key.family and kinds & {"wald", "wald_t"}:
         kinds = kinds | {"derived"}
-    return SupportRow(row_id, key, kinds, tuple(evidence), tuple(cells), None, tuple(limits))
+    return SupportRow(
+        row_id,
+        key,
+        kinds,
+        tuple(evidence),
+        tuple(cells),
+        None,
+        tuple(limits),
+        derivative_target=derivative_target,
+    )
 
 
 def rows_over(
@@ -2578,6 +2590,8 @@ def _c_rows() -> tuple[SupportRow, ...]:
         point_row(
             "C10.in_sample",
             [study],
+            derivative_target="binary",
+            limits=("Only the binary ATE and its corrected 95% pointwise interval were checked.",),
             families=("P1",),
             engine=derivative,
             options={"submodel_alpha": 0.995},
@@ -2586,6 +2600,8 @@ def _c_rows() -> tuple[SupportRow, ...]:
         point_row(
             "C10.stacked",
             [study],
+            derivative_target="binary",
+            limits=("Only the binary ATE and its corrected 95% pointwise interval were checked.",),
             families=("P1",),
             engine=derivative,
             options={"submodel_alpha": 0.995},
@@ -2595,6 +2611,11 @@ def _c_rows() -> tuple[SupportRow, ...]:
         point_row(
             "C10.multi_arm",
             [study],
+            derivative_target="multi_arm",
+            limits=(
+                "Only the difference between the second and first encoded arms "
+                "(1 vs 0 in the study) and its corrected 95% pointwise interval were checked.",
+            ),
             families=("P1", "P2"),
             engine=derivative,
             options={"submodel_alpha": 0.995},
@@ -2604,6 +2625,8 @@ def _c_rows() -> tuple[SupportRow, ...]:
         point_row(
             "C10.missing_outcome",
             [study],
+            derivative_target="binary",
+            limits=("Only the binary ATE and its corrected 95% pointwise interval were checked.",),
             families=("P1",),
             engine=derivative,
             options={"submodel_alpha": 0.995},
@@ -2613,6 +2636,8 @@ def _c_rows() -> tuple[SupportRow, ...]:
         point_row(
             "C10.clustered",
             [study],
+            derivative_target="binary",
+            limits=("Only the binary ATE and its corrected 95% pointwise interval were checked.",),
             families=("P1",),
             engine=derivative,
             options={"submodel_alpha": 0.995},

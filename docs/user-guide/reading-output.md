@@ -258,6 +258,17 @@ may have measured
 The quickstart's `ate` reads `experimental` because the score has
 [no declared bounds](inference.md#when-rare-outcomes-are-missing).
 
+For example, the [derivative collaborative TMLE study](../technical-reference/method-evidence/ctmle-derivative.md#theory-properties)
+checked the average treatment effect with two treatment options. With three options it checked
+only the second minus the first, in the order the fit uses. If the order is 0, 1, 2, the
+difference in risk between 1 and 0 can be `supported` while 2 versus 0 is `experimental`.
+Adding each option's risk, a risk ratio or an odds ratio leaves the difference's label
+unchanged. Those extra estimates are `experimental`.
+
+Check the note for a second reason. If [too few observations carry most of the weight](../technical-reference/inference.md#arm-leverage-correction)
+for either option, the interval for the difference is `experimental` even when the study
+checked that comparison.
+
 Read a bootstrap interval's own label in `estimate.bootstrap.support.label`.
 For a [two-sided percentile interval](../technical-reference/inference.md#bootstrap), a covered fit
 also needs 95% confidence and 200 usable refits out of exactly 200 requested.
