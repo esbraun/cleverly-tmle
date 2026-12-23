@@ -38,6 +38,7 @@ __all__ = [
     "WidthUnit",
     "design_columns",
     "design_width",
+    "design_width_passage",
     "design_width_reason",
     "in_sample_advice",
     "states_unread_width",
@@ -728,6 +729,29 @@ def states_unread_width(reason: str) -> bool:
         ``True`` when no limit on the width was checked.
     """
     return f"{_UNREAD_OPENING} " in reason
+
+
+def design_width_passage(reason: str) -> str | None:
+    """Find the complete width explanation already covered by a fit note.
+
+    Parameters
+    ----------
+    reason : str
+        The saved support reason of one estimate.
+
+    Returns
+    -------
+    str or None
+        The width explanation through its advice, or ``None`` if incomplete or absent.
+    """
+    for opening in (_WIDE_OPENING, _UNREAD_OPENING):
+        _, start, rest = reason.partition(f"{opening} ")
+        if start:
+            for needs_bounds in (False, True):
+                body, advice, _ = rest.partition(in_sample_advice(needs_bounds=needs_bounds))
+                if advice:
+                    return start + body + advice
+    return None
 
 
 def _count_text(units: float) -> str:

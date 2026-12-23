@@ -18,7 +18,12 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
-from .._design_width import in_sample_advice, states_unread_width, states_wide_design
+from .._design_width import (
+    design_width_passage,
+    in_sample_advice,
+    states_unread_width,
+    states_wide_design,
+)
 from .._inference_status import (
     BOUNDARY_NODE_BAND_NOTE,
     DEFAULT_POINT_INTERVAL_CLUSTERS,
@@ -494,7 +499,11 @@ def _decimals_of(table: SummaryTable) -> int:
 
 
 def _bands(
-    result: TMLEResult, decimals: int, level: str, *, point_fit: bool = False
+    result: TMLEResult,
+    decimals: int,
+    level: str,
+    *,
+    point_notes: Sequence[Note] | None = None,
 ) -> tuple[SummaryTable, Note] | None:
     bands = result.simultaneous
     if bands is None or not bands.bands:
@@ -510,8 +519,22 @@ def _bands(
         for name, (low, high) in bands.bands.items()
     )
     table = SummaryTable(("", vocabulary.BAND), rows, title=f"Simultaneous {level} bands")
-    if point_fit:
-        sentences = [band_coverage_note(bands.support, len(bands.bands), level)]
+    if point_notes is not None:
+        support = bands.support
+        if support.label == vocabulary.EXPERIMENTAL and any(
+            item.code == "wide_design" for item in point_notes
+        ):
+            # The fit note gives the advice and full settings give the numbers.
+            # Remove only the exact member passage, keeping joint and other member gaps.
+            reason = support.reason
+            for name in bands.bands:
+                member = result.estimates[name]
+                if member.supplies_inference and (
+                    passage := design_width_passage(member.support.reason)
+                ):
+                    reason = reason.replace(passage, "")
+            support = replace(support, reason=reason.strip())
+        sentences = [band_coverage_note(support, len(bands.bands), level).rstrip()]
     else:
         # Longitudinal reports use this table too and keep their own coverage note.
         sentences = [
@@ -1344,7 +1367,9 @@ def point_summary(result: TMLEResult, facts: SummaryFacts, detail: Detail) -> Su
     if key is not None:
         tables.append(key)
     decimals = _decimals_of(table)
-    bands = _bands(result, decimals, level, point_fit=True)
+    # The spread column's label names a diagnostic when no row has an interval.
+    fit_notes = _fit_notes(result, facts, clipping, table.columns[2])
+    bands = _bands(result, decimals, level, point_notes=fit_notes)
     if bands is not None:
         tables.append(bands[0])
         notes.append(bands[1])
@@ -1353,8 +1378,7 @@ def point_summary(result: TMLEResult, facts: SummaryFacts, detail: Detail) -> Su
         if boot_table.rows:
             tables.append(boot_table)
             notes.extend(boot_notes)
-    # The spread column's label, which names a diagnostic when no row has an interval.
-    notes.extend(_fit_notes(result, facts, clipping, table.columns[2]))
+    notes.extend(fit_notes)
     sections: list[SummarySection] = []
     if detail == "full":
         sections.append(_assumptions(result))
