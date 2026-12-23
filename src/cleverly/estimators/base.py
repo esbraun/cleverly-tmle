@@ -168,8 +168,12 @@ def _same_log_interval(
         ratio.influence_curve, sign * native.influence_curve, rtol=1e-12, atol=1e-14
     ):
         return False
-    if ratio.leverage is not None and native.leverage is not None and not np.isclose(
-        ratio.leverage.multiplier, native.leverage.multiplier, rtol=1e-12, atol=0
+    if (
+        ratio.leverage is not None
+        and native.leverage is not None
+        and not np.isclose(
+            ratio.leverage.multiplier, native.leverage.multiplier, rtol=1e-12, atol=0
+        )
     ):
         return False
     lower, upper = native.plugin_interval
@@ -1429,7 +1433,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             if "ey" in selected
         }
         if data.is_binary_treatment:
-            levels.update({name: code for name, code in (("ey1", 1.0), ("ey0", 0.0)) if name in selected})
+            levels.update(
+                {name: code for name, code in (("ey1", 1.0), ("ey0", 0.0)) if name in selected}
+            )
         top, bottom = levels.get(numerator), levels.get(denominator)
         if top is None or bottom is None or top == bottom:
             return None

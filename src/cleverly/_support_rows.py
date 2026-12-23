@@ -419,9 +419,7 @@ POINT_RATIOS: Final[dict[str, RatioCell]] = {
     "D10.three_arm": RatioCell(
         "composite-missing-drtmle", "three_arm_mar_outcome_and_treatment", "drtmle", arms=3
     ),
-    "C11.binary": RatioCell(
-        "ctmle-oat-per-arm-parametric", "binary_active", "collaborative_tmle"
-    ),
+    "C11.binary": RatioCell("ctmle-oat-per-arm-parametric", "binary_active", "collaborative_tmle"),
     "C11.stacked": RatioCell(
         "ctmle-oat-per-arm-parametric-crossfit",
         "crossfit_1500__log_rr__corrected",
@@ -437,7 +435,9 @@ POINT_RATIOS: Final[dict[str, RatioCell]] = {
         reference=1,
     ),
     "C11.weighted": RatioCell(
-        "ctmle-oat-per-arm-parametric-extensions", "weighted__log_rr__corrected", "collaborative_tmle"
+        "ctmle-oat-per-arm-parametric-extensions",
+        "weighted__log_rr__corrected",
+        "collaborative_tmle",
     ),
     **{
         f"AI.known_arms.{form}{suffix}": RatioCell(

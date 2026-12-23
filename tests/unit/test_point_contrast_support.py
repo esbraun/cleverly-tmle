@@ -355,7 +355,8 @@ def test_only_positive_clustered_role_licenses_the_plugin(monkeypatch: pytest.Mo
             diagnostic = replace(rejected, reference_df=98, leverage=None)
             assert diagnostic.effective_df == 98
             matched = replace(
-                fit, estimates={**fit.estimates, "rr": replace(diagnostic, support=fit["rr"].support)}
+                fit,
+                estimates={**fit.estimates, "rr": replace(diagnostic, support=fit["rr"].support)},
             )
             assert matched._point_ratio(diagnostic, *PAIR, "rr").support.label == "experimental"
 
@@ -409,23 +410,28 @@ def test_every_derived_point_row_has_an_explicit_decision() -> None:
     from cleverly._support_rows import POINT_RATIOS, point_ratio_study
 
     rows = {r.id: r for r in registered_rows() if r.key.kind == "point"}
-    assert {name for name, row in rows.items() if "derived" in row.kinds} == STUDIES.keys() | EXCLUDED
+    assert {
+        name for name, row in rows.items() if "derived" in row.kinds
+    } == STUDIES.keys() | EXCLUDED
     assert set(POINT_RATIOS) == STUDIES.keys()
     for name in EXCLUDED | {"C11.repeated", "C03", "T26.continuous", "T26.three_arm_continuous"}:
         row = rows[name]
         for kind in ("rr", "or"):
-            assert point_ratio_study(
-                row,
-                row.key,
-                kind=kind,
-                top=1,
-                bottom=0,
-                reference=0,
-                stacked="stacked" in row.key.splitting,
-                folds=5,
-                repeats=3 if "repeated" in row.key.splitting else 1,
-                alpha=0.05,
-            ) is None
+            assert (
+                point_ratio_study(
+                    row,
+                    row.key,
+                    kind=kind,
+                    top=1,
+                    bottom=0,
+                    reference=0,
+                    stacked="stacked" in row.key.splitting,
+                    folds=5,
+                    repeats=3 if "repeated" in row.key.splitting else 1,
+                    alpha=0.05,
+                )
+                is None
+            )
 
 
 @pytest.mark.parametrize("name", STUDIES)
@@ -438,7 +444,7 @@ def test_only_matching_registered_ratio_cells(name: str) -> None:
     stacked = "stacked" in key.splitting
     repeats = 3 if name == "T05.binary" else 5 if name.endswith(".repeated") else 1
     arms = range(3 if key.treatment == ("arms3",) else 2)
-    for ref in ([0, 1] if name == "C11.k_arms" else [0]):
+    for ref in [0, 1] if name == "C11.k_arms" else [0]:
         for top in set(arms) - {ref}:
             for kind in ("rr", "or"):
                 settings: dict[str, Any] = dict(
@@ -480,6 +486,12 @@ def test_only_matching_registered_ratio_cells(name: str) -> None:
                 if name in ("T05.binary", "C11.stacked"):
                     assert point_ratio_study(row, key, **{**settings, "folds": 3}) is None
                 if name == "T30":
-                    assert point_ratio_study(row, key, **{**settings, "intermediate": 1}) == STUDIES[name]
+                    assert (
+                        point_ratio_study(row, key, **{**settings, "intermediate": 1})
+                        == STUDIES[name]
+                    )
                     for unresolved in (2, None):
-                        assert point_ratio_study(row, key, **{**settings, "intermediate": unresolved}) is None
+                        assert (
+                            point_ratio_study(row, key, **{**settings, "intermediate": unresolved})
+                            is None
+                        )
