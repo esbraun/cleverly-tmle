@@ -450,23 +450,27 @@ def test_only_matching_registered_ratio_cells(name: str) -> None:
     for ref in [0, 1] if name == "C11.k_arms" else [0]:
         for top in set(arms) - {ref}:
             for kind in ("rr", "or"):
-                settings: dict[str, Any] = dict(
-                    top=top,
-                    bottom=ref,
-                    reference=ref,
-                    kind=kind,
-                    stacked=stacked,
-                    repeats=repeats,
-                    folds=5 if stacked else 1,
-                    alpha=0.05,
-                    intermediate=0 if name == "T30" else None,
-                )
+                settings: dict[str, Any] = {
+                    "top": top,
+                    "bottom": ref,
+                    "reference": ref,
+                    "kind": kind,
+                    "stacked": stacked,
+                    "repeats": repeats,
+                    "folds": 5 if stacked else 1,
+                    "alpha": 0.05,
+                    "intermediate": 0 if name == "T30" else None,
+                }
                 if kind == "or" and name in RR_ONLY:
                     assert point_ratio_study(row, key, **settings) is None
                     continue
                 assert point_ratio_study(row, key, **settings) == STUDIES[name]
                 if name == "C11.k_arms":
-                    cell = "three_arm_active" if ref == 0 else f"three_arm__log_{kind}_{top}_vs_1__corrected"
+                    cell = (
+                        "three_arm_active"
+                        if ref == 0
+                        else f"three_arm__log_{kind}_{top}_vs_1__corrected"
+                    )
                     remaining = tuple(c for c in row.cells if c != cell)
                     assert point_ratio_study(replace(row, cells=remaining), key, **settings) is None
                 reverse = {**settings, "top": ref, "bottom": top}
