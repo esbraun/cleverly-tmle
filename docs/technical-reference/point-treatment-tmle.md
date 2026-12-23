@@ -346,7 +346,9 @@ scored the `DRTMLE` rows and one difference of each `TMLE` row. The
 
 A code is the position of an arm in the sorted treatment labels. A comparison also matches when it
 is reversed, because the reversal only changes the sign of the estimate, or of the log ratio, and of
-its curve. `ratio()` is read as the ratio of its two means, whatever `name=` it is given. A
+its curve. `ratio()` is read as the ratio of its two means, whatever `name=` it is given. It can
+read `supported` only at the 95% level and when one of the two arms is the fit's reference, because
+its interval must match [the one the fit reports](inference.md#transformed-parameters). A
 `contrast()` is an arbitrary function that no study scored, so it is experimental on these rows. So
 is a direct call of a function in `cleverly.inference.results`, such as `smooth_contrast` or
 `linear_functional`, which sees the estimates and not the fit.
