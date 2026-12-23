@@ -268,24 +268,34 @@ def scaled_missing(cells: pd.DataFrame) -> dict[tuple[str, str, str], tuple[str,
     return size_types_missing(licensing_table(cells.loc[in_study(cells) & ~_on_step(cells)]))
 
 
+def step_missing(cells: pd.DataFrame) -> dict[tuple[str, str, str], tuple[str, ...]]:
+    """The combinations of :func:`scaled_missing` that take the step pilot (plan 5.2). A key with a
+    clear red at its ladder's top count reads no floor below it, so a licence there would gate
+    cells that decide nothing: it goes to the terminal rule without a step."""
+    own = cells.loc[in_study(cells) & ~_on_step(cells)]
+    ladder_top = own["family"].map(lambda family: designs.LADDERS[str(family)][-1])
+    top = own.loc[clear_reds(own) & (own["clusters"] == ladder_top)]
+    red = set(top[["family", "design", "kind"]].itertuples(index=False, name=None))
+    return {key: laws for key, laws in scaled_missing(cells).items() if key not in red}
+
+
 def step_pairs_needed(cells: pd.DataFrame) -> list[tuple[str, str]]:
     """The ``(design, size law)`` pairs that the declared step pilot runs."""
-    return sorted(
-        {(key[1], sizes) for key, laws in scaled_missing(cells).items() for sizes in laws}
-    )
+    return sorted({(key[1], sizes) for key, laws in step_missing(cells).items() for sizes in laws})
 
 
 def step_joins(cells: pd.DataFrame) -> pd.Series:
     """The step cells that join the study (plan 5.2): the estimates the step pilot licenses, at
     every count and under every mechanism, of a ``(family, design, kind, size law)`` on which the
     scaled pilot licensed none. Any other step reading is ignored."""
-    missing = scaled_missing(cells)
+    missing = step_missing(cells)
     names = ["fit", "design", "sizes", "estimand"]
     read = cells[[*names, "family", "kind"]].merge(
         licensing_table(cells)[[*names, "licensed"]], on=names, how="left", validate="many_to_one"
     )
     short = [
-        designs.STEP_LAWS.get(str(r.sizes)) in missing[(str(r.family), str(r.design), str(r.kind))]
+        designs.STEP_LAWS.get(str(r.sizes))
+        in missing.get((str(r.family), str(r.design), str(r.kind)), ())
         for r in read.itertuples()
     ]
     joins = read["licensed"].to_numpy(dtype=bool) & np.array(short, dtype=bool)

@@ -440,6 +440,27 @@ def test_a_step_reading_licenses_only_what_the_scaled_pilot_missed(stepped: pd.D
     assert len(left) and not left.str.contains("adverse").any()
 
 
+def test_a_key_clearly_red_at_its_top_count_takes_no_step(
+    stepped: pd.DataFrame, follow: pd.DataFrame
+) -> None:
+    key = {"family": "ltmle_in_sample", "design": NAMES[0], "kind": "rule_contrast"}
+    name = stepped.loc[_at(stepped, **key), "estimand"].iloc[0]
+    own = {**key, "estimand": name, "sizes": "equal40", "fit": "ltmle_in_sample_known"}
+    # A clear red below the top count, or one on the step latent only, changes nothing.
+    for change in ({"clusters": 30}, {"clusters": 39, "sizes": STEP}):
+        cells = stepped.copy()
+        cells.loc[_at(cells, **{**own, **change}), "hits"] = 300
+        assert pilot.step_pairs_needed(cells) == [(NAMES[0], "unequal40")]
+        assert pilot.step_joins(cells).any()
+    cells = stepped.copy()
+    cells.loc[_at(cells, **own, clusters=39), "hits"] = 300
+    assert pilot.step_pairs_needed(cells) == [] and not pilot.step_joins(cells).any()
+    # The key keeps its missing size law, so it is listed under the terminal rule.
+    assert pilot.scaled_missing(cells)[tuple(key.values())] == ("unequal40",)
+    sized = _sizing(cells, follow).set_index(["family", "design", "kind"])
+    assert sized.loc[tuple(key.values()), "terminal_size_types"] == "unequal40"
+
+
 def test_the_scaled_pilot_alone_removes_a_rule_and_a_removed_one_licenses_nothing(
     stepped: pd.DataFrame,
 ) -> None:
@@ -482,12 +503,13 @@ def test_the_step_cells_have_their_own_tails_and_share_the_keys_deferral(
     ] = 21.0
     gates = pilot.gates_table(stepped)
     assert set(gates.loc[gates["heavy"], "sizes"]) == {"equal40", "unequal40"}
-    # A scaled red at 39 clusters defers every step cell; a step red defers scaled cells.
+    # A scaled red at 30 clusters defers the step cells up to it; a step red defers scaled cells.
     red = stepped.copy()
-    red.loc[_at(red, sizes="equal40", estimand=name, fit=fit, clusters=39), "hits"] = 300
+    red.loc[_at(red, sizes="equal40", estimand=name, fit=fit, clusters=30), "hits"] = 300
     gates = pilot.gates_table(red)
     step = gates.loc[(gates["sizes"] == STEP) & gates["gated"]]
-    assert len(step) and step["deferred"].all()
+    assert set(step["clusters"]) > {30, 39}
+    assert (step["deferred"] == (step["clusters"] <= 30)).all()
     red = stepped.copy()
     red.loc[_at(red, sizes=STEP, estimand=name, fit=fit, clusters=12), "hits"] = 300
     gates = pilot.gates_table(red)
