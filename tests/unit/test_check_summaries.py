@@ -263,6 +263,9 @@ AXIS_WORDS = (
     # The censored PIT rows (X131) restrict the run's observed share.
     ("observed share ", "observed events, censorings or visits"),
     ("strength ", "strength"),
+    # The missingness tilt rows (X286) restrict the interval's gamma and level.
+    ("tilt ", "gamma"),
+    ("confidence level ", "interval level"),
 )
 
 
@@ -311,6 +314,10 @@ def _scopes() -> list[CalibrationScope]:
         # The axes of the learned-rule ovb_limit rows (X11 (n2)).
         {"rule_learner": "blip:LinearRegression()"},
         {"weighted": True, "targeting": "fold", "strength": 0.9},
+        # The axes of the missingness tilt rows (X286), below, above and inside their range.
+        {"tilt": -2.0, "level": 0.8},
+        {"tilt": 5.0, "level": 0.95},
+        {"tilt": 1.0, "level": 0.99},
     ],
 )
 def test_plain_mismatches_name_the_same_axes_as_mismatches(changes: dict[str, Any]) -> None:

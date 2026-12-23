@@ -4499,6 +4499,9 @@ T4_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "limits_withheld": "warning",
         "limits_descriptive": "warning",
         "limits_descriptive_gamma": "warning",
+        "limits_descriptive_level": "warning",
+        "tilt_descriptive_gamma": "warning",
+        "tilt_descriptive_between": "warning",
         "rv_limit": "note",
         "alignment_stated": "note",
         "joint_strength": "note",
@@ -4868,6 +4871,21 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "limits_descriptive_gamma": (
             "No validation study licenses the {what} at gamma {gammas}: the study of this "
             "kind of fit measured {measured} only, so read those rows as descriptive."
+        ),
+        "limits_descriptive_level": (
+            "No validation study licenses the {what} at the {level} level: the study of this "
+            "kind of fit measured {measured} intervals only, so read it as descriptive."
+        ),
+        "tilt_descriptive_gamma": (
+            "No validation study licenses the interval for {names} at gamma {gammas}: the "
+            "study of this kind of fit measured gamma {measured} only, and no gamma outside "
+            "that range is covered, so read those rows as descriptive."
+        ),
+        "tilt_descriptive_between": (
+            "No validation study licenses the interval for {names} at gamma {gammas}: the "
+            "study of this kind of fit measured gamma {measured} only, and a gamma between "
+            "them is covered only when the estimate itself is supported, which it is not here, "
+            "so read those rows as descriptive."
         ),
         "uniform_benchmark": (
             "The value of the best rule has a bound that holds for every rule, so this "

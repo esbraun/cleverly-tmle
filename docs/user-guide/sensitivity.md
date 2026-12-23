@@ -492,6 +492,16 @@ the sample grows, which no simulation checked, and a wrong outcome model moves t
 itself. The summary and the figure call the
 intervals of every other fit descriptive, a continuous outcome included.
 
+The study checked 95% intervals at `gamma` -1, 1 and 2. An interval at any other nonzero `gamma`
+between -1 and 2 is covered only when the estimate itself is labelled `supported`. Outside that
+range, or at another confidence level, the numbers still print and the summary says why they are
+descriptive. The default grid runs from -2 to 2, so its rows at -2 and -1.5 are descriptive.
+Giving the arms different tilts with `arm_gamma=` makes every shifted interval descriptive too.
+
+`tipping_gamma(use_ci=True)` searches from -8 to 8 unless you pass `search=`, and its answer also
+says that nothing nearer zero, on either side, changes the conclusion. When that claim reaches
+past what the study checked, the combined report calls the answer descriptive and says why.
+
 A regime parameter, an MSM coefficient, and every parameter of a `DRTMLE` or `CTMLE` fit get no
 interval off $\gamma = 0$. Their spread there is the main analysis's standard error placed around
 the moved estimate, reported under the `plugin_` column names, and it is a diagnostic: the moved

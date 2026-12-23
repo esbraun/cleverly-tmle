@@ -254,6 +254,12 @@ class FitConfiguration:
         ``|rho| sqrt(cf_y cf_d / (1 - cf_d))`` of an omitted-variable bound, the odds-ratio
         bound ``Gamma`` of a marginal sensitivity model bound. ``None`` where the question is
         not about a bound.
+    tilt : float or None
+        The nonzero ``gamma`` of the missingness tilt whose interval asks. ``None`` where the
+        question is not about a tilt.
+    level : float or None
+        The confidence level of the interval that asks, for an instrument whose rows restrict
+        it. ``None`` where the question names no level.
     in_sample_adaptive : bool
         Whether the fit is in sample and a learner it uses is outside the Donsker classes
         (:func:`cleverly._support.donsker`), read from the learners its support label reads.
@@ -295,6 +301,8 @@ class FitConfiguration:
     weighted: bool = False
     targeting: str | None = None
     strength: float | None = None
+    tilt: float | None = None
+    level: float | None = None
     in_sample_adaptive: bool = False
     coarsened: bool = False
     observed_share: float | None = None
@@ -944,6 +952,28 @@ def exceeds_studied(strength: float, limit: float) -> bool:
     return strength > limit * (1.0 + 1e-9)
 
 
+#: Two tilts, or two confidence levels, that differ by no more than this are one value: a
+#: ``linspace`` end and ``1 - 0.05`` miss the value they stand for by rounding only.
+_SAME_VALUE: Final[float] = 1e-9
+
+
+def _measured(value: float, studied: Iterable[float]) -> bool:
+    """Whether ``value`` is one of the ``studied`` values, up to rounding."""
+    return any(abs(value - item) <= _SAME_VALUE for item in studied)
+
+
+def _outside(value: float, studied: Iterable[float]) -> bool:
+    """Whether ``value`` lies outside the closed, signed range of the ``studied`` values."""
+    values = tuple(studied)
+    return value < min(values) - _SAME_VALUE or value > max(values) + _SAME_VALUE
+
+
+def _listed(values: Iterable[float]) -> str:
+    """The values in increasing order, such as ``"-1, 1 and 2"``."""
+    texts = distinct_texts(values)
+    return _joined([texts[value] for value in sorted(texts)])
+
+
 @dataclass(frozen=True)
 class CalibrationScope:
     """The configurations a rule's calibration cells covered.
@@ -1013,6 +1043,14 @@ class CalibrationScope:
         The largest covered sensitivity strength (:attr:`FitConfiguration.strength`): a bias
         multiplier or a ``Gamma``. A fit that records no strength lies outside a restricted
         bound.
+    tilts : frozenset of float or None
+        The measured missingness tilts (:attr:`FitConfiguration.tilt`). The scope covers the
+        closed, signed range from the smallest to the largest of them, and
+        :func:`cap_between_cells` adds a condition on the values between them. A fit that
+        records no tilt lies outside a restricted range.
+    levels : frozenset of float or None
+        The covered confidence levels (:attr:`FitConfiguration.level`). A fit that records no
+        level lies outside a restricted set.
     observed_share_range : tuple of float or None
         The covered range ``(low, high)`` of :attr:`FitConfiguration.observed_share`, both
         ends included. A fit that records no observed share lies outside a restricted range.
@@ -1043,6 +1081,8 @@ class CalibrationScope:
     weighted: frozenset[bool] | None = None
     targeting_schemes: frozenset[str] | None = None
     strength_max: float | None = None
+    tilts: frozenset[float] | None = None
+    levels: frozenset[float] | None = None
     observed_share_range: tuple[float, float] | None = None
 
     def __post_init__(self) -> None:
@@ -1063,6 +1103,8 @@ class CalibrationScope:
             "rule_learners",
             "weighted",
             "targeting_schemes",
+            "tilts",
+            "levels",
         ):
             object.__setattr__(self, name, _frozen(getattr(self, name)))
 
@@ -1159,6 +1201,23 @@ class CalibrationScope:
             elif exceeds_studied(fit.strength, self.strength_max):
                 texts = distinct_texts((fit.strength, self.strength_max), digits=4)
                 found.append(f"strength {texts[fit.strength]} (above {texts[self.strength_max]})")
+        if self.tilts is not None:
+            if fit.tilt is None:
+                found.append("tilt None (no single tilt)")
+            elif _outside(fit.tilt, self.tilts):
+                below = fit.tilt < min(self.tilts)
+                end = min(self.tilts) if below else max(self.tilts)
+                texts = distinct_texts((fit.tilt, end))
+                found.append(
+                    f"tilt {texts[fit.tilt]} ({'below' if below else 'above'} {texts[end]})"
+                )
+        if self.levels is not None:
+            if fit.level is None:
+                found.append("confidence level None (no single level)")
+            elif not _measured(fit.level, self.levels):
+                texts = distinct_texts((fit.level, *self.levels))
+                covered_levels = ", ".join(texts[value] for value in sorted(self.levels))
+                found.append(f"confidence level {texts[fit.level]} (not {covered_levels})")
         return found
 
     def mismatch(self, fit: FitConfiguration | None) -> str | None:
@@ -1230,6 +1289,11 @@ class CalibrationScope:
         ):
             if bounds is not None:
                 parts.append(f"{label} {bounds[0]:.4g} to {bounds[1]:.4g}")
+        if self.tilts is not None:
+            texts = distinct_texts(self.tilts)
+            parts.append(f"tilt {texts[min(self.tilts)]} to {texts[max(self.tilts)]}")
+        if self.levels is not None:
+            parts.append(f"confidence level {_listed(self.levels)}")
         return "; ".join(parts) if parts else "every configuration"
 
 
@@ -2738,7 +2802,8 @@ _TILT_THEORY = (
     "its residual block. Measured, not proved: 8,400 replications per cell at n = 1,000 (and "
     "4,000 on the in-sample ladder), at gamma = -1, 1 and 2, each row's coverage, SE ratio and "
     "standardized bias inside the shared margins, with 4,000 calibration draws at gamma = 2 "
-    "and a targeting-necessity control."
+    "and a targeting-necessity control. Every cell read 95% intervals. Between the three "
+    "gammas the interval rests on the pointwise theory and was not measured."
 )
 
 #: The declared GLM fingerprints of ``missingness-tilt-inference``: the outcome regression's
@@ -2773,6 +2838,8 @@ _TILT_SCENARIOS: Final[dict[str, tuple[str, str, tuple[str, ...]]]] = {
 
 #: The gammas every primary cell of ``missingness-tilt-inference`` reports.
 _TILT_GAMMAS = (-1, 1, 2)
+#: The confidence level of every interval the study read.
+_TILT_LEVEL = 0.95
 
 
 def _tilt_rows() -> tuple[VerdictEvidence, ...]:
@@ -2810,12 +2877,17 @@ def _tilt_rows() -> tuple[VerdictEvidence, ...]:
                 arms=frozenset({2}),
                 nodes=frozenset({None}),
                 n_min=1000,
+                tilts=frozenset(map(float, _TILT_GAMMAS)),
+                levels=frozenset({_TILT_LEVEL}),
             ),
             sentence=(
                 "The 95% interval of the targeted tilt covered the tilted parameter at the "
                 "nominal level at gamma = -1, 1 and 2 and n = 1,000 on a binary outcome missing "
                 "at random given treatment and two covariates, with correctly specified GLM "
-                "nuisances. Another learner"
+                "nuisances. The values between them rest on the pointwise theory, were not "
+                "measured, and are covered only when the estimate itself is supported. A gamma "
+                "below -1 or above 2, or another confidence level, is not covered. Another "
+                "learner"
                 + (" in the Donsker classes" if folds[rule] == "off" else "")
                 + " is covered under the rate condition, which no cell "
                 "measured. Another law or composition is not covered, and the tilted parameter "
@@ -3180,6 +3252,201 @@ def cap_by_estimate(reading: Resolution, support: Any, features: tuple[str, ...]
     )
 
 
+#: What a missingness tilt's interval prints at a gamma between two measured ones when the
+#: estimate itself is not supported (X286).
+BETWEEN_CELLS_SENTENCE = (
+    "The study measured the interval at gamma = {measured} only. At a gamma between them the "
+    "tilted interval approaches the estimate's own as gamma nears zero, so it is covered only "
+    "when the estimate itself reads supported. This estimate does not, so this interval is "
+    "descriptive."
+)
+#: The same, in plain words for a printed summary.
+PLAIN_BETWEEN_CELLS = (
+    "The study measured gamma {measured} only, and a gamma between them is covered only when "
+    "the estimate itself is supported, which this one is not."
+)
+
+
+def _reads_supported(support: Any) -> bool:
+    """Whether a support label reads ``supported``; an unreadable one does not."""
+    return getattr(support, "label", None) == "supported"
+
+
+def cap_between_cells(reading: Resolution, support: Any, gamma: float) -> Resolution:
+    """Withdraw a tilted interval's license at an unmeasured gamma of an unsupported estimate.
+
+    As gamma tends to zero the tilted interval tends to the estimate's own, for which the
+    study of the tilt has no cell, so near zero the evidence is the estimate's support label.
+    No cell says how far from zero that stops mattering, so the rule covers every gamma that
+    the row's study did not measure.  A measured gamma keeps its license, which rests on its
+    own cells.
+
+    Parameters
+    ----------
+    reading : Resolution
+        What :func:`resolve` returned at ``gamma``.
+    support : Support or None
+        The support label of the estimate that the tilt moves. ``None``, a label that could
+        not be read, counts as not supported.
+    gamma : float
+        The nonzero tilt.
+
+    Returns
+    -------
+    Resolution
+        ``reading``, or an unlicensed ``L0`` reading that keeps its evidence row.
+    """
+    row = reading.evidence
+    if not reading.licensed or row is None or row.scope.tilts is None:
+        return reading
+    if _measured(gamma, row.scope.tilts) or _reads_supported(support):
+        return reading
+    measured = _listed(row.scope.tilts)
+    return Resolution(
+        rung="L0",
+        licensed=False,
+        sentence=BETWEEN_CELLS_SENTENCE.format(measured=measured),
+        evidence=row,
+        plain=PLAIN_BETWEEN_CELLS.format(measured=measured),
+    )
+
+
+@dataclass(frozen=True)
+class TiltCauses:
+    """Why a covered fit's tilted intervals are not licensed.
+
+    Parameters
+    ----------
+    level : bool
+        Whether the study measured no interval at the requested confidence level.
+    outside : tuple of float
+        The gammas outside the range the study measured.
+    between : tuple of float
+        The unmeasured gammas inside that range, when the estimate is not supported.
+    """
+
+    level: bool = False
+    outside: tuple[float, ...] = ()
+    between: tuple[float, ...] = ()
+
+
+@dataclass(frozen=True)
+class StudiedTilts:
+    """What the study of one kind of fit measured of the missingness tilt's intervals.
+
+    Parameters
+    ----------
+    gammas : tuple of float or None
+        The measured gammas in increasing order, or ``None`` where the row restricts none.
+    levels : tuple of float or None
+        The measured confidence levels, or ``None`` where the row restricts none.
+    supported : bool
+        Whether the estimate that the tilt moves reads ``supported``.
+    """
+
+    gammas: tuple[float, ...] | None
+    levels: tuple[float, ...] | None
+    supported: bool
+
+    def causes(self, gammas: Iterable[float], level: float) -> TiltCauses:
+        """Every reason why the intervals at ``gammas`` and ``level`` are not licensed.
+
+        Parameters
+        ----------
+        gammas : iterable of float
+            The nonzero tilts.
+        level : float
+            The confidence level.
+
+        Returns
+        -------
+        TiltCauses
+            The causes, all of them empty exactly when every interval is licensed.
+        """
+        studied = self.gammas
+        outside: tuple[float, ...] = ()
+        between: tuple[float, ...] = ()
+        if studied is not None:
+            values = tuple(gammas)
+            outside = tuple(value for value in values if _outside(value, studied))
+            if not self.supported:
+                between = tuple(
+                    value
+                    for value in values
+                    if not _outside(value, studied) and not _measured(value, studied)
+                )
+        return TiltCauses(
+            level=self.levels is not None and not _measured(level, self.levels),
+            outside=outside,
+            between=between,
+        )
+
+    def unmeasured_between(self, lower: float, upper: float) -> float | None:
+        """A nonzero gamma that no cell measured, inside both a span and the studied range.
+
+        Parameters
+        ----------
+        lower, upper : float
+            The ends of the span.
+
+        Returns
+        -------
+        float or None
+            The gamma, or ``None`` where the two ranges share no interval.
+        """
+        if self.gammas is None:
+            return None
+        low, high = max(lower, self.gammas[0]), min(upper, self.gammas[-1])
+        if high <= low:
+            return None
+        # One candidate more than the values to avoid, so one of them is left.
+        candidates = (low + (high - low) / k for k in range(2, len(self.gammas) + 4))
+        return next(
+            (value for value in candidates if value != 0.0 and not _measured(value, self.gammas)),
+            None,
+        )
+
+
+def studied_tilts(
+    instrument: str, rule: str, fit: FitConfiguration | None, support: Any
+) -> StudiedTilts | None:
+    """What the row that covers ``fit`` apart from its tilt and level measured of the two.
+
+    Parameters
+    ----------
+    instrument, rule : str
+        The reading, as :func:`resolve` takes them.
+    fit : FitConfiguration or None
+        The configuration, or ``None`` when it cannot be read.
+    support : Support or None
+        The support label of the estimate that the tilt moves.
+
+    Returns
+    -------
+    StudiedTilts or None
+        The measured tilts and levels of the first such row, or ``None`` when every row
+        differs on another axis too.
+    """
+    if fit is None:
+        return None
+    for row in VERDICT_EVIDENCE:
+        if row.instrument != instrument or row.rule != rule or row.rung not in ("L2", "L3"):
+            continue
+        tilts, levels = row.scope.tilts, row.scope.levels
+        covered = replace(
+            fit,
+            tilt=fit.tilt if tilts is None else min(tilts),
+            level=fit.level if levels is None else min(levels),
+        )
+        if row.scope.covers(covered):
+            return StudiedTilts(
+                gammas=None if tilts is None else tuple(sorted(tilts)),
+                levels=None if levels is None else tuple(sorted(levels)),
+                supported=_reads_supported(support),
+            )
+    return None
+
+
 #: What sets a licensed reading's pass or fail, in plain words.
 PLAIN_LICENSED = (
     "An exact reference or a simulation study of this kind of fit sets its pass or fail."
@@ -3246,6 +3513,27 @@ def _either(values: Iterable[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " or " + items[-1]
 
 
+def level_texts(levels: Iterable[float], beside: Iterable[float] = ()) -> str:
+    """Confidence levels as percentages, such as ``"95%"`` or ``"90% and 95%"``.
+
+    Parameters
+    ----------
+    levels : iterable of float
+        The levels to print, as proportions.
+    beside : iterable of float
+        Levels printed elsewhere in the same sentence, from which the texts must differ.
+
+    Returns
+    -------
+    str
+        The levels in increasing order.
+    """
+    # Rounded to the tolerance that makes two levels one, so ``1 - 0.05`` prints as 95%.
+    shown = sorted({round(100.0 * value, 7) for value in levels})
+    texts = distinct_texts((*shown, *(round(100.0 * value, 7) for value in beside)))
+    return _joined([f"{texts[value]}%" for value in shown])
+
+
 def plain_scope(scope: CalibrationScope) -> str:
     """The covered configuration of a scope in plain words, for a printed summary.
 
@@ -3281,6 +3569,11 @@ def plain_scope(scope: CalibrationScope) -> str:
         parts.append(f"{scope.n_min:,} rows or more")
     if scope.n_max is not None:
         parts.append(f"{scope.n_max:,} rows or fewer")
+    if scope.tilts is not None:
+        texts = distinct_texts(scope.tilts)
+        parts.append(f"a gamma from {texts[min(scope.tilts)]} to {texts[max(scope.tilts)]}")
+    if scope.levels is not None:
+        parts.append(f"{level_texts(scope.levels)} intervals")
     return ", ".join(parts) if parts else "every kind of fit"
 
 
@@ -3383,6 +3676,17 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
             if fit.strength is None
             else "a sensitivity strength above the studied one"
         )
+    if scope.tilts is not None:
+        if fit.tilt is None:
+            found.append("no single gamma")
+        elif _outside(fit.tilt, scope.tilts):
+            text = distinct_texts((fit.tilt, min(scope.tilts), max(scope.tilts)))[fit.tilt]
+            found.append(f"a gamma of {text}, outside the studied range")
+    if scope.levels is not None:
+        if fit.level is None:
+            found.append("no single interval level")
+        elif not _measured(fit.level, scope.levels):
+            found.append(f"an interval level of {level_texts([fit.level], beside=scope.levels)}")
     return found
 
 

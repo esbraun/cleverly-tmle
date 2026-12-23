@@ -1286,6 +1286,94 @@ def _spread_decimals(spreads: Iterable[Any]) -> int:
     return max(2, min(6, 1 - math.floor(math.log10(min(sizes or [1e-2])))))
 
 
+def _tilt_gamma_texts(tilt: MissingnessTilt) -> dict[float, str]:
+    """The text of each gamma the tilt holds or its study measured.
+
+    A gamma just outside the studied range prints apart from the end it misses. One that
+    equals a studied value up to rounding is not printed apart from it.
+    """
+    held = {float(value) for value in tilt.column("gamma")}
+    studied = {value for _, study in tilt.studied for value in study.gammas or ()}
+    near = {value for value in studied if any(0.0 < abs(value - item) <= 1e-9 for item in held)}
+    texts = distinct_texts(held | (studied - near))
+    return texts | {value: f"{value:g}" for value in near}
+
+
+def _descriptive_tilt_notes(tilt: MissingnessTilt) -> list[Note]:
+    """Why each tilted interval that no study licenses is descriptive.
+
+    An estimand outside every study gets one note. Otherwise the level, the gammas outside
+    the studied range, and the unmeasured gammas beside an estimate that is not supported
+    each get their own, and every cause that holds prints. Estimands with the same cause and
+    gammas share a note.
+    """
+    gammas: dict[str, list[float]] = {}
+    for name, gamma in tilt.descriptive:
+        gammas.setdefault(name, []).append(gamma)
+    studied = dict(tilt.studied)
+    texts = _tilt_gamma_texts(tilt)
+    notes = []
+    uncovered = [name for name in gammas if name not in studied]
+    if uncovered:
+        notes.append(_descriptive(f"interval off a gamma of zero for {_names(uncovered)}"))
+
+    # Each cause's key holds what its note prints apart from the estimands' names.
+    levels: dict[tuple[float, ...], list[str]] = {}
+    outside: dict[tuple[tuple[float, ...], tuple[float, ...]], list[str]] = {}
+    between: dict[tuple[tuple[float, ...], tuple[float, ...]], list[str]] = {}
+    for name, values in gammas.items():
+        study = studied.get(name)
+        if study is None:
+            continue
+        causes = study.causes(sorted(values), tilt.level)
+        if causes.level:
+            levels.setdefault(study.levels or (), []).append(name)
+        if causes.outside:
+            outside.setdefault((causes.outside, study.gammas or ()), []).append(name)
+        if causes.between:
+            between.setdefault((causes.between, study.gammas or ()), []).append(name)
+    for measured_levels, names in levels.items():
+        notes.append(
+            note(
+                "limits_descriptive_level",
+                TEXTS["limits_descriptive_level"].format(
+                    what=f"interval off a gamma of zero for {_names(names)}",
+                    level=_level(tilt.level),
+                    measured=" and ".join(_level(value) for value in measured_levels),
+                ),
+            )
+        )
+    for code, groups in (
+        ("tilt_descriptive_gamma", outside),
+        ("tilt_descriptive_between", between),
+    ):
+        for (moved, measured), names in groups.items():
+            notes.append(
+                note(
+                    code,
+                    TEXTS[code].format(
+                        names=_names(names),
+                        gammas=", ".join(texts[value] for value in moved),
+                        measured=", ".join(texts[value] for value in measured),
+                    ),
+                )
+            )
+    return notes
+
+
+def _tilt_evidence_lines(tilt: MissingnessTilt) -> list[str]:
+    """Each distinct evidence sentence of each estimand, with the gammas it applies to."""
+    texts = _tilt_gamma_texts(tilt)
+    found: dict[tuple[str, str], list[float]] = {}
+    for name, gamma, reading in tilt.readings:
+        found.setdefault((name, _formal(reading.sentence)), []).append(gamma)
+    return [
+        f"Evidence for the interval of {name} at gamma "
+        f"{', '.join(texts[value] for value in values)}: {sentence}"
+        for (name, sentence), values in found.items()
+    ]
+
+
 def tilt_summary(tilt: MissingnessTilt, detail: Detail) -> Summary:
     """The summary of a missingness tilt.
 
@@ -1314,7 +1402,7 @@ def tilt_summary(tilt: MissingnessTilt, detail: Detail) -> Summary:
     ]
     payload = dict(tilt.rows)
     count = len(tilt)
-    gammas = distinct_texts(float(value) for value in payload["gamma"])
+    gammas = _tilt_gamma_texts(tilt)
     statuses = dict(tilt.statuses)
     tables = []
     diagnostic: list[str] = []
@@ -1395,10 +1483,7 @@ def tilt_summary(tilt: MissingnessTilt, detail: Detail) -> Summary:
                 TEXTS["tilt_diagnostic"].format(names=_names(diagnostic), scale=scale),
             )
         )
-    if tilt.descriptive:
-        notes.append(
-            _descriptive(f"interval off a gamma of zero for {_names(list(tilt.descriptive))}")
-        )
+    notes.extend(_descriptive_tilt_notes(tilt))
     sections: list[SummarySection] = []
     if detail == "full":
         targeted = [name for name in names if name not in diagnostic and name not in withheld]
@@ -1409,8 +1494,7 @@ def tilt_summary(tilt: MissingnessTilt, detail: Detail) -> Summary:
                 "new correction step that solves the tilted parameter's own estimating "
                 "equation."
             )
-        for name, reading in tilt.readings:
-            settings.append(f"Evidence for the interval of {name}: {_formal(reading.sentence)}")
+        settings.extend(_tilt_evidence_lines(tilt))
         if diagnostic:
             settings.append(
                 f"Off gamma = 0 the estimate for {_names(diagnostic)} reuses the main fit "

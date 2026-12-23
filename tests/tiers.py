@@ -399,6 +399,8 @@ ONCE: frozenset[str] = frozenset(
 #: on every interpreter.
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
+        "missingness_tilt_targeted",
+        "sensitivity_summaries",
         "support_reason_text",
         "learner_assessment_families",
         "learner_assessment_longitudinal",
