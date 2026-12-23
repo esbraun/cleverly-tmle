@@ -1578,6 +1578,15 @@ prefix to its replicate count, which the record's validation refused before
 (`a reference prefix must be an integer in [2, 2]`). No committed row changes: both cases
 stopped before writing anything.
 
+## The two-phase harness writer leaves out the comparator (X151 registration, 2026-12-23)
+
+`tests/studies/two_phase_tmle.py`: the re-run at `4940e26b` was the first full run of
+`two_phase_tmle` that paired `txshift` in the same command, so `extra_artifacts` also received the
+comparator's rows. `harness.csv.gz` therefore holds 2,400 rows whose harness columns are all blank,
+beside the 9,600 rows of the subject. The writer now keeps the subject's rows alone. The committed
+file stays as the run wrote it, with its recorded hash. The subject's rows and every other artifact
+are what the edited writer would write again.
+
 ## Three property harnesses accept F5-labelled and F1-withheld draws (X151 F1+F5 regen, 2026-12-13)
 
 Runner S3R stopped three property runs at 7b31d2e0b3 on harness checks that predate X151:
