@@ -37,7 +37,7 @@ from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, SDR
 from tests import discrete_law_longitudinal_horizon as law_
 from tests import longitudinal_horizon_plans as plans_
-from tests.discrete_law import G, PROBS, SUPPORT
+from tests.discrete_law import PROBS, SUPPORT, G
 from tests.discrete_law_longitudinal import CellMeans
 from tests.studies import canonical_ltmle
 from tests.unit.test_ltmle_bootstrap import _end_columns
@@ -185,7 +185,7 @@ def test_point_percentile_support_by_target(estimands: tuple[str, ...], known: b
     plain = _binary_ate(0, estimands=estimands, known=known)
     fit = _binary_ate(200, estimands=estimands, known=known)
     table = fit.to_frame().set_index("estimand")
-    expected = {"ey[0.0]", "ey[1.0]", "ate"} if "ey" in estimands else set(estimands)
+    expected = {"ey[0]", "ey[1]", "ate"} if "ey" in estimands else set(estimands)
     assert set(fit.estimates) == set(fit.bootstrap.draws) == expected
     excluded = not known and "rr" in estimands
     for name in expected:
