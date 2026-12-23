@@ -370,7 +370,6 @@ gives the construction, the preflight, and the sources.
 lists every refusal in its order. The registered
 [stacked arm-indexed missing-outcome CV-TMLE study](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md)
 records the evidence.
-**Rerun pending** for the missing-outcome CV-TMLE.
 
 ## Fold and outcome-scale rules
 
@@ -599,12 +598,12 @@ clusters, the count from which
 and a fit below it keeps `"few_cluster_plugin"` even when every complement holds 4 or more. The arm
 means share that floor of 8
 ([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)).
-**Rerun pending** for the few-cluster floors.
 
 The ATT and the ATC share that floor of 8 too
 ([`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)). These floors are
-the pre-X151 readings. The X151 regeneration of `few-cluster-floor-tmle` reads 10 for the ATE, and
-that of `few-cluster-point-estimands` reads 15 for the ATT and the ATC. `X151-F5` owns both.
+the pre-X151 readings. The 0.2.12 rerun of `few-cluster-floor-tmle` reads 8 for the ATE again. The
+X151 regeneration of `few-cluster-point-estimands` reads 15 for the ATT and the ATC, which
+`X313-few-cluster-width` owns.
 
 Below 40 clusters with positive weight mass, intervals use a Student $t$ reference. The table gives
 what each source recommends. $J$ is the cluster count, which Nugent et al. write as $N$.

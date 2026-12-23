@@ -27,4 +27,5 @@ cell passes only when two clauses hold: the 99% upper endpoint of the paired rat
 SE over the mean cluster-robust SE of the same fits, below 0.80, and the paired `t_reference`
 arm's SE-ratio upper endpoint at most 1.20.
 
-The policy is `reporting`. Every red cell is published, and F28 owns it.
+The policy is `reporting`. Every red cell is published. F28 was declared the owner of any red cell, and the one over-wide
+red of the 0.2.12 rerun has its own owner in `tests/studies/evidence/red_cells.py`.

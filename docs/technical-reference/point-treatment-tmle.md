@@ -591,7 +591,7 @@ gives the stacked update and the whole-sample plug-in. The
 
 | evidence | what it checks |
 | --- | --- |
-| [stacked arm-indexed missing-outcome CV-TMLE study](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | truth tests, paired R `tmle` 2.1.1 comparisons, calibration, band joint coverage, union-model cells, and overfitting controls on two-arm and three-arm laws. **Rerun pending** for the missing-outcome CV-TMLE. |
+| [stacked arm-indexed missing-outcome CV-TMLE study](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | truth tests, paired R `tmle` 2.1.1 comparisons, calibration, band joint coverage, union-model cells, and overfitting controls on two-arm and three-arm laws. |
 | `tests/unit/test_arm_indexed_stacked_mar.py` | each refusal and preflight row with zero learner calls, and nonzero witnesses with deliberate mutations for the fluctuation, the mask, both inverse factors, the contrasts, the covariance, the band, the held-out scale, and training-set leakage |
 
 ### Weights, strata, and clusters
@@ -884,15 +884,18 @@ the complete-case and the ordinary fit, the certainty stratum, fill invariance, 
 and the refits. `tests/unit/test_case_control.py` checks the weights of both designs, the stratified
 variance in expectation, the prevalence term against a Monte Carlo over the prevalence, and the
 cluster variance over matched sets. The gated [two-phase study](method-evidence/two-phase-tmle.md)
-passes its 8 primary rows and 28 gated property cells on a shift family and a case-cohort family
-at n = 4,000, with every control failing as designed; R `txshift` 0.4.0, its comparator on the
-shift family, agrees on all 1,200 of the study's draws within 0.21 subject standard errors. The
+passes its 8 primary rows and 25 of its 28 gated property cells on a shift family and a case-cohort
+family at n = 4,000, with every control failing as designed. The other three read slightly too wide
+on the case-cohort family, with SE ratios of 1.04. R `txshift` 0.4.0, its comparator on the
+shift family, agrees on all 1,200 of the study's draws within 0.21 subject standard errors.
+
+The
 [case-control study](method-evidence/case-control-known-prevalence.md) at 2,000 cases reports
 12 of 12 primary checks and 49 of 52 gated property cells passing. In design I the untreated mean
 at one and three controls per case and the risk ratio at one failed calibration on the high side
 (`X315-calibrated-variance`). Reporting records publish the primary
 reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
-[500 cases](method-evidence/case-control-known-prevalence-small.md). **Rerun pending** for two-phase TMLE.
+[500 cases](method-evidence/case-control-known-prevalence-small.md).
 
 ## Variations
 

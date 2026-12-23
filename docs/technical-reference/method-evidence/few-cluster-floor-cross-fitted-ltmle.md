@@ -394,8 +394,9 @@ summary and checks it against the shipped floor. In the first registered run eve
 39 passed on both laws, and the floor was 4. The X151 F1+F5 regeneration reads the effective number
 of clusters: at 4 clusters of `unequal40`, 377 of 4,000 draws fall below 3 effective clusters and
 withhold their interval, so all-draw coverage drops from 0.944 to 0.879 while the shown draws cover
-0.982. Every count from 5 passes, and the floor is 5. The design test's reading of this record
-waits on the 0.2.12 study of X151-F5 and is held there as an expected failure.
+0.982. Every count from 5 passes, and the floor is 5. The design test reads this floor again in
+the test that covers both floor studies. That test is an expected failure, because another family's
+intervals are too wide (`X313-few-cluster-width`).
 
 The floor certifies `ate_regimen[always vs never]`, the one contrast the cells read. The arm means
 were measured only on this study's primary at 10 clusters and on the committed
