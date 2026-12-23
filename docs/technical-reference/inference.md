@@ -642,6 +642,7 @@ the regression of a binary outcome must also keep $d \le .02 \cdot 4E$, one colu
 and the count is of non-events where those are fewer. With `outcome_by_arm=True` the count is taken
 within each treatment group, and with treatment-by-covariate terms over all rows and within each
 group. It reads the outcome and none of the fitted risks, and it goes by row whatever the clusters.
+
 The bound on $K_v$ needs a residual variance that is spread over many rows. When a few uncertain
 rows hold most of it, the loss can be larger than the count says ([three such
 designs](#width-of-a-longitudinal-regression)), so cross-fit such an outcome.
@@ -651,7 +652,9 @@ When several ratios apply, the one furthest past its limit gives the reason.
 **The columns.** $d$ counts the encoded covariates and treatment columns after any fixed basis is
 expanded, such as `PolynomialFeatures`, `SplineTransformer` or `GLM(interactions=2)`. It counts the
 columns a learner is offered, not those a penalty keeps. A `SuperLearner` counts its widest
-candidate. A class that declares its own family states its width with a
+candidate.
+
+A class that declares its own family states its width with a
 `cleverly_design_columns(self, inputs)` method, which is also called with the count of the inputs
 without the treatment columns. If it raises, the label reads experimental and names the error. Without one the package counts the input columns as
 a lower bound, and it cannot see terms that the class adds itself. The mechanisms are not counted:
@@ -667,13 +670,16 @@ reference, and the same design on 80 clusters reads `T12`, with a normal referen
 **What the study measured.** The [in-sample width study](method-evidence/in-sample-design-width.md)
 fitted 22 designs inside or at a limit, 19 of them at or near one, with 20,000 samples each. Every ATE interval covered between .945 and .957,
 and the SE over the sampling SD lay between .976 and 1.010. Past the limit, 100 columns on 1,000
-rows covered .921 to .925, and 250 columns .817 to .856. For rare outcomes, the [study of
+rows covered .921 to .925, and 250 columns .817 to .856.
+
+For rare outcomes, the [study of
 events](method-evidence/in-sample-design-width-events.md) fitted four designs at one column per 12.5
 events. Their ATE intervals covered between .944 and .954, and the ratios lay between .976 and 1.004.
 At 80 columns on 4,000 rows, inside the limit on rows but past the one on events, the ratios were .921
-and .939. The package applies the same limits to
-every other point estimand, by the same argument about the training residuals. These uses were not
-measured:
+and .939.
+
+The package applies the same limits to every other point estimand, by the same argument about the
+training residuals. These uses were not measured:
 
 - an outcome regression that is misspecified
 - the calibration of ATT, ATC and ratio intervals (the arm means are reported, not gated)
