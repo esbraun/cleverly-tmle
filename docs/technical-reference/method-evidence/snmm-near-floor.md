@@ -3,8 +3,9 @@
 This study checks the 95% intervals of {class}`~cleverly.longitudinal.StructuralNestedMean` where a
 coefficient rests on a few rows. The first-order variance is too small there, because each row pulls
 the fit toward itself. The reported curves carry
-[the leverage correction](../structural-dynamic-effects.md#the-leverage-correction). The study gates
-coverage tightly enough that the same fits without the correction fail.
+[the leverage correction](../structural-dynamic-effects.md#the-leverage-correction). On three laws
+with a rare treatment level, the study gates coverage tightly enough that the same fits without the
+correction fail.
 
 No canonical implementation is compared. EconML `DynamicDML` ships the first-order variance, which is
 the control here, and the zero-row equivalence artifact records the absence.
@@ -187,10 +188,14 @@ correction cover 0.9319 to 0.9346, and each fails its coverage band as declared.
 Three readings carry no gate:
 
 - **Clusters.** The coefficients that rest on the thin cell cover 0.8930 to 0.8970. A fit with 200
-  clusters reads the normal reference, although about six clusters decide those coefficients. Without
+  clusters reads the normal reference, although about six clusters decide those coefficients. The
+  standard errors are the right size: their root-mean-square ratio to the spread is 0.992 to 0.998. Without
   clusters the same coefficients read a $t$ on about five degrees of freedom.
-- **Weights.** They cover 0.9397 and 0.9413. The correction is partial at unequal weights.
-- **Splines.** Coverage is 0.9417 or more in every spline band, but the mean-SE ratio falls to 0.8646. The error of
+- **Weights.** They cover 0.9397 and 0.9413. On the gated root-mean-square scale their standard errors match the
+  spread (0.994 and 0.996), so the shortfall is not in the average variance. The variance estimate itself
+  varies more than without weights.
+- **Splines.** Coverage is 0.9417 or more in every spline band, but the mean-SE ratio falls to 0.8646. Five of
+  the twelve spline bands would fail the SE-ratio gate. The error of
   the treatment probabilities is larger there than with the `GLM` on the same samples
   (`treatment_rmse` in `attempts.csv`).
 
@@ -271,7 +276,9 @@ the committed results and checked at the precision printed.
 | clusters | a coefficient that rests on a few clusters covers about 0.89 with 200 clusters. The interval is too short |
 | weights | with lognormal weights such a coefficient covers about 0.94, on the samples the floor lets through |
 | conditional on a fit that returns | samples with fewer than five rows' worth of information are refused, and many near the floor are refused by a learner |
-| learners | the gated cells use a `GLM` that is correct for the law. The spline cells are reported |
+| learners | the treatment `GLM` of a gated cell is correct for its law. The outcome `GLM` is linear, which is only approximate on `r04b` and the six band laws. The spline cells are reported |
+| wide band gates | on the bands, the coverage gate also passes without the correction. On `balanced` both gates do. The evidence for the correction is the three rare laws and the SE ratio of the other ten bands |
+| truths under conditioning | the rare laws keep only samples with six or more rows at the rare level. On `r04b` this moves the first blip by less than 1% of its standard deviation and the ungated contrast by about 4%. The level rows also read a slightly shifted truth, and state no verdict |
 | one split of five folds | other fold counts and repeated splits near the floor are not measured here |
 | two nodes | every law has two treatment nodes, and three levels at most |
 

@@ -6957,7 +6957,7 @@ def _structural_rows() -> list[SupportRow]:
         "Every cell of the study laws holds many rows. A fit whose least informed cell holds "
         "fewer than 10 rows' worth of information raises a PositivityWarning that names the "
         "estimates resting on it. On independent, equally weighted rows with a Gaussian outcome "
-        "and correct GLM learners, such estimates covered 0.947 to 0.957 on nine two-node laws "
+        "and GLM learners, such estimates covered 0.947 to 0.957 on nine two-node laws "
         "(snmm-near-floor), given a fit that returned.",
         "The study reports 21 passing paired comparisons with EconML DynamicDML on laws S2, "
         "S3, K, C and M only. The Markov comparisons are descriptive.",
@@ -7078,7 +7078,7 @@ def _structural_rows() -> list[SupportRow]:
             weighting="fixed",
             extra=(
                 "With lognormal weights, two estimates that rest on about six rows covered 0.940 "
-                "and 0.941 (snmm-near-floor, reported). Their standard errors stay short.",
+                "and 0.941 (snmm-near-floor, reported), slightly below 0.95.",
             ),
         ),
         row(
@@ -9352,6 +9352,10 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "of a yes/no outcome; asymmetric-wald measures the intervals that replaced the rule's "
         "for a difference and a continuous outcome. An interval rule is no fit configuration, "
         "so no row names it."
+    ),
+    "snmm-near-floor": (
+        "It measures intervals of the G42 fits where few rows decide an estimate. It licenses no "
+        "setting of its own, and the limits of those rows carry its numbers."
     ),
     "asymmetric-wald": (
         "It measures the interval constructions the shipped default reads for a bounded "

@@ -1797,11 +1797,10 @@ class TestPublishedVerdicts:
             )
             declared = study.runner()
             rows = read_rows(study.artifact("property-replicates.parquet"))
-            recomputed = declared.gate_table(rows).set_index(["gate", "cell"])["passed"]
             committed = pd.read_csv(study.artifact(declared.GATES_FILE))
-            verdicts = committed.set_index(["gate", "cell"])["passed"]
-            assert recomputed.to_dict() == verdicts.to_dict(), (
-                "gates.csv is not the gate table its committed rows render"
+            # Values, interval ends and limits as well as verdicts: the bootstrap is seeded.
+            pd.testing.assert_frame_equal(
+                declared.gate_table(rows), committed, check_dtype=False, rtol=1e-6
             )
             decided = committed.groupby("cell")["passed"].all()
             gated = published.loc[near_floor & (published["role"] != "diagnostic")]
@@ -4027,6 +4026,7 @@ INERT_REFERENCE_MOVE = 1e-6
 #: pipeline and the index), so ``(law, seed)`` does not identify a stream. Each names the test
 #: that checks every key's seed is distinct instead.
 STREAM_SEEDED_STUDIES: dict[str, str] = {
+    # The named test also holds the cell codes distinct; ``SeedSequence`` spawn keys do the rest.
     "snmm-near-floor": (
         "tests/unit/test_snmm_near_floor_design.py::test_a_smoke_never_draws_a_declared_sample"
     ),

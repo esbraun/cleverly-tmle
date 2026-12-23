@@ -241,7 +241,7 @@ positivity, so the first-order limit theory is unchanged.
 | case | what the correction does |
 | --- | --- |
 | several nodes | approximate. On the two-node designs with a thin later cell of the tests, the expected variance over the truth is within 0.01 of 1 for the estimates that rest on the thin cell, against 0.90 or less without it |
-| unequal weights | partial. A row's variance grows as the square of its weight and its information as the weight. On a thin cell of six rows with weights from 0.5 to 2, the ratio rises from 0.72 to 0.95, and the interval stays short |
+| unequal weights | partial. A row's variance grows as the square of its weight and its information as the weight. On a thin cell of six rows with weights from 0.5 to 2, the ratio rises from 0.72 to 0.95, and the interval stays short. With lognormal weights in the [near-floor study](method-evidence/snmm-near-floor.md), the standard errors matched the spread and the intervals still covered 0.94 |
 | levels and `ey_reference` | approximate. Their own terms, beside the curve of $\psi$, also read the fitted blips and are not corrected |
 | a data-adaptive learner | none for the learner's own error, which can lower coverage further on a thin cell |
 | repeated splits | each split's curve is corrected before the median rule |
