@@ -153,11 +153,10 @@ says which fits get a pass or fail, and [use the report in code](#use-the-report
 `report.passed`. A study ran only its own learners, but with cross-fitting it also covers yours,
 provided they predict well enough as the sample grows; no simulation checked that.
 
-A study whose
-simulated data had no missing outcomes does not cover a fit with them. The same holds for sampling
+A study whose simulated data had no missing outcomes does not cover a fit with them. The same holds for sampling
 weights and for settings that the study did not run, such as your own `g_bounds=` or a policy it
-did not test. The default `DRTMLE` gets no pass or fail for the shuffled treatment, because the
-study ran it with `reduced_crossfit="pooled"`.
+did not test. The default `DRTMLE` gets no pass or fail for the shuffled treatment or a negative
+control, because the study ran it with `reduced_crossfit="pooled"`.
 
 ## Check against a known answer
 

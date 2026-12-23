@@ -1986,11 +1986,12 @@ study measured.
 | --- | --- |
 | `response` | in-sample `TMLE`, `ate` or `ey1`, binary outcome missing at random, at least 250 events |
 | `intermediate` | in-sample `TMLE`, the CDE at a level of a binary intermediate, at least 250 events |
-| `regime` | in-sample `TMLE`, a regime mean or contrast, at least 325 events |
-| `msm` | in-sample `TMLE`, an MSM coefficient, at least 325 events |
-| `shift` | in-sample `TMLE`, a shift mean or contrast on a continuous dose |
+| `regime` | in-sample `TMLE`, the study's regime `coin` (arm 1 with probability 0.7) or its difference from `always`, at least 325 events |
+| `msm` | in-sample `TMLE`, a coefficient of the study's linear working model with one modifier, at least 325 events |
+| `shift` | in-sample `TMLE`, the study's shift `+1`, capped at 3, or its difference from the natural course, on a dose with declared atoms and the density route |
 
-Every row also requires a binary outcome, $n \geq 2{,}000$, influence-curve inference, and the
+Every row also requires a binary outcome, unweighted rows, the default settings (or
+`g_bounds=(0.01, 0.99)`, which the cells ran), $n \geq 2{,}000$, influence-curve inference, and the
 saturated logistic nuisances of the study. Each event floor lies between the minimum and the 5th
 percentile of the smallest arm event count over the cell's 1,600 primary draws.
 `tests/unit/test_sensitivity_limit_coverage_registry.py` recomputes that range from the declared
@@ -2021,8 +2022,8 @@ $|\rho|\,\mathrm{RV}_a/\sqrt{1 - \mathrm{RV}_a}$, on the bound and in `robustnes
 unlicensed, and `to_dict()` adds `rva_limit_licensed` and `rva_limit_sentence`.
 
 The `learned_rule+optimal_rule` row covers a known treatment mechanism only, and a limit whose
-estimate is not `supported` stays unlicensed under every row. The law of the data, the split
-count of `learned_rule+split_mean`, and $n$ above 2,000 are not keyed;
+estimate is not `supported` stays unlicensed under every row. The `learned_rule+split_mean` row
+covers `repeats=5` only. The law of the data and $n$ above 2,000 are not keyed;
 [the study's page](method-evidence/learned-rule-ovb-limits.md#limitations) states why.
 `tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a declared fit of
 its cells, with a control for each keyed axis.
@@ -3494,7 +3495,7 @@ instrument `evalue_limit` and one rule per configuration. Two configurations on 
 | rule | configuration | registry row |
 | --- | --- | --- |
 | `cde` | a controlled direct effect | none |
-| `stratum` | a contrast within a baseline stratum | in-sample `TMLE` risk ratios `rr[V=s]`, at least 200 events |
+| `stratum` | a contrast within a baseline stratum | in-sample `TMLE` risk ratios `rr[V=s]`, unweighted rows, the default settings or `g_bounds=(0.01, 0.99)`, at least 200 events |
 | `response_sd` | the standardized path with a response mechanism | none |
 | `derived_collaborative_tmle`, `derived_drtmle` | the derived risk ratio of a `CTMLE` or `DRTMLE` fit | none |
 | `time_to_event` | the risk ratio of a `TimeToEvent` pair | in-sample hazard `LTMLE`, one held treatment, the risks at the last of five nodes, at least 100 events |
@@ -3679,7 +3680,8 @@ composition, in this order: `+multi_arm`, `+conditional` (`att`, `atc`), `+ratio
 `+missing_outcome`, `+refit_mechanism`, `+repeats` (more than one cross-fitting draw) and
 `+clustered`. Study [SH](method-evidence/marginal-bound-limit-coverage.md) registers the
 `continuous` and `binary` rows. Each row covers the ATE of a five-fold cross-fitted `TMLE` with
-two arms, $n \ge 8000$ and at most 0.0025 adjustment columns per row.
+two arms, unweighted rows, the default targeting and probability limits, $n \ge 8000$ and at most
+0.0025 adjustment columns per row.
 The `binary` row also needs at least 875 events and non-events in each arm.
 
 Each row covers
@@ -5492,15 +5494,22 @@ the row covers an in-sample fit with a learner outside the Donsker classes
 unset axis covers every value.
 
 The declared target is what a policy, regime, treatment plan or working model does, such as
-`band-capped shift +0.5 and natural course`, and not the name you gave it. A target that
-`cleverly` cannot describe, such as a function of your own, is covered by no row. The settings are
+`band-capped shift +0.5 and natural course`. A row of a point policy or regime also needs the name
+that its study gave it, because the estimand kind holds that name. A target that `cleverly` cannot
+describe, such as a rule that moves only some rows, is covered by no row.
+
+The settings are
 the ones that `FitConfiguration.procedure` lists, on a point fit as well as on a longitudinal one:
 a declared `g_bounds=`, one-step targeting, targeting looser than the default, the guard and the
 reduced regressions of a `DRTMLE`, and others. A row covers the settings that its study ran. It
 therefore refuses a declared bound that no cell ran, even one that clips no fitted value, because
-the fit does not record everything the bound touched. `tests/unit/test_verdict_setting_homes.py`
+the fit does not record everything the bound touched.
+
+`tests/unit/test_verdict_setting_homes.py`
 lists every constructor and `fit` argument of each class that a row names, with the axis that
-holds it or a fit which shows that the reading does not depend on it.
+holds it or a fit which shows that the reading does not depend on it. One gap is open: the rows of
+the E-value, omitted-variable and marginal-bound limits do not restrict the confidence level, so a
+limit at a level that no cell ran still reads as covered.
 
 A weighted fit prints a verdict on the four `+weighted` rows of the
 [targeted missingness tilt](method-evidence/missingness-tilt.md) only. Every other study ran
@@ -5525,7 +5534,7 @@ raises `TypeError` for `None`, so a descriptive report never reads as a pass.
 | `placebo` on a point fit | t | `L2` on the configurations of the [point refutation study](method-evidence/refuter-calibration-point.md): `TMLE` on a Gaussian and a binary outcome, greedy `CTMLE`, and `DRTMLE(reduced_crossfit="pooled")` with a declared and an estimated mechanism. The default `DRTMLE` fits its reduced regressions fold by fold, which no cell ran, so it prints no verdict. Each row covers the ATE of two arms, five folds, unweighted rows, every outcome recorded and $n \ge 2000$. The cells ran GLM nuisances, and on the binary outcome a depth-2 booster too; another learner is covered under the product-rate condition, which no cell measured |
 | `negative_control_outcome` on a point fit | z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE(reduced_crossfit="pooled")` with a declared mechanism, with the same limits |
 | `subset` on a point fit | rho | descriptive. The same study registered it on T1, T2 and D1, and the rows were withdrawn: its size there was 0.025 to 0.045, but on another law inside T1's configuration (X130's law L1 with GLM nuisances on its basis columns, a valid pipeline: bias 0.008 SD, SE ratio 0.97, coverage 0.94) it rejected 165 of 1,200 data sets (0.14) at $n = 2000$ and 4000. No scope axis separates the two laws |
-| `placebo` with the band-rank draw | t | `L2` on the PJ1 and LJ1 configurations of the [band-rank placebo study](method-evidence/refuter-calibration-band.md): `TMLE` of a shift of 0.5 capped at a covariate band, and `LTMLE` of a shift of 0.25 capped at the band of each of three nodes, each against the natural course and under any name. Both require five folds, unweighted rows, $n \ge 2000$ and a verified classifier density ratio in the original fit and every placebo refit. The cells ran one classifier, a quadratic logistic regression. Another classifier is covered under the product-rate condition, which no cell measured |
+| `placebo` with the band-rank draw | t | `L2` on the PJ1 and LJ1 configurations of the [band-rank placebo study](method-evidence/refuter-calibration-band.md): `TMLE` of a shift of 0.5 capped at a covariate band, and `LTMLE` of a shift of 0.25 capped at the band of each of three nodes, each against the natural course. Both require five folds, unweighted rows, $n \ge 2000$ and a verified classifier density ratio in the original fit and every placebo refit. The cells ran one classifier, a quadratic logistic regression. Another classifier is covered under the product-rate condition, which no cell measured |
 | `placebo`, `subset` on a continuous-time survival fit | t, rho | `L2` on a risk difference of the [continuous-time survival refutation study](method-evidence/refuter-calibration-continuous-survival.md)'s configuration: the default `ContinuousSurvivalTMLE` with two causes, its switched variance, ten folds, unweighted rows, three target times in the fit, $n \ge 1000$, and a target time holding 43% to 79% of the observed events. Its size rule allows 122 rejections in 1,000 trials, a looser tolerance than the other rows, and the subset rule's measured false-alarm rate is 0.076 to 0.093. |
 | `placebo`, `subset`, `random_common_cause`, `negative_control_outcome`, `future_treatment` on any other fit | t, rho, paired shift, z | descriptive until a registered study adds a row |
 

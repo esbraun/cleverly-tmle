@@ -342,6 +342,13 @@ CLUSTERS = refused(
     W("T1", cluster_variance="jackknife"),
 )
 
+LEVEL = "the level of the intervals, and no reading of the class is of an interval"
+#: An ``evalue_limit`` row reads the end of the fit's interval and does not restrict its level,
+#: though its cells ran 95% only (X321). ``ovb_limit`` and ``msm_bound_limit`` rows have the same
+#: gap for the ``level=`` of the call, which is no setting of the fit.
+#: ``test_the_level_gap_is_open`` fails once it closes.
+LEVEL_GAP = Home("gap", "the E-value rows do not restrict the level (X321)")
+
 POINT: Final[dict[str, Home]] = SHARED | {
     "outcome_learner": LEARNER,
     "treatment_learner": LEARNER,
@@ -402,7 +409,7 @@ POINT: Final[dict[str, Home]] = SHARED | {
         W("PJ1", density_bins=5),
     ),
     "ratio": axis("ratio_routes"),
-    "alpha_sig": axis("levels"),
+    "alpha_sig": LEVEL_GAP,
     "cluster_variance": CLUSTERS,
     "replicate_variance": refused(
         "it needs replicate weights, whose groups are clusters, and no row of the class covers "
@@ -457,13 +464,15 @@ COLLABORATIVE: Final[dict[str, Home]] = POINT | {
     "treatment_candidates": refused(
         "only two other strategies take it", W("C1", treatment_candidates=(1,))
     ),
-    "loss": axis("procedures"),
-    "penalty": axis("procedures"),
-    "selection_folds": axis("procedures"),
-    "selection_inner_folds": axis("procedures"),
-    "selection_estimand": axis("procedures"),
+    "loss": axis("procedures", W("C1", 500, loss="squared")),
+    "penalty": axis("procedures", W("C1", 500, penalty=False)),
+    "selection_folds": axis("procedures", W("C1", 500, selection_folds=3)),
+    "selection_inner_folds": axis("procedures", W("C1", 500, selection_inner_folds=3)),
+    "selection_estimand": axis(
+        "procedures", W("C1", 500, selection_estimand="ey", estimands=("ate", "ey"))
+    ),
     "patience": axis("procedures", W("C1", 500, patience=1)),
-    "selection_split": axis("procedures"),
+    "selection_split": axis("procedures", W("C1", 500, selection_split=np.arange(500) % 5)),
     "calibrate_propensity": nothing(
         "the class does not calibrate", W("C1", 500, calibrate_propensity=False)
     ),
@@ -471,7 +480,7 @@ COLLABORATIVE: Final[dict[str, Home]] = POINT | {
 
 DOUBLY_ROBUST: Final[dict[str, Home]] = POINT | {
     "guard": axis("procedures", W("D2", guard=("Q",))),
-    "reduction": axis("procedures"),
+    "reduction": axis("procedures", W("D2", reduction="bivariate")),
     "reduced_crossfit": axis("procedures", W("D2", reduced_crossfit="foldwise")),
     "reduced_outcome_learner": LEARNER,
     "reduced_treatment_learner": LEARNER,
@@ -542,10 +551,7 @@ LONGITUDINAL: Final[dict[str, Home]] = SHARED | {
         "it needs replicate weights, and every longitudinal row is unweighted",
         W("L1", replicate_variance="refit"),
     ),
-    "alpha_sig": nothing(
-        "the level of the intervals; no longitudinal reading is of an interval",
-        W("L1", alpha_sig=0.2),
-    ),
+    "alpha_sig": LEVEL_GAP,
 }
 
 LONGITUDINAL_FIT: Final[dict[str, Home]] = {
@@ -591,13 +597,13 @@ SEQUENTIAL_DR: Final = LONGITUDINAL | {
     "ratio_trim": refused(
         "a static plan leaves zero ratios, which a trim refuses", W("S1", ratio_trim=0.5)
     ),
-    **_for("S1", LONGITUDINAL, ("g_bounds", "n_folds", "repeats", "variance", "alpha_sig")),
+    **_for("S1", LONGITUDINAL, ("g_bounds", "n_folds", "repeats", "variance")),
+    "alpha_sig": nothing(LEVEL, W("S1", alpha_sig=0.2)),
 }
 INCREMENTAL: Final = LONGITUDINAL | {
     "horizons": refused("the end-of-study outcome has one time", W("I1", horizons=[2])),
-    **_for(
-        "I1", LONGITUDINAL, ("g_bounds", "q_bounds", "n_folds", "repeats", "variance", "alpha_sig")
-    ),
+    **_for("I1", LONGITUDINAL, ("g_bounds", "q_bounds", "n_folds", "repeats", "variance")),
+    "alpha_sig": nothing(LEVEL, W("I1", alpha_sig=0.2)),
 }
 
 
@@ -630,13 +636,14 @@ def _baseline(cell: str) -> dict[str, Home]:
             "horizons": refused("the end-of-study outcome has one time", W(cell, horizons=[2])),
             "ratio": nothing("a discrete node has no ratio", W(cell, ratio="classifier")),
             "density_bins": nothing("a discrete node has no density", W(cell, density_bins=5)),
-            **_for(cell, LONGITUDINAL, ("g_bounds", "q_bounds", "alpha_sig")),
+            **_for(cell, LONGITUDINAL, ("g_bounds", "q_bounds")),
+            "alpha_sig": nothing(LEVEL, W(cell, alpha_sig=0.2)),
         }
     )
 
 
 _WEIGHTING: Final = _baseline("B2") | {
-    "normalization": axis("procedures"),
+    "normalization": axis("procedures", W("B2", normalization="horvitz_thompson")),
     "ratio": refused("the class estimates no ratio", W("B2", ratio="classifier")),
     "density_bins": refused("the class estimates no density", W("B2", density_bins=5)),
 }
@@ -652,7 +659,7 @@ STRUCTURAL: Final[dict[str, Home]] = SHARED | {
     "repeats": axis("cross_fitting", W("SN1", n_folds=10, repeats=5)),
     "positivity_margin": nothing("it sets a warning", W("SN1", positivity_margin=0.3)),
     "min_eigenvalue": refused("it sets a refusal", W("SN1", min_eigenvalue=5.0)),
-    "alpha_sig": nothing("the level of the intervals", W("SN1", alpha_sig=0.2)),
+    "alpha_sig": nothing(LEVEL, W("SN1", alpha_sig=0.2)),
     **{
         name: refused("the class has no use for it", W("SN1", **{name: value}))
         for name, value in {
@@ -666,7 +673,7 @@ STRUCTURAL: Final[dict[str, Home]] = SHARED | {
 
 SURVIVAL: Final[dict[str, Home]] = SHARED | {
     "horizons": axis("procedures"),
-    "restricted_horizons": axis("procedures"),
+    "restricted_horizons": axis("procedures", W("CS", restricted_horizons=(1.12,))),
     "arms": data("the labels of the two arms"),
     "reference": data("the arm a contrast subtracts, which sets the sign"),
     "causes": axis("causes"),
@@ -676,10 +683,10 @@ SURVIVAL: Final[dict[str, Home]] = SHARED | {
     "hazard_library": LEARNER,
     "censoring_library": LEARNER,
     "treatment_learner": LEARNER,
-    "norm": axis("procedures"),
-    "step_size": axis("procedures"),
-    "tilt": axis("procedures"),
-    "tol": axis("procedures"),
+    "norm": axis("procedures", W("CS", norm="euclidean")),
+    "step_size": axis("procedures", W("CS", step_size=0.05)),
+    "tilt": axis("procedures", W("CS", tilt="factual")),
+    "tol": axis("procedures", W("CS", tol=0.5)),
     "max_iter": axis("procedures", W("CS", max_iter=1)),
     "g_bounds": axis("procedures", W("CS", g_bounds=0.2)),
     "variance": axis("variances"),
@@ -828,12 +835,38 @@ def _entries() -> list[tuple[str, Home]]:
     return out
 
 
+#: The procedure settings whose binding fit is a case of another module.
+RECORDED_ELSEWHERE: Final = {
+    "intermediate": "test_verdict_limits",
+    "strata": "test_verdict_limits",
+    "horizons": "test_verdict_limits",
+    "joint_learner": "test_longitudinal_verdict_scope",
+    "hazard_pooling": "test_longitudinal_verdict_scope",
+    "eliminate": "test_longitudinal_verdict_scope",
+}
+
+
+def test_the_level_gap_is_open() -> None:
+    open_rows = {
+        row.instrument
+        for row in VERDICT_EVIDENCE
+        if row.instrument.endswith(("_limit", "_interval")) and row.scope.levels is None
+    }
+    assert open_rows == {"evalue_limit", "ovb_limit", "msm_bound_limit"}
+
+
 def test_every_entry_is_an_axis_or_says_why_not() -> None:
     fields_ = {item.name for item in fields(CalibrationScope)}
     for label, home in _entries():
         name = label.split(".")[1]
         if home.kind == "axis":
             assert home.reason in fields_, label
+            # Every setting that a procedure text holds has a fit that moves the text, here or in
+            # the named module.
+            if home.reason == "procedures" and home.witness is None:
+                assert name in RECORDED_ELSEWHERE, label
+        elif home.kind == "gap":
+            assert home is LEVEL_GAP and name == "alpha_sig", label
         elif home.kind == "computing":
             assert name in COMPUTING, label
         elif home.kind in ("status", "refused", "none"):
