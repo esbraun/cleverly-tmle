@@ -1,12 +1,19 @@
 """Changing a helper's requested input kind cannot qualify a point callback."""
 
+import numpy as np
+
 from cleverly._support import Kind, combine_support
 from cleverly.inference.results import smooth_contrast
-from tests.unit.test_point_contrast_support import GAP, PAIR, _fit
+from tests.unit.test_point_contrast_support import GAP, PAIR, SEED, _fit, _frame
 
 
 def test_point_callbacks_cannot_borrow_a_different_input_kind() -> None:
-    fit = _fit()
+    # Balanced assignment keeps the input arm counts above the in-sample floor.
+    frame = _frame()
+    rng = np.random.default_rng(SEED)
+    frame["A"] = rng.permutation(np.arange(len(frame)) % 2)
+    frame["Y"] = rng.binomial(1, 0.2 + 0.4 * frame["A"])
+    fit = _fit(frame=frame)
     parents = [fit[key].support for key in PAIR]
     assert fit["ey1"].psi != fit["ey0"].psi
     kinds: tuple[Kind, ...] = ("derived", "point", "wald")
