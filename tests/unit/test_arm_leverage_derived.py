@@ -255,9 +255,9 @@ def test_the_concentration_note_prints_the_count_of_the_most_concentrated_arm(
     notes: list[str] = []
     labelled = _arm_leverage._labelled
 
-    def spy(estimate: Any, classification: Any, note: str) -> Any:
+    def spy(estimate: Any, classification: Any, note: str, *, completed: bool = False) -> Any:
         notes.append(note)
-        return labelled(estimate, classification, note)
+        return labelled(estimate, classification, note, completed=completed)
 
     monkeypatch.setattr(_arm_leverage, "_labelled", spy)
     thin = dataclasses.replace(ArmLeverage.unit(1.09), residual=1.0)
