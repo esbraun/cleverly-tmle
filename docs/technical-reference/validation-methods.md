@@ -3489,10 +3489,13 @@ instrument `evalue_limit` and one rule per configuration. Two configurations on 
 | `stratum` | a contrast within a baseline stratum | in-sample `TMLE` risk ratios `rr[V=s]`, at least 200 events |
 | `response_sd` | the standardized path with a response mechanism | none |
 | `derived_collaborative_tmle`, `derived_drtmle` | the derived risk ratio of a `CTMLE` or `DRTMLE` fit | none |
-| `time_to_event` | the risk ratio of a `TimeToEvent` pair | in-sample hazard `LTMLE`, five nodes, at least 100 events |
+| `time_to_event` | the risk ratio of a `TimeToEvent` pair | in-sample hazard `LTMLE`, one held treatment, the risks at the last of five nodes, at least 100 events |
 
-Each row also requires a binary or survival outcome, $n \geq 2{,}000$, and the logistic learners of
-the study. A fit outside a row prints its limit as descriptive. `EValue.limit_reading` holds the
+Each row also requires a binary or survival outcome and $n \geq 2{,}000$. The cells ran logistic
+learners; another learner in the Donsker classes is covered under the rate condition, which no cell
+measured. The `time_to_event` row covers only the algorithm that its cell ran: `targeting="iterative"`,
+a hazard per node, estimated censoring, unweighted rows, no `isotonic=`, no `node_bounds=`
+narrower than 0 to 1, the default `alpha=`, and targeting no looser than the default. A fit outside a row prints its limit as descriptive. `EValue.limit_reading` holds the
 resolution, and `EValue.limit_descriptive` is true for a descriptive limit. A `DRTMLE` fit with an
 estimated mechanism also states that its remainder is linear in the mechanism error.
 
@@ -5398,8 +5401,8 @@ covers.
 `refute()` runs the five tests below. The placebo and negative-control rules print a
 verdict on a fit inside the SN1 scope of the
 [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md). That scope
-is the regimen contrast, intercept-only blips, five folds, two nodes, no censoring, and
-$n \ge 1000$. The cell ran GLM nuisances, and another learner is covered under the product-rate
+is the regimen contrast, intercept-only blips, five folds of one split, two treatment decisions,
+no censoring, unweighted rows, and $n \ge 1000$. The cell ran GLM nuisances, and another learner is covered under the product-rate
 condition, which no cell measured. Every other reading prints its numbers with `passed=None`.
 
 | test | structural draw | reference |
@@ -5452,8 +5455,9 @@ A rule prints a verdict only when evidence backs it. `VERDICT_EVIDENCE` in
 holds that evidence as frozen `VerdictEvidence` rows. Each row names an instrument, a rule, a
 rung, the theory behind it, and a `CalibrationScope`. A fit outside the scope of every row gets the
 numbers and `passed=None`. `summary(detail="full")` prints the main axes that the nearest row
-covers, and every axis on which the fit differs from it. The nearest row differs on the fewest axes. On a
-tie, the first row in `VERDICT_EVIDENCE` order wins.
+covers, and every axis on which the fit differs from it. The nearest row differs least on method,
+outcome family and treatment kind, and then on all axes. On a tie, the first row in
+`VERDICT_EVIDENCE` order wins.
 
 | rung | what backs the reading |
 | --- | --- |
@@ -5463,8 +5467,11 @@ tie, the first row in `VERDICT_EVIDENCE` order wins.
 | `L3` | an `L2` reading with a comparator or an external truth beside it |
 
 A verdict needs `L2` or above. A `CalibrationScope` has these axes: method, estimand kind, outcome
-family, treatment kind, cross-fitting, inference status, known mechanism, arm count, bounds on n,
-covariates per row, minimum event count, and cluster count. Two flags restrict it further: whether
+family, treatment kind, cross-fitting, inference status, known mechanism, arm count, node count,
+weights, targeting scheme, bounds on n, covariates per row, minimum event count, and cluster count.
+A longitudinal row also names the number of treatment decisions, the node whose outcome the
+estimand reads, the survival model, the kinds of the regimens and the settings that
+`FitConfiguration.procedure` lists. A setting outside that list prints no difference. Two flags restrict it further: whether
 the row covers an in-sample fit with a learner outside the Donsker classes
 (`in_sample_adaptive`), and whether it covers missing or censored data (`coarsened`: a missing outcome or treatment, or censoring). An
 unset axis covers every value.
@@ -5482,9 +5489,9 @@ raises `TypeError` for `None`, so a descriptive report never reads as a pass.
 | `dummy_outcome`, `simulated_outcome` | bias band | `L2` on a point fit, at 400 draws or more |
 | `dummy_outcome`, `simulated_outcome` | standard-error ratio band and coverage band | `L2` on a point fit where the covariate part of the influence curve is zero, and at 400 draws or more. Not printed on a fit whose status withholds an interval |
 | `dummy_outcome`, `simulated_outcome` on a longitudinal fit | all three bands | descriptive until a registered study adds a row |
-| `placebo` on a longitudinal fit | t | `L2` on the seven configurations of the [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md): `LTMLE`, `SDR`, `IPSI`, the three baselines and `StructuralNestedMean`, two nodes, $n \ge 1000$; the cells ran GLM nuisances |
+| `placebo` on a longitudinal fit | t | `L2` on the seven configurations of the [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md): `LTMLE`, `SDR`, `IPSI`, the three baselines and `StructuralNestedMean`, each with the settings its cell ran, two treatment decisions, the contrast at the last node, one split, unweighted rows and $n \ge 1000$; the cells ran GLM nuisances. The survival cell ran the iterated mean, so a hazard fit prints no verdict |
 | `subset` on a longitudinal fit | rho | descriptive. The same study registered it on all seven configurations, and the rows were withdrawn: its size there was 0.045 for `SDR`, but on another two-node law inside that configuration (nonlinear outcome regressions, treatment models correct through basis columns, $n = 2500$; a valid pipeline: bias 0.04 SD, SE ratio 0.96, coverage 0.946) it rejected 76 of 600 data sets (0.127) |
-| `negative_control_outcome` on a longitudinal fit | z | `L2` on the six end-of-study configurations of the same study, for a Gaussian control |
+| `negative_control_outcome` on a longitudinal fit | z | `L2` on the six end-of-study configurations of the same study, with the same limits, for a Gaussian control |
 | `placebo` on a point fit | t | `L2` on the configurations of the [point refutation study](method-evidence/refuter-calibration-point.md): `TMLE` on a Gaussian and a binary outcome, greedy `CTMLE`, and `DRTMLE` with a declared and an estimated mechanism. Each covers the ATE of two arms, five folds, every outcome recorded and $n \ge 2000$. The cells ran GLM nuisances, and on the binary outcome a depth-2 booster too; another learner is covered under the product-rate condition, which no cell measured |
 | `negative_control_outcome` on a point fit | z | `L2` on the T1, T2 and D1 configurations of the same study: `TMLE` with GLM nuisances on either outcome, and `DRTMLE` with a declared mechanism |
 | `subset` on a point fit | rho | descriptive. The same study registered it on T1, T2 and D1, and the rows were withdrawn: its size there was 0.025 to 0.045, but on another law inside T1's configuration (X130's law L1 with GLM nuisances on its basis columns, a valid pipeline: bias 0.008 SD, SE ratio 0.97, coverage 0.94) it rejected 165 of 1,200 data sets (0.14) at $n = 2000$ and 4000. No scope axis separates the two laws |

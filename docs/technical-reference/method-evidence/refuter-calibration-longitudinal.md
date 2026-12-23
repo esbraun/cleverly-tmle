@@ -132,11 +132,13 @@ The cell name gives the configuration, then the reading.
 
 All 47 property cells pass. The size cells reject in 6 to 14 of 200 trials, below the limit of
 17. The power cells detect their defect in 48 to 50 of 50 trials, above the floor of 38. The
-registry `VERDICT_EVIDENCE` therefore holds one row for each of the 20 size readings. Each row's
-scope is the configuration that its cells recorded in `cells.csv`.
+registry `VERDICT_EVIDENCE` holds one row for each of the 13 placebo and negative-control size
+readings; the seven subset rows were withdrawn. Each row's scope is the configuration that its
+cells recorded in `cells.csv`, with the design and settings that the study declares for the cell.
 
 `tests/unit/test_refuter_calibration_longitudinal_registry.py` checks each scope against the
-passing cells of the committed run.
+passing cells of the committed run, and the declared design and settings against a fresh fit of each
+cell.
 
 Both primary truth rows pass at 1,000 replications, raised from 200 before the run. The end-of-study
 (S1) row covers 0.957 (lower limit 0.9377) with an SE ratio of 0.9969 (99% interval 0.9386 to
@@ -202,7 +204,12 @@ from the committed results and checked at the precision printed.
 | There is no cross-implementation evidence | No maintained implementation computes these rules on a longitudinal fit |
 | Gross miscalibration only | A rule with true size 0.08 passes a size cell with probability 0.663. The check does not certify the size to two decimals |
 | One law and one size per cell | Each row covers $n \ge 1000$ at no more than 0.003 covariates per row. A smaller fit or a wider history prints no verdict |
-| Two nodes, two arms and GLM nuisances only | A fit with another learner, another node count or another regimen kind prints no verdict |
+| Two nodes and two arms, with a treatment decision at each node | A fit with another node count, or with one baseline treatment held over the nodes, prints no verdict. Neither does a contrast at an earlier time |
+| The fits as declared | L1 ran the iterated mean, so a hazard fit prints no verdict. Neither does a weighted fit, a fit that combines several splits, a `with_markov_order` restriction, or declared treatment or censoring probabilities |
+| L1's settings | No verdict with `isotonic=True`, `node_bounds=` narrower than 0 to 1, an `alpha=` other than the default, a joint network, an eliminated event, or targeting looser than the default (a larger `tol=`, a smaller `max_iter=`, another `stopping=`, or a `step_bound=` too small to converge) |
+| The baselines' settings | B2 covers the Hajek form with the automatic `g_bounds`. B3 covers `n_draws=10` with the default `n_derivative_draws` |
+| One pair of regimens per cell | I1 covers the odds `x2` against the natural course, and every other cell two static regimens, in either direction. A dynamic, stochastic or modified treatment policy, or another tilt, prints no verdict |
+| GLM nuisances only | Another learner is covered under the product-rate condition, which no cell measured. An in-sample fit with a learner outside the Donsker classes prints no verdict |
 | No negative-control row on a survival fit | `refute` refuses a negative-control outcome on a survival fit, because no replacement keeps the risk sets |
 | I1's iterated regression is misspecified | Under the odds tilt the node-1 regression is not linear. The mechanisms are correct, so the nulls stay exact. The I1 subset cell passed with 11 rejections |
 | SN1 reads the regimen contrast with intercept-only blips | A blip coefficient, a level, or a fit with other blip features prints no verdict. The nuisance $E[A_2 \mid W, A_1]$ is not logistic-linear on law E. The SN1 subset cell passed with 14 rejections |
