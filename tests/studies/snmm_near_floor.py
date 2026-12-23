@@ -107,7 +107,7 @@ from tests.studies.evidence.inference import Interval, clopper_pearson, percenti
 from tests.studies.evidence.properties import bootstrap_index_blocks
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS, reported_inference, reported_pvalue
-from tests.studies.evidence.seeds import replicate_seed, stream_seed
+from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
 
 SEED: Final[int] = 2026122231
 RESAMPLING_SEED: Final[int] = 2026122232
@@ -842,6 +842,11 @@ def draw_from_seed(scenario: str, n: int, seed: int) -> tuple[pd.DataFrame, dict
         raise ValueError(f"{scenario} is declared at n = {cell.n}, not {n}")
     values = truths(cell)
     return draw(cell, _primary_rng(seed, 0)), {ESTIMATES[name]: values[name] for name in TARGETS}
+
+
+def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """The first attempt of primary replication ``replicate``, from this study's seed."""
+    return draw_replicate(STUDY, draw_from_seed, scenario, n, replicate)
 
 
 def _primary_rng(seed: int, attempt: int) -> np.random.Generator:

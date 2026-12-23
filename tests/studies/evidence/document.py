@@ -1407,6 +1407,13 @@ def measured(row: Any) -> str:
             f"SE ratio {render(float(row.se_ratio))}, "
             f"standardized bias {render(float(row.standardized_bias))}"
         )
+    if family == "near_floor_calibration":
+        # X231: the gated SE ratio is a root mean square and is in ``gates.csv``; this row prints
+        # the coverage it gates and the mean-SE ratio every study publishes.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"mean-SE ratio {render(float(row.se_ratio))}"
+        )
     if family == "slow_g_coverage":
         # X5 (IPSI): a slow-g rung, gated on its coverage's lower end or read; its bias is
         # published beside it against the rung's limit.

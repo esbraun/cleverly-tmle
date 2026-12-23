@@ -1787,6 +1787,29 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own gates"
                 )
 
+        # ``snmm-near-floor`` (X231): a gated or control cell passes when every gate that decides
+        # it passes. The gates are recomputed from the committed rows and held to ``gates.csv``.
+        near_floor = published["property"] == "near_floor_calibration"
+        if near_floor.any():
+            assert study.slug == "snmm-near-floor", (
+                f"{study.slug} reuses the near_floor_calibration family name, which only X231's "
+                f"rule below checks; give it its own per-row rule"
+            )
+            declared = study.runner()
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            recomputed = declared.gate_table(rows).set_index(["gate", "cell"])["passed"]
+            committed = pd.read_csv(study.artifact(declared.GATES_FILE))
+            verdicts = committed.set_index(["gate", "cell"])["passed"]
+            assert recomputed.to_dict() == verdicts.to_dict(), (
+                "gates.csv is not the gate table its committed rows render"
+            )
+            decided = committed.groupby("cell")["passed"].all()
+            gated = published.loc[near_floor & (published["role"] != "diagnostic")]
+            assert set(gated["cell"]) == set(decided.index)
+            for row in gated.itertuples():
+                assert bool(row.passed) is bool(decided[row.cell]), row.cell
+            assert published.loc[near_floor & (published["role"] == "diagnostic"), "passed"].all()
+
         gain = published.loc[
             (published["property"] == "efficiency_gain")
             & published["role"].isin(["positive", "control"])
@@ -3092,6 +3115,9 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # near-violation floor, the identity and the trigger reconstruction), recomputed from
         # the committed rows. Checked row by row above.
         "cumulative_bound_rate",
+        # ``snmm-near-floor`` (X231): a gated or control cell answers to every declared gate that
+        # decides it, recomputed from the committed rows. Checked row by row above.
+        "near_floor_calibration",
     }
 )
 
@@ -3757,6 +3783,11 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "exact (quadrature) truth; tests/unit/test_cumulative_bound_rate_design.py::"
         "test_every_committed_property_truth_is_its_law_s_own binds every committed row"
     ),
+    "snmm-near-floor": (
+        "a declared cell names a fit set and an estimate, and its truth is a coefficient of the "
+        "outcome formula; tests/unit/test_snmm_near_floor_design.py::"
+        "test_every_committed_truth_is_its_laws_own binds every committed row"
+    ),
     "inverse-weight-calibration": (
         "a rate cell's truth is the nominal level 0.05 and B1's the SMD's null centre 0, which "
         "no draw of a law integrates; tests/unit/test_inverse_weight_calibration_design.py::"
@@ -3996,6 +4027,9 @@ INERT_REFERENCE_MOVE = 1e-6
 #: pipeline and the index), so ``(law, seed)`` does not identify a stream. Each names the test
 #: that checks every key's seed is distinct instead.
 STREAM_SEEDED_STUDIES: dict[str, str] = {
+    "snmm-near-floor": (
+        "tests/unit/test_snmm_near_floor_design.py::test_a_smoke_never_draws_a_declared_sample"
+    ),
     "cumulative-bound-rate": (
         "tests/unit/test_cumulative_bound_rate_design.py::"
         "test_the_draws_are_shared_within_a_cell_and_disjoint_across_streams"
@@ -6175,6 +6209,9 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         # control's metric, a floor over the fits that show an interval, an exact identity or a
         # trigger count, and a lost fit has no candidate value the study can defend.
         ("cumulative_bound_rate", "the declared gates of cumulative-bound-rate on the cell"),
+        # snmm-near-floor (X231): the gates pair the corrected and first-order curves of one fit
+        # and bootstrap a root mean square, so a lost fit has no candidate value to defend.
+        ("near_floor_calibration", "the declared gates of snmm-near-floor on the cell"),
     }
 )
 

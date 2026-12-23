@@ -6956,9 +6956,9 @@ def _structural_rows() -> list[SupportRow]:
         "n = 512,000 in an earlier draft of the study.",
         "Every cell of the study laws holds many rows. A fit whose least informed cell holds "
         "fewer than 10 rows' worth of information raises a PositivityWarning that names the "
-        "estimates resting on it. The standard errors correct for leverage, which is exact for "
-        "one node of independent rows with equal weights and equal residual variance; on a thin "
-        "cell with unequal weights they stay short.",
+        "estimates resting on it. On independent, equally weighted rows with a Gaussian outcome "
+        "and correct GLM learners, such estimates covered 0.947 to 0.957 on nine two-node laws "
+        "(snmm-near-floor), given a fit that returned.",
         "The study reports 21 passing paired comparisons with EconML DynamicDML on laws S2, "
         "S3, K, C and M only. The Markov comparisons are descriptive.",
     )
@@ -7072,8 +7072,25 @@ def _structural_rows() -> list[SupportRow]:
             extra=(*covariate_feature, *five_fold),
             evidence=with_five_fold,
         ),
-        row("G42.weighted", _structural_cells("s2w"), weighting="fixed"),
-        row("G42.clustered", _structural_cells("s2c"), dependence="clustered"),
+        row(
+            "G42.weighted",
+            _structural_cells("s2w"),
+            weighting="fixed",
+            extra=(
+                "With lognormal weights, two estimates that rest on about six rows covered 0.940 "
+                "and 0.941 (snmm-near-floor, reported). Their standard errors stay short.",
+            ),
+        ),
+        row(
+            "G42.clustered",
+            _structural_cells("s2c"),
+            dependence="clustered",
+            extra=(
+                "In 200 clusters, two estimates that rest on about six rows covered 0.893 to 0.897 "
+                "(snmm-near-floor, reported). The clustered interval reads the normal reference "
+                "there, so it is too short when few clusters decide an estimate.",
+            ),
+        ),
         row(
             "G42.repeated",
             _structural_repeated_cells("s2", "h", "p", "m"),

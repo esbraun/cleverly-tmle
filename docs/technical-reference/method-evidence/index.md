@@ -259,6 +259,7 @@ repeated-outcome-sdr
 replicate-weight-ltmle
 sequential-baselines
 sequentially-doubly-robust-estimation
+snmm-near-floor
 structural-nested-mean
 ```
 

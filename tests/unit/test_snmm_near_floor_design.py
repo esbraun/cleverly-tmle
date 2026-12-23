@@ -21,6 +21,7 @@ from tests.studies import snmm_cell_floor as floor
 from tests.studies import snmm_near_floor as study
 from tests.studies import snmm_near_floor_properties as properties
 from tests.studies.evidence.inference import clopper_pearson
+from tests.studies.evidence.manifest import read_rows
 from tests.studies.evidence.registry import ROOT
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.unit.test_study_provenance import _required_from
@@ -493,3 +494,29 @@ def test_the_primary_rows_have_the_schema_and_the_declared_estimands() -> None:
     assert len(frame) == study.N and set(truths) == set(rows["estimand"])
     with pytest.raises(ValueError, match="declared at n"):
         study.draw_from_seed("dense", 500, 5)
+
+
+# ---- the committed run ---------------------------------------------------------------------------
+
+
+def _committed(columns: tuple[str, ...]) -> pd.DataFrame:
+    return read_rows(study.STUDY.artifact("property-replicates.parquet"), columns=list(columns))
+
+
+def test_every_committed_truth_is_its_laws_own() -> None:
+    rows = _committed(("cell", "truth"))
+    published = rows.groupby("cell")["truth"].agg(["min", "max"])
+    assert set(published.index) == set(study.PROPERTY_CELLS[study.FAMILY])
+    for name, row in published.iterrows():
+        cell, estimate, _ = study._split(str(name))
+        assert row["min"] == row["max"] == study.truths(cell)[estimate], name
+
+
+def test_the_committed_run_kept_the_declared_fits_and_its_attempts_recompute() -> None:
+    rows = _committed(("cell", "replicate", *properties.SIDE_COLUMNS))
+    counts = rows.groupby("cell")["replicate"].agg(["size", "nunique"])
+    for name, row in counts.iterrows():
+        cell, estimate, _ = study._split(str(name))
+        assert row["size"] == row["nunique"] == cell.replicates(estimate), name
+    committed = pd.read_csv(study.STUDY.artifact(study.ATTEMPTS_FILE))
+    pd.testing.assert_frame_equal(study.attempt_table(rows), committed, check_dtype=False)

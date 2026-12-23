@@ -265,6 +265,10 @@ less information than 5 comparable people, and warns below 10. The warning names
 estimates it decides, and `result.structural_diagnostics.limiting_cell` holds the same facts. Read
 an estimate that the warning names as the answer of a very small study
 ([the leverage correction](../technical-reference/structural-dynamic-effects.md#the-leverage-correction)).
+If your data have clusters or unequal weights, the interval of such an estimate is still too narrow. In a
+[study of this case](../technical-reference/method-evidence/snmm-near-floor.md), 95% intervals
+contained the truth about 89% of the time with clusters and 94% with unequal weights. The same study
+found about 95% without either.
 
 The [structural nested mean study](../technical-reference/method-evidence/structural-nested-mean.md)
 includes binary treatments, treatments with three levels, doses, known weights and clustered

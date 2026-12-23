@@ -257,6 +257,11 @@ Exactness by cluster needs $V_g = M_g V$, which correlation within clusters brea
 go either way: small when the thin rows are spread over clusters, and large when one cluster holds
 most of them. `result.structural_diagnostics.largest_share` near 1 marks that case.
 
+The reference distribution is the larger error. A clustered fit with 40 or more effective clusters reads
+the normal reference, however few clusters decide the estimate. In the
+[near-floor study](method-evidence/snmm-near-floor.md), estimates that rest on about six rows in 200
+clusters covered 0.89. On a warning of a thin cell, treat a clustered interval as too short.
+
 **The reference.** The correction repairs the variance and not the reference distribution. A continuous
 outcome already reads the [skew-widened $t$](inference.md) at the curve's degrees of freedom, and a
 clustered fit the clustered reference. An independent binary outcome reads a Student $t$ at the same degrees of freedom,
@@ -636,7 +641,12 @@ coverage from 0.92 to 0.98, so a pass is not evidence of coverage at 0.95. An au
 0.93 on two laws near the floor, and the correction followed. The few-fold study predates it too. Refitting
 some of its draws reproduced the committed first-order intervals exactly, and the corrected ones were
 wider by about 7% in $[5,10)$ and 3% in $[10,20)$. The one-split cells of both studies are
-expected to cover more often, so the floors of 5 and of five folds stand.
+expected to cover more often, so the floors of 5 and of five folds stand. The
+[near-floor study](method-evidence/snmm-near-floor.md) then measured the corrected intervals. On
+three laws with six or more rows at the rare level they covered 0.947 to 0.950, and the first-order
+intervals of the same fits 0.932 to 0.935. On the six laws of the cell-floor study in $[5,10)$ they
+covered 0.947 to 0.957. Its gates are exact 99% intervals inside $[0.94, 0.97]$ for the three laws and
+$[0.92, 0.98]$ for the six.
 
 **After fitting.** For each coefficient, `result.structural_diagnostics.identification_ratio`
 divides the weighted mean square of its treatment residual by the feature's second moment
@@ -791,7 +801,8 @@ The evidence label is "comparator-backed", against EconML 0.17.0 `DynamicDML`. T
 [structural nested mean study](method-evidence/structural-nested-mean.md) gives the
 repeated-sampling evidence, the
 [repeated two-fold study](method-evidence/structural-nested-mean-repeated.md) gives it for two
-folds with 11 splits (no comparator for repeated splits: `DynamicDML` has no repeat option), and
+folds with 11 splits (no comparator for repeated splits: `DynamicDML` has no repeat option), the
+gated [near-floor study](method-evidence/snmm-near-floor.md) gives it where few rows decide a blip, and
 the tests below give the exact-law evidence.
 
 | id | what it checks | test |

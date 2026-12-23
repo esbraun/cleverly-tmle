@@ -258,6 +258,7 @@ CURRENT: dict[str, str] = {
     # split-adjusted variance on the fit's t reference, not the identity normal interval.
     "structural-nested-mean-repeated": "run under the shipped intervals (X165-F10b declared "
     "run at caaa4a2f)",
+    "snmm-near-floor": "run under the shipped intervals (X231 declared run at 2ab5edb8)",
 }
 
 #: Why a study holds no verdict the shipped intervals move, for each study whose screen row
