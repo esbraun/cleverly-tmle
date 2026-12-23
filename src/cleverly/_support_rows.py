@@ -7041,6 +7041,11 @@ def _structural_rows() -> list[SupportRow]:
         "with one early-stopped booster on law N. The interval needs nuisance fits that meet "
         "the rate condition, which the analyst checks. A booster of fixed size kept a bias at "
         "n = 512,000 in an earlier draft of the study.",
+        "Every cell of the study laws holds many rows. A fit whose least informed cell holds "
+        "fewer than 10 rows' worth of information raises a PositivityWarning that names the "
+        "estimates resting on it. On independent, equally weighted rows with a Gaussian outcome "
+        "and GLM learners, such estimates covered 0.947 to 0.957 on nine two-node laws "
+        "(snmm-near-floor), given a fit that returned.",
         "The study reports 21 passing paired comparisons with EconML DynamicDML on laws S2, "
         "S3, K, C and M only. The Markov comparisons are descriptive.",
     )
@@ -7154,8 +7159,25 @@ def _structural_rows() -> list[SupportRow]:
             extra=(*covariate_feature, *five_fold),
             evidence=with_five_fold,
         ),
-        row("G42.weighted", _structural_cells("s2w"), weighting="fixed"),
-        row("G42.clustered", _structural_cells("s2c"), dependence="clustered"),
+        row(
+            "G42.weighted",
+            _structural_cells("s2w"),
+            weighting="fixed",
+            extra=(
+                "With lognormal weights, two estimates that rest on about six rows covered 0.940 "
+                "and 0.941 (snmm-near-floor, reported), slightly below 0.95.",
+            ),
+        ),
+        row(
+            "G42.clustered",
+            _structural_cells("s2c"),
+            dependence="clustered",
+            extra=(
+                "In 200 clusters, two estimates that rest on about six rows covered 0.893 to 0.897 "
+                "(snmm-near-floor, reported). The clustered interval reads the normal reference "
+                "there, so it is too short when few clusters decide an estimate.",
+            ),
+        ),
         row(
             "G42.repeated",
             _structural_repeated_cells("s2", "h", "p", "m"),
@@ -9910,6 +9932,10 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "of a yes/no outcome; asymmetric-wald measures the intervals that replaced the rule's "
         "for a difference and a continuous outcome. An interval rule is no fit configuration, "
         "so no row names it."
+    ),
+    "snmm-near-floor": (
+        "It measures intervals of the G42 fits where few rows decide an estimate. It licenses no "
+        "setting of its own, and the limits of those rows carry its numbers."
     ),
     "asymmetric-wald": (
         "It measures the interval constructions the shipped default reads for a bounded "

@@ -1150,7 +1150,7 @@ def _exact_difference_moments(name: str) -> tuple[np.ndarray, np.ndarray]:
         )
         check = result.check_model(q_bounds=laws.outcome_support(name))
     curves = np.column_stack(
-        [result[n].influence_curve - check.ltmle[n].influence_curve for n in check.names]
+        [result.repeats[0].pure_curves[n] - check.ltmle[n].influence_curve for n in check.names]
     )
     rows, probability = len(table), table["p"].to_numpy()
     covariance = (curves.T / (rows**2 * probability)) @ curves

@@ -18839,3 +18839,113 @@ STUDY_CELLS.update(
         for arm in _CBR_CELL_ARMS[cell]
     }
 )
+
+
+#: ``snmm-near-floor`` (X231): the intervals of ``StructuralNestedMean`` where a coefficient rests on
+#: a few rows. The laws, cells and gates are those of ``tests/studies/snmm_near_floor.py``, restated
+#: here; ``tests/unit/test_method_evidence.py`` checks that every published cell has a description.
+_SNF_SLUG = "snmm-near-floor"
+PROPERTIES["near_floor_calibration"] = (
+    "the intervals of the structural nested mean model stay calibrated where a coefficient rests on "
+    "a few rows: narrow coverage and SE-ratio bands, the same fits without the leverage correction as "
+    "the control, and a dense law on which the correction changes nothing that matters"
+)
+IMPLEMENTATIONS["cleverly-snmm-near-floor"] = (
+    "`cleverly` `StructuralNestedMean` with `GLM` learners and one five-fold split"
+)
+_SNF_LAWS = {
+    "rare0": "two binary nodes, A2 = 0 rare where A1 = 1, drawn given six or more such rows, n = 2,000",
+    "rare1": "two binary nodes, A2 = 1 rare where A1 = 1, drawn given six or more such rows, n = 2,000",
+    "r04b": "normal W and logistic treatments, A2 = 0 rare where A1 = 1, drawn given six or more such "
+    "rows, n = 2,000",
+    "dense": "the law of `rare0` with A2 balanced everywhere, n = 2,000",
+}
+STUDY_SCENARIOS.update({(_SNF_SLUG, law): words for law, words in _SNF_LAWS.items()})
+_SNF_CELLS = {
+    **_SNF_LAWS,
+    "weighted": "`rare0` with lognormal weights, n = 2,000",
+    "clustered_equal": "`rare0` in 200 clusters of 10 with a shared outcome intercept, n = 2,000",
+    "clustered_unequal": "`rare0` in 40 clusters of 30 and 160 of 5 with a shared outcome intercept, "
+    "n = 2,000",
+}
+_SNF_BANDS = {
+    "r04": "A2 = 1 rare where A1 = 1",
+    "complement": "A2 = 0 rare where A1 = 0",
+    "three_level": "a three-level A2 with a rare reference level",
+    "product": "A2 = 1 rare where A1 V = 1",
+    "additive": "additive blip features, A2 = 1 rare where V = 1",
+    "balanced": "a small cell A1 V = 1 with both levels of A2 thin",
+}
+_SNF_ESTIMATES = {
+    "first": "the blip of A1",
+    "second": "the intercept of the blip of A2",
+    "modifier": "the coefficient of A1 in the blip of A2",
+    "contrast": "the always against never contrast",
+    "level_n": "the mean under never treat",
+    "level_a": "the mean under always treat",
+}
+_SNF_READINGS = {
+    "corrected": "the reported interval",
+    "uncorrected": "the same fits on the first-order curve, without the leverage correction",
+}
+_SNF_GATED = {
+    "rare0": ("first", "modifier"),
+    "rare1": ("modifier", "contrast"),
+    "r04b": ("first", "modifier"),
+    "dense": ("first", "second", "modifier", "contrast"),
+}
+_SNF_MUTATED = {
+    **_SNF_GATED,
+    "weighted": ("first", "modifier"),
+    "clustered_equal": ("first", "modifier"),
+    "clustered_unequal": ("first", "modifier"),
+}
+_SNF_RATIO = "the 99% interval of the root-mean-square SE ratio inside 0.93 to 1.07"
+_SNF_REFUSED = "at most 1% of the attempts refused for a reason the study does not name"
+_SNF_RARE = f"coverage inside 0.94 to 0.97; {_SNF_RATIO}; {_SNF_REFUSED}"
+_SNF_DENSE = (
+    f"coverage inside 0.935 to 0.965; {_SNF_RATIO}; {_SNF_REFUSED}; the interval on average less than "
+    "0.5% wider than without the correction; no fit warns of a thin cell"
+)
+_SNF_BAND = f"coverage inside 0.92 to 0.98; {_SNF_RATIO}; {_SNF_REFUSED}"
+_SNF_CONTROL = (
+    "control: coverage fails the band 0.94 to 0.97 from below, its upper limit below 0.95 and its value "
+    "below that of the reported interval"
+)
+
+
+def _snf_required(cell: str, estimate: str, reading: str) -> str:
+    if estimate not in _SNF_GATED.get(cell, ()):
+        return _DIAGNOSTIC_REQUIRED
+    if reading == "corrected":
+        return _SNF_DENSE if cell == "dense" else _SNF_RARE
+    return _DIAGNOSTIC_REQUIRED if cell == "dense" else _SNF_CONTROL
+
+
+STUDY_CELLS.update(
+    {
+        (_SNF_SLUG, "near_floor_calibration", f"{cell}__{estimate}__{reading}"): (
+            f"{words}; {_SNF_ESTIMATES[estimate]}: {_SNF_READINGS[reading]}",
+            _snf_required(cell, estimate, reading),
+        )
+        for cell, words in _SNF_CELLS.items()
+        for reading in _SNF_READINGS
+        for estimate in (_SNF_ESTIMATES if reading == "corrected" else _SNF_MUTATED[cell])
+    }
+)
+STUDY_CELLS.update(
+    {
+        (_SNF_SLUG, "near_floor_calibration", f"band_{law}_n{n}_{learner}__target__{reading}"): (
+            f"{words}, 5 to 10 rows' worth of information, n = {n:,}, {learner_words} learners; the "
+            f"coefficient that rests on the cell: {_SNF_READINGS[reading]}",
+            _SNF_BAND if (learner, reading) == ("glm", "corrected") else _DIAGNOSTIC_REQUIRED,
+        )
+        for law, words in _SNF_BANDS.items()
+        for n in (500, 2_000)
+        for learner, learner_words in (("glm", "`GLM`"), ("spline", "additive spline"))
+        for reading in _SNF_READINGS
+    }
+)
+STUDY_ESTIMANDS[_SNF_SLUG, "ate_regimen[a vs n]"] = (
+    "difference in counterfactual means, treat at both nodes against treat at neither"
+)

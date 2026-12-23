@@ -3528,6 +3528,10 @@ STRUCTURAL_EXTREME: Final = (
     "Largest share of rows with an estimated treatment probability within {margin} of 0 or 1, "
     "over the time points: {share}."
 )
+STRUCTURAL_THIN_CELL: Final = (
+    "Thinnest cell: at time {time}, level {level} against level {reference}{where} rests on "
+    "{rows} row(s), about {information} rows' worth of information."
+)
 STRUCTURAL_RESTRICTION: Final = (
     "the effect of each treatment time, with later treatments at their reference, is linear "
     "in the declared blip features"
@@ -3724,6 +3728,13 @@ DIAGNOSTICS_TIME: Final = "time {time}"
 DIAGNOSTICS_EIGENVALUE: Final = "smallest eigenvalue"
 DIAGNOSTICS_EXTREME: Final = "near 0 or 1"
 DIAGNOSTICS_RATIO: Final = "identification ratio"
+DIAGNOSTICS_CELL_TABLE: Final = "Where the fewest rows decide the coefficients"
+DIAGNOSTICS_CELL: Final = "thinnest cell"
+DIAGNOSTICS_LEVEL: Final = "{level} vs {reference}"
+DIAGNOSTICS_CELL_ROWS: Final = "rows"
+DIAGNOSTICS_CELL_WORTH: Final = "rows' worth"
+DIAGNOSTICS_UNIT: Final = "largest unit share"
+DIAGNOSTICS_CELL_WHERE: Final = " where {cell}"
 DIAGNOSTICS_CONSTANT: Final = "Fits with a one-class fold"
 DIAGNOSTICS_READING: Final = (
     "smallest eigenvalue is the smallest standardized eigenvalue of the estimating "
@@ -3734,7 +3745,12 @@ DIAGNOSTICS_READING: Final = (
     "second moment times the treatment's own variance: near zero, the history nearly "
     "determines the treatment where a blip feature is nonzero. near 0 or 1 is the share of "
     "rows whose estimated treatment probability lies within the positivity margin of 0 or "
-    "1; a dose has none."
+    "1; a dose has none. thinnest cell is the pattern of the blip features, and the "
+    "comparison of two treatment levels there, that the data say least about. rows counts the "
+    "rows that decide it, and rows' worth is the information behind it: a fit "
+    "refuses below 5 and warns below 10. largest unit share is the most that one row, or "
+    "one cluster, contributes to any direction of that time's coefficients: near 100%, that "
+    "one decides a coefficient."
 )
 
 #: What one row of a longitudinal table estimates, keyed by the name's prefix and the

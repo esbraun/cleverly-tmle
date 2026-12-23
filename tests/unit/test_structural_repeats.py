@@ -245,7 +245,7 @@ def test_the_spread_is_a_diagnostic_and_the_label_names_the_splits(
     spread = repeated.repeat_spread()
     points = [repeat.estimates[CONTRAST].psi for repeat in repeated.repeats]
     assert spread[CONTRAST] == pytest.approx(float(np.std(points, ddof=1)), rel=1e-12)
-    assert "median of 11" in str(repeated.summary())
+    assert "of 11 splits" in str(repeated.summary())
 
 
 def test_a_repeated_fit_below_the_rows_units_is_experimental(

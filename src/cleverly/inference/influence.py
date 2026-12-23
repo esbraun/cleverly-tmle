@@ -4466,6 +4466,15 @@ def _central_mass(
     return (first if all(same_centring(first, part.centring) for part in central) else None), None
 
 
+def _central_draws(points: FloatArray) -> IntArray:
+    """The draw at the median point, or the two central draws of an even count."""
+    order = np.argsort(points, kind="stable")
+    middle = len(order) // 2
+    return np.asarray(
+        order[middle : middle + 1] if len(order) % 2 else order[middle - 1 : middle + 1]
+    )
+
+
 def median_estimates(
     per_repeat: Sequence[Mapping[str, ParameterEstimate]],
 ) -> dict[str, ParameterEstimate]:
@@ -4591,9 +4600,7 @@ def median_estimates(
             median_point = float(np.median(points))
             psi = median_point
 
-        order = np.argsort(points, kind="stable")
-        middle = len(parts) // 2
-        central = order[middle : middle + 1] if len(parts) % 2 else order[middle - 1 : middle + 1]
+        central = _central_draws(points)
         influence_curve = np.mean(
             [np.asarray(parts[int(index)].influence_curve, dtype=float) for index in central],
             axis=0,

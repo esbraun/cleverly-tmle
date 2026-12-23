@@ -1,5 +1,13 @@
 # Structural nested mean model, repeated two-fold splits
 
+**Recorded before** the [leverage
+correction](../structural-dynamic-effects.md#the-leverage-correction) of the structural nested mean
+standard errors. On these dense laws it raises the variance by under 0.5% at n = 2,000 and by up to 1.3% at
+n = 500, which leaves the ratios below inside every gate, so the result stands.
+The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `StructuralNestedMean` fitted with two outer folds and the median of 11
 drawn splits (`n_folds=2, repeats=11`). Each split fits the whole estimator. The report is the
 median of the split estimates, and its variance is the median of each split's variance plus the
