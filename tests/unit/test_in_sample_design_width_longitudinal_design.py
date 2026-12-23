@@ -252,6 +252,8 @@ class TestTheWidths:
         if name in law.PAST_LIMIT:
             assert names_width(estimate)
             assert ratio.columns == design.columns
+            # The control of events is past the limit on rows too, so its unit is part of it.
+            assert ratio.unit == design.unit
         else:
             assert is_inside(estimate)
             assert name in law.EARLY or ratio.columns == design.columns
@@ -363,6 +365,12 @@ def gated_probabilities(summary: pd.DataFrame) -> dict[str, float]:
         out[f"narrow/{name}"] = narrow_pass_probability(
             name, float(summary.loc[name, "se_ratio"]), int(summary.loc[name, "draws"])
         )
+        # A lost fit is a miss in the worst case.  Another test holds every completed fit.
+        draws, lost = (int(summary.loc[name, column]) for column in ("draws", "failed"))
+        out[f"names/{name}"] = share_pass_probability(name, draws, draws + lost)
+    for name in law.EARLY:
+        draws, lost = (int(summary.loc[name, column]) for column in ("draws", "failed"))
+        out[f"early/{name}"] = share_pass_probability(name, draws, draws + lost)
     return out
 
 
@@ -403,10 +411,6 @@ class TestThePilot:
         coverage = sizing.coverage_floor_pass_probability(MARGINS, replicates, 0.93)
         bias = float(sizing.bias_equivalent_probability(MARGINS, 0.1, replicates))
         return len(study.PRIMARY_ESTIMANDS) * (2.0 - coverage - bias)
-
-    def test_a_share_of_one_is_every_draw(self) -> None:
-        size = properties.CONTROL_REPLICATES
-        assert share_passes(properties.EVERY_DRAW, size) == size
 
 
 class TestTheToleranceReading:
@@ -463,9 +467,6 @@ def synthetic_rows(ratio: dict[str, float], bias: dict[str, float]) -> pd.DataFr
 @pytest.fixture(scope="module")
 def judge() -> Any:
     """The summary of synthetic rows, by a mutation of the rows or of the declared ratios."""
-    # One miss is a red cell only at the declared size, so the synthetic size lowers the floor.
-    patch = pytest.MonkeyPatch()
-    patch.setattr(properties, "EVERY_DRAW", 0.998)
 
     def read(
         *,
@@ -479,8 +480,7 @@ def judge() -> Any:
             rows.loc[index, "covered"] = 0
         return properties.summarize_properties(rows)
 
-    yield read
-    patch.undo()
+    return read
 
 
 def red(table: pd.DataFrame) -> set[tuple[str, str]]:
@@ -505,8 +505,8 @@ class TestTheVerdicts:
             misses={
                 ("inside_limit", "closing_240"): 80,
                 ("label_supported", "censored_4k"): 80,
-                ("names_width", "uneven_wide"): 12,
-                ("early_horizon", "early_horizon_4k"): 12,
+                ("names_width", "uneven_wide"): 1,
+                ("early_horizon", "early_horizon_4k"): 1,
             },
         )
         assert red(table) == {
@@ -537,6 +537,22 @@ class TestTheVerdicts:
             if family not in {"twin_ratio", "levels"}:
                 assert cells
                 assert property_failures.rule_for(family, properties) in properties.PROPERTY_RULES
+
+    @pytest.mark.parametrize(
+        ("lost", "misses", "holds"), [(10, 0, True), (60, 0, False), (0, 1, False)]
+    )
+    def test_a_lost_fit_is_a_miss_against_the_floor_alone(
+        self, judge: Any, lost: int, misses: int, holds: bool
+    ) -> None:
+        """A few lost fits leave the control green, and one completed fit without the label none."""
+        cell = ("names_width", "hazard_held_quarter")
+        table = judge(misses={cell: misses})
+        row = table.set_index(["property", "cell"], drop=False).loc[cell].copy()
+        row["failed_replicates"] = lost
+        context = property_failures.Context(study.STUDY, table.iloc[:0], table)
+        rule = property_failures.rule_for(cell[0], properties)
+        legs = [property_failures._worst(clause, context, row)[0] for clause in rule.clauses]
+        assert all(leg.passed for leg in legs) is holds
 
     @pytest.mark.parametrize("name", ["censored_4k", "whole_200", "early_horizon_4k", "msm_4k"])
     def test_one_fit_fills_its_declared_cells(self, name: str) -> None:

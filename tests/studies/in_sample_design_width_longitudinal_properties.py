@@ -14,8 +14,8 @@ family                      role        rule
                                         :data:`NARROW_CEILING`
 ``inside_limit``            positive    the lower exact limit of the share at least .99
 ``label_supported``         positive    the same
-``names_width``             positive    the share is one: the lower limit at least
-                                        :data:`EVERY_DRAW`
+``names_width``             positive    every completed fit holds the event, and the lower limit is
+                                        at least .99 with every lost fit counted as a miss
 ``early_horizon``           positive    the same
 ``twin_ratio``              diagnostic  none; :func:`tolerance_reading` reads the pairs
 ``levels``                  diagnostic  none
@@ -67,8 +67,8 @@ CONTROL_REPLICATES = 8_000
 NARROW_CEILING = {name: 0.80 if name == "ltmle_audit" else 0.95 for name in law.PAST_LIMIT}
 #: The least lower limit of a supported share and of a share inside the limit.
 SHARE_FLOOR = 0.99
-#: A floor that a share of one reaches at :data:`CONTROL_REPLICATES` and any miss does not.
-EVERY_DRAW = 0.9993
+#: The families in which every completed fit must hold the event.
+EVERY_FIT = ("names_width", "early_horizon")
 #: What the upper end of a pair's ratio must reach, or the design reads past the tolerance.
 TOLERANCE = 0.98
 #: The designs whose claim is the size of their loss, with the ratio that each claim allows.
@@ -260,10 +260,13 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
             if family == "narrow_past_limit":
                 mask = (summary["property"] == family) & (summary["cell"] == cell)
                 summary.loc[mask, "passed"] = bool(ratio.high < NARROW_CEILING[cell])
-    for family in ("inside_limit", "label_supported"):
+    for family in ("inside_limit", "label_supported", *EVERY_FIT):
         coverage_limit_verdicts(summary, family=family, floor=SHARE_FLOOR)
-    for family in ("names_width", "early_horizon"):
-        coverage_limit_verdicts(summary, family=family, floor=EVERY_DRAW)
+    for family in EVERY_FIT:
+        mask = summary["property"] == family
+        passed = summary.loc[mask, "passed"].astype(bool) & (summary.loc[mask, "coverage"] == 1.0)
+        summary.loc[mask, "passed"] = passed
+        summary.loc[mask, "property_passed"] = bool(passed.all())
     reported_verdicts(summary, families=("twin_ratio", "levels"))
     return finish(summary, rates)
 
@@ -368,14 +371,43 @@ def _narrow_rule() -> property_failures.FamilyRule:
     )
 
 
+def _every_fit_rule(family: str) -> property_failures.FamilyRule:
+    """The share floor, and the event on every completed fit.
+
+    A lost fit gives no label.  It counts as a miss against the floor and does not read as a
+    completed fit without the event.
+    """
+    rule = coverage_limit_rule(family, floor=SHARE_FLOOR, ceiling=None)
+
+    def read(ctx: Any, row: pd.Series) -> property_failures.Judged:
+        share = float(row["coverage"])
+        return property_failures.Judged(share - 1.0, share == 1.0)
+
+    return property_failures.FamilyRule(
+        families=rule.families,
+        shared="summarize_properties",
+        clauses=(
+            *rule.clauses,
+            property_failures.Clause(
+                "every completed fit",
+                "S2",
+                property_failures.roles("positive"),
+                read,
+                lambda ctx, row: [("completed fits", read(ctx, row))],
+                imputation=property_failures.SUPPORT,
+            ),
+        ),
+        group=rule.group,
+    )
+
+
 #: The failure accounting's declared rules.
 PROPERTY_RULES = (
     _calibration_rule(),
     _narrow_rule(),
     coverage_limit_rule("inside_limit", floor=SHARE_FLOOR, ceiling=None),
     coverage_limit_rule("label_supported", floor=SHARE_FLOOR, ceiling=None),
-    coverage_limit_rule("names_width", floor=EVERY_DRAW, ceiling=None),
-    coverage_limit_rule("early_horizon", floor=EVERY_DRAW, ceiling=None),
+    *(_every_fit_rule(family) for family in EVERY_FIT),
 )
 
 __all__ = [

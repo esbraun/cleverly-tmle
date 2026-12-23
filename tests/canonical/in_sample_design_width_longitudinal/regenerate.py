@@ -29,10 +29,15 @@ Red-cell reading (declared before any run).  No red is predicted.
 * A cell that lost replicates within the failure bound is judged by the worst case of each clause.
   A cell past the bound is red, and its failures are diagnosed first.
 * A ``narrow_past_limit`` control that does not fail means that the study cannot see the defect the
-  label names for that family.  It is a finding about the formula and is reported as one.
+  label names for that family.  It is a finding about the formula and is reported as one, and the
+  claim for that family is withheld until a repaired control fails under a reviewed plan.
 * A red ``label_supported`` cell means that a design at the limit loses its label too often for
   another reason.  Its calibration still stands, but no row may cite the cell as supported.
-* A red ``inside_limit``, ``names_width`` or ``early_horizon`` cell is a defect of the width reader.
+* A red ``inside_limit`` cell, or a completed fit without the event in ``names_width`` or
+  ``early_horizon``, is a defect of the width reader.  Either of the last two that is red under the
+  worst case of its lost fits alone is a finding about the fits, whose failures are diagnosed.
+* A ``levels`` row whose SE ratio or coverage interval lies wholly outside the calibration band is
+  published as such, and the page claims no calibration for the mean under that plan.
 * The ``twin_ratio`` and ``levels`` rows turn no cell red.  ``persistent_8k`` is read beside its twin
   because the count of events does not bound the loss there; its ratio is published whatever it is.
 * No replicate count, law, learner, margin or seed moves after a verdict is seen.  No re-run

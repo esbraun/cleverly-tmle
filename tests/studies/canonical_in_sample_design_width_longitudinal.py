@@ -19,8 +19,9 @@ family                     cells
 ``inside_limit``           the share of draws whose widths the library read and found inside
 ``label_supported``        the share of draws whose interval reads supported, for the four designs
                            that a registered row covers
-``names_width``            past the limit, the share of draws whose reason names it: every draw
-``early_horizon``          one fit past the limit at its last visit: every draw keeps the first
+``names_width``            past the limit, the share of draws whose reason names it: every
+                           completed fit
+``early_horizon``          one fit past the limit at its last visit: every fit keeps the first
                            visit inside and names the width at the last
 ``twin_ratio``             reported: ten designs at the limit are fitted again at one or two
                            columns, and so is a law whose risk sits in one small stratum.  The
@@ -106,11 +107,17 @@ STUDY = StudyRecord(
         "tests/studies/_design_width_longitudinal_law.py",
         "tests/studies/_design_width_law.py",
         "tests/studies/canonical_ltmle.py",
+        "tests/studies/fractional_glm.py",
         "src/cleverly/_design_width.py",
         "src/cleverly/longitudinal/_node_widths.py",
         "src/cleverly/longitudinal/estimator.py",
         "src/cleverly/longitudinal/sequential.py",
         "src/cleverly/longitudinal/hazard.py",
+        "src/cleverly/longitudinal/hazard_backward.py",
+        "src/cleverly/longitudinal/pooled_hazards.py",
+        "src/cleverly/longitudinal/sdr.py",
+        "src/cleverly/longitudinal/ipsi.py",
+        "src/cleverly/longitudinal/gformula.py",
         "src/cleverly/inference/influence.py",
         "tests/studies/evidence/properties.py",
         "tests/studies/evidence/property_verdicts.py",
