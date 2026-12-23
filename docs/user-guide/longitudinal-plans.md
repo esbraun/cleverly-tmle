@@ -458,7 +458,7 @@ keeps their treatment with chance `delta` at each time point, and with `delta` a
 untreated person stays untreated with chance `1 / delta`. Declare it as a node, as in
 `DynamicRegimen("rr 0.5", (RiskRatioTilt(0.5),) * 2)`, and fit it with the default method. Its
 study fitted `delta` 0.25, so an estimate reads `supported` at that `delta` and `experimental` at
-any other.
+any other, apart from 1, which changes nothing.
 [Incremental interventions over time](../technical-reference/longitudinal-tmle.md#incremental-interventions-over-time)
 states the contract.
 

@@ -9404,12 +9404,13 @@ _BASELINE_G: Final = (
     f"{_ANOTHER_RULE}"
 )
 _CAPPED_SHIFT: Final = (
-    "The policies studied shift the dose by 0.5 under a cap at both decisions, or keep the first "
-    "dose and scale the second by 1.25 under a cap."
+    "The policies studied shift the dose by 0.5 under a cap at both decisions, keep the first dose "
+    "and scale the second by 1.25 under a cap, or shift the first dose and then the second by an "
+    "amount that depends on the first."
 )
 _BRANCHED: Final = (
-    "Others scale both doses by 0.9, or use declared pieces that bind at the support or send two "
-    "doses to one."
+    "Others scale both doses by 0.9, apply one smooth curved map to both, or use declared pieces "
+    "that bind at the support or send two doses to one."
 )
 _TO_ATOM: Final = (
     "The policy studied keeps the first dose and sends an interval of the second dose to its "

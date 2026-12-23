@@ -280,8 +280,8 @@ def _check_targeted(namespace: dict[str, Any]) -> None:
     assert table["covers"].all()
     assert round(float(table.loc[("g-formula", "gain over never"), "truth"]), 2) == 6.08
     fits = namespace["targeted_fits"]
-    # "The g-formula's fits read `supported`": the Gaussian row holds rule cells (G2 and G5).
-    assert fits["g-formula"][TARGETED].support.label == "supported"
+    # "Both gains read `experimental`": the Gaussian row's rule cells (G2 and G5) scored the level.
+    assert fits["g-formula"][TARGETED].support.label == "experimental"
     assert fits["g-formula"][TARGETED].support.row == "G29.g2_g5"
     # "LTMLE's read `experimental`": no LTMLE study has a continuous score.
     assert fits["LTMLE"][TARGETED].support.label == "experimental"

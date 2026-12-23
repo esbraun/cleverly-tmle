@@ -413,7 +413,9 @@ How few clusters an interval can rest on depends on the estimate. Simulation stu
 difference, on a cross-fitted fit with two time points, dropout and parametric models such as these,
 at every count from 4 clusters, and from 5 every count passed, so the fit reports an interval at 12.
 Its label reads `supported` from 20 clusters. The studies measured the mean under each of
-the two plans, which `RegimeMean` reports, from 5 clusters. With a flexible learner (anything but a
+the two plans, which `RegimeMean` reports, from 5 clusters.
+
+With a flexible learner (anything but a
 parametric model), the default library included, the fit reads `experimental` below 40 clusters. Any
 other estimate, such as a plan that depends on `L2`, also reads `experimental` below 40 clusters,
 because no study sets a lower floor for it. [Few

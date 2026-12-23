@@ -941,7 +941,26 @@ _HALF: dict[str, Any] = {
 }
 _HIGH_K5 = "G46.tmle.categorical_k5/categorical_k5_high"
 
+
 #: ``id -> (mutation, probe, the label without the mutation)``.
+def _bootstrap_band() -> str:
+    """The bootstrap band of the study's fit, with five refits in place of the study's count."""
+    row = "G46.tmle.categorical_k5/k5__simultaneous_band"
+    result = _fit(row, n_bootstrap=5, bootstrap_interval="bca", simultaneous=True)
+    return str(result.bootstrap_band.support.label)
+
+
+def _bootstrap_band_without_targets(patch: pytest.MonkeyPatch) -> None:
+    """The estimator does not tell the bootstrap band which targets it holds."""
+    exact = estimator_module.band_support
+
+    def support(*args: Any, kind: str = "band", targets: Any = (), **settings: Any) -> Any:
+        kept = () if kind == "bootstrap_band" else targets
+        return exact(*args, kind=kind, targets=kept, **settings)
+
+    patch.setattr(estimator_module, "band_support", support)
+
+
 MUTATIONS: dict[str, tuple[Callable[[pytest.MonkeyPatch], None], Callable[[], str], str]] = {
     "statistic": (_loose("statistic"), _label("G15", "risk_regimen[arm1 @ t=5]"), "experimental"),
     "regimens": (
@@ -1035,6 +1054,11 @@ MUTATIONS: dict[str, tuple[Callable[[pytest.MonkeyPatch], None], Callable[[], st
         _interval_as("wald", "bca"),
         _label(f"{_HIGH_K5}", "ey_regimen[high]", n_bootstrap=0),
         "experimental",
+    ),
+    "bootstrap_band_without_its_targets": (
+        _bootstrap_band_without_targets,
+        _bootstrap_band,
+        "supported",
     ),
     "any_band_exempt": (_any_band_exempt, _narrow_band, "experimental"),
     "band_members_exempt": (
