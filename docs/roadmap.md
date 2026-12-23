@@ -506,16 +506,16 @@ at the anchor.
 
 The below-floor readings also hold a primary's truth rows below their estimand's
 floor: the family floor for the measured contrast, and 10 or 20 for every other estimate. In the
-registered runs the owner holds 181 property cells of `few-cluster-floor-tmle`, and 11 red
+registered runs the owner holds 110 property cells of `few-cluster-floor-tmle`, and 11 red
 cells of `few-cluster-floor-stacked`, all at 4 and 5 clusters, below the shipped stacked floor
 of 9. Before its X151 F1+F5 regeneration `few-cluster-floor-tmle` had 74 red cells and its
 primary's `ey_regimen[never]` row at 10 clusters, below the arm-mean floor of 20, which the
-regeneration turned green. The regeneration's IID controls of over-wide positives at or above the
-shipped floors are `X151-F5`'s. It is a standing record of a reading, and it gates no release.
+regeneration turned green. The 7 IID controls of over-wide positives at or above the shipped floors
+are `X151-F5`'s. It is a standing record of a reading, and it gates no release.
 
 One of those cells is the red that no declared reading holds: the IID control of the
 five-covariate estimated stacked fit at 10 clusters. Its positive passed but read SE ratio 1.158
-[1.062, 1.390] on the pre-X151 record (1.957 [1.716, 2.588] on the X151 regeneration), so the
+[1.062, 1.390] on the pre-X151 record (1.207 [1.175, 1.240] on the 0.2.12 rerun), so the
 control cannot be licensed there. The study fitted that estimated mechanism
 with the exact-propensity bounds `(1e-9, 1 - 1e-9)`, and a near-separated training fold then puts
 weights near 1e9 in the influence curve, a study defect. Its reading is
@@ -2591,10 +2591,11 @@ and every estimate for which no study sets a floor reads 40 under `"unmeasured_e
 The studies record these limits below the shipped floors. Each count below a floor has a red
 cell the `X54-cluster-floor` or `X54-estimand-floor` owner holds. The `few-cluster-point-estimands`
 and `few-cluster-floor-tmle` readings below are those of their pre-X151 records (commit `fda49c30`,
-and the run at `a28732b7`), which set these floors. Their X151 regenerations read higher floors
-from over-wide intervals alone, the point-estimand one no longer shows that under-coverage, and
-the floor study's IID controls fail on over-wide positives at and above the shipped floors; `X151-F5` owns
-that, and the floors are kept until it re-declares them.
+and the run at `a28732b7`), which set these floors. The X151 regeneration of the point-estimand
+study reads higher floors from over-wide intervals alone and no longer shows that under-coverage.
+The 0.2.12 rerun of the floor study reads its shipped floors again, except `DRTMLE`'s, where IID
+controls fail on over-wide positives at 9 and 10 clusters. `X151-F5` owns both departures, and the
+floors are kept.
 
 | fit and estimate | measured limit | source |
 | --- | --- | --- |

@@ -1260,7 +1260,13 @@ which every count of the family passes in
 and for the point families also in
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md), which measured the
 ATE again on unequal-share and unequal-arm laws and raised three floors to 9. A floor holds for
-the measured contrast alone. These floors are the pre-X151 readings of `few-cluster-floor-tmle` (run at `a28732b7`) and `few-cluster-point-estimands`; their X151 regenerations read higher floors from over-wide intervals alone, which `X151-F5` owns, and the floors are kept until it re-declares them.
+the measured contrast alone.
+
+These floors are the pre-X151 readings of `few-cluster-floor-tmle` (run at `a28732b7`) and
+`few-cluster-point-estimands`. The 0.2.12 rerun of [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md)
+reads each of its shipped floors again, except 10 for `DRTMLE` against 9. The X151 regeneration of
+[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) reads higher floors too. Both departures come from over-wide intervals alone, which `X151-F5` owns,
+and the floors are kept.
 **Rerun pending** for the few-cluster floors.
 
 `POINT_ESTIMAND_FLOORS` holds the floor of every other estimate kind of the four point families,
