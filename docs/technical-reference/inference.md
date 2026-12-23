@@ -469,7 +469,8 @@ The study leaves these limits, which the declaration states before the run:
   [red-cell ledger](method-evidence/red-cells.md).
 - **Width on well-supported fits.** The calibration adds about 2 percent to the standard errors of
   the ordinary multi-arm study at n = 1,500, and about 1 percent to the two unbalanced ATC bounds of
-  the omitted-variable bound study at n = 1,000. `X315-calibrated-variance` keeps the six red rows. The two bounds pass at n = 4,000.
+  the omitted-variable bound study at n = 1,000. The two bounds pass at n = 4,000.
+  `X315-calibrated-variance` covers these six rows and three case-control calibration cells.
 - **The factor alone.** With the calibration in place, removing only the leverage factor is
   no longer expected to fail a coverage gate, so the study reports that reading and gates on none. The factor's own evidence is exact: the trace expectations in
   `tests/unit/test_arm_leverage_derived.py`.
@@ -502,11 +503,17 @@ too wide: its standard error exceeded the spread of the estimates by a factor of
 clusters and 1.09 at 30, and coverage read 0.96 to 0.98. A few unclustered cells read the same kind
 of excess, an SE ratio up to 1.2 on the case-control design and in the learner-assessment study.
 
-These cells stay published red under the `X151-F5` owner of the
-[red-cell ledger](method-evidence/red-cells.md). In release 0.2.12 the derived factor, its residual
-shares and the weighted count replace the two conservative bounds that caused part of that excess,
-and the clustered term is gone. The committed runs of those studies predate that change. Read an
-interval there as valid but wider than it needs to be until they are rerun.
+Release 0.2.12 replaced the two conservative bounds with the derived factor, its residual
+shares and the weighted count, and removed the clustered term. The
+[red-cell ledger](method-evidence/red-cells.md) still lists few-cluster and learner-assessment
+cells under `X151-F5`. The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies which studies still report earlier runs.
+
+In the 0.2.12 [case-control rerun at 2,000 cases](method-evidence/case-control-known-prevalence.md),
+all four matched calibration cells passed. In design I the untreated mean at one and three
+controls per case and the risk ratio at one failed the upper SE-ratio check
+(`X315-calibrated-variance`). The [500-case record](method-evidence/case-control-known-prevalence-small.md)
+passed all 12 primary checks and had no calibration cells.
 
 The correction runs where `TMLE` assembles a point-treatment report, so `DRTMLE`, `CTMLE`,
 `AdaptiveIPTW` and `RieszTMLE`, which report through it, take it too, and so do stratified,

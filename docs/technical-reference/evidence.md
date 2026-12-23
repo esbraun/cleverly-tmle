@@ -100,19 +100,25 @@ selected target, while a correct treatment mechanism repairs the targeted estima
 Two-phase and case-control samples are estimator variants over the same targets too
 ([two-phase and case-control samples](point-treatment-tmle.md#two-phase-and-case-control-samples)).
 Their instruments are not rows of the table, because the design changes the observed-data curve
-and not the target. `tests/unit/test_two_phase.py` checks the augmented two-phase curve against a
+and not the target.
+
+`tests/unit/test_two_phase.py` checks the augmented two-phase curve against a
 Gateaux derivative on an exact law. A mutated augmentation, and under user weights a $G$ that
 regresses the curve divided by the whole pass weight, are controls that must fail. It also checks that every sampling and targeting equation is
 solved, and that a constant probability with an empty $V$ reduces to the complete-case fit and an
-all-certain cohort to the ordinary fit.
+all-certain cohort to the ordinary fit. The gated
+[two-phase study](method-evidence/two-phase-tmle.md) passes every primary and gated property
+check for `T-two-phase-tmle`.
 
 `tests/unit/test_case_control.py` checks the design weights,
 the stratified variance in expectation, and the prevalence term against a Monte Carlo over the
-prevalence, with an uncentred direction and a dropped $a_0$ as controls. The gated
-[two-phase study](method-evidence/two-phase-tmle.md) and
-[case-control study](method-evidence/case-control-known-prevalence.md) pass every primary row, and
-every property cell except three design-I interval cells that read slightly too wide. They back the
-support rows `T-two-phase-tmle` and `T-case-control`. **Rerun pending** for two-phase TMLE.
+prevalence, with an uncentred direction and a dropped $a_0$ as controls. The
+[case-control study](method-evidence/case-control-known-prevalence.md)
+reports 12 of 12 primary checks and 49 of 52 gated property cells passing for the arm means,
+ATE and risk ratio. In design I the untreated mean at one and three controls per case and the
+risk ratio at one failed calibration on the high side (`X315-calibrated-variance`). Neither case-control design measured the odds ratio, which remains experimental.
+
+**Rerun pending** for the [two-phase TMLE](method-evidence/two-phase-tmle.md).
 
 The registered [ordinary weighted longitudinal
 study](method-evidence/ordinary-weighted-end-of-study-longitudinal-tmle.md) and [cross-fitted

@@ -1014,6 +1014,7 @@ def _derived_support(
     *,
     kind: Kind,
     quantity: str | None = None,
+    arm_ratio: RatioKind | None = None,
 ) -> Support:
     """The support of a function of ``chosen``, given who checks its target.
 
@@ -1021,7 +1022,10 @@ def _derived_support(
     """
     parents = [estimates[key].support for key in chosen]
     record = combine_support(
-        _input_records(parents, bool(own_target)), kind=kind, quantity=quantity
+        _input_records(parents, bool(own_target)),
+        kind=kind,
+        quantity=quantity,
+        arm_ratio=arm_ratio,
     )
     return unchecked_derived(record, parents) if own_target is None else record
 
@@ -1708,6 +1712,7 @@ def ratio_contrast(
     alpha: float = 0.05,
     name: str,
     own_target: bool | None = None,
+    arm_ratio: RatioKind | None = None,
 ) -> ParameterEstimate:
     r"""The risk ratio or odds ratio of two level estimates, with inference on the log scale.
 
@@ -1745,6 +1750,8 @@ def ratio_contrast(
     own_target : bool or None, default=None
         Who checks the ratio's own target, as for :func:`smooth_contrast`. By default nobody
         does, and a ratio on a row that declares its targets is experimental.
+    arm_ratio : {"rr", "or"} or None, default None
+        The ratio kind for two selected arm means, including the reciprocal comparison.
 
     Returns
     -------
@@ -1817,6 +1824,7 @@ def ratio_contrast(
         own_target,
         kind="derived",
         quantity="risk ratio" if kind == "rr" and not complement else None,
+        arm_ratio=arm_ratio if arm_ratio == kind and not complement else None,
     )
     estimate = make_estimate(
         name,
@@ -1945,6 +1953,7 @@ def derived_bootstrap(
     derived: ParameterEstimate | None = None,
     cluster: IntArray | None = None,
     own_target: bool | None = None,
+    arm_ratio: RatioKind | None = None,
 ) -> BootstrapSummary | None:
     """The bootstrap summary of a derived estimate, from its inputs' replicate draws.
 
@@ -1985,6 +1994,8 @@ def derived_bootstrap(
         Who checks the derived estimate's own target, as for :func:`smooth_contrast`. By
         default nobody does, and a summary on a row that declares its targets is
         experimental.
+    arm_ratio : {"rr", "or"} or None, default None
+        The ratio kind for two selected arm means, including the reciprocal comparison.
 
     Returns
     -------
@@ -2032,7 +2043,7 @@ def derived_bootstrap(
         summary = replicates.interval("derived", alpha)
     kept = [item for item in summaries if item is not None]
     parents = _input_records((item.support for item in kept), bool(own_target))
-    support = combine_support(parents, kind="derived")
+    support = combine_support(parents, kind="derived", arm_ratio=arm_ratio)
     if interval == "percentile":
         # Name experimental inputs before identical reasons can coalesce. Keep
         # the original combined row, limits, evidence and derived-kind decision.
@@ -2044,7 +2055,8 @@ def derived_bootstrap(
                     record = replace(record, reason=f"{counts} {record.reason}")
             named.append(record)
         if named != parents:
-            support = replace(support, reason=combine_support(named, kind="derived").reason)
+            named_support = combine_support(named, kind="derived", arm_ratio=arm_ratio)
+            support = replace(support, reason=named_support.reason)
     if own_target is None:
         support = unchecked_derived(support, parents)
     summary = _finalize_bootstrap(
@@ -2090,6 +2102,7 @@ def with_derived_bootstrap(
     *,
     cluster: IntArray | None = None,
     own_target: bool = False,
+    arm_ratio: RatioKind | None = None,
 ) -> ParameterEstimate:
     """``derived`` with the bootstrap summary :func:`derived_bootstrap` gives, if any."""
     summary = derived_bootstrap(
@@ -2101,6 +2114,7 @@ def with_derived_bootstrap(
         derived=derived,
         cluster=cluster,
         own_target=own_target,
+        arm_ratio=arm_ratio,
     )
     return derived if summary is None else derived.with_bootstrap(summary)
 

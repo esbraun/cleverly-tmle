@@ -346,11 +346,14 @@ scored the `DRTMLE` rows and one difference of each `TMLE` row. The
 
 A code is the position of an arm in the sorted treatment labels. A comparison also matches when it
 is reversed, because the reversal only changes the sign of the estimate, or of the log ratio, and of
-its curve. `ratio()` is read as the ratio of its two means, whatever `name=` it is given. It can
-read `supported` only at the 95% level, the one level the studies scored. One of the two arms must
-also be the fit's reference, because the interval must match
-[a ratio of the fit](inference.md#transformed-parameters). A
-`contrast()` is an arbitrary function that no study scored, so it is experimental on these rows. So
+its curve.
+
+`ratio()` is read as the ratio of its two means, whatever `name=` it is given. It can read
+`supported` only at the 95% level, the one level the studies scored. One of the two arms must also
+be the fit's reference, because the interval must match
+[a ratio of the fit](inference.md#transformed-parameters).
+
+A `contrast()` is an arbitrary function that no study scored, so it is experimental on these rows. So
 is a direct call of a function in `cleverly.inference.results`, such as `smooth_contrast` or
 `linear_functional`, which sees the estimates and not the fit.
 Request the difference as `ate` to read its own label.
@@ -832,11 +835,19 @@ regression and the tilt are fitted unweighted. It records no learner.
 **Support.** The support rows
 `T-two-phase-tmle` cover an in-sample fit of a binary outcome for the arm means and their
 contrasts of a binary treatment, and for a shift of a continuous dose on the density route with
-a known density, each with $\pi$ declared or fitted. The rows `T-case-control.design-i` and
-`.design-ii` cover an in-sample fit of the arm means and their contrasts of a binary treatment in
-each design at a prevalence declared exactly: the key records whether `prevalence_se` is 0, and a
-design-I fit with an estimated prevalence reads experimental. Every other admitted fit reads
-experimental.
+a known density, each with $\pi$ declared or fitted. For a binary treatment, the case-control rows
+`T-case-control.design-i` and `T-case-control.design-ii` cover only the arm means, ATE and
+risk ratio fitted in sample with an exact prevalence (`prevalence_se = 0`). A design-I fit
+with an estimated prevalence reads `experimental`. The
+[matched-set limits](method-evidence/case-control-known-prevalence.md#limitations) still apply.
+Other admitted fits outside these rows read `experimental`.
+
+Support for a case-control [post-fit risk ratio](inference.md#transformed-parameters) from
+`result.ratio()` requires supported arm means and a match to the measured comparison and
+pointwise 95% log Wald interval. Reversing the arms negates the log risk ratio and its influence curve, so the
+reciprocal interval has the same coverage and retains the same limitations. Neither design
+measured the odds ratio interval. The odds ratio in either direction and any custom function
+passed to `result.contrast()` remain `experimental`, regardless of the display name.
 
 **Refusals.** Each composition below raises `CapabilityError` before any learner, with the text of
 `two_phase.DESIGN_REFUSALS`. An `implementation_gap` names
@@ -876,9 +887,10 @@ cluster variance over matched sets. The gated [two-phase study](method-evidence/
 passes its 8 primary rows and 28 gated property cells on a shift family and a case-cohort family
 at n = 4,000, with every control failing as designed; R `txshift` 0.4.0, its comparator on the
 shift family, agrees on all 1,200 of the study's draws within 0.21 subject standard errors. The
-[case-control study](method-evidence/case-control-known-prevalence.md) passes its 12 primary rows
-and 49 of its 52 gated property cells in both designs at 2,000 cases. The other three read
-slightly too wide in design I, with SE ratios of 1.04 to 1.06. Reporting records publish the primary
+[case-control study](method-evidence/case-control-known-prevalence.md) at 2,000 cases reports
+12 of 12 primary checks and 49 of 52 gated property cells passing. In design I the untreated mean
+at one and three controls per case and the risk ratio at one failed calibration on the high side
+(`X315-calibrated-variance`). Reporting records publish the primary
 reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
 [500 cases](method-evidence/case-control-known-prevalence-small.md). **Rerun pending** for two-phase TMLE.
 
