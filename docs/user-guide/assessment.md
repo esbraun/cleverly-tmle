@@ -9,9 +9,8 @@ one over its predicted chance of its own treatment, so a row with a near-zero ch
 weight.
 
 Diagnostics ask whether the two models predict well, whether the weights are extreme, and whether
-the correction step finished its job. They read what the fit stored, so most of them are fast.
-`assess()` runs them together with the refutation tests and the sensitivity analyses and prints one
-combined report; this page reads that report and the diagnostics in it.
+the correction step finished its job. You [choose and validate the models](methods-learners.md#choosing-and-checking-learners).
+`assess()` combines the diagnostics, refutation tests and sensitivity analyses in one report.
 [Refutation](refutation.md) explains the refutation rows and [sensitivity
 analysis](sensitivity.md) the rows about a missing confounder, a variable that affects both the
 treatment and the outcome but is not in the data.
@@ -19,6 +18,52 @@ treatment and the outcome but is not in the data.
 A clean report says that these checks found no problem with how the estimate was computed. It does
 not show that the effect is causal. That needs every confounder to be among the covariates you
 adjusted for, and no check can see a variable the data do not hold.
+
+## Budget for the model checks
+
+On a single-time treatment fit (`TMLEResult`), check the simulation cost before calling
+`assess()` on a large sample. Even with `include_refits=False`, the default, the weight check can
+simulate treatment assignments from the fitted probabilities thousands of times. Keep it on
+when you can. It can catch errors among people with low predicted chances that a check across
+the whole sample misses.
+
+```python
+work = result.assessment_work()
+print(work["per_assessment_upper_bound"], work["unit"])
+print(work["members"], work["draws_per_member"], work["reuse"])
+```
+
+Use the first line to budget for one default assessment. The second shows how many rows
+each model check uses, how many redraws it plans and whether it can
+reuse earlier results. The preview itself summarizes predictions and groups rows, without
+fitting models, drawing random numbers or changing the cache.
+
+Suppose you have 100,000 independent rows and 100 adjustment columns. If the check uses all
+rows for each of two treatment options and makes 2,000 redraws per option, one run
+(`per_reading`) takes 400 million yes-or-no draws. Each draw asks whether one person got one
+option. Once you have the predictions, neither the column count nor the number of training
+splits multiplies that total.
+
+The [work cap](../technical-reference/validation-methods.md#inverse-weight-calibration) limits
+one such run to two billion draws. With unlimited cache space, validation and diagnostics
+share the result, so budget for at most 400 million in this example. If you set a byte limit
+on `result.assessment_cache.max_bytes`, the cache can drop the answer between checks.
+Budget for up to two runs, or 800 million draws here, even if the preview finds a saved answer.
+
+Repeating `assess()` normally reuses the model report or both the validation and diagnostics
+reports without new draws. Either of those two reports alone may leave work for the other
+check. For a case-control bootstrap the unit counts whole resamples. Zero draws can still
+mean extra model fits in a two-phase sample (`may_fit_augmentation`).
+
+If the work exceeds your budget, use `result.assess(include_redraws=False)` for a partial report.
+This skips the **whole model report**, even if cached or free of simulation. You lose prediction
+accuracy, checks across training splits, calibration slopes (whether predictions are too extreme)
+and the weight check. The slopes and weights share a threshold that depends on which tests run.
+
+An available model check now reads `deferred`, and validation cannot pass with that required
+check missing. Other findings still count. Run `result.assess()` later to get the full default
+checks. You can still request `include_retargets=True` on a partial report, but
+`include_refits=True` needs redraws enabled because the extra model checks can request calibration.
 
 ## Run every check at once
 
@@ -140,8 +185,8 @@ covariate you recorded.
 
 ### Run the slower checks before you report
 
-`assess()` with no flags reads what the fit stored and fits no new model, so it is fast. Two flags
-add the slower checks. `include_retargets=True` reruns the correction step on the stored models at
+Two flags add work beyond the [default model checks](#budget-for-the-model-checks).
+`include_retargets=True` reruns the correction step on the stored models at
 other caps on extreme weights (the `cap on extreme weights` row). `include_refits=True` adds the
 checks that fit new models:
 
@@ -237,8 +282,8 @@ stability = result.diagnostics.truncation_curve()
 influence = result.diagnostics.influence()
 ```
 
-`validate()` runs the three quick checks: whether the correction step solved its equations
-(`score_equations()`), the overlap check of the predicted chances and weights
+`validate()` checks whether the correction step solved its equations
+(`score_equations()`), how much the groups overlap in predicted chances and weights
 (`result.diagnostics.support()`), and how well the outcome and treatment models predict
 (`result.diagnostics.nuisance_models()`). `truncation_curve()` re-estimates at other caps on extreme
 weights; print `stability.summary()` to see each estimate's change from the fitted one and the share
@@ -443,9 +488,11 @@ corrections = (
     if result.diagnostics.capability("corrections").available
     else None
 )
-all_cached = result.diagnostics.run_all()
+diagnostics = result.diagnostics.run_all()
 ```
 
+Calling `validate()`, `nuisance_models()` or `diagnostics.run_all()` directly can still trigger
+the [weight simulation](#budget-for-the-model-checks) after a partial assessment.
 `support()` and `nuisance_models()` return the overlap and model reports behind the first two
 `Results` rows, and `battery.report("support")` returns the same overlap report from a combined run. On an
 `LTMLE` fit with a joint network, the model report's `networks` also lists each fold's network
@@ -486,7 +533,7 @@ for step in battery.next_steps():
 ```
 
 `battery.to_frame()` carries the `surface`, `check`, `status`, `detail`, and `next_steps` columns.
-The `surface` column names the group a check belongs to: `validation` for the quick checks,
+The `surface` column names the group a check belongs to, with `validation` for the required checks,
 `diagnostics` for further checks such as the refutation tests and the weight-cap curve, and
 `sensitivity` for the missing-confounder analyses. `battery.next_steps()` lists the follow-up calls.
 `battery.attention` contains failures and warnings, and `battery.omissions` contains deferred,

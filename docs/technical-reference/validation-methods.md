@@ -831,6 +831,21 @@ correctness: a score that coarsens the propensity is calibrated and passes. A fi
 analyst to review the learner. A pass is never reported (`passed` is `False` or `None`), because
 calibration within groups is a necessary condition only.
 
+**Work per assessment.** On a point `TMLEResult`, [preview the work](../user-guide/assessment.md#budget-for-the-model-checks)
+with `result.assessment_work()`. The preview groups scores to determine the reference and
+family size $K$, including eligible slopes. The cap applies to $B$ times `work_rows` for one
+reading. Count grouped members even when they contribute no test to $K$ if the reading
+still simulates them. For independent redraws, `per_reading` counts indicator draws.
+For a case-control bootstrap it counts $B$ replicates per grouped member. Each replicate
+resamples the full strata or whole matched sets, including units with zero moment vectors.
+
+`per_assessment_upper_bound` allows one reading with unlimited retention and two with any
+finite byte budget. Validation and diagnostics each request the model report once at most,
+and the cache can evict it between requests. The bound ignores current cache contents.
+Analytic references cost zero draws, though two-phase augmentation may fit models.
+`result.assess(include_redraws=False)` skips the entire report on both paths, leaving the
+joint testing family intact for a later full call.
+
 **How.** `cleverly.validation.inverse_weight_calibration(result, random_state=None, draws=None)`
 returns the same reading that `result.diagnostics.nuisance_models()` carries as
 `weight_calibration` on a seeded fit, or when the reading's recorded `seed` is passed
