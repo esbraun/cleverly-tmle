@@ -1592,7 +1592,9 @@ from lambdas does not pickle. A fit never stores a transformed estimate.
 For an ordinary Wald interval, `estimate.wald_test(null=c)` reports the statistic
 $(\tilde\psi - \tilde c)/se$ and the two-sided tail probability under the same reference.
 The normal case corresponds to `wald_test(null = )` of R `drtmle` 1.1.2
-(`R/test.R`, lines 85 to 183). For a ratio $\tilde c = \log c$, so $c$ must be positive.
+(`R/test.R`, lines 85 to 183).
+
+For a ratio $\tilde c = \log c$, so $c$ must be positive.
 A transformed contrast uses $\tilde c=f(c)$. The default null is 1 for a ratio and 0
 for a level, difference or fraction. Supply a null in the transform's domain when it excludes
 the default. A non-inferential estimate refuses `wald_test` and `pvalue`.
