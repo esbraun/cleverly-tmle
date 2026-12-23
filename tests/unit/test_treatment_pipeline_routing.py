@@ -13,9 +13,11 @@ from sklearn.preprocessing import StandardScaler
 
 from cleverly import ATE, CausalStudy, PointTreatment
 from cleverly.learners import SuperLearner
+from cleverly.learners._sklearn_logistic import ALPHA_PENALTY
 
 _SEED = 7139
 _C = 0.03
+_PENALTY = {"alpha": 1.0 / _C} if ALPHA_PENALTY else {"C": _C}
 
 
 class _RecordingLogistic(LogisticRegression):
@@ -74,7 +76,7 @@ def _estimate(
 
 
 def _learner(depth: int, *, routing: bool, weight_scaler: bool = False) -> Any:
-    model = _RecordingLogistic(C=_C)
+    model = _RecordingLogistic(**_PENALTY)
     if depth == 0:
         return model
     scale = StandardScaler()
@@ -149,7 +151,9 @@ def _check_folds(
                 train: np.ndarray = train,
                 test: np.ndarray = test,
             ) -> np.ndarray:
-                lr = LogisticRegression(C=_C).fit(design[train], a[train], sample_weight=weights)
+                lr = LogisticRegression(**_PENALTY).fit(
+                    design[train], a[train], sample_weight=weights
+                )
                 pred = lr.predict_proba(design[test])
                 if tilted:
                     pred *= declared[test]
@@ -228,7 +232,7 @@ def _scaled_prediction(
     weighted: bool,
 ) -> tuple[Any, np.ndarray]:
     scale = StandardScaler().fit(x[train], sample_weight=w[train] if weighted else None)
-    model = LogisticRegression(C=_C).fit(
+    model = LogisticRegression(**_PENALTY).fit(
         scale.transform(x[train]), a[train], sample_weight=w[train]
     )
     return scale, model.predict_proba(scale.transform(x[test]))
