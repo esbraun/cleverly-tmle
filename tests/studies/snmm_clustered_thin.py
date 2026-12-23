@@ -62,8 +62,8 @@ of fits that lose their simultaneous band because one of their estimates reads a
 0.92 with probability below 1e-100. At the values of the excluded pilots every gate and the primary phase
 pass together with probability above 0.99, with the modifier of ``dense40`` or without it
 (``tests/unit/test_snmm_clustered_thin_design.py``). That estimate sets the size of its cell. It has
-39.99 deciding clusters, so it reads the normal reference just above the switch at 40, and covers about
-0.939. The library read the same interval before this rule, and the switch belongs to every clustered
+39.99 deciding clusters, which round to the switch at 40, so it reads the normal reference and covers
+about 0.939. The library read the same interval before this rule, and the switch belongs to every clustered
 estimate, so the gate keeps its band and the cell takes 160,000 fits. At 60,000 the gate would pass
 with probability 0.95.
 
@@ -72,7 +72,7 @@ of freedom. ``packed`` alone points at the within-cluster correlation of the thi
 points at the leverage correction under correlation, which this rule does not change. The level of
 (1, 1) alone points at the own term of a level, which the correction leaves out. A red width means the
 count reads thin noise in an estimate that does not rest on it. ``dense40`` points at the switch at 40,
-and for its modifier at the normal reference just above it. A control that passes means the study
+and for its modifier at the normal reference it reads there. A control that passes means the study
 cannot see the defect. No red gate moves a band, a size, a law or a seed.
 """
 

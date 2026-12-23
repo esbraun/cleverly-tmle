@@ -159,7 +159,7 @@ def test_the_whole_study_passes_together_with_the_stated_probability() -> None:
         rest *= float(stats.binom.cdf(below, study.THIN_KEPT, coverage)) ** count
     # The primary phase: its coverage floor at the lowest projected coverages, its bias margin of a
     # quarter of an SD, and its SE-ratio band. The mean SE over the SD is 0.89 for the two thin
-    # estimates of ``packed`` in the sizing pilot and above 0.95 elsewhere, and its Monte Carlo SE is
+    # estimates of ``packed`` in the pooled pilots and about 0.94 or more elsewhere, and its Monte Carlo SE is
     # 0.71 / sqrt(size).
     size, margins = study.PRIMARY_REPLICATES, study.STUDY.margins
     hits = np.arange(1, size + 1)
@@ -172,7 +172,7 @@ def test_the_whole_study_passes_together_with_the_stated_probability() -> None:
     primary *= float(1 - 2 * stats.norm.sf((0.25 - half) * math.sqrt(size))) ** rows
     error = 0.71 / math.sqrt(size)
     floor = margins.se_ratio_sanity[0] + stats.norm.ppf(0.995) * error
-    for ratio, count in ((0.89, 2), (0.95, rows - 2)):
+    for ratio, count in ((0.89, 2), (0.935, rows - 2)):
         primary *= float(stats.norm.sf((floor - ratio) / error)) ** count
     joint = rest * primary * math.prod(each.values())
     assert rows == 24 and joint > 0.99
