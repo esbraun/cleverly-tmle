@@ -3727,7 +3727,11 @@ def omitted_variable_bounds(
 
 
 def _bound_std_error(
-    psi_estimate: FloatArray, psi_bias: FloatArray, result: TMLEResult, learned: bool
+    psi_estimate: FloatArray,
+    psi_bias: FloatArray,
+    result: TMLEResult,
+    learned: bool,
+    centring: FloatArray | None,
 ) -> float:
     """Standard error of a bias-adjusted bound, under the estimate's own variance rule.
 
@@ -3740,6 +3744,12 @@ def _bound_std_error(
     splits read the uncentred second moment of the mean curve.  So at zero strength the limits
     are the estimate's own interval.  A known-regime value of the same fit keeps the
     centred rule, so it reads its regime fit's bound exactly.
+
+    ``centring`` is the bounded estimate's stored centring mass, which a clustered variance
+    reads (:attr:`~cleverly.inference.ParameterEstimate.centring`; ``None`` for the weights),
+    so at zero strength the limits are the interval of an ATT or a stratum estimate too. At a
+    nonzero strength the curve adds the bias curve, which is zero outside the same stratum,
+    and the mass stays the estimate's: a convention.
     """
     combined = np.asarray(psi_estimate, dtype=float) + np.asarray(psi_bias, dtype=float)
     cluster = result.data.cluster
@@ -3753,7 +3763,7 @@ def _bound_std_error(
         for test in tests:
             fold_curve[test] = combined[test] * len(tests) * test.size / n
         return float(np.sqrt(cross_validated_variance(fold_curve, tests, cluster)))
-    return float(np.sqrt(variance_operator(result.data).variance(combined)))
+    return float(np.sqrt(variance_operator(result.data).variance(combined, centring=centring)))
 
 
 def _limit_scale(elements: SensitivityElements, side: float) -> tuple[float, FloatArray | None]:
@@ -3871,7 +3881,9 @@ def _clamped_limit(
         assert psi_bias is not None and draw.curve is not None
         points.append(draw.psi + signed_strength * scale)
         learned = "learned_rule" in draw.elements.features
-        error = _bound_std_error(draw.curve, signed_strength * psi_bias, result, learned)
+        error = _bound_std_error(
+            draw.curve, signed_strength * psi_bias, result, learned, estimate.centring
+        )
         errors.append(error)
         if draw.widened:
             margins.append(abs(float(np.mean(draw.curve))))

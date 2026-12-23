@@ -1169,7 +1169,10 @@ def _split_seeds(random_state: int | None, count: int) -> list[int]:
 
 
 def _split_covariance(
-    differences: FloatArray, curves: Sequence[FloatArray], cluster: Any
+    differences: FloatArray,
+    curves: Sequence[FloatArray],
+    cluster: Any,
+    centring: FloatArray | None = None,
 ) -> FloatArray:
     """The covariance of the split-averaged difference of a model check.
 
@@ -1179,13 +1182,16 @@ def _split_covariance(
     conditional mean plus the between-split covariance over ``S``.  The first part is the
     mean covariance of curves from two different splits: each curve's own split noise is
     independent of the other's, so the cross terms do not carry it.  One split reads its
-    own curve.
+    own curve.  ``centring`` is the centring mass a clustered covariance reads: the weights of
+    a weighted fit, ``None`` for one per row.
     """
     count = len(curves)
     if count == 1:
-        return influence_covariance(curves[0], cluster)
-    total = influence_covariance(np.sum(curves, axis=0), cluster)
-    own = np.sum([influence_covariance(curve, cluster) for curve in curves], axis=0)
+        return influence_covariance(curves[0], cluster, centring=centring)
+    total = influence_covariance(np.sum(curves, axis=0), cluster, centring=centring)
+    own = np.sum(
+        [influence_covariance(curve, cluster, centring=centring) for curve in curves], axis=0
+    )
     first_order = (total - own) / (count * (count - 1))
     k = differences.shape[1]
     between = np.cov(differences, rowvar=False, ddof=1).reshape(k, k)
@@ -4335,8 +4341,12 @@ class StructuralNestedMeanResult:
         structural = np.mean(structural_rows, axis=0)
         nonparametric = np.mean(nonparametric_rows, axis=0)
         cluster = data.cluster
+        centring = data.weights if data.is_weighted else None
         covariance = _split_covariance(
-            np.asarray(structural_rows) - np.asarray(nonparametric_rows), curves, cluster
+            np.asarray(structural_rows) - np.asarray(nonparametric_rows),
+            curves,
+            cluster,
+            centring,
         )
         scale = max(
             float(
@@ -4346,13 +4356,16 @@ class StructuralNestedMeanResult:
                             [self.repeats[0].estimates[n].influence_curve for n in names]
                         ),
                         cluster,
+                        centring=centring,
                     )
                 )[-1]
             ),
             float(
                 np.linalg.eigvalsh(
                     influence_covariance(
-                        np.column_stack([first[n].influence_curve for n in names]), cluster
+                        np.column_stack([first[n].influence_curve for n in names]),
+                        cluster,
+                        centring=centring,
                     )
                 )[-1]
             ),

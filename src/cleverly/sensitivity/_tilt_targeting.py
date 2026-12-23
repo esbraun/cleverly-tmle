@@ -711,6 +711,12 @@ def targeted_tilt_estimates(
                 observed_mean.append(natural_course_curve(cut(out), y, d, a, w, tilt))
             return observed_mean[0]
 
+        def mass(reported: Any) -> FloatArray | None:
+            # The centring mass the reported estimate's clustered variance reads, which its two
+            # arm means share. A fold's rows keep their part of it.
+            own = reported.centring
+            return own if own is None or rows is None else np.asarray(own, dtype=float)[rows]
+
         def finish(
             target: Any,
             psi: float,
@@ -751,6 +757,7 @@ def targeted_tilt_estimates(
                 reference_df=reported.reference_df,
                 # The tilted refit solves its own score to tolerance (``solve_tilt``).
                 rule_widened=False,
+                centring=mass(reported),
                 # The fit's bounds and outcome family choose the shipped interval scale
                 # (range-logit, MOVER or skew-widened t), as on the reported estimate.
                 bounds=reported.bounds,
@@ -771,6 +778,7 @@ def targeted_tilt_estimates(
                     inference=reported.inference,
                     reference_df=reported.reference_df,
                     rule_widened=False,
+                    centring=mass(reported),
                     bounds=(0.0, 1.0),
                     outcome_family=reported.outcome_family,
                 )

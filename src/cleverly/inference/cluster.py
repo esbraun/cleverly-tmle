@@ -50,6 +50,7 @@ __all__ = [
     "DOMINANCE_INFLATION",
     "WEIGHT_MASS_RTOL",
     "WITHIN_TEST_LEVEL",
+    "ClusterTerms",
     "EffectiveClusters",
     "FoldPartition",
     "band_scores",
@@ -57,6 +58,7 @@ __all__ = [
     "cluster_reference_df",
     "cluster_sizes",
     "cluster_sums",
+    "cluster_terms",
     "cluster_weight_mass",
     "clusters_text",
     "cross_validated_variance",
@@ -73,6 +75,8 @@ __all__ = [
     "smallest_training_clusters",
     "stacked_second_moment_covariance",
     "stacked_second_moment_variance",
+    "terms_covariance",
+    "terms_variance",
     "unequal_cluster_sizes",
     "unequal_positive_cluster_mass",
     "unmeasured_estimand_status",
@@ -193,6 +197,145 @@ def _leveraged_sums(sums: FloatArray, shares: FloatArray) -> FloatArray:
         )
 
 
+def _read_clusters(
+    influence_curve: FloatArray,
+    cluster: IntArray,
+    sums: FloatArray,
+    centring: FloatArray | None,
+) -> tuple[FloatArray, FloatArray, BoolArray | None]:
+    """The clusters one estimate reads: their sums, their centring shares, and the mask.
+
+    A cluster is read when it holds positive centring mass or a row whose curve value is not
+    zero. Any other cluster adds an exact zero to every delete-one estimate, so counting it
+    would only change the factor ``(m - 1) / m``. The mask is ``None`` when every cluster is
+    read, and ``sums`` is then returned as it is, so the arithmetic of such a fit does not
+    move. ``influence_curve`` is the ``(n,)`` curve of ``sums``. A centring of total zero has
+    no shares, and every cluster is read at equal ones (:func:`_centring_shares`).
+    """
+    n_clusters = sums.shape[0]
+    shares = _centring_shares(cluster, centring, n_clusters)
+    if centring is None or bool(np.all(shares > 0.0)):
+        return sums, shares, None
+    mass = cluster_sums(np.asarray(centring, dtype=float).reshape(-1), cluster)
+    nonzero = cluster_sums(np.asarray(influence_curve != 0.0, dtype=float), cluster)
+    read = np.asarray((mass > 0.0) | (nonzero > 0.0), dtype=bool)
+    if read.all():
+        return sums, shares, None
+    return sums[read], shares[read], read
+
+
+@dataclass(frozen=True, eq=False)
+class ClusterTerms:
+    r"""The per-cluster terms of one estimate's delete-one-cluster variance and of its band.
+
+    With :math:`T_g` the re-centred cluster sum over one minus the cluster's centring share
+    and :math:`m` the number of clusters the estimate reads (:func:`influence_variance`),
+    both zero for a cluster it does not read. Each vector is linear in the curve at a fixed
+    mass, so an estimate derived from inputs with different masses carries the gradient's
+    combination of theirs. The two vectors differ by :math:`\sqrt{(m - 1) / m}`, which
+    such a combination cannot undo when the inputs' :math:`m` differ, so both are held.
+
+    Parameters
+    ----------
+    variance : ndarray
+        ``(J,)`` the terms :math:`\sqrt{(m-1)/m}\,T_g`, whose sum of squares over
+        :math:`n^2` is the variance.
+    band : ndarray
+        ``(J,)`` the terms :math:`\frac{m-1}{m} T_g` a multiplier band draws
+        (:func:`band_scores`).
+    """
+
+    variance: FloatArray
+    band: FloatArray
+
+    def scaled(self, factor: float) -> ClusterTerms:
+        """The terms of the curve times ``factor``.
+
+        Parameters
+        ----------
+        factor : float
+            The factor the curve is multiplied by.
+
+        Returns
+        -------
+        ClusterTerms
+            Both vectors times ``factor``.
+        """
+        return ClusterTerms(factor * self.variance, factor * self.band)
+
+
+def cluster_terms(
+    influence_curve: FloatArray, cluster: IntArray, centring: FloatArray | None = None
+) -> ClusterTerms:
+    """The :class:`ClusterTerms` of one curve at its centring mass.
+
+    Parameters
+    ----------
+    influence_curve : ndarray
+        ``(n,)`` influence curve.
+    cluster : ndarray of int
+        ``(n,)`` cluster codes.
+    centring : ndarray or None, default=None
+        ``(n,)`` centring mass, as in :func:`influence_variance`.
+
+    Returns
+    -------
+    ClusterTerms
+        The terms, all ``nan`` when the estimate reads fewer than two clusters.
+    """
+    ic = np.asarray(influence_curve, dtype=float).reshape(-1)
+    every = cluster_sums(ic, cluster)
+    sums, shares, read = _read_clusters(ic, cluster, every, centring)
+    m = sums.shape[0]
+    if m < 2:
+        empty = np.full(every.shape[0], np.nan)
+        return ClusterTerms(empty, empty.copy())
+    leveraged = _leveraged_sums(sums, shares)
+    if read is not None:
+        placed = np.zeros(every.shape[0], dtype=float)
+        placed[read] = leveraged
+        leveraged = placed
+    factor = (m - 1) / m
+    return ClusterTerms(float(np.sqrt(factor)) * leveraged, factor * leveraged)
+
+
+def terms_variance(terms: FloatArray, n: int) -> float:
+    """The variance of variance terms: their sum of squares over ``n**2``.
+
+    Parameters
+    ----------
+    terms : ndarray
+        ``(J,)`` :attr:`ClusterTerms.variance`.
+    n : int
+        The number of rows.
+
+    Returns
+    -------
+    float
+        The variance.
+    """
+    return float(np.sum(np.asarray(terms, dtype=float) ** 2) / n**2)
+
+
+def terms_covariance(terms: FloatArray, n: int) -> FloatArray:
+    """The covariance matrix of several estimates' variance terms.
+
+    Parameters
+    ----------
+    terms : ndarray
+        ``(J, k)`` one column of :attr:`ClusterTerms.variance` per estimate.
+    n : int
+        The number of rows.
+
+    Returns
+    -------
+    ndarray
+        ``(k, k)``.
+    """
+    u = np.asarray(terms, dtype=float)
+    return np.asarray(u.T @ u / n**2, dtype=float).reshape(u.shape[1], u.shape[1])
+
+
 def influence_variance(
     influence_curve: FloatArray,
     cluster: IntArray | None = None,
@@ -206,18 +349,21 @@ def influence_variance(
 
     .. math::
 
-        \widehat{\mathrm{Var}}(\hat\psi) = \frac{J-1}{J}\sum_{g=1}^{J}
+        \widehat{\mathrm{Var}}(\hat\psi) = \frac{m-1}{m}\sum_{g}
         \Bigl(\frac{S_g - s_g\sum_h S_h}{1 - s_g}\Bigr)^2 \Big/ n^2,
 
     where :math:`S_g` sums the curve over cluster :math:`g` and :math:`s_g` is the cluster's
-    share of the centring mass. For a ratio of cluster totals with the curve held fixed the
-    delete-one estimate is exactly :math:`\hat\psi_{(g)} - \hat\psi = -\tilde S_g / (M
-    (1 - s_g))`, so this is that jackknife. The re-centring
+    share of the centring mass. The sum runs over the :math:`m` clusters the estimate reads:
+    those with positive centring mass or a curve value that is not zero. A cluster with
+    neither, such as one with no row in a stratum estimate's stratum or one of weight zero,
+    changes no delete-one estimate and is not counted. For a ratio of cluster totals with the
+    curve held fixed the delete-one estimate is exactly :math:`\hat\psi_{(g)} - \hat\psi =
+    -\tilde S_g / (M (1 - s_g))`, so this is that jackknife. The re-centring
     :math:`S_g - s_g\sum_h S_h` makes it exact on a curve that does not sum to zero. When
     every cluster holds the same share it equals the de-meaned
-    :math:`J\,\widehat{\mathrm{var}}(S_g;\,\mathrm{ddof}=1)/n^2`, which is computed directly
+    :math:`m\,\widehat{\mathrm{var}}(S_g;\,\mathrm{ddof}=1)/n^2`, which is computed directly
     there. Under independent rows of equal variance the de-meaned form is short by
-    :math:`1 - 2\sum_g s_g t_g + \sum_g s_g^2` relative to :math:`J/(J-1)` (``t`` the variance
+    :math:`1 - 2\sum_g s_g t_g + \sum_g s_g^2` relative to :math:`m/(m-1)` (``t`` the variance
     shares), and this form is not: its expectation is at least the truth.
 
     Parameters
@@ -228,14 +374,16 @@ def influence_variance(
         ``(n,)`` cluster codes. ``None`` treats the rows as independent.
     centring : ndarray or None, default=None
         ``(n,)`` centring mass of each row: the observation weights, the treated weights for
-        the ATT, the reference arm's weights for the ATC. ``None`` reads one per row, the
-        centring of an unweighted estimate. Ignored without ``cluster``.
+        the ATT, the reference arm's weights for the ATC, each times the stratum indicator for
+        a stratum estimate. ``None`` reads one per row, the centring of an unweighted
+        estimate. Ignored without ``cluster``.
 
     Returns
     -------
     float
         Variance of the estimator on the inference scale. ``nan`` when one cluster holds the
-        whole centring mass, where no delete-one-cluster estimate exists.
+        whole centring mass, where no delete-one-cluster estimate exists, or when the estimate
+        reads fewer than two clusters.
     """
     ic = np.asarray(influence_curve, dtype=float).reshape(-1)
     n = ic.shape[0]
@@ -249,7 +397,10 @@ def influence_variance(
     n_clusters = sums.shape[0]
     if n_clusters < 2:
         raise ValueError("need at least 2 clusters to estimate a cluster-robust variance")
-    shares = _centring_shares(cluster, centring, n_clusters)
+    sums, shares, _ = _read_clusters(ic, cluster, sums, centring)
+    n_clusters = sums.shape[0]
+    if n_clusters < 2:
+        return float("nan")
     if _equal_shares(shares):
         return float(n_clusters * np.var(sums, ddof=1) / n**2)
     leveraged = _leveraged_sums(sums, shares)
@@ -591,9 +742,11 @@ def influence_covariance(
     Needed for the delta method on a function of estimands and for simultaneous
     confidence bands, both of which depend on how the estimands covary rather
     than only on their individual variances. With clusters, entry :math:`(j, k)` is
-    :math:`\frac{J-1}{J}\sum_g T_{gj} T_{gk} / n^2` with :math:`T_{gj}` column :math:`j`'s
-    re-centred cluster sum over one minus its centring share, so each diagonal entry is
-    :func:`influence_variance` of that column with its own centring.
+    :math:`\sqrt{\frac{m_j-1}{m_j}\frac{m_k-1}{m_k}}\sum_g T_{gj} T_{gk} / n^2` with
+    :math:`T_{gj}` column :math:`j`'s re-centred cluster sum over one minus its centring share,
+    zero for a cluster the column does not read, and :math:`m_j` the number it reads. So each
+    diagonal entry is :func:`influence_variance` of that column with its own centring, and two
+    estimates that read no cluster in common have covariance zero.
 
     Parameters
     ----------
@@ -619,18 +772,20 @@ def influence_covariance(
     sums = cluster_sums(ic, cluster)
     n_clusters = sums.shape[0]
     mass = None if centring is None else np.asarray(centring, dtype=float)
-    if mass is None or mass.ndim == 1:
-        columns = [_centring_shares(cluster, mass, n_clusters)] * k
-    else:
-        if mass.shape != ic.shape:
-            raise ValueError(
-                f"centring has shape {mass.shape}; expected ({n},) or the curves' {ic.shape}"
-            )
-        columns = [_centring_shares(cluster, mass[:, j], n_clusters) for j in range(k)]
-    if all(_equal_shares(shares) for shares in columns):
+    if mass is not None and mass.ndim != 1 and mass.shape != ic.shape:
+        raise ValueError(
+            f"centring has shape {mass.shape}; expected ({n},) or the curves' {ic.shape}"
+        )
+    own = [mass if mass is None or mass.ndim == 1 else mass[:, j] for j in range(k)]
+    columns = [_read_clusters(ic[:, j], cluster, sums[:, j], own[j]) for j in range(k)]
+    if any(read is not None for _, _, read in columns):
+        # Some column leaves a cluster out, so each takes its own count.
+        terms = [cluster_terms(ic[:, j], cluster, own[j]).variance for j in range(k)]
+        return terms_covariance(np.column_stack(terms), n)
+    if all(_equal_shares(shares) for _, shares, _ in columns):
         covariance = np.cov(sums, rowvar=False, ddof=1).reshape(k, k)
         return np.asarray(n_clusters * covariance / n**2, dtype=float)
-    leveraged = np.column_stack([_leveraged_sums(sums[:, j], columns[j]) for j in range(k)])
+    leveraged = np.column_stack([_leveraged_sums(sums[:, j], columns[j][1]) for j in range(k)])
     return np.asarray(
         (n_clusters - 1) / n_clusters * (leveraged.T @ leveraged) / n**2, dtype=float
     ).reshape(k, k)
@@ -643,10 +798,11 @@ def band_scores(
 ) -> FloatArray:
     r"""The per-cluster terms a multiplier band draws, on the delete-one-cluster variance.
 
-    Column :math:`j` holds :math:`\frac{J-1}{J} T_{gj}`, with :math:`T_{gj}` the re-centred
-    cluster sum over one minus its centring share (:func:`influence_variance`). Their sum of
-    squares over :math:`n^2`, times :math:`J/(J-1)`, is that variance, so a band's draws read
-    the variance its members report. When every cluster holds the same share this is the
+    Column :math:`j` holds :math:`\frac{m_j-1}{m_j} T_{gj}`, with :math:`T_{gj}` the re-centred
+    cluster sum over one minus its centring share and :math:`m_j` the clusters the column reads
+    (:func:`influence_variance`), and zero for a cluster it does not read. Their sum of
+    squares over :math:`n^2`, times :math:`m_j/(m_j-1)`, is that variance, so a band's draws
+    read the variance its members report. When every cluster holds the same share this is the
     de-meaned cluster sum, the band's terms before effective counts.
 
     Parameters
@@ -670,8 +826,10 @@ def band_scores(
     columns = []
     for j in range(k):
         own = mass if mass is None or mass.ndim == 1 else mass[:, j]
-        shares = _centring_shares(cluster, own, n_clusters)
-        if _equal_shares(shares):
+        _, shares, read = _read_clusters(ic[:, j], cluster, sums[:, j], own)
+        if read is not None:
+            columns.append(cluster_terms(ic[:, j], cluster, own).band)
+        elif _equal_shares(shares):
             columns.append(sums[:, j] - sums[:, j].mean())
         else:
             columns.append((n_clusters - 1) / n_clusters * _leveraged_sums(sums[:, j], shares))

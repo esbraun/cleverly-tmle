@@ -403,7 +403,7 @@ from ..targets import (
     parameter_stem,
     targets_for,
 )
-from ..targets.base import READS_SINK, parameter_name, stratum_alias
+from ..targets.base import READS_SINK, arm_alias, parameter_name, stratum_alias
 from ..targets.builtin import BUILTIN_TARGETS
 from ..targets.population_intervention import (
     NATURAL_COURSE_TARGET,
@@ -477,6 +477,7 @@ from .base import (
     TMLEConfig,
     TMLEResult,
     TMLEResultSet,
+    conditional_mass,
     fit_effective_clusters,
     resolve_estimands,
     treatment_arms,
@@ -9495,7 +9496,12 @@ class TMLE:
                 strata=prepared.strata,
                 stratum_of=stratum_of,
                 arms=treatment_arms(prepared),
-                centring_of=_conditional_centring(prepared, estimates, reference),
+                centring_of=_conditional_centring(
+                    prepared,
+                    {**estimates, **pooled_report, **fold_evaluated_report},
+                    reference,
+                    self._known_score(prepared, "att"),
+                ),
             )
         )
         headline_reference: ClusterReference | None = cluster_reference
@@ -11404,23 +11410,52 @@ def _with_floors(
 
 
 def _conditional_centring(
-    data: CausalData, estimates: Mapping[str, ParameterEstimate], reference: float
+    data: CausalData,
+    estimates: Iterable[str],
+    reference: float,
+    known_score: Mapping[float, FloatArray] | None = None,
 ) -> dict[str, FloatArray]:
     """The centring mass of each ATT and ATC of a clustered point fit, keyed by name.
 
-    An ATT's curve is centred on the treated weights and an ATC's on the reference arm's, so
-    the variance's leverage and the dominance condition read that mass. ``reference`` is the
-    arm *code* of :meth:`TMLE._reference_arm`, the coding ``data.treatment`` holds, never the
-    label the caller passed. On more than two arms the treated mass is every non-reference
-    arm's, a convention: such an estimate is experimental on a clustered fit.
+    An ATT's curve is centred on the units of its own arm and an ATC's on the reference arm's
+    (:func:`~cleverly.estimators.base.conditional_mass`), so the variance's leverage and the
+    dominance condition read that mass. ``reference`` is the arm *code* of
+    :meth:`TMLE._reference_arm`, the coding ``data.treatment`` holds, never the label the
+    caller passed. ``known_score`` is the declared mechanism by arm code of a fit under
+    ``conditional_form="known_score"``. The names are built from the codes, as the report
+    builds them, so no label is parsed. A stratum estimate gets its marginal counterpart's
+    mass; :meth:`~cleverly.inference.influence.ClusterReference.centring` restricts it to the
+    stratum's rows.
     """
-    stems = {name: parameter_stem(name) for name in estimates}
-    if not data.has_arms or not {"att", "atc"} & set(stems.values()):
+    wanted = {name for name in estimates if parameter_stem(name) in ("att", "atc")}
+    if not data.has_arms or not wanted:
         return {}
-    in_reference = np.asarray(data.treatment, dtype=float).reshape(-1) == reference
-    weights = np.asarray(data.weights, dtype=float).reshape(-1)
-    masses = {"att": weights * ~in_reference, "atc": weights * in_reference}
-    return {name: masses[stem] for name, stem in stems.items() if stem in masses}
+    versus = data.arm_label(reference)
+    shared: dict[float, FloatArray] = {}
+    masses: dict[str, FloatArray] = {}
+    for code in data.arm_codes:
+        if code == reference:
+            continue
+        for stem, conditioning in (("att", float(code)), ("atc", float(reference))):
+            marginal = arm_alias(
+                stem, arm=data.arm_label(code), versus=versus, collapse=data.is_binary_treatment
+            )
+            names = [marginal]
+            if data.has_strata:
+                names += [
+                    stratum_alias(marginal, data.stratum_label(stratum))
+                    for stratum in range(data.n_strata)
+                ]
+            for name in wanted.intersection(names):
+                if conditioning not in shared:
+                    shared[conditioning] = conditional_mass(
+                        data, conditioning, known_score=known_score
+                    )
+                masses[name] = shared[conditioning]
+    if missing := wanted - set(masses):
+        # Falling back to the weights would give these a wrong standard error silently.
+        raise RuntimeError(f"no centring mass for {sorted(missing)}: a defect in cleverly")
+    return masses
 
 
 def _in_report_order(

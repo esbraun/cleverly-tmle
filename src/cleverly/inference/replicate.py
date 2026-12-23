@@ -1228,7 +1228,7 @@ class VarianceOperator:
     cluster : ndarray of int or None
         The fit's clusters.
     weights : ndarray of float or None
-        The fit's weights, for the cluster reference.
+        The fit's weights: the default centring mass, and the cluster reference's.
     replicates : ReplicateWeights or None
         The fit's replicate design, which takes precedence.
     """
@@ -1237,13 +1237,17 @@ class VarianceOperator:
     weights: Any
     replicates: ReplicateWeights | None
 
-    def variance(self, curve: FloatArray) -> float:
+    def variance(self, curve: FloatArray, centring: FloatArray | None = None) -> float:
         """The variance of one curve.
 
         Parameters
         ----------
         curve : ndarray
             ``(n,)`` an influence curve.
+        centring : ndarray or None, default=None
+            ``(n,)`` the centring mass the curve's estimate reads
+            (:func:`~cleverly.inference.influence_variance`), or ``None`` for the weights. A
+            conditional or stratum estimate has its own.
 
         Returns
         -------
@@ -1254,15 +1258,18 @@ class VarianceOperator:
             return replicate_variance(curve, self.replicates)
         from .cluster import influence_variance
 
-        return float(influence_variance(curve, self.cluster, centring=self.weights))
+        mass = self.weights if centring is None else centring
+        return float(influence_variance(curve, self.cluster, centring=mass))
 
-    def covariance(self, curves: FloatArray) -> FloatArray:
+    def covariance(self, curves: FloatArray, centring: FloatArray | None = None) -> FloatArray:
         """The covariance of several curves.
 
         Parameters
         ----------
         curves : ndarray
             ``(n, k)``.
+        centring : ndarray or None, default=None
+            ``(n,)`` or ``(n, k)`` centring masses, as in :meth:`variance`.
 
         Returns
         -------
@@ -1274,7 +1281,11 @@ class VarianceOperator:
         from .cluster import influence_covariance
 
         return np.asarray(
-            influence_covariance(curves, cluster=self.cluster, centring=self.weights),
+            influence_covariance(
+                curves,
+                cluster=self.cluster,
+                centring=self.weights if centring is None else centring,
+            ),
             dtype=float,
         )
 

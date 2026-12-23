@@ -1836,6 +1836,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     influence=np.column_stack(
                         [np.asarray(draw[name].influence_curve) for name in names]
                     ),
+                    centring=draw[names[0]].centring,
                 )
                 for draw in with_precedent_status(self._projection_draws())
             )
@@ -1867,6 +1868,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             ),
             covariance_rule=self.estimates[names[0]].covariance_rule,
             draws=draws,
+            centring=self.estimates[names[0]].centring,
             inference=self._withheld_projection_status(names) or "influence_curve",
         )
         band = (
@@ -2269,6 +2271,48 @@ def treatment_arms(data: CausalData) -> tuple[BoolArray, ...]:
         return ()
     treatment = np.asarray(data.treatment, dtype=float).reshape(-1)
     return tuple(treatment == code for code in np.unique(treatment[np.isfinite(treatment)]))
+
+
+def conditional_mass(
+    data: CausalData,
+    arm: float,
+    *,
+    known_score: Mapping[float, FloatArray] | None = None,
+    stratum: int | None = None,
+) -> FloatArray:
+    """The centring mass of an effect on the units of one arm.
+
+    The curve of an ATT or ATC is ``phi - c psi`` with ``c`` the weight of the units its plug-in
+    averages over: the observation weight on the rows of arm ``arm``, or under
+    ``conditional_form="known_score"`` the weight times the declared ``g_0(arm | W)`` on every
+    row. A clustered variance reads ``c`` as its centring
+    (:func:`~cleverly.inference.influence_variance`).
+
+    Parameters
+    ----------
+    data : CausalData
+        The fit's data.
+    arm : float
+        The arm code conditioned on: the contrast's own arm for an ATT, the reference arm for
+        an ATC.
+    known_score : mapping of float to ndarray or None, default=None
+        The declared mechanism by arm code of a known-score plug-in.
+    stratum : int or None, default=None
+        A baseline stratum's code, whose rows alone carry mass.
+
+    Returns
+    -------
+    ndarray
+        ``(n,)`` the mass of each row.
+    """
+    mass = np.asarray(data.weights, dtype=float).reshape(-1)
+    if known_score is None:
+        mass = mass * (np.asarray(data.treatment, dtype=float).reshape(-1) == arm)
+    else:
+        mass = mass * np.asarray(known_score[arm], dtype=float).reshape(-1)
+    if stratum is not None:
+        mass = mass * (np.asarray(data.strata) == stratum)
+    return np.asarray(mass, dtype=float)
 
 
 def fit_effective_clusters(
