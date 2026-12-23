@@ -112,6 +112,10 @@ def reason_kind(reason: str) -> str:
 _ID = re.compile(r"\b(?:[A-Z]{1,2}\d+[a-z]?(?:\.[A-Za-z_]+)*)\b")
 
 
+#: A quoted label, with a quote inside it escaped.
+_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
+
+
 #: A sentence that points at a roadmap item, and a roadmap id in parentheses.
 _ROADMAP_SENTENCE = re.compile(r"\s*\b[A-Z]{1,2}\d+[a-z]? in docs/roadmap\.md\b[^.]*\.")
 _ROADMAP_PAREN = re.compile(r"\s*\(\s*(?:roadmap\s+)?[A-Z]{1,2}\d+[a-z]?(?:\s+part\s+[a-z])?\s*\)")
@@ -218,8 +222,8 @@ def plain_support_reason(reason: str) -> str:
         if name in vocabulary.SUPPORT_QUALIFIERS:
             return vocabulary.SUPPORT_QUALIFIERS[name]
         # A longitudinal fit's other qualifiers name each treatment and censoring factor it
-        # declares known by role and node (``known_censoring@2``); the ids would mean nothing
-        # to a reader.
+        # declares known by role and node (``known_censoring@2``), or estimates beside declared
+        # ones (``estimated_censoring@1``); the ids would mean nothing to a reader.
         return vocabulary.SUPPORT_KNOWN_FACTORS
 
     def axis_words(axis: str) -> str:
@@ -254,6 +258,14 @@ def plain_support_reason(reason: str) -> str:
         axes = [axis_words(axis) for axis in match[1].split(", ")]
         return f"The nearest validated kind of fit differs in {', '.join(axes)}."
 
+    # The labels a user gave the arms are quoted, and may read like a row id (``"A1"``).
+    quoted: list[str] = []
+
+    def keep(match: re.Match[str]) -> str:
+        quoted.append(match[0])
+        return f"\x00{len(quoted) - 1}\x00"
+
+    reason = _QUOTED.sub(keep, reason)
     text = re.sub(
         r"Nearest row: \S+(?: \([^)]*\))?, differing on ([^.]*)\.", nearest, without_roadmap(reason)
     )
@@ -266,7 +278,8 @@ def plain_support_reason(reason: str) -> str:
     text = text.replace("registered study", "validation study")
     text = _ID.sub("", text)
     text = re.sub(r"\(\s*[,;]?\s*\)", "", text)
-    return re.sub(r"\s{2,}", " ", text).replace(" .", ".").strip()
+    text = re.sub(r"\s{2,}", " ", text).replace(" .", ".").strip()
+    return re.sub(r"\x00(\d+)\x00", lambda match: quoted[int(match[1])], text)
 
 
 #: The degrees of freedom a df cell prints in full; at this many and above it reads "250+".

@@ -795,7 +795,11 @@ class TestST5TheStratumTest:
         )
         name = names("difference", "S=1.0")[1]
         curve = np.asarray(fit.estimates[name].influence_curve)
-        sums = np.bincount(frame["cluster"].to_numpy(), weights=curve)
+        # The stratum holds whole clusters of four rows, and its own clusters are the count.
+        codes = frame["cluster"].to_numpy()
+        inside = np.bincount(codes, weights=(frame["S"] == 1.0).to_numpy(dtype=float)) == 4
+        assert 0 < inside.sum() < inside.size
+        sums = np.bincount(codes, weights=curve)[inside]
         n, clusters = curve.size, sums.size
         variance = np.sum(sums**2) / n**2 * clusters / (clusters - 1)
         test = fit.heterogeneity_test(stratum="S=1.0")

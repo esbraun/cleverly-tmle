@@ -1271,6 +1271,7 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
         truncated_bound = raw[0] if raw[0] < 0.0 else None
         ci = (0.0, raw[1]) if truncated_bound is not None else raw
         approximate, scale = True, "risk difference"
+        support = combine_support([estimate.support, baseline.support])
         parts = [
             (
                 "conversion_rd",

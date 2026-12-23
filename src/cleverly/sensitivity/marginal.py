@@ -1524,6 +1524,28 @@ def _log_end(end: _End, odds: bool) -> _End:
     return _End(float(transformed), end.curve / scale)
 
 
+def _end_centring(data: Any, target: _Target) -> FloatArray | None:
+    """The centring mass of the target's ends on a clustered fit, ``None`` for the weights.
+
+    The denominator :func:`_target_ends` divides by: the weights on the target's stratum, and
+    for ``att`` and ``atc`` on the arm conditioned on
+    (:func:`~cleverly.estimators.base.conditional_mass`, which the fit's own ATT reads). It is
+    built from the target because the bounds take one the fit did not report.
+    """
+    from ..estimators.base import conditional_mass
+
+    if data.cluster is None:
+        return None
+    if target.stem in ("att", "atc"):
+        arm = target.arm if target.stem == "att" else target.versus
+        assert arm is not None
+        return conditional_mass(data, arm, stratum=target.stratum)
+    if target.stratum is None:
+        return None
+    inside = np.asarray(data.strata) == target.stratum
+    return np.asarray(np.asarray(data.weights, dtype=float) * inside, dtype=float)
+
+
 def _target_ends(
     result: TMLEResult, target: _Target, sides: dict[tuple[float, bool], _Side]
 ) -> tuple[_End, _End]:
@@ -1778,6 +1800,7 @@ def marginal_sensitivity_bounds(
     if withheld is not None:
         raise CapabilityError.from_refusal(withheld)
     operator = variance_operator(result.data)
+    centring = _end_centring(result.data, target)
     reported = result.estimates.get(target.name)
     leverage = None if reported is None else reported.leverage
     df = _leveraged_df(_reference_df(result, target), leverage, result.data.cluster is not None)
@@ -1817,8 +1840,8 @@ def marginal_sensitivity_bounds(
                 ) from error
             lowers.append(low.value)
             uppers.append(up.value)
-            lower_vars.append(operator.variance(low.curve))
-            upper_vars.append(operator.variance(up.curve))
+            lower_vars.append(operator.variance(low.curve, centring=centring))
+            upper_vars.append(operator.variance(up.curve, centring=centring))
             lower_curves.append(low.curve)
             upper_curves.append(up.curve)
         lower, lower_var = _median_rule(np.asarray(lowers), np.asarray(lower_vars))

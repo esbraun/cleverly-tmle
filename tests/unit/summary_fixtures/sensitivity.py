@@ -202,6 +202,38 @@ def _missing_binary() -> Any:
 
 
 @functools.cache
+def _missing_eighty() -> Any:
+    """A fit the tilt study covers apart from its 80% level, with experimental estimates."""
+    from cleverly.datasets import make_missing_outcome_binary
+    from cleverly.estimators import TMLE
+
+    frame = make_missing_outcome_binary(n=1000, seed=4)[0]
+    learners = _learners(outcome_learner=LogisticRegression(max_iter=1000))
+    return (
+        TMLE(**learners, estimands=("ey1", "ey0", "ate", "rr"), alpha_sig=0.2)
+        .fit(frame, outcome="Y", treatment="A", delta="Delta")
+        .single()
+    )
+
+
+@functools.cache
+def _missing_wide() -> Any:
+    """An in-sample fit the tilt study covers apart from its outcome model's 83 columns."""
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import PolynomialFeatures, StandardScaler
+
+    from tests.studies import missingness_tilt_inference as study
+
+    frame, _ = study.draw_scenario(study.IN_SAMPLE, 1000, 0)
+    learner = make_pipeline(
+        PolynomialFeatures(6, include_bias=False),
+        StandardScaler(),
+        LogisticRegression(max_iter=2000),
+    )
+    return study.fit(frame, study.IN_SAMPLE, estimands=("ate",), outcome_learner=learner)
+
+
+@functools.cache
 def _missing_regime() -> Any:
     """A regime mean with missing outcomes, whose tilt keeps the diagnostic off MAR."""
     import numpy as np
@@ -348,6 +380,20 @@ FIXTURES = {
     # Off a gamma of zero a ratio carries its targeted interval, on the log scale.
     "tilt_ratio": Case(
         lambda: _missing_binary().sensitivity.missingness(gamma=(0.0, 1.0)),
+        names=NAMES,
+        fidelity=read.tilt,
+    ),
+    # limits_descriptive_level, tilt_descriptive_gamma, tilt_descriptive_between: an 80% tilt at
+    # an unmeasured gamma inside the studied range, a measured one, and one outside the range.
+    "tilt_beyond_study": Case(
+        lambda: _missing_eighty().sensitivity.missingness(gamma=(0.5, 1.0, 5.0)),
+        names=NAMES,
+        fidelity=read.tilt,
+    ),
+    # tilt_descriptive_width: an outcome model past the width limit, at a gamma between the
+    # measured ones and at a measured one.
+    "tilt_wide": Case(
+        lambda: _missing_wide().sensitivity.missingness(gamma=(0.0, 0.5, 1.0)),
         names=NAMES,
         fidelity=read.tilt,
     ),

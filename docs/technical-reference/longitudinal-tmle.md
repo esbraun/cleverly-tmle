@@ -165,8 +165,9 @@ carry the influence curve (relative SD of the variance above 0.125). The estimat
 interval, p-value or standard error, and the plug-in standard error stays as a diagnostic. A
 contrast takes the status when either regimen does. [Inference status](inference.md) holds the
 record, and [F33](../roadmap.md#f33-other-intervention-and-design-compositions) reopens it with a
-bound-selection rule that carries interval theory. An MSM fit, `SurvivalDRTMLE` and
-`SurvivalCTMLE` do not read this status.
+bound-selection rule that carries interval theory. An MSM fit, `SurvivalCTMLE` and
+`SurvivalDRTMLE` with its drift correction do not read this status. `SurvivalDRTMLE(guard=())`
+runs hazard `LTMLE` and reads it.
 
 `share_truncated` reads the followers only, and a node-level positivity failure hides from them:
 a unit follows a plan by taking an arm it was likely to take, so the units whose plan arm is
@@ -1346,6 +1347,10 @@ differs from the ordinary one only on that event. At a true hazard of exactly 0 
 zero and the supplement only widens a correct interval. In finite samples at a law where the
 event is common, nothing here guarantees coverage.
 
+The supplement also reaches `SurvivalDRTMLE(guard=())`, which runs hazard `LTMLE`. With the drift
+correction the curve carries residual-regression terms at the node, and the fit is outside the
+reach.
+
 The registered study [`boundary-node-ltmle`](method-evidence/boundary-node-ltmle.md) measures it,
 and a supplemented estimate carries the support label its fit already has. Its gates read only what
 the supplement changes: coverage on the draws where node 4 is flagged, bias, and a zero-hazard
@@ -2117,7 +2122,9 @@ The support key names each declared factor by role and node, `known_treatment@t`
 `known_censoring@t`, and never by column name, so renaming the columns leaves the support row and
 label unchanged. `LongitudinalConfig.known_factors` and the summary keep the column names. On a
 time-to-event design, grid time $g_j$ declares the retention of node $j+1$, so the key reads the
-node and not the grid value. `tests/unit/test_known_node_support_keys.py` refits two registered
+node and not the grid value. A drift-corrected survival fit that declares some censoring factors
+and estimates others also names each estimated node, `estimated_censoring@t`
+([time-to-event outcomes](dr-tmle/theorem.md#time-to-event-outcomes)). `tests/unit/test_known_node_support_keys.py` refits two registered
 cases with every column renamed, and on a grid of 2 to 10.
 
 **Weights.** A weighted fit estimates the regimen mean in the tilted law
@@ -2301,7 +2308,7 @@ remainder common to two regimens cancels in the difference and stays in each lev
 | rules of the parametric g-formula | always as a rule, since the fit applies them to simulated histories |
 | cause | by its position in the data's cause order |
 | visit | the scored visits and every visit between two scored ones, for the same statistic, regimens and cause |
-| difference | in either direction, since a reversal negates the estimate and reflects the interval |
+| difference or ratio | in either direction. A reversal negates a difference, or a log ratio, together with its curve, and reflects the interval |
 | interval | the kind the cell measured: Wald, percentile, BCa, or the Wald interval of `variance="policy_weighted"`. A `point` reading matches any kind, so a withheld interval can leave a `supported` point estimate |
 | ratio | at the visit and regimens where a ratio cell measured it, whatever the labels of its two levels |
 | simultaneous band | a band needs the row's `band` kind and every member supported, or the exact set of targets that a passing band cell scored, on `G23.cross_fitted`, `G46.tmle.binary_k5` and `G46.tmle.categorical_k5` |
@@ -2360,6 +2367,9 @@ a row states the shortfall of each red cell it rests on.
 `supported`. The structural nested mean rows (`G42`) declare no targets yet, so their label
 describes the configuration alone. So do the working-model rows, whose estimates are
 coefficients.
+
+A row of a one-time treatment can declare targets too, by arm code and without a visit. The
+[missing-treatment rows](point-treatment-tmle.md#which-composite-estimates-a-study-scored) do.
 
 ## Functionals of a fitted result
 
@@ -3352,7 +3362,7 @@ unit, in sample and under cross-fitting. The table gives each part of a clustere
 | fold count | the requested `n_folds`, capped at the cluster count with a `UserWarning` |
 | inner Super Learner folds | grouped on the same labels, at every mechanism and node regression |
 | targeting | the pooled fluctuation over every follower of each node, as on an unclustered fit |
-| curve and variance | the row curve summed within each cluster. The variance is $J\,\widehat{\mathrm{var}}(S_c)/n^2$, with $S_c = \sum_{i \in c} D_i$ and $J$ clusters |
+| curve and variance | the row curve summed within each cluster. The variance is $J\,\widehat{\mathrm{var}}(S_c)/n^2$, with $S_c = \sum_{i \in c} D_i$ and $J$ clusters, when the clusters hold equal masses, and the [general form](inference.md#unequal-cluster-sizes) otherwise |
 | status, reference and bands | the rules of [clusters](inference.md#clusters) for a longitudinal fit. Below 40 effective clusters $K$, the Kish count of the subjects' squared-weight masses, the reference is Student $t$ with $\max(K_{df}-2,1)$ degrees of freedom, $J - 2$ at equal masses. The label also reads the dominance factor $I$. Each estimate's count also reads the follow indicator, at every node through its horizon, of each regimen it reads: when the indicators' shares vary by cluster, $K$ is the smallest arm count over them, as for the treatment arms of a point fit. A plan with a stochastic policy node or a modified treatment policy has no follow indicator and reads the weights alone. Below its floor the fit takes `"few_cluster_plugin"`: 6 clusters in sample and 5 cross-fitted for the always-against-never contrast, the counts from which the registered floor studies pass. The lower floor holds only on the design each study measured: one binary node without censoring in sample, two binary nodes with censoring cross-fitted. The always and never means read their own floors there, 12 in sample and 5 cross-fitted, and take `"few_cluster_estimand_plugin"` below them. Every other estimate, and every estimate on any other design, reads 40 and takes `"unmeasured_estimand_plugin"` below it. Simultaneous bands need 40 or more |
 | jackknife | `cluster_variance="jackknife"` replaces the cluster influence-curve variance, as [cluster jackknife](inference.md#cluster-jackknife) states. A study declares it as `Inference(cluster_variance="jackknife")` |
 | bootstrap | no support row lists `bootstrap` for a clustered cross-fitted fit, so the percentile interval is shown with the label `experimental`. Each replicate redraws a grouped split over its resampled clusters, so two copies of one cluster can land in different folds |

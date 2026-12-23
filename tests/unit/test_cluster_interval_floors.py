@@ -434,6 +434,9 @@ class TestTheSupportKeyReadsTheFamily:
         monkeypatch.setattr(
             support_module, "_cluster_count", lambda _: CLUSTER_COUNTS["T11.in_sample"]
         )
+        # Any outcome model is past the width limit at 6 clusters (X237). Leave the width out too.
+        assert "column" in below.reason
+        monkeypatch.setattr(support_module, "design_width", lambda *_, **__: None)
         assert label() == "supported"
         monkeypatch.setattr(support_module, "floor_family", lambda _: None)
         assert label() == "experimental"

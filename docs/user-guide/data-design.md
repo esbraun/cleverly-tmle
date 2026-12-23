@@ -327,6 +327,8 @@ A declared missing treatment supports the arm means and their contrasts on in-sa
 `DRTMLE` fits. In-sample `TMLE` fits also support regime means and arm-indexed `msm=` coefficients. Each arm uses the composite indicator: the treatment and the outcome are recorded,
 and the treatment is that arm. The recording of the treatment may depend on the treatment, so the
 ATT, the ATC and the population-intervention targets are not identified and are refused.
+A comparison that you build from such a fit with `result.contrast(...)` has its own
+[support label](reading-output.md#read-the-support-label), which reads `experimental`.
 
 ```python
 import numpy as np

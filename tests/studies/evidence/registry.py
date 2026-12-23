@@ -642,6 +642,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.canonical_cde_tmle import STUDY as CANONICAL_CDE_TMLE
     from tests.studies.canonical_clustered_tmle import STUDY as CANONICAL_CLUSTERED_TMLE
     from tests.studies.canonical_composite_drtmle import STUDY as CANONICAL_COMPOSITE_DRTMLE
+    from tests.studies.canonical_composite_tmle_targets import STUDY as COMPOSITE_TMLE_TARGETS
     from tests.studies.canonical_crossfit_longitudinal_msm import (
         STUDY as CROSSFIT_LONGITUDINAL_MSM,
     )
@@ -675,6 +676,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.canonical_hazard_time_varying_multinode import (
         STUDY as HAZARD_TIME_VARYING_MULTINODE,
     )
+    from tests.studies.canonical_in_sample_design_width import STUDY as IN_SAMPLE_DESIGN_WIDTH
     from tests.studies.canonical_incremental_interventions import (
         STUDY as CANONICAL_INCREMENTAL_INTERVENTIONS,
     )
@@ -926,6 +928,7 @@ def registered() -> tuple[StudyRecord, ...]:
     )
     from tests.studies.separable_effects import STUDY as SEPARABLE_EFFECTS
     from tests.studies.small_sample_wald import STUDY as SMALL_SAMPLE_WALD
+    from tests.studies.snmm_near_floor import STUDY as SNMM_NEAR_FLOOR
     from tests.studies.stratified_drtmle_foldwise import STUDY as STRATIFIED_DRTMLE_FOLDWISE
     from tests.studies.structural_nested_mean_repeated import (
         STUDY as STRUCTURAL_NESTED_MEAN_REPEATED,
@@ -983,6 +986,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CANONICAL_MAR_DRTMLE,
         CANONICAL_MULTI_ARM_MAR_DRTMLE,
         CANONICAL_COMPOSITE_DRTMLE,
+        COMPOSITE_TMLE_TARGETS,
         CANONICAL_POINT_MSM,
         CANONICAL_DETERMINISTIC_REGIMES,
         LEARNED_RULE_CVTMLE,
@@ -1118,6 +1122,7 @@ def registered() -> tuple[StudyRecord, ...]:
         KNOWN_MECHANISM,
         KNOWN_MECHANISM_DRTMLE,
         KNOWN_SCORE_ATT,
+        IN_SAMPLE_DESIGN_WIDTH,
         DRTMLE_ONE_WRONG,
         DRTMLE_FOLDWISE,
         DRTMLE_FOLDWISE_N1500,
@@ -1127,6 +1132,7 @@ def registered() -> tuple[StudyRecord, ...]:
         KNOWN_SAMPLE_WEIGHTS,
         SEQUENTIAL_BASELINES,
         STRUCTURAL_NESTED_MEAN,
+        SNMM_NEAR_FLOOR,
         BLIP_PROJECTION,
         BLIP_PROJECTION_LADDER,
         PARAMETRIC_GFORMULA,

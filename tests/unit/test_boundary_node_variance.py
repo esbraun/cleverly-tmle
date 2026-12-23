@@ -580,7 +580,12 @@ def test_the_reach_reads_the_estimator_class_and_the_settings() -> None:
     from cleverly.longitudinal import SurvivalCTMLE, SurvivalDRTMLE
 
     assert SurvivalCTMLE._boundary_kind in BOUNDARY_NODE_OUT_OF_REACH
-    assert SurvivalDRTMLE._boundary_kind in BOUNDARY_NODE_OUT_OF_REACH
+    settings = {"repeated": False, "learned": False, "separable": False}
+    corrected = SurvivalDRTMLE({"treated": 1, "control": 0})
+    assert corrected._boundary_reach(data, plans, **settings) == "drift"
+    assert "drift" in BOUNDARY_NODE_OUT_OF_REACH
+    empty = SurvivalDRTMLE({"treated": 1, "control": 0}, guard=())
+    assert empty._boundary_reach(data, plans, **settings) is None
 
 
 def test_a_fit_without_a_flagged_node_is_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:

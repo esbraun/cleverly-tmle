@@ -431,7 +431,9 @@ def test_every_surface_states_the_condition_once(options: dict[str, Any], tmp_pa
         assert derived.sampled_clusters == SampledClusters(40)
         assert "cluster_population" in derived.summary().note_codes
     doubled = transform_estimate(
-        estimate, Transform("twice", lambda v: 2.0 * v, lambda v: v / 2.0, lambda v: 2.0)
+        estimate,
+        Transform("twice", lambda v: 2.0 * v, lambda v: v / 2.0, lambda v: 2.0),
+        cluster=result.data.cluster,
     )
     assert doubled.sampled_clusters == SampledClusters(40)
     value = evalue(result, "ate")
@@ -441,6 +443,15 @@ def test_every_surface_states_the_condition_once(options: dict[str, Any], tmp_pa
     loaded = load(tmp_path / "fit.pkl")
     assert loaded["ate"].support == estimate.support
     assert loaded["ate"].sampled_clusters == estimate.sampled_clusters
+
+
+def test_a_transform_of_a_fold_evaluated_estimate_asks_for_its_clusters() -> None:
+    result = _fit(_frame((24,) * 40), cross_fit=True, n_folds=3, cv_evaluation=True)
+    twice = Transform("twice", lambda v: 2.0 * v, lambda v: v / 2.0, lambda v: 2.0)
+    with pytest.raises(ValueError, match=r"Pass cluster=result\.data\.cluster"):
+        transform_estimate(result["ate"], twice)
+    doubled = transform_estimate(result["ate"], twice, cluster=result.data.cluster)
+    assert doubled.variance == pytest.approx(4.0 * result["ate"].variance, rel=1e-12)
 
 
 def test_assessment_and_plot_state_it(sites: Any) -> None:

@@ -377,6 +377,9 @@ def test_mutation_a_detector_that_never_fires_leaves_the_in_sample_fit_supported
     assert b2.label == "experimental"
     assert "outside the Donsker classes" in b2.reason
     monkeypatch.setattr(_support, "donsker", lambda learner: True)
+    # A tree has no design to count, so with its class unread the width reader names it instead.
+    assert "could not be read (TypeError)" in _clustered(_tree())["ate"].support.reason
+    monkeypatch.setattr(_support, "design_width", lambda *args, **kwargs: None)
     assert _clustered(_tree())["ate"].support.label == "supported"
 
 

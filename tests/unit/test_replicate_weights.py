@@ -1122,9 +1122,9 @@ class _Spy:
         spy = self
 
         class _Recording:
-            def variance(self, curve: Any) -> float:
+            def variance(self, curve: Any, centring: Any = None) -> float:
                 spy.curves.append(np.asarray(curve, dtype=float))
-                return float(operator.variance(curve))
+                return float(operator.variance(curve, centring=centring))
 
             def __getattr__(self, name: str) -> Any:
                 return getattr(operator, name)
