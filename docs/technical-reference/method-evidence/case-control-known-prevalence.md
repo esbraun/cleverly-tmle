@@ -147,10 +147,13 @@ case, and the risk ratio at one. Their SE ratios are 1.0647, 1.0507 and 1.0436, 
 of 1.0975, 1.0837 and 1.0760 against 1.07, and their coverage is 0.9569 to 0.9614. All three
 coverage intervals lie within the calibration band.
 
-The variance calculation now uses the calibrated propensity. On 40
+For each of 40
 [fresh draws](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x315_calibrated_variance/reading.csv)
-per design-I setting, the calibration widens the standard errors of these three cells by 6, 3 and 4 percent,
-in the order above. For the treated mean the average SE changes by less than 1 percent. The
+per design-I setting, the diagnostic divided the SE with propensity calibration by the SE
+without it on the same draw. The mean of these paired ratios was 1.0633 for the untreated
+mean at one control per case, 1.0345 at three controls and 1.0379 for the log risk ratio at
+one control. For the treated mean, the corresponding averages at one and three controls
+were 0.9941 and 0.9989. The
 [red-cell ledger](red-cells.md) holds the three cells under `X315-calibrated-variance`, and both
 support rows stay.
 
