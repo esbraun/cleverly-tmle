@@ -302,13 +302,13 @@ def test_repeated_ratios_require_the_registered_split_and_median() -> None:
 
 
 @pytest.mark.parametrize("complete", [True, False])
-def test_complete_draws_license_the_ate_alone(ordinary: Any, complete: bool) -> None:
+def test_complete_draws_license_the_ate_alone(complete: bool) -> None:
     from cleverly._support import classify_key, point_key
     from cleverly.inference.bootstrap import BootstrapResult
     from cleverly.inference.results import attach_bootstrap
 
     keys = (*PAIR, "ate")
-    fit = replace(ordinary, estimates={k: ordinary[k] for k in keys})
+    fit = _fit(estimands=keys)
     classification = classify_key(*point_key(fit.estimator, fit.data, keys))
     draws = {key: np.linspace(0.1, 0.3, 200) + i / 10 for i, key in enumerate(keys)}
     if not complete:
@@ -358,3 +358,128 @@ def test_only_positive_clustered_role_licenses_the_plugin(monkeypatch: pytest.Mo
                 fit, estimates={**fit.estimates, "rr": replace(diagnostic, support=fit["rr"].support)}
             )
             assert matched._point_ratio(diagnostic, *PAIR, "rr").support.label == "experimental"
+
+
+# Registered studies that scored two-sided pointwise log limits. Each ordinary
+# binary or three-arm cell below scored RR and OR unless listed in RR_ONLY.
+STUDIES = {
+    "T01.binary": "canonical-tmle",
+    "T02.binary": "canonical-cvtmle",
+    "T05.binary": "repeated-crossfit-tmle",
+    "T06": "weighted-tmle",
+    "T08": "canonical-multi-arm-tmle",
+    "T12": "clustered-in-sample-tmle",
+    "T26.binary": "stacked-mar-arm-indexed-cvtmle",
+    "T26.three_arm": "stacked-mar-arm-indexed-cvtmle",
+    "T30": "cde-tmle",
+    "T31": "known-treatment-mechanism",
+    "D02": "canonical-multi-arm-drtmle",
+    "D12": "multi-arm-drtmle-foldwise",
+    "D09": "multi-arm-mar-drtmle",
+    "D10.outcome": "composite-missing-drtmle",
+    "D10.outcome_treatment": "composite-missing-drtmle",
+    "D10.three_arm": "composite-missing-drtmle",
+    "C11.binary": "ctmle-oat-per-arm-parametric",
+    "C11.stacked": "ctmle-oat-per-arm-parametric-crossfit",
+    "C11.k_arms": "ctmle-oat-per-arm-parametric-extensions",
+    "C11.weighted": "ctmle-oat-per-arm-parametric-extensions",
+    "AI.known_arms.targeted": "adaptive-iptw",
+    "AI.known_arms.one_step": "adaptive-iptw",
+    "AI.known_arms.targeted.repeated": "adaptive-iptw-repeats",
+    "AI.known_arms.one_step.repeated": "adaptive-iptw-repeats",
+    "T-case-control.design-i": "case-control-known-prevalence",
+    "T-case-control.design-ii": "case-control-known-prevalence",
+    "RZ01": "riesz-point",
+}
+RR_ONLY = {"T-case-control.design-i", "T-case-control.design-ii", "RZ01"}
+EXCLUDED = {
+    "T01.continuous",
+    "T02.continuous",
+    "T05.continuous",
+    "T54.in_sample",
+    "T54.stacked",
+    "D10.tmle_outcome_treatment",
+    "D10.tmle_three_arm",
+    "C10.multi_arm",
+}
+
+
+def test_every_derived_point_row_has_an_explicit_decision() -> None:
+    from cleverly._support import registered_rows
+    from cleverly._support_rows import POINT_RATIOS, point_ratio_study
+
+    rows = {r.id: r for r in registered_rows() if r.key.kind == "point"}
+    assert {name for name, row in rows.items() if "derived" in row.kinds} == STUDIES.keys() | EXCLUDED
+    assert set(POINT_RATIOS) == STUDIES.keys()
+    for name in EXCLUDED | {"C11.repeated", "C03", "T26.continuous", "T26.three_arm_continuous"}:
+        row = rows[name]
+        for kind in ("rr", "or"):
+            assert point_ratio_study(
+                row,
+                row.key,
+                kind=kind,
+                top=1,
+                bottom=0,
+                reference=0,
+                stacked="stacked" in row.key.splitting,
+                folds=5,
+                repeats=3 if "repeated" in row.key.splitting else 1,
+                alpha=0.05,
+            ) is None
+
+
+@pytest.mark.parametrize("name", STUDIES)
+def test_only_matching_registered_ratio_cells(name: str) -> None:
+    from cleverly._support import registered_rows
+    from cleverly._support_rows import point_ratio_study
+
+    row = next(r for r in registered_rows() if r.id == name)
+    key = row.key
+    stacked = "stacked" in key.splitting
+    repeats = 3 if name == "T05.binary" else 5 if name.endswith(".repeated") else 1
+    arms = range(3 if key.treatment == ("arms3",) else 2)
+    for ref in ([0, 1] if name == "C11.k_arms" else [0]):
+        for top in set(arms) - {ref}:
+            for kind in ("rr", "or"):
+                settings: dict[str, Any] = dict(
+                    top=top,
+                    bottom=ref,
+                    reference=ref,
+                    kind=kind,
+                    stacked=stacked,
+                    repeats=repeats,
+                    folds=5 if stacked else 1,
+                    alpha=0.05,
+                    intermediate=0 if name == "T30" else None,
+                )
+                if kind == "or" and name in RR_ONLY:
+                    assert point_ratio_study(row, key, **settings) is None
+                    continue
+                assert point_ratio_study(row, key, **settings) == STUDIES[name]
+                reverse = {**settings, "top": ref, "bottom": top}
+                assert point_ratio_study(row, key, **reverse) == STUDIES[name]
+                for bad_row in (
+                    replace(row, cells=()),
+                    replace(row, evidence=()),
+                    replace(row, kinds=row.kinds - {"derived"}),
+                    replace(row, shortfalls=(("derived", "Missing evidence."),)),
+                ):
+                    assert point_ratio_study(bad_row, key, **settings) is None
+                wrong = replace(key, engine=("drtmle" if key.engine[0] == "tmle" else "tmle",))
+                assert point_ratio_study(row, wrong, **settings) is None
+                for change in (
+                    {"alpha": 0.05 + 1e-12},
+                    {"stacked": not stacked},
+                    {"repeats": repeats + 1},
+                    {"top": ref},
+                    {"top": len(arms)},
+                    {"reference": len(arms)},
+                    {"kind": "paf"},
+                ):
+                    assert point_ratio_study(row, key, **{**settings, **change}) is None
+                if name in ("T05.binary", "C11.stacked"):
+                    assert point_ratio_study(row, key, **{**settings, "folds": 3}) is None
+                if name == "T30":
+                    assert point_ratio_study(row, key, **{**settings, "intermediate": 1}) == STUDIES[name]
+                    for unresolved in (2, None):
+                        assert point_ratio_study(row, key, **{**settings, "intermediate": unresolved}) is None
