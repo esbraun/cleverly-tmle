@@ -183,3 +183,15 @@ def test_positional_only_and_passthrough_do_not_claim_support():
         assert not accepts_groups(model) and not accepts_units(model)
     with pytest.raises(MethodConfigurationError, match="final step invalid"):
         fit_learner(model, X, Y, **VECTORS)
+
+
+def test_intermediate_passthrough_is_a_valid_transformer():
+    with config_context(enable_metadata_routing=False):
+        child = Pipeline([("first", StandardScaler()), ("last", "passthrough")])
+        model = Pipeline([("preprocess", child), ("final", _Record())])
+        fitted = fit_learner(model, X, Y, **VECTORS)
+        for key, value in VECTORS.items():
+            np.testing.assert_array_equal(fitted[-1].received_[key], value)
+        child.transform_input = ["groups"]
+        with pytest.raises(MethodConfigurationError, match="transform_input"):
+            fit_learner(model, X, Y, **VECTORS)

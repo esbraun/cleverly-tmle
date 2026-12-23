@@ -399,6 +399,17 @@ def _check_pipeline(
         preceding = True
 
 
+def _check_transform_input(pipeline: Pipeline) -> None:
+    """With routing off even a nested Pipeline.fit refuses transform_input."""
+    if pipeline.transform_input is not None:
+        raise FitRoutingError(
+            "The `transform_input` parameter can only be set if metadata routing is enabled."
+        )
+    for _, step in pipeline.steps:
+        if isinstance(step, Pipeline):
+            _check_transform_input(step)
+
+
 def validate_fit_route(
     estimator: Learner, *, sample_weight: bool, groups: bool, units: bool = False
 ) -> None:
@@ -414,13 +425,7 @@ def validate_fit_route(
     if not callable(getattr(leaf, "fit", None)):
         raise FitRoutingError(f"Pipeline final step {path} must be a learner with fit.")
     if not get_config()["enable_metadata_routing"]:
-        for _, step in estimator.steps:
-            if isinstance(step, Pipeline):
-                validate_fit_route(step, sample_weight=False, groups=False)
-        if estimator.transform_input is not None:
-            raise FitRoutingError(
-                "The `transform_input` parameter can only be set if metadata routing is enabled."
-            )
+        _check_transform_input(estimator)
         return
     for key, offered in (
         ("sample_weight", sample_weight and supports_sample_weight(leaf)),
