@@ -19,8 +19,13 @@ families are summaries of further columns of the same rows (:data:`FLAGS`).
 ``wide_level_control``
     The limit read at 0.995: its lower end is above 0.98, so it fails the band.
 
+The two controls are other levels of the same limits, so they share draws with the positive cells
+rather than taking seeds of their own. Each verdict reads its own column, and each control fails
+its gate with a probability that the shared draws do not change.
+
 Coverage reads the reported limits. A draw whose limits refuse writes withheld rows, which leave
-the coverage and the in-scope share and count in the refusal rate alone. The coverage of the
+the coverage and the in-scope share and count in the refusal rate alone. Each row also holds the
+inference status of its estimate, which separates the causes of a draw outside the row's scope. The coverage of the
 draws inside the row's scope and, in the learned-rule cells, of the exact end are published beside
 the verdict, with no gate.
 """
@@ -103,6 +108,7 @@ ROW_COLUMNS = (
     "exact_975",
     "in_scope",
     "scope_fault",
+    "status",
     "refusal",
     "withheld",
 )
@@ -189,6 +195,7 @@ def rows_of(
                     "exact_975": exact.get(MEASURED_LEVEL, 0),
                     "in_scope": int(not refused and not reading.scope_fault),
                     "scope_fault": reading.scope_fault,
+                    "status": reading.status,
                     "refusal": reading.refusal or "",
                     "withheld": int(refused),
                 }

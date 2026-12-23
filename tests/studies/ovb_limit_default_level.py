@@ -172,9 +172,25 @@ RED_CELL_READINGS = {
     HIGH_FAMILY: "a harness defect: fix it and run again under a fresh declaration",
     "primary phase": (
         "a red row is a defect suspect at the default strengths, diagnosed before its rule's "
-        "row changes; it withholds 0.95 from the rule"
+        "row changes; it withholds 0.95 from the rule. The phase reads 0.975 limits, so the rule "
+        "keeps 0.975 only if the diagnosis finds no defect in them and its "
+        "upper_level_coverage cells pass"
     ),
 }
+
+#: The upper ends that the pilot shows covering less than 0.95 at the measured strengths, with the
+#: pooled coverage of the pilot and the stored draws, declared before any run. No defect is visible
+#: in either. The upper end of S7 targets the value of the true optimal rule, so the regret of the
+#: estimated rule biases it by -0.075 SD; an SE ratio of 0.985 and the logit interval, which stands
+#: 1.59 standard errors out where the estimate is low, account for the rest.
+EXPECTED_SHORT = {"S7_optimal_upper": 0.933, "S5_z0_upper": 0.938}
+
+#: What a passing cell whose 99% interval lies wholly below 0.95 means, declared before any run.
+GREEN_CELL_READING = (
+    "passes, because the band starts at 0.92, but shows coverage inside the band and not coverage "
+    "of 0.95. The evidence page names the cell with its coverage, and the sentence of the rule's "
+    "row gives the lowest coverage of its cells"
+)
 
 STUDY = StudyRecord(
     name="omitted-variable bound limits at the default level",
@@ -292,11 +308,14 @@ class Reading:
         The key of the bound's limit refusal.
     scope_fault : str
         Why no row covers the fit apart from its level and strength; empty when one does.
+    status : str
+        The inference status of the estimate behind the limits.
     """
 
     ends: dict[tuple[str, str], End]
     refusal: str | None
     scope_fault: str
+    status: str
 
 
 def package_limit(result: Any, name: str, strength: str, level: float) -> Any:
@@ -438,7 +457,7 @@ def read_parameter(
                 shape[level] = (center, std_error, interval)
             center, std_error, interval = shape[MEASURED_LEVEL]
             ends[strength, end] = End(target, exact, center, std_error, limits, interval)
-    return Reading(ends, refusal, fault)
+    return Reading(ends, refusal, fault, str(result[name].inference))
 
 
 def _regime_targets(

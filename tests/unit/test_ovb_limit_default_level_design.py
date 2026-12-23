@@ -86,6 +86,11 @@ def test_the_gates_are_declared() -> None:
     others = {properties.refusal_bound(end) for end in study.END_NAMES if not end.startswith("S5")}
     assert others == {0.015}
     assert set(study.RED_CELL_READINGS) >= set(study.FAMILIES)
+    assert set(study.EXPECTED_SHORT) <= set(study.GATED_ENDS)
+    assert all(
+        properties.DEFAULT_BAND[0] < share < study.DEFAULT_LEVEL
+        for share in study.EXPECTED_SHORT.values()
+    )
     record = study.STUDY
     assert record.failure_bound == {record.implementation: properties.FAILURE_BOUND}
     assert record.truth_varies_by_replicate and record.publication_policy == "gated"
@@ -175,6 +180,8 @@ def test_a_fit_no_row_covers_is_out_of_scope() -> None:
     readings = _readings("O2")
     assert readings["cde_z0"].scope_fault == ""
     assert readings["cde_z1"].scope_fault == "configuration"
+    assert readings["cde_z0"].status == "influence_curve"
+    assert readings["cde_z1"].status == "sparse_arm_plugin"
     causes = SimpleNamespace(configuration=False, width="wide", estimate=True)
     bounds = SimpleNamespace(limit_reading=SimpleNamespace(causes=causes))
     assert study.scope_fault(bounds) == "width wide+estimate"
@@ -263,7 +270,9 @@ def _synthetic(
                         (0.0, 0.0),
                     )
             fault = "estimate" if replicate >= (1.0 - outside) * draws else ""
-            reading = study.Reading(ends, "fold_norm_precision" if gone else None, fault)
+            reading = study.Reading(
+                ends, "fold_norm_precision" if gone else None, fault, "influence_curve"
+            )
             rows += properties.rows_of(cell, replicate, draws, {label: reading})
     return pd.DataFrame(rows).loc[:, [*properties.REPLICATE_COLUMNS, *properties.ROW_COLUMNS]]
 
