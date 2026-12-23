@@ -715,13 +715,31 @@ swaps the density on each kind of row to check that the fit leaves it.
 Out of fold, the point and longitudinal keys read the density learner as `known` or `learned`
 (`density_learner_kind`; the default treatment learner reads `learned`) and the bin setting
 (`density_bins_reading`: the declared count, or `rule` when it is unset). The cross-fitted
-exact-density rows keep the 320 bins their studies fit at n = 2,000. For the in-sample
-known-density row T21, 320 bins describe the primary study. Other counts can match.
+exact-density rows keep the 320 bins their studies fit at n = 2,000.
+For the in-sample known-density row [T21](method-evidence/continuous-modified-treatment-policies.md#limits),
+the fitted grid determines which estimates qualify. With `density_bins=None`, the rule uses
+$\max(20, \lceil 2 n^{1/3} \rceil)$ for the $n$ doses used to fit the density. At $n=2{,}000$
+that gives 26 core bins, so the default fit is experimental even at the study sample size.
+A rule that gives 320 or 20 has the same scope as that explicit setting.
+
+`DensityDiagnostics.core_bins` records the requested count or the count the default rule
+chose. `realized_core_bins` counts the bins left after dropping duplicate quantiles, and
+`n_bins` counts all bins after refinement in the tails and gaps. With explicit `edges=`,
+both core counts are `None`. Only the standard grid builder records `realized_core_bins`
+because the final edges alone cannot identify which bins came from refinement.
+
+T21 requires the two core counts to agree. If ties eliminate any core bins, the fit is
+experimental even if the surviving count or the final total equals a studied count.
+An unknown core grid also leaves the fit experimental.
 
 The [learned-density study](method-evidence/point-shift-learned-density.md) used a regularized
 `HistGradientBoostingClassifier` with three folds. Its row requires stacked cross-fitting and
-40 core bins. The fold count and learner settings can differ. Both point shift rows also check
-the [shift, cap and reference comparisons](point-treatment-tmle.md#modified-treatment-policies).
+an explicit `density_bins=40`. The fit must report `core_bins=40`, even on replay.
+The default rule cannot qualify even when it yields 40. Of these two rows, only T21 checks for
+core bins lost to ties.
+
+The fold count and learner settings can differ from the learned-density study's.
+Both point shift rows check the [shift, cap and reference comparisons](point-treatment-tmle.md#modified-treatment-policies).
 
 The analyst chooses and [checks the density and outcome learners](#checks-of-one-fits-learners).
 A default booster can match the learned row even though its mean SE in

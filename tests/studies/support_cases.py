@@ -831,7 +831,7 @@ def _t_cases() -> tuple[RowCase, ...]:
             _tmle(
                 cross_fit=False,
                 policies=(Shift(0.0, cap=None), Shift(0.25, cap=None)),
-                density_bins=5,
+                density_bins=320,
                 treatment_learner=_KnownDensity(max_iter=1000),
             ),
             {"y": "continuous", "dose": True},
