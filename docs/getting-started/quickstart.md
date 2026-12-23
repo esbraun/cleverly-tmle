@@ -302,6 +302,10 @@ models. What else you need depends on the outcome.
 - A continuous outcome with no such range, like this page's score, has no cross-fitted route.
   For an in-sample fit, use simple models you can justify and check them with
   [the learner checks](../user-guide/methods-learners.md#choosing-and-checking-learners).
+  Give the outcome model at most one column for every 50 rows, counting the treatment, each
+  dummy variable and each product term. With more, the interval can be too narrow
+  ([in-sample width](../technical-reference/inference.md#width-of-an-in-sample-outcome-model)),
+  so choose fewer covariates before you look at the outcomes.
   Report the experimental label and check independent records for rare extremes.
 
 A yes/no outcome, such as a successful transition, looks like this:

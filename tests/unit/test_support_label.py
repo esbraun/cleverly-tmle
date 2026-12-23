@@ -302,7 +302,10 @@ class TestAGoldenCopy:
         estimate = result["ate"]
         assert estimate.support.label == "experimental"
         assert estimate.support.row == "T01.continuous"
-        assert estimate.support.reason == UNBOUNDED
+        assert estimate.support.reason.startswith(
+            "The outcome model fits 5 columns to 200 effective rows (0.025 per row)"
+        )
+        assert estimate.support.reason.endswith(f" {UNBOUNDED}")
         assert_golden_summary(result, "canonical")
         summary = result.summary(detail="full")
         assert "support" in summary.table("estimates").columns
@@ -334,7 +337,11 @@ class TestAGoldenCopy:
         result = golden_fit("canonical")
         support = result["ate"].support
         assert (support.label, support.row) == ("experimental", None)
-        assert support.reason == f"No registered study covers this configuration. {UNBOUNDED}"
+        assert support.reason.startswith(
+            "No registered study covers this configuration. The outcome model fits 5 columns to "
+            "200 effective rows (0.025 per row)"
+        )
+        assert support.reason.endswith(f" {UNBOUNDED}")
         summary = result.summary()
         assert "support" in summary.table("estimates").columns
         assert "experimental" in summary.note_codes

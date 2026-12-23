@@ -2459,9 +2459,11 @@ of the cross-fitted studies keep matching their fits.
 The [in-sample study](method-evidence/learned-rule-in-sample.md) calibrates the plug-in rule with
 a parametric outcome learner and a parametric treatment learner at n = 2,000, on a correctly
 specified and a misspecified RM30 law. Its row `T43` covers any in-sample fit whose learners read
-`donsker`, since C5a is a Donsker condition, and every other in-sample learned-rule fit reads
-experimental; the learner's rate is the analyst's to judge. The point leans optimistic, by +0.16 and
-+0.21 error SDs at that size, because the rule is chosen and scored on the same rows; theory makes
+`donsker`, since C5a is a Donsker condition, with at most 6 outcome-model columns on at least
+2,000 rows ([width](inference.md#width-of-an-in-sample-outcome-model)). Every other in-sample
+learned-rule fit reads experimental; the learner's rate is the analyst's to judge.
+
+The point leans optimistic, by +0.16 and +0.21 error SDs at that size, because the rule is chosen and scored on the same rows; theory makes
 the lean vanish beside the SE once the rule settles (C3a), and it was measured at n = 2,000 only.
 The study's weak-limit diagnostic shows C3a failing for a parametric learner: with a limit blip
 of 0.037 and 0.049 the rule flipped in 19.4% of draws, and the targeted point leaned +1.07 SDs on

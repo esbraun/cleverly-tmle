@@ -19,6 +19,7 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, Final, Literal
 
+from ._design_width import WidthUnit
 from ._reruns_pending import pending_limits
 from ._support import (
     CLUSTER_COUNT,
@@ -569,6 +570,11 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "cv_evaluation=True refuses clusters whose size (or total weight, or treated "
                 "count for att) differs.",
                 "The in-sample cells draw clusters of 2 to 18 rows.",
+                "An in-sample outcome model holds at most 1 column per 50 clusters when treatment "
+                "shares differ between clusters, or 3 columns on 40 or more clusters "
+                "(in-sample-design-width, whole_40: the ATE, clusters of 20 rows). When the "
+                "shares do not differ, it holds at most .20 columns per cluster, gated at 100 "
+                "clusters only, or 3 columns on 10 or more clusters.",
             ],
         ),
         "splitting",
@@ -611,6 +617,11 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "Cluster-randomized assignment measured only at treatment probability 1/2 with "
                 "sizes 2 to 18; stratified or matched cluster-randomized designs are not "
                 "measured.",
+                "An outcome model holds at most 1 column per 50 clusters when treatment shares "
+                "differ between clusters, or 3 columns on 40 or more clusters "
+                "(in-sample-design-width, whole_80: the ATE on 80 clusters of 20 rows). When the "
+                "shares do not differ, it holds at most .20 columns per cluster, gated at 100 "
+                "clusters only.",
             ],
         )
     )
@@ -1370,8 +1381,10 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "with a correct logistic treatment model. Binary outcome and treatment, iid "
                 "rows, no weights. Rule learners, known treatment probabilities, weights, "
                 "clusters, strata, continuous outcomes and more than two arms match no row. "
-                "The key holds neither n nor the learner beyond its family, so another n or "
-                "another parametric learner reads supported and was not measured.",
+                "A fit with fewer than 2,000 rows, or an outcome model of more than 6 columns, "
+                "reads experimental. Within that size the key holds neither n nor the learner "
+                "beyond its family, so a larger n or another parametric learner reads supported "
+                "and was not measured.",
                 "The target is Psi_{d_n}(P0), the value of the one rule learned on every row. "
                 "At this size the calibration verdicts cannot tell it from the fold-average "
                 "target of the cross-fitted fit: the SD of the gap between the two targets is "
@@ -1739,7 +1752,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "with a correctly specified parametric logistic outcome model, so its limit rule is the "
         "optimal rule of the setting. The key holds neither the learner, the law nor n, so a "
         "misspecified or flexible learner, a law with ties, a steeper margin or another n reads "
-        "supported and was not measured.",
+        "supported and was not measured. T57.in_sample alone narrows this: fewer than 2,000 rows, "
+        "more than 6 outcome-model columns or an adaptive learner reads experimental.",
         "The interval covers the optimal value only up to the regret, the gap between the "
         "optimal value and the value of the fold rules. Its mean is 0.0012 to 0.0028 across "
         "the labels, and the calibration standardized bias against the fixed truth runs from "
@@ -9795,6 +9809,11 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_targets(
 #: estimate cannot license a configuration, so it is not the evidence of a row. A study of an
 #: engine that no support key reads is the other case: its reason names what a row would need.
 EXEMPT_STUDIES: Final[Mapping[str, str]] = {
+    "in-sample-design-width": (
+        "It measures how many columns an in-sample outcome regression may hold before the interval "
+        "is too narrow. That ratio narrows the label of rows that other studies license, and the "
+        "limits of T11.in_sample and T12 name its cells, so it licenses no estimate of its own."
+    ),
     "blip-projection-ladder": (
         "It reports the size ladder of the learned blip-projection cell N-sl at n = 1,000 and "
         "2,000 under the reporting policy, beside N-sl at n = 4,000. It gates no verdict, so it "
@@ -10230,6 +10249,37 @@ STUDIED_G_BOUNDS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
         (0.025, 0.975),
     )
 )
+
+#: The most columns per effective unit of an in-sample outcome regression that a point label
+#: extends to: rows, clusters whose treatment shares differ, and either in the smallest treatment
+#: group (:mod:`cleverly._design_width`). It is a tolerance and not a theorem: the largest
+#: two-decimal ratio at which ``2 Phi(1.96 (1 - d/m)) - 1`` loses at most half a percentage point
+#: of coverage. It comes from that formula, not from where a study cell failed.
+DESIGN_WIDTH_LIMIT: Final[float] = 0.02
+
+#: The most columns per cluster when treatment shares do not differ between clusters, beside
+#: :data:`DESIGN_WIDTH_LIMIT` on the rows. It is the size that was measured, not a derived number.
+CLUSTER_WIDTH_CAP: Final[float] = 0.20
+
+#: The designs past those limits that a gated cell ran for a row: the most columns, the fewest
+#: units and the unit (:data:`cleverly._design_width.WidthUnit`). Both bounds apply, because the
+#: ratio alone would let 15 columns through on 200 clusters. A pair answers only the pooled ratio
+#: of its own unit. The 3 columns on 10 clusters are the fewest clusters of
+#: ``clustered-few-cluster-tmle``. The 3 on 40 are ``whole_40`` of ``in-sample-design-width``,
+#: whose fits read ``T11.in_sample``. ``T12`` takes the same pair, because the width moves the
+#: standard error and not the reference: ``whole_80`` of that study is the same design at the
+#: fewest whole-treated clusters that read ``T12``, under its normal reference.
+STUDIED_DESIGNS: Final[Mapping[str, tuple[tuple[int, int, WidthUnit], ...]]] = MappingProxyType(
+    {
+        "T11.in_sample": ((3, 40, "clusters"), (3, 10, "equal_clusters")),
+        "T12": ((3, 40, "clusters"),),
+    }
+)
+
+#: The most columns and the fewest rows of the studies of an in-sample learned rule (``T43`` and
+#: ``T57.in_sample``). A rule learned and scored on the same rows is biased upward, which no ratio
+#: describes, so the label goes no further than this design.
+LEARNED_RULE_DESIGN: Final[tuple[int, int]] = (6, 2000)
 
 #: The constructor options that stay out of a key, each with a file that states the option. An
 #: option here changes how a nuisance is fitted or how a run is seeded and scheduled, and a

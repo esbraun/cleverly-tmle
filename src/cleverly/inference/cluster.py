@@ -55,6 +55,7 @@ __all__ = [
     "FoldPartition",
     "SampledClusters",
     "absent_cluster_share",
+    "arms_vary_by_cluster",
     "band_scores",
     "cluster_inference_status",
     "cluster_reference_df",
@@ -1347,7 +1348,7 @@ def _arm_count(arm: BoolArray, weights: FloatArray, codes: IntArray, rows: Float
     return float(mass.sum() ** 2 / squares.sum())
 
 
-def _arms_vary_by_cluster(arms: Sequence[BoolArray], codes: IntArray, rows: FloatArray) -> bool:
+def arms_vary_by_cluster(arms: Sequence[BoolArray], codes: IntArray, rows: FloatArray) -> bool:
     """Whether treatment assignment varies by cluster, the gate of the arm count.
 
     True when fewer than two clusters hold two or more rows (no test is possible), or when a
@@ -1443,7 +1444,7 @@ def _effective_on(
     shares = centring_mass / total if total > 0.0 else np.full(n_clusters, 1.0 / n_clusters)
     largest = float(shares.max())
     effective = _snap(_kish(squares_w), float(n_clusters))
-    if arms and _arms_vary_by_cluster(arms, codes, rows):
+    if arms and arms_vary_by_cluster(arms, codes, rows):
         effective = min(effective, *(_arm_count(arm, weights, codes, rows) for arm in arms))
     leverage_ok = bool(np.all(shares < 1.0 - 1e-12))
     if leverage_ok and n_clusters >= 2:

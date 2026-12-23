@@ -630,8 +630,10 @@ condition, though it still needs $L_2$ consistency. It is the default for `TMLE`
 not for every estimator: the C-TMLE selection uses its own folds, and the sequential baselines fit
 in sample.
 
-The package reads one property of a learner, whether its class is Donsker
-(`nuisance_class` in `src/cleverly/_support.py`). It returns one of four values:
+The package reads two properties of a learner. An in-sample fit also reads how many columns the
+outcome model fits, because a linear class is Donsker only at a fixed dimension
+([in-sample width](inference.md#width-of-an-in-sample-outcome-model)). Every fit reads whether the
+class is Donsker (`nuisance_class` in `src/cleverly/_support.py`), as one of four values:
 
 | value | the learner |
 | --- | --- |

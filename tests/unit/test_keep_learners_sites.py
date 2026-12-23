@@ -28,11 +28,14 @@ _SCREEN = "the screen's selection fit, held by the kept screened learner"
 _DRIFT = "SurvivalDRTMLE's drift kernel smoother, which no learner field configures"
 _CONTINUOUS = "the continuous-time survival engine, which refuses keep_learners=True"
 _CHECK = "a post-fit tool or check, which keeps nothing"
+_WIDTH = "a clone of a fixed basis fitted to a synthetic matrix, to count its columns"
 _GENERATOR = "a data generator, not a nuisance fit"
 
 #: Direct fit calls that file nothing, by ``(module, function)``, each with its reason.
 ALLOWED: dict[tuple[str, str], str] = {
     ("cleverly._curve_assessment", "_targeting_curve"): _CHECK,
+    ("cleverly._design_width", "_expanded"): _WIDTH,
+    ("cleverly._design_width", "_expanded.width"): _WIDTH,
     ("cleverly.datasets.two_decisions", "learned_regimen_truth"): _GENERATOR,
     ("cleverly.estimators._working_basis", "fit_basis"): "A-TMLE's working basis, a transformer",
     ("cleverly.estimators.atmle", "_select"): "A-TMLE's working dictionary, not a learner",

@@ -571,6 +571,94 @@ estimates are already experimental under `working_model_projection`, and its wor
 projection is not the per-arm fluctuation the factor is derived for. Under `sparse_arm_plugin` on
 one arm, `result.inference_status` keeps the fit's status, as for any parameter status.
 
+## Width of an in-sample outcome model
+
+An in-sample fit (`cross_fit=False`) evaluates its outcome regression on the rows it was fitted to.
+A linear or GLM class is Donsker because its dimension is fixed, so its large-sample argument needs
+the number of columns $d$ to stay small beside the number of effective units $m$. The package reads
+both counts, and an interval past the limit reads `experimental`. The estimate, its standard error
+and its interval do not change.
+
+**Size of the loss.** Take least squares of $Y$ on $(A, W)$ with an intercept, a constant effect,
+constant error variance, independent units and a treatment randomized with a constant fitted
+mechanism. The targeted ATE is then the coefficient of $A$.
+
+- Removing $W$ from $A$ leaves about $m-d$ degrees of freedom, so the variance of the coefficient
+  grows by about $1/(1-d/m)$.
+- The influence curve reads the training residuals, whose mean square shrinks by $1-d/m$.
+
+So the reported standard error over the sampling SD is about $1-d/m$, and a nominal 95% interval
+covers about $2\Phi\{1.96(1-d/m)\}-1$:
+
+| $d/m$ | .01 | .02 | .05 | .10 | .25 | .50 |
+| --- | --- | --- | --- | --- | --- | --- |
+| coverage | .948 | .945 | .937 | .922 | .858 | .673 |
+
+The formula is a guide to scale under those assumptions, not a bound. Heteroskedastic errors can lose
+more: in Table 1 of Cattaneo, Jansson and Newey (2018), the uncorrected
+heteroskedasticity-robust interval covers .885 at $d/n=.101$. Their Theorem 3 shows that this
+variance is biased downward unless $d/n \to 0$. A fitted treatment mechanism can
+hide part of the loss, and every clustered design at a limit in the study fits one.
+
+**The limit.** An interval stays supported up to $d/m = .02$, one column per 50 effective units. At
+.02 the formula loses half a percentage point of coverage. The limit is a tolerance and not a
+theorem. The bias theorem of Cattaneo, Jansson and Ma (2019) for a first step with many covariates
+takes $d=O(\sqrt n)$, so at a fixed ratio the claim rests on the sizes that were measured.
+
+**The effective units.** The regression's rows are those with an observed outcome and a positive
+weight, and every count is the Kish size $(\sum w)^2/\sum w^2$ of its weights.
+
+| fit | $m$ |
+| --- | --- |
+| independent rows | the rows |
+| clusters whose treatment shares differ (the chi-square test of [few clusters](#few-clusters), at .001), or a continuous dose with clusters | the clusters |
+| clusters whose treatment shares do not differ | the rows, and also at most .20 columns per cluster |
+| replicate weights | as for clusters, with the sampling units |
+| `outcome_by_arm=True`, or a model with treatment-by-covariate terms | also the units of the smallest treatment group, against the columns that vary within it |
+
+The .20 cap is the size that the study ran, 20 columns on 100 clusters, and not a derived limit.
+When several ratios apply, the one furthest past its limit gives the reason.
+
+**The columns.** $d$ counts the encoded covariates and treatment columns after any fixed basis is
+expanded, such as `PolynomialFeatures`, `SplineTransformer` or `GLM(interactions=2)`. It counts the
+columns a learner is offered, not those a penalty keeps. A `SuperLearner` counts its widest
+candidate. A class that declares its own family states its width with a
+`cleverly_design_columns(self, inputs)` method. Without one the package counts the input columns as
+a lower bound, and it cannot see terms that the class adds itself. The mechanisms are not counted:
+a wide mechanism spreads the weights, which the standard error and the
+[sparse-arm floor](#arm-leverage-correction) already read.
+
+**Studied designs past the limit.** `T11.in_sample` and `T12` also cover 3 columns on 40 clusters
+whose treatment shares differ, and `T11.in_sample` covers 3 columns on 10 clusters whose shares do
+not. A pair answers for fits with no more columns and no fewer clusters, not for other fits at the
+same ratio. In the study below, the fits on 40 clusters treated whole read `T11.in_sample`, with a *t*
+reference, and the same design on 80 clusters reads `T12`, with a normal reference.
+
+**What the study measured.** The [in-sample width study](method-evidence/in-sample-design-width.md)
+fitted 22 designs inside or at a limit, 19 of them at or near one, with 20,000 samples each. Every ATE interval covered between .945 and .957,
+and the SE over the sampling SD lay between .976 and 1.010. Past the limit, 100 columns on 1,000
+rows covered .921 to .925, and 250 columns .817 to .856. The package applies the same limits to
+every other point estimand, by the same argument about the training residuals. These uses were not
+measured:
+
+- an outcome regression that is misspecified
+- the calibration of ATT, ATC and ratio intervals (the arm means are reported, not gated)
+- clusters of unequal size or with weights: every clustered design has 20 rows in each cluster
+- the smallest treatment group's clusters, replicate-weight units, and a continuous dose with
+  clusters
+- a declared treatment mechanism with clusters, inside a limit
+- the .20 cap away from 100 clusters
+- fits of more than 8,000 rows
+
+**Learned rules.** A rule that is chosen and scored on the same rows has a value that reads too
+high, and the formula says nothing about bias. The in-sample learned-rule rows, `T43` and
+`T57.in_sample`, therefore stop at the size their studies ran: 6 columns on at least 2,000 rows.
+
+**Other intervals.** A bootstrap interval, or a replicate variance that refits the learners, does not
+read training residuals. No study measured those routes past the limit, so they also read
+`experimental` there, without a stated direction. `LTMLE` with `n_folds=1` has the same problem and
+no such condition yet.
+
 ## Calibrated variance propensity
 
 A point `TMLE` fit with `calibrate_propensity=True`, the default, reads its influence curve and its

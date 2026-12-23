@@ -9355,6 +9355,151 @@ STUDY_CELLS.update(
     }
 )
 
+#: ``in-sample-design-width`` (X237): each design of ``tests/studies/_design_width_law.py``, which
+#: this module cannot import; ``tests/unit/test_in_sample_design_width_design.py`` pins the names.
+_DW_SLUG = "in-sample-design-width"
+_DW_LOGISTIC = "a correct logistic regression"
+_DW_AT_LIMIT = {
+    "ols_1k": "least squares, 20 columns on 1,000 rows",
+    "ols_4k": "least squares, 80 columns on 4,000 rows",
+    "ridge_1k": "ridge regression on a decaying spectrum, 20 columns on 1,000 rows",
+    "logistic_1k": f"{_DW_LOGISTIC}, 20 columns on 1,000 rows",
+    "logistic_4k": f"{_DW_LOGISTIC}, 80 columns on 4,000 rows",
+    "logistic_8k": f"{_DW_LOGISTIC}, 160 columns on 8,000 rows",
+    "confounded_4k": (
+        f"{_DW_LOGISTIC} and a fitted logistic mechanism under confounding, 80 columns on 4,000 rows"
+    ),
+    "confounded_8k": (
+        f"{_DW_LOGISTIC} and a fitted logistic mechanism under confounding, 160 columns on "
+        "8,000 rows"
+    ),
+    "skedastic_4k": (
+        "least squares with error variance and treatment share that depend on the covariates, "
+        "80 columns on 4,000 rows"
+    ),
+    "quadratic_4k": (
+        "a logistic regression on every square and product of 7 covariates, 35 columns within "
+        "each treatment group, on 4,000 rows"
+    ),
+    "weighted_2k": f"{_DW_LOGISTIC} with sampling weights, 31 columns on 2,000 rows",
+    "missing_2k": f"{_DW_LOGISTIC} with outcomes missing at random, 22 columns on 2,000 rows",
+    "by_arm_2k": "a logistic regression in each arm, 18 columns on 2,000 rows",
+    "products_4k": (
+        "a logistic regression with treatment-by-covariate products and a tenth of the rows "
+        "treated, 7 columns within each treatment group, on 4,000 rows"
+    ),
+    "whole_200": "4 columns on 200 clusters treated whole",
+    "mechanism_4k": "a constant outcome model and a mechanism with 200 columns on 4,000 rows",
+    "narrow_ols_1k": "least squares, 3 columns on 1,000 rows",
+    "narrow_logistic_1k": f"{_DW_LOGISTIC}, 3 columns on 1,000 rows",
+    "whole_40": "3 columns on 40 clusters treated whole, t reference",
+    "whole_80": "3 columns on 80 clusters treated whole, normal reference",
+    "by_row_100": "20 columns on 100 clusters of 20 rows, treatment randomized by row",
+    "site_100": (
+        "20 columns on 100 clusters of 20 rows whose treatment shares differ too little for the "
+        "test to see"
+    ),
+}
+_DW_PAST = {
+    "ols_tenth": "least squares, 100 columns on 1,000 rows",
+    "logistic_tenth": f"{_DW_LOGISTIC}, 100 columns on 1,000 rows",
+    "ols_quarter": "least squares, 250 columns on 1,000 rows",
+    "logistic_quarter": f"{_DW_LOGISTIC}, 250 columns on 1,000 rows",
+    "rare_products": (
+        "a logistic regression with treatment-by-covariate products and a twentieth of the rows "
+        "treated, 39 columns within each treatment group, on 4,000 rows"
+    ),
+    "whole_60": "11 columns on 60 clusters treated whole",
+    "learned_rule": "a rule learned and evaluated on the same 2,000 rows from 39 columns",
+}
+_DW_PENALTY = {
+    "ridge_quarter": "ridge regression, 250 columns on 1,000 rows",
+    "ridge_strong_quarter": "ridge regression at 50 times the penalty, 250 columns on 1,000 rows",
+}
+PROPERTIES.update(
+    {
+        "narrow_past_limit": "past the width limit the interval of the ATE is too narrow",
+        "learned_rule_bias": (
+            "a rule that is learned and scored on the same rows reads its value too high past its "
+            "studied width"
+        ),
+        "label_supported": "a fit at the width limit keeps the label `supported`",
+        "inside_limit": "the label finds a fit at the width limit inside it",
+        "names_width": "the label of a fit past the width limit names the width",
+        "arm_means": "the intervals of the arm means at the width limits, reported",
+        "penalty_contrast": "the interval past the width limit under two ridge penalties, reported",
+    }
+)
+_DW_NONE = "none. The row is a reading and states no verdict"
+_DW_SHARE = "the lower end of the exact 99% interval of the share at or above 0.99"
+_DW_REPORTED_SHARES = ("mechanism_4k", "whole_40")
+_DW_UNBOUNDED = ("ols_1k", "ols_4k", "ridge_1k", "skedastic_4k", "narrow_ols_1k")
+STUDY_SCENARIOS[(_DW_SLUG, "logistic_1k")] = (
+    f"{_DW_AT_LIMIT['logistic_1k']}, treatment randomized to half the rows"
+)
+STUDY_CELLS.update(
+    {
+        **{
+            (_DW_SLUG, "interval_calibration", f"{name}__correctly_specified"): (
+                f"{words}: the interval of the ATE",
+                "SE ratio and coverage intervals both inside their calibration bands, and the "
+                "standardized bias inside +-0.25",
+            )
+            for name, words in _DW_AT_LIMIT.items()
+        },
+        **{
+            (_DW_SLUG, "narrow_past_limit", name): (
+                f"{words}: the interval of the ATE",
+                "the SE-ratio interval must end below "
+                + ("0.95" if name.endswith("tenth") or name == "whole_60" else "0.93"),
+            )
+            for name, words in _DW_PAST.items()
+            if name != "learned_rule"
+        },
+        (_DW_SLUG, "learned_rule_bias", "learned_rule"): (
+            f"{_DW_PAST['learned_rule']}: the value of the learned rule",
+            "the 99% interval of the standardized bias must lie above 0.25",
+        ),
+        **{
+            (_DW_SLUG, "label_supported", name): (
+                f"{words}: the share of draws whose interval reads `supported`",
+                _DW_NONE if name in _DW_REPORTED_SHARES else _DW_SHARE,
+            )
+            for name, words in _DW_AT_LIMIT.items()
+            if name not in _DW_UNBOUNDED
+        },
+        **{
+            (_DW_SLUG, "inside_limit", name): (
+                f"{words}: the share of draws whose label finds the width inside its limit",
+                _DW_SHARE,
+            )
+            for name, words in _DW_AT_LIMIT.items()
+        },
+        **{
+            (_DW_SLUG, "names_width", name): (
+                f"{words}: the share of draws whose label names the width",
+                "every draw",
+            )
+            for name, words in _DW_PAST.items()
+        },
+        **{
+            (_DW_SLUG, "arm_means", f"{name}__{mean}"): (
+                f"{words}: the interval of the arm-{mean[2]} mean",
+                _DW_NONE,
+            )
+            for name, words in _DW_AT_LIMIT.items()
+            for mean in ("ey1", "ey0")
+        },
+        **{
+            (_DW_SLUG, "penalty_contrast", name): (
+                f"{words}: the interval of the ATE",
+                _DW_NONE,
+            )
+            for name, words in _DW_PENALTY.items()
+        },
+    }
+)
+
 #: ``projection-methods`` (P1 PR 3): the DR-TMLE projection and the per-arm outcome-adaptive
 #: C-TMLE projection on law P, in sample.  The groups and cell names are those of
 #: ``tests/studies/projection_methods.py``, which this module cannot import;

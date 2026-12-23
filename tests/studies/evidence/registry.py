@@ -676,6 +676,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.canonical_hazard_time_varying_multinode import (
         STUDY as HAZARD_TIME_VARYING_MULTINODE,
     )
+    from tests.studies.canonical_in_sample_design_width import STUDY as IN_SAMPLE_DESIGN_WIDTH
     from tests.studies.canonical_incremental_interventions import (
         STUDY as CANONICAL_INCREMENTAL_INTERVENTIONS,
     )
@@ -1121,6 +1122,7 @@ def registered() -> tuple[StudyRecord, ...]:
         KNOWN_MECHANISM,
         KNOWN_MECHANISM_DRTMLE,
         KNOWN_SCORE_ATT,
+        IN_SAMPLE_DESIGN_WIDTH,
         DRTMLE_ONE_WRONG,
         DRTMLE_FOLDWISE,
         DRTMLE_FOLDWISE_N1500,

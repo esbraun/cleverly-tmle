@@ -817,6 +817,11 @@ both ratios. The [site-composition study](method-evidence/clustered-site-composi
 `TMLE` at 26, 52 and 104 clusters and stacked `TMLE` at 26 where a tenth, half or all of the clusters respond to
 treatment, for the ATE and the arm means. **Rerun pending** for few-cluster TMLE and the few-cluster floors.
 
+The [in-sample width study](method-evidence/in-sample-design-width.md) measures how many columns an
+in-sample outcome regression may hold, on independent rows and on 40 to 200 clusters. It checks the
+[width limits](inference.md#width-of-an-in-sample-outcome-model) that every in-sample point `TMLE`
+label reads. Its designs at a limit keep a calibrated ATE interval, and its designs past one do not.
+
 ## What this table says is missing
 
 Read down the **not covered** column and one thing recurs: the **theorem** column is empty
