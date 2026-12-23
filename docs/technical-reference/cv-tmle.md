@@ -577,15 +577,13 @@ the exact 99% lower end of its coverage over every draw is at least 0.90, and th
 its variance ratio is at least 0.8649. Every cell passes from 4 training clusters. That holds
 under the study's conditions: equal cluster sizes, equal folds of 2 to 6 clusters at $V = 2$ and
 5, unpenalized logistic learners, and its two binary-outcome laws.
-**Rerun pending** for the fold cluster variance.
 
-At 2 training clusters, 5.5% of the `equal10` draws withhold their interval, which leaves
-all-draw coverage below 0.90, and the estimated propensity's covariate-law cell reads shown
-coverage 0.926, whose exact lower end sits below 0.92. At 2 clusters per validation fold the
-cells with 8 and 16 training clusters pass, so the limit is the training complement. With an
-estimated propensity on 2 to 8 training clusters, a few fits report very wide intervals: the
-variance ratio of the mean squared SE to the spread reads up to 15.7 while its 5%-trimmed form
-reads 0.94 to 2.2.
+At 2 training clusters the cells pass too, but a control fails there: with the variance cut by 36
+percent, the interval on the covariate law still covers 0.93, inside the band. So the study cannot
+show that a wrong variance would be seen at 2, and the floor stays at 4. Of the `equal10` draws, 5.5%
+withhold their interval there. The intervals are wide at few training clusters: the ratio of the mean
+squared SE to the variance of the estimates reads 1.7 to 2.6 at 2 training clusters, 1.3 to 1.5 at 4,
+and 1.06 to 1.11 at 24.
 
 `MINIMUM_FOLD_TRAINING_CLUSTERS` keys the floor by mechanism (4 estimated, 4 known), and a fit
 whose smallest training complement holds fewer positive-mass clusters takes

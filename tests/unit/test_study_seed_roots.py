@@ -223,10 +223,12 @@ SHARED_ROOTS: dict[int, SharedRoot] = {
             _study("canonical-multi-arm-tmle", *SEED),
         ),
         "legacy: the categorical and multi-arm studies (2026-08-27) took the competing "
-        "cross-fit study's seed (2026-08-25)",
+        "cross-fit study's seed (2026-08-25); the X151 rerun of the multi-arm study at 4940e26b "
+        "refitted the committed samples to read their new standard errors, against the same tmle3 "
+        "rows, and drew no new sample",
         reseed={
             "canonical-categorical-ltmle": _run("categorical_ltmle", "50b808f4c9bf"),
-            "canonical-multi-arm-tmle": _run("multi_arm_tmle3", "48b65a74d3d1"),
+            "canonical-multi-arm-tmle": _run("multi_arm_tmle3", "4940e26bc9fc"),
         },
     ),
     20260828: SharedRoot(
