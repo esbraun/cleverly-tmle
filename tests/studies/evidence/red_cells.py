@@ -597,7 +597,8 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "double_robustness/v2_ate__treatment_correct",
     ),
     # The smallest stratum of the stratified DR-TMLE study.  The truth row and the property cell
-    # are finite-sample; the paired leg is underpowered, with the package's interval the wider one.
+    # are finite-sample.  The paired leg passed before the arm leverage factor widened the package's
+    # interval, and a later change to the DRTMLE variance reopens it.
     "X8-drtmle-small-stratum": (
         *_keys(
             "canonical-stratified-drtmle",

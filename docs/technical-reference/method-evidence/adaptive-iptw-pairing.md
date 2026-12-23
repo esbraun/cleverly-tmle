@@ -343,9 +343,9 @@ run the same arithmetic. It is 0.05 SE for a cross-fitted targeted fit on laws P
 C, where the tilt difference D9 is of order $1/n$. The measured-values table below gives the
 counts and the largest gap under each bound.
 
-The package widens a standard error for the leverage of each arm and drtmle does not, so the rule
-divides that factor out before it compares the two. The `multiplier_max` column gives the largest
-factor of each key. It is above 1, at most 1.014, on `pd_known_arms`, `pd_known_arms_one_step` and
+The package multiplies a variance by a factor for the leverage of each arm and drtmle does not, so
+the rule divides each standard error by the square root of that factor before it compares the two.
+The `multiplier_max` column gives the largest factor of each key. It is above 1, at most 1.014, on `pd_known_arms`, `pd_known_arms_one_step` and
 `st_known`.
 
 On the three-arm C, CN and MA composites the cross-fitted targeted keys carry no verdict.

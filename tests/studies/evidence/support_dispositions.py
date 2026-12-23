@@ -1410,7 +1410,8 @@ _X94_STACK: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], 
 
 #: The X151 F1+F5 regeneration's positive red rows (2026-12-12). The owner chose on 2026-12-13 to
 #: ship the sparse-arm leverage correction as it was and fix its over-width in 0.2.12. The 0.2.12
-#: reruns gave each cell that stays red its own owner. Each interval over-covers, so each row keeps
+#: reruns gave each cell that stays red its own owner. The stratified DR-TMLE leg was not rerun,
+#: because the smaller factor leaves it red (tests/canonical/recorded-before.md). Each interval over-covers, so each row keeps
 #: its label with the measured numbers as a stated limit.
 _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
     (
