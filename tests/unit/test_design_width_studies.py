@@ -157,7 +157,9 @@ def test_the_full_refit_bootstrap_study_stays_inside() -> None:
     study = importlib.import_module("tests.studies.full_refit_bootstrap_properties")
     counted = design_columns(study.end_law.CellMeans(), 2, 1, indicators=True)
     assert (counted.total, counted.lower_bound) == (3, False)
-    fewest = min(spec["n"] for spec in canonical_full_refit_bootstrap.CELLS if spec["law"] == "point")
+    fewest = min(
+        spec["n"] for spec in canonical_full_refit_bootstrap.CELLS if spec["law"] == "point"
+    )
     assert counted.total / fewest <= DESIGN_WIDTH_LIMIT
 
 
@@ -371,13 +373,27 @@ def test_the_longitudinal_designs_are_the_counted_ones() -> None:
     assert sorted(registered_designs()) == sorted(recorded)
 
 
+def published_draws() -> dict[tuple[str, str], int]:
+    """The replicates that each study published for each of its cells, but for the primary ones."""
+    found = {}
+    for study in registered():
+        if study.slug in {slug for slug, _ in counts.scored()}:
+            for row in pd.read_csv(study.artifacts / "properties.csv").itertuples():
+                found[study.slug, f"{row.property}/{row.cell}"] = int(row.replicates)
+    return found
+
+
 def test_every_counted_cell_passed_and_keeps_its_draws() -> None:
     table = pd.read_csv(counts.CELLS)
     for item in table.itertuples():
         targets = counts.scored()[item.study, item.cell]
         assert (item.row, item.kind, item.interval, item.target) in targets
         assert item.kept >= KEPT, (item.row, item.cell)
-    assert table.loc[table.inside < KEPT, "draws"].min() >= counts.DRAWS
+    published = published_draws()
+    for item in table.loc[table.inside < KEPT].itertuples():
+        # A study of fewer replicates has no more draws to count.  A lost fit reads no width.
+        full = min(counts.DRAWS, published.get((item.study, item.cell), counts.DRAWS))
+        assert item.draws >= 0.99 * full, (item.study, item.cell)
     assert (table.loc[table.study.isin(SLOW_LONGITUDINAL), "inside"] == 1.0).all()
     recorded = set(zip(table.study, table.cell, strict=True))
     assert recorded == set(counts.scored())
