@@ -735,6 +735,15 @@ The `fold_evaluated` diagnostic of
 `result.cv_targeting` on a fold-targeted fit with `cv_evaluation=False` also keeps the equal
 average and takes $t_{J-V}$; that fit's headline is the pooled value.
 
+`result.cv_targeting` holds two estimators, and the evidence label belongs to the one that the
+result reports, which its `headline` field names. The estimates of the other report read
+`experimental` on every fit. The estimates of the named report have the points of the result. They
+and the draws in `result.repeats` lack the
+[arm leverage correction](inference.md#arm-leverage-correction), so their intervals can be narrower than
+the interval of the result. None of them reads `supported` where the result's estimate is
+experimental. `cv_targeting.to_frame()` shows both labels, and
+`tests/unit/test_fold_targeted_support.py` checks them.
+
 ### The Super Learner inner split
 
 The Super Learner keeps its inner split, and that split stratifies on the learner's classification
@@ -915,7 +924,7 @@ missing-outcome CV-TMLE can share a limit while differing in finite samples. Eac
 | [stacked point-treatment CV-TMLE](method-evidence/stacked-point-treatment-cv-tmle.md) | comparator-backed, paired against R `tmle3` CV-TMLE on **identical realized folds**, plus flexible-learner cross-fit versus in-sample controls |
 | [clustered point-treatment CV-TMLE](method-evidence/clustered-point-treatment-cv-tmle.md) | comparator-backed, paired against pinned R `lmtp` and `ife` on identical grouped folds, with cluster-calibration evidence and an IID variance control |
 | [fold-evaluated point-treatment CV-TMLE](method-evidence/fold-evaluated-point-treatment-cv-tmle.md) | no comparator pairs a pooled update with fold evaluation, so the study records a zero-row equivalence artifact and rests on accuracy against known truth and on the theory properties |
-| [fold-targeted point-treatment CV-TMLE](method-evidence/fold-targeted-point-treatment-cv-tmle.md) | comparator-backed, paired against Python `zEpid` on identical equal two-fold assignments, where `cleverly`'s equal $1/V$ aggregation equals zEpid's size weighting; all property cells pass, and the report discloses zEpid's `ddof=1` fold variance |
+| [fold-targeted point-treatment CV-TMLE](method-evidence/fold-targeted-point-treatment-cv-tmle.md) | comparator-backed, paired against Python `zEpid` on identical equal two-fold assignments, where `cleverly`'s equal $1/V$ aggregation equals zEpid's size weighting; all property cells pass, and the report discloses zEpid's `ddof=1` fold variance. It scored the ATE alone, at two folds, so the arm means of such a fit read `experimental` |
 | [repeated point-treatment CV-TMLE](method-evidence/repeated-cross-fitting.md) | exact-truth and repeated-sampling evidence for the median report |
 | [stacked missing-outcome natural-course CV-TMLE](method-evidence/stacked-missing-outcome-natural-course-cvtmle.md) | comparator-backed, paired against the R `tmle` 2.1.1 population-mean path with the same stitched out-of-fold nuisance predictions, plus flexible-learner cross-fit versus in-sample controls |
 | [stacked arm-indexed missing-outcome CV-TMLE](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | two-arm and three-arm means and contrasts, binary and bounded continuous, comparator-backed and paired against R `tmle` 2.1.1 with the same stitched out-of-fold nuisance predictions, plus calibration, band, union-model, and overfitting cells |

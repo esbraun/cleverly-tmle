@@ -822,9 +822,24 @@ def test_h1_every_reader_of_a_vector_result_equals_its_scalar_reading(
         found = _outcomes(subject, _arguments(vector, where, tmp_path))
         expected = _outcomes(reference, _arguments(scalar, where, tmp_path))
         assert set(found) == set(expected), where
+        if where == "result":
+            assert "assessment_work" in found
         for name, (kind, value) in found.items():
             key = f"{where}.{name}"
             other_kind, other = expected[name]
+            if key == "result.assessment_work":
+                assert kind == other_kind == "ok"
+                ours, theirs = dict(value), dict(other)
+                # Only the scalar reading adjusts for F alongside W. On the density
+                # route the vector also tests one slope for the two complementary
+                # cells of F. Both readings test the outcome slope.
+                assert ours.pop("adjustment_width") == 1
+                assert theirs.pop("adjustment_width") == 2
+                assert ours.pop("family_size") == (2 if ratio == "density" else 1)
+                assert theirs.pop("family_size") == 1
+                assert ours == theirs
+                compared += 1
+                continue
             if kind == "error":
                 assert issubclass(value, CapabilityError) or other is value, key
                 assert other_kind == "error", f"{key} refuses the vector only"
