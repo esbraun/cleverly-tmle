@@ -39,6 +39,11 @@ FAILURE_BOUND: Final[float] = 0.0
 #: The draw-level statistic the accounting reports for each lost key: read on the first attempt.
 PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
 
+#: The property differential's cost per row and perturbation, relative to a study with few kinds:
+#: 3,817 kinds read 5,300 rows, so the fixed cost of a kind sets the time. One group took 1,689 s
+#: on CI, where a group of its estimated size should take about two minutes.
+DIFFERENTIAL_COST_FACTOR: Final = 12
+
 Key = tuple[str, int, int, int]
 
 SIDE_COLUMNS: Final[tuple[str, ...]] = (

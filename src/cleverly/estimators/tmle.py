@@ -125,10 +125,12 @@ from .._support import (
     band_shape,
     band_support,
     classify_point_fit,
+    density_learner_kind,
     experimental_for,
     outcome_conditions,
     point_fit_floor_family,
     point_interval_floor,
+    point_splitting,
     record_fit,
     record_refusal_site,
     resolved_policy_maps,
@@ -347,6 +349,7 @@ from ..interventions.learned import (
 )
 from ..interventions.policy import (
     JointPolicy,
+    _policy_records,
     classifier_step_counts,
     declares_fitted,
     policy_branches,
@@ -8314,6 +8317,20 @@ class TMLE:
                     level: tuned.finish(evaluated, probes, data, reference)
                     for level, probes in estimates.outcome_probes_by_level.items()
                 },
+            )
+        if estimates.policies is not None and "density" in estimates.diagnostics:
+            # Only now are expanded fitted maps back in their declared arm order.
+            estimates = replace(
+                estimates,
+                policies=replace(
+                    estimates.policies,
+                    _map_records=_policy_records(self.policies),
+                    _density_route=(
+                        density_learner_kind(self.treatment_learner),
+                        point_splitting(self),
+                        "rule" if self.density_bins is None else self.density_bins,
+                    ),
+                ),
             )
         # Evaluated once and carried with the fits, so that every reuse -- retarget, and
         # so the truncation curve, the MNAR tilt, the omitted-variable bound -- targets

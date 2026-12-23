@@ -175,7 +175,7 @@ limits are the estimate's `ci`. The helper gives no limits for a withheld interv
 such an estimate keeps identity-scale plug-in limits as a diagnostic, which its accessors refuse.
 
 Every other estimate keeps its interval: a working-model coefficient of a binary outcome, a ratio
-or a transformed contrast (normal reference on its own scale), an estimate whose outcome family is
+or a transformed contrast (normal or $t$ reference on its own scale), an estimate whose outcome family is
 not recorded, and every clustered estimate, whose reference is [Few clusters](#few-clusters). The
 point-treatment TMLE family (`TMLE`, `DRTMLE`, `CTMLE` and the composite missing-data fit) and the
 longitudinal estimators attach `bounds` to their means; `IPTW` and `ATMLE` attach none, so for a
@@ -469,7 +469,8 @@ The study leaves these limits, which the declaration states before the run:
   [red-cell ledger](method-evidence/red-cells.md).
 - **Width on well-supported fits.** The calibration adds about 2 percent to the standard errors of
   the ordinary multi-arm study at n = 1,500, and about 1 percent to the two unbalanced ATC bounds of
-  the omitted-variable bound study at n = 1,000. `X315-calibrated-variance` keeps the six red rows. The two bounds pass at n = 4,000.
+  the omitted-variable bound study at n = 1,000. The two bounds pass at n = 4,000.
+  `X315-calibrated-variance` covers these six rows and three case-control calibration cells.
 - **The factor alone.** With the calibration in place, removing only the leverage factor is
   no longer expected to fail a coverage gate, so the study reports that reading and gates on none. The factor's own evidence is exact: the trace expectations in
   `tests/unit/test_arm_leverage_derived.py`.
@@ -502,11 +503,17 @@ too wide: its standard error exceeded the spread of the estimates by a factor of
 clusters and 1.09 at 30, and coverage read 0.96 to 0.98. A few unclustered cells read the same kind
 of excess, an SE ratio up to 1.2 on the case-control design and in the learner-assessment study.
 
-These cells stay published red under the `X151-F5` owner of the
-[red-cell ledger](method-evidence/red-cells.md). In release 0.2.12 the derived factor, its residual
-shares and the weighted count replace the two conservative bounds that caused part of that excess,
-and the clustered term is gone. The committed runs of those studies predate that change. Read an
-interval there as valid but wider than it needs to be until they are rerun.
+Release 0.2.12 replaced the two conservative bounds with the derived factor, its residual
+shares and the weighted count, and removed the clustered term. The
+[red-cell ledger](method-evidence/red-cells.md) still lists few-cluster and learner-assessment
+cells under `X151-F5`. The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies which studies still report earlier runs.
+
+In the 0.2.12 [case-control rerun at 2,000 cases](method-evidence/case-control-known-prevalence.md),
+all four matched calibration cells passed. In design I the untreated mean at one and three
+controls per case and the risk ratio at one failed the upper SE-ratio check
+(`X315-calibrated-variance`). The [500-case record](method-evidence/case-control-known-prevalence-small.md)
+passed all 12 primary checks and had no calibration cells.
 
 The correction runs where `TMLE` assembles a point-treatment report, so `DRTMLE`, `CTMLE`,
 `AdaptiveIPTW` and `RieszTMLE`, which report through it, take it too, and so do stratified,
@@ -514,15 +521,25 @@ weighted and two-phase fits, whose weights enter $h$. A missing-outcome fit divi
 bounded observation probability on the observed rows. A fit of repeated fold draws reads the
 smallest count over its draws. The other estimates of a report follow from the corrected ones:
 
-- A contrast, ratio or transform built after the fit (`result.contrast()`, `result.ratio()`, a
-  derived estimand) reads the arms of the estimates it combines, each at its delta-method gradient
-  in that estimate, and combines them by their residual shares as a fitted contrast does, with the
-  smallest label count, the smallest cap and the sparser label. So `ey1 - ey0` built after the fit
-  takes the fitted ATE's factor. An input without arm pieces, such as a first-order record, gives
-  the factor at unit weights of the smallest count.
-- `result.covariance()` scales the row and column of each estimate by the square root of its own
-  factor, so its diagonal is each reported variance. A linear combination of the matrix is not
-  then exactly the variance of the contrast, which reads the shared factor.
+- A post-fit contrast or ratio combines the input arms by residual shares at its gradient,
+  with the smallest label count and applicable cap. A common transform slope cancels from
+  the shares. With both arms available, `ey1 - ey0` takes the fitted ATE's variance factor.
+  The component intervals can still differ because the post-fit means already carry their
+  own corrections. The [label of the contrast](#transformed-parameters) requires separate
+  evidence. A first-order record instead gives the first-order factor at the smallest count.
+- For a single draw with curve-based covariance, let $V$ be the covariance of the input
+  curves before leverage correction, including the sample size divisor in the
+  [covariance rule](#covariance-rules). For corrections that scale variance, let $m_i$
+  be the marginal variance factors. Use $m_i=1$ for an uncorrected input.
+  `result.covariance()` reports
+  $C_{ij}=V_{ij}\sqrt{m_i m_j}$. To recover a smooth contrast's variance, divide each entry
+  by $\sqrt{m_i m_j}$, then compute $m\,\gamma^\top V\gamma$ with the contrast's own
+  factor $m$. Differentiate the contrast on its inference scale with respect to each
+  input on the scale of its stored curve to obtain $\gamma$. Projecting $C$ directly
+  generally gives a different answer.
+- The [cluster jackknife](#cluster-jackknife) and [refitted replicate weights](#replicate-weights)
+  use the covariance of the refits projected through the estimates' gradients. A leverage
+  record with `scales_variance=False` leaves that covariance unchanged.
 - A simultaneous band standardizes each curve by its uncorrected standard error, so its critical
   value is the uncorrected fit's, and each half-width takes the factor once. A band over repeated
   fold draws reads each draw's curves the same way.
@@ -1739,37 +1756,55 @@ PSUs, names the floor too and reads experimental on a `"replicate"` fit (T20).
 
 ## Transformed parameters
 
-Risk ratios, odds ratios, and user contrasts propagate the joint influence curve by the delta
-method. A ratio's curve is the delta-method transform of the levels' curves, and the technical
-reference records that as an exact identity rather than as an approximation. Ratio intervals are
-built on the log scale and exponentiated.
+For a point treatment, the `derived` kind on a support row and supported inputs are
+necessary for a supported post-fit ratio. The fitted arms, reference arm, ratio, estimation
+procedure and interval must also match a measured comparison. For example, the
+[in-sample](method-evidence/canonical-point-treatment-tmle.md) and
+[stacked](method-evidence/stacked-point-treatment-cv-tmle.md) binary studies scored
+pointwise 95% log risk and log odds ratio intervals. The result cites the matching study.
+Evidence for the input means and their simultaneous band stays with those results.
+An attached [bootstrap interval](#bootstrap) needs its own evidence.
 
-Let $h$ be a smooth function of the estimates $\hat\psi$, with gradient $\nabla h$ and joint curve
-$IC$. Let $f$ be a monotone transform with derivative $f'$. The table gives each construction.
+A function passed to `result.contrast()` on a point-treatment fit remains experimental.
+Matching a fitted value and gradient establishes local agreement only. For example, adding
+$(a-\hat a)^2$ to $a-b$ leaves both unchanged at the observed risks $(\hat a,\hat b)$.
+Even matching the [MOVER construction](#small-sample-scale) cannot verify a callback.
+Use the fitted ATE for the measured difference.
+
+Let $h$ be a smooth function of estimates $\hat\psi$ with joint influence curve $IC$, and
+$f$ a monotone transform with derivative $f'$. For ordinary Wald limits, $q$ is the
+two-sided normal or Student $t$ critical value at the applicable degrees of freedom, including
+the [arm leverage cap](#arm-leverage-correction). The standard error uses the curve on the
+inference scale. A bounded difference with eligible components uses MOVER instead.
 
 | construction | estimate | curve on the inference scale | interval |
 | --- | --- | --- | --- |
-| `contrast(h, names)` | $h(\hat\psi)$ | $\nabla h^\top IC$ | $h \pm z\,se$ |
-| `contrast(h, names, scale="ratio")` | $v = h(\hat\psi) > 0$ | $\nabla h^\top IC / v$, the chain rule for $\log$ | $\exp(\log v \pm z\,se)$ |
-| `contrast(h, names, transform=f)` | $h(\hat\psi)$ | $f'(h)\,\nabla h^\top IC$ | the sorted pair $f^{-1}(f(h) \pm z\,se)$ |
-| `ratio(a, b)` | $\psi_a / \psi_b$ | $IC_a/\psi_a - IC_b/\psi_b$ | $\exp(\log\psi \pm z\,se)$ |
+| `contrast(h, names)` | $v=h(\hat\psi)$ | $\nabla h^\top IC$ | $v \pm q\,se$ |
+| `contrast(h, names, scale="ratio")` | $v=h(\hat\psi)>0$ | $\nabla h^\top IC / v$ | $\exp(\log v \pm q\,se)$ |
+| `contrast(h, names, transform=f)` | $v=h(\hat\psi)$ | $f'(v)\,\nabla h^\top IC$ | the sorted pair $f^{-1}(f(v) \pm q\,se)$ |
+| `ratio(a, b)` | $v=\psi_a / \psi_b$ | $IC_a/\psi_a - IC_b/\psi_b$ | $\exp(\log v \pm q\,se)$ |
 
 The transform row is `ci(contrast = list(f, f_inv, h, fh_grad))` of R `drtmle` 1.1.2
 (`R/confint.R`, lines 146 to 167). `drtmle` takes the gradient of $f \circ h$. This package takes
 $\nabla h$ and $f'$ and applies the chain rule. The limits are sorted after the inverse map, so a
 decreasing $f$ gives an ordered interval. `drtmle` does not sort them. `Transform.log()` and
-`scale="ratio"` give the same standard error, interval and p-value bit for bit. A `Transform` built
+`scale="ratio"` give the same standard error and interval, and the same p-value at a common positive null. A `Transform` built
 from lambdas does not pickle. A fit never stores a transformed estimate.
 
-`estimate.wald_test(null=c)` reports $z = (\tilde\psi - \tilde c)/se$ and $p = 2\Phi(-|z|)$, with
-both values on the inference scale. For a ratio $\tilde c = \log c$, so $c$ must be positive. For a
-transformed estimate $\tilde c = f(c)$. This is `wald_test(null = )` of R `drtmle` 1.1.2
-(`R/test.R`, lines 85 to 183). `pvalue` is `wald_test().pvalue` at the default null: 0 for a level,
-difference or fraction, and 1 for a ratio. A non-inferential estimate refuses `wald_test` as it
-refuses `pvalue`.
+For an ordinary Wald interval, `estimate.wald_test(null=c)` reports the statistic
+$(\tilde\psi - \tilde c)/se$ and the two-sided tail probability under the same reference.
+The normal case corresponds to `wald_test(null = )` of R `drtmle` 1.1.2
+(`R/test.R`, lines 85 to 183).
+
+For a ratio $\tilde c = \log c$, so $c$ must be positive.
+A transformed contrast uses $\tilde c=f(c)$. The default null is 1 for a ratio and 0
+for a level, difference or fraction. Supply a null in the transform's domain when it excludes
+the default. A non-inferential estimate refuses `wald_test` and `pvalue`.
 
 `tests/unit/test_contrast_conveniences.py` checks each row against a longhand statement. It also
 runs one mutation control for each transform and gradient.
+`tests/unit/test_point_contrast_arithmetic.py` reconstructs the residual shares, projected
+variance and interval endpoints for binary arm comparisons.
 
 Implementation:
 [`inference/influence.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/inference/influence.py),
@@ -1928,11 +1963,15 @@ Bootstrap configuration is refused for engines that cannot implement it. An engi
 accept and then discard this configuration. `TMLE` and `LTMLE` both take `n_bootstrap=`, and each
 replicate refits the whole estimator. The
 [longitudinal bootstrap contract](longitudinal-tmle.md#the-full-refit-bootstrap) states what a
-replicate resamples and refits. The
+replicate resamples and refits.
+
+The
 [full-refit bootstrap study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md)
 measures the percentile interval with correctly specified cell-mean nuisances on finite binary
 laws, at $n = 1000$, and at 1,500 rows in 60 clusters for the cluster bootstrap. No result covers
-a data-adaptive nuisance.
+a data-adaptive nuisance. You choose and
+[validate the nuisance learners](nuisance-learners.md#checks-of-one-fits-learners) on your data.
+A supported percentile interval does not certify those learners.
 
 A support row lists the `bootstrap` kind when a registered cell measured the percentile interval
 for that configuration. The rows `T01.binary`, `T31`, `G01`, `G11.nodes4`, `T49.in_sample` and
@@ -1944,10 +1983,20 @@ and differences keep an experimental percentile interval.
 On `G11.nodes4` the cells scored the always-1 risk at visits 2 and 4, so other risks and every
 difference keep an experimental percentile interval
 ([targets](longitudinal-tmle.md#which-estimates-a-support-row-covers)).
-On `T01.binary`, bootstrap support requires a request confined to
-arm means and the ATE (family P1). Adding a risk ratio (P2) makes the bootstrap experimental
-for both parameters, even when the ordinary intervals are supported
-(`tests/unit/test_support_review_fixes.py`).
+
+On `T01.binary` and `T31`, the studies measured percentile coverage only for the ATE.
+For example, if you request `ey0`, `ey1` and `ate` together at the measured settings,
+only `ate` can have a supported percentile interval. Both arm means retain their numerical
+percentile intervals with the label `experimental`. The analytic intervals have separate
+support labels.
+
+On `T01.binary` the entire request must also stay within family P1 (arm means and the ATE).
+Requesting `ate` and the risk ratio `rr` (P2) together makes both percentile intervals
+experimental (`tests/unit/test_support_review_fixes.py`). With a known treatment mechanism
+on `T31`, the same request leaves `ate` eligible and `rr` experimental.
+
+A point-treatment ratio or custom contrast built after fitting has no matching percentile
+study, even with all 200 draws usable.
 
 The experimental label also applies to a cross-fitted point fit, whose replicates redraw
 the split. Its label carries the reason that names
@@ -1961,9 +2010,11 @@ The contrast cell failed calibration, so its support row `G05.in_sample` lists t
 alone.
 
 Every `CTMLE` bootstrap prints as a diagnostic, because no reviewed theorem covers the bootstrap
-of a selector path. A fit with a data-adaptive learner is experimental by learner class. The
-registered study measured the interval only with correctly specified nuisances, and F2 holds the
-data-adaptive case.
+of a selector path. The registered study measured the interval only with correctly specified
+nuisances. An in-sample fit outside the Donsker conditions or a fit with adaptive learners
+on the few-cluster $t$ tier reads experimental. You choose and validate your nuisance learners.
+Use the [checks of one fit's learners](nuisance-learners.md#checks-of-one-fits-learners)
+to assess their predictions. A support label does not certify them.
 
 `simultaneous_bands` refuses an estimate that declares the `"second_moment"` covariance rule. The
 multiplier draws center each influence curve. Centering matches the raw second moment only on a

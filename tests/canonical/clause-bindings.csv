@@ -775,6 +775,14 @@ full-refit-bootstrap-and-derived-contrasts,interval_calibration,coverage in cali
 full-refit-bootstrap-and-derived-contrasts,interval_calibration,failed bootstrap share under the cap,extra|bootstrap_failed|interval_calibration|boot_ate_end_of_study__correctly_specified|shift
 full-refit-bootstrap-and-derived-contrasts,interval_calibration,se ratio below band,se_high
 full-refit-bootstrap-and-derived-contrasts,interval_calibration,se ratio in calibration band,bias
+in-sample-design-width,inside_limit,coverage floor,se_low
+in-sample-design-width,interval_calibration,bias equivalent,bias
+in-sample-design-width,interval_calibration,coverage in calibration band,coverage/0.5
+in-sample-design-width,interval_calibration,se ratio in calibration band,affine
+in-sample-design-width,label_supported,coverage floor,se_low
+in-sample-design-width,learned_rule_bias,bias discriminated on the declared side,control_diffuse
+in-sample-design-width,names_width,coverage floor,se_low
+in-sample-design-width,narrow_past_limit,se ratio below ceiling,se_high
 incremental-interventions,interval_calibration,coverage in calibration band,shift/0.7
 incremental-interventions,interval_calibration,efficiency above band,pair_collapse
 incremental-interventions,interval_calibration,efficiency empirical in efficiency band,two_point/0.8892/1.03

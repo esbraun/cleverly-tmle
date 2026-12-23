@@ -1,11 +1,10 @@
 # The case-control TMLE with a known prevalence at 500 cases
 
-This record publishes the primary reading of the [gated study](case-control-known-prevalence.md)
-at 500 cases per sample: the same population, the same three designs and the same verdicts, on its
-own seeds. It publishes under the `reporting` policy, so a red verdict would gate nothing, and it
-declares no property cell. A study with no property cells is not a validation row, as
-[adding a method row](../../development/method-benchmarking.md#adding-a-method-row) states, so the
-[validation grid](validation-grid.md) does not list it, and it adds no support row.
+This record repeats the primary checks of the [2,000-case study](case-control-known-prevalence.md)
+at 500 cases per sample, with the same population and three sampling settings but
+its own seeds. It uses the `reporting` policy and declares no property cells. It adds no
+support row and has no entry in the [validation grid](validation-grid.md), as explained in
+[adding a method row](../../development/method-benchmarking.md#adding-a-method-row).
 
 **No canonical implementation is compared.** No package fits this estimator with this variance. A
 zero-row equivalence artifact records the absence of a comparator.
@@ -14,8 +13,8 @@ zero-row equivalence artifact records the absence of a comparator.
 
 | setting | declaration |
 | --- | --- |
-| population, designs, nuisances and truths | as in the [gated study](case-control-known-prevalence.md#what-was-tested) |
-| primary | 1,200 samples per design at 500 cases: the primary arm's `ey1`, `ey0`, `ate` and `rr`, under the gated study's primary verdicts |
+| population, designs, nuisances and truths | as in the [2,000-case study](case-control-known-prevalence.md#what-was-tested) |
+| primary | 1,200 samples per setting at 500 cases, testing both arm means, ATE and log risk ratio under the same primary criteria |
 | seeds | `seed=20271731` and `resampling_seed=20271732` |
 | policy | `reporting` |
 
@@ -47,11 +46,7 @@ and the SE ratio from 1.0083 to 1.0878. The largest standardized bias is 0.1490,
 The committed run is a rerun at release 0.2.12, on the same draws. Every point estimate is
 unchanged, and the matched design's risk ratio, which the previous run read as too wide, passes.
 
-The readings do not show the items in this list.
-
-- Interval calibration at this size. The record has no property cell, so only the primary screens
-  read it.
-- A support row. The rows of the gated study hold no sample size, and this record adds none.
+This reporting record adds no support row and has no separate interval calibration checks.
 
 ## Measured values
 
@@ -74,6 +69,7 @@ from the committed results and checked at the precision printed.
 | `min_coverage_ci_lower` | 0.9315 | lowest exact 99% primary coverage endpoint, against 0.90 |
 | `min_se_ratio_ci_lower` | 0.9573 | lowest bootstrap primary SE-ratio endpoint |
 | `max_se_ratio_ci_upper` | 1.1534 | highest bootstrap primary SE-ratio endpoint |
+| `performance[cleverly-case-control/design_i_j1/case_control: ey1]:coverage` | 0.9500 | the lowest primary coverage |
 | `performance[cleverly-case-control/design_i_j1/case_control: ey1]:se_ratio` | 1.0083 | the lowest primary SE ratio |
 | `performance[cleverly-case-control/design_i_j1/case_control: ey0]:se_ratio` | 1.0878 | the highest primary SE ratio |
 | `performance[cleverly-case-control/design_ii_j2/case_control: rr]:coverage` | 0.9808 | the highest primary coverage |
@@ -108,9 +104,10 @@ from the committed results and checked at the precision printed.
 
 | limitation | what it means for use |
 | --- | --- |
-| Reporting only | A red verdict here would have gated nothing. The [gated study](case-control-known-prevalence.md) is the evidence of the support rows |
-| No property cell | The record reads the primary screens only, with no calibration band or control |
-| The prevalence is declared exactly | As for the gated study |
+| Reporting only | Only the [2,000-case study](case-control-known-prevalence.md#limitations) provides evidence for the case-control support rows. The matched row requires at least 2,000 sets |
+| Learners | The study used the same logistic models as the 2,000-case study. You [choose and validate the outcome and treatment learners](../../user-guide/methods-learners.md#choosing-and-checking-learners) for your population |
+| Targets | Neither design measured the odds ratio interval |
+| The prevalence is declared exactly | The record does not assess uncertainty in the prevalence |
 
 ## Reproduction
 

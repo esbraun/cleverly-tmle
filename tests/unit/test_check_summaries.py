@@ -255,6 +255,7 @@ AXIS_WORDS = (
     ("regimen kinds ", "treatment plans"),
     ("procedure ", "setting"),
     ("placebo draw ", "shuffled treatment"),
+    ("density ratio method ", "density"),
     ("rule learner ", "rule"),
     ("weighted ", "weighted"),
     ("targeting scheme ", "targeting"),
@@ -314,6 +315,8 @@ def _scopes() -> list[CalibrationScope]:
             "treatment_kind": "dose",
         },
         {"replicates": 7, "nodes": 3, "placebo_draw": "markov", "min_event_count": 2},
+        {"ratio_route": "classifier"},
+        {"ratio_route": "density"},
         {"covariates_per_row": 0.9},
         # A fit with no variance rule is not named on that axis, so one case sets a rule.
         {"variance": "influence_curve", "causes": 1, "event_share": 0.1},
@@ -442,6 +445,22 @@ def test_a_declared_mechanism_and_a_repeated_split_print_plainly() -> None:
     assert _interpretation.plain_mismatches(scope, _fit(cross_fitting="folds=5,repeats=3")) == [
         "out-of-fold predictions in 5 folds, repeated 3 times"
     ]
+
+
+def test_the_classifier_scope_distinguishes_density_from_an_unknown_method() -> None:
+    scope = CalibrationScope(ratio_routes=frozenset({"classifier"}))
+    assert "a classifier density ratio" in _interpretation.plain_scope(scope)
+    classifier = _fit(ratio_route="classifier")
+    assert scope.mismatches(classifier) == []
+    assert _interpretation.plain_mismatches(scope, classifier) == []
+    for route, phrase in (
+        ("density", "conditional density estimation"),
+        (None, "an unverified density ratio method"),
+        ("unknown", "an unverified density ratio method"),
+    ):
+        fit = _fit(ratio_route=route)
+        assert scope.mismatches(fit) == [f"density ratio method {route!r}"]
+        assert _interpretation.plain_mismatches(scope, fit) == [phrase]
 
 
 def test_an_interval_from_a_plugin_status_is_not_called_no_interval() -> None:

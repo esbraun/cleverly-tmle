@@ -373,11 +373,11 @@ class TestIntervalEvidence:
         parents = tuple(result[name].support for name in names)
         stacked = setting == "binary_stacked"
         assert all(p.label == ("experimental" if stacked else "supported") for p in parents)
-        for compute, expected in (
-            (lambda: result.ratio(*names, kind="rr"), one / zero),
-            (lambda: result.ratio(*names, kind="or"), one * (1 - zero) / (zero * (1 - one))),
-            (lambda: result.contrast(lambda p: p[0] - p[1], names), one - zero),
-            (lambda: result.contrast(lambda p: p[0] / p[1], names), one / zero),
+        for operation, compute, expected in (
+            ("rr", lambda: result.ratio(*names, kind="rr"), one / zero),
+            ("or", lambda: result.ratio(*names, kind="or"), one * (1 - zero) / (zero * (1 - one))),
+            ("callback", lambda: result.contrast(lambda p: p[0] - p[1], names), one - zero),
+            ("callback", lambda: result.contrast(lambda p: p[0] / p[1], names), one / zero),
         ):
             estimate = compute()
             assert estimate.psi == pytest.approx(expected)
@@ -385,8 +385,18 @@ class TestIntervalEvidence:
             assert tuple(result[name].support for name in names) == parents
             support = estimate.support
             assert support.reason.count(BINARY) == 1
+            if operation == "callback":
+                assert (support.label, support.row, support.evidence) == ("experimental", None, ())
+                assert "A custom function cannot establish a match" in support.reason
+                assert "No registered study checks this point contrast" in support.reason
             if setting == "pooled_binary_in_sample":
-                assert (support.label, support.row) == ("supported", "T01.binary")
+                if operation != "callback":
+                    assert (support.label, support.row) == ("supported", "T01.binary")
+                    assert support.evidence == ("canonical-tmle",)
+                    assert support.limits == parents[0].limits
+                else:
+                    assert "T01.binary" in support.reason
+                    assert "licenses no derived estimate" not in support.reason
             else:
                 assert (support.label, support.evidence) == ("experimental", ())
                 assert support.reason.count("licenses no derived estimate") == 1
