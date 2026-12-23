@@ -419,11 +419,13 @@ def test_the_point_history_counts_each_policy_state(monkeypatch: pytest.MonkeyPa
     from cleverly.interventions import Shift, Support
 
     seen: list[riesz_memory.StageCounts] = []
+    phases: list[float] = []
     phase = riesz_memory.largest_phase
 
     def spy(stage: riesz_memory.StageCounts, dictionaries: Any) -> float:
         seen.append(stage)
-        return phase(stage, dictionaries)
+        phases.append(phase(stage, dictionaries))
+        return phases[-1]
 
     monkeypatch.setattr(riesz_memory, "largest_phase", spy)
     n = 1_000
@@ -451,6 +453,35 @@ def test_the_point_history_counts_each_policy_state(monkeypatch: pytest.MonkeyPa
     _quiet(_point(n).planned_fits, _point_method())
     (stage,) = seen
     assert not stage.shared and stage.history == 8 * n * stage.members
+
+    # Each policy reads four continuous columns. At p=3 the one-column start shares
+    # one backing matrix. At p=9 two distinct matrices supply the three-column starts.
+    # The full five columns fit at p=17 and need no padding.
+    for p, copies, k, tuning in (
+        (3, 1, 0, "appendix"),
+        (9, 2, 2, "appendix"),
+        (17, 0, 4, "appendix"),
+        (3, 0, 0, "theorem"),
+    ):
+        for block in (137, 600):
+            monkeypatch.setattr(_moments, "_BLOCK_ROWS", block)
+            strategy = DirectRiesz(dictionary=_wide_basis(p), tuning=tuning)
+            _quiet(effect.planned_fits, _point_method(representer=strategy))
+            stage = seen[-1]
+            assert stage.p == p and stage.n_train == 800
+            support = 8 * 800 * k
+            backing = 8 * min(800, 2 * block) * 5 * copies
+            assert phases[-1] == (
+                riesz_memory.phase_bytes(stage) + support + backing + 8 * n + 32 * (4 + 5)
+            )
+
+
+def test_policy_phase_combines_independent_maxima() -> None:
+    stage = _stage(p=100, n_train=2000, shared=True, tuning="appendix", digests=384)
+    folds = [(100, 1000, 16_000, 80_000), (80, 2000, 32_000, 64_000)]
+    assert riesz_memory.largest_phase(stage, folds) == (
+        riesz_memory.phase_bytes(stage) + 32_000 + 80_000 + 8 * 4096 + 384
+    )
 
 
 def test_support_competes_by_fold_and_digests_accumulate() -> None:
