@@ -3,7 +3,8 @@
 Every design is fitted once a replicate.  Its row in the family that reads its interval, its rows
 in the label families and the row of its level come from that one fit.  A design at the limit runs
 :data:`REPLICATES`, one of the ten that are read beside a twin :data:`PAIRED_REPLICATES` with its
-twin, and a control :data:`CONTROL_REPLICATES`.
+twin, and a control :data:`CONTROL_REPLICATES`.  The two controls of :data:`EVENT_CONTROLS`, whose
+pilot ratios are the nearest to the ceiling, run :data:`REPLICATES`.
 
 ==========================  ==========  =========================================================
 family                      role        rule
@@ -62,6 +63,8 @@ CALIBRATION = "interval_calibration"
 REPLICATES = 20_000
 PAIRED_REPLICATES = 40_000
 CONTROL_REPLICATES = 8_000
+#: The controls past the limit on events.
+EVENT_CONTROLS = ("rare_hazard_wide", "uneven_wide")
 
 #: What the upper end of each control's SE-ratio interval must fall below.
 NARROW_CEILING = {name: 0.80 if name == "ltmle_audit" else 0.95 for name in law.PAST_LIMIT}
@@ -84,7 +87,7 @@ def replicates_of(name: str) -> int:
     """The declared replications of a design."""
     if name in law.PAIRED or name in {f"{pair}_twin" for pair in law.PAIRED}:
         return PAIRED_REPLICATES
-    if name in {*law.PAST_LIMIT, *law.EARLY}:
+    if name in {*law.PAST_LIMIT, *law.EARLY} - {*EVENT_CONTROLS}:
         return CONTROL_REPLICATES
     return REPLICATES
 
@@ -412,6 +415,7 @@ PROPERTY_RULES = (
 
 __all__ = [
     "CONTROL_REPLICATES",
+    "EVENT_CONTROLS",
     "FAILURE_BOUND",
     "PAIRED_REPLICATES",
     "PROPERTY_RULES",

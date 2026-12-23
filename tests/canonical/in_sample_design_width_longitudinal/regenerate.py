@@ -34,8 +34,8 @@ Red-cell reading (declared before any run).  No red is predicted.
 * A red ``label_supported`` cell means that a design at the limit loses its label too often for
   another reason.  Its calibration still stands, but no row may cite the cell as supported.
 * A red ``inside_limit`` cell, or a completed fit without the event in ``names_width`` or
-  ``early_horizon``, is a defect of the width reader.  Either of the last two that is red under the
-  worst case of its lost fits alone is a finding about the fits, whose failures are diagnosed.
+  ``early_horizon``, is a defect of the width reader.  Any of the three that is red under the worst
+  case of its lost fits alone is a finding about the fits, whose failures are diagnosed.
 * A ``levels`` row whose SE ratio or coverage interval lies wholly outside the calibration band is
   published as such, and the page claims no calibration for the mean under that plan.
 * The ``twin_ratio`` and ``levels`` rows turn no cell red.  ``persistent_8k`` is read beside its twin

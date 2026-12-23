@@ -105,7 +105,8 @@ class TestTheDeclaration:
         assert {name for name, size in sizes.items() if size == 8_000} == {
             *law.PAST_LIMIT,
             *law.EARLY,
-        }
+        } - {*properties.EVENT_CONTROLS}
+        assert {law.DESIGNS[name].unit for name in properties.EVENT_CONTROLS} == {"events"}
 
     def test_a_twin_differs_from_its_design_in_its_width_alone(self) -> None:
         for name in (*law.PAIRED, *law.REPORTED):
@@ -330,7 +331,7 @@ def share_pass_probability(name: str, events: int, draws: int) -> float:
 
 def narrow_pass_probability(name: str, ratio: float, draws: int) -> float:
     """The predictive probability that a control's interval ends below its ceiling."""
-    run = 1.0 / (2.0 * properties.CONTROL_REPLICATES)
+    run = 1.0 / (2.0 * properties.replicates_of(name))
     half = float(norm.ppf(0.5 + MARGINS.confidence_level / 2.0)) * ratio * math.sqrt(run)
     spread = ratio * math.sqrt(run + 1.0 / (2.0 * draws))
     return float(norm.cdf((properties.NARROW_CEILING[name] - half - ratio) / spread))

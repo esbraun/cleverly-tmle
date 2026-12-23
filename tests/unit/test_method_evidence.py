@@ -1502,7 +1502,7 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own limit"
                 )
 
-        shares = {"label_supported", "inside_limit", "names_width"}
+        shares = {"label_supported", "inside_limit", "names_width", "early_horizon"}
         width = published.loc[published["property"].isin({"narrow_past_limit", *shares})]
         for row in width.itertuples():
             declared = study.properties()
@@ -1510,6 +1510,8 @@ class TestPublishedVerdicts:
                 expected = True
             elif row.property == "narrow_past_limit":
                 expected = row.se_ratio_ci_upper < declared.NARROW_CEILING[row.cell]
+            elif row.property in getattr(declared, "EVERY_FIT", ()):
+                expected = row.coverage == 1.0 and row.coverage_ci_lower >= declared.SHARE_FLOOR
             elif row.property == "names_width":
                 expected = row.coverage_ci_lower >= declared.EVERY_DRAW
             else:

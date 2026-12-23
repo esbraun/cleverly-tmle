@@ -21,8 +21,8 @@ family                     cells
                            that a registered row covers
 ``names_width``            past the limit, the share of draws whose reason names it: every
                            completed fit
-``early_horizon``          one fit past the limit at its last visit: every fit keeps the first
-                           visit inside and names the width at the last
+``early_horizon``          one fit past the limit at its last visit: every completed fit keeps the
+                           first visit inside and names the width at the last
 ``twin_ratio``             reported: ten designs at the limit are fitted again at one or two
                            columns, and so is a law whose risk sits in one small stratum.  The
                            ratio of the two SE ratios is the loss that the width costs
@@ -118,6 +118,8 @@ STUDY = StudyRecord(
         "src/cleverly/longitudinal/sdr.py",
         "src/cleverly/longitudinal/ipsi.py",
         "src/cleverly/longitudinal/gformula.py",
+        "src/cleverly/longitudinal/baselines.py",
+        "src/cleverly/longitudinal/msm.py",
         "src/cleverly/inference/influence.py",
         "tests/studies/evidence/properties.py",
         "tests/studies/evidence/property_verdicts.py",
