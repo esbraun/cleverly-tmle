@@ -412,14 +412,20 @@ class RieszTMLE(TMLE):
         if strategy is None:
             return super()._point_memory_prediction(data, estimands, draws, levels)
         names, observed, declared = history_columns(data, policy=bool(self.policies))
-        planned: list[tuple[int, int, int]] = []
+        planned: list[tuple[int, int, int] | tuple[int, int, int, int]] = []
         digests = 0
         for folds, _ in draws:
             dictionaries = plan_dictionaries(
                 names, observed, declared, folds, strategy, metadata_only=True
             )
             digests += riesz_memory.digest_bytes(dictionaries)
-            planned.extend(riesz_memory.fold_size(d, strategy.tuning) for d in dictionaries)
+            for dictionary in dictionaries:
+                size = riesz_memory.fold_size(dictionary, strategy.tuning)
+                if self.policies and strategy.tuning == "appendix":
+                    backing = riesz_memory.policy_start_bytes(dictionary, len(self.policies))
+                    planned.append((*size, backing))
+                else:
+                    planned.append(size)
         base = super()._point_memory_prediction(data, estimands, draws, levels)
         if base is None:
             return None
@@ -434,8 +440,8 @@ class RieszTMLE(TMLE):
             history += 8.0 * n * observed.shape[1] * (2 + members)
         counts = riesz_memory.StageCounts(
             n=int(data.n),
-            p=max(p for p, _, _ in planned),
-            n_train=max(rows for _, rows, _ in planned),
+            p=max(fold[0] for fold in planned),
+            n_train=max(fold[1] for fold in planned),
             members=members,
             inner_folds=int(strategy.inner_folds) if strategy.penalty == "cv" else 0,
             tuning=strategy.tuning,

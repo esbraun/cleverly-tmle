@@ -18,7 +18,8 @@ columns, training rows and cache decision, and their maxima together. The stage'
 history and member states, built before the fit, are counted exactly in bytes
 (``StageCounts.history``) outside the fitted terms. The guard also adds one fold of sorted
 support, one digest input chunk and the retained digest payload before applying the margin.
-These exact additions are outside the original calibration.
+A truncated policy appendix start adds backing arrays to preserve the reduction stride.
+These additions are outside the original calibration.
 
 The point guard (:mod:`cleverly.estimators._memory`) and the longitudinal guard
 (:mod:`cleverly.longitudinal._memory_guard`) each add the phase to their own prediction, with
@@ -45,7 +46,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, replace
 
 from ..exceptions import MethodConfigurationError, RefusalReason
-from ._moments import BLOCK_BYTES, cached
+from ._moments import BLOCK_BYTES, block_rows, cached
 from .dictionary import DIGEST_ROWS, StageDictionary
 
 __all__ = [
@@ -63,6 +64,7 @@ __all__ = [
     "fold_size",
     "largest_phase",
     "phase_bytes",
+    "policy_start_bytes",
     "program_allowance",
     "program_bytes",
     "program_limit",
@@ -274,21 +276,53 @@ def fold_size(dictionary: StageDictionary, tuning: str) -> tuple[int, int, int]:
     return int(dictionary.n_columns), rows, 8 * rows * dictionary.support_count(tuning)
 
 
+def policy_start_bytes(dictionary: StageDictionary, members: int) -> int:
+    """Bound the backing arrays for a policy's truncated appendix start.
+
+    While the next block is built, the previous block's starts are still live in
+    ``FoldMoments``. The two blocks partition distinct training rows. An intercept
+    alone shares one strided view across all policies.
+
+    Parameters
+    ----------
+    dictionary : StageDictionary
+        The planned dictionary.
+    members : int
+        Number of policies.
+
+    Returns
+    -------
+    int
+        Extra bytes to preserve the full helper's row stride in weighted reductions.
+    """
+    from .min_distance import low_size
+
+    p = dictionary.n_columns
+    keep = low_size(p)
+    width = dictionary.low_width
+    if keep >= width:
+        return 0
+    rows = min(dictionary.n_train, 2 * block_rows(p))
+    return 8 * rows * width * (1 if keep == 1 else members)
+
+
 def largest_phase(
-    counts: StageCounts, dictionaries: Sequence[tuple[int, int] | tuple[int, int, int]]
+    counts: StageCounts,
+    dictionaries: Sequence[tuple[int, int] | tuple[int, int, int] | tuple[int, int, int, int]],
 ) -> float:
     """The largest phase over the planned dictionaries, before :data:`MARGIN`.
 
     Each fold uses its own cache decision and sorted support. The candidate combining
-    maxima includes the largest support allocation. Resident digests and one contiguous
-    hashing chunk are common to all candidates.
+    maxima includes the largest support and largest policy start backing allocation.
+    Resident digests and one contiguous hashing chunk are common to all candidates.
 
     Parameters
     ----------
     counts : StageCounts
         The stage's counts, with ``p`` and ``n_train`` the maxima over the dictionaries.
     dictionaries : sequence of tuples
-        Each fold's columns, training rows and sorted bytes (zero when omitted).
+        Each fold's columns, training rows, sorted bytes and policy start backing bytes.
+        Omitted byte counts default to zero.
 
     Returns
     -------
@@ -297,14 +331,16 @@ def largest_phase(
     """
     synthetic = phase_bytes(counts)
     largest = synthetic
-    support_max = 0
+    support_max = backing_max = 0
     for fold in dictionaries:
-        support = fold[2] if len(fold) == 3 else 0
+        support = 0 if len(fold) == 2 else fold[2]
+        backing = fold[3] if len(fold) == 4 else 0
+        backing_max = max(backing_max, backing)
         support_max = max(support_max, support)
         stage = replace(counts, p=int(fold[0]), n_train=int(fold[1]))
-        largest = max(largest, phase_bytes(stage) + support)
+        largest = max(largest, phase_bytes(stage) + support + backing)
     chunk = 8 * min(counts.n, DIGEST_ROWS) if counts.digests else 0
-    return max(largest, synthetic + support_max) + counts.digests + chunk
+    return max(largest, synthetic + support_max + backing_max) + counts.digests + chunk
 
 
 def program_allowance(p: int) -> int:
