@@ -330,8 +330,11 @@ def _final_estimator(estimator: Learner) -> tuple[Learner, str | None]:
 
 def _names_keyword(estimator: Learner, key: str, *, variadic: bool = False) -> bool:
     target, _ = _final_estimator(estimator)
+    fit = getattr(target, "fit", None)
+    if not callable(fit):
+        return False
     try:
-        params = inspect.signature(getattr(target, "fit", None)).parameters
+        params = inspect.signature(fit).parameters
     except (TypeError, ValueError):
         return False
     if key in params:
