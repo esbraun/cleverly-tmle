@@ -2757,7 +2757,7 @@ class TMLE:
             The declared conditional support of a continuous dose,
             :class:`~cleverly.interventions.Support`.  The fit refuses, before any learner, an
             observed dose outside it and a policy that assigns a row a dose outside it
-            (Díaz et al. 2023, Assumption 1).  A vector treatment maps each continuous
+            (DÃ­az et al. 2023, Assumption 1).  A vector treatment maps each continuous
             component to its support, given the covariates, the categorical components and
             the doses before it in column order.  Each branch of a joint policy is checked
             on the components it assigns.  The density route reads each dose's density over
@@ -5259,6 +5259,14 @@ class TMLE:
             counts,
             cross_fit=config.cross_fit,
             classification=classification,
+            complete_design=(
+                len(draws) == 1
+                and draws[0] is not None
+                and "mean" in draws[0]
+                and config.parameter_axis == "arm"
+                and config.reference_arm == reference
+                and config.alpha_sig == 0.05
+            ),
         )
 
     @staticmethod
@@ -5379,6 +5387,7 @@ class TMLE:
         g_bounds_conditional: tuple[float, float] | None = None,
         nuisance_bound: float | None = None,
         fluctuations: Sequence[Mapping[str, Fluctuation]] | None = None,
+        requested_stems: Sequence[str] | None = None,
     ) -> dict[str, ParameterEstimate]:
         """Retargeted ``estimates`` of ``result`` under the fit's arm leverage correction.
 
@@ -5402,10 +5411,18 @@ class TMLE:
             ),
         )
         nuisances = [repeat.nuisance for repeat in result.repeats]
+        stems = tuple(estimates)
+        if (
+            self._assessment_method == "collaborative_tmle"
+            and getattr(self, "strategy", None) == "derivative"
+        ):
+            # Rendered names lose the native arm request. Never recover it from the
+            # parent fit, which can have targeted a different set of parameters.
+            stems = () if requested_stems is None else tuple(requested_stems)
         classification = self._retarget_classification(
             result.data,
             nuisances[0],
-            tuple(estimates),
+            stems,
             conditions=result.config.support_conditions,
             g_bounds=g_bounds,
             g_bounds_conditional=g_bounds_conditional,
@@ -7725,7 +7742,7 @@ class TMLE:
 
         Both directions matter.  A policy reads the treatment that a unit received,
         :math:`d(A, W)`.  On a continuous treatment its density ratio is Equation (3) of
-        Díaz, Williams, Hoffman and Schenck (2023); on a categorical one it is their discrete
+        DÃ­az, Williams, Hoffman and Schenck (2023); on a categorical one it is their discrete
         formula, and a policy must map levels to levels.  A risk-ratio tilt sets a binary
         treatment coded 0 and 1.  A ``Rule`` is :math:`d(W)`, a different policy.  A
         continuous treatment with no ``policies=`` has no estimand at all, since every

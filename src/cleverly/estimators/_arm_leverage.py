@@ -782,9 +782,16 @@ def _sparse_support(
     status: str,
     classification: Classification | None,
     note: str,
+    completed: bool,
 ) -> Support:
     """The support of an estimate under the sparse-arm label, with ``note`` appended."""
-    support = support_for(classification, status, estimate.reference_df, estimand=estimate.name)
+    support = support_for(
+        classification,
+        status,
+        estimate.reference_df,
+        estimand=estimate.name,
+        completed_estimate=estimate if completed else None,
+    )
     if classification is None:
         return support
     record = STATUS_RECORDS[SPARSE_ARM_STATUS]
@@ -802,7 +809,11 @@ def _sparse_support(
 
 
 def _labelled(
-    estimate: ParameterEstimate, classification: Classification | None, note: str
+    estimate: ParameterEstimate,
+    classification: Classification | None,
+    note: str,
+    *,
+    completed: bool = False,
 ) -> ParameterEstimate:
     """``estimate`` under the sparse-arm label, unless a withheld status already rules it."""
     status = precedent_status([estimate.inference, SPARSE_ARM_STATUS])
@@ -811,7 +822,7 @@ def _labelled(
     return replace(
         estimate,
         inference=status,
-        support=_sparse_support(estimate, status, classification, note),
+        support=_sparse_support(estimate, status, classification, note, completed),
     )
 
 
@@ -891,6 +902,7 @@ def with_arm_leverage(
     *,
     cross_fit: bool,
     classification: Classification | None,
+    complete_design: bool = False,
 ) -> dict[str, ParameterEstimate]:
     """Every arm estimate of a report under the leverage correction and the sparse-arm label.
 
@@ -905,6 +917,9 @@ def with_arm_leverage(
         Whether the fit was cross-fitted, which chooses the floor (:func:`estimand_floor`).
     classification : Classification or None
         The fit's classification, which the support of a labelled estimate reads.
+    complete_design : bool, default False
+        Whether the single fitted draw supplied its targeted arm regressions. Only a
+        completed correction on that draw can license a derivative interval.
 
     Returns
     -------
@@ -929,6 +944,17 @@ def with_arm_leverage(
             continue
         record, count = _record(estimate, per_draw)
         corrected = apply_leverage(estimate, record)
+        # Observe completion here. A provisional draw or a skipped correction cannot
+        # qualify just because the sparse-arm label is absent.
+        completed = (
+            complete_design
+            and classification is not None
+            and classification.row is not None
+            and classification.row.derivative_target is not None
+            and len(counts) == len(per_draw) == 1
+            and corrected.leverage is record
+            and corrected.name == name
+        )
         floor = estimand_floor(name, cross_fit)
         if count.label_count < floor:
             held, needed = distinct_texts(count.label_count, floor, spec=".0f")
@@ -936,14 +962,25 @@ def with_arm_leverage(
                 f"The inverse-propensity weight of an arm it reads sits on about "
                 f"{held} effective rows (floor {needed})."
             )
-            corrected = _labelled(corrected, classification, note)
+            corrected = _labelled(corrected, classification, note, completed=completed)
         elif record.concentrated:
             # 1 / (2A - B), the count at unit weights: under 2 exactly where 1 - 2A + B < 1/2.
             smallest = min(
                 1.0 / max(2.0 * arm.leverage - arm.leverage_square, 1e-300) for arm in record.arms
             )
             note = CONCENTRATED_LEVERAGE_NOTE.format(count=smallest)
-            corrected = _labelled(corrected, classification, note)
+            corrected = _labelled(corrected, classification, note, completed=completed)
+        elif completed:
+            corrected = replace(
+                corrected,
+                support=support_for(
+                    classification,
+                    corrected.inference,
+                    corrected.reference_df,
+                    estimand=name,
+                    completed_estimate=corrected,
+                ),
+            )
         out[name] = corrected
     return out
 

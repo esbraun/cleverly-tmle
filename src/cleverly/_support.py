@@ -3453,7 +3453,7 @@ def riesz_policy_form(
     ``Support`` with finite numeric bounds is declared, and the piece's bounds are numbers (not
     callables) that cover it.
     That is the form whose density ratio Remark 2 (i) and CNS Assumption 9 can bound, given the
-    declared smoothness of the map (DÃƒÂ­az et al. 2023, Assumption 4), which no object can show.
+    declared smoothness of the map (DÃƒÆ’Ã‚Â­az et al. 2023, Assumption 4), which no object can show.
 
     Parameters
     ----------
@@ -3805,6 +3805,9 @@ def _derivative_interval(estimate: ParameterEstimate, name: str | None, clustere
         estimate.name != name
         or estimate.leverage is None
         or not estimate.leverage.scales_variance
+        or not estimate.leverage.exact
+        or tuple((arm.key, arm.gradient) for arm in estimate.leverage.arms)
+        != (("arm:1", 1.0), ("arm:0", -1.0))
         or estimate.alpha != 0.05
         or estimate.transform is not None
         or estimate.reference_df is not None
@@ -3815,6 +3818,7 @@ def _derivative_interval(estimate: ParameterEstimate, name: str | None, clustere
         or estimate.outcome_family != "binomial"
         or estimate.scale != "difference"
         or estimate.components is None
+        or len(estimate.components) != 2
         or (estimate.n_clusters < estimate.n) != clustered
     ):
         return False
