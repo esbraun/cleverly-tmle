@@ -562,22 +562,34 @@ def _nested_population(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any, int]:
 
 
 def _saturated(
-    history: Any, moment_rows: Any, folds: Any, strategy: Any, stage: Any, label: str
+    history: Any,
+    moment_rows: Any,
+    folds: Any,
+    strategy: Any,
+    stage: Any,
+    label: str,
+    *,
+    metadata_only: bool = False,
 ) -> Any:
     """Each fold's saturated indicator dictionary over the node's covariate history."""
     parts = [Indicators(name, NESTED_LEVELS[name]) for name in history.names]
     basis = parts[0]
     for part in parts[1:]:
         basis = Tensor(basis, part)
-    dictionary = fit_dictionary(
-        basis,
-        history.observed,
-        moment_rows,
-        names=history.names,
-        declared_continuous=(False,) * len(history.names),
-        n_max=int(moment_rows.sum()),
+    trains = [np.isin(np.arange(len(moment_rows)), train) & moment_rows for train, _ in folds]
+    n_max = max(int(rows.sum()) for rows in trains)
+    return tuple(
+        fit_dictionary(
+            basis,
+            history.observed,
+            rows,
+            names=history.names,
+            declared_continuous=(False,) * len(history.names),
+            n_max=n_max,
+            metadata_only=metadata_only,
+        )
+        for rows in trains
     )
-    return (dictionary, dictionary)
 
 
 def _unpenalized(observed: Any, intervened: Any, weights: Any, units: Any, **_: Any) -> DirectFit:
