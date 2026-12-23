@@ -1489,7 +1489,10 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         if report is not None:
             return draws[0][name]
         combined = median_estimates(draws)
-        if self.intermediate_value is not None or self.repeats[0].nuisance.treatment_observation is not None:
+        if (
+            self.intermediate_value is not None
+            or self.repeats[0].nuisance.treatment_observation is not None
+        ):
             # The composition routes carry a common sparse-arm label, without a
             # variance correction. The parents have already passed that check.
             return combined[name]
@@ -1504,9 +1507,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             )
             for draw in self.repeats
         ]
-        return with_arm_leverage(
-            combined, counts, cross_fit=config.cross_fit, classification=None
-        )[name]
+        return with_arm_leverage(combined, counts, cross_fit=config.cross_fit, classification=None)[
+            name
+        ]
 
     def _ratio_arms(self, numerator: str, denominator: str) -> tuple[float, float] | None:
         """Resolve only arm means actually selected for this fit."""
