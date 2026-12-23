@@ -307,8 +307,13 @@ def band_coverage_note(support: Support, count: int, level: str) -> str:
         The opening text of the simultaneous bands note.
     """
     if support.label == vocabulary.EXPERIMENTAL:
+        reason = plain_support_reason(support.reason)
+        # A member can carry the band's whole reason followed by its own details.
+        # Collapse only adjacent copies of the complete opening block. Deduplicating
+        # individual sentences would lose context across distinct member reasons.
+        reason = re.sub(r"^(.+?\.)(?: \1)+(?= |$)", r"\1", reason)
         return vocabulary.NOTE_TEXTS["experimental_joint_coverage"].format(
-            count=count, level=level, reason=plain_support_reason(support.reason)
+            count=count, level=level, reason=reason
         )
     return vocabulary.NOTE_TEXTS["simultaneous_bands"].format(count=count, level=level)
 

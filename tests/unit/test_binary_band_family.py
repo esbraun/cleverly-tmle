@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import Any
 
 import numpy as np
@@ -121,6 +122,24 @@ def test_joint_limits_change_on_the_same_folds(anchor, added):
             note = view.summary(detail=detail).note("simultaneous_bands").text
             assert "target 95% joint coverage" in note and "cover all" not in note
             assert all(name in note for name in added)
+
+
+def test_band_note_keeps_member_details_once_without_changing_the_record(anchor):
+    opening = 'No study covers this fit. The arm is "A. A.". Its effective count is 38.5.'
+    detail = "The interval has no leverage correction."
+    other = opening.replace("38.5", "38.6")
+    for reason, expected in (
+        (f"{opening} {opening} {detail}", f"{opening} {detail}"),
+        (f"{opening} {other} {detail}", f"{opening} {other} {detail}"),
+        ("The count is 38. The count is 38.5.", "The count is 38. The count is 38.5."),
+    ):
+        record = Support("experimental", reason)
+        band = replace(anchor.simultaneous, support=record)
+        result = replace(anchor, simultaneous=band)
+        for view in (result, band):
+            note = view.summary().note("simultaneous_bands").text
+            assert note.partition("rows. ")[2] == expected
+        assert band.support.reason == reason
 
 
 def test_pair_checks_detect_a_shift_and_a_deletion(anchor):
