@@ -178,18 +178,20 @@ RED_CELL_READINGS = {
     ),
 }
 
-#: The upper ends that the pilot shows covering less than 0.95 at the measured strengths, with the
-#: pooled coverage of the pilot and the stored draws, declared before any run. No defect is visible
-#: in either. The upper end of S7 targets the value of the true optimal rule, so the regret of the
-#: estimated rule biases it by -0.075 SD; an SE ratio of 0.985 and the logit interval, which stands
-#: 1.59 standard errors out where the estimate is low, account for the rest.
+#: The two ends that cover least at 0.95, with their coverage at the measured strengths, pooled over
+#: the pilot and the stored draws and declared before any run. Other upper ends, such as S5's at
+#: ``z = 1`` (0.943), also cover a little less than 0.95. No defect is visible in any. The logit
+#: interval of a value lowers the coverage of each upper end. The upper end of S7 also targets the
+#: value of the true optimal rule, so the regret of the estimated rule biases it by -0.075 SD. Its
+#: SE ratio of 0.985 accounts for the rest.
 EXPECTED_SHORT = {"S7_optimal_upper": 0.933, "S5_z0_upper": 0.938}
 
 #: What a passing cell whose 99% interval lies wholly below 0.95 means, declared before any run.
 GREEN_CELL_READING = (
     "passes, because the band starts at 0.92, but shows coverage inside the band and not coverage "
     "of 0.95. The evidence page names the cell with its coverage, and the sentence of the rule's "
-    "row gives the lowest coverage of its cells"
+    "row gives the lowest coverage of its cells. The same holds for a 0.975 cell wholly below "
+    "0.975, whose floor is 0.955"
 )
 
 STUDY = StudyRecord(
