@@ -593,8 +593,8 @@ correction step.
 The [survival node-bounds study](../technical-reference/method-evidence/survival-node-bounds.md)
 fits node bounds and pooled censoring in repeated samples. The
 [ratio-trim study](../technical-reference/method-evidence/option-ratio-trim.md) checks the capped
-point estimate, but only when every outcome model is a `LinearRegression`, so a capped fit with
-another outcome learner prints `experimental`. The
+point estimate of the mean under always treating, and only when every outcome model is a
+`LinearRegression`. Any other capped estimate prints `experimental`. The
 [Markov-order study](../technical-reference/method-evidence/option-markov-order.md) checks the
 estimate and interval of a windowed `LTMLE` fit on four treatment nodes. Exact-law tests check
 both settings, and [Ratio trimming](../technical-reference/longitudinal-tmle.md#ratio-trimming),

@@ -270,6 +270,19 @@ def _fixed_draws(
     )
 
 
+def without_targets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Row ``G01`` as one that does not declare what its cells scored, so no target is checked."""
+    from dataclasses import replace
+
+    from cleverly import _support_rows
+
+    rows = tuple(
+        replace(row, targets=None) if row.id == "G01" else row
+        for row in _support_rows.LONGITUDINAL_ROWS
+    )
+    monkeypatch.setattr(_support_rows, "LONGITUDINAL_ROWS", rows)
+
+
 def canonical_boot(n_bootstrap: int = 200) -> Any:
     """The registered ``canonical-ltmle`` fit (row G01) with a bootstrap, at 400 units."""
     frame, _ = canonical_ltmle.draw_scenario(canonical_ltmle.SCENARIO, 400, 0)
@@ -313,10 +326,12 @@ class TestReporting:
         assert "bootstrap_experimental" in result.summary().note_codes
 
     def test_a_registered_fit_has_a_supported_bootstrap(self) -> None:
+        """The study scored the percentile interval of one level and one difference."""
         result = canonical_boot()
-        for estimate in result.estimates.values():
+        measured = {"ey_regimen[always]", "ate_regimen[always vs never]"}
+        for name, estimate in result.estimates.items():
             support = estimate.bootstrap.support
-            assert support.label == "supported"
+            assert support.label == ("supported" if name in measured else "experimental"), name
             assert support.row == "G01"
             assert estimate.bootstrap.diagnostic is False
 
@@ -339,7 +354,8 @@ class TestReporting:
         assert {"bootstrap_std_err", "bootstrap_ci_lower", "bootstrap_ci_upper"} <= set(row)
         assert row["bootstrap_support"] == "experimental"
 
-    def test_a_supported_bootstrap_prints_no_marker(self) -> None:
+    def test_a_supported_bootstrap_prints_no_marker(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        without_targets(monkeypatch)
         result = canonical_boot()
         summary = result.summary()
         assert "percentile 95% CI" in _bootstrap_table(summary).columns
@@ -530,7 +546,10 @@ class TestDerivedBootstrap:
         assert "licenses no derived estimate" in derived.bootstrap.support.reason
         assert "bootstrap_ci_lower" in derived.to_dict()
 
-    def test_a_contrast_of_supported_draws_is_supported_and_a_mix_is_experimental(self) -> None:
+    def test_a_contrast_of_supported_draws_is_supported_and_a_mix_is_experimental(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        without_targets(monkeypatch)
         from dataclasses import replace
 
         from cleverly._support import Support
