@@ -5019,8 +5019,8 @@ studies.
 The "BCa and band scope" row of [the full-refit bootstrap](#the-full-refit-bootstrap) gives the
 licence of each row and the rule that decides whether the Wald or the BCa interval gates. The cross-fitted and
 working-model scenarios write Wald rows only. `G46.sdr.sdr_categorical_k3` and `sdr_categorical_k4`
-rest on calibration cells only. The two learned rows rest on a bias check of the third arm's
-learned treatment. It scored no estimate the fit reports, so they support none
+rest on calibration cells only. The two learned rows cite only a control
+cell, which is biased by design, so they support no estimate
 ([targets](#which-estimates-a-support-row-covers)).
 
 One reporting row is red. In the `sdr_categorical_k5_switch` scenario, the Wald interval of
