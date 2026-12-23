@@ -21,7 +21,6 @@ import pytest
 from scipy import stats
 from scipy.special import expit
 from scipy.stats import norm
-from sklearn.base import BaseEstimator, ClassifierMixin, RegressorMixin
 from sklearn.linear_model import LogisticRegression
 
 from cleverly._summary._estimates import DF_SHOWN_BELOW
@@ -29,10 +28,15 @@ from cleverly.dose_response import DoseResponse, pair_name
 from cleverly.estimators import DoseResponseTMLE
 from cleverly.estimators import dose_response as engine
 from cleverly.estimators.serialize import dumps, loads
-from cleverly.learners.density import bin_edges, default_density_bins
 from cleverly.plotting import curve as plot_curve
 from cleverly.plotting import notes as plot_notes
 from tests.studies import dose_response_law as law
+from tests.studies.dose_response_near_floor import (
+    OracleHazard,
+    OracleMean,
+    OracleOutcome,
+    fit_edges,
+)
 
 matplotlib.use("Agg")
 
@@ -43,58 +47,9 @@ PAST_BAND = "own interval reaches past this band on at least one side"
 # ------------------------------------------------------------------------ the audited law
 
 
-class OracleOutcome(ClassifierMixin, BaseEstimator):
-    """The law's true binary regression, on design columns ``A, W1, W2, W3``.
-
-    ``flip`` gives the regression of ``1 - Y``.
-    """
-
-    def __init__(self, flip: bool = False) -> None:
-        self.flip = flip
-
-    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> OracleOutcome:
-        self.classes_ = np.array([0.0, 1.0])
-        return self
-
-    def predict_proba(self, X: Any) -> np.ndarray:
-        design = np.asarray(X, dtype=float)
-        p = law.q_bar(design[:, 0], design[:, 1:4])
-        p = 1.0 - p if self.flip else p
-        return np.column_stack([1.0 - p, p])
-
-
-class OracleMean(RegressorMixin, BaseEstimator):
-    """The law's true Gaussian regression."""
-
-    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> OracleMean:
-        self.fitted_ = True
-        return self
-
-    def predict(self, X: Any) -> np.ndarray:
-        design = np.asarray(X, dtype=float)
-        return law.q_bar(design[:, 0], design[:, 1:4], gaussian=True)
-
-
-class OracleHazard(ClassifierMixin, BaseEstimator):
-    """The law's true bin hazards on the fit's own edges, on columns ``W1, W2, W3, bin``."""
-
-    def __init__(self, edges: Any = None) -> None:
-        self.edges = edges
-
-    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> OracleHazard:
-        self.classes_ = np.array([0.0, 1.0])
-        return self
-
-    def predict_proba(self, X: Any) -> np.ndarray:
-        design = np.asarray(X, dtype=float)
-        edges = np.asarray(self.edges)
-        k = design[:, 3].astype(int)
-        mean = law.dose_mean(design[:, :3])
-        low = np.where(k == 0, -np.inf, edges[k])
-        hazard = -np.expm1(
-            norm.logsf((edges[k + 1] - mean) / law.SIGMA) - norm.logsf((low - mean) / law.SIGMA)
-        )
-        return np.column_stack([1.0 - hazard, hazard])
+def flipped_q_bar(a: np.ndarray, w: np.ndarray) -> np.ndarray:
+    """The regression of ``1 - Y``."""
+    return 1.0 - law.q_bar(a, w)
 
 
 GRID = DoseResponse(
@@ -120,13 +75,12 @@ AUDITED = {
 def _fit(
     frame: pd.DataFrame, curve: DoseResponse, seed: int, *, outcome: Any = None, **options: Any
 ) -> Any:
-    edges = bin_edges(frame["A"].to_numpy(), default_density_bins(len(frame)))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return DoseResponseTMLE(
             curve,
             outcome_learner=OracleOutcome() if outcome is None else outcome,
-            treatment_learner=OracleHazard(edges),
+            treatment_learner=OracleHazard(fit_edges(frame)),
             random_state=seed,
             **options,
         ).fit(frame, outcome="Y", treatment="A", covariates=COVARIATES)
@@ -229,7 +183,7 @@ def test_the_wider_side_follows_the_skew() -> None:
     frame = law.sample(N, seed)
     up = _fit(frame, curve, seed)[curve.names[0]]
     flipped = frame.assign(Y=1.0 - frame["Y"])
-    down = _fit(flipped, curve, seed, outcome=OracleOutcome(flip=True))[curve.names[0]]
+    down = _fit(flipped, curve, seed, outcome=OracleOutcome(flipped_q_bar))[curve.names[0]]
     assert down.psi == pytest.approx(1.0 - up.psi, abs=1e-8)
     assert down.ci == pytest.approx((1.0 - up.ci[1], 1.0 - up.ci[0]), abs=1e-8)
     assert up.ci[1] - up.psi > up.psi - up.ci[0] + 1e-3

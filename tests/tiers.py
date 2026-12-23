@@ -114,6 +114,7 @@ ONCE: frozenset[str] = frozenset(
         "documentation_runtime",
         "documentation_settings",
         "dose_response_design",
+        "dose_response_near_floor_design",
         "dose_response_npcausal_design",
         "drtmle_evidence",
         "drtmle_foldwise_fix6_design",
