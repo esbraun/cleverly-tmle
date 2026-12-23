@@ -893,8 +893,8 @@ def test_one_row_per_cluster_reports_the_df_its_interval_reads() -> None:
     low, high = estimate.ci
     assert (high - low) / 2.0 == pytest.approx(stats.t.ppf(0.975, df) * estimate.std_error)
     assert estimate_reference_text(estimate) == f"t, {df:.1f} df"
-    # The note on rows follows the cap: it goes when the cluster df binds instead.
-    note = "fewer rows carry"
+    # The note on the arm's clusters follows the cap: it goes when the fit's own df binds instead.
+    note = "fewer clusters carry"
     bound = dataclasses.replace(estimate, reference_df=5.0)
     assert bound.effective_df == 5.0 and estimate_reference_text(bound) == "t, 5 df"
     for each, printed in ((estimate, True), (bound, False)):

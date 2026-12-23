@@ -964,9 +964,10 @@ class AdaptiveIPTW(TMLE):
     their inner folds vary with the draw.  The reduced regression takes the estimator's own
     ``random_state`` in every draw, as in :class:`~cleverly.estimators.DRTMLE`, so that
     :meth:`retarget` refits each draw's reduced regression as that draw fitted it.  A
-    coordinatewise median keeps no identity between estimates, so ``covariance()``,
-    ``contrast()``, ``ratio()`` and a simultaneous band over two or more estimates of a known
-    mechanism are refused.  ``result.extra["adaptive_iptw"]`` describes draw 0.
+    coordinatewise median keeps no identity between estimates, so ``covariance()`` and a
+    simultaneous band over two or more estimates of a known mechanism are refused, and
+    ``contrast()`` and ``ratio()`` are built in every draw and combined as the report is.
+    ``result.extra["adaptive_iptw"]`` describes draw 0.
 
     Parameters
     ----------

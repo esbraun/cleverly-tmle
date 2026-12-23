@@ -197,7 +197,8 @@ DOMINANCE_INFLATION: Final[float] = 1.07
 #: ``b = 0`` on the first-order factor; the 0.2.12 selection (rows/X151/fixes/F5/v0212)
 #: fixes it at 0, the jackknife level, on the calibrated variance propensity, and its
 #: corrected rule (rule v3, ``results-v3.md``) keeps it. The registered ``sparse-arm-support``
-#: declaration pins it.
+#: declaration pins it. It rules the fits of independent rows: a clustered fit reads each arm's
+#: level on its clusters instead (:class:`cleverly.inference.cluster.ClusterForm`).
 ARM_LEVERAGE_ALLOWANCE: Final[float] = 0.0
 
 #: Whether the arm leverage correction reads the derived factor of each arm's weighted
@@ -216,10 +217,11 @@ ARM_LEVERAGE_EXACT: Final[bool] = True
 
 #: The count below which an arm's leverage is concentrated: where ``1 - 2A + B`` is under
 #: ``1 / ARM_LEVERAGE_COUNT_FLOOR`` (``c < 2`` at unit weights) one row or one cluster holds
-#: more than half the arm's variance share and the residual variance has under one degree of
-#: freedom. The estimate then takes :data:`SPARSE_ARM_STATUS`, and its factor and degrees of
-#: freedom are held at their values at the floor (``3 + b`` and 1). Derived, not selected: the
-#: exact factor grows without bound as the count falls to 1.
+#: more than half the arm's variance share. The estimate then takes :data:`SPARSE_ARM_STATUS`. On
+#: independent rows its factor is held at its value at the floor (``3 + b``) and its degrees of
+#: freedom at their floor of 5. Derived, not selected: the
+#: exact factor grows without bound as the count falls to 1. A clustered fit reads the floor for
+#: the label alone, because its own factor and degrees of freedom are continuous there.
 ARM_LEVERAGE_COUNT_FLOOR: Final[float] = 2.0
 
 #: The coefficient ``kappa`` of the clustered arm term: on a clustered fit whose treatment varies
@@ -236,7 +238,8 @@ ARM_LEVERAGE_COUNT_FLOOR: Final[float] = 2.0
 #: with the derived factor, and chose no clustered term (0): it clears the most owned reds and is
 #: the narrowest eligible candidate, and on the registered study's clustered stratum it covers 0.937
 #: (99% lower end) on development draws. That selection is a disclosed post-hoc correction
-#: (``diagnosis-5c.md``). The constant stays so the shapes can be replayed.
+#: (``diagnosis-5c.md``). The constant stays so the shapes can be replayed: the reported factor of
+#: a clustered fit (:class:`cleverly.inference.cluster.ClusterForm`) reads no such term.
 CLUSTER_ARM_ALLOWANCE: Final[float] = 0.0
 
 #: The shapes of the clustered arm term, keyed by name: ``"bracket"`` adds ``kappa`` whatever the
@@ -266,7 +269,8 @@ ARM_DF_CAP_SCOPES: Final[tuple[str, ...]] = ("weighted", "every")
 #: ``"every"`` an unweighted fit reads ``t(min(c_lab, c) - 1)``. Weights that are all equal read
 #: as unweighted. Without :data:`ARM_LEVERAGE_EXACT` no cap applies. The 0.2.12 selection
 #: chooses the scope after the shape, and ``"weighted"`` unless ``"every"`` passes a condition
-#: it fails; it chose ``"weighted"`` (``results-v3.md``).
+#: it fails; it chose ``"weighted"`` (``results-v3.md``). A clustered fit reads the degrees of
+#: freedom of :class:`cleverly.inference.cluster.ClusterForm` in its place.
 ARM_DF_CAP_SCOPE: Final[str] = "weighted"
 
 #: The variance-share count below which a cross-fitted inverse-propensity arm estimate takes

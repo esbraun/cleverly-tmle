@@ -12,11 +12,14 @@ first-order factor count reads the reweighted arm alone.
 :func:`with_arm_leverage` applies :class:`~cleverly.inference.influence.LeverageCorrection` at those
 counts and stamps :data:`~cleverly._inference_status.SPARSE_ARM_STATUS` below the floor. Under
 :data:`~cleverly._inference_status.ARM_LEVERAGE_EXACT` the factor is the derived one of each arm's
-weighted fluctuation, a contrast combines its arms' factors by their residual shares, an arm whose
-leverage is concentrated is labelled and held at the count floor, and the degrees of freedom are
-capped at the Satterthwaite count inside :data:`~cleverly._inference_status.ARM_DF_CAP_SCOPE`. On
-a clustered fit whose treatment varies within a cluster each arm adds
-:func:`cluster_arm_allowance` in the shape :data:`~cleverly._inference_status.CLUSTER_ARM_SHAPE`.
+weighted fluctuation, and a contrast combines its arms' factors by their residual shares. An arm
+whose leverage is concentrated is labelled. On independent rows it is held at the count floor, and
+the degrees of freedom are capped at the Satterthwaite count inside
+:data:`~cleverly._inference_status.ARM_DF_CAP_SCOPE`. On a clustered fit each arm carries its
+leverage and its residual totals by cluster, and
+:class:`~cleverly.inference.cluster.ClusterForm` reads the factor of each arm's own part of the
+variance and the degrees of freedom off them
+(:func:`~cleverly.inference.influence.clustered_leverage`).
 ``docs/technical-reference/inference.md`` (section "Arm leverage correction") states the rule.
 """
 

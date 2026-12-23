@@ -1789,7 +1789,8 @@ class LeverageCorrection:
     estimand reads. With :attr:`exact` the factor is the derived one of each arm's weighted
     fluctuation (:meth:`ArmLeverage.factor`), combined over a contrast's arms by their residual
     shares, and the degrees of freedom are capped at the Satterthwaite count in the cap's scope
-    (X151-F5 0.2.12 plan, section 4.3).
+    (X151-F5 0.2.12 plan, section 4.3). On a clustered fit :attr:`cluster_multiplier` and
+    :attr:`cluster_df` take the place of the shares and the cap.
 
     Parameters
     ----------

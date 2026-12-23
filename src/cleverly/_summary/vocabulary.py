@@ -799,6 +799,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "fall as fewer rows carry the estimate's uncertainty (the df column shows them below "
             "{df_floor}), so it is wider than a normal interval where events are few."
         ),
+        "curve_t_clusters": (
+            "The interval of {names} is built from a t distribution whose degrees of freedom "
+            "fall as fewer clusters carry the estimate's uncertainty (the df column shows them "
+            "below {df_floor}), so it is wider than a normal interval where few clusters hold a "
+            "treatment group."
+        ),
         "mover": (
             "The interval of {names}, a difference of two proportions, is built from the two "
             "proportions' log-odds intervals, so it need not be centred on the estimate. The "
