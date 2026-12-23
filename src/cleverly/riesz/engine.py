@@ -341,7 +341,9 @@ class RieszTMLE(TMLE):
             return super()._nuisances(data, folds, scaler, config, intermediate_value, seed=seed)
         policy = bool(self.policies)
         names, observed, declared = history_columns(data, policy=policy)
-        dictionaries = plan_dictionaries(names, observed, declared, folds, strategy)
+        dictionaries = plan_dictionaries(
+            names, observed, declared, folds, strategy, metadata_only=True
+        )
         nuisance = self._fit_nuisances(
             data,
             folds,
@@ -413,7 +415,9 @@ class RieszTMLE(TMLE):
         planned = [
             dictionary
             for folds, _ in draws
-            for dictionary in plan_dictionaries(names, observed, declared, folds, strategy)
+            for dictionary in plan_dictionaries(
+                names, observed, declared, folds, strategy, metadata_only=True
+            )
         ]
         base = super()._point_memory_prediction(data, estimands, draws, levels)
         if base is None:
@@ -599,7 +603,7 @@ class RieszTMLE(TMLE):
             return []
         # R-D4 refuses the plan as it refuses the fit, before any learner.
         names, observed, declared = history_columns(data, policy=bool(self.policies))
-        plan_dictionaries(names, observed, declared, folds, strategy)
+        plan_dictionaries(names, observed, declared, folds, strategy, metadata_only=True)
         grid = APPENDIX_GRID if strategy.tuning == "appendix" else GRID
         searched = len(grid) if strategy.penalty == "cv" else 1
         inner = int(strategy.inner_folds) * searched if strategy.penalty == "cv" else 0

@@ -99,6 +99,7 @@ from .direct import (
     DirectRepresenter,
     MemberRepresenter,
     PointHistory,
+    _bind_dictionaries,
     _evaluate,
     stage_source,
 )
@@ -261,6 +262,8 @@ def _stage_dictionaries(
     strategy: DirectRiesz,
     stage: StageName,
     label: str,
+    *,
+    metadata_only: bool = False,
 ) -> tuple[StageDictionary, ...]:
     """Each outer fold's dictionary on its training moment rows, refusing an oversized one."""
     trains = [np.isin(np.arange(len(moment_rows)), train) & moment_rows for train, _ in folds]
@@ -277,6 +280,7 @@ def _stage_dictionaries(
             names=history.names,
             declared_continuous=continuous,
             n_max=n_max,
+            metadata_only=metadata_only,
         )
         refusal = dictionary_size_refusal(
             stage.text(label), fitted.n_columns, default=fitted.default
@@ -308,18 +312,16 @@ def _fit_stage(
     c3 = 0.1 if strategy.c3 is None else float(strategy.c3)
     max_iter = 10 if strategy.max_iter is None else int(strategy.max_iter)
     fits: list[DirectFit] = []
-    trains: list[IntArray] = []
-    for fold, (train, _) in enumerate(folds):
-        rows = np.zeros(n, dtype=bool)
-        rows[train] = True
-        rows &= moment_rows
-        trains.append(np.flatnonzero(rows).astype(np.int64))
-        dictionary = dictionaries[fold]
+    trains = [np.asarray(train[moment_rows[train]], dtype=np.int64) for train, _ in folds]
+    dictionaries = _bind_dictionaries(dictionaries, history, trains)
+
+    def solve_fold(fold: int, indices: IntArray) -> None:
+        dictionary = dictionaries[fold]._working(strategy.tuning)
         fits.append(
             fit_streamed(
-                stage_source(dictionary, history, (level,), trains[-1]),
-                weights[rows],
-                units[rows],
+                stage_source(dictionary, history, (level,), indices),
+                weights[indices],
+                units[indices],
                 penalty=strategy.penalty,
                 tuning=strategy.tuning,
                 c2=float(strategy.c2),
@@ -332,6 +334,9 @@ def _fit_stage(
                 where=f"{stage.text(label)}, outer fold {fold}",
             )
         )
+
+    for fold, indices in enumerate(trains):
+        solve_fold(fold, indices)
     unsolved = [fold for fold, fit in enumerate(fits) if not fit.converged]
     if unsolved:
         _warn(
@@ -379,6 +384,7 @@ def plan_regimen_dictionaries(
     strategy: DirectRiesz,
     *,
     horizon: int,
+    metadata_only: bool = False,
 ) -> dict[int, tuple[PointHistory, tuple[StageDictionary, ...]]]:
     """Every node's history and fold dictionaries, before any learner (R-D4 refuses here).
 
@@ -394,6 +400,8 @@ def plan_regimen_dictionaries(
         The declared direct representer.
     horizon : int
         The last node.
+    metadata_only : bool
+        Skip continuous support until binding to the fitted history.
 
     Returns
     -------
@@ -413,7 +421,15 @@ def plan_regimen_dictionaries(
         history = _stage_history(data, masks, time, plan.label)
         out[time] = (
             history,
-            _stage_dictionaries(history, masks.at_risk(time), folds, strategy, stage, plan.label),
+            _stage_dictionaries(
+                history,
+                masks.at_risk(time),
+                folds,
+                strategy,
+                stage,
+                plan.label,
+                metadata_only=metadata_only,
+            ),
         )
     return out
 
@@ -451,7 +467,9 @@ def direct_regimen_representer(
         node the stored fits that reproduce each factor.
     """
     masks = plan.masks(data)
-    planned = plan_regimen_dictionaries(data, plan, folds, strategy, horizon=horizon)
+    planned = plan_regimen_dictionaries(
+        data, plan, folds, strategy, horizon=horizon, metadata_only=True
+    )
     stages = []
     fitted: dict[int, DirectRepresenter] = {}
     for time in range(horizon, 0, -1):
@@ -1118,7 +1136,7 @@ class RieszLTMLE(LTMLE):
                 for folds, _ in state.draws
                 for plan in state.plans
                 for _, dictionaries in plan_regimen_dictionaries(
-                    prepared, plan, folds, strategy, horizon=horizon
+                    prepared, plan, folds, strategy, horizon=horizon, metadata_only=True
                 ).values()
                 for dictionary in dictionaries
             ]
