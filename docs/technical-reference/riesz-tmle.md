@@ -203,14 +203,36 @@ at any budget). The direct representer adds its phase:
 - the stage's history and member states, counted exactly: a policy fit holds the history with the
   dose twice and one copy per policy, and a regimen fit every node's covariate history.
 
-Each planned dictionary (each outer fold's and each node's) is priced with its own columns,
-training rows and cache decision, and the phase is the largest of them. The fitted coefficients
-come from resident-set measurements of 42 calibration fits
-(`tests/diagnostics/x141_riesz_memory/`, records in `records.jsonl`), with every term the code
-allocates in full held at a coefficient of at least 1. The phase's margin is 1.35: the point guard's
-margin, which also covers each calibration cell's peak with the coefficients fitted without that
-cell; the margined phase exceeds the measured peaks of at least 64 MiB by at most
-2.75 times, which the refusal states. `tuning="appendix"` keeps the evaluated rows between
+For an outer fold with $r$ training rows and $c$ continuous history columns, the solver holds
+$8rk$ bytes of sorted training values. All members and inner folds share these vectors. The
+default dictionary uses $k=c$ for the empirical CDFs. A declared basis reads raw values, so
+$k=0$ under theorem tuning. Under appendix tuning its start uses the first
+$k=\min(c,\ell-1)$ continuous columns in history order, where $\ell$ is the start width
+(D13) and the constant takes the first place.
+
+The guard prices each fold and node with its own columns, training rows, sorted values and cache
+decision. It takes the largest cost, including a candidate combining the maximum width, training
+size and sorted bytes. When any stage uses continuous columns the guard adds one hashing buffer
+of $8\min(n,4096)$ bytes for $n$ observed rows. It also adds $32(c+V)$ bytes of SHA-256 digests
+per stage with $c>0$ and $V$ outer folds, summed across draws and, for regimens, across plans
+and the nodes included at each fitted horizon.
+
+Fitted dictionaries keep the observed history and training indices by reference. Their
+`knots` sequence supports indexing, slicing and iteration in continuous-column order.
+Each requested vector requires a fresh check of the observed column and fold indices against
+the saved digests and a sort of the training values. Changes to these inputs raise
+`ValueError` before reconstruction. The result retains no sorted copies, and the fit budget
+excludes arrays requested during later inspection.
+
+The fitted coefficients come from resident-set measurements of 42 calibration fits
+(`tests/diagnostics/x141_riesz_memory/`, records in `records.jsonl`). The calibration held each
+fully allocated term's coefficient at or above 1. The point guard's margin of 1.35 covered
+each calibration cell's peak with the coefficients fitted without that cell. On those records
+the margined prediction was at most 2.75 times the measured peak for peaks of at least 64 MiB.
+That factor in the refusal describes the original calibration. The guard adds the sorted values,
+hashing buffer and digests separately at their exact sizes before applying the margin.
+
+`tuning="appendix"` keeps the evaluated rows between
 its loading passes when they fit within a quarter of the budget, at most 2 GiB; the preview and
 the fit read the same threshold, and the cache changes no value. `max_memory_bytes=` sets the
 budget. An analytic representer runs the point or longitudinal model alone, checked against the
