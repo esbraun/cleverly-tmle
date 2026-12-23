@@ -165,8 +165,9 @@ carry the influence curve (relative SD of the variance above 0.125). The estimat
 interval, p-value or standard error, and the plug-in standard error stays as a diagnostic. A
 contrast takes the status when either regimen does. [Inference status](inference.md) holds the
 record, and [F33](../roadmap.md#f33-other-intervention-and-design-compositions) reopens it with a
-bound-selection rule that carries interval theory. An MSM fit, `SurvivalDRTMLE` and
-`SurvivalCTMLE` do not read this status.
+bound-selection rule that carries interval theory. An MSM fit, `SurvivalCTMLE` and
+`SurvivalDRTMLE` with its drift correction do not read this status. `SurvivalDRTMLE(guard=())`
+runs hazard `LTMLE` and reads it.
 
 `share_truncated` reads the followers only, and a node-level positivity failure hides from them:
 a unit follows a plan by taking an arm it was likely to take, so the units whose plan arm is
@@ -1346,6 +1347,10 @@ differs from the ordinary one only on that event. At a true hazard of exactly 0 
 zero and the supplement only widens a correct interval. In finite samples at a law where the
 event is common, nothing here guarantees coverage.
 
+The supplement also reaches `SurvivalDRTMLE(guard=())`, which runs hazard `LTMLE`. With the drift
+correction the curve carries residual-regression terms at the node, and the fit is outside the
+reach.
+
 The registered study [`boundary-node-ltmle`](method-evidence/boundary-node-ltmle.md) measures it,
 and a supplemented estimate carries the support label its fit already has. Its gates read only what
 the supplement changes: coverage on the draws where node 4 is flagged, bias, and a zero-hazard
@@ -2117,7 +2122,9 @@ The support key names each declared factor by role and node, `known_treatment@t`
 `known_censoring@t`, and never by column name, so renaming the columns leaves the support row and
 label unchanged. `LongitudinalConfig.known_factors` and the summary keep the column names. On a
 time-to-event design, grid time $g_j$ declares the retention of node $j+1$, so the key reads the
-node and not the grid value. `tests/unit/test_known_node_support_keys.py` refits two registered
+node and not the grid value. A drift-corrected survival fit that declares some censoring factors
+and estimates others also names each estimated node, `estimated_censoring@t`
+([time-to-event outcomes](dr-tmle/theorem.md#time-to-event-outcomes)). `tests/unit/test_known_node_support_keys.py` refits two registered
 cases with every column renamed, and on a grid of 2 to 10.
 
 **Weights.** A weighted fit estimates the regimen mean in the tilted law
