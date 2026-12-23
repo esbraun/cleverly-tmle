@@ -5,13 +5,13 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly",
-      "cleverly_version": "0.2.10",
-      "cleverly_commit": "b99b3449dec4ec10e9ba5649216818fcdd6d6635",
+      "cleverly_version": "0.2.11",
+      "cleverly_commit": "4940e26bc9fcdb626c9f03544899c95fdf31a680",
       "cleverly_worktree_clean": true,
       "python": "3.13.14",
-      "numpy": "2.5.5",
+      "numpy": "2.5.4",
       "scipy": "1.18.1",
-      "pandas": "3.1.2",
+      "pandas": "3.1.1",
       "scikit_learn": "1.9.1",
       "joblib": "1.6.0",
       "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
@@ -110,7 +110,7 @@
     "tests/studies/few_cluster_floor_stacked.py": "37cf792fef0856cfb8031b216eaadf0d28fdc024cbbcd86c24571e602f71c5bc",
     "tests/studies/few_cluster_floor_stacked_properties.py": "923c13729a3c55cf93a492fd5afdce4caec95721415f3bf57f4dc1efc6ddcf62",
     "tests/studies/few_cluster_floor_tmle.py": "9eec66e07d33509afdcc7f022bc25ad17bd9a15c31846f254819be28f026bad3",
-    "tests/studies/few_cluster_floor.py": "a16fb7505d35437fef067088a9f421e4b5ead154dc53b4a35ab533fd79b7e004",
+    "tests/studies/few_cluster_floor.py": "a911c22c2021a325f45f4c725ddb71088f4ed9b9b5ec8aa9f254566fa73c9d00",
     "tests/studies/few_cluster_floor_pilot.py": "cdae0a98f6b18b6818adb58e5f7ae0ad9b849570e0819b779c1b4cdb43f8626e",
     "tests/studies/clustered_unequal_laws.py": "77f9cd1715ec793992e35ff65f79ebec5bb43b580008ed516e51d8a429b1e6fd",
     "tests/studies/clustered_few_cluster_properties.py": "20abe32ac9baa811b85daeea3c5c92cfcdc7f524d95769f99874419a4a8f7d9c",
@@ -121,21 +121,21 @@
     "tests/studies/fractional_glm.py": "c16719dfc25afcd6dcfefafae9941bbcce277f95f6097c1dec9936fd0999b2a1",
     "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
     "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
-    "tests/studies/evidence/properties.py": "6c4f58258d6741b733cbfab29567aeb099d762a75a16ae12624332b617c025cd",
-    "tests/studies/evidence/property_verdicts.py": "b9d424ec87046a4664d94dae4386d790e1d20bb1372d5145e1937e2c03caec8a",
-    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/properties.py": "fbc56215897f64cc87c2d8de94bbc158d533020515e65bea4f9adc9fe7219ee6",
+    "tests/studies/evidence/property_verdicts.py": "130a9bf804b15a7101fc2987ec7d9b4abf25112c8b8f6168c51e61b814855e0e",
+    "tests/studies/evidence/schema.py": "f2b33975a3d2ddcad70259b6a1176e959d3dbf7f935283aced3f2172eb2c259c",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
   "reference_sha256": {},
   "sha256": {
-    "replicates.parquet": "7799f5f758a962796d89e6c62d9a9f8343d36bcac2315154d45c072441f83035",
-    "summary.csv": "04d907f652f6c5a174235ce9a4feafac4ed2b7ffa422ce43f581c313583ccab9",
+    "replicates.parquet": "374b0354eb759d8659d55b38451574b421b5ea73e24f11358efac0d2beefc578",
+    "summary.csv": "161ded6577ae85ea64ddf13289c3ce51cbbe1a799c096ee211d77f4609dff859",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "fffc470175e097fa9e4ae854284cd924e7ba7fb7fb3609a6b2e4a2b633d6a3e5",
-    "property-replicates.parquet": "ed9441801d6985cba7b431e75d27e105816e65cc75837578d8d08f96dd228670",
-    "properties.csv": "36b57ecbb66b3086602d458af3f30bfc9bc079065e103618f46307e398dd2919",
+    "performance-tests.csv": "7c40c2d086a6a11dff42875abb04d2c0e56d62cc091205b92c723b4f8e55abb9",
+    "property-replicates.parquet": "ffefc064bfc50ced536313c6e134fd993a2ad317e4579f518b3163214b76daae",
+    "properties.csv": "08aabb8b7a100ee84c0616ec342a0842ff19e8d2ebd95a41ef49ff471c248d9f",
     "property-failures.csv": "2e407b35119147662194811803176b0c98dce75e4f9a0cd83ad7d34a295b61ca",
-    "property-failure-accounting.csv": "b35007d770d10e5b0ca88debb7d23abbca39fc933816e9feccfea9bfe1971afd",
+    "property-failure-accounting.csv": "c13f20036287572bac691547f55a3adef342062fe7be329c053ff5966ad00a87",
     "property-failure-witnesses.parquet": "5419e60c1923b6348bbc3f2ecee37af937942634f4e1b4ed225575577778383a"
   }
 }

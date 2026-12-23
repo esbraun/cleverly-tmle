@@ -2916,18 +2916,25 @@ SHORTFALLS: Final[Mapping[tuple[str, str], str]] = {
 #: (``tests/studies/evidence/support_dispositions.py`` holds the decision of each cell). The
 #: row note prints each sentence after the limits of the row itself.
 MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
-    # X151-F5 (2026-12-18, a named exception): the post-release C-TMLE rerun.
+    # The X151 rerun at release 0.2.12 (2026-12-22).
+    "T08": (
+        "X315-calibrated-variance: the interval of the medium against high contrasts and of "
+        "the low against high risk ratio is conservative with the variance read at the calibrated "
+        "propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to "
+        "1.2031, past the 1.2 bound",
+    ),
     "C11.binary": (
-        "X151-F5: the ATE interval on the U-shaped law with the cubic basis is conservative "
-        "after the sparse-arm leverage correction: coverage 0.9612, SE ratio 1.068 (99% "
-        "interval 1.054 to 1.082), past the 1.07 bound",
+        "X313-held-factor: the arm-0 mean's interval on the U-shaped law with the cubic basis"
+        " is conservative where the leverage factor is held at 3: coverage 0.9607, SE ratio "
+        "1.0715 (99% interval 1.0572 to 1.0862), past the 1.07 bound",
+    ),
+    "T-case-control.design-i": (
+        "X315-calibrated-variance: design I's interval is conservative for the mean under no "
+        "treatment and the risk ratio, with the variance read at the calibrated propensity: "
+        "coverage 0.9569 to 0.9614, SE ratio 1.0436 to 1.0647, with 99% upper ends to 1.0975, "
+        "past the 1.07 bound",
     ),
     # X151-F5 (2026-12-13): conservative intervals after the sparse-arm leverage correction.
-    "T-case-control.design-ii": (
-        "X151-F5: design II's interval is conservative after the sparse-arm leverage "
-        "correction: coverage 0.9508 to 0.9717, SE ratio 1.0087 to 1.0828 for the ATE, ey1 "
-        "and the risk ratio, past the 1.07 bound",
-    ),
     "T26.three_arm": (
         "X151-F5: law L3's interval at its low contrasts is conservative after the sparse-"
         "arm leverage correction: coverage 0.9439 to 0.9709, SE ratio 0.9879 to 1.0737 for "
@@ -2935,8 +2942,8 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
     ),
     "T10.fold_evaluated": (
         "X151-F5: the fold-evaluated t interval with a cluster covariate is conservative "
-        "after the sparse-arm leverage correction: coverage 0.9593 to 0.9741, SE ratio "
-        "1.0486 to 1.1106",
+        "after the sparse-arm leverage correction: coverage 0.9541 to 0.9698, SE ratio "
+        "1.0184 to 1.0786",
     ),
     "T15": (
         "F3-constant-arm-replicate: coverage 0.9222 to 0.9506, SE ratio 0.9316 to 1.0113, "
@@ -9723,9 +9730,9 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     "few-cluster-fold-variance": (
         "It measures the centred fold cluster variance of cross-fitted TMLE to set "
         "MINIMUM_FOLD_TRAINING_CLUSTERS, below which an estimate takes few_cluster_plugin. Its "
-        "red rows, held by X54-training-floor, are cells at 2 training clusters, below the "
-        "floor. No support row was declared before the run, so the study licenses none and "
-        "moves no label."
+        "two red rows are deflated controls at 2 training clusters, below the floor, where a "
+        "variance made too small still covers. No support row was declared before the run, so the "
+        "study licenses none and moves no label."
     ),
     "few-cluster-floor-tmle": (
         "It measures the clustered interval of point TMLE, DR-TMLE and in-sample LTMLE below the "
