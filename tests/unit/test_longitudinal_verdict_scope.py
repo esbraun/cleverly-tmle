@@ -90,7 +90,7 @@ def survival(
     *,
     regimens: Any = None,
     weighted: bool = False,
-    declared: bool = False,
+    declared: float | None = None,
     n: int = N,
     settings: tuple[tuple[str, Any], ...] = (),
 ) -> Any:
@@ -100,9 +100,9 @@ def survival(
     if weighted:
         frame["w"] = _weights(n)
         columns["weights"] = "w"
-    if declared:
+    if declared is not None:
         for node in (1, 2):
-            frame[f"r{node}"] = 0.9
+            frame[f"r{node}"] = declared
         columns["censoring_probabilities"] = {"C1": "r1", "C2": "r2"}
     keywords: dict[str, Any] = {
         "outcome_learner": GLM(),
@@ -288,7 +288,13 @@ PLACEBO: dict[str, tuple[Callable[[], Any], str, list[str]]] = {
     ),
     "earlier_time": (survival, AT_1, ["horizon 1"]),
     "weighted": (lambda: survival(weighted=True), AT_2, ["weighted True"]),
-    "declared_censoring": (lambda: survival(declared=True), AT_2, ["known mechanism True"]),
+    "declared_censoring": (lambda: survival(declared=0.9), AT_2, ["known mechanism True"]),
+    # A retention of one at nodes that do censor rows drops a factor the study estimated.
+    "declared_no_censoring": (
+        lambda: survival(declared=1.0),
+        AT_2,
+        ["known mechanism True"],
+    ),
     "repeated_ltmle": (lambda: survival(settings=(("repeats", 3),)), AT_2, [FIVE]),
     "dynamic": (
         lambda: survival(regimens=(RULE, NEVER)),
@@ -317,6 +323,11 @@ PLACEBO: dict[str, tuple[Callable[[], Any], str, list[str]]] = {
     ),
     "fewer_iterations": (
         lambda: survival(settings=(("max_iter", 1),)),
+        AT_2,
+        ["procedure 'looser targeting'"],
+    ),
+    "unconverged_step_bound": (
+        lambda: survival(settings=(("step_bound", 1e-3),)),
         AT_2,
         ["procedure 'looser targeting'"],
     ),

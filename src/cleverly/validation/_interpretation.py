@@ -249,7 +249,7 @@ class FitConfiguration:
         network"``, a ``"markov order 1"``, an ``"eliminated event"``, ``"isotonic"``,
         narrowed ``"node bounds"``, ``"prediction bounds"`` other than the default
         (``alpha=``), and ``"looser targeting"`` than the default (``tol=``, ``max_iter=``,
-        ``stopping=``). ``None`` where none applies.
+        ``stopping=``, or a ``step_bound=`` too small to converge). ``None`` where none applies.
     placebo_draw : str or None
         The draw of the placebo test that asks: ``"permute"``, ``"draw"``, ``"markov"``, or
         the band-rank form of one of them, ``"band_permute"``, ``"band_draw"`` or
@@ -688,12 +688,14 @@ def _targeting_settings(result: Any) -> list[str]:
     }
     if getattr(estimator, "alpha", None) != defaults.get("alpha"):
         settings.append("prediction bounds")
-    # Settings that can stop the targeting before its equations are solved. A tighter one, or
-    # another path to the same solution (``step_bound``, ``iterate``), changes no equation.
+    # Settings that can stop the targeting before its equations are solved. A tighter one
+    # changes nothing. A bounded step takes another path to the same solution, unless it is so
+    # small that the iterations run out first.
     if "tol" in defaults and (
         estimator.tol > defaults["tol"]
         or estimator.max_iter < defaults["max_iter"]
         or getattr(estimator, "stopping", "relative") != "relative"
+        or (getattr(estimator, "step_bound", None) is not None and not result.converged)
     ):
         settings.append("looser targeting")
     return settings
@@ -710,15 +712,20 @@ def _declared_censoring(data: Any) -> bool:
     """Whether the fit divides by a declared censoring factor.
 
     A declaration read in the sample beside weights is estimated, so it is not one. Neither is
-    a declared retention of one at every row, because such a node censors no one.
+    a declared retention of one at a node that censors no row at risk, where an undeclared fit
+    also divides by one.
     """
     if not data.has_censoring:
         return False
-    declared = (divided_censoring_at(data, time) for time in range(1, data.n_times + 1))
-    return any(
-        values is not None and bool(np.any(values[np.isfinite(values)] != 1.0))
-        for values in declared
-    )
+    for time in range(1, data.n_times + 1):
+        values = divided_censoring_at(data, time)
+        if values is None:
+            continue
+        at_risk = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
+        censors = bool(np.any(at_risk & ~data.censoring_target[:, time - 1]))
+        if censors or bool(np.any(values[np.isfinite(values)] != 1.0)):
+            return True
+    return False
 
 
 def _longitudinal_configuration(result: Any, estimand: str) -> FitConfiguration:
