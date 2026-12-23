@@ -1513,9 +1513,16 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             )
             for draw in self.repeats
         ]
-        return with_arm_leverage(combined, counts, cross_fit=config.cross_fit, classification=None)[
-            name
-        ]
+        corrected = with_arm_leverage(
+            combined, counts, cross_fit=config.cross_fit, classification=None
+        )
+        if data.case_control is not None:
+            # Saved draws precede the case-control curve map. The native report
+            # applies it after leverage and keeps the correction at design weights.
+            from .two_phase import case_control_estimates
+
+            corrected = case_control_estimates(corrected, data)
+        return corrected[name]
 
     def _ratio_arms(self, numerator: str, denominator: str) -> tuple[float, float] | None:
         """Resolve only arm means actually selected for this fit."""
