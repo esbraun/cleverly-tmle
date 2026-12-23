@@ -623,7 +623,8 @@ When several ratios apply, the one furthest past its limit gives the reason.
 expanded, such as `PolynomialFeatures`, `SplineTransformer` or `GLM(interactions=2)`. It counts the
 columns a learner is offered, not those a penalty keeps. A `SuperLearner` counts its widest
 candidate. A class that declares its own family states its width with a
-`cleverly_design_columns(self, inputs)` method. Without one the package counts the input columns as
+`cleverly_design_columns(self, inputs)` method, which is also called with the count of the inputs
+without the treatment columns. If it raises, the label reads experimental and names the error. Without one the package counts the input columns as
 a lower bound, and it cannot see terms that the class adds itself. The mechanisms are not counted:
 a wide mechanism spreads the weights, which the standard error and the
 [sparse-arm floor](#arm-leverage-correction) already read.

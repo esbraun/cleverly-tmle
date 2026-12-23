@@ -526,7 +526,8 @@ follow the plan and are still observed, and a yes-or-no outcome also needs 12.5 
 
 Past the limit, cross-fit, or choose fewer covariates before you look at the outcomes. A class of your own
 that builds its own terms should state how many: define `cleverly_design_columns(self, inputs)`,
-which returns the number of fitted columns for a given number of input columns.
+which returns the number of fitted columns for a given number of input columns. `cleverly` also asks it
+about the inputs without the treatment columns, so it must answer for smaller numbers too.
 
 Before you report, check your learners on your data with these tools:
 
