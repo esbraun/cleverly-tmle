@@ -7,6 +7,12 @@ from typing import Any
 
 import pytest
 
+from cleverly._inference_status import (
+    ARM_COUNT_UNAVAILABLE_REASON,
+    SPARSE_ARM_STATUS,
+    STATUS_RECORDS,
+)
+from cleverly._support import combine_support
 from tests.unit.test_point_contrast_support import PAIR, STUDIES, TARGETS, _same_ratio, _supported
 
 
@@ -25,10 +31,36 @@ def _compare(means: Any, full: Any, row: str, pair: tuple[str, str] = PAIR) -> N
         _same_ratio(post, registered)
         _same_ratio(native, registered)
         for result in (post, native):
-            if kind == "or" and row == "RZ01":
-                assert result.support.label == "experimental"
+            _supported(result, row, STUDIES[row])
+
+
+def _restricted(means: Any, full: Any, row: str) -> None:
+    """A matching interval still needs both inputs to clear their arm checks."""
+    direct = row == "RZ01"
+    reason = (
+        ARM_COUNT_UNAVAILABLE_REASON if direct else STATUS_RECORDS[SPARSE_ARM_STATUS].shown_reason
+    )
+    assert reason
+    for fit in (means, full):
+        for name in PAIR:
+            arm = fit[name]
+            assert arm.support.row == row
+            if direct or name == "ey1":
+                assert arm.support.label == "experimental"
+                assert reason in arm.support.reason
+                if direct:
+                    assert arm.leverage is None
             else:
-                _supported(result, row, STUDIES[row])
+                assert arm.support.label == "supported"
+        for kind in ("rr", "or"):
+            result = fit.ratio(*PAIR, kind=kind)
+            assert result.support.label == "experimental"
+            assert reason in result.support.reason
+            assert result.support == combine_support([fit[k].support for k in PAIR], kind="derived")
+            if kind == "rr" or direct:
+                _same_ratio(result, full[kind])
+    assert full["rr"].support.label == "experimental"
+    assert reason in full["rr"].support.reason
 
 
 def _compare_refit(full: Any, row: str) -> None:
@@ -57,7 +89,10 @@ def test_riesz_analytic_twin_and_direct_representer(arm: str, row: str) -> None:
         key = fit.config.support_key
         assert key.engine == ("riesz_tmle",)
         assert dict(key.options)["representer"] == ("analytic" if arm == "A-both" else "direct")
-    _compare(means, full, row)
+    if row == "RZ01":
+        _restricted(means, full, row)
+    else:
+        _compare(means, full, row)
 
 
 @pytest.mark.parametrize(
@@ -107,7 +142,23 @@ def test_declared_prevalence(design: str) -> None:
     # The matched design starts at 2,000 sets, irrespective of the number of rows.
     sample = law.draw(design, 2000 if design == "design_ii_j2" else 700, 47610)
     fitted = law.fit("case_control", design, sample, 0)
-    _compare_refit(fitted, "T-case-control.design-" + design.split("_")[1])
+    if design == "design_ii_j2":
+        estimator = copy(fitted.estimator)
+        estimator.estimands = PAIR
+        means = estimator.fit(fitted.data).single()
+        _restricted(means, fitted, "T-case-control.design-ii")
+    else:
+        _compare_refit(fitted, "T-case-control.design-i")
+
+
+def test_matched_case_control_above_the_arm_floor() -> None:
+    from tests.studies import _case_control_known_prevalence_law as law
+
+    # The matched design weights can sharply reduce the effective arm size.
+    # Keep the same law and seed but supply more independent matched sets.
+    sample = law.draw("design_ii_j2", 8000, 47610)
+    full = law.fit("case_control", "design_ii_j2", sample, 0)
+    _compare_refit(full, "T-case-control.design-ii")
 
 
 @pytest.mark.parametrize(
