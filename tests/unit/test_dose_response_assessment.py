@@ -131,6 +131,9 @@ def test_the_support_report_restates_the_pair_records(binary: Any) -> None:
     assert list(frame["name"]) == [pair.name for pair in binary.pair_support]
     np.testing.assert_array_equal(frame["kish"], [pair.kish for pair in binary.pair_support])
     assert report.quadrature_shift == binary.quadrature_shift
+    expected = [binary[pair.name].effective_df for pair in binary.pair_support]
+    assert None not in expected
+    assert list(frame["effective_df"]) == expected
 
 
 def test_the_support_row_warns_below_the_floor_and_never_passes(binary: Any) -> None:

@@ -290,6 +290,7 @@ def estimates_table(
     *,
     level: float,
     without_split_spread: Mapping[str, float] | None = None,
+    skew_cause: str = "a skewed outcome",
 ) -> tuple[SummaryTable, list[Note]]:
     """The estimates table of a result and the notes its rows need.
 
@@ -304,6 +305,8 @@ def estimates_table(
         between splits (``TMLEResult.se_without_displacement``), printed in a column after
         the standard error.  Rows it does not name, and rows that supply no inference,
         print the missing mark there.
+    skew_cause : str, default="a skewed outcome"
+        What skews the estimates' influence curves, which the ``skew_widened`` note names.
 
     Returns
     -------
@@ -541,7 +544,7 @@ def estimates_table(
             note(
                 "skew_widened",
                 vocabulary.NOTE_TEXTS[text].format(
-                    names=_names(skewed), df_floor=f"{DF_SHOWN_BELOW:.0f}"
+                    names=_names(skewed), df_floor=f"{DF_SHOWN_BELOW:.0f}", cause=skew_cause
                 ),
             )
         )

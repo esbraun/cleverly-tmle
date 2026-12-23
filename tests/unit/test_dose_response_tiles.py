@@ -146,7 +146,9 @@ def test_each_pairs_record_counts_the_rows_its_cap_clipped() -> None:
     _, supports, _ = found[0]
     assert {s.name: s.capped_rows for s in supports} == counts
     assert sum(counts.values()) > 0
-    report = engine.DoseResponseSupportReport(tuple(supports), 60.0, 0.0, backend="pandas")
+    report = engine.DoseResponseSupportReport(
+        tuple(supports), 60.0, 0.0, (None,) * len(supports), backend="pandas"
+    )
     frame = report.to_frame()
     assert dict(zip(frame["name"], frame["capped_rows"], strict=True)) == counts
     assert report.capped_pairs == sum(1 for c in counts.values() if c > 0)
