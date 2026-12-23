@@ -10,7 +10,8 @@ after its empirical-CDF transform ``u`` to ``[0, 1]``, fully crossed with the in
 joint levels of the categorical history columns. A column is categorical when it has at most
 two distinct values on the training rows (the treatment of a modified treatment policy is
 always continuous). The transform and the levels are read off the outer training fold, as a
-nuisance fit is, and stored. With ``d_c`` continuous columns and ``L`` joint levels the
+nuisance fit is, and recovered from its observed history as needed.
+With ``d_c`` continuous columns and ``L`` joint levels the
 dictionary has ``p = 1 + L J^{d_c}`` columns, and ``J(n) = max(4, floor(n^{1/5}))`` grows with
 the training size ``n`` without bound, so the span becomes dense in ``L2`` of the history while
 every column stays bounded by ``2^{d_c/2}`` (Chernozhukov, Newey and Singh 2022,
@@ -33,11 +34,12 @@ from __future__ import annotations
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 from functools import reduce
-from typing import Any, Final, Literal
+from hashlib import sha256
+from typing import Any, Final, Literal, overload
 
 import numpy as np
 
-from .._typing import BoolArray, FloatArray
+from .._typing import BoolArray, FloatArray, IntArray
 from ..bases import BSpline, Constant, Cosine, Indicators, Sieve, Tensor
 from ..exceptions import MethodConfigurationError
 
@@ -165,10 +167,11 @@ def history_kinds(
         ``True`` for a column with more than two distinct training values or declared
         continuous.
     """
-    values = np.asarray(history, dtype=float)[np.asarray(rows, dtype=bool)]
+    values = np.asarray(history, dtype=float)
+    mask = np.asarray(rows, dtype=bool)
     declared = (False,) * values.shape[1] if continuous is None else tuple(continuous)
     return tuple(
-        bool(declared[c]) or np.unique(values[:, c]).size > 2 for c in range(values.shape[1])
+        bool(declared[c]) or np.unique(values[mask, c]).size > 2 for c in range(values.shape[1])
     )
 
 
@@ -276,6 +279,88 @@ def _ecdf(knots: FloatArray, values: FloatArray) -> FloatArray:
     return np.searchsorted(knots, values, side="right") / float(knots.size)
 
 
+DIGEST_ROWS: Final = 4096
+_CHANGED: Final = "Riesz dictionary training data changed after fitting."
+
+
+def _column_digest(observed: FloatArray, column: int) -> bytes:
+    """Hash one logical column in row order, even for a strided history."""
+    digest = sha256()
+    for start in range(0, len(observed), DIGEST_ROWS):
+        digest.update(
+            memoryview(np.ascontiguousarray(observed[start : start + DIGEST_ROWS, column]))
+        )
+    return digest.digest()
+
+
+def _rows_digest(rows: IntArray) -> bytes:
+    return sha256(memoryview(rows)).digest()
+
+
+def _sorted_column(observed: FloatArray, rows: IntArray | BoolArray, column: int) -> FloatArray:
+    values = observed[rows, column]
+    values.sort()
+    return values
+
+
+@dataclass(frozen=True)
+class _Support:
+    """The observed history and its fingerprints, shared by all folds of a stage."""
+
+    observed: FloatArray
+    shape: tuple[int, ...]
+    dtype: str
+    positions: tuple[int, ...]
+    digests: tuple[bytes, ...]
+
+
+@dataclass(frozen=True)
+class _Knots(Sequence[FloatArray]):
+    """Uncached, detached sorted training columns in continuous-column order."""
+
+    source: _Support
+    rows: IntArray
+    n_train: int
+    digest: bytes
+
+    def __setstate__(self, state: dict[str, Any]) -> None:
+        self.__dict__.update(state)
+        self.rows.flags.writeable = False
+
+    def __len__(self) -> int:
+        return len(self.source.positions)
+
+    def _check_rows(self) -> None:
+        if (
+            self.source.observed.shape != self.source.shape
+            or self.source.observed.dtype.str != self.source.dtype
+            or self.rows.shape != (self.n_train,)
+            or self.rows.dtype != np.int64
+            or not self.rows.flags.c_contiguous
+            or _rows_digest(self.rows) != self.digest
+        ):
+            raise ValueError(_CHANGED)
+
+    def _column(self, index: int) -> FloatArray:
+        source = self.source
+        column = source.positions[index]
+        if _column_digest(source.observed, column) != source.digests[index]:
+            raise ValueError(_CHANGED)
+        return _sorted_column(source.observed, self.rows, column)
+
+    @overload
+    def __getitem__(self, index: int) -> FloatArray: ...
+
+    @overload
+    def __getitem__(self, index: slice) -> tuple[FloatArray, ...]: ...
+
+    def __getitem__(self, index: int | slice) -> FloatArray | tuple[FloatArray, ...]:
+        self._check_rows()
+        if isinstance(index, slice):
+            return tuple(self._column(i) for i in range(*index.indices(len(self))))
+        return self._column(index)
+
+
 @dataclass(frozen=True)
 class StageDictionary:
     """One stage's dictionary as fitted on one outer training fold.
@@ -291,9 +376,12 @@ class StageDictionary:
     basis : Basis
         The member evaluated on the history: the default tensor on the empirical-CDF scale,
         or the user's basis on the raw columns.
-    knots : tuple of ndarray
+    knots : sequence of ndarray
         The sorted training values of each continuous column, the support of its
-        empirical-CDF transform.
+        empirical-CDF transform. A fitted representer reconstructs each requested vector
+        by sorting the observed training values after checking the column and row indices
+        against their saved fingerprints. Each read returns a detached array and costs
+        one training-column sort. Standalone dictionaries store an eager tuple.
     levels : ndarray of shape (L, k)
         The default dictionary's joint categorical levels of the training rows, one row per
         level in code (lexicographic) order over the ``k`` categorical columns; one empty row
@@ -312,11 +400,34 @@ class StageDictionary:
     continuous: tuple[bool, ...]
     kind: DictionaryKind
     basis: Any
-    knots: tuple[FloatArray, ...]
+    knots: Sequence[FloatArray]
     levels: FloatArray
     column_values: tuple[FloatArray, ...]
     terms: int | None
     n_train: int
+    _metadata_only: bool = False
+    _low_limit: int | None = None
+
+    def support_count(self, tuning: str | None) -> int:
+        """Number of sorted columns needed for a solve, or for replay with tuning omitted."""
+        from .min_distance import low_size
+
+        if self.default:
+            return sum(self.continuous)
+        if tuning == "appendix":
+            return min(sum(self.continuous), low_size(self.n_columns) - 1)
+        return 0
+
+    def _working(self, tuning: str | None = None) -> StageDictionary:
+        """One traversal's support, shared across blocks and members."""
+        from .min_distance import low_size
+
+        count = self.support_count(tuning)
+        return replace(
+            self,
+            knots=self.knots[:count] if count else (),
+            _low_limit=low_size(self.n_columns) if tuning == "appendix" else None,
+        )
 
     @property
     def default(self) -> bool:
@@ -344,6 +455,8 @@ class StageDictionary:
         ndarray of shape (n, p)
             The dictionary columns, before the cell indicator and the scaling.
         """
+        if self._metadata_only:
+            raise ValueError("Riesz dictionary metadata cannot be evaluated before binding.")
         h = np.asarray(history, dtype=float)
         n = h.shape[0]
         frame: dict[str, FloatArray]
@@ -379,14 +492,23 @@ class StageDictionary:
         ndarray of shape (n, k)
             The candidate columns, in that order.
         """
+        if self._metadata_only:
+            raise ValueError("Riesz dictionary metadata cannot be evaluated before binding.")
         h = np.asarray(history, dtype=float)
         columns = [np.ones(h.shape[0])]
         positions = [c for c, flag in enumerate(self.continuous) if flag]
-        for c, knots in zip(positions, self.knots, strict=True):
+        knots_used = self.knots
+        if self._low_limit is not None:
+            positions = positions[: self._low_limit - 1]
+            knots_used = knots_used[: len(positions)]
+        for c, knots in zip(positions, knots_used, strict=True):
             columns.append(_ecdf(knots, h[:, c]))
         categorical = [c for c, flag in enumerate(self.continuous) if not flag]
         for c, values in zip(categorical, self.column_values, strict=True):
-            columns.extend((h[:, c] == value).astype(float) for value in values[1:])
+            for value in values[1:]:
+                if len(columns) == self._low_limit:
+                    return np.column_stack(columns)
+                columns.append((h[:, c] == value).astype(float))
         return np.column_stack(columns)
 
     def _codes(self, history: FloatArray) -> tuple[FloatArray, BoolArray]:
@@ -414,6 +536,7 @@ def fit_dictionary(
     names: Sequence[str],
     declared_continuous: Sequence[bool],
     n_max: int,
+    metadata_only: bool = False,
 ) -> StageDictionary:
     """One stage's dictionary on one outer training fold, before any learner.
 
@@ -431,6 +554,8 @@ def fit_dictionary(
         Columns continuous by declaration, such as a dose.
     n_max : int
         The fit's largest training size, which sizes the default sieve's factors.
+    metadata_only : bool
+        Skip continuous support for internal planning. Bind before evaluation.
 
     Returns
     -------
@@ -441,11 +566,10 @@ def fit_dictionary(
     n_train = int(np.count_nonzero(mask))
     h = np.asarray(history, dtype=float)
     continuous = history_kinds(h, mask, continuous=declared_continuous)
-    train = h[mask]
     positions = [c for c, flag in enumerate(continuous) if flag]
     categorical = [c for c, flag in enumerate(continuous) if not flag]
-    knots = tuple(np.sort(train[:, c]) for c in positions)
-    column_values = tuple(np.unique(train[:, c] + 0.0) for c in categorical)
+    knots = () if metadata_only else tuple(_sorted_column(h, mask, c) for c in positions)
+    column_values = tuple(np.unique(h[mask, c] + 0.0) for c in categorical)
     if dictionary is not None:
         kind = dictionary_kind(dictionary, names, continuous)
         if isinstance(dictionary, Sieve):
@@ -458,9 +582,20 @@ def fit_dictionary(
             member = dictionary
         levels = np.zeros((0, len(categorical)))
         return StageDictionary(
-            tuple(names), continuous, kind, member, knots, levels, column_values, None, n_train
+            tuple(names),
+            continuous,
+            kind,
+            member,
+            knots,
+            levels,
+            column_values,
+            None,
+            n_train,
+            _metadata_only=metadata_only,
         )
-    levels = np.unique(train[:, categorical] + 0.0, axis=0) if categorical else np.zeros((1, 0))
+    levels = (
+        np.unique(h[np.ix_(mask, categorical)] + 0.0, axis=0) if categorical else np.zeros((1, 0))
+    )
     sieve = default_sieve([names[c] for c in positions], len(levels), n_max)
     member = sieve.at(n_train)
     return StageDictionary(
@@ -473,6 +608,7 @@ def fit_dictionary(
         column_values,
         terms_per_column(n_train),
         n_train,
+        _metadata_only=metadata_only,
     )
 
 
