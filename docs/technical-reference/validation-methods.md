@@ -3285,14 +3285,17 @@ untouched, so the same seed and data reproduce the draws across grid orders and 
 memory budgets.
 
 Preparation builds the standardized design and fits one Cox model per cause plus one for
-censoring if anyone leaves before the end of follow-up. It computes predictors and baseline
+censoring if anyone is censored before the last observed time. It computes predictors and baseline
 jumps, draws levels by observed winner and checks the zero replay once per surface.
 After the $O(nJ)$ scan of jumps, sampling sets takes expected work
-$O(\sum_u [d_u\log(d_u+1)+d_u^2])$ for competitor counts $d_u$ at event units $u$,
-with $O(J)$ scratch space beyond the rectangular arrays. The level draw also loops over all
-causes within each winner group for baseline lookups. The zero replay and each moved cell
-invert the baselines and look up jumps again for ties. Optional calibration runs once per
-surface, and each moved cell adds a full estimator refit.
+$O(\sum_u [d_u\log(d_u+1)+d_u^2])$ for competitor counts $d_u$ at event units $u$.
+Beyond the rectangular arrays, the scan uses $O(n)$ space for counts and indices and the
+proposal uses $O(J)$ scratch space for one unit at a time. The memory prediction includes both.
+
+The level draw loops over all causes within each winner group for baseline lookups.
+The zero replay and each moved cell invert the baselines and look up jumps again for ties.
+Optional calibration runs once per surface. Each moved cell that completes replay refits the
+estimator once for its point estimate, skipping the bootstrap.
 
 Let $n$ count units, $J$ count causes, $m=J+1$ and $q$ equal one plus the number of baseline
 columns. The predicted extra bytes through the zero check are
@@ -3351,10 +3354,9 @@ after the unit left follow-up, is computed rather than refused
 
 A replay model with a non-finite linear predictor, or a zero or non-finite
 jump at an observed unit's own time, fails every non-anchor cell with that reason, and
-`replay_models` records each fit. The replay is $J + 1$ Cox fits per surface and one refit per
-non-anchor cell. An error while drawing the levels, like a failed preflight, is recorded as every
-non-anchor cell's failure. The reading is descriptive: no verdict, and no sign or monotonicity claim for
-the estimate.
+`replay_models` records each fit. If the level draw or the zero check fails, every non-anchor
+cell records the failure and skips the refit. The surface describes movement without grading
+the result or assuming a direction or monotonic trend.
 
 ### E-value
 

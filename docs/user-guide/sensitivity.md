@@ -699,9 +699,13 @@ gives the replay and its checks.
 
 With exact times, the analysis fits its own models and checks once per grid that zero strengths
 reproduce the recorded times and event types. Even a grid containing only that pair needs this
-preparation. The zero pair returns the original estimate. Each other pair changes the treatment
-or scales event rates, then refits the whole analysis. Censoring changes only for people whose
-treatment changes. A 3 by 3 grid that includes the zero pair therefore costs eight refits.
+preparation. The zero pair returns the original estimate. Other pairs can change treatment,
+scale event rates or do both. If a person's treatment stays the same, the model keeps their
+potential censoring time fixed. If the event moves past that time, the replay records the
+person as censored.
+
+When at least one strength is nonzero, a successful replay leads to one refit without the
+bootstrap. A successful 3 by 3 grid that includes the zero pair costs eight refits.
 You judge the movement in the estimates yourself.
 
 Preparation needs working space for each person and event type. Resolving ties takes more work
