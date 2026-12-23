@@ -187,6 +187,8 @@ def ovb(cell: str, label: str, *, weights: bool = False, **settings: Any) -> tup
                 Shift(law.DELTA, cap=law.CAP, name="+1"),
             ]
         }
+    if cell == "O5" and "ratio" not in settings:
+        declared["density_bins"] = len(law.DOSES)
     estimator = _set(ovb_study._estimator(**declared, **_declared(settings)), _changed(settings))
     fitted = estimator.fit(frame, **_COMMON, **extra, **columns)
     if cell != "O2":
@@ -508,7 +510,7 @@ BORROWED: dict[
     "unconverged": (
         "placebo",
         "t",
-        lambda: placebo_of(point("T1", step_bound=1e-4).single()),
+        lambda: placebo_of(point("T1", step_bound=1e-6).single()),
         setting("looser targeting"),
     ),
     "one_guard": (
