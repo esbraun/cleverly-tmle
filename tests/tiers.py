@@ -507,6 +507,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "outcome_adaptive_per_arm",
         "outcome_adaptive_per_arm_extensions",
         "parametric_learners",
+        "point_ratio_routes",
         "point_survival_hazard_scale",
         "policy_map_label",
         "policy_variance",
