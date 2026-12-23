@@ -1886,6 +1886,7 @@ with Mammen multipliers, at least 10,000 draws, `band_scale="logit"` and the nor
 The band must contain exactly `ate`, `att`, `atc`, `ey1`, `ey0`, `rr` and `or` after exclusions.
 Reordering these estimates preserves the maximum in each draw. Adding, dropping or replacing
 an estimate can change the critical value, so the recomputed band reads `experimental`.
+
 For example, adding `ey_obs`, `par` and `paf` can leave ten `supported` pointwise intervals.
 The study measured that ten-member band in sample (`ordinary_binary`), so it gives no joint
 coverage evidence for the cross-fitted band.
