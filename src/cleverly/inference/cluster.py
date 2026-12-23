@@ -2016,13 +2016,19 @@ def deciding_clusters_df(shares: FloatArray) -> float:
     Parameters
     ----------
     shares : ndarray
-        The working variance of each cluster, on any scale. A cluster at 0 is not counted.
+        The working variance of each cluster, finite and on any scale. A cluster at 0 is not
+        counted.
 
     Returns
     -------
     float
         The degrees of freedom: ``inf`` when no cluster has a positive share, and 0 for a
         single cluster.
+
+    Raises
+    ------
+    ValueError
+        If a share is not finite.
 
     Examples
     --------
@@ -2034,6 +2040,8 @@ def deciding_clusters_df(shares: FloatArray) -> float:
     1.0
     """
     values = np.asarray(shares, dtype=float).reshape(-1)
+    if not np.all(np.isfinite(values)):
+        raise ValueError("shares must be finite")
     values = np.sort(values[values > 0.0])
     if values.size == 0:
         return float("inf")

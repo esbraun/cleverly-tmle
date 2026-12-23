@@ -1537,9 +1537,9 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         "few_deciding_clusters_plugin": StatusRecord(
             plain_reason=(
                 f"Fewer than {MINIMUM_T_REFERENCE_CLUSTERS} clusters decide this estimate, "
-                "although the fit holds more. The rows that identify it sit in one or two "
-                "clusters, so its variance cannot be estimated and no interval is reported. The "
-                "thin-cell check of the fit names the rows. Dropping the blip feature, or "
+                "although the fit holds more. One or two clusters carry most of what "
+                "identifies it, so its variance cannot be estimated and no interval is reported. "
+                "The thin-cell check of the fit names the rows. Dropping the blip feature, or "
                 "merging treatment levels, can give an estimate that more clusters decide."
             ),
             reason=(

@@ -700,10 +700,10 @@ The fit runs two phases one after the other, and its peak is the larger:
 
 The prepared panel and a fixed allowance are resident in both. Each term is a count the fit fixes
 before any learner (units, nodes, history columns, blip coefficients, folds, repeats and
-regimens) times a constant fitted to 80 measured fits with `GLM` learners
+regimens) times a constant fitted to 86 measured fits with `GLM` learners
 (`tests/diagnostics/x141_p3_memory/`, records in `structural.jsonl`). The prediction is 1.35
 times the larger phase, plus the fold workers at `n_jobs > 1`, and exceeds the measured peaks by
-at most 1.75 times. The measured fits span 5,000 to 300,000 units, 3 to 8 nodes, 12 to 102
+at most 2 times. The measured fits span 5,000 to 300,000 units, 3 to 8 nodes, 12 to 102
 history columns, 3 to 90 blip coefficients, 1 to 10 folds, 1 to 3 repeats, up to 64 regimens,
 2 or 3 treatment levels and up to 6 workers; outside that range the refusal says the prediction
 is an extrapolation.

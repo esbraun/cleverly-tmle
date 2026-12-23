@@ -1802,7 +1802,10 @@ class StructuralNestedMean:
     :math:`(I - M_i)^{-1/2}`, where :math:`M_i` is its share of the Jacobian (a cluster's, with
     ``id=``).  The correction vanishes with ``n`` where every cell holds many rows.  A fit in
     which one row or cluster alone identifies a blip is refused.  With a binary outcome and no
-    clusters the intervals also read a Student t at the curve's degrees of freedom.
+    clusters the intervals also read a Student t at the curve's degrees of freedom.  With ``id=``
+    each estimate counts the clusters that decide it: under 40 its interval reads a Student t at
+    that count less one or at the fit's own reference, whichever is smaller, and under 3 it
+    reports no interval.
     ``result.psi_curve`` is the curve without the correction.
 
     Examples
@@ -2096,7 +2099,9 @@ class StructuralNestedMean:
         estimates = median_estimates(with_precedent_status([part.estimates for part in parts]))
         status = precedent_status(statuses)
         _warn_thin_cell(
-            diagnostics.limiting_cell, estimates, clustered=prepared.cluster is not None
+            diagnostics.limiting_cell,
+            estimates,
+            clustered=parts[0].reference_design is not None,
         )
         _warn_statuses(estimates)
         multiplier_seed = self._multiplier_seed(len(parts))
@@ -3115,7 +3120,8 @@ class StructuralNestedMean:
         clusters = _cluster_reference(data)
         design: _ReferenceDesign | None = None
         # Clusters of one row each are independent rows.  Such a fit keeps the reference of the
-        # unclustered fit, which ParameterEstimate reads from the curve.
+        # unclustered fit, which ParameterEstimate reads from the curve.  Both count every row, so
+        # a row of weight zero that joins another row's cluster makes the fit a clustered one.
         if clusters is not None and data.n_clusters < data.n and supplies_inference(status):
             design = _reference_design(stage, solution, clusters.cluster, columns, loadings, pairs)
             clusters = replace(
@@ -4732,7 +4738,9 @@ class StructuralNestedMeanResult:
         -------
         ParameterEstimate
             The derived estimate, with the inference status of the selected estimates.  On a
-            repeated fit it is computed in every split from that split's estimates and
+            clustered fit it counts the clusters that decide the contrast itself, so its degrees
+            of freedom can differ from its inputs', and it is withheld when fewer than 3 decide
+            it.  On a repeated fit it is computed in every split from that split's estimates and
             combined by the median rule on its inference scale: the median of the per-split
             values, not the function of the median estimates.
         """

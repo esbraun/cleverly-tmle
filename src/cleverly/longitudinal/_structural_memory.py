@@ -261,29 +261,29 @@ def band_terms(counts: StructuralCounts) -> dict[str, float]:
 #: The draw phase's constants, one per :func:`draw_terms` term, fitted by
 #: ``tests/diagnostics/x141_p3_memory/structural_fit.py`` on ``structural.jsonl``.
 DRAW: dict[str, float] = {
-    "fixed": 2683591.34,
-    "panel": 1.45,
+    "fixed": 2758233.93,
+    "panel": 1.47,
     "rows": 0.0,
-    "width": 4.04,
-    "stored": 1.38,
-    "blips": 1.78,
+    "width": 4.0,
+    "stored": 1.43,
+    "blips": 1.74,
     "folds": 0.0,
-    "regimens": 2.63,
-    "root": 0.32,
-    "kept": 1.06,
+    "regimens": 2.61,
+    "root": 0.31,
+    "kept": 0.98,
 }
 
 #: The band phase's constants, one per :func:`band_terms` term, fitted as :data:`DRAW` is.
 BAND: dict[str, float] = {
-    "fixed": 4596239.42,
-    "panel": 0.99,
+    "fixed": 4494585.43,
+    "panel": 0.98,
     "rows": 0.0,
-    "band": 0.8,
-    "curves": 1.15,
-    "kept": 1.51,
+    "band": 0.83,
+    "curves": 1.21,
+    "kept": 1.43,
 }
 
-#: The bounds the constants were measured over (80 records: 54 traced, 15 resident-set, 11 with
+#: The bounds the constants were measured over (86 records: 59 traced, 16 resident-set, 11 with
 #: fold workers, from 5,000 to 300,000 units); a fit outside them is an extrapolation, which
 #: the refusal states.
 STRUCTURAL_RANGE: dict[str, tuple[int, int]] = {
@@ -310,8 +310,8 @@ WORKER_SHARE = 6.75
 STRUCTURAL_MARGIN = 1.35
 
 #: How far the margined prediction may exceed a measured peak over the records (the largest
-#: reading, 1.69, rounded up to a quarter).
-STRUCTURAL_FACTOR = 1.75
+#: reading, 1.83, rounded up to a quarter).
+STRUCTURAL_FACTOR = 2.0
 
 
 @dataclass(frozen=True)

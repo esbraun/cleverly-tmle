@@ -156,6 +156,12 @@ def test_the_order_and_the_empty_clusters_do_not_move_the_count() -> None:
     assert deciding_clusters_df(np.concatenate([[0.0], shares, np.zeros(9)])) == value
 
 
+@pytest.mark.parametrize("bad", [np.nan, np.inf])
+def test_a_share_that_is_not_finite_is_refused(bad: float) -> None:
+    with pytest.raises(ValueError, match="finite"):
+        deciding_clusters_df(np.array([bad, 1.0, 1.0]))
+
+
 def test_no_share_reads_the_design_and_one_cluster_reads_no_freedom() -> None:
     assert deciding_clusters_df(np.zeros(5)) == np.inf
     assert deciding_clusters_df(np.array([0.0, 3.0])) == 0.0
@@ -525,6 +531,8 @@ def test_clusters_of_one_row_keep_the_reference_of_the_unclustered_fit() -> None
     """Such a fit is an unclustered one, whose interval already reads the curve's own t."""
     frame = _panel((1,) * 1_000, 8, shared=0.0)
     result = _fit(frame)
+    (cell,) = [w.message for w in result.fit_warnings if "worth of information" in w.message]
+    assert "small-sample correction" in cell and "sized by the clusters" not in cell
     assert result.repeats[0].reference_design is None
     assert all(estimate.reference_df is None for estimate in result.values())
 
@@ -567,9 +575,12 @@ def test_a_repeated_fit_reads_the_smallest_count_of_its_splits_and_survives_a_sa
     assert result[FIRST].reference_df == min(counts)
     loaded = cleverly.load(result.save(tmp_path / "fit"))
     assert loaded[FIRST].reference_df == result[FIRST].reference_df
-    assert _record(loaded).deciding_df({FIRST: 1.0}) == _record(result).deciding_df({FIRST: 1.0})
+    assert _record(loaded).deciding_df({FIRST: 1.0}) == pytest.approx(
+        _record(result).deciding_df({FIRST: 1.0}), rel=1e-10
+    )
     first = result.contrast(_difference, [ALWAYS, NEVER])
-    assert loaded.contrast(_difference, [ALWAYS, NEVER]).ci == first.ci
+    again = loaded.contrast(_difference, [ALWAYS, NEVER])
+    assert again.ci == pytest.approx(first.ci, rel=1e-10)
 
 
 def test_the_interval_the_p_value_and_the_test_agree_at_the_boundary(
@@ -761,6 +772,14 @@ def test_the_model_check_runs_when_its_contrasts_are_shown(
 def test_thin_rows_in_one_cluster_are_withheld() -> None:
     result = _fit(_panel((50,) * 60, (8,)), n_folds=1)
     assert _record(result).deciding_df({MODIFIER: 1.0}) == pytest.approx(1.0, abs=0.1)
+    assert result[MODIFIER].inference == FEW_DECIDING_CLUSTERS_STATUS
+    assert result[SECOND].supplies_inference
+
+
+def test_three_uneven_clusters_can_count_as_fewer_than_three() -> None:
+    """The rule reads an effective count: a third cluster with one row adds little."""
+    result = _fit(_panel((50,) * 60, (5, 5, 1)))
+    assert 1.0 < _record(result).deciding_df({MODIFIER: 1.0}) < 2.0
     assert result[MODIFIER].inference == FEW_DECIDING_CLUSTERS_STATUS
     assert result[SECOND].supplies_inference
 
