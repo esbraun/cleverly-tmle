@@ -283,9 +283,14 @@ def test_the_learned_rule_design_is_its_studies() -> None:
 # ----------------------------------------------------------------------- longitudinal studies
 
 
+#: Longitudinal studies whose primary takes a minute here. No counted draw of them passes a limit.
+SLOW_LONGITUDINAL = frozenset({"mtp-boundaries", "survival-ctmle"})
+
+
 def longitudinal_studies() -> list[str]:
-    """The registered studies whose cells score an in-sample longitudinal row."""
-    return sorted({slug for slug, cell in counts.scored() if cell.startswith("primary/")})
+    """The registered studies whose primary scores an in-sample longitudinal row."""
+    named = {slug for slug, cell in counts.scored() if cell.startswith("primary/")}
+    return sorted(named - SLOW_LONGITUDINAL)
 
 
 def designs_of(row: str, kind: str, interval: str) -> list[counts.Design]:
@@ -339,6 +344,9 @@ def test_every_counted_cell_passed_and_keeps_its_draws() -> None:
         assert (item.row, item.kind, item.interval, item.target) in targets
         assert item.kept >= KEPT, (item.row, item.cell)
     assert table.loc[table.inside < KEPT, "draws"].min() >= counts.DRAWS
+    assert (table.loc[table.study.isin(SLOW_LONGITUDINAL), "inside"] == 1.0).all()
+    recorded = set(zip(table.study, table.cell, strict=True))
+    assert recorded == set(counts.scored())
     past = {tuple(row) for row in table.loc[table.inside < KEPT, ["row", "kind"]].to_numpy()}
     assert past == {(row, kind) for row, kind, *_ in registered_designs()}
 

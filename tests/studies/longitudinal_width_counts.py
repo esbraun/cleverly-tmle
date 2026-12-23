@@ -155,7 +155,10 @@ _RULE = "treat then continue if l2 positive"
 
 
 def members(cell: str, name: str, reported: Iterable[str]) -> list[str]:
-    """The reported estimates whose regressions the target ``name`` of a cell reads."""
+    """The reported estimates whose regressions the target ``name`` of a cell reads.
+
+    Empty when another fit of the cell reports the target.
+    """
     names = list(reported)
     if name == "*":
         curve = ("risk_regimen[always", "cif_regimen[always")
@@ -173,10 +176,7 @@ def members(cell: str, name: str, reported: Iterable[str]) -> list[str]:
             return [alias]
     # A long-horizon scenario reports the two levels of a contrast that it scores.
     levels = [f"ey_regimen[{plan}]" for plan in name.split("[", 1)[1][:-1].split(" vs ")]
-    found = [item for item in levels if item in names]
-    if not found:
-        raise LookupError(f"{cell} scores {name}, and its fit reports {names}")
-    return found
+    return [item for item in levels if item in names]
 
 
 # ------------------------------------------------------------------------------------- the count
@@ -480,6 +480,7 @@ Counted = dict[Shown, dict[tuple[str, str, str], list[dict[Group, float]]]]
 def collect(texts: Iterable[str]) -> Counted:
     """The ratios past a limit in each draw of each scored target, from the lines of a count."""
     found: dict[Any, dict[Any, dict[int, Any]]] = defaultdict(lambda: defaultdict(dict))
+    asked: set[tuple[Shown, tuple[str, str, str]]] = set()
     for text in texts:
         line = json.loads(text)
         if line["unread"]:
@@ -489,9 +490,15 @@ def collect(texts: Iterable[str]) -> Counted:
                 if row != line["row"]:
                     continue
                 reads = line["reads"]
-                read = {i for member in members(cell, name, reads) for i in reads[member]}
-                place = found[row, kind, interval][line["study"], cell, name]
-                place[line["draw"]] = past(line["ratios"], read)
+                asked.add(((row, kind, interval), (line["study"], cell, name)))
+                reported = members(cell, name, reads)
+                if reported:
+                    read = {index for member in reported for index in reads[member]}
+                    place = found[row, kind, interval][line["study"], cell, name]
+                    place[line["draw"]] = past(line["ratios"], read)
+    missing = sorted(item for item in asked if item[1] not in found[item[0]])
+    if missing:
+        raise LookupError(f"no fit reports these scored targets: {missing}")
     return {
         shown: {cell: [draws[i] for i in sorted(draws)] for cell, draws in cells.items()}
         for shown, cells in found.items()
