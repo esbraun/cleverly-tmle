@@ -4958,10 +4958,11 @@ the committed cell that registered the floor on every condition it fails, and is
 defect suspect that would return the floor to 10. Twenty transfer
 rows are red. Nine are stacked rows at 4 and 5 clusters, below the floor of 6 the study was declared
 against. The other eleven are IID controls of over-wide positives, ten stacked at 6 to 10 clusters
-and one in sample at 6. Each fails the same condition as the committed cell it is compared with
-in [`few-cluster-floor-stacked`](few-cluster-floor-stacked.md) or
-[`few-cluster-floor-tmle`](few-cluster-floor-tmle.md), so none is a defect, and every shipped ATE
-floor stands.
+and one in sample at 6. Each agrees, on the condition it fails, with the committed cell of
+[`few-cluster-floor-stacked`](few-cluster-floor-stacked.md) or
+[`few-cluster-floor-tmle`](few-cluster-floor-tmle.md) it is compared with. Ten of those cells are
+red too, and the one at 10 clusters passes at 1.197 against 1.20. So none is a defect, and every
+shipped ATE floor stands.
 
 ## Reported readings
 
@@ -4980,8 +4981,10 @@ These readings carry no verdict.
 
 The study is registered under `reporting`. The red-cell readings and the route were declared
 before the run in `tests/canonical/few_cluster_arm_means/regenerate.py`. Every red reads
-`below floor (finite-sample)`, `below floor (availability)`, `control power` or
-`control unpowered by law`.
+`below floor (finite-sample)`, `below floor (availability)`, `control power`,
+`control unpowered by law` or, for a transfer check at or above its floor that agrees with its
+committed cell, `finite-sample (plug-in sizing)`. The eleven cells with that last reading are
+over-wide in substance: their positives cover 0.954 to 0.973.
 
 ## Measured values
 

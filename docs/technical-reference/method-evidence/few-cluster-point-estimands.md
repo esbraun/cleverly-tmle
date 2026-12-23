@@ -409,5 +409,5 @@ from the committed results and checked at the precision printed.
 - **No comparator.** No other implementation computes these intervals at these counts.
 - **Over-width.** Under the arm leverage correction many intervals below 40 clusters are wider
   than the cluster SE needs, so they over-cover. The record's own floor table reads higher floors
-  from that over-width alone; the package keeps the floors above until `X313-few-cluster-width` re-declares them
+  from that over-width alone; the package keeps the floors above, and `X313-few-cluster-width` owns the width
   ([the X151 regeneration](#the-x151-regeneration)).

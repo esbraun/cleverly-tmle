@@ -1521,8 +1521,8 @@ def registered_floors() -> dict[tuple[str, str], int]:
 
     These are the pre-X151 record's floors (``fda49c30``), committed as
     :data:`REGISTERED_POINT_FLOORS`. The X151 regeneration's own table (:func:`recorded_floors`)
-    reads higher floors from over-wide intervals alone; X313-few-cluster-width owns that and keeps these
-    floors until the 0.2.12 leverage study re-declares them."""
+    reads higher floors from over-wide intervals alone; X313-few-cluster-width owns that, and the
+    package keeps these floors."""
 
     table = pd.read_csv(STUDY.artifacts / REGISTERED_POINT_FLOORS)
     return {(str(row.package_family), str(row.kind)): int(row.floor) for row in table.itertuples()}
