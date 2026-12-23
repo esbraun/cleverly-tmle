@@ -284,6 +284,10 @@ EXEMPT = {
     ("inference/results.py", "transform_estimate"): "a transform has its own scale",
     ("inference/results.py", "ratio_contrast"): "a ratio is on the log scale",
 }
+#: Copies that pass a constant, with the reason.
+CONSTANT = {
+    ("sensitivity/_limits.py", "bound_limits"): "a withheld estimate has no interval to widen",
+}
 
 
 def _reads_a_family(value: ast.expr) -> bool:
@@ -298,9 +302,12 @@ def _reads_a_family(value: ast.expr) -> bool:
     return False
 
 
-def _copy_sites(source: str) -> list[tuple[str, bool]]:
-    """``(function, passes skew_interval)`` of each call that copies an outcome family."""
-    found: list[tuple[str, bool]] = []
+def _copy_sites(source: str) -> list[tuple[str, str]]:
+    """``(function, how it passes skew_interval)`` of each call that copies an outcome family.
+
+    ``"dropped"`` does not pass it, ``"constant"`` passes a literal and ``"read"`` anything else.
+    """
+    found: list[tuple[str, str]] = []
 
     def visit(node: ast.AST, owner: str) -> None:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
@@ -313,7 +320,9 @@ def _copy_sites(source: str) -> list[tuple[str, bool]]:
                 and "outcome_family" in words
                 and _reads_a_family(words["outcome_family"])
             ):
-                found.append((owner, "skew_interval" in words))
+                value = words.get("skew_interval")
+                how = "read" if value is not None else "dropped"
+                found.append((owner, "constant" if isinstance(value, ast.Constant) else how))
         for child in ast.iter_child_nodes(node):
             visit(child, owner)
 
@@ -323,21 +332,20 @@ def _copy_sites(source: str) -> list[tuple[str, bool]]:
 
 def test_every_copy_of_an_outcome_family_carries_the_flag() -> None:
     sites = {
-        (path.relative_to(SRC).as_posix(), owner, passed)
+        (path.relative_to(SRC).as_posix(), owner, how)
         for path in sorted(SRC.rglob("*.py"))
-        for owner, passed in _copy_sites(path.read_text(encoding="utf-8"))
+        for owner, how in _copy_sites(path.read_text(encoding="utf-8"))
     }
-    missing = {(path, owner) for path, owner, passed in sites if not passed}
     # Equality, so an exemption that no longer applies fails too.
-    assert missing == set(EXEMPT)
-    assert {path for path, _, passed in sites if passed} >= {
+    assert {(path, owner) for path, owner, how in sites if how == "dropped"} == set(EXEMPT)
+    assert {(path, owner) for path, owner, how in sites if how == "constant"} == set(CONSTANT)
+    assert {path for path, _, how in sites if how == "read"} >= {
         "estimators/_strata.py",
         "estimators/iptw.py",
         "estimators/tmle.py",
         "estimators/two_phase.py",
         "inference/influence.py",
         "inference/results.py",
-        "sensitivity/_limits.py",
         "sensitivity/_tilt_targeting.py",
         "survival/result.py",
     }
@@ -345,6 +353,8 @@ def test_every_copy_of_an_outcome_family_carries_the_flag() -> None:
 
 def test_the_structural_check_sees_a_copy_that_drops_the_flag() -> None:
     source = "def f(e):\n    return make_estimate(e.name, outcome_family=e.outcome_family)\n"
-    assert _copy_sites(source) == [("f", False)]
+    assert _copy_sites(source) == [("f", "dropped")]
+    fixed = source.replace("outcome_family=e", "skew_interval=False, outcome_family=e")
+    assert _copy_sites(fixed) == [("f", "constant")]
     literal = "def f(e):\n    return make_estimate(e.name, outcome_family='binomial')\n"
     assert _copy_sites(literal) == []

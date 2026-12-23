@@ -138,6 +138,8 @@ def _facts(result: Any) -> tuple[Any, ...]:
                 estimate.ci,
                 estimate.support.label,
                 estimate.support.reason,
+                estimate.support.limits,
+                estimate.effective_df,
             )
         )
     band = result.band
@@ -149,7 +151,10 @@ def _facts(result: Any) -> tuple[Any, ...]:
         band.n_replicates,
         band.support.label if band.support is not None else None,
         band.support.reason if band.support is not None else None,
+        band.support.limits if band.support is not None else None,
         result.pair_support,
+        result.few_rows_pairs,
+        result.band_shortfalls,
         result.nuisance_record.cross_fitted,
         int(result.nuisance_record.folds.max()) + 1,
         result.provenance.data_fingerprint,

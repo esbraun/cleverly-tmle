@@ -2,7 +2,8 @@ r"""The coverage cells of the ``dose-response-near-floor`` record (X290).
 
 Each key is one fit of one arm of :data:`tests.studies.dose_response_near_floor.ARMS` on the
 stream ``stream_seed(STUDY, "property_sample", arm, replicate)``, and it gives one row for each
-pair the arm reads and one for each control derived from the same fit.
+pair the arm reads and one for each control derived from the same fit.  The ``sieve`` arm reads
+the ``binary`` arm's stream.  Each gated arm is one family, so its joint verdict is its own.
 
 ==========================  ==========  =========================================================
 cells                       role        rule
@@ -17,10 +18,10 @@ seven descriptive pairs     diagnostic  no verdict
 ==========================  ==========  =========================================================
 
 ``REPLICATE_COLUMNS`` holds the truth, the estimate, the standard error and the hit.  Each row
-also stores the pair's df and acceleration, whether it fell below the support floor and whether
-its interval reached past the band (:data:`EXTRA_COLUMNS`), so every number of
-``near-floor-intervals.csv`` is recomputed from ``property-replicates.parquet``
-(:func:`interval_table`).  A control row repeats its fit's four values.
+also stores the pair's df and acceleration, whether it fell below the support floor, whether
+its interval reached past the band and the fit's two nuisance errors (:data:`EXTRA_COLUMNS`), so
+every number of ``near-floor-intervals.csv`` is recomputed from ``property-replicates.parquet``
+(:func:`interval_table`).  A control row repeats its fit's values.
 """
 
 from __future__ import annotations
@@ -49,9 +50,15 @@ from tests.studies.evidence.replication import fit_properties
 from tests.studies.evidence.seeds import stream_seed
 
 STUDY = study.STUDY
-FAMILY = study.GATED_FAMILY
 CRITICAL = float(stats.norm.ppf(1.0 - STUDY.margins.alpha / 2.0))
-EXTRA_COLUMNS = ("df", "acceleration", "below_floor", "past_band")
+EXTRA_COLUMNS = (
+    "df",
+    "acceleration",
+    "below_floor",
+    "past_band",
+    "outcome_error",
+    "log_density_error",
+)
 ROW_COLUMNS = (*REPLICATE_COLUMNS, *EXTRA_COLUMNS)
 #: The least degrees of freedom the shipped interval reads.
 DF_FLOOR = 5.0
@@ -76,9 +83,17 @@ def _keys(budget: int | None) -> list[_Key]:
     ]
 
 
-def _draw(key: _Key) -> pd.DataFrame:
+def _family(name: str) -> str:
+    return study.GATED_FAMILIES.get(name, study.REPORTED_FAMILY)
+
+
+def _seed(key: _Key) -> int:
     name, replicate, _ = key
-    return study.ARMS[name].sample(stream_seed(STUDY, "property_sample", name, replicate))
+    return stream_seed(STUDY, "property_sample", study.ARMS[name].samples or name, replicate)
+
+
+def _draw(key: _Key) -> pd.DataFrame:
+    return study.ARMS[key[0]].sample(_seed(key))
 
 
 def _quarter(estimate: ParameterEstimate, truth: float) -> dict[str, int]:
@@ -90,10 +105,10 @@ def _quarter(estimate: ParameterEstimate, truth: float) -> dict[str, int]:
 def _fit_key(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
     name, replicate, requested = key
     arm = study.ARMS[name]
-    result = arm.fit(frame)
+    result, errors = study.nuisance_errors(arm, frame)
     below = {cell.name for cell in result.pair_support if cell.below_floor}
     past = set(result.band_shortfalls)
-    family = FAMILY if arm.gated else study.REPORTED_FAMILY
+    family = _family(name)
     rows = []
     for pair in arm.pairs:
         estimand, cell, truth = arm.estimand(pair), study.cell_name(name, pair), arm.truth(pair)
@@ -103,6 +118,7 @@ def _fit_key(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
             "acceleration": float(estimate.acceleration),
             "below_floor": int(estimand in below),
             "past_band": int(estimand in past),
+            **errors[pair],
         }
         row = replicate_row(
             property_name=family,
@@ -141,11 +157,12 @@ def _fit_key(key: _Key, frame: pd.DataFrame) -> list[dict[str, Any]]:
 
 
 def _cells_of(key: _Key) -> list[str]:
-    arm = study.ARMS[key[0]]
-    if not arm.gated:
-        return [f"{study.REPORTED_FAMILY}/{study.cell_name(key[0], pair)}" for pair in arm.pairs]
-    own = tuple(study.cell_name(key[0], pair) for pair in arm.pairs)
-    return [f"{FAMILY}/{cell}" for cell in study.PROPERTY_CELLS[FAMILY] if cell.startswith(own)]
+    family = _family(key[0])
+    return [
+        f"{family}/{cell}"
+        for cell in study.PROPERTY_CELLS[family]
+        if cell.startswith(f"{key[0]}__")
+    ]
 
 
 def _cell_of(key: _Key) -> str:
@@ -162,7 +179,7 @@ def declared_truths() -> tuple[tuple[str, str, str, float], ...]:
     for name, arm in study.ARMS.items():
         for pair in arm.pairs:
             cell = study.cell_name(name, pair)
-            family = FAMILY if arm.gated else study.REPORTED_FAMILY
+            family = _family(name)
             out.extend(
                 (family, declared, arm.estimand(pair), arm.truth(pair))
                 for declared in study.PROPERTY_CELLS[family]
@@ -181,7 +198,7 @@ def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = Non
         replicate_of=_replicate_of,
         n_jobs=n_jobs,
         draw=_draw,
-        seed_of=lambda key: stream_seed(STUDY, "property_sample", key[0], key[1]),
+        seed_of=_seed,
     )
     rows = pd.DataFrame([row for outcome in outcomes for row in outcome])
     return rows.loc[:, list(ROW_COLUMNS)].sort_values(
@@ -228,14 +245,60 @@ def _share(prefix: str, hits: np.ndarray) -> dict[str, float]:
     }
 
 
+def _limits_with_losses(group: pd.DataFrame, *, lost_as_hits: bool) -> tuple[float, float, int]:
+    """The exact 99% coverage limits over the requested fits, and how many were lost."""
+    requested = int(group["requested_replicates"].iloc[0])
+    lost = requested - len(group)
+    interval = clopper_pearson(
+        int(group["covered"].sum()) + lost * lost_as_hits,
+        requested,
+        confidence_level=STUDY.margins.confidence_level,
+    )
+    return interval.low, interval.high, lost
+
+
+def _licensed(rows: pd.DataFrame, name: str) -> bool:
+    """Whether every control of the arm stays below its ceiling, with a lost fit as a hit."""
+    for cell in study.CONTROL_CELLS:
+        group = rows.loc[rows["cell"] == cell]
+        if not cell.startswith(f"{name}__") or group.empty:
+            continue
+        if _limits_with_losses(group, lost_as_hits=True)[1] >= study.CONTROL_CEILING:
+            return False
+    return True
+
+
+def _against_oracle(
+    rows: pd.DataFrame, group: pd.DataFrame, arm: str, pair: study.Pair
+) -> dict[str, float]:
+    """The mean and standard error of the hit difference from the arm's paired oracle fits."""
+    source = study.ARMS[arm].samples
+    out = {"oracle_difference": float("nan"), "oracle_difference_se": float("nan")}
+    if source is None:
+        return out
+    oracle = rows.loc[rows["cell"] == study.cell_name(source, pair)]
+    both = group.set_index("replicate")["covered"].to_frame("own")
+    both = both.join(oracle.set_index("replicate")["covered"].rename("oracle"), how="inner")
+    if len(both) > 1:
+        gap = (both["own"] - both["oracle"]).to_numpy(dtype=float)
+        out["oracle_difference"] = float(gap.mean())
+        out["oracle_difference_se"] = float(gap.std(ddof=1) / np.sqrt(gap.size))
+    return out
+
+
 def interval_table(rows: pd.DataFrame) -> pd.DataFrame:
     """One row per arm and pair, recomputed from the stored rows.
 
-    ``coverage`` reads every fit and ``supported_coverage`` the fits whose pair stood at or
+    ``coverage`` reads every fit that returned and ``supported_coverage`` the fits whose pair stood at or
     above the support floor.  ``truth_above`` is the share of fits whose upper limit fell below
     the truth and ``truth_below`` the share whose lower limit lay above it, each with its exact
-    99% interval.  ``wald_coverage`` is the normal interval of the same fits.  A descriptive
-    arm has no gate and no reading.
+    99% interval.  ``wald_coverage`` is the normal interval of the same fits, and ``t_coverage``
+    the t interval at the same df without the skew.  ``oracle_difference`` is the arm's coverage
+    minus that of the ``binary`` arm on the same samples.
+
+    ``gate`` and ``alarm`` count a lost fit (``lost``) as a miss, and the gate also fails past
+    :data:`FAILURE_BOUND`, as the failure accounting does.  A red control of the arm leaves its
+    passing pairs ``not licensed``.  A descriptive arm has no gate and no reading.
 
     Parameters
     ----------
@@ -254,6 +317,7 @@ def interval_table(rows: pd.DataFrame) -> pd.DataFrame:
     """
     out = []
     for name, arm in study.ARMS.items():
+        licensed = _licensed(rows, name)
         for pair in arm.pairs:
             cell = study.cell_name(name, pair)
             group = rows.loc[rows["cell"] == cell]
@@ -266,10 +330,12 @@ def interval_table(rows: pd.DataFrame) -> pd.DataFrame:
             if not np.array_equal(covered, group["covered"].to_numpy(dtype=bool)):
                 raise ValueError(f"{cell}: the stored df and acceleration do not give its hits")
             supported = group["below_floor"].to_numpy() == 0
-            coverage = _share("coverage", covered)
-            gate = coverage["coverage_ci_lower"] >= study.COVERAGE_FLOOR
-            alarm = coverage["coverage_ci_upper"] < study.ALARM
+            worst_low, worst_high, lost = _limits_with_losses(group, lost_as_hits=False)
+            within = lost <= FAILURE_BOUND * (lost + len(group))
+            gate = within and worst_low >= study.COVERAGE_FLOOR
+            alarm = worst_high < study.ALARM
             df = group["df"].to_numpy(dtype=float)
+            t = stats.t.ppf(1.0 - STUDY.margins.alpha / 2.0, np.maximum(df, DF_FLOOR))
             out.append(
                 {
                     "arm": name,
@@ -278,18 +344,27 @@ def interval_table(rows: pd.DataFrame) -> pd.DataFrame:
                     "estimand": arm.estimand(pair),
                     "n": arm.n,
                     "replicates": len(group),
-                    **coverage,
+                    "lost": lost,
+                    **_share("coverage", covered),
                     "gate": str(bool(gate)) if arm.gated else "",
                     "alarm": bool(alarm),
-                    "reading": study.reading(gate, alarm) if arm.gated else "",
+                    "reading": (
+                        study.reading(gate, alarm, licensed=licensed, gaussian=arm.gaussian)
+                        if arm.gated
+                        else ""
+                    ),
                     **_share("truth_above", high < truth),
                     **_share("truth_below", low > truth),
                     "supported_replicates": int(supported.sum()),
                     **_share("supported_coverage", covered[supported]),
                     **_share("wald_coverage", np.abs(psi - truth) <= CRITICAL * se),
+                    **_share("t_coverage", np.abs(psi - truth) <= t * se),
                     **{key: float(np.quantile(df, q)) for key, q in DF_QUANTILES.items()},
                     "mean_acceleration": float(group["acceleration"].mean()),
                     **_share("past_band", group["past_band"].to_numpy(dtype=bool)),
+                    "mean_outcome_error": float(group["outcome_error"].mean()),
+                    "mean_log_density_error": float(group["log_density_error"].mean()),
+                    **_against_oracle(rows, group, name, pair),
                 }
             )
     return pd.DataFrame(out)
@@ -301,14 +376,16 @@ def interval_table(rows: pd.DataFrame) -> pd.DataFrame:
 def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     """The floor on the gated pairs, the ceiling on the controls, no verdict on the rest."""
     summary, rates = apply_shared_verdicts(rows, STUDY, rate_labels=())
-    coverage_limit_verdicts(
-        summary, family=FAMILY, floor=study.COVERAGE_FLOOR, ceiling=study.CONTROL_CEILING
-    )
+    for family in study.GATED_FAMILIES.values():
+        coverage_limit_verdicts(
+            summary, family=family, floor=study.COVERAGE_FLOOR, ceiling=study.CONTROL_CEILING
+        )
     reported_verdicts(summary, families=(study.REPORTED_FAMILY,))
     return finish(summary, rates)
 
 
 #: The failure accounting's declared rules.
-PROPERTY_RULES = (
-    coverage_limit_rule(FAMILY, floor=study.COVERAGE_FLOOR, ceiling=study.CONTROL_CEILING),
+PROPERTY_RULES = tuple(
+    coverage_limit_rule(family, floor=study.COVERAGE_FLOOR, ceiling=study.CONTROL_CEILING)
+    for family in study.GATED_FAMILIES.values()
 )

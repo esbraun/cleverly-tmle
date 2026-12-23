@@ -30,8 +30,9 @@ pytestmark = pytest.mark.xdist_group("dose_response_near_floor_design")
 MARGINS = study.STUDY.margins
 #: The declared least probability that every gate and control passes.
 JOINT_FLOOR = 0.90
-#: The pilot's largest absolute standardized bias and its extreme SE ratios at the four binary
-#: pairs (4,000 draws of the pilot's simulation, seeds 9,500,000 on), rounded outwards.
+#: Bounds on the absolute standardized bias and the SE ratio at the four binary pairs.  The pilot's
+#: 60,000 draws read ratios of 0.970 to 0.999, and 8,000 draws of its simulation a bias of at most
+#: 0.0094.
 PILOT_BIAS = 0.02
 PILOT_SE_RATIO = (0.96, 1.03)
 
@@ -248,7 +249,7 @@ def _built(coverage: dict[str, float], trials: int = 32_000) -> pd.DataFrame:
                     {
                         "property": family,
                         "cell": cell,
-                        "role": role if family == study.GATED_FAMILY else "diagnostic",
+                        "role": role if family != study.REPORTED_FAMILY else "diagnostic",
                         "replicate": np.arange(trials),
                         "n": 2_000,
                         "requested_replicates": trials,
@@ -265,6 +266,8 @@ def _built(coverage: dict[str, float], trials: int = 32_000) -> pd.DataFrame:
                         "acceleration": 0.0,
                         "below_floor": (np.arange(trials) % 10 == 0).astype(int),
                         "past_band": 0,
+                        "outcome_error": 0.02,
+                        "log_density_error": 0.1,
                     }
                 )
             )
@@ -283,7 +286,10 @@ class TestTheRules:
         gated = [*study.GATED_CELLS, *study.CONTROL_CELLS]
         others = [cell for cell in gated if cell not in (pair, control)]
         assert summary.loc[others, "passed"].all()
-        assert not summary.loc[gated, "property_passed"].any()
+        binary = [cell for cell in gated if cell.startswith("binary__")]
+        assert not summary.loc[binary, "property_passed"].any()
+        # The other gated arm keeps its own joint verdict.
+        assert summary.loc[[cell for cell in gated if cell not in binary], "property_passed"].all()
 
     def test_a_descriptive_pair_is_never_red(self) -> None:
         rows = _built(dict.fromkeys(study.REPORTED_CELLS, 0.5), trials=8_000)
@@ -294,15 +300,53 @@ class TestTheRules:
     def test_the_table_reads_the_gate_the_alarm_and_the_miss_sides(self) -> None:
         shares = {"binary__h1_a4_9": 0.9445, "binary__h0_5_a4_75": 0.93}
         table = properties.interval_table(_built(shares)).set_index(["arm", "bandwidth", "dose"])
-        assert table.loc[("binary", 1.0, 0.1), "reading"] == "passes"
+        assert table.loc[("binary", 1.0, 0.1), "reading"] == "repaired"
+        assert table.loc[("gaussian", 1.0, 0.1), "reading"] == "above the floor"
         improved = table.loc[("binary", 1.0, 4.9)]
-        assert improved["reading"] == "improved, still below nominal"
+        assert improved["reading"] == "above the floor, still below nominal"
         assert bool(improved["alarm"])
         assert table.loc[("binary", 0.5, 4.75), "reading"] == "not repaired"
         assert set(table.loc[["sieve", "strata", "heavy"], "reading"]) == {""}
         misses = table["truth_above"] + table["truth_below"]
         np.testing.assert_allclose(misses, 1.0 - table["coverage"], atol=1e-12)
         assert (table["supported_replicates"] == 28_800).all()
+
+    def test_a_lost_fit_counts_as_a_miss(self) -> None:
+        # 200 of 32,000 lost, inside the bound: 0.9467 of the rest covers, 0.9408 of all.
+        cell = "binary__h1_a4_9"
+        rows = _built({cell: 0.9467})
+        assert self._read(rows)["reading"] != "not repaired"
+        gone = rows.index[(rows["cell"] == cell) & (rows["covered"] == 1)][:200]
+        lost = self._read(rows.drop(gone))
+        assert (lost["lost"], lost["reading"]) == (200, "not repaired")
+        # Past the bound no coverage passes.
+        perfect = _built({cell: 1.0})
+        gone = perfect.index[perfect["cell"] == cell][:321]
+        assert self._read(perfect.drop(gone))["reading"] == "not repaired"
+
+    @pytest.mark.parametrize("suffix", [study.WALD_CONTROL, study.QUARTER_CONTROL])
+    def test_a_red_control_licenses_no_pair_of_its_arm(self, suffix: str) -> None:
+        table = properties.interval_table(_built({f"binary__h1_a0_1__{suffix}": 0.95}))
+        assert set(table.loc[table["arm"] == "binary", "reading"]) == {"not licensed"}
+        assert set(table.loc[table["arm"] == "gaussian", "reading"]) == {"above the floor"}
+
+    @staticmethod
+    def _read(rows: pd.DataFrame) -> pd.Series:
+        table = properties.interval_table(rows).set_index(["arm", "bandwidth", "dose"])
+        return table.loc[("binary", 1.0, 4.9)]
+
+    def test_the_sieve_arm_is_paired_with_the_binary_arm(self) -> None:
+        for replicate in (0, 3_999):
+            pd.testing.assert_frame_equal(
+                properties._draw(("sieve", replicate, 4_000)),
+                properties._draw(("binary", replicate, 32_000)),
+            )
+        rows = _built({"sieve__h1_a4_9": 0.90, "binary__h1_a4_9": 0.95}, trials=2_000)
+        table = properties.interval_table(rows).set_index(["arm", "bandwidth", "dose"])
+        own = table.loc[("sieve", 1.0, 4.9)]
+        assert own["oracle_difference"] == pytest.approx(-0.05)
+        assert own["oracle_difference_se"] == pytest.approx(np.sqrt(0.05 * 0.95 / 2_000), rel=1e-3)
+        assert np.isnan(table.loc[("heavy", 0.8, 3.8), "oracle_difference"])
 
     def test_a_hit_the_stored_columns_do_not_give_stops_the_table(self) -> None:
         rows = _built({}, trials=50)
@@ -341,6 +385,9 @@ class TestTheFits:
             rows = pd.DataFrame(properties._fit_key(key, frame))
             result = study.ARMS[arm].fit(frame)
         assert set(rows["property"] + "/" + rows["cell"]) == set(properties._cells_of(key))
+        # The true regression comes back exactly, and the density up to its bins.
+        assert rows["outcome_error"].max() < 1e-6
+        assert 0.0 < rows["log_density_error"].min() <= rows["log_density_error"].max() < 0.5
         for pair in study.ARMS[arm].pairs:
             row = rows.loc[rows["cell"] == study.cell_name(arm, pair)]
             low, high = properties.shipped_limits(row)
@@ -359,3 +406,11 @@ class TestTheFits:
                     <= center + (estimate.ci[1] - center) / 4
                 )
                 assert bool(quarter["covered"]) is inside
+
+    def test_a_learned_fit_stores_its_nuisance_errors(self) -> None:
+        key = (study.SIEVE, 0, 2)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            rows = pd.DataFrame(properties._fit_key(key, properties._draw(key)))
+        assert (rows["outcome_error"] > 1e-3).all() and (rows["outcome_error"] < 0.3).all()
+        assert (rows["log_density_error"] > 1e-2).all()

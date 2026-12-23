@@ -361,9 +361,10 @@ the label.
 
 A pair can clear the floor while a few rows still set the width of its interval. The interval's
 width reads a variance estimated from those rows, and their loaded residuals are skewed. The Wald
-interval accounts for neither. With the true nuisances at $n$ = 2,000, on supported binary pairs
-at a node Kish size just above 60, it covered 0.934 to 0.939, and most misses had the truth above
-the interval (the exploratory pilot of the `dose-response-near-floor` study, 60,000 draws).
+interval accounts for neither. At four binary pairs whose expected Kish size is 73 to 74, at
+$n$ = 2,000 with the true outcome regression and dose density, it covered 0.934 to 0.939. Most
+misses had the truth above the interval. These numbers are from the exploratory pilot of the
+`dose-response-near-floor` study, over all 60,000 draws, whichever side of the floor a draw fell.
 
 The skew-widened $t$ widens both sides for the noise of the variance, through the moment degrees of
 freedom $\nu$, and the side the curve's skewness points to by $\lvert a \rvert K\,\widehat{se}$. It
@@ -376,7 +377,7 @@ contains the Wald interval on every sample, so no pair loses coverage. Two limit
 
 | what the fit reports | when | where |
 | --- | --- | --- |
-| a limit on the support label that names the few carrying rows and the df | a supported pair with `effective_df` below 250 | `support.limits`, `summary()`, `result.few_rows_pairs`, the curve plot |
+| a limit on the support label that says few rows carry the interval, with the df | a supported pair with `effective_df` below 250 | `support.limits`, `summary()`, `result.few_rows_pairs`, the curve plot |
 | `past_band` | the pair's own interval reaches past the simultaneous band on at least one side | `to_frame()`, `result.band_shortfalls`, `summary()`, the curve plot |
 
 The band has no small-sample correction, so near the floor it can be narrower than a pair's own

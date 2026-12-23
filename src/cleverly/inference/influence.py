@@ -1837,8 +1837,8 @@ class ParameterEstimate:
         it: ``"binomial"`` for a binary outcome and ``"gaussian"`` for a continuous one.
         ``None`` when the builder does not record it. A contrast keeps the family its inputs
         share. It decides :attr:`effective_df`, and on an unclustered estimate of a
-        ``"gaussian"`` outcome :attr:`ci` is the skew-widened t interval
-        (:func:`~cleverly.inference.skew_widened_ci`).
+        ``"gaussian"`` outcome, or one with :attr:`skew_interval`, :attr:`ci` is the
+        skew-widened t interval (:func:`~cleverly.inference.skew_widened_ci`).
     components : tuple of ParameterEstimate or None
         The two bounded means ``(minuend, subtrahend)`` of one fit that a bounded difference
         is the difference of, when its builder records them, and ``None`` otherwise. A
@@ -2579,8 +2579,9 @@ class ParameterEstimate:
         status, which only a hand-built estimate can, keeps the identity interval.
 
         A bounded difference with usable :attr:`components` takes correlated MOVER on the two
-        means' logit-scale intervals, and an unclustered estimate of a continuous outcome
-        takes the skew-widened t at :attr:`effective_df` with :attr:`acceleration`
+        means' logit-scale intervals, and an unclustered estimate of a continuous outcome, or
+        one with :attr:`skew_interval`, takes the skew-widened t at :attr:`effective_df` with
+        :attr:`acceleration`
         (:attr:`interval_scale` ``"mover"`` and ``"skew_t"``). On either, ``widen`` adds the
         remaining score to each side's half-width.
 
@@ -3650,7 +3651,8 @@ def interval_reference(
     interval rather than a normal ``psi +/- z * se`` rebuilt beside it. The rule is the
     estimate's: its :attr:`~ParameterEstimate.reference_df` (set over the target's rows and
     clusters), its scale or transform, the range-logit scale of a bounded mean, the
-    skew-widened t of an unclustered continuous outcome, and correlated MOVER for a bounded
+    skew-widened t of an unclustered continuous outcome or of an estimate that declares
+    ``skew_interval``, and correlated MOVER for a bounded
     difference.
 
     With no ``psi``, ``std_error`` or ``influence_curve`` the limits are the estimate's own

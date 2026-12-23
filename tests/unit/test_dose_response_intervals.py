@@ -313,6 +313,8 @@ def test_a_pair_that_passes_on_one_side_is_listed_even_when_its_slice_is_wider()
     low, high = estimate.ci
     band = dataclasses.replace(result.band, bands={name: (low - 0.2, high - 1e-6)})
     assert engine._past_band({name: estimate}, band, [name]) == (name,)
+    below = dataclasses.replace(result.band, bands={name: (low + 1e-6, high + 0.2)})
+    assert engine._past_band({name: estimate}, below, [name]) == (name,)
     contained = dataclasses.replace(result.band, bands={name: (low, high)})
     assert engine._past_band({name: estimate}, contained, [name]) == ()
 
@@ -354,6 +356,8 @@ def test_every_surface_names_the_same_pairs(copied: bool) -> None:
         assert f"At {', '.join(past)} the row's own interval reaches past" in text
         assert "a large dose weight or an uncommon or extreme outcome makes misses" in text
         assert "a skewed outcome" not in text
+        alone = " ".join(str(result[few[0]].summary(detail=detail)).split())
+        assert "a large dose weight or an uncommon or extreme outcome makes misses" in alone
     for band in (None, "none"):
         fig = plot_curve(result, band=band)
         notes = plot_notes(fig)
