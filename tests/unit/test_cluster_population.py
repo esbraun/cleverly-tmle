@@ -895,3 +895,31 @@ def test_a_failed_target_check_and_a_late_fit_condition_keep_the_cluster_conditi
     before = _support.before_target_check(late)
     assert before.label == "experimental"
     assert before.reason == f"The check failed. {CLUSTER}"
+
+
+def test_a_categorical_vector_counts_the_clusters_of_its_tuples() -> None:
+    rng = np.random.default_rng(1)
+    site = np.repeat(np.arange(60), 20)
+    first = rng.integers(0, 2, site.size)
+    # The first 25 sites give nobody the second treatment.
+    second = np.where(site < 25, 0, rng.integers(0, 2, site.size))
+    frame = pd.DataFrame(
+        {"site": site, "w": rng.normal(size=site.size), "a": first, "b": second}
+    ).assign(y=(rng.random(site.size) < 0.3 + 0.2 * first).astype(int))
+    fit = TMLE(
+        estimands=("ate", "ey"),
+        outcome_learner=LogisticRegression(),
+        treatment_learner=LogisticRegression(),
+        cross_fit=False,
+        random_state=0,
+        simultaneous=False,
+    ).fit(frame, outcome="y", treatment=["a", "b"], covariates=["w"], id="site")
+    estimates = fit.single().estimates
+    drawn = frame.groupby(["a", "b"])["site"].nunique()
+    assert drawn[1, 1] <= 35 < drawn[0, 0]
+    for name, group, count in (
+        ("ey[(1, 0)]", "arm", drawn[1, 0]),
+        ("ey[(1, 1)]", "arm", drawn[1, 1]),
+        ("ate[(1, 1) vs (0, 0)]", "smallest_arm", min(drawn[1, 1], drawn[0, 0])),
+    ):
+        assert estimates[name].sampled_clusters == SampledClusters(int(count), group), name

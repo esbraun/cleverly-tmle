@@ -18,13 +18,16 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._inference_status import InferenceStatus
 
 from .._inference_status import (
+    ARM_COUNT_UNAVAILABLE_REASON,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
+    SPARSE_ARM_STATUS,
     is_labelled,
     status_record,
 )
 from .._support import (
     CLUSTER_POPULATION,
+    UNCLASSIFIED,
     UNDECLARED_BOUNDS,
     outcome_conditions,
     support_conditions,
@@ -163,6 +166,38 @@ def additional_support_reason(reason: str, noted: str | None = None) -> str:
     for text in support_conditions(reason if noted is None else noted):
         reason = reason.replace(f"{text} ", "").replace(text, "")
     return plain_support_reason(reason.strip())
+
+
+def plain_status_reason(estimate: ParameterEstimate) -> str:
+    """The plain sentences of an estimate's inference status.
+
+    They are the ``plain_reason`` of the status's record, except that a ``sparse_arm_plugin``
+    estimate says which case it is: its variance carries the leverage correction, it keeps a
+    jackknife or replicate-weight variance, its estimand has no derived correction, or its fit
+    has no count of the arm's rows.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        An estimate whose status is labelled.
+
+    Returns
+    -------
+    str
+        The sentences.
+    """
+    if estimate.inference == SPARSE_ARM_STATUS:
+        if ARM_COUNT_UNAVAILABLE_REASON in estimate.support.reason:
+            return vocabulary.SPARSE_ARM_UNCOUNTED
+        if estimate.jackknife is not None or estimate.replicate is not None:
+            return vocabulary.SPARSE_ARM_OWN_VARIANCE
+        if estimate.leverage is not None:
+            if estimate.leverage.scales_variance:
+                return vocabulary.SPARSE_ARM_WIDENED
+            return vocabulary.SPARSE_ARM_OWN_VARIANCE
+        if estimate.support != UNCLASSIFIED:
+            return vocabulary.SPARSE_ARM_UNCORRECTED
+    return status_record(estimate.inference).plain_reason
 
 
 def plain_support_reason(reason: str) -> str:
@@ -362,6 +397,8 @@ def estimates_table(
         if inferential[name]
         and (estimate.curve_t_reference or estimate.leverage is not None)
         and estimate.effective_df is not None
+        # Where the cluster or replicate df binds, the rows do not set the reference.
+        and (estimate.reference_df is None or estimate.effective_df < estimate.reference_df)
     ]
     items_by_name = dict(items)
     # The df column shows when a df is small enough to matter: a t reference, or a
@@ -496,20 +533,20 @@ def estimates_table(
     tail = qualifications.pop(UNDECLARED_BOUNDS, [])
     if experimental:
         sentences = []
-        shown: dict[str, list[str]] = {}
+        shown: dict[tuple[str, str], list[str]] = {}
         generic: list[str] = []
         for name in experimental:
             status = estimates[name].inference
             if is_labelled(status) and inferential[name]:
-                shown.setdefault(status, []).append(name)
+                shown.setdefault((status, plain_status_reason(estimates[name])), []).append(name)
             else:
                 generic.append(name)
-        for status, names in shown.items():
+        for (status, plain), names in shown.items():
             if status not in ESTIMAND_FLOOR_STATUSES:
                 counts = (
                     _cluster_counts(names, estimates) if status in _CLUSTER_COUNT_STATUSES else ""
                 )
-                sentences.append(f"{_names(names)}: {status_record(status).plain_reason}{counts}")
+                sentences.append(f"{_names(names)}: {plain}{counts}")
                 continue
             # Each estimate's own floor and, when no study sets it, the reason (X54 (l)).
             floors: dict[tuple[int | None, str | None], list[str]] = {}
@@ -520,7 +557,7 @@ def estimates_table(
                 detail = "" if floor is None else f" (floor {floor} clusters"
                 if detail:
                     detail += f"; {why})" if why else ")"
-                sentences.append(f"{_names(group)}: {status_record(status).plain_reason}{detail}")
+                sentences.append(f"{_names(group)}: {plain}{detail}")
         by_kind: dict[str, list[str]] = {}
         for name in generic:
             by_kind.setdefault(reason_kind(estimates[name].support.reason), []).append(name)

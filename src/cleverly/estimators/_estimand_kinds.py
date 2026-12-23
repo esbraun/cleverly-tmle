@@ -229,7 +229,7 @@ def point_arms_read(names: Iterable[str], data: Any, estimator: Any) -> dict[str
         rows whose outcome is observed. An estimate whose arms are not known, such as a
         stochastic or learned regime's, is left out.
     """
-    if data.is_vector_treatment:
+    if data.treatment_kind == "vector":
         return {}
     observed = np.asarray(data.observed, dtype=bool).reshape(-1)
     if data.is_continuous_treatment:
