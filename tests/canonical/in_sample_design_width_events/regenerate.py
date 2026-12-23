@@ -15,8 +15,12 @@ Red-cell reading (declared before any run).  No red is predicted.
 * A red ``interval_calibration`` cell means that the count of events, or the limit of 12.5 a
   column, is wrong for that design.  It is diagnosed before anything is registered.  The limit does
   not move to pass a cell without a revised and reviewed plan.
-* A red ``by_arm_8k`` cell of that family withdraws the count within each arm alone, and a red
-  ``weighted_4k`` cell the Kish size of the events.
+* A red ``uneven_4k`` or ``rare_4k`` cell of that family withdraws the count of events from every
+  point fit until a reviewed plan sets another: the page claims no calibration at the limit.  A red
+  ``by_arm_8k`` cell withdraws the count within each arm alone, and a red ``weighted_4k`` cell the
+  Kish size of the events.
+* A design at the limit whose SE-ratio interval lies wholly below .98 is published as past the
+  tolerance of two percent, whether its cell is green or not, and the page states the measured loss.
 * A red primary row (coverage floor, bias or SE ratio of ``ate``, ``ey1`` or ``ey0``) is a
   defect suspect, and nothing is registered before its diagnosis.
 * A cell that lost replicates within the failure bound is judged by the worst case of each clause.

@@ -12,7 +12,7 @@ law          ``Y ~ B(expit(b + s S + .4 A))``
 ===========  =====================================================================================
 ``uneven``   ``b = -5``, ``s = 2.5``: about 6% of rows have the event, and few rows hold most of
              the residual variance
-``rare``     ``b = -4.5``, ``s = 1``: about 2% of rows have the event, and the risks differ little
+``rare``     ``b = -4.5``, ``s = 1``: about 2% of rows have the event, and the risks differ less
 ===========  =====================================================================================
 
 The fits are those of :mod:`tests.studies._design_width_law`.

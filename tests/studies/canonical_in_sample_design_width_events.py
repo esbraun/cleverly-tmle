@@ -15,11 +15,17 @@ family                     cells
                            bands, and bias inside the margin
 ``narrow_past_limit``      two designs past it, whose SE ratio must fall below a ceiling
 ``label_supported``        the share of draws whose interval reads supported, at the limit
-``inside_limit``           the share of draws whose width the library read and found inside
+``inside_limit``           the share of draws whose reason names no width, past or unread
 ``names_width``            past the limit, the share of draws whose reason names the width: every
                            completed fit
 ``arm_means``              reported: the two arm means of every design at the limit
 =========================  ======================================================================
+
+**What the cells can see.**  ``uneven_4k`` is the hard case: the formula puts its loss near .015 of
+the standard error.  ``rare_4k`` loses less than .005.  The band of ``interval_calibration`` passes
+a true ratio down to about .94, so a green cell bounds the loss near six percent and not at the two
+percent of the limit.  Counting the events of both arms together, or without their weights, would
+leave ``by_arm_8k`` and ``weighted_4k`` inside: the design test checks those counts on a draw.
 
 **No comparator.**  No implementation claims this label.  The study reads each cell against its
 exact truth.

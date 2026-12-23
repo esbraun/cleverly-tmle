@@ -36,6 +36,7 @@ from tests.studies.evidence.properties import REPLICATE_COLUMNS, PropertyCell, r
 from tests.studies.evidence.property_verdicts import (
     DIAGNOSTIC_ROLE,
     apply_shared_verdicts,
+    calibration_rule,
     calibration_verdicts,
     cell_groups,
     coverage_limit_rule,
@@ -46,11 +47,6 @@ from tests.studies.evidence.property_verdicts import (
 )
 from tests.studies.evidence.replication import fit_properties
 from tests.studies.evidence.seeds import stream_seed
-from tests.studies.in_sample_design_width_longitudinal_properties import (
-    SHARE_FLOOR,
-    _calibration_rule,
-    _every_fit_rule,
-)
 
 STUDY = study.STUDY
 FAILURE_BOUND = study.FAILURE_BOUND
@@ -62,7 +58,9 @@ REPLICATES = 20_000
 EVERY_FIT = ("names_width",)
 #: What the upper end of each control's SE-ratio interval must fall below: the ratio that the limit
 #: allows by its formula, ``1 - .02``.
-NARROW_CEILING = 0.98
+NARROW_CEILING = dict.fromkeys(law.PAST_LIMIT, 0.98)
+#: The least lower limit of a supported share and of a share inside the limit.
+SHARE_FLOOR = 0.99
 
 #: The draw-level statistic the accounting reports for each lost replicate.
 PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
@@ -213,7 +211,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     for cell in sorted(groups):
         ratio = ratio_columns(summary, groups[cell], STUDY, "narrow_past_limit", cell, None)
         mask = (summary["property"] == "narrow_past_limit") & (summary["cell"] == cell)
-        summary.loc[mask, "passed"] = bool(ratio.high < NARROW_CEILING)
+        summary.loc[mask, "passed"] = bool(ratio.high < NARROW_CEILING[cell])
     for family in ("label_supported", "inside_limit", *EVERY_FIT):
         coverage_limit_verdicts(summary, family=family, floor=SHARE_FLOOR)
     for family in EVERY_FIT:
@@ -225,11 +223,29 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     return finish(summary, rates)
 
 
+def _calibration_rule() -> property_failures.FamilyRule:
+    """The shared calibration rule with the bias clause."""
+    rule = calibration_rule(efficiency_band=None)
+    return property_failures.FamilyRule(
+        families=rule.families,
+        shared=rule.shared,
+        clauses=(
+            *rule.clauses,
+            property_failures.bias_clause(
+                "bias equivalent",
+                kind="equivalent",
+                applies=property_failures.roles("positive"),
+            ),
+        ),
+    )
+
+
 def _narrow_rule() -> property_failures.FamilyRule:
     """The upper end of a control's SE-ratio interval below :data:`NARROW_CEILING`."""
 
     def judge(ctx: Any, row: pd.Series, iv: Any) -> property_failures.Judged:
-        return property_failures.Judged(NARROW_CEILING - iv.high, bool(iv.high < NARROW_CEILING))
+        ceiling = NARROW_CEILING[str(row["cell"])]
+        return property_failures.Judged(ceiling - iv.high, bool(iv.high < ceiling))
 
     return property_failures.FamilyRule(
         families=frozenset({"narrow_past_limit"}),
@@ -245,6 +261,36 @@ def _narrow_rule() -> property_failures.FamilyRule:
                 applies=property_failures.roles("control"),
             ),
         ),
+    )
+
+
+def _every_fit_rule(family: str) -> property_failures.FamilyRule:
+    """The share floor, and the event on every completed fit.
+
+    A lost fit gives no label.  It counts as a miss against the floor and does not read as a
+    completed fit without the event.
+    """
+    rule = coverage_limit_rule(family, floor=SHARE_FLOOR, ceiling=None)
+
+    def read(ctx: Any, row: pd.Series) -> property_failures.Judged:
+        share = float(row["coverage"])
+        return property_failures.Judged(share - 1.0, share == 1.0)
+
+    return property_failures.FamilyRule(
+        families=rule.families,
+        shared="summarize_properties",
+        clauses=(
+            *rule.clauses,
+            property_failures.Clause(
+                "every completed fit",
+                "S2",
+                property_failures.roles("positive"),
+                read,
+                lambda ctx, row: [("completed fits", read(ctx, row))],
+                imputation=property_failures.SUPPORT,
+            ),
+        ),
+        group=rule.group,
     )
 
 
