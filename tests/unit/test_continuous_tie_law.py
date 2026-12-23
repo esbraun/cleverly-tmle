@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import dataclasses
 import itertools
 import math
 from decimal import Decimal, localcontext
@@ -11,6 +12,7 @@ import numpy as np
 import pytest
 
 from cleverly.sensitivity import _simulated_confounding_continuous as cc
+from tests.unit.test_simulated_confounding_continuous import _Step
 
 Law = dict[frozenset[int], float]
 
@@ -127,3 +129,116 @@ def test_pair_uses_the_original_uniform_at_the_strict_empty_breakpoint() -> None
     positions = np.array([math.nextafter(cut, 0), cut, math.nextafter(cut, 1)])
     tied = cc._tied_sets(np.tile(column[:, None], (1, 3)), 2, positions)
     np.testing.assert_array_equal(tied, [[False, True, True], [False] * 3, [True] * 3])
+
+
+@pytest.mark.parametrize("column", [[0, 1], [1, -1], [1, np.nan], [np.inf, 1]])
+def test_invalid_jumps_fail_the_draw(column: list[float]) -> None:
+    with pytest.raises(ValueError, match="jump"):
+        cc._tied_sets(np.array(column, dtype=float)[:, None], 0, np.array([0.2]))
+
+
+def test_adjacent_columns_use_only_their_own_atoms() -> None:
+    # >64 competitors next to disjoint pairs, a singleton and a continuous unit.
+    jumps = np.zeros((69, 5))
+    jumps[:, 0] = 1000.0
+    jumps[[0, 68], 1] = 1000.0
+    jumps[[67, 68], 2] = 1000.0
+    jumps[68, 3] = 1.0
+    expected = jumps > 0
+    expected[68, 4] = True
+    tied = cc._tied_sets(jumps, 68, np.full(5, 0.4))
+    np.testing.assert_array_equal(tied, expected)
+
+
+def test_overflowing_prefix_retains_a_positive_group_and_scaled_acceptance() -> None:
+    column = np.array([1e308, 1e-20, 1e308, 1e308])
+    order, probs, log_b = cc._tie_groups(column, 1)
+    assert math.isfinite(log_b)
+    np.testing.assert_array_equal(probs, [0, 1, 0, 0])
+    for u in (0.0, math.nextafter(1.0, 0)):
+        selected, cut, accepted = cc._tie_trial(column, 1, order, probs, u, np.ones(3), 0.5)
+        np.testing.assert_array_equal(selected, [0, 2, 3])
+        assert cut == pytest.approx(1 / 3, abs=1e-12)
+        assert not accepted
+
+
+@pytest.mark.parametrize("k", [0, 1])
+def test_overflowing_weight_total_replays_the_conditioned_winner(k: int) -> None:
+    raw = np.array([0.0, 0.5, math.nextafter(1, 0)])
+    weights = np.full((2, 3), 1e308)
+    pos = cc._condition_tie(weights, k, raw)
+    assert np.all((pos >= k / 2) & (pos < (k + 1) / 2))
+    assert pos[1] == k / 2 + 0.25
+    np.testing.assert_array_equal(cc._tie_choice(weights, pos), np.full(3, k))
+
+
+def test_collapsed_last_winner_interval_is_a_draw_error() -> None:
+    weights = np.array([[1.0], [1e-20]])
+    with pytest.raises(ValueError, match="winner"):
+        cc._condition_tie(weights, 1, np.array([0.5]))
+    with pytest.raises(ValueError):
+        cc._tie_choice(weights, np.ones(1))
+
+
+def test_rejections_redraw_every_variate_locally(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Three unit jumps against a unit winner. Group probabilities are proportional
+    # to exp(-3), p/2, exp(-1)p/2 and exp(-2)p/2. Start with all three competitors,
+    # then force the second group and exclude the last competitor on acceptance.
+    jumps = np.ones((4, 2))
+    positions = np.array([0.25, 0.75])
+    neighbor = cc._tied_sets(jumps[:, 1:], 1, positions[1:])
+    draws = iter([0.2, 0.9, 0.3, 0.8, 0.4, 0.7, 0.8, 0.2])
+    suffixes = iter([[0.1] * 3, [0.2] * 3, [0.3] * 3, [0.1, 1.5, 1.5]])
+
+    class Script:
+        def random(self) -> float:
+            return next(draws)
+
+        def exponential(self, size: int) -> Any:
+            assert size == 3
+            return np.array(next(suffixes))
+
+    original = cc._tie_rng
+    seeds = []
+
+    def stream(position: float) -> Any:
+        seeds.append(position)
+        return Script() if position == positions[0] else original(position)
+
+    monkeypatch.setattr(cc, "_tie_rng", stream)
+    tied = cc._tied_sets(jumps, 1, positions)
+    assert seeds == list(positions)
+    assert list(draws) == [] and list(suffixes) == []
+    np.testing.assert_array_equal(tied[:, 0], [False, True, True, False])
+    np.testing.assert_array_equal(tied[:, 1:], neighbor)
+
+
+def test_dense_step_replay_needs_the_conditioned_tie_uniform() -> None:
+    causes = tuple(_Step([2.0], [1000.0], [0.0, 0.0]) for _ in range(8))
+    winners = np.array([1, 4, 7])
+    n = len(winners)
+    time = np.full(n, 2.0)
+    design = np.ones((n, 2))
+    models = cc.ReplayModels(causes, None, design, design[:, 1:])
+    uniforms = np.random.default_rng(81723).random((len(causes) + 3, n))
+    uniforms[-1] = 0.05  # A raw tie assigns every unit to cause zero.
+    levels = cc.observed_levels(models, time, winners, uniforms.copy())
+    repeated = cc.observed_levels(models, time, winners, uniforms.copy())
+    np.testing.assert_array_equal(levels.tie, repeated.tie)
+    np.testing.assert_array_equal(levels.cause, repeated.cause)
+    args = np.ones(n), np.ones(n), np.zeros(n), np.zeros(len(causes))
+    times, _ = cc.latent_draws(models, levels, *args)
+    np.testing.assert_array_equal(times, np.full((8, n), 2.0))
+    zero = cc.replay_cell(models, levels, time, winners, *args)
+    np.testing.assert_array_equal(zero.time, time)
+    np.testing.assert_array_equal(zero.cause_index, winners)
+    raw = dataclasses.replace(levels, tie=uniforms[-1])
+    mutated = cc.replay_cell(models, raw, time, winners, *args)
+    np.testing.assert_array_equal(mutated.cause_index, np.zeros(n, dtype=int))
+
+
+def test_set_seed_preserves_both_words_and_restarts_the_same_stream() -> None:
+    positions = (0.0, 2.0**-53, 0.5, math.nextafter(1.0, 0))
+    streams = [tuple(cc._tie_rng(u).random(4)) for u in positions]
+    assert len(set(streams)) == len(positions)
+    assert streams == [tuple(cc._tie_rng(u).random(4)) for u in positions]
