@@ -305,7 +305,21 @@ def _sorted_column(observed: FloatArray, rows: IntArray | BoolArray, column: int
 
 @dataclass(frozen=True)
 class _Support:
-    """The observed history and its fingerprints, shared by all folds of a stage."""
+    """The observed history and its fingerprints, shared by all folds of a stage.
+
+    Parameters
+    ----------
+    observed : ndarray
+        The stage's observed history by reference.
+    shape : tuple of int
+        Its fitted dimensions.
+    dtype : str
+        Its fitted NumPy dtype string.
+    positions : tuple of int
+        The continuous columns in history order.
+    digests : tuple of bytes
+        One SHA-256 digest per continuous column in that order.
+    """
 
     observed: FloatArray
     shape: tuple[int, ...]
@@ -316,7 +330,19 @@ class _Support:
 
 @dataclass(frozen=True)
 class _Knots(Sequence[FloatArray]):
-    """Uncached, detached sorted training columns in continuous-column order."""
+    """Uncached, detached sorted training columns in continuous-column order.
+
+    Parameters
+    ----------
+    source : _Support
+        The shared stage history and fingerprints.
+    rows : ndarray
+        The representer's private training indices for this fold.
+    n_train : int
+        The original number of training indices.
+    digest : bytes
+        The SHA-256 digest of the fitted index vector.
+    """
 
     source: _Support
     rows: IntArray
@@ -394,6 +420,10 @@ class StageDictionary:
         a user dictionary.
     n_train : int
         The training size the member was chosen at.
+    _metadata_only : bool
+        Whether this is an unevaluable sizing record awaiting its observed support.
+    _low_limit : int or None
+        The prefix needed by a temporary appendix solve. Fitted results keep the full helper.
     """
 
     names: tuple[str, ...]
@@ -409,7 +439,19 @@ class StageDictionary:
     _low_limit: int | None = None
 
     def support_count(self, tuning: str | None) -> int:
-        """Number of sorted columns needed for a solve, or for replay with tuning omitted."""
+        """Count the sorted columns needed for a solve or replay.
+
+        Parameters
+        ----------
+        tuning : {"theorem", "appendix"} or None
+            The solver tuning, or ``None`` for prediction and diagnostics.
+
+        Returns
+        -------
+        int
+            All continuous columns for the default dictionary. A declared dictionary
+            needs only the continuous terms in the appendix start, if any.
+        """
         from .min_distance import low_size
 
         if self.default:
