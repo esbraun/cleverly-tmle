@@ -1137,7 +1137,7 @@ class RieszLTMLE(LTMLE):
             # the horizon, so the last horizon covers every node.
             horizons = tuple(int(h) for h in state.horizons)
             horizon = max(horizons)
-            planned = []
+            planned: list[tuple[int, int, int]] = []
             digests = 0
             for folds, _ in state.draws:
                 for plan in state.plans:

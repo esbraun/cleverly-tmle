@@ -122,11 +122,19 @@ def _regimen_method(**overrides: Any) -> RieszTMLEMethod:
 # ------------------------------------------------------------------ refuse and admit
 
 
-def test_the_point_route_refuses_below_its_prediction_before_any_learner() -> None:
+def test_the_point_route_refuses_below_its_prediction_before_any_learner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     effect = _point()
     note = _memory_note(_quiet(effect.planned_fits, _point_method()))
     assert "the direct Riesz representer's fits" in note
     predicted = _predicted(note)
+    # The five equally sized folds use three continuous columns each. Deliberately omit
+    # sorted support from the preview to expose the exact change in the binding budget.
+    with monkeypatch.context() as patch:
+        patch.setattr(riesz_memory, "fold_size", lambda d, tuning: (d.n_columns, d.n_train, 0))
+        omitted = _predicted(_memory_note(_quiet(effect.planned_fits, _point_method())))
+    assert predicted - omitted == 51_840  # 1.35 * 8 * 1,600 * 3
     _Counting.fits = 0
     with pytest.raises(PointMemoryError) as refused:
         _quiet(effect.estimate, _point_method(max_memory_bytes=predicted - 1))

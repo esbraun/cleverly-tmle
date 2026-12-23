@@ -412,7 +412,7 @@ class RieszTMLE(TMLE):
         if strategy is None:
             return super()._point_memory_prediction(data, estimands, draws, levels)
         names, observed, declared = history_columns(data, policy=bool(self.policies))
-        planned = []
+        planned: list[tuple[int, int, int]] = []
         digests = 0
         for folds, _ in draws:
             dictionaries = plan_dictionaries(
