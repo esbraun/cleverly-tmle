@@ -31,7 +31,7 @@ from contextvars import ContextVar
 from dataclasses import dataclass, field, replace
 from fractions import Fraction
 from pathlib import Path
-from typing import Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
 
@@ -55,6 +55,9 @@ from .data.known_mechanism import (
     tilts_node_declarations,
 )
 from .utils.text import distinct_texts
+
+if TYPE_CHECKING:
+    from .inference import ParameterEstimate
 
 __all__ = [
     "ADAPTIVE_IN_SAMPLE_REASON",
@@ -3391,6 +3394,8 @@ class SupportRow:
         holds a target the row did not measure alone. :func:`band_support` reads the members of
         a band over exactly such a set from before the target check. The set says nothing
         about one member.
+    derivative_target : str or None, default None
+        The design whose measured difference restricts both point and interval support.
     """
 
     id: str
@@ -3407,6 +3412,7 @@ class SupportRow:
     band_option_draws: tuple[tuple[BandOption, int], ...] = ()
     targets: tuple[MeasuredTarget, ...] | None = None
     measured_bands: tuple[frozenset[Target], ...] = ()
+    derivative_target: Literal["binary", "multi_arm"] | None = None
 
     def licenses(self, kind: str, families: frozenset[str]) -> bool:
         """Whether the row licenses ``kind`` for a fit that holds ``families``.
@@ -3647,6 +3653,8 @@ class Classification:
         What the arm-indexed names of a point fit estimate, when the matched row declares its
         targets, else ``None``. A declaring point row reads every estimate as unmeasured
         without it.
+    derivative_estimands : frozenset of str, default empty
+        Native differences measured by the derivative study, resolved after the key lookup.
     """
 
     key: SupportKey
@@ -3655,6 +3663,7 @@ class Classification:
     nearest: tuple[str, tuple[str, ...]] | None = None
     conditions: tuple[Refusal, ...] = ()
     arms: ArmTargets | None = None
+    derivative_estimands: frozenset[str] = frozenset()
 
     @property
     def label(self) -> SupportLabel:
@@ -3875,6 +3884,50 @@ def _sentence(text: str) -> str:
     return text if text.endswith(".") else text + "."
 
 
+def _derivative_interval(estimate: ParameterEstimate, name: str | None, clustered: bool) -> bool:
+    """Check the native difference rule, including its data-dependent identity fallback."""
+    from .inference import with_components
+
+    if (
+        estimate.name != name
+        or estimate.leverage is None
+        or not estimate.leverage.scales_variance
+        or not estimate.leverage.exact
+        or tuple((arm.key, arm.gradient) for arm in estimate.leverage.arms)
+        != (("arm:1", 1.0), ("arm:0", -1.0))
+        or estimate.alpha != 0.05
+        or estimate.rule_widened
+        or estimate.transform is not None
+        or estimate.reference_df is not None
+        or estimate.curve_t_reference
+        or estimate.covariance_rule != "centered"
+        or estimate.bootstrap is not None
+        or estimate.policy is not None
+        or estimate.outcome_family != "binomial"
+        or estimate.scale != "difference"
+        or estimate.components is None
+        or len(estimate.components) != 2
+        or (estimate.n_clusters < estimate.n) != clustered
+    ):
+        return False
+    one, zero = estimate.components
+    for arm, code in ((one, 1), (zero, 0)):
+        if (
+            arm.name != f"{name}[arm {code}]"
+            or arm.scale != "level"
+            or arm.alpha != estimate.alpha
+            or arm.rule_widened
+            or arm.transform is not None
+            or arm.reference_df is not None
+            or arm.curve_t_reference
+            or arm.bootstrap is not None
+            or arm.leverage is not None
+        ):
+            return False
+    # Validate both the point and curve identities that justify correlated MOVER.
+    return with_components(replace(estimate, components=None), one, zero).components is not None
+
+
 def support_for(
     classification: Classification | None,
     status: str,
@@ -3883,6 +3936,7 @@ def support_for(
     *,
     estimand: str | None = None,
     policy: bool = False,
+    completed_estimate: ParameterEstimate | None = None,
     shown_reasons: Mapping[str, str] | None = None,
 ) -> Support:
     """What one estimate carries, from its fit's classification and its final status.
@@ -3920,6 +3974,9 @@ def support_for(
         Whether the estimate reads ``variance="policy_weighted"``. Its interval then needs
         the ``wald_policy`` kind, whichever variance it reports, unless its status withholds
         the interval.
+    completed_estimate : ParameterEstimate or None, default None
+        The corrected estimate after all required arm counts were observed. Earlier stamps
+        cannot establish derivative interval support.
     shown_reasons : mapping of str to str or None, default None
         The sentences a shown status adds here in place of its record's ``shown_reason``, by
         status (:func:`uncounted_arm_reasons`).
@@ -3944,7 +4001,16 @@ def support_for(
         kind = "wald_policy"
     if kind is None:
         kind = "point" if withheld else ("wald_t" if reference_df is not None else "wald")
-    record = _configuration_support(classification, status, reference_df, kind, shown_reasons)
+    record = _configuration_support(
+        classification,
+        status,
+        reference_df,
+        kind,
+        shown_reasons,
+        estimand=estimand,
+        policy=policy,
+        completed_estimate=completed_estimate,
+    )
     row = classification.row
     if (
         row is None
@@ -3977,6 +4043,10 @@ def _configuration_support(
     reference_df: float | None,
     kind: Kind,
     shown_reasons: Mapping[str, str] | None,
+    *,
+    estimand: str | None,
+    policy: bool,
+    completed_estimate: ParameterEstimate | None,
 ) -> Support:
     """The record of a classified fit's configuration, before any target check."""
     record = None if status == "influence_curve" else STATUS_RECORDS[status]
@@ -4032,6 +4102,27 @@ def _configuration_support(
             if classification.key.dependence == "t":
                 # The few-cluster regime gate cites its finding; B2 is theory and cites none.
                 evidence.append("F28")
+    if row is not None and row.derivative_target is not None:
+        withheld = record is not None and record.interval == "withheld"
+        if estimand not in classification.derivative_estimands:
+            target = (
+                "binary ATE"
+                if row.derivative_target == "binary"
+                else "difference between the second and first encoded arms (1 vs 0 in the study)"
+            )
+            reasons.append(
+                f"The derivative C-TMLE study checked only the {target} for this design."
+            )
+        if not (withheld and kind == "point") and (
+            kind != "wald"
+            or policy
+            or reference_df is not None
+            or completed_estimate is None
+            or not _derivative_interval(
+                completed_estimate, estimand, row.key.dependence == "clustered"
+            )
+        ):
+            reasons.append("The derivative C-TMLE study did not check this interval procedure.")
     for condition in classification.conditions:
         reasons.append(_sentence(condition.condition))
         if condition.roadmap is not None:
@@ -5682,6 +5773,23 @@ def replay_support(support: Support, reason: str | None) -> Support:
     return Support("experimental", text, support.evidence, row=support.row, limits=support.limits)
 
 
+def _derivative_estimands(estimator: Any, data: Any, estimands: Sequence[str]) -> frozenset[str]:
+    """Resolve the measured direction on the native arm axis before rendering the request."""
+    from .targets.base import arm_alias
+
+    if estimator._axis != "arm" or tuple(estimands).count("ate") != 1:
+        return frozenset()
+    codes = data.arm_codes
+    reference = estimator._reference_arm(data)
+    if reference is None or len(codes) not in (2, 3) or reference != codes[0]:
+        return frozenset()
+    labels = [data.arm_label(code) for code in codes]
+    if len(set(map(str, labels))) != len(codes) or any(label is None for label in labels):
+        return frozenset()
+    name = arm_alias("ate", arm=labels[1], versus=labels[0], collapse=len(codes) == 2)
+    return frozenset({name})
+
+
 def classify(
     estimator: Any,
     data: Any,
@@ -5740,6 +5848,24 @@ def classify(
         classification = replace(classify_key(shipped, learners, conditions), key=key)
     else:
         classification = classify_key(key, learners, conditions)
+    if (
+        classification.row is None
+        and key.engine[:2] == ("collaborative_tmle", "derivative")
+        and key.treatment == ("binary",)
+        and key.family == {"P1", "P2"}
+        and estimator._axis == "arm"
+        and "ate" in estimands
+        and set(estimands) <= {"ate", "ey", "ey1", "ey0", "rr", "or"}
+    ):
+        # A ratio alongside the binary ATE does not change the studied ATE fit.
+        projected = classify_key(replace(key, family=frozenset({"P1"})), learners, conditions)
+        if projected.row is not None and projected.row.derivative_target == "binary":
+            classification = replace(projected, key=key)
+    if classification.row is not None and classification.row.derivative_target is not None:
+        # Labels and direction vary between fits sharing a cached key.
+        classification = replace(
+            classification, derivative_estimands=_derivative_estimands(estimator, data, estimands)
+        )
     classification = point_truncation(classification, estimator, data, estimands, **bounds)
     classification = point_nuisance_floor(
         classification, estimator, data, nuisance_bound=nuisance_bound

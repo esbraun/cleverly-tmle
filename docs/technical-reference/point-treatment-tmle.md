@@ -646,7 +646,6 @@ Exact-law tests pin each new construction: `tests/unit/test_stratified_increment
 [stratified incremental MSM study](method-evidence/stratified-incremental-msm.md), the
 [stratified identity-link MSM study](method-evidence/stratified-msm-identity.md), and the
 [stratified DR-TMLE study](method-evidence/stratified-dr-tmle.md).
-**Rerun pending** for stratified DR-TMLE.
 
 With `cv_evaluation=True` a stratified fit reports the arm means, their linear contrasts, the
 regime means and their contrasts, and the [learned-rule value](#learned-rules).
@@ -873,11 +872,11 @@ cluster variance over matched sets. The gated [two-phase study](method-evidence/
 passes its 8 primary rows and 28 gated property cells on a shift family and a case-cohort family
 at n = 4,000, with every control failing as designed; R `txshift` 0.4.0, its comparator on the
 shift family, agrees on all 1,200 of the study's draws within 0.21 subject standard errors. The
-gated
 [case-control study](method-evidence/case-control-known-prevalence.md) passes its 12 primary rows
-and 52 gated property cells in both designs at 2,000 cases. Reporting records publish the primary
+and 49 of its 52 gated property cells in both designs at 2,000 cases. The other three read
+slightly too wide in design I, with SE ratios of 1.04 to 1.06. Reporting records publish the primary
 reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
-[500 cases](method-evidence/case-control-known-prevalence-small.md). **Rerun pending** for two-phase TMLE and the case-control TMLE.
+[500 cases](method-evidence/case-control-known-prevalence-small.md). **Rerun pending** for two-phase TMLE.
 
 ## Variations
 
@@ -2383,7 +2382,6 @@ the fold-evaluated point carries a ratio bias of order $V/J$, and the stacked po
 at 200 clusters in 5 folds the [unequal-size study](method-evidence/clustered-unequal-cv-tmle.md)
 measured 0.13 and 0.02 empirical SDs for the arm-indexed fit it read before `cv_evaluation=True`
 refused such clusters ([clusters of unequal mass](cv-tmle.md#clusters-of-unequal-mass)).
-**Rerun pending** for unequal clusters.
 
 The registered [stacked study](method-evidence/learned-rule-stacked.md) calibrates the stacked
 learned-rule interval at nominal n = 2,000 with ten folds and the RM30 logistic learners, in

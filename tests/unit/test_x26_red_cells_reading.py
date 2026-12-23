@@ -1,4 +1,4 @@
-r"""The diagnostics of the two red cells of ``omitted-variable-bound-plugin-se`` (X26).
+r"""The diagnostics of the red cells of ``omitted-variable-bound-plugin-se`` (X26).
 
 ``tests/diagnostics/x26_red_cells/agreement.py`` is rule 2 of the red-cell policy.  On 20 draws of
 ``multinomial_logistic_crossfit`` it compares the package curve of the plug-in
@@ -56,7 +56,12 @@ def test_the_draws_are_the_ones_the_red_cells_fitted() -> None:
         CANONICAL / "property-replicates.parquet", columns=["cell", "replicate", "std_error"]
     )
     rows = _rows()
-    for token, cell in RED_CELLS.items():
+    rows = pd.concat(
+        [rows, pd.read_csv(agreement.HERE / "binary_unbalanced-agreement-rows.csv")],
+        ignore_index=True,
+    )
+    cells = {**RED_CELLS, "atc": "binary_unbalanced_atc_lower__correctly_specified"}
+    for token, cell in cells.items():
         held = committed.loc[committed["cell"] == cell].set_index("replicate")["std_error"]
         ours = rows.loc[rows["parameter"] == token].set_index("replicate")["lower_se_study"]
         assert set(ours.index) <= set(held.index)
@@ -83,6 +88,15 @@ def test_the_package_curve_agrees_with_both_comparators() -> None:
     assert reading["jackknife_deviation_tight"].max() < agreement.RTOL
     assert reading["sandwich_gap"].max() < agreement.RTOL
     assert (reading["replicates"] == agreement.REPLICATES).all()
+
+
+def test_the_unbalanced_curve_agrees_with_both_comparators() -> None:
+    """The same finding for the ATC of the in-sample unbalanced law."""
+    path = agreement.HERE / "binary_unbalanced-agreement-rows.csv"
+    reading = agreement.reading(pd.read_csv(path, float_precision="round_trip"))
+    assert reading["parameter"].tolist() == ["atc"]
+    assert reading["replicates"].tolist() == [agreement.REPLICATES]
+    assert reading["agrees"].all()
 
 
 def test_the_declared_fit_moves_the_reported_error_by_less_than_a_part_in_a_thousand() -> None:
@@ -208,18 +222,31 @@ def test_the_rerun_refuses_checkpoints_of_another_configuration(tmp_path: Path) 
 #: ``rerun-reading.csv``, at the rounding they print: the SE ratio and its 99% interval to three
 #: decimals, the coverage to four.
 QUOTED_RERUN = {
-    "ate_2v0_lower": (0.998, 0.973, 1.025, 0.9506),
-    "ate_2v0_upper": (1.002, 0.976, 1.028, 0.9520),
-    "att_2v0_lower": (1.002, 0.977, 1.027, 0.9534),
-    "att_2v0_upper": (1.007, 0.982, 1.034, 0.9528),
+    "crossfit_ate_2v0_lower": (0.999, 0.974, 1.026, 0.9514),
+    "crossfit_ate_2v0_upper": (1.003, 0.977, 1.029, 0.9528),
+    "crossfit_att_2v0_lower": (1.005, 0.980, 1.030, 0.9540),
+    "crossfit_att_2v0_upper": (1.010, 0.985, 1.037, 0.9526),
+    "unbalanced_atc_lower": (1.017, 0.993, 1.043, 0.9546),
+    "unbalanced_atc_upper": (1.016, 0.990, 1.043, 0.9544),
 }
 
 
+def _rerun_reading() -> pd.DataFrame:
+    """The committed readings of both reran scenarios."""
+    return pd.concat(
+        [
+            pd.read_csv(rerun.HERE / f"{prefix}rerun-reading.csv")
+            for prefix in ("", "binary_unbalanced-")
+        ],
+        ignore_index=True,
+    )
+
+
 def test_the_documents_quote_the_committed_rerun_reading() -> None:
-    reading = pd.read_csv(rerun.HERE / "rerun-reading.csv")
+    reading = _rerun_reading()
     assert len(reading) == len(QUOTED_RERUN)
     for token, (ratio, lower, upper, coverage) in QUOTED_RERUN.items():
-        row = reading.loc[reading["cell"].str.contains(f"crossfit_{token}__")]
+        row = reading.loc[reading["cell"].str.contains(f"{token}__")]
         assert len(row) == 1, token
         held = row.iloc[0]
         assert (held["n"], held["replicates"], held["failed_replicates"]) == (4_000, 5_000, 0)
@@ -229,11 +256,12 @@ def test_the_documents_quote_the_committed_rerun_reading() -> None:
         assert round(held["coverage"], 4) == coverage
 
 
-def test_the_rerun_reads_both_red_cells_as_contracting() -> None:
+def test_the_rerun_reads_every_red_cell_as_contracting() -> None:
     """The reading rule 8 gives: the 99% SE-ratio interval at n = 4000 contains 1."""
-    reading = pd.read_csv(rerun.HERE / "rerun-reading.csv")
-    for token in ("ate_2v0", "att_2v0"):
-        row = reading.loc[reading["cell"].str.contains(f"crossfit_{token}_lower__")].iloc[0]
+    reading = _rerun_reading()
+    red = ("ate_2v0_lower", "att_2v0_lower", "unbalanced_atc_lower", "unbalanced_atc_upper")
+    for token in red:
+        row = reading.loc[reading["cell"].str.contains(f"{token}__")].iloc[0]
         assert row["se_ratio_ci_lower"] < 1.0 < row["se_ratio_ci_upper"]
         assert row["coverage_ci_lower"] < 0.95 < row["coverage_ci_upper"]
         assert bool(row["passed"])
