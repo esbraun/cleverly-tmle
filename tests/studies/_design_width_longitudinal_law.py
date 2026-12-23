@@ -24,7 +24,7 @@ outcome           one draw, with ``k`` the number of treated visits
 ``survival``      an event at each visit with probability ``expit(b + .7 S + .5 V_t - .4 A_t)``
 ``competing``     the event of cause ``one`` first, then of cause ``two`` with probability
                   ``expit(b + .3 + .5 S)`` among the rest
-``persistent``    10% of people hold a state with risk .97, 2% one with risk .5, others risk .004
+``persistent``    10% of people hold a state with risk .93, 2% one with risk .5, others risk .004
 ``stratum``       5% of people have risk near .6 and weight 5, others risk near .01
 ``marker``        a rare binary covariate at visit 2 that adds 1.5 to the index
 ================  ================================================================================
@@ -69,7 +69,7 @@ PRECISION, BOUNDED_INTERCEPT = 4.0, -2.5
 #: The SD of the log weight that gives a Kish size of ``.8 n`` in the limit.
 LOG_WEIGHT_SD = float(np.sqrt(np.log(1.25)))
 #: The ``persistent`` law: the share and the risk of each state.
-STATES = ((0.10, 0.97), (0.02, 0.50), (0.88, 0.004))
+STATES = ((0.10, 0.93), (0.02, 0.50), (0.88, 0.004))
 #: The ``stratum`` law: the share, the weight and the risks at no treated visit.
 STRATUM_SHARE, STRATUM_WEIGHT, STRATUM_RISK, OTHER_RISK = 0.05, 5.0, 0.6, 0.01
 #: The ``marker`` law: the prevalence of the covariate and its coefficient.
@@ -124,6 +124,8 @@ class Design:
         visit.
     size : int
         The rows of a cluster.
+    early : bool
+        Whether the fit reports the first visit's horizon too, and the design reads that one.
     learner, pseudo : str
         ``"main"`` terms, or ``"products"`` of two columns, or their ``"quadratic"``.
     """
@@ -146,6 +148,7 @@ class Design:
     weighted: bool = False
     clusters: str | None = None
     size: int = 1
+    early: bool = False
     learner: str = "main"
     pseudo: str = "main"
 
@@ -205,7 +208,7 @@ def _cumulative(design: Design, arm: int) -> float:
     if design.outcome == "competing":
         second = expit(design.intercept + 0.3 + 0.5 * _NODES)
     free, risk = np.ones_like(first), np.zeros_like(first)
-    for visit in range(design.visits):
+    for visit in range(1 if design.early else design.visits):
         now = first if visit == 0 else first_later
         risk = risk + free * now
         free = free * (1.0 - now) * (1.0 - second)
@@ -525,7 +528,7 @@ def fit(design: Design, frame: pd.DataFrame) -> Any:
         if "censoring" in roles(design):
             settings["censoring_learner"] = prior
     if design.timed:
-        settings["horizons"] = [design.visits]
+        settings["horizons"] = [1, design.visits] if design.early else [design.visits]
     if hazard:
         settings["survival_model"] = "hazard"
         settings["targeting"] = "one_step" if design.model == "one_step" else "iterative"
@@ -560,7 +563,29 @@ def target(design: Design, result: Any) -> Any:
     contrasts = [name for name in names if " vs " in name]
     if design.outcome == "competing":
         contrasts = [name for name in contrasts if "one" in name]
+    if design.early:
+        contrasts = [name for name in contrasts if name.endswith("t=1]")]
     (name,) = contrasts
+    return result.estimates[name]
+
+
+def level(design: Design, result: Any) -> Any:
+    """The mean under the plan of interest, or the working model's intercept."""
+    names = [name for name in result.estimates if " vs " not in name]
+    if design.plans == "msm":
+        names = [name for name in names if "intercept" in name]
+    if design.outcome == "competing":
+        names = [name for name in names if "one" in name]
+    return result.estimates[names[0]]
+
+
+def last(design: Design, result: Any) -> Any:
+    """The contrast at the last horizon of a design that reads its first."""
+    (name,) = [
+        name
+        for name in result.estimates
+        if name.endswith(f" @ t={design.visits}]") and " vs " in name
+    ]
     return result.estimates[name]
 
 
@@ -577,6 +602,8 @@ def narrower(design: Design) -> Design:
 # --------------------------------------------------------------------------------- the designs
 
 _CONFOUNDED: dict[str, Any] = {"confounding": 0.4}
+#: Three visits compound the weights, so their treatment depends less on the past.
+_CONFOUNDED_LONG: dict[str, Any] = {"confounding": 0.25}
 _HAZARD: dict[str, Any] = {"outcome": "survival", "keep": 0.95, "intercept": -1.0}
 _RARE: dict[str, Any] = {"outcome": "survival", "keep": 0.95, "intercept": -4.5}
 
@@ -587,14 +614,14 @@ AT_LIMIT: Mapping[str, Design] = {
     "ltmle_16k": Design("ltmle", 16_000, 76, 76, "plan_rows"),
     "confounded_4k": Design("ltmle", 4_000, 10, 19, "plan_rows", varying=9, **_CONFOUNDED),
     "confounded_16k": Design(
-        "ltmle", 16_000, 17, 41, "plan_rows", visits=3, varying=12, **_CONFOUNDED
+        "ltmle", 16_000, 17, 39, "plan_rows", visits=3, varying=11, **_CONFOUNDED_LONG
     ),
     "censored_4k": Design("ltmle", 4_000, 8, 15, "plan_rows", varying=7, keep=0.9, **_CONFOUNDED),
     "bounded_4k": Design(
         "ltmle", 4_000, 10, 19, "plan_rows", varying=9, outcome="bounded", **_CONFOUNDED
     ),
     "sdr_4k": Design("sdr", 4_000, 10, 19, "plan_rows", varying=9, **_CONFOUNDED),
-    "sdr_16k": Design("sdr", 16_000, 17, 41, "plan_rows", visits=3, varying=12, **_CONFOUNDED),
+    "sdr_16k": Design("sdr", 16_000, 17, 39, "plan_rows", visits=3, varying=11, **_CONFOUNDED_LONG),
     "ipsi_2k": Design("ipsi", 2_000, 20, 40, "plan_rows", varying=18, plans="tilt"),
     "policies_2k": Design("ltmle", 2_000, 20, 40, "plan_rows", varying=18, plans="policy"),
     "means_held_4k": Design("ltmle", 4_000, 9, 9, "events", visits=4, held=True, **_HAZARD),
@@ -609,7 +636,7 @@ AT_LIMIT: Mapping[str, Design] = {
         "ltmle", 4_000, 27, 30, "events", visits=3, model="iterative", **_HAZARD
     ),
     "continuation_8k": Design(
-        "ltmle", 8_000, 9, 17, "plan_rows", visits=3, varying=8, model="one_step", **_HAZARD
+        "ltmle", 8_000, 7, 13, "events", visits=3, varying=6, model="one_step", **_HAZARD
     ),
     "pooled_2k": Design(
         "ltmle", 2_000, 28, 30, "persons", visits=4, held=True, model="pooled", **_HAZARD
@@ -618,7 +645,7 @@ AT_LIMIT: Mapping[str, Design] = {
     "by_row_100": Design("ltmle", 100, 18, 18, "plan_equal_clusters", clusters="by_row", size=40),
     "whole_1900": Design("ltmle", 1_900, 8, 8, "plan_clusters", clusters="whole", size=5),
     "msm_4k": Design("ltmle", 4_000, 18, 18, "plan_rows", plans="msm"),
-    "gcomp_2k": Design("gcomp", 2_000, 9, 9, "plan_rows"),
+    "gcomp_2k": Design("gcomp", 2_000, 8, 8, "plan_rows"),
     "gformula_2k": Design("gformula", 2_000, 36, 40, "risk_rows", varying=2),
     "narrow_2k": Design("ltmle", 2_000, 3, 3, "plan_rows"),
     "rare_hazard_10k": Design(
@@ -650,9 +677,9 @@ AT_LIMIT: Mapping[str, Design] = {
         intercept=-1.5,
     ),
     "closing_240": Design("ltmle", 240, 2, 2, "plan_clusters", clusters="closing", size=40),
-    "steep_2k": Design("ltmle", 2_000, 9, 9, "plan_rows", spread=4.0),
+    "steep_2k": Design("ltmle", 2_000, 8, 8, "plan_rows", spread=4.0),
     "stratum_16k": Design("ltmle", 16_000, 8, 8, "events", outcome="stratum"),
-    "early_node_8k": Design("ltmle", 8_000, 4, 14, "events", intercept=-3.3, pseudo="quadratic"),
+    "early_node_9k": Design("ltmle", 9_000, 4, 14, "events", intercept=-3.3, pseudo="quadratic"),
     "gformula_marker_8k": Design("gformula", 8_000, 9, 10, "events", outcome="marker"),
 }
 
@@ -681,6 +708,13 @@ PAST_LIMIT: Mapping[str, Design] = {
     "uneven_wide": Design("ltmle", 13_000, 80, 80, "events", intercept=-5.0, spread=2.5),
 }
 
+#: A fit past the limit at its last horizon, whose first horizon keeps its label.
+EARLY: Mapping[str, Design] = {
+    "early_horizon_4k": Design(
+        "ltmle", 4_000, 20, 20, "plan_rows", visits=4, held=True, early=True, **_HAZARD
+    ),
+}
+
 #: The designs at the limit whose ratio is read beside a twin of one or two columns.
 PAIRED: tuple[str, ...] = (
     "confounded_4k",
@@ -697,7 +731,13 @@ PAIRED: tuple[str, ...] = (
 TWINS: Mapping[str, Design] = {
     f"{name}_twin": narrower({**AT_LIMIT, **REPORTED}[name]) for name in (*PAIRED, *REPORTED)
 }
-DESIGNS: Mapping[str, Design] = {**AT_LIMIT, **REPORTED, **PAST_LIMIT, **TWINS}
+DESIGNS: Mapping[str, Design] = {
+    **AT_LIMIT,
+    **REPORTED,
+    **EARLY,
+    **PAST_LIMIT,
+    **TWINS,
+}
 
 
 # ----------------------------------------------------------------------------------- the units
