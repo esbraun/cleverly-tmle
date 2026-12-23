@@ -366,12 +366,15 @@ way. The label's reason names what was measured. [Simultaneous
 bands](../technical-reference/inference.md#simultaneous-bands) states the rule.
 
 For example, the default `TMLE()` fit for a yes/no treatment and a yes/no outcome pools
-predictions from separate folds. The [band study](../technical-reference/method-evidence/default-simultaneous-bands.md)
-used ten folds and checked 95% bands for exactly seven rows together
-(`ate`, `att`, `atc`, `ey1`, `ey0`, `rr` and `or`). Order does not matter. Keep the default settings and use
-at least 10,000 draws for that evidence to apply. Adding the observed mean (`ey_obs`) makes
-the band `experimental` even if all eight intervals read `supported`. The study checked the ten binary outcome
-rows together on a fit that used the same data to train the models and make predictions.
+predictions from separate folds. The [band
+study](../technical-reference/method-evidence/default-simultaneous-bands.md) used ten folds
+and checked 95% bands for exactly seven rows together (`ate`, `att`, `atc`, `ey1`, `ey0`,
+`rr` and `or`). You can list them in any order. Keep the default band settings and use at
+least 10,000 draws for that evidence to apply.
+
+Adding the observed mean (`ey_obs`) makes the band `experimental` even if all eight intervals
+read `supported`. The study also checked a band with three extra rows (`ey_obs`, `par` and
+`paf`), but that fit used the same data to train the models and make predictions.
 
 ### Ratios, differences and tests of estimates
 
