@@ -149,9 +149,9 @@ of 1.0975, 1.0837 and 1.0760 against 1.07, and their coverage is 0.9569 to 0.961
 are slightly wider than they need to be, and none is too short.
 
 The cause is the calibrated propensity that the variance now reads. On 40
-[refitted draws](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x315_calibrated_variance/reading.csv)
-of the design with one control per case, the calibration widens the standard error of the mean under
-no treatment by 6 percent, and it leaves the mean under treatment within 1 percent. The
+[fresh draws](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x315_calibrated_variance/reading.csv)
+per design, the calibration widens the standard errors of these three cells by 6, 3 and 4 percent,
+in the order above. It leaves the mean under treatment within 1 percent. The
 [red-cell ledger](red-cells.md) holds the three cells under `X315-calibrated-variance`, and both
 support rows stay.
 
