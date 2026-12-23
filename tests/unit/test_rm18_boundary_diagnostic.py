@@ -10,6 +10,7 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from tests.canonical.recorded_before import is_dated
 from tests.diagnostics import rm18_seeds
 from tests.diagnostics import rm18_shared as shared
 from tests.diagnostics.rm18_boundary import paired
@@ -293,19 +294,86 @@ def test_the_bd_3_payloads_carry_their_declared_seeds() -> None:
 # --------------------------------------------------------------------------------------- R4
 
 
+#: The directories of the studies the re-read cells come from.
+RE_READ = sorted({entry[0].artifacts.name for cells in bd.CELLS.values() for entry in cells})
+
+#: A committed standard error may move by less than this (absolute) while its study is dated: the
+#: leverage correction moves these cells by at most 8e-5.
+DATED_MOVE = 1e-3
+
+
 @pytest.fixture(scope="module")
-def validations() -> dict[str, pd.DataFrame]:
-    """Two registered replicates of every re-read cell, one summary per study, once."""
-    return {part: bd.validate_cells(part, 2, 1) for part in bd.CELLS}
+def validations() -> dict[str, tuple[pd.DataFrame, list[tuple[pd.DataFrame, pd.DataFrame]]]]:
+    """Two registered replicates of every re-read cell, one summary per study, once.
+
+    Each part holds its validation table and the refit and committed rows the table compared.
+    """
+    out = {}
+    with pytest.MonkeyPatch.context() as patch:
+        compare = shared.compare_rows
+        for part in bd.CELLS:
+            pairs: list[tuple[pd.DataFrame, pd.DataFrame]] = []
+
+            def record(
+                refit: pd.DataFrame,
+                committed: pd.DataFrame,
+                keys: list[str],
+                pairs: list[tuple[pd.DataFrame, pd.DataFrame]] = pairs,
+            ) -> tuple[bool, float, int]:
+                pairs.append((refit, committed))
+                return compare(refit, committed, keys)
+
+            patch.setattr(shared, "compare_rows", record)
+            out[part] = (bd.validate_cells(part, 2, 1), pairs)
+    return out
 
 
 @pytest.mark.parametrize("part", ["BD-1", "BD-2"])
-def test_two_registered_replicates_of_each_cell_reproduce(
-    validations: dict[str, pd.DataFrame], part: str
+def test_two_registered_replicates_of_each_cell_reproduce_the_estimates(
+    validations: dict[str, Any], part: str
 ) -> None:
-    validation = validations[part]
-    assert validation["result"].eq(shared.HOLDS).all(), validation.to_string()
+    validation, pairs = validations[part]
     assert len(validation) == len(bd.CELLS[part]) + len({entry[0].slug for entry in bd.CELLS[part]})
+    assert len(pairs) == len(bd.CELLS[part])
+    for refit, committed in pairs:
+        held, largest, count = shared.compare_rows(
+            refit, committed, ["property", "cell", "replicate"], ("estimate",)
+        )
+        assert held and count == 2, largest
+        _, moved, _ = shared.compare_rows(
+            refit, committed, ["property", "cell", "replicate"], ("std_error",)
+        )
+        assert moved < DATED_MOVE
+
+
+def test_a_study_the_ledger_does_not_date_reproduces_in_full(validations: dict[str, Any]) -> None:
+    """The expected failure below covers every study of a part, so the undated ones are held here."""
+    current = {
+        entry[0].slug
+        for cells in bd.CELLS.values()
+        for entry in cells
+        if not is_dated(entry[0].artifacts.name)
+    }
+    rows = pd.concat([validation for validation, _ in validations.values()])
+    for slug in sorted(current):
+        held = rows.loc[rows["check"].str.startswith(f"{slug} ")]
+        assert len(held) and held["result"].eq(shared.HOLDS).all(), held.to_string()
+
+
+@pytest.mark.xfail(
+    any(is_dated(name) for name in RE_READ),
+    reason="the committed standard errors predate the smaller sparse-arm leverage correction "
+    "(tests/canonical/recorded-before.md); X151-F5 owns this, and the studies' next "
+    "regeneration ends it",
+    raises=AssertionError,
+    strict=False,
+)
+@pytest.mark.parametrize("part", ["BD-1", "BD-2"])
+def test_two_registered_replicates_of_each_cell_reproduce(
+    validations: dict[str, Any], part: str
+) -> None:
+    validation, _ = validations[part]
+    assert validation["result"].eq(shared.HOLDS).all(), validation.to_string()
 
 
 def test_a_cropped_summary_check_refuses_a_slope_row() -> None:

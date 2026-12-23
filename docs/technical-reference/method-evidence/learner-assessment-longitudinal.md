@@ -1,5 +1,11 @@
 # Learner-assessment readings on longitudinal fits
 
+**Recorded before** the change that withholds inference for an LTMLE or SDR regimen estimate near a
+positivity violation. The study is reporting and licenses no row or label, so the result stands as
+a record of the earlier route. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the readings that `cleverly` prints about a user's own learners on a
 longitudinal `LTMLE`, `SDR` or `IPSI` fit, not the learners themselves. The checks are those of
 `result.diagnostics.learners()` read at every node: the history test of each yes-or-no treatment

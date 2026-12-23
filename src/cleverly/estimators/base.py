@@ -61,7 +61,7 @@ from ..inference.influence import (
     stamp_inference,
     with_precedent_status,
 )
-from ..inference.multiplier import SimultaneousBands
+from ..inference.multiplier import SimultaneousBands, band_columns
 from ..inference.results import (
     RatioKind,
     RepeatSpread,
@@ -390,6 +390,11 @@ class CVTargeting:
     def std_error(self) -> dict[str, float]:
         """Cross-validated standard error per estimand.
 
+        It reads the fit's curve, at the calibrated propensity on a point ``TMLE`` fit that
+        calibrates (``calibrate_propensity``), without the arm leverage factor (X151-F5) that
+        the reported ``ParameterEstimate.std_error`` holds. So the two differ on a fit that
+        takes the factor, and :attr:`pooled` carries none either.
+
         Raises
         ------
         CapabilityError
@@ -701,7 +706,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         """Each estimate's own few-cluster floor, keyed by name.
 
         The cluster count below which the estimate reads its few-cluster label: the measured
-        floor of its kind, or 40 when no study measured it (X54 (l)). Empty for an unclustered
+        floor of its kind, or 40 when no study sets it (X54 (l)). Empty for an unclustered
         fit. :attr:`estimand_floor_reasons` says why an estimate reads 40.
         """
         return estimand_floors(self.estimates)
@@ -1508,6 +1513,13 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         A projection fit with ``repeats`` above 1 adds ``se_without_displacement``
         (:attr:`se_without_displacement`).
 
+        A fit with a simultaneous band adds ``simultaneous_lower`` and ``simultaneous_upper``,
+        and the label of the band as a whole in ``simultaneous_support``,
+        ``simultaneous_support_reason``, ``simultaneous_support_evidence`` and
+        ``simultaneous_support_limits``. That label can be ``experimental`` where the row's own
+        ``support`` is ``supported``. The columns are null on a row the band leaves out, and
+        absent on a fit with no band.
+
         Returns
         -------
         dataframe
@@ -1522,14 +1534,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     keys.append(key)
         for key in keys:
             payload[key] = [row.get(key, None) for row in rows]
-        if self.simultaneous is not None:
-            bands = self.simultaneous.bands
-            payload["simultaneous_lower"] = [
-                bands.get(name, (None, None))[0] for name in self.estimates
-            ]
-            payload["simultaneous_upper"] = [
-                bands.get(name, (None, None))[1] for name in self.estimates
-            ]
+        payload.update(band_columns(self.simultaneous, list(self.estimates), "simultaneous"))
         without = self.se_without_displacement
         if without:
             # Only on a repeated projection fit, which also prints it in the summary.
@@ -1943,7 +1948,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             # As in the fit: a policy that reads no bounded probability has no truncation
             # condition, which the classification before the policies were built assumes.
             classification = without_truncation(classification)
-        classification = resolved_policy_maps(classification, self.estimator, (self.nuisance,))
+        classification = resolved_policy_maps(
+            classification, self.estimator, (self.nuisance,), self.config.estimands
+        )
         return band_support(
             classification,
             str(self.inference_status),
@@ -2244,8 +2251,9 @@ def treatment_arms(data: CausalData) -> tuple[BoolArray, ...]:
     """The arm indicators the effective cluster count of a point fit reads.
 
     One indicator per observed treatment code for an arm-coded treatment, the binary and
-    multi-arm point families; none for a continuous or vector treatment, whose effective count
-    falls back to the weight count alone (:func:`~cleverly.inference.cluster.effective_clusters`).
+    multi-arm point families and a categorical vector, whose arms are its declared tuples; none
+    for a continuous treatment or a vector with a dose, whose effective count falls back to the
+    weight count alone (:func:`~cleverly.inference.cluster.effective_clusters`).
 
     Parameters
     ----------
@@ -2257,7 +2265,7 @@ def treatment_arms(data: CausalData) -> tuple[BoolArray, ...]:
     tuple of ndarray of bool
         One ``(n,)`` indicator per level, or the empty tuple.
     """
-    if data.is_vector_treatment or data.is_continuous_treatment:
+    if not data.has_arms:
         return ()
     treatment = np.asarray(data.treatment, dtype=float).reshape(-1)
     return tuple(treatment == code for code in np.unique(treatment[np.isfinite(treatment)]))

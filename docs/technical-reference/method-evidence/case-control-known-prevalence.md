@@ -1,5 +1,10 @@
 # The case-control TMLE with a known prevalence
 
+**Rerun pending.** Its over-wide cells rest on a larger sparse-arm leverage correction than the
+package now applies.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study measures the interval of `TMLE` on a case-control sample whose population prevalence
 is known. Design I draws cases and controls independently, the fit weights each control by
 $q_0 / ((1 - q_0) J)$ for $J$ controls per case, and the variance is centred within each outcome

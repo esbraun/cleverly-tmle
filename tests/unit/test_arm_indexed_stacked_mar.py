@@ -89,6 +89,9 @@ ADMITTED: dict[str, Any] = {
     "n_bootstrap": 0,
     "simultaneous": False,
     "random_state": 1,
+    # The witnesses rebuild the points and curves by hand from the fitted mechanism, so the
+    # curve reads it rather than the calibrated variance propensity (X151-F18).
+    "calibrate_propensity": False,
 }
 
 

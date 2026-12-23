@@ -235,6 +235,9 @@ from the committed results and checked at the precision printed.
 - **Measured with node-wise logistic hazards that are correct.** The `G65` rows cover the
   composition, not a learner: with another hazard learner the claim holds only as far as that
   learner is consistent.
+- **The two plans' risks at the last visit.** The gated cells scored no earlier visit and no
+  difference, so those point estimates read experimental
+  ([targets](../longitudinal-tmle.md#which-estimates-a-support-row-covers)).
 - **No interval.** The trimmed fit withholds its standard error (F30), and its plug-in
   diagnostic understates the spread.
 - **One three-node single-cause law with a baseline treatment.** The trim binds at node 1 only;

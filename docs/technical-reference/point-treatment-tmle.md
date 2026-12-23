@@ -8,7 +8,9 @@ them in a regression gives you a coefficient whose meaning depends on the model.
 inverse propensity gives you an estimate whose variance depends on the worst-behaved row.
 
 Point-treatment TMLE gives you a plug-in estimate of a parameter you named before you fitted
-anything, with a valid interval, while letting a machine-learning model fit both nuisances.
+anything. You [choose and validate the learners](../user-guide/methods-learners.md#choosing-and-checking-learners)
+for the outcome regression and the treatment mechanism. Use `result.assess()` for diagnostics.
+A supported interval does not certify either learner.
 
 | your situation | what this method buys | what it costs |
 | --- | --- | --- |
@@ -547,7 +549,7 @@ gives the stacked update and the whole-sample plug-in. The
 
 | evidence | what it checks |
 | --- | --- |
-| [stacked arm-indexed missing-outcome CV-TMLE study](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | truth tests, paired R `tmle` 2.1.1 comparisons, calibration, band joint coverage, union-model cells, and overfitting controls on two-arm and three-arm laws |
+| [stacked arm-indexed missing-outcome CV-TMLE study](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | truth tests, paired R `tmle` 2.1.1 comparisons, calibration, band joint coverage, union-model cells, and overfitting controls on two-arm and three-arm laws. **Rerun pending** for the missing-outcome CV-TMLE. |
 | `tests/unit/test_arm_indexed_stacked_mar.py` | each refusal and preflight row with zero learner calls, and nonzero witnesses with deliberate mutations for the fluctuation, the mask, both inverse factors, the contrasts, the covariance, the band, the held-out scale, and training-set leakage |
 
 ### Weights, strata, and clusters
@@ -599,14 +601,16 @@ arXiv v3, for the incremental curve; the package's least-squares projection for 
 Carone and van der Laan (2016) for the natural course; Benkeser et al. (2017), Theorem 1, for
 DR-TMLE. Each stratum inherits the base result's conditions inside the stratum. The
 [baseline-strata study](method-evidence/stratified-point-treatment-tmle.md) measures the arm
-targets against an exact law and pairs them with R `tmle3` `tmle_stratified`. Exact-law tests pin
-each new construction: `tests/unit/test_stratified_incremental_exact.py`,
+targets against an exact law and pairs them with R `tmle3` `tmle_stratified`.
+
+Exact-law tests pin each new construction: `tests/unit/test_stratified_incremental_exact.py`,
 `tests/unit/test_stratified_msm_exact.py`, `tests/unit/test_stratified_continuous_msm_exact.py`,
 `tests/unit/test_stratified_natural_course_exact.py` and
 `tests/unit/test_stratified_drtmle_exact.py`. Three registered studies measure them: the
 [stratified incremental MSM study](method-evidence/stratified-incremental-msm.md), the
 [stratified identity-link MSM study](method-evidence/stratified-msm-identity.md), and the
 [stratified DR-TMLE study](method-evidence/stratified-dr-tmle.md).
+**Rerun pending** for stratified DR-TMLE.
 
 With `cv_evaluation=True` a stratified fit reports the arm means, their linear contrasts, the
 regime means and their contrasts, and the [learned-rule value](#learned-rules).
@@ -708,7 +712,9 @@ der Laan (2011), Section 3.2.1, for a general $V$ (`fit_two_phase`).
    declared treatment mechanism, whose bounds are refused when they would move it. The fit then
    raises a `PositivityWarning` that names the column and the rows moved; a `sampling_bounds`
    below the smallest declared $\pi$ keeps the declaration.
-2. The first pass is the point TMLE at weights $C/\pi_n$. A column-pivoted QR at relative
+2. The first pass is the point TMLE at weights $C/\pi_n$. Its curves read the fitted propensity,
+   because they build the weights of the estimate: `calibrate_propensity` applies to the second pass
+   only. A column-pivoted QR at relative
    tolerance $10^{-10}$ selects a basis of its full-data curves $D^F_n = \mathrm{IC}/\tilde w$ on
    phase two, the arm curves of every contrast included, and `phase_one_learner` regresses each
    basis curve on $V$ among the phase-two rows not certain, giving $G_{n,j}$ on every row.
@@ -835,7 +841,7 @@ gated
 [case-control study](method-evidence/case-control-known-prevalence.md) passes its 12 primary rows
 and 52 gated property cells in both designs at 2,000 cases. Reporting records publish the primary
 reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
-[500 cases](method-evidence/case-control-known-prevalence-small.md). **Rerun pending** for two-phase TMLE.
+[500 cases](method-evidence/case-control-known-prevalence-small.md). **Rerun pending** for two-phase TMLE and the case-control TMLE.
 
 ## Variations
 
@@ -848,7 +854,8 @@ reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
 | `target_weights=` | whether the fluctuation carries the covariate as a weight or as a regressor | no. The weighted and clever-covariate forms solve the same equation. A continuous-dose MSM always fits the weighted form, so the option leaves it unchanged ([MSM projections](msm-projections.md#the-algorithm-as-implemented)) |
 | `g_bounds=` | the treatment-mechanism truncation. `"auto"` is target-aware | it changes the finite-sample procedure. Report it with the support diagnostics. A fixed bound narrower than the one the fit's studies ran, and than `"auto"` at the fit's sample size, makes the fit experimental: a bound inside the range of the true propensity leaves a first-order remainder that the interval does not include, and the estimate is no longer doubly robust |
 | `nuisance_bound=` | the lower bound on the fitted outcome-missingness, treatment-missingness and intermediate mechanisms | it changes the finite-sample procedure. Every study ran 0.01. A higher floor on a fit with one of these mechanisms makes the fit experimental: a floor inside the range of the true probability leaves a first-order remainder that the interval does not include |
-| `q_bounds=`, `submodel_alpha=` | the outcome scaling, and the logistic submodel bound | no. A cross-fitted fit of a continuous outcome refuses `q_bounds=None` |
+| `q_bounds=` | the outcome scaling | no. A cross-fitted fit of a continuous outcome refuses `q_bounds=None` |
+| `submodel_alpha=` | clips logistic outcome predictions on the unit scale between `1 - submodel_alpha` and `submodel_alpha` | it can change the initial offset and the updated predictions. The linear update ignores this bound |
 | `screen_treatment=`, `min_retain=` | keeps the treatment-mechanism covariates that predict the outcome with the treatment held fixed. See [covariate screening](#covariate-screening) | no. It changes the treatment-mechanism estimator |
 | `stopping=` | the rule that decides the score equation is solved. `"relative"` is the shipped test | it changes when the targeting stops and how the result judges the residual. See [stopping rules](#stopping-rules-step-bound-and-best-iterate) |
 | `step_bound=`, `step_search=` | the longest step of one iteration, and whether a line search sets its length | it changes the path of the iteration. The score equation is the same |
@@ -859,7 +866,12 @@ reading at [n = 1,000](method-evidence/two-phase-tmle-small.md) and at
 | `cross_fit=`, `n_folds=`, `repeats=` | sample splitting for the nuisances | **yes.** See [CV-TMLE](cv-tmle.md). `cross_fit=True` with fewer than two folds is refused at construction |
 | `cluster_variance=` | `"jackknife"` replaces the cluster influence-curve variance with the delete-one-cluster jackknife. `TMLE` takes it on a stacked cross-fitted fit from 10 positive-mass clusters, under the experimental label, and refuses it before any learner in sample and below 10 ([cluster jackknife](inference.md#cluster-jackknife)) | no. It changes the variance estimator only |
 
-`submodel_alpha` bounds the logistic submodel. `alpha` is the interval's significance level.
+Support requires the exact logistic bound studied for the procedure, even when no prediction
+reaches it in this sample. Ordinary logistic TMLE used `submodel_alpha=0.9995` for binary and
+scaled continuous outcomes. [Derivative C-TMLE](collaborative-tmle.md#c-tmle0-the-derivative-covariate)
+used `0.995`. A different bound makes the result experimental. The method's `alpha` sets the
+interval's significance level independently.
+
 The interval's shape follows the estimate: [small-sample scale](inference.md#small-sample-scale)
 states when an unclustered estimate takes the logit interval, correlated MOVER or the skew-widened
 $t$, and the `interval_scale` column of `to_frame()` names the one each estimate used.
@@ -1059,9 +1071,14 @@ estimate. The bound before the fit is read is
 $\texttt{rule\_bound\_se} = c \sum_j \lvert g_j\rvert\, \mathrm{se}_j / \mathrm{se}$. Here $g$ holds
 the column weights of the estimand. The term $\mathrm{se}_j = \mathrm{sd}_j / \sqrt{n_u}$ is the
 standard error of the threshold's own column. It equals the package variance for the same curve
-(`inference/cluster.py`).
+(`inference/cluster.py`). The threshold reads the curve at the fitted mechanism, which targeting
+solved, and `se` is the reported one, which reads the calibrated variance propensity
+([inference](inference.md#calibrated-variance-propensity)). So the table's values hold with
+`calibrate_propensity=False`; on a default fit each row is its value times
+$\mathrm{se}_{\text{fitted}}/\mathrm{se}$, the inverse square root of
+`propensity_calibration_shift`.
 
-| estimand row | `rule_bound_se` |
+| estimand row | `rule_bound_se`, with `calibrate_propensity=False` |
 | --- | --- |
 | arm mean, unit weights | $c$, to $10^{-12}$ |
 | `att`, `atc` | about $c$ |
@@ -1260,12 +1277,24 @@ at a product rate, and double robustness is unchanged. A per-arm fit helps where
 regression misses an arm-by-covariate interaction. An arm with few rows gives its regression
 few rows to learn from.
 
-**Evidence.** The registered study
-[`option-outcome-by-arm`](method-evidence/option-outcome-by-arm.md) measures the interval of the
-per-arm fit in sample and stacked, on binary, continuous and bounded outcomes, and a
-double-robustness pair with per-arm intercepts. For the means, ATE, risk ratio and odds ratio,
-`T53.in_sample.binary` and the stacked binary and bounded rows can support intervals. The
-interval on `T53.in_sample.continuous` reads experimental without declared bounds. A per-arm fit of the ATT or the ATC reads `experimental`.
+**Evidence.** The [per-arm study](method-evidence/option-outcome-by-arm.md) checked ATE
+interval calibration in four settings. Its primary accuracy checks also measured coverage for
+both arm means on the binary law in sample. For independent observations and two treatment
+arms, these are the Wald intervals that can read `supported` under the usual conditions.
+
+| fit | outcome | eligible estimates on the T53 rows |
+| --- | --- | --- |
+| in sample | binary | ATE and both arm means |
+| in sample | continuous without declared bounds | none, even for the ATE |
+| stacked | binary or bounded | ATE only |
+
+Request `ate` directly, alone or with either or both arm means. On a stacked fit the means
+read `experimental` even when the ATE reads `supported`. Asking for a risk ratio (`rr`) or an
+odds ratio (`or`) takes the whole request outside T53, so every interval in that fit reads
+`experimental`, including the ATE. The study did not check either ratio, the ATT or the ATC.
+
+After fitting, `ratio()` and `contrast()` give experimental intervals on these rows, even
+for the difference of two supported means. The original estimates keep their labels.
 
 No study cell can show that the option was honoured: with the correct mechanism the pooled fit
 is also unbiased in the exact-law limit, with an SE ratio of 1.0001 (binary) and 1.0010
@@ -1426,17 +1455,23 @@ raw-scale outcome stub.
 | mutation: fit $g$ on the full set | the classifier then returns $g_0$, the error becomes 0, and the witness fails |
 | spy learner | the mechanism learner sees exactly $W_g$ at every site. The other learners see the full set |
 
-**Advice.** To exclude instruments, omit them from `adjustment=`. Then the outcome regression and
-the treatment mechanism both use $W_g$, and the interval is covered. Use `treatment_adjustment=`
-when the outcome regression needs the columns and the treatment mechanism does not.
+**Advice.** To exclude instruments, omit them from `adjustment=`. Both models then use $W_g$.
+Use `treatment_adjustment=` when the outcome regression needs the columns and you can justify
+the restriction on the treatment mechanism.
 
-**Evidence.** The registered study
-[`option-treatment-adjustment`](method-evidence/option-treatment-adjustment.md) backs the support
-rows `T54.in_sample` and `T54.stacked`, which cover a declared restriction for the means, the
-ATE, the risk ratio and the odds ratio; the ATT and the ATC read `experimental`
-([scope and refusals](scope-and-refusals.md#targeting-and-fitting-option-refusals)). It reads
-the interval under the restriction, in sample and stacked, and double robustness with the mechanism on $W_g$. It also
-reads case B with an instrument $Z$, an outcome GLM on $W$ and the constructed outcome error
+**Evidence.** For a binary outcome under the restriction, the
+[study](method-evidence/option-treatment-adjustment.md) tests ATE interval calibration in
+sample and stacked. Each fit requests both arm means, but only the in-sample primary analysis
+reports their coverage. With the ATE and both means together, `T54.in_sample` supports all
+three intervals and `T54.stacked` supports only the ATE interval.
+
+A request that includes a risk ratio or an odds ratio makes every estimate in that fit
+`experimental`. The same label applies to the ATT, ATC and post-fit ratios and contrasts,
+even a difference of supported means. Request `ate` directly for that difference
+([scope and refusals](scope-and-refusals.md#targeting-and-fitting-option-refusals)).
+
+The study also checks double robustness with the mechanism on $W_g$. It examines case B
+with an instrument $Z$, an outcome GLM on $W$ and the constructed outcome error
 $n^{-1/4} Z$ on the logit scale. That fit's exact-law bias is 0.95, 1.35 and 1.91 standard
 deviations at n = 1,000, 4,000 and 16,000, and with the mechanism on the whole set it stays
 below 0.001. Without the constructed error, the case-B fit is unbiased, but its reported
@@ -2310,6 +2345,7 @@ the fold-evaluated point carries a ratio bias of order $V/J$, and the stacked po
 at 200 clusters in 5 folds the [unequal-size study](method-evidence/clustered-unequal-cv-tmle.md)
 measured 0.13 and 0.02 empirical SDs for the arm-indexed fit it read before `cv_evaluation=True`
 refused such clusters ([clusters of unequal mass](cv-tmle.md#clusters-of-unequal-mass)).
+**Rerun pending** for unequal clusters.
 
 The registered [stacked study](method-evidence/learned-rule-stacked.md) calibrates the stacked
 learned-rule interval at nominal n = 2,000 with ten folds and the RM30 logistic learners, in
@@ -3068,15 +3104,40 @@ a name, since each estimate is labelled by its policy's name. Both are refused
 (`tests/unit/test_policy_request_refusals.py`), as is a one-tilt `IncrementalEffect` or a one-regimen
 `RegimeContrast`.
 
-The studies of rows `T21`, `T-point-shift-learned-density`, the six `T-point-mtp-tuning` rows and
-the two `T-two-phase-tmle.shift` rows fitted additive shifts only. A shift's ratio has a Jacobian
-of one, so no cell of those rows measured the Jacobian term of a `Scale`, or the code that sends
-a dose to its piece in a `Piecewise` or a declared `ModifiedPolicy`. On those rows a fit with such
-a policy keeps its row and reads experimental, with a condition that names the policy and its
-kind of map, while a `Shift` with any cap and the natural course keep the label. A
-`FittedPolicy` reads as the maps it returned on each fold once the nuisances are fitted, so on
-`T-point-mtp-tuning.fitted` a fitting step that returns a `Scale` reads experimental. Row `T22`
-fitted a `Scale`, a `Piecewise` and a `ModifiedPolicy`, and covers each.
+Two density studies measured pointwise Wald intervals for fixed additive shifts. Each primary
+study checked the natural mean, each shifted mean and each shift minus the natural course.
+The separate interval calibration checks covered fewer outputs.
+
+| support row and design | uncapped shifts | shift with a fixed cap | contrasts checked for calibration |
+| --- | --- | --- | --- |
+| [T21](method-evidence/continuous-modified-treatment-policies.md#limits), known density in sample | +0.25 | +0.5 with cap 3 | capped shift against natural course |
+| [T-point-shift-learned-density](method-evidence/point-shift-learned-density.md#result), learned density with stacked cross-fitting and 40 core bins | +0.5 and +1 | +0.5 with cap 5 | all three shifts against natural course |
+
+Each `ey_policy` mean must describe the natural course or an exact shift and cap combination
+in its row. Changing the cap can change which doses move and hence the density ratio.
+For example, +0.5 uncapped qualifies only on the learned row. Means alone need no comparison.
+
+Each `ate_policy` difference must pair one listed shift with one natural course. The first
+policy is the default reference. With a natural reference, several listed shifts qualify
+together. With a listed shift as reference, several named identities such as
+`Shift(0, cap=None, name="A")` and `Scale(1, cap=None, name="B")` qualify together.
+Each difference then reverses a measured comparison, negating
+the estimate and reflecting the interval about zero with the same standard error and coverage.
+
+Neither study measured a difference between two active shifts or the zero difference between
+two identities. One unmeasured policy or comparison makes every estimate in the fit
+`experimental`, including otherwise eligible means. The fit keeps its row and explains the
+gap without changing estimates, intervals, inference status or diagnostics
+(`tests/unit/test_policy_map_label.py`). Independently, `PositivityWarning` flags doses
+assigned outside the observed range. A supported shift can trigger it, and a shift outside
+the study can stay within that range.
+
+The two rows above, the six `T-point-mtp-tuning` rows and the two `T-two-phase-tmle.shift`
+rows all lack evidence for nonidentity `Scale`, `Piecewise` and declared `ModifiedPolicy` maps.
+Additive shifts have unit Jacobian and do not exercise the code that assigns doses to declared
+pieces. A fit with such a nonidentity map keeps its row and reads `experimental`. On
+`T-point-mtp-tuning.fitted`, the check examines the maps a `FittedPolicy` returned on each
+fold. Row `T22` measured all three kinds of map.
 
 A cap may instead come from the data through a tuner, `Shift(delta, cap=DoseQuantile(q),
 target=...)` or `cap=SupportBoundary(...)`, with the two targets and the atom rules stated in
@@ -3211,14 +3272,16 @@ every fit, so the cause is the ratio and not the formula.
 The registered [learned-density study](method-evidence/point-shift-learned-density.md) fits a
 regularized booster (`max_depth=2`, `learning_rate=0.05`, `max_iter=200`,
 `l2_regularization=1.0`) with a degree-2 least-squares outcome model on 1,200 draws of the same
-law. For the `+1.0` shift the in-sample SE ratio is 0.8025 with coverage 0.8967, the cross-fitted
-SE ratio 1.0382 with coverage 0.9583 under a declared outcome range, and the exact density fitted
-in sample 0.9570. Its support row covers a cross-fitted density-route fit with any learned
-density on 40 bins, because the library does not certify nuisance learners; another bin count, or
-an in-sample learned density, reads experimental. The default booster of the probe matches the row too, and its limits state the
-3.91 ratio above, so the density learner is the analyst's to judge on their own data. The row reads
-neither the outcome learner nor the policy kind, though the study fitted an outcome model that is
-correct for the law.
+law. For the `+1.0` shift the in-sample learned density gave an SE ratio of 0.8025 with
+coverage 0.8967. With cross-fitting and a declared outcome range, the SE ratio was 1.0382
+with coverage 0.9583. The in-sample exact-density SE ratio was 0.9570.
+
+The study used three folds and a correctly specified
+outcome regression. The learned row requires stacked cross-fitting and 40 core bins, while
+the fold count and learner settings can differ. An in-sample learned density reads
+`experimental`. Even the default booster in the probe can match the learned row despite its
+SE ratio of 3.91. The analyst chooses and [checks the learners](nuisance-learners.md#checks-of-one-fits-learners)
+for the data at hand.
 
 The table gives the expected ratio at the observed dose under the true density.
 An upper cap alone does not preserve conditional support for negative shifts or support gaps.

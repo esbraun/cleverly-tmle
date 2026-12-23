@@ -152,6 +152,9 @@ def fit_unit_law(
         "simultaneous": False,
         "random_state": 0,
         "g_bounds": (1e-9, 1.0 - 1e-9),
+        # The size-term rules are read on the curve at the oracle mechanism; the calibrated
+        # variance propensity (X151-F18) would replace it with a step fit of 60 clusters.
+        "calibrate_propensity": False,
     }
     if cross_fit:
         settings["n_folds"] = 5
@@ -309,6 +312,8 @@ class TestUnequalSizesKeepTheInterval:
                 estimands=("ey0", "ey1", "ate"),
                 simultaneous=False,
                 random_state=0,
+                # As in fit_unit_law: the t reference is read at the oracle mechanism.
+                calibrate_propensity=False,
                 **settings,
             )
             .fit(sixty_clusters, outcome="Y", treatment="A", covariates=["W1", "W2"], id="cluster")

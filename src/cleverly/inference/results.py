@@ -8,7 +8,7 @@ method-specific reporting and diagnostics separate.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
@@ -27,12 +27,16 @@ from .._inference_status import (
     precedent_status,
 )
 from .._support import (
+    RATE_CONDITION_SENTENCE,
     Classification,
     Kind,
+    Support,
+    before_target_check,
     combine_support,
     interval_floor,
     outcome_conditions,
     support_for,
+    uncounted_arm_reasons,
 )
 from .._typing import FloatArray, IntArray
 from ..exceptions import CapabilityError, RefusalReason
@@ -45,7 +49,13 @@ from .cluster import (
     rounded_clusters,
     stacked_second_moment_covariance,
 )
-from .delta import Transform, delta_method, log_odds_ratio_influence, log_ratio_influence
+from .delta import (
+    Transform,
+    _delta_gradient,
+    delta_method,
+    log_odds_ratio_influence,
+    log_ratio_influence,
+)
 from .influence import (
     _SECOND_MOMENT_CLUSTER_REFUSAL,
     BootstrapSummary,
@@ -335,7 +345,7 @@ def estimand_floors(estimates: Mapping[str, ParameterEstimate]) -> dict[str, int
 
     A clustered fit of a floor family records on each estimate the floor its status was read
     at (:attr:`~cleverly.inference.ParameterEstimate.estimand_floor`): the measured floor of
-    its kind, or 40 when no study measured it (X54 (l)). An unclustered fit, or a fit outside
+    its kind, or 40 when no study sets it (X54 (l)). An unclustered fit, or a fit outside
     the floor families, records none, and this is empty.
 
     Parameters
@@ -812,6 +822,7 @@ def smooth_contrast(
     gradient: Callable[[FloatArray], FloatArray] | None = None,
     transform: Transform | None = None,
     support_kind: Kind = "derived",
+    own_target: bool = False,
 ) -> ParameterEstimate:
     """Apply the delta method to a smooth function of jointly estimated parameters.
 
@@ -841,6 +852,9 @@ def smooth_contrast(
     ``support_kind`` is the kind every input's support row must license
     (:func:`~cleverly._support.combine_support`): ``"derived"`` for a ratio or a contrast,
     and a restricted-mean kind for a restricted mean of a binned survival curve.
+    ``own_target`` says that the caller checks the derived estimate's own target next, so the
+    records of the inputs before their target check are combined
+    (:func:`~cleverly._support.before_target_check`).
     """
     check_transform_scale(scale, transform)
     chosen = select_estimates(estimates, names)
@@ -895,17 +909,40 @@ def smooth_contrast(
         centring=_shared_centring(estimates, chosen),
         inference=status,
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
-        support=combine_support((estimates[key].support for key in chosen), kind=support_kind),
+        support=combine_support(
+            _input_records((estimates[key].support for key in chosen), own_target),
+            kind=support_kind,
+        ),
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
+    inputs = [estimates[key] for key in chosen]
+    psis = [estimate.psi for estimate in inputs]
+    slopes = _delta_gradient(function, psis, gradient=gradient)
     estimate = with_leverage(
-        replace(estimate, **floors), shared_leverage([estimates[key] for key in chosen])
+        replace(estimate, **floors),
+        shared_leverage(
+            inputs,
+            [
+                float(slope) * _reported_slope(item)
+                for slope, item in zip(slopes, inputs, strict=True)
+            ],
+        ),
     )
     if transform is not None:
         return replace(estimate, transform=transform)
     return _difference_of_means(estimate, [estimates[key] for key in chosen])
+
+
+def _input_records(supports: Iterable[Support], own_target: bool) -> list[Support]:
+    """The records a derived estimate combines: the inputs' own, or those before the target check.
+
+    A restricted mean and a ratio have cells of their own. Their inputs can be unmeasured
+    targets of the row that measured them, so with ``own_target`` the check of the inputs is
+    left out, and the caller checks the derived target.
+    """
+    return [before_target_check(item) if own_target else item for item in supports]
 
 
 def _difference_of_means(
@@ -1061,7 +1098,12 @@ def transform_estimate(
         if estimate.switched is None
         else slope**2 * estimate.switched.predictable_variance,
     )
-    return replace(with_leverage(mapped, estimate.leverage), transform=transform)
+    return replace(
+        with_leverage(mapped, estimate.leverage),
+        transform=transform,
+        # The slope is one constant, so the variance ratio is the source estimate's.
+        propensity_calibration=estimate.propensity_calibration,
+    )
 
 
 def _named_draw(error: Exception, draw: int, total: int) -> Exception:
@@ -1513,6 +1555,20 @@ def _reported_curve(estimate: ParameterEstimate) -> FloatArray:
     return curve
 
 
+def _reported_slope(estimate: ParameterEstimate) -> float:
+    """The slope of an input's reported value in its inference-scale value.
+
+    The factor :func:`_reported_curve` multiplies the curve by: ``1 / slope`` of a transform,
+    ``psi`` of a ratio, 1 otherwise. ``nan`` where the map has no finite slope.
+    """
+    if estimate.transform is not None:
+        slope = float(estimate.transform.slope(estimate.psi))
+        return 1.0 / slope if np.isfinite(slope) and slope != 0.0 else float("nan")
+    if estimate.scale == "ratio":
+        return float(estimate.psi)
+    return 1.0
+
+
 def _reported_vector(estimate: ParameterEstimate, curve: FloatArray) -> FloatArray:
     """``curve``, a vector on the estimate's inference scale, mapped to its reported scale.
 
@@ -1550,6 +1606,7 @@ def ratio_contrast(
     cluster: Any = None,
     alpha: float = 0.05,
     name: str,
+    own_target: bool = False,
 ) -> ParameterEstimate:
     r"""The risk ratio or odds ratio of two level estimates, with inference on the log scale.
 
@@ -1584,6 +1641,8 @@ def ratio_contrast(
         Significance level of the interval.
     name : str
         The name of the derived estimate.
+    own_target : bool, default=False
+        Whether the caller checks the ratio's own target next, as for :func:`smooth_contrast`.
 
     Returns
     -------
@@ -1658,14 +1717,109 @@ def ratio_contrast(
         centring=_shared_centring(estimates, chosen),
         inference=status,
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
-        support=combine_support((estimates[key].support for key in chosen), kind="derived"),
+        support=combine_support(
+            _input_records((estimates[key].support for key in chosen), own_target),
+            kind="derived",
+            quantity="risk ratio" if kind == "rr" and not complement else None,
+        ),
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
+    # The log-ratio's gradient in each input's reported value, which the arms' shares read.
+    sign = -1.0 if complement else 1.0
+    slopes = [sign / psi if kind == "rr" else sign / (psi * (1.0 - psi)) for psi in (psi_a, psi_b)]
+    slopes[1] = -slopes[1]
     return with_leverage(
-        replace(estimate, **floors), shared_leverage([estimates[key] for key in chosen])
+        replace(estimate, **floors),
+        shared_leverage(
+            [top, bottom],
+            [slopes[0] * _reported_slope(top), slopes[1] * _reported_slope(bottom)],
+        ),
     )
+
+
+# Requested refits and two-sided alpha of the canonical percentile cells.
+_PERCENTILE_SETTINGS: dict[str, tuple[int, float]] = {
+    "T01.binary": (200, 0.05),  # full_refit_bootstrap / boot_ate_point_tmle
+    "T31": (200, 0.05),  # known_mechanism / ate__known_g__q_wrong__percentile
+    "T49.in_sample": (200, 0.05),  # projection_compositions / insample_2k
+    "T50.in_sample": (200, 0.05),  # projection_compositions / insample_crr_2k
+    "G01": (200, 0.05),  # full_refit_bootstrap / boot_{ey,ate}_end_of_study
+    "G11.nodes4": (200, 0.05),  # full_refit_bootstrap / boot_{risk2,risk4,rmst}_survival
+}
+
+
+def _percentile_counts(name: str, summary: BootstrapSummary) -> str:
+    # A genuinely different alpha can still round to 95% at the report's precision.
+    level = format(100 * summary.level, ".16g")
+    unit = "refit" if summary.n_replicates == 1 else "refits"
+    return (
+        f"{name} has {summary.n_replicates} usable {unit} out of "
+        f"{summary.n_requested} requested at {level}% confidence."
+    )
+
+
+def _finalize_bootstrap(
+    provisional: Support,
+    interval: BootstrapInterval,
+    alpha: float,
+    bootstrap: BootstrapResult,
+    drawn: BootstrapSummary,
+    name: str,
+    *,
+    incomplete: int | None = None,
+) -> BootstrapSummary:
+    """Restrict an existing percentile license to its measured settings and usable draws."""
+    if interval != "percentile":
+        return replace(drawn, support=provisional)
+    setting = None
+    complete = bootstrap.n_failed == 0 and drawn.n_replicates == bootstrap.n_requested
+    reasons = [_percentile_counts(name, drawn)]
+    if provisional.label == "supported":
+        setting = _PERCENTILE_SETTINGS.get(provisional.row or "")
+        if setting is None:
+            reasons.append("No percentile setting is registered for this estimate.")
+        else:
+            count, measured_alpha = setting
+            if complete and bootstrap.n_requested == count and abs(alpha - measured_alpha) <= 1e-15:
+                return replace(drawn, support=provisional)
+            reasons.append(
+                f"The study checked a two-sided {(1 - measured_alpha) * 100:g}% interval "
+                f"with {count} requested refits. Support requires all {count} to be usable."
+            )
+        reasons.extend(outcome_conditions(provisional.reason))
+        if RATE_CONDITION_SENTENCE in provisional.reason:
+            reasons.append(RATE_CONDITION_SENTENCE)
+    else:
+        if complete and incomplete is None:
+            return replace(drawn, support=provisional)
+        reasons.append(provisional.reason)
+    if not complete or incomplete is not None:
+        failed = bootstrap.n_failed
+        failures = "was 1 failed refit" if failed == 1 else f"were {failed} failed refits"
+        reasons.append(f"For {name} there {failures}.")
+        if incomplete is not None:
+            lost = bootstrap.n_requested - failed - incomplete - drawn.n_replicates
+            rows = "row" if incomplete == 1 else "rows"
+            changes = "transformation" if lost == 1 else "transformations"
+            reasons.append(
+                f"{name} had {incomplete} incomplete input {rows} and {lost} additional "
+                f"nonfinite {changes} on complete rows."
+            )
+        if not complete:
+            reasons.append("Keeping only successful, finite estimates may select the refits.")
+        if drawn.n_replicates < 2:
+            reasons.append(
+                "Fewer than two finite estimates remain, so no percentile limits can be computed."
+            )
+    support = replace(
+        provisional,
+        label="experimental",
+        reason=" ".join(reasons),
+        evidence=provisional.evidence if provisional.label == "experimental" else (),
+    )
+    return replace(drawn, support=support, _measured=setting)
 
 
 def derived_bootstrap(
@@ -1677,6 +1831,7 @@ def derived_bootstrap(
     alpha: float,
     derived: ParameterEstimate | None = None,
     cluster: IntArray | None = None,
+    own_target: bool = False,
 ) -> BootstrapSummary | None:
     """The bootstrap summary of a derived estimate, from its inputs' replicate draws.
 
@@ -1687,7 +1842,8 @@ def derived_bootstrap(
     also give missing values. The failure count includes every requested replicate without
     a finite derived value. User callable exceptions propagate. The summary is supported
     only when every input's summary is and each row of the inputs lists the ``derived``
-    kind.
+    kind. Percentile support also requires a finite transformation on every
+    requested refit at the registered count and confidence level.
 
     The derived summary takes the interval of its inputs. A BCa interval reads its
     acceleration from the derived estimate's influence curve on the scale of its draws
@@ -1711,6 +1867,9 @@ def derived_bootstrap(
     cluster : ndarray or None, default=None
         ``(n,)`` cluster codes of the fit. A BCa acceleration sums the curve within clusters
         when the bootstrap resampled clusters.
+    own_target : bool, default=False
+        Whether the caller checks the derived estimate's own target next, as for
+        :func:`smooth_contrast`.
 
     Returns
     -------
@@ -1757,11 +1916,35 @@ def derived_bootstrap(
     else:
         summary = replicates.interval("derived", alpha)
     kept = [item for item in summaries if item is not None]
+    parents = _input_records((item.support for item in kept), own_target)
+    support = combine_support(parents, kind="derived")
+    if interval == "percentile":
+        # Name experimental inputs before identical reasons can coalesce. Keep
+        # the original combined row, limits, evidence and derived-kind decision.
+        named = []
+        for name, item, record in zip(names, kept, parents, strict=True):
+            if record.label == "experimental":
+                counts = _percentile_counts(name, item)
+                if not record.reason.startswith(counts):
+                    record = replace(record, reason=f"{counts} {record.reason}")
+            named.append(record)
+        if named != parents:
+            support = replace(support, reason=combine_support(named, kind="derived").reason)
+    summary = _finalize_bootstrap(
+        support,
+        interval,
+        alpha,
+        bootstrap,
+        summary,
+        derived.name if derived is not None else "Derived estimate",
+        incomplete=int(np.count_nonzero(~np.all(np.isfinite(matrix), axis=1))),
+    )
     # A derived estimate below its floor of 40 (:func:`derived_floor`) labels its bootstrap
     # interval as its inputs' do below theirs.
     unmeasured = derived is not None and derived.inference in ESTIMAND_FLOOR_STATUSES
     return replace(
         summary,
+        n_failed_refits=bootstrap.n_failed,
         diagnostic=any(item.diagnostic for item in kept),
         boundary_node=any(item.boundary_node for item in kept),
         below_floor=any(item.below_floor for item in kept) or unmeasured,
@@ -1770,7 +1953,6 @@ def derived_bootstrap(
             if unmeasured and derived is not None
             else next((item.cluster_floor for item in kept if item.below_floor), None)
         ),
-        support=combine_support([item.support for item in kept], kind="derived"),
     )
 
 
@@ -1782,6 +1964,7 @@ def with_derived_bootstrap(
     function: Callable[[FloatArray], float],
     *,
     cluster: IntArray | None = None,
+    own_target: bool = False,
 ) -> ParameterEstimate:
     """``derived`` with the bootstrap summary :func:`derived_bootstrap` gives, if any."""
     summary = derived_bootstrap(
@@ -1792,6 +1975,7 @@ def with_derived_bootstrap(
         alpha=derived.alpha,
         derived=derived,
         cluster=cluster,
+        own_target=own_target,
     )
     return derived if summary is None else derived.with_bootstrap(summary)
 
@@ -1837,6 +2021,7 @@ def linear_functional(
     name: str,
     scale: Scale,
     support_kind: Kind = "derived",
+    own_target: bool = False,
 ) -> ParameterEstimate:
     r"""A constant plus a weighted sum of estimates, with its exact influence curve.
 
@@ -1867,6 +2052,8 @@ def linear_functional(
         must license. A restricted mean of a binned survival curve passes
         ``"restricted_mean"``, and the difference of two regimens' restricted means
         ``"restricted_mean_difference"``.
+    own_target : bool, default=False
+        Whether the caller checks the target of the sum next, as for :func:`smooth_contrast`.
 
     Returns
     -------
@@ -1893,6 +2080,7 @@ def linear_functional(
         scale=scale,
         gradient=gradient,
         support_kind=support_kind,
+        own_target=own_target,
     )
 
 
@@ -1968,7 +2156,9 @@ def attach_bootstrap(
         estimate carries ``"few_cluster_estimand_plugin"`` or ``"unmeasured_estimand_plugin"``,
         which stamps that estimate's own floor
         (:attr:`~cleverly.inference.ParameterEstimate.estimand_floor`, the default floor of its
-        kind when unset). ``None`` leaves it unclassified.
+        kind when unset). Percentile support also requires 200 requested and usable
+        refits, no failed refits and a 95% confidence level. ``None`` leaves the
+        interval outside the registered evidence.
     interval : {"percentile", "bca"}, default="percentile"
         The pointwise interval. A BCa interval reads each estimate's acceleration from its
         own influence curve (:func:`~cleverly.inference.bootstrap.bca_acceleration`), summed within
@@ -1986,6 +2176,18 @@ def attach_bootstrap(
         A copy whose estimates carry their bootstrap summaries.
     """
     alpha = result.config.alpha_sig
+    if interval == "percentile":
+        absent = [name for name in result.estimates if name not in bootstrap.draws]
+        if absent:
+            size = bootstrap.n_requested - bootstrap.n_failed
+            bootstrap = replace(
+                bootstrap,
+                draws={**bootstrap.draws, **{name: np.full(size, np.nan) for name in absent}},
+                std_errors={
+                    **bootstrap.std_errors,
+                    **{name: np.full(size, np.nan) for name in absent},
+                },
+            )
     below_floor = classification is not None and classification.key.dependence == "below_floor"
     cluster_floor = (
         interval_floor(classification.key) if classification is not None and below_floor else None
@@ -2023,7 +2225,13 @@ def attach_bootstrap(
             and default_floor is not None
             and estimate.inference in ESTIMAND_FLOOR_STATUSES
         )
-        support = support_for(classification, estimate.inference, estimate.reference_df, kind=kind)
+        support = support_for(
+            classification,
+            estimate.inference,
+            estimate.reference_df,
+            kind=kind,
+            shown_reasons=uncounted_arm_reasons([estimate.support]),
+        )
         # An estimate that is itself experimental keeps the generic reason, which names why
         # its own fit reads experimental, and adds the given one after it.
         if experimental_reason is not None and support.label == "experimental":
@@ -2034,14 +2242,13 @@ def attach_bootstrap(
             )
             support = replace(support, reason=reason)
         return replace(
-            drawn,
+            _finalize_bootstrap(support, interval, alpha, bootstrap, drawn, name),
             diagnostic=diagnostic or estimate.node is not None,
             boundary_node=estimate.node is not None,
             below_floor=below_floor or unmeasured,
             cluster_floor=(
                 (estimate.estimand_floor or default_floor) if unmeasured else cluster_floor
             ),
-            support=support,
         )
 
     estimates = {

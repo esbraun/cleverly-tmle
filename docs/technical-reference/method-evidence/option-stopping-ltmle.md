@@ -1,5 +1,14 @@
 # Stopping rules on LTMLE
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on the scale that fits each estimate.
+Recomputing the committed bounded level intervals on the range-logit scale turns no passing
+coverage-gated verdict red. A MOVER contrast interval is built from those level intervals and is
+asymptotically the Wald interval, and the skew-t interval uses a t quantile and a skew term of
+order 1/n, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the interval of `LTMLE` under `stopping="scaled_var"` and
 `stopping="sample_size"` on two walks: the per-node Newton fluctuation of an end-of-study
 outcome, and the one-step hazard walk of a survival outcome. The
@@ -174,6 +183,9 @@ from the committed results and checked at the precision printed.
 - **Two laws, in sample.** One censored two-node law and one five-visit survival law at
   n = 2,000. Competing risks, repeated outcomes, cross-fitting, SDR and dynamic or stochastic
   plans under a rule read experimental.
+- **The last visit of the survival law.** Its cells scored the visit-5 difference and, under
+  `"scaled_var"`, arm 1's risk at visit 5. The fit's other risks and differences read experimental
+  ([targets](../longitudinal-tmle.md#which-estimates-a-support-row-covers)).
 - **No band.** The simultaneous band under a rule is not measured, and the bootstrap is refused.
 - **No comparator.** No package widens a Wald interval by its remaining score.
 

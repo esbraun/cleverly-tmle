@@ -1,5 +1,14 @@
 # Covariates after baseline on the hazard path, one-step targeting
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on the scale that fits each estimate.
+Recomputing the committed bounded level intervals on the range-logit scale turns no passing
+coverage-gated verdict red. A MOVER contrast interval is built from those level intervals and is
+asymptotically the Wald interval, and the skew-t interval uses a t quantile and a skew term of
+order 1/n, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates longitudinal TMLE with `survival_model="hazard"` and
 `targeting="one_step"` when a baseline treatment is held over the visits and a binary covariate
 $L_k$ is measured at every later visit. Each regimen is targeted by one backward pass that
@@ -429,7 +438,7 @@ from the committed results and checked at the precision printed.
 | no observation weights, clusters or `node_bounds=` | each is supported by the fit and covered by the unit tests only |
 | the cross-fitted stitch | with parametric learners an in-fold and an out-of-fold stitch have the same limit, so the `crossfit` cells cannot see the stitch; it rests on the unit tests |
 | held cells | a held cell costs a replicate; the design test expects 0.05 held fits over the study and its pilot. The held-cell estimate itself rests on `tests/unit/test_hazard_time_varying.py` |
-| support rows | the support key's `later_covariates` option, set only on a hazard fit with a block at a node after the first, keeps these fits off `G31` and `G32`. The `G63.held` rows license the in-sample, competing, policy and cross-fitted fits, and the rows on `one_cause` and `competing` license the band |
+| support rows | the support key's `later_covariates` option, set only on a hazard fit with a block at a node after the first, keeps these fits off `G31` and `G32`. The `G63.held` rows license the in-sample, competing, policy and cross-fitted fits, and the rows on `one_cause` and `competing` license the band. The cross-fitted row covers the visit-5 difference and always risk alone ([targets](../longitudinal-tmle.md#which-estimates-a-support-row-covers)) |
 | no comparator | no external implementation targets these hazards with covariates after baseline |
 
 ## Reproduction

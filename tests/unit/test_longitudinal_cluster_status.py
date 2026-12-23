@@ -542,7 +542,7 @@ class TestTheFloorHoldsForTheMeasuredContrast:
         monkeypatch.setattr(
             longitudinal_estimator_module,
             "contrast_kind",
-            lambda *args, **kwargs: (None, "no study", None),
+            lambda *args, **kwargs: (None, "no floor study", None),
         )
         with pytest.raises(AssertionError):
             assert_floor_holds_for_the_contrast(fit_one_node(IN_SAMPLE_FLOOR))

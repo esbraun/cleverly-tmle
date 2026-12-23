@@ -264,7 +264,9 @@ when it matches that study's rows. Any other such fit is labelled `experimental`
 The studies behind the `supported` label used moderate tilts. Divide the largest factor of a tilt
 by its smallest, counting 1 for a level the tilt leaves alone: the studies reach 2 for a
 two-level treatment (factors 0.5 to 2) and 4 for three or more levels. A fit with a larger tilt
-is labelled `experimental`, and the label's reason gives both numbers.
+is labelled `experimental`, and the label's reason gives both numbers. For event risks over time,
+the studies checked no change and the factors 0.5 and 2, so a risk under another factor reads
+`experimental`.
 [Incremental propensity-score interventions](../technical-reference/point-treatment-tmle.md#incremental-propensity-score-interventions)
 lists the rows and their measured ranges.
 
@@ -342,7 +344,10 @@ table = dose_fit.to_frame()
 
 Each row of `table` is one dose and bandwidth. `psi` is the estimate, and `ci_lower` and
 `ci_upper` are the interval for that row alone. `band_lower` and `band_upper` hold for every row
-together, so read the band when you compare bandwidths or pick one after seeing the results. A
+together, so read the band when you compare bandwidths or pick one after seeing the results.
+`band_support` says whether a simulation study measured a band for this kind of fit with these band
+settings, and it can read `experimental` where the row's own `support` reads `supported`. The study
+checked the band at one sample size and one set of doses, which `band_support_limits` states. A
 wider bandwidth usually gives a narrower interval and more smoothing, unless it reaches doses with
 few observations. The smoothing bias grows with
 the square of the bandwidth where the curve bends, so prefer the narrower bandwidth when its

@@ -996,6 +996,16 @@ def _fit_key(fit_label: str, monkeypatch: pytest.MonkeyPatch) -> Any:
     return keys[-1], result
 
 
+#: The estimates a gated cell of the cross-fitted fit scored.  The in-sample studies scored every
+#: estimate of their fits, so a row absent here licenses them all.
+MEASURED = {
+    "G63.held.cross_fitted": {
+        "risk_regimen[always @ t=5]",
+        "ate_regimen[always vs never @ t=5]",
+    }
+}
+
+
 class TestTheSupportRows:
     @pytest.mark.parametrize("row", study.support_rows(), ids=lambda row: row.id)
     def test_each_row_covers_its_fit_and_licenses_it(
@@ -1007,8 +1017,9 @@ class TestTheSupportRows:
         assert row.evidence == (study.STUDY.slug,)
         assert row.cells == study.G63_CELLS[row.id]
         assert set(row.cells) <= set(properties.ESTIMAND)
-        supports = {(e.support.label, e.support.row) for e in result.estimates.values()}
-        assert supports == {("supported", row.id)}
+        assert {e.support.row for e in result.estimates.values()} == {row.id}
+        supported = {n for n, e in result.estimates.items() if e.support.label == "supported"}
+        assert supported == MEASURED.get(row.id, set(result.estimates))
 
     def test_no_other_row_covers_these_fits(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The ``later_covariates`` option keeps every fit off the baseline hazard rows.

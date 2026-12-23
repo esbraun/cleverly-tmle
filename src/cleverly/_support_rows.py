@@ -27,9 +27,12 @@ from ._support import (
     KEY_AXES,
     T_BAND_OPTION,
     BandOption,
+    Descriptor,
     Kind,
+    MeasuredTarget,
     SupportKey,
     SupportRow,
+    TargetInterval,
 )
 from .learners.glm import GLM
 from .riesz._refusals import DIRECT_POLICY_CONDITION, DIRECT_SUPPORT_CONDITION, RIESZ_LABEL_TEXT
@@ -55,7 +58,9 @@ __all__ = [
     "PROJECTION_BAND_OPTION",
     "SHORTFALLS",
     "STUDIED_G_BOUNDS",
+    "STUDIED_PLANS",
     "STUDIED_POLICY_MAPS",
+    "STUDIED_SHIFT_PAIRS",
     "TAIL_NOTES",
     "T_BAND_CELLS",
     "T_BAND_STUDY",
@@ -63,9 +68,11 @@ __all__ = [
     "TheoryAnchor",
     "default_options",
     "long_row",
+    "measured_shifts",
     "merge_rows",
     "point_row",
     "rows_over",
+    "shift_description",
 ]
 
 BINARY: Final[tuple[str, ...]] = ("binomial",)
@@ -86,6 +93,10 @@ def default_options(engine: str) -> dict[str, Any]:
     every fit that runs the in-sample or unguarded path, and which the stacked rows ``D01``
     to ``D03`` measured against R ``drtmle``.  A default cross-fitted ``DRTMLE`` fit runs
     ``"foldwise"``, and only a row that overrides ``reduced_crossfit`` covers it.
+
+    A row that uses the logistic outcome bound omits ``submodel_alpha`` for the measured
+    value 0.9995. Other measured bounds must be explicit. Paths that never use the
+    bound omit it at every setting.
 
     Parameters
     ----------
@@ -2567,6 +2578,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1",),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             cells=["in_sample", "binary_declared_pair", "binary_pipeline"],
         ),
         point_row(
@@ -2574,6 +2586,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1",),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             splitting=("stacked",),
             cells=["cross_fitted"],
         ),
@@ -2582,6 +2595,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1", "P2"),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             treatment=("arms3",),
             cells=["multi_arm"],
         ),
@@ -2590,6 +2604,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1",),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             missing=("outcome",),
             cells=["missing_outcome"],
         ),
@@ -2598,6 +2613,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
             [study],
             families=("P1",),
             engine=derivative,
+            options={"submodel_alpha": 0.995},
             splitting=("stacked",),
             dependence="clustered",
             cells=["cluster_robust"],
@@ -3284,8 +3300,8 @@ ADAPTIVE_LEARNER_NOTES: Final[Mapping[str, tuple[str, ...]]] = {
 #: ``Shift(0.5)``, which the simulation dispatches through ``policy_branches``). A shift's density
 #: ratio carries a Jacobian of one, so no cell of these rows measured the Jacobian term a scale
 #: map adds, or the branch code of a piecewise or declared policy (X156-F8). A ``Shift`` with any
-#: cap and the natural course read as shifts. ``tests/unit/test_policy_map_label.py`` checks the
-#: record against the rows.
+#: cap and the natural course read as shifts. Two rows also check STUDIED_SHIFT_PAIRS.
+#: ``tests/unit/test_policy_map_label.py`` checks the record against the rows.
 STUDIED_POLICY_MAPS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
     {
         **dict.fromkeys(
@@ -3320,6 +3336,78 @@ STUDIED_POLICY_MAPS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
         ),
     }
 )
+
+#: The fixed (delta, cap) pairs with interval evidence, beyond the natural course.
+#: These rows restrict both the kind of map and the policies and comparisons within it.
+STUDIED_SHIFT_PAIRS: Final[Mapping[str, tuple[tuple[float, float | None], ...]]] = MappingProxyType(
+    {
+        "T21": ((0.25, None), (0.5, 3.0)),
+        "T-point-shift-learned-density": ((0.5, None), (1.0, None), (0.5, 5.0)),
+    }
+)
+
+
+def shift_description(delta: float, cap: object) -> str:
+    """Describe an additive shift without rounding a near miss to a measured value.
+
+    Parameters
+    ----------
+    delta : float
+        Signed dose increment.
+    cap : object
+        The declared boundary, or ``None`` for an uncapped shift.
+
+    Returns
+    -------
+    str
+        The increment and cap used in the limits and policy-map condition.
+    """
+    amount = f"{delta:+}".removesuffix(".0")
+    boundary = "uncapped" if cap is None else f"with cap {str(cap).removesuffix('.0')}"
+    return f"{amount} {boundary}"
+
+
+def measured_shifts(row_id: str) -> str:
+    """Name the fixed shifts and reference measured on a density row.
+
+    Parameters
+    ----------
+    row_id : str
+        A row in :data:`STUDIED_SHIFT_PAIRS`.
+
+    Returns
+    -------
+    str
+        The sentence listing the measured pairs and their common reference.
+    """
+    shifts = [shift_description(*pair) for pair in STUDIED_SHIFT_PAIRS[row_id]]
+    listed = f"{', '.join(shifts[:-1])} and {shifts[-1]}"
+    return f"{row_id} measured {listed}, each against the natural course."
+
+
+_SHIFT_PAIR_LIMITS: Final[Mapping[str, str]] = {
+    row_id: (
+        f"{measured_shifts(row_id)} Each mean must describe the natural course or a listed "
+        "shift. Each difference must compare a listed shift with the natural course in either "
+        "order. Otherwise every estimate in the fit reads experimental. "
+        f"{evidence}"
+    )
+    for row_id, evidence in {
+        "T21": (
+            "With known density in sample on 320 bins at n = 2,000, Python and R lmtp each "
+            "passed the primary checks for all three means and both differences over 800 "
+            "draws. The separate 4,000-draw calibration on 20 bins checked only the capped "
+            "difference. The row does not require 320 bins."
+        ),
+        "T-point-shift-learned-density": (
+            "The row requires stacked cross-fitting on 40 core bins. The study used three "
+            "folds, but the row allows other fold counts. All four means and three differences "
+            "passed the 1,200-draw primary checks. The 19,600-draw calibration and controls "
+            "checked only differences."
+        ),
+    }.items()
+}
+
 
 #: The limit each row of :data:`STUDIED_POLICY_MAPS` states, by the kinds its studies fitted.
 _POLICY_MAP_LIMITS: Final[Mapping[frozenset[str], str]] = {
@@ -3471,7 +3559,11 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
                     *POLICY_NOTES.get(row.id, ()),
                     *ADAPTIVE_LEARNER_NOTES.get(row.id, ()),
                     *(
-                        (_POLICY_MAP_LIMITS[STUDIED_POLICY_MAPS[row.id]],)
+                        (
+                            _SHIFT_PAIR_LIMITS.get(
+                                row.id, _POLICY_MAP_LIMITS[STUDIED_POLICY_MAPS[row.id]]
+                            ),
+                        )
                         if row.id in STUDIED_POLICY_MAPS
                         else ()
                     ),
@@ -4496,43 +4588,39 @@ _BY_ARM_LIMIT = (
 
 def _x76_by_arm_rows() -> tuple[SupportRow, ...]:
     """``outcome_by_arm=True`` on ordinary TMLE (``T53``, study ``option-outcome-by-arm``)."""
-    slug = ["option-outcome-by-arm"]
-    by_arm = {"outcome_by_arm": True}
-    families = ("P1", "P2")
-    return (
-        *rows_over(
-            point_row(
-                "T53.in_sample",
-                slug,
-                families=families,
-                options=by_arm,
-                cells=[
-                    "interval_calibration/in_sample_binary__correctly_specified",
-                    "interval_calibration/in_sample_continuous__correctly_specified",
-                    "double_robustness/treatment_correct",
-                ],
-                limits=[_BY_ARM_LIMIT],
-            ),
-            "outcome",
-            {"binary": BINARY, "continuous": CONTINUOUS},
-        ),
-        *rows_over(
-            point_row(
-                "T53.stacked",
-                slug,
-                families=families,
-                splitting=("stacked",),
-                options=by_arm,
-                cells=[
-                    "interval_calibration/stacked_binary__correctly_specified",
-                    "interval_calibration/stacked_bounded__correctly_specified",
-                ],
-                limits=[_BY_ARM_LIMIT],
-            ),
-            "outcome",
-            {"binary": BINARY, "bounded": BOUNDED},
-        ),
-    )
+    rows = []
+    for mode, family, outcome in (
+        ("in_sample", "binary", BINARY),
+        ("in_sample", "continuous", CONTINUOUS),
+        ("stacked", "binary", BINARY),
+        ("stacked", "bounded", BOUNDED),
+    ):
+        cells = [f"interval_calibration/{mode}_{family}__correctly_specified"]
+        if mode == "in_sample" and family == "binary":
+            cells.extend(["double_robustness/treatment_correct", "ey1", "ey0"])
+            scope = (
+                "In sample, the study checks ATE calibration and both arm means in the primary run."
+            )
+        elif mode == "in_sample":
+            scope = (
+                "In sample, the study checks ATE calibration only. No outcome bounds were declared."
+            )
+        else:
+            scope = "With stacked predictions, the study checks ATE calibration only."
+        row = point_row(
+            f"T53.{mode}.{family}",
+            ["option-outcome-by-arm"],
+            families=("P1",),
+            outcome=outcome,
+            splitting=(mode,),
+            options={"outcome_by_arm": True},
+            cells=cells,
+            limits=[scope, _BY_ARM_LIMIT],
+        )
+        if mode == "stacked":
+            row = replace(row, wald_estimands=frozenset({"ate"}))
+        rows.append(row)
+    return tuple(rows)
 
 
 def _x76_patience_rows() -> tuple[SupportRow, ...]:
@@ -4581,7 +4669,7 @@ def _x76_adjustment_rows() -> tuple[SupportRow, ...]:
     """``treatment_adjustment=`` on ordinary TMLE (``T54``, ``option-treatment-adjustment``)."""
     slug = ["option-treatment-adjustment"]
     declared = {"treatment_adjustment": True}
-    families = ("P1", "P2")
+    families = ("P1",)
     return (
         point_row(
             "T54.in_sample",
@@ -4591,17 +4679,29 @@ def _x76_adjustment_rows() -> tuple[SupportRow, ...]:
             cells=[
                 "interval_calibration/in_sample__correctly_specified",
                 "double_robustness/treatment_correct",
+                "ey1",
+                "ey0",
             ],
-            limits=[_ADJUSTMENT_LIMIT],
+            limits=[
+                "In sample, the study checks ATE calibration. The primary run reports "
+                "coverage for both arm means.",
+                _ADJUSTMENT_LIMIT,
+            ],
         ),
-        point_row(
-            "T54.stacked",
-            slug,
-            families=families,
-            splitting=("stacked",),
-            options=declared,
-            cells=["interval_calibration/stacked__correctly_specified"],
-            limits=[_ADJUSTMENT_LIMIT],
+        replace(
+            point_row(
+                "T54.stacked",
+                slug,
+                families=families,
+                splitting=("stacked",),
+                options=declared,
+                cells=["interval_calibration/stacked__correctly_specified"],
+                limits=[
+                    "With stacked predictions, the study checks ATE calibration only.",
+                    _ADJUSTMENT_LIMIT,
+                ],
+            ),
+            wald_estimands=frozenset({"ate"}),
         ),
     )
 
@@ -5050,6 +5150,50 @@ _LONG_BOOTSTRAP_UNBANDED: Final[frozenset[Kind]] = _LONG_BOOTSTRAP - {"band"}
 #: The kinds of a row whose cells measured a restricted mean level and its difference.
 _RESTRICTED_DIFFERENCE: Final[frozenset[Kind]] = frozenset({"restricted_mean_difference"})
 _RESTRICTED: Final[frozenset[Kind]] = frozenset({"restricted_mean", "restricted_mean_difference"})
+
+
+@dataclass(frozen=True)
+class _RestrictedCalibration:
+    """A measured restricted mean on a unit grid, with arms in study order."""
+
+    evidence: str
+    cell: str
+    grid: tuple[int, ...]
+    arms: tuple[int, ...]
+    horizon: int = 5
+
+
+_REFIT_EVIDENCE = "full-refit-bootstrap-and-derived-contrasts"
+_FOUR_VISITS = (1, 2, 3, 4)
+
+#: Indexed by fit row, interval and statistic. The four-decision study restricts one
+#: visit beyond the last risk. The held-treatment study stops at the last visit.
+RESTRICTED_CALIBRATIONS: Final[Mapping[tuple[str, str, str], _RestrictedCalibration]] = (
+    MappingProxyType(
+        {
+            ("G14.survival", "wald", "difference"): _RestrictedCalibration(
+                "point-treatment-survival", "rmst_5", (1, 2, 3, 4, 5), (1, 0)
+            ),
+            ("G11.nodes4", "wald", "level"): _RestrictedCalibration(
+                _REFIT_EVIDENCE, "rmst_survival", _FOUR_VISITS, (1,)
+            ),
+            ("G11.nodes4", "wald", "difference"): _RestrictedCalibration(
+                _REFIT_EVIDENCE, "rmst_contrast_survival", _FOUR_VISITS, (1, 0)
+            ),
+            ("G11.nodes4", "percentile", "level"): _RestrictedCalibration(
+                _REFIT_EVIDENCE, "boot_rmst_survival", _FOUR_VISITS, (1,)
+            ),
+            ("G12.nodes4", "wald", "level"): _RestrictedCalibration(
+                _REFIT_EVIDENCE, "rmst_crossfit", _FOUR_VISITS, (1,)
+            ),
+            ("G12.nodes4", "wald", "difference"): _RestrictedCalibration(
+                _REFIT_EVIDENCE, "rmst_contrast_crossfit", _FOUR_VISITS, (1, 0)
+            ),
+        }
+    )
+)
+
+
 _TWO: Final[tuple[str, ...]] = ("2", "2")
 _OUTCOME_KINDS: Final[frozenset[str]] = frozenset(
     {"end_of_study", "survival", "competing", "repeated"}
@@ -5350,7 +5494,7 @@ def long_row(
 def _long_rows() -> tuple[SupportRow, ...]:
     """The longitudinal rows (``G``): ``LTMLE``, ``SDR`` and the sequential baselines."""
     xf = ("cross_fitted",)
-    boot = "full-refit-bootstrap-and-derived-contrasts"
+    boot = _REFIT_EVIDENCE
     rows: list[SupportRow] = [
         long_row(
             "G01",
@@ -5511,6 +5655,7 @@ def _long_rows() -> tuple[SupportRow, ...]:
             cells=[
                 "boot_risk2_survival",
                 "boot_risk4_survival",
+                "boot_rmst_survival",
                 "rmst_survival",
                 "rmst_contrast_survival",
             ],
@@ -6811,19 +6956,22 @@ def _structural_rows() -> list[SupportRow]:
     with_five_fold = ("structural-nested-mean", _STRUCTURAL_REPEATED)
     model = (
         "The intervals are valid under the linear structural nested mean model with the "
-        "declared blip features. The study laws satisfy that model.",
+        "declared blip features. The study laws satisfy that model. A G42 match describes "
+        "the fit configuration. Check treatment overlap in your sample and validate your "
+        "learners separately. Even a fit without a positivity warning can lack overlap.",
     )
     limits = (
         *model,
         "Measured with GLM outcome and treatment learners on laws where they are correct, and "
         "with one early-stopped booster on law N. The interval needs nuisance fits that meet "
-        "the rate condition, which the analyst checks; a booster of fixed size kept a bias that "
-        "does not vanish at n = 512,000 in an earlier draft of the study.",
-        "The EconML DynamicDML comparator runs are pending.",
+        "the rate condition, which the analyst checks. A booster of fixed size kept a bias at "
+        "n = 512,000 in an earlier draft of the study.",
+        "The study reports 21 passing paired comparisons with EconML DynamicDML on laws S2, "
+        "S3, K, C and M only. The Markov comparisons are descriptive.",
     )
     single = (
-        "Single-split fits use five or more folds; two-fold single-split intervals "
-        "under-cover (measured).",
+        "Single-split fits use five or more folds. In the few-fold study, single two-fold "
+        "splits under-covered on thin cells.",
     )
     five_fold = (
         "Every estimate was measured with one split of ten folds and of five folds at "
@@ -8710,36 +8858,295 @@ def _deep_ltmle_stack_rows() -> tuple[SupportRow, ...]:
     return (replace(base, key=replace(base.key, options=(*base.key.options, *joint))),)
 
 
+# ------------------------------------------------------------------ the measured targets
+
+
+def _levels(
+    *regimens: Descriptor,
+    visits: tuple[int, int],
+    causes: tuple[int, ...] = (0,),
+    interval: TargetInterval = "wald",
+) -> tuple[MeasuredTarget, ...]:
+    """The level of each regimen, scored over ``visits``."""
+    return tuple(
+        MeasuredTarget("level", (regimen,), visits, causes, interval) for regimen in regimens
+    )
+
+
+def _differences(
+    *regimens: Descriptor,
+    reference: Descriptor,
+    visits: tuple[int, int],
+    causes: tuple[int, ...] = (0,),
+    interval: TargetInterval = "wald",
+) -> tuple[MeasuredTarget, ...]:
+    """The difference of each regimen from ``reference``, scored over ``visits``."""
+    return tuple(
+        MeasuredTarget("difference", (regimen, reference), visits, causes, interval)
+        for regimen in regimens
+    )
+
+
+def _curves(
+    *regimens: Descriptor,
+    reference: Descriptor,
+    visits: tuple[int, int],
+    causes: tuple[int, ...] = (0,),
+) -> tuple[MeasuredTarget, ...]:
+    """The level of every regimen and the difference of each from ``reference``."""
+    return (
+        *_levels(reference, *regimens, visits=visits, causes=causes),
+        *_differences(*regimens, reference=reference, visits=visits, causes=causes),
+    )
+
+
+#: The separable arms of the separable-effects law, whose causes are relapse and death in that
+#: order with death counted first: each acts on one cause as level 1 and on the other as level 0.
+_SEPARABLE_RELAPSE: Final = "separable(1,0;first=1)"
+_SEPARABLE_DEATH: Final = "separable(0,1;first=1)"
+
+#: ``stay`` of the hazard-multinode law, which draws the first treatment and then keeps it. Its
+#: descriptor changes with the visit, so each visit is declared by itself.
+_STAY: Final[tuple[MeasuredTarget, ...]] = tuple(
+    target
+    for visit, stay in ((2, ("stochastic", "rule")), (3, ("stochastic", "rule", "rule")))
+    for target in (
+        MeasuredTarget("level", (stay,), (visit, visit)),
+        MeasuredTarget("difference", (stay, "0"), (visit, visit)),
+    )
+)
+
+
+def _measured_targets() -> dict[str, tuple[MeasuredTarget, ...]]:
+    """The targets each longitudinal row's studies scored, by row id.
+
+    A target is listed when a gated check scored it on a fit that reaches the row, and it
+    passed or the row states its shortfall.
+    ``tests/unit/test_measured_target_inventory.py`` reads the committed artifacts and fails on a
+    target no check scored.
+    """
+    # A rule that treats everyone at the first decision is the always plan at visit 1.
+    two_visits = (
+        *_levels("0", "1", visits=(1, 2)),
+        *_levels("rule", visits=(2, 2)),
+        *_differences("1", reference="0", visits=(1, 2)),
+        *_differences("rule", reference="0", visits=(2, 2)),
+    )
+    three_visits = (
+        *_levels("0", "1", visits=(1, 3)),
+        *_levels("rule", visits=(2, 3)),
+        *_differences("1", reference="0", visits=(1, 3)),
+        *_differences("rule", reference="0", visits=(2, 3)),
+    )
+    two_causes = tuple(replace(target, causes=(0, 1)) for target in two_visits)
+    tilts = _curves("x0.5", "x2", reference="natural", visits=(1, 3))
+    late = _curves("1", reference="0", visits=(5, 5))
+    difference = _differences("1", reference="0", visits=(5, 5))
+    second_cause = _differences("1", reference="0", visits=(4, 4), causes=(1,))
+    clustered = _levels("0", visits=(5, 5))
+    shifted = _curves("mtp", reference="natural", visits=(1, 5))
+    separable = (
+        *_levels("0", "1", _SEPARABLE_RELAPSE, _SEPARABLE_DEATH, visits=(1, 3), causes=(0, 1)),
+        *_differences("1", _SEPARABLE_DEATH, reference="0", visits=(1, 3), causes=(0, 1)),
+        # The arm keeps level 0 for death, so its first-visit death difference is exactly zero.
+        *_differences(_SEPARABLE_RELAPSE, reference="0", visits=(1, 3)),
+        *_differences(_SEPARABLE_RELAPSE, reference="0", visits=(2, 3), causes=(1,)),
+    )
+    points = tuple(
+        replace(target, interval="point")
+        for target in (
+            *_levels("1", visits=(2, 2)),
+            *_differences("1", reference="0", visits=(2, 2)),
+        )
+    )
+    trimmed = _levels("1", "stochastic", visits=(3, 3), interval="point")
+    held_five = _curves("1", reference="0", visits=(1, 5))
+    held_competing = _curves("1", reference="0", visits=(2, 4), causes=(0, 1))
+    return {
+        "G11": two_visits,
+        "G11.nodes4": (
+            *_levels("1", visits=(2, 4), interval="percentile"),
+            MeasuredTarget("risk_ratio", ("1", "0"), (4, 4)),
+            MeasuredTarget("survival_ratio", ("1", "0"), (4, 4)),
+        ),
+        "G12": two_visits,
+        "G12.nodes4": (),
+        "G13.in_sample": two_causes,
+        "G13.cross_fitted": two_causes,
+        "G14.survival": held_five,
+        "G14.competing": held_competing,
+        "G14.three_arm": _differences("2", reference="0", visits=(3, 3)),
+        "G14.continuous_time": _differences("1", reference="0", visits=(4, 4)),
+        "G14.end_of_study": _differences("1", reference="0", visits=(2, 2)),
+        "G15": difference,
+        "G16": clustered,
+        "G17.survival": held_five,
+        "G17.three_arm": (
+            *_levels("0", "2", visits=(1, 3)),
+            *_differences("1", "2", reference="0", visits=(1, 3)),
+        ),
+        "G18.stochastic": _curves("stochastic", reference="natural", visits=(1, 5)),
+        "G18.policy": shifted,
+        "G24.survival.in_sample": two_visits,
+        "G24.survival.cross_fitted": _differences("1", reference="0", visits=(2, 2)),
+        "G24.competing": _differences("1", reference="0", visits=(2, 2), causes=(1,)),
+        "G27": three_visits,
+        "G29.g3": (
+            *_levels("1", visits=(2, 4)),
+            *_levels("1", visits=(4, 4), causes=(1,)),
+            *_differences("1", reference="0", visits=(4, 4)),
+        ),
+        "G30.survival": held_five,
+        "G30.competing": held_competing,
+        "G31.survival": held_five,
+        "G31.competing": second_cause,
+        "G31.three_arm": _differences("rule", "stochastic", reference="0", visits=(3, 3)),
+        "G31.weighted": difference,
+        "G31.weighted_per_horizon": difference,
+        "G31.clustered": clustered,
+        "G31.clustered_per_horizon": clustered,
+        "G31.isotonic": (*_levels("0", visits=(1, 1)), *_levels("1", visits=(2, 2))),
+        "G32.survival": held_five,
+        "G32.survival_per_horizon": difference,
+        "G32.competing": second_cause,
+        "G34.survival.in_sample": tilts,
+        "G34.survival.cross_fitted": tilts,
+        "G34.competing": _differences("x2", reference="natural", visits=(3, 3)),
+        "G37.in_sample": tilts,
+        "G37.cross_fitted": tilts,
+        "G37.bounded": _curves("x0.5", "x2", reference="natural", visits=(3, 3)),
+        "G38.in_sample": three_visits,
+        "G38.cross_fitted": three_visits,
+        "G38.continuous": _curves("1", "rule", reference="0", visits=(3, 3)),
+        "G44.law_s": _curves("1", reference="0", visits=(1, 3)),
+        "G45.mean_model": _curves("1", reference="0", visits=(3, 5)),
+        "G45.hazard_model": _curves("1", reference="0", visits=(3, 5)),
+        "G48.in_sample": two_visits,
+        "G48.cross_fitted": two_visits,
+        "G48.hazard": _curves("1", "2", reference="0", visits=(1, 3)),
+        "G49.in_sample": separable,
+        "G49.cross_fitted": separable,
+        "G50.in_sample": points,
+        "G50.cross_fitted": points,
+        "G51.estimated": late,
+        "G51.declared": late,
+        "G55.scaled_var.survival": (*difference, *_levels("1", visits=(5, 5))),
+        "G55.sample_size.survival": difference,
+        "G61.levels": shifted,
+        "G61.density": shifted,
+        "G61.classifier": shifted,
+        "G61.cross_fitted": (
+            *_levels("mtp", visits=(5, 5)),
+            *_differences("mtp", reference="natural", visits=(5, 5)),
+        ),
+        "G61.vector": _curves("mtp", reference="natural", visits=(1, 1)),
+        "G62.three_node": (
+            *_curves("1", "rule", "stochastic", reference="0", visits=(1, 3)),
+            *_STAY,
+        ),
+        "G62.four_node": _curves("1", "stochastic", reference="0", visits=(1, 4)),
+        "G63.held.in_sample": held_five,
+        "G63.held.competing": _curves("1", reference="0", visits=(1, 4), causes=(0, 1)),
+        "G63.held.mtp": shifted,
+        "G63.held.cross_fitted": (*difference, *_levels("1", visits=(5, 5))),
+        "G63.multinode.in_sample": _curves("1", "rule", "stochastic", reference="0", visits=(1, 3)),
+        "G63.multinode.cross_fitted": _differences("1", "stochastic", reference="0", visits=(3, 3)),
+        "G65.iterative.in_sample": trimmed,
+        "G65.iterative.cross_fitted": trimmed,
+        "G65.one_step.in_sample": trimmed,
+        "G65.one_step.cross_fitted": trimmed,
+        "G68": _curves("1", reference="0", visits=(3, 5)),
+    }
+
+
+_TREAT_THEN_L2: Final = (
+    "The rule studied treats at the first decision, then continues if L2 is positive. Another "
+    "rule takes the same label, on the theory alone."
+)
+_TREAT_AFTER_OUTCOME: Final = (
+    "The rule studied treats at the first visit, then treats after a positive outcome. Another "
+    "rule takes the same label, on the theory alone."
+)
+
+#: The rule or policy studied, for a row whose targets name one by its class and whose other
+#: limits do not say which one it was.
+STUDIED_PLANS: Final[Mapping[str, str]] = {
+    **dict.fromkeys(
+        (
+            "G11",
+            "G12",
+            "G13.in_sample",
+            "G13.cross_fitted",
+            "G24.survival.in_sample",
+            "G48.in_sample",
+            "G48.cross_fitted",
+        ),
+        _TREAT_THEN_L2,
+    ),
+    **dict.fromkeys(
+        ("G27", "G38.in_sample", "G38.cross_fitted", "G38.continuous"), _TREAT_AFTER_OUTCOME
+    ),
+    "G18.stochastic": (
+        "The policy studied is known and treats with probability 0.5 to 1, by two baseline "
+        "covariates. Another known policy takes the same label, on the theory alone."
+    ),
+    "G18.policy": (
+        "The policy studied lowers a six-level dose by one level and keeps the lowest level. "
+        "Another modified treatment policy takes the same label, on the theory alone."
+    ),
+    "G31.three_arm": (
+        "The rule studied gives arm 1 where a binary covariate is one and arm 0 elsewhere. The "
+        "known policy studied draws among three arms with probabilities that depend on the same "
+        "covariate. Another rule or known policy takes the same label, on the theory alone."
+    ),
+}
+
+
+def _with_targets(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
+    """Attach the measured targets and the studied plans to their rows."""
+    measured = _measured_targets()
+    return tuple(
+        replace(
+            row,
+            targets=measured.get(row.id),
+            limits=(*row.limits, *((STUDIED_PLANS[row.id],) if row.id in STUDIED_PLANS else ())),
+        )
+        for row in rows
+    )
+
+
 #: A learned regimen (``LearnedRegimen``, X11 (b) and (b2)) keys the regimen kind ``learned``,
 #: and its node count is the length of the treatment axis. The row ``G47`` of the
 #: ``learned-regimen-ltmle`` study covers the cross-fitted censored two-node fit with every
 #: option at its default, and ``G47.three_node`` of ``learned-regimen-ltmle-three-node`` the same
 #: fit at three nodes; every other composition of that kind, four or more nodes included, matches
 #: no row and reads experimental.
-LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_shortfalls(
-    (
-        *_long_rows(),
-        *_categorical_long_rows(),
-        *_long_horizon_rows(),
-        *_learned_regimen_rows(),
-        *_eliminated_rows(),
-        *_separable_rows(),
-        *_survival_ctmle_rows(),
-        *_survival_dr_tmle_rows(),
-        *_hazard_msm_rows(),
-        *_hazard_mtp_rows(),
-        *_known_sample_weights_long_rows(),
-        *_replicate_long_rows(),
-        *_hazard_multinode_rows(),
-        *_hazard_time_varying_rows(),
-        *_hazard_time_varying_multinode_rows(),
-        *_x76_stopping_long_rows(),
-        *_x76_trim_rows(),
-        *_x80_trim_hazard_rows(),
-        *_x76_markov_rows(),
-        *_blip_rows(),
-        *_riesz_regimen_rows(),
-        *_deep_ltmle_stack_rows(),
+LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_targets(
+    _with_shortfalls(
+        (
+            *_long_rows(),
+            *_categorical_long_rows(),
+            *_long_horizon_rows(),
+            *_learned_regimen_rows(),
+            *_eliminated_rows(),
+            *_separable_rows(),
+            *_survival_ctmle_rows(),
+            *_survival_dr_tmle_rows(),
+            *_hazard_msm_rows(),
+            *_hazard_mtp_rows(),
+            *_known_sample_weights_long_rows(),
+            *_replicate_long_rows(),
+            *_hazard_multinode_rows(),
+            *_hazard_time_varying_rows(),
+            *_hazard_time_varying_multinode_rows(),
+            *_x76_stopping_long_rows(),
+            *_x76_trim_rows(),
+            *_x80_trim_hazard_rows(),
+            *_x76_markov_rows(),
+            *_blip_rows(),
+            *_riesz_regimen_rows(),
+            *_deep_ltmle_stack_rows(),
+        )
     )
 )
 

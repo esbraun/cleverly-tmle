@@ -57,6 +57,8 @@ def test_the_positive_arm_is_the_centred_fold_cluster_variance(drawn) -> None:
     assert arms["iid_t_control"]["std_error"] < 0.9 * arms["t_reference"]["std_error"]
 
 
+# The pooled variance is the fitted curve's; the estimate's own curve is the calibrated one.
+@pytest.mark.usefixtures("without_propensity_calibration")
 def test_the_pooled_arm_recentres_the_fold_curves_at_the_pooled_point(drawn) -> None:
     """Witness: the stacked variance equals the fold curves shifted by their fold points."""
     cell, frame, truth = drawn
@@ -314,6 +316,8 @@ def test_the_red_cell_owner_is_listed_and_holds_every_predicted_red() -> None:
             assert study.CELL_BY_NAME[cell].training < study.PREDICTED_FLOOR[arm]
 
 
+# A declared mechanism is not calibrated, and the oracle learner's is, because it is a fit.
+@pytest.mark.usefixtures("without_propensity_calibration")
 def test_the_known_configuration_is_the_declared_mechanism(drawn) -> None:
     """Witness: ``treatment_probabilities=`` and the pilot's oracle learner give the same fit."""
     cell, frame, _ = drawn

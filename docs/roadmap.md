@@ -151,7 +151,7 @@ The readiness labels are defined under
 | item | tier | readiness | depends on |
 | --- | --- | --- | --- |
 | [X94](#x94-pytorch-training-core-and-deep-ltmle) PyTorch training core and Deep LTMLE | 5 | published support for targeting from a network's initial fit; no theorem that a network meets the rate conditions, so an interval rests on cross-fitting and the stated rate assumption. The package ships no network nuisance learner: part (a), the training core, is accepted on unit tests, part (b) is dropped, part (c)'s study measured the joint fit's interval as conservative, so its fits read experimental, and part (d)'s stacked initial registered with a conservative SE and a bias limit stated (row `G68`). `keep_learners` on the refusing compositions stays open | the shipped [learner library](technical-reference/nuisance-learners.md) and `LTMLE` per-node targeting |
-| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Parts A, B, C and D ship: a published source for subsampling; the drift bound is this item's derivation. Part A3 ships the reassignment plasmode for a point binary treatment; its [registered study](technical-reference/method-evidence/learner-assessment-reassignment.md) licenses its verdicts. The reassignment law for a dose, an observation process and a cluster (A4) is open. Part C's checks over time and Part D's checks on the remaining families have registered studies ([longitudinal](technical-reference/method-evidence/learner-assessment-longitudinal.md), [families](technical-reference/method-evidence/learner-assessment-families.md)); dose-response storage and checks remain (D2) | the shipped `refute` tests and `nuisance_diagnostics` |
+| [X130](#x130-learner-assessment-tools) Learner-assessment tools | 5 | Parts A, B, C and D ship: a published source for subsampling; the drift bound is this item's derivation. Part A3 ships the reassignment plasmode for a point binary treatment; its [registered study](technical-reference/method-evidence/learner-assessment-reassignment.md) licenses its verdicts. The reassignment law for a dose, an observation process and a cluster (A4) is open. Part C's checks over time and Part D's checks on the remaining families have registered studies ([longitudinal](technical-reference/method-evidence/learner-assessment-longitudinal.md), [families](technical-reference/method-evidence/learner-assessment-families.md)); dose-response storage and checks remain (D2) | the shipped `refute` tests and `nuisance_diagnostics`. **Rerun pending** for the reassignment readings. |
 | [X132](#x132-inverse-weight-calibration-and-tested-balance) Inverse-weight calibration and tested balance | 5 | natural extension: a binned moment test of each fitted score's calibration on the inverse-weight scale (van der Laan, Lin, Carone and Luedtke 2025, sec. 2.2) and a test of the weighted SMDs against the null that the fitted score is the propensity. Part A ships for the point family; its [registered study](technical-reference/method-evidence/inverse-weight-calibration.md) licenses the measured rates. Part B ships for the longitudinal families and blip projections; its [registered study](technical-reference/method-evidence/inverse-weight-calibration-longitudinal.md) licenses the rates on `LTMLE` and IPSI fits; Part C's families are built and unit-tested, their study pending, and the designs remain | the shipped `nuisance_diagnostics` calibration family and `covariate_balance` |
 
 ### Riesz representers
@@ -220,6 +220,7 @@ It moved each part that an established method or a natural extension carries to 
 | EP learner theory | an interval for the EP curve, pointwise or over a range; the EP curve with a sieve size chosen by cross-validation; a declared final learner on the curve, on either scale; the value of the optimal rule from an EP rule with a declared final learner | asymptotic; adaptive-optimum inference for the CV size and the optimal value | the EP curve reports points with no interval. A declared schedule reads supported where `ep-cate` (continuous outcomes, difference scale), `ep-outcome-types` (binary outcomes, difference scale) and `ep-crr` (binary outcomes, log ratio) measured it; the log ratio on a continuous outcome reads experimental. A declared model at a fixed size on the difference scale reads supported on a binary outcome, where `ep-cate` measured it, and on a continuous one, where `ep-outcome-types` measured it. A CV-chosen size and a declared final learner read experimental. `T51` and `T51.optimal` label the EP rule's learned value supported with a declared sieve or learner. The optimal value with a declared final learner keeps its interval, labelled experimental | [F42](#f42-ep-learner-theory) |
 | Mediation with a non-binary intermediate confounder | an interventional direct or indirect effect whose mediator-outcome confounder `Z` takes more than two values | algorithm definition | `MediatedTreatment` refuses a confounder with more than two values before any learner | [F43](#f43-mediation-with-a-non-binary-intermediate-confounder) |
 | Inverse-propensity arm intervals below the support floor | an interval for a `TMLE` arm mean or contrast whose arm-variance count is below `ARM_SUPPORT_FLOOR` (20 cross-fitted, 160 in sample), and a validated interval for the clustered ATT | asymptotic | the leverage-corrected interval of [Arm leverage correction](technical-reference/inference.md#arm-leverage-correction), shown under the `sparse_arm_plugin` status below the floor. The clustered ATT stays experimental | [F44](#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
+| A softer hold at the arm count floor | a rule for the degrees of freedom that does not jump where one row or cluster holds half of an arm's variance share, for a fit with many rows and its weight in one cluster | asymptotic | the interval at one degree of freedom (5 on an unclustered fit) and a factor of 3 for that arm, shown under the `sparse_arm_plugin` status | [F45](#f45-a-softer-hold-at-the-arm-count-floor) |
 
 ## Eligibility
 
@@ -579,6 +580,7 @@ takes one of them only under the declared rules of its
 [red-cell policy](technical-reference/method-evidence/omitted-variable-bound-plugin-standard-error.md#red-cell-policy).
 The run left two red cells. `X26-plugin-conservative` holds the ATE cell, and `X26-refusal-limited`
 holds the ATT cell. `X26-plugin-finite-sample` holds no cell.
+**Rerun pending** for the plug-in omitted-variable study.
 
 The `X8-logit-small-stratum` and `X8-identity-small-stratum` owners hold cells of the two
 stratified MSM studies in their smallest stratum. Each is a standing record of a reading, and
@@ -789,7 +791,7 @@ are [X82](#x82-refutation-and-sensitivity-checks-for-every-estimator) part L and
 | part | request | base | readiness |
 | --- | --- | --- | --- |
 | (a) | the truncation curve of a mediation fit | refitting a static fit at other bounds of $g$, $h$ and $r$ needs the fit's configuration kept, as the point curve keeps it | no new theory |
-| (b) | supported intervals outside the measured configurations: a three-level treatment, an in-sample fit (`cross_fit=False`), the natural and incremental effects of a bounded continuous outcome, and the natural effects on the ratio scale | a registered study at that configuration; Theorem 3 of Díaz et al. (2021), and for the incremental effects Theorem 4.1 of Hejazi et al. (2023), need cross-fitting or a Donsker class | no new theory |
+| (b) | supported intervals outside the measured configurations: a three-level treatment, an in-sample fit (`cross_fit=False`), the natural and incremental effects of a bounded continuous outcome, the natural effects on the ratio scale, and, without an intermediate confounder, the interventional effects of a bounded continuous outcome or on the ratio scale | a registered study at that configuration; Theorem 3 of Díaz et al. (2021), and for the incremental effects Theorem 4.1 of Hejazi et al. (2023), need cross-fitting or a Donsker class | no new theory |
 | (c) | missing outcomes, weights, clusters and strata on `MediatedTreatment` | the targeting step of both sources fits complete, unweighted, independent rows | natural extension, not yet reviewed |
 | (d) | the method settings a mediation fit refuses: a linear fluctuation, the one-step algorithm, other stopping rules, a step bound, the best iterate, fold targeting and evaluation, repeated splits and simultaneous bands | the shipped settings of the point estimators, each needing its own derivation for the mediation tilts | not yet reviewed |
 | (e) | incremental effects of a treatment with more than two levels | the multi-level odds shift of `Incremental`; Hejazi et al. (2023) derive the binary case only | needs the multi-level influence function |
@@ -1298,8 +1300,8 @@ delivered ([delivered items](roadmap-delivered.md)).
 
 | part | request | the evidence that reopens it |
 | --- | --- | --- |
-| (h) | data-adaptive nuisance learners at few clusters | closed by X129: the library certifies no nuisance learner, so below 40 clusters every fit with a data-adaptive outcome or treatment learner reads experimental, the default library included. Wang, Park, Small and Li (2024), accepted manuscript PMC11795269, Section 4.2, Remark 3, recommend parsimonious working models at about 20 clusters. [`few-cluster-adaptive-learners`](technical-reference/method-evidence/few-cluster-adaptive-learners.md) measured stacked `TMLE` at 10 to 40 clusters and cross-fitted `LTMLE` at 20 with the default library; its readings are limits for information and license no row. The analyst validates their own learner **Rerun pending** for adaptive learners with few clusters. |
-| (l) | cells for the other estimates below the default floors | a registered study whose cells read the estimate at every count from its family's contrast floor to one below the default floor of its kind. [`few-cluster-arm-means`](technical-reference/method-evidence/few-cluster-arm-means.md) and [`few-cluster-arm-means-cross-fitted-ltmle`](technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md) measured the two arm means of each family (part (k), delivered). Unmeasured: the ATT and ATC, the `rr` and `or` ratios, a second `LTMLE` contrast such as a rule against never, the mean of a dynamic regimen, survival and competing-risk curves, working-model coefficients, and the always-versus-never contrast and arm means on a panel design other than the measured one (more nodes, a node with three levels, another censoring pattern). A study that adds any of them names its cells and counts here. Until then those estimates keep the default floor under `few_cluster_estimand_plugin`, and no page claims them below it |
+| (h) | data-adaptive nuisance learners at few clusters | closed by X129: the library certifies no nuisance learner, so below 40 clusters every fit with a data-adaptive outcome or treatment learner reads experimental, the default library included. Wang, Park, Small and Li (2024), accepted manuscript PMC11795269, Section 4.2, Remark 3, recommend parsimonious working models at about 20 clusters. [`few-cluster-adaptive-learners`](technical-reference/method-evidence/few-cluster-adaptive-learners.md) measured stacked `TMLE` at 10 to 40 clusters and cross-fitted `LTMLE` at 20 with the default library; its readings are limits for information and license no row. The analyst validates their own learner |
+| (l) | cells for the other estimates below the default floors | a registered study whose cells read the estimate at every count from its family's contrast floor to one below the default floor of its kind. [`few-cluster-arm-means`](technical-reference/method-evidence/few-cluster-arm-means.md) and [`few-cluster-arm-means-cross-fitted-ltmle`](technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md) measured the two arm means of each family (part (k), delivered). Unmeasured: the ATT and ATC, the `rr` and `or` ratios, a second `LTMLE` contrast such as a rule against never, the mean of a dynamic regimen, survival and competing-risk curves, working-model coefficients, and the always-versus-never contrast and arm means on a panel design other than the measured one (more nodes, a node with three levels, another censoring pattern). A study that adds any of them names its cells and counts here. Until then those estimates keep the default floor under `few_cluster_estimand_plugin`, and no page claims them below it. **Rerun pending** for the few-cluster floors. |
 
 [F31](#f31-inference-at-a-boundary-node-estimate) keeps the rare-event regime, and F28 keeps fits
 below 4 clusters. Acceptance: each part's registered study passes under a declaration fixed before
@@ -1944,19 +1946,25 @@ refusal test.
 `DoseResponseTMLE` labels a pair whose clever covariate has a node Kish effective size below the
 declaration's `support_floor` with the `low_dose_support_plugin` status: its interval is shown and
 experimental. The default floor of 60 was accepted by an acceptance study on fresh seeds, which
-measured the intervals near it; this item is about the intervals below it. The readings below are of the sample Kish size, which the label
-read before it moved to the node Kish size.
+measured the intervals near it; this item is about the intervals below it.
 
-The X93 pilot found that the fitted Kish
+The X93 pilot read the sample Kish size, which the label used then. It found that this fitted Kish
 size does not separate the intervals that under-cover from those that do not. At the tail pair
 (bandwidth 0.5, dose 0.4, n = 1,000), coverage was 0.938 below the floor and 0.934 above it, and
 it fell from 0.944 to 0.924 across the quartiles of the Kish size, because a fit with a larger
 Kish size reported a smaller SE without a smaller error. The stratified pair at dose 0.25 in
 $V = 1$ at n = 4,000 covered 0.908 at a mean Kish size of 69, with 2.9% of its fits labelled
-(`tests/studies/dose_response_pilot.csv.gz`). The registered X93 run repeats both readings
-(`tests/canonical/dose_response/pair-support.csv`): at the tail pair the unlabelled fits covered
-0.922 and the labelled fits 0.948, and the stratified pair at n = 8,000 covered 0.921 at a mean
-Kish size of 136 with an SE ratio of 0.96. This item has five parts.
+(`tests/studies/dose_response_pilot.csv.gz`). The previous registered run (`58538bfa`) labelled by
+the sample Kish size with a floor of 50. At the tail pair its 3,350 unlabelled fits covered 0.922
+and its 650 labelled fits 0.948, and the stratified pair at n = 8,000 covered 0.921.
+
+The current registered run (`d04af48c`, `tests/canonical/dose_response/pair-support.csv`) labels
+by the node Kish size with the floor of 60. At the `tail` pair the 2,354 fits above the floor
+covered 0.937, and the 1,646 fits below it covered 0.933. The stratified pair at n = 8,000 covered
+0.927 with an SE ratio of 0.96. Its mean node Kish size was 139, and all 4,000 fits were above the
+floor.
+
+This item has five parts.
 
 - (a) Find a support diagnostic that tracks the interval's error, label by it, and measure the
   interval near the new threshold, at small bandwidths and at tail doses, in a registered study.
@@ -2567,7 +2575,8 @@ Those cells read one contrast, so the floor holds for it alone. Every other poin
 its kind's floor from `few-cluster-point-estimands`, the `LTMLE` arm means take the arm-mean floor
 of [`few-cluster-arm-means`](technical-reference/method-evidence/few-cluster-arm-means.md) or
 [`few-cluster-arm-means-cross-fitted-ltmle`](technical-reference/method-evidence/few-cluster-arm-means-cross-fitted-ltmle.md),
-and every estimate no study measured reads 40 under `"unmeasured_estimand_plugin"`.
+and every estimate for which no study sets a floor reads 40 under `"unmeasured_estimand_plugin"`.
+**Rerun pending** for the few-cluster floors.
 
 | kept claim | kind | missing argument |
 | --- | --- | --- |
@@ -2813,24 +2822,43 @@ study of the configuration it covers.
 
 ### F44. Inverse-propensity arm intervals below the support floor
 
-A point-treatment `TMLE` interval multiplies its influence-curve variance by
-$1 + (2 + b)/c$ and reads a Student $t$ with $c - 1$ degrees of freedom, where $c$ is the
-arm-variance count of the arm it reads ([Arm leverage correction](technical-reference/inference.md#arm-leverage-correction)).
+A point-treatment `TMLE` interval multiplies its influence-curve variance by the leverage factor
+derived from its fluctuation and reads a Student $t$ with $c - 1$ degrees of freedom, where $c$ is
+the arm-variance count of the arm it reads ([Arm leverage correction](technical-reference/inference.md#arm-leverage-correction)).
 An estimate whose count is below `ARM_SUPPORT_FLOOR` (20), or below
 `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting, takes the
-`sparse_arm_plugin` status: its corrected interval is shown and experimental. The development
-selection of X151-F5 (D5) chose the allowance $b = 0$ and both floors, and a second development
-selection (D6) chose the clustered term $\kappa = (z^2 + 1)/2$ for fits whose treatment varies
-within clusters. A third development selection (D7) chose `ATT_ARM_FLOOR` = 24 for a
-cross-fitted ATT or ATC. The `sparse-arm-support` study registered for X151-F5 pins every constant
-(`tests/canonical/sparse_arm_support/`, X151-F5). It and the development runs left four gaps that
-X151 owns: the ATT (and so the ATC) just above the floor in the steep-tail and mixture
+`sparse_arm_plugin` status: its corrected interval is shown and experimental.
+
+The development selection of X151-F5 chose the allowance $b = 0$ and both floors, and a second
+development selection chose the clustered term $\kappa = (z^2 + 1)/2$ for fits whose treatment varies
+within clusters. A third development selection chose `ATT_ARM_FLOOR` = 24 for a
+cross-fitted ATT or ATC. The 0.2.12 selection of X151-F5 replaced the first-order factor
+$1 + (2 + b)/c$ with the derived one, kept $b = 0$ and the three floors, and dropped the clustered
+term ($\kappa = 0$). It ran under a rule corrected after the draws were read, with six post-hoc
+departures disclosed in the plans repository (`rows/X151/fixes/F5/v0212/diagnosis-5c.md`); the
+registered rule's own fallback picked the same constants.
+
+The registered `sparse-arm-support` study pins every constant
+(`tests/canonical/sparse_arm_support/`). Its first record and the development runs left four gaps
+that X151 owns: the ATT (and so the ATC) just above the floor in the steep-tail and mixture
 families (X151-F15), the steepest propensity tails (X151-F16), the cells at the floor itself
 (X151-F17), and supported ATE and treated-mean intervals at n = 8,000 on a law with 120 sparse
-strata, which covered 0.913 to 0.919 (X151-F18).
+strata, which covered 0.913 to 0.919 (X151-F18). The [calibrated variance
+propensity](technical-reference/inference.md#calibrated-variance-propensity) of release 0.2.12
+targets X151-F18, and revision F18 of the study gates that law.
 
-The correction is derived to first order in $1/c$, the summed squared leverage of the
-fluctuation. In the development pilot of X151-F5 it lifted the pooled cross-fitted coverage above
+Revision F18's verdict is FAIL, and release 0.2.12 ships with it as a stated exception (the owner,
+2026-12-22). Its safety check leaves out the library's second label rule, the count floor, and so
+reads 488 labels as mismatches. Read on both rules, the check matches every label, but the share of
+control fits without a label is 98.3% for the ATE and 96.5% for the ATT, under the study's bar of
+99%. [F45](#f45-a-softer-hold-at-the-arm-count-floor) and
+[Arm leverage correction](technical-reference/inference.md#arm-leverage-correction) give the
+readings. On the 120-stratum law, supported intervals of that run cover 0.953 to 0.971. Few ATT fits
+of the mixture family (X151-F15) and few treated-arm fits of the cells at the floor (X151-F17) are
+supported, so those two gaps stay open.
+
+The factor is derived from the leverages of each arm's weighted fluctuation. In the development
+pilot of X151-F5 the first-order form lifted the pooled cross-fitted coverage above
 a count of 20 to 0.946-0.953, and the band of counts from 15 to 20 still read 0.89-0.935 in some
 laws. In-sample fits overfit the sparse arm, which the leverage does not capture, and the
 correction recovered about a third of their gap. This item has five parts.
@@ -2850,16 +2878,47 @@ correction recovered about a third of their gap. This item has five parts.
   the clustered ATT only where the treatment is assigned by cluster, where it already covered. A
   registered clustered ATT study, with the treatment varying within clusters, would decide
   whether its interval leaves the experimental label.
-- (e) The estimands without a count. A `TMLE` fit over regimes, shifts, incremental or
-  stochastic policies, a marginal structural model, an effect modifier, a learned rule, an
-  intermediate level or a missing treatment, and a custom target, also divides by a propensity
-  that can sit on a few rows. The correction and the label read neither: the count is defined
-  for the arm means of one treatment mechanism, and the pilot measured only those. `AdaptiveTMLE`
-  is outside the correction too. Its estimates are already experimental
-  (`working_model_projection`), and its working-model projection is not the per-arm
-  fluctuation the correction is derived for. Each needs the count of the weight its curve reads
-  and a measurement at small counts.
+- (e) The estimands without a derived count. A deterministic regime's mean is corrected on the
+  rows that follow it, and a contrast of regimes no row follows both of takes the contrast
+  factor. A learned rule, a stochastic regime or policy, an incremental effect, a marginal
+  structural model, an effect modifier, a missing treatment and an intermediate level, a
+  contrast of regimes that share rows, and `LTMLE`, SDR and longitudinal `IPSI` fits are
+  labelled `sparse_arm_plugin` below the floor, without a correction; a Riesz representer, whose
+  count cannot be read, is always labelled. A continuous treatment and
+  `ContinuousLongitudinalTMLE` are exempt, because neither has one count of an arm's rows.
+  `AdaptiveTMLE` is outside the correction: its estimates are already experimental
+  (`working_model_projection`), and its working-model projection is not the per-arm fluctuation
+  the correction is derived for. What stays open is a derived count of the weight each labelled
+  curve reads, and a measurement of its coverage at small counts.
+- (f) `DRTMLE`. It cannot take the calibrated variance of `TMLE`, because its mechanism correction
+  already repairs the propensity's level
+  ([why](technical-reference/inference.md#why-dr-tmle-does-not-calibrate)). On the 120-stratum law
+  its ATE interval covered 0.929 in 800 unregistered draws, almost always without a label. What stays
+  open is a variance, or a count for the label, that is right for the corrected curve.
 
 Acceptance: a registered study that measures coverage below the floor for the construction of
 part (a) or (b); for part (d), a registered clustered ATT study; and, for part (e), a derived
-count and a registered study for each estimand it extends to.
+count and a registered study for each estimand it extends to; and, for part (f), a registered
+study of `DRTMLE` on a sparse-stratum law, with a wrong propensity model among its cells.
+
+### F45. A softer hold at the arm count floor
+
+Where one row or one cluster holds more than half of an arm's variance share, the library labels the
+estimate, holds that arm's factor at 3 and the degrees of freedom at 1 (5 on an unclustered fit).
+The factor is continuous there and the degrees of freedom are not. On an unweighted fit with the
+treatment assigned by cluster they fall from about 38 to 1 as the cluster count crosses 2, and the
+treated mean's median width over the uncorrected one rises from 1.76 to 11.23 (7 fits just above
+the floor and 11 just below it). The label is warranted on the arm means and the ATT, whose
+uncorrected intervals cover 0.80 to 0.89 of these fits. On the ATE, 0.934 of 121 fits does not
+settle it. The width is not informative.
+
+X313 owns this item and the exception that release 0.2.12 ships with: the FAIL of the registered
+`sparse-arm-support` study
+([readings](technical-reference/inference.md#arm-leverage-correction)).
+
+Acceptance: a derived rule for the degrees of freedom that is continuous at the count floor, and a
+registered study on fresh draws. The draws of revision F18 suggested the change, so they cannot
+support it. The study declares both label rules, reads its label share on the shipped label, states
+before the run what share is acceptable on laws with the treatment assigned by cluster, and includes
+a mutation that drops the count-floor label. On those laws, coverage holds on both sides of the
+floor and the width does not jump.

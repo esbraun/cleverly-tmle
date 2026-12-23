@@ -123,9 +123,10 @@ def _check_first_fit(namespace: dict[str, Any]) -> None:
     }
     assert_protocol_recorded(NOTEBOOK, "protocol", protocol, result)
     assert namespace["design"].grid == (15.0, 30.0, 60.0, 90.0)
+    # "Every row reads experimental (note [1])": the study scored the difference at its last check.
     for name in result.to_frame()["estimand"]:
         support = result[name].support
-        assert support.label == "supported" and support.row == "G14.continuous_time"
+        assert support.label == "experimental" and support.row == "G14.continuous_time"
     assert result.data.n_times == 4 and result.data.treatment_held
     assert figure_title(namespace["risk_fig"]) == "Risk over time"
 

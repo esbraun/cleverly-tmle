@@ -5,7 +5,8 @@ estimate through the treatment the rule assigns, which no fixed plan exercises. 
 therefore its own regimen kind on this engine (:func:`cleverly._support.regimen_kinds`), and a
 row lists it only when its study cells include a rule: ``G29.g1``, ``G29.g4`` and ``G29.g2_g5``
 (the rule cells of ``G2`` and ``G5``).  ``G29.g3`` measures fixed plans only, so a rule on the
-competing-risks law reads ``experimental``.  Estimators that follow a rule on observed histories
+competing-risks law reads ``experimental``.  ``G29.g3`` also measured only some of its fixed plans'
+risks (``MEASURED_G3``), so the others keep the row and read ``experimental``.  Estimators that follow a rule on observed histories
 keep the ``static`` key.
 """
 
@@ -24,6 +25,16 @@ from cleverly.longitudinal.estimator import ParametricGFormula
 from tests.studies import canonical_parametric_gformula as study
 
 pytestmark = pytest.mark.xdist_group("gformula_rule_support")
+
+
+#: The estimates of the ``G3`` fit that a gated cell of ``G29.g3`` scored, or that lie between two
+#: scored visits.
+MEASURED_G3 = {
+    "cif_regimen[treat_all_4, relapse @ t=2]",
+    "cif_regimen[treat_all_4, relapse @ t=4]",
+    "cif_regimen[treat_all_4, death @ t=4]",
+    "ate_regimen[treat_all_4 vs treat_none_4, relapse @ t=4]",
+}
 
 
 def _l_rule(node: int) -> Any:
@@ -48,6 +59,10 @@ def _with_g3_rule(monkeypatch: pytest.MonkeyPatch) -> None:
         return plans
 
     monkeypatch.setattr(study, "regimens", regimens)
+
+
+def _supported(result: Any) -> set[str]:
+    return {name for name, e in result.estimates.items() if e.support.label == "supported"}
 
 
 def _frame(law: str) -> pd.DataFrame:
@@ -76,7 +91,8 @@ def test_a_rule_on_the_competing_risks_law_reads_experimental(
 
 def test_the_competing_risks_law_without_a_rule_keeps_its_row() -> None:
     result = study.fit("nice", "G3", _frame("G3"), n_draws=2)
-    assert _rows(result) == {("supported", "G29.g3")}
+    assert {row for _, row in _rows(result)} == {"G29.g3"}
+    assert _supported(result) == MEASURED_G3
 
 
 @pytest.mark.parametrize(("law", "row"), [("G1", "G29.g1"), ("G4", "G29.g4")])
@@ -93,7 +109,8 @@ def test_without_the_rule_kind_the_competing_risks_rule_borrows_the_fixed_plan_r
     _with_g3_rule(monkeypatch)
     monkeypatch.setattr(ParametricGFormula, "_simulated_rules", False)
     result = study.fit("nice", "G3", _frame("G3"), n_draws=2)
-    assert _rows(result) == {("supported", "G29.g3")}
+    assert {row for _, row in _rows(result)} == {"G29.g3"}
+    assert _supported(result) == MEASURED_G3
 
 
 def test_an_observed_history_rule_keeps_the_static_key(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -1,5 +1,12 @@
 # Adaptive-propensity IPTW
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.991 to 1.000, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `AdaptiveIPTW`, the Horvitz-Thompson mean whose propensity is targeted along
 $H = Q_r / g$. The reduced regression $Q_r$ is the regression of the outcome on the propensity.
 The [contract page](../adaptive-iptw.md) states the estimator, its conditions, and the

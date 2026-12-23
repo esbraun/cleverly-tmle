@@ -26,8 +26,9 @@ explicitly models missingness; a missing adjustment or treatment value is not si
 
 ### Column names and text columns
 
-Name every column with a string. A frame built as `pd.DataFrame(array)` has integer labels, which
-are refused with the fix: `frame.columns = frame.columns.astype(str)`. A role that takes several
+Name every column that has a role with a string. A frame built as `pd.DataFrame(array)` has integer
+labels, which are refused in a role with the fix: `frame.columns = frame.columns.astype(str)`. A
+column with no role may keep any label. A role that takes several
 columns, such as `adjustment` or `strata`, reads one string as one column.
 
 An adjustment column whose dtype is not numeric is read as a set of categories. Each category but
@@ -301,10 +302,12 @@ A fit's full summary (`summary(detail="full")`) lists the assumption under Assum
 refuses `treatment_adjustment` beside `treatment_probabilities=`, which already fixes the treatment
 model, and a question that tilts the odds of treatment (`IncrementalMean` or `IncrementalEffect`)
 refuses it too ([scope and refusals](../technical-reference/scope-and-refusals.md), the rows on
-`treatment_adjustment=`). A
-[simulation study](../technical-reference/method-evidence/option-treatment-adjustment.md) checks
-the declaration, and [point-treatment TMLE](../technical-reference/point-treatment-tmle.md),
-section "Treatment-mechanism covariates", states its conditions.
+`treatment_adjustment=`). The
+[simulation study](../technical-reference/method-evidence/option-treatment-adjustment.md)
+checks how often the interval for the average treatment effect covers the truth when the
+[assumption](../technical-reference/point-treatment-tmle.md#treatment-mechanism-covariates)
+holds for a binary outcome. It also shows how the interval can fail when treatment depends
+on a column you left out.
 
 ## Missing outcomes and missing treatments
 

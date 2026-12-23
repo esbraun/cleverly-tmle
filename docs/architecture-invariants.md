@@ -98,8 +98,9 @@ Prove a default with the A/B replay.
 committed rows are not the gate, because they drift across platforms in the last bits.
 `tests/unit/test_replay_committed.py` tests the tool. Plumbing tests such as
 `tests/unit/test_stopping_rule.py::TestPlumbing` assert that a written-out default gives the same
-fit as an omitted option. *Reconsider when* a change moves a default on purpose. Then regenerate
-the studies it moves, in the same change.
+fit as an omitted option. *Reconsider when* a change moves a default on purpose. Then classify the
+studies it reaches under [When a study reruns](development/method-benchmarking.md#when-a-study-reruns),
+in the same change.
 
 ### A seeded fit is a function of its data and seed
 
@@ -182,6 +183,11 @@ type, never by branching on pandas or polars.
 Per-arm arrays are keyed by treatment level. Use shared arm-mapping helpers and carry original arm
 labels into parameter names, tables, and errors. Do not parse user-visible names to recover arms;
 compose the known names forward and retain a structured index.
+
+An arm's code is its position among the sorted levels, and its label is what the user wrote. A label can
+be a number that is another arm's code. Convert with `CausalData.arm_code` and `arm_label`, and
+never accept either one for the other. `reference=` and the entries of a parameter key are labels.
+`data.treatment` and `config.reference_arm` are codes.
 
 The binary path is a bit-for-bit regression surface for generalized treatment support. A
 multi-arm change must leave binary results unchanged unless a documented compatibility change is
@@ -992,6 +998,23 @@ MSM weights answer a different question; do not merge the two.
 Choose mechanism bounds from the clever covariate's algebra. Conditional-effect groups use
 propensity odds and need their corresponding bound regardless of arm count. A binary-only method
 must declare and validate that restriction rather than indexing two arms by accident.
+
+One calibrated variance propensity feeds both the influence curve and the arm counts of a point
+`TMLE` fit (`calibrate_propensity=True`, X151-F18), while targeting, and so the point estimate,
+keep the raw bounded propensity. Never feed the calibrated values to targeting, nor to a curve the
+estimate is built from (the first pass of a two-phase fit builds the sampling tilt, so it reads the
+raw propensity), and never read the curve and the counts at different propensities. Never calibrate
+the main term of a `DRTMLE` curve: its mechanism correction already repairs the propensity's level,
+and a second repair makes the standard error wrong, and often too short
+(`tests/unit/test_influence_gateaux_drtmle.py`).
+
+Under `g_bounds="auto"` the calibrated values are clipped neither before nor after calibration (only capped below one); a
+numeric bound clips both the raw fit, as before, and the calibrated values. The calibrated curve is
+shifted to the sample mean of the curve at the raw propensity (fold by fold on a fold-targeted
+fit), never centred to zero, because a fold-targeted fit's curve keeps its fold means.
+`tests/unit/test_propensity_calibration.py` holds these (U7, U9). The default moves recorded
+intervals on purpose. `tests/canonical/reruns-pending.md` and `tests/canonical/recorded-before.md`
+name the committed runs that predate it.
 
 Sensitivity analyses operate on one named parameter or contrast. Resolve its arms from structured
 parameter metadata, not string splitting, and preserve the distinction between assumptions shared

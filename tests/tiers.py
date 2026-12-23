@@ -183,6 +183,7 @@ ONCE: frozenset[str] = frozenset(
         "known_mechanism_study_design",
         "known_sample_weights_design",
         "known_score_att_design",
+        "lean_checkout",
         "learned_regimen_ltmle_design",
         "learned_regimen_ltmle_harness",
         "learned_regimen_three_node_adaptive_design",
@@ -257,6 +258,7 @@ ONCE: frozenset[str] = frozenset(
         "method_evidence",
         "missingness_tilt_inference_design",
         "missingness_tilt_interval_registry",
+        "measured_target_inventory",
         "msm_method_studies",
         "mtp_boundaries_design",
         "mtp_density_tails_study_design",
@@ -318,6 +320,7 @@ ONCE: frozenset[str] = frozenset(
         "replicate_weight_design",
         "replicate_weight_ltmle_design",
         "replicate_weight_shards",
+        "recorded_before",
         "reruns_pending",
         "repeated_sizing",
         "replay_committed",
@@ -402,6 +405,7 @@ ONCE: frozenset[str] = frozenset(
 #: on every interpreter.
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
+        "support_reason_text",
         "learner_assessment_families",
         "learner_assessment_longitudinal",
         "pooled_hazard",
@@ -423,6 +427,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "asymmetric_intervals",
         "band_scale",
         "bootstrap_intervals",
+        "bootstrap_percentile_support",
         "bounded_cv_laws",
         "cluster_ratio_variance",
         "clustered_cross_fitted_ltmle",
@@ -483,6 +488,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "longitudinal_option_fixtures",
         "ltmle_bootstrap",
         "ltmle_canonical_r",
+        "measured_targets",
         "method_engine_options",
         "mtp_own_curve",
         "mtp_route_operations",

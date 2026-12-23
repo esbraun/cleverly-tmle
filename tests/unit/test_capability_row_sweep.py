@@ -155,6 +155,8 @@ class TestEachMutationRestoresAMismatch:
         assert recorder.targets, mutation.describe
         assert recorder.targets <= set(SEAMS), mutation.describe
 
+    # The cached fits were built with the X151-F5 floors lifted, so their replays must be too.
+    @pytest.mark.usefixtures("without_sparse_arm_label")
     @pytest.mark.parametrize("kind", list(KINDS))
     @pytest.mark.parametrize("name", list(MUTATIONS))
     def test_the_sweep_fails_on_exactly_the_named_kinds(

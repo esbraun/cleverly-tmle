@@ -1,5 +1,12 @@
 # Default simultaneous bands across shipped fit shapes
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.983 to 1.005, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the default simultaneous band of 25 shipped fit shapes. `TMLE` and `LTMLE`
 default to `simultaneous=True`. A fit that reports two or more inferential estimates then
 publishes a max-t multiplier band over all of them. The

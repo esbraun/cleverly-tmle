@@ -1,5 +1,10 @@
 # The case-control TMLE with a known prevalence at 500 cases
 
+**Rerun pending.** Its over-wide rows rest on a larger sparse-arm leverage correction than the
+package now applies.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This record publishes the primary reading of the [gated study](case-control-known-prevalence.md)
 at 500 cases per sample: the same population, the same three designs and the same verdicts, on its
 own seeds. It publishes under the `reporting` policy, so a red verdict would gate nothing, and it

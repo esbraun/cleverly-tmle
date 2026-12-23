@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import functools
 from collections.abc import Callable
+from decimal import Decimal
 from typing import Any
 
 import numpy as np
 import pandas as pd
+import polars as pl
 import pytest
 
 from cleverly import (
@@ -83,13 +85,74 @@ def test_a_continuous_outcome_needs_bounds_that_hold_it() -> None:
         effect.estimate(**learners, n_folds=2, q_bounds=(-1.0, 1.0))
 
 
-def test_a_continuous_treatment_refuses() -> None:
-    frame = sweep._mediation_frame()
-    frame["A"] = frame["A"] + np.linspace(0.0, 0.5, len(frame))
-    # MediatedTreatment declares no treatment_kind, so a dose refuses as a discrete
-    # treatment with too many levels, when the data are read.
-    with pytest.raises(DataError, match="distinct levels"):
-        CausalStudy(frame, design=_design())
+def _dose_frame() -> pd.DataFrame:
+    """The 1,250-row continuous dose of the follow-up audit (EFA-010)."""
+    rng = np.random.default_rng(119)
+    x, a = rng.uniform(-1, 1, 1250), rng.uniform(0, 5, 1250)
+    m = 0.25 * a + x + rng.uniform(-1, 1, 1250)
+    y = 0.5 * a + 0.4 * m + x + rng.uniform(-1, 1, 1250)
+    return pd.DataFrame({"x": x, "a": a, "m": m, "y": y})
+
+
+_DOSE_ROLES: dict[str, Any] = {"outcome": "y", "treatment": "a", "adjustment": ("x",)}
+
+
+@pytest.mark.parametrize("backend", ["pandas", "polars"])
+def test_a_continuous_treatment_refuses_with_a_route_that_works(backend: str) -> None:
+    frame = _dose_frame()
+    native: Any = pl.from_pandas(frame) if backend == "polars" else frame
+    before = frame.copy(deep=True)
+    with pytest.raises(DataError) as caught:
+        CausalStudy(native, design=MediatedTreatment(**_DOSE_ROLES, mediators=("m",)))
+    message = str(caught.value)
+    assert "needs a discrete treatment, and 'a' has 1250 distinct levels" in message
+    # The keyword appears only on the design that takes it.
+    assert message.count("treatment_kind") == message.count("PointTreatment(treatment_kind=") == 1
+    pd.testing.assert_frame_equal(frame, before)
+    CausalStudy(native, design=PointTreatment(**_DOSE_ROLES, treatment_kind="continuous"))
+    # Two levels chosen by the analyst build.
+    halves = frame.assign(a=(frame["a"] > 2.5).astype(int))
+    CausalStudy(halves, design=MediatedTreatment(**_DOSE_ROLES, mediators=("m",)))
+
+
+@pytest.mark.parametrize("kind", ["text", "decimal"])
+def test_a_treatment_the_dose_design_cannot_read_is_not_sent_there(kind: str) -> None:
+    codes = np.arange(1250) % 25
+    values = [f"v{c:02d}" if kind == "text" else Decimal(int(c)) for c in codes]
+    frame = pl.from_pandas(_dose_frame()).with_columns(pl.Series("a", values))
+    with pytest.raises(DataError, match="'a' has 25 distinct levels") as caught:
+        CausalStudy(frame, design=MediatedTreatment(**_DOSE_ROLES, mediators=("m",)))
+    assert "PointTreatment" not in str(caught.value)
+    with pytest.raises(DataError):
+        CausalStudy(frame, design=PointTreatment(**_DOSE_ROLES, treatment_kind="continuous"))
+
+
+def test_a_polars_object_treatment_still_builds() -> None:
+    frame = _dose_frame().drop(columns="a")
+    values = [int(i % 2) for i in range(1250)]
+    native = pl.from_pandas(frame).with_columns(pl.Series("a", values, dtype=pl.Object))
+    study = CausalStudy(native, design=MediatedTreatment(**_DOSE_ROLES, mediators=("m",)))
+    np.testing.assert_array_equal(study.data.treatment, values)
+
+
+@pytest.mark.parametrize("levels", [20, 1250])
+@pytest.mark.parametrize("backend", ["pandas", "polars"])
+def test_the_level_count_leaves_other_treatment_refusals_alone(backend: str, levels: int) -> None:
+    frame = _dose_frame().assign(a=(np.arange(1250) % levels).astype(float))
+    frame.loc[0, "a"] = np.nan
+    native: Any = pl.from_pandas(frame, nan_to_null=False) if backend == "polars" else frame
+    with pytest.raises(DataError, match="missing value") as caught:
+        CausalStudy(native, design=MediatedTreatment(**_DOSE_ROLES, mediators=("m",)))
+    assert "distinct levels" not in str(caught.value)
+    with pytest.raises(DataError, match="not found"):
+        MediationData.from_design(
+            native,
+            outcome="y",
+            treatment="dose",
+            covariates=["x"],
+            mediators=["m"],
+            confounder=None,
+        )
 
 
 def test_an_unknown_level_refuses() -> None:
@@ -202,7 +265,12 @@ def test_a_measured_fit_reads_supported_with_the_claim_conditional_on_its_learne
     """Plan X5 3.4: the label reads no learner, and its text states the nuisance condition."""
     from cleverly.estimators import mediation
 
-    keywords = {"functional": "interventional", "outcome": "binary", "arms": 2}
+    keywords = {
+        "functional": "interventional",
+        "confounder": True,
+        "outcome": "binary",
+        "arms": 2,
+    }
     support = mediation.mediation_support(cross_fitted=True, **keywords)
     assert support.label == "supported"
     assert support.evidence == ("mediation-static",)
@@ -218,35 +286,67 @@ def test_an_unmeasured_configuration_reads_experimental() -> None:
     """The natural effects of a continuous outcome have no registered study."""
     from cleverly.estimators import mediation
 
-    assert ("natural", "continuous") not in mediation.MEDIATION_MEASURED
+    assert ("natural", False, "continuous") not in mediation.MEDIATION_MEASURED
     support = mediation.mediation_support(
-        functional="natural", outcome="continuous", cross_fitted=True, arms=2
+        functional="natural", confounder=False, outcome="continuous", cross_fitted=True, arms=2
     )
     assert support.label == "experimental"
-    assert "No registered study measures natural mediation effects" in support.reason
+    assert support.reason == (
+        "No registered study measures natural mediation effects of a continuous outcome without a "
+        "mediator-outcome confounder yet."
+    )
 
 
-def test_the_natural_effects_on_the_ratio_scale_read_experimental() -> None:
-    """Law S0 has no ratio calibration row, so ``nde_rr`` and its siblings are not measured.
+#: Every measured (functional, confounder, outcome, scale), written out (X224).
+_MEASURED = {
+    ("interventional", True, "binary", "difference"),
+    ("interventional", True, "binary", "ratio"),
+    ("interventional", True, "continuous", "difference"),
+    ("interventional", False, "binary", "difference"),
+    ("natural", False, "binary", "difference"),
+    ("incremental", True, "binary", "difference"),
+    ("incremental", False, "binary", "difference"),
+}
 
-    The blocks of the same fit are measured on the difference scale and keep ``supported``; the
-    interventional ratios, which law S calibrates, read ``supported`` too.
-    """
+
+@pytest.mark.parametrize("scale", ["difference", "ratio"])
+@pytest.mark.parametrize("outcome", ["binary", "continuous"])
+@pytest.mark.parametrize("confounder", [True, False])
+@pytest.mark.parametrize("functional", ["interventional", "natural", "incremental"])
+def test_the_label_reads_the_design_the_effect_and_the_scale(
+    functional: str, confounder: bool, outcome: str, scale: str
+) -> None:
+    """X224: law S's ratios have a confounder, so they license no ratio without one."""
     from cleverly.estimators import mediation
 
-    keywords = {"outcome": "binary", "cross_fitted": True, "arms": 2}
-    natural = mediation.mediation_support(functional="natural", scale="ratio", **keywords)
-    assert natural.label == "experimental"
-    assert "no natural-effect law has a ratio calibration row" in natural.reason
-    assert natural.evidence == ("X5",)
-    assert (
-        mediation.mediation_support(functional="natural", scale="difference", **keywords).label
-        == "supported"
+    support = mediation.mediation_support(
+        functional=functional,
+        confounder=confounder,
+        outcome=outcome,
+        scale=scale,
+        cross_fitted=True,
+        arms=2,
     )
-    assert (
-        mediation.mediation_support(functional="interventional", scale="ratio", **keywords).label
-        == "supported"
-    )
+    if (functional, confounder, outcome, scale) in _MEASURED:
+        assert support.label == "supported"
+        ratios = (functional, confounder, outcome, "ratio") in _MEASURED
+        assert support.derives == (("risk ratio",) if ratios else ())
+        return
+    assert support.label == "experimental"
+    assert support.evidence == ("X5",)
+    design = f"{'with' if confounder else 'without'} a mediator-outcome confounder"
+    assert design in support.reason
+    assert ("ratio calibration row" in support.reason) == (scale == "ratio")
+
+
+def test_the_support_needs_the_design() -> None:
+    """A caller cannot leave the confounder out and read another design's label."""
+    from cleverly.estimators import mediation
+
+    with pytest.raises(TypeError, match="confounder"):
+        mediation.mediation_support(
+            functional="interventional", outcome="binary", cross_fitted=True, arms=2
+        )
 
 
 def test_a_cross_fitted_binary_incremental_fit_reads_supported() -> None:
@@ -257,14 +357,14 @@ def test_a_cross_fitted_binary_incremental_fit_reads_supported() -> None:
     """
     from cleverly.estimators import mediation
 
-    keywords = {"functional": "incremental", "arms": 2}
+    keywords = {"functional": "incremental", "confounder": True, "arms": 2}
     support = mediation.mediation_support(outcome="binary", cross_fitted=True, **keywords)
     assert support.label == "supported"
     assert support.evidence == ("mediation-incremental",)
     assert "Theorem 4.1 of Hejazi et al. (2023), including its condition C4" in support.reason
     assert "Díaz" not in support.reason
     static = mediation.mediation_support(
-        functional="interventional", outcome="binary", cross_fitted=True, arms=2
+        functional="interventional", confounder=True, outcome="binary", cross_fitted=True, arms=2
     )
     assert "Theorem 3 of Díaz et al. (2021)" in static.reason
     continuous = mediation.mediation_support(outcome="continuous", cross_fitted=True, **keywords)
@@ -348,7 +448,13 @@ def test_a_three_arm_incremental_effect_refuses_as_the_table_states() -> None:
 def test_the_incremental_bound_reason_names_h_and_r() -> None:
     from cleverly.estimators import mediation
 
-    keywords = {"outcome": "binary", "cross_fitted": True, "arms": 2, "n": 1000.0}
+    keywords = {
+        "confounder": True,
+        "outcome": "binary",
+        "cross_fitted": True,
+        "arms": 2,
+        "n": 1000.0,
+    }
     incremental = mediation.mediation_support(
         functional="incremental", tilt_ratio=2.0, bound=0.05, **keywords
     )

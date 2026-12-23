@@ -27,6 +27,7 @@ from cleverly._summary._estimates import (
     _ID,
     estimates_table,
     plain_support_reason,
+    reason_kind,
     without_roadmap,
 )
 from tests.unit.summary_fixtures import Case, collect
@@ -606,6 +607,24 @@ def test_a_support_reason_loses_its_ids_and_names_its_axes() -> None:
     )
 
 
+def test_an_unmeasured_estimate_reads_as_one_and_loses_the_row_id() -> None:
+    """The three sentences for an estimate the row's study did not measure."""
+    reasons = {
+        "Row G14.survival measured only the difference between static arms 1 and 0 at visit 5, "
+        "not this estimate.": "The validation study measured only the difference between static "
+        "arms 1 and 0 at visit 5, not this estimate.",
+        "Row G12.nodes4 did not measure this estimate.": "The validation study did not measure "
+        "this estimate.",
+        "Row G14.survival has no calibration for this restricted mean difference.": "The "
+        "validation study has no calibration for this restricted mean difference.",
+    }
+    for reason, plain in reasons.items():
+        assert plain_support_reason(reason) == plain
+        assert reason_kind(reason) == "target"
+    assert reason_kind("Row G14.survival licenses no wald interval.") == "family"
+    assert reason_kind("Targeting did not solve the score equation.") == "condition"
+
+
 def test_a_longitudinal_qualifier_difference_is_named_in_words() -> None:
     """Known-factor qualifiers are column names, some shaped like ids; none leaves a gap."""
     reason = (
@@ -798,3 +817,14 @@ def test_a_long_column_name_in_the_header_is_never_broken() -> None:
         assert name in printed.split()
     assert all(len(line) <= WIDTH for line in lines)
     assert lines[-2].startswith("Adjusted for:")
+
+
+def test_submodel_alpha_survives_translation_of_the_saved_reason() -> None:
+    reason = (
+        "No registered study covers this configuration. Nearest row: T01.binary "
+        "(canonical-tmle), differing on options (submodel_alpha)."
+    )
+    assert plain_support_reason(reason) == (
+        "No validation study covers this kind of fit. The nearest validated kind of fit "
+        "differs in estimator options (submodel_alpha)."
+    )

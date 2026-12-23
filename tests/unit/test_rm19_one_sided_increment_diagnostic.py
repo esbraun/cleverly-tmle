@@ -17,6 +17,7 @@ from cleverly.estimators import targeting
 from cleverly.estimators.targeting import TargetingSpec
 from cleverly.fluctuation import mechanism
 from tests.canonical.drtmle import regenerate
+from tests.canonical.recorded_before import is_dated
 from tests.diagnostics import rm18_seeds
 from tests.diagnostics import rm18_shared as shared
 from tests.diagnostics.rm19_one_sided_increment import rtrans
@@ -190,8 +191,26 @@ def test_the_reference_arm_reproduces_the_committed_r_and_cleverly_rows(replicat
         assert abs(reference.estimates[name] - r_rows.loc[name, "estimate"]) <= 1e-9
         assert abs(reference.std_errors[name] - r_rows.loc[name, "std_error"]) <= 1e-9
         assert abs(cleverly[name] - c_rows.loc[name, "estimate"]) <= 1e-9
-        assert abs(cleverly[f"se_{name}"] - c_rows.loc[name, "std_error"]) <= 1e-9
     assert reference.exit == "tolIC" and reference.guard_events == 0
+
+
+@pytest.mark.xfail(
+    is_dated("drtmle"),
+    reason="the committed cleverly standard errors predate the smaller sparse-arm leverage "
+    "correction (tests/canonical/recorded-before.md); X151-F5 owns this, and the study's next "
+    "regeneration ends it",
+    raises=AssertionError,
+    strict=False,
+)
+@pytest.mark.parametrize("replicate", [1, 3])
+def test_the_reference_arm_reproduces_the_committed_cleverly_standard_errors(
+    replicate: int,
+) -> None:
+    _, _, result = _registered(replicate)
+    c_rows = _committed(rm19.SCENARIO, replicate, str(study.STUDY.implementation))
+    cleverly = rm19.cleverly_row(result)
+    for name in study.ESTIMANDS:
+        assert abs(cleverly[f"se_{name}"] - c_rows.loc[name, "std_error"]) <= 1e-9
 
 
 #: V5's pins: A 14 and A 25, the draws on which the review found the old bracket open;

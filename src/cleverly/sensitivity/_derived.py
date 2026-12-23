@@ -49,8 +49,9 @@ def _derived_risk_ratio(
 
     def compute() -> ParameterEstimate:
         reports = []
+        draws = []
         for repeat in result.repeats:
-            estimates, _ = result.estimator.retarget(
+            estimates, fluctuations = result.estimator.retarget(
                 result.data,
                 repeat.nuisance,
                 estimands=("rr",),
@@ -64,13 +65,16 @@ def _derived_risk_ratio(
                 intermediate_value=result.intermediate_value,
             )
             reports.append(estimates)
-        # The fit's arm leverage correction, at the fit's bounds (X151-F5).
+            draws.append(fluctuations)
+        # The fit's arm leverage correction, at the fit's bounds (X151-F5), with the counts
+        # reading the variance propensity the retargeted curves read (X151-F18).
         combined = result.estimator._retarget_leverage(
             result,
             median_estimates(reports),
             g_bounds=result.config.g_bounds,
             g_bounds_conditional=result.config.g_bounds_conditional,
             nuisance_bound=result.config.missingness_bound,
+            fluctuations=draws,
         )
         if alias not in combined:
             raise CapabilityError(

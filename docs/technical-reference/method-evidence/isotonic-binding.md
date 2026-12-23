@@ -1,5 +1,14 @@
 # Binding isotonic projection of a survival curve
 
+**Recorded before** the range-logit, MOVER and skew-t interval scales. The committed intervals are
+symmetric Wald intervals, while the estimator now forms them on the scale that fits each estimate.
+Recomputing the committed bounded level intervals on the range-logit scale turns no passing
+coverage-gated verdict red. A MOVER contrast interval is built from those level intervals and is
+asymptotically the Wald interval, and the skew-t interval uses a t quantile and a skew term of
+order 1/n, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the pointwise interval that `LTMLE(isotonic=True)` reports at a projected
 level of a survival curve, on a law where the projection moves a level. The projection replaces
 the fitted risks by their isotonic regression across horizons and keeps every standard error as
@@ -7,6 +16,9 @@ fitted, so the interval is centred at the projected level with the unprojected S
 [isotonic projection section](../longitudinal-tmle.md#the-isotonic-projection) states the rule and
 its conditions. The study backs the support row `G31.isotonic` beside the `isotonic_t2` cell of
 the [point survival curve study](point-survival-curve.md), whose saturated learners cannot bind.
+Together they scored the never risk at visit 1 and the always risk at visit 2, so the other risks
+and the differences of such a fit read `experimental`
+([targets](../longitudinal-tmle.md#which-estimates-a-support-row-covers)).
 
 On a two-horizon iterated-mean fit the difference of the two levels is
 $D = P_n[H_1\, dY] + P_n[(1 - H_1)\, dQ^*]$ up to the node-1 score residuals, where $H_1$ is the

@@ -79,6 +79,7 @@ Delete every comment and empty section before publication.
 4. Write the outcome from the diff, then append the pull request link.
 5. Check every compatibility statement and statistical claim against its source evidence.
 6. Remove empty sections, placeholders, repeated claims, and promotional language.
+   Open with the features and fixes. State a study with a FAIL verdict in a last section of its own.
 7. Ask the release pull request reviewer to compare the notes with the full diff.
 8. Publish the reviewed text on the GitHub release after the tag workflow succeeds.
 

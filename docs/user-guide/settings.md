@@ -34,8 +34,9 @@ from its default.
 
 Every learner slot takes an unfitted scikit-learn estimator. `None` uses the default library, a
 Super Learner that weighs boosting, a random forest and a lasso by their cross-validated fit,
-plus two dose candidates when it classifies a continuous dose's density ratio
-([learner choices](methods-learners.md)).
+plus two dose candidates when it classifies a continuous dose's density ratio.
+You [choose and validate the learners](methods-learners.md#choosing-and-checking-learners)
+on your data, even when you use the defaults.
 
 | setting | keyword | default | used on | what it changes |
 | --- | --- | --- | --- | --- |
@@ -101,7 +102,7 @@ bias left, toward zero.
 | `g_bounds` | `g_bounds` | `'auto'` | point, over time, exact times, trial, mediation | the cap on extreme treatment probabilities. `"auto"` uses 5/(√n log n) for most quantities and 0.025 for the effect among the treated (ATT) or untreated (ATC). Over time it caps each cumulative probability from below at the smaller of 0.01 and 5/(√n log n), which is 0.01 up to about 3,700 units |
 | `q_bounds` | `q_bounds` | `None` | point, over time, dose curve, mediation | the known range of a continuous outcome. A cross-fitted fit of a continuous outcome raises an error without it; give the range the outcome can logically take |
 | `nuisance_bound` | `nuisance_bound` | `0.01` | point | the smallest fitted chance of an observed outcome (and of the intermediate variable's level a direct effect fixes). On a fit with missing outcomes, missing treatments or an intermediate variable, a value above `0.01`, the floor every study ran, makes the result experimental |
-| `submodel_alpha` | `submodel_alpha` | `0.9995` | point, over time, mediation | how far inside the range the logistic correction keeps predictions. Not the interval's `alpha` |
+| `submodel_alpha` | `submodel_alpha` | `0.9995` | point, over time, mediation | the upper limit on logistic outcome predictions. The lower limit is `1 - submodel_alpha`. Linear corrections ignore it. [Point-treatment support](../technical-reference/point-treatment-tmle.md#estimator-options) requires the exact limit studied for the method. Use `alpha` for the interval level and `g_bounds` for treatment probabilities |
 | `target_weights` | `target_weights` | `False` | point | whether observation weights enter the correction |
 | `step_size` | `step_size` | `0.001` | point, over time, exact times | the step of `algorithm="one_step"` |
 | `max_iter` | `max_iter` | `20` | point, over time, exact times | the most correction rounds. A point or over-time fit that stops before its score equations are solved reads experimental |
@@ -137,6 +138,7 @@ states their contracts.
 | `variance` | `variance` | `None` | over time, exact times | the variance behind the intervals; `None` is the fit's own. [How every method reports uncertainty](../technical-reference/inference.md) lists the choices |
 | `cluster_variance` | `cluster_variance` | `'influence_curve'` | point, over time | the variance of a clustered fit: from each row's contribution, or refit once per left-out cluster (`"jackknife"`). Longitudinal TMLE takes `"jackknife"`, and point TMLE takes it when cross-fitted, without `cv_evaluation=True`, on at least 10 clusters; any other point fit refuses it |
 | `replicate_variance` | `replicate_variance` | `'linearized'` | point, over time | the variance of a fit on a replicate-weight design (`replicates=`): the replicate columns applied to each row's contribution, or one refit per replicate column (`"refit"`: in-sample point TMLE with GLM learners and at least 15 design degrees of freedom, or in-sample longitudinal TMLE with GLM learners in every role). [Replicate-weight designs](data-design.md#replicate-weight-designs) says when to choose each |
+| `calibrate_propensity` | `calibrate_propensity` | `True` | point | read the standard error and the arm counts of a TMLE fit at a calibrated treatment probability, which corrects intervals that run short where few treated rows sit in a large low-probability region; the estimate is unchanged. Other methods ignore it, and a fit over time refuses `False`. [Calibrated variance propensity](../technical-reference/inference.md#calibrated-variance-propensity) gives the method |
 
 With `simultaneous=None` a fit with several estimates adds the band. Over time, where they fit only
 an event outcome, DR-TMLE reports an interval for each estimate and no band, and collaborative TMLE

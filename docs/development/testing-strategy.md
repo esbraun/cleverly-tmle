@@ -12,12 +12,17 @@ run only when a relevant implementation changes. `README.md` gives the fast comm
 | slow tests | `pytest -q -n auto --dist loadgroup -m slow` | each tutorial notebook runs with its refit cells, and its callbacks hold |
 | registered validation study | the affected study directory's documented regeneration command | repeated-sampling, large-sample, flexible-learner, and reference-implementation claims |
 
-Run the fast tests before every pull request. They recompute every published verdict and negative
-control from committed study artifacts. They do not refit committed study replications. The CI job
+Run the fast tests before every pull request. They need a full checkout, because they recompute
+every published verdict and negative control from committed study artifacts. In a
+[lean checkout](contributing.md#keep-checkouts-small), run the tests your change needs and let CI
+run the suite. The fast tests do not refit committed study replications. The CI job
 `slow-tests` runs the slow tests on every pull request.
 
-Run a registered study only when a result-determining change can affect what that study computes.
-Choose a complete rerun or an audited targeted rerun under the conditions below.
+Run a registered study only when a change gives a reason to rerun it: the change is meant to fix
+the study, or there is strong reason to believe its passing result is false.
+[When a study reruns](method-benchmarking.md#when-a-study-reruns) gives the rule. A change that can
+only move a study's numbers leaves its result standing. Choose a complete rerun or an audited
+targeted rerun under the conditions below.
 Both routes retain every declared replication and recompute each affected summary and verdict.
 
 Registered studies replace the deprecated repeated-sampling tests.
@@ -63,7 +68,7 @@ runs `pytest -m study` with `CLEVERLY_REQUIRE_STUDY=1`. Run the tier locally aft
 
 Some studies' property checks are too large for the fast tier to run on every cell. The declared
 run of `few-cluster-arm-means` holds about 29 million rows, and one summary of them takes about
-9 GB and 40 minutes. The failure accounting of `omitted-variable-bound-plugin-se` took eight
+9 GB and 50 minutes on one thread. The failure accounting of `omitted-variable-bound-plugin-se` took eight
 minutes of a CI shard. `VERIFICATION_BUDGETS` in `tests/studies/evidence/verification.py` lists
 such studies. For each one, the fast tier reads and recomputes a fixed set of whole cell groups,
 chosen from the committed `properties.csv`:
@@ -86,13 +91,23 @@ summary publishes every declared cell.
 
 These tests carry the `verification` marker. The `verification` workflow
 (`.github/workflows/verification.yml`) runs them on every cell of each budgeted study, with
-`CLEVERLY_VERIFY_ALL_CELLS=1`. It runs on a pull request that touches a budgeted study's
-artifacts or modules or the shared evidence code, and by hand (`workflow_dispatch`). To run it locally, use this command:
+`CLEVERLY_VERIFY_ALL_CELLS=1`. It runs at these times:
+
+- on a pull request that changes a budgeted study's artifacts or modules;
+- weekly on `main`, when the library, the shared evidence code or a dependency changed since the
+  last green run;
+- by hand, with `gh workflow run verification.yml --ref main`.
+
+A release needs a green run on the commit it tags. To run it locally, use this command:
 
 ```bash
-CLEVERLY_VERIFY_ALL_CELLS=1 pytest -q -n 0 -m verification \
+CLEVERLY_VERIFY_ALL_CELLS=1 CLEVERLY_VERDICT_THREADS=4 pytest -q -n 0 -m verification \
   tests/unit/test_method_evidence.py tests/unit/test_interval_audit.py
 ```
+
+`CLEVERLY_VERDICT_THREADS` sets how many threads draw the bootstrap intervals, and how many
+processes compute the failure accounting. Each cell has its own seed, so the result does not
+depend on it.
 
 In that mode `tests/conftest.py` deselects the marked tests of every other study. To budget a
 new study, add a `VerificationBudget` to `VERIFICATION_BUDGETS` rather than to the property
@@ -136,7 +151,7 @@ and `EVERY_WITH_STUDY_IMPORTS` when it checks the library and borrows a study's 
 A shard keeps each `xdist_group` whole, so the slowest group sets the floor of its shard's time.
 `tests/ci-budget.json` caps the seconds one group or ungrouped test may take on CI, and the `tests`
 check fails when a unit passes the cap. Make the unit faster or split its group. The budget lists a
-unit allowed past the cap only with an owner, and that unit fails when it passes twice its
+unit allowed past the cap only with an owner, and that unit fails when it passes 1.5 times its
 recorded seconds. Remove the entry once the unit is under the cap.
 
 Each shard uploads the seconds of its units as a `timings-*` artifact. To rebalance the shards,
@@ -159,30 +174,48 @@ three profiles, and a pull request no longer runs every interpreter.
 
 | profile | when it runs | what it adds or leaves out | runner-minutes |
 | --- | --- | --- | --- |
-| `pr` | each push to a pull request that is not a draft | the `every` tier on 3.11 only; the property differential only when the change touches its summary path | about 440, and about 400 more when the differential runs |
-| `push` | each push to `main` | the `pr` jobs on the merged commit, without the property differential | about 440 |
-| `full` | every four hours on `main`, by hand, or on a pull request labelled `full-ci` | the `every` tier on 3.11, 3.12, and 3.13 with the newest releases, and the whole property differential | about 1,300 |
+| `pr` | each push to a pull request that is not a draft | the `every` tier on 3.11 only; the property differential of the studies the change edits | about 500, more when the change edits a study |
+| `push` | each push to `main` | the `pr` jobs on the merged commit, without the property differential | about 500 |
+| `full` | daily on `main`, by hand, or on a pull request labelled `full-ci` | the `every` tier on 3.11, 3.12, and 3.13 with the newest releases, and the whole property differential | about 1,300 |
 
-The `push` run catches two merges that each passed alone and fail together. The scheduled `full`
-run skips a commit that already had one. GitHub may drop a scheduled run when its runners are
-busy, so a push to `main` also starts a `full` run when none has started there in four hours.
-The latest commit on `main` gets a full run within about four hours of the last merge. When a `push` or `full` run on `main` fails, the `report-main` job
-opens an issue titled `Red main: ci push run` or `Red main: ci full run`, or comments on the open
-one, and the next green run of that profile closes it. Red `main` is a bug: fix it before feature
-or study work.
+A pull request verifies the library and the studies it changes. A study is changed when the
+pull request edits its artifacts, a module under `tests/` that its manifest records or that its
+runner or property module imports, or its clause bindings (`tests/studies/evidence/ci_scope.py`). These are not a
+change to a study: `src/cleverly`, `tests/studies/evidence/`, `tests/conftest.py`, and data that a
+study reads from outside its own artifact directory, such as a pilot's table. The fast
+tests still recompute every study's published verdicts on every pull request, so a library change
+that moves one fails there. The whole property differential and the every-cell recomputation of the
+[budgeted studies](#studies-verified-on-a-subset) run on `main`.
+
+| run on `main` | when | why that often |
+| --- | --- | --- |
+| `push` | each merge | it catches two merges that each passed alone and fail together |
+| `full` | daily, skipped when the commit already had one | from 15 to 21 December 2026 it found a failure that only the newest releases showed; a day holds about ten merges to trace a failure through, and a week about 65 |
+| `verification` | weekly, skipped when nothing it reads changed | from July to December 2026 it failed twice, and the fast tests failed on both faults too |
+
+GitHub may drop a scheduled run when its runners are busy. A push to `main` therefore starts a
+`full` run when none has started there in 26 hours, and that run replaces the push's own.
+
+When a run on `main` fails or times out, it opens an issue titled `Red main: ci push run`, `Red
+main: ci full run` or `Red main: verification run`, or comments on the open one. A `ci` run on
+`main` also opens the third when no `verification` run has passed in 8 days. The next green run of
+that kind closes the issue, and a green `full` run of the newest commit closes the `push` issue
+too. Red `main` is a bug: fix it before feature or study work.
 
 Some failures now show only after a merge: a difference between interpreters, a new release of a
-dependency, and a property verdict moved by a library module outside the differential's scope.
-Run the `full` profile before the merge when your change is likely to cause one. That covers a
-change to `requires-python`, a dependency floor or `uv.lock`, the packaging, and a change to
-library code that study summaries call. Add the `full-ci` label to the pull request
-(`.github/workflows/full-ci-label.yml` starts the run), or start it yourself:
+dependency, and a change to shared code that moves the property differential of a study the pull
+request did not edit. Run the `full` profile before the merge when your change is likely to cause
+one. That covers a change to `requires-python`, a dependency floor or `uv.lock`, the packaging, the
+shared evidence code, and library code that study summaries call. Add the `full-ci` label to the
+pull request (`.github/workflows/full-ci-label.yml` starts the run, unless the commit already has
+one that is waiting, running or green; on a draft, marking it ready starts the run), or start it
+yourself:
 
 ```text
 gh workflow run ci.yml --ref <branch> -f profile=full
 ```
 
-A release needs a green `full` run on the commit it tags.
+A release needs a green `full` run and a green `verification` run on the commit it tags.
 
 The pool is shared, so a run costs every other open pull request time. Keep CI for the merge
 signal:
@@ -215,22 +248,21 @@ run `python -m tests.memory_budget <directory>`.
 
 ## Choose affected studies
 
-A change affects a study when it can move that study's inputs, fits, or verdicts. Typical examples
-include these changes:
+A change reaches a study when it can move that study's inputs, fits, or verdicts. Classify each
+registered study the change reaches:
 
-| change | action |
-| --- | --- |
-| an estimand, influence curve, variance, clustering, targeting, cross-fitting, nuisance prediction, or randomization path | regenerate every registered row that evaluates the path |
-| a study law, margin, cell, seed, learner, estimator argument, schema, package pin, or reference runner | regenerate the affected evidence; use a targeted rerun only when its eligibility conditions hold |
-| documentation, formatting, comments, type annotations, or presentation that preserves fitted arrays | run fast tests only |
-| validation that exits before estimator construction | run fast tests only |
+| class | when | action |
+| --- | --- | --- |
+| rerun | the change is meant to fix the study, or gives strong reason to believe its passing result is false ([the two reasons](method-benchmarking.md#when-a-study-reruns)) | regenerate it; use a targeted rerun only when its eligibility conditions hold |
+| stands | the change can move the study's numbers, but neither reason holds | add a row to `tests/canonical/recorded-before.md` and a **Recorded before** note; no rerun |
+| unaffected | documentation, formatting, comments, type annotations, presentation that preserves fitted arrays, or validation that exits before estimator construction | fast tests only |
 
 Use the [implementation validation grid](../technical-reference/method-evidence/validation-grid.md)
-to find the rows for a method. Read each row's coverage limits before selecting it. If several rows
-evaluate the changed path, regenerate each one.
+to find the rows for a method. Read each row's coverage limits before classifying it.
 
-Record the selected study names and commands in the pull request. For regenerated evidence, also
-name the artifacts that moved and those that stayed byte-identical.
+Record each class in the pull request: the rerun studies with their reason and command, and the
+standing studies with their judgement. For regenerated evidence, also name the artifacts that moved
+and those that stayed byte-identical.
 
 ## Targeted reruns
 
@@ -275,10 +307,11 @@ Record the targeted command, selected keys, baseline, preserved artifacts, and v
 
 A study manifest records the Python modules that produced the run. A Python hash difference does
 not fail the fast tests because a comment or extracted helper can change the bytes without changing
-the result. Regenerate only when the edit changes what the study computes.
+the result. Rerun only when the edit gives a
+[reason to rerun](method-benchmarking.md#when-a-study-reruns).
 
 Reference Dockerfiles and R sources follow a stricter rule. The fast suite refuses an undeclared
-hash difference. Regenerate a result-determining reference edit. Record a result-neutral edit in
+hash difference. Rerun a reference edit that gives a reason to rerun. Record any other edit in
 `tests/canonical/provenance-revisions.md` without rewriting the recorded manifest hash.
 
 Read [method benchmarking](method-benchmarking.md#what-makes-a-study-stale) for the complete

@@ -1,5 +1,10 @@
 # Omitted-variable bound plug-in standard error
 
+**Rerun pending.** A paired probe of 399 draws under both versions projects one calibration cell,
+the upper bound of the ATC in the unbalanced law, just past its bound after the change.
+The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+identifies the recorded run.
+
 This study validates the standard error of the lower and the upper plug-in omitted-variable
 bound. Under `nu2_estimator="plugin"`, the package reports the second-order corrected estimate
 $\hat\nu^2 = E_n[\hat\alpha^2] - \hat B$ with the influence variance of its curve. The package

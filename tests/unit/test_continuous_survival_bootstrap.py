@@ -729,3 +729,19 @@ def test_close_horizons_keep_separate_bootstrap_draws_and_bands() -> None:
         point = fit[key].psi
         half = 1.2 * fit[key].std_error
         assert out.bootstrap_band.bands[key] == pytest.approx((point - half, point + half))
+
+
+def test_complete_200_draws_do_not_license_continuous_survival(in_sample: Any) -> None:
+    plain = result_module.replace(in_sample, bootstrap=None, bootstrap_status=None)
+    outcomes = [
+        ({name: (item.psi + i / 10000, item.std_error) for name, item in plain.items()}, None)
+        for i in range(200)
+    ]
+    result = result_module.attach_bootstrap(
+        plain, outcomes, interval="percentile", simultaneous=True, alpha=0.05, cross_fitted=False
+    )
+    for estimate in result.values():
+        assert estimate.bootstrap.n_replicates == 200
+        assert estimate.bootstrap.support.label == "experimental"
+        assert estimate.bootstrap.support.reason == result_module.IN_SAMPLE_BOOTSTRAP_REASON
+    assert result.bootstrap_band.support.label == "experimental"

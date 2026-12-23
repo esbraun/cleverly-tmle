@@ -123,6 +123,25 @@ def pytest_configure(config: pytest.Config) -> None:
     )
 
 
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    """Say so when the checkout is lean: some evidence tests then read less than CI does."""
+    from tests.studies.evidence.checkout import omitted
+
+    try:
+        missing = omitted(ROOT / "tests" / "canonical")
+    except RuntimeError as error:
+        terminalreporter.write_line(str(error))
+        return
+    if missing:
+        terminalreporter.write_sep("=", "lean checkout", yellow=True)
+        terminalreporter.write_line(
+            f"{len(missing)} committed study files are not on disk, such as {missing[0]}. "
+            "A failure that comes from one is not a defect, and a pass of a test that reads "
+            "study artifacts is not a verdict. To bring one study back: "
+            "git sparse-checkout add 'tests/canonical/<study>/**'"
+        )
+
+
 class _GroupSuffix:
     """Give each ``xdist_group`` test the ``@group`` id that ``--dist loadgroup`` schedules by.
 
@@ -1241,6 +1260,21 @@ def without_arm_leverage(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         TMLE, "_leveraged", lambda self, estimates, *args, **kwargs: dict(estimates)
     )
+
+
+@pytest.fixture
+def without_propensity_calibration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fit without the calibrated variance propensity (X151-F18).
+
+    For a test that pins the curve at the fitted mechanism: a hand rebuild of the curve, a
+    parity with an engine that reads its own mechanism (``CTMLE``, ``RieszTMLE``, a regime or
+    the composite route), or numbers recorded before X151-F18. Unlike
+    ``calibrate_propensity=False`` it adds no support qualifier, so a supported fit stays
+    supported. ``tests/unit/test_propensity_calibration.py`` tests the calibration.
+    """
+    from cleverly.estimators.tmle import TMLE
+
+    monkeypatch.setattr(TMLE, "_calibrates_variance", False)
 
 
 @pytest.fixture(scope="module")

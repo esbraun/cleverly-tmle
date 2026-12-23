@@ -582,8 +582,8 @@ The result reads only targeted estimates and smooth functions of them:
 | `rmst(arm, tau, versus=)` | $\mathrm{RMST}_a(\tau)$, or the difference of the two arms' |
 | `ratio(numerator, denominator, kind=, view=)` | the risk ratio or odds ratio of the two arms' risks at one cause and time, on the log scale; `view="survival"` takes the ratio of $1 - F$ on a fit with one event type |
 | `contrast(function, names)` | a smooth function of reported estimates by the delta method |
-| `curve(scale=, times=)` | the risks and risk differences at the target times, with the band columns when the fit has one; `scale="survival"` reports $1 - F$ on a fit with one event type |
-| `to_dict()` | every estimate's record, the selected models, the walk's record and the settings, ready for JSON |
+| `curve(scale=, times=)` | the risks and risk differences at the target times, with [the band's limits and label](inference.md#simultaneous-bands) when the fit has one; `scale="survival"` reports $1 - F$ on a fit with one event type |
+| `to_dict()` | every estimate's record, the selected models, the walk's record, the settings, and each band with its limits and label, ready for JSON |
 
 The result stores risk ratios with the reference arm in the denominator, restricted means and
 their differences from the reference. Other ratios and reversed restricted differences are
@@ -1124,9 +1124,9 @@ rebuilds the first four columns from the code.
 
 The rows on an arm's first event of a cause, on an arm's follow-up, on an infinite jump, on an
 underflowing received-arm survival, on a non-finite initial curve, on a library with no
-finite cross-validated loss, on a sample with no event or an empty arm, on the fold count and on
-a missing column read the drawn data, not the request, so they raise
-`DataError` before any nuisance is fitted, and a repeated-sampling study records such
+finite cross-validated loss, on a sample with no event or an empty arm, on the fold count, on
+a missing column and on a text or category covariate read the drawn data, not the request, so they
+raise `DataError` before any nuisance is fitted, and a repeated-sampling study records such
 a draw as a lost replicate. The withheld bootstrap warns and returns the fit, and `n_bootstrap=`,
 `bootstrap_interval=`, an empty `baseline` or a setting in the last row set wrongly raises
 `ValueError` (at construction, or at fit for `baseline`). The other rows raise

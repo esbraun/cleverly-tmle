@@ -133,6 +133,32 @@ HEADER_LABELS: frozenset[str] = frozenset(
 ESTIMATE: Final = "estimate"
 P_VALUE: Final = "p-value"
 DF: Final = "df"
+
+#: The plain sentences of a ``sparse_arm_plugin`` estimate by case
+#: (:func:`~cleverly._summary._estimates.plain_status_reason`).
+SPARSE_ARM_WIDENED: Final = (
+    "The inverse-propensity weights behind this estimate sit on few effective rows of one "
+    "treatment arm, or mostly on one row or cluster, so cleverly widens its interval for the "
+    "leverage of those rows and still marks it experimental: no validation study supports the "
+    "widened interval there."
+)
+SPARSE_ARM_UNCORRECTED: Final = (
+    "The inverse-propensity weights behind this estimate sit on few effective rows of one "
+    "treatment arm, or mostly on one row or cluster, so cleverly marks its interval experimental: "
+    "no validation study supports it there. Its standard error carries no correction for the "
+    "leverage of those rows."
+)
+SPARSE_ARM_OWN_VARIANCE: Final = (
+    "The inverse-propensity weights behind this estimate sit on few effective rows of one "
+    "treatment arm, or mostly on one row or cluster, so cleverly marks its interval experimental: "
+    "no validation study supports it there. It keeps its jackknife or replicate-weight standard "
+    "error, without a separate correction for the leverage of those rows."
+)
+SPARSE_ARM_UNCOUNTED: Final = (
+    "This fit has no count of the effective rows behind its inverse-propensity weights, so "
+    "cleverly cannot check that enough rows support the interval, does not correct it for their "
+    "leverage, and marks it experimental."
+)
 SUPPORT: Final = "support"
 EXPERIMENTAL: Final = "experimental"
 MEANING: Final = "meaning"
@@ -517,6 +543,9 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
             "cross-fitting folds that do not spread the PSUs evenly within the design strata"
         ),
         "unmeasured_truncation": "fixed treatment bounds narrower than the measured ones",
+        "raw_propensity_variance": (
+            "a standard error read at the fitted treatment probabilities, not the calibrated ones"
+        ),
         "in_sample_adaptive": "a flexible learner fitted and evaluated on the same rows",
         "adaptive_nuisance": "a flexible learner below 40 clusters",
         "known_regimes": "the fixed rules reported beside the learned rule",
@@ -572,6 +601,10 @@ EXPERIMENTAL_REASONS: Final[Mapping[str, str]] = MappingProxyType(
             "The validation study of this kind of fit covers other outcome types or another "
             "kind of interval, so cleverly marks {names} experimental."
         ),
+        "target": (
+            "cleverly marks {names} experimental, because the validation study of this kind of "
+            "fit measured other estimates."
+        ),
         "condition": (
             "This fit has a feature the validation study of its kind does not cover, so "
             "cleverly marks {names} experimental."
@@ -582,6 +615,11 @@ EXPERIMENTAL_REASONS: Final[Mapping[str, str]] = MappingProxyType(
             "experimental whatever a study shows."
         ),
     }
+)
+
+SUBMODEL_ALPHA_NOTE: Final = (
+    "The validation studies do not cover this fit at the chosen logistic outcome bound "
+    "(submodel_alpha)."
 )
 
 #: Why a bootstrap range is a diagnostic, by its source (``bootstrap_is_diagnostic``).
@@ -650,6 +688,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "The models were fitted and evaluated on the same rows. With flexible learners "
             "this can make the interval too narrow; cross-fitting (cross_fit=True, or "
             "CrossFitting() in a study method) gives out-of-fold predictions."
+        ),
+        "in_sample_flexible_bounds": (
+            "Cross-fitting a continuous outcome also needs the lowest and highest values it can "
+            "take, declared as q_bounds=(lower, upper). They come from how the outcome is "
+            "measured, not from the smallest and largest values in the data. Without them "
+            "cleverly refuses to cross-fit it."
         ),
         "weights_capped": (
             "cleverly limited the estimated treatment probabilities to [{low}, {high}] for "
@@ -1063,6 +1107,19 @@ REFUTATION_PURPOSES: Final[Mapping[str, str]] = MappingProxyType(
         "random_common_cause": (
             "cleverly adds a column of pure noise to the adjustment set, so the estimate "
             "should barely move."
+        ),
+        "placebo_band_position": (
+            "cleverly replaces the treatment with placebo doses that keep to their declared "
+            "bands and do not read the outcome, so the treatment has no effect and the estimate "
+            "should be about {null}."
+        ),
+        "random_common_cause_baseline_and_visits": (
+            "cleverly adds a column of pure noise at baseline and another at each visit, so the "
+            "estimate should barely move."
+        ),
+        "random_common_cause_unrecorded": (
+            "cleverly adds pure noise to the adjustment set, so the estimate should barely move. "
+            "This report does not record whether each visit took a noise column too."
         ),
         "subset": (
             "cleverly refits on random subsamples of the rows. If the standard error is "
@@ -3914,6 +3971,7 @@ SCALE: Final = "Scale"
 REFERENCE: Final = "Reference"
 RESAMPLING: Final = "Resampling"
 REPLICATES: Final = "Replicates asked for"
+USABLE_REPLICATES: Final = "Usable replicates"
 ESTIMANDS_COVERED: Final = "Estimands"
 FAILED: Final = "Failed"
 INTERVAL: Final = "Interval"
@@ -3957,6 +4015,7 @@ HEADER_LABELS = HEADER_LABELS | {
     REFERENCE,
     RESAMPLING,
     REPLICATES,
+    USABLE_REPLICATES,
     ESTIMANDS_COVERED,
     FAILED,
     INTERVAL,
@@ -4273,7 +4332,9 @@ T1_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "averages the folds, with {spread}. The whole-sample estimate puts the held-out "
             "predictions together and evaluates them once. They agree for the means and the "
             "average effect when every fold carries the same total weight, and they can "
-            "differ for ratios and for effects among the treated or untreated."
+            "differ for ratios and for effects among the treated or untreated. Neither "
+            "column here holds the correction for few effective rows in a treatment group, so "
+            "the interval in the result's main table can be wider."
         ),
         "cv_first_split": (
             "Both estimates combine {repeats} splits by their median; the fold columns "
@@ -4806,7 +4867,7 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         ),
         "limits_descriptive_gamma": (
             "No validation study licenses the {what} at gamma {gammas}: the study of this "
-            "kind of fit measured smaller gamma only, so read those rows as descriptive."
+            "kind of fit measured {measured} only, so read those rows as descriptive."
         ),
         "uniform_benchmark": (
             "The value of the best rule has a bound that holds for every rule, so this "

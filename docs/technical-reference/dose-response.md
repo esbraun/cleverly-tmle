@@ -43,7 +43,7 @@ estimator = DoseResponseTMLE(
     random_state=0,
 )
 result = estimator.fit(frame, outcome="Y", treatment="A", covariates=["W"])
-print(result.to_frame()[["bandwidth", "dose", "psi", "band_lower", "band_upper"]])
+print(result.to_frame()[["bandwidth", "dose", "psi", "band_lower", "band_upper", "band_support"]])
 ```
 
 `cleverly.plotting.curve(result)` draws one series per bandwidth, with the band. The
@@ -333,15 +333,22 @@ heavy-tailed laws at node Kish 60 to 80, the interval covers about 0.925 to 0.94
 in the lower tail: the Wald interval is symmetric and the estimate's
 distribution is skewed there.
 
-In the
-[dose-response pilot](method-evidence/dose-response.md#sizing) the sample Kish size, which the label read then, did not separate the
-intervals that under-cover: an unlabelled stratified pair with a mean Kish size of 69 covered
-0.908 at n = 4,000, and at the tail pair a larger Kish size came with a smaller reported SE and no
-smaller error. The registered run repeats both readings. The stratified pair at n = 8,000 (mean
-Kish size 136, all but 3 of 4,000 fits unlabelled) covered 0.921 with an SE ratio of 0.96. At the
-`tail` pair the unlabelled fits covered 0.922 and the labelled ones 0.948. The `tail` scenario
-measures one pair near the floor, so its passing verdict does not validate the floor at other
-doses, bandwidths or laws.
+At the pairs read here, neither Kish size separated the intervals that under-cover from the others.
+Each of three runs used the label of its time:
+
+- The [dose-response pilot](method-evidence/dose-response.md#sizing) labelled by the sample Kish
+  size. An unlabelled stratified pair with a mean Kish size of 69 covered 0.908 at n = 4,000. At
+  the tail pair a larger Kish size came with a smaller reported SE and no smaller error.
+- The previous registered run (`58538bfa`) labelled by the sample Kish size too, with a floor of 50.
+  At the `tail` pair the 3,350 unlabelled fits covered 0.922 and the 650 labelled ones 0.948. The
+  stratified pair covered 0.921 at n = 8,000.
+- The current registered run (`d04af48c`) uses the vanishing score-weight cap, the node Kish size
+  and the floor of 60. At the `tail` pair the 2,354 fits above the floor covered 0.937, and the
+  1,646 fits below it covered 0.933. The stratified pair at n = 8,000 covered 0.927 with an SE
+  ratio of 0.96. Its mean node Kish size was 139, and all 4,000 fits were above the floor.
+
+The `tail` scenario measures one pair near the floor, so its passing verdict does not validate the
+floor at other doses, bandwidths or laws.
 [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) records what would remove
 the label.
 
@@ -371,7 +378,7 @@ fit's configuration, which
 `cleverly.estimators.dose_response.DOSE_RESPONSE_MEASURED` lists. Every measured configuration is
 cross-fitted, on iid unweighted rows with complete outcomes.
 
-| outcome | fluctuation | strata | pointwise intervals | band | study scenario |
+| outcome | fluctuation | strata | pointwise intervals | band | scenarios of the pointwise intervals |
 | --- | --- | --- | --- | --- | --- |
 | binary | `"logistic"` (default) | none | `supported` | `supported` | `binary`, `tail` |
 | binary | `"logistic"` (default) | baseline strata | `supported` | `experimental` | `strata` |
@@ -387,14 +394,25 @@ stricter and keeps the label. The
 triweight kernel, but on a law whose curve is a line, where kernel bias is zero by construction,
 so it is not evidence for that kernel.
 
-The band reads `supported` only where the study's band cell measured it, on the 15 pairs of the
-binary declaration, with at least 10,000 Mammen draws and the normal reference; another
-`multiplier_kind` or `band_reference` reads `experimental`. The pairs' estimates carry no range, so the
+One cell of the study measures the band's joint coverage: the `binary` scenario at n = 4,000, over
+its 15 pairs. The `tail` scenario fits one pair, so it measures a pointwise interval and is no
+evidence for a band. The band reads `supported` in the configuration of that cell, with at least
+10,000 Mammen draws and the normal reference; another `multiplier_kind` or `band_reference` reads
+`experimental`.
+
+The pairs' estimates carry no range, so the
 band stays on the identity scale and a limit can leave [0, 1]. A pair below the support floor reads `experimental` with
 [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) as its evidence, and a
 band over such a pair reads `experimental` too. The label does not read the learners, the sample
 size, the number or spacing of the pairs, or the law. The study measured declared sieve learners,
-one law family and sizes from 1,000 to 8,000, and each label's `limits` repeat that.
+one law family and sizes from 1,000 to 8,000, and the `limits` of each interval's label repeat that.
+The `limits` of the band's label state the one size and the one family of pairs that its cell
+measured. A band at another size or over other pairs extrapolates from that cell.
+
+`to_frame()` prints the band's label beside its limits, in `band_support` and its reason, evidence
+and limits ([the band's columns](inference.md#simultaneous-bands)). The pair's own label stays in
+`support`. `cleverly.plotting.curve` notes each label apart, and with `band="none"` it says that no
+band is drawn.
 
 When the band is not `supported`, the short summary's band note says so and gives the first
 sentence of the label's reason. `DoseResponseTMLE` refuses a `multiplier_kind`, `alpha` or

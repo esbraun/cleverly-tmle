@@ -5,11 +5,11 @@ seeds 9000 to 9119, n = 3000, three folds
 
 | contrast | coverage | mean error (MC SE) | empirical SD | mean SE | SE / SD |
 | --- | --- | --- | --- | --- | --- |
-| all | 115/120 = 0.958 | -0.00034 (0.00049) | 0.00534 | 0.00570 | 1.07 |
+| all | 115/120 = 0.958 | -0.00034 (0.00049) | 0.00534 | 0.00573 | 1.07 |
 | screen | 117/120 = 0.975 | -0.00037 (0.00035) | 0.00387 | 0.00430 | 1.11 |
 | ipsi | 110/120 = 0.917 | +0.00066 (0.00008) | 0.00085 | 0.00090 | 1.05 |
 
-nuisance_models in needs attention: 6/120
+nuisance_models in needs attention: 120/120
 calibration slope 5%, 50%, 95%: 0.879, 0.939, 1.011
 offer-to-all min g 5%, 50%, 95%: 2.18e-02, 3.66e-02, 6.06e-02
 draws whose fitted offer-to-all min g is below the law's floor 0.05: 0.842
@@ -20,11 +20,11 @@ warnings raised: {'none': 120}
 
 | contrast | coverage | mean error (MC SE) | empirical SD | mean SE | SE / SD |
 | --- | --- | --- | --- | --- | --- |
-| all | 117/120 = 0.975 | -0.00029 (0.00054) | 0.00592 | 0.00635 | 1.07 |
-| screen | 117/120 = 0.975 | -0.00028 (0.00037) | 0.00410 | 0.00449 | 1.10 |
-| ipsi | 116/120 = 0.967 | +0.00011 (0.00008) | 0.00083 | 0.00090 | 1.08 |
+| all | 119/120 = 0.992 | -0.00029 (0.00054) | 0.00592 | 0.00672 | 1.13 |
+| screen | 118/120 = 0.983 | -0.00028 (0.00037) | 0.00410 | 0.00449 | 1.10 |
+| ipsi | 117/120 = 0.975 | +0.00011 (0.00008) | 0.00083 | 0.00090 | 1.08 |
 
-nuisance_models in needs attention: 4/120
+nuisance_models in needs attention: 120/120
 calibration slope 5%, 50%, 95%: 0.891, 0.929, 0.958
 offer-to-all min g 5%, 50%, 95%: 2.01e-04, 2.20e-03, 8.35e-03
 draws whose fitted offer-to-all min g is below the law's floor 0.05: 1.000
