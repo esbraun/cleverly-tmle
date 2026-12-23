@@ -1409,9 +1409,10 @@ _X94_STACK: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], 
 )
 
 #: The X151 F1+F5 regeneration's positive red rows (2026-12-12). The owner chose on 2026-12-13 to
-#: ship the sparse-arm leverage correction as it is, own these cells as ``X151-F5`` and fix its
-#: over-width in 0.2.12: each interval over-covers, so each row keeps its label with the measured
-#: numbers as a stated limit.
+#: ship the sparse-arm leverage correction as it was and fix its over-width in 0.2.12. The 0.2.12
+#: reruns gave each cell that stays red its own owner. The stratified DR-TMLE leg was not rerun,
+#: because the smaller factor leaves it red (tests/canonical/recorded-before.md). Each interval over-covers, so each row keeps
+#: its label with the measured numbers as a stated limit.
 _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
     (
         "clustered-unequal-cvtmle",
@@ -1430,7 +1431,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "D03",
         ("wald",),
         LIMIT,
-        "X151-F5: the paired calibration leg at stratum V=2 reads a calibration excess bound of 0.0618 against 0.0500 at resolution 0.0725, underpowered; the estimate difference is -0.0011 to 0.0015 within 0.0083 and the coverage difference bound 0",
+        "X8-drtmle-small-stratum: the paired calibration leg at stratum V=2 reads a calibration excess bound of 0.0618 against 0.0500 at resolution 0.0725, underpowered; the estimate difference is -0.0011 to 0.0015 within 0.0083 and the coverage difference bound 0",
         "",
     ),
     # The consolidated X151 rerun at 4940e26b (2026-12-22).

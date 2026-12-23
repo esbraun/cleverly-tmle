@@ -197,8 +197,7 @@ def test_the_reference_arm_reproduces_the_committed_r_and_cleverly_rows(replicat
 @pytest.mark.xfail(
     is_dated("drtmle"),
     reason="the committed cleverly standard errors predate the smaller sparse-arm leverage "
-    "correction (tests/canonical/recorded-before.md); X151-F5 owns this, and the study's next "
-    "regeneration ends it",
+    "correction (tests/canonical/recorded-before.md); the study's next regeneration ends it",
     raises=AssertionError,
     strict=False,
 )
@@ -1337,10 +1336,10 @@ def test_each_recorded_part_meets_its_declared_budget(part: str) -> None:
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "X151-F5: V1 compares the RM19 Part A rows with tests/canonical/drtmle/replicates.parquet, "
+        "V1 compares the RM19 Part A rows with tests/canonical/drtmle/replicates.parquet, "
         "which the X151 regeneration rewrote with the F5 sparse-arm leverage (estimates identical, "
-        "std_error up to 9.2e-5 wider); the RM19 diagnostic record predates that regeneration and is "
-        "re-run in 0.2.12 (red-cell owner X151-F5)"
+        "std_error up to 9.2e-5 wider); the RM19 diagnostic record predates that regeneration. "
+        "The diagnostic's next run ends this"
     ),
 )
 def test_the_part_a_validation_is_computed_from_its_committed_inputs() -> None:
