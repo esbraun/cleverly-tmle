@@ -559,11 +559,23 @@ column with `matched_on=`, and the prevalence within each level with `prevalence
 mapping from level to probability. The matched sets are then the independent units of the
 interval.
 
-Both designs run on the point `TMLE` alone, for the arm means, their contrasts, the effect on the
-treated or the untreated, and shifts of a continuous dose. Many other options refuse before any
-model is fit. Validation studies cover an in-sample fit of a binary outcome: the arm means and
-their contrasts of a binary treatment in both designs with the prevalence given exactly, and a shift of a dose whose density is known in a two-phase
-cohort. Those fits read supported, and the others the designs admit read experimental.
+Both designs require point `TMLE`. You can also request effects on the treated or untreated
+and shifts of a continuous dose. For a binary outcome, the
+two-phase support label covers in-sample fits of the arm means and their contrasts for a binary
+treatment, and a dose shift with a known dose density.
+
+For case-control samples, support requires a binary treatment, exact prevalence and an
+in-sample fit. The study measured only the two arm means, the average treatment effect and
+the risk ratio. The odds ratio and other unmeasured transformations remain `experimental`,
+even when you compute them from supported arm means.
+
+Matched samples also need at least 2,000 sets and must pass the checks on differences in set
+size. Without matching, intervals ran slightly wide for the untreated mean at one and three
+controls per case and for the risk ratio at one control per case
+([study limits](../technical-reference/method-evidence/case-control-known-prevalence.md#limitations)).
+
+You [choose and validate the learners](methods-learners.md#choosing-and-checking-learners)
+for your data. A support label does not certify them.
 [Two-phase and case-control samples](../technical-reference/point-treatment-tmle.md#two-phase-and-case-control-samples)
 gives the estimator, its conditions and every refusal.
 
