@@ -68,7 +68,7 @@ Every primary test and every property cell passed. The registry gains two `evalu
 | rule | covered configuration |
 | --- | --- |
 | `stratum` | `rr[V=0]`, `rr[V=1]` or `rr[V=2]`, in-sample TMLE, logistic learners with `C = 1e6`, binary outcome, two arms, a smallest event count of 200 |
-| `time_to_event` | the ratio of two static regimen risks of an in-sample hazard LTMLE with five nodes, unpenalized logistic hazards, two arms, a smallest event count of 100 |
+| `time_to_event` | the ratio of two static regimen risks of an in-sample hazard LTMLE at the last of five nodes, with one treatment held from baseline, iterative targeting, a hazard per node, estimated censoring, no `isotonic=`, no `node_bounds=` narrower than 0 to 1, the default `alpha=`, targeting no looser than the default, unweighted rows, two arms, a smallest event count of 100. The cell ran unpenalized logistic hazards |
 
 Both rows also require influence-curve inference, no declared mechanism, $n \ge 2000$, and at most
 0.001 adjustment columns per row. On the E3 draw recorded in `cells.csv`, the weights in

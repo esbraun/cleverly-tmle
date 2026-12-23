@@ -1,14 +1,19 @@
 # Structural nested mean model
 
-**Recorded before** the range-logit, MOVER and skew-t interval scales and the refusal of a
-one-split two-fold fit. The refused fits are the model check's two-fold size and power cells, which
-carry no support row, and its ten-fold cells are unchanged. Recomputing the committed bounded level
-intervals on the range-logit scale turns no passing coverage-gated verdict red. A MOVER contrast
-interval is built from those level intervals and is asymptotically the Wald interval, and the
-skew-t interval uses a t quantile and a skew term of order 1/n, so the result stands. The
-[recorded-before
-ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
-identifies the recorded run.
+**Recorded before** three changes, listed in the [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) that
+identifies the recorded run. The result stands under each:
+
+- **The refusal of a one-split two-fold fit.** The refused fits are the model check's two-fold size and
+  power cells, which carry no support row. Its ten-fold cells are unchanged.
+- **The range-logit, MOVER and skew-t interval scales.** Recomputing the committed bounded level
+  intervals on the range-logit scale turns no passing coverage-gated verdict red. A MOVER contrast
+  interval is built from those level intervals and is asymptotically the Wald interval. The skew-t
+  interval uses a t quantile and a skew term of order 1/n.
+- **The [leverage correction](../structural-dynamic-effects.md#the-leverage-correction) of the standard
+  errors.** On these laws it raises the variance by under 0.5% at n = 2,000, by about 0.1% on the
+  200-cluster law and by up to 1.3% in the ladder cells at n = 500. The standard-error ratios below
+  stay inside every gate.
 
 This study validates `StructuralNestedMean`, the linear structural nested mean model of Lewis and
 Syrgkanis (2021). The estimator fits the blip coefficients by g-estimation with cross-fitted

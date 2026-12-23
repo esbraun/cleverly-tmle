@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import warnings
 from collections.abc import Callable
+from functools import cache
 from typing import Any
 
 import numpy as np
@@ -627,18 +628,170 @@ class TestTheReadingNamesEveryComposition:
         assert abs((high - level.psi) - (level.psi - low)) > 1e-6
 
 
-def test_an_interval_tipping_value_carries_the_reading() -> None:
+WIDE, STUDIED, UPPER = (-8.0, 8.0), (-1.0, 2.0), (0.0, 8.0)
+
+
+@cache
+def _study_fit(estimands: tuple[str, ...], level: float = 0.95) -> Any:
+    """The tilt study's in-sample fit; one estimand reads supported, several experimental."""
+    from tests.studies import missingness_tilt_inference as study
+
+    frame, _ = study.draw_scenario(study.IN_SAMPLE, 1000, 0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = study.fit(frame, study.IN_SAMPLE, estimands=estimands, alpha_sig=1.0 - level)
+    label = "supported" if estimands == SUPPORTED else "experimental"
+    assert {estimate.support.label for estimate in result.estimates.values()} == {label}
+    return result
+
+
+SUPPORTED, EXPERIMENTAL = ("ate",), ("ey1", "ey0", "ate", "att", "rr")
+
+
+@pytest.mark.parametrize(
+    ("estimands", "tipping", "search", "directed", "licensed"),
+    [
+        (SUPPORTED, 0.5, WIDE, False, True),
+        (SUPPORTED, -0.9, WIDE, False, True),
+        # The value also says that no limit crosses down to -1.5, which no cell covers.
+        (SUPPORTED, 1.5, WIDE, False, False),
+        (SUPPORTED, 1.5, UPPER, False, True),
+        (SUPPORTED, -1.5, WIDE, False, False),
+        (SUPPORTED, 3.0, WIDE, False, False),
+        (SUPPORTED, None, STUDIED, False, True),
+        (SUPPORTED, None, WIDE, False, False),
+        (SUPPORTED, 0.5, WIDE, True, False),
+        (EXPERIMENTAL, 0.5, WIDE, False, False),
+        # Both ends of these spans are measured, and the gammas between them are not.
+        (EXPERIMENTAL, 1.0, WIDE, False, False),
+        (EXPERIMENTAL, None, STUDIED, False, False),
+    ],
+)
+def test_an_interval_tipping_value_reads_the_whole_span_it_claims(
+    estimands: tuple[str, ...],
+    tipping: float | None,
+    search: tuple[float, float],
+    directed: bool,
+    licensed: bool,
+) -> None:
     from cleverly.assessment import INTERPRETERS
     from cleverly.sensitivity.missingness import tipping_interval_reading
 
-    result = _fit(estimands=("ey1", "ey0", "ate"))
-    reading = tipping_interval_reading(result, "ate")
-    assert reading is not None
-    item = INTERPRETERS["tipping_gamma"](1.5, result, {"estimand": "ate", "use_ci": True})
-    assert ("descriptive" in item.detail) is (not reading.licensed)
+    result = _study_fit(estimands)
+    reading = tipping_interval_reading(result, "ate", tipping, search, directed=directed)
+    assert reading is not None and reading.licensed is licensed
+    arguments = {"estimand": "ate", "use_ci": True, "search": search}
+    if directed:
+        arguments["arm_gamma"] = {0: 0.0, 1: 1.0}
+    item = INTERPRETERS["tipping_gamma"](tipping, result, arguments)
+    assert ("descriptive" in item.detail) is not licensed
     # Control: the point search follows no interval, so it carries no reading.
-    point = INTERPRETERS["tipping_gamma"](1.5, result, {"estimand": "ate"})
+    point = INTERPRETERS["tipping_gamma"](tipping, result, {**arguments, "use_ci": False})
     assert "descriptive" not in point.detail
+
+
+def test_a_zero_tipping_value_reads_no_tilted_limit() -> None:
+    from cleverly.assessment import INTERPRETERS
+    from cleverly.sensitivity.missingness import tipping_interval_reading
+
+    small = _fit(estimands=("ey1", "ey0", "ate"))
+    for result in (_study_fit(SUPPORTED), _study_fit(EXPERIMENTAL), small):
+        assert tipping_interval_reading(result, "ate", 0.0, WIDE) is None
+        item = INTERPRETERS["tipping_gamma"](0.0, result, {"estimand": "ate", "use_ci": True})
+        assert item.detail == "tipping gamma 0 (null 0)"
+    # Control: a crossing off zero of the 600-row fit, which no study covers, is qualified.
+    item = INTERPRETERS["tipping_gamma"](1.5, small, {"estimand": "ate", "use_ci": True})
+    assert "descriptive" in item.detail
+
+
+OUTSIDE_WORDS = "it covers no gamma outside -1 to 2"
+BETWEEN_WORDS = "a gamma between them is covered only when the estimate itself is supported"
+LEVEL_WORDS = "it measured 95% limits and not 80%"
+
+
+@pytest.mark.parametrize(
+    ("estimands", "level", "tipping", "words"),
+    [
+        (SUPPORTED, 0.95, 3.0, (OUTSIDE_WORDS,)),
+        (EXPERIMENTAL, 0.95, 3.0, (OUTSIDE_WORDS, BETWEEN_WORDS)),
+        (EXPERIMENTAL, 0.95, 1.0, (BETWEEN_WORDS,)),
+        (SUPPORTED, 0.8, 0.5, (LEVEL_WORDS,)),
+        (EXPERIMENTAL, 0.8, 0.5, (LEVEL_WORDS, BETWEEN_WORDS)),
+        (SUPPORTED, 0.95, None, (OUTSIDE_WORDS,)),
+    ],
+)
+def test_the_report_names_every_cause_of_a_descriptive_tipping_value(
+    estimands: tuple[str, ...], level: float, tipping: float | None, words: tuple[str, ...]
+) -> None:
+    from cleverly.assessment import INTERPRETERS
+
+    result = _study_fit(estimands, level)
+    item = INTERPRETERS["tipping_gamma"](tipping, result, {"estimand": "ate", "use_ci": True})
+    every = (LEVEL_WORDS, OUTSIDE_WORDS, BETWEEN_WORDS)
+    assert tuple(text for text in every if text in item.detail) == words
+    reach = 8 if tipping is None else tipping
+    assert f"the confidence limits at gamma -{reach:g} to {reach:g}, which are" in item.detail
+
+
+def test_a_wide_outcome_model_qualifies_every_tipping_value() -> None:
+    """A span is withdrawn by the width even where every gamma in it is covered otherwise."""
+    from sklearn.pipeline import make_pipeline
+    from sklearn.preprocessing import PolynomialFeatures, StandardScaler
+
+    from cleverly.assessment import INTERPRETERS
+    from tests.studies import missingness_tilt_inference as study
+
+    frame, _ = study.draw_scenario(study.IN_SAMPLE, 1000, 0)
+    learner = make_pipeline(
+        PolynomialFeatures(6, include_bias=False),
+        StandardScaler(),
+        LogisticRegression(max_iter=2000),
+    )
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        wide = study.fit(frame, study.IN_SAMPLE, estimands=SUPPORTED, outcome_learner=learner)
+    words = "the outcome model has too many columns"
+    arguments = {"estimand": "ate", "use_ci": True}
+    for tipping, others in ((0.5, ()), (1.0, ()), (3.0, (OUTSIDE_WORDS,))):
+        detail = INTERPRETERS["tipping_gamma"](tipping, wide, arguments).detail
+        assert words in detail and all(text in detail for text in others)
+        assert BETWEEN_WORDS not in detail
+        # Control: the study's own outcome model at the same value.
+        narrow = INTERPRETERS["tipping_gamma"](tipping, _study_fit(SUPPORTED), arguments).detail
+        assert words not in narrow
+
+
+def test_an_uncovered_fit_keeps_the_general_qualification() -> None:
+    from cleverly.assessment import INTERPRETERS
+
+    small = _fit(estimands=("ey1", "ey0", "ate"))
+    covered = _study_fit(SUPPORTED)
+    base = {"estimand": "ate", "use_ci": True}
+    ending = "descriptive: no coverage evidence covers this configuration"
+    for result, arguments in ((small, base), (covered, {**base, "arm_gamma": {0: 0.0, 1: 1.0}})):
+        read = INTERPRETERS["tipping_gamma"]
+        crossing = read(1.5, result, arguments).detail
+        assert crossing.endswith(f"; the confidence limit it follows is {ending}")
+        nothing = read(None, result, arguments).detail
+        assert nothing.endswith(f"; the confidence limits the search read are {ending}")
+
+
+def test_the_combined_report_reads_the_search_it_ran() -> None:
+    """The row reads the search the call ran, and the value it returned."""
+    result = _study_fit(SUPPORTED)
+
+    def row(**arguments: Any) -> str:
+        report = result.sensitivity.run_all(
+            include_retargets=True,
+            arguments={"tipping_gamma": {"estimand": "ate", "use_ci": True, **arguments}},
+        )
+        return str(report["tipping_gamma"].detail)
+
+    # A null far below the estimate is never reached, so each row claims its whole search.
+    narrow = row(null_hypothesis=-0.9, search=STUDIED)
+    assert narrow == "no crossing of -0.9 in [-1, 2]"
+    wide = row(null_hypothesis=-0.9)
+    assert "no crossing of -0.9 in [-8, 8]" in wide and OUTSIDE_WORDS in wide
 
 
 def test_an_update_below_the_response_bound_warns() -> None:

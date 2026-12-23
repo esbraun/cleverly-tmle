@@ -165,8 +165,9 @@ carry the influence curve (relative SD of the variance above 0.125). The estimat
 interval, p-value or standard error, and the plug-in standard error stays as a diagnostic. A
 contrast takes the status when either regimen does. [Inference status](inference.md) holds the
 record, and [F33](../roadmap.md#f33-other-intervention-and-design-compositions) reopens it with a
-bound-selection rule that carries interval theory. An MSM fit, `SurvivalDRTMLE` and
-`SurvivalCTMLE` do not read this status.
+bound-selection rule that carries interval theory. An MSM fit, `SurvivalCTMLE` and
+`SurvivalDRTMLE` with its drift correction do not read this status. `SurvivalDRTMLE(guard=())`
+runs hazard `LTMLE` and reads it.
 
 `share_truncated` reads the followers only, and a node-level positivity failure hides from them:
 a unit follows a plan by taking an arm it was likely to take, so the units whose plan arm is
@@ -902,7 +903,7 @@ gives the ratio at a continuous node, and the discrete formula gives it at a cat
 
 | node kind | how to declare it | ratio |
 | --- | --- | --- |
-| continuous dose | `LTMLE.fit(..., continuous_treatment=["A1", "A2"])` | the stacked classifier by default, or a pooled-hazard density with `density_bins` bins under `ratio="density"`. [The density-ratio route](scope-and-refusals.md#density-ratio-route) gives the default rule |
+| continuous dose | `LTMLE.fit(..., continuous_treatment=["A1", "A2"])` | the stacked classifier by default, or a pooled-hazard density requesting `density_bins` core bins under `ratio="density"`. [The density-ratio route](scope-and-refusals.md#density-ratio-route) gives the default rule |
 | categorical | the default | the discrete formula over the fitted mechanism |
 | vector of categorical columns | a list of columns as one entry of `treatment=` | the discrete formula over the joint levels |
 | mixed vector, with categorical and continuous columns | a list of columns as one entry of `treatment=`, with a column of the list in `continuous_treatment=` | the joint ratio of a `JointPolicy`: a chain-rule density with `ratio="density"`, or `ratio="classifier"`. See [vector nodes with a continuous component](#vector-nodes-with-a-continuous-component) |
@@ -930,13 +931,16 @@ through $t - 1$. The exact-law witnesses and their four mutation controls are in
 Other censored continuous-policy keys stay experimental.
 
 **The grid of the density route.** The pooled-hazard fit gives each row a probability for each
-bin of a grid. The grid starts from `density_bins` equal-mass bins, the core. A core bin wider than
-$h$, the mean width of the interior core bins, is cut into pieces of width at most $h$. An empty
+bin of a grid. The fit requests `density_bins` equal-mass bins and drops duplicate quantiles.
+The surviving bins form the core.
+
+A core bin wider than $h$, the mean width of the interior core bins, is cut into pieces
+of width at most $h$. An empty
 run of pieces longer than $2h$, and longer than the span of the 20 observations on its inner side,
 becomes a gap bin of its own. The other pieces are merged from the outer end inward until each
-holds at least $\min(20, m)$ of the $m$ observations of its stretch. Core edges are never removed,
-so a fit has at least `density_bins` bins. `DensityDiagnostics.core_bins` reports the core count
-and `n_bins` the refined count.
+holds at least $\min(20, m)$ of the $m$ observations of its stretch. Refinement keeps every
+surviving core edge, so `DensityDiagnostics.n_bins` is at least `realized_core_bins`.
+Ties can leave both counts below the requested `core_bins`.
 
 A cut that would leave fewer than 20 observations beyond the run, a thin stretch, needs a run
 longer than 3 local spans (`THIN_STRETCH_FACTOR`) in place of one. At 1, an ordinary top spacing
@@ -950,7 +954,8 @@ A binned density at a fixed bin count is not consistent: a
 growing count is necessary, and the hazard learner must also be consistent. So the default
 `density_bins=None` grows the core count with the sample, `max(20, ceil(2 n^(1/3)))`. Scott (1979) derives that rate for a fixed-width histogram
 with two bounded derivatives, so for this grid and reading it is the package's own choice. An
-explicit `density_bins=` is used as given.
+explicit `density_bins=` sets the requested count. The analyst chooses and
+[checks the learners](nuisance-learners.md#checks-of-one-fits-learners).
 
 **The reading of the density route.** The ratio reads each row's bin probabilities $p_b$ as a
 corrected log frequency polygon. Bin $b$ of width $w_b$ has a knot at its centre,
@@ -1345,6 +1350,10 @@ $n$, a flagged node has probability at most $(1 - h_{min})^{cn}$, and the supple
 differs from the ordinary one only on that event. At a true hazard of exactly 0 the node term is
 zero and the supplement only widens a correct interval. In finite samples at a law where the
 event is common, nothing here guarantees coverage.
+
+The supplement also reaches `SurvivalDRTMLE(guard=())`, which runs hazard `LTMLE`. With the drift
+correction the curve carries residual-regression terms at the node, and the fit is outside the
+reach.
 
 The registered study [`boundary-node-ltmle`](method-evidence/boundary-node-ltmle.md) measures it,
 and a supplemented estimate carries the support label its fit already has. Its gates read only what
@@ -2117,7 +2126,9 @@ The support key names each declared factor by role and node, `known_treatment@t`
 `known_censoring@t`, and never by column name, so renaming the columns leaves the support row and
 label unchanged. `LongitudinalConfig.known_factors` and the summary keep the column names. On a
 time-to-event design, grid time $g_j$ declares the retention of node $j+1$, so the key reads the
-node and not the grid value. `tests/unit/test_known_node_support_keys.py` refits two registered
+node and not the grid value. A drift-corrected survival fit that declares some censoring factors
+and estimates others also names each estimated node, `estimated_censoring@t`
+([time-to-event outcomes](dr-tmle/theorem.md#time-to-event-outcomes)). `tests/unit/test_known_node_support_keys.py` refits two registered
 cases with every column renamed, and on a grid of 2 to 10.
 
 **Weights.** A weighted fit estimates the regimen mean in the tilted law
@@ -2301,7 +2312,7 @@ remainder common to two regimens cancels in the difference and stays in each lev
 | rules of the parametric g-formula | always as a rule, since the fit applies them to simulated histories |
 | cause | by its position in the data's cause order |
 | visit | the scored visits and every visit between two scored ones, for the same statistic, regimens and cause |
-| difference | in either direction, since a reversal negates the estimate and reflects the interval |
+| difference or ratio | in either direction. A reversal negates a difference, or a log ratio, together with its curve, and reflects the interval |
 | interval | the kind the cell measured: Wald, percentile, BCa, or the Wald interval of `variance="policy_weighted"`. A `point` reading matches any kind, so a withheld interval can leave a `supported` point estimate |
 | ratio | at the visit and regimens where a ratio cell measured it, whatever the labels of its two levels |
 | simultaneous band | a band needs the row's `band` kind and every member supported, or the exact set of targets that a passing band cell scored, on `G23.cross_fitted`, `G46.tmle.binary_k5` and `G46.tmle.categorical_k5` |
@@ -2360,6 +2371,9 @@ a row states the shortfall of each red cell it rests on.
 `supported`. The structural nested mean rows (`G42`) declare no targets yet, so their label
 describes the configuration alone. So do the working-model rows, whose estimates are
 coefficients.
+
+A row of a one-time treatment can declare targets too, by arm code and without a visit. The
+[missing-treatment rows](point-treatment-tmle.md#which-composite-estimates-a-study-scored) do.
 
 ## Functionals of a fitted result
 
@@ -3352,7 +3366,7 @@ unit, in sample and under cross-fitting. The table gives each part of a clustere
 | fold count | the requested `n_folds`, capped at the cluster count with a `UserWarning` |
 | inner Super Learner folds | grouped on the same labels, at every mechanism and node regression |
 | targeting | the pooled fluctuation over every follower of each node, as on an unclustered fit |
-| curve and variance | the row curve summed within each cluster. The variance is $J\,\widehat{\mathrm{var}}(S_c)/n^2$, with $S_c = \sum_{i \in c} D_i$ and $J$ clusters |
+| curve and variance | the row curve summed within each cluster. The variance is $J\,\widehat{\mathrm{var}}(S_c)/n^2$, with $S_c = \sum_{i \in c} D_i$ and $J$ clusters, when the clusters hold equal masses, and the [general form](inference.md#unequal-cluster-sizes) otherwise |
 | status, reference and bands | the rules of [clusters](inference.md#clusters) for a longitudinal fit. Below 40 effective clusters $K$, the Kish count of the subjects' squared-weight masses, the reference is Student $t$ with $\max(K_{df}-2,1)$ degrees of freedom, $J - 2$ at equal masses. The label also reads the dominance factor $I$. Each estimate's count also reads the follow indicator, at every node through its horizon, of each regimen it reads: when the indicators' shares vary by cluster, $K$ is the smallest arm count over them, as for the treatment arms of a point fit. A plan with a stochastic policy node or a modified treatment policy has no follow indicator and reads the weights alone. Below its floor the fit takes `"few_cluster_plugin"`: 6 clusters in sample and 5 cross-fitted for the always-against-never contrast, the counts from which the registered floor studies pass. The lower floor holds only on the design each study measured: one binary node without censoring in sample, two binary nodes with censoring cross-fitted. The always and never means read their own floors there, 12 in sample and 5 cross-fitted, and take `"few_cluster_estimand_plugin"` below them. Every other estimate, and every estimate on any other design, reads 40 and takes `"unmeasured_estimand_plugin"` below it. Simultaneous bands need 40 or more |
 | jackknife | `cluster_variance="jackknife"` replaces the cluster influence-curve variance, as [cluster jackknife](inference.md#cluster-jackknife) states. A study declares it as `Inference(cluster_variance="jackknife")` |
 | bootstrap | no support row lists `bootstrap` for a clustered cross-fitted fit, so the percentile interval is shown with the label `experimental`. Each replicate redraws a grouped split over its resampled clusters, so two copies of one cluster can land in different folds |

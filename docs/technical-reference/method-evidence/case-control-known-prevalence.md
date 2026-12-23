@@ -1,12 +1,17 @@
 # The case-control TMLE with a known prevalence
 
-This study measures the interval of `TMLE` on a case-control sample whose population prevalence
-is known. Design I draws cases and controls independently, the fit weights each control by
-$q_0 / ((1 - q_0) J)$ for $J$ controls per case, and the variance is centred within each outcome
-stratum. Design II matches $J$ controls to each case on a discrete $M$, weights each control by
-$q_0 (1 - q_0(1 \mid m)) / q_0(1 \mid m)$, and reads the matched set as the unit of a cluster
-variance (van der Laan 2008;
+This study checks `TMLE` intervals under two case-control designs with known prevalence.
+Both fits normalise the weights to mean one (van der Laan 2008, Definition 1;
 [two-phase and case-control samples](../point-treatment-tmle.md#two-phase-and-case-control-samples)).
+
+- **Design I** draws $n_1$ cases and $n_0$ controls independently. Before normalisation,
+  each case receives weight $q_0/n_1$ and each control $(1-q_0)/n_0$, where $q_0=P(Y=1)$.
+  The variance calculation centres the influence curve within each outcome stratum.
+- **Design II** matches each case to $J$ controls on a discrete variable $M$. Write
+  $q(m)=P(Y=1 \mid M=m)$. Before normalisation, each case receives weight 1 and each
+  control in its set receives $(1-q(m))/(J q(m))$. The common prevalence factor $q_0$
+  cancels in the normalisation. The matched set is the unit for the cluster variance.
+
 Beside the primary fit, each design fits arms that misread the design, so that the study shows
 the failures its property cells target.
 
@@ -39,9 +44,8 @@ checks it by Monte Carlo.
 
 The reading was declared before any run, in the docstring of
 [`tests/studies/case_control_known_prevalence.py`](https://github.com/esbraun/cleverly-tmle/blob/main/tests/studies/case_control_known_prevalence.py).
-If every primary, `interval_calibration` and `design_bias` verdict passes, the registering change
-adds the support rows. A red cell with no code defect would have kept the rows out and published
-the record under `reporting` with the owner `X7-case-control-finite-sample`.
+The initial registration used that rule. The current reporting record retains both support
+rows with the design-I calibration limitation under `X315-calibrated-variance`.
 
 ## Accuracy against known truth
 
@@ -66,7 +70,7 @@ the record under `reporting` with the owner `X7-case-control-finite-sample`.
 
 | family | what it asks | how it fails |
 | --- | --- | --- |
-| `interval_calibration` | does the SE ratio of the primary fit lie inside 0.93 to 1.07, and its coverage inside 0.92 to 0.98, for each target of each design | a shrunken-SE control multiplies each SE by 0.70, and a noise control adds independent noise at the set curve's SD over $\sqrt{n_1}$. Each must put its SE-ratio interval below 0.93. On design I the i.i.d.-row arm's `ey1` and `ey0`, whose exact SE ratios are 1.56 to 1.73 and 1.14, must put theirs above 1.07 |
+| `interval_calibration` | do the 99% confidence intervals lie inside 0.93 to 1.07 for the SE ratio and 0.92 to 0.98 for coverage, for each target of each design | a shrunken-SE control multiplies each SE by 0.70, and a noise control adds independent noise at the set curve's SD over $\sqrt{n_1}$. Each must put its SE-ratio interval below 0.93. On design I the i.i.d.-row arm's `ey1` and `ey0`, whose exact SE ratios are 1.56 to 1.73 and 1.14, must put theirs above 1.07 |
 | `design_bias` | does an arm that misreads the design leave its standardized-bias interval wholly outside the margin, against the population truth | the unweighted arm of design I, and design II weighted as design I, each on all four targets |
 
 <!-- generated: properties -->
@@ -136,48 +140,61 @@ the record under `reporting` with the owner `X7-case-control-finite-sample`.
 
 ## Result
 
-Every primary verdict (12 of 12) and every `design_bias` verdict passed, and every control failed as
-designed. Of the 12 gated calibration cells, 9 pass and 3 read too wide. No fit failed, in the
-primary or the property draws. The first run passed all 52 gated cells and added the support rows
-`T-case-control.design-i` and `T-case-control.design-ii`.
+All 12 primary checks and 49 of 52 gated property cells passed. The 40 controls passed,
+including all 12 design-bias controls. Nine of 12 positive calibration cells passed, including
+all four matched cells. The eight diagnostics have no verdict. No fit failed in the primary
+or property draws.
 
 The committed run is a rerun at release 0.2.12, on the same draws. Every point estimate is
 unchanged. The three matched-design cells that the previous run read as too wide now pass. Three
 design-I cells moved the other way: the mean under no treatment at one and at three controls per
 case, and the risk ratio at one. Their SE ratios are 1.0647, 1.0507 and 1.0436, with upper ends
-of 1.0975, 1.0837 and 1.0760 against 1.07, and their coverage is 0.9569 to 0.9614. The intervals
-are slightly wider than they need to be, and none is too short.
+of 1.0975, 1.0837 and 1.0760 against 1.07, and their coverage is 0.9569 to 0.9614. All three
+coverage intervals lie within the calibration band.
 
-The cause is the calibrated propensity that the variance now reads. On 40
+For each of 40
 [fresh draws](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x315_calibrated_variance/reading.csv)
-per design, the calibration widens the standard errors of these three cells by 6, 3 and 4 percent,
-in the order above. It leaves the mean under treatment within 1 percent. The
+per design-I setting, the diagnostic divided the SE with propensity calibration by the SE
+without it on the same draw. The mean of these paired ratios was 1.0633 for the untreated
+mean at one control per case, 1.0345 at three controls and 1.0379 for the log risk ratio at
+one control. For the treated mean, the corresponding averages at one and three controls
+were 0.9941 and 0.9989. The
 [red-cell ledger](red-cells.md) holds the three cells under `X315-calibrated-variance`, and both
 support rows stay.
 
-| reading | value | source |
-| --- | --- | --- |
-| calibration SE ratio, design I | 0.9961 to 1.0647 | `properties.csv` |
-| calibration SE ratio, design II | 1.0130 to 1.0264 | `properties.csv` |
-| primary coverage, every design and target | 0.9367 to 0.9675 | `performance-tests.csv` |
-| primary SE ratio, every design and target | 0.9803 to 1.0875 | `performance-tests.csv` |
+Calibration requires the full 99% confidence intervals to lie inside the declared bands.
+The ranges here describe point estimates.
+
+| sample and targets | cells | SE ratio | coverage |
+| --- | --- | --- | --- |
+| primary, both designs | 12 | 0.9803 to 1.0875 | 0.9367 to 0.9675 |
+| positive calibration, design I | 8 | 0.9961 to 1.0647 | 0.9486 to 0.9614 |
+| positive calibration, design II | 4 | 1.0130 to 1.0264 | 0.9531 to 0.9597 |
 
 ### What the controls show
 
-Each shrunken-SE control reads an SE ratio of 0.6973 to 0.7453, and each noise control 0.7064 to
-0.7599, so all 24 intervals end below 0.93. On design I the i.i.d.-row variance is too large by
-$q_0^2 m_1^2 / n_1 + (1 - q_0)^2 m_0^2 / n_0$, and its `ey1` cells read 1.5486 and 1.7180 and its
-`ey0` cells 1.1973 and 1.1964, each interval above 1.07. Its `ate` and `rr` cells, predicted at
-1.056 to 1.067 and 1.00, are reported. Design II at its own weights read as independent rows
-drops the within-set covariances. Its reported ratios run from 1.0314 on `rr` to 1.1382 on `ey1`,
-and the gated design-II positive detects the same defect.
+The 12 shrunken-SE controls gave SE ratios of 0.6973 to 0.7453 and the 12 noise controls
+0.7064 to 0.7599. Even the largest upper endpoints (0.7684 and 0.7842 respectively) fell
+below 0.93.
 
-The unweighted arm of design I is biased on every target, from 0.0805 on the design-I $J = 3$ ATE
-to 0.4440 on $J = 1$'s `ey1`. Design II weighted as design I is biased by 1.45 to 1.59 of its SDs,
-a second-order bias because the misweighting is a function of $M$, which both models adjust for.
+In design I, treating rows as independent without centring within outcome strata gave SE
+ratios of 1.5486 and 1.7180 for `ey1` and 1.1973 and 1.1964 for `ey0` ($J = 1, 3$).
+All four lower endpoints exceeded 1.07. For the same calculation the ATE ratios were 1.0739
+and 1.0864 and the SE ratios for log RR were 1.0465 and 1.0390. In design II, keeping the
+matched weights but ignoring within-set covariance gave SE ratios from 1.0314 on `rr` to
+1.1382 on `ey1`. The four design-I contrast cells and all four design-II calculations with
+independent rows are diagnostics only.
 
-The readings do not show the items in this list.
+All 12 design-bias controls placed their bias intervals outside the declared margins.
+Without weights in design I, bias on the risk scale ranged from 0.0805 for the ATE at
+$J = 3$ to 0.4440 for the treated mean at $J = 1$. Log risk ratio bias was -0.4825 and
+-0.2218 at $J = 1$ and $3$, respectively. Applying design-I weights to design II gave
+absolute biases of 1.4479 to 1.5875 empirical error SDs across the four targets.
 
+### What the study leaves unmeasured
+
+- The odds ratio. Both designs measured the arm means, ATE and risk ratio only. An odds
+  ratio remains `experimental`, even alongside those targets.
 - An estimated prevalence (`prevalence_se > 0`). The support key records whether the prevalence
   was declared exactly, and both rows hold the exact value, so such a fit reads `experimental`.
 - Other laws, sizes or learners. The [reporting record at 500 cases](case-control-known-prevalence-small.md)
@@ -208,11 +225,12 @@ from the committed results and checked at the precision printed.
 | `min_se_ratio_ci_lower` | 0.9278 | lowest bootstrap primary SE-ratio endpoint |
 | `max_se_ratio_ci_upper` | 1.1493 | highest bootstrap primary SE-ratio endpoint |
 | `performance[cleverly-case-control/design_i_j1/case_control: ey1]:coverage` | 0.9367 | the lowest primary coverage |
-| `performance[cleverly-case-control/design_i_j1/case_control: ey0]:coverage` | 0.9675 | the highest primary coverage |
+| `performance[cleverly-case-control/design_i_j1/case_control: ey0]:coverage` | 0.9675 | joint highest primary coverage |
+| `performance[cleverly-case-control/design_ii_j2/case_control: rr]:coverage` | 0.9675 | joint highest primary coverage |
 | `performance[cleverly-case-control/design_i_j1/case_control: ey1]:se_ratio` | 0.9803 | the lowest primary SE ratio |
 | `performance[cleverly-case-control/design_i_j1/case_control: ey0]:se_ratio` | 1.0875 | the highest primary SE ratio |
-| `properties[interval_calibration/case_control_design_i_j3_ey1__gated]:se_ratio` | 0.9961 | the lowest calibration SE ratio |
-| `properties[interval_calibration/case_control_design_i_j1_ey0__gated]:se_ratio` | 1.0647 | the highest calibration SE ratio |
+| `properties[interval_calibration/case_control_design_i_j3_ey1__gated]:se_ratio` | 0.9961 | the lowest calibration SE ratio in design I |
+| `properties[interval_calibration/case_control_design_i_j1_ey0__gated]:se_ratio` | 1.0647 | the highest calibration SE ratio in design I |
 | `properties[interval_calibration/case_control_design_ii_j2_ey1__gated]:se_ratio` | 1.0130 | the lowest calibration SE ratio of design II |
 | `properties[interval_calibration/case_control_design_ii_j2_rr__gated]:se_ratio` | 1.0264 | the highest calibration SE ratio of design II |
 | `properties[interval_calibration/case_control_design_i_j1_ey1__gated]:coverage` | 0.9486 | the lowest calibration coverage |
@@ -228,10 +246,23 @@ from the committed results and checked at the precision printed.
 | `properties[interval_calibration/iid_rows_design_i_j3_ey0__inflated_se_control]:se_ratio` | 1.1964 | the i.i.d.-row `ey0` control, $J = 3$ |
 | `properties[interval_calibration/own_weights_iid_design_ii_j2_rr__reported]:se_ratio` | 1.0314 | design II read as independent rows, `rr` |
 | `properties[interval_calibration/own_weights_iid_design_ii_j2_ey1__reported]:se_ratio` | 1.1382 | design II read as independent rows, `ey1` |
-| `properties[design_bias/unweighted_design_i_j3_ate__control]:bias` | 0.0805 | the smallest unweighted bias |
-| `properties[design_bias/unweighted_design_i_j1_ey1__control]:bias` | 0.4440 | the largest unweighted bias |
+| `properties[design_bias/unweighted_design_i_j3_ate__control]:bias` | 0.0805 | the smallest unweighted risk-scale bias |
+| `properties[design_bias/unweighted_design_i_j1_ey1__control]:bias` | 0.4440 | the largest unweighted risk-scale bias |
 | `properties[design_bias/design_i_weights_design_ii_j2_ey0__control]:standardized_bias` | -1.4479 | design II weighted as design I, `ey0`, in SDs |
 | `properties[design_bias/design_i_weights_design_ii_j2_ate__control]:standardized_bias` | 1.5875 | design II weighted as design I, `ate`, in SDs |
+| `properties[design_bias/unweighted_design_i_j1_rr__control]:bias` | -0.4825 | unweighted log risk ratio bias |
+| `properties[design_bias/unweighted_design_i_j3_rr__control]:bias` | -0.2218 | unweighted log risk ratio bias |
+| `properties[interval_calibration/case_control_design_i_j1_ey0__gated]:se_ratio_ci_upper` | 1.0975 | design-I upper endpoint above 1.07 |
+| `properties[interval_calibration/case_control_design_i_j1_ey0__noise_control]:se_ratio_ci_upper` | 0.7842 | highest upper endpoint for this control type |
+| `properties[interval_calibration/case_control_design_i_j1_ey0__shrunken_se_control]:se_ratio_ci_upper` | 0.7684 | highest upper endpoint for this control type |
+| `properties[interval_calibration/case_control_design_i_j1_rr__gated]:se_ratio_ci_upper` | 1.0760 | design-I upper endpoint above 1.07 |
+| `properties[interval_calibration/case_control_design_i_j3_ey0__gated]:se_ratio_ci_upper` | 1.0837 | design-I upper endpoint above 1.07 |
+| `properties[interval_calibration/case_control_design_ii_j2_ey0__gated]:coverage` | 0.9531 | lowest positive calibration coverage in design II |
+| `properties[interval_calibration/case_control_design_ii_j2_ey1__gated]:coverage` | 0.9597 | highest positive calibration coverage in design II |
+| `properties[interval_calibration/iid_rows_design_i_j1_ate__reported]:se_ratio` | 1.0739 | i.i.d.-row diagnostic |
+| `properties[interval_calibration/iid_rows_design_i_j1_rr__reported]:se_ratio` | 1.0465 | i.i.d.-row diagnostic |
+| `properties[interval_calibration/iid_rows_design_i_j3_ate__reported]:se_ratio` | 1.0864 | i.i.d.-row diagnostic |
+| `properties[interval_calibration/iid_rows_design_i_j3_rr__reported]:se_ratio` | 1.0390 | i.i.d.-row diagnostic |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals |
 | `margin:nominal_coverage` | 0.9500 | nominal coverage those intervals claim |
@@ -277,10 +308,10 @@ from the committed results and checked at the precision printed.
 | --- | --- |
 | There is no cross-implementation evidence | No package fits this estimator with this variance. The rows rest on accuracy against the known truth and on the property cells |
 | The prevalence is declared exactly | Every fit declared $q_0$ or $q_0(1 \mid m)$ with `prevalence_se = 0`. An estimated prevalence adds a term to the curve that no cell measured. The rows key the exact value, so a design-I fit with `prevalence_se > 0` reads `experimental` |
-| Slightly wide intervals in design I | The interval of the mean under no treatment, and of the risk ratio at one control per case, is about 4 to 6 percent wider than the spread of the estimate |
-| One population and one size | The study fits one logistic population at 2,000 cases. The support key holds neither, so another case-control fit with the same keys reads `supported` on this evidence |
+| Slightly wide intervals in design I | The SE-ratio upper bounds exceeded 1.07 for the untreated mean at one and three controls per case and the log risk ratio at one control per case (`X315-calibrated-variance`) |
+| One population and one size | The study measured the arm means, ATE and risk ratio on one logistic population at 2,000 cases. A fit on another population can match the same row. The odds ratio remains `experimental` in both designs |
 | 2,000 matched sets | The design-II row covers a matched fit only with 2,000 matched sets or more, the count its cells drew, and sets no more unequal than they drew; a smaller matched study reads `experimental` (X182-F13, F14) |
-| Correct models | The outcome and treatment models were correct for the law. The rows name no learner, and a fit with other models matches them on this evidence alone |
+| Correct models | The logistic models were correct for the study population. A support label does not certify your models. You [choose and validate the outcome and treatment learners](../../user-guide/methods-learners.md#choosing-and-checking-learners) on your data |
 | In-sample fits only | A cross-fitted case-control fit is admitted and reads `experimental`, since the rows key in-sample fitting. Clustered rows and the other compositions of [X7](../../roadmap.md#x7-two-phase-and-outcome-dependent-sampling) refuse |
 
 ## Reproduction
@@ -290,6 +321,7 @@ records the seeds, the margins, the estimator configuration, the source hashes a
 hashes. The [run log](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/case_control_known_prevalence/run.log)
 records the commit, the clean tree and the runtime. The command
 `python -m tests.canonical.case_control_known_prevalence.regenerate` reruns the study. The
-[replications](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/case_control_known_prevalence/replicates.parquet)
-and the [property results](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/case_control_known_prevalence/properties.csv)
+[replications](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/case_control_known_prevalence/replicates.parquet),
+[primary tests](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/case_control_known_prevalence/performance-tests.csv)
+and [property results](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/case_control_known_prevalence/properties.csv)
 carry every published row.

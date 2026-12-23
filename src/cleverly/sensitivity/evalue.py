@@ -73,8 +73,8 @@ from .._support import (
     UNCLASSIFIED,
     Support,
     combine_support,
-    outcome_conditions,
     record_refusal_site,
+    support_conditions,
 )
 from .._trial_family import refuse_augmented_trial
 from ..assessment import AssessmentStatus
@@ -372,7 +372,7 @@ class EValue:
             "support": self.support.label,
             **(
                 {"support_reason": self.support.reason}
-                if outcome_conditions(self.support.reason)
+                if support_conditions(self.support.reason)
                 else {}
             ),
             "bias_factor": self.bias_factor,
@@ -1271,6 +1271,7 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
         truncated_bound = raw[0] if raw[0] < 0.0 else None
         ci = (0.0, raw[1]) if truncated_bound is not None else raw
         approximate, scale = True, "risk difference"
+        support = combine_support([estimate.support, baseline.support])
         parts = [
             (
                 "conversion_rd",

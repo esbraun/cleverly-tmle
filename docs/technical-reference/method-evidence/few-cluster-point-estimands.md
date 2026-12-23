@@ -1,7 +1,11 @@
 # The clustered interval floors of the other point estimates
 
 **Rerun pending.** Its over-wide cells rest on a larger sparse-arm leverage correction than the
-package now applies.
+package now applies. Its `stratum_*` cells also centred each stratum's variance on every row and
+counted the clusters outside the stratum. The package now reads the stratum's own rows and clusters
+([unequal cluster sizes](../inference.md#unequal-cluster-sizes)). In a paired probe of the in-sample
+fits this raised the mean standard error by 1% to 4% where strata hold whole clusters, and left it
+within 0.1% where strata divide clusters.
 The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
 identifies the recorded run.
 

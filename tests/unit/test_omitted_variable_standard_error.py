@@ -312,6 +312,12 @@ class TestTheBoundCurve:
         assert bounds.lower == pytest.approx(float(expected), abs=1e-12)
 
 
+def arm_mass(result: Any, name: str) -> np.ndarray:
+    """The centring mass of ``name``'s curve: the rows of the arm it conditions on, or every row."""
+    treated = np.asarray(result.data.treatment, dtype=float)
+    return {"ate": np.ones(treated.size), "att": treated, "atc": 1.0 - treated}[name]
+
+
 class TestTheClusteredStandardError:
     """The limit's standard error is the cluster sum of the exact curve."""
 
@@ -336,7 +342,8 @@ class TestTheClusteredStandardError:
     @pytest.mark.parametrize("name", ["att", "atc", "ate"])
     def test_the_standard_error_sums_the_exact_curve(self, clustered_fit: Any, name: str) -> None:
         exact_rows = exact_lower_bound_curve(name)[law.cell_of_row()]
-        clustered = float(np.sqrt(influence_variance(exact_rows, CLUSTER)))
+        mass = arm_mass(clustered_fit, name)
+        clustered = float(np.sqrt(influence_variance(exact_rows, CLUSTER, mass)))
         row_level = float(np.sqrt(influence_variance(exact_rows, None)))
         assert reported_lower_standard_error(clustered_fit, name) == pytest.approx(
             clustered, abs=1e-12
@@ -422,7 +429,8 @@ class TestTheWitnessHasTeeth:
             moved = reported_lower_bound_curve(result, name)[law.first_row_of()]
             assert np.max(np.abs(moved - exact_lower_bound_curve(name))) > BOUND_CURVE_FLOOR
             exact_rows = exact_lower_bound_curve(name)[law.cell_of_row()]
-            clustered = float(np.sqrt(influence_variance(exact_rows, CLUSTER)))
+            mass = arm_mass(clustered_fit, name)
+            clustered = float(np.sqrt(influence_variance(exact_rows, CLUSTER, mass)))
             gap = abs(reported_lower_standard_error(clustered_fit, name) - clustered)
             assert gap > CLUSTERED_GAP_FLOOR
 

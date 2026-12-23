@@ -1342,9 +1342,9 @@ class _Replicates:
 def _from_summary(name: str, estimate: Any) -> _Replicates:
     """The fit's own bootstrap summary, under the names its printed summary uses."""
     from .._inference_status import DEFAULT_POINT_INTERVAL_CLUSTERS
-    from .._summary._estimates import additional_support_reason
+    from .._summary._estimates import additional_support_reason, plain_support_reason
     from .._summary.vocabulary import BOOTSTRAP_DIAGNOSTIC
-    from .._support import outcome_conditions
+    from .._support import stated_support, support_conditions
     from ..inference.influence import (
         BOOTSTRAP_INTERVAL_LABELS,
         bootstrap_diagnostic_reason,
@@ -1366,11 +1366,14 @@ def _from_summary(name: str, estimate: Any) -> _Replicates:
         if summary.support.label == "experimental":
             detail = additional_support_reason(summary.support.reason)
             found.append(f"{name}: the bootstrap interval is experimental. {detail}".strip())
-    if estimate.support.label == "experimental":
-        detail = additional_support_reason(estimate.support.reason)
-        found.append(f"{name}: experimental. {detail}".strip())
-    for text in outcome_conditions(f"{summary.support.reason} {estimate.support.reason}"):
-        found.append(f"{name}: {text}")
+    stated, reason = stated_support(estimate.support)
+    if reason:
+        found.append(f"{name}: experimental. {plain_support_reason(reason)}")
+    # A condition that the estimate's own reason already gives is not repeated.
+    conditions = dict.fromkeys([*stated, *support_conditions(summary.support.reason)])
+    for text in conditions:
+        if text not in reason:
+            found.append(f"{name}: {text}")
     return _Replicates(
         np.asarray(summary.draws, dtype=float),
         low,
@@ -1811,8 +1814,8 @@ def _variance_gap(
     The curve implies ``total / ((m - 1) n)`` on ``m = n`` rows, or ``m total / ((m - 1) n^2)``
     on ``m`` clusters of equal centring mass, as :func:`~cleverly.inference.influence_variance`
     computes it. At unequal masses that function reads the leveraged cluster sums instead, so
-    the clustered curve is also compared with its value there, on unit centring and on the
-    fit's row weights. Under
+    the clustered curve is also compared with its value there, on the centring mass or the
+    cluster terms the estimate stores, on unit centring and on the fit's row weights. Under
     the ``second_moment`` rule it implies ``mean(IC**2) / n`` instead, so a centred curve
     gets no note for that divisor alone. An estimate under the arm leverage correction is
     compared on its variance before the multiplier, which :func:`_leverage_line` names. A fit
@@ -1831,11 +1834,20 @@ def _variance_gap(
         return None
     if cluster is not None and units != rows:
         from ..inference import influence_variance
+        from ..inference.cluster import terms_variance
 
+        terms = getattr(estimate, "cluster_terms", None)
+        if terms is not None and math.isclose(
+            terms_variance(terms.variance, rows), reported, rel_tol=1e-6, abs_tol=0.0
+        ):
+            return None
         curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
         data = getattr(result, "data", None)
         weights = data.weights if data is not None and getattr(data, "is_weighted", False) else None
-        for centring in (None, weights) if weights is not None else (None,):
+        candidates = [getattr(estimate, "centring", None), None, weights]
+        for index, centring in enumerate(candidates):
+            if index != 1 and centring is None:
+                continue
             try:
                 leveraged = influence_variance(curve, np.asarray(cluster), centring=centring)
             except ValueError:

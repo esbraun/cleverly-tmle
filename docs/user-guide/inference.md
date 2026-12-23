@@ -51,9 +51,11 @@ shows how the same sample can hide effects of opposite sign.
 
 ## Change the level or add a bootstrap
 
-Pass `alpha=0.1` for 90% intervals. Changing the level leaves the usual interval's support label
-alone, even though the studies checked 95% intervals. The bootstrap percentile interval has
-its own label, which does depend on the level. Pass `n_bootstrap`
+Pass `alpha=0.1` for 90% intervals. The usual interval of a fitted average treatment
+effect keeps its support label when you change the level. For a treatment given once, a
+[ratio built after the fit](#ratios-differences-and-tests-of-estimates) needs the 95% level
+the studies checked. The bootstrap percentile interval also has its own label, which depends
+on the level. Pass `n_bootstrap`
 to add a bootstrap, which refits every model on resampled copies of the data. A result can refit
 itself with its own models and settings, whether you fitted it in this session or loaded it from a
 file:
@@ -265,6 +267,32 @@ diagnostics ([few clusters](../technical-reference/inference.md#few-clusters)).
 [Flexible models and shared teams](../examples/cross-fitting.ipynb) compares the interval with
 patients and with navigator teams as the units.
 
+### Kinds of clusters the sample can miss
+
+An interval with clusters describes a population of clusters: the average effect over the patients
+of all the clinics that yours were drawn from. Suppose a treatment works in one clinic in ten. A
+study of 26 clinics can include very few of those clinics, or none. The interval then comes out too
+short and in the wrong place, and more patients in the same clinics do not help.
+
+If your sample holds none of those clinics, nothing in the data can show it, because the effect
+looks small and steady. If it holds one or two, they may stand out. So compare the effect between
+your clinics, and treat a result that rests on one or two of them as a warning.
+
+Every interval with clusters carries this condition, whatever its label, and the summary prints a
+note under the table. (A fit with replicate weights does not: its survey design says which
+population it describes.) For most estimates the note counts the clusters that could have shown such
+a difference: those with observed outcomes, in the treatment group that has the fewest of them. From
+that count it gives the share of the population that a kind of clinic can make up and still be absent
+from 1 in 20 samples. With 26 clinics the share is 10.9%, with 60 it is 4.9%, and with 200 it is 1.5%.
+
+That share is not a safe limit. A more common kind of clinic can be drawn, but too few times. The
+note therefore also gives the lowest coverage measured in simulations where a tenth of the clusters
+responded to treatment. Before you apply a result to a wider population, compare the clinics you
+sampled with the ones you want to describe, by size, region, staffing or whatever could change the
+effect. If some kinds are missing, report the result for clinics like those in the study.
+[How the count is made](../technical-reference/inference.md#a-population-of-clusters) gives the
+formula and the evidence.
+
 ### Treatment groups with few effective rows
 
 When the model of who receives each treatment (the propensity model) puts a treatment group's
@@ -339,54 +367,62 @@ bands](../technical-reference/inference.md#simultaneous-bands) states the rule.
 
 ### Ratios, differences and tests of estimates
 
-The result keeps how much each row moves each estimate, and so how the estimates vary together. A
-difference, a ratio or another smooth function of the estimates therefore gets an interval without
-refitting any model, and so does the band over the fit's estimates.
+For a treatment given once, ask for the average treatment effect (`ATE`) to compare the
+mean outcome if everyone got treatment 1 with the mean if everyone got 0. For a yes/no
+outcome, that difference is the risk difference. If you already have a `CounterfactualMean()`
+fit, use `ratio()` to compare the two risks without refitting.
+
+Here `study` is the original study and `result` holds the two means. Use the treatment
+group names from `result.estimates` and a positive risk in each group.
 
 ```python
-names = list(result.estimates)
-if len(names) >= 2:
-    difference = result.contrast(lambda values: values[0] - values[1], names[:2])
-```
-
-A contrast's interval follows the rules of [confidence intervals, the bootstrap and
-bands](#confidence-intervals-the-bootstrap-and-bands). A difference of two yes/no means of one fit
-is built from their two intervals, and any other contrast keeps the ordinary interval centred on it.
-With clusters it uses the t distribution of the input with the fewest clusters. A contrast has no
-band of its own.
-
-A contrast inherits the inference status of its inputs. On a fit whose status supplies no inference,
-the contrast refuses `ci` as its inputs do. The fit builds no simultaneous band.
-
-Use `ratio` for the risk ratio or the odds ratio of two levels. The interval is on the log scale.
-Use `wald_test(null=...)` to test an estimate against a value other than the default null. Pass
-`transform=` to `contrast` to compute the interval on the scale of a monotone map, such as the log.
-The example uses `ey[1]` and `ey[0]`, the mean outcome if everyone got treatment 1 and if everyone
-got 0, which a `CounterfactualMean()` fit reports; use the names in your own `result.estimates`.
-
-```python
+from cleverly import ATE
 from cleverly.inference import Transform
 
+effect = study.estimate(ATE(reference=0), method=result.method)
 risk_ratio = result.ratio("ey[1]", "ey[0]")
-test = risk_ratio.wald_test(null=1.5)
 logged = result.contrast(
     lambda values: values[0] / values[1],
     ["ey[1]", "ey[0]"],
     transform=Transform.log(),
 )
-print(risk_ratio.ci, test.statistic, test.pvalue, logged.ci)
+for estimate in (effect["ate"], risk_ratio, logged):
+    print(estimate.psi, estimate.ci, estimate.support.label)
+print(logged.support.reason)
 ```
+
+The two ratios can have the same estimate and limits. The built-in ratio can read `supported`
+when both inputs qualify and a study checked that comparison and interval for your fit.
+The [in-sample](../technical-reference/method-evidence/canonical-point-treatment-tmle.md)
+and [cross-fitted](../technical-reference/method-evidence/stacked-point-treatment-cv-tmle.md)
+studies checked 95% intervals for risk and odds ratios on the log scale for binary outcomes.
+
+The custom contrast reads `experimental`. Different functions can give the same answer and
+rate of change at the two fitted risks, yet differ on another sample. Naming the result
+`rr`, supplying its derivative or choosing a log scale cannot establish which question it answers.
+For example, the fraction of the treated risk above the untreated risk is a separate question,
+even though you can calculate it from the risk ratio.
+
+For a smooth function, the interval uses how much each row moves both estimates together. A difference of two
+bounded means can use their component intervals. A transformed contrast builds the interval
+on the chosen scale and maps the limits back. With clusters, a contrast takes the smallest
+available degrees of freedom from its inputs and any applicable
+[cap](../technical-reference/inference.md#arm-leverage-correction). A contrast has no band of
+its own. If an input withholds inference, the contrast also refuses `ci`.
+
+Use `risk_ratio.wald_test(null=1.5)` to test a risk ratio of 1.5. In the formula for a
+transformed interval, $q$ is the critical value from the normal or t distribution.
 
 | call | what it reports | the null it tests by default |
 | --- | --- | --- |
 | `result.ratio(a, b)` | $\psi_a / \psi_b$, interval on the log scale | 1 |
 | `result.ratio(a, b, kind="or")` | the ratio of the two odds. The outcome must be binary | 1 |
 | `estimate.wald_test(null=c)` | the Wald statistic and its two-sided p-value at $c$ | the scale's default: 0, or 1 for a ratio |
-| `result.contrast(fn, names, transform=f)` | $fn$ of the estimates, with the interval $f^{-1}(f(\hat h) \pm z\,se)$ | $f(0)$, so pass `wald_test(null=...)` when 0 is outside the domain of $f$ |
+| `result.contrast(fn, names, transform=f)` | $fn$ of the estimates, with the interval $f^{-1}(f(\hat h) \pm q\,se)$ | $f(0)$, so pass `wald_test(null=...)` when 0 is outside the domain of $f$ |
 
-A contrast's default null is no difference, 0, carried to the scale of the transform. The log of a
-ratio is not defined at 0, so a ratio built with `contrast` needs its own null, such as
-`wald_test(null=1)`.
+By default, `contrast` tests against 0. The log is undefined there, so use
+`logged.wald_test(null=1)` for the transformed example. With `scale="ratio"`, the default
+null is already 1.
 
 [Transformed parameters](../technical-reference/inference.md#transformed-parameters) gives the
 arithmetic.

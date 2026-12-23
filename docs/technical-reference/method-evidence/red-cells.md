@@ -86,10 +86,14 @@ accounting turns them red. The package refused 32 of 10,000 replicates, all with
 `truncation_active`. The rerun at $n = 4000$ lost no replicate and reads SE ratios of 0.999 and 1.005,
 with 99% intervals that contain 1.
 
-The `X315-calibrated-variance` owner holds six rows whose intervals read too wide since release
-0.2.12. The variance at a calibrated propensity adds 1 to 2 percent to the standard errors of these
-six rows and changes no estimate. The two bounds of the plug-in study pass at $n = 4000$. The `X313-held-factor`
-owner holds one row whose labelled fits hold the leverage factor at 3.
+The `X315-calibrated-variance` owner holds nine rows with over-wide intervals in release
+0.2.12. Calibrating the propensity for the variance adds about 1 to 2 percent to the standard
+errors of four multi-arm contrasts and two plug-in bounds without changing their point estimates.
+Both bounds pass at $n = 4000$.
+The other three rows are [case-control calibration checks](case-control-known-prevalence.md#result)
+in design I for the untreated mean and the risk ratio.
+
+The `X313-held-factor` owner holds one row whose labelled fits hold the leverage factor at 3.
 
 A red row stays red under the `reporting` policy. It is read again only under the condition its
 owner names. The ledger moves no margin and changes no verdict.
@@ -156,11 +160,12 @@ The test fails on four states.
 | [`X101-short-study-sanity`](../../roadmap.md#red-cell-owners) | 4 | continuous-time survival refutation verdict rules |
 | [`X92-paired-conservative`](../../roadmap.md#red-cell-owners) | 1 | Targeting curves (TOC, cumulative gain, AUTOC, Qini) |
 | [`X54-supplement-width`](../../roadmap.md#red-cell-owners) | 2 | the boundary-node supplement of LTMLE |
+| [`X238-rare-clusters`](../../roadmap.md#red-cell-owners) | 5 | clustered TMLE when few sites respond to treatment |
 | [`X315-calibrated-variance`](../../roadmap.md#red-cell-owners) | 12 | ordinary multi-arm point-treatment TMLE, omitted-variable bound plug-in standard error, The augmented two-phase TMLE, The case-control TMLE with a known prevalence |
 | [`X313-held-factor`](../../roadmap.md#red-cell-owners) | 1 | outcome-adaptive per-arm C-TMLE with a parametric outcome |
 | [`X151-F5`](../../roadmap.md#red-cell-owners) | 2 | DR-TMLE with baseline strata, Adaptive-propensity IPTW against drtmle |
 | [`X313-few-cluster-width`](../../roadmap.md#red-cell-owners) | 109 | clustered point-treatment CV-TMLE at unequal cluster sizes, clustered TMLE intervals on a t reference at few clusters, the centred fold cluster variance at few clusters per fold, the clustered interval floor of point TMLE and in-sample LTMLE, the clustered interval floor of stacked cross-fitted TMLE, the clustered interval floors of the other point estimates |
-| total | 722 | 52 studies |
+| total | 727 | 53 studies |
 <!-- /generated -->
 
 ## The red rows
@@ -190,6 +195,11 @@ same text as the "measured" column of its study page.
 | [clustered point-treatment CV-TMLE at unequal cluster sizes](clustered-unequal-cv-tmle.md) | property | `clustered_inference/cluster_robust_fold_evaluated_cluster_covariate` | positive | its own rule | coverage 0.9541 to 0.9698, SE ratio 1.0184 to 1.0786, paired coverage gain 0.4245 to 0.4650 | [`X313-few-cluster-width`](../../roadmap.md#red-cell-owners) |
 | [clustered point-treatment CV-TMLE at unequal cluster sizes](clustered-unequal-cv-tmle.md) | property | `clustered_inference/iid_control_fold_evaluated_cluster_covariate` | control | the family's joint clause | coverage 0.4973 to 0.5382, SE ratio 0.3489 to 0.3692, paired coverage gain 0.4245 to 0.4650 | [`X313-few-cluster-width`](../../roadmap.md#red-cell-owners) |
 | [clustered TMLE intervals on a t reference at few clusters](clustered-few-cluster-tmle.md) | property | `few_cluster_reference/drtmle_crossfit__equal10__j10__iid_t_control` | control | its own rule | paired IID/cluster SE ratio 0.6699 to 0.6831, paired positive SE-ratio upper endpoint 1.2525 | [`X313-few-cluster-width`](../../roadmap.md#red-cell-owners) |
+| [clustered TMLE when few sites respond to treatment](clustered-site-composition.md) | property | `few_cluster_reference/in_sample-ate__rare_unequal__j26__reported_interval` | positive | its own rule | bias -0.000096 to 0.0024, coverage 0.8897 to 0.9054, SE ratio 0.9401 to 0.9776 | [`X238-rare-clusters`](../../roadmap.md#red-cell-owners) |
+| [clustered TMLE when few sites respond to treatment](clustered-site-composition.md) | property | `few_cluster_reference/in_sample-ey1__rare_unequal__j26__reported_interval` | positive | its own rule | bias -0.000174 to 0.0022, coverage 0.8669 to 0.8840, SE ratio 0.9210 to 0.9583 | [`X238-rare-clusters`](../../roadmap.md#red-cell-owners) |
+| [clustered TMLE when few sites respond to treatment](clustered-site-composition.md) | property | `few_cluster_reference/in_sample-ey1__rare_unequal__j52__reported_interval` | positive | its own rule | bias -0.000402 to 0.0012, coverage 0.8988 to 0.9139, SE ratio 0.9627 to 1.0014 | [`X238-rare-clusters`](../../roadmap.md#red-cell-owners) |
+| [clustered TMLE when few sites respond to treatment](clustered-site-composition.md) | property | `few_cluster_reference/stacked-ate__rare_unequal__j26__reported_interval` | positive | its own rule | bias -0.000450 to 0.0020, coverage 0.8960 to 0.9113, SE ratio 0.9528 to 0.9910 | [`X238-rare-clusters`](../../roadmap.md#red-cell-owners) |
+| [clustered TMLE when few sites respond to treatment](clustered-site-composition.md) | property | `few_cluster_reference/stacked-ey1__rare_unequal__j26__reported_interval` | positive | its own rule | bias -0.000518 to 0.0018, coverage 0.8755 to 0.8921, SE ratio 0.9371 to 0.9754 | [`X238-rare-clusters`](../../roadmap.md#red-cell-owners) |
 | [selector-based point-treatment C-TMLE](selector-based-point-treatment-c-tmle.md) | property | `selector_necessity/collaborative` | positive | its own rule | bias 0.0015 to 0.0037, margin 0.0030, RMSE ratio 0.2410 | [`F18`](../../roadmap.md#f18-selector-path-c-tmle-inference) |
 | [selector-based point-treatment C-TMLE](selector-based-point-treatment-c-tmle.md) | property | `selector_necessity/empty_control` | control | the family's joint clause | bias 0.0495 to 0.0511, margin 0.0022, RMSE ratio 0.2410 | [`F18`](../../roadmap.md#f18-selector-path-c-tmle-inference) |
 | [selector-based point-treatment C-TMLE](selector-based-point-treatment-c-tmle.md) | property | `type_i_error/sharp_null` | positive | its own rule | rejection 0.0700, 0.0412 to 0.1095 | [`F18`](../../roadmap.md#f18-selector-path-c-tmle-inference) |
@@ -914,6 +924,7 @@ row. A move to `gated` is a separate registry decision.
 | [stacked arm-indexed missing-outcome CV-TMLE](stacked-arm-indexed-missing-outcome-cvtmle.md) | 150 | 0 |
 | [incremental mediation effects under a slowly learned treatment model](incremental-mediation-effects-slow-g.md) | 24 | 0 |
 | [randomized multi-arm missing-outcome DR-TMLE](randomized-multi-arm-missing-outcome-dr-tmle.md) | 49 | 0 |
+| [arm functionals of the composite TMLE](composite-tmle-targets.md) | 179 | 0 |
 | [Projection methods (DR-TMLE, per-arm C-TMLE)](projection-methods.md) | 22 | 0 |
 | [learner-assessment readings](learner-assessment-point.md) | 5 | 0 |
 | [learner-assessment readings on a dose](learner-assessment-dose.md) | 22 | 0 |

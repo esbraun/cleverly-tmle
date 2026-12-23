@@ -31,6 +31,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
         SensitivityElements,
         SimulatedConfoundingResult,
     )
+    from .sensitivity.missingness import TippingClaim
 
 from ._assessment_cache import (
     _EVICTION_RULE,
@@ -65,7 +66,7 @@ from ._continuous_survival_family import (
 from ._declarations import declarations_pass
 from ._inference_status import is_labelled, precedent_status, status_record, supplies_inference
 from ._summary import Detail, Summary, check_detail
-from ._support import outcome_conditions
+from ._support import stated_support
 from ._trial_family import (
     AUGMENTED_TRIAL_FAMILY,
     augmented_trial_refusal,
@@ -683,17 +684,23 @@ ASSESSMENT_CAPABILITIES: tuple[AssessmentCapability, ...] = (
     _capability(
         "support",
         "structural",
-        artifacts=("standardized Jacobian eigenvalues", "extreme class-probability shares"),
+        artifacts=(
+            "standardized Jacobian eigenvalues",
+            "extreme class-probability shares",
+            "the least-informed cell of each node",
+        ),
         available=False,
         status=AssessmentStatus.UNAVAILABLE,
         refusal=Refusal(
             RefusalReason.API_REDIRECTION,
             "a structural fit records its positivity in its own diagnostics: the smallest "
             "standardized eigenvalue of each diagonal Jacobian block, below which the fit "
-            "refuses, and the share of extreme class probabilities at each node.",
+            "refuses, the share of extreme class probabilities at each node, and the cell of "
+            "each node with the least information on its blip.",
             alternative=(
-                "Read result.structural_diagnostics.smallest_eigenvalue and "
-                "result.structural_diagnostics.extreme_share."
+                "Read result.structural_diagnostics.smallest_eigenvalue, "
+                "result.structural_diagnostics.extreme_share and "
+                "result.structural_diagnostics.limiting_cell."
             ),
         ),
         interpretation="whether each node's treatment varies given the history",
@@ -5416,16 +5423,17 @@ def _experimental_note(result: Any) -> str:
     estimates = getattr(result, "estimates", None)
     if not estimates:
         return ""
+    conditions: list[str] = []
     reasons: list[str] = []
     for estimate in estimates.values():
         support = getattr(estimate, "support", None)
         if support is None:
             continue
+        stated, reason = stated_support(support)
+        conditions.extend(stated)
         if support.label == "experimental":
-            reasons.append(f"experimental: {support.reason}")
-        else:
-            reasons.extend(outcome_conditions(support.reason))
-    return "".join(f"; {reason}" for reason in dict.fromkeys(reasons))
+            reasons.append(f"experimental: {reason}")
+    return "".join(f"; {reason}" for reason in dict.fromkeys([*reasons, *conditions]))
 
 
 def _nuisance_item(
@@ -6021,6 +6029,45 @@ def _missingness_item(
     return AssessmentItem("missingness", AssessmentStatus.COMPLETED, "; ".join(facts))
 
 
+def _tipping_qualification(claim: TippingClaim, *, crossed: bool) -> str:
+    """Why the limits an interval tipping search read are descriptive, as one clause."""
+    if claim.studied is None or claim.causes is None:
+        follows = (
+            "the confidence limit it follows is"
+            if crossed
+            else "the confidence limits the search read are"
+        )
+        return f"; {follows} descriptive: no coverage evidence covers this configuration"
+    from ._summary import distinct_texts
+    from .validation._interpretation import TILT_WIDTH_CLAUSES, level_texts
+
+    studied, causes = claim.studied, claim.causes
+    gammas = studied.gammas or ()
+    levels = studied.levels or ()
+    texts = distinct_texts((*claim.span, *gammas))
+    measured = ", ".join(texts[value] for value in gammas)
+    reasons = []
+    if causes.level:
+        reasons.append(
+            f"it measured {level_texts(levels)} limits and not "
+            f"{level_texts([claim.level], beside=levels)}"
+        )
+    if causes.width is not None:
+        reasons.append(TILT_WIDTH_CLAUSES[causes.width])
+    if causes.outside:
+        reasons.append(f"it covers no gamma outside {texts[gammas[0]]} to {texts[gammas[-1]]}")
+    if causes.between:
+        reasons.append(
+            f"it measured gamma {measured} only, and a gamma between them is covered only when "
+            "the estimate itself is supported"
+        )
+    low, high = claim.span
+    return (
+        f"; this reads the confidence limits at gamma {texts[low]} to {texts[high]}, which are "
+        f"descriptive because the study does not cover all of them: {'; '.join(reasons)}"
+    )
+
+
 def _tipping_item(
     report: Any, _result: Any, _arguments: Mapping[str, Any] = _NO_ARGUMENTS
 ) -> AssessmentItem:
@@ -6030,25 +6077,25 @@ def _tipping_item(
     # a different one.
     null = tipping_null(_result, _arguments.get("estimand"), _arguments.get("null_hypothesis"))
     shown = "the null" if null is None else f"{null:g}"
-    lower, upper = _arguments.get("search", (-8.0, 8.0))
+    search = _arguments.get("search", (-8.0, 8.0))
+    lower, upper = search
     detail = (
         f"no crossing of {shown} in [{float(lower):g}, {float(upper):g}]"
         if report is None
         else f"tipping gamma {float(report):.4g} (null {shown})"
     )
-    if _arguments.get("use_ci") and report is not None:
-        from .sensitivity.missingness import tipping_interval_reading
+    if _arguments.get("use_ci"):
+        from .sensitivity.missingness import tipping_claim
 
-        reading = tipping_interval_reading(
+        claim = tipping_claim(
             _result,
             _arguments.get("estimand"),
+            None if report is None else float(report),
+            search,
             directed=_arguments.get("arm_gamma") is not None,
         )
-        if reading is not None and not reading.licensed:
-            detail += (
-                "; the confidence limit it follows is descriptive: no coverage evidence "
-                "covers this configuration"
-            )
+        if claim is not None and not claim.reading.licensed:
+            detail += _tipping_qualification(claim, crossed=report is not None)
     return AssessmentItem("tipping_gamma", AssessmentStatus.COMPLETED, detail)
 
 

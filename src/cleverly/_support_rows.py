@@ -17,8 +17,9 @@ from __future__ import annotations
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from types import MappingProxyType
-from typing import Any, Final
+from typing import Any, Final, Literal
 
+from ._design_width import WidthUnit
 from ._reruns_pending import pending_limits
 from ._support import (
     CLUSTER_COUNT,
@@ -34,6 +35,8 @@ from ._support import (
     SupportRow,
     Target,
     TargetInterval,
+    TargetStatistic,
+    _analytic_riesz_twin,
 )
 from .learners.glm import GLM
 from .riesz._refusals import DIRECT_POLICY_CONDITION, DIRECT_SUPPORT_CONDITION, RIESZ_LABEL_TEXT
@@ -140,6 +143,43 @@ def default_options(engine: str) -> dict[str, Any]:
     return options
 
 
+def _arm_measured(
+    levels: Sequence[int] = (),
+    differences: Sequence[tuple[int, int]] = (),
+    ratios: Sequence[tuple[int, int]] = (),
+) -> tuple[MeasuredTarget, ...]:
+    """The measured targets of a point row, by arm code.
+
+    A code is the arm's position in the sorted labels of the treatment. ``ratios`` declares the
+    risk ratio and the odds ratio of each pair. The order of a pair carries no information,
+    because a reversed comparison is the same evidence.
+    """
+    pairs: tuple[tuple[TargetStatistic, Sequence[tuple[int, int]]], ...] = (
+        ("difference", differences),
+        ("risk_ratio", ratios),
+        ("odds_ratio", ratios),
+    )
+    return (
+        *(MeasuredTarget("level", (str(code),), None) for code in levels),
+        *(
+            MeasuredTarget(statistic, (str(first), str(second)), None)
+            for statistic, members in pairs
+            for first, second in members
+        ),
+    )
+
+
+#: The limit of the composite TMLE rows (study ``composite-tmle-targets``).
+_COMPOSITE_TARGETS_LIMIT: Final[str] = (
+    "The study covers one binary-outcome law with a three-level covariate for this number of arms, "
+    "at n = 3,000, with exact tables, saturated regressions or a constant outcome regression. It "
+    "measured no flexible learner (composite-tmle-targets)."
+)
+
+#: Every pair of three arm codes.
+_ARM_PAIRS: Final[tuple[tuple[int, int], ...]] = ((1, 0), (2, 0), (1, 2))
+
+
 def point_row(
     row_id: str,
     evidence: Sequence[str],
@@ -157,7 +197,9 @@ def point_row(
     kinds: frozenset[Kind] = _WALD,
     cells: Sequence[str] = (),
     limits: Sequence[str] = (),
+    derivative_target: Literal["binary", "multi_arm"] | None = None,
     tilt_ratio: float | None = None,
+    targets: tuple[MeasuredTarget, ...] | None = None,
 ) -> SupportRow:
     """One support row of a point-treatment estimator, with the defaults of an ordinary fit.
 
@@ -188,16 +230,20 @@ def point_row(
     engine : tuple of str, default ("tmle",)
         The engine axis.
     kinds : frozenset of str, default Wald
-        What the row licenses. A row with a Wald kind that covers ``P1`` and ``P2`` also
-        licenses ``derived``: a difference or a ratio of two arm means is the ``P1`` or ``P2``
-        estimand that the row's study measured.
+        A Wald row covering ``P1`` and ``P2`` also lists ``derived``. This is a necessary
+        condition. The result must match a measured target and interval procedure too.
     cells : sequence of str, default ()
         The licensing study cells.
     limits : sequence of str, default ()
         The stated limits of the row.
+    derivative_target : str or None, default None
+        The derivative study design when the families describe a mixed report.
     tilt_ratio : float or None, default None
         The largest odds-tilt factor ratio the row's study measured, on a row of incremental
         tilts (X157-F3), and ``None`` on every other row.
+    targets : tuple of MeasuredTarget or None, default None
+        The arm functionals the row's studies scored (:func:`_arm_measured`), or ``None`` when
+        the row does not declare them.
 
     Returns
     -------
@@ -220,9 +266,19 @@ def point_row(
         qualifiers=frozenset(qualifiers),
         options=tuple(sorted(merged.items())),
     )
-    if {"P1", "P2"} <= key.family and kinds & {"wald", "wald_t"}:
+    if derivative_target is None and {"P1", "P2"} <= key.family and kinds & {"wald", "wald_t"}:
         kinds = kinds | {"derived"}
-    return SupportRow(row_id, key, kinds, tuple(evidence), tuple(cells), None, tuple(limits))
+    return SupportRow(
+        row_id,
+        key,
+        kinds,
+        tuple(evidence),
+        tuple(cells),
+        None,
+        tuple(limits),
+        targets=targets,
+        derivative_target=derivative_target,
+    )
 
 
 def rows_over(
@@ -345,6 +401,218 @@ def _ctmle(strategy: str, design: str = "None") -> tuple[str, ...]:
 
 def _guard(*names: str) -> dict[str, Any]:
     return {"guard": tuple(names)}
+
+
+@dataclass(frozen=True)
+class RatioCell:
+    """One study of pointwise log ratios of arm means.
+
+    Parameters
+    ----------
+    study : str
+        Study slug.
+    cell : str
+        Row cell identifying the measured design.
+    engine : str
+        Estimator family. The row key also checks the full engine and its options.
+    stacked : bool
+        Whether the study stacked out-of-fold estimates.
+    arms : int
+        Number of treatment levels.
+    reference : int
+        Code of the reference arm in the fitted order.
+    repeats : int
+        Number of splits combined on the log scale.
+    folds : int or None
+        Required fold count where the procedure specifies it.
+    kinds : tuple of str
+        Ratios whose intervals were scored.
+    procedure : str
+        Study name for the scored interval.
+    """
+
+    study: str
+    cell: str
+    engine: str = "tmle"
+    stacked: bool = False
+    arms: int = 2
+    reference: int = 0
+    repeats: int = 1
+    folds: int | None = None
+    kinds: tuple[str, ...] = ("rr", "or")
+    procedure: str = "plugin"
+
+
+# Only pointwise interval coverage counts. A row can also cite studies of other targets,
+# bands or refits, none of which should appear on the post-fit ratio.
+POINT_RATIOS: Final[dict[str, RatioCell]] = {
+    "T01.binary": RatioCell("canonical-tmle", "binary"),
+    "T02.binary": RatioCell("canonical-cvtmle", "binary", stacked=True),
+    "T05.binary": RatioCell("repeated-crossfit-tmle", "binary", stacked=True, repeats=3, folds=5),
+    "T06": RatioCell("weighted-tmle", "binary_biased_sample"),
+    "T08": RatioCell("canonical-multi-arm-tmle", "multi_arm_binary", arms=3),
+    # normal_reference scored the actual plugin interval (which can use t). Neither
+    # the fixed J-2 diagnostic nor the iid control measures the cluster procedure.
+    "T12": RatioCell(
+        "clustered-in-sample-tmle", "few_cluster_reference", procedure="normal_reference"
+    ),
+    "T26.binary": RatioCell(
+        "stacked-mar-arm-indexed-cvtmle", "binary_mar_two_arm_stacked", stacked=True
+    ),
+    "T26.three_arm": RatioCell(
+        "stacked-mar-arm-indexed-cvtmle", "binary_mar_three_arm_stacked", stacked=True, arms=3
+    ),
+    "T30": RatioCell("cde-tmle", "binary_cde_z0_mar"),
+    "T31": RatioCell("known-treatment-mechanism", "binary_q_correct"),
+    "D02": RatioCell(
+        "canonical-multi-arm-drtmle", "multi_arm_binary_drtmle", "drtmle", stacked=True, arms=3
+    ),
+    "D12": RatioCell(
+        "multi-arm-drtmle-foldwise", "multi_arm_binary_drtmle", "drtmle", stacked=True, arms=3
+    ),
+    "D09": RatioCell("multi-arm-mar-drtmle", "three_arm_mar_randomized", "drtmle", arms=3),
+    "D10.outcome": RatioCell("composite-missing-drtmle", "binary_observational_mar", "drtmle"),
+    "D10.outcome_treatment": RatioCell(
+        "composite-missing-drtmle", "binary_mar_outcome_and_treatment", "drtmle"
+    ),
+    "D10.three_arm": RatioCell(
+        "composite-missing-drtmle", "three_arm_mar_outcome_and_treatment", "drtmle", arms=3
+    ),
+    "D10.tmle_outcome_treatment": RatioCell(
+        "composite-tmle-targets", "binary_mar_outcome_and_treatment"
+    ),
+    "D10.tmle_three_arm": RatioCell(
+        "composite-tmle-targets", "three_arm_mar_outcome_and_treatment", arms=3
+    ),
+    "C11.binary": RatioCell("ctmle-oat-per-arm-parametric", "binary_active", "collaborative_tmle"),
+    "C11.stacked": RatioCell(
+        "ctmle-oat-per-arm-parametric-crossfit",
+        "crossfit_1500__log_rr__corrected",
+        "collaborative_tmle",
+        stacked=True,
+        folds=5,
+    ),
+    "C11.k_arms": RatioCell(
+        "ctmle-oat-per-arm-parametric-extensions",
+        "three_arm__log_rr_0_vs_1__corrected",
+        "collaborative_tmle",
+        arms=3,
+        reference=1,
+    ),
+    "C11.weighted": RatioCell(
+        "ctmle-oat-per-arm-parametric-extensions",
+        "weighted__log_rr__corrected",
+        "collaborative_tmle",
+    ),
+    **{
+        f"AI.known_arms.{form}{suffix}": RatioCell(
+            study,
+            f"interval_calibration/rr__{prefix}known_arms{tag}__correctly_specified",
+            "adaptive_iptw",
+            stacked=True,
+            repeats=count,
+        )
+        for form, prefix in (("targeted", ""), ("one_step", "one_step_"))
+        for suffix, study, tag, count in (
+            ("", "adaptive-iptw", "", 1),
+            (".repeated", "adaptive-iptw-repeats", "_repeated", 5),
+        )
+    },
+    "T-case-control.design-i": RatioCell(
+        "case-control-known-prevalence", "case_control_design_i_j1_rr", kinds=("rr",)
+    ),
+    "T-case-control.design-ii": RatioCell(
+        "case-control-known-prevalence", "case_control_design_ii_j2_rr", kinds=("rr",)
+    ),
+    "RZ01": RatioCell(
+        "riesz-point",
+        "riesz-point:interval_calibration/D-both_rr_n2000__declared",
+        "riesz_tmle",
+        stacked=True,
+        kinds=("rr",),
+    ),
+}
+
+
+def declares_point_ratio(row: SupportRow, kind: str, top: float, bottom: float) -> bool:
+    """Whether a point row that declares its targets lists this ratio of two arm codes."""
+    pair = Target(
+        "risk_ratio" if kind == "rr" else "odds_ratio", (str(int(top)), str(int(bottom))), None
+    )
+    return any(item.covers(pair, "wald") for item in row.targets or ())
+
+
+def point_ratio_study(
+    row: SupportRow,
+    key: SupportKey,
+    *,
+    kind: str,
+    top: float,
+    bottom: float,
+    reference: float,
+    stacked: bool,
+    folds: int,
+    repeats: int,
+    alpha: float,
+    intermediate: float | None = None,
+) -> str | None:
+    """Match a fitted arm pair to a study of its two-sided log Wald interval."""
+    # Classification keeps the analytic fit's own key but gives it the shipped
+    # TMLE twin's row. Use precisely the same normalization for the interval.
+    key = _analytic_riesz_twin(key) or key
+    cell = POINT_RATIOS.get(row.id)
+    if cell is None or cell.study not in row.evidence:
+        return None
+    # A design can have separate scored cells for the two ratios or reference arms.
+    # Look up the actual numerator, even for the reciprocal report.
+    citation = cell.cell
+    if row.id == "T30":
+        if intermediate not in (0, 1):
+            return None
+        citation = citation.replace("z0", f"z{int(intermediate)}")
+    if row.id == "C11.k_arms":
+        arm = bottom if top == reference else top
+        if reference == 0:
+            # The same in-sample score stack was measured against code 0 in the primary.
+            cell = replace(cell, reference=0)
+            citation = "three_arm_active"
+        elif arm == 2:
+            citation = citation.replace("_0_vs_1", "_2_vs_1")
+    if row.id == "D10.three_arm" and 0 not in (top, bottom):
+        # The first study compared each arm with code 0. The second scored the other pair.
+        cell = replace(cell, study="composite-tmle-targets")
+        citation = "guarded__three_arm"
+    if row.targets is not None:
+        # The row declares each pair its studies scored, whichever arm the fit calls the
+        # reference, so the declaration decides in place of the cell's reference arm.
+        if not declares_point_ratio(row, kind, top, bottom):
+            return None
+        cell = replace(cell, reference=int(reference))
+    if kind == "or":
+        citation = citation.replace("log_rr", "log_or").replace("/rr__", "/or__")
+    if (
+        citation not in row.cells
+        or "derived" not in row.kinds
+        or any(k == "derived" for k, _ in row.shortfalls)
+        or not key.is_covered_by(row.key)
+        or key.kind != "point"
+        or key.outcome != BINARY
+        or key.engine[0] != cell.engine
+        or key.treatment != (("binary",) if cell.arms == 2 else ("arms3",))
+        or kind not in cell.kinds
+        or top == bottom
+        or top not in range(cell.arms)
+        or bottom not in range(cell.arms)
+        or reference not in (top, bottom)
+        or reference != cell.reference
+        or stacked != cell.stacked
+        or repeats != cell.repeats
+        or (cell.folds is not None and folds != cell.folds)
+        or not abs(alpha - 0.05) <= 1e-15
+        or cell.procedure != ("normal_reference" if row.id == "T12" else "plugin")
+    ):
+        return None
+    return cell.study
 
 
 def _t_rows() -> tuple[SupportRow, ...]:
@@ -514,6 +782,11 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "cv_evaluation=True refuses clusters whose size (or total weight, or treated "
                 "count for att) differs.",
                 "The in-sample cells draw clusters of 2 to 18 rows.",
+                "An in-sample outcome model holds at most 1 column per 50 clusters when treatment "
+                "shares differ between clusters, or 3 columns on 40 or more clusters "
+                "(in-sample-design-width, whole_40: the ATE, clusters of 20 rows). When the "
+                "shares do not differ, it holds at most .20 columns per cluster, gated at 100 "
+                "clusters only, or 3 columns on 10 or more clusters.",
             ],
         ),
         "splitting",
@@ -556,6 +829,11 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "Cluster-randomized assignment measured only at treatment probability 1/2 with "
                 "sizes 2 to 18; stratified or matched cluster-randomized designs are not "
                 "measured.",
+                "An outcome model holds at most 1 column per 50 clusters when treatment shares "
+                "differ between clusters, or 3 columns on 40 or more clusters "
+                "(in-sample-design-width, whole_80: the ATE on 80 clusters of 20 rows). When the "
+                "shares do not differ, it holds at most .20 columns per cluster, gated at 100 "
+                "clusters only.",
             ],
         )
     )
@@ -1315,8 +1593,10 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "with a correct logistic treatment model. Binary outcome and treatment, iid "
                 "rows, no weights. Rule learners, known treatment probabilities, weights, "
                 "clusters, strata, continuous outcomes and more than two arms match no row. "
-                "The key holds neither n nor the learner beyond its family, so another n or "
-                "another parametric learner reads supported and was not measured.",
+                "A fit with fewer than 2,000 rows, or an outcome model of more than 6 columns, "
+                "reads experimental. Within that size the key holds neither n nor the learner "
+                "beyond its family, so a larger n or another parametric learner reads supported "
+                "and was not measured.",
                 "The target is Psi_{d_n}(P0), the value of the one rule learned on every row. "
                 "At this size the calibration verdicts cannot tell it from the fold-average "
                 "target of the cross-fitted fit: the SD of the gap between the two targets is "
@@ -1684,7 +1964,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
         "with a correctly specified parametric logistic outcome model, so its limit rule is the "
         "optimal rule of the setting. The key holds neither the learner, the law nor n, so a "
         "misspecified or flexible learner, a law with ties, a steeper margin or another n reads "
-        "supported and was not measured.",
+        "supported and was not measured. T57.in_sample alone narrows this: fewer than 2,000 rows, "
+        "more than 6 outcome-model columns or an adaptive learner reads experimental.",
         "The interval covers the optimal value only up to the regret, the gap between the "
         "optimal value and the value of the fold rules. Its mean is 0.0012 to 0.0028 across "
         "the labels, and the calibration standardized bias against the fixed truth runs from "
@@ -2246,6 +2527,7 @@ def _d_rows() -> tuple[SupportRow, ...]:
             engine=dr,
             missing=("outcome",),
             cells=["binary_observational_mar"],
+            targets=_arm_measured((0, 1), ((1, 0),), ((1, 0),)),
         ),
         point_row(
             "D10.outcome_treatment",
@@ -2254,31 +2536,44 @@ def _d_rows() -> tuple[SupportRow, ...]:
             engine=dr,
             missing=("outcome", "treatment"),
             cells=["binary_mar_outcome_and_treatment"],
+            targets=_arm_measured((0, 1), ((1, 0),), ((1, 0),)),
         ),
         point_row(
             "D10.three_arm",
-            ["composite-missing-drtmle"],
+            ["composite-missing-drtmle", "composite-tmle-targets"],
             families=("P1", "P2"),
             engine=dr,
             missing=("outcome", "treatment"),
             treatment=("arms3",),
-            cells=["three_arm_mar_outcome_and_treatment"],
-            limits=["The high-arm truth row is red (composite-high-arm)."],
+            cells=["three_arm_mar_outcome_and_treatment", "guarded__three_arm"],
+            limits=[
+                "The high-arm truth row is red (composite-high-arm).",
+                "With a wrong treatment mechanism, most of the study's fits that compare arm codes "
+                "1 and 2 had an arm below the sparse-arm floor. That check shows robustness and "
+                "is not evidence for the label (composite-tmle-targets).",
+            ],
+            # The laws' reference arm is "high", code 0, beside "low" and "mid". The second study
+            # scored "low" against "mid".
+            targets=_arm_measured((0, 1, 2), _ARM_PAIRS, _ARM_PAIRS),
         ),
         point_row(
             "D10.tmle_outcome_treatment",
-            ["composite-missing-drtmle"],
+            ["composite-missing-drtmle", "composite-tmle-targets"],
             families=("P1", "P2"),
             missing=("outcome", "treatment"),
             cells=["binary_mar_outcome_and_treatment"],
+            limits=[_COMPOSITE_TARGETS_LIMIT],
+            targets=_arm_measured((0, 1), ((1, 0),), ((1, 0),)),
         ),
         point_row(
             "D10.tmle_three_arm",
-            ["composite-missing-drtmle"],
+            ["composite-missing-drtmle", "composite-tmle-targets"],
             families=("P1", "P2"),
             missing=("outcome", "treatment"),
             treatment=("arms3",),
             cells=["three_arm_mar_outcome_and_treatment"],
+            limits=[_COMPOSITE_TARGETS_LIMIT],
+            targets=_arm_measured((0, 1, 2), _ARM_PAIRS, _ARM_PAIRS),
         ),
         # X83: the default cross-fitted fit, foldwise reduced regressions on the
         # canonical-drtmle law. Its key is the key of D07.estimated_g_stacked, so the two merge.
@@ -2578,6 +2873,8 @@ def _c_rows() -> tuple[SupportRow, ...]:
         point_row(
             "C10.in_sample",
             [study],
+            derivative_target="binary",
+            limits=("Only the binary ATE and its corrected 95% pointwise interval were checked.",),
             families=("P1",),
             engine=derivative,
             options={"submodel_alpha": 0.995},
@@ -2586,6 +2883,8 @@ def _c_rows() -> tuple[SupportRow, ...]:
         point_row(
             "C10.stacked",
             [study],
+            derivative_target="binary",
+            limits=("Only the binary ATE and its corrected 95% pointwise interval were checked.",),
             families=("P1",),
             engine=derivative,
             options={"submodel_alpha": 0.995},
@@ -2595,6 +2894,11 @@ def _c_rows() -> tuple[SupportRow, ...]:
         point_row(
             "C10.multi_arm",
             [study],
+            derivative_target="multi_arm",
+            limits=(
+                "Only the difference between the second and first encoded arms "
+                "(1 vs 0 in the study) and its corrected 95% pointwise interval were checked.",
+            ),
             families=("P1", "P2"),
             engine=derivative,
             options={"submodel_alpha": 0.995},
@@ -2604,6 +2908,8 @@ def _c_rows() -> tuple[SupportRow, ...]:
         point_row(
             "C10.missing_outcome",
             [study],
+            derivative_target="binary",
+            limits=("Only the binary ATE and its corrected 95% pointwise interval were checked.",),
             families=("P1",),
             engine=derivative,
             options={"submodel_alpha": 0.995},
@@ -2613,6 +2919,8 @@ def _c_rows() -> tuple[SupportRow, ...]:
         point_row(
             "C10.clustered",
             [study],
+            derivative_target="binary",
+            limits=("Only the binary ATE and its corrected 95% pointwise interval were checked.",),
             families=("P1",),
             engine=derivative,
             options={"submodel_alpha": 0.995},
@@ -2636,6 +2944,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
                 engine=stack,
                 kinds=_WALD | {"band"},
                 cells=[
+                    "binary_active",
                     "binary_active__ate__corrected",
                     "binary_population__par__corrected",
                     "binary_population__paf__corrected",
@@ -2740,6 +3049,7 @@ def _c_rows() -> tuple[SupportRow, ...]:
                 treatment=("arms3",),
                 kinds=_WALD | {"band"},
                 cells=[
+                    "three_arm_active",
                     *(
                         f"three_arm__{estimand}__corrected"
                         for estimand in (
@@ -2950,6 +3260,23 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         "X313-few-cluster-width: the fold-evaluated t interval with a cluster covariate is "
         "conservative after the sparse-arm leverage correction: coverage 0.9541 to 0.9698, SE "
         "ratio 1.0184 to 1.0786",
+    ),
+    # X238 (2026-12-22): clustered-site-composition, a kind of cluster that is rare.
+    "T11.in_sample": (
+        "X238-rare-clusters: where a tenth of the clusters respond to treatment, the interval "
+        "of the ATE and ey1 covers 0.9193 and 0.9088 at 26 equal clusters, 0.8977 and 0.8756 at "
+        "26 clusters of 30 to 140 rows, and 0.9165 and 0.9065 at 52 such clusters; not measured "
+        "at 13 clusters",
+    ),
+    "T11.stacked": (
+        "X238-rare-clusters: where a tenth of the clusters respond to treatment, the interval "
+        "of the ATE and ey1 at 26 clusters covers 0.9178 and 0.9104 at equal sizes, and 0.9038 "
+        "and 0.8840 at 30 to 140 rows a cluster; not measured at 13 clusters",
+    ),
+    "T12": (
+        "X238-rare-clusters: where a tenth of the clusters respond to treatment, the interval "
+        "of the ATE and ey1 covers 0.9339 and 0.9226 at 52 equal clusters, and 0.9389 and 0.9342 "
+        "at 104",
     ),
     "T15": (
         "F3-constant-arm-replicate: coverage 0.9222 to 0.9506, SE ratio 0.9316 to 1.0113, "
@@ -3352,6 +3679,11 @@ STUDIED_POLICY_MAPS: Final[Mapping[str, frozenset[str]]] = MappingProxyType(
     }
 )
 
+#: Intact core counts for primary reporting and the single property contrast.
+T21_PRIMARY_BINS: Final = 320
+T21_PROPERTY_BINS: Final = 20
+T21_PROPERTY_SHIFT: Final = (0.5, 3.0)
+
 #: The ``(target, tuner)`` pairs each tuned-cap row's cells fitted (mtp-tuning and
 #: mtp-tuning-extensions). At the population target the curve holds the tuner's own influence
 #: function, which a dose quantile and a quantile regression do not share, so a cell of one is no
@@ -3379,7 +3711,7 @@ STUDIED_TUNERS: Final[Mapping[str, frozenset[tuple[str, str]]]] = MappingProxyTy
 #: These rows restrict both the kind of map and the policies and comparisons within it.
 STUDIED_SHIFT_PAIRS: Final[Mapping[str, tuple[tuple[float, float | None], ...]]] = MappingProxyType(
     {
-        "T21": ((0.25, None), (0.5, 3.0)),
+        "T21": ((0.25, None), T21_PROPERTY_SHIFT),
         "T-point-shift-learned-density": ((0.5, None), (1.0, None), (0.5, 5.0)),
     }
 )
@@ -3432,10 +3764,11 @@ _SHIFT_PAIR_LIMITS: Final[Mapping[str, str]] = {
     )
     for row_id, evidence in {
         "T21": (
-            "With known density in sample on 320 bins at n = 2,000, Python and R lmtp each "
-            "passed the primary checks for all three means and both differences over 800 "
-            "draws. The separate 4,000-draw calibration on 20 bins checked only the capped "
-            "difference. The row does not require 320 bins."
+            "With known density in sample at n = 2,000, primary evidence requires 320 core bins. "
+            "Python and R lmtp passed the checks for all three means and both differences "
+            "over 800 draws. At 20 core bins only the +0.5 shift with cap 3 versus natural "
+            "course has Python property evidence over 4,000 draws with both nuisances "
+            "correct. Both grids require intact core bins before tail refinement."
         ),
         "T-point-shift-learned-density": (
             "The row requires stacked cross-fitting on 40 core bins. The study used three "
@@ -4654,9 +4987,8 @@ def _x76_by_arm_rows() -> tuple[SupportRow, ...]:
             options={"outcome_by_arm": True},
             cells=cells,
             limits=[scope, _BY_ARM_LIMIT],
+            targets=_arm_measured(differences=((1, 0),)) if mode == "stacked" else None,
         )
-        if mode == "stacked":
-            row = replace(row, wald_estimands=frozenset({"ate"}))
         rows.append(row)
     return tuple(rows)
 
@@ -4726,20 +5058,18 @@ def _x76_adjustment_rows() -> tuple[SupportRow, ...]:
                 _ADJUSTMENT_LIMIT,
             ],
         ),
-        replace(
-            point_row(
-                "T54.stacked",
-                slug,
-                families=families,
-                splitting=("stacked",),
-                options=declared,
-                cells=["interval_calibration/stacked__correctly_specified"],
-                limits=[
-                    "With stacked predictions, the study checks ATE calibration only.",
-                    _ADJUSTMENT_LIMIT,
-                ],
-            ),
-            wald_estimands=frozenset({"ate"}),
+        point_row(
+            "T54.stacked",
+            slug,
+            families=families,
+            splitting=("stacked",),
+            options=declared,
+            cells=["interval_calibration/stacked__correctly_specified"],
+            limits=[
+                "With stacked predictions, the study checks ATE calibration only.",
+                _ADJUSTMENT_LIMIT,
+            ],
+            targets=_arm_measured(differences=((1, 0),)),
         ),
     )
 
@@ -5047,7 +5377,7 @@ def _case_control_rows() -> tuple[SupportRow, ...]:
     targets = ("ey1", "ey0", "ate", "rr")
 
     def row(kind: str, dependence: str, designs: tuple[str, ...]) -> SupportRow:
-        return point_row(
+        base = point_row(
             f"T-case-control.design-{kind.lower()}",
             ["case-control-known-prevalence"],
             families=("P1", "P2"),
@@ -5059,6 +5389,7 @@ def _case_control_rows() -> tuple[SupportRow, ...]:
             cells=[f"case_control_{design}_{t}" for design in designs for t in targets],
             limits=[_CASE_CONTROL_LIMITS],
         )
+        return replace(base, wald_estimands=frozenset(targets))
 
     return (
         row("I", "iid", ("design_i_j1", "design_i_j3")),
@@ -5361,7 +5692,8 @@ def long_row(
     qualifiers : iterable of str, default ()
         The known treatment and censoring factors by role and 1-based node,
         ``known_treatment@t`` and ``known_censoring@t``, and ``tilted_mechanism`` for a declared
-        node read in the weighted sample.
+        node read in the weighted sample. ``estimated_censoring@t`` names a node whose censoring
+        a drift-corrected survival fit estimates beside declared ones; no row holds it.
     engine : str or tuple of str, default "tmle"
         ``tmle``, ``sdr``, ``ipsi``, ``gcomp`` or ``ipw``, or the whole engine tuple of a
         class that records one, such as ``("collaborative_tmle", "greedy")``.
@@ -7004,6 +7336,11 @@ def _structural_rows() -> list[SupportRow]:
         "with one early-stopped booster on law N. The interval needs nuisance fits that meet "
         "the rate condition, which the analyst checks. A booster of fixed size kept a bias at "
         "n = 512,000 in an earlier draft of the study.",
+        "Every cell of the study laws holds many rows. A fit whose least informed cell holds "
+        "fewer than 10 rows' worth of information raises a PositivityWarning that names the "
+        "estimates resting on it. On independent, equally weighted rows with a Gaussian outcome "
+        "and GLM learners, such estimates covered 0.947 to 0.957 on nine two-node laws "
+        "(snmm-near-floor), given a fit that returned.",
         "The study reports 21 passing paired comparisons with EconML DynamicDML on laws S2, "
         "S3, K, C and M only. The Markov comparisons are descriptive.",
     )
@@ -7117,8 +7454,25 @@ def _structural_rows() -> list[SupportRow]:
             extra=(*covariate_feature, *five_fold),
             evidence=with_five_fold,
         ),
-        row("G42.weighted", _structural_cells("s2w"), weighting="fixed"),
-        row("G42.clustered", _structural_cells("s2c"), dependence="clustered"),
+        row(
+            "G42.weighted",
+            _structural_cells("s2w"),
+            weighting="fixed",
+            extra=(
+                "With lognormal weights, two estimates that rest on about six rows covered 0.940 "
+                "and 0.941 (snmm-near-floor, reported), slightly below 0.95.",
+            ),
+        ),
+        row(
+            "G42.clustered",
+            _structural_cells("s2c"),
+            dependence="clustered",
+            extra=(
+                "In 200 clusters, two estimates that rest on about six rows covered 0.893 to 0.897 "
+                "(snmm-near-floor, reported). The clustered interval reads the normal reference "
+                "there, so it is too short when few clusters decide an estimate.",
+            ),
+        ),
         row(
             "G42.repeated",
             _structural_repeated_cells("s2", "h", "p", "m"),
@@ -8052,6 +8406,10 @@ def _survival_dr_tmle_rows() -> tuple[SupportRow, ...]:
     because every declared verdict passed: 18 of 18 primary tests and all six property cells
     (``double_robustness`` and ``interval_calibration`` with its controls), with no failed fit.
     The numbers are the committed results (``tests/canonical/survival_dr_tmle``).
+
+    ``guard=()`` runs hazard ``LTMLE``.  It reads ``G51.declared`` when the treatment and every
+    censoring factor are declared, where the correction subtracts nothing and the study scored
+    both fits.  With any factor estimated it takes the hazard ``LTMLE`` key and leaves ``G51``.
     """
     slug = ["survival-dr-tmle"]
     shared = (
@@ -8098,8 +8456,9 @@ def _survival_dr_tmle_rows() -> tuple[SupportRow, ...]:
             limits=[
                 "The treatment and retention probabilities declared on a randomized law, with "
                 "the hazard model wrong. The arm rows read coverage 0.946 to 0.955 over 6,000 "
-                "draws per size. With every factor declared the drift block is zero and the fit "
-                "equals hazard LTMLE.",
+                "draws per size. With every factor declared the correction subtracts nothing and "
+                "the fit solves the score equation of hazard LTMLE, so a fit with guard=() reads "
+                "this row too.",
                 shared,
             ],
             **common,
@@ -9677,6 +10036,11 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_targets(
 #: estimate cannot license a configuration, so it is not the evidence of a row. A study of an
 #: engine that no support key reads is the other case: its reason names what a row would need.
 EXEMPT_STUDIES: Final[Mapping[str, str]] = {
+    "in-sample-design-width": (
+        "It measures how many columns an in-sample outcome regression may hold before the interval "
+        "is too narrow. That ratio narrows the label of rows that other studies license, and the "
+        "limits of T11.in_sample and T12 name its cells, so it licenses no estimate of its own."
+    ),
     "blip-projection-ladder": (
         "It reports the size ladder of the learned blip-projection cell N-sl at n = 1,000 and "
         "2,000 under the reporting policy, beside N-sl at n = 4,000. It gates no verdict, so it "
@@ -9739,6 +10103,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "two red rows are deflated controls at 2 training clusters, below the floor, where a "
         "variance made too small still covers. No support row was declared before the run, so the "
         "study licenses none and moves no label."
+    ),
+    "clustered-site-composition": (
+        "It measures the clustered interval of in-sample and stacked TMLE when a tenth, half or "
+        "all of the clusters respond to treatment, at 26 to 104 clusters of 42 or of 30 to 140 "
+        "rows. It licenses no row and moves no label: its readings where a tenth respond are "
+        "stated limits of T11.in_sample, T11.stacked and T12."
     ),
     "few-cluster-floor-tmle": (
         "It measures the clustered interval of point TMLE, DR-TMLE and in-sample LTMLE below the "
@@ -9865,6 +10235,10 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "of a yes/no outcome; asymmetric-wald measures the intervals that replaced the rule's "
         "for a difference and a continuous outcome. An interval rule is no fit configuration, "
         "so no row names it."
+    ),
+    "snmm-near-floor": (
+        "It measures intervals of the G42 fits where few rows decide an estimate. It licenses no "
+        "setting of its own, and the limits of those rows carry its numbers."
     ),
     "asymmetric-wald": (
         "It measures the interval constructions the shipped default reads for a bounded "
@@ -10049,8 +10423,9 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     "case-control-known-prevalence-small": (
         "It publishes the case-control-known-prevalence law, designs and primary reading at 500 "
         "cases under the reporting policy, has no property cell, and licenses no configuration. "
-        "The gated record case-control-known-prevalence is the evidence of the T-case-control "
-        "rows."
+        "The original case-control-known-prevalence study at 2,000 cases established the "
+        "T-case-control rows. Its current reporting record retains both rows with the "
+        "design I calibration limitation under X315-calibrated-variance."
     ),
     "variable-importance": (
         "It measures the step-down max-T adjustment of rank_exposures, a joint claim over "
@@ -10105,6 +10480,37 @@ STUDIED_G_BOUNDS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
         (0.025, 0.975),
     )
 )
+
+#: The most columns per effective unit of an in-sample outcome regression that a point label
+#: extends to: rows, clusters whose treatment shares differ, and either in the smallest treatment
+#: group (:mod:`cleverly._design_width`). It is a tolerance and not a theorem: the largest
+#: two-decimal ratio at which ``2 Phi(1.96 (1 - d/m)) - 1`` loses at most half a percentage point
+#: of coverage. It comes from that formula, not from where a study cell failed.
+DESIGN_WIDTH_LIMIT: Final[float] = 0.02
+
+#: The most columns per cluster when treatment shares do not differ between clusters, beside
+#: :data:`DESIGN_WIDTH_LIMIT` on the rows. It is the size that was measured, not a derived number.
+CLUSTER_WIDTH_CAP: Final[float] = 0.20
+
+#: The designs past those limits that a gated cell ran for a row: the most columns, the fewest
+#: units and the unit (:data:`cleverly._design_width.WidthUnit`). Both bounds apply, because the
+#: ratio alone would let 15 columns through on 200 clusters. A pair answers only the pooled ratio
+#: of its own unit. The 3 columns on 10 clusters are the fewest clusters of
+#: ``clustered-few-cluster-tmle``. The 3 on 40 are ``whole_40`` of ``in-sample-design-width``,
+#: whose fits read ``T11.in_sample``. ``T12`` takes the same pair, because the width moves the
+#: standard error and not the reference: ``whole_80`` of that study is the same design at the
+#: fewest whole-treated clusters that read ``T12``, under its normal reference.
+STUDIED_DESIGNS: Final[Mapping[str, tuple[tuple[int, int, WidthUnit], ...]]] = MappingProxyType(
+    {
+        "T11.in_sample": ((3, 40, "clusters"), (3, 10, "equal_clusters")),
+        "T12": ((3, 40, "clusters"),),
+    }
+)
+
+#: The most columns and the fewest rows of the studies of an in-sample learned rule (``T43`` and
+#: ``T57.in_sample``). A rule learned and scored on the same rows is biased upward, which no ratio
+#: describes, so the label goes no further than this design.
+LEARNED_RULE_DESIGN: Final[tuple[int, int]] = (6, 2000)
 
 #: The constructor options that stay out of a key, each with a file that states the option. An
 #: option here changes how a nuisance is fitted or how a run is seeded and scheduled, and a

@@ -120,6 +120,10 @@ def _configuration(cell: str, clock: str, instrument: str, share: float) -> FitC
         clusters=None,
         arms=2,
         nodes=None if continuous else laws.K,
+        # ``cells.csv`` predates these facts. LF1's refit below pins them.
+        decisions=None if continuous else 1,
+        survival_model=None if continuous else "hazard",
+        procedure=None if continuous else "hazards by node",
         causes=2 if continuous else None,
         coarsened=True,
         observed_share=share,
@@ -195,6 +199,28 @@ def test_a_wider_row_fails_containment(axis: str, widened: Any) -> None:
         row = _row(key)
         wider = replace(row, scope=replace(row.scope, **{axis: widened}))
         assert check_scope_containment(wider, _cells(key)), (key, axis)
+
+
+@pytest.mark.parametrize(
+    ("axis", "unmeasured"),
+    [
+        ("decisions", 6),
+        ("horizons", 6),
+        ("survival_models", "iterated_mean"),
+        ("regimens", "static"),
+        ("procedures", "pooled hazards"),
+        ("targeting_schemes", "one_step"),
+        ("weighted", True),
+    ],
+)
+def test_a_row_dropped_or_widened_on_a_design_axis_fails_containment(
+    axis: str, unmeasured: Any
+) -> None:
+    key = (PATH_PIT_INSTRUMENT, "survival", "LTMLE")
+    row = _row(key)
+    for scope in (None, getattr(row.scope, axis) | {unmeasured}):
+        wider = replace(row, scope=replace(row.scope, **{axis: scope}))
+        assert check_scope_containment(wider, _cells(key)), (axis, scope)
 
 
 @pytest.mark.parametrize("key", ROWS, ids=lambda key: "-".join(key))

@@ -72,6 +72,12 @@ is centered at its own plug-in, so its plug-in part sums to zero inside the fold
 of squares over $J_v$ cluster totals keeps only $(J_v-1)/J_v$ of that part's variance. The centered
 rule restores the share. Rows keep the uncentered rule, because there the loss is $1/n_v$.
 
+Clusters can hold unequal masses inside a fold when the fit has a learned rule, for an ATT or ATC with
+`conditional_form="known_score"`, and in the fold-evaluated report beside a `targeting_scheme="fold"`
+fit. Each fold term is then the leveraged variance on the estimate's own mass
+([covariance rules](inference.md#covariance-rules)). When one cluster holds all of an arm's mass in a
+fold, the ATT or ATC of that report has no variance, and it reads `nan`.
+
 The centered rule estimates one mean per fold, so its variance has $J-V$ degrees of freedom. A
 fold-evaluated estimate therefore takes a $t$ reference with $J-V$ degrees of freedom at every
 cluster count, 40 or more included ([few clusters](inference.md#few-clusters)). With $V$ fixed,

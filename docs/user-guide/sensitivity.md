@@ -10,8 +10,9 @@ is plausible is your judgement about the subject.
 
 Keep the interval's [outcome assumptions](../technical-reference/inference.md#rare-outcomes-in-point-tmle)
 with any sensitivity result based on it. For example, a large E-value for an interval endpoint
-cannot rule out missing a rare cost in the sample. Read the outcome condition in the
-E-value summary notes. The full summary lists any further reasons for an experimental label
+cannot rule out missing a rare cost in the sample. Nor, with clusters, can it rule out
+[a kind of cluster the sample missed](inference.md#kinds-of-clusters-the-sample-can-miss). Read both
+conditions in the E-value summary notes. The full summary lists any further reasons for an experimental label
 under Settings.
 
 A sensitivity analysis differs from a [refutation](refutation.md) test, which checks that the analysis recovers a known answer on changed
@@ -491,6 +492,18 @@ specified logistic regressions. Other models are covered only when they predict 
 the sample grows, which no simulation checked, and a wrong outcome model moves the tilted answer
 itself. The summary and the figure call the
 intervals of every other fit descriptive, a continuous outcome included.
+
+The study checked 95% intervals at `gamma` -1, 1 and 2. An interval at any other nonzero `gamma`
+between -1 and 2 is covered only when the estimate itself is labelled `supported`. Outside that
+range, or at another confidence level, the numbers still print and the summary says why they are
+descriptive. The default grid runs from -2 to 2, so its rows at -2 and -1.5 are descriptive.
+Giving the arms different tilts with `arm_gamma=` makes every shifted interval descriptive too.
+So does an outcome model with too many columns for the rows it was both fitted and evaluated on,
+because the shifted intervals can then be too narrow, as the main analysis's own interval can.
+
+`tipping_gamma(use_ci=True)` searches from -8 to 8 unless you pass `search=`, and its answer also
+says that nothing nearer zero, on either side, changes the conclusion. When that claim reaches
+past what the study checked, the combined report calls the answer descriptive and says why.
 
 A regime parameter, an MSM coefficient, and every parameter of a `DRTMLE` or `CTMLE` fit get no
 interval off $\gamma = 0$. Their spread there is the main analysis's standard error placed around

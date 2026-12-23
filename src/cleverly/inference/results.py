@@ -34,8 +34,10 @@ from .._support import (
     before_target_check,
     combine_support,
     interval_floor,
-    outcome_conditions,
+    point_contrast_gap,
+    support_conditions,
     support_for,
+    unchecked_derived,
     uncounted_arm_reasons,
 )
 from .._typing import FloatArray, IntArray
@@ -43,11 +45,15 @@ from ..exceptions import CapabilityError, RefusalReason
 from .bootstrap import BootstrapInterval, BootstrapResult, bca_acceleration
 from .cluster import (
     FOLD_PARTITION_REFUSAL,
+    ClusterTerms,
     FoldPartition,
+    cluster_terms,
+    fold_cluster_terms,
     fold_evaluated_covariance,
     influence_covariance,
     rounded_clusters,
     stacked_second_moment_covariance,
+    terms_covariance,
 )
 from .delta import (
     Transform,
@@ -64,9 +70,11 @@ from .influence import (
     ParameterEstimate,
     Scale,
     _median_adjusted_variance,
+    fewest_sampled_clusters,
     make_estimate,
     median_estimates,
     minimum_reference_df,
+    same_centring,
     shared_leverage,
     spread_name,
     supplies_inference,
@@ -574,13 +582,15 @@ def _reported_stack(
     node: Any = None,
     jackknife: Any = None,
     refit: Any = None,
+    terms: ClusterTerms | None = None,
 ) -> FloatArray:
     """The reported-scale curve, followed by the reported-scale gradients it carries.
 
     A contrast, a ratio and a transform act linearly on the curve. The policy gradient and the
     boundary-node gradient over the fit's levels move under the same map, so stacking them
     below the curve lets one computation carry all of them. An estimate without a node record
-    carries a zero node gradient: it reads no flagged node.
+    carries a zero node gradient: it reads no flagged node. ``terms`` are the estimate's
+    per-cluster terms at its own centring mass (:func:`_input_terms`), linear in its curve too.
     """
     parts = [_reported_vector(estimate, estimate.influence_curve)]
     if policy is not None:
@@ -597,6 +607,9 @@ def _reported_stack(
     if refit is not None:
         assert estimate.replicate is not None and estimate.replicate.gradient is not None
         parts.append(_reported_vector(estimate, estimate.replicate.gradient))
+    if terms is not None:
+        parts.append(_reported_vector(estimate, terms.variance))
+        parts.append(_reported_vector(estimate, terms.band))
     return np.concatenate(parts)
 
 
@@ -606,9 +619,18 @@ def _split_stack(
     node: Any = None,
     jackknife: Any = None,
     refit: Any = None,
+    n_terms: int | None = None,
 ) -> tuple[FloatArray, dict[str, Any]]:
-    """The curve, and the ``make_estimate`` arguments of the gradients, from a stacked vector."""
+    """The curve, and the ``make_estimate`` arguments of the gradients, from a stacked vector.
+
+    ``n_terms`` is the number of clusters when :func:`_reported_stack` stacked cluster terms.
+    """
     carried: dict[str, Any] = {}
+    if n_terms is not None:
+        carried.update(
+            cluster_terms=ClusterTerms(vector[-2 * n_terms : -n_terms], vector[-n_terms:])
+        )
+        vector = vector[: -2 * n_terms]
     if refit is not None:
         k = len(refit.names)
         carried.update(refit_gradient=vector[-k:])
@@ -773,9 +795,16 @@ def _rule_covariance(
     if rule == "second_moment":
         return stacked_second_moment_covariance(curves)
     if rule == "fold_evaluated":
-        return fold_evaluated_covariance(
-            curves, shared_partition(estimates, chosen, rule, cluster=cluster)
-        )
+        partition = shared_partition(estimates, chosen, rule, cluster=cluster)
+        if partition is None or partition.cluster is None:
+            return fold_evaluated_covariance(curves, partition)
+        cluster = partition.cluster
+    if cluster is not None and (
+        rule == "fold_evaluated"
+        or any(estimates[name].cluster_terms is not None for name in chosen)
+    ):
+        terms = [_estimate_terms(estimates[name], cluster).variance for name in chosen]
+        return terms_covariance(np.column_stack(terms), curves.shape[0])
     return influence_covariance(
         curves, cluster=cluster, centring=_centrings(estimates, chosen, curves.shape[0])
     )
@@ -793,20 +822,42 @@ def _centrings(
     )
 
 
-def _shared_centring(
-    estimates: Mapping[str, ParameterEstimate], chosen: Sequence[str]
-) -> FloatArray | None:
-    """The centring mass a derived estimate's clustered variance reads.
+def _estimate_terms(estimate: ParameterEstimate, cluster: Any) -> ClusterTerms:
+    """The per-cluster terms of an estimate: those it stores, else its curve's at its own mass."""
+    if estimate.cluster_terms is not None:
+        return estimate.cluster_terms
+    if estimate.partition is not None:
+        return fold_cluster_terms(
+            estimate.influence_curve, estimate.partition.folds, cluster, estimate.centring
+        )
+    return cluster_terms(estimate.influence_curve, cluster, estimate.centring)
 
-    The first input, in ``chosen`` order, that carries a centring mass of its own; ``None``
-    (the weights) when none does. The inputs of one fit share the weights, and an ATT or ATC
-    among them is centred on its arm's weights, so a function of an ATT with an ATE reads the
-    ATT's mass whatever the input order: a convention.
+
+def _input_terms(
+    estimates: Mapping[str, ParameterEstimate], chosen: Sequence[str], rule: str, cluster: Any
+) -> tuple[list[ClusterTerms | None], FloatArray | None]:
+    """The terms and the centring mass a derived estimate's clustered variance reads.
+
+    The inputs of one mass give a curve centred on that mass, so the mass is returned and no
+    terms are. Inputs of different masses, a stratum's with another's or an ATT with an ATE,
+    have no common one: each input's terms are taken at its own mass, and the derived
+    estimate carries the gradient's combination of them. Its variance is then the gradient's
+    quadratic form with :func:`~cleverly.inference.influence_covariance` of the inputs, each
+    column at its own mass. A clustered fold-evaluated estimate always carries its terms,
+    which centre inside its validation folds.
     """
-    for name in chosen:
-        if estimates[name].centring is not None:
-            return estimates[name].centring
-    return None
+    inputs = [estimates[name] for name in chosen]
+    first = inputs[0].centring
+    if (
+        cluster is None
+        or rule not in ("centered", "fold_evaluated")
+        or (
+            all(item.cluster_terms is None for item in inputs)
+            and all(same_centring(first, item.centring) for item in inputs)
+        )
+    ):
+        return [None] * len(inputs), first
+    return [_estimate_terms(item, cluster) for item in inputs], None
 
 
 def smooth_contrast(
@@ -822,16 +873,28 @@ def smooth_contrast(
     gradient: Callable[[FloatArray], FloatArray] | None = None,
     transform: Transform | None = None,
     support_kind: Kind = "derived",
-    own_target: bool = False,
+    own_target: bool | None = None,
 ) -> ParameterEstimate:
     """Apply the delta method to a smooth function of jointly estimated parameters.
 
     The derived estimate inherits the covariance rule of its inputs, and its variance
-    applies that rule to the derived influence curve. Under either rule, that variance
-    equals the gradient's quadratic form with the joint covariance on compatible scales.
-    :func:`estimate_covariance` reads input inference scales. For untransformed inputs on
-    their reported scales, it can be used directly; otherwise the chain rule must first
-    map the covariance or gradient to the same scales.
+    applies that rule to the derived influence curve. Before a leverage correction,
+    the variance equals the gradient's quadratic form with the raw joint covariance
+    on compatible scales. On a clustered fit the inputs can have different centring masses
+    (two strata, or an ATT with an ATE). The quadratic form then reads each input's curve at
+    its own mass, through the per-cluster terms the derived estimate carries
+    (:attr:`~cleverly.inference.ParameterEstimate.cluster_terms`).
+    :func:`estimate_covariance` reads input inference scales and includes marginal
+    corrections. Apply the chain rule to the uncorrected curves and correct the projected
+    variance once using the contrast's own arm contributions.
+
+    A point-treatment callback has experimental support even when its local value and
+    derivative agree with a registered target.
+
+    The identity holds before the arm leverage correction. A derived estimate takes one
+    leverage multiplier of its own, read from the arms of all its inputs, while
+    :func:`estimate_covariance` scales each input by that input's multiplier, so the two
+    differ when the inputs' multipliers do.
 
     It inherits the inference status of its inputs too. A contrast of estimates the
     package supplies no inference for is itself refused, rather than becoming an
@@ -852,9 +915,12 @@ def smooth_contrast(
     ``support_kind`` is the kind every input's support row must license
     (:func:`~cleverly._support.combine_support`): ``"derived"`` for a ratio or a contrast,
     and a restricted-mean kind for a restricted mean of a binned survival curve.
-    ``own_target`` says that the caller checks the derived estimate's own target next, so the
-    records of the inputs before their target check are combined
-    (:func:`~cleverly._support.before_target_check`).
+    ``own_target`` says who checks what the derived estimate estimates. By default nobody does,
+    so on a row that declares the targets its studies measured the result is experimental
+    (:func:`~cleverly._support.unchecked_derived`). ``False`` says that the caller checks it next
+    and that each input must be measured too. ``True`` says that the caller checks it next as a
+    target with cells of its own, so the records of the inputs before their target check are
+    combined (:func:`~cleverly._support.before_target_check`).
     """
     check_transform_scale(scale, transform)
     chosen = select_estimates(estimates, names)
@@ -865,14 +931,20 @@ def smooth_contrast(
     jackknife = shared_jackknife(estimates, chosen)
     replicate = shared_replicates(estimates, chosen)
     refit = None if replicate is None else replicate.covariance
-    if policy is None and node is None and jackknife is None and refit is None:
+    terms, centring = _input_terms(estimates, chosen, rule, cluster)
+    n_terms = None if terms[0] is None else terms[0].variance.size
+    stacked = any(item is not None for item in (policy, node, jackknife, refit, n_terms))
+    if not stacked:
         curves = [_reported_curve(estimates[key]) for key in chosen]
     else:
         # Under the policy-weighted rule, with a boundary-node supplement, with a cluster
         # jackknife, or with a refitted replicate variance, each input's gradient over the
-        # fit's levels rides below its curve, so the delta method's one linear map carries
-        # them all.
-        curves = [_reported_stack(estimates[key], policy, node, jackknife, refit) for key in chosen]
+        # fit's levels rides below its curve, and so do its cluster terms when the inputs'
+        # centring masses differ, so the delta method's one linear map carries them all.
+        curves = [
+            _reported_stack(estimates[key], policy, node, jackknife, refit, own)
+            for key, own in zip(chosen, terms, strict=True)
+        ]
     value, curve = delta_method(
         function,
         [estimates[key].psi for key in chosen],
@@ -890,10 +962,13 @@ def smooth_contrast(
     if transform is not None:
         curve = _transform_slope(value, transform) * curve
     carried: dict[str, Any] = {}
-    if policy is not None or node is not None or jackknife is not None or refit is not None:
-        curve, carried = _split_stack(curve, policy, node, jackknife, refit)
+    if stacked:
+        curve, carried = _split_stack(curve, policy, node, jackknife, refit, n_terms)
         carried.update(_jackknife_failed(estimates, chosen, jackknife))
     carried.update(_replicate_arguments(estimates, chosen, replicate, carried))
+    parents = _input_records((estimates[key].support for key in chosen), bool(own_target))
+    support = _derived_support(estimates, chosen, own_target, kind=support_kind)
+    support = point_contrast_gap(support, parents, custom=True)
     estimate = make_estimate(
         name or f"contrast({', '.join(chosen)})",
         value,
@@ -906,13 +981,10 @@ def smooth_contrast(
         log_psi=log_psi,
         covariance_rule=rule,
         partition=shared_partition(estimates, chosen, rule, cluster=cluster),
-        centring=_shared_centring(estimates, chosen),
+        centring=centring,
         inference=status,
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
-        support=combine_support(
-            _input_records((estimates[key].support for key in chosen), own_target),
-            kind=support_kind,
-        ),
+        support=support,
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
@@ -921,7 +993,7 @@ def smooth_contrast(
     psis = [estimate.psi for estimate in inputs]
     slopes = _delta_gradient(function, psis, gradient=gradient)
     estimate = with_leverage(
-        replace(estimate, **floors),
+        replace(estimate, **floors, sampled_clusters=fewest_sampled_clusters(inputs)),
         shared_leverage(
             inputs,
             [
@@ -933,6 +1005,29 @@ def smooth_contrast(
     if transform is not None:
         return replace(estimate, transform=transform)
     return _difference_of_means(estimate, [estimates[key] for key in chosen])
+
+
+def _derived_support(
+    estimates: Mapping[str, ParameterEstimate],
+    chosen: Sequence[str],
+    own_target: bool | None,
+    *,
+    kind: Kind,
+    quantity: str | None = None,
+    arm_ratio: RatioKind | None = None,
+) -> Support:
+    """The support of a function of ``chosen``, given who checks its target.
+
+    ``own_target`` is that of :func:`smooth_contrast`.
+    """
+    parents = [estimates[key].support for key in chosen]
+    record = combine_support(
+        _input_records(parents, bool(own_target)),
+        kind=kind,
+        quantity=quantity,
+        arm_ratio=arm_ratio,
+    )
+    return unchecked_derived(record, parents) if own_target is None else record
 
 
 def _input_records(supports: Iterable[Support], own_target: bool) -> list[Support]:
@@ -1045,8 +1140,14 @@ def transform_estimate(
     Raises
     ------
     ValueError
-        When the value has no finite value or slope under ``transform``.
+        When the value has no finite value or slope under ``transform``, or when an estimate
+        that carries its variance by cluster gets no ``cluster``.
     """
+    if estimate.cluster_terms is not None and cluster is None:
+        raise ValueError(
+            f"{estimate.name} carries its variance by cluster, so transform_estimate needs the "
+            "cluster codes of its fit. Pass cluster=result.data.cluster."
+        )
     slope = _transform_slope(estimate.psi, transform)
     carried: dict[str, Any] = (
         {}
@@ -1087,6 +1188,9 @@ def transform_estimate(
         covariance_rule=estimate.covariance_rule,
         partition=estimate.partition,
         centring=estimate.centring,
+        cluster_terms=None
+        if estimate.cluster_terms is None
+        else estimate.cluster_terms.scaled(slope),
         inference=estimate.inference,
         reference_df=estimate.reference_df,
         support=estimate.support,
@@ -1103,6 +1207,7 @@ def transform_estimate(
         transform=transform,
         # The slope is one constant, so the variance ratio is the source estimate's.
         propensity_calibration=estimate.propensity_calibration,
+        sampled_clusters=estimate.sampled_clusters,
     )
 
 
@@ -1606,7 +1711,8 @@ def ratio_contrast(
     cluster: Any = None,
     alpha: float = 0.05,
     name: str,
-    own_target: bool = False,
+    own_target: bool | None = None,
+    arm_ratio: RatioKind | None = None,
 ) -> ParameterEstimate:
     r"""The risk ratio or odds ratio of two level estimates, with inference on the log scale.
 
@@ -1641,8 +1747,11 @@ def ratio_contrast(
         Significance level of the interval.
     name : str
         The name of the derived estimate.
-    own_target : bool, default=False
-        Whether the caller checks the ratio's own target next, as for :func:`smooth_contrast`.
+    own_target : bool or None, default=None
+        Who checks the ratio's own target, as for :func:`smooth_contrast`. By default nobody
+        does, and a ratio on a row that declares its targets is experimental.
+    arm_ratio : {"rr", "or"} or None, default None
+        The ratio kind for two selected arm means, including the reciprocal comparison.
 
     Returns
     -------
@@ -1671,14 +1780,20 @@ def ratio_contrast(
     replicate = shared_replicates(estimates, chosen)
     refit = None if replicate is None else replicate.covariance
     top, bottom = estimates[numerator], estimates[denominator]
-    if policy is None and node is None and jackknife is None and refit is None:
+    terms, centring = _input_terms(estimates, (numerator, denominator), rule, cluster)
+    n_terms = None if terms[0] is None else terms[0].variance.size
+    stacked = any(item is not None for item in (policy, node, jackknife, refit, n_terms))
+    if not stacked:
         psi_a, ic_a = top.psi, _reported_curve(top)
         psi_b, ic_b = bottom.psi, _reported_curve(bottom)
     else:
         # The log-ratio curves are linear in the input curves, so the policy, node,
-        # jackknife and refitted replicate gradients ride along.
-        psi_a, ic_a = top.psi, _reported_stack(top, policy, node, jackknife, refit)
-        psi_b, ic_b = bottom.psi, _reported_stack(bottom, policy, node, jackknife, refit)
+        # jackknife and refitted replicate gradients and the cluster terms ride along.
+        psi_a, ic_a = top.psi, _reported_stack(top, policy, node, jackknife, refit, terms[0])
+        psi_b, ic_b = (
+            bottom.psi,
+            _reported_stack(bottom, policy, node, jackknife, refit, terms[1]),
+        )
     if complement:
         psi_a, ic_a = 1.0 - psi_a, -ic_a
         psi_b, ic_b = 1.0 - psi_b, -ic_b
@@ -1697,11 +1812,20 @@ def ratio_contrast(
             f"{view}{numerator}={psi_a:.6g} and {view}{denominator}={psi_b:.6g}"
         ) from None
     carried: dict[str, Any] = {}
-    if policy is not None or node is not None or jackknife is not None or refit is not None:
-        curve, carried = _split_stack(curve, policy, node, jackknife, refit)
+    if stacked:
+        curve, carried = _split_stack(curve, policy, node, jackknife, refit, n_terms)
         carried.update(_jackknife_failed(estimates, chosen, jackknife))
     # A replicate fit's ratio reads the replicate records, as smooth_contrast's (X2).
     carried.update(_replicate_arguments(estimates, chosen, replicate, carried))
+    parents = _input_records((estimates[key].support for key in chosen), bool(own_target))
+    support = _derived_support(
+        estimates,
+        chosen,
+        own_target,
+        kind="derived",
+        quantity="risk ratio" if kind == "rr" and not complement else None,
+        arm_ratio=arm_ratio if arm_ratio == kind and not complement else None,
+    )
     estimate = make_estimate(
         name,
         float(np.exp(log_psi)),
@@ -1714,14 +1838,11 @@ def ratio_contrast(
         log_psi=log_psi,
         covariance_rule=rule,
         partition=shared_partition(estimates, chosen, rule, cluster=cluster),
-        centring=_shared_centring(estimates, chosen),
+        centring=centring,
         inference=status,
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
-        support=combine_support(
-            _input_records((estimates[key].support for key in chosen), own_target),
-            kind="derived",
-            quantity="risk ratio" if kind == "rr" and not complement else None,
-        ),
+        # Only the fitted point route can verify the selected arms and their procedure.
+        support=point_contrast_gap(support, parents),
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
@@ -1731,13 +1852,19 @@ def ratio_contrast(
     slopes = [sign / psi if kind == "rr" else sign / (psi * (1.0 - psi)) for psi in (psi_a, psi_b)]
     slopes[1] = -slopes[1]
     return with_leverage(
-        replace(estimate, **floors),
+        replace(estimate, **floors, sampled_clusters=fewest_sampled_clusters([top, bottom])),
         shared_leverage(
             [top, bottom],
             [slopes[0] * _reported_slope(top), slopes[1] * _reported_slope(bottom)],
         ),
     )
 
+
+# These cells scored the difference alone, even when a fit also reports arm means.
+_ATE_ONLY_PERCENTILE_ROWS = {
+    "T01.binary",  # boot_ate_point_tmle
+    "T31",  # ate__known_g__q_wrong__percentile
+}
 
 # Requested refits and two-sided alpha of the canonical percentile cells.
 _PERCENTILE_SETTINGS: dict[str, tuple[int, float]] = {
@@ -1788,7 +1915,7 @@ def _finalize_bootstrap(
                 f"The study checked a two-sided {(1 - measured_alpha) * 100:g}% interval "
                 f"with {count} requested refits. Support requires all {count} to be usable."
             )
-        reasons.extend(outcome_conditions(provisional.reason))
+        reasons.extend(support_conditions(provisional.reason))
         if RATE_CONDITION_SENTENCE in provisional.reason:
             reasons.append(RATE_CONDITION_SENTENCE)
     else:
@@ -1831,7 +1958,8 @@ def derived_bootstrap(
     alpha: float,
     derived: ParameterEstimate | None = None,
     cluster: IntArray | None = None,
-    own_target: bool = False,
+    own_target: bool | None = None,
+    arm_ratio: RatioKind | None = None,
 ) -> BootstrapSummary | None:
     """The bootstrap summary of a derived estimate, from its inputs' replicate draws.
 
@@ -1842,7 +1970,8 @@ def derived_bootstrap(
     also give missing values. The failure count includes every requested replicate without
     a finite derived value. User callable exceptions propagate. The summary is supported
     only when every input's summary is and each row of the inputs lists the ``derived``
-    kind. Percentile support also requires a finite transformation on every
+    kind. A point-treatment contrast also needs a study of its own bootstrap
+    interval. Percentile support requires a finite transformation on every
     requested refit at the registered count and confidence level.
 
     The derived summary takes the interval of its inputs. A BCa interval reads its
@@ -1867,9 +1996,12 @@ def derived_bootstrap(
     cluster : ndarray or None, default=None
         ``(n,)`` cluster codes of the fit. A BCa acceleration sums the curve within clusters
         when the bootstrap resampled clusters.
-    own_target : bool, default=False
-        Whether the caller checks the derived estimate's own target next, as for
-        :func:`smooth_contrast`.
+    own_target : bool or None, default=None
+        Who checks the derived estimate's own target, as for :func:`smooth_contrast`. By
+        default nobody does, and a summary on a row that declares its targets is
+        experimental.
+    arm_ratio : {"rr", "or"} or None, default None
+        The ratio kind for two selected arm means, including the reciprocal comparison.
 
     Returns
     -------
@@ -1916,8 +2048,8 @@ def derived_bootstrap(
     else:
         summary = replicates.interval("derived", alpha)
     kept = [item for item in summaries if item is not None]
-    parents = _input_records((item.support for item in kept), own_target)
-    support = combine_support(parents, kind="derived")
+    parents = _input_records((item.support for item in kept), bool(own_target))
+    support = combine_support(parents, kind="derived", arm_ratio=arm_ratio)
     if interval == "percentile":
         # Name experimental inputs before identical reasons can coalesce. Keep
         # the original combined row, limits, evidence and derived-kind decision.
@@ -1929,7 +2061,10 @@ def derived_bootstrap(
                     record = replace(record, reason=f"{counts} {record.reason}")
             named.append(record)
         if named != parents:
-            support = replace(support, reason=combine_support(named, kind="derived").reason)
+            named_support = combine_support(named, kind="derived", arm_ratio=arm_ratio)
+            support = replace(support, reason=named_support.reason)
+    if own_target is None:
+        support = unchecked_derived(support, parents)
     summary = _finalize_bootstrap(
         support,
         interval,
@@ -1939,6 +2074,14 @@ def derived_bootstrap(
         derived.name if derived is not None else "Derived estimate",
         incomplete=int(np.count_nonzero(~np.all(np.isfinite(matrix), axis=1))),
     )
+    # Apply the procedure check last, retaining failed-refit and settings diagnostics.
+    qualified = point_contrast_gap(
+        summary.support,
+        [*parents, *(estimates[key].support for key in names)],
+        bootstrap=True,
+    )
+    if qualified is not summary.support:
+        summary = replace(summary, support=qualified, _measured=None)
     # A derived estimate below its floor of 40 (:func:`derived_floor`) labels its bootstrap
     # interval as its inputs' do below theirs.
     unmeasured = derived is not None and derived.inference in ESTIMAND_FLOOR_STATUSES
@@ -1965,6 +2108,7 @@ def with_derived_bootstrap(
     *,
     cluster: IntArray | None = None,
     own_target: bool = False,
+    arm_ratio: RatioKind | None = None,
 ) -> ParameterEstimate:
     """``derived`` with the bootstrap summary :func:`derived_bootstrap` gives, if any."""
     summary = derived_bootstrap(
@@ -1976,6 +2120,7 @@ def with_derived_bootstrap(
         derived=derived,
         cluster=cluster,
         own_target=own_target,
+        arm_ratio=arm_ratio,
     )
     return derived if summary is None else derived.with_bootstrap(summary)
 
@@ -2021,7 +2166,7 @@ def linear_functional(
     name: str,
     scale: Scale,
     support_kind: Kind = "derived",
-    own_target: bool = False,
+    own_target: bool | None = None,
 ) -> ParameterEstimate:
     r"""A constant plus a weighted sum of estimates, with its exact influence curve.
 
@@ -2052,8 +2197,9 @@ def linear_functional(
         must license. A restricted mean of a binned survival curve passes
         ``"restricted_mean"``, and the difference of two regimens' restricted means
         ``"restricted_mean_difference"``.
-    own_target : bool, default=False
-        Whether the caller checks the target of the sum next, as for :func:`smooth_contrast`.
+    own_target : bool or None, default=None
+        Who checks the target of the sum, as for :func:`smooth_contrast`. By default nobody
+        does, and a sum on a row that declares its targets is experimental.
 
     Returns
     -------
@@ -2149,14 +2295,16 @@ def attach_bootstrap(
         supplement (:attr:`~cleverly.inference.ParameterEstimate.node`) is a diagnostic
         whatever this says: every row resample keeps the node's one value.
     classification : Classification or None, default=None
-        The fit's classification. Each summary takes the support that
+        The fit's classification. Each summary starts with the support that
         :func:`~cleverly._support.support_for` gives for the interval's kind: ``"bootstrap"``
         for a percentile interval and ``"bootstrap_bca"`` for a BCa interval. A summary reads
         below the cluster floor when the key's dependence is ``"below_floor"``, or when its
         estimate carries ``"few_cluster_estimand_plugin"`` or ``"unmeasured_estimand_plugin"``,
         which stamps that estimate's own floor
         (:attr:`~cleverly.inference.ParameterEstimate.estimand_floor`, the default floor of its
-        kind when unset). Percentile support also requires 200 requested and usable
+        kind when unset). For the binary point TMLE and the known treatment
+        mechanism, the percentile studies assessed only the ATE. Each output
+        needs its own evidence. Percentile support also requires 200 requested and usable
         refits, no failed refits and a 95% confidence level. ``None`` leaves the
         interval outside the registered evidence.
     interval : {"percentile", "bca"}, default="percentile"
@@ -2231,6 +2379,7 @@ def attach_bootstrap(
             estimate.reference_df,
             kind=kind,
             shown_reasons=uncounted_arm_reasons([estimate.support]),
+            estimand=name,
         )
         # An estimate that is itself experimental keeps the generic reason, which names why
         # its own fit reads experimental, and adds the given one after it.
@@ -2238,9 +2387,19 @@ def attach_bootstrap(
             reason = (
                 f"{support.reason} {experimental_reason}"
                 if estimate.support.label == "experimental" and support.reason
-                else " ".join([experimental_reason, *outcome_conditions(support.reason)])
+                else " ".join([experimental_reason, *support_conditions(support.reason)])
             )
             support = replace(support, reason=reason)
+        target_allowed = support.row not in _ATE_ONLY_PERCENTILE_ROWS or name == "ate"
+        if interval == "percentile" and support.label == "supported" and not target_allowed:
+            reasons = [
+                "The percentile study measured the ATE only.",
+                f"It did not assess the percentile interval for {name}.",
+                *support_conditions(support.reason),
+            ]
+            if RATE_CONDITION_SENTENCE in support.reason:
+                reasons.append(RATE_CONDITION_SENTENCE)
+            support = replace(support, label="experimental", reason=" ".join(reasons), evidence=())
         return replace(
             _finalize_bootstrap(support, interval, alpha, bootstrap, drawn, name),
             diagnostic=diagnostic or estimate.node is not None,

@@ -125,9 +125,12 @@ from .._support import (
     band_shape,
     band_support,
     classify_point_fit,
+    density_learner_kind,
+    experimental_for,
     outcome_conditions,
     point_fit_floor_family,
     point_interval_floor,
+    point_splitting,
     record_fit,
     record_refusal_site,
     resolved_policy_maps,
@@ -225,6 +228,7 @@ from ..inference.cluster import (
     cluster_inference_status,
     cross_validated_variance,
     fewest_clusters,
+    fold_cluster_terms,
     influence_variance,
     smallest_training_clusters,
     unequal_positive_cluster_mass,
@@ -345,6 +349,7 @@ from ..interventions.learned import (
 )
 from ..interventions.policy import (
     JointPolicy,
+    _policy_records,
     classifier_step_counts,
     declares_fitted,
     policy_branches,
@@ -403,7 +408,7 @@ from ..targets import (
     parameter_stem,
     targets_for,
 )
-from ..targets.base import READS_SINK, parameter_name, stratum_alias
+from ..targets.base import READS_SINK, arm_alias, parameter_name, stratum_alias
 from ..targets.builtin import BUILTIN_TARGETS
 from ..targets.population_intervention import (
     NATURAL_COURSE_TARGET,
@@ -430,7 +435,7 @@ from ._arm_leverage import (
     sparse_arm_floor,
     with_arm_leverage,
 )
-from ._estimand_kinds import point_estimand_kind
+from ._estimand_kinds import point_arms_read, point_estimand_kind
 from ._nuisance import (
     DrawInference,
     KnownPropensity,
@@ -477,6 +482,7 @@ from .base import (
     TMLEConfig,
     TMLEResult,
     TMLEResultSet,
+    conditional_mass,
     fit_effective_clusters,
     resolve_estimands,
     treatment_arms,
@@ -4966,7 +4972,9 @@ class TMLE:
                 estimates = replicate_estimates(
                     estimates,
                     data.replicates,
-                    support_of=lambda status, df: support_for(classification, status, df),
+                    support_of=lambda name, status, df: support_for(
+                        classification, status, df, estimand=name
+                    ),
                     weights=np.asarray(data.weights, dtype=float),
                 )
             per_repeat.append(estimates)
@@ -5259,6 +5267,15 @@ class TMLE:
             counts,
             cross_fit=config.cross_fit,
             classification=classification,
+            complete_design=(
+                len(draws) == 1
+                and draws[0] is not None
+                and (mean := draws[0].get("mean")) is not None
+                and mean.targeted is not None
+                and config.parameter_axis == "arm"
+                and config.reference_arm == reference
+                and config.alpha_sig == 0.05
+            ),
         )
 
     @staticmethod
@@ -5379,6 +5396,7 @@ class TMLE:
         g_bounds_conditional: tuple[float, float] | None = None,
         nuisance_bound: float | None = None,
         fluctuations: Sequence[Mapping[str, Fluctuation]] | None = None,
+        requested_stems: Sequence[str] | None = None,
     ) -> dict[str, ParameterEstimate]:
         """Retargeted ``estimates`` of ``result`` under the fit's arm leverage correction.
 
@@ -5402,10 +5420,18 @@ class TMLE:
             ),
         )
         nuisances = [repeat.nuisance for repeat in result.repeats]
+        stems = tuple(estimates)
+        if (
+            self._assessment_method == "collaborative_tmle"
+            and getattr(self, "strategy", None) == "derivative"
+        ):
+            # Rendered names lose the native arm request. Never recover it from the
+            # parent fit, which can have targeted a different set of parameters.
+            stems = () if requested_stems is None else tuple(requested_stems)
         classification = self._retarget_classification(
             result.data,
             nuisances[0],
-            tuple(estimates),
+            stems,
             conditions=result.config.support_conditions,
             g_bounds=g_bounds,
             g_bounds_conditional=g_bounds_conditional,
@@ -5503,15 +5529,8 @@ class TMLE:
         )
 
         def relabelled(estimate: ParameterEstimate) -> ParameterEstimate:
-            # The sentence support_for adds for a condition; a supported label's own
-            # sentence ("Row ... covers this configuration.") no longer holds.
-            reason = (
-                condition.condition
-                if estimate.support.label == "supported"
-                else f"{estimate.support.reason} {condition.condition}"
-            )
             return replace(
-                estimate, support=replace(estimate.support, label="experimental", reason=reason)
+                estimate, support=experimental_for(estimate.support, condition.condition)
             )
 
         # Every estimate of a continuous MSM fit is a coefficient of the projection.
@@ -5689,7 +5708,7 @@ class TMLE:
         out = jackknife_estimates(
             estimates,
             refits,
-            support_of=lambda status: support_for(classification, status),
+            support_of=lambda name, status: support_for(classification, status, estimand=name),
         )
         failed = sorted(
             {
@@ -5777,7 +5796,9 @@ class TMLE:
             estimates,
             refits,
             rw,
-            support_of=lambda status, df: support_for(classification, status, df),
+            support_of=lambda name, status, df: support_for(
+                classification, status, df, estimand=name
+            ),
             floor=REPLICATE_DF_FLOOR if self._assessment_method == "tmle" else None,
             weights=np.asarray(data.weights, dtype=float),
         )
@@ -8297,6 +8318,20 @@ class TMLE:
                     for level, probes in estimates.outcome_probes_by_level.items()
                 },
             )
+        if estimates.policies is not None and "density" in estimates.diagnostics:
+            # Only now are expanded fitted maps back in their declared arm order.
+            estimates = replace(
+                estimates,
+                policies=replace(
+                    estimates.policies,
+                    _map_records=_policy_records(self.policies),
+                    _density_route=(
+                        density_learner_kind(self.treatment_learner),
+                        point_splitting(self),
+                        "rule" if self.density_bins is None else self.density_bins,
+                    ),
+                ),
+            )
         # Evaluated once and carried with the fits, so that every reuse -- retarget, and
         # so the truncation curve, the MNAR tilt, the omitted-variable bound -- targets
         # the regimes and the working model this fit declared, without re-running the
@@ -8922,7 +8957,9 @@ class TMLE:
             estimates = replicate_estimates(
                 estimates,
                 data.replicates,
-                support_of=lambda status, df: support_for(classification, status, df),
+                support_of=lambda name, status, df: support_for(
+                    classification, status, df, estimand=name
+                ),
                 weights=np.asarray(data.weights, dtype=float),
             )
         record_fit(classification, estimates=estimates, source="TMLE.retarget")
@@ -9157,6 +9194,7 @@ class TMLE:
                         n=data.n,
                         cluster=data.cluster,
                         alpha=level,
+                        centring=_fold_centring(self, data, pooled, reference),
                     ),
                     pooled,
                 )
@@ -9450,7 +9488,13 @@ class TMLE:
             ]  # regimes ride along on `nuisance`, and are sliced per fold below
             fold_evaluated = _carry_cell_status(
                 _average_over_folds(
-                    per_fold, tuple(pooled), indices, n=data.n, cluster=data.cluster, alpha=level
+                    per_fold,
+                    tuple(pooled),
+                    indices,
+                    n=data.n,
+                    cluster=data.cluster,
+                    alpha=level,
+                    centring=_fold_centring(self, data, pooled, reference),
                 ),
                 pooled,
             )
@@ -9495,7 +9539,15 @@ class TMLE:
                 strata=prepared.strata,
                 stratum_of=stratum_of,
                 arms=treatment_arms(prepared),
-                centring_of=_conditional_centring(prepared, estimates, reference),
+                centring_of=_conditional_centring(
+                    prepared,
+                    {**estimates, **pooled_report, **fold_evaluated_report},
+                    reference,
+                    self._known_score(prepared, "att"),
+                ),
+                reads=point_arms_read(
+                    {*estimates, *pooled_report, *fold_evaluated_report}, prepared, self
+                ),
             )
         )
         headline_reference: ClusterReference | None = cluster_reference
@@ -11404,23 +11456,52 @@ def _with_floors(
 
 
 def _conditional_centring(
-    data: CausalData, estimates: Mapping[str, ParameterEstimate], reference: float
+    data: CausalData,
+    estimates: Iterable[str],
+    reference: float,
+    known_score: Mapping[float, FloatArray] | None = None,
 ) -> dict[str, FloatArray]:
     """The centring mass of each ATT and ATC of a clustered point fit, keyed by name.
 
-    An ATT's curve is centred on the treated weights and an ATC's on the reference arm's, so
-    the variance's leverage and the dominance condition read that mass. ``reference`` is the
-    arm *code* of :meth:`TMLE._reference_arm`, the coding ``data.treatment`` holds, never the
-    label the caller passed. On more than two arms the treated mass is every non-reference
-    arm's, a convention: such an estimate is experimental on a clustered fit.
+    An ATT's curve is centred on the units of its own arm and an ATC's on the reference arm's
+    (:func:`~cleverly.estimators.base.conditional_mass`), so the variance's leverage and the
+    dominance condition read that mass. ``reference`` is the arm *code* of
+    :meth:`TMLE._reference_arm`, the coding ``data.treatment`` holds, never the label the
+    caller passed. ``known_score`` is the declared mechanism by arm code of a fit under
+    ``conditional_form="known_score"``. The names are built from the codes, as the report
+    builds them, so no label is parsed. A stratum estimate gets its marginal counterpart's
+    mass; :meth:`~cleverly.inference.influence.ClusterReference.centring` restricts it to the
+    stratum's rows.
     """
-    stems = {name: parameter_stem(name) for name in estimates}
-    if not data.has_arms or not {"att", "atc"} & set(stems.values()):
+    wanted = {name for name in estimates if parameter_stem(name) in ("att", "atc")}
+    if not data.has_arms or not wanted:
         return {}
-    in_reference = np.asarray(data.treatment, dtype=float).reshape(-1) == reference
-    weights = np.asarray(data.weights, dtype=float).reshape(-1)
-    masses = {"att": weights * ~in_reference, "atc": weights * in_reference}
-    return {name: masses[stem] for name, stem in stems.items() if stem in masses}
+    versus = data.arm_label(reference)
+    shared: dict[float, FloatArray] = {}
+    masses: dict[str, FloatArray] = {}
+    for code in data.arm_codes:
+        if code == reference:
+            continue
+        for stem, conditioning in (("att", float(code)), ("atc", float(reference))):
+            marginal = arm_alias(
+                stem, arm=data.arm_label(code), versus=versus, collapse=data.is_binary_treatment
+            )
+            names = [marginal]
+            if data.has_strata:
+                names += [
+                    stratum_alias(marginal, data.stratum_label(stratum))
+                    for stratum in range(data.n_strata)
+                ]
+            for name in wanted.intersection(names):
+                if conditioning not in shared:
+                    shared[conditioning] = conditional_mass(
+                        data, conditioning, known_score=known_score
+                    )
+                masses[name] = shared[conditioning]
+    if missing := wanted - set(masses):
+        # Falling back to the weights would give these a wrong standard error silently.
+        raise RuntimeError(f"no centring mass for {sorted(missing)}: a defect in cleverly")
+    return masses
 
 
 def _in_report_order(
@@ -11857,6 +11938,23 @@ def _carry_cell_status(
     return out
 
 
+def _fold_centring(
+    estimator: Any, data: CausalData, names: Iterable[str], reference: float
+) -> dict[str, FloatArray]:
+    """The centring mass of each fold-evaluated estimate of a clustered fit, keyed by name.
+
+    The masses the in-sample report reads (:func:`_conditional_centring`), and the weights for
+    every other name. A name of an unweighted fit that is left out reads one per row. Each
+    validation fold reads its own rows' part. Empty on independent rows.
+    """
+    if data.cluster is None:
+        return {}
+    names = tuple(names)
+    weights = dict.fromkeys(names, data.weights) if data.is_weighted else {}
+    known_score = estimator._known_score(data, "att")
+    return {**weights, **_conditional_centring(data, names, reference, known_score)}
+
+
 def _average_over_folds(
     per_fold: Sequence[Mapping[str, ParameterEstimate]],
     supported: Sequence[str],
@@ -11865,6 +11963,7 @@ def _average_over_folds(
     n: int,
     cluster: IntArray | None,
     alpha: float,
+    centring: Mapping[str, FloatArray] | None = None,
 ) -> dict[str, ParameterEstimate]:
     """Assemble the original fold-evaluated CV-TMLE from its fold-wise pieces.
 
@@ -11882,7 +11981,10 @@ def _average_over_folds(
     full-sample mean represents the equal ``1/V`` fold average even when fold sizes differ.
     A common validation update need not make any one fold's score zero, which is why
     :func:`cross_validated_variance` uses the uncentred fold second moments for rows; the
-    cluster branch centres within each fold.
+    cluster branch centres within each fold, on the estimate's own mass: ``centring`` by
+    name, one per row for a name it leaves out. The estimate carries its per-cluster terms
+    (:func:`~cleverly.inference.cluster.fold_cluster_terms`), so the joint covariance and a
+    contrast read the same mass.
 
     A clustered fit without a learned rule whose fold denominators are random never reaches
     this average: its request refuses first (:func:`fold_evaluated_cluster_refusal`). The
@@ -11924,11 +12026,12 @@ def _average_over_folds(
         else:
             psi = float(np.mean([part.psi for part in parts]))
 
+        mass = None if centring is None else centring.get(name)
         out[name] = ParameterEstimate(
             name=name,
             psi=psi,
             influence_curve=influence_curve,
-            variance=cross_validated_variance(fold_curve, indices, cluster),
+            variance=cross_validated_variance(fold_curve, indices, cluster, centring=mass),
             n=n,
             n_clusters=n_clusters,
             scale=scale,
@@ -11940,6 +12043,9 @@ def _average_over_folds(
             # docs/technical-reference/inference.md states this contract.
             covariance_rule="fold_evaluated",
             partition=partition,
+            cluster_terms=None
+            if cluster is None
+            else fold_cluster_terms(influence_curve, indices, np.asarray(cluster), mass),
             bounds=parts[0].bounds,
             rule_widened=any(part.rule_widened for part in parts),
             # The aggregate curve's mean is the folds' equal average of their means, so the
