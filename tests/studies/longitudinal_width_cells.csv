@@ -67,6 +67,9 @@ G10.continuous,wald,wald,mtp-boundaries,primary/boundaries_ltmle,ey_regimen[p1],
 G10.continuous,wald,wald,mtp-boundaries,primary/boundaries_ltmle,ey_regimen[p2],10,1.0,1.0
 G10.continuous,wald,wald,mtp-boundaries,primary/boundaries_ltmle,ey_regimen[p3],10,1.0,1.0
 G10.continuous,wald,wald,mtp-boundaries,primary/boundaries_ltmle,ey_regimen[p4],10,1.0,1.0
+G10.continuous,wald,wald,mtp-policy-variance,interval_calibration/p4_twin__correctly_specified,ate_regimen[p4 vs natural],10,1.0,1.0
+G10.continuous,wald,wald,mtp-policy-variance,primary/p4_ltmle_tail,ate_regimen[p4 vs natural],10,1.0,1.0
+G10.continuous,wald,wald,mtp-policy-variance,primary/p4_ltmle_tail,ey_regimen[p4],10,1.0,1.0
 G10.continuous,wald_policy,policy,mtp-policy-variance,policy_variance/boundaries_ltmle_p4__ate__option,ate_regimen[p4 vs natural],10,1.0,1.0
 G10.continuous,wald_policy,policy,mtp-policy-variance,policy_variance/boundaries_ltmle_p4__ey__option,ey_regimen[p4],10,1.0,1.0
 G10.continuous_atoms,wald,wald,mtp-boundaries,interval_calibration/p5__correctly_specified,ate_regimen[p5 vs natural],10,1.0,1.0
@@ -193,6 +196,9 @@ G24.mtp.in_sample,wald,wald,mtp-boundaries,primary/boundaries_sdr,ey_regimen[p1]
 G24.mtp.in_sample,wald,wald,mtp-boundaries,primary/boundaries_sdr,ey_regimen[p2],10,1.0,1.0
 G24.mtp.in_sample,wald,wald,mtp-boundaries,primary/boundaries_sdr,ey_regimen[p3],10,1.0,1.0
 G24.mtp.in_sample,wald,wald,mtp-boundaries,primary/boundaries_sdr,ey_regimen[p4],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,mtp-policy-variance,interval_calibration/p4_sdr_twin__correctly_specified,ate_regimen[p4 vs natural],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,mtp-policy-variance,primary/p4_sdr_tail,ate_regimen[p4 vs natural],10,1.0,1.0
+G24.mtp.in_sample,wald,wald,mtp-policy-variance,primary/p4_sdr_tail,ey_regimen[p4],10,1.0,1.0
 G24.mtp.in_sample,wald_policy,policy,mtp-policy-variance,policy_variance/boundaries_sdr_p4__ate__option,ate_regimen[p4 vs natural],10,1.0,1.0
 G24.mtp.in_sample,wald_policy,policy,mtp-policy-variance,policy_variance/boundaries_sdr_p4__ey__option,ey_regimen[p4],10,1.0,1.0
 G24.mtp.in_sample_atoms,wald,wald,mtp-boundaries,interval_calibration/p5_sdr__correctly_specified,ate_regimen[p5 vs natural],10,1.0,1.0
@@ -390,22 +396,42 @@ G36.classifier,wald,wald,vector-mtp,primary/longitudinal_vector_ordered_classifi
 G36.classifier,wald,wald,vector-mtp,primary/longitudinal_vector_ordered_classifier,ey_regimen[natural course],10,1.0,1.0
 G36.classifier,wald,wald,vector-mtp,primary/longitudinal_vector_ordered_classifier,ey_regimen[ordered],10,1.0,1.0
 G36.density,wald,wald,vector-mtp,interval_calibration/longitudinal_vector_ordered_density__correctly_specified,ate_regimen[full vs natural course],10,1.0,1.0
+G37.bounded,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_t3__continuous,ey_regimen[odds x0.5 @ t=3],2000,0.0,0.995
+G37.bounded,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_vs_1.0_t3__continuous,ate_regimen[odds x0.5 vs natural course @ t=3],2000,0.0,0.995
+G37.bounded,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_1.0_t3__continuous,ey_regimen[natural course @ t=3],2000,0.0,0.995
+G37.bounded,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_t3__continuous,ey_regimen[odds x2 @ t=3],2000,0.0,0.995
+G37.bounded,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_vs_1.0_t3__continuous,ate_regimen[odds x2 vs natural course @ t=3],2000,0.0,0.995
 G37.in_sample,band,wald,longitudinal-repeated-ipsi,simultaneous_coverage/all_reported__simultaneous_band,*,2000,0.0,0.995
 G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_t1__in_sample,ey_regimen[odds x0.5 @ t=1],2000,1.0,1.0
 G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_t2__in_sample,ey_regimen[odds x0.5 @ t=2],2000,0.994,0.995
-G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_t3__in_sample,ey_regimen[odds x0.5 @ t=3],2000,0.0,0.9965
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_t3__in_sample,ey_regimen[odds x0.5 @ t=3],2000,0.0,0.9955
 G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_vs_1.0_t1__in_sample,ate_regimen[odds x0.5 vs natural course @ t=1],2000,1.0,1.0
 G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_vs_1.0_t2__in_sample,ate_regimen[odds x0.5 vs natural course @ t=2],2000,0.994,0.995
-G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_vs_1.0_t3__in_sample,ate_regimen[odds x0.5 vs natural course @ t=3],2000,0.0,0.9965
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_0.5_vs_1.0_t3__in_sample,ate_regimen[odds x0.5 vs natural course @ t=3],2000,0.0,0.9955
 G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_1.0_t1__in_sample,ey_regimen[natural course @ t=1],2000,1.0,1.0
 G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_1.0_t2__in_sample,ey_regimen[natural course @ t=2],2000,0.994,0.995
-G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_1.0_t3__in_sample,ey_regimen[natural course @ t=3],2000,0.0,0.9965
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_1.0_t3__in_sample,ey_regimen[natural course @ t=3],2000,0.0,0.9955
 G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_t1__in_sample,ey_regimen[odds x2 @ t=1],2000,1.0,1.0
 G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_t2__in_sample,ey_regimen[odds x2 @ t=2],2000,0.994,0.995
-G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_t3__in_sample,ey_regimen[odds x2 @ t=3],2000,0.0,0.9965
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_t3__in_sample,ey_regimen[odds x2 @ t=3],2000,0.0,0.9955
 G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_vs_1.0_t1__in_sample,ate_regimen[odds x2 vs natural course @ t=1],2000,1.0,1.0
 G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_vs_1.0_t2__in_sample,ate_regimen[odds x2 vs natural course @ t=2],2000,0.994,0.995
-G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_vs_1.0_t3__in_sample,ate_regimen[odds x2 vs natural course @ t=3],2000,0.0,0.9965
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_vs_1.0_t3__in_sample,ate_regimen[odds x2 vs natural course @ t=3],2000,0.0,0.9955
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ate_regimen[odds x0.5 vs natural course @ t=1],2000,1.0,1.0
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ate_regimen[odds x0.5 vs natural course @ t=2],2000,0.996,0.9965
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ate_regimen[odds x0.5 vs natural course @ t=3],2000,0.0,0.995
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ate_regimen[odds x2 vs natural course @ t=1],2000,1.0,1.0
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ate_regimen[odds x2 vs natural course @ t=2],2000,0.996,0.9965
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ate_regimen[odds x2 vs natural course @ t=3],2000,0.0,0.995
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[natural course @ t=1],2000,1.0,1.0
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[natural course @ t=2],2000,0.996,0.9965
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[natural course @ t=3],2000,0.0,0.995
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[odds x0.5 @ t=1],2000,1.0,1.0
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[odds x0.5 @ t=2],2000,0.996,0.9965
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[odds x0.5 @ t=3],2000,0.0,0.995
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[odds x2 @ t=1],2000,1.0,1.0
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[odds x2 @ t=2],2000,0.996,0.9965
+G37.in_sample,wald,wald,longitudinal-repeated-ipsi,primary/repeated_folds_1,ey_regimen[odds x2 @ t=3],2000,0.0,0.995
 G38.continuous,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_t3__continuous,ey_regimen[always @ t=3],2000,0.0,0.995
 G38.continuous,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_vs_never_t3__continuous,ate_regimen[always vs never @ t=3],2000,0.0,0.995
 G38.continuous,wald,wald,longitudinal-repeated-sdr,interval_calibration/never_t3__continuous,ey_regimen[never @ t=3],2000,0.0,1.0
@@ -1019,5 +1045,6 @@ G67.linearized_in_sample_brr,wald_t,wald,replicate-weight-ltmle,primary/l31_line
 G67.linearized_in_sample_brr,wald_t,wald,replicate-weight-ltmle,primary/l31_linearized_brr,ey_regimen[always],2000,0.0355,1.0
 G67.linearized_in_sample_brr,wald_t,wald,replicate-weight-ltmle,primary/l31_linearized_brr,ey_regimen[never],2000,0.238,0.9965
 G67.linearized_in_sample_brr,wald_t,wald,replicate-weight-ltmle,replicate_variance/L31__linearized_brr,ate_regimen[always vs never],2000,0.0345,0.995
+G67.linearized_in_sample_jkn,wald_t,wald,replicate-weight-ltmle,replicate_variance/L31__linearized_jkn,ate_regimen[always vs never],2000,0.0345,0.995
 G67.refit_in_sample_brr,wald_t,wald,replicate-weight-ltmle,replicate_variance/L31__refit_brr,ate_regimen[always vs never],2000,0.0345,0.995
 G67.refit_in_sample_jkn,wald_t,wald,replicate-weight-ltmle,replicate_variance/L31__refit_jkn,ate_regimen[always vs never],2000,0.0345,0.995

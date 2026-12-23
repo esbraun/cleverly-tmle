@@ -547,6 +547,14 @@ def pruned(cells: Iterable[Draws]) -> list[Design]:
     return designs
 
 
+#: Rows whose evidence is a cell that the fit of another row draws. The two linearized variances
+#: read one fit, and the two-visit dose policies of the variance study now have rows of their own.
+ALSO_SHOWS = {
+    "G67.linearized_in_sample_brr": "G67.linearized_in_sample_jkn",
+    "G39.ltmle.tau2": "G10.continuous",
+    "G39.sdr.tau2": "G24.mtp.in_sample",
+}
+
 Counted = dict[Shown, dict[tuple[str, str, str], list[dict[Group, float]]]]
 
 
@@ -560,7 +568,7 @@ def collect(texts: Iterable[str]) -> Counted:
             raise ValueError(f"a width was not read: {line['unread']}")
         for cell in line["cell"].split(";"):
             for row, kind, interval, name in scored().get((line["study"], cell), ()):
-                if row != line["row"]:
+                if row not in (line["row"], ALSO_SHOWS.get(line["row"])):
                     continue
                 reads = line["reads"]
                 asked.add(((row, kind, interval), (line["study"], cell, name)))

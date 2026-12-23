@@ -334,6 +334,14 @@ LONGITUDINAL_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingPr
                 ("outcome", "plan_rows", 2, 2, 3, 42),
             ),
         ),
+        "G37.bounded": (
+            *_designs(
+                "wald",
+                "wald",
+                ("outcome", "level_rows", 3, 3, 107, 378),
+                ("outcome", "plan_rows", 3, 3, 863, 6871),
+            ),
+        ),
         "G37.in_sample": (
             *_designs(
                 "band",
@@ -346,7 +354,7 @@ LONGITUDINAL_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingPr
             *_designs(
                 "wald",
                 "wald",
-                ("outcome", "events", 3, 3, 863, 7048),
+                ("outcome", "events", 3, 3, 863, 7072),
                 ("outcome", "level_rows", 2, 2, 17, 849),
                 ("outcome", "level_rows", 2, 3, 17, 842),
                 ("outcome", "level_rows", 3, 3, 107, 374),
@@ -539,6 +547,14 @@ LONGITUDINAL_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingPr
             ),
         ),
         "G67.linearized_in_sample_brr": (
+            *_designs(
+                "wald_t",
+                "wald",
+                ("outcome", "plan_clusters", 1, 2, 7, 55.18),
+                ("outcome", "plan_clusters", 2, 2, 4, 44.52),
+            ),
+        ),
+        "G67.linearized_in_sample_jkn": (
             *_designs(
                 "wald_t",
                 "wald",
