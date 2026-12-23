@@ -500,11 +500,12 @@ too wide: its standard error exceeded the spread of the estimates by a factor of
 clusters and 1.09 at 30, and coverage read 0.96 to 0.98. A few unclustered cells read the same kind
 of excess, an SE ratio up to 1.2 on the case-control design and in the learner-assessment study.
 
-These cells stay published red under the `X151-F5` owner of the
+These cells stay published red under the `X313-few-cluster-width` owner of the
 [red-cell ledger](method-evidence/red-cells.md). In release 0.2.12 the derived factor, its residual
 shares and the weighted count replace the two conservative bounds that caused part of that excess,
-and the clustered term is gone. The committed runs of those studies predate that change. Read an
-interval there as valid but wider than it needs to be until they are rerun.
+and the clustered term is gone. In the reruns of that release fewer cells are red, but the exact
+leverage factor still makes a few-cluster interval wider than it needs to be. Read an interval there
+as valid but conservative. The committed run of `few-cluster-point-estimands` predates the change.
 
 The correction runs where `TMLE` assembles a point-treatment report, so `DRTMLE`, `CTMLE`,
 `AdaptiveIPTW` and `RieszTMLE`, which report through it, take it too, and so do stratified,
@@ -1265,7 +1266,7 @@ the measured contrast alone.
 These floors are the pre-X151 readings of `few-cluster-floor-tmle` (run at `a28732b7`) and
 `few-cluster-point-estimands`. The 0.2.12 rerun of [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md)
 reads each of its shipped floors again, except 10 for `DRTMLE` against 9. The X151 regeneration of
-[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) reads higher floors too. Both departures come from over-wide intervals alone, which `X151-F5` owns,
+[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) reads higher floors too. Both departures come from over-wide intervals alone, which `X313-few-cluster-width` owns,
 and the floors are kept.
 **Rerun pending** for the few-cluster floors.
 

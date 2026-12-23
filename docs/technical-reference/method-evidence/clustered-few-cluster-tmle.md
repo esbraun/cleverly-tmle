@@ -233,7 +233,7 @@ On the same draws the mean DR-TMLE standard error is 1.132, 1.065 and 1.043 time
 makes this difference. The factor falls toward 1 as clusters are added. At 10 equal clusters the earlier
 interval was already slightly wide, so the factor adds width it does not need. At 10 informative
 clusters it raises coverage from 0.933 to 0.964. The interval in the red cell is conservative, and
-`X151-F5` owns it in the [red-cell ledger](red-cells.md).
+`X313-few-cluster-width` owns it in the [red-cell ledger](red-cells.md).
 
 ## Measured values and declared margins
 

@@ -15,7 +15,7 @@ that contrast alone, and every other estimate keeps 10 or 20.
 The committed record is the 0.2.12 rerun, at `4940e26b`, on the same seeds as the run before it. The
 estimates did not move. 117 property cells are red and no primary row is, against 227 before. The
 [red-cell ledger](red-cells.md) holds 110 of the cells under `X54-cluster-floor`, one of them as
-`superseded (study defect)`, and 7 under `X151-F5`: IID controls at 9 and 10 clusters whose paired
+`superseded (study defect)`, and 7 under `X313-few-cluster-width`: IID controls at 9 and 10 clusters whose paired
 interval is slightly too wide. No cell is red above 10 clusters.
 
 By the declared rule the record now reads the shipped floors of in-sample `TMLE` (9),
@@ -1577,9 +1577,9 @@ and [`few-cluster-point-estimands`](few-cluster-point-estimands.md) then raised 
 | family | route | floor of the measured contrast (shipped) | red cells, owner and reading |
 | --- | --- | --- | --- |
 | in-sample `TMLE` | lowered | 9 (9) | `t_reference` at 4 on `unequal_informative`, both mechanisms: `X54-cluster-floor`, `below floor (finite-sample)`; `iid_t_control` to 8 (`control power`) |
-| stacked `TMLE` | redeclaration, redeclared by `few-cluster-floor-stacked` | 10 (9) | `t_reference` at 4 on `unequal_informative`, and to 6 in the five-covariate estimated configuration; `iid_t_control` to 8 (`control power`); that configuration's control at 10: `X54-cluster-floor`, `superseded (study defect)`, and at 9: `X151-F5`; the two-covariate estimated control at 9 and 10 on `unequal_informative`: `X151-F5` |
+| stacked `TMLE` | redeclaration, redeclared by `few-cluster-floor-stacked` | 10 (9) | `t_reference` at 4 on `unequal_informative`, and to 6 in the five-covariate estimated configuration; `iid_t_control` to 8 (`control power`); that configuration's control at 10: `X54-cluster-floor`, `superseded (study defect)`, and at 9: `X313-few-cluster-width`; the two-covariate estimated control at 9 and 10 on `unequal_informative`: `X313-few-cluster-width` |
 | fold-evaluated `TMLE` | lowered | 8 (8) | `t_reference` at 4 with the estimated mechanism; `iid_t_control` to 7 (`control power`) |
-| declared-mechanism `DRTMLE` | defect suspect: 10, read as over-width | 10 (9) | `t_reference` at 4 on `unequal_informative`; `iid_t_control` to 8 (`control power`); at 9 and 10 on both laws: `X151-F5` |
+| declared-mechanism `DRTMLE` | defect suspect: 10, read as over-width | 10 (9) | `t_reference` at 4 on `unequal_informative`; `iid_t_control` to 8 (`control power`); at 9 and 10 on both laws: `X313-few-cluster-width` |
 | in-sample `LTMLE` | lowered | 6 (6) | `t_reference` at 4 and 5 on `equal10` and 4 on `unequal_informative` |
 
 At 4 clusters on `unequal_informative` F1 withholds the interval on about one draw in five,
@@ -1634,7 +1634,7 @@ each construction is calibrated, and adopts (B) only if it wins every compared f
 
 The table reads the 0.2.12 rerun. (B) loses in-sample and stacked `TMLE`, so the package
 keeps (A) for every family. The stacked (C) reads refused only against an (A) that covers above
-nominal, a departure the design test pins under `X151-F5`; the
+nominal, a departure the design test pins under `X313-few-cluster-width`; the
 shipped stacked option rests on `few-cluster-floor-stacked`.
 [`few-cluster-floor-cross-fitted-ltmle`](few-cluster-floor-cross-fitted-ltmle.md) reads the
 fourth compared family, where (B) wins too.
@@ -1681,7 +1681,7 @@ and its owner is computed from the committed results by `red_owners` and `primar
 `SUPERSEDED_REDS` names it: the five-covariate estimated control at 10 clusters, which
 `few-cluster-floor-stacked` re-measures. Every `few_cluster_reference`
 red at or above its family's shipped floor must be an IID control of an over-wide positive, which
-`X151-F5` holds (`over_width_owners` in the design test); any other fails it.
+`X313-few-cluster-width` holds (`over_width_owners` in the design test); any other fails it.
 
 ## Measured values
 
@@ -1754,5 +1754,5 @@ from the committed results and checked at the precision printed.
   [`few-cluster-floor-stacked`](few-cluster-floor-stacked.md), not this study's.
 - **One floor below its reading.** The record reads 10 for declared-mechanism `DRTMLE`, and the package
   ships 9. The gap rests on 4 IID controls whose paired intervals are slightly too wide, never on a
-  short interval. `X151-F5` owns it.
+  short interval. `X313-few-cluster-width` owns it.
 - **No comparator.** No other implementation computes these intervals at these counts.

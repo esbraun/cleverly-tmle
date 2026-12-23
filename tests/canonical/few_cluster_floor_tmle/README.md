@@ -27,7 +27,7 @@ defect)`, and `few-cluster-floor-stacked` re-measures the family. Every other re
 its estimate's floor, and `X54-cluster-floor` holds it. The property differential reads the committed rows.
 The committed record is the 0.2.12 rerun (run at `4940e26b`). It reads the shipped floors again,
 except the `DRTMLE` floor at the anchor of 10 against 9, on IID controls of over-wide positives
-alone. `X151-F5` owns those reds, the shipped floor stays, and the design test pins both.
+alone. `X313-few-cluster-width` owns those reds, the shipped floor stays, and the design test pins both.
 `regenerate.py` holds the declaration: the gates,
 the floor rule, the part (c) decision, the measured budget and the red-cell readings, owned by
 `X54-cluster-floor` in `docs/roadmap.md`.
