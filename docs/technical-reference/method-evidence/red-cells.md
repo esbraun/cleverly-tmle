@@ -158,8 +158,8 @@ The test fails on four states.
 | [`X54-supplement-width`](../../roadmap.md#red-cell-owners) | 2 | the boundary-node supplement of LTMLE |
 | [`X315-calibrated-variance`](../../roadmap.md#red-cell-owners) | 12 | ordinary multi-arm point-treatment TMLE, omitted-variable bound plug-in standard error, The augmented two-phase TMLE, The case-control TMLE with a known prevalence |
 | [`X313-held-factor`](../../roadmap.md#red-cell-owners) | 1 | outcome-adaptive per-arm C-TMLE with a parametric outcome |
-| [`X151-F5`](../../roadmap.md#red-cell-owners) | 465 | DR-TMLE with baseline strata, clustered point-treatment CV-TMLE at unequal cluster sizes, clustered TMLE intervals on a t reference at few clusters, stacked arm-indexed missing-outcome CV-TMLE, the centred fold cluster variance at few clusters per fold, the clustered interval floor of point TMLE and in-sample LTMLE, the clustered interval floor of stacked cross-fitted TMLE, the clustered interval floor of the arm means, the clustered interval floors of the other point estimates, Adaptive-propensity IPTW against drtmle |
-| total | 1031 | 53 studies |
+| [`X151-F5`](../../roadmap.md#red-cell-owners) | 463 | DR-TMLE with baseline strata, clustered point-treatment CV-TMLE at unequal cluster sizes, clustered TMLE intervals on a t reference at few clusters, the centred fold cluster variance at few clusters per fold, the clustered interval floor of point TMLE and in-sample LTMLE, the clustered interval floor of stacked cross-fitted TMLE, the clustered interval floor of the arm means, the clustered interval floors of the other point estimates, Adaptive-propensity IPTW against drtmle |
+| total | 1029 | 52 studies |
 <!-- /generated -->
 
 ## The red rows
@@ -210,8 +210,6 @@ same text as the "measured" column of its study page.
 | [multi-arm point-treatment DR-TMLE](multi-arm-dr-tmle.md) | property | `double_robustness/treatment_correct` | positive | its own rule | bias 0.0015 to 0.0072, margin 0.0068, SE ratio 1.0022 | [`RM18-one-sided-bias`](../../roadmap.md#red-cell-owners) |
 | [multi-arm point-treatment DR-TMLE](multi-arm-dr-tmle.md) | property | `interval_calibration/correctly_specified` | positive | its own rule | coverage 0.9321 to 0.9614, SE ratio 0.9281 to 1.0148 | [`RM18-boundary`](../../roadmap.md#red-cell-owners) |
 | [multi-arm point-treatment DR-TMLE](multi-arm-dr-tmle.md) | property | `root_n_and_efficiency/n_500` | positive | its own rule | bias -0.000902, coverage 0.8965 to 0.9627, SE ratio 1.0021 | [`RM18-boundary`](../../roadmap.md#red-cell-owners) |
-| [stacked arm-indexed missing-outcome CV-TMLE](stacked-arm-indexed-missing-outcome-cvtmle.md) | property | `interval_calibration/l3_ate_low__learned_nuisances` | positive | its own rule | coverage 0.9439 to 0.9678, SE ratio 0.9879 to 1.0714 | [`X151-F5`](../../roadmap.md#red-cell-owners) |
-| [stacked arm-indexed missing-outcome CV-TMLE](stacked-arm-indexed-missing-outcome-cvtmle.md) | property | `interval_calibration/l3_rr_low__learned_nuisances` | positive | its own rule | coverage 0.9479 to 0.9709, SE ratio 0.9922 to 1.0737 | [`X151-F5`](../../roadmap.md#red-cell-owners) |
 | [observational missing-data DR-TMLE with a composite indicator](observational-missing-data-dr-tmle.md) | truth | `cleverly-composite-drtmle/three_arm_mar_outcome_and_treatment/ey[high]` | cleverly-composite-drtmle | its truth gate | bias -0.0054 to 0.0013, coverage 0.9263, SE ratio 0.9342 | [`composite-high-arm`](../../roadmap.md#red-cell-owners) |
 | [observational missing-data DR-TMLE with a composite indicator](observational-missing-data-dr-tmle.md) | truth | `drtmle-r-composite/three_arm_mar_outcome_and_treatment/ey[high]` | drtmle-r-composite | its truth gate | bias -0.0054 to 0.0013, coverage 0.9237, SE ratio 0.9349 | [`composite-high-arm`](../../roadmap.md#red-cell-owners) |
 | [CV-TMLE of the fold-local learned-rule value at exceptional and weak-blip laws](learned-rule-cvtmle-boundary.md) | truth | `cleverly-learned-rule-cvtmle/exceptional/ey_learned_rule[learned rule]` | cleverly-learned-rule-cvtmle | its truth gate | bias -0.000748 to 0.000535, coverage 0.8938, SE ratio 0.8211 | [`F27`](../../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) |
@@ -1219,6 +1217,7 @@ row. A move to `gated` is a separate registry decision.
 | [repeated cross-fitted longitudinal TMLE, SDR and IPSI](repeated-cross-fitted-longitudinal.md) | 89 | 0 |
 | [C-TMLE0 derivative covariate](ctmle-derivative.md) | 30 | 0 |
 | [outcome-adaptive point-treatment C-TMLE](outcome-adaptive-point-treatment-c-tmle.md) | 29 | 0 |
+| [stacked arm-indexed missing-outcome CV-TMLE](stacked-arm-indexed-missing-outcome-cvtmle.md) | 150 | 0 |
 | [incremental mediation effects under a slowly learned treatment model](incremental-mediation-effects-slow-g.md) | 24 | 0 |
 | [randomized multi-arm missing-outcome DR-TMLE](randomized-multi-arm-missing-outcome-dr-tmle.md) | 49 | 0 |
 | [Projection methods (DR-TMLE, per-arm C-TMLE)](projection-methods.md) | 22 | 0 |

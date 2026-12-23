@@ -1410,26 +1410,6 @@ _X94_STACK: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], 
 #: numbers as a stated limit.
 _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
     (
-        "stacked-mar-arm-indexed-cvtmle",
-        "property",
-        "interval_calibration/l3_ate_low__learned_nuisances",
-        "T26.three_arm",
-        ("wald",),
-        LIMIT,
-        "X151-F5: law L3's interval at its low contrasts is conservative after the sparse-arm leverage correction: coverage 0.9439 to 0.9709, SE ratio 0.9879 to 1.0737 for the ATE and the risk ratio, past the 1.07 bound",
-        "",
-    ),
-    (
-        "stacked-mar-arm-indexed-cvtmle",
-        "property",
-        "interval_calibration/l3_rr_low__learned_nuisances",
-        "T26.three_arm",
-        ("wald",),
-        LIMIT,
-        "X151-F5: law L3's interval at its low contrasts is conservative after the sparse-arm leverage correction: coverage 0.9439 to 0.9709, SE ratio 0.9879 to 1.0737 for the ATE and the risk ratio, past the 1.07 bound",
-        "",
-    ),
-    (
         "clustered-unequal-cvtmle",
         "property",
         "clustered_inference/cluster_robust_fold_evaluated_cluster_covariate",

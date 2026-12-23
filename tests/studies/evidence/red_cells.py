@@ -1702,12 +1702,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
                 raised=True,
             ),
         ),
-        *_keys(
-            "stacked-mar-arm-indexed-cvtmle",
-            "property",
-            "interval_calibration/l3_ate_low__learned_nuisances",
-            "interval_calibration/l3_rr_low__learned_nuisances",
-        ),
     ),
 }
 

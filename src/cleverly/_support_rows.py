@@ -2946,11 +2946,6 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         "past the 1.07 bound",
     ),
     # X151-F5 (2026-12-13): conservative intervals after the sparse-arm leverage correction.
-    "T26.three_arm": (
-        "X151-F5: law L3's interval at its low contrasts is conservative after the sparse-"
-        "arm leverage correction: coverage 0.9439 to 0.9709, SE ratio 0.9879 to 1.0737 for "
-        "the ATE and the risk ratio, past the 1.07 bound",
-    ),
     "T10.fold_evaluated": (
         "X151-F5: the fold-evaluated t interval with a cluster covariate is conservative "
         "after the sparse-arm leverage correction: coverage 0.9541 to 0.9698, SE ratio "

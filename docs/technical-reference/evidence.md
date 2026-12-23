@@ -334,7 +334,6 @@ pairing, the same-row covariance, the band, and the held-out scale. The register
 [stacked arm-indexed missing-outcome study](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md)
 adds repeated-sampling evidence. It also compares R `tmle` 2.1.1 with the same stitched nuisance
 predictions.
-**Rerun pending** for the missing-outcome CV-TMLE.
 
 The randomized missing-outcome DR-TMLE surface is likewise an estimator variant over those
 registered targets. Its acceptance evidence is Díaz & van der Laan (2017), §2.1, equation (6),

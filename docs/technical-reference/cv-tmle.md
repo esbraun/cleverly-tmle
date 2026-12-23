@@ -364,7 +364,6 @@ gives the construction, the preflight, and the sources.
 lists every refusal in its order. The registered
 [stacked arm-indexed missing-outcome CV-TMLE study](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md)
 records the evidence.
-**Rerun pending** for the missing-outcome CV-TMLE.
 
 ## Fold and outcome-scale rules
 
