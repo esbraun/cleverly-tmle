@@ -334,7 +334,9 @@ each stratum estimate. `stamp_inference` turns that record into `reference_df`, 
 only when the fit's status supplies inference. A fit at `"no_cluster_variance_plugin"` therefore
 keeps `reference_df=None` on every estimate, and no stratum count below 3 reaches
 `cluster_reference_df`. A fit at `"few_cluster_plugin"` shows its interval, so each estimate
-takes the degrees of freedom of its own rows.
+takes the degrees of freedom of its own rows. A clustered `StructuralNestedMean` fit passes a record
+of the clusters that decide each estimate, and the stamp takes the smaller degrees of freedom or
+withholds that estimate (`ClusterReference.deciding_df`).
 
 The stamp also sets the clustered variance on the estimate's own centring mass, the $c_i$ of its
 curve $\phi_i-c_i\hat\psi$ ([unequal cluster sizes](technical-reference/inference.md#unequal-cluster-sizes)).

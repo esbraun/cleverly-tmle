@@ -7307,6 +7307,19 @@ def _structural_five_fold_cells(*setups: str) -> list[str]:
     ]
 
 
+#: The gated thin cells of ``snmm-clustered-thin`` with equal clusters, which the key of
+#: ``G42.clustered`` matches.
+_STRUCTURAL_THIN_CELLS: Final[tuple[str, ...]] = tuple(
+    f"clustered_thin_calibration/{cell}__{estimate}__deciding"
+    for cell, estimates in (
+        ("spread0", ("first", "modifier")),
+        ("spread1", ("modifier", "contrast", "level_a")),
+        ("packed", ("first", "modifier")),
+    )
+    for estimate in estimates
+)
+
+
 def _structural_rows() -> list[SupportRow]:
     """The rows of the structural nested mean model (``G42``): one per key the study fits.
 
@@ -7314,7 +7327,9 @@ def _structural_rows() -> list[SupportRow]:
     declared bounds, complete data and the Rademacher multiplier. The keys follow the support
     records of the declared run. ``S2``, ``H``, ``P`` and ``M`` share one key. The study fits
     no simultaneous band and no derived contrast, so each row licenses the point and the Wald
-    interval only.
+    interval only. ``G42.clustered`` also licenses the Student t of an estimate that few clusters
+    decide, on the gated thin cells of ``snmm-clustered-thin`` whose clusters are equal. The row
+    holds 200 clusters or more, where the count of all clusters never gives a t.
 
     No row names a learner (X129): the study fits ``GLM`` nuisances on laws where they are
     correct, and its law ``N`` measures one early-stopped booster, which passed. The interval
@@ -7395,6 +7410,7 @@ def _structural_rows() -> list[SupportRow]:
         evidence: tuple[str, ...] = study,
         is_repeated: bool = False,
         ladder: str = "laws S2 and H",
+        kinds: frozenset[Kind] = _LONG_WALD,
     ) -> SupportRow:
         options: tuple[tuple[str, Any], ...] = (("covariate_features", covariate_features),)
         if is_repeated:
@@ -7422,7 +7438,7 @@ def _structural_rows() -> list[SupportRow]:
         return SupportRow(
             row_id,
             key,
-            _LONG_WALD,
+            kinds,
             evidence,
             tuple(cells),
             None,
@@ -7465,13 +7481,22 @@ def _structural_rows() -> list[SupportRow]:
         ),
         row(
             "G42.clustered",
-            _structural_cells("s2c"),
+            [*_structural_cells("s2c"), *_STRUCTURAL_THIN_CELLS],
             dependence="clustered",
             extra=(
-                "In 200 clusters, two estimates that rest on about six rows covered 0.893 to 0.897 "
-                "(snmm-near-floor, reported). The clustered interval reads the normal reference "
-                "there, so it is too short when few clusters decide an estimate.",
+                "An estimate that fewer than 40 clusters decide reads a Student t. In three laws "
+                "with 200 or 250 clusters, such estimates covered 0.951 to 0.955 "
+                "(snmm-clustered-thin), given a fit that returned. About four to six clusters "
+                "decided them. At most 0.08% of those fits had fewer than 3.8 deciding clusters, "
+                "and the least count was 3.3. An estimate with a count from 3 to 3.8 shows an "
+                "interval that was not measured on its own.",
+                "The same study reports coverage of 0.933 and 0.935 with centred exponential "
+                "noise. Where one cluster held about half of the rows that decide an estimate, the "
+                "mean standard error was about 17% below the SD of the estimate, with coverage "
+                "of 0.95.",
             ),
+            evidence=("structural-nested-mean", "snmm-clustered-thin"),
+            kinds=_LONG_WALD | _LONG_T,
         ),
         row(
             "G42.repeated",
