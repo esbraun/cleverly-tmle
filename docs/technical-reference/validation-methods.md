@@ -3277,7 +3277,9 @@ When several causes land on one atom, a tie uniform $R_X$ picks
 one in proportion to their shifted jumps. That is a convention of the replay, and $R_X$ is
 conditioned so that the observed cause wins at zero strength. An event is recorded before
 censoring at the same time. A unit followed past $\tau$, the largest observed time, is censored
-at $\tau$. The coupling streams are the $J + 3$ rows of one uniform draw from `coupling_seed`: one
+at $\tau$.
+
+The coupling streams are the $J + 3$ rows of one uniform draw from `coupling_seed`: one
 per cause, censoring, the tied set, and $R_X$. With no competitor the winner stands alone.
 With one, the set uniform selects directly between the empty and singleton groups.
 With more, its 53 bits seed a generator for that unit alone. Retries leave the other streams
