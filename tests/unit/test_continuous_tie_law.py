@@ -72,6 +72,18 @@ def _integrate(column: Any, k: int) -> tuple[Law, float, float]:
             assert success and 1 / d <= cut <= 1
             assert len(set(selected)) == len(selected)
             members = frozenset(selected)
+            # Probe the adjoining faces of every suffix cell as well as its interior.
+            # For each free cause the two possible bits put the draw immediately
+            # below its jump and exactly on it, respectively.
+            edges = column[order].copy()
+            expected = {order[group - 1]} if group else set()
+            for j, included in enumerate(bits, start=group):
+                if included:
+                    expected.add(order[j])
+                    edges[j] = math.nextafter(edges[j], 0.0)
+            boundary, _, _ = cc._tie_trial(column, k, order, probs, u, edges, 0.0)
+            assert set(boundary) == expected, "suffix cutoff"
+            assert members == expected
             # Read the decision on both sides of the returned threshold.
             assert cc._tie_trial(*args, math.nextafter(cut, 0.0))[2]
             if cut < 1:
@@ -105,6 +117,40 @@ def test_accepted_sets_have_the_conditional_winner_law(jumps: list[float], k: in
     _check_law(actual, target)
     assert trial_b == pytest.approx(b, rel=1e-12, abs=0.0)
     assert trial_rate == pytest.approx(rate, rel=1e-12, abs=0.0)
+
+
+def test_multigroup_boundaries_use_the_first_strictly_larger_cumulative_mass() -> None:
+    column = np.array([0.25, 1.0, 0.5, 2.0])
+    order = np.array([3, 2, 0])
+    # Exact binary widths isolate the group choice from log normalization and
+    # rounding. No suffix jumps, so each nonempty group names only its leader.
+    probs = np.array([0.125, 0.5, 0.25, 0.125])
+    groups = [[], [3], [2], [0]]
+    for j, cut in enumerate((0.125, 0.625, 0.875)):
+        for u, expected in (
+            (math.nextafter(cut, 0.0), groups[j]),
+            (cut, groups[j + 1]),
+            (math.nextafter(cut, 1.0), groups[j + 1]),
+        ):
+            selected, _, _ = cc._tie_trial(column, 1, order, probs, u, np.full(3, 3.0), 0.0)
+            np.testing.assert_array_equal(selected, expected)
+
+
+def test_suffix_witness_detects_a_shortened_jump(monkeypatch: pytest.MonkeyPatch) -> None:
+    column = np.array([0.25, 1.0, 0.5, 2.0])
+    _integrate(column, 1)
+    trial = cc._tie_trial
+
+    def shortened(
+        h: Any, k: int, order: Any, probs: Any, u: float, draws: Any, accept: float
+    ) -> Any:
+        # Comparing E / 0.75 to h shortens the suffix cutoff to 0.75 h without
+        # changing the jumps used for the group masses or acceptance probability.
+        return trial(h, k, order, probs, u, draws / 0.75, accept)
+
+    monkeypatch.setattr(cc, "_tie_trial", shortened)
+    with pytest.raises(AssertionError, match="suffix cutoff"):
+        _integrate(column, 1)
 
 
 def test_law_witness_detects_share_mapping_and_support_errors() -> None:
