@@ -1739,6 +1739,12 @@ def ratio_contrast(
     )
 
 
+# These cells scored the difference alone, even when a fit also reports arm means.
+_ATE_ONLY_PERCENTILE_ROWS = {
+    "T01.binary",  # boot_ate_point_tmle
+    "T31",  # ate__known_g__q_wrong__percentile
+}
+
 # Requested refits and two-sided alpha of the canonical percentile cells.
 _PERCENTILE_SETTINGS: dict[str, tuple[int, float]] = {
     "T01.binary": (200, 0.05),  # full_refit_bootstrap / boot_ate_point_tmle
@@ -2149,14 +2155,16 @@ def attach_bootstrap(
         supplement (:attr:`~cleverly.inference.ParameterEstimate.node`) is a diagnostic
         whatever this says: every row resample keeps the node's one value.
     classification : Classification or None, default=None
-        The fit's classification. Each summary takes the support that
+        The fit's classification. Each summary starts with the support that
         :func:`~cleverly._support.support_for` gives for the interval's kind: ``"bootstrap"``
         for a percentile interval and ``"bootstrap_bca"`` for a BCa interval. A summary reads
         below the cluster floor when the key's dependence is ``"below_floor"``, or when its
         estimate carries ``"few_cluster_estimand_plugin"`` or ``"unmeasured_estimand_plugin"``,
         which stamps that estimate's own floor
         (:attr:`~cleverly.inference.ParameterEstimate.estimand_floor`, the default floor of its
-        kind when unset). Percentile support also requires 200 requested and usable
+        kind when unset). For the binary point TMLE and the known treatment
+        mechanism, the percentile studies assessed only the ATE. Each output
+        needs its own evidence. Percentile support also requires 200 requested and usable
         refits, no failed refits and a 95% confidence level. ``None`` leaves the
         interval outside the registered evidence.
     interval : {"percentile", "bca"}, default="percentile"
@@ -2241,6 +2249,16 @@ def attach_bootstrap(
                 else " ".join([experimental_reason, *outcome_conditions(support.reason)])
             )
             support = replace(support, reason=reason)
+        target_allowed = support.row not in _ATE_ONLY_PERCENTILE_ROWS or name == "ate"
+        if interval == "percentile" and support.label == "supported" and not target_allowed:
+            reasons = [
+                "The percentile study measured the ATE only.",
+                f"It did not assess the percentile interval for {name}.",
+                *outcome_conditions(support.reason),
+            ]
+            if RATE_CONDITION_SENTENCE in support.reason:
+                reasons.append(RATE_CONDITION_SENTENCE)
+            support = replace(support, label="experimental", reason=" ".join(reasons), evidence=())
         return replace(
             _finalize_bootstrap(support, interval, alpha, bootstrap, drawn, name),
             diagnostic=diagnostic or estimate.node is not None,
