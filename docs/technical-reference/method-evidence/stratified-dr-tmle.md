@@ -1,8 +1,9 @@
 # DR-TMLE with baseline strata
 
-**Rerun pending.** Its red standard error comparison in stratum 2 rests on a larger sparse-arm
-leverage correction than the package now applies.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+**Recorded before** X151's F5, the smaller sparse-arm leverage correction. Refitted draws move the
+red standard error comparison in stratum 2 by 0.5 percent. Rescaling all 800 committed rows leaves
+it red (0.056 against 0.05), so a rerun would not fix it, and no passing verdict turns red.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
 This study validates `DRTMLE(guard=("Q", "g"))` with baseline strata, `strata=["V"]`. The fit
