@@ -33,6 +33,7 @@ from ._support import (
     SupportKey,
     SupportRow,
     TargetInterval,
+    _analytic_riesz_twin,
 )
 from .learners.glm import GLM
 from .riesz._refusals import DIRECT_POLICY_CONDITION, DIRECT_SUPPORT_CONDITION, RIESZ_LABEL_TEXT
@@ -484,6 +485,9 @@ def point_ratio_study(
     intermediate: float | None = None,
 ) -> str | None:
     """Match a fitted arm pair to a study of its two-sided log Wald interval."""
+    # Classification keeps the analytic fit's own key but gives it the shipped
+    # TMLE twin's row. Use precisely the same normalization for the interval.
+    key = _analytic_riesz_twin(key) or key
     cell = POINT_RATIOS.get(row.id)
     if cell is None or cell.study not in row.evidence:
         return None
