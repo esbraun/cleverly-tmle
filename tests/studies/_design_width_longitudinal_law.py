@@ -703,9 +703,9 @@ PAST_LIMIT: Mapping[str, Design] = {
     "whole_200": Design("ltmle", 200, 8, 8, "plan_clusters", clusters="whole", size=20),
     "closing_200": Design("ltmle", 200, 20, 20, "plan_clusters", clusters="closing", size=40),
     "rare_hazard_wide": Design(
-        "ltmle", 2_500, 40, 41, "events", visits=4, held=True, model="iterative", **_RARE
+        "ltmle", 3_500, 64, 65, "events", visits=4, held=True, model="iterative", **_RARE
     ),
-    "uneven_wide": Design("ltmle", 13_000, 80, 80, "events", intercept=-5.0, spread=2.5),
+    "uneven_wide": Design("ltmle", 8_000, 80, 80, "events", intercept=-5.0, spread=2.5),
 }
 
 #: A fit past the limit at its last horizon, whose first horizon keeps its label.
