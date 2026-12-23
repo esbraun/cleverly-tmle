@@ -493,7 +493,9 @@ def _decimals_of(table: SummaryTable) -> int:
     return len(text.split(".")[1]) if "." in text else 0
 
 
-def _bands(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTable, Note] | None:
+def _bands(
+    result: TMLEResult, decimals: int, level: str, *, point_fit: bool = False
+) -> tuple[SummaryTable, Note] | None:
     bands = result.simultaneous
     if bands is None or not bands.bands:
         return None
@@ -508,7 +510,15 @@ def _bands(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTable,
         for name, (low, high) in bands.bands.items()
     )
     table = SummaryTable(("", vocabulary.BAND), rows, title=f"Simultaneous {level} bands")
-    sentences = [band_coverage_note(bands.support, len(bands.bands), level)]
+    if point_fit:
+        sentences = [band_coverage_note(bands.support, len(bands.bands), level)]
+    else:
+        # Longitudinal reports use this table too and keep their own coverage note.
+        sentences = [
+            vocabulary.NOTE_TEXTS["simultaneous_bands"].format(count=len(bands.bands), level=level)
+        ]
+        if bands.support.label == vocabulary.EXPERIMENTAL:
+            sentences.append(vocabulary.NOTE_TEXTS["bands_experimental"])
     outside = [name for name in result.estimates if name not in bands.bands]
     # An estimate with the boundary-node supplement has an interval, and the band leaves it
     # out for another reason (X54 part (i)).
@@ -1334,7 +1344,7 @@ def point_summary(result: TMLEResult, facts: SummaryFacts, detail: Detail) -> Su
     if key is not None:
         tables.append(key)
     decimals = _decimals_of(table)
-    bands = _bands(result, decimals, level)
+    bands = _bands(result, decimals, level, point_fit=True)
     if bands is not None:
         tables.append(bands[0])
         notes.append(bands[1])
