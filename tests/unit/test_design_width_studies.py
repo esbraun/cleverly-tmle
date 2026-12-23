@@ -20,8 +20,14 @@ import pandas as pd
 import pytest
 
 from cleverly import _support
-from cleverly._design_width import DesignWidth, StudiedDesign, design_columns, design_width
-from cleverly._support import classify, support_for
+from cleverly._design_width import (
+    DesignWidth,
+    StudiedDesign,
+    design_columns,
+    design_width,
+    states_wide_design,
+)
+from cleverly._support import classify, registered_rows, support_for
 from cleverly._support_rows import (
     DESIGN_WIDTH_LIMIT,
     LEARNED_RULE_DESIGN,
@@ -30,6 +36,7 @@ from cleverly._support_rows import (
 )
 from cleverly.data import CausalData
 from cleverly.estimators import TMLE
+from cleverly.longitudinal import estimator as engine
 from tests.studies import (
     clustered_few_cluster_properties,
     clustered_in_sample_properties,
@@ -309,10 +316,36 @@ def counted(slug: str, draws: range, cells: frozenset[str] | None, **settings: A
 
 
 @pytest.mark.parametrize("slug", longitudinal_studies())
-def test_a_replicate_of_each_longitudinal_primary_keeps_its_targets(slug: str) -> None:
-    """Every scored estimate reads regressions inside the limit, or answered by a design."""
+def test_a_replicate_of_each_longitudinal_primary_keeps_its_targets(
+    slug: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every scored estimate reads regressions inside the limit, or answered by a design.
+
+    The records of the fit say the same, so the kind that the count gives a target is the kind of
+    interval that the fit reports.
+    """
+    records: dict[tuple[str, str], list[Any]] = {}
+    label = engine._FitWidths.label
+
+    def kept_records(self: Any, estimates: Any) -> Any:
+        labelled = label(self, estimates)
+        for name, estimate in labelled.items():
+            records.setdefault((self.row, name), []).append(estimate)
+        return labelled
+
+    monkeypatch.setattr(engine._FitWidths, "label", kept_records)
     found = counted(slug, range(1), None, properties_too=False)
     assert found
+    for (row, kind, interval), cells in found.items():
+        for (_, cell, name), _ in cells.items():
+            if kind not in ("point", "wald", "wald_t", "wald_policy"):
+                continue
+            names = {member for own, member in records if own == row}
+            for member in counts.members(cell, name, names):
+                for estimate in records[row, member]:
+                    assert not states_wide_design(estimate.support.reason), (row, member)
+                    if name == member:
+                        assert engine._shown_kind(estimate) == (kind, interval), (row, member)
     for shown, cells in found.items():
         for cell, draws in cells.items():
             assert counts.kept(draws, designs_of(*shown)) == 1.0, (shown, cell)
@@ -349,6 +382,27 @@ def test_every_counted_cell_passed_and_keeps_its_draws() -> None:
     assert recorded == set(counts.scored())
     past = {tuple(row) for row in table.loc[table.inside < KEPT, ["row", "kind"]].to_numpy()}
     assert past == {(row, kind) for row, kind, *_ in registered_designs()}
+
+
+def test_every_licensed_interval_is_counted() -> None:
+    """A row that licenses an interval has a cell in the count, or a reason for none."""
+    seen = {(row, kind) for targets in counts.scored().values() for row, kind, *_ in targets}
+    licensed = {
+        (row.id, kind)
+        for row in registered_rows()
+        if row.id in counts.in_sample_rows()
+        for kind in row.kinds - {"point"}
+    }
+    assert licensed - seen == set(counts.UNCOUNTED)
+
+
+def test_a_target_that_reads_no_regression_is_refused() -> None:
+    """A learner that no count reads would otherwise pass as inside the limit."""
+    ((slug, cell), targets) = next(iter(counts.scored().items()))
+    row, _, _, name = next(iter(targets))
+    line = {"study": slug, "cell": cell, "draw": 0, "row": row, "unread": None, "ratios": []}
+    with pytest.raises(ValueError, match="reads no regression"):
+        counts.collect([json.dumps({**line, "reads": {name: []}})])
 
 
 def test_a_recount_of_one_cell_agrees_with_its_record() -> None:

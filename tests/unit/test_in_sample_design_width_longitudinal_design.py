@@ -135,6 +135,9 @@ class TestTheLaws:
             "stratum_16k",
             "persistent_8k",
             "gformula_marker_8k",
+            "gformula_2k",
+            "msm_4k",
+            "products_8k",
         ],
     )
     def test_the_draws_have_the_laws_means(self, name: str) -> None:
@@ -145,7 +148,8 @@ class TestTheLaws:
         assert abs(np.mean(contrasts) - law.truth(design)) < 4.0 * error
 
     @pytest.mark.parametrize(
-        "name", ["means_held_4k", "hazard_each_4k", "competing_4k", "early_horizon_4k"]
+        "name",
+        ["means_held_4k", "hazard_each_4k", "competing_4k", "early_horizon_4k", "continuation_8k"],
     )
     def test_the_event_times_have_the_laws_risks(self, name: str) -> None:
         """The risk among the followers of each static plan, weighted for censoring."""
@@ -189,6 +193,8 @@ def inverse_weighted(design: law.Design, frame: pd.DataFrame) -> float:
         "policy": (law.POLICY_SHARES["often"], law.POLICY_SHARES["seldom"]),
         "tilt": (law.ODDS / (1.0 + law.ODDS), 0.5),
         "shift": (None, None),
+        # The slope over 0, 1, 1 and 2 treated visits is half the contrast of its ends.
+        "msm": (1.0, 0.0),
     }[design.plans]
     mass = np.asarray(frame["weight"], dtype=float) if "weight" in frame else np.ones(n)
     seen = frame["Y"].notna().to_numpy()
@@ -197,7 +203,8 @@ def inverse_weighted(design: law.Design, frame: pd.DataFrame) -> float:
     for share, moved in zip(shares, (True, False), strict=True):
         weight = mass * np.nan_to_num(ratio(share, moved)).prod(axis=1) * seen
         means.append(float(weight @ y / weight.sum()))
-    return means[0] - means[1]
+    contrast = means[0] - means[1]
+    return contrast / 2.0 if design.plans == "msm" else contrast
 
 
 def event_contrast(design: law.Design, frame: pd.DataFrame) -> float:

@@ -495,7 +495,8 @@ class TestStructuralLearners:
         assert combine_support([point, interval]) == interval
 
     def test_a_method_with_a_held_out_report_keeps_the_prompt(self) -> None:
-        result = sweep.fit_ltmle()
+        # Enough followers of the rarer plan for the width of its last regression.
+        result = sweep.fit_ltmle(2_000)
         estimate = next(e for e in result.estimates.values() if e.support.label == "supported")
         assert estimate.support.reason.endswith(RATE_CONDITION_SENTENCE)
         assert "result.assess()" in estimate.support.reason

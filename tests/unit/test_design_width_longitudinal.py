@@ -8,9 +8,10 @@ whose width is a round number.
 from __future__ import annotations
 
 import ast
+import math
 import warnings
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, ClassVar
 
@@ -49,6 +50,7 @@ from cleverly.longitudinal import _node_widths as widths_module
 from cleverly.longitudinal import estimator as estimator_module
 from cleverly.longitudinal._node_widths import NodeRatio, NodeWidths, WidthLog, event_units
 from cleverly.longitudinal.estimator import _refit_bound
+from cleverly.msm import MSM
 
 # ---------------------------------------------------------------------------------- the loss
 
@@ -122,6 +124,26 @@ class TestTheLoss:
         # The rows of the sample would hide the loss of a wide design.
         if columns == 60:
             assert abs(exact - (1.0 - (1.0 - share) * columns / n)) > 0.05
+
+    def test_the_library_reports_the_error_of_the_maps(self) -> None:
+        """The curve of the maps is that of a fit, so the loss is the library's own."""
+        n = 600
+        frame, roles = panel(n, visits=2, baseline=20, varying=0, kind="gaussian")
+        fit = fitted(
+            frame,
+            roles,
+            static(2),
+            outcome_learner=LinearRegression(),
+            pseudo_learner=LinearRegression(),
+        )
+        first, second = (frame[name].to_numpy() == 1.0 for name in ("a1", "a2"))
+        masks = [first, first & second]
+        shares = [first.mean(), first.mean() * second.mean()]
+        x, y = frame[roles["baseline"]].to_numpy(), frame["y"].to_numpy()
+        curve, estimate = linear_maps(x, masks, shares, sdr=False)
+        shown = fit.result.estimates["ey_regimen[always]"]
+        assert shown.psi == pytest.approx(estimate @ y)
+        assert shown.std_error == pytest.approx(np.std(curve @ y, ddof=1) / math.sqrt(n))
 
     def test_true_errors_would_hide_the_loss(self) -> None:
         """The control: with known regressions the curve keeps its size at any width."""
@@ -197,6 +219,8 @@ class _Spy:
 
     cleverly_learner_family = "donsker"
     calls: ClassVar[list[tuple[int, np.ndarray, np.ndarray]]] = []
+    #: The design of each call of :attr:`calls`.
+    designs: ClassVar[list[np.ndarray]] = []
 
     def cleverly_design_columns(self, columns: int) -> int:
         return columns
@@ -205,6 +229,7 @@ class _Spy:
         x, target = np.asarray(X, dtype=float), np.asarray(y, dtype=float)
         weights = np.ones(len(x)) if sample_weight is None else np.asarray(sample_weight)
         _Spy.calls.append((x.shape[1], target, np.asarray(weights, dtype=float)))
+        _Spy.designs.append(x)
         root = np.sqrt(weights)[:, None]
         design = np.column_stack([np.ones(len(x)), x])
         self.beta_ = np.linalg.lstsq(design * root, target * root[:, 0], rcond=None)[0]
@@ -327,6 +352,7 @@ class Fitted:
     result: LongitudinalResult
     log: WidthLog
     calls: list[tuple[int, np.ndarray, np.ndarray]]
+    designs: list[np.ndarray] = field(default_factory=list)
 
     @property
     def ratios(self) -> tuple[NodeRatio, ...]:
@@ -363,7 +389,7 @@ def fitted(
         if "censoring" in roles:
             options["censoring_learner"] = DummyClassifier(strategy="prior")
     options.update(settings)
-    _Spy.calls = []
+    _Spy.calls, _Spy.designs = [], []
     with pytest.MonkeyPatch.context() as patch, warnings.catch_warnings():
         warnings.simplefilter("ignore")
         patch.setattr(estimator_module, "WidthLog", Kept)
@@ -371,7 +397,7 @@ def fitted(
         if markov is not None:
             data, roles = LongitudinalData.from_frame(frame, **roles).with_markov_order(markov), {}
         result = estimator(regimens, reference=reference, **options).fit(data, **roles)
-    return Fitted(result, logs[0], list(_Spy.calls))
+    return Fitted(result, logs[0], list(_Spy.calls), list(_Spy.designs))
 
 
 def kish(weights: np.ndarray) -> float:
@@ -387,6 +413,27 @@ def seen(fit: Fitted, *, events: bool = True) -> set[tuple[int, float, float | N
             rarest = min(event_units(weights * part, weights) for part in (target, 1.0 - target))
         out.add((columns, round(kish(weights), 6), rarest and round(4.0 * rarest, 6)))
     return out
+
+
+def by_person(fit: Fitted, call: int, people: int) -> tuple[int, float, float]:
+    """A stacked regression as the learner saw it, with one count a person.
+
+    A person's rows share the covariates in the first ``people`` columns, which are continuous.
+    The columns are the rank beside the intercept, so a repeated intercept adds none.
+    """
+    _, target, weights = fit.calls[call]
+    design = fit.designs[call][weights > 0.0]
+    target, weights = target[weights > 0.0], weights[weights > 0.0]
+    _, person = np.unique(design[:, :people], axis=0, return_inverse=True)
+    person = person.reshape(-1)
+    heaviest = np.zeros(person.max() + 1)
+    np.maximum.at(heaviest, person, weights)
+    counts = []
+    for part in (target, 1.0 - target):
+        mass = np.bincount(person, weights=weights * part)
+        counts.append(mass.sum() ** 2 / np.sum(mass * np.maximum(heaviest, mass)))
+    rank = np.linalg.matrix_rank(np.column_stack([np.ones(len(design)), design])) - 1
+    return int(rank), kish(np.bincount(person, weights=weights)), 4.0 * min(counts)
 
 
 def reported(fit: Fitted) -> set[tuple[int, float, float | None]]:
@@ -493,6 +540,45 @@ class TestTheReading:
         assert people.ratio.units == pytest.approx(kish(mass))
         assert kish(stacked) > 1.5 * people.ratio.units
 
+    @pytest.mark.parametrize("risk", [0.2, 0.6], ids=["events", "non_events"])
+    def test_a_pooled_hazard_counts_each_class_once_a_person(self, risk: float) -> None:
+        """A person at risk at three visits has up to three non-events, and they count once."""
+        frame, roles = panel(900, kind="survival", held=True, varying=0, weights="gamma", risk=risk)
+        fit = fitted(
+            frame,
+            roles,
+            static(held=True),
+            survival_model="hazard",
+            hazard_pooling="pooled",
+            pseudo_learner=None,
+        )
+        found = {item.ratio.unit: item.ratio for item in fit.ratios}
+        shown = (found["persons"].columns, found["persons"].units, found["events"].units)
+        assert shown == pytest.approx(by_person(fit, 0, 2))
+
+    def test_a_continuation_matches_the_learners_inputs(self) -> None:
+        """One person counts once, by the risk left at each later visit, in every unit."""
+        frame, roles = panel(900, visits=4, kind="survival", weights="gamma", risk=0.3)
+        fit = fitted(
+            frame,
+            roles,
+            static(4),
+            survival_model="hazard",
+            targeting="one_step",
+        )
+        found: dict[Any, dict[str, Any]] = {}
+        for item in fit.ratios:
+            if item.role == "continuation":
+                units = found.setdefault((item.plan, item.visit), {})
+                units[item.ratio.unit] = item.ratio
+        assert set(found) == {(plan, visit) for plan in static(4) for visit in (1, 2, 3)}
+        calls = {tuple(np.round(by_person(fit, index, 2), 6)) for index in range(len(fit.calls))}
+        for units in found.values():
+            people = units["persons" if "persons" in units else "plan_rows"]
+            assert (
+                tuple(np.round((people.columns, people.units, units["events"].units), 6)) in calls
+            )
+
     def test_a_transformed_target_has_no_events(self) -> None:
         """Before its last node the doubly robust recursion regresses a transformed outcome."""
         frame, roles = panel(600)
@@ -593,6 +679,22 @@ def five_visits(columns: int, **settings: Any) -> LongitudinalResult:
     return fitted(frame, roles, static(held=True), **options).result
 
 
+def few_events(events: int, **settings: Any) -> LongitudinalResult:
+    """1,500 followers of each of two plans, of whom ``events`` on "always" have the outcome."""
+    n = 6_000
+    rng = np.random.default_rng(0)
+    frame = pd.DataFrame(rng.normal(size=(n, 4)), columns=[f"w{i}" for i in range(4)])
+    order = rng.permutation(n)
+    frame["a1"], frame["a2"] = (order % 2).astype(float), (order // 2 % 2).astype(float)
+    # Every plan of two visits holds one person in four, and place counts within a plan.
+    place = order // 4
+    frame["y"] = (place < np.where(order % 4 == 3, events, 300)).astype(float)
+    roles = {"baseline": list(frame)[:4], "treatment": ["a1", "a2"], "outcome": "y"}
+    options = {**STATIC_LEARNERS, "outcome_learner": LogisticRegression(), **settings}
+    options.pop("censoring_learner")
+    return fitted(frame, roles | {"time_varying": [[], []]}, static(2), **options).result
+
+
 @pytest.fixture(scope="module")
 def narrow() -> LongitudinalResult:
     return two_visits(20)
@@ -631,6 +733,34 @@ class TestTheLabel:
             assert (label == "experimental") == (name in past_names(wide))
         assert narrow.simultaneous.support.label == "supported"
         assert wide.simultaneous.support.label == "experimental"
+
+    def test_the_edge_of_the_events_decides_the_label(self) -> None:
+        """Four columns need 50 events among the followers of each plan."""
+        shown = {events: past_names(few_events(events)) for events in (50, 49)}
+        assert shown[50] == set()
+        assert shown[49] == {"ate_regimen[always vs never]", "ey_regimen[always]"}
+
+    def test_no_node_bound_moves_the_label(self) -> None:
+        """The events are read before any bound, so a declared bound changes no count."""
+        frame, roles = counted(21, 2, 1_500)
+        found = []
+        for upper in (None, 1.0, 0.6):
+            settings = {} if upper is None else {"node_bounds": {1: (0.0, upper), 2: (0.0, upper)}}
+            fit = fitted(frame, roles, static(2), **STATIC_LEARNERS, **settings)
+            # A bound moves the predictions that an earlier visit regresses, by next to nothing.
+            last = replace_ratios(fit, lambda item: item.visit == item.horizon)
+            found.append((past_names(fit.result), last))
+        assert found[0][0]
+        assert found[0] == found[1] == found[2]
+
+    def test_no_outcome_bound_moves_the_label(self) -> None:
+        frame, roles = panel(600, visits=2, baseline=12, varying=0, kind="gaussian")
+        found = []
+        for bounds in (None, (-6.0, 6.0), (-9.0, 9.0)):
+            fit = fitted(frame, roles, static(2), outcome_learner=PseudoSpy(), q_bounds=bounds)
+            found.append((past_names(fit.result), reported(fit)))
+        assert found[0][0]
+        assert found[0] == found[1] == found[2]
 
     def test_the_sentence_names_the_regression(self, wide: LongitudinalResult) -> None:
         reason = wide.estimates["ate_regimen[always vs never @ t=2]"].support.reason
@@ -677,6 +807,28 @@ class TestTheLabel:
             "ate_regimen[always vs never @ t=2]",
         }
         assert labels(fit)["risk_regimen[always @ t=2]"] == "supported"
+
+    def test_a_coefficient_reads_every_plan(self) -> None:
+        """A rare plan moves the coefficients, wherever it stands among the plans."""
+        frame, roles = counted(16, 2, 1_500)
+        frame["y2"] = np.where(frame["y1"] == 1.0, 1.0, frame["y2"])
+        plans = static(2)
+        model = MSM(
+            design=lambda plan, horizon, rows: np.column_stack(
+                [np.ones(len(rows)), np.full(len(rows), float(plan == "always"))]
+            ),
+            terms=("(intercept)", "always"),
+            design_kind="known",
+        )
+        options = {**STATIC_LEARNERS, "msm": model, "reference": None}
+        level = fitted(frame, roles, plans, **options).result
+        assert past_names(level) == set()
+        moves = (np.arange(len(frame)) % 2 == 0) & (np.arange(len(frame)) % 3 != 0)
+        frame.loc[moves & frame["a2"].notna(), "a2"] = 1.0
+        rare = fitted(frame, roles, plans, **options).result
+        names = {name for name in rare.estimates if name.startswith("msm_regimen[")}
+        assert len(names) == 2
+        assert past_names(rare) >= names
 
     def test_the_wider_learner_of_its_node_governs(self) -> None:
         """The learner of carried predictions fits the visits before the horizon only."""
@@ -794,6 +946,24 @@ class TestTheUnits:
             (last, *_) = [i.ratio for i in fit.ratios if i.ratio.unit == "plan_clusters"]
             assert last.units == pytest.approx(100, rel=0.1)
 
+    @pytest.mark.parametrize(
+        ("clusters", "units"),
+        [("whole", {"risk_clusters"}), ("within", {"risk_equal_clusters", "risk_rows"})],
+    )
+    def test_a_hazard_reads_the_shares_of_its_levels(self, clusters: str, units: set[str]) -> None:
+        """A hazard has no plan, so the arms at each visit through its own show the shares."""
+        frame, roles = panel(8_000, visits=2, clusters=clusters, varying=0, kind="survival")
+        fit = fitted(
+            frame,
+            roles,
+            static(2),
+            survival_model="hazard",
+            targeting="one_step",
+            pseudo_learner=None,
+        )
+        found = {item.ratio.unit for item in fit.ratios if item.role == "hazard"}
+        assert found - {"events"} == units
+
     def test_weights_that_follow_the_events_use_their_own_kish_size(self) -> None:
         """The effective count of events is of the events' weights, not of the sample's."""
         frame, roles = panel(2_000, visits=2, varying=0, weights="gamma", risk=0.1)
@@ -841,6 +1011,12 @@ class TestKindsAndRoutes:
         assert "can be too small" in shown
         assert "can be too small" not in percentile
         assert "for this kind of interval" in percentile
+
+    def test_a_bca_interval_has_a_kind_of_its_own(self) -> None:
+        fit = two_visits(21, n_bootstrap=20, bootstrap_interval="bca")
+        layer = fit.estimates[AT_TWO].bootstrap.support.width
+        assert (layer.kind, layer.interval) == ("bootstrap_bca", "bca")
+        assert states_wide_design(fit.estimates[AT_TWO].bootstrap.support.reason)
 
     @pytest.mark.parametrize(
         "settings",

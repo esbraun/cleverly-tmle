@@ -684,7 +684,7 @@ $\sigma^2$ at the last node $K$. Write $m_0 = n$.
 
 The losses therefore do not compound over nodes. `SDR` regresses a transformed outcome and has the
 same sum. `tests/unit/test_design_width_longitudinal.py` computes both sides exactly in the errors
-for `LTMLE` and `SDR` and matches the formula within .01.
+for `LTMLE` and `SDR` and matches the formula within .01 up to .10 column a row, and within .013 at .20.
 
 **Events.** The leverage of a logistic regression follows $v = p(1-p)$. The share of the residual
 variance that the fit absorbs is about $d/K_v$, with $K_v$ the Kish size of $wv$. For a rare outcome
@@ -713,7 +713,8 @@ with a positive lower end the count can be too large.
 | clusters | the clusters of those rows when the share that follows the plan and stays observed differs between clusters, or the plan is a policy. Otherwise the rows, and at most .20 columns per cluster |
 
 An iterated mean of one cause reads that cause alone, and a hazard fit reads every cause. An
-estimate at horizon $h$ reads visits $1$ to $h$. A contrast, a restricted mean, a working-model
+estimate at horizon $h$ reads visits $1$ to $h$, and the later hazards given an earlier history of
+visits $1$ to $h - 1$. A contrast, a restricted mean, a working-model
 coefficient and a band read every regression of their members, and the reason names the worst.
 The counts of columns follow the rules above. The mechanisms, a cross-fitted fit, `SequentialIPW`
 and a learner that is not a linear or GLM class are not counted.

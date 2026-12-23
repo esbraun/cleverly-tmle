@@ -80,7 +80,9 @@ LONGITUDINAL_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingPr
             *_designs(
                 "wald",
                 "wald",
+                ("outcome", "level_rows", 2, 2, 3, 126),
                 ("outcome", "plan_rows", 2, 2, 3, 126),
+                ("outcome", "plan_rows", 2, 2, 63, 2000),
             ),
         ),
         "G11": (
@@ -203,7 +205,7 @@ LONGITUDINAL_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingPr
         ),
         "G16": (
             *_designs(
-                "wald",
+                "wald_t",
                 "wald",
                 ("outcome", "events", 5, 5, 7, 208),
                 ("outcome", "plan_clusters", 1, 5, 7, 22.68),
@@ -214,11 +216,60 @@ LONGITUDINAL_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingPr
                 ("outcome", "plan_equal_clusters", 1, 5, 7, 24.42),
             ),
         ),
+        "G18.policy": (
+            *_designs(
+                "wald",
+                "wald",
+                ("outcome", "events", 3, 5, 47, 1575.92),
+                ("outcome", "events", 4, 5, 47, 905.57),
+                ("outcome", "events", 5, 5, 47, 364),
+                ("outcome", "level_rows", 1, 5, 7, 94),
+                ("outcome", "level_rows", 2, 5, 7, 76),
+                ("outcome", "level_rows", 3, 5, 7, 66),
+                ("outcome", "level_rows", 4, 5, 7, 52),
+                ("outcome", "level_rows", 5, 5, 7, 40),
+                ("outcome", "plan_rows", 1, 5, 47, 2000),
+                ("outcome", "plan_rows", 2, 5, 47, 1622),
+                ("outcome", "plan_rows", 3, 5, 47, 1329),
+                ("outcome", "plan_rows", 4, 5, 47, 1089),
+                ("outcome", "plan_rows", 5, 5, 47, 887),
+            ),
+        ),
+        "G18.stochastic": (
+            *_designs(
+                "wald",
+                "wald",
+                ("outcome", "events", 5, 5, 15, 368),
+            ),
+        ),
+        "G19": (
+            *_designs(
+                "wald",
+                "wald",
+                ("outcome", "events", 2, 2, 3, 88),
+                ("outcome", "plan_rows", 2, 2, 3, 71),
+            ),
+        ),
         "G27": (
             *_designs(
                 "wald",
                 "wald",
                 ("outcome", "events", 3, 3, 5, 196),
+            ),
+        ),
+        "G28.d2.gcomp": (
+            *_designs(
+                "wald",
+                "wald",
+                ("outcome", "level_rows", 2, 2, 6, 212),
+                ("outcome", "plan_rows", 2, 2, 6, 197),
+            ),
+        ),
+        "G28.g.gcomp": (
+            *_designs(
+                "wald",
+                "wald",
+                ("outcome", "plan_rows", 3, 3, 5, 146),
             ),
         ),
         "G29.g3": (
@@ -243,7 +294,7 @@ LONGITUDINAL_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingPr
         ),
         "G31.clustered": (
             *_designs(
-                "wald",
+                "wald_t",
                 "wald",
                 ("hazard", "level_clusters", 1, 5, 4, 22.11),
                 ("hazard", "level_clusters", 2, 5, 4, 21.16),
@@ -259,7 +310,7 @@ LONGITUDINAL_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingPr
         ),
         "G31.clustered_per_horizon": (
             *_designs(
-                "wald",
+                "wald_t",
                 "wald",
                 ("hazard", "level_clusters", 1, 5, 4, 22.49),
                 ("hazard", "level_clusters", 2, 5, 4, 21.44),
@@ -289,6 +340,33 @@ LONGITUDINAL_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingPr
                 "wald",
                 ("outcome", "events", 2, 2, 3, 52),
                 ("outcome", "plan_rows", 2, 2, 3, 40),
+            ),
+        ),
+        "G37.in_sample": (
+            *_designs(
+                "band",
+                "wald",
+                ("outcome", "events", 3, 3, 863, 7068),
+                ("outcome", "level_rows", 2, 2, 17, 840),
+                ("outcome", "level_rows", 3, 3, 107, 374),
+                ("outcome", "plan_rows", 3, 3, 863, 6851),
+            ),
+            *_designs(
+                "wald",
+                "wald",
+                ("outcome", "events", 3, 3, 863, 7068),
+                ("outcome", "level_rows", 2, 2, 17, 843),
+                ("outcome", "level_rows", 2, 3, 17, 840),
+                ("outcome", "level_rows", 3, 3, 107, 374),
+                ("outcome", "plan_rows", 3, 3, 863, 6851),
+            ),
+        ),
+        "G45.mean_model": (
+            *_designs(
+                "wald",
+                "wald",
+                ("outcome", "events", 2, 3, 2, 73.22),
+                ("outcome", "events", 3, 3, 2, 28),
             ),
         ),
         "G46.sdr.sdr_binary_k3": (
@@ -333,6 +411,13 @@ LONGITUDINAL_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingPr
                 "wald",
                 ("outcome", "events", 5, 5, 5, 44),
                 ("outcome", "plan_rows", 5, 5, 5, 117),
+            ),
+        ),
+        "G49.in_sample": (
+            *_designs(
+                "wald",
+                "wald",
+                ("hazard", "risk_rows", 3, 3, 7, 237),
             ),
         ),
         "G57": (
@@ -420,6 +505,30 @@ LONGITUDINAL_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingPr
                 ("continuation", "level_rows", 2, 3, 7, 129),
                 ("continuation", "plan_rows", 2, 3, 7, 203),
                 ("continuation", "plan_rows", 2, 3, 31, 1220),
+            ),
+        ),
+        "G67.linearized_in_sample_brr": (
+            *_designs(
+                "wald_t",
+                "wald",
+                ("outcome", "plan_clusters", 1, 2, 7, 55.31),
+                ("outcome", "plan_clusters", 2, 2, 4, 44.83),
+            ),
+        ),
+        "G67.refit_in_sample_brr": (
+            *_designs(
+                "wald_t",
+                "wald",
+                ("outcome", "plan_clusters", 1, 2, 7, 55.18),
+                ("outcome", "plan_clusters", 2, 2, 4, 44.52),
+            ),
+        ),
+        "G67.refit_in_sample_jkn": (
+            *_designs(
+                "wald_t",
+                "wald",
+                ("outcome", "plan_clusters", 1, 2, 7, 55.18),
+                ("outcome", "plan_clusters", 2, 2, 4, 44.52),
             ),
         ),
     }

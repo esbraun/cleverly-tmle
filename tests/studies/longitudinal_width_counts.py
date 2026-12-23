@@ -77,11 +77,13 @@ Shown = tuple[str, str, str]
 
 @functools.cache
 def in_sample_rows() -> frozenset[str]:
-    """The longitudinal support rows of an in-sample fit."""
+    """The longitudinal support rows of an in-sample fit. A weighted mean fits no regression."""
     return frozenset(
         row.id
         for row in registered_rows()
-        if row.key.kind != "point" and "in_sample" in row.key.splitting
+        if row.key.kind != "point"
+        and "in_sample" in row.key.splitting
+        and row.key.engine != ("ipw",)
     )
 
 
@@ -92,6 +94,32 @@ _KINDS = {
     "policy": "wald_policy",
     "point": "point",
 }
+
+#: The working-model rows, which declare no targets: the study and primary scenario of each, and
+#: the calibration cells of a coefficient. The groups name the coefficient and any cause.
+COEFFICIENTS = {
+    "G19": ("longitudinal-msm", "censored_regimen_projection", r"(.*)"),
+    "G46.tmle.binary_k5_msm": ("long-horizon-ltmle", "binary_k5_msm", r"msm_(duration)__k5"),
+    "G60.survival": ("hazard-msm", "survival", r"survival_(?:logit|identity)_(.*)"),
+    "G60.competing": ("hazard-msm", "competing", r"competing_logit_(.*)_(death|relapse)"),
+    "G62.msm": ("hazard-multinode", "msm", r"msm_(.*)"),
+}
+
+#: The kinds of a row that no passing cell scores, so none of its fits can give a design.
+UNCOUNTED = {
+    ("G11.nodes4", "wald"): "its Wald targets are ratios, whose kind is derived",
+    ("G15", "wald"): "its calibration cell is red",
+    ("G40.tau2", "wald"): "its calibration cell is red",
+    ("G40.tau3", "wald"): "its calibration cell is red",
+    ("G55.sample_size.end_of_study", "derived"): "its cell scores a reported difference",
+    ("G55.scaled_var.end_of_study", "derived"): "its cell scores a reported difference",
+}
+#: The passing cell of the one studentized bootstrap band: its row, its study and its cell.
+BOOTSTRAP_BAND = (
+    "G46.tmle.categorical_k5",
+    "long-horizon-categorical-ltmle",
+    "simultaneous_coverage/k5__simultaneous_band",
+)
 
 
 @functools.cache
@@ -104,9 +132,12 @@ def scored() -> dict[tuple[str, str], frozenset[tuple[str, str, str, str]]]:
     from tests.unit import test_measured_target_inventory as inventory
 
     found: dict[tuple[str, str], set[tuple[str, str, str, str]]] = defaultdict(set)
+    kinds = {row.id: row.kinds for row in registered_rows()}
 
     def add(row: str, slug: str, cell: str, name: str, interval: str) -> None:
-        kind = "wald_t" if row == "G06" else _KINDS[interval]
+        kind = _KINDS[interval]
+        if kind == "wald" and "wald" not in kinds[row]:
+            kind = "wald_t"
         if re.match(r"(survival_)?(rr|or)_regimen", name):
             kind = "derived"
         found[slug, cell].add((row, kind, interval, name))
@@ -134,17 +165,41 @@ def scored() -> dict[tuple[str, str], frozenset[tuple[str, str, str, str]]]:
                 for place, name in inventory._repeated(slug, cell):
                     if passed and place == row:
                         add(row, slug, cell, name, "wald")
+    for row, (slug, scenario, pattern) in COEFFICIENTS.items():
+        table = inventory._artifact(slug, "performance-tests.csv")
+        table = table[
+            (table.scenario == scenario) & table.implementation.str.startswith("cleverly")
+        ]
+        for name in table.estimand[table.passed]:
+            add(row, slug, f"primary/{scenario}", name, "wald")
+        table = inventory._artifact(slug, "properties.csv")
+        table = table[(table.property == "interval_calibration") & table.passed]
+        for label in table.cell:
+            match = re.fullmatch(rf"{pattern}__(?:correctly_specified|known_mechanism)", label)
+            if match:
+                inside = ", ".join(match.groups()).replace("intercept", "(intercept)")
+                inside = inside.replace("((intercept))", "(intercept)")
+                add(row, slug, f"interval_calibration/{label}", f"msm_regimen[{inside}]", "wald")
     slugs = {record.artifacts.name: record.slug for record in registered()}
+    bands = [(*BOOTSTRAP_BAND, "bootstrap_band")]
     for row in sorted(in_sample_rows() & set(BAND_CELLS)):
         for name in BAND_CELLS[row]:
-            directory, band = name.split(":")
-            setting = band.split("/")[-1].removesuffix("__simultaneous_band")
-            cell = f"simultaneous_coverage/{setting}__simultaneous_band"
-            found[slugs[directory], cell].add((row, "band", "wald", "*"))
+            directory, cell = name.split(":")
+            bands.append((row, slugs[directory], cell, "band"))
+    for row, slug, cell, kind in bands:
+        family, label = cell.split("/")
+        table = inventory._artifact(slug, "properties.csv")
+        if table[(table.property == family) & (table.cell == label)].passed.item():
+            found[slug, cell].add((row, kind, "wald", "*"))
     for (row, shown_as, statistic), study in RESTRICTED_CALIBRATIONS.items():
         if row in in_sample_rows():
             kind = "restricted_mean" if statistic == "level" else "restricted_mean_difference"
-            cell = f"interval_calibration/{study.cell}__correctly_specified"
+            label = f"{study.cell}__correctly_specified"
+            table = inventory._artifact(study.evidence, "properties.csv")
+            table = table[(table.property == "interval_calibration") & (table.cell == label)]
+            if not table.passed.item():
+                continue
+            cell = f"interval_calibration/{label}"
             found[study.evidence, cell].add((row, kind, shown_as, f"arms{study.arms}"))
     return {cell: frozenset(targets) for cell, targets in found.items()}
 
@@ -168,6 +223,8 @@ def members(cell: str, name: str, reported: Iterable[str]) -> list[str]:
         return [
             item for item in names if item.startswith(tuple(f"risk_regimen[{a} @" for a in arms))
         ]
+    if name.startswith("msm_regimen["):
+        return [item for item in names if item == name]
     # A ratio reads the regressions of the difference of the same two plans.
     name = re.sub(r"^(survival_)?(rr|or)_regimen", "ate_regimen", name)
     aliases = [name, *(name.replace(_RULE, short) for short in ("treat_if_l2", "continue_if_l2"))]
@@ -282,7 +339,13 @@ class Counter:
 
             original = engine._FitWidths
             with mock.patch.object(engine, "_FitWidths", watched):
-                value = fit_one(key, None if draw is None else draw(key))
+                try:
+                    value = fit_one(key, None if draw is None else draw(key))
+                except AssertionError as error:
+                    # The refits are skipped, so a study that scores their band finds none.
+                    if "no bootstrap band" not in str(error):
+                        raise
+                    return seen
             if len(kept) < 3:
                 kept.append(key)
                 values.append(value)
@@ -349,7 +412,10 @@ def last_node(frame: pd.DataFrame, plan: Sequence[int]) -> tuple[float, float]:
 
 
 def masked(slug: str, draws: range) -> Iterator[dict[str, Any]]:
-    """The lines of :class:`Counter` for the last node of the five-visit categorical cells."""
+    """The lines of :class:`Counter` for the last node of the five-visit categorical cells.
+
+    A band reads the static plans and the switch, whose followers are the fewest.
+    """
     module = importlib.import_module(MASKED[slug][0])
     tag = MASKED[slug][1]
     samples: list[tuple[str, Any]] = [
@@ -358,12 +424,16 @@ def masked(slug: str, draws: range) -> Iterator[dict[str, Any]]:
         if re.search(r"categorical_k5_(high|static|switch)$", name)
     ]
     for cells in long_horizon_properties.fit_sets(tag):
-        static = [name for name in cells.cells() if "static_contrast__k5__known" in name]
-        if cells.K == 5 and cells.m == 3 and static:
+        wanted = [
+            name
+            for name in cells.cells()
+            if "static_contrast__k5__known" in name or name == BOOTSTRAP_BAND[2]
+        ]
+        if cells.K == 5 and cells.m == 3 and wanted:
             key = (tag, cells.name)
             samples.append(
                 (
-                    f"interval_calibration/{static[0].split('/')[-1]}",
+                    wanted[0],
                     lambda i, key=key, n=cells.n: long_horizon_properties.draw((*key, i, 0, n)),
                 )
             )
@@ -371,7 +441,8 @@ def masked(slug: str, draws: range) -> Iterator[dict[str, Any]]:
         targets = {
             name: re.split(" vs ", name.split("[", 1)[1][:-1])
             for _, _, _, name in scored()[slug, cell]
-        }
+            if name != "*"
+        } or {f"ey_regimen[{plan}]": [plan] for plan in _PLANS}
         targets = {name: plans for name, plans in targets.items() if set(plans) <= set(_PLANS)}
         ((row, *_), *_) = scored()[slug, cell]
         for draw in draws:
@@ -494,6 +565,8 @@ def collect(texts: Iterable[str]) -> Counted:
                 reported = members(cell, name, reads)
                 if reported:
                     read = {index for member in reported for index in reads[member]}
+                    if not read:
+                        raise ValueError(f"{name} of {line['study']} {cell} reads no regression")
                     place = found[row, kind, interval][line["study"], cell, name]
                     place[line["draw"]] = past(line["ratios"], read)
     missing = sorted(item for item in asked if item[1] not in found[item[0]])
