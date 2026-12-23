@@ -520,13 +520,16 @@ def point_contrast_gap(
         reasons.append(f"Input rows are {', '.join(rows)}.")
     if combined.label == "experimental":
         reasons.append(combined.reason)
-    if any(RATE_CONDITION_SENTENCE in item.reason for item in parents) and (
+    # Combining point-only inputs can restore an interval condition that none
+    # of the individual records states. Keep it even when the claim is declined.
+    records = (combined, *parents)
+    if any(RATE_CONDITION_SENTENCE in item.reason for item in records) and (
         RATE_CONDITION_SENTENCE not in " ".join(reasons)
     ):
         reasons.append(RATE_CONDITION_SENTENCE)
     return Support(
         "experimental",
-        _joined_reasons(reasons, parents),
+        _joined_reasons(reasons, records),
         limits=_unique(item for record in parents for item in record.limits),
     )
 
