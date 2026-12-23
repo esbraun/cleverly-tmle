@@ -160,8 +160,8 @@ percentile, where the first run read 1.97. The SE ratio does not see the quantil
 does.
 
 The [red-cell ledger](red-cells.md) holds the three cells under `X315-calibrated-variance`. The
-study stays `gated`: the project owner accepted these three cells by a named exception, and they
-read as failed until the width is fixed. The four support rows stay.
+study stays `gated` under a named exception for these three cells, and they read as failed until
+the width is fixed. The four support rows stay.
 
 | reading | value | source |
 | --- | --- | --- |
