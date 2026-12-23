@@ -386,7 +386,7 @@ class RieszTMLE(TMLE):
 
         The representer is learned after the outcome regression, one outer fold at a time,
         beside the fit's per-row vectors: the phase is those vectors plus
-        :func:`~cleverly.riesz._memory.phase_bytes` of the widest fold, with its own
+        :func:`~cleverly.riesz._memory.largest_phase` across the folds, with its own
         :data:`~cleverly.riesz._memory.MARGIN`. The dictionaries are sized by
         :func:`~cleverly.riesz.direct.plan_dictionaries` on every draw's folds, which refuses an
         oversized one (R-D4) before any memory figure. The analytic route keeps the point
@@ -412,13 +412,14 @@ class RieszTMLE(TMLE):
         if strategy is None:
             return super()._point_memory_prediction(data, estimands, draws, levels)
         names, observed, declared = history_columns(data, policy=bool(self.policies))
-        planned = [
-            dictionary
-            for folds, _ in draws
-            for dictionary in plan_dictionaries(
+        planned = []
+        digests = 0
+        for folds, _ in draws:
+            dictionaries = plan_dictionaries(
                 names, observed, declared, folds, strategy, metadata_only=True
             )
-        ]
+            digests += riesz_memory.digest_bytes(dictionaries)
+            planned.extend(riesz_memory.fold_size(d, strategy.tuning) for d in dictionaries)
         base = super()._point_memory_prediction(data, estimands, draws, levels)
         if base is None:
             return None
@@ -433,8 +434,8 @@ class RieszTMLE(TMLE):
             history += 8.0 * n * observed.shape[1] * (2 + members)
         counts = riesz_memory.StageCounts(
             n=int(data.n),
-            p=max(int(d.n_columns) for d in planned),
-            n_train=max(int(d.n_train) for d in planned),
+            p=max(p for p, _, _ in planned),
+            n_train=max(rows for _, rows, _ in planned),
             members=members,
             inner_folds=int(strategy.inner_folds) if strategy.penalty == "cv" else 0,
             tuning=strategy.tuning,
@@ -443,11 +444,10 @@ class RieszTMLE(TMLE):
             cache_threshold=cache_threshold(self._riesz_budget()),
             shared=policy,
             history=history,
+            digests=digests,
             clustered=data.cluster is not None,
         )
-        phase = riesz_memory.largest_phase(
-            counts, [(int(d.n_columns), int(d.n_train)) for d in planned]
-        )
+        phase = riesz_memory.largest_phase(counts, planned)
         riesz = 8.0 * n * point_memory.vector_count(base.counts) + phase
         self._riesz_phase = riesz
         margined = int(np.ceil(riesz_memory.MARGIN * riesz))

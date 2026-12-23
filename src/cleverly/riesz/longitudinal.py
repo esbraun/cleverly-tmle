@@ -868,24 +868,30 @@ class RieszLTMLE(LTMLE):
         return None
 
     def _riesz_memory_check(
-        self, prepared: LongitudinalData, planned: Sequence[StageDictionary], horizon: int
+        self,
+        prepared: LongitudinalData,
+        planned: Sequence[tuple[int, int, int]],
+        horizon: int,
+        digests: int,
     ) -> _memory_guard.Prediction:
         """The guard's check with the direct representer's widest node fit (X141 part 2).
 
         The node fits run one at a time inside the recursion, beside the kept draws, so the
-        phase is the draws plus :func:`~cleverly.riesz._memory.phase_bytes` of the widest node
-        and fold, with its own :data:`~cleverly.riesz._memory.MARGIN`. The block cache's
+        phase is the draws plus :func:`~cleverly.riesz._memory.largest_phase` across all nodes
+        and folds, with its own :data:`~cleverly.riesz._memory.MARGIN`. The block cache's
         threshold is ``min(budget / 4, 2 GiB)``.
 
         Parameters
         ----------
         prepared : LongitudinalData
             The prepared panel.
-        planned : sequence of StageDictionary
-            Every regimen's, node's and fold's dictionary.
+        planned : sequence of tuples
+            Columns, training rows and sorted bytes per regimen, node and fold.
         horizon : int
             The last node a regimen's representer is composed to: its node histories, all
             built before its first node fit, are counted exactly.
+        digests : int
+            Digest bytes across draws, plans and all included nodes of each horizon.
 
         Returns
         -------
@@ -910,8 +916,8 @@ class RieszLTMLE(LTMLE):
         assert isinstance(strategy, DirectRiesz)
         stage = riesz_memory.StageCounts(
             n=int(prepared.n),
-            p=max(int(d.n_columns) for d in planned),
-            n_train=max(int(d.n_train) for d in planned),
+            p=max(p for p, _, _ in planned),
+            n_train=max(rows for _, rows, _ in planned),
             members=1,
             inner_folds=int(strategy.inner_folds) if strategy.penalty == "cv" else 0,
             tuning=strategy.tuning,
@@ -923,10 +929,9 @@ class RieszLTMLE(LTMLE):
             * prepared.n
             * sum(len(prepared.history_names(t)) + 1 for t in range(1, horizon + 1)),
             clustered=prepared.cluster is not None,
+            digests=digests,
         )
-        phase = riesz_memory.largest_phase(
-            stage, [(int(d.n_columns), int(d.n_train)) for d in planned]
-        )
+        phase = riesz_memory.largest_phase(stage, planned)
         # The kept draws and the learners' residents are live while a node's representer fits.
         riesz = base.counts.repeats * base.draw + base.learner + phase
         predicted = int(np.ceil(riesz_memory.MARGIN * riesz))
@@ -1130,18 +1135,25 @@ class RieszLTMLE(LTMLE):
             # R-D4 before any learner, on fits and plans alike: every regimen's dictionaries
             # at every node of every draw. A node's history and at-risk rows do not depend on
             # the horizon, so the last horizon covers every node.
-            horizon = max(int(h) for h in state.horizons)
-            planned = [
-                dictionary
-                for folds, _ in state.draws
-                for plan in state.plans
-                for _, dictionaries in plan_regimen_dictionaries(
-                    prepared, plan, folds, strategy, horizon=horizon, metadata_only=True
-                ).values()
-                for dictionary in dictionaries
-            ]
+            horizons = tuple(int(h) for h in state.horizons)
+            horizon = max(horizons)
+            planned = []
+            digests = 0
+            for folds, _ in state.draws:
+                for plan in state.plans:
+                    for time, (_, dictionaries) in plan_regimen_dictionaries(
+                        prepared, plan, folds, strategy, horizon=horizon, metadata_only=True
+                    ).items():
+                        digests += riesz_memory.digest_bytes(
+                            dictionaries, time=time, horizons=horizons
+                        )
+                        planned.extend(
+                            riesz_memory.fold_size(d, strategy.tuning) for d in dictionaries
+                        )
             if self._deferred_memory is not None:
-                state = state._replace(memory=self._riesz_memory_check(prepared, planned, horizon))
+                state = state._replace(
+                    memory=self._riesz_memory_check(prepared, planned, horizon, digests)
+                )
         if self._deferred_memory is not None:
             # No dictionary to size: the shipped check alone.
             counts, self._deferred_memory = self._deferred_memory, None
