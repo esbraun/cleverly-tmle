@@ -352,13 +352,25 @@ what each study measured.
 
 ### Labels of ratios and other derived estimates
 
-A derived estimate, computed from other estimates, such as a ratio or a contrast, is `supported`
-only when its support entry lists derived estimates (the `derived` kind) and every input is
-`supported`. For a fit with several treatment decisions, or of risks over time, the study must have
-measured that ratio itself: a study of the ratio at the last check covers it there, even where the
-two risks alone read `experimental`. Your own function passed to `contrast()` reads `experimental` on
-such a fit. To compare two plans, name one of them as `reference=` when you fit. A
-restricted mean (the average time free of the event up to a set horizon) read from a
-grid of check times needs its own kind instead. There is one kind for a single treatment plan's mean
-and one for a difference of two plans, since a study that checked the difference does not check
-each plan's mean.
+For a treatment given once, check the label on the comparison itself. Two risks can both
+read `supported` while their ratio reads `experimental`. A study must have checked that ratio
+for the same treatment groups and the same way of building the interval. For example, the
+[binary outcome study](../technical-reference/method-evidence/canonical-point-treatment-tmle.md)
+checked risk and odds ratios with 95% intervals built on the log scale.
+
+Use [the fitted average effect or the built-in ratio](inference.md#ratios-differences-and-tests-of-estimates)
+when it answers your question. A function you pass to `result.contrast()` reads `experimental`,
+even if it reproduces a measured result on your data. Read `estimate.support.reason` for the
+gap and each input's `support.evidence` for the studies behind that input. The
+[bootstrap interval](inference.md#change-the-level-or-add-a-bootstrap) has its own label.
+
+For a fit with several treatment decisions or
+[risks over time](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers),
+the study must have measured the ratio itself. A ratio checked at the last visit can read
+`supported` there even when the two risks alone read `experimental`. To compare two plans,
+name one as `reference=` when you fit. A function you pass to `contrast()` on such a fit
+reads `experimental`.
+
+A restricted mean is the average time free of the event up to a set horizon. A mean read
+from a grid of visit times and a difference of two plans' means have separate support
+entries. A study that checked the difference need not have checked either mean alone.
