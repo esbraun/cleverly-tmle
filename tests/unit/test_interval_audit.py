@@ -404,6 +404,18 @@ def test_the_screen_finds_the_flip_that_forced_the_learned_rule_arms_rerun(
     assert row["flips"].split(";") == ["conservative_coverage/missing_quadratic__declared"]
     assert row["crossings"] == row["flips"]
     assert row["disposition"] == "declared"
+    # A budgeted screen reads the judged group's rows alone the second time, and must give them the
+    # labels the recomputed readings carry. The judged group is written last, so its labels in the
+    # file and in the second reading differ.
+    rows = pd.read_parquet(IDENTITY_RUN_ROWS)
+    judged = rows["cell"] == "missing_quadratic__declared"
+    budgeted = tmp_path / "budgeted"
+    budgeted.mkdir()
+    pd.concat([rows[~judged], rows[judged]]).to_parquet(
+        budgeted / "property-replicates.parquet", index=False
+    )
+    keys = rows[["property", "cell"]].drop_duplicates().itertuples(index=False, name=None)
+    assert audit.screen_row(replace(record, artifacts=budgeted), cells=frozenset(keys)) == row
     # Mutation: the screen's former proxy, a crossing of the coverage floor alone, sees nothing.
     monkeypatch.setattr(
         audit,

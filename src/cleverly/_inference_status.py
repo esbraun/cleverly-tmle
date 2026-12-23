@@ -28,6 +28,7 @@ from ._refusal import NO_ALTERNATIVE, RefusalReason
 
 __all__ = [
     "ADAPTIVE_BASELINE_STATUS",
+    "ARM_COUNT_UNAVAILABLE_REASON",
     "ARM_DF_CAP_SCOPE",
     "ARM_DF_CAP_SCOPES",
     "ARM_LEVERAGE_ALLOWANCE",
@@ -1716,29 +1717,31 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         "sparse_arm_plugin": StatusRecord(
             plain_reason=(
                 "The inverse-propensity weights behind this estimate rest on few effective rows of "
-                "one treatment arm, or mostly on a single row or cluster of it. No validation "
-                "study supports its interval there, so cleverly marks it experimental. When "
-                "treatment is given once, cleverly also widens the interval of an arm mean, a "
-                "comparison of arms, or an effect on the treated or untreated. For most other "
-                "estimates it only adds this mark."
+                "one treatment arm, or mostly on a single row or cluster of it, or the fit has no "
+                "count of those rows. No validation study supports its interval there, so cleverly "
+                "marks it experimental."
             ),
             reason=(
-                "An inverse-propensity arm estimate of a point-treatment TMLE-family fit (an arm "
-                "mean, a difference, ratio or odds ratio of arm means, an ATT or an ATC) whose "
-                "variance-share count, the smallest over the arms it reads, is below "
-                "ARM_SUPPORT_FLOOR (ARM_SUPPORT_FLOOR_IN_SAMPLE for an in-sample fit, and "
-                "ATT_ARM_FLOOR for a cross-fitted ATT or ATC) reports its leverage-corrected "
-                "interval with the experimental label. An estimator that exposes no fitted "
-                "treatment mechanism to the count takes the label on every such estimate, "
-                "because the count is not available. The sparse-arm-support study registered "
-                "for X151-F5 pins all three floors. The estimate stays in "
-                "the simultaneous band, which takes the label with it. F44 in docs/roadmap.md "
-                "holds the measurements below the floor."
+                "An estimate that reads inverse-propensity weights takes the experimental label "
+                "when an arm's variance-share count, the smallest over the arms it reads, is "
+                "below ARM_SUPPORT_FLOOR (ARM_SUPPORT_FLOOR_IN_SAMPLE for an in-sample fit, and "
+                "ATT_ARM_FLOOR for a cross-fitted ATT or ATC), or when one row or cluster holds "
+                "more than half of an arm's variance share. An arm estimate of a "
+                "point-treatment TMLE-family fit (an arm mean, a difference, ratio or odds "
+                "ratio of arm means, an ATT or an ATC) then reports its leverage-corrected "
+                "interval. A jackknife or replicate-weight variance keeps its own value, and an "
+                "estimand without a derived correction reports its uncorrected interval. An "
+                "estimator that exposes no fitted treatment mechanism to the count takes the "
+                "label on every such estimate, without a correction, because the count is not "
+                "available. The sparse-arm-support study registered for X151-F5 pins all three "
+                "floors. The estimate stays in the simultaneous band, which takes the label with "
+                "it. F44 in docs/roadmap.md holds the measurements below the floor."
             ),
             assessment_note=(
-                "the reported interval is experimental: the inverse-propensity weights of an arm "
-                "this estimate reads sit on fewer effective rows than the arm support floor, and "
-                "F44 in the roadmap holds the measurements below it"
+                "the reported interval is experimental: the inverse-propensity weights of an "
+                "arm this estimate reads sit on few effective rows, or mostly on one row or "
+                "cluster, or no count of those rows is available, and F44 in the roadmap holds "
+                "the measurements below the floor"
             ),
             bootstrap_note=(
                 "a diagnostic; in the development pilot the bootstrap interval on sparse arms "
@@ -1750,9 +1753,9 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             alternative=NO_ALTERNATIVE,
             interval="shown",
             shown_reason=(
-                "The inverse-propensity weights of an arm this estimate reads sit on fewer "
-                "effective rows than the arm support floor, where no registered study measures "
-                "the leverage-corrected interval. F44 in docs/roadmap.md holds the measurements."
+                "The inverse-propensity weights of an arm this estimate reads sit on few "
+                "effective rows, or mostly on one row or cluster, where no registered study "
+                "supports the interval. F44 in docs/roadmap.md holds the measurements."
             ),
         ),
         "constant_node_plugin": StatusRecord(
@@ -2160,6 +2163,15 @@ TRUNCATED_CUMULATIVE_STATUS: Final = "truncated_cumulative_plugin"
 #: The status of a sequential g-computation or IPW fit that reads a regression fitted by a
 #: learner other than :class:`~cleverly.learners.GLM`.
 ADAPTIVE_BASELINE_STATUS: Final = "adaptive_baseline_plugin"
+#: What the experimental label of :data:`SPARSE_ARM_STATUS` says in place of the record's
+#: ``shown_reason`` when the fit exposes no arm count: nothing was measured to be sparse, and no
+#: correction was applied. A reader of ``support.reason`` recognizes the case by this text.
+ARM_COUNT_UNAVAILABLE_REASON: Final[str] = (
+    "This fit has no count of the effective rows behind its inverse-propensity weights, so the "
+    "arm support floor cannot be checked and the variance carries no leverage correction. F44 in "
+    "docs/roadmap.md holds the measurements by count."
+)
+
 #: The status of an inverse-propensity arm estimate whose arm count is below
 #: :data:`ARM_SUPPORT_FLOOR`. The estimator stamps it by name, so the name lives here once.
 SPARSE_ARM_STATUS: Final = "sparse_arm_plugin"
