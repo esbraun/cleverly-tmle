@@ -109,7 +109,9 @@ def test_declared_prevalence(design: str) -> None:
     _compare_refit(fitted, "T-case-control.design-" + design.split("_")[1])
 
 
-@pytest.mark.parametrize("row", ["D02", "D12", "D09", "D10.outcome", "D10.outcome_treatment", "D10.three_arm"])
+@pytest.mark.parametrize(
+    "row", ["D02", "D12", "D09", "D10.outcome", "D10.outcome_treatment", "D10.three_arm"]
+)
 def test_guarded_multiarm_and_missingness(row: str) -> None:
     from tests.studies import canonical_composite_drtmle as composite
     from tests.studies import canonical_multi_arm_drtmle as multi
@@ -157,8 +159,13 @@ def test_known_mechanism_adaptive_iptw(form: str, repeats: int) -> None:
 
 @pytest.mark.parametrize(
     "row,reference",
-    [("C11.binary", None), ("C11.stacked", None), ("C11.weighted", None),
-     ("C11.k_arms", "0"), ("C11.k_arms", "1")],
+    [
+        ("C11.binary", None),
+        ("C11.stacked", None),
+        ("C11.weighted", None),
+        ("C11.k_arms", "0"),
+        ("C11.k_arms", "1"),
+    ],
 )
 def test_corrected_score_stacks(row: str, reference: str | None) -> None:
     from tests.studies import canonical_ctmle_oat_per_arm_parametric_extensions as controls
