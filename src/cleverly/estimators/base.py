@@ -32,6 +32,8 @@ from .._support import (
     band_support,
     classify_point_fit,
     combine_support,
+    kept_conditions,
+    point_contrast_gap,
     registered_rows,
     resolved_policy_maps,
     without_truncation,
@@ -1180,12 +1182,13 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     gradient=gradient,
                 )
 
-            return median_derived(
+            median = median_derived(
                 self._draws_of(chosen, "contrast()"),
                 per_draw,
                 transform=transform,
                 cluster=self.data.cluster,
             )
+            return self._point_callback(median, chosen)
         derived = smooth_contrast(
             self.estimates,
             function,
@@ -1198,7 +1201,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             gradient=gradient,
             transform=transform,
         )
-        return with_derived_bootstrap(
+        attached = with_derived_bootstrap(
             derived,
             self.estimates,
             self.bootstrap,
@@ -1206,6 +1209,24 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             function,
             cluster=self.data.cluster,
         )
+        return self._point_callback(attached, names)
+
+    def _point_callback(
+        self, estimate: ParameterEstimate, names: Sequence[str]
+    ) -> ParameterEstimate:
+        """Identify a point fit even when no input matched a registered row."""
+        parents = [self.estimates[name].support for name in names]
+        if any(item.row is not None for item in parents):
+            # The shared helper already qualified the registered inputs.
+            return estimate
+        support = point_contrast_gap(estimate.support, parents, custom=True, point_fit=True)
+        summary = estimate.bootstrap
+        if summary is not None:
+            support_boot = point_contrast_gap(
+                summary.support, parents, custom=True, bootstrap=True, point_fit=True
+            )
+            summary = replace(summary, support=support_boot, _measured=None)
+        return replace(estimate, support=support, bootstrap=summary)
 
     def ratio(
         self,
@@ -1347,7 +1368,11 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         key = config.support_key
         pair = self._ratio_arms(numerator, denominator)
         inputs = [self.estimates[name] for name in (numerator, denominator)]
-        combined = combine_support([item.support for item in inputs], kind="derived")
+        parents = [item.support for item in inputs]
+        combined = combine_support(parents, kind="derived")
+        if ratio.support.label == "supported":
+            # A rowless license on a shared helper cannot identify a fitted arm pair.
+            ratio = replace(ratio, support=point_contrast_gap(combined, parents, point_fit=True))
         if (
             combined.label != "supported"
             or key is None
@@ -1411,10 +1436,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         # log influence function on the same arm curves. Reversing the subtraction
         # negates both gradients, leaving squared residual shares and df invariant.
         quantity = "risk ratio" if kind == "rr" else "odds ratio"
-        reason = combined.reason.replace(
-            f"Row {row.id} covers this configuration.",
-            f"Row {row.id} measures this {quantity} and its 95% log-scale Wald interval.",
-        )
+        claim = f"Row {row.id} measures this {quantity} and its 95% log-scale Wald interval."
+        reason = " ".join((claim, *kept_conditions(combined)))
         return replace(ratio, support=replace(combined, reason=reason, evidence=(study,)))
 
     def _ratio_arms(self, numerator: str, denominator: str) -> tuple[float, float] | None:
