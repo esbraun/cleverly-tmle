@@ -1,13 +1,23 @@
 """Treatment preflight and weighted ensemble regression checks."""
 
+import warnings
 from typing import Any
 
 import numpy as np
 import pytest
 from sklearn import config_context, get_config
 from sklearn.base import clone
+from sklearn.linear_model import LogisticRegression
 from sklearn.model_selection import StratifiedKFold
+from sklearn.neighbors import KNeighborsClassifier
+from sklearn.pipeline import Pipeline
 
+from cleverly.data import CausalData
+from cleverly.estimators import TMLE
+from cleverly.exceptions import MethodConfigurationError
+from cleverly.learners._fitting import FitRoutingError
+from cleverly.learners._training_share import _TrainingShare
+from cleverly.learners.crossfit import Folds
 from cleverly.learners.library import default_library
 from cleverly.learners.super_learner import SuperLearner
 
@@ -75,3 +85,134 @@ def test_generated_weighted_lasso(create: bool, fit: bool, task: Any) -> None:
                 np.max(np.abs(scores - _scores(direct)[key])) > 1e-5
                 for key, scores in _scores(wrong).items()
             )
+
+
+class _Sink(LogisticRegression):
+    def fit(self, X: Any, y: Any, **kwargs: Any) -> Any:
+        pytest.fail("A variadic sink must never be fitted here")
+
+
+def _data(weighted: bool = True, **options: Any) -> CausalData:
+    rng = np.random.default_rng(7139)
+    return CausalData.from_arrays(
+        rng.integers(2, size=120),
+        np.arange(120) % 2,
+        rng.normal(size=(120, 1)),
+        weights=np.repeat([0.6, 1.4], 60) if weighted else None,
+        **options,
+    )
+
+
+def _engine(learner: Any, **options: Any) -> TMLE:
+    return TMLE(
+        treatment_learner=learner,
+        outcome_learner=LogisticRegression(),
+        n_folds=2,
+        random_state=7139,
+        simultaneous=False,
+        estimands=("ate",),
+        **options,
+    )
+
+
+@pytest.mark.parametrize("screen", [False, True])
+@pytest.mark.parametrize(
+    "learner",
+    [
+        KNeighborsClassifier(),
+        _Sink(),
+        Pipeline(
+            [("ensemble", SuperLearner(library=[("bad", _TrainingShare(KNeighborsClassifier()))]))]
+        ),
+        SuperLearner(library=[Pipeline([("sink", _Sink())])]),
+    ],
+)
+def test_refuse_before_draw(monkeypatch: pytest.MonkeyPatch, learner: Any, screen: bool) -> None:
+    data = _data()
+    calls = []
+
+    def draw(*args: Any, **kwargs: Any) -> Folds:
+        calls.append("draw")
+        return Folds(np.repeat([0, 1], 60), 2)
+
+    monkeypatch.setattr(TMLE, "_folds", draw)
+    method = _engine(learner, screen_treatment=screen)
+    with pytest.raises(MethodConfigurationError, match="weighted treatment fit"):
+        method.fit(data)
+    assert not calls
+
+
+@pytest.mark.parametrize(
+    "learner", [KNeighborsClassifier(), SuperLearner(library=[KNeighborsClassifier()], n_folds=2)]
+)
+def test_warn_once(learner: Any) -> None:
+    method = _engine(learner, repeats=2)
+    data = _data(False)
+    with warnings.catch_warnings(record=True) as caught:
+        warnings.simplefilter("always")
+        method._planned_fits(data)
+        assert not any("does not accept sample_weight" in str(w.message) for w in caught)
+        method.fit(data)
+        assert sum("does not accept sample_weight" in str(w.message) for w in caught) == 1
+
+
+def test_skipped_slots_and_shared_draw() -> None:
+    method = _engine(_Sink())
+    method._repeat_draws(_data(), ("ey_obs",))
+    method._repeat_draws(
+        _data(treatment_probabilities=np.full((120, 2), 0.5), mechanism_law="target"), ("ate",)
+    )
+    with pytest.raises(MethodConfigurationError, match="weighted treatment fit"):
+        method._prepare_shared(_data(), (0.0, 1.0), ("ey_obs",))
+
+
+def test_tilt_and_screen_precedence() -> None:
+    data = _data(treatment_probabilities=np.full((120, 2), 0.5), mechanism_law="sample")
+    with pytest.raises(MethodConfigurationError, match="must name sample_weight"):
+        _engine(_Sink()).fit(data)
+    with pytest.raises(MethodConfigurationError, match="takes no sample_weight"):
+        _engine(_TrainingShare(KNeighborsClassifier())).fit(data)
+    with pytest.raises(MethodConfigurationError, match="screen_treatment"):
+        _engine(_Sink(), screen_treatment=True).fit(data)
+
+
+class _Spy(LogisticRegression):
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+        pytest.fail("Sibling fitted before validation")
+
+
+@pytest.mark.parametrize("kind", ["nested", "share", "ensemble", "scorer"])
+@pytest.mark.parametrize("classes", [2, 3])
+def test_validate_before_siblings(kind: str, classes: int) -> None:
+    with config_context(enable_metadata_routing=True):
+        leaf = LogisticRegression().set_fit_request(sample_weight=False)
+        bad: Any = Pipeline([("outer", Pipeline([("declines", leaf)]))])
+        match = "outer__declines"
+        if kind == "share":
+            bad = _TrainingShare(bad)
+        elif kind == "ensemble":
+            nested = SuperLearner(library=[bad]).set_fit_request(sample_weight=True)
+            bad = Pipeline([("ensemble", nested)])
+        elif kind == "scorer":
+            bad = dict(default_library("classification"))["lasso"]
+            bad[-1].scoring.set_score_request(sample_weight=False)
+            match = "validation log loss"
+        model = SuperLearner(
+            library=[("spy", _Spy()), ("bad", bad)], task="classification", n_folds=2
+        )
+        with pytest.raises(FitRoutingError, match=match):
+            model.fit(np.ones((120, 1)), np.arange(120) % classes)
+
+
+class _NumericalFailure(LogisticRegression):
+    def fit(self, X: Any, y: Any, sample_weight: Any = None) -> Any:
+        raise ArithmeticError("singular")
+
+
+def test_numerical_failure_still_drops_candidate() -> None:
+    model = SuperLearner(
+        library=[("valid", LogisticRegression()), ("bad", _NumericalFailure())], n_folds=2
+    )
+    with pytest.warns(UserWarning, match="dropping learner"):
+        model.fit(np.ones((120, 1)), np.arange(120) % 2)
+    assert model.learner_names_ == ("valid",)
