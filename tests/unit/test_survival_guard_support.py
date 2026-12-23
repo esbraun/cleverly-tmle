@@ -438,6 +438,18 @@ def test_the_notes_about_the_correction_need_a_correction(triple: Any) -> None:
         assert (" ".join(IW_SURVIVAL_DRTMLE.split()) in " ".join(text.split())) is present
 
 
+def test_a_correction_with_declared_mechanisms_moves_no_mechanism() -> None:
+    """The calibration note says the correction fluctuates the mechanism, which is false here."""
+    from cleverly.validation import inverse_weight_calibration
+    from cleverly.validation._weight_longitudinal import IW_SURVIVAL_DRTMLE
+
+    corrected = guarded(declared(1000), CORRECTED)
+    assert corrected.drift
+    assert all(not {"D_R", "D_A"} & set(r.curve_terms) for r in corrected.drift.values())
+    text = str(inverse_weight_calibration(corrected, random_state=0).summary())
+    assert " ".join(IW_SURVIVAL_DRTMLE.split()) not in " ".join(text.split())
+
+
 def test_the_method_axes_name_the_algorithm_only_where_the_form_is_read(triple: Any) -> None:
     """The path axis tells the forms of ``LTMLE`` apart; the shared axis does not (X320)."""
     from cleverly.validation._interpretation import fit_configuration, path_method

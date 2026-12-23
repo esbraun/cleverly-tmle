@@ -784,16 +784,18 @@ difference's calibration. Its slow-nuisance and in-sample cells are descriptive.
 supported from rows `G51`; every other composition reads experimental.
 
 `guard=()` runs hazard `LTMLE` and subtracts nothing. Its estimates, intervals and inference
-statuses are those of `LTMLE(survival_model="hazard")` on the same settings. The support label
-follows the algorithm too:
+statuses are those of `LTMLE(survival_model="hazard")` at the same settings and the same
+`horizons=`. The defaults differ: `SurvivalDRTMLE` reports the visits at which both arms have an
+event, and `LTMLE` reports every visit. The support label follows the algorithm too:
 
 | guard | mechanisms | support evidence |
 | --- | --- | --- |
 | `("Q", "g")` | all estimated | `G51.estimated` |
-| `("Q", "g")` or `()` | treatment declared, and every visit's censoring declared or absent | `G51.declared`. The correction subtracts nothing, so both guards solve one score equation and differ only in the stopping rule. The study scored both |
+| `("Q", "g")` or `()` | treatment declared, and censoring declared at every visit where anyone is censored | `G51.declared`. The correction subtracts nothing, so both guards solve one score equation and differ only in the stopping rule. The study scored both |
 | `("Q", "g")` | treatment declared, censoring estimated at one visit or more | no row. The curve subtracts $D_R$ at the estimated visits, a mixture the study did not measure. Beside declared visits the key names each estimated one, `estimated_censoring@t` |
 | `()` | any factor estimated | the row hazard `LTMLE` reads |
 
-A row covers a fit only inside its own configuration and targets.
+A row covers a fit only inside its own configuration and targets. Both `G51` rows need a panel with
+some censoring, so a corrected fit without any reads experimental.
 `tests/unit/test_survival_guard_support.py` compares the empty guard with hazard `LTMLE` and
 separates the two guards.

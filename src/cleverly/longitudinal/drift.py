@@ -1598,9 +1598,9 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     guard : tuple of str, default=("Q", "g")
         ``("Q", "g")`` runs the drift correction.  ``()`` runs hazard ``LTMLE``
         (``survival_model="hazard"``) and reports its estimates, intervals and inference
-        statuses.  Its support label is that of hazard ``LTMLE`` too, unless the treatment and
-        every censoring factor are declared: the corrected fit then subtracts nothing, and
-        both guards read the row measured with declared mechanisms.
+        statuses at the same ``horizons``.  Its support label is that of hazard ``LTMLE`` too,
+        unless the treatment and every censoring factor are declared: the corrected fit then
+        subtracts nothing, and both guards are labelled by the study of that case.
     max_iter : int, default=200
         The iteration cap of each drift loop.  The source states none.
     hazard_pooling : {"node", "pooled"}, default="node"
