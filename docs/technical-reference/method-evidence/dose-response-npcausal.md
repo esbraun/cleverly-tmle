@@ -1,5 +1,12 @@
 # Kernel-smoothed dose-response CV-TMLE against npcausal ctseff
 
+**Recorded before** the skew-widened $t$ interval of every dose-response pair. This run scored the
+Wald interval. The shipped interval contains it on every sample, so each coverage floor that passed
+still holds, and the estimates, the standard errors and the band did not change, so the result
+stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study compares `DoseResponseTMLE` with R `npcausal` `ctseff` (Kennedy, Ma, McHugh and Small
 2017) at commit `56a5ac1` on identical samples. The two estimate different smoothed curves in
 general. `DoseResponse` smooths $\theta(a) = E\{\bar Q(a, W)\}$ with the local-linear equivalent

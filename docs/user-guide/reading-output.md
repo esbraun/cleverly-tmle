@@ -229,7 +229,7 @@ E-value describes this sample; no simulation study has checked it for this kind 
 
 On a fit without clusters a note often says that an interval need not be centred on the estimate:
 it was built on the log-odds scale of a proportion, from two proportions' intervals, or widened on
-the side where a skewed outcome makes misses more likely
+the side where a skewed outcome or a few heavily weighted rows make misses more likely
 ([confidence intervals](inference.md#confidence-intervals-the-bootstrap-and-bands)).
 Other notes appear only when something changes how to read a number: for example, that a model was
 fitted and scored on the same rows, that a cap on extreme weights (the inverse chances of treatment that the correction step uses) changed
