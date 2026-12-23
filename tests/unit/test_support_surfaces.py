@@ -276,7 +276,19 @@ class TestBootstrapAndBand:
         summary = result.summary()
         bands = summary.note("simultaneous_bands").text
         assert "experimental bands target" in bands and "cover all" not in bands
-        assert plain_support_reason(result.simultaneous.support.reason) in bands
+        opening = (
+            "No validation study covers this kind of fit. The nearest validated kind of fit "
+            "differs in observation weights. The interval conditions on the weights, and no "
+            "result gives the contribution of the weight estimate to the curve."
+        )
+        reason = plain_support_reason(result.simultaneous.support.reason)
+        assert reason.startswith(f"{opening} {opening} ")
+        # Only the first copy goes. Both distinct leverage details and the opening
+        # that introduces the second member must survive verbatim.
+        expected = reason.removeprefix(f"{opening} ")
+        first, separator, second = expected.removeprefix(f"{opening} ").partition(f" {opening} ")
+        assert separator and first and second and first != second
+        assert bands.partition("rows. ")[2] == expected
         assert "bootstrap_experimental" in summary.note_codes
 
     def test_a_band_at_a_shown_status_is_experimental_and_marked(self) -> None:
