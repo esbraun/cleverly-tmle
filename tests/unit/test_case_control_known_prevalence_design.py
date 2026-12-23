@@ -10,14 +10,17 @@ declared seeds are only computed, never drawn from.
 from __future__ import annotations
 
 import json
+import warnings
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 from scipy.stats import norm
+from sklearn.linear_model import LogisticRegression
 
 from cleverly import CaseControl
+from cleverly._design_width import _WIDE_OPENING
 from cleverly._support import point_key
 from cleverly.exceptions import DataError
 from tests.studies import _case_control_known_prevalence_law as law
@@ -304,6 +307,30 @@ def test_design_i_support_by_reported_target(design: str) -> None:
     table = mixed.to_frame().set_index("estimand")
     assert table["support"].to_dict() == expected
     assert OR_REASON in table.loc["or", "support_reason"]
+
+
+def test_a_wide_outcome_model_is_named_beside_the_unmeasured_target() -> None:
+    """X237 and X240 both label this fit, and neither reason hides the other."""
+    design = study.DESIGN_I[0]
+    frame = law.draw(design, 2000, 14).reset_index(drop=True)
+    noise = np.random.default_rng(1).normal(size=(len(frame), 150))
+    names = [f"x{i}" for i in range(noise.shape[1])]
+    frame = pd.concat([frame, pd.DataFrame(noise, columns=names)], axis=1)
+    estimator = law.estimator(7)
+    estimator.estimands = ("ey1", "ey0", "rr", "or")
+    estimator.outcome_learner = LogisticRegression(max_iter=300)
+    estimator.treatment_learner = LogisticRegression(max_iter=300)
+    roles = law.arguments("case_control", design)
+    roles["covariates"] = [*roles["covariates"], *names]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = estimator.fit(frame, **roles).single()
+    for name in ("ey1", "ey0", "rr", "or"):
+        support = fit[name].support
+        assert support.label == "experimental"
+        assert _WIDE_OPENING in support.reason
+        assert (OR_REASON in support.reason) == (name == "or")
+    assert fit.ratio("ey1", "ey0").support.label == "experimental"
 
 
 @pytest.mark.parametrize("design", study.DESIGN_I)

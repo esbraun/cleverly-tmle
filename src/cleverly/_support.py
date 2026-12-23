@@ -3544,7 +3544,7 @@ class SupportRow:
         unlicensed.
     wald_estimands : frozenset of str or None, default None
         The names whose intervals a case-control row measured, for every kind of interval. An
-        unnamed estimate reads experimental there. Every other row declares ``targets``.
+        unnamed estimate reads experimental there. ``None`` on every other row.
     band_options : tuple of tuple of str, default (("mammen", "logit", "normal"),)
         The ``(multiplier_kind, band_scale, band_reference)`` triples the row's band cells
         measured. A band built with another triple is experimental, and the fit's other
@@ -4168,8 +4168,8 @@ def support_for(
         (:attr:`SupportRow.targets`) reads an estimate of any other target, and one without a
         name, as experimental. A simultaneous band is not checked, because its evidence is
         joint, and neither is a longitudinal row, whose estimator checks its own report
-        (:func:`qualify_target`). A
-        case-control row reads the name itself (:attr:`SupportRow.wald_estimands`).
+        (:func:`qualify_target`). A case-control row reads the name itself
+        (:attr:`SupportRow.wald_estimands`).
     policy : bool, default False
         Whether the estimate reads ``variance="policy_weighted"``. Its interval then needs
         the ``wald_policy`` kind, whichever variance it reports, unless its status withholds

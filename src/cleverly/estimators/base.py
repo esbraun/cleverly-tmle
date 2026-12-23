@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import cached_property
+from functools import cached_property, partial
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
@@ -1458,21 +1458,23 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         if row is None or key.treatment != (expected,):
             return ratio
         top, bottom = pair
-        study = point_ratio_study(
+        study_at = partial(
+            point_ratio_study,
             row,
             key,
             kind=kind,
             top=top,
             bottom=bottom,
-            reference=config.reference_arm,
             stacked=config.cross_fit,
             folds=config.n_folds,
             repeats=self._median_draws,
             alpha=ratio.alpha,
             intermediate=self.intermediate_value,
         )
+        study = study_at(reference=config.reference_arm)
         if study is None or study not in combined.evidence:
-            if config.reference_arm not in pair and declares_point_ratio(row, kind, *pair):
+            declared = declares_point_ratio(row, kind, top, bottom)
+            if declared and study is None and study_at(reference=bottom) is not None:
                 ratio = replace(ratio, support=with_reference_advice(ratio.support))
             return ratio
         reverse = top == config.reference_arm

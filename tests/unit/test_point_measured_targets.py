@@ -393,6 +393,10 @@ class TestDerivedRatios:
         assert support.label == "experimental"
         assert support.reason.startswith(OTHER_REFERENCE_REASON)
         assert "No registered study" not in support.reason
+        # At another level no reference helps, so the reason gives no such advice.
+        wide = _fit(law.THREE_ARM, setting, alpha_sig=0.1).ratio("ey[low]", "ey[mid]").support
+        assert wide.label == "experimental" and OTHER_REFERENCE_REASON not in wide.reason
+        assert "No registered study" in wide.reason
 
     def test_a_measured_ratio_of_unmeasured_levels_is_supported(
         self, monkeypatch: pytest.MonkeyPatch
