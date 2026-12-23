@@ -140,7 +140,9 @@ def scored() -> dict[tuple[str, str], frozenset[tuple[str, str, str, str]]]:
             kind = "wald_t"
         if re.match(r"(survival_)?(rr|or)_regimen", name):
             kind = "derived"
-        found[slug, cell].add((row, kind, interval, name))
+        # A study can pass a cell of an interval that the row withholds for another reason.
+        if kind in kinds[row]:
+            found[slug, cell].add((row, kind, interval, name))
 
     for row in sorted(in_sample_rows()):
         for slug, scenario in inventory.PRIMARIES.get(row, ()):
@@ -568,7 +570,10 @@ def collect(texts: Iterable[str]) -> Counted:
                     if not read:
                         raise ValueError(f"{name} of {line['study']} {cell} reads no regression")
                     place = found[row, kind, interval][line["study"], cell, name]
-                    place[line["draw"]] = past(line["ratios"], read)
+                    beyond = past(line["ratios"], read)
+                    # Several fits of one draw can report the target, and one of them is scored.
+                    if place.setdefault(line["draw"], beyond) != beyond:
+                        raise ValueError(f"two fits of {line['study']} {cell} differ on {name}")
     missing = sorted(item for item in asked if item[1] not in found[item[0]])
     if missing:
         raise LookupError(f"no fit reports these scored targets: {missing}")

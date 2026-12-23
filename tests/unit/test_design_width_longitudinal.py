@@ -743,15 +743,21 @@ class TestTheLabel:
     def test_no_node_bound_moves_the_label(self) -> None:
         """The events are read before any bound, so a declared bound changes no count."""
         frame, roles = counted(21, 2, 1_500)
-        found = []
+        found, events = [], []
         for upper in (None, 1.0, 0.6):
             settings = {} if upper is None else {"node_bounds": {1: (0.0, upper), 2: (0.0, upper)}}
             fit = fitted(frame, roles, static(2), **STATIC_LEARNERS, **settings)
             # A bound moves the predictions that an earlier visit regresses, by next to nothing.
             last = replace_ratios(fit, lambda item: item.visit == item.horizon)
             found.append((past_names(fit.result), last))
+            earlier = [i for i in fit.ratios if i.ratio.unit == "events" and i.visit != i.horizon]
+            events.append([item.ratio.units for item in earlier])
         assert found[0][0]
         assert found[0] == found[1] == found[2]
+        # The bound (0, .6) rescales the target of visit 1, and would divide its count by three.
+        assert events[0]
+        assert events[1] == pytest.approx(events[0], rel=0.01)
+        assert events[2] == pytest.approx(events[0], rel=0.01)
 
     def test_no_outcome_bound_moves_the_label(self) -> None:
         frame, roles = panel(600, visits=2, baseline=12, varying=0, kind="gaussian")
@@ -825,10 +831,11 @@ class TestTheLabel:
         assert past_names(level) == set()
         moves = (np.arange(len(frame)) % 2 == 0) & (np.arange(len(frame)) % 3 != 0)
         frame.loc[moves & frame["a2"].notna(), "a2"] = 1.0
-        rare = fitted(frame, roles, plans, **options).result
-        names = {name for name in rare.estimates if name.startswith("msm_regimen[")}
-        assert len(names) == 2
-        assert past_names(rare) >= names
+        for order in (plans, dict(reversed(plans.items()))):
+            rare = fitted(frame, roles, order, **options).result
+            names = {name for name in rare.estimates if name.startswith("msm_regimen[")}
+            assert len(names) == 2
+            assert past_names(rare) >= names
 
     def test_the_wider_learner_of_its_node_governs(self) -> None:
         """The learner of carried predictions fits the visits before the horizon only."""

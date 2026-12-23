@@ -1372,6 +1372,7 @@ MEASURED = {
 
 
 class TestTheSupportRows:
+    @pytest.mark.usefixtures("without_longitudinal_width")
     @pytest.mark.parametrize("row", study.support_rows(), ids=lambda row: row.id)
     def test_each_row_covers_its_fit_and_licenses_it(
         self, row: Any, monkeypatch: pytest.MonkeyPatch

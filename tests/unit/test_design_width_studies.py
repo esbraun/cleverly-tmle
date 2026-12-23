@@ -394,6 +394,7 @@ def test_every_licensed_interval_is_counted() -> None:
         for kind in row.kinds - {"point"}
     }
     assert licensed - seen == set(counts.UNCOUNTED)
+    assert {item for item in seen if item[1] != "point"} <= licensed
 
 
 def test_a_target_that_reads_no_regression_is_refused() -> None:
@@ -403,6 +404,22 @@ def test_a_target_that_reads_no_regression_is_refused() -> None:
     line = {"study": slug, "cell": cell, "draw": 0, "row": row, "unread": None, "ratios": []}
     with pytest.raises(ValueError, match="reads no regression"):
         counts.collect([json.dumps({**line, "reads": {name: []}})])
+
+
+def test_two_fits_of_a_draw_that_differ_are_refused() -> None:
+    """One of them is scored, and the count cannot tell which."""
+    ((slug, cell), targets) = next(iter(counts.scored().items()))
+    row, _, _, name = next(iter(targets))
+    line = {"study": slug, "cell": cell, "draw": 0, "row": row, "unread": None}
+    fits = [
+        json.dumps({**line, "reads": {name: [0]}, "ratios": [ratio]})
+        for ratio in (
+            ["outcome", "always", None, 2, 2, columns, 100.0, "plan_rows", 0.02, False]
+            for columns in (1, 3)
+        )
+    ]
+    with pytest.raises(ValueError, match="two fits"):
+        counts.collect(fits)
 
 
 def test_a_recount_of_one_cell_agrees_with_its_record() -> None:
