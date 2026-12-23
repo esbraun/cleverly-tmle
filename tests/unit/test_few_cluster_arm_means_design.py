@@ -22,6 +22,7 @@ import pandas as pd
 import pytest
 
 from cleverly._inference_status import FEW_CLUSTER_THRESHOLD
+from cleverly.estimators.tmle import TMLE
 from cleverly.exceptions import CapabilityError
 from tests.canonical import property_differential as differential
 from tests.studies import clustered_unequal_laws as laws
@@ -602,10 +603,10 @@ def test_the_transfer_counterparts_are_the_committed_cells():
     found = properties.transfer_counterparts(require_stacked=False)
     table = pd.read_csv(source.STUDY.artifact("properties.csv")).set_index("cell")
     assert found[name].cell.ratio == table.loc[committed, "paired_se_ratio"]
-    # The pre-X151 cell the pilot read (PILOT_SOURCE_CELLS); the regeneration reads 0.5301.
+    # The pre-X151 cell the pilot read (PILOT_SOURCE_CELLS); the 0.2.12 rerun reads 0.6324.
     pilot_cells = pd.read_csv(PILOT_SOURCE_CELLS).set_index("cell")
     assert pilot_cells.loc[committed, "paired_se_ratio"] == pytest.approx(0.7894, abs=1e-4)
-    assert found[name].cell.ratio == pytest.approx(0.5301, abs=1e-4)
+    assert found[name].cell.ratio == pytest.approx(0.6324, abs=1e-4)
     assert {counterpart.cell.slug for counterpart in found.values()} <= {
         source.STUDY.slug,
         study_j.STUDY.slug,
@@ -686,18 +687,12 @@ def test_the_declared_bounds_of_an_estimated_mechanism_hold_the_witness() -> Non
     assert _se_over_sd() < 3.0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "at the exact propensity bounds the near-separated draw reads 1.48 SD, not above 10: the "
-        "calibrated variance propensity tames it (905 SD with it off), so the draw no longer "
-        "witnesses the bounds. Owned by X151-F5: the rerun of the few-cluster studies (roadmap "
-        "fix 6) picks a new witness"
-    ),
-)
 def test_the_exact_bounds_of_an_estimated_mechanism_lose_the_witness(monkeypatch):
-    """At the exact bounds the draw reads an SE above 10 SD, and so does a study that declares
-    them for an estimated mechanism."""
+    """With the calibrated variance propensity off, the draw reads an SE above 10 SD (905) at the
+    exact bounds, and so does a study that declares them for an estimated mechanism. The shipped
+    calibration takes the same draw to 1.48 SD, so the interval no longer depends on the bound."""
+    assert _se_over_sd(g_bounds=source.G_BOUNDS) < 3.0
+    monkeypatch.setattr(TMLE, "_calibrates_variance", False)
     assert _se_over_sd(g_bounds=source.G_BOUNDS) > 10.0
     monkeypatch.setitem(study.MECHANISM_BOUNDS, "estimated", source.G_BOUNDS)
     assert _se_over_sd() > 10.0

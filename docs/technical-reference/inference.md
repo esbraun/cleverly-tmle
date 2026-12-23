@@ -504,9 +504,15 @@ clusters and 1.09 at 30, and coverage read 0.96 to 0.98. A few unclustered cells
 of excess, an SE ratio up to 1.2 on the case-control design and in the learner-assessment study.
 
 Release 0.2.12 replaced the two conservative bounds with the derived factor, its residual
-shares and the weighted count, and removed the clustered term. The
-[red-cell ledger](method-evidence/red-cells.md) still lists few-cluster and learner-assessment
-cells under `X151-F5`. The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+shares and the weighted count, and removed the clustered term. The reruns ran at commit `4940e26b`,
+before the version number changed from 0.2.11. In them fewer cells are red, and the
+learner-assessment study passes. The exact leverage factor still makes a few-cluster interval wider
+than it needs to be. Read an interval there as valid but conservative.
+
+The few-cluster cells that are still too wide stay published under the `X313-few-cluster-width`
+owner of the [red-cell ledger](method-evidence/red-cells.md). The committed run of
+`few-cluster-point-estimands` predates the change. The
+[rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
 identifies which studies still report earlier runs.
 
 In the 0.2.12 [case-control rerun at 2,000 cases](method-evidence/case-control-known-prevalence.md),
@@ -1468,7 +1474,13 @@ which every count of the family passes in
 and for the point families also in
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md), which measured the
 ATE again on unequal-share and unequal-arm laws and raised three floors to 9. A floor holds for
-the measured contrast alone. These floors are the pre-X151 readings of `few-cluster-floor-tmle` (run at `a28732b7`) and `few-cluster-point-estimands`; their X151 regenerations read higher floors from over-wide intervals alone, which `X151-F5` owns, and the floors are kept until it re-declares them.
+the measured contrast alone.
+
+These floors are the pre-X151 readings of `few-cluster-floor-tmle` (run at `a28732b7`) and
+`few-cluster-point-estimands`. The 0.2.12 rerun of [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md)
+reads each of its shipped floors again, except 10 for `DRTMLE` against 9, and the rerun of `few-cluster-floor-stacked` reads 10 for stacked `TMLE` against 9. The X151 regeneration of
+[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) reads higher floors too. These departures come from over-wide intervals alone, which `X313-few-cluster-width` owns,
+and the floors are kept.
 **Rerun pending** for the few-cluster floors.
 
 `POINT_ESTIMAND_FLOORS` holds the floor of every other estimate kind of the four point families,
@@ -2173,7 +2185,7 @@ and `multi-arm-mar-drtmle`, measure the Mammen logit band at 1,000 draws.
 
 | registered study | shapes it measures |
 | --- | --- |
-| [stacked arm-indexed missing-outcome CV-TMLE](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | the arm means and contrasts of four laws, through `CausalStudy`. **Rerun pending** for the missing-outcome CV-TMLE. |
+| [stacked arm-indexed missing-outcome CV-TMLE](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | the arm means and contrasts of four laws, through `CausalStudy`. |
 | [ordinary multi-arm TMLE](method-evidence/ordinary-multi-arm-tmle.md) | three arm means, two differences, two risk ratios and two odds ratios. |
 | [ordinary end-of-study longitudinal TMLE](method-evidence/ordinary-end-of-study-longitudinal-tmle.md) | three regimen means and two contrasts |
 | [ordinary survival-curve longitudinal TMLE](method-evidence/ordinary-survival-curve-longitudinal-tmle.md) | the risk curve of one plan over two horizons, and all ten parameters of three plans |

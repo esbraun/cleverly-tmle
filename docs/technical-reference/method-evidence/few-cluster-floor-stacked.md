@@ -20,7 +20,7 @@ The study was rerun at release 0.2.12, on the same draws, with the smaller spars
 correction and the calibrated variance propensity. Every point estimate is unchanged. Of 96 property
 cells red in the run before it, 52 pass now and none is newly red. Every interval cell passes from
 6 clusters. The reds that remain above 5 clusters are too wide, not too short, and the
-[red-cell ledger](red-cells.md) lists them under `X151-F5`. The shipped floor of 9 and the jackknife
+[red-cell ledger](red-cells.md) lists them under `X313-few-cluster-width`. The shipped floor of 9 and the jackknife
 option stay as they are.
 
 The floor certifies the ATE. It holds for a declared mechanism, and for an estimated one truncated
@@ -550,7 +550,7 @@ shortfall raise that reading, and the shipped floor stays.
 
 At 4 clusters the five-covariate estimated fit loses 546 of its 4,000 draws to a singular or separated
 GLM and covers 0.737 of all draws, and at 5 it loses 106, so its worst-case accounting fails. Those reds,
-and the controls at 4 clusters, lie below the floor under `X54-cluster-floor` or `X151-F5`. The
+and the controls at 4 clusters, lie below the floor under `X54-cluster-floor` or `X313-few-cluster-width`. The
 fixed-bounds arm passes at every count from 6, so the reading holds for fixed bounds at least as wide
 as `(0.01, 0.99)` as well as for `"auto"`.
 
