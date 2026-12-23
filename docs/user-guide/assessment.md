@@ -73,8 +73,8 @@ the same result took about 3 milliseconds.
 
 :::{dropdown} What took time and what the partial report missed
 
-These [measurements](https://github.com/esbraun/cleverly-beta-plans/tree/b3a681313d8b5b252b6336e08165f4219c824206/rows/X190/evidence)
-come from one machine using one thread and no cache limit. Each call sequence started in a
+These [measurements](https://github.com/esbraun/cleverly-beta-plans/blob/2ceef89aba478716e57539cdfba729a88f59d1c8/rows/X190/results.md)
+come from one machine using one compute thread and no cache limit. Each call sequence started in a
 fresh process. The first column of times gives the first run, and the second gives the
 median of three more runs, each with a fresh fit on the same data.
 
