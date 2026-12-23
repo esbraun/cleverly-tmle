@@ -345,6 +345,12 @@ table = dose_fit.to_frame()
 Each row of `table` is one dose and bandwidth. `psi` is the estimate, and `ci_lower` and
 `ci_upper` are the interval for that row alone. `band_lower` and `band_upper` hold for every row
 together, so read the band when you compare bandwidths or pick one after seeing the results.
+
+The row's interval need not be centred on the estimate: it is widened where few rows or skewed data
+make a miss more likely. The band has no such correction, so a row's own interval can reach past it.
+`past_band` marks those rows. When you make a statement about all rows, use the further of the two
+limits on each side there.
+
 `band_support` says whether a simulation study measured a band for this kind of fit with these band
 settings, and it can read `experimental` where the row's own `support` reads `supported`. The study
 checked the band at one sample size and one set of doses, which `band_support_limits` states. A
@@ -356,9 +362,17 @@ conditions the answer rests on.
 
 The intervals need both models to be good: the outcome model, and the model of which dose each
 customer received given their characteristics. The dose range must lie inside the doses you
-observed, with a margin: the fit refuses a range that reaches past them. A row whose dose has few
+observed, with a margin: the fit refuses a range that reaches past them.
+
+A row whose dose has few
 nearby observations is flagged in the `low_support` column, and its estimate's `inference` reads
-`low_dose_support_plugin`: its interval rests on few effective rows. Each estimate's
+`low_dose_support_plugin`: its interval rests on few effective rows. A row above that threshold can
+still lean on a few heavily weighted customers. Its label then says so and gives the degrees of
+freedom, and the interval can miss the true value more often than 1 time in 20. More rows near that
+dose help. A wider bandwidth can help too, but it answers a more smoothed question: each row is an
+average over nearby doses, not the response at that exact dose.
+
+Each estimate's
 `support.label` says whether a registered simulation study covers the fit's setup;
 [the support-label table](../technical-reference/dose-response.md#support-label) lists the setups
 that read `supported`. A continuous outcome also needs `q_bounds=`, its known range.

@@ -211,6 +211,17 @@ def _check_support(namespace: dict[str, Any]) -> None:
     assert len(rest) == 10 and (rest["kish"] >= curve.support_floor).all()
     assert set(rest["status"]) == {"influence_curve"}
     assert set(rest["label"]) == {"supported"}
+    # "Both pairs at 25% off are such pairs", and the band holds every pair's own interval here.
+    few = {
+        pair
+        for pair, name in zip(curve.pairs, curve.names, strict=True)
+        if name in result.few_rows_pairs
+    }
+    assert few == {(2.5, 25.0), (5.0, 25.0)}
+    lean = rest["dose"] == 25.0
+    assert (rest.loc[lean, "effective_df"] < 35.0).all()
+    assert (rest.loc[~lean, "effective_df"] > 250.0).all()
+    assert result.band_shortfalls == ()
     assert result.quadrature_shift < 0.05, "below the level at which the fit warns"
     assert result.band.support.label == "experimental", "the band holds the flagged pairs"
     assert figure_title(namespace["figure"]) == "Smoothed dose-response curve"

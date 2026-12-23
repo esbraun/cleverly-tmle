@@ -129,7 +129,8 @@ splits' arms, and a risk difference of a survival fit (`ate_regimen` of `cleverl
 whose builder records no components.
 
 An unclustered estimate of a continuous outcome (`outcome_family == "gaussian"`) takes the
-skew-widened t. With $\nu$ the moment degrees of freedom of its influence curve (Fay and
+skew-widened t, and so does every pair of a [smoothed dose-response curve](dose-response.md), whose
+outcome can also be binary (`ParameterEstimate.skew_interval`). With $\nu$ the moment degrees of freedom of its influence curve (Fay and
 Graubard's Appendix A, `small_sample_df`), $t = t_{1-\alpha/2,\,\max(\nu, 5)}$, $a$ the curve's
 acceleration (DiCiccio and Efron's display 6.6, `curve_acceleration()`) and $K = 2z^2 + 1$,
 
@@ -149,7 +150,8 @@ of a continuous outcome take it too, from the curve of each.
 What the evidence covers differs by target. The containment of the t interval holds for every one of them, on every sample. The tail
 clause below was measured on stratified TMLE level means and stratum effects, with one
 identity-MSM coefficient reported, and $K$ is the polynomial of a studentized mean; for a
-Z-estimator coefficient the standard-error term of the expansion differs. IPTW, ATMLE, the
+Z-estimator coefficient and for a dose-response pair the standard-error term of the expansion
+differs. IPTW, ATMLE, the
 g-formula, structural nested mean model coefficients and effect-curve rows carry the containment
 only.
 
@@ -1893,7 +1895,7 @@ The pointwise interval of a band member is its own `ci`, and the band is symmetr
 with half-width $\hat c\,\widehat{se}$. The two share the centre and the standard error, so the band
 contains the pointwise interval exactly when $\hat c$ reaches the member's pointwise critical value
 on each side. That value is 1.96 for a member on the identity scale (the log scale for a ratio).
-A continuous-outcome member (`interval_scale == "skew_t"`) reaches $t + |\hat a| K$ standard
+A `"skew_t"` member (a continuous outcome, or a dose-response pair of either outcome type) reaches $t + |\hat a| K$ standard
 errors on its heavy side and $t$ on the other, where $t$ is its capped $t$ quantile and
 $K = 2z^2 + 1$. A MOVER
 difference (`"mover"`) has two half-widths that differ:

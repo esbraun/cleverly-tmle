@@ -8,8 +8,8 @@ interval is the job of the [support label](reading-output.md#read-the-support-la
 A result reports a 95% confidence interval for each estimate by default, built from the standard
 error. It is not always the estimate plus or minus two standard errors, and it can sit unevenly
 around the estimate. The interval of a yes/no outcome's mean stays between 0 and 1. For a
-continuous outcome, the interval is widened on the side where a skewed outcome makes it more likely
-to miss the true value. The note under the table says which form an estimate carries, and [which
+continuous outcome, and at each dose of a dose-response curve, the interval is widened on the side
+where skewed data make it more likely to miss the true value. The note under the table says which form an estimate carries, and [which
 interval each estimate carries](#which-interval-each-estimate-carries) lists the forms.
 
 The summary adds a `df` column, the degrees of freedom of a t distribution, when the interval uses
@@ -196,7 +196,9 @@ treatment drawn from a model fitted to them, and an outcome you declare.
 In a TMLE fit without clusters, the interval of the mean of a yes/no outcome is built on a scale
 that keeps it between 0 and 1, and the interval of a difference of two such means is built from the
 two means' intervals. For an outcome on a continuous scale, without clusters, the interval uses a t
-distribution and is widened on the side where a skewed outcome makes misses more likely. Some
+distribution and is widened on the side where a skewed outcome makes misses more likely. Each dose
+of a [dose-response curve](policies.md#a-curve-over-a-continuous-dose) takes the same interval, also
+when the outcome is yes/no: near the ends of the dose range a few rows can carry most of the weight. Some
 effects, such as the effect among the treated or the untreated (`att`, `atc`), keep the ordinary
 interval centred on the estimate, and so does a fit with clusters. On a clustered fit the summary
 also adds the `df` column below 40 clusters ([clusters](#clusters)).
