@@ -17,7 +17,7 @@ from typing import Any
 import pytest
 
 from cleverly import _support
-from cleverly._design_width import DesignWidth, design_columns, design_width
+from cleverly._design_width import DesignWidth, StudiedDesign, design_columns, design_width
 from cleverly._support import classify, support_for
 from cleverly._support_rows import (
     DESIGN_WIDTH_LIMIT,
@@ -210,8 +210,8 @@ def few_cluster_width(sizes: str, clusters: int, replicate: int) -> DesignWidth:
 
 def test_the_studied_cap_design_is_the_few_cluster_studys() -> None:
     """Three columns on the study's fewest clusters, treated by row in equal clusters."""
-    (pair,) = [item for item in STUDIED_DESIGNS["T11.in_sample"] if item[2] == "equal_clusters"]
-    assert pair == (3, min(few.CLUSTER_COUNTS), "equal_clusters")
+    (pair,) = [item for item in STUDIED_DESIGNS["T11.in_sample"] if item.unit == "equal_clusters"]
+    assert pair == StudiedDesign(3, min(few.CLUSTER_COUNTS), "equal_clusters")
     ratios = [few_cluster_width("equal10", 10, replicate) for replicate in range(DRAWS // 4)]
     assert {width.columns for width in ratios} == {3}
 

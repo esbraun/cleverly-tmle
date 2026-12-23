@@ -8628,7 +8628,8 @@ class _SequentialEstimator:
                 or (self.cluster_variance == "jackknife" and prepared.cluster is not None),
                 advice=longitudinal_advice(
                     self._estimator,
-                    needs_bounds=prepared.family != "binomial" and self.q_bounds is None,
+                    needs_bounds=prepared.family != "binomial"
+                    and (self.q_bounds is None or self._q_bounds_observed),
                 ),
             )
             estimates = fit_widths.label(estimates)

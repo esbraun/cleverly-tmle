@@ -21,7 +21,7 @@ from scipy.special import expit
 from scipy.stats import betabinom, binom, norm
 
 from cleverly import _design_width, _support
-from cleverly._design_width import DesignWidth, design_width
+from cleverly._design_width import DesignWidth, StudiedDesign, design_width
 from cleverly._support_rows import (
     CLUSTER_WIDTH_CAP,
     DESIGN_WIDTH_LIMIT,
@@ -242,7 +242,7 @@ class TestTheWidths:
 
     def test_the_studied_pair_is_the_40_cluster_cell(self) -> None:
         design = law.AT_LIMIT["whole_40"]
-        pair = (design.columns, design.units, "clusters")
+        pair = StudiedDesign(design.columns, design.units, "clusters")
         assert pair in STUDIED_DESIGNS["T11.in_sample"]
         assert pair in STUDIED_DESIGNS["T12"]
         assert design.columns / design.units > DESIGN_WIDTH_LIMIT
