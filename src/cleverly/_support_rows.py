@@ -2947,9 +2947,9 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
     ),
     # X313-few-cluster-width: conservative intervals after the sparse-arm leverage correction.
     "T10.fold_evaluated": (
-        "X313-few-cluster-width: the fold-evaluated t interval with a cluster covariate is conservative "
-        "after the sparse-arm leverage correction: coverage 0.9541 to 0.9698, SE ratio "
-        "1.0184 to 1.0786",
+        "X313-few-cluster-width: the fold-evaluated t interval with a cluster covariate is "
+        "conservative after the sparse-arm leverage correction: coverage 0.9541 to 0.9698, SE "
+        "ratio 1.0184 to 1.0786",
     ),
     "T15": (
         "F3-constant-arm-replicate: coverage 0.9222 to 0.9506, SE ratio 0.9316 to 1.0113, "
@@ -9746,9 +9746,10 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "rows read. Its red rows, held by X54-cluster-floor, are cells below a family's floor, "
         "jackknife comparisons, and the five-covariate stacked control at 10 clusters, "
         "superseded as a study defect (exact-propensity bounds on a fitted mechanism) and "
-        "re-measured by few-cluster-floor-stacked. Seven more, held by X313-few-cluster-width, are controls at "
-        "9 and 10 clusters whose paired interval is slightly too wide. No support row was "
-        "declared before the run, so the study licenses none and moves no label."
+        "re-measured by few-cluster-floor-stacked. Seven more, held by "
+        "X313-few-cluster-width, are controls at 9 and 10 clusters whose paired "
+        "interval is slightly too wide. No support row was declared before the run, so the "
+        "study licenses none and moves no label."
     ),
     "few-cluster-floor-cross-fitted-ltmle": (
         "It measures the clustered interval of cross-fitted LTMLE below the old floor to set "
@@ -9770,8 +9771,9 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "LONGITUDINAL_ESTIMAND_FLOORS, which the t-tier rows read for an arm "
         "mean. Its red rows, held by X54-estimand-floor, are cells below a family's arm-mean "
         "floor, IID controls on an ATE law that cannot show the cluster effect, and transfer "
-        "checks that agree with the committed cell they are compared with or lie below its floor. No support row was declared before the run, "
-        "so the study licenses none and moves no label."
+        "checks that agree with the committed cell they are compared with or lie below its "
+        "floor. No support row was declared before the run, so the study licenses none and moves "
+        "no label."
     ),
     "few-cluster-point-estimands": (
         "It measures the clustered interval of every other estimate of point TMLE and DR-TMLE "

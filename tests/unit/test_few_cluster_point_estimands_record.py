@@ -28,12 +28,12 @@ cluster-randomized law). Every exception lies below its key's floor and reads th
 verdict both ways. The test holds each exception to those conditions and pins their count, so a
 new one fails.
 
-**Over-width (X313-few-cluster-width).** The X151 F1 and F5 regeneration (property shards at ``9029c60e``, the
-combine and primary at ``08a5e5ac``) widens many positive intervals past the clause-2 sanity
+**Over-width (X313-few-cluster-width).** The X151 F1 and F5 regeneration (property shards at
+``9029c60e``, the combine and primary at ``08a5e5ac``) widens many positive intervals past the clause-2 sanity
 ceiling of 1.2 on the SE ratio. Under the registered rule those IID controls read red, and the
 floor table raises 62 keys above the package tables, up to 30 to 40 clusters. No positive reads
-red at or above its package entry. Few-cluster over-width is owned by X313-few-cluster-width and re-declared with
-the 0.2.12 few-cluster F5 study (Eric 12-13 15:53Z), so the package keeps its tables:
+red at or above its package entry. Few-cluster over-width is owned by
+X313-few-cluster-width, and this study is not yet rerun at 0.2.12, so the package keeps its tables:
 ``test_the_package_tables_are_the_floor_table`` is a strict xfail, and
 ``test_every_raise_over_the_package_tables_is_over_width`` pins the reason.
 """
@@ -150,10 +150,10 @@ def test_the_floor_table_recomputes_and_every_red_is_owned(summary: pd.DataFrame
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "X313-few-cluster-width: the F1/F5 regeneration widens positives past the clause-2 SE-ratio ceiling of "
-        "1.2, so the floor table raises 62 keys (up to 30-40 clusters) on IID-control reds alone; "
-        "few-cluster over-width owned by X313-few-cluster-width, re-declared with the 0.2.12 few-cluster F5 "
-        "study (Eric 12-13 15:53Z). test_every_raise_over_the_package_tables_is_over_width pins it"
+        "X313-few-cluster-width: the F1/F5 regeneration widens positives past the clause-2 "
+        "SE-ratio ceiling of 1.2, so the floor table raises 62 keys (up to 30-40 "
+        "clusters) on IID-control reds alone; this study is not yet rerun at 0.2.12. "
+        "test_every_raise_over_the_package_tables_is_over_width pins it"
     ),
 )
 def test_the_package_tables_are_the_floor_table() -> None:
