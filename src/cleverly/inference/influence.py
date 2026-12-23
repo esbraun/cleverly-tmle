@@ -66,6 +66,9 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 from .._inference_status import (
     ARM_LEVERAGE_COUNT_FLOOR,
     CONSTANT_ARM_CELL_STATUS,
+    FEW_CLUSTER_THRESHOLD,
+    FEW_DECIDING_CLUSTERS_STATUS,
+    MINIMUM_T_REFERENCE_CLUSTERS,
     OUT_OF_RANGE_STATUS,
     PARAMETER_STATUSES,
     UNREPORTED_INTERVAL_STATUSES,
@@ -98,12 +101,14 @@ from .cluster import (
     EffectiveClusters,
     FoldPartition,
     SampledClusters,
+    _df_value,
     cluster_inference_status,
     cluster_reference_df,
     effective_clusters,
     fold_evaluated_reference_df,
     fold_evaluated_variance,
     influence_variance,
+    rounded_clusters,
     sampled_clusters,
     stacked_second_moment_variance,
     terms_variance,
@@ -702,6 +707,11 @@ class ClusterReference:
     (:func:`~cleverly.inference.cluster.fold_evaluated_reference_df`), and the smaller
     :math:`\max(K_{df} - 2, 1)` below 40 effective clusters.
 
+    An estimate named in :attr:`deciding_df` can rest on a few of the fit's clusters whatever the
+    fit's count is. When :math:`d + 1`, the number of clusters that decide it, rounds below 40, it
+    takes the smaller of :math:`d` and the degrees of freedom above. Below 3 it is withheld
+    (:meth:`withheld_status`).
+
     Parameters
     ----------
     cluster : ndarray of int
@@ -733,6 +743,11 @@ class ClusterReference:
         Empty arms are an estimate with no arms by design. A name missing here has arms its
         builder does not know, and reads no count. It is kept apart from :attr:`arms_of`, which
         sets the degrees of freedom: this count only describes the interval (X238).
+    deciding_df : mapping of str to float, default={}
+        The :func:`~cleverly.inference.cluster.deciding_clusters_df` of each estimate that a few
+        of the fit's clusters can decide, keyed by estimate name. A clustered
+        :class:`~cleverly.longitudinal.StructuralNestedMean` fills it. A name missing here reads
+        the counts of the design and of its curve alone.
     """
 
     cluster: IntArray
@@ -747,6 +762,7 @@ class ClusterReference:
         default_factory=lambda: MappingProxyType({})
     )
     reads: Mapping[str, ArmsRead] = field(default_factory=lambda: MappingProxyType({}))
+    deciding_df: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
     _stratum_masses: dict[tuple[int | None, int], FloatArray] = field(
         init=False, compare=False, repr=False, default_factory=dict
     )
@@ -899,16 +915,55 @@ class ClusterReference:
             :func:`~cleverly.inference.cluster.fold_evaluated_reference_df` for a
             fold-evaluated estimate, and
             :func:`~cleverly.inference.cluster.cluster_reference_df` otherwise, over the rows
-            the estimate reads.
+            the estimate reads. An estimate that few clusters decide takes the smaller of that
+            and its :attr:`deciding_df`.
+
+        Raises
+        ------
+        ValueError
+            When the estimate is withheld: fewer than
+            :data:`~cleverly._inference_status.MINIMUM_T_REFERENCE_CLUSTERS` clusters are read,
+            or decide it.
         """
         rows = self._rows(name)
         if effective is None:
             effective = self.effective(name, curve)
+        design: float | None
         if name in self.fold_evaluated:
-            return fold_evaluated_reference_df(
+            design = fold_evaluated_reference_df(
                 self.cluster, self.validation_folds, self.weights, rows=rows, effective=effective
             )
-        return cluster_reference_df(effective)
+        else:
+            design = cluster_reference_df(effective)
+        own = self.deciding_df.get(name, math.inf)
+        # A count that is not finite is not read: rounded_clusters gives it -1.
+        if not math.isfinite(own) or rounded_clusters(own + 1.0) >= FEW_CLUSTER_THRESHOLD:
+            return design
+        if self.withheld_status(name) is not None:
+            raise ValueError(
+                f"a Student t reference needs at least {MINIMUM_T_REFERENCE_CLUSTERS} clusters "
+                f"that decide the estimate; {own + 1.0:.1f} decide {name!r}. Only an estimate "
+                "whose status shows an interval reads the reference"
+            )
+        return _df_value(own if design is None else min(design, own))
+
+    def withheld_status(self, name: str) -> InferenceStatus | None:
+        """The status of an estimate that too few clusters decide.
+
+        Parameters
+        ----------
+        name : str
+            The estimate name.
+
+        Returns
+        -------
+        str or None
+            ``"few_deciding_clusters_plugin"`` when fewer than
+            :data:`~cleverly._inference_status.MINIMUM_T_REFERENCE_CLUSTERS` clusters decide
+            it, else ``None``.
+        """
+        own = self.deciding_df.get(name, math.inf)
+        return FEW_DECIDING_CLUSTERS_STATUS if own + 1.0 < MINIMUM_T_REFERENCE_CLUSTERS else None
 
 
 def _restamped_variance(
@@ -976,11 +1031,12 @@ def restamp_cluster_reference(
     (``"no_cluster_variance_plugin"``, no reference). An ``"influence_curve"`` estimate whose
     own count rounds below its floor, or whose dominance condition fails, takes
     ``"few_cluster_plugin"``; any other status it carries already says more and stands
-    (:func:`~cleverly.inference.cluster.cluster_inference_status`). An estimate that still
-    shows an interval then takes the variance of :meth:`ClusterReference.variance` on its
-    centring mass (when that mass is not one per row) and the degrees of freedom of
-    :meth:`ClusterReference.reference_df` read with its curve. Every other estimate, and every
-    estimate when ``reference`` is ``None``, is returned as built.
+    (:func:`~cleverly.inference.cluster.cluster_inference_status`). An estimate that fewer than
+    three clusters decide is withheld too (:meth:`ClusterReference.withheld_status`). An
+    estimate that still shows an interval then takes the variance of
+    :meth:`ClusterReference.variance` on its centring mass (when that mass is not one per row) and
+    the degrees of freedom of :meth:`ClusterReference.reference_df` read with its curve. Every
+    other estimate, and every estimate when ``reference`` is ``None``, is returned as built.
 
     Parameters
     ----------
@@ -1020,6 +1076,8 @@ def restamp_cluster_reference(
         status = _own_cluster_status(
             estimate.inference, effective, minimum if own_floor is None else own_floor
         )
+        if supplies_inference(status):
+            status = reference.withheld_status(name) or status
         changes: dict[str, Any] = {}
         if status != estimate.inference:
             changes["inference"] = status

@@ -201,10 +201,14 @@ def _kept_columns(counts: StructuralCounts) -> int:
     """The ``n``-vectors one draw's record keeps.
 
     The first-order and the corrected curve of each coefficient and of each contrast, the
-    corrected curves of the reference mean and of each level, and the class probabilities.
+    corrected curves of the reference mean and of each level, and the class probabilities. A
+    clustered draw also keeps what sizes its Student t references: the residual design, the node
+    residuals, the weights, the cluster codes and the own term of the reference mean and of each
+    level.
     """
     c = counts
-    return 2 * c.blips + c.codings + 3 * c.regimens + 1
+    reference = c.blips + c.n_times + c.regimens + 3 if c.clusters else 0
+    return 2 * c.blips + c.codings + 3 * c.regimens + 1 + reference
 
 
 def draw_terms(counts: StructuralCounts) -> dict[str, float]:

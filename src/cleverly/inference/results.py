@@ -860,6 +860,14 @@ def _input_terms(
     return [_estimate_terms(item, cluster) for item in inputs], None
 
 
+#: ``(slopes, curve) -> (status, df)``: the reference of a derived estimate read from its own
+#: gradient in the reported inputs and its own curve, not from its inputs' references.  A status
+#: withholds the interval; ``None`` keeps the status of the inputs.
+DerivedReference = Callable[
+    [Sequence[float], FloatArray], tuple[InferenceStatus | None, float | None]
+]
+
+
 def smooth_contrast(
     estimates: Mapping[str, ParameterEstimate],
     function: Callable[[FloatArray], float],
@@ -874,6 +882,7 @@ def smooth_contrast(
     transform: Transform | None = None,
     support_kind: Kind = "derived",
     own_target: bool | None = None,
+    reference_of: DerivedReference | None = None,
 ) -> ParameterEstimate:
     """Apply the delta method to a smooth function of jointly estimated parameters.
 
@@ -921,6 +930,9 @@ def smooth_contrast(
     and that each input must be measured too. ``True`` says that the caller checks it next as a
     target with cells of its own, so the records of the inputs before their target check are
     combined (:func:`~cleverly._support.before_target_check`).
+    ``reference_of`` replaces the smallest degrees of freedom of the inputs by the derived
+    estimate's own (:data:`DerivedReference`).  It is read only when the status of the inputs
+    supplies inference.
     """
     check_transform_scale(scale, transform)
     chosen = select_estimates(estimates, names)
@@ -969,6 +981,12 @@ def smooth_contrast(
     parents = _input_records((estimates[key].support for key in chosen), bool(own_target))
     support = _derived_support(estimates, chosen, own_target, kind=support_kind)
     support = point_contrast_gap(support, parents, custom=True)
+    inputs = [estimates[key] for key in chosen]
+    slopes = _delta_gradient(function, [item.psi for item in inputs], gradient=gradient)
+    reference_df = minimum_reference_df(inputs)
+    if reference_of is not None and supplies_inference(status):
+        withheld, reference_df = reference_of([float(slope) for slope in slopes], curve)
+        status = withheld or status
     estimate = make_estimate(
         name or f"contrast({', '.join(chosen)})",
         value,
@@ -983,15 +1001,12 @@ def smooth_contrast(
         partition=shared_partition(estimates, chosen, rule, cluster=cluster),
         centring=centring,
         inference=status,
-        reference_df=minimum_reference_df([estimates[key] for key in chosen]),
+        reference_df=reference_df,
         support=support,
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
-    inputs = [estimates[key] for key in chosen]
-    psis = [estimate.psi for estimate in inputs]
-    slopes = _delta_gradient(function, psis, gradient=gradient)
     estimate = with_leverage(
         replace(estimate, **floors, sampled_clusters=fewest_sampled_clusters(inputs)),
         shared_leverage(
@@ -1240,8 +1255,9 @@ def as_reported(draw: ParameterEstimate, reported: ParameterEstimate) -> Paramet
 
 def median_derived(
     per_draw: Sequence[Mapping[str, ParameterEstimate]],
-    function: Callable[[Mapping[str, ParameterEstimate]], ParameterEstimate],
+    function: Callable[[Mapping[str, ParameterEstimate]], ParameterEstimate] | None = None,
     *,
+    indexed: Callable[[int, Mapping[str, ParameterEstimate]], ParameterEstimate] | None = None,
     transform: Transform | None = None,
     cluster: Any = None,
 ) -> ParameterEstimate:
@@ -1262,9 +1278,12 @@ def median_derived(
     ----------
     per_draw : sequence of mappings
         One estimate mapping per draw.
-    function : callable
+    function : callable or None, default=None
         The derived estimate of one draw, as a function of that draw's estimates.  It
         returns an untransformed estimate when ``transform`` is given.
+    indexed : callable or None, default=None
+        ``function`` for a caller that also reads the draw's own record: it takes the draw's
+        index, counted from 0, and then the draw's estimates.  Pass one of the two.
     transform : Transform or None, default=None
         The map of the inference scale, applied to each draw's result.
     cluster : ndarray or None, default=None
@@ -1288,11 +1307,16 @@ def median_derived(
         When ``function`` refuses one draw.  Each error from ``function`` keeps its type,
         and its message starts ``draw r of R:``.
     """
+    if (function is None) == (indexed is None):
+        raise TypeError("median_derived takes exactly one of function= and indexed=")
     total = len(per_draw)
     results: list[ParameterEstimate] = []
     for index, estimates in enumerate(per_draw, start=1):
         try:
-            results.append(function(estimates))
+            if indexed is not None:
+                results.append(indexed(index - 1, estimates))
+            elif function is not None:
+                results.append(function(estimates))
         except (ValueError, KeyError, TypeError, CapabilityError) as error:
             raise _named_draw(error, index, total) from error
     if transform is not None:
