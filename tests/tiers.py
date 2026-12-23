@@ -438,6 +438,7 @@ EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
         "cross_fitted_longitudinal_msm",
         "ctmle_candidate_sequences",
         "ctmle_derivative_strategy",
+        "ctmle_derivative_support",
         "ctmle_derivative_witness",
         "ctmle_logistic_plugin",
         "ctmle_sequence_witness",
