@@ -6606,6 +6606,66 @@ def _support_warning(report: Any) -> str | None:
     return None
 
 
+def _assessment_work(result: Any) -> dict[str, Any]:
+    """Project default point calibration and inspect keys without retrieving answers."""
+    from .validation.nuisance import _nuisance_diagnostics
+
+    capability = result.diagnostics.capability("nuisance_models")
+    work: dict[str, Any] = {
+        "n": result.n,
+        "adjustment_width": result.data.covariates.shape[1],
+        "operation": "diagnostics.nuisance_models",
+        "available": capability.available,
+        "reason": capability.reason,
+        "members": (),
+        "family_size": 0,
+        "reference": None,
+        "draws_per_member": 0,
+        "work_rows": 0,
+        "unit": "indicator_draws",
+        "per_reading": 0,
+        "may_fit_augmentation": False,
+        "skip_call": "result.assess(include_redraws=False)",
+    }
+    if capability.available:
+        report = _nuisance_diagnostics(result, weight_reading=False, preview=work)
+        if report.weight_calibration is None:
+            work.update(
+                reason=report.weight_calibration_omission,
+                family_size=len(report._calibration_tested),
+            )
+
+    cache = result.assessment_cache
+    validation = _cache_key("validate", (), {}) in cache
+    diagnostics = (
+        _cache_key(
+            "diagnostics.run_all",
+            (),
+            {
+                "include_refits": False,
+                "include_retargets": False,
+                "arguments": {},
+                "random_state": None,
+            },
+        )
+        in cache
+    )
+    nuisance = _cache_key(work["operation"], (), {}) in cache
+    # With a byte budget even the answer just produced by validation may be gone
+    # before diagnostics asks for it. Residency only predicts reuse at this instant.
+    resident = nuisance or (validation and diagnostics)
+    budget = cache.max_bytes
+    work.update(
+        validation_cached=validation,
+        diagnostics_cached=diagnostics,
+        nuisance_cached=nuisance,
+        cache_budget_bytes=budget,
+        reuse="uncertain" if budget is not None else "expected" if resident else "cold",
+        per_assessment_upper_bound=work["per_reading"] * (1 if budget is None else 2),
+    )
+    return work
+
+
 def validate_result(result: Any, diagnostics: DiagnosticsFacade | None = None) -> ValidationReport:
     """Run the validation checks appropriate to this fitted method."""
 

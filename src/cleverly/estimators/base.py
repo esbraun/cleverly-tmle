@@ -1710,6 +1710,30 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             raise CapabilityError.from_refusal(OPERATION_REFUSALS["validate"])
         return validate_result(self)
 
+    def assessment_work(self) -> dict[str, Any]:
+        """Estimate inverse-weight simulation work before a default assessment.
+
+        This summarizes stored scores and forms groups without fitting models,
+        drawing random numbers or reading or changing cached reports. The estimate
+        also applies to explicit include_refits=False. It does not predict time.
+
+        Returns
+        -------
+        dict
+            A fresh mapping with sample size, adjustment width, operation availability,
+            omission reason, (name, grouped rows) pairs, joint family size, reference,
+            draws per member and cap rows. The unit for per_reading and
+            per_assessment_upper_bound is indicator draws or bootstrap replicates.
+            A finite cache budget allows two readings through eviction between
+            validation and diagnostics. Cache flags show current residency only.
+            Reuse is expected with the nuisance answer or both aggregate answers,
+            cold otherwise and uncertain under a budget. The mapping also flags
+            possible two-phase augmentation fits and gives the call to skip this row.
+        """
+        from ..assessment import _assessment_work
+
+        return _assessment_work(self)
+
     def assess(
         self,
         *,
@@ -1747,6 +1771,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
 
         See Also
         --------
+        TMLEResult.assessment_work : Preview the default simulation cost.
         TMLEResult.validate : Run the stored-artifact validation checks.
         cleverly.assessment.DiagnosticsFacade.run_all : Run diagnostics alone.
 
@@ -1767,6 +1792,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         ...     cross_fit=False,
         ...     random_state=0,
         ... )
+        >>> result.assessment_work()["n"]
+        80
         >>> result.assess().validation.passed
         True
         """
