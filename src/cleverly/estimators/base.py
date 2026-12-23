@@ -165,7 +165,11 @@ def _same_log_interval(
         or (ratio.centring is None) != (native.centring is None)
     ):
         return False
-    if native.centring is not None and not np.array_equal(ratio.centring, native.centring):
+    if (
+        ratio.centring is not None
+        and native.centring is not None
+        and not np.array_equal(ratio.centring, native.centring)
+    ):
         return False
     sign = -1 if reverse else 1
     if not np.allclose(
@@ -1463,7 +1467,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         )
         project = log_ratio_influence if kind == "rr" else log_odds_ratio_influence
         draws = []
-        reports = [report] if report is not None else [draw.estimates for draw in self.repeats]
+        reports: list[Mapping[str, ParameterEstimate] | None] = (
+            [report] if report is not None else [draw.estimates for draw in self.repeats]
+        )
         for estimates in reports:
             if estimates is None or any(key not in estimates for key in forward):
                 return None
