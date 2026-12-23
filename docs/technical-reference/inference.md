@@ -515,13 +515,19 @@ smallest count over its draws. The other estimates of a report follow from the c
   The component intervals can still differ because the post-fit means already carry their
   own corrections. The [label of the contrast](#transformed-parameters) requires separate
   evidence. A first-order record instead gives the first-order factor at the smallest count.
-- Let $V$ be the covariance of the input curves on the estimation scale before leverage
-  correction, including the sample size divisor in the [covariance rule](#covariance-rules).
-  For a single draw with marginal variance factors $m_i$, `result.covariance()` reports
+- For a single draw with curve-based covariance, let $V$ be the covariance of the input
+  curves before leverage correction, including the sample size divisor in the
+  [covariance rule](#covariance-rules). For corrections that scale variance, let $m_i$
+  be the marginal variance factors. Use $m_i=1$ for an uncorrected input.
+  `result.covariance()` reports
   $C_{ij}=V_{ij}\sqrt{m_i m_j}$. To recover a smooth contrast's variance, divide each entry
   by $\sqrt{m_i m_j}$, then compute $m\,\gamma^\top V\gamma$ with the contrast's own
-  factor $m$ and gradient $\gamma$ on the inference scale. Projecting $C$ directly generally
-  gives a different answer.
+  factor $m$. Differentiate the contrast on its inference scale with respect to each
+  input on the scale of its stored curve to obtain $\gamma$. Projecting $C$ directly
+  generally gives a different answer.
+- The [cluster jackknife](#cluster-jackknife) and [refitted replicate weights](#replicate-weights)
+  use the covariance of the refits projected through the estimates' gradients. A leverage
+  record with `scales_variance=False` leaves that covariance unchanged.
 - A simultaneous band standardizes each curve by its uncorrected standard error, so its critical
   value is the uncorrected fit's, and each half-width takes the factor once. A band over repeated
   fold draws reads each draw's curves the same way.
@@ -1785,9 +1791,11 @@ The contrast cell failed calibration, so its support row `G05.in_sample` lists t
 alone.
 
 Every `CTMLE` bootstrap prints as a diagnostic, because no reviewed theorem covers the bootstrap
-of a selector path. A fit with a data-adaptive learner is experimental by learner class. The
-registered study measured the interval only with correctly specified nuisances, and F2 holds the
-data-adaptive case.
+of a selector path. The registered study measured the interval only with correctly specified
+nuisances. An in-sample fit outside the Donsker conditions or a fit with adaptive learners
+on the few-cluster $t$ tier reads experimental. You choose and validate your nuisance learners.
+Use the [checks of one fit's learners](nuisance-learners.md#checks-of-one-fits-learners)
+to assess their predictions. A support label does not certify them.
 
 `simultaneous_bands` refuses an estimate that declares the `"second_moment"` covariance rule. The
 multiplier draws center each influence curve. Centering matches the raw second moment only on a
