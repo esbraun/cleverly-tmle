@@ -314,14 +314,27 @@ def test_case_control_derived_target_ignores_display_name(design: str) -> None:
     fit = _reported(frame, design, "ey1", "ey0")
     row = classify_key(*point_key(fit.estimator, fit.data, tuple(fit.estimates))).row
     assert row is not None
-    assert fit.ratio("ey1", "ey0", name="or").support.label == "supported"
+    forward = fit.ratio("ey1", "ey0", name="or")
+    reverse = fit.ratio("ey0", "ey1", name="rr")
+    for ratio in (forward, reverse):
+        assert ratio.support.label == "supported"
+        assert ratio.support.row == row.id and ratio.support.limits == row.limits
+        assert ratio.support.evidence == (study.SLUG,)
+    assert reverse.psi == pytest.approx(1 / forward.psi)
+    assert reverse.variance == pytest.approx(forward.variance)
+    np.testing.assert_allclose(reverse.influence_curve, -forward.influence_curve)
+    assert reverse.ci == pytest.approx(tuple(1 / x for x in forward.ci[::-1]))
     for alias in (None, "rr"):
         odds = fit.ratio("ey1", "ey0", kind="or", name=alias)
         _check_or(odds.support, row)
-    assert fit.ratio("ey0", "ey1", name="rr").support.label == "experimental"
+    _check_or(fit.ratio("ey0", "ey1", kind="or", name="rr").support, row)
     product = fit.contrast(lambda p: float(p[0] * p[1]), ("ey1", "ey0"), name="rr")
     assert product.support.label == "experimental"
-    assert study.SLUG not in product.support.evidence
+    assert product.support.row is None and not product.support.evidence
+    assert product.support.limits == row.limits
+    assert "A custom function cannot establish a match" in product.support.reason
+    assert "It did not measure this contrast." in product.support.reason
+    assert f"Input rows are {row.id}." in product.support.reason
 
 
 def test_matched_target_gate_independent_of_sparse_arms() -> None:
@@ -455,10 +468,16 @@ def test_labelled_arms_keep_their_target_through_derived_bootstrap() -> None:
     )
     fitted = attach_bootstrap(fit, draws, classification=classification)
     odds = fitted.ratio(top, bottom, kind="or", name="rr")
-    _check_or(odds.bootstrap.support, row)
+    assert OR_REASON in odds.bootstrap.support.reason
     risk = fitted.ratio(top, bottom)
     assert risk.support.label == "supported"
-    assert risk.bootstrap.support.label == "experimental"
+    for derived in (odds, risk):
+        record = derived.bootstrap.support
+        assert record.label == "experimental"
+        assert record.row is None and not record.evidence
+        assert record.limits == row.limits
+        assert "bootstrap interval construction" in record.reason
+        assert f"Input rows are {row.id}." in record.reason
     assert OR_REASON not in risk.bootstrap.support.reason
     # The combined reason keeps one binary qualification after all target restrictions.
     prohibition = f"Row {row.id} licenses no bootstrap interval for this estimate."

@@ -32,6 +32,9 @@ from .._support import (
     band_support,
     classify_point_fit,
     combine_support,
+    kept_conditions,
+    point_contrast_gap,
+    registered_rows,
     resolved_policy_maps,
     without_truncation,
 )
@@ -51,11 +54,13 @@ from ..inference.cluster import (
     EffectiveClusters,
     effective_clusters,
 )
-from ..inference.delta import Transform
+from ..inference.delta import Transform, log_odds_ratio_influence, log_ratio_influence
 from ..inference.influence import (
     ClusterReference,
     ParameterEstimate,
     Scale,
+    make_estimate,
+    median_estimates,
     minimum_reference_df,
     spread_name,
     stamp_inference,
@@ -79,6 +84,7 @@ from ..inference.results import (
     refuse_odds_ratio,
     reported_status,
     select_estimates,
+    shared_family,
     smooth_contrast,
     sole_estimate,
     with_derived_bootstrap,
@@ -140,6 +146,58 @@ DEFAULT_ESTIMANDS: tuple[str, ...] = tuple(
 
 #: The two summaries of the ATT and ATC after targeting (``TMLE(conditional_form=)``).
 CONDITIONAL_FORMS: tuple[str, ...] = ("arm_mean", "known_score")
+
+
+def _same_log_interval(
+    ratio: ParameterEstimate, native: ParameterEstimate, *, reverse: bool
+) -> bool:
+    """Verify the registered interval, allowing inversion on the log scale."""
+    if (
+        native.scale != "ratio"
+        or native.transform is not None
+        or ratio.log_psi is None
+        or native.log_psi is None
+        or ratio.alpha != native.alpha
+        or ratio.inference != native.inference
+        or ratio.covariance_rule != native.covariance_rule
+        or ratio.reference_df != native.reference_df
+        or ratio.curve_t_reference != native.curve_t_reference
+        or (ratio.leverage is None) != (native.leverage is None)
+        or (ratio.centring is None) != (native.centring is None)
+    ):
+        return False
+    if (
+        ratio.centring is not None
+        and native.centring is not None
+        and not np.array_equal(ratio.centring, native.centring)
+    ):
+        return False
+    sign = -1 if reverse else 1
+    if not np.allclose(
+        ratio.influence_curve, sign * native.influence_curve, rtol=1e-12, atol=1e-14
+    ):
+        return False
+    if (
+        ratio.leverage is not None
+        and native.leverage is not None
+        and not np.isclose(
+            ratio.leverage.multiplier, native.leverage.multiplier, rtol=1e-12, atol=0
+        )
+    ):
+        return False
+    lower, upper = native.plugin_interval
+    if reverse:
+        if lower <= 0 or upper <= 0:
+            return False
+        lower, upper = 1 / upper, 1 / lower
+    return bool(
+        np.allclose(
+            (ratio.log_psi, ratio.variance, ratio.effective_df or 0, *ratio.plugin_interval),
+            (sign * native.log_psi, native.variance, native.effective_df or 0, lower, upper),
+            rtol=1e-12,
+            atol=0,
+        )
+    )
 
 
 @dataclass(frozen=True)
@@ -1062,7 +1120,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         between the estimands is handled rather than ignored:
         :math:`D_\phi = \nabla\phi(\hat\psi)^\top D`. For example,
         ``result.contrast(lambda p: p[0] - p[1], ["ey1", "ey0"])`` compares two
-        means already stored on ``result``.
+        means already stored on ``result``. A custom function has experimental support.
+        Its name, value and local derivative cannot establish that a study measured
+        the function and its interval. For a registered difference read the fitted ATE.
 
         Pass ``gradient`` when the function's derivative is known in closed form.  The
         default is a central difference, which is accurate to about ``1e-10`` relative
@@ -1129,12 +1189,13 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     gradient=gradient,
                 )
 
-            return median_derived(
+            median = median_derived(
                 self._draws_of(chosen, "contrast()"),
                 per_draw,
                 transform=transform,
                 cluster=self.data.cluster,
             )
+            return self._point_callback(median, chosen)
         derived = smooth_contrast(
             self.estimates,
             function,
@@ -1147,7 +1208,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             gradient=gradient,
             transform=transform,
         )
-        return with_derived_bootstrap(
+        attached = with_derived_bootstrap(
             derived,
             self.estimates,
             self.bootstrap,
@@ -1155,6 +1216,24 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             function,
             cluster=self.data.cluster,
         )
+        return self._point_callback(attached, names)
+
+    def _point_callback(
+        self, estimate: ParameterEstimate, names: Sequence[str]
+    ) -> ParameterEstimate:
+        """Identify a point fit even when no input matched a registered row."""
+        parents = [self.estimates[name].support for name in names]
+        if any(item.row is not None for item in parents):
+            # The shared helper already qualified the registered inputs.
+            return estimate
+        support = point_contrast_gap(estimate.support, parents, custom=True, point_fit=True)
+        summary = estimate.bootstrap
+        if summary is not None:
+            support_boot = point_contrast_gap(
+                summary.support, parents, custom=True, bootstrap=True, point_fit=True
+            )
+            summary = replace(summary, support=support_boot, _measured=None)
+        return replace(estimate, support=support, bootstrap=summary)
 
     def ratio(
         self,
@@ -1171,7 +1250,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         it. The p-value tests a ratio of one. :meth:`ParameterEstimate.wald_test` tests
         any positive null. The ratio inherits the inference status of its inputs. On a fit of
         several cross-fitting draws it is computed per draw and combined by the median rule,
-        with no bootstrap summary, as :meth:`contrast` is.
+        with no bootstrap summary, as :meth:`contrast` is. Support requires a study of
+        the arm comparison and its log-scale interval. Renaming the result does not
+        change that check. A bootstrap interval needs separate evidence.
 
         Parameters
         ----------
@@ -1226,15 +1307,16 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         """
         if kind == "or":
             refuse_odds_ratio(self.config.family)
-        registered = self._ratio_name(numerator, denominator, kind)
-        label = name or registered
-        arm_ratio = kind if registered == kind else None
+        label = name or self._ratio_name(numerator, denominator, kind)
+        # A reciprocal has a generic display name. Verify its log interval in _point_ratio.
+        arm_ratio = kind if self._ratio_arms(numerator, denominator) is not None else None
         if self._median_draws > 1:
             # Per draw, then the median rule, as contrast() does; no bootstrap is attached.
             select_estimates(self.estimates, (numerator, denominator))
+            verified: list[bool] = []
 
             def per_draw(estimates: Mapping[str, ParameterEstimate]) -> ParameterEstimate:
-                return ratio_contrast(
+                draw = ratio_contrast(
                     estimates,
                     numerator,
                     denominator,
@@ -1246,11 +1328,21 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     name=label,
                 )
 
-            return median_derived(
+                # Keep a common provisional record for median_estimates. A failed check
+                # in any split rules out a claim even when the median is unchanged.
+                report = self.repeats[len(verified)].estimates
+                checked = self._point_ratio(draw, numerator, denominator, kind, report=report)
+                verified.append(checked.support.label == "supported")
+                return draw
+
+            median = median_derived(
                 self._draws_of((numerator, denominator), "ratio()"),
                 per_draw,
                 cluster=self.data.cluster,
             )
+            if not all(verified):
+                return median
+            return self._point_ratio(median, numerator, denominator, kind)
         derived = ratio_contrast(
             self.estimates,
             numerator,
@@ -1263,7 +1355,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             name=label,
         )
         return with_derived_bootstrap(
-            derived,
+            self._point_ratio(derived, numerator, denominator, kind),
             self.estimates,
             self.bootstrap,
             (numerator, denominator),
@@ -1271,6 +1363,207 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             cluster=self.data.cluster,
             arm_ratio=arm_ratio,
         )
+
+    def _point_ratio(
+        self,
+        ratio: ParameterEstimate,
+        numerator: str,
+        denominator: str,
+        kind: RatioKind,
+        *,
+        report: Mapping[str, ParameterEstimate] | None = None,
+    ) -> ParameterEstimate:
+        """Narrow the input verdict to evidence for this fitted arm ratio alone."""
+        from .._support_rows import point_ratio_study
+
+        config = self.config
+        key = config.support_key
+        pair = self._ratio_arms(numerator, denominator)
+        inputs = [self.estimates[name] for name in (numerator, denominator)]
+        parents = [item.support for item in inputs]
+        combined = combine_support(
+            parents, kind="derived", arm_ratio=kind if pair is not None else None
+        )
+        if ratio.support.label == "supported":
+            # A rowless license on a shared helper cannot identify a fitted arm pair.
+            ratio = replace(ratio, support=point_contrast_gap(combined, parents, point_fit=True))
+        if (
+            combined.label != "supported"
+            or key is None
+            or pair is None
+            or config.family != "binomial"
+            or config.cv_evaluation
+            or config.crossfit.aggregate != "median"
+            or config.crossfit.repeats != self._median_draws
+            or any(draw.folds.n_folds != config.n_folds for draw in self.repeats)
+            or not ratio.supplies_inference
+            or ratio.covariance_rule != "centered"
+            or ratio.transform is not None
+            or ratio.interval_scale != "log"
+            or ratio.log_psi is None
+            or (self.data.cluster is not None) != (key.dependence == "clustered")
+            or any(item.transform is not None for item in inputs)
+        ):
+            return ratio
+        row = next((r for r in registered_rows() if r.id == combined.row), None)
+        expected = "binary" if self.data.n_arms == 2 else f"arms{self.data.n_arms}"
+        if row is None or key.treatment != (expected,):
+            return ratio
+        top, bottom = pair
+        study = point_ratio_study(
+            row,
+            key,
+            kind=kind,
+            top=top,
+            bottom=bottom,
+            reference=config.reference_arm,
+            stacked=config.cross_fit,
+            folds=config.n_folds,
+            repeats=self._median_draws,
+            alpha=ratio.alpha,
+            intermediate=self.intermediate_value,
+        )
+        if study is None or study not in combined.evidence:
+            return ratio
+        reverse = top == config.reference_arm
+        forward = (denominator, numerator) if reverse else (numerator, denominator)
+        registered = self._ratio_name(*forward, kind)
+        native = (self.estimates if report is None else report).get(registered)
+        if native is not None:
+            if report is None:
+                if native.support.label == "experimental":
+                    return replace(ratio, support=native.support)
+                if native.support.row != row.id:
+                    return ratio
+        elif kind in config.estimands:
+            return ratio
+        else:
+            native = self._unreported_ratio(registered, forward, kind, report)
+        if native is None or not _same_log_interval(ratio, native, reverse=reverse):
+            return ratio
+        quantity = "risk ratio" if kind == "rr" else "odds ratio"
+        claim = f"Row {row.id} measures this {quantity} and its 95% log-scale Wald interval."
+        reason = " ".join((claim, *kept_conditions(combined)))
+        return replace(ratio, support=replace(combined, reason=reason, evidence=(study,)))
+
+    def _unreported_ratio(
+        self,
+        name: str,
+        forward: tuple[str, str],
+        kind: RatioKind,
+        report: Mapping[str, ParameterEstimate] | None,
+    ) -> ParameterEstimate | None:
+        """Rebuild the registered interval from the saved binary arm fits.
+
+        Each registered log target projects the two arm curves before the median.
+        Its reference is the ratio curve's own reference. The correction is applied
+        once to the report, using the stored variance mechanisms of every split.
+        """
+        from ._arm_leverage import arm_counts, with_arm_leverage
+        from .tmle import _stored_variance, _targeted_outcome
+
+        data = self.data
+        config = self.config
+        reference = (
+            None
+            if data.cluster is None
+            else ClusterReference(
+                data.cluster,
+                weights=data.weights if data.is_weighted else None,
+                arms=treatment_arms(data),
+            )
+        )
+        project = log_ratio_influence if kind == "rr" else log_odds_ratio_influence
+        draws = []
+        reports: list[Mapping[str, ParameterEstimate] | None] = (
+            [report] if report is not None else [draw.estimates for draw in self.repeats]
+        )
+        for estimates in reports:
+            if estimates is None or any(key not in estimates for key in forward):
+                return None
+            a, b = (estimates[key] for key in forward)
+            try:
+                value, curve = project(a.psi, a.influence_curve, b.psi, b.influence_curve)
+            except ValueError:
+                return None
+            expected = make_estimate(
+                name,
+                float(np.exp(value)),
+                curve,
+                n=self.n,
+                cluster=data.cluster,
+                scale="ratio",
+                alpha=config.alpha_sig,
+                log_psi=value,
+                reference_df=None if reference is None else reference.reference_df(name, curve),
+                centring=None if reference is None else reference.centring(name),
+                outcome_family=shared_family((a, b)),
+                rule_widened=a.rule_widened or b.rule_widened,
+            )
+            draws.append({name: expected})
+        if report is not None:
+            return draws[0][name]
+        combined = median_estimates(draws)
+        if (
+            self.intermediate_value is not None
+            or self.repeats[0].nuisance.treatment_observation is not None
+        ):
+            # The composition routes carry a common sparse-arm label, without a
+            # variance correction. The parents have already passed that check.
+            return combined[name]
+        counts = [
+            arm_counts(
+                draw.nuisance,
+                data,
+                config,
+                config.reference_arm,
+                variance=_stored_variance(draw.fluctuations),
+                targeted=_targeted_outcome(draw.fluctuations),
+            )
+            for draw in self.repeats
+        ]
+        corrected = with_arm_leverage(
+            combined, counts, cross_fit=config.cross_fit, classification=None
+        )
+        if data.case_control is not None:
+            # Saved draws precede the case-control curve map. The native report
+            # applies it after leverage and keeps the correction at design weights.
+            from .two_phase import case_control_estimates
+
+            corrected = case_control_estimates(corrected, data)
+        return corrected[name]
+
+    def _ratio_arms(self, numerator: str, denominator: str) -> tuple[float, float] | None:
+        """Resolve only arm means actually selected for this fit."""
+        data = self.data
+        if (
+            self.config.parameter_axis != "arm"
+            or data.is_vector_treatment
+            or data.is_continuous_treatment
+        ):
+            return None
+        selected = self.config.estimands
+        levels = {
+            parameter_name("ey", arm=data.arm_label(code)): code
+            for code in data.arm_codes
+            if "ey" in selected
+        }
+        if data.is_binary_treatment:
+            levels.update(
+                {name: code for name, code in (("ey1", 1.0), ("ey0", 0.0)) if name in selected}
+            )
+        top, bottom = levels.get(numerator), levels.get(denominator)
+        if top is None or bottom is None or top == bottom:
+            return None
+        for name, code in ((numerator, top), (denominator, bottom)):
+            parameter = self.parameter_keys.get(name)
+            if parameter is not None and (
+                parameter.axis != "arm"
+                or parameter.estimand not in ("ey", "ey1", "ey0")
+                or parameter.value != data.arm_label(code)
+            ):
+                return None
+        return top, bottom
 
     def _ratio_name(self, numerator: str, denominator: str, kind: str) -> str:
         """The registered name of an arm ratio, or the generic one.
@@ -1282,17 +1575,11 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         """
         generic = f"{kind}[{numerator} vs {denominator}]"
         data = self.data
-        if self.config.parameter_axis != "arm" or data.is_continuous_treatment:
+        pair = self._ratio_arms(numerator, denominator)
+        if pair is None:
             return generic
+        top, bottom = pair
         collapse = data.is_binary_treatment
-        # The ``ey`` target names every level ``ey[<label>]``. A two-armed fit also
-        # names them ``ey1`` and ``ey0`` by arm code.
-        level_of = {parameter_name("ey", arm=data.arm_label(code)): code for code in data.arm_codes}
-        if collapse:
-            level_of.update({"ey1": 1.0, "ey0": 0.0})
-        top, bottom = level_of.get(numerator), level_of.get(denominator)
-        if top is None or bottom is None or top == bottom:
-            return generic
         if collapse and bottom != self.config.reference_arm:
             return generic
         return arm_alias(

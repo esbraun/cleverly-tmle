@@ -34,6 +34,7 @@ from .._support import (
     before_target_check,
     combine_support,
     interval_floor,
+    point_contrast_gap,
     support_conditions,
     support_for,
     uncounted_arm_reasons,
@@ -828,11 +829,14 @@ def smooth_contrast(
     """Apply the delta method to a smooth function of jointly estimated parameters.
 
     The derived estimate inherits the covariance rule of its inputs, and its variance
-    applies that rule to the derived influence curve. Under either rule, that variance
-    equals the gradient's quadratic form with the joint covariance on compatible scales.
-    :func:`estimate_covariance` reads input inference scales. For untransformed inputs on
-    their reported scales, it can be used directly; otherwise the chain rule must first
-    map the covariance or gradient to the same scales.
+    applies that rule to the derived influence curve. Before a leverage correction,
+    the variance equals the gradient's quadratic form with the raw joint covariance
+    on compatible scales. :func:`estimate_covariance` reads input inference scales and
+    includes marginal corrections. Apply the chain rule to the uncorrected curves and
+    correct the projected variance once using the contrast's own arm contributions.
+
+    A point-treatment callback has experimental support even when its local value and
+    derivative agree with a registered target.
 
     It inherits the inference status of its inputs too. A contrast of estimates the
     package supplies no inference for is itself refused, rather than becoming an
@@ -895,6 +899,9 @@ def smooth_contrast(
         curve, carried = _split_stack(curve, policy, node, jackknife, refit)
         carried.update(_jackknife_failed(estimates, chosen, jackknife))
     carried.update(_replicate_arguments(estimates, chosen, replicate, carried))
+    parents = _input_records((estimates[key].support for key in chosen), own_target)
+    support = combine_support(parents, kind=support_kind)
+    support = point_contrast_gap(support, parents, custom=True)
     estimate = make_estimate(
         name or f"contrast({', '.join(chosen)})",
         value,
@@ -910,10 +917,7 @@ def smooth_contrast(
         centring=_shared_centring(estimates, chosen),
         inference=status,
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
-        support=combine_support(
-            _input_records((estimates[key].support for key in chosen), own_target),
-            kind=support_kind,
-        ),
+        support=support,
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
@@ -1647,7 +1651,7 @@ def ratio_contrast(
     own_target : bool, default=False
         Whether the caller checks the ratio's own target next, as for :func:`smooth_contrast`.
     arm_ratio : {"rr", "or"} or None, default None
-        The ratio kind when the inputs are the fitted arm and reference, in that order.
+        The ratio kind for two selected arm means, including the reciprocal comparison.
 
     Returns
     -------
@@ -1707,6 +1711,13 @@ def ratio_contrast(
         carried.update(_jackknife_failed(estimates, chosen, jackknife))
     # A replicate fit's ratio reads the replicate records, as smooth_contrast's (X2).
     carried.update(_replicate_arguments(estimates, chosen, replicate, carried))
+    parents = _input_records((estimates[key].support for key in chosen), own_target)
+    support = combine_support(
+        parents,
+        kind="derived",
+        quantity="risk ratio" if kind == "rr" and not complement else None,
+        arm_ratio=arm_ratio if arm_ratio == kind and not complement else None,
+    )
     estimate = make_estimate(
         name,
         float(np.exp(log_psi)),
@@ -1722,12 +1733,8 @@ def ratio_contrast(
         centring=_shared_centring(estimates, chosen),
         inference=status,
         reference_df=minimum_reference_df([estimates[key] for key in chosen]),
-        support=combine_support(
-            _input_records((estimates[key].support for key in chosen), own_target),
-            kind="derived",
-            quantity="risk ratio" if kind == "rr" and not complement else None,
-            arm_ratio=arm_ratio if arm_ratio == kind and not complement else None,
-        ),
+        # Only the fitted point route can verify the selected arms and their procedure.
+        support=point_contrast_gap(support, parents),
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
@@ -1849,7 +1856,8 @@ def derived_bootstrap(
     also give missing values. The failure count includes every requested replicate without
     a finite derived value. User callable exceptions propagate. The summary is supported
     only when every input's summary is and each row of the inputs lists the ``derived``
-    kind. Percentile support also requires a finite transformation on every
+    kind. A point-treatment contrast also needs a study of its own bootstrap
+    interval. Percentile support requires a finite transformation on every
     requested refit at the registered count and confidence level.
 
     The derived summary takes the interval of its inputs. A BCa interval reads its
@@ -1878,7 +1886,7 @@ def derived_bootstrap(
         Whether the caller checks the derived estimate's own target next, as for
         :func:`smooth_contrast`.
     arm_ratio : {"rr", "or"} or None, default None
-        The ratio kind when the inputs are the fitted arm and reference, in that order.
+        The ratio kind for two selected arm means, including the reciprocal comparison.
 
     Returns
     -------
@@ -1949,6 +1957,14 @@ def derived_bootstrap(
         derived.name if derived is not None else "Derived estimate",
         incomplete=int(np.count_nonzero(~np.all(np.isfinite(matrix), axis=1))),
     )
+    # Apply the procedure check last, retaining failed-refit and settings diagnostics.
+    qualified = point_contrast_gap(
+        summary.support,
+        [*parents, *(estimates[key].support for key in names)],
+        bootstrap=True,
+    )
+    if qualified is not summary.support:
+        summary = replace(summary, support=qualified, _measured=None)
     # A derived estimate below its floor of 40 (:func:`derived_floor`) labels its bootstrap
     # interval as its inputs' do below theirs.
     unmeasured = derived is not None and derived.inference in ESTIMAND_FLOOR_STATUSES

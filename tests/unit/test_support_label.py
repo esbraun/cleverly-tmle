@@ -774,7 +774,14 @@ class TestADerivedEstimate:
             .single()
         )
         ratio = result.ratio("ey1", "ey0")
-        assert ratio.support == result["ey1"].support
+        parent = result["ey1"].support
+        assert ratio.support.reason.count(BINARY) == parent.reason.count(BINARY) == 1
+        assert ratio.support.row == parent.row == "T01.binary"
+        assert ratio.support.limits == parent.limits
+        assert ratio.support.evidence == ("canonical-tmle",)
+        bootstrap = "full-refit-bootstrap-and-derived-contrasts"
+        assert bootstrap in parent.evidence
+        assert bootstrap not in ratio.support.evidence
         assert ratio.support.label == "supported"
 
     def test_a_ratio_of_an_experimental_fit_is_experimental(self) -> None:
