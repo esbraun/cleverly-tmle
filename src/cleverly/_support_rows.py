@@ -5397,7 +5397,8 @@ def long_row(
     qualifiers : iterable of str, default ()
         The known treatment and censoring factors by role and 1-based node,
         ``known_treatment@t`` and ``known_censoring@t``, and ``tilted_mechanism`` for a declared
-        node read in the weighted sample.
+        node read in the weighted sample. ``estimated_censoring@t`` names a node whose censoring
+        a drift-corrected survival fit estimates beside declared ones; no row holds it.
     engine : str or tuple of str, default "tmle"
         ``tmle``, ``sdr``, ``ipsi``, ``gcomp`` or ``ipw``, or the whole engine tuple of a
         class that records one, such as ``("collaborative_tmle", "greedy")``.
@@ -8088,6 +8089,10 @@ def _survival_dr_tmle_rows() -> tuple[SupportRow, ...]:
     because every declared verdict passed: 18 of 18 primary tests and all six property cells
     (``double_robustness`` and ``interval_calibration`` with its controls), with no failed fit.
     The numbers are the committed results (``tests/canonical/survival_dr_tmle``).
+
+    ``guard=()`` runs hazard ``LTMLE``.  It reads ``G51.declared`` when the treatment and every
+    censoring factor are declared, where the correction subtracts nothing and the study scored
+    both fits.  With any factor estimated it takes the hazard ``LTMLE`` key and leaves ``G51``.
     """
     slug = ["survival-dr-tmle"]
     shared = (
@@ -8134,8 +8139,9 @@ def _survival_dr_tmle_rows() -> tuple[SupportRow, ...]:
             limits=[
                 "The treatment and retention probabilities declared on a randomized law, with "
                 "the hazard model wrong. The arm rows read coverage 0.946 to 0.955 over 6,000 "
-                "draws per size. With every factor declared the drift block is zero and the fit "
-                "equals hazard LTMLE.",
+                "draws per size. With every factor declared the correction subtracts nothing and "
+                "the fit solves the score equation of hazard LTMLE, so a fit with guard=() reads "
+                "this row too.",
                 shared,
             ],
             **common,

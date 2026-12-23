@@ -492,7 +492,7 @@ def drift_lines(result: Any, thinned: Sequence[bool]) -> list[str]:
             "plugin_std_error, a diagnostic: the collaborative estimate reports no standard "
             "error."
         )
-    elif name == "SurvivalDRTMLE":
+    elif name == "SurvivalDRTMLE" and result.drift is not None:
         lines.append(
             "SurvivalDRTMLE: the share applies to the user learners; the in-house kernel "
             "regressions of the drift correction rerun on all rows and are not shrunk, so the "

@@ -811,7 +811,8 @@ def path_method(result: Any) -> str:
 
     A ``LTMLE`` with ``survival_model="hazard"`` and TMLE targeting is ``"LTMLE"``. Any other
     form of the class carries its form after a colon (``"LTMLE:iterated_mean"``,
-    ``"LTMLE:sdr"``), so that a row of one form never covers another.
+    ``"LTMLE:sdr"``), so that a row of one form never covers another. A ``SurvivalDRTMLE`` with
+    ``guard=()`` runs hazard ``LTMLE`` and takes its name.
 
     Parameters
     ----------
@@ -830,6 +831,8 @@ def path_method(result: Any) -> str:
         return f"{name}:{method}"
     if name == "LTMLE" and getattr(estimator, "survival_model", None) != "hazard":
         return f"{name}:{getattr(estimator, 'survival_model', None)}"
+    if name == "SurvivalDRTMLE" and not estimator.guard:
+        return "LTMLE"
     return name
 
 
