@@ -556,12 +556,14 @@ class SupportKey:
         ``natural_course`` when a natural course is declared. A longitudinal key holds
         ``known_treatment@t`` or ``known_censoring@t`` for each factor the data declare known,
         by role and 1-based node ``t`` and never by column name, and ``tilted_mechanism`` when
-        a declared node is read in the weighted sample. A clustered key on the ``t`` tier adds
-        ``adaptive_nuisance`` when a nuisance learner the fit uses is data-adaptive
-        (:func:`adaptive_nuisance`). An in-sample key adds ``in_sample_adaptive`` when a
-        nuisance learner the fit uses is outside the Donsker classes (:func:`donsker`;
-        :data:`IN_SAMPLE_ADAPTIVE`). A row that does not declare either still covers the fit
-        (:data:`SOFT_QUALIFIERS`).
+        a declared node is read in the weighted sample. The key of a drift-corrected survival
+        fit that declares some censoring factors and not all also holds
+        ``estimated_censoring@t`` for each node whose censoring it estimates. A clustered key on
+        the ``t`` tier adds ``adaptive_nuisance`` when a nuisance learner the fit uses is
+        data-adaptive (:func:`adaptive_nuisance`). An in-sample key adds
+        ``in_sample_adaptive`` when a nuisance learner the fit uses is outside the Donsker
+        classes (:func:`donsker`; :data:`IN_SAMPLE_ADAPTIVE`). A row that does not declare
+        either still covers the fit (:data:`SOFT_QUALIFIERS`).
     options : tuple of tuple
         ``(name, value)`` pairs of the options that change the estimator's arithmetic, sorted
         on a point key and in a fixed order on a longitudinal key, which the registered rows'
@@ -2771,7 +2773,13 @@ def longitudinal_key(
             (data.node_kind(time), node) for time, node in enumerate(data.treatment_levels, 1)
         )
     )
-    engine = getattr(estimator, "_support_engine", None) or (str(estimator._estimator),)
+    # ``SurvivalDRTMLE`` runs another estimator under an empty guard, so it names the engine of
+    # the fit itself.
+    engine = (
+        estimator._key_engine(data)
+        if hasattr(estimator, "_key_engine")
+        else getattr(estimator, "_support_engine", None) or (str(estimator._estimator),)
+    )
     ratio = _resolved_ratio(estimator, data)
     # As on the point key (X121, X129): the interval of the density route reads the fitted
     # density ratio at each dose node. In sample it needs a Donsker density learner. Out of fold
@@ -2824,6 +2832,8 @@ def longitudinal_key(
         qualifiers=frozenset(
             (
                 *known_nodes,
+                # A drift-corrected fit that declares some censoring factors and not all.
+                *(estimator._key_qualifiers(data) if hasattr(estimator, "_key_qualifiers") else ()),
                 *(
                     (f"separable_first_cause_{separable_first}",)
                     if separable_first is not None

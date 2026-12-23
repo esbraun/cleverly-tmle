@@ -197,8 +197,8 @@ def plain_support_reason(reason: str) -> str:
         if name in vocabulary.SUPPORT_QUALIFIERS:
             return vocabulary.SUPPORT_QUALIFIERS[name]
         # A longitudinal fit's other qualifiers name each treatment and censoring factor it
-        # declares known by role and node (``known_censoring@2``); the ids would mean nothing
-        # to a reader.
+        # declares known by role and node (``known_censoring@2``), or estimates beside declared
+        # ones (``estimated_censoring@1``); the ids would mean nothing to a reader.
         return vocabulary.SUPPORT_KNOWN_FACTORS
 
     def axis_words(axis: str) -> str:

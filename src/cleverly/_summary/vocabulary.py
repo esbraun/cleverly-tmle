@@ -558,7 +558,8 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 #: Plain words for the qualifiers of a longitudinal fit, which name each treatment and
-#: censoring factor the data declares known by role and node (``known_treatment@1``).
+#: censoring factor the data declares known by role and node (``known_treatment@1``), and the
+#: censoring factors estimated beside declared ones (``estimated_censoring@1``).
 SUPPORT_KNOWN_FACTORS: Final = "which treatment and censoring mechanisms are declared known"
 
 #: Fit-time warnings a note already states, by that note's code: when the note prints, a

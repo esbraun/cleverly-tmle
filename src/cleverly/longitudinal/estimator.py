@@ -10873,9 +10873,11 @@ class _SequentialEstimator:
         """The ``truncation`` mode of :func:`_estimates` for this estimator's fits.
 
         ``"auto"`` for LTMLE and SDR under ``g_bounds="auto"``, ``"fixed"`` for them under a
-        numeric bound, and ``"off"`` for every other estimator.  ``SurvivalDRTMLE`` and
-        ``SurvivalCTMLE`` keep ``_estimator = "tmle"`` for the hazard machinery but read
-        their own support engine, so they take ``"off"``: no study measured the status there.
+        numeric bound, and ``"off"`` for every other estimator.  ``SurvivalCTMLE`` and a
+        ``SurvivalDRTMLE`` that runs its drift correction keep ``_estimator = "tmle"`` for the
+        hazard machinery but read their own support engine, so they take ``"off"``: no study
+        measured the status there.  ``SurvivalDRTMLE(guard=())`` runs hazard ``LTMLE`` and
+        overrides this method to read the status as ``LTMLE`` does.
         A fit with ``msm=`` takes ``"off"`` too, because its working-model coefficients are
         composed without the status, so the truncation warning must not announce it.
         """

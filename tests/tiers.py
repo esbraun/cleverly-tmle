@@ -400,6 +400,7 @@ ONCE: frozenset[str] = frozenset(
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
         "support_reason_text",
+        "survival_guard_support",
         "learner_assessment_families",
         "learner_assessment_longitudinal",
         "pooled_hazard",

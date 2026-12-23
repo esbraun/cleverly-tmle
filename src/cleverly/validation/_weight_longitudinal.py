@@ -149,7 +149,7 @@ IW_NO_LEVELS: Final = "the node's mechanism stores no per-level probabilities to
 #: R-B11: a tilt whose factors are all equal.
 IW_TILT_ONE: Final = "the tilt is 1, so the weight does not depend on this node's propensity"
 
-#: R-B12: SurvivalDRTMLE.
+#: R-B12: SurvivalDRTMLE with its drift correction.
 IW_SURVIVAL_DRTMLE: Final = (
     "The reading is of the initial out-of-fold mechanism, which the drift correction fluctuates."
 )
@@ -1142,7 +1142,7 @@ def _collect(result: Any, *, floor: float, prefix: str) -> _Collected:
     suffix = _collaborative_suffix(result) if collaborative else ""
     named = [(prefix + spec.naming(spec.regimens) + suffix, spec) for spec in specs.values()]
     extra: list[str] = []
-    if _variant(result) == "SurvivalDRTMLE":
+    if _variant(result) == "SurvivalDRTMLE" and result.drift is not None:
         extra.append(IW_SURVIVAL_DRTMLE)
     if mechanism.ratio_trims:
         extra.append(IW_TRIM)
