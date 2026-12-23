@@ -45,6 +45,7 @@ clustered-site-composition,neutral,61,61,0.0394,,few_cluster_reference/in_sample
 clustered-tmle,neutral,2,2,0.00625,,,0,
 clustered-unequal-cvtmle,neutral,7,5,0.00375,,,0,
 composite-missing-drtmle,audited,21,12,0.019167,,corrected_mar_inference/composite_binary_ate__mechanism_drift;ordinary_targeting/binary,3,interval-audit.parquet
+composite-tmle-targets,neutral,47,12,0.017,,,0,
 conditional-projection,neutral,12,12,0.014,,,0,
 continuous-survival-bootstrap,neutral,8,8,0.005002,,,0,
 continuous-survival-bootstrap-cross-fitted,neutral,12,12,0.008008,,,0,

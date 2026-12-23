@@ -4969,7 +4969,9 @@ class TMLE:
                 estimates = replicate_estimates(
                     estimates,
                     data.replicates,
-                    support_of=lambda status, df: support_for(classification, status, df),
+                    support_of=lambda name, status, df: support_for(
+                        classification, status, df, estimand=name
+                    ),
                     weights=np.asarray(data.weights, dtype=float),
                 )
             per_repeat.append(estimates)
@@ -5703,7 +5705,7 @@ class TMLE:
         out = jackknife_estimates(
             estimates,
             refits,
-            support_of=lambda status: support_for(classification, status),
+            support_of=lambda name, status: support_for(classification, status, estimand=name),
         )
         failed = sorted(
             {
@@ -5791,7 +5793,9 @@ class TMLE:
             estimates,
             refits,
             rw,
-            support_of=lambda status, df: support_for(classification, status, df),
+            support_of=lambda name, status, df: support_for(
+                classification, status, df, estimand=name
+            ),
             floor=REPLICATE_DF_FLOOR if self._assessment_method == "tmle" else None,
             weights=np.asarray(data.weights, dtype=float),
         )
@@ -8936,7 +8940,9 @@ class TMLE:
             estimates = replicate_estimates(
                 estimates,
                 data.replicates,
-                support_of=lambda status, df: support_for(classification, status, df),
+                support_of=lambda name, status, df: support_for(
+                    classification, status, df, estimand=name
+                ),
                 weights=np.asarray(data.weights, dtype=float),
             )
         record_fit(classification, estimates=estimates, source="TMLE.retarget")

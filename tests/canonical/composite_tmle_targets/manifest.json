@@ -1,0 +1,139 @@
+{
+  "schema_version": 2,
+  "study": "arm functionals of the composite TMLE",
+  "slug": "composite-tmle-targets",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "e92cafce608290847d9dcf526984ea0382d7adef",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 2000,
+    "n": 3000,
+    "seed": 20267851,
+    "resampling_seed": 20267852,
+    "publication_policy": "reporting",
+    "failure_bound": {
+      "cleverly": 0.01
+    },
+    "scenarios": {
+      "binary_mar_outcome_and_treatment": [
+        "ey0",
+        "ey1",
+        "ate",
+        "rr",
+        "or"
+      ],
+      "three_arm_mar_outcome_and_treatment": [
+        "ey[high]",
+        "ey[low]",
+        "ey[mid]",
+        "ate[low vs high]",
+        "ate[mid vs high]",
+        "ate[low vs mid]",
+        "rr[low vs high]",
+        "rr[mid vs high]",
+        "rr[low vs mid]",
+        "or[low vs high]",
+        "or[mid vs high]",
+        "or[low vs mid]",
+        "guarded_ate_low_vs_mid",
+        "guarded_rr_low_vs_mid",
+        "guarded_or_low_vs_mid"
+      ]
+    },
+    "construction": "composite indicator Delta_A * Delta * 1{A = a}, in sample",
+    "laws": "the two missing-treatment laws of composite-missing-drtmle, unchanged",
+    "settings": {
+      "tables": "TMLE with the law's nuisance tables",
+      "drift": "TMLE with an outcome regression of 0.5 and the true mechanisms",
+      "saturated": "TMLE with saturated logistic regressions fitted on the sample",
+      "guarded": "DRTMLE(guard=('Q', 'g'), reduction='univariate') with the law's tables"
+    },
+    "references": {
+      "binary_mar_outcome_and_treatment": [
+        null
+      ],
+      "three_arm_mar_outcome_and_treatment": [
+        "high",
+        "mid"
+      ]
+    },
+    "ratio_scale": "log",
+    "reduced_learners": "LinearRegression, LogisticRegression(C=1e6)",
+    "g_bounds": [
+      0.01,
+      0.99
+    ],
+    "missingness_bound": 0.01,
+    "max_outer": 100,
+    "cross_fit": false,
+    "simultaneous_intervals": false,
+    "property_failure_bound": 0.01,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/canonical_composite_tmle_targets.py": "1c1527f5181446690a110f5e1cc506e63583754a3ed60e1ec84b2b5119252498",
+    "tests/studies/composite_tmle_targets_properties.py": "fe358623b9424133bbc0c1dcca00481376e78e60e883ffe65bf024ca3992a55f",
+    "tests/studies/_composite_targets_law.py": "5529a6e0d11c2780f846f466e4af561c2c9b4f2e3d2b40f11f63dadfebaaf379",
+    "tests/studies/canonical_composite_drtmle.py": "b2343df587afa3f33c64a284818e2f2ee5bc127673a7f26fe9cf1b219137f61d",
+    "tests/studies/composite_drtmle_properties.py": "7f879f76cf6c8763e03c6aca2d6fe984d15219b4ef4207db37030e4f3e6411d0",
+    "tests/studies/mar_arm_indexed_laws.py": "b24758b699c917c3fbab080ba2d3b5d3aee36c21c9ce20b1717220a19e32ec78",
+    "tests/discrete_law_mar.py": "1f09bb866e1c4c4c6975e9e58632d7acb05fff5d4abf7dc95e1081dab413b2d3",
+    "tests/discrete_law_multi.py": "a2dee951fa1ec9f55dfdc9f6975778c64b45c59e05e9b80f7591f64e8d594a8e",
+    "tests/studies/point_study_helpers.py": "ba46bee27be392a61ff1d224df1988b18e7b3f976a47cf0322c4aad99d426f87",
+    "src/cleverly/estimators/_nuisance.py": "c19084fe4d281a1d17940f4b20c64c99c6daee0dc3752d27ca98b96aa854cfe6",
+    "src/cleverly/estimators/drtmle.py": "96d4f325e637ed325bf6c7f47017018ef7d89ca8b90e030a6ec8931229d22f2c",
+    "src/cleverly/estimators/tmle.py": "585be95a80bfa4df29d0bcb2c34d8850264347dffbbd22ab88e232ed5b014d14",
+    "src/cleverly/fluctuation/iterative.py": "798cdd9eb3c0ae398e5084132631f14e9616d08e1cee180260537ba7db3c71ec",
+    "src/cleverly/inference/influence.py": "a6e64f4603db88b5ea3b77a7c673ea73736491572010d0daf95afd75b0a150b7",
+    "tests/studies/evidence/properties.py": "fbc56215897f64cc87c2d8de94bbc158d533020515e65bea4f9adc9fe7219ee6",
+    "tests/studies/evidence/property_verdicts.py": "874fb9bb0df5b958868b98fa3246eabb597f17637fc064d71b924d4215749e14",
+    "tests/studies/evidence/schema.py": "f2b33975a3d2ddcad70259b6a1176e959d3dbf7f935283aced3f2172eb2c259c",
+    "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "cc7082afa61dc6a59f13e0edca17b4c90564c1b2711fb2f85ecd0d3b401411fd",
+    "summary.csv": "8cc985a22fac1bd3c20dff6ddb8421f6655e402b12c23350f28268134dca4c25",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "d5d1a5a405bf26b53fdc2f6c49e314919c1e01cb44587a62d21ae419a00941d7",
+    "property-replicates.parquet": "292484030621bde18e21b34de6902d3dbd77c1e17c6cfab9fa2be107e4e8b4ad",
+    "properties.csv": "5da10307fc3485e07c20f22b3f4309768833eb70ded2ba9aad9b94d41131b7c3"
+  }
+}

@@ -647,8 +647,15 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {render(float(row.se_ratio))}"
         )
-    if family in {"adaptive_learners", "positivity_reporting"}:
-        # Reported with no verdict: the bias interval and the coverage of a plug-in diagnostic.
+    if family == "target_bias":
+        # X239: the bias of the calibration cells, whose SE ratio the calibration family reads.
+        return (
+            f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+            f"margin {render(float(row.bias_margin))}"
+        )
+    if family in {"adaptive_learners", "positivity_reporting", "common_error"}:
+        # Reported with no verdict: the bias interval and the coverage of a plug-in diagnostic,
+        # or of a common error added to two arm means (X239).
         return (
             f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "

@@ -2021,7 +2021,13 @@ class TestPublishedVerdicts:
                     # ``mtp-tuning-extensions`` declares node 2's term with the continuous
                     # sub-density mis-normalised, and the curve without the atom term.
                     expected = row.se_ratio_ci_upper < study.margins.calibration_se_ratio[0]
-                elif suffix in ("inflated_se_control", "continuity_form_control"):
+                elif suffix in (
+                    "inflated_se_control",
+                    "continuity_form_control",
+                    "untargeted_control",
+                ):
+                    # ``composite-tmle-targets`` reads the untargeted plug-in with the targeted
+                    # standard error, which overstates its spread.
                     # ``mtp-tuning-extensions`` adds the continuity form of node 2's tuner
                     # influence at a quantile on the atom, which must read above the band.
                     expected = row.se_ratio_ci_lower > study.margins.calibration_se_ratio[1]
@@ -2766,6 +2772,9 @@ def _alternatives_hold(frame: pd.DataFrame) -> bool:
 #: positive row's equivalence interval inside the margin, a control's outside it.
 BIAS_GATED_PROPERTIES = frozenset(
     {
+        # The bias of the calibration cells, read apart from their intervals
+        # (``composite-tmle-targets``).
+        "target_bias",
         # R1 ``riesz_tmle`` union-model bias: a positive inside the margin, a both-wrong control
         # wholly outside it. ``riesz-direct``'s ``ladder_bias`` holds positives only.
         "union_bias",
@@ -3136,6 +3145,10 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
 #: not test that premise.  ``survival-node-bounds``: the binding witness shows that the bounds
 #: bind on the draws of the calibration cells, so the calibration cells measure a bounded fit.
 SAME_DRAW_FAMILIES = {
+    # ``composite-tmle-targets`` (X239): the bias cells read the point estimates of the
+    # calibration fits. The calibration verdict reads the interval and no bias, and a target is
+    # declared only when both verdicts pass, so the shared draws make no claim easier.
+    "composite-tmle-targets": (frozenset({"interval_calibration", "target_bias"}),),
     # ``deep-ltmle-stack`` (X94 part D): the bias rows repeat the calibration rows' estimates
     # on the same fits. The calibration verdict reads the interval and the bias verdict the
     # point estimate, and no claim reads two verdicts jointly.
@@ -3424,6 +3437,9 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # constructed-error ladder, its fitted slope and the parametric fit
         # (``option-treatment-adjustment``).
         "pooled_outcome",
+        # ``composite-tmle-targets`` (X239): one SD added to both arm means, on the calibration
+        # draws, reported with no verdict.
+        "common_error",
         # X76 (a): the plain interval beside each widened one, the relative fit on the same
         # draws, the threshold-times-1 and relative references of the necessity law, the
         # contrasts of L2, and the step-bounded walk, each reported with no verdict.

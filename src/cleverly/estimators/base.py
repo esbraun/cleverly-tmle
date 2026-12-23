@@ -28,10 +28,15 @@ from .._support import (
     Classification,
     Support,
     SupportKey,
+    Target,
+    TargetInterval,
+    arm_targets,
     band_shape,
     band_support,
     classify_point_fit,
     combine_support,
+    declares_targets,
+    qualify_derived,
     resolved_policy_maps,
     without_truncation,
 )
@@ -1127,13 +1132,17 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     name=name,
                     scale=scale,
                     gradient=gradient,
+                    own_target=False,
                 )
 
-            return median_derived(
-                self._draws_of(chosen, "contrast()"),
-                per_draw,
-                transform=transform,
-                cluster=self.data.cluster,
+            return self._target_checked(
+                median_derived(
+                    self._draws_of(chosen, "contrast()"),
+                    per_draw,
+                    transform=transform,
+                    cluster=self.data.cluster,
+                ),
+                chosen,
             )
         derived = smooth_contrast(
             self.estimates,
@@ -1146,15 +1155,53 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             scale=scale,
             gradient=gradient,
             transform=transform,
+            own_target=False,
         )
-        return with_derived_bootstrap(
-            derived,
-            self.estimates,
-            self.bootstrap,
+        return self._target_checked(
+            with_derived_bootstrap(
+                derived,
+                self.estimates,
+                self.bootstrap,
+                names,
+                function,
+                cluster=self.data.cluster,
+            ),
             names,
-            function,
-            cluster=self.data.cluster,
         )
+
+    def _target_checked(
+        self,
+        derived: ParameterEstimate,
+        names: Sequence[str],
+        kind: RatioKind | None = None,
+    ) -> ParameterEstimate:
+        """``derived`` experimental where the row of its inputs did not measure its target.
+
+        ``names`` are the inputs. With ``kind`` the estimate is the ratio of the two, whose
+        target is composed from theirs and never read from its name. Without it the estimate is
+        an arbitrary function, which no study scored. A fit whose row declares no targets is
+        returned as it is.
+        """
+        parents = [self.estimates[name].support for name in names]
+        if not any(declares_targets(parent) for parent in parents):
+            return derived
+        arms = arm_targets(self.data, self.config.reference_arm)
+        target = None
+        if kind is not None:
+            top, bottom = (arms.targets.get(name) for name in names)
+            if top is not None and bottom is not None:
+                target = Target(
+                    "risk_ratio" if kind == "rr" else "odds_ratio",
+                    (*top.regimens, *bottom.regimens),
+                    None,
+                )
+        interval: TargetInterval = "wald" if derived.supplies_inference else "point"
+        support = qualify_derived(derived.support, parents, target, interval, arms)
+        bootstrap = derived.bootstrap
+        if bootstrap is not None:
+            drawn = qualify_derived(bootstrap.support, parents, target, bootstrap.interval, arms)
+            bootstrap = replace(bootstrap, support=drawn)
+        return replace(derived, support=support, bootstrap=bootstrap)
 
     def ratio(
         self,
@@ -1241,12 +1288,17 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     cluster=self.data.cluster,
                     alpha=self.config.alpha_sig,
                     name=label,
+                    own_target=True,
                 )
 
-            return median_derived(
-                self._draws_of((numerator, denominator), "ratio()"),
-                per_draw,
-                cluster=self.data.cluster,
+            return self._target_checked(
+                median_derived(
+                    self._draws_of((numerator, denominator), "ratio()"),
+                    per_draw,
+                    cluster=self.data.cluster,
+                ),
+                (numerator, denominator),
+                kind,
             )
         derived = ratio_contrast(
             self.estimates,
@@ -1257,14 +1309,20 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             cluster=self.data.cluster,
             alpha=self.config.alpha_sig,
             name=label,
+            own_target=True,
         )
-        return with_derived_bootstrap(
-            derived,
-            self.estimates,
-            self.bootstrap,
+        return self._target_checked(
+            with_derived_bootstrap(
+                derived,
+                self.estimates,
+                self.bootstrap,
+                (numerator, denominator),
+                ratio_function(kind, complement=False),
+                cluster=self.data.cluster,
+                own_target=True,
+            ),
             (numerator, denominator),
-            ratio_function(kind, complement=False),
-            cluster=self.data.cluster,
+            kind,
         )
 
     def _ratio_name(self, numerator: str, denominator: str, kind: str) -> str:

@@ -265,6 +265,10 @@ later refit the study in full, so no separate rerun record remains.
 
 ## Limits
 
+- Of the arm functionals, the composite `TMLE` is scored on one difference for each of the two
+  missing-treatment laws here. The
+  [arm-functional study](composite-tmle-targets.md) scores its means, its other differences and its
+  ratios, and the `low` and `mid` pair of the guarded `DRTMLE`.
 - The study covers a binary outcome, one three-level baseline covariate, and finite-support
   oracle primaries. The reduced regressions are linear and logistic models fitted in sample.
 - Partial guards, the bivariate reduction, weights and clusters have no coverage cell of their

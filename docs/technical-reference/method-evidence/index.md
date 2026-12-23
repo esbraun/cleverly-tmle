@@ -54,6 +54,7 @@ red-cells
 canonical-point-treatment-tmle
 case-control-known-prevalence
 case-control-known-prevalence-small
+composite-tmle-targets
 controlled-direct-effect-tmle
 deterministic-point-treatment-regimes
 known-mechanism-sample-weights

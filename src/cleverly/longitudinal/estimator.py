@@ -2839,6 +2839,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
                     name=name,
                     scale=scale,
                     gradient=gradient,
+                    own_target=False,
                 )
 
             return with_target_check(
@@ -2861,6 +2862,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
             scale=scale,
             gradient=gradient,
             transform=transform,
+            own_target=False,
         )
         # No study scored an arbitrary function of the estimates, so on a row that declares its
         # targets the contrast is experimental even when each input is measured.
@@ -7349,7 +7351,7 @@ class _SequentialEstimator:
             estimates,
             refits,
             rw,
-            support_of=lambda status, df: _support_of(
+            support_of=lambda _, status, df: _support_of(
                 classification, cast(InferenceStatus, status), df
             ),
             floor=None,
@@ -7458,7 +7460,7 @@ class _SequentialEstimator:
         out = jackknife_estimates(
             estimates,
             refits,
-            support_of=lambda status: support_for(classification, status, kind=None),
+            support_of=lambda _, status: support_for(classification, status, kind=None),
         )
         failed = sorted(
             {
@@ -8441,7 +8443,7 @@ class _SequentialEstimator:
                 return replicate_estimates(
                     items,
                     rw,
-                    support_of=lambda status, df: _support_of(
+                    support_of=lambda _, status, df: _support_of(
                         classification, cast(InferenceStatus, status), df
                     ),
                     weights=np.asarray(prepared.weights, dtype=float),

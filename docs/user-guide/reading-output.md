@@ -252,8 +252,8 @@ study checked this setup, or a stated condition applies, such as too few cluster
 rows), fewer clusters than the study drew, clusters more unequal in size than the study drew
 (one cluster much larger than the rest; a study run on equal clusters covers only equal
 clusters), or a correction step that stopped before it solved its equation (`result.diagnostics.score_equations()`
-fails). The label carries the reason. On a risk curve, one fit can hold both labels: the study
-may have measured
+fails). The label carries the reason. A label belongs to one estimate, so one fit can hold both. On a
+risk curve, the study may have measured
 [some of the fit's estimates and not others](#why-a-difference-can-be-supported-and-its-risks-not).
 The quickstart's `ate` reads `experimental` because the score has
 [no declared bounds](inference.md#when-rare-outcomes-are-missing).
@@ -336,7 +336,8 @@ event and the check time. Plans are matched by what they do, not by the names yo
 "always treat" under any name matches the study's plan that always treats. A few rules decide the
 close cases.
 
-- `a - b` reads as `b - a` does, because reversing a difference only flips its sign.
+- `a - b` reads as `b - a` does, because reversing a difference only flips its sign. A ratio
+  reads the same in either direction too.
 - A check time between two that the study measured counts as measured. One before the first or
   after the last does not.
 - A plan that reads the data, such as "treat if the score is high", matches the study's plan of the
@@ -350,15 +351,27 @@ the label still describes the setup alone. The [technical
 reference](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers) gives
 what each study measured.
 
+The same comparison applies to some fits of a one-time treatment with a yes/no outcome and no
+cross-fitting. These include `TMLE` or `DRTMLE` when both the treatment and the outcome are [missing
+for some rows](data-design.md#missing-outcomes-and-missing-treatments), and `DRTMLE` with two arms
+when only the outcome is missing and the treatment was not randomized. Such a fit reports each arm's
+average outcome, the differences and the ratios, and studies measured each of these. A comparison
+that you build yourself with `result.contrast(...)` is experimental there. Request the difference by
+name instead, with `ATE()`.
+
 ### Labels of ratios and other derived estimates
 
 A derived estimate, computed from other estimates, such as a ratio or a contrast, is `supported`
 only when its support entry lists derived estimates (the `derived` kind) and every input is
 `supported`. For a fit with several treatment decisions, or of risks over time, the study must have
 measured that ratio itself: a study of the ratio at the last check covers it there, even where the
-two risks alone read `experimental`. Your own function passed to `contrast()` reads `experimental` on
-such a fit. To compare two plans, name one of them as `reference=` when you fit. A
-restricted mean (the average time free of the event up to a set horizon) read from a
+two risks alone read `experimental`. The fits with missing treatments or outcomes above follow the
+same rule: `result.ratio(...)` of two arms is `supported` only when the study measured that ratio,
+even if both averages are `supported`. Your own function passed to `contrast()` reads
+`experimental` on all of these fits. To compare two plans, name one of them as `reference=` when you
+fit.
+
+A restricted mean (the average time free of the event up to a set horizon) read from a
 grid of check times needs its own kind instead. There is one kind for a single treatment plan's mean
 and one for a difference of two plans, since a study that checked the difference does not check
 each plan's mean.

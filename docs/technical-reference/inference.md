@@ -973,6 +973,13 @@ A selection that mixes statuses either takes the parameter status or raises `Val
 | `median_estimates` in `cleverly.inference.influence` | repeats whose estimates declare different statuses, of any kind | `ValueError`. The median would report one draw's refusal under the other draw's name |
 | a longitudinal fit with `repeats` above 1, and its `contrast()`, `ratio()`, `rmst()`, `rmtl()`, `incidence_total()`, `covariance()` and band | one name with different statuses in different draws | each draw's estimate first takes the precedent status of the name's draws (`with_precedent_status`), so `median_estimates` sees one status. A `constant_node_plugin` in one draw withholds the interval of the report |
 
+A support row can declare the targets its studies measured
+([point fits](point-treatment-tmle.md#which-composite-estimates-a-study-scored),
+[longitudinal fits](longitudinal-tmle.md#which-estimates-a-support-row-covers)). The result methods
+check the derived estimate against that list. A direct call of `smooth_contrast`,
+`ratio_contrast`, `linear_functional` or `derived_bootstrap` sees the estimates and not what they
+estimate, so on such a row its result reads `experimental`.
+
 `tests/unit/test_inference.py::TestTheInferenceStatus` checks the inheritance, both `ValueError`
 selections, and the band refusal.
 

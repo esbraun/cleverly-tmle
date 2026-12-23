@@ -34,6 +34,7 @@ from ._support import (
     SupportRow,
     Target,
     TargetInterval,
+    TargetStatistic,
 )
 from .learners.glm import GLM
 from .riesz._refusals import DIRECT_POLICY_CONDITION, DIRECT_SUPPORT_CONDITION, RIESZ_LABEL_TEXT
@@ -140,6 +141,43 @@ def default_options(engine: str) -> dict[str, Any]:
     return options
 
 
+def _arm_measured(
+    levels: Sequence[int] = (),
+    differences: Sequence[tuple[int, int]] = (),
+    ratios: Sequence[tuple[int, int]] = (),
+) -> tuple[MeasuredTarget, ...]:
+    """The measured targets of a point row, by arm code.
+
+    A code is the arm's position in the sorted labels of the treatment. ``ratios`` declares the
+    risk ratio and the odds ratio of each pair. The order of a pair carries no information,
+    because a reversed comparison is the same evidence.
+    """
+    pairs: tuple[tuple[TargetStatistic, Sequence[tuple[int, int]]], ...] = (
+        ("difference", differences),
+        ("risk_ratio", ratios),
+        ("odds_ratio", ratios),
+    )
+    return (
+        *(MeasuredTarget("level", (str(code),), None) for code in levels),
+        *(
+            MeasuredTarget(statistic, (str(first), str(second)), None)
+            for statistic, members in pairs
+            for first, second in members
+        ),
+    )
+
+
+#: The limit of the composite TMLE rows (study ``composite-tmle-targets``).
+_COMPOSITE_TARGETS_LIMIT: Final[str] = (
+    "The study covers one binary-outcome law with a three-level covariate for this number of arms, "
+    "at n = 3,000, with exact tables, saturated regressions or a constant outcome regression. It "
+    "measured no flexible learner (composite-tmle-targets)."
+)
+
+#: Every pair of three arm codes.
+_ARM_PAIRS: Final[tuple[tuple[int, int], ...]] = ((1, 0), (2, 0), (1, 2))
+
+
 def point_row(
     row_id: str,
     evidence: Sequence[str],
@@ -159,6 +197,7 @@ def point_row(
     limits: Sequence[str] = (),
     derivative_target: Literal["binary", "multi_arm"] | None = None,
     tilt_ratio: float | None = None,
+    targets: tuple[MeasuredTarget, ...] | None = None,
 ) -> SupportRow:
     """One support row of a point-treatment estimator, with the defaults of an ordinary fit.
 
@@ -201,6 +240,9 @@ def point_row(
     tilt_ratio : float or None, default None
         The largest odds-tilt factor ratio the row's study measured, on a row of incremental
         tilts (X157-F3), and ``None`` on every other row.
+    targets : tuple of MeasuredTarget or None, default None
+        The arm functionals the row's studies scored (:func:`_arm_measured`), or ``None`` when
+        the row does not declare them.
 
     Returns
     -------
@@ -233,6 +275,7 @@ def point_row(
         tuple(cells),
         None,
         tuple(limits),
+        targets=targets,
         derivative_target=derivative_target,
     )
 
@@ -2258,6 +2301,7 @@ def _d_rows() -> tuple[SupportRow, ...]:
             engine=dr,
             missing=("outcome",),
             cells=["binary_observational_mar"],
+            targets=_arm_measured((0, 1), ((1, 0),), ((1, 0),)),
         ),
         point_row(
             "D10.outcome_treatment",
@@ -2266,31 +2310,44 @@ def _d_rows() -> tuple[SupportRow, ...]:
             engine=dr,
             missing=("outcome", "treatment"),
             cells=["binary_mar_outcome_and_treatment"],
+            targets=_arm_measured((0, 1), ((1, 0),), ((1, 0),)),
         ),
         point_row(
             "D10.three_arm",
-            ["composite-missing-drtmle"],
+            ["composite-missing-drtmle", "composite-tmle-targets"],
             families=("P1", "P2"),
             engine=dr,
             missing=("outcome", "treatment"),
             treatment=("arms3",),
-            cells=["three_arm_mar_outcome_and_treatment"],
-            limits=["The high-arm truth row is red (composite-high-arm)."],
+            cells=["three_arm_mar_outcome_and_treatment", "guarded__three_arm"],
+            limits=[
+                "The high-arm truth row is red (composite-high-arm).",
+                "With a wrong treatment mechanism, most of the study's fits that compare arm codes "
+                "1 and 2 had an arm below the sparse-arm floor. That check shows robustness and "
+                "is not evidence for the label (composite-tmle-targets).",
+            ],
+            # The laws' reference arm is "high", code 0, beside "low" and "mid". The second study
+            # scored "low" against "mid".
+            targets=_arm_measured((0, 1, 2), _ARM_PAIRS, _ARM_PAIRS),
         ),
         point_row(
             "D10.tmle_outcome_treatment",
-            ["composite-missing-drtmle"],
+            ["composite-missing-drtmle", "composite-tmle-targets"],
             families=("P1", "P2"),
             missing=("outcome", "treatment"),
             cells=["binary_mar_outcome_and_treatment"],
+            limits=[_COMPOSITE_TARGETS_LIMIT],
+            targets=_arm_measured((0, 1), ((1, 0),), ((1, 0),)),
         ),
         point_row(
             "D10.tmle_three_arm",
-            ["composite-missing-drtmle"],
+            ["composite-missing-drtmle", "composite-tmle-targets"],
             families=("P1", "P2"),
             missing=("outcome", "treatment"),
             treatment=("arms3",),
             cells=["three_arm_mar_outcome_and_treatment"],
+            limits=[_COMPOSITE_TARGETS_LIMIT],
+            targets=_arm_measured((0, 1, 2), _ARM_PAIRS, _ARM_PAIRS),
         ),
         # X83: the default cross-fitted fit, foldwise reduced regressions on the
         # canonical-drtmle law. Its key is the key of D07.estimated_g_stacked, so the two merge.
@@ -4690,9 +4747,8 @@ def _x76_by_arm_rows() -> tuple[SupportRow, ...]:
             options={"outcome_by_arm": True},
             cells=cells,
             limits=[scope, _BY_ARM_LIMIT],
+            targets=_arm_measured(differences=((1, 0),)) if mode == "stacked" else None,
         )
-        if mode == "stacked":
-            row = replace(row, wald_estimands=frozenset({"ate"}))
         rows.append(row)
     return tuple(rows)
 
@@ -4762,20 +4818,18 @@ def _x76_adjustment_rows() -> tuple[SupportRow, ...]:
                 _ADJUSTMENT_LIMIT,
             ],
         ),
-        replace(
-            point_row(
-                "T54.stacked",
-                slug,
-                families=families,
-                splitting=("stacked",),
-                options=declared,
-                cells=["interval_calibration/stacked__correctly_specified"],
-                limits=[
-                    "With stacked predictions, the study checks ATE calibration only.",
-                    _ADJUSTMENT_LIMIT,
-                ],
-            ),
-            wald_estimands=frozenset({"ate"}),
+        point_row(
+            "T54.stacked",
+            slug,
+            families=families,
+            splitting=("stacked",),
+            options=declared,
+            cells=["interval_calibration/stacked__correctly_specified"],
+            limits=[
+                "With stacked predictions, the study checks ATE calibration only.",
+                _ADJUSTMENT_LIMIT,
+            ],
+            targets=_arm_measured(differences=((1, 0),)),
         ),
     )
 
