@@ -321,6 +321,11 @@ def test_only_the_completed_headline_and_equivalent_sweep_qualify(
         {"requested_stems": ALL},
         {"fluctuations": [fluctuations]},
         {"requested_stems": ALL, "fluctuations": [{}]},
+        {"requested_stems": ALL, "fluctuations": [{"mean": None}]},
+        {
+            "requested_stems": ALL,
+            "fluctuations": [{"mean": replace(fluctuations["mean"], targeted=None)}],
+        },
     ):
         assert correct(fit, raw, **settings)["ate"].support.label == "experimental"
     with monkeypatch.context() as patch:

@@ -5262,7 +5262,8 @@ class TMLE:
             complete_design=(
                 len(draws) == 1
                 and draws[0] is not None
-                and "mean" in draws[0]
+                and (mean := draws[0].get("mean")) is not None
+                and mean.targeted is not None
                 and config.parameter_axis == "arm"
                 and config.reference_arm == reference
                 and config.alpha_sig == 0.05
