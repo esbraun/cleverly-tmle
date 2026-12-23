@@ -1,12 +1,17 @@
 # The case-control TMLE with a known prevalence
 
-This study measures the interval of `TMLE` on a case-control sample whose population prevalence
-is known. Design I draws cases and controls independently, the fit weights each control by
-$q_0 / ((1 - q_0) J)$ for $J$ controls per case, and the variance is centred within each outcome
-stratum. Design II matches $J$ controls to each case on a discrete $M$, weights each control by
-$q_0 (1 - q_0(1 \mid m)) / q_0(1 \mid m)$, and reads the matched set as the unit of a cluster
-variance (van der Laan 2008;
+This study checks `TMLE` intervals under two case-control designs with known prevalence.
+Both fits normalise the weights to mean one (van der Laan 2008, Definition 1;
 [two-phase and case-control samples](../point-treatment-tmle.md#two-phase-and-case-control-samples)).
+
+- **Design I** draws $n_1$ cases and $n_0$ controls independently. Before normalisation,
+  each case receives weight $q_0/n_1$ and each control $(1-q_0)/n_0$, where $q_0=P(Y=1)$.
+  The variance calculation centres the influence curve within each outcome stratum.
+- **Design II** matches each case to $J$ controls on a discrete variable $M$. Write
+  $q(m)=P(Y=1 \mid M=m)$. Before normalisation, each case receives weight 1 and each
+  control in its set receives $(1-q(m))/(J q(m))$. The common prevalence factor $q_0$
+  cancels in the normalisation. The matched set is the unit for the cluster variance.
+
 Beside the primary fit, each design fits arms that misread the design, so that the study shows
 the failures its property cells target.
 
