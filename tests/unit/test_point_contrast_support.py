@@ -500,7 +500,6 @@ EXCLUDED = {
     "T05.continuous",
     "D10.tmle_outcome_treatment",
     "D10.tmle_three_arm",
-    "C10.multi_arm",
 }
 
 
@@ -513,6 +512,12 @@ def test_every_derived_point_row_has_an_explicit_decision() -> None:
         name for name, row in rows.items() if "derived" in row.kinds
     } == STUDIES.keys() | EXCLUDED
     assert set(POINT_RATIOS) == STUDIES.keys()
+    # Both families can be requested together, but the derivative study
+    # measured only the corrected difference of encoded arms 1 and 0.
+    derivative = rows["C10.multi_arm"]
+    assert derivative.key.family == {"P1", "P2"}
+    assert derivative.derivative_target == "multi_arm"
+    assert "derived" not in derivative.kinds
     adjustment = {"T54.in_sample", "T54.stacked"}
     for name in adjustment:
         assert rows[name].key.family == {"P1"}
@@ -520,6 +525,7 @@ def test_every_derived_point_row_has_an_explicit_decision() -> None:
     for name in (
         EXCLUDED
         | adjustment
+        | {derivative.id}
         | {"C11.repeated", "C03", "T26.continuous", "T26.three_arm_continuous"}
     ):
         row = rows[name]
