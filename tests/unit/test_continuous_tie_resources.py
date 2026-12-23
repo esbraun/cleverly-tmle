@@ -231,16 +231,17 @@ def test_preparation_refuses_before_replay_or_refit(monkeypatch: pytest.MonkeyPa
 def test_anchor_preparation_accepts_exact_or_unknown_budget(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fit = _fit(4, 1, None)
     predicted = cc._preparation_bytes(600, 4, 2)
-    replay = Mock(wraps=cc.replay_cell)
-    monkeypatch.setattr(cc, "replay_cell", replay)
     for budget, available in ((predicted, 1), (None, predicted * 2), (None, None)):
+        # A second identical surface on the same fit would hit its assessment cache.
+        fit = _fit(4, 1, None)
         fit.estimator.max_memory_bytes = budget
         read = Mock(return_value=available)
-        monkeypatch.setattr(memory, "available_memory", read)
-        replay.reset_mock()
-        _surface(fit, (0.0,))
+        replay = Mock(wraps=cc.replay_cell)
+        with monkeypatch.context() as patch:
+            patch.setattr(memory, "available_memory", read)
+            patch.setattr(cc, "replay_cell", replay)
+            _surface(fit, (0.0,))
         assert read.call_count == int(budget is None)
         replay.assert_called_once()
 
