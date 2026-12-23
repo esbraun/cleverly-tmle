@@ -1661,7 +1661,10 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         return DiagnosticsFacade(self)
 
     def validate(self) -> ValidationReport:
-        """Run the inexpensive method-appropriate checks without refitting.
+        """Run validation, including applicable inverse-weight calibration.
+
+        Calibration can simulate indicators or bootstrap replicates and, for
+        two-phase designs, fit augmentation models.
 
         Returns
         -------
@@ -1710,6 +1713,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
     def assess(
         self,
         *,
+        include_redraws: bool = True,
         include_refits: bool = False,
         include_retargets: bool = False,
         arguments: Mapping[str, Mapping[str, Any]] | None = None,
@@ -1719,8 +1723,16 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
 
         Parameters
         ----------
+        include_redraws : bool
+            By default, include inverse-weight calibration even with refits off.
+            False defers the entire nuisance_models operation on both surfaces,
+            even for cached or analytic answers. This skips predictive performance,
+            split diagnostics and calibration slopes as well as inverse-weight
+            calibration, preserving the joint testing family on a later full call.
         include_refits : bool
-            Run requested operations that refit nuisance models.
+            Run requested operations that refit nuisance models. This requires
+            redraws enabled. Two-phase calibration can fit augmentation models
+            even when this flag is False.
         include_retargets : bool
             Include moderate retargets; cheap E-value retargets run by default.
         arguments : mapping or None
@@ -1762,6 +1774,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
 
         return assess_result(
             self,
+            include_redraws=include_redraws,
             include_refits=include_refits,
             include_retargets=include_retargets,
             arguments=arguments,
