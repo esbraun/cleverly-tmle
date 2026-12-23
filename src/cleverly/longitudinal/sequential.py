@@ -211,6 +211,7 @@ from ..utils.phases import (
     profiling,
 )
 from ._fit_cache import cached
+from ._node_widths import width_log
 from .data import CovariateHistoryRows, HistoryRows, LongitudinalData, PlanRows, RegimenMasks
 from .pooled_hazards import PooledCensoring, fit_pooled_censoring
 from .ratio_trim import RatioTrim, bound_implied
@@ -3870,11 +3871,38 @@ def outcome_design(
     if not plan.has_policy:
         return history
     blocks = [history]
-    for node in range(1, time + 1):
-        if not plan.is_policy_node(node):
-            continue
+    for node in outcome_block_nodes(data, plan, time):
         blocks.append(_policy_block(data, plan, node, time, arm, dose, component))
     return np.hstack(blocks)
+
+
+def outcome_block_nodes(data: LongitudinalData, plan: Plan, time: int) -> tuple[int, ...]:
+    """The nodes whose treatment block :func:`outcome_design` holds at node ``time``.
+
+    Every policy node through ``time``. Under a Markov order only the nodes of the window, and
+    its rule nodes too (:func:`_window_outcome_design`).
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+    plan : Plan
+        The resolved plan.
+    time : int
+        The node, counted from one.
+
+    Returns
+    -------
+    tuple of int
+        The nodes in order, counted from one.
+    """
+    if data.markov_order is None:
+        return tuple(node for node in range(1, time + 1) if plan.is_policy_node(node))
+    return tuple(
+        node
+        for node in range(_outcome_arm_start(data, time), time + 1)
+        if not data.is_held_node(node) and (plan.is_policy_node(node) or _is_rule_node(plan, node))
+    )
 
 
 def _window_outcome_design(
@@ -3900,12 +3928,10 @@ def _window_outcome_design(
     node-1 decision is the arm of every window node, so its block stays at every node.
     """
     blocks = [data.window_covariates(time)]
-    for node in range(_outcome_arm_start(data, time), time + 1):
-        if data.is_held_node(node):
-            continue
+    for node in outcome_block_nodes(data, plan, time):
         if plan.is_policy_node(node):
             blocks.append(_policy_block(data, plan, node, time, arm, dose, component))
-        elif _is_rule_node(plan, node):
+        else:
             codes = np.nan_to_num(plan.values[:, node - 1], nan=0.0)
             blocks.append(arm_indicators(codes, len(data.treatment_levels[node - 1])))
     return np.hstack(blocks)
@@ -4140,6 +4166,18 @@ def _fit_node_regression(
         predictions = {name: np.full(data.n, constant) for name in predict_designs}
         diagnostics: list[SuperLearnerDiagnostics] = []
     else:
+        log = width_log()
+        if log is not None and folds.is_single and fit_rows is None:
+            log.outcome_node(
+                plan,
+                cause,
+                horizon,
+                time,
+                learner=learner,
+                columns=design.shape[1],
+                rows=fitted_on,
+                target=next_outcome,
+            )
         regression = "outcome" if time == horizon else "pseudo-outcome"
         with (
             _naming_fit(f"the {regression} regression of regimen {plan.label!r} at node {time}"),

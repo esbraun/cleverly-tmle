@@ -59,6 +59,13 @@ _TOLERANCE: Final[float] = 1e-9
 #: treatment shares differ between them. ``"equal_clusters"``: its effective clusters, when they
 #: do not. ``"arm_rows"``, ``"arm_clusters"`` and ``"arm_equal_clusters"``: the same three in the
 #: smallest treatment group. ``"learned_rule"``: the effective rows of an in-sample learned rule.
+#:
+#: A longitudinal regression (:mod:`cleverly.longitudinal._node_widths`) has its own.
+#: ``"plan_*"``: the rows or clusters that follow a plan and are still observed. ``"risk_*"``:
+#: those at risk at a visit, over all plans. ``"level_*"``: those on a plan in its smallest
+#: combination of treatment levels, for a learner with treatment products. ``"persons"``: the
+#: people of a fit that pools visits. ``"events"``: four times the effective events, or
+#: non-events where those are fewer.
 WidthUnit = Literal[
     "rows",
     "clusters",
@@ -67,6 +74,17 @@ WidthUnit = Literal[
     "arm_clusters",
     "arm_equal_clusters",
     "learned_rule",
+    "plan_rows",
+    "plan_clusters",
+    "plan_equal_clusters",
+    "risk_rows",
+    "risk_clusters",
+    "risk_equal_clusters",
+    "level_rows",
+    "level_clusters",
+    "level_equal_clusters",
+    "persons",
+    "events",
 ]
 
 _UNIT_WORDS: Final[dict[str, tuple[str, str]]] = {

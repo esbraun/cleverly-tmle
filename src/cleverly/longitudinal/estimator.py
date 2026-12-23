@@ -382,6 +382,7 @@ from ..utils.parallel import map_parallel
 from ..utils.phases import PhaseProfile, phase, profile_phases
 from ._estimand_kinds import contrast_kind, level_kind, panel_design
 from ._fit_cache import in_fit_cache
+from ._node_widths import WidthLog, logging_widths
 from ._target_descriptors import reported_targets
 from .baselines import (
     IPW_NORMALIZATIONS,
@@ -8303,8 +8304,15 @@ class _SequentialEstimator:
                 )
             handles.append(handle)
         outcomes = []
+        # Only a fit that records its support reads the width of its regressions, and only one
+        # that evaluates them on the rows that fitted them has any to read.
+        widths = (
+            WidthLog(prepared, plans, transformed=self._estimator == "sdr")
+            if classification is not None and draws[0][0].is_single
+            else None
+        )
         for index, (folds, seed) in enumerate(draws):
-            with _draw_frame(handles[index], folds, self) as kept:
+            with _draw_frame(handles[index], folds, self) as kept, logging_widths(widths):
                 outcome = self._fit_draw(
                     prepared,
                     draw_plans[index],
