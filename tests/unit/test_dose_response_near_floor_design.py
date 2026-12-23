@@ -2,11 +2,12 @@
 
 The heavy law's truths are recomputed by adaptive quadrature, the oracle hazards against the
 law's bin masses, the pass probability of the gates against the committed pilot counts, and the
-verdict, table and reading rules on built rows.  Nothing here reads a study run.
+verdict, table and reading rules on built rows.  The last class reads the committed run.
 """
 
 from __future__ import annotations
 
+import io
 import itertools
 import warnings
 
@@ -24,6 +25,7 @@ from tests.studies import dose_response_near_floor as study
 from tests.studies import dose_response_near_floor_properties as properties
 from tests.studies import repeated_sizing as sizing
 from tests.studies.evidence.inference import clopper_pearson
+from tests.studies.evidence.manifest import read_rows
 
 pytestmark = pytest.mark.xdist_group("dose_response_near_floor_design")
 
@@ -425,3 +427,48 @@ class TestTheFits:
             rows = pd.DataFrame(properties._fit_key(key, properties._draw(key)))
         assert (rows["outcome_error"] > 1e-3).all() and (rows["outcome_error"] < 0.3).all()
         assert (rows["log_density_error"] > 1e-2).all()
+
+
+class TestTheCommittedRun:
+    """The committed files against the declaration, the labels and the page."""
+
+    @staticmethod
+    def _table() -> pd.DataFrame:
+        return pd.read_csv(study.STUDY.artifact(study.INTERVALS), keep_default_na=False)
+
+    def test_the_interval_table_is_the_one_its_rows_give(self) -> None:
+        rows = read_rows(study.STUDY.artifact("property-replicates.parquet"))
+        recomputed = properties.interval_table(rows)
+        committed = pd.read_csv(study.STUDY.artifact(study.INTERVALS))
+        published = pd.read_csv(io.StringIO(recomputed.to_csv(index=False)))
+        pd.testing.assert_frame_equal(published, committed, check_dtype=False, rtol=1e-9)
+        for family, cell, _, truth in properties.declared_truths():
+            stored = rows.loc[(rows["property"] == family) & (rows["cell"] == cell), "truth"]
+            assert stored.nunique() == 1, cell
+            assert float(stored.iloc[0]) == pytest.approx(truth, rel=1e-12), cell
+
+    def test_the_labels_quote_the_measured_coverage(self) -> None:
+        table = self._table().set_index("arm")
+        outcomes = {"binary": study.BINARY, "continuous": study.GAUSSIAN}
+        assert set(engine.DOSE_RESPONSE_NEAR_FLOOR_COVERAGE) == set(outcomes)
+        for outcome, quoted in engine.DOSE_RESPONSE_NEAR_FLOOR_COVERAGE.items():
+            coverage = table.loc[outcomes[outcome], "coverage"]
+            assert quoted == pytest.approx((coverage.min(), coverage.max()), abs=5.01e-4)
+        stratum = float(table.loc[study.STRATA, "coverage"])
+        assert pytest.approx(stratum, abs=5.01e-4) == (
+            engine.DOSE_RESPONSE_NEAR_FLOOR_STRATUM_COVERAGE
+        )
+
+    def test_the_page_prints_the_interval_table(self) -> None:
+        page = (study.ROOT / study.STUDY.document).read_text(encoding="utf-8")
+        for row in self._table().itertuples():
+            printed = [
+                f"`{row.arm}`",
+                f"({row.bandwidth:g}, {row.dose:g})",
+                f"{row.coverage:.3f} ({row.coverage_ci_lower:.3f} to {row.coverage_ci_upper:.3f})",
+                f"{row.wald_coverage:.3f}",
+                f"{row.truth_above:.3f}",
+                f"{row.truth_below:.3f}",
+                row.reading or "reported",
+            ]
+            assert f"| {' | '.join(printed)} |" in page

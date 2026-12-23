@@ -1218,6 +1218,14 @@ DOSE_RESPONSE_NEAR_FLOOR_PAIRS: Final[tuple[tuple[float, float], ...]] = (
     (0.5, 4.75),
 )
 DOSE_RESPONSE_NEAR_FLOOR_ROWS: Final[int] = 2_000
+#: The lowest and highest coverage of the shipped interval over those pairs, by outcome, as the
+#: labels quote it.  ``tests/unit/test_dose_response_near_floor_design.py`` holds each to the run.
+DOSE_RESPONSE_NEAR_FLOOR_COVERAGE: Final[dict[str, tuple[float, float]]] = {
+    "binary": (0.946, 0.952),
+    "continuous": (0.957, 0.962),
+}
+#: The coverage of the one stratified pair the study reports, at n = 8,000 with learned nuisances.
+DOSE_RESPONSE_NEAR_FLOOR_STRATUM_COVERAGE: Final[float] = 0.940
 DOSE_RESPONSE_NEAR_FLOOR_MEASURED: Final[frozenset[tuple[str, str, bool]]] = frozenset(
     {("binary", "logistic", False), ("continuous", "linear", False)}
 )
@@ -1302,7 +1310,10 @@ def _pair_limits(configuration: tuple[str, str, bool]) -> tuple[str, ...]:
         cells = [
             f"Measured at n = {n:,} over {pairs // 2} doses at one bandwidth in each of two "
             f"strata, with {before}.",
-            "No registered cell measures a stratified pair near the support floor.",
+            "No registered cell gates a stratified pair near the support floor. At the lowest pair "
+            f"of one stratum, the current interval covered "
+            f"{DOSE_RESPONSE_NEAR_FLOOR_STRATUM_COVERAGE:.3f} "
+            f"({DOSE_RESPONSE_NEAR_FLOOR_STUDY}, reported).",
         ]
     elif configuration[0] == "binary":
         pairs, n = DOSE_RESPONSE_SCENARIO_SIZES["binary"]
@@ -1315,10 +1326,12 @@ def _pair_limits(configuration: tuple[str, str, bool]) -> tuple[str, ...]:
         pairs, n = DOSE_RESPONSE_SCENARIO_SIZES["gaussian"]
         cells = [f"Measured over {pairs} doses at one bandwidth at n = {n:,}, with {before}."]
     if configuration in DOSE_RESPONSE_NEAR_FLOOR_MEASURED:
+        low, high = DOSE_RESPONSE_NEAR_FLOOR_COVERAGE[configuration[0]]
         cells.append(
             f"Measured near the support floor at {len(DOSE_RESPONSE_NEAR_FLOOR_PAIRS)} "
             f"(bandwidth, dose) pairs at n = {DOSE_RESPONSE_NEAR_FLOOR_ROWS:,}, with the true "
-            "outcome regression and a near-exact dose density, under the current interval."
+            "outcome regression and a near-exact dose density: the current interval covered "
+            f"{low:.3f} to {high:.3f}."
         )
     return (general, *cells, "Another size or pair extrapolates from those cells.")
 

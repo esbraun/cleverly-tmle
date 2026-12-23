@@ -361,10 +361,15 @@ the label.
 
 A pair can clear the floor while a few rows still set the width of its interval. The interval's
 width reads a variance estimated from those rows, and their loaded residuals are skewed. The Wald
-interval accounts for neither. At four binary pairs whose expected Kish size is 73 to 74, at
-$n$ = 2,000 with the true outcome regression and dose density, it covered 0.934 to 0.939. Most
-misses had the truth above the interval. These numbers are from the exploratory pilot of the
-`dose-response-near-floor` study, over all 60,000 draws, whichever side of the floor a draw fell.
+interval accounts for neither. The registered
+[`dose-response-near-floor` study](method-evidence/dose-response-near-floor.md) measures both
+intervals on the same fits, at four pairs whose expected Kish size is 73 to 74, at $n$ = 2,000 with
+the true nuisances:
+
+| outcome | Wald | skew-widened $t$ |
+| --- | --- | --- |
+| binary | 0.934 to 0.939 | 0.946 to 0.952 |
+| continuous | 0.944 to 0.950 | 0.957 to 0.962 |
 
 The skew-widened $t$ widens both sides for the noise of the variance, through the moment degrees of
 freedom $\nu$, and the side the curve's skewness points to by $\lvert a \rvert K\,\widehat{se}$. It
@@ -373,7 +378,8 @@ contains the Wald interval on every sample, so no pair loses coverage. Two limit
 - $K = 2z^2 + 1$ is the polynomial of a studentized mean. A targeted pair is not a mean: the
   standard error's own expansion differs, so the correction is approximate here.
 - $\nu$ and $a$ are read from the same few rows. Under a heavy-tailed $1/\hat g$ a sample often
-  lacks the rows that would show the skew, and the interval can still under-cover.
+  lacks the rows that would show the skew, and the interval can still under-cover: at two pairs of
+  such a law it covered 0.945 and 0.942.
 
 | what the fit reports | when | where |
 | --- | --- | --- |
@@ -411,7 +417,8 @@ label reads `supported` when the [registered study](method-evidence/dose-respons
 fit's configuration, which
 `cleverly.estimators.dose_response.DOSE_RESPONSE_MEASURED` lists. Every measured configuration is
 cross-fitted, on iid unweighted rows with complete outcomes. The label of an unstratified pair in a
-measured configuration also cites `dose-response-near-floor`, which measures the shipped interval at
+measured configuration also cites the
+[near-floor study](method-evidence/dose-response-near-floor.md), which measures the shipped interval at
 four pairs just above the floor at $n$ = 2,000. No stratified pair and no band cites it.
 
 | outcome | fluctuation | strata | pointwise intervals | band | scenarios of the pointwise intervals |

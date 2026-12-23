@@ -442,7 +442,7 @@ def test_the_limits_state_each_configurations_own_cells(
     assert "Another size or pair extrapolates from those cells." in pairs.limits
     assert (engine.DOSE_RESPONSE_NEAR_FLOOR_STUDY in pairs.evidence) == near
     assert (f"n = {engine.DOSE_RESPONSE_NEAR_FLOOR_ROWS:,}" in text) == near
-    assert ("No registered cell measures a stratified pair near" in text) == strata
+    assert ("No registered cell gates a stratified pair near" in text) == strata
     assert engine.DOSE_RESPONSE_NEAR_FLOOR_STUDY not in band.evidence
 
 

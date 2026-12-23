@@ -1956,8 +1956,9 @@ experimental. The default floor of 60 was accepted by an acceptance study on fre
 measured the intervals near it; this item is about the intervals below it and about the band.
 
 Every coverage quoted below is that of the Wald interval, which a pair took before it took the
-skew-widened $t$. The `dose-response-near-floor` study measures the shipped interval at four
-supported pairs just above the floor.
+skew-widened $t$. The
+[near-floor study](technical-reference/method-evidence/dose-response-near-floor.md) measures the
+shipped interval at four supported pairs just above the floor, where it covers 0.946 to 0.962.
 
 The X93 pilot read the sample Kish size, which the label used then. It found that this fitted Kish
 size does not separate the intervals that under-cover from those that do not. At the tail pair
