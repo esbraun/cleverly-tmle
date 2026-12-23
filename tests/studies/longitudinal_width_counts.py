@@ -63,9 +63,10 @@ CELLS = HERE / "longitudinal_width_cells.csv"
 #: One ratio: role, plan, cause, visit, horizon, columns, units, unit, limit and whether the columns
 #: are a lower bound.
 Ratio = Sequence[Any]
-#: One regression group past a limit: role, unit, visit and horizon.
-Group = tuple[str, str, int, int]
-#: A studied design: a group, its columns and its units.
+#: Like regressions past a limit: their role, unit, visit, horizon and columns. The plans of a fit
+#: can hand their models different columns, and each count of columns ran on its own rows.
+Group = tuple[str, str, int, int, int]
+#: A studied design: a group and its units.
 Design = tuple[str, str, int, int, int, float]
 #: A row, a kind of estimate and the interval it shows.
 Shown = tuple[str, str, str]
@@ -229,6 +230,12 @@ class Counter:
                 "_attach_bootstrap",
                 lambda _, result, *args, **kwargs: result,
             ),
+            # The width is of the full fit, so its refits are skipped too.
+            mock.patch.object(
+                engine._SequentialEstimator,
+                "_replicate_refit",
+                lambda _, data, estimates, *args, **kwargs: estimates,
+            ),
             mock.patch.object(hazard, "walk_curve", _faster(hazard.walk_curve)),
             mock.patch.object(hazard_backward, "walk_curve", _faster(hazard_backward.walk_curve)),
         ):
@@ -386,9 +393,9 @@ def masked(slug: str, draws: range) -> Iterator[dict[str, Any]]:
 # ----------------------------------------------------------------------------------- the designs
 
 
-def past(ratios: Sequence[Ratio], read: Iterable[int]) -> dict[Group, tuple[int, float]]:
-    """The regressions past a limit in one draw: the most columns and the fewest units of each."""
-    found: dict[Group, tuple[int, float]] = {}
+def past(ratios: Sequence[Ratio], read: Iterable[int]) -> dict[Group, float]:
+    """The regressions past a limit in one draw, with the fewest units of each group."""
+    found: dict[Group, float] = {}
     for index in read:
         role, _, _, visit, horizon, columns, units, unit, limit, lower = ratios[index]
         if units and columns <= limit * units * (1 + 1e-9):
@@ -396,28 +403,27 @@ def past(ratios: Sequence[Ratio], read: Iterable[int]) -> dict[Group, tuple[int,
         if lower:
             raise ValueError(f"a learner past the limit declares no width: {ratios[index]}")
         # A regression pooled over the visits is as late as its horizon.
-        group = (role, unit, horizon if visit is None else visit, horizon)
-        most, fewest = found.get(group, (columns, units))
-        found[group] = (max(most, columns), min(fewest, units))
+        group = (role, unit, horizon if visit is None else visit, horizon, columns)
+        found[group] = min(units, found.get(group, units))
     return found
 
 
-def answered(draw: Mapping[Group, tuple[int, float]], designs: Iterable[Design]) -> bool:
+def answered(draw: Mapping[Group, float], designs: Iterable[Design]) -> bool:
     """Whether a design answers every regression past a limit in one draw."""
     return all(
         any(
             group[:2] == design[:2]
             and group[2] >= design[2]
             and group[3] >= design[3]
-            and columns <= design[4]
+            and group[4] <= design[4]
             and units >= design[5] * (1 - 1e-9)
             for design in designs
         )
-        for group, (columns, units) in draw.items()
+        for group, units in draw.items()
     )
 
 
-Draws = Sequence[Mapping[Group, tuple[int, float]]]
+Draws = Sequence[Mapping[Group, float]]
 
 
 def candidates(draws: Draws) -> list[Design]:
@@ -429,27 +435,21 @@ def candidates(draws: Draws) -> list[Design]:
     usable = [
         draw
         for draw in draws
-        if all(group[1] != "events" or units >= 4 * d for group, (d, units) in draw.items())
+        if all(group[1] != "events" or units >= 4 * group[4] for group, units in draw.items())
     ]
     spare = int((1 - KEPT) * len(draws) + 1e-9) - (len(draws) - len(usable))
     if spare < 0:
         return []
     groups = sorted({group for draw in usable for group in draw})
-    # A draw is as extreme as its lowest rank of units per column, over the regressions.
+    # A draw is as extreme as its lowest rank of units, over the regressions.
     rank = np.ones(len(usable))
     for group in groups:
-        size = np.array(
-            [draw[group][1] / draw[group][0] if group in draw else np.inf for draw in usable]
-        )
+        size = np.array([draw.get(group, np.inf) for draw in usable])
         order = np.argsort(np.argsort(size, kind="stable"), kind="stable")
         rank = np.minimum(rank, np.where(np.isfinite(size), (order + 1) / len(usable), 1.0))
     held = [usable[index] for index in np.argsort(rank, kind="stable")[spare:]]
     return [
-        (
-            *group,
-            max(draw[group][0] for draw in held if group in draw),
-            math.floor(min(draw[group][1] for draw in held if group in draw) * 100) / 100,
-        )
+        (*group, math.floor(min(draw[group] for draw in held if group in draw) * 100) / 100)
         for group in groups
         if any(group in draw for draw in held)
     ]
@@ -474,7 +474,7 @@ def pruned(cells: Iterable[Draws]) -> list[Design]:
     return designs
 
 
-Counted = dict[Shown, dict[tuple[str, str, str], list[dict[Group, tuple[int, float]]]]]
+Counted = dict[Shown, dict[tuple[str, str, str], list[dict[Group, float]]]]
 
 
 def collect(texts: Iterable[str]) -> Counted:

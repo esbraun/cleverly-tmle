@@ -374,11 +374,20 @@ def test_the_count_without_a_fit_reads_what_a_fit_reads(slug: str) -> None:
 
 def test_the_designs_of_a_cell_hold_all_but_its_extreme_draws() -> None:
     """Dropping a design, or counting one event fewer per column, is seen."""
-    group = ("outcome", "events", 2, 2)
-    draws = [{group: (3, float(40 + index))} for index in range(1_000)]
+    group = ("outcome", "events", 2, 2, 3)
+    draws = [{group: float(40 + index)} for index in range(1_000)]
     (design,) = counts.candidates(draws)
-    assert design == (*group, 3, 45.0)
+    assert design == (*group, 45.0)
     assert counts.kept(draws, [design]) == KEPT
     assert counts.kept(draws, []) == 0.0
-    assert counts.candidates([{group: (3, 11.0)}] * 6 + draws[6:]) == []
-    assert counts.pruned([draws, [{group: (3, 90.0)}] * 10]) == [design]
+    assert counts.candidates([{group: 11.0}] * 6 + draws[6:]) == []
+    assert counts.pruned([draws, [{group: 90.0}] * 10]) == [design]
+
+
+def test_plans_with_different_columns_give_a_design_each() -> None:
+    """A model of 31 columns on 200 rows does not run on the 40 rows of a model of 7."""
+    wide, narrow = (("outcome", "plan_rows", 2, 2, columns) for columns in (31, 7))
+    draws = [{wide: 200.0, narrow: 40.0}] * 200
+    designs = counts.pruned([draws])
+    assert sorted(designs) == sorted([(*wide, 200.0), (*narrow, 40.0)])
+    assert not counts.answered({wide: 40.0}, designs)

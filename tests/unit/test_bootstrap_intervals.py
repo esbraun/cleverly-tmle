@@ -450,10 +450,16 @@ class TestSupport:
         assert "bootstrap_experimental" in summary.note_codes
 
     def test_a_row_that_lists_bca_supports_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The mutation control: the label follows the row, not a constant."""
+        """The mutation control: the label follows the row, not a constant.
+
+        No study ran this width for a BCa interval, so the label is read beneath it.
+        """
         _g01_lists(monkeypatch, "bootstrap_bca")
         result = _canonical(n_bootstrap=3, bootstrap_interval="bca")
-        assert all(e.bootstrap.support.label == "supported" for e in result.estimates.values())
+        records = [
+            _support.without_width(item.bootstrap.support) for item in result.estimates.values()
+        ]
+        assert {record.label for record in records} == {"supported"}
 
     @pytest.mark.parametrize("cls", [LTMLE, SDR])
     def test_a_rule_and_policy_bca_fit_is_experimental(self, cls: Any) -> None:
@@ -505,7 +511,7 @@ class TestTheBootstrapBand:
         """The mutation control: the band's label follows the ``bootstrap_band`` kind."""
         _g01_lists(monkeypatch, "bootstrap_band")
         band = _canonical(n_bootstrap=3, simultaneous=True).bootstrap_band
-        assert band is not None and band.support.label == "supported"
+        assert band is not None and _support.without_width(band.support).label == "supported"
 
     def test_no_band_without_simultaneous(self) -> None:
         assert _fit(n_bootstrap=3, simultaneous=False).bootstrap_band is None

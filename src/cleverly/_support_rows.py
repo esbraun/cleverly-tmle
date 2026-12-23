@@ -21,6 +21,7 @@ from typing import Any, Final, Literal
 
 from ._design_width import StudiedDesign
 from ._reruns_pending import pending_limits
+from ._studied_widths import CONCENTRATED_LIMIT, LONGITUDINAL_DESIGNS, width_limits
 from ._support import (
     CLUSTER_COUNT,
     CLUSTER_SIZE,
@@ -9753,7 +9754,7 @@ STUDIED_PLANS: Final[Mapping[str, str]] = {
 
 
 def _with_targets(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
-    """Attach the measured targets and the studied plans to their rows."""
+    """Attach the measured targets, the studied plans and the studied widths to their rows."""
     measured = _measured_targets()
     bands = _measured_bands()
     return tuple(
@@ -9761,10 +9762,21 @@ def _with_targets(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
             row,
             targets=measured.get(row.id),
             measured_bands=bands.get(row.id, ()),
-            limits=(*row.limits, *((STUDIED_PLANS[row.id],) if row.id in STUDIED_PLANS else ())),
+            limits=(
+                *row.limits,
+                *((STUDIED_PLANS[row.id],) if row.id in STUDIED_PLANS else ()),
+                *width_limits(row.id),
+                *((CONCENTRATED_LIMIT,) if _reads_events_in_sample(row) else ()),
+            ),
         )
         for row in rows
     )
+
+
+def _reads_events_in_sample(row: SupportRow) -> bool:
+    """Whether the row's intervals read the training residuals of a model of a binary outcome."""
+    key = row.key
+    return "in_sample" in key.splitting and "ipw" not in key.engine and "binomial" in key.outcome
 
 
 #: A learned regimen (``LearnedRegimen``, X11 (b) and (b2)) keys the regimen kind ``learned``,
@@ -10268,7 +10280,8 @@ CLUSTER_WIDTH_CAP: Final[float] = 0.20
 #: ``clustered-few-cluster-tmle``. The 3 on 40 are ``whole_40`` of ``in-sample-design-width``,
 #: whose fits read ``T11.in_sample``. ``T12`` takes the same pair, because the width moves the
 #: standard error and not the reference: ``whole_80`` of that study is the same design at the
-#: fewest whole-treated clusters that read ``T12``, under its normal reference.
+#: fewest whole-treated clusters that read ``T12``, under its normal reference. Those of a
+#: longitudinal row are in :mod:`cleverly._studied_widths`.
 STUDIED_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingProxyType(
     {
         "T11.in_sample": (
@@ -10276,6 +10289,7 @@ STUDIED_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingProxyTy
             StudiedDesign(3, 10, "equal_clusters"),
         ),
         "T12": (StudiedDesign(3, 40, "clusters"),),
+        **LONGITUDINAL_DESIGNS,
     }
 )
 
