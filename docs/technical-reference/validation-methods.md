@@ -3323,6 +3323,11 @@ Unequal strengths can trade off under the bounding factor of
 [Ding and VanderWeele (2016)](https://arxiv.org/html/1507.03984).
 For $RR=2$, the E-value is $3.414$. Associations of $3$ and $4$ give a bounding factor of
 $3\times4/(3+4-1)=2$, so both associations need not reach $3.414$.
+
+For a single bounding factor and $RR>1$, two kinds of confounder cannot explain the estimate away:
+one with both associations below the E-value, and one with either association below $RR$. The reason
+is that $B(x, y)=xy/(x+y-1)$ increases in each argument and is smaller than both.
+The confidence limit follows the same rules with its own ratio and E-value.
 The E-value does not decide whether a confounder of either strength is plausible.
 
 `EValue.plot()` draws the level set $B(x, y) = RR$ of that bounding factor, the curve
@@ -3434,6 +3439,9 @@ product.
 | conditions | $Y_{az} \perp A \mid W, U$ and $Y_{az} \perp Z \mid A, W, U$; $U$ is a baseline latent that $A$ does not affect; positivity given $(W, U)$; no confounder of $Z$ and $Y$ that $A$ affects |
 | inversion | with four equal strengths the product is $BF(E, E)^2$, so the E-value is the ordinary E-value of $\sqrt{RR}$ |
 | figure | `EValue.plot()` draws the slice where both arms share one pair $(x, y)$, so the product is $B(x, y)^2$ and the curve is $B(x, y) = \sqrt{RR}$. Arms with unequal strengths can trade off, which the slice does not show |
+
+With one factor per arm, a confounder with all four links below the E-value cannot explain the
+estimate away. One link below the risk ratio is not enough to rule it out.
 
 The square root comes after the path's own conversion. An odds ratio therefore enters as
 $OR^{1/4}$, and a Gaussian contrast as $\exp(0.905d)^{1/2}$. The confidence limit takes the root

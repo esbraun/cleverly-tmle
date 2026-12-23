@@ -4667,18 +4667,30 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "adjustment left out have the outcome-side strength of its row (cf_y) and the "
             "treatment-side strength of its column (cf_d), at alignment {rho}."
         ),
+        # One sentence each: a battery row prints a reading up to its first full stop, and the
+        # equal-strength condition, the conversion and the trade-off all have to reach it.
         "verdict_evalue": (
-            "An unmeasured confounder would need a risk ratio of {point} with both the "
-            "treatment and the outcome, beyond the measured covariates, to explain away the "
-            "estimate; {limit_sentence}"
+            "With equal links to the treatment and the outcome, an unmeasured confounder would "
+            "need a risk ratio of {point} with each{conversion}, beyond the measured "
+            "covariates, to explain away the estimate, {limit}{trade_off}."
         ),
         "verdict_evalue_per_arm": (
-            "An unmeasured confounder would need a risk ratio of {point} in each of four "
-            "associations, with the treatment and with the outcome in each of the two arms, "
-            "beyond the measured covariates, to explain away the estimate; {limit_sentence}"
+            "With four equal links, an unmeasured confounder would need a risk ratio of {point} "
+            "in each of four associations{conversion}, with the treatment and with the outcome "
+            "in each of the two arms, beyond the measured covariates, to explain away the "
+            "estimate, {limit}{trade_off}."
         ),
-        "evalue_limit_reached": "{limit} to move the interval to the null.",
-        "evalue_limit_covers": "the interval already includes the null.",
+        "evalue_limit_reached": "and {limit} to move the interval to the null",
+        "evalue_limit_covers": "and the interval already includes the null",
+        "evalue_approximate": " (approximate, because the effect was converted to a risk ratio)",
+        "evalue_trade_off": (
+            "; a weaker link to one needs a stronger link to the other, and "
+            "sensitivity.evalue(...).plot() draws the pairs"
+        ),
+        "evalue_trade_off_per_arm": (
+            "; a weaker link needs a stronger one elsewhere, and "
+            "sensitivity.evalue(...).plot() draws the pairs that both arms can share"
+        ),
         "assumption_evalue": (
             "The E-value is the strength at which the confounder's associations with the "
             "treatment and with the outcome, taken as equal, could explain the estimate "
