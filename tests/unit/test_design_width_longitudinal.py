@@ -1382,7 +1382,12 @@ class TestTheWidthRule:
             for path in (sorted((root / name).rglob("*.py")) or [root / name])
             for step in record_writers(ast.parse(path.read_text(encoding="utf-8")))
         }
-        known = [(path, step) for part in (BENEATH, BEFORE) for path in part for step in part[path]]
+        known = [
+            (path, step)
+            for part in (BENEATH, BEFORE, POINT)
+            for path in part
+            for step in part[path]
+        ]
         assert found == set(known)
         assert len(known) == len(set(known))
 
@@ -1420,6 +1425,8 @@ BEFORE = {
     "estimators/_arm_leverage.py": {"_sparse_support.noted"},
     "study.py": {""},
 }
+#: The steps that change the record of a point estimate alone, which carries no width of its own.
+POINT = {"_support.py": {"point_contrast_gap", "with_reference_advice"}}
 
 
 def record_writers(tree: ast.Module) -> set[str]:

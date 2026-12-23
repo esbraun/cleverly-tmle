@@ -32,6 +32,7 @@ from cleverly._inference_status import SPARSE_ARM_STATUS, STATUS_RECORDS
 from cleverly._summary._estimates import plain_support_reason, reason_kind
 from cleverly._support import (
     CUSTOM_CONTRAST_REASON,
+    OTHER_REFERENCE_REASON,
     ArmTargets,
     Classification,
     MeasuredTarget,
@@ -335,6 +336,12 @@ class TestTheMechanism:
         assert loaded.ratio("ey[mid]", "ey[high]").support.label == "experimental"
 
 
+def _same_label(derived: Any, direct: Any) -> None:
+    """A supported ratio cites the one study that scored it, and the row of the direct estimate."""
+    assert (derived.label, derived.row, derived.limits) == ("supported", direct.row, direct.limits)
+    assert len(derived.evidence) == 1 and set(derived.evidence) <= set(direct.evidence)
+
+
 class TestDerivedRatios:
     """``ratio()`` reads its own target, composed from its inputs and never from its name."""
 
@@ -343,7 +350,8 @@ class TestDerivedRatios:
         result = _shared(law.THREE_ARM, "guarded", "high")
         direct = result[f"{kind}[mid vs high]"]
         derived = result.ratio("ey[mid]", "ey[high]", kind=kind)
-        assert (derived.name, derived.support) == (direct.name, direct.support)
+        assert derived.name == direct.name
+        _same_label(derived.support, direct.support)
         for changes in (
             {"numerator": "ey[high]", "denominator": "ey[mid]"},
             {"numerator": "ey[mid]", "denominator": "ey[high]", "name": "ey[low]"},
@@ -363,6 +371,33 @@ class TestDerivedRatios:
         )
         assert result.ratio("ey[mid]", "ey[mid]").support.label == "experimental"
 
+    @pytest.mark.parametrize("setting", ["tables", "guarded"])
+    @pytest.mark.parametrize("kind", ["rr", "or"])
+    def test_a_ratio_under_another_reference_reads_the_label_of_the_direct_one(
+        self, kind: Any, setting: str
+    ) -> None:
+        result = _shared(law.THREE_ARM, setting, "mid")
+        for arm in ("low", "high"):
+            derived = result.ratio(f"ey[{arm}]", "ey[mid]", kind=kind)
+            _same_label(derived.support, result[f"{kind}[{arm} vs mid]"].support)
+            # The guarded fit's comparison of low and mid was scored by the later study alone.
+            later = setting == "tables" or arm == "low"
+            assert derived.support.evidence == (
+                "composite-tmle-targets" if later else "composite-missing-drtmle",
+            )
+
+    @pytest.mark.parametrize("setting", ["tables", "guarded"])
+    def test_a_scored_pair_without_the_reference_says_to_change_it(self, setting: str) -> None:
+        result = _shared(law.THREE_ARM, setting, "high")
+        support = result.ratio("ey[low]", "ey[mid]").support
+        assert support.label == "experimental"
+        assert support.reason.startswith(OTHER_REFERENCE_REASON)
+        assert "No registered study" not in support.reason
+        # At another level no reference helps, so the reason gives no such advice.
+        wide = _fit(law.THREE_ARM, setting, alpha_sig=0.1).ratio("ey[low]", "ey[mid]").support
+        assert wide.label == "experimental" and OTHER_REFERENCE_REASON not in wide.reason
+        assert "No registered study" in wide.reason
+
     def test_a_measured_ratio_of_unmeasured_levels_is_supported(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -370,7 +405,7 @@ class TestDerivedRatios:
         _with_targets(monkeypatch, "D10.tmle_three_arm", [ratio])
         result = _fit(law.THREE_ARM, "tables")
         assert _supported(result.estimates) == {"rr[mid vs high]"}
-        assert result.ratio("ey[mid]", "ey[high]").support == result["rr[mid vs high]"].support
+        _same_label(result.ratio("ey[mid]", "ey[high]").support, result["rr[mid vs high]"].support)
         assert result.ratio("ey[mid]", "ey[high]", kind="or").support.label == "experimental"
 
     def test_the_evalue_of_a_measured_difference_needs_its_ratio_too(
@@ -454,8 +489,12 @@ class TestOtherReports:
         result = _ordinary(**options)
         for report in (result.estimates, *(draw.estimates for draw in result.repeats)):
             assert _supported(report) == {"ate"}
-        assert result.ratio("ey1", "ey0").support.label == "supported"
-        assert result.ratio("ey1", "ey0", kind="or").support.label == "experimental"
+        # The interval of this median ratio is not the registered one, so no study scored it
+        # (X264), and an unmeasured target adds its own reason.
+        for kind, unmeasured in (("rr", False), ("or", True)):
+            found = result.ratio("ey1", "ey0", kind=kind).support
+            assert found.label == "experimental"
+            assert ("not this estimate" in found.reason) == unmeasured
         assert result.contrast(lambda x: x[0] - x[1], ["ey1", "ey0"]).support.label == (
             "experimental"
         )
@@ -495,13 +534,20 @@ class TestOtherReports:
         options: dict[str, Any] = {"n_bootstrap": 200}
         plain = _ordinary(**options)
         row = self._row(plain)
-        assert plain["ey1"].bootstrap.support.label == "supported"
-        _with_targets(monkeypatch, row, [ATE, replace(LEVEL_PAIR[1], interval="percentile")])
+        # The percentile study of this row scored the ATE alone (X287).
+        assert plain["ate"].bootstrap.support.label == "supported"
+        assert plain["ey1"].bootstrap.support.label == "experimental"
+        with monkeypatch.context() as patch:
+            _with_targets(patch, row, [*LEVEL_PAIR, replace(ATE, interval="percentile")])
+            result = _ordinary(**options)
+        assert _supported(result.estimates) == {"ey1", "ey0"}
+        assert result["ate"].bootstrap.support.label == "supported"
+        assert result["ey1"].bootstrap.support.label == "experimental"
+        assert result.ratio("ey1", "ey0").bootstrap.support.label == "experimental"
+        _with_targets(monkeypatch, row, [ATE])
         result = _ordinary(**options)
         assert _supported(result.estimates) == {"ate"}
-        assert result["ey1"].bootstrap.support.label == "supported"
         assert result["ate"].bootstrap.support.label == "experimental"
-        assert result.ratio("ey1", "ey0").bootstrap.support.label == "experimental"
 
     def test_a_longitudinal_row_is_left_to_its_own_check(self) -> None:
         rows = [r for r in _support.registered_rows() if r.targets and r.key.kind != "point"]
@@ -624,10 +670,13 @@ class TestDirectCalls:
         assert found.label == "experimental"
         assert "G11.nodes4 measured" in found.reason and "not this estimate" in found.reason
 
-    def test_a_row_without_targets_keeps_its_label(self) -> None:
+    def test_a_point_row_without_targets_supports_no_direct_call_either(self) -> None:
+        # A direct call sees estimates and not their fit, so it cannot match a study (X264).
         result = _ordinary()
         for found in self._direct(result.estimates, "ey1", "ey0", result.n):
-            assert found.support.label == "supported"
+            assert found.support.label == "experimental"
+            assert "No registered study checks this point contrast" in found.support.reason
+            assert "not this estimate" not in found.support.reason
 
 
 class TestIndependentArithmetic:
@@ -795,8 +844,10 @@ class TestMutations:
         for reference in ("high", "mid"):
             result = _fit(law.THREE_ARM, "tables", reference=reference)
             out |= {f"{reference}/{n}": e.support.label for n, e in result.estimates.items()}
-        out["ratio"] = result.ratio(*names).support.label
-        out["named ratio"] = result.ratio(*names, name="ate[high vs mid]").support.label
+        # With the means alone, no direct ratio of the fit lends its label to the derived one.
+        means = _fit(law.THREE_ARM, "tables", request=("ey",))
+        out["ratio"] = means.ratio(*names).support.label
+        out["named ratio"] = means.ratio(*names, name="ate[mid vs high]").support.label
         out["contrast"] = result.contrast(lambda x: x[0] - x[1], names).support.label
         renamed = _renamed(("A1", "B12", "C3"))
         out |= {f"renamed/{n}": e.support.label for n, e in renamed.estimates.items()}

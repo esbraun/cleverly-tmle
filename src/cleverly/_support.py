@@ -68,6 +68,7 @@ from .utils.text import distinct_texts
 
 if TYPE_CHECKING:
     from .inference import ParameterEstimate
+    from .interventions.policy import _PolicyMap
 
 _P = ParamSpec("_P")
 _T = TypeVar("_T")
@@ -184,6 +185,7 @@ __all__ = [
     "support_for",
     "truncation_reason",
     "uncounted_arm_reasons",
+    "with_reference_advice",
     "with_score_condition",
     "without_truncation",
 ]
@@ -546,6 +548,7 @@ def combine_support(
     quantity: str | None = None,
     interval: TargetInterval | None = None,
     width_kind: Kind | None = None,
+    arm_ratio: str | None = None,
 ) -> Support:
     """The support of an estimate built from several estimates.
 
@@ -574,6 +577,9 @@ def combine_support(
     width_kind : str or None, default None
         The kind that the width is read for, when it is not ``kind``: a percentile restricted
         mean checks its rows for ``"derived"`` and has a design of its own.
+    arm_ratio : str or None, default None
+        The ratio of two selected arm means, identified independently of the display name.
+        The fitted route checks the direction and interval before granting support.
 
     Returns
     -------
@@ -602,14 +608,16 @@ def combine_support(
     if kind is not None and interval is None:
         raise TypeError("combine_support needs interval= beside a kind")
     return with_width(
-        _combined(tuple(without_width(record) for record in records), kind, quantity),
+        _combined(tuple(without_width(record) for record in records), kind, quantity, arm_ratio),
         joint_ratios(records),
         width_kind or kind or "derived",
         interval or "wald",
     )
 
 
-def _combined(records: tuple[Support, ...], kind: Kind | None, quantity: str | None) -> Support:
+def _combined(
+    records: tuple[Support, ...], kind: Kind | None, quantity: str | None, arm_ratio: str | None
+) -> Support:
     """The combination of :func:`combine_support` over records without a width."""
     combined = _combine(records)
     if kind is None:
@@ -622,10 +630,17 @@ def _combined(records: tuple[Support, ...], kind: Kind | None, quantity: str | N
         for record in records
     ):
         reasons.append(NO_ROW_DERIVED_REASON)
+    target_row = None
     for row_id in _unique(record.row for record in records if record.row is not None):
         row = rows.get(row_id)
         if row is None:
             continue
+        if kind == "derived":
+            shortfall = row._case_control_shortfall(arm_ratio)
+            if shortfall is not None:
+                reasons.append(shortfall)
+                if all(record.row == row_id for record in records):
+                    target_row = row_id
         # A point-only parent has no interval qualification of its own. The cluster condition
         # joins the reason below and not ``reasons``, whose entries change the label.
         clustered = clustered or _cluster_condition(row.key, kind) is not None
@@ -649,9 +664,79 @@ def _combined(records: tuple[Support, ...], kind: Kind | None, quantity: str | N
                 records,
             ),
             combined.evidence if combined.label == "experimental" else (),
+            row=target_row,
             limits=combined.limits,
         )
     return with_cluster_condition(combined) if clustered else combined
+
+
+#: How the reason of an unverified point contrast opens (:func:`point_contrast_gap`).
+_CONTRAST_GAP: Final = "No registered study checks this point contrast and its {} construction."
+
+#: What replaces that opening for a ratio whose pair a study scored, on a fit whose reference is a
+#: third arm.
+OTHER_REFERENCE_REASON: Final[str] = (
+    "A registered study scored this ratio, but its interval can be checked only when one of the "
+    "two arms is the reference of the fit. Set reference= to one of them and fit again."
+)
+
+
+def with_reference_advice(support: Support) -> Support:
+    """An unverified ratio's record that says to change the reference arm.
+
+    Parameters
+    ----------
+    support : Support
+        The record :func:`point_contrast_gap` returned for a ratio whose pair a study scored.
+
+    Returns
+    -------
+    Support
+        The record with :data:`OTHER_REFERENCE_REASON` in place of its opening.
+    """
+    opening = _CONTRAST_GAP.format("interval")
+    return replace(support, reason=support.reason.replace(opening, OTHER_REFERENCE_REASON, 1))
+
+
+def point_contrast_gap(
+    combined: Support,
+    parents: Sequence[Support],
+    *,
+    custom: bool = False,
+    bootstrap: bool = False,
+    point_fit: bool = False,
+) -> Support:
+    """Keep input restrictions without citing any input study for an unverified result."""
+    rows = _unique(item.row for item in parents if item.row is not None)
+    if not point_fit and not any(
+        row.id in rows and row.key.kind == "point" for row in registered_rows()
+    ):
+        return combined
+    if not custom and not bootstrap and combined.label == "experimental":
+        return combined
+    interval = "bootstrap interval" if bootstrap else "interval"
+    reasons = [
+        _CONTRAST_GAP.format(interval),
+        "Support for the inputs applies to those estimates only.",
+    ]
+    if custom:
+        reasons.append("A custom function cannot establish a match to a registered target.")
+    if rows:
+        reasons.append(f"Input rows are {', '.join(rows)}.")
+    if combined.label == "experimental":
+        reasons.append(combined.reason)
+    # Combining point-only inputs can restore an interval condition that none
+    # of the individual records states. Keep it even when the claim is declined.
+    records = (combined, *parents)
+    if any(RATE_CONDITION_SENTENCE in item.reason for item in records) and (
+        RATE_CONDITION_SENTENCE not in " ".join(reasons)
+    ):
+        reasons.append(RATE_CONDITION_SENTENCE)
+    return Support(
+        "experimental",
+        _joined_reasons(reasons, records),
+        limits=_unique(item for record in parents for item in record.limits),
+    )
 
 
 def _without_rate_sentence(reason: str) -> str:
@@ -2417,6 +2502,16 @@ def point_scheme(estimator: Any) -> str:
     return "fold_targeted" if folded else "stacked"
 
 
+def point_splitting(estimator: Any) -> tuple[str, ...]:
+    """The splitting axis shared by the point key and the cached density route."""
+    splitting = [point_scheme(estimator)]
+    if estimator.repeats != 1:
+        splitting.append("repeated")
+    if estimator.split_plan is not None:
+        splitting.append("supplied_plan")
+    return tuple(splitting)
+
+
 def point_interval_floor(estimator: Any, data: Any) -> int:
     """The interval floor of a point-treatment fit, read from its configuration before any learner.
 
@@ -2551,13 +2646,8 @@ def point_key(
             # engine: a row for it never matches a per-arm fit that keeps the shipped curve.
             engine += ("parametric_stack",)
 
-    scheme = point_scheme(estimator)
-    splitting = [scheme]
-    if estimator.repeats != 1:
-        splitting.append("repeated")
-    if estimator.split_plan is not None:
-        splitting.append("supplied_plan")
-
+    splitting = point_splitting(estimator)
+    scheme = splitting[0]
     missing: list[str] = []
     if data.has_missing_outcome:
         missing.append("outcome")
@@ -2765,7 +2855,7 @@ def point_key(
         missing=tuple(missing) or ("complete",),
         treatment=treatment,
         weighting=_weighting(data),
-        splitting=tuple(splitting),
+        splitting=splitting,
         dependence="",
         qualifiers=frozenset(qualifiers),
         options=tuple(sorted(keyed.items())),
@@ -3611,6 +3701,9 @@ class SupportRow:
         Pairs of a kind and the target families that kind covers. A kind with no pair covers
         every family of the row. A fit that holds a family outside the pair reads the kind as
         unlicensed.
+    wald_estimands : frozenset of str or None, default None
+        The names whose intervals a case-control row measured, for every kind of interval. An
+        unnamed estimate reads experimental there. ``None`` on every other row.
     band_options : tuple of tuple of str, default (("mammen", "logit", "normal"),)
         The ``(multiplier_kind, band_scale, band_reference)`` triples the row's band cells
         measured. A band built with another triple is experimental, and the fit's other
@@ -3652,6 +3745,19 @@ class SupportRow:
     targets: tuple[MeasuredTarget, ...] | None = None
     measured_bands: tuple[frozenset[Target], ...] = ()
     derivative_target: Literal["binary", "multi_arm"] | None = None
+    wald_estimands: frozenset[str] | None = None
+
+    def _case_control_shortfall(self, estimand: str | None) -> str | None:
+        """Why a case-control target lacks evidence within a family the row covers."""
+        if self.key.weighting != "case_control":
+            return None
+        if self.wald_estimands is not None and estimand in self.wald_estimands:
+            return None
+        missing = "the odds ratio interval" if estimand == "or" else "this contrast"
+        return (
+            "The case-control study measured intervals for the arm means, ATE and risk ratio "
+            f"only. It did not measure {missing}."
+        )
 
     def licenses(self, kind: str, families: frozenset[str]) -> bool:
         """Whether the row licenses ``kind`` for a fit that holds ``families``.
@@ -3892,12 +3998,18 @@ class Classification:
         What the arm-indexed names of a point fit estimate, when the matched row declares its
         targets, else ``None``. A declaring point row reads every estimate as unmeasured
         without it.
+    density_gaps : tuple of str
+        Failures of density or policy provenance, rebuilt separately from saved conditions.
+    t21_targets : frozenset of str or None
+        At 20 core bins, names of contrasts with property evidence. Otherwise ``None``.
     derivative_estimands : frozenset of str, default empty
         Native differences measured by the derivative study, resolved after the key lookup.
     design_width : DesignWidth or None
         The width of an in-sample point fit's outcome regression, or ``None`` for a fit with none
         to read. A width past its limit makes the fit experimental, and
         :func:`~cleverly._design_width.design_width_reason` words it for each kind of interval.
+    arm_aliases : mapping of str to str
+        The labelled arm means of a binary case-control fit and their short names.
     """
 
     key: SupportKey
@@ -3906,12 +4018,17 @@ class Classification:
     nearest: tuple[str, tuple[str, ...]] | None = None
     conditions: tuple[Refusal, ...] = ()
     arms: ArmTargets | None = None
+    density_gaps: tuple[str, ...] = ()
+    t21_targets: frozenset[str] | None = None
     derivative_estimands: frozenset[str] = frozenset()
     design_width: DesignWidth | None = None
+    arm_aliases: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def label(self) -> SupportLabel:
-        """``"supported"`` when a row matched, no condition applies and the width is inside."""
+        """``"supported"`` for a matched row with no condition, no gap and a width inside."""
+        if self.density_gaps or self.t21_targets == frozenset():
+            return "experimental"
         wide = self.design_width is not None and self.design_width.past
         return (
             "supported"
@@ -4133,6 +4250,12 @@ def _sentence(text: str) -> str:
     return text if text.endswith(".") else text + "."
 
 
+_T21_PROPERTY_GAP: Final = (
+    "T21 has no 20-core-bin calibration for this estimate. Only the +0.5 shift "
+    "with cap 3 versus natural course was checked with both nuisances correct."
+)
+
+
 def _derivative_interval(estimate: ParameterEstimate, name: str | None, clustered: bool) -> bool:
     """Check the native difference rule, including its data-dependent identity fallback."""
     from .inference import with_components
@@ -4218,7 +4341,9 @@ def support_for(
         (:attr:`SupportRow.targets`) reads an estimate of any other target, and one without a
         name, as experimental. A simultaneous band is not checked, because its evidence is
         joint, and neither is a longitudinal row, whose estimator checks its own report
-        (:func:`qualify_target`).
+        (:func:`qualify_target`). A case-control row reads the name itself
+        (:attr:`SupportRow.wald_estimands`). On row ``T21`` the name
+        identifies the contrasts covered by property evidence.
     policy : bool, default False
         Whether the estimate reads ``variance="policy_weighted"``. Its interval then needs
         the ``wald_policy`` kind, whichever variance it reports, unless its status withholds
@@ -4351,6 +4476,16 @@ def _configuration_support(
             if classification.key.dependence == "t":
                 # The few-cluster regime gate cites its finding; B2 is theory and cites none.
                 evidence.append("F28")
+    qualification = ""
+    reasons.extend(classification.density_gaps)
+    if classification.t21_targets is not None:
+        if estimand not in classification.t21_targets:
+            reasons.append(_T21_PROPERTY_GAP)
+        else:
+            qualification = (
+                " At 20 core bins this contrast has Python property evidence only, with both "
+                "nuisances correct. This gives no robustness or comparator claim."
+            )
     if row is not None and row.derivative_target is not None:
         withheld = record is not None and record.interval == "withheld"
         if estimand not in classification.derivative_estimands:
@@ -4372,6 +4507,12 @@ def _configuration_support(
             )
         ):
             reasons.append("The derivative C-TMLE study did not check this interval procedure.")
+    if row is not None:
+        if estimand is not None:
+            estimand = classification.arm_aliases.get(estimand, estimand)
+        shortfall = row._case_control_shortfall(estimand)
+        if shortfall is not None:
+            reasons.append(shortfall)
     for condition in classification.conditions:
         reasons.append(_sentence(condition.condition))
         if condition.roadmap is not None:
@@ -4414,7 +4555,7 @@ def _configuration_support(
     )
     return Support(
         "supported",
-        f"Row {row.id} covers this configuration.{assumption}"
+        f"Row {row.id} covers this configuration.{qualification}{assumption}"
         + ("" if kind == "point" else f" {rate}"),
         row.evidence,
         row=row.id,
@@ -5458,6 +5599,157 @@ def point_policy_maps(
     return _with_policy_maps(classification, reason)
 
 
+def _t21_grid_reason(core: int | None, realized: int | None) -> str | None:
+    """Read the intact quantile core, independently of the number of tail bins."""
+    from ._support_rows import T21_PRIMARY_BINS, T21_PROPERTY_BINS
+
+    if core is None or realized is None:
+        reason = "The fitted density core grid is unknown."
+    elif realized < core:
+        reason = "The fitted density lost core bins to tied quantiles."
+    elif core in (T21_PRIMARY_BINS, T21_PROPERTY_BINS):
+        return None
+    else:
+        reason = f"T21 used {core} core bins in this fit."
+    return (
+        f"{reason} Primary evidence requires 320 core bins. At 20 core bins only the "
+        "+0.5 shift with cap 3 versus natural course has interval calibration with "
+        "both nuisances correct."
+    )
+
+
+def _shift_maps_match(policy_set: Any, records: tuple[_PolicyMap, ...]) -> bool:
+    """Verify each declaration against the corresponding cached arm in array order."""
+    names = tuple(record.name for record in records)
+    return (
+        bool(names)
+        and len(set(names)) == len(names)
+        and getattr(policy_set, "names", None) == names
+        and getattr(policy_set, "_map_records", None) == records
+    )
+
+
+def _shift_reference(policy_set: Any) -> str | None:
+    """Decode the cached zero-based reference without falling back to a declaration."""
+    names = getattr(policy_set, "names", None)
+    code = getattr(policy_set, "reference", None)
+    if (
+        not isinstance(names, tuple)
+        or isinstance(code, bool)
+        or not isinstance(code, (int, float, np.integer, np.floating))
+        or not 0 <= code < len(names)
+        or code != int(code)
+    ):
+        return None
+    name = names[int(code)]
+    return name if isinstance(name, str) and names.count(name) == 1 else None
+
+
+def _t21_grid(draws: Sequence[Any]) -> tuple[int | None, int | None]:
+    """Require a complete and consistent diagnostic across draws."""
+    grid = None
+    for draw in draws:
+        diagnostics = getattr(draw, "diagnostics", None)
+        density = diagnostics.get("density") if isinstance(diagnostics, Mapping) else None
+        counts = []
+        for key in ("core_bins", "realized_core_bins", "n_bins"):
+            count = getattr(density, key, None)
+            if not isinstance(count, (int, np.integer)) or count < 2:
+                return None, None
+            counts.append(int(count))
+        core, realized, total = counts
+        if realized > min(core, total) or (grid is not None and grid != counts):
+            return None, None
+        grid = counts
+    return (None, None) if grid is None else (grid[0], grid[1])
+
+
+def _shift_support(
+    classification: Classification,
+    policies: Sequence[object],
+    estimands: Sequence[str],
+    reference: str | None,
+    core: int | None,
+    realized: int | None,
+    draws: Sequence[Any] | None = None,
+) -> Classification:
+    """Check the matched shift row. Fitted draws replace all provisional readings."""
+    from ._support_rows import T21_PROPERTY_BINS, T21_PROPERTY_SHIFT
+    from .interventions.policy import _policy_records
+    from .targets.base import parameter_name, parameter_stem
+
+    records = _policy_records(policies)
+    gaps = []
+    assert classification.row is not None
+    known = classification.row.id == "T21"
+    reason = _t21_grid_reason(core, realized) if known else None
+    if reason is not None:
+        gaps.append(reason)
+    if draws is None:
+        if reference is None and records:
+            reference = records[0].name
+    else:
+        sets = [getattr(draw, "policies", None) for draw in draws]
+        # Row lookup reads the receiver. Verify the corresponding axes of the
+        # cached fit before letting either row license its predictions.
+        for draw, policy_set in zip(draws, sets, strict=True):
+            route = getattr(policy_set, "_density_route", None)
+            single = getattr(getattr(draw, "folds", None), "is_single", None)
+            split_matches = isinstance(single, (bool, np.bool_)) and bool(single) == known
+            if known:
+                if (
+                    not isinstance(route, tuple)
+                    or len(route) != 3
+                    or route[:2] != ("known", ("in_sample",))
+                    or not split_matches
+                ):
+                    gaps.append("T21 requires a known density fitted in sample.")
+                    break
+            else:
+                diagnostics = getattr(draw, "diagnostics", None)
+                density = diagnostics.get("density") if isinstance(diagnostics, Mapping) else None
+                if (
+                    route != ("learned", ("stacked",), 40)
+                    or not split_matches
+                    or getattr(density, "core_bins", None) != 40
+                ):
+                    gaps.append(
+                        "This row requires a stacked learned density fitted with an "
+                        "explicit 40-bin setting."
+                    )
+                    break
+        if not sets or not all(_shift_maps_match(s, records) for s in sets):
+            gaps.append("The fitted policies could not be verified against the request.")
+        references = {_shift_reference(s) for s in sets}
+        reference = references.pop() if len(references) == 1 else None
+        if reference is None:
+            gaps.append(
+                "The fitted policy reference is missing, invalid or inconsistent across draws."
+            )
+
+    # A receiver can ask for different targets. Rebuild the whole-fit comparison veto
+    # even for fixed policies, using only the reference that targeting actually reads.
+    classification = point_policy_maps(
+        classification,
+        policies,
+        estimands=estimands if reference is not None else (),
+        reference=reference,
+    )
+    targets = None
+    if known and core == T21_PROPERTY_BINS and reason is None:
+        eligible = set()
+        if any(parameter_stem(stem) == "ate_policy" for stem in estimands):
+            ref = next((r for r in records if r.name == reference), None)
+            if ref is not None:
+                for arm in records:
+                    if (ref.role == "natural" and arm.pair == T21_PROPERTY_SHIFT) or (
+                        arm.role == "natural" and ref.pair == T21_PROPERTY_SHIFT
+                    ):
+                        eligible.add(parameter_name("ate_policy", arm=arm.name, versus=ref.name))
+        targets = frozenset(eligible)
+    return replace(classification, density_gaps=tuple(gaps), t21_targets=targets)
+
+
 def resolved_policy_maps(
     classification: Classification | None,
     estimator: Any,
@@ -5467,7 +5759,8 @@ def resolved_policy_maps(
     """``classification`` with each fitted policy read as the maps its nuisances resolved.
 
     A point fit classifies before its policies are fitted, and calls this once the nuisances
-    exist (:func:`point_policy_maps`). A fit that declares no
+    exist (:func:`point_policy_maps`). Both shift rows also verify fixed maps, the cached
+    reference, the density route, splitting and the fitted grid. Elsewhere a fit that declares no
     :class:`~cleverly.interventions.FittedPolicy` is returned as it is.
 
     Parameters
@@ -5489,6 +5782,14 @@ def resolved_policy_maps(
     from .interventions.fitted import FittedPolicy
 
     policies = tuple(getattr(estimator, "policies", None) or ())
+    if (
+        classification is not None
+        and classification.row is not None
+        and classification.row.id in ("T21", "T-point-shift-learned-density")
+    ):
+        draws = tuple(nuisances)
+        grid = _t21_grid(draws) if classification.row.id == "T21" else (None, None)
+        return _shift_support(classification, policies, estimands, None, *grid, draws)
     if classification is None or not any(isinstance(p, FittedPolicy) for p in policies):
         return classification
     resolved = [
@@ -6160,6 +6461,14 @@ def classify(
         classification = replace(
             classification, derivative_estimands=_derivative_estimands(estimator, data, estimands)
         )
+    if key.weighting == "case_control" and key.treatment == ("binary",):
+        from .targets.base import parameter_name
+
+        aliases = {
+            parameter_name("ey", arm=data.arm_label(code)): f"ey{int(code)}"
+            for code in data.arm_codes
+        }
+        classification = replace(classification, arm_aliases=aliases)
     classification = point_truncation(classification, estimator, data, estimands, **bounds)
     classification = point_nuisance_floor(
         classification, estimator, data, nuisance_bound=nuisance_bound
@@ -6174,9 +6483,21 @@ def classify(
             fits_outcome=fits_outcome,
         ),
     )
+    policies = tuple(getattr(estimator, "policies", None) or ())
+    if classification.row is not None and classification.row.id == "T21":
+        from .learners.density import default_density_bins
+
+        core = getattr(estimator, "density_bins", None)
+        if core is None:
+            core = default_density_bins(data.n)
+        else:
+            core = int(core) if isinstance(core, (int, np.integer)) and core >= 2 else None
+        return _shift_support(
+            classification, policies, estimands, getattr(estimator, "reference", None), core, core
+        )
     return point_policy_maps(
         classification,
-        tuple(getattr(estimator, "policies", None) or ()),
+        policies,
         estimands=estimands,
         reference=getattr(estimator, "reference", None),
     )
@@ -6312,6 +6633,25 @@ def band_support(
         # the whole reason repeats, so members whose reasons differ elsewhere, as with a
         # sparse-arm sentence, can each state the width.
         classification = replace(classification, conditions=(), design_width=None)
+    if (
+        supports
+        and classification is not None
+        and (classification.density_gaps or classification.t21_targets is not None)
+    ):
+        # As for conditions, state a gap once. A reconstruction can find new gaps,
+        # so keep every reason not already carried by an experimental member.
+        failures = [s.reason for s in supports if s.label == "experimental"]
+        classification = replace(
+            classification,
+            density_gaps=tuple(
+                gap
+                for gap in classification.density_gaps
+                if not any(gap in reason for reason in failures)
+            ),
+            t21_targets=None
+            if any(_T21_PROPERTY_GAP in reason for reason in failures)
+            else classification.t21_targets,
+        )
     kind_support = support_for(
         classification, status, None, kind=kind, shown_reasons=uncounted_arm_reasons(supports)
     )

@@ -188,17 +188,16 @@ class TestTheDerivedKind:
             return estimator.fit(data).single()
 
     def test_a_ratio_of_arm_means_reads_the_rows_derived_kind(self) -> None:
-        """T01.binary covers P1 and P2, so a ratio or difference of two arm means is studied.
-
-        The ratio of ``ey1`` to ``ey0`` is the ``rr`` estimand that ``canonical-tmle`` measured,
-        and their difference is the ``ate``.
-        """
+        """T01.binary measured the registered RR and ATE. A callback has no target identity."""
         result = self.point_fit()
         assert result["ey1"].support.label == "supported"
         assert "derived" in ROWS["T01.binary"].kinds
         assert result.ratio("ey1", "ey0").support.label == "supported"
+        assert result["ate"].support.label == "supported"
         contrast = result.contrast(lambda p: p[0] - p[1], ("ey1", "ey0"))
-        assert contrast.support.label == "supported"
+        assert contrast.psi == pytest.approx(result["ate"].psi)
+        assert contrast.support.label == "experimental"
+        assert "custom function" in contrast.support.reason
 
     def test_a_row_without_the_kind_labels_a_derived_estimate_experimental(self) -> None:
         """The control: with the kind dropped from the row the same ratio reads experimental."""

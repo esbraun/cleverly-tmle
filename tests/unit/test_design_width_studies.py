@@ -38,6 +38,7 @@ from cleverly.data import CausalData
 from cleverly.estimators import TMLE
 from cleverly.longitudinal import estimator as engine
 from tests.studies import (
+    canonical_full_refit_bootstrap,
     clustered_few_cluster_properties,
     clustered_in_sample_properties,
     projection_compositions,
@@ -152,12 +153,12 @@ def test_a_named_case_reads_a_width(row: str) -> None:
 
 
 def test_the_full_refit_bootstrap_study_stays_inside() -> None:
-    """Its learners build their own columns, so the inputs are a lower bound on 1,000 rows."""
+    """Its point fits read cell means of one treatment and one covariate."""
     study = importlib.import_module("tests.studies.full_refit_bootstrap_properties")
-    for learner in (study.end_law.CellMeans(), study.MarkovCellMeans("outcome")):
-        counted = design_columns(learner, 5, 1, indicators=True)
-        assert counted.lower_bound
-        assert counted.total / 1_000 <= DESIGN_WIDTH_LIMIT
+    counted = design_columns(study.end_law.CellMeans(), 2, 1, indicators=True)
+    assert (counted.total, counted.lower_bound) == (3, False)
+    fewest = min(spec["n"] for spec in canonical_full_refit_bootstrap.CELLS if spec["law"] == "point")
+    assert counted.total / fewest <= DESIGN_WIDTH_LIMIT
 
 
 # ------------------------------------------------------------------------------ random units
