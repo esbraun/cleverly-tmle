@@ -65,7 +65,7 @@ from ._continuous_survival_family import (
 from ._declarations import declarations_pass
 from ._inference_status import is_labelled, precedent_status, status_record, supplies_inference
 from ._summary import Detail, Summary, check_detail
-from ._support import outcome_conditions
+from ._support import stated_support
 from ._trial_family import (
     AUGMENTED_TRIAL_FAMILY,
     augmented_trial_refusal,
@@ -5416,16 +5416,17 @@ def _experimental_note(result: Any) -> str:
     estimates = getattr(result, "estimates", None)
     if not estimates:
         return ""
+    conditions: list[str] = []
     reasons: list[str] = []
     for estimate in estimates.values():
         support = getattr(estimate, "support", None)
         if support is None:
             continue
+        stated, reason = stated_support(support)
+        conditions.extend(stated)
         if support.label == "experimental":
-            reasons.append(f"experimental: {support.reason}")
-        else:
-            reasons.extend(outcome_conditions(support.reason))
-    return "".join(f"; {reason}" for reason in dict.fromkeys(reasons))
+            reasons.append(f"experimental: {reason}")
+    return "".join(f"; {reason}" for reason in dict.fromkeys([*reasons, *conditions]))
 
 
 def _nuisance_item(

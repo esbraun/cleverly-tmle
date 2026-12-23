@@ -100,7 +100,9 @@ def test_registered_arm_keys_keep_their_rows_and_point_support(
             if row.id in case_control:
                 assert interval.label == "supported" and interval.evidence == row.evidence
             if interval.label == "supported":
-                assert interval.reason == f"{point.reason} {s.RATE_CONDITION_SENTENCE}"
+                clusters = "" if key.dependence in ("iid", "replicate") else s.CLUSTER_POPULATION
+                sentences = (point.reason, clusters, s.RATE_CONDITION_SENTENCE)
+                assert interval.reason == " ".join(filter(None, sentences))
                 assert s.combine_support([point, interval]) == interval
             if row.id.startswith("T59.linearized_stacked_"):
                 assert interval.label == "supported"

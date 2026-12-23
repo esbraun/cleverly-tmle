@@ -38,8 +38,8 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import _support
 from cleverly._inference_status import NO_T_REFERENCE_BANDS, STATUS_RECORDS, precedent_status
-from cleverly._summary._estimates import plain_support_reason
-from cleverly._support import Support, combine_support
+from cleverly._summary._estimates import additional_support_reason
+from cleverly._support import CLUSTER_POPULATION, Support, combine_support
 from cleverly.data.causal_data import CausalData
 from cleverly.datasets import make_binary_outcome, make_clustered, make_linear_ate
 from cleverly.estimators import DRTMLE, TMLE
@@ -81,7 +81,7 @@ def assert_repr_reads_the_golden(estimate: Any, golden_repr: str) -> None:
         low, high = (f"{reread[0]:.4f}", f"{reread[1]:.4f}")
     shown = re.match(
         rf"ParameterEstimate\({re.escape(name)}=(\S+), {re.escape(level)}% CI "
-        r"\[(\S+), (\S+)\], (?:experimental, )?(?:rare costs possible, )?n=",
+        r"\[(\S+), (\S+)\], (?:experimental, )?(?:rare costs, )?(?:see cluster note, )?n=",
         repr(estimate),
     )
     assert shown is not None, repr(estimate)
@@ -426,8 +426,12 @@ class TestTheLabelAtEverySurface:
         full = point.summary(detail="full")
         assert full.note("experimental").text.count(UNBOUNDED) == 1
         settings = full.section("Settings").lines
-        assert all(UNBOUNDED not in line for line in settings)
-        reason = plain_support_reason(estimate.support.reason.replace(UNBOUNDED + " ", ""))
+        assert "cluster_population" in summary.note_codes
+        assert all(
+            text not in line for line in settings for text in (UNBOUNDED, CLUSTER_POPULATION)
+        )
+        reason = additional_support_reason(estimate.support.reason)
+        assert reason
         assert any(reason in line for line in settings)
         row = estimate.to_dict()
         assert row["support"] == "experimental"
