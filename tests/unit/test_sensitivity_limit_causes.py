@@ -9,6 +9,7 @@ and shows that the witness then fails.
 
 from __future__ import annotations
 
+import importlib
 import itertools
 import pickle
 import warnings
@@ -31,9 +32,11 @@ matplotlib.use("Agg")
 
 import cleverly.sensitivity.marginal as marginal_module
 import cleverly.sensitivity.omitted_variable as ov
+from cleverly import _reruns_pending as reruns_pending
 from cleverly._summary.vocabulary import NOTE_TEXTS
-from cleverly.assessment import _evalue_item, _robustness_item
+from cleverly.assessment import _evalue_item, _limit_reason, _robustness_item
 from cleverly.estimators import TMLE
+from cleverly.inference import interval_reference
 from cleverly.plotting import confounding, notes
 from cleverly.sensitivity import evalue, marginal_sensitivity_bounds
 from cleverly.validation import _interpretation as interpretation
@@ -43,6 +46,8 @@ from cleverly.validation._interpretation import (
     WIDTH_CLAUSES,
     CalibrationScope,
     LimitCauses,
+    StudyCells,
+    VerdictEvidence,
     limit_causes,
     read_limits,
 )
@@ -361,6 +366,8 @@ def test_a_one_sided_level_lies_above_one_half(level: float) -> None:
         for fit in (_ovb_fit(), _rule_fit()):
             with pytest.raises(ValueError, match=r"\(0\.5, 1\)"):
                 call(*fit, level=level)
+    with pytest.raises(ValueError, match=r"\(0\.5, 1\)"):
+        interval_reference(_ovb_fit()[0]["ate"], level=level, sided="one")
 
 
 # --------------------------------------------------------------------------------- the width
@@ -433,6 +440,21 @@ def test_the_evalue_reads_the_label_of_the_combined_estimate() -> None:
     fit = replace(fit, estimates={**fit.estimates, "ate": source})
     value = evalue(fit, "ate")
     assert value.estimand != "ate" and interpretation.width_fault(fit["rr"].support) is None
+    assert value.limit_reading.causes == LimitCauses(width="wide")
+
+
+def test_the_evalue_reads_the_label_of_the_derived_ratio(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The other half: a narrow source beside a derived ratio whose own label is wide."""
+    module = importlib.import_module("cleverly.sensitivity.evalue")
+    fit = _width_fit("plain", "narrow")
+    wide, real = _width_fit("plain", "wide")["rr"].support, module._derived_risk_ratio
+    monkeypatch.setattr(
+        module,
+        "_derived_risk_ratio",
+        lambda result, source: replace(real(result, source), support=wide),
+    )
+    value = evalue(fit, "ate")
+    assert interpretation.width_fault(fit["ate"].support) is None
     assert value.limit_reading.causes == LimitCauses(width="wide")
 
 
@@ -586,6 +608,13 @@ def test_a_fit_no_study_covers_keeps_the_nearest_one_and_names_its_width() -> No
     assert wide.sentence.startswith(plain.sentence) and WIDE in wide.sentence
 
 
+def test_the_report_says_that_no_study_covers_a_wide_fit_beside_its_width() -> None:
+    both = LimitCauses(configuration=True, width="wide")
+    reason = _limit_reason(both, "ovb_limit", 0.95)
+    assert reason.startswith("no coverage evidence covers this configuration; ") and WIDE in reason
+    assert _limit_reason(LimitCauses(width="wide"), "ovb_limit", 0.95) == WIDE
+
+
 def test_a_saved_robustness_value_keeps_its_causes(monkeypatch: pytest.MonkeyPatch) -> None:
     _, value = _faulty_bounds(FAULTS)
     loaded = pickle.loads(pickle.dumps(value))
@@ -603,3 +632,38 @@ def test_every_note_text_of_a_cause_has_its_slots() -> None:
         assert "{what}" in NOTE_TEXTS[code] and "{measured}" in NOTE_TEXTS[code]
     assert "{what}" in NOTE_TEXTS["limits_descriptive_width"]
     assert "{cause}" in NOTE_TEXTS["limits_descriptive_width"]
+
+
+# --------------------------------------------------------------------- a row with two studies
+
+
+def _two_study_row() -> VerdictEvidence:
+    (row,) = [
+        item for item in VERDICT_EVIDENCE if (item.instrument, item.rule) == ("ovb_limit", "shift")
+    ]
+    return replace(row, studies=(*row.studies, StudyCells("second-study", ("family/cell",))))
+
+
+def test_a_second_study_states_its_pending_rerun(monkeypatch: pytest.MonkeyPatch) -> None:
+    row = _two_study_row()
+    assert row.cells[-1] == "family/cell"
+    fit = replace(_studied(row), level=0.975, strength=0.1)
+    monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (row,))
+    assert "rerun is pending" not in read_limits("ovb_limit", "shift", fit, 0.975).sentence
+    monkeypatch.setattr(reruns_pending, "RERUNS_PENDING", {"second-study": "a change"})
+    reading = read_limits("ovb_limit", "shift", fit, 0.975)
+    assert reading.licensed
+    assert "second-study study predates a change" in reading.sentence
+
+
+def _studied(row: VerdictEvidence) -> Any:
+    """The declared O5 fit's configuration."""
+    frame, _ = ovb_study.draw_scenario("O5", ovb_study.PRIMARY_N, 3)
+    fitted = _quietly(lambda: ovb_study.fit("O5", frame))
+    return interpretation.fit_configuration(*ovb_study.parameter_result("O5", fitted, "plus1"))
+
+
+def test_a_row_refuses_two_records_of_one_study() -> None:
+    row = _two_study_row()
+    with pytest.raises(ValueError, match="one study in two records"):
+        replace(row, studies=(row.studies[0], row.studies[0]))

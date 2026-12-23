@@ -1985,7 +1985,7 @@ study measured.
 | rule | covered configuration |
 | --- | --- |
 | `response` | in-sample `TMLE`, `ate` or `ey1`, binary outcome missing at random, at least 250 events |
-| `intermediate` | in-sample `TMLE`, the CDE at $z = 0$ of a binary intermediate, at least 250 events |
+| `intermediate` | in-sample `TMLE`, the CDE at a level of a binary intermediate, measured at $z = 0$, at least 250 events |
 | `regime` | in-sample `TMLE`, a regime mean or contrast, at least 325 events |
 | `msm` | in-sample `TMLE`, an MSM coefficient, at least 325 events |
 | `shift` | in-sample `TMLE`, a shift mean or contrast on a continuous dose |
@@ -1994,7 +1994,11 @@ Every row also requires a binary outcome, $n \geq 2{,}000$, influence-curve infe
 saturated logistic nuisances of the study. The bias multiplier $|\rho|\sqrt{c_y c_d/(1 - c_d)}$ may
 not exceed 0.274, the cells' value at $c_y = 0.3$, $c_d = 0.2$ and $\rho = 1$. The study also passed
 the CDE at $z = 1$. The `intermediate` row does not cite those cells, because the arm-count floor
-that came after the run withholds the interval of that estimate on nearly every draw. Each event floor lies between the minimum and the 5th
+that came after the run withholds the interval of that estimate on nearly every draw of the study's
+law. The row does not key the level, so it also licenses the limits at $z = 1$ of a fit whose
+arms clear the floor.
+
+Each event floor lies between the minimum and the 5th
 percentile of the smallest arm event count over the cell's 1,600 primary draws.
 `tests/unit/test_sensitivity_limit_coverage_registry.py` recomputes that range from the declared
 seeds. A fit outside a row prints its limits as descriptive.
@@ -2037,13 +2041,14 @@ cell measured, so the default limits read descriptive and the summary names the 
 another, because a skewed or biased estimate can cover at 97.5% and miss at 95%.
 
 **The width.** An in-sample outcome model past its
-[width limit](inference.md#width-of-an-in-sample-outcome-model), or one whose
+[width limit](inference.md#width-of-an-in-sample-outcome-model), or one in the Donsker classes whose
 columns could not be counted, withdraws the license of the limits at every level and strength. Its
 training residuals are too small, and the limits read them as the estimate's own interval does. A
 cross-fitted fit has no such limit.
 
-A descriptive reading names each cause that holds: the level, the strength, the width, or an
-experimental estimate under a learned rule. `Resolution.causes` holds them, and the summary, the
+Where a row covers the rest of the fit, a descriptive reading names each cause that holds: the
+level, the strength, the width, or an experimental estimate under a learned rule. Where none does,
+it describes the nearest studied fit, and names the width if that holds too. `Resolution.causes` holds them, and the summary, the
 combined report and `limit_sentence` print them. `tests/unit/test_sensitivity_limit_causes.py`
 checks each cause alone and beside the others, with a control for each.
 
@@ -3521,7 +3526,7 @@ narrower than 0 to 1, the default `alpha=`, and targeting no looser than the def
 
 Both rows cover the limit of a two-sided 95% interval only, the default `alpha_sig=0.05`. An
 in-sample outcome model past its
-[width limit](inference.md#width-of-an-in-sample-outcome-model), or one whose
+[width limit](inference.md#width-of-an-in-sample-outcome-model), or one in the Donsker classes whose
 columns could not be counted, withdraws the license. That rule also reaches an E-value with no rule
 in the table, such as that of a complete-data ATE, whose limit otherwise carries no reading. A fit
 outside a row prints its limit as descriptive, and names the level or the width when either is the

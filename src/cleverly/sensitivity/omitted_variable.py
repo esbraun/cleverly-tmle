@@ -3124,8 +3124,10 @@ class SensitivityBounds:
         The X82 part G configurations the bound reads (:func:`bound_features`).  Empty
         for the shipped bound.
     limit_reading : Resolution or None, default=None
-        What the registry licenses for the confidence limits of a part G configuration.
-        ``None`` on the shipped bound, whose limits carry registered coverage evidence.
+        What the registry licenses for the confidence limits of a part G configuration, at
+        ``level``. ``None`` means "not assessed": a bound with no feature has no registry row,
+        and gets a reading only when an in-sample outcome model is too wide for its rows or
+        could not be checked.
     rva_reading : Resolution or None, default=None
         What the registry licenses for ``robustness_value_ci``, read at that value's own
         strength (:func:`robustness_value` reads the same). ``None`` where
@@ -4944,9 +4946,12 @@ def robustness_value(
         At a non-inferential status, also the
         status under ``"inference"``. Under the plug-in estimator, ``"nu2_estimator"``, and
         ``"limit_refusal"`` in place of the confidence-limit value when the mechanism does not
-        qualify. When :attr:`SensitivityBounds.features` is not empty, such as on a fit
-        with a second mechanism, a stratum, a regime, a shift, or an MSM coefficient, also
-        ``"limit_licensed"`` and ``"limit_sentence"``, which mark the limit descriptive.
+        qualify. Wherever :attr:`SensitivityBounds.limit_reading` is not ``None``, also
+        ``"limit_licensed"`` and ``"limit_sentence"``, which say whether the limit is
+        descriptive and why. That is a fit with a feature, such as a second mechanism, a
+        stratum, a regime, a shift or an MSM coefficient, and an in-sample fit whose outcome
+        model is too wide or could not be checked. Without the two keys the limit was not
+        assessed.
         On a fit of the value of the optimal rule, also ``"side"``, the side of the
         asymmetric bound that faces the null, and ``"max_bias"`` and ``"nu2_estimator"``
         are that side's, as ``contour_data(..., bound=side)`` reports them.

@@ -225,9 +225,10 @@ fixed cutoff, and the package does not compute your covariates' risk ratios. Ask
 whether any factor you know of could make both the treatment and the outcome about 3.4 times as
 likely. The two links can trade off, one below the E-value if the other is above it.
 
-Some setups have no simulation study for their interval-limit E-value yet. Others have one that
-measured only 95% intervals, or an outcome model with too many columns for the rows it was both
-fitted and evaluated on. A note then calls the value descriptive and gives the reason, and `EValue.limit_descriptive` is true. The [E-value
+Some setups have no simulation study for their interval-limit E-value yet, and the studies that
+exist measured only 95% intervals. An outcome model with too many columns for the rows it was both
+fitted and evaluated on can also make the interval too narrow. In each case a note calls the value
+descriptive and gives the reason, and `EValue.limit_descriptive` is true. The [E-value
 reference](../technical-reference/validation-methods.md#e-value) lists those setups.
 `evalue.plot()` draws the trade-off: each curve holds the weakest pairs of links that could explain
 the estimate, or its interval limit, away, and the E-value is the point where the two links are

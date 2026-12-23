@@ -3731,7 +3731,9 @@ WIDTH_CLAUSES: Final[Mapping[WidthFault, str]] = {
 }
 #: What the width makes too narrow on a missingness tilt, and on the limits of a bound.
 TILT_NARROW: Final = "a tilted interval too narrow at every gamma"
-LIMIT_NARROW: Final = "these limits too narrow"
+LIMIT_NARROW: Final = (
+    "these limits too narrow when their standard error reads that model's residuals"
+)
 
 
 def _reads_supported(support: Any) -> bool:

@@ -306,9 +306,9 @@ class EValue:
         E-values invert the square root of the risk ratio and its limit.
     limit_reading : Resolution or None
         What the registry licenses for the confidence-limit E-value of a configuration that
-        X82 part G added, at :attr:`level`. ``None`` on the branches whose intervals carry
-        registered coverage evidence, which means "not assessed". On any branch, an in-sample
-        outcome model that is too wide for its rows gives a descriptive reading that names it.
+        X82 part G added, at :attr:`level`. ``None`` means "not assessed": every other branch
+        has no registry row, and gets a reading only when an in-sample outcome model is too
+        wide for its rows or could not be checked.
     level : float
         The coverage level of :attr:`risk_ratio_ci`, which the summary names.
     note_parts : tuple of tuple of str

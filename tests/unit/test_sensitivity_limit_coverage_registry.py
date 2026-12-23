@@ -37,6 +37,7 @@ from tests.studies import canonical_point_survival_hazard as survival_study
 from tests.studies import evalue_limit_coverage as evalue_study
 from tests.studies import ovb_limit_coverage as ovb_study
 from tests.studies.evidence import descriptions
+from tests.studies.evidence.seeds import stream_seed
 
 STUDIES = {study.STUDY.slug: study for study in (ovb_study, evalue_study)}
 
@@ -174,15 +175,85 @@ def _floored(row: VerdictEvidence) -> bool:
     return ovb_study.STUDY.slug in row.study_ids and row.scope.min_event_count_min is not None
 
 
+@cache
+def _shipped(slug: str) -> dict[str, FitConfiguration]:
+    """The configuration of one fresh draw of each cell at the shipped code, keyed as the cells.
+
+    ``cells.csv`` records the code of the run. The arm-count floor (X151-F5) came later, so only
+    a fresh fit shows which cells the package still reports an interval for.
+    """
+    out: dict[str, FitConfiguration] = {}
+    for scenario, rows in STUDIES[slug].SCENARIOS.items():
+        frame, _ = STUDIES[slug].draw_from_seed(
+            scenario, 2_000, stream_seed(STUDIES[slug].STUDY, "configuration", scenario)
+        )
+        fitted = STUDIES[slug].fit(scenario, frame)
+        if slug == ovb_study.STUDY.slug:
+            for label in ovb_study.CELLS[scenario].parameters:
+                result, name = ovb_study.parameter_result(scenario, fitted, label)
+                out[f"{scenario}_{label}"] = replace(
+                    fit_configuration(result, name), strength=STRENGTH, level=LEVELS[slug]
+                )
+        else:
+            for label in rows:
+                name = label if scenario == "E3" else evalue_study.NUMERATOR
+                out[f"{scenario}_{label}"] = replace(
+                    fit_configuration(fitted, name), level=LEVELS[slug]
+                )
+    return out
+
+
+def _uncovered(row: VerdictEvidence) -> dict[str, list[str]]:
+    """The cited estimands whose fresh fit lies outside the row, with the axes that differ."""
+    shipped = _shipped(_cited(row).study)
+    cited = {cell.split("/", 1)[1].split("__", 1)[0] for cell in _cited(row).cells}
+    names = {name.removesuffix("_lower").removesuffix("_upper") for name in cited}
+    assert names
+    floor = row.scope.min_event_count_min
+    found = {}
+    for name in sorted(names):
+        configuration = shipped[name]
+        if floor is not None:
+            # The floor is read against every primary draw below; one draw does not decide it.
+            configuration = replace(configuration, min_event_count=floor)
+        if differences := row.scope.mismatches(configuration):
+            found[name] = differences
+    return found
+
+
+@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.rule}")
+def test_a_fresh_fit_of_every_cited_cell_lies_inside_its_row(row: VerdictEvidence) -> None:
+    assert _uncovered(row) == {}
+
+
+@pytest.mark.parametrize(
+    ("rule", "cell", "estimand", "named"),
+    [
+        (
+            "intermediate",
+            "interval_calibration/O2_cde_z1_lower__correctly_specified",
+            "O2_cde_z1",
+            ["inference status 'sparse_arm_plugin'"],
+        ),
+        (
+            "stratum",
+            "interval_calibration/E3_rr[V=2]__correctly_specified",
+            "E3_rr[V=2]",
+            ["estimand kind 'rr[V=2]'", "inference status 'sparse_arm_plugin'"],
+        ),
+    ],
+)
+def test_control_a_cell_below_the_arm_floor_cannot_be_cited(
+    rule: str, cell: str, estimand: str, named: list[str]
+) -> None:
+    """Both cells passed before the arm-count floor, which now withholds their intervals."""
+    (row,) = [item for item in _rows() if item.rule == rule]
+    record = _cited(row)
+    cited = replace(row, studies=(StudyCells(record.study, (*record.cells, cell)),))
+    assert _uncovered(cited) == {estimand: named}
+
+
 def _check_scope(row: VerdictEvidence, configuration: FitConfiguration) -> None:
-    """E3's third stratum fell below the arm floor (X151-F5), so the row does not name it."""
-    if row.instrument == "evalue_limit" and configuration.estimand_kind == "rr[V=2]":
-        assert row.scope.mismatches(configuration) == [
-            "estimand kind 'rr[V=2]'",
-            "inference status 'sparse_arm_plugin'",
-        ]
-        assert not resolve(row.instrument, row.rule, configuration).licensed
-        return
     assert row.scope.mismatches(configuration) == []
 
 
@@ -207,8 +278,6 @@ def test_each_event_floor_lies_inside_the_primary_draws(row: VerdictEvidence) ->
 
 def test_the_event_count_reads_the_recorded_configuration() -> None:
     # The mirror above must agree with the package's own count on the configuration draw.
-    from tests.studies.evidence.seeds import stream_seed
-
     for cell, configuration in _configurations(ovb_study.STUDY.slug).items():
         scenario = cell.split("_", 1)[0]
         if configuration.min_event_count is None:
@@ -322,8 +391,6 @@ def test_a_fresh_study_fit_reads_its_own_evalue_row(scenario: str) -> None:
     E-value cell checks that its row's ``coarsened`` and ``in_sample_adaptive`` match the data
     the cell ran. Nonzero witness: E4's law censors, so a row that recorded every outcome
     would not cover it."""
-    from tests.studies.evidence.seeds import stream_seed
-
     (row,) = (
         row
         for row in _rows()
@@ -340,7 +407,10 @@ def test_a_fresh_study_fit_reads_its_own_evalue_row(scenario: str) -> None:
         configuration = replace(
             fit_configuration(result, name), level=1.0 - float(result.config.alpha_sig)
         )
-        _check_scope(row, configuration)
+        if name == "rr[V=2]":
+            assert not resolve(row.instrument, row.rule, configuration).licensed
+        else:
+            _check_scope(row, configuration)
         if scenario == "E3":
             report = result.sensitivity.evalue(name)
             assert report.risk_ratio == result[name].psi
