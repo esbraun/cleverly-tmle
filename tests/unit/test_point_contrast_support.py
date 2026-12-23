@@ -337,22 +337,44 @@ def test_means_only_cluster_reference_must_match_the_ratio_curve() -> None:
     assert changed.support.label == "experimental"
 
 
+def _repeated_ratios(means: Any, full: Any, row: str) -> None:
+    assert len(means.repeats) == len(full.repeats) == (3 if row == "T05.binary" else 5)
+    for kind in ("rr", "or"):
+        assert kind not in means.estimates
+        registered = full[kind]
+        assert (registered.support.label, registered.support.row) == ("supported", row)
+        logs, variances = [], []
+        for source, target in zip(means.repeats, full.repeats, strict=True):
+            ratio = ratio_contrast(source.estimates, *PAIR, name=kind, kind=kind, n=means.n)
+            _same_ratio(ratio, target.estimates[kind])
+            logs.append(ratio.log_psi)
+            variances.append(ratio.variance)
+        center = np.median(logs)
+        raw = np.median(np.array(variances) + (np.array(logs) - center) ** 2)
+        assert registered.leverage.multiplier > 1
+        assert registered.variance == pytest.approx(raw * registered.leverage.multiplier)
+        for fit in (means, full):
+            post = fit.ratio(*PAIR, kind=kind, name="renamed")
+            assert post.log_psi == pytest.approx(center)
+            assert post.leverage is None
+            assert post.variance == pytest.approx(raw)
+            assert not np.allclose(post.ci, registered.ci, rtol=1e-8)
+            assert post.support.label == "experimental"
+
+
 def test_repeated_ratios_require_the_registered_split_and_median() -> None:
     fit = _fit(True, n_folds=5, repeats=3, simultaneous=False)
-    for kind in ("rr", "or"):
-        ratio = fit.ratio(*PAIR, kind=kind, name="renamed")
-        _supported(ratio, "T05.binary", "repeated-crossfit-tmle")
-        _same_ratio(ratio, fit[kind])
-        logs = [draw.estimates[kind].log_psi for draw in fit.repeats]
-        assert ratio.log_psi == pytest.approx(np.median(logs))
+    means = _fit(True, n_folds=5, repeats=3, simultaneous=False, estimands=PAIR)
+    _repeated_ratios(means, fit, "T05.binary")
     _experimental(fit.contrast(lambda p: p[0] - p[1], PAIR), "T05.binary")
-    # Alter one registered draw while leaving the reported medians and all means intact.
-    first, *rest = fit.repeats
-    wrong = replace(first.estimates["rr"], reference_df=9)
-    broken = replace(first, estimates={**first.estimates, "rr": wrong})
-    mutated = replace(fit, repeats=(broken, *rest))
-    assert mutated.ratio(*PAIR).support.label == "experimental"
-    assert mutated.ratio(*PAIR, kind="or").support.label == "supported"
+    # Isolate the split check before the separate median check can reject it.
+    for result, key in ((fit, "rr"), (means, "ey1")):
+        report = result.repeats[0].estimates
+        changed = {**report, key: replace(report[key], reference_df=9)}
+        for draw, label in ((report, "supported"), (changed, "experimental")):
+            ratio = ratio_contrast(draw, *PAIR, name="rr", n=result.n)
+            checked = result._point_ratio(ratio, *PAIR, "rr", report=draw)
+            assert checked.support.label == label
     unmatched = _fit(True, n_folds=3, repeats=3, simultaneous=False)
     assert unmatched.ratio(*PAIR).support.label == "experimental"
 

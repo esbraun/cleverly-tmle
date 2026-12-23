@@ -136,6 +136,25 @@ def test_guarded_multiarm_and_missingness(row: str) -> None:
     _compare_refit(full, row)
 
 
+@pytest.mark.parametrize("form", ["targeted", "one_step"])
+@pytest.mark.parametrize("repeats", [1, 5])
+def test_known_mechanism_adaptive_iptw(form: str, repeats: int) -> None:
+    from tests.studies import adaptive_iptw_repeats as repeated
+    from tests.studies import canonical_adaptive_iptw as study
+    from tests.unit.test_point_contrast_support import _repeated_ratios
+
+    sample = study.draw_frame("pd", 1200, 47610)
+    row = f"AI.known_arms.{form}"
+    full = repeated.fit_pd_repeats(sample, len(sample), 0, form=form, repeats=repeats)
+    if repeats == 1:
+        _compare_refit(full, row)
+    else:
+        estimator = copy(full.estimator)
+        estimator.estimands = PAIR
+        means = estimator.fit(full.data).single()
+        _repeated_ratios(means, full, row + ".repeated")
+
+
 @pytest.mark.parametrize(
     "row,reference",
     [("C11.binary", None), ("C11.stacked", None), ("C11.weighted", None),
