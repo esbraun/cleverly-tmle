@@ -2288,9 +2288,9 @@ carried value, the record's at-risk rows and the targeting horizon each fail a c
 ## Which estimates a support row covers
 
 A support row matches a fit by its configuration: engine, splitting, treatment levels, nodes and
-options. On a curve fit the row also states the targets that its gated cells scored, and the label
-of each estimate is read against them. A target is a statistic (a level, a difference, a risk ratio
-or a survival ratio), the regimens it reads, the position of the cause, the visit, and the interval
+options. The row also states the targets that its gated cells scored, and the label of each estimate
+is read against them, on a curve and on an outcome measured once. A target is a statistic (a level,
+a difference, a risk ratio, an odds ratio or a survival ratio), the regimens it reads, the position of the cause, the visit, and the interval
 kinds measured for it. An estimate whose row declares targets and that no target covers reads
 `experimental`, keeps its number, standard error and interval, and names the measured targets in
 its reason. A level and a difference are separate targets because their influence curves differ: a
@@ -2298,15 +2298,18 @@ remainder common to two regimens cancels in the difference and stays in each lev
 
 | part of the target | how an estimate matches it |
 | --- | --- |
-| regimen | by what the plan assigns at each node up to the visit, in the fitted level codes, never by its label. A constant rule or a one-point policy is its static arm. A held node adds nothing. A tilt matches at its factors only, so a factor between two measured ones does not match |
+| regimen | by what the plan assigns at each node up to the visit, in the fitted level codes, never by its label. A constant rule or a one-point policy is its static arm. A held node adds nothing. A tilt, on the odds or on the risk ratio, matches at its factors only, so a factor between two measured ones does not match |
 | rules, known policies and modified treatment policies | as a class: a row whose study scored one rule covers another rule of the same kind on the same fit. The row's `limits` name the plan that was studied |
+| learned rules, tuned caps and fitted policies | as a class too. The policy at a population tuner and the average over the folds are separate targets. A cap tuned by a quantile regression matches only where a cell fitted that tuner |
+| doses of a continuous treatment | one fixed dose at every node, or a dose rule, as a class. A dose that changes by node matches nothing |
+| rules of the parametric g-formula | always as a rule, since the fit applies them to simulated histories |
 | cause | by its position in the data's cause order |
 | visit | the scored visits and every visit between two scored ones, for the same statistic, regimens and cause |
 | difference | in either direction, since a reversal negates the estimate and reflects the interval |
-| interval | the kind the cell measured. A `point` reading matches any kind, so a withheld interval can leave a `supported` point estimate |
+| interval | the kind the cell measured: Wald, percentile, BCa, or the Wald interval of `variance="policy_weighted"`. A `point` reading matches any kind, so a withheld interval can leave a `supported` point estimate |
 | ratio | at the visit and regimens where a ratio cell measured it, whatever the labels of its two levels |
-| simultaneous band | a band needs the row's `band` kind and every member supported |
-| `contrast(function, names)` | never supported on these rows, since no cell measured a user's function |
+| simultaneous band | a band needs the row's `band` kind and every member supported, or the exact set of targets that a passing band cell scored, on `G23.cross_fitted`, `G46.tmle.binary_k5` and `G46.tmle.categorical_k5` |
+| `contrast(function, names)` | never supported on a row that states its targets, since the label cannot read a user's function. For a difference of two plans, name one as `reference=` in the fit |
 
 The bracketing of visits is an interpolation: a cell that passes at two visits bounds no remainder
 between them, and the rows assume that the bias and the variance ratio change smoothly along the
@@ -2316,11 +2319,33 @@ grid.
 | --- | --- |
 | each regimen's level and each difference from the reference, at every visit of the study | `G11`, `G12`, `G13`, `G14.survival`, `G17.survival`, `G18`, `G24.survival.in_sample`, `G27`, `G30.survival`, `G31.survival`, `G32.survival`, `G34.survival`, `G37.in_sample`, `G37.cross_fitted`, `G38.in_sample`, `G38.cross_fitted`, `G44.law_s`, `G48`, `G49`, `G61.levels`, `G61.density`, `G61.classifier`, `G61.vector`, `G62.three_node`, `G62.four_node`, `G63.held.in_sample`, `G63.held.competing`, `G63.held.mtp`, `G63.multinode.in_sample` |
 | the same, at a subset of the visits | `G14.competing`, `G30.competing`, `G37.bounded`, `G38.continuous`, `G45`, `G51`, `G68` |
-| some levels or differences only | `G14.three_arm`, `G14.continuous_time`, `G14.end_of_study`, `G15`, `G16`, `G17.three_arm`, `G24.survival.cross_fitted`, `G24.competing`, `G29.g3`, `G31.competing`, `G31.three_arm`, `G31.weighted`, `G31.weighted_per_horizon`, `G31.clustered`, `G31.clustered_per_horizon`, `G31.isotonic`, `G32.survival_per_horizon`, `G32.competing`, `G34.competing`, `G50`, `G55.scaled_var.survival`, `G55.sample_size.survival`, `G61.cross_fitted`, `G63.held.cross_fitted`, `G63.multinode.cross_fitted`, `G65` |
+| some levels or differences only | `G14.three_arm`, `G14.continuous_time`, `G15`, `G16`, `G17.three_arm`, `G24.survival.cross_fitted`, `G24.competing`, `G29.g3`, `G31.competing`, `G31.three_arm`, `G31.weighted`, `G31.weighted_per_horizon`, `G31.clustered`, `G31.clustered_per_horizon`, `G31.isotonic`, `G32.survival_per_horizon`, `G32.competing`, `G34.competing`, `G50`, `G55.scaled_var.survival`, `G55.sample_size.survival`, `G61.cross_fitted`, `G63.held.cross_fitted`, `G63.multinode.cross_fitted`, `G65` |
 | ratios and restricted means for Wald intervals, and always 1 at visits 2 to 4 for percentile intervals | `G11.nodes4` |
 | restricted means only | `G12.nodes4` |
 
-Two rows need an exception. On `G49` the difference of the arm that sets relapse to level 1 and
+These rows hold an outcome measured once, after one or more decisions. Every target is at the last
+node.
+
+| what the study scored | rows |
+| --- | --- |
+| each regimen's level and each difference from the reference | `G02`, `G03`, `G04`, `G05.cross_fitted`, `G06`, `G07`, `G08.in_sample`, `G10.continuous_cross_fitted`, `G10.categorical`, `G10.rr_tilt`, `G10.continuous_atoms`, `G21`, `G23`, `G24.mtp.in_sample_atoms`, `G24.policy.in_sample`, `G34.in_sample`, `G34.cross_fitted`, `G35.density`, `G36.classifier`, `G39.ltmle.tau3`, `G39.sdr.tau3`, `G43`, `G44.law_c`, `G44.law_i`, `G57`, `G67.linearized_in_sample_brr` |
+| the same, and the risk ratio of always against never | `G44.law_d` |
+| the same, with the odds ratio too, and percentile intervals for always and for always against never | `G01` |
+| each level and each difference, and those of the policy again with `variance="policy_weighted"` | `G10.continuous`, `G24.mtp.in_sample`, `G39.ltmle.tau2`, `G39.sdr.tau2`, `G39.ltmle.tau5`, `G39.sdr.tau5` |
+| some levels and some differences | `G08.cross_fitted`, `G28`, `G29.g1`, `G29.g2_g5`, `G29.g4`, `G33.cross_fitted`, `RZ04`, `RZ05` |
+| one difference only | `G14.end_of_study`, `G24.mtp.cross_fitted`, `G24.policy.cross_fitted`, `G25`, `G26`, `G33.in_sample`, `G33.two_nodes`, `G34.weighted`, `G35.classifier`, `G36.density`, `G55.scaled_var.end_of_study`, `G55.sample_size.end_of_study`, `G64`, `G67.linearized_in_sample_jkn`, `G67.refit_in_sample_brr`, `G67.refit_in_sample_jkn` |
+| levels only, of the tilt, the policy, the tuned policy or the learned rule | `G33.known`, `G34.clustered`, `G39.ltmle.tau3_cross_fitted`, `G39.sdr.tau3_cross_fitted`, `G39.ltmle.tau3_cross_fitted_censored`, `G39.sdr.tau3_cross_fitted_censored`, `G39.ltmle.tau3_revenue`, `G40`, `G41`, `G47`, `G47.three_node` |
+| the level of always, as a point only | `G05.in_sample`, `G56` |
+| levels and differences, each with a Wald interval, a BCa interval or both | `G46.tmle.binary_k3`, `G46.tmle.binary_k4`, `G46.tmle.binary_k5`, `G46.tmle.categorical_k3`, `G46.tmle.categorical_k4`, `G46.tmle.categorical_k5`, `G46.tmle.categorical_k5_crossfit`, `G46.sdr.sdr_binary_k3`, `G46.sdr.sdr_binary_k4`, `G46.sdr.sdr_binary_k5`, `G46.sdr.sdr_categorical_k3`, `G46.sdr.sdr_categorical_k4`, `G46.sdr.sdr_categorical_k5`, `G46.sdr.sdr_categorical_k5_crossfit` |
+| none | `G46.tmle.categorical_k5_learned`, `G46.sdr.sdr_categorical_k5_learned` |
+
+The two rows with none cite a control cell whose bias is the point of the check, so no estimate on
+them reads `supported`. `G05.in_sample` lists the point kind alone, because its other
+[percentile cell](inference.md#bootstrap) failed. `RZ05` scored the level of never as a point. `ratio()` is `supported` only on
+`G01`, `G44.law_d` and `G11.nodes4`, where a cell scored it. `G02`, `G55`, `RZ04` and `RZ05` list the
+`derived` kind, but no study scored a ratio on them.
+
+On the curve rows, two need an exception. On `G49` the difference of the arm that sets relapse to level 1 and
 death to level 0 from arm 0 is exactly zero for death at visit 1, so no cell scored it. The study
 also scored two of its three levels, so a risk under level 2, and a difference that reads it, are
 experimental. `G11.nodes4` also calibrates the percentile
@@ -2336,9 +2361,9 @@ The declarations are in `src/cleverly/_support_rows.py`.
 cell of each study's committed artifacts. It requires that the two agree in both directions, and that
 a row states the shortfall of each red cell it rests on.
 `tests/unit/test_measured_targets.py` refits the studies' own draws and pins which estimates read
-`supported`. The rows of an end-of-study outcome with several decisions, other than the held design
-`G14.end_of_study`, declare no targets yet, so their label describes the configuration alone. So do
-the working-model rows, whose estimates are coefficients.
+`supported`. The structural nested mean rows (`G42`) declare no targets yet, so their label
+describes the configuration alone. So do the working-model rows, whose estimates are
+coefficients.
 
 ## Functionals of a fitted result
 
@@ -2479,8 +2504,8 @@ lists every case.
 | replay | `truncation_curve()` does not rerun the bootstrap. Its check at the fitted bound compares the estimates without their bootstrap summaries |
 | random draws | `run_bootstrap` spawns the stream from `random_state`. The stream draws nothing the fit uses, so every analytic field of the fit is unchanged. `tests/unit/test_ltmle_bootstrap.py` pins a committed `canonical-ltmle` row at `n_bootstrap=0` and at `n_bootstrap=2` |
 | parallel layers | the replicates run in parallel over `n_jobs`, and each replicate fit runs with one worker |
-| licensing scope | The two-sided percentile interval needs a `bootstrap` row and [95% confidence with exactly 200 requested refits](inference.md#bootstrap), zero failures and 200 finite values per estimate. A fit can qualify when it has an end-of-study or single-cause survival outcome, is fitted in sample, uses static regimens, one treatment decision per node, a binary outcome, no weights and no working model. Any other fit, such as a held baseline treatment, matches no such row. The rows `G01` and `G11.nodes4` list it, and the [full-refit bootstrap study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md) measured them. A cross-fitted fit, a clustered fit and a clustered cross-fitted fit have no such row, so their percentile interval carries the label `experimental`. Owner `X20-bootstrap` holds the red cells. The study measures correctly specified cell-mean nuisances on finite binary laws, at $n = 1000$, and at 1,500 rows in 60 clusters for the cluster bootstrap. No result covers a data-adaptive nuisance. Cai and van der Laan (2020) is the warning for that case |
-| BCa and band scope | A BCa interval needs the `bootstrap_bca` kind, and the bootstrap band needs the `bootstrap_band` kind. The rows `G46` list `bootstrap_bca` for ten single-fold rows: `G46.tmle.binary_k3`, `binary_k4`, `binary_k5`, `categorical_k3`, `categorical_k4` and `categorical_k5`, and `G46.sdr.sdr_binary_k3`, `sdr_binary_k4`, `sdr_binary_k5` and `sdr_categorical_k5`. Six of them, the rows of three and four decisions, license BCa for plans without a known stochastic node only. The study gates no BCa row of a stochastic plan there. `G46.sdr.sdr_categorical_k3` and `sdr_categorical_k4` are Wald-only, and the learned-mechanism rows list `point` only. The rows list `bootstrap_band` for the three-level `LTMLE` row `G46.tmle.categorical_k5`, and `band` for `G46.tmle.binary_k5`. The three long-horizon studies measured these kinds. Each study gates a BCa interval only where its Wald interval does not gate, that is where $n$ is below twice the exact-law tail size $n_\kappa$. Where the Wald row gates, the BCa row reports. A row checks the plan family, and it does not check $n$, the learners or the quantity. A fit at another $n$ or on another quantity reads as the row, and the first note of the row states the sizes at which the study gates each interval. A cross-fitted fit, an MSM fit and the `SDR` bootstrap band carry the label `experimental`. A fit outside every `G46` row carries it too, such as a clustered fit. R `ltmle` 1.3-0 and R `lmtp` 1.5.5 match the long-horizon point estimates and standard errors on the cells their exact gates cover, so the comparators check the fit and not these interval kinds: neither fits a bootstrap. `SparseInfluenceWarning` fires on an unclustered Wald fit when the relative standard deviation of the variance estimate exceeds 0.125. A fit with a percentile bootstrap warns too, because its first interval is the Wald one, and a fit with `bootstrap_interval="bca"` does not. A `CausalStudy` fit reads every row the engine builds, including the levels and contrasts its identified quantity drops, so its trigger is the engine's; the text names a flagged row the result drops as unreported, with each reported bounded contrast whose correlated-MOVER interval reads it through its `components`, and names no reader for a contrast without components. A reported restricted mean sums the risks at the added grid times without recording components, so a flagged grid-time risk it reads is named with no reader. `result.diagnostics.influence()` is a direct call and is not part of `run_all()`. With `id=` it reports the cluster-level measures. The study set that threshold after it read the pilots |
+| licensing scope | The two-sided percentile interval needs a `bootstrap` row and [95% confidence with exactly 200 requested refits](inference.md#bootstrap), zero failures and 200 finite values per estimate. A fit can qualify when it has an end-of-study or single-cause survival outcome, is fitted in sample, uses static regimens, one treatment decision per node, a binary outcome, no weights and no working model. Any other fit, such as a held baseline treatment, matches no such row. The rows `G01` and `G11.nodes4` list it, each for the [estimates its cells scored](inference.md#bootstrap), and the [full-refit bootstrap study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md) measured them. A cross-fitted fit, a clustered fit and a clustered cross-fitted fit have no such row, so their percentile interval carries the label `experimental`. Owner `X20-bootstrap` holds the red cells. The study measures correctly specified cell-mean nuisances on finite binary laws, at $n = 1000$, and at 1,500 rows in 60 clusters for the cluster bootstrap. No result covers a data-adaptive nuisance. Cai and van der Laan (2020) is the warning for that case |
+| BCa and band scope | A BCa interval needs the `bootstrap_bca` kind, and the bootstrap band needs the `bootstrap_band` kind. The rows `G46` list `bootstrap_bca` for ten single-fold rows: `G46.tmle.binary_k3`, `binary_k4`, `binary_k5`, `categorical_k3`, `categorical_k4` and `categorical_k5`, and `G46.sdr.sdr_binary_k3`, `sdr_binary_k4`, `sdr_binary_k5` and `sdr_categorical_k5`. Six of them, the rows of three and four decisions, license BCa for plans without a known stochastic node only. The study gates no BCa row of a stochastic plan there. `G46.sdr.sdr_categorical_k3` and `sdr_categorical_k4` are Wald-only, and the learned-mechanism rows list `point` only. The rows list `bootstrap_band` for the three-level `LTMLE` row `G46.tmle.categorical_k5`, and `band` for `G46.tmle.binary_k5`. The three long-horizon studies measured these kinds. Each study gates a BCa interval only where its Wald interval does not gate, that is where $n$ is below twice the exact-law tail size $n_\kappa$. Where the Wald row gates, the BCa row reports. A row checks the plan family, and [the quantity with its interval kind](#which-estimates-a-support-row-covers). It does not check $n$ or the learners. A fit at another $n$ reads as the row, and the first note of the row states the sizes at which the study gates each interval. A cross-fitted fit, an MSM fit and the `SDR` bootstrap band carry the label `experimental`. A fit outside every `G46` row carries it too, such as a clustered fit. R `ltmle` 1.3-0 and R `lmtp` 1.5.5 match the long-horizon point estimates and standard errors on the cells their exact gates cover, so the comparators check the fit and not these interval kinds: neither fits a bootstrap. `SparseInfluenceWarning` fires on an unclustered Wald fit when the relative standard deviation of the variance estimate exceeds 0.125. A fit with a percentile bootstrap warns too, because its first interval is the Wald one, and a fit with `bootstrap_interval="bca"` does not. A `CausalStudy` fit reads every row the engine builds, including the levels and contrasts its identified quantity drops, so its trigger is the engine's; the text names a flagged row the result drops as unreported, with each reported bounded contrast whose correlated-MOVER interval reads it through its `components`, and names no reader for a contrast without components. A reported restricted mean sums the risks at the added grid times without recording components, so a flagged grid-time risk it reads is named with no reader. `result.diagnostics.influence()` is a direct call and is not part of `run_all()`. With `id=` it reports the cluster-level measures. The study set that threshold after it read the pilots |
 | derived estimates | `ratio`, `rmst`, `rmtl` and `contrast` apply the same function to each replicate's estimates, and attach the percentile interval of those values. Every input interval must qualify, apart from the [target check](#which-estimates-a-support-row-covers), which the derived estimate meets with its own cell. For [restricted means](#restricted-means-declared-on-the-estimand), only the always-1 level at restriction 5 on the `G11.nodes4` unit grid has percentile calibration, including its one-event time-lost reflection |
 
 ## Covariate balance over time
@@ -3731,10 +3756,10 @@ estimator of Kennedy (2019), Algorithm 1. It adds the dropout weights of Kim, Ke
 | the plan mixes a tilt with label, rule or known-policy nodes | one recursion that covers every node kind | positivity at each label and rule node |
 
 `IPSI` is Kennedy's odds tilt. `lmtp::ipsi` is a risk-ratio tilt, which this package fits as
-`RiskRatioTilt` with `LTMLE` or `SDR`. Its row `G10.rr_tilt` covers $\delta$ from 0.25 to 1: the
-study fits 0.25 alone, and a larger $\delta$ below 1 gives a smaller policy ratio
-$1 + (1-\delta)\,g(1 \mid h)/g(0 \mid h)$. A $\delta$ above 1 moves the untreated instead and is
-unmeasured, so it reads `experimental` (X157-F10). The point-treatment odds tilt is
+`RiskRatioTilt` with `LTMLE` or `SDR`. Its study fits $\delta = 0.25$ alone, so on its row
+`G10.rr_tilt` an estimate at another $\delta$, apart from 1, which changes nothing, reads `experimental`
+([which estimates a support row covers](#which-estimates-a-support-row-covers)). A $\delta$ above 1
+moves the untreated instead, so it also takes a condition of its own on the fit (X157-F10). The point-treatment odds tilt is
 [`TMLE(incremental=...)`](point-treatment-tmle.md#incremental-propensity-score-interventions).
 Implementation:
 [`longitudinal/ipsi.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/longitudinal/ipsi.py)
@@ -4050,7 +4075,7 @@ messages. `tests/unit/test_ipsi_e2e.py` pins each refusal before any learner run
 | finite-sample bias at one fold | on the declared study laws, a one-fold fit carries a plug-in-order bias of about 0.2 standardized units at $n$ = 8,000. The design probe reads -0.18 on law `A` and -0.19 on law `C`. Source: `tests/diagnostics/x19_sizing/reading.csv`. Kennedy (2019), Algorithm 2 (Appendix 8.3), gives the one-fold interval under Donsker conditions. Saturated cell means on a finite history set form a Donsker class. Kim et al. (2021), Theorem 5.1, states the dropout result with sample splitting only, and the same Donsker argument extends it to one fold. Both studies gate the one-fold fits at sizes where this bias is small |
 | finite-sample bias at five folds | the cross-fitted contrasts carry a second-order bias of order $1/n$. At $n$ = 8,000 the design probe reads 0.25 to 0.27 standardized units on law `A` at five folds, 0.35 at two folds, and 0.28 to 0.31 on law `C`. A sizing rule sets each gated cell before its run. A primary or rate cell passes with a probability of at least 0.95 at the projected bias, and a calibration cell with at least 0.90. The primary studies run at $n$ = 96,000 and 80,000 for this reason. Source: `tests/unit/test_longitudinal_incremental_design.py` |
 | support label of a three-level node | the rows `G43` of the registered study [categorical incremental policies](method-evidence/categorical-incremental.md) cover two nodes with three levels, a tilt regimen and a cross-fitted split. The study fitted saturated learners and five folds, and the rows match any learner and fold count. Any other fit with a node of other than two levels is `experimental`. The label reads `.support` on each estimate |
-| support label and the size of the tilt | a row covers tilts whose largest level factor over the smallest, at the worst node, is at most the ratio its study measured: 2 for the binary rows (`G33`, `G34`, `G37`, `G44` with factors 0.5 to 2, and `G29` with factor 2), 4 for `G43`. The `nine_tilts` band cell of `G33` spans 0.25 to 4, but its pointwise reading is a control expected to fail, so `G33` reads 2. A wider tilt makes every estimate of the fit `experimental`, with a reason that gives both ratios (X157-F3, `tests/unit/test_incremental_tilt_range_support.py`) |
+| support label and the size of the tilt | a row covers tilts whose largest level factor over the smallest, at the worst node, is at most the ratio its study measured: 2 for the binary rows (`G33`, `G34`, `G37`, `G44` with factors 0.5 to 2, and `G29` with factor 2), 4 for `G43`. The `nine_tilts` band cell of `G33` spans 0.25 to 4, but its pointwise reading is a control expected to fail, so `G33` reads 2. A wider tilt makes every estimate of the fit `experimental`, with a reason that gives both ratios (X157-F3, `tests/unit/test_incremental_tilt_range_support.py`). Within the ratio, an estimate is `supported` [at the factors its study scored](#which-estimates-a-support-row-covers) |
 | a band over the continuum of $\delta$ | not offered. Theorem 4 of Kennedy (2019) gives a band over a compact set of $\delta$, and the API represents a finite grid only |
 | the no-effect test | not offered. Kennedy (2019), Section 4.4, gives it, and `npcausal` does not return it |
 | a TMLE for the tilt over time | not offered. The package ships Kennedy's own estimator, which Theorem 3 covers with no extension |
@@ -4998,8 +5023,9 @@ studies.
 The "BCa and band scope" row of [the full-refit bootstrap](#the-full-refit-bootstrap) gives the
 licence of each row and the rule that decides whether the Wald or the BCa interval gates. The cross-fitted and
 working-model scenarios write Wald rows only. `G46.sdr.sdr_categorical_k3` and `sdr_categorical_k4`
-rest on calibration cells only. The two learned rows rest on a bias check of the third arm's
-learned treatment, which states no interval, so they license the point estimate only.
+rest on calibration cells only. The two learned rows cite only a control
+cell, which is biased by design, so they support no estimate
+([targets](#which-estimates-a-support-row-covers)).
 
 One reporting row is red. In the `sdr_categorical_k5_switch` scenario, the Wald interval of
 `ey_regimen[switch]` covers 0.9133 at $n$ = 72,000, below its $n_\kappa$ of 134,244. The owner
