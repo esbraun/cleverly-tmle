@@ -625,9 +625,12 @@ The refutation tests also run on a longitudinal fit.
 `result.diagnostics.refute()` refits the stored estimator with the original folds. Its placebo
 draws a new treatment history for every unit, so every plan contrast should be about zero. A
 [simulation study](../technical-reference/method-evidence/refuter-calibration-longitudinal.md)
-backs a pass or fail for the placebo and negative-control tests on the fits it covers. For doses
-whose range depends on covariates, the [placebo conditions](#placebo-and-noise-options) apply.
-Other fits print their numbers without a pass or fail.
+backs a pass or fail for the placebo and negative-control tests on the fits it covers. Weighted
+rows, one starting treatment held over every visit, a contrast at an earlier visit or
+`survival_model="hazard"` each put a fit outside it, and `summary(detail="full")` names every
+recorded difference. For doses whose range depends on covariates, the
+[placebo conditions](#placebo-and-noise-options) apply. Other fits print their numbers without a
+pass or fail.
 
 The subset test prints its reading with no pass or fail on
 every longitudinal fit, for the reason given under the subset test above, and a tuple of shares

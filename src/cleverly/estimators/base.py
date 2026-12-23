@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from functools import cached_property
+from functools import cached_property, partial
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
 
 import numpy as np
@@ -28,14 +28,21 @@ from .._support import (
     Classification,
     Support,
     SupportKey,
+    Target,
+    TargetInterval,
+    arm_targets,
     band_shape,
     band_support,
+    before_target_check,
     classify_point_fit,
     combine_support,
+    declares_targets,
     kept_conditions,
     point_contrast_gap,
+    qualify_derived,
     registered_rows,
     resolved_policy_maps,
+    with_reference_advice,
     without_truncation,
 )
 from .._typing import BoolArray, FloatArray, ParameterAxis
@@ -1187,6 +1194,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     name=name,
                     scale=scale,
                     gradient=gradient,
+                    own_target=False,
                 )
 
             median = median_derived(
@@ -1195,7 +1203,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                 transform=transform,
                 cluster=self.data.cluster,
             )
-            return self._point_callback(median, chosen)
+            return self._target_checked(self._point_callback(median, chosen), chosen)
         derived = smooth_contrast(
             self.estimates,
             function,
@@ -1207,6 +1215,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             scale=scale,
             gradient=gradient,
             transform=transform,
+            own_target=False,
         )
         attached = with_derived_bootstrap(
             derived,
@@ -1216,7 +1225,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             function,
             cluster=self.data.cluster,
         )
-        return self._point_callback(attached, names)
+        return self._target_checked(self._point_callback(attached, names), names)
 
     def _point_callback(
         self, estimate: ParameterEstimate, names: Sequence[str]
@@ -1234,6 +1243,40 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             )
             summary = replace(summary, support=support_boot, _measured=None)
         return replace(estimate, support=support, bootstrap=summary)
+
+    def _target_checked(
+        self,
+        derived: ParameterEstimate,
+        names: Sequence[str],
+        kind: RatioKind | None = None,
+    ) -> ParameterEstimate:
+        """``derived`` experimental where the row of its inputs did not measure its target.
+
+        ``names`` are the inputs. With ``kind`` the estimate is the ratio of the two, whose
+        target is composed from theirs and never read from its name. Without it the estimate is
+        an arbitrary function, which no study scored. A fit whose row declares no targets is
+        returned as it is.
+        """
+        parents = [self.estimates[name].support for name in names]
+        if not any(declares_targets(parent) for parent in parents):
+            return derived
+        arms = arm_targets(self.data, self.config.reference_arm)
+        target = None
+        if kind is not None:
+            top, bottom = (arms.targets.get(name) for name in names)
+            if top is not None and bottom is not None:
+                target = Target(
+                    "risk_ratio" if kind == "rr" else "odds_ratio",
+                    (*top.regimens, *bottom.regimens),
+                    None,
+                )
+        interval: TargetInterval = "wald" if derived.supplies_inference else "point"
+        support = qualify_derived(derived.support, parents, target, interval, arms)
+        bootstrap = derived.bootstrap
+        if bootstrap is not None:
+            drawn = qualify_derived(bootstrap.support, parents, target, bootstrap.interval, arms)
+            bootstrap = replace(bootstrap, support=drawn)
+        return replace(derived, support=support, bootstrap=bootstrap)
 
     def ratio(
         self,
@@ -1326,6 +1369,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     cluster=self.data.cluster,
                     alpha=self.config.alpha_sig,
                     name=label,
+                    own_target=True,
                 )
 
                 # Keep a common provisional record for median_estimates. A failed check
@@ -1340,9 +1384,9 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                 per_draw,
                 cluster=self.data.cluster,
             )
-            if not all(verified):
-                return median
-            return self._point_ratio(median, numerator, denominator, kind)
+            if all(verified):
+                median = self._point_ratio(median, numerator, denominator, kind)
+            return self._target_checked(median, (numerator, denominator), kind)
         derived = ratio_contrast(
             self.estimates,
             numerator,
@@ -1353,16 +1397,19 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             cluster=self.data.cluster,
             alpha=self.config.alpha_sig,
             name=label,
+            own_target=True,
         )
-        return with_derived_bootstrap(
+        attached = with_derived_bootstrap(
             self._point_ratio(derived, numerator, denominator, kind),
             self.estimates,
             self.bootstrap,
             (numerator, denominator),
             ratio_function(kind, complement=False),
             cluster=self.data.cluster,
+            own_target=True,
             arm_ratio=arm_ratio,
         )
+        return self._target_checked(attached, (numerator, denominator), kind)
 
     def _point_ratio(
         self,
@@ -1374,13 +1421,14 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         report: Mapping[str, ParameterEstimate] | None = None,
     ) -> ParameterEstimate:
         """Narrow the input verdict to evidence for this fitted arm ratio alone."""
-        from .._support_rows import point_ratio_study
+        from .._support_rows import declares_point_ratio, point_ratio_study
 
         config = self.config
         key = config.support_key
         pair = self._ratio_arms(numerator, denominator)
         inputs = [self.estimates[name] for name in (numerator, denominator)]
-        parents = [item.support for item in inputs]
+        # The ratio has a target of its own, which _target_checked reads next.
+        parents = [before_target_check(item.support) for item in inputs]
         combined = combine_support(
             parents, kind="derived", arm_ratio=kind if pair is not None else None
         )
@@ -1410,20 +1458,24 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         if row is None or key.treatment != (expected,):
             return ratio
         top, bottom = pair
-        study = point_ratio_study(
+        study_at = partial(
+            point_ratio_study,
             row,
             key,
             kind=kind,
             top=top,
             bottom=bottom,
-            reference=config.reference_arm,
             stacked=config.cross_fit,
             folds=config.n_folds,
             repeats=self._median_draws,
             alpha=ratio.alpha,
             intermediate=self.intermediate_value,
         )
+        study = study_at(reference=config.reference_arm)
         if study is None or study not in combined.evidence:
+            declared = declares_point_ratio(row, kind, top, bottom)
+            if declared and study is None and study_at(reference=bottom) is not None:
+                ratio = replace(ratio, support=with_reference_advice(ratio.support))
             return ratio
         reverse = top == config.reference_arm
         forward = (denominator, numerator) if reverse else (numerator, denominator)
@@ -2128,6 +2180,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                     influence=np.column_stack(
                         [np.asarray(draw[name].influence_curve) for name in names]
                     ),
+                    centring=draw[names[0]].centring,
                 )
                 for draw in with_precedent_status(self._projection_draws())
             )
@@ -2159,6 +2212,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             ),
             covariance_rule=self.estimates[names[0]].covariance_rule,
             draws=draws,
+            centring=self.estimates[names[0]].centring,
             inference=self._withheld_projection_status(names) or "influence_curve",
         )
         band = (
@@ -2569,6 +2623,48 @@ def treatment_arms(data: CausalData) -> tuple[BoolArray, ...]:
         return ()
     treatment = np.asarray(data.treatment, dtype=float).reshape(-1)
     return tuple(treatment == code for code in np.unique(treatment[np.isfinite(treatment)]))
+
+
+def conditional_mass(
+    data: CausalData,
+    arm: float,
+    *,
+    known_score: Mapping[float, FloatArray] | None = None,
+    stratum: int | None = None,
+) -> FloatArray:
+    """The centring mass of an effect on the units of one arm.
+
+    The curve of an ATT or ATC is ``phi - c psi`` with ``c`` the weight of the units its plug-in
+    averages over: the observation weight on the rows of arm ``arm``, or under
+    ``conditional_form="known_score"`` the weight times the declared ``g_0(arm | W)`` on every
+    row. A clustered variance reads ``c`` as its centring
+    (:func:`~cleverly.inference.influence_variance`).
+
+    Parameters
+    ----------
+    data : CausalData
+        The fit's data.
+    arm : float
+        The arm code conditioned on: the contrast's own arm for an ATT, the reference arm for
+        an ATC.
+    known_score : mapping of float to ndarray or None, default=None
+        The declared mechanism by arm code of a known-score plug-in.
+    stratum : int or None, default=None
+        A baseline stratum's code, whose rows alone carry mass.
+
+    Returns
+    -------
+    ndarray
+        ``(n,)`` the mass of each row.
+    """
+    mass = np.asarray(data.weights, dtype=float).reshape(-1)
+    if known_score is None:
+        mass = mass * (np.asarray(data.treatment, dtype=float).reshape(-1) == arm)
+    else:
+        mass = mass * np.asarray(known_score[arm], dtype=float).reshape(-1)
+    if stratum is not None:
+        mass = mass * (np.asarray(data.strata) == stratum)
+    return np.asarray(mass, dtype=float)
 
 
 def fit_effective_clusters(

@@ -4,7 +4,7 @@ import csv
 from dataclasses import replace
 from pathlib import Path
 
-from cleverly._support import registered_rows
+from cleverly._support import MeasuredTarget, registered_rows
 from cleverly._support_rows import POINT_RATIOS, point_ratio_study
 
 CANONICAL = Path(__file__).parents[1] / "canonical"
@@ -155,12 +155,58 @@ def test_rr_only_coverage() -> None:
     _positive("riesz_point", cell)
 
 
+def test_composite_ratio_coverage() -> None:
+    directory = "composite_tmle_targets"
+    binary, three = "binary_mar_outcome_and_treatment", "three_arm_mar_outcome_and_treatment"
+    # Codes follow the sorted labels: high is 0, low is 1 and mid is 2.
+    pairs = {"low_vs_high": (1, 0), "mid_vs_high": (2, 0), "low_vs_mid": (1, 2)}
+    for kind in ("rr", "or"):
+        _require_cell("D10.tmle_outcome_treatment", binary, kind)
+        for setting in ("tables", "saturated"):
+            _positive(directory, f"{setting}__binary__{kind}__correctly_specified")
+            for label, (top, bottom) in pairs.items():
+                _positive(directory, f"{setting}__three_arm__{kind}_{label}__correctly_specified")
+                # Each pair was scored, so either arm can be the reference of the fit.
+                _require_cell("D10.tmle_three_arm", three, kind, top, bottom)
+                _require_cell("D10.tmle_three_arm", three, kind, bottom, top)
+        cell = f"guarded__three_arm__{kind}_low_vs_mid__correctly_specified"
+        _positive(directory, cell)
+        for top, bottom in ((1, 2), (2, 1)):
+            _require_cell("D10.three_arm", "guarded__three_arm", kind, top, bottom)
+
+
+def test_a_pair_the_row_does_not_declare_has_no_study() -> None:
+    row = next(r for r in registered_rows() if r.id == "D10.tmle_three_arm")
+
+    def study(targets: tuple[MeasuredTarget, ...], kind: str = "rr") -> str | None:
+        return point_ratio_study(
+            replace(row, targets=targets),
+            row.key,
+            kind=kind,
+            top=2,
+            bottom=0,
+            reference=0,
+            stacked=False,
+            folds=1,
+            repeats=1,
+            alpha=0.05,
+        )
+
+    declared = MeasuredTarget("risk_ratio", ("2", "0"), None)
+    assert study((declared,)) == "composite-tmle-targets"
+    assert study((declared,), "or") is None
+    assert study((MeasuredTarget("risk_ratio", ("1", "0"), None),)) is None
+    assert study((MeasuredTarget("difference", ("2", "0"), None),)) is None
+
+
 def test_all_ratio_rows_have_coverage_checks() -> None:
     expected = {entry[0] for entry in PRIMARY}
     expected.update(f"AI.known_arms.{form}" for form in ADAPTIVE)
     expected.update(
         {
             "T12",
+            "D10.tmle_outcome_treatment",
+            "D10.tmle_three_arm",
             "C11.stacked",
             "C11.weighted",
             "RZ01",

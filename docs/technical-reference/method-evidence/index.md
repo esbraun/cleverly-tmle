@@ -54,8 +54,10 @@ red-cells
 canonical-point-treatment-tmle
 case-control-known-prevalence
 case-control-known-prevalence-small
+composite-tmle-targets
 controlled-direct-effect-tmle
 deterministic-point-treatment-regimes
+in-sample-design-width
 known-mechanism-sample-weights
 known-score-att
 known-treatment-mechanism
@@ -260,6 +262,7 @@ repeated-outcome-sdr
 replicate-weight-ltmle
 sequential-baselines
 sequentially-doubly-robust-estimation
+snmm-near-floor
 structural-nested-mean
 ```
 

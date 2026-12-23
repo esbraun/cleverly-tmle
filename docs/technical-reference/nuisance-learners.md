@@ -630,8 +630,10 @@ condition, though it still needs $L_2$ consistency. It is the default for `TMLE`
 not for every estimator: the C-TMLE selection uses its own folds, and the sequential baselines fit
 in sample.
 
-The package reads one property of a learner, whether its class is Donsker
-(`nuisance_class` in `src/cleverly/_support.py`). It returns one of four values:
+The package reads two properties of a learner. An in-sample fit also reads how many columns the
+outcome model fits, because a linear class is Donsker only at a fixed dimension
+([in-sample width](inference.md#width-of-an-in-sample-outcome-model)). Every fit reads whether the
+class is Donsker (`nuisance_class` in `src/cleverly/_support.py`), as one of four values:
 
 | value | the learner |
 | --- | --- |
@@ -715,7 +717,8 @@ Out of fold, the point and longitudinal keys read the density learner as `known`
 (`density_bins_reading`: the declared count, or `rule` when it is unset). The cross-fitted
 exact-density rows keep the 320 bins their studies fit at n = 2,000.
 For the in-sample known-density row [T21](method-evidence/continuous-modified-treatment-policies.md#limits),
-the fitted grid determines which estimates qualify. With `density_bins=None`, the rule uses
+the fitted grid determines which estimates qualify, provided the outcome model is inside its
+[width limit](inference.md#width-of-an-in-sample-outcome-model). With `density_bins=None`, the rule uses
 $\max(20, \lceil 2 n^{1/3} \rceil)$ for the $n$ doses used to fit the density. At $n=2{,}000$
 that gives 26 core bins, so the default fit is experimental even at the study sample size.
 A rule that gives 320 or 20 has the same scope as that explicit setting.

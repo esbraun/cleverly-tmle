@@ -780,7 +780,10 @@ class TestTheClusteredLimit:
             elements.sigma2 * exact_nu2 + elements.nu2 * np.asarray(elements.psi_sigma2)
         ) / (2.0 * elements.max_bias)
         rows = np.asarray(result[name].influence_curve) - STRENGTH * psi_bias
-        clustered = float(np.sqrt(influence_variance(rows, CLUSTER)))
+        # The limit reads the mass its estimate is centred on: the conditioning arm's rows.
+        treated = np.asarray(result.data.treatment, dtype=float)
+        mass = {"ate": np.ones(treated.size), "att": treated, "atc": 1.0 - treated}[name]
+        clustered = float(np.sqrt(influence_variance(rows, CLUSTER, mass)))
         bounds = ov.omitted_variable_bounds(
             result, name, cf_y=CF_Y, cf_d=CF_D, rho=1.0, nu2_estimator="plugin"
         )
@@ -815,8 +818,8 @@ class TestTheClusteredLimit:
             def __getattr__(self, name: str) -> Any:
                 return getattr(self.operator, name)
 
-            def variance(self, curve: Any) -> float:
-                return 0.99 * float(self.operator.variance(curve))
+            def variance(self, curve: Any, **settings: Any) -> float:
+                return 0.99 * float(self.operator.variance(curve, **settings))
 
         with pytest.MonkeyPatch.context() as patch:
             patch.setattr(ov, "variance_operator", Corrected)

@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 from functools import cache
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -29,6 +30,7 @@ from cleverly.validation._interpretation import (
     fit_configuration,
     resolve,
 )
+from tests.studies import canonical_point_survival_hazard as survival_study
 from tests.studies import evalue_limit_coverage as evalue_study
 from tests.studies import ovb_limit_coverage as ovb_study
 from tests.studies.evidence import descriptions
@@ -38,6 +40,29 @@ STUDIES = {study.STUDY.slug: study for study in (ovb_study, evalue_study)}
 
 def _rows() -> list[VerdictEvidence]:
     return [row for row in VERDICT_EVIDENCE if row.study[:1] and row.study[0] in STUDIES]
+
+
+#: The axes that ``cells.csv`` predates (X320), as E4 declares its fit: one treatment held from
+#: baseline, a risk of one static arm at visit 5, and the settings of
+#: ``canonical_point_survival_hazard.fit``. A fresh fit below pins them.
+E4_DESIGN: dict[str, Any] = {
+    "decisions": 1,
+    "horizon": 5,
+    "survival_model": "hazard",
+    "regimens": "static",
+    "procedure": "hazards by node",
+    "targeting": survival_study.ALGORITHM,
+}
+#: Each of those axes, and the weights, with the scope field that restricts it.
+E4_AXES = {
+    "decisions": "decisions",
+    "horizon": "horizons",
+    "survival_model": "survival_models",
+    "regimens": "regimens",
+    "procedure": "procedures",
+    "targeting": "targeting_schemes",
+    "weighted": "weighted",
+}
 
 
 def _configurations(slug: str) -> dict[str, FitConfiguration]:
@@ -60,6 +85,7 @@ def _configurations(slug: str) -> dict[str, FitConfiguration]:
             clusters=None,
             arms=int(row.arms),
             nodes=None if row.nodes == "" else int(float(row.nodes)),
+            **(E4_DESIGN if row.scenario == "E4" else {}),
         )
     return configurations
 
@@ -197,6 +223,29 @@ def test_a_smaller_fit_or_an_in_sample_adaptive_learner_stays_descriptive(
     assert row.scope.mismatch(folded) == "cross-fitting 'folds=5'"
 
 
+def _wider_than_its_cell(row: VerdictEvidence) -> list[str]:
+    """The design axes on which an E-value row does not equal what its named cell recorded.
+
+    :func:`check_scope_containment` cannot read this row: a coverage study has no power cell.
+    """
+    ((_, configuration),) = _named(row)
+    return [
+        axis
+        for axis, field in E4_AXES.items()
+        if getattr(row.scope, field) != {getattr(configuration, axis)}
+    ]
+
+
+def test_the_time_to_event_row_equals_its_cell_on_every_design_axis() -> None:
+    (row,) = [item for item in _rows() if item.rule == "time_to_event"]
+    assert _wider_than_its_cell(row) == []
+    for axis, field in E4_AXES.items():
+        # Deliberate-mutation controls: the restriction dropped, and one unmeasured value added.
+        for scope in (None, getattr(row.scope, field) | {"unmeasured"}):
+            wider = replace(row, scope=replace(row.scope, **{field: scope}))
+            assert _wider_than_its_cell(wider) == [axis]
+
+
 def test_the_page_keys_resolve_to_declared_cells() -> None:
     for study in STUDIES.values():
         declared = {cell for cells in study.PROPERTY_CELLS.values() for cell in cells}
@@ -269,5 +318,8 @@ def test_a_fresh_study_fit_reads_its_own_evalue_row(scenario: str) -> None:
             report = result.sensitivity.evalue(name)
             assert report.risk_ratio == result[name].psi
             assert report.limit_descriptive == (name == "rr[V=2]")
+        if scenario == "E4":
+            assert {axis: getattr(configuration, axis) for axis in E4_DESIGN} == E4_DESIGN
+            assert not configuration.weighted
         assert configuration.coarsened == (scenario == "E4")
         assert not configuration.in_sample_adaptive

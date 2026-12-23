@@ -65,8 +65,15 @@ def test_registered_arm_keys_keep_their_rows_and_point_support(
         matches[row.id] = condition
         classified = s.classify_key(key, {})
         assert classified.row == row
+        estimand = "ate"
+        if row.targets is not None:
+            # A row that declares its targets supports a named, measured estimate only.
+            unnamed = s.support_for(classified, "influence_curve", kind="point")
+            assert (unnamed.label, unnamed.row) == ("experimental", row.id)
+            difference = s.Target("difference", ("1", "0"), None)
+            arms_of_fit = s.ArmTargets({"ate": difference}, {"0": "0", "1": "1"})
+            classified = replace(classified, arms=arms_of_fit)
         # Both case-control designs measured RR. An unnamed target has no such evidence.
-        estimand = None
         if key.weighting == "case_control":
             case_control.add(row.id)
             estimand = "rr"

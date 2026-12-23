@@ -356,11 +356,14 @@ class ProjectionDraw:
         ``(p, p)`` the draw's joint covariance of the coefficients.
     influence : ndarray
         ``(n, p)`` the draw's influence curves of the coefficients.
+    centring : ndarray or None, default=None
+        As :attr:`ProjectionCurve.centring`, for the draw.
     """
 
     beta: FloatArray
     covariance: FloatArray
     influence: FloatArray
+    centring: FloatArray | None = None
 
 
 @dataclass(frozen=True)
@@ -414,6 +417,10 @@ class ProjectionCurve:
         The inference status of the coefficients: a status that withholds inference in the
         reported coefficients or in any draw.  :meth:`std_error` and :meth:`band` refuse
         under a status that supplies no inference, and the curve's points stay available.
+    centring : ndarray or None, default=None
+        ``(n,)`` the centring mass of a clustered fit's coefficients, which all share it: the
+        weights, on the stratum's rows for a stratum's curve. A band draws its cluster terms at
+        this mass, as :attr:`covariance` does. ``None`` reads one per row.
     """
 
     basis: Any
@@ -431,6 +438,7 @@ class ProjectionCurve:
     covariance_rule: str = "centered"
     draws: tuple[ProjectionDraw, ...] = ()
     inference: str = "influence_curve"
+    centring: FloatArray | None = None
 
     def skew_widened(self) -> bool:
         """Whether :meth:`interval` is the skew-widened t at each row."""
@@ -649,7 +657,10 @@ class ProjectionCurve:
             raise DataError("a grid point has a zero standard error; drop it from the grid")
 
         def critical_value(
-            influence: FloatArray, covariance: FloatArray, se_at: FloatArray
+            influence: FloatArray,
+            covariance: FloatArray,
+            se_at: FloatArray,
+            centring: FloatArray | None,
         ) -> float:
             curves = influence @ phi.T
             if self.replicate:
@@ -672,6 +683,7 @@ class ProjectionCurve:
                     n_replicates=n_replicates,
                     kind=kind,
                     random_state=random_state,
+                    centring=centring,
                 )
             )
 
@@ -685,13 +697,14 @@ class ProjectionCurve:
                             draw.influence,
                             draw.covariance,
                             np.sqrt(np.einsum("ip,pq,iq->i", phi, draw.covariance, phi)),
+                            draw.centring,
                         )
                         for draw in self.draws
                     ]
                 )
             )
         else:
-            critical = critical_value(self.influence, self.covariance, se)
+            critical = critical_value(self.influence, self.covariance, se, self.centring)
         if self.replicate and self.reference_df is not None:
             critical = _t_quantile(critical, float(self.reference_df))
         values = self.modifiers.values(grid, self.basis.columns)

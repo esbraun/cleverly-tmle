@@ -318,6 +318,48 @@ composite construction is in
 [Stacked CV-TMLE for arm-indexed targets](#stacked-cv-tmle-for-arm-indexed-targets) states the
 cross-fitted contract and its evidence.
 
+### Which composite estimates a study scored
+
+One fit reports every arm mean and every contrast with the reference, and evidence for one of them
+does not carry to another. An error common to two arms cancels in their difference and stays in
+each mean and in both ratios. Two calibrated means do not calibrate their difference, whose
+variance reads their covariance.
+
+So each support row of the table below lists the functionals of the arms that its studies scored, by
+arm code. Any other estimate of such a fit reads `experimental`, with a reason that names the
+measured ones. The rows cover in-sample fits of static arms with a binary outcome: a `TMLE` or `DRTMLE` with
+both the treatment and the outcome missing for some rows, and a two-arm `DRTMLE` with only the
+outcome missing and an observational treatment. The number, the standard error and the interval do
+not change.
+
+The [observational missing-data study](method-evidence/observational-missing-data-dr-tmle.md)
+scored the `DRTMLE` rows and one difference of each `TMLE` row. The
+[arm-functional study](method-evidence/composite-tmle-targets.md) scored every functional of the
+`TMLE` rows, and the comparison of codes 1 and 2 on the three-arm `DRTMLE`.
+
+| row | fit | functionals scored |
+| --- | --- | --- |
+| `D10.tmle_outcome_treatment` | `TMLE`, two arms | both means, the difference and both ratios |
+| `D10.tmle_three_arm` | `TMLE`, three arms | the three means, and the difference and both ratios of every pair |
+| `D10.outcome`, `D10.outcome_treatment` | `DRTMLE`, two arms | both means, the difference and both ratios |
+| `D10.three_arm` | `DRTMLE`, three arms | the three means, and the difference and both ratios of every pair |
+
+A code is the position of an arm in the sorted treatment labels. A comparison also matches when it
+is reversed, because the reversal only changes the sign of the estimate, or of the log ratio, and of
+its curve.
+
+`ratio()` is read as the ratio of its two means, whatever `name=` it is given. It can read
+`supported` only at the 95% level, the one level the studies scored. One of the two arms must also
+be the fit's reference, because the interval must match
+[a ratio of the fit](inference.md#transformed-parameters).
+
+A `contrast()` is an arbitrary function that no study scored, so it is experimental on these rows. So
+is a direct call of a function in `cleverly.inference.results`, such as `smooth_contrast` or
+`linear_functional`, which sees the estimates and not the fit.
+Request the difference as `ate` to read its own label.
+`tests/unit/test_measured_target_inventory.py` compares the list with the studies' committed
+artifacts, and `tests/unit/test_point_measured_targets.py` pins the label of every reported name.
+
 ### PAR and PAF with missing outcomes
 
 With missing outcomes, PAR and PAF compare two parameters of one observed law. The reference arm is
@@ -569,7 +611,8 @@ on a sample selected by a recorded covariate.
 `strata=` produces stratum-specific parameters. A stratum parameter is the marginal parameter of
 the law given $S=s$, for a fixed partition $S$ of the adjustment columns with $P(S=s)>0$. Every
 target group solves one score block $I(S=s) H_s / P_n(S=s)$ for each equation of its targeting.
-Each stratum curve is $I(S=s) D_s / P_n(S=s)$. The table gives the construction of each group.
+Each stratum curve is $I(S=s) D_s / P_n(S=s)$. With clusters, its variance reads the rows and the
+clusters of the stratum alone ([unequal cluster sizes](inference.md#unequal-cluster-sizes)). The table gives the construction of each group.
 
 | target group | stratum construction |
 | --- | --- |
@@ -1302,7 +1345,9 @@ odds ratio (`or`) takes the whole request outside T53, so every interval in that
 `experimental`, including the ATE. The study did not check either ratio, the ATT or the ATC.
 
 After fitting, `ratio()` and `contrast()` give experimental intervals on these rows, even
-for the difference of two supported means. The original estimates keep their labels.
+for the difference of two supported means. The original estimates keep their labels. A stacked
+mean whose interval is withheld is experimental too: an error common to both arms cancels in
+the ATE and stays in the mean.
 
 No study cell can show that the option was honoured: with the correct mechanism the pooled fit
 is also unbiased in the exact-law limit, with an SE ratio of 1.0001 (binary) and 1.0010
@@ -2429,9 +2474,11 @@ of the cross-fitted studies keep matching their fits.
 The [in-sample study](method-evidence/learned-rule-in-sample.md) calibrates the plug-in rule with
 a parametric outcome learner and a parametric treatment learner at n = 2,000, on a correctly
 specified and a misspecified RM30 law. Its row `T43` covers any in-sample fit whose learners read
-`donsker`, since C5a is a Donsker condition, and every other in-sample learned-rule fit reads
-experimental; the learner's rate is the analyst's to judge. The point leans optimistic, by +0.16 and
-+0.21 error SDs at that size, because the rule is chosen and scored on the same rows; theory makes
+`donsker`, since C5a is a Donsker condition, with at most 6 outcome-model columns on at least
+2,000 rows ([width](inference.md#width-of-an-in-sample-outcome-model)). Every other in-sample
+learned-rule fit reads experimental; the learner's rate is the analyst's to judge.
+
+The point leans optimistic, by +0.16 and +0.21 error SDs at that size, because the rule is chosen and scored on the same rows; theory makes
 the lean vanish beside the SE once the rule settles (C3a), and it was measured at n = 2,000 only.
 The study's weak-limit diagnostic shows C3a failing for a parametric learner: with a limit blip
 of 0.037 and 0.049 the rule flipped in 19.4% of draws, and the targeted point leaned +1.07 SDs on
@@ -3115,6 +3162,9 @@ Two density studies measured pointwise Wald intervals for fixed additive shifts.
 On the in-sample known-density row [T21](method-evidence/continuous-modified-treatment-policies.md#limits),
 eligibility depends on the [fitted core grid](nuisance-learners.md#what-the-checks-do-not-establish) and the individual estimate.
 The two studied counts give no basis for interpolating between them or extrapolating to finer grids.
+T21 is an in-sample fit, so an outcome model past its
+[width limit](inference.md#width-of-an-in-sample-outcome-model) makes every estimate experimental
+at either count.
 
 | density and design | eligible means | eligible differences against natural course, either direction |
 | --- | --- | --- |

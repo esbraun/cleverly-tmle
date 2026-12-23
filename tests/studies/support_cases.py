@@ -28,7 +28,7 @@ import importlib
 import pathlib
 import warnings
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 from unittest import mock
 
@@ -36,6 +36,7 @@ import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
 
+from cleverly._design_width import DesignWidth, design_width
 from cleverly._support import (
     Classification,
     SupportKey,
@@ -79,10 +80,13 @@ class Observed:
         The key of the fit.
     learners : mapping of str to type or None
         The learner class per nuisance role.
+    width : DesignWidth or None
+        The width of an in-sample point fit's outcome regression, read on the drawn sample.
     """
 
     key: SupportKey
     learners: Mapping[str, type | None]
+    width: DesignWidth | None = None
 
 
 @dataclass(frozen=True)
@@ -126,7 +130,7 @@ def classification(case: RowCase) -> Classification:
     """
     built = case.build()
     if isinstance(built, Observed):
-        return classify_key(built.key, built.learners)
+        return replace(classify_key(built.key, built.learners), design_width=built.width)
     estimator, data, estimands = built
     return classify(estimator, data, estimands)
 
@@ -199,7 +203,10 @@ def capture(run: Callable[[], Any]) -> Observed:
     def at_point(
         estimator: Any, data: Any, estimands: Any, *, source: str = "", conditions: Any = ()
     ) -> None:
-        raise _Reached(Observed(*point_key(estimator, data, tuple(estimands))))
+        key, learners = point_key(estimator, data, tuple(estimands))
+        row = classify_key(key, learners).row
+        width = design_width(estimator, data, estimands, row=None if row is None else row.id)
+        raise _Reached(Observed(key, learners, width))
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -1517,10 +1524,11 @@ def _c_cases() -> tuple[RowCase, ...]:
     parametric = "canonical_ctmle_oat_per_arm_parametric"
     where = _ST + "canonical_ctmle_oat_per_arm_parametric.py:689"
     for row, cell, data in (
-        ("C11.binary", "binary_active__ate__corrected", {}),
-        ("C11.bounded", "bounded_outcome__ate__corrected", {"y": "bounded"}),
+        # The studies' 1,500 rows: these in-sample cases are read for their width as well.
+        ("C11.binary", "binary_active__ate__corrected", {"n": 1500}),
+        ("C11.bounded", "bounded_outcome__ate__corrected", {"n": 1500, "y": "bounded"}),
     ):
-        options = {} if not data else {"q_bounds": (0.0, 1.0)}
+        options = {"q_bounds": (0.0, 1.0)} if "y" in data else {}
         add(
             _case(
                 row,
@@ -1562,14 +1570,14 @@ def _c_cases() -> tuple[RowCase, ...]:
             "C11.binary",
             "binary_population__par__corrected",
             {"estimands": ("ey0", "ey1", "ate", "ey_obs", "par", "paf"), "simultaneous": True},
-            {},
+            {"n": 1500},
             ("ey0", "ey1", "ate", "ey_obs", "par", "paf"),
         ),
         (
             "C11.k_arms",
             "three_arm__ey_0__corrected",
             {"estimands": ("ey", "ate", "rr", "or", "ey_obs", "par", "paf"), "k": 3},
-            {"arms": 3},
+            {"n": 1500, "arms": 3},
             ("ey", "ate", "rr", "or", "ey_obs", "par", "paf"),
         ),
         (
@@ -1579,7 +1587,7 @@ def _c_cases() -> tuple[RowCase, ...]:
                 "estimands": ("ey0", "ey1", "ate", "rr", "or", "ey_obs", "par", "paf"),
                 "weighted": True,
             },
-            {"weights": True},
+            {"n": 1500, "weights": True},
             ("ey0", "ey1", "ate", "rr", "or", "ey_obs", "par", "paf"),
         ),
         (
@@ -3931,6 +3939,32 @@ def _x76_by_arm_cases() -> tuple[RowCase, ...]:
     )
 
 
+def _x239_composite_cases() -> tuple[RowCase, ...]:
+    """The cases of ``composite-tmle-targets`` (X239): three ``D10`` rows.
+
+    Each runs the study's own fit of one setting on a draw of its law.
+    """
+    module = "_composite_targets_law"
+
+    def case(row: str, scenario: str, setting: str, cell: str) -> RowCase:
+        return _observed(
+            row,
+            "composite-tmle-targets",
+            cell,
+            f"{module}.py:196",
+            module,
+            lambda law: law.draw(scenario, 600, 0),
+            lambda law, frame: law.fit(frame, law.LAWS[scenario], setting),
+        )
+
+    two, three = "binary_mar_outcome_and_treatment", "three_arm_mar_outcome_and_treatment"
+    return (
+        case("D10.tmle_outcome_treatment", two, "tables", two),
+        case("D10.tmle_three_arm", three, "tables", three),
+        case("D10.three_arm", three, "guarded", "guarded__three_arm"),
+    )
+
+
 def _x76_patience_cases() -> tuple[RowCase, ...]:
     """The case of ``option-patience`` (X76 part (c)): ``C12.greedy``.
 
@@ -3990,7 +4024,8 @@ def _two_phase_cases() -> tuple[RowCase, ...]:
             f"augmented_{arm}_{family}",
             f"{module}.py:466",
             module,
-            lambda law: law.draw(family, 400, 0),
+            # 400 rows weigh as about 100, too few for four columns of an in-sample regression.
+            lambda law: law.draw(family, 2_000, 0),
             lambda law, frame: law.fit(f"augmented_{arm}", family, frame, 0),
         )
 
@@ -4376,6 +4411,7 @@ CASES: tuple[RowCase, ...] = (
     *_long_horizon_cases(),
     *_x76_stopping_point_cases(),
     *_x76_by_arm_cases(),
+    *_x239_composite_cases(),
     *_x76_patience_cases(),
     *_x76_adjustment_cases(),
     *_x35_known_score_cases(),

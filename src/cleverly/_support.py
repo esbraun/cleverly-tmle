@@ -13,9 +13,10 @@ record switch is a measurement aid. When the environment variable
 that a later change will move appends one JSON line to ``<directory>/<pid>.jsonl``. The switch
 changes no output.
 
-The module imports the standard library, :mod:`cleverly._refusal` and
-:mod:`cleverly._inference_status` at module level. The key readers import the cluster counter
-inside the function, so the estimate classes can import this module without a cycle.
+The module imports the standard library, :mod:`cleverly._refusal`,
+:mod:`cleverly._design_width` and :mod:`cleverly._inference_status` at module level. The key
+readers import the cluster counter inside the function, so the estimate classes can import this
+module without a cycle.
 """
 
 from __future__ import annotations
@@ -35,6 +36,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 import numpy as np
 
+from ._design_width import DesignWidth, design_width, design_width_reason
 from ._inference_status import (
     ARM_COUNT_UNAVAILABLE_REASON,
     FEW_CLUSTER_THRESHOLD,
@@ -66,6 +68,7 @@ __all__ = [
     "ADAPTIVE_UNMEASURED_REASON",
     "CLUSTER_COUNT",
     "CLUSTER_SIZE",
+    "CUSTOM_CONTRAST_REASON",
     "DEFAULT_BAND_OPTION",
     "IN_SAMPLE_ADAPTIVE",
     "IN_SAMPLE_ADAPTIVE_REASON",
@@ -93,6 +96,7 @@ __all__ = [
     "UNCLASSIFIED",
     "UNMEASURED_BAND_OPTION",
     "UNMEASURED_TRUNCATION",
+    "ArmTargets",
     "BandOption",
     "BandShape",
     "Classification",
@@ -109,6 +113,7 @@ __all__ = [
     "TargetStatistic",
     "adaptive_nuisance",
     "adaptive_nuisance_shortfall",
+    "arm_targets",
     "band_shape",
     "before_target_check",
     "blip_key",
@@ -150,6 +155,7 @@ __all__ = [
     "point_truncation",
     "policy_map_kind",
     "policy_map_reason",
+    "qualify_derived",
     "qualify_target",
     "range_reason",
     "record_fit",
@@ -168,6 +174,7 @@ __all__ = [
     "support_for",
     "truncation_reason",
     "uncounted_arm_reasons",
+    "with_reference_advice",
     "with_score_condition",
     "without_truncation",
 ]
@@ -226,11 +233,12 @@ class Support:
         ``"risk ratio"`` (:func:`combine_support`). A record with a row leaves it empty, because
         its row lists the kinds it licenses.
     row_record : Support or None
-        The record before the target check (:func:`qualify_target`), when that check alone made
-        the estimate experimental, else ``None``. A quantity that the row measured on its own,
-        such as a restricted mean, is combined from these records and not from the checked
-        ones (:func:`before_target_check`). Each later condition of the label, such as a
-        truncated replay, applies to this record too.
+        The record before the target check (:func:`qualify_target`), when that check changed
+        it, else ``None``. On a longitudinal fit the check changes supported records only, and
+        on a point fit it also adds its reason to an experimental one. A quantity that the row
+        measured on its own, such as a restricted mean or a ratio, is combined from these
+        records and not from the checked ones (:func:`before_target_check`). Each later
+        condition of the label, such as a truncated replay, applies to this record too.
     """
 
     label: SupportLabel
@@ -509,6 +517,34 @@ def combine_support(
     return with_cluster_condition(combined) if clustered else combined
 
 
+#: How the reason of an unverified point contrast opens (:func:`point_contrast_gap`).
+_CONTRAST_GAP: Final = "No registered study checks this point contrast and its {} construction."
+
+#: What replaces that opening for a ratio whose pair a study scored, on a fit whose reference is a
+#: third arm.
+OTHER_REFERENCE_REASON: Final[str] = (
+    "A registered study scored this ratio, but its interval can be checked only when one of the "
+    "two arms is the reference of the fit. Set reference= to one of them and fit again."
+)
+
+
+def with_reference_advice(support: Support) -> Support:
+    """An unverified ratio's record that says to change the reference arm.
+
+    Parameters
+    ----------
+    support : Support
+        The record :func:`point_contrast_gap` returned for a ratio whose pair a study scored.
+
+    Returns
+    -------
+    Support
+        The record with :data:`OTHER_REFERENCE_REASON` in place of its opening.
+    """
+    opening = _CONTRAST_GAP.format("interval")
+    return replace(support, reason=support.reason.replace(opening, OTHER_REFERENCE_REASON, 1))
+
+
 def point_contrast_gap(
     combined: Support,
     parents: Sequence[Support],
@@ -527,7 +563,7 @@ def point_contrast_gap(
         return combined
     interval = "bootstrap interval" if bootstrap else "interval"
     reasons = [
-        f"No registered study checks this point contrast and its {interval} construction.",
+        _CONTRAST_GAP.format(interval),
         "Support for the inputs applies to those estimates only.",
     ]
     if custom:
@@ -689,12 +725,14 @@ class SupportKey:
         ``natural_course`` when a natural course is declared. A longitudinal key holds
         ``known_treatment@t`` or ``known_censoring@t`` for each factor the data declare known,
         by role and 1-based node ``t`` and never by column name, and ``tilted_mechanism`` when
-        a declared node is read in the weighted sample. A clustered key on the ``t`` tier adds
-        ``adaptive_nuisance`` when a nuisance learner the fit uses is data-adaptive
-        (:func:`adaptive_nuisance`). An in-sample key adds ``in_sample_adaptive`` when a
-        nuisance learner the fit uses is outside the Donsker classes (:func:`donsker`;
-        :data:`IN_SAMPLE_ADAPTIVE`). A row that does not declare either still covers the fit
-        (:data:`SOFT_QUALIFIERS`).
+        a declared node is read in the weighted sample. The key of a drift-corrected survival
+        fit that declares some censoring factors and not all also holds
+        ``estimated_censoring@t`` for each node whose censoring it estimates. A clustered key on
+        the ``t`` tier adds ``adaptive_nuisance`` when a nuisance learner the fit uses is
+        data-adaptive (:func:`adaptive_nuisance`). An in-sample key adds
+        ``in_sample_adaptive`` when a nuisance learner the fit uses is outside the Donsker
+        classes (:func:`donsker`; :data:`IN_SAMPLE_ADAPTIVE`). A row that does not declare
+        either still covers the fit (:data:`SOFT_QUALIFIERS`).
     options : tuple of tuple
         ``(name, value)`` pairs of the options that change the estimator's arithmetic, sorted
         on a point key and in a fixed order on a longitudinal key, which the registered rows'
@@ -2909,7 +2947,13 @@ def longitudinal_key(
             (data.node_kind(time), node) for time, node in enumerate(data.treatment_levels, 1)
         )
     )
-    engine = getattr(estimator, "_support_engine", None) or (str(estimator._estimator),)
+    # ``SurvivalDRTMLE`` runs another estimator under an empty guard, so it names the engine of
+    # the fit itself.
+    engine = (
+        estimator._key_engine(data)
+        if hasattr(estimator, "_key_engine")
+        else getattr(estimator, "_support_engine", None) or (str(estimator._estimator),)
+    )
     ratio = _resolved_ratio(estimator, data)
     # As on the point key (X121, X129): the interval of the density route reads the fitted
     # density ratio at each dose node. In sample it needs a Donsker density learner. Out of fold
@@ -2962,6 +3006,8 @@ def longitudinal_key(
         qualifiers=frozenset(
             (
                 *known_nodes,
+                # A drift-corrected fit that declares some censoring factors and not all.
+                *(estimator._key_qualifiers(data) if hasattr(estimator, "_key_qualifiers") else ()),
                 *(
                     (f"separable_first_cause_{separable_first}",)
                     if separable_first is not None
@@ -3297,23 +3343,24 @@ TargetInterval = Literal["wald", "policy", "percentile", "bca", "point"]
 
 @dataclass(frozen=True)
 class Target:
-    """What one longitudinal estimate estimates, in the terms a support row declares.
+    """What one estimate estimates, in the terms a support row declares.
 
     Parameters
     ----------
     statistic : str
         A member of :data:`TargetStatistic`.
     regimens : tuple of str or tuple of str
-        The descriptor of each regimen it reads through :attr:`visit`, the reference last.
-    visit : int
-        The node index, counted from one.
+        The descriptor of each regimen it reads through :attr:`visit`, the reference last. On a
+        point fit, the code of each arm (:func:`arm_targets`).
+    visit : int or None
+        The node index, counted from one, or ``None`` on a point fit.
     cause : int, default 0
         The position of the cause in the data's cause order, 0 on a fit with one outcome.
     """
 
     statistic: TargetStatistic
     regimens: tuple[Descriptor, ...]
-    visit: int
+    visit: int | None
     cause: int = 0
 
 
@@ -3327,9 +3374,10 @@ class MeasuredTarget:
         A member of :data:`TargetStatistic`.
     regimens : tuple of str or tuple of str
         The descriptor of the regimen of a level, or of the two of a difference or a ratio.
-    visits : tuple of int
+    visits : tuple of int or None
         The first and the last visit scored. A visit between them counts as measured, by
-        interpolation. A visit outside them does not.
+        interpolation. A visit outside them does not. ``None`` for a point fit, which has no
+        visits, and it matches no longitudinal estimate.
     causes : tuple of int, default (0,)
         The positions of the causes scored, in the data's cause order.
     interval : {"wald", "policy", "percentile", "bca", "point"}, default "wald"
@@ -3353,13 +3401,15 @@ class MeasuredTarget:
 
     statistic: TargetStatistic
     regimens: tuple[Descriptor, ...]
-    visits: tuple[int, int]
+    visits: tuple[int, int] | None
     causes: tuple[int, ...] = (0,)
     interval: TargetInterval = "wald"
 
     def __post_init__(self) -> None:
         if len(self.regimens) != (1 if self.statistic == "level" else 2):
             raise ValueError(f"a {self.statistic} target got regimens {self.regimens!r}")
+        if self.visits is None:
+            return
         first, last = self.visits
         if not 1 <= first <= last:
             raise ValueError(f"visits= is the first and the last visit scored; got {self.visits}")
@@ -3381,18 +3431,85 @@ class MeasuredTarget:
         -------
         bool
             ``True`` when the statistic, the regimens, the cause and the visit all match. A
-            difference may be reversed, which flips its sign and mirrors its interval.
+            comparison may be reversed: that flips the sign of a difference, or of a log ratio,
+            and of its curve, and mirrors its interval.
         """
-        reversed_difference = (
-            self.statistic == "difference" and target.regimens == self.regimens[::-1]
-        )
+        if self.visits is None or target.visit is None:
+            same_visit = self.visits is None and target.visit is None
+        else:
+            same_visit = self.visits[0] <= target.visit <= self.visits[1]
         return (
             target.statistic == self.statistic
-            and (target.regimens == self.regimens or reversed_difference)
+            and target.regimens in (self.regimens, self.regimens[::-1])
             and target.cause in self.causes
-            and self.visits[0] <= target.visit <= self.visits[1]
+            and same_visit
             and interval in ("point", self.interval)
         )
+
+
+@dataclass(frozen=True)
+class ArmTargets:
+    """What a point fit's arm-indexed estimates estimate, and how the user names the arms.
+
+    Parameters
+    ----------
+    targets : mapping of str to Target
+        The target of each arm-indexed name the fit can report.
+    labels : mapping of str to str
+        The user's label of each arm code.
+    """
+
+    targets: Mapping[str, Target]
+    labels: Mapping[str, str]
+
+
+def arm_targets(data: Any, reference_arm: float) -> ArmTargets:
+    """The targets of the arm-indexed names a point fit can report.
+
+    Each name is built forward from the arm codes, as the targets build it
+    (:func:`~cleverly.targets.base.arm_alias`), and never parsed. The names are the mean under
+    each arm, and the difference, the risk ratio and the odds ratio of each arm against the
+    reference. Another name, such as ``"att"`` or a stratum's, is absent, so no row can count
+    it as measured.
+
+    Parameters
+    ----------
+    data : CausalData
+        The prepared data.
+    reference_arm : float
+        The code of the arm every contrast is taken against.
+
+    Returns
+    -------
+    ArmTargets
+        The targets by reported name, each arm described by its integer code, and the labels.
+        Both are empty for a continuous treatment, which has no arms.
+    """
+    from .targets.base import arm_alias, parameter_name
+
+    if data.is_continuous_treatment:
+        return ArmTargets({}, {})
+    labels = {str(int(code)): data.arm_label(code) for code in data.arm_codes}
+    collapse = data.is_binary_treatment
+    targets = {
+        parameter_name("ey", arm=label): Target("level", (code,), None)
+        for code, label in labels.items()
+    }
+    if collapse:
+        # A two-armed fit also names its levels by arm code.
+        targets |= {f"ey{code}": Target("level", (code,), None) for code in labels}
+    reference = str(int(reference_arm))
+    statistics: dict[str, TargetStatistic] = {
+        "ate": "difference",
+        "rr": "risk_ratio",
+        "or": "odds_ratio",
+    }
+    for stem, statistic in statistics.items():
+        for code, label in labels.items():
+            if code != reference:
+                name = arm_alias(stem, arm=label, versus=labels[reference], collapse=collapse)
+                targets[name] = Target(statistic, (code, reference), None)
+    return ArmTargets(targets, {code: str(label) for code, label in labels.items()})
 
 
 # ------------------------------------------------------------------ rows and classify
@@ -3432,9 +3549,8 @@ class SupportRow:
         every family of the row. A fit that holds a family outside the pair reads the kind as
         unlicensed.
     wald_estimands : frozenset of str or None, default None
-        Names with measured Wald intervals within the licensed families. On a restricted
-        row an unnamed estimate also reads experimental. The case-control rows restrict
-        every kind to these targets. Other rows restrict only ordinary Wald intervals.
+        The names whose intervals a case-control row measured, for every kind of interval. An
+        unnamed estimate reads experimental there. ``None`` on every other row.
     band_options : tuple of tuple of str, default (("mammen", "logit", "normal"),)
         The ``(multiplier_kind, band_scale, band_reference)`` triples the row's band cells
         measured. A band built with another triple is experimental, and the fit's other
@@ -3449,9 +3565,9 @@ class SupportRow:
         that option and fewer draws is experimental. An option with no pair reads any count.
     targets : tuple of MeasuredTarget or None, default None
         The targets the row's studies measured. An estimate of any other target is
-        experimental (:func:`qualify_target`). ``()`` says that they measured none of the
-        risks, differences and ratios, and ``None`` that the row does not declare its targets,
-        so none is checked.
+        experimental (:func:`support_for` on a point row, :func:`qualify_target` on a
+        longitudinal one). ``()`` says that they measured none of the levels, differences and
+        ratios, and ``None`` that the row does not declare its targets, so none is checked.
     measured_bands : tuple of frozenset of Target, default ()
         The sets of targets whose joint coverage a gated band cell passed, for a band that
         holds a target the row did not measure alone. :func:`band_support` reads the members of
@@ -3470,13 +3586,13 @@ class SupportRow:
     limits: tuple[str, ...] = ()
     shortfalls: tuple[tuple[str, str], ...] = ()
     kind_families: tuple[tuple[str, frozenset[str]], ...] = ()
-    wald_estimands: frozenset[str] | None = None
     band_options: tuple[BandOption, ...] = (DEFAULT_BAND_OPTION,)
     band_option_shortfalls: tuple[tuple[BandOption, str], ...] = ()
     band_option_draws: tuple[tuple[BandOption, int], ...] = ()
     targets: tuple[MeasuredTarget, ...] | None = None
     measured_bands: tuple[frozenset[Target], ...] = ()
     derivative_target: Literal["binary", "multi_arm"] | None = None
+    wald_estimands: frozenset[str] | None = None
 
     def _case_control_shortfall(self, estimand: str | None) -> str | None:
         """Why a case-control target lacks evidence within a family the row covers."""
@@ -3725,12 +3841,20 @@ class Classification:
         axes. ``None`` when there are no rows.
     conditions : tuple of Refusal
         The group-A conditions the fit meets. Each one makes the fit experimental.
+    arms : ArmTargets or None, default None
+        What the arm-indexed names of a point fit estimate, when the matched row declares its
+        targets, else ``None``. A declaring point row reads every estimate as unmeasured
+        without it.
     density_gaps : tuple of str
         Failures of density or policy provenance, rebuilt separately from saved conditions.
     t21_targets : frozenset of str or None
         At 20 core bins, names of contrasts with property evidence. Otherwise ``None``.
     derivative_estimands : frozenset of str, default empty
         Native differences measured by the derivative study, resolved after the key lookup.
+    design_width : DesignWidth or None
+        The width of an in-sample point fit's outcome regression, or ``None`` for a fit with none
+        to read. A width past its limit makes the fit experimental, and
+        :func:`~cleverly._design_width.design_width_reason` words it for each kind of interval.
     arm_aliases : mapping of str to str
         The labelled arm means of a binary case-control fit and their short names.
     """
@@ -3740,17 +3864,24 @@ class Classification:
     row: SupportRow | None = None
     nearest: tuple[str, tuple[str, ...]] | None = None
     conditions: tuple[Refusal, ...] = ()
+    arms: ArmTargets | None = None
     density_gaps: tuple[str, ...] = ()
     t21_targets: frozenset[str] | None = None
     derivative_estimands: frozenset[str] = frozenset()
+    design_width: DesignWidth | None = None
     arm_aliases: Mapping[str, str] = field(default_factory=dict)
 
     @property
     def label(self) -> SupportLabel:
-        """``"supported"`` when a row matched and no condition applies."""
+        """``"supported"`` for a matched row with no condition, no gap and a width inside."""
         if self.density_gaps or self.t21_targets == frozenset():
             return "experimental"
-        return "supported" if self.row is not None and not self.conditions else "experimental"
+        wide = self.design_width is not None and self.design_width.past
+        return (
+            "supported"
+            if self.row is not None and not self.conditions and not wide
+            else "experimental"
+        )
 
 
 def _compare_submodel_alpha(key: SupportKey) -> bool:
@@ -4033,9 +4164,9 @@ def support_for(
     estimate builders after the parameter status. The estimate needs a ``point`` kind of the
     matched row when its status withholds the interval, a ``wald_t`` kind when it reads a t
     reference, and a ``wald`` kind otherwise. A shown status, a missing row, a missing kind, a
-    shortfall of the row for the kind, and each group-A condition make the estimate
-    experimental. Each adds its reason, and a condition or a shown status adds its roadmap id as
-    evidence.
+    shortfall of the row for the kind, each group-A condition, and an in-sample outcome
+    regression too wide for its rows make the estimate experimental. Each adds its reason, and a
+    condition or a shown status adds its roadmap id as evidence.
 
     Parameters
     ----------
@@ -4053,8 +4184,13 @@ def support_for(
         ``"bootstrap_bca"`` for a BCa interval, and ``"bootstrap_band"`` for a studentized
         bootstrap sup-t band.
     estimand : str or None, default None
-        The estimate name for a row that restricts targets within a family or
-        identifies the contrasts covered by T21 property evidence.
+        The reported name of the estimate. A point row that declares its targets
+        (:attr:`SupportRow.targets`) reads an estimate of any other target, and one without a
+        name, as experimental. A simultaneous band is not checked, because its evidence is
+        joint, and neither is a longitudinal row, whose estimator checks its own report
+        (:func:`qualify_target`). A case-control row reads the name itself
+        (:attr:`SupportRow.wald_estimands`). On row ``T21`` the name
+        identifies the contrasts covered by property evidence.
     policy : bool, default False
         Whether the estimate reads ``variance="policy_weighted"``. Its interval then needs
         the ``wald_policy`` kind, whichever variance it reports, unless its status withholds
@@ -4080,12 +4216,61 @@ def support_for(
     """
     if classification is None:
         return UNCLASSIFIED
-    record = None if status == "influence_curve" else STATUS_RECORDS[status]
-    withheld = record is not None and record.interval == "withheld"
+    status_record = None if status == "influence_curve" else STATUS_RECORDS[status]
+    withheld = status_record is not None and status_record.interval == "withheld"
     if kind is None and policy and not withheld:
         kind = "wald_policy"
     if kind is None:
         kind = "point" if withheld else ("wald_t" if reference_df is not None else "wald")
+    record = _configuration_support(
+        classification,
+        status,
+        reference_df,
+        kind,
+        shown_reasons,
+        estimand=estimand,
+        policy=policy,
+        completed_estimate=completed_estimate,
+    )
+    row = classification.row
+    if (
+        row is None
+        or row.targets is None
+        or row.key.kind != "point"
+        or kind in ("band", "bootstrap_band")
+    ):
+        return record
+    interval = _KIND_INTERVALS.get(kind, "wald")
+    if withheld and interval in ("wald", "policy"):
+        interval = "point"
+    arms = classification.arms
+    target = None if arms is None or estimand is None else arms.targets.get(estimand)
+    return _qualify_point(record, row, target, interval, arms)
+
+
+#: The interval each kind shows, for the target check. Every other kind shows the default Wald
+#: interval.
+_KIND_INTERVALS: Final[Mapping[str, TargetInterval]] = {
+    "point": "point",
+    "bootstrap": "percentile",
+    "bootstrap_bca": "bca",
+    "wald_policy": "policy",
+}
+
+
+def _configuration_support(
+    classification: Classification,
+    status: str,
+    reference_df: float | None,
+    kind: Kind,
+    shown_reasons: Mapping[str, str] | None,
+    *,
+    estimand: str | None,
+    policy: bool,
+    completed_estimate: ParameterEstimate | None,
+) -> Support:
+    """The record of a classified fit's configuration, before any target check."""
+    record = None if status == "influence_curve" else STATUS_RECORDS[status]
     row = classification.row
     reasons: list[str] = []
     evidence: list[str] = []
@@ -4131,14 +4316,6 @@ def support_for(
         else:
             reasons.append(f"Row {row.id} licenses no {_KIND_NAMES[kind]} for this estimate.")
     else:
-        if (
-            kind == "wald"
-            and row.key.weighting != "case_control"
-            and row.wald_estimands is not None
-            and estimand not in row.wald_estimands
-        ):
-            targets = ", ".join(sorted(row.wald_estimands)).upper()
-            reasons.append(f"This study checked only the {targets} interval for this fitting mode.")
         reasons.extend(text for shortfall_kind, text in row.shortfalls if shortfall_kind == kind)
         adaptive = adaptive_nuisance_shortfall(classification, kind)
         if adaptive is not None:
@@ -4157,6 +4334,7 @@ def support_for(
                 "nuisances correct. This gives no robustness or comparator claim."
             )
     if row is not None and row.derivative_target is not None:
+        withheld = record is not None and record.interval == "withheld"
         if estimand not in classification.derivative_estimands:
             target = (
                 "binary ATE"
@@ -4186,6 +4364,9 @@ def support_for(
         reasons.append(_sentence(condition.condition))
         if condition.roadmap is not None:
             evidence.append(condition.roadmap)
+    wide = design_width_reason(classification, kind)
+    if wide is not None:
+        reasons.append(wide)
     if replicate_below_floor(classification.key, reference_df):
         reasons.append(REPLICATE_BELOW_FLOOR_REASON)
     if record is not None and record.interval == "shown":
@@ -5685,15 +5866,127 @@ def qualify_target(record: Support, target: Target | None, interval: TargetInter
     row = _row_of(record)
     if row is None or row.targets is None:
         return record
-    if target is not None and any(item.covers(target, interval) for item in row.targets):
+    if _is_measured(row, target, interval):
         return record
+    return _unmeasured(record, _unmeasured_target_reason(row, interval))
+
+
+def _is_measured(row: SupportRow, target: Target | None, interval: TargetInterval) -> bool:
+    """Whether a declared target of ``row`` covers ``target``."""
+    return target is not None and any(item.covers(target, interval) for item in row.targets or ())
+
+
+def _unmeasured(record: Support, reason: str) -> Support:
+    """A supported ``record`` made experimental by the target ``reason``."""
     return Support(
         "experimental",
-        " ".join([_unmeasured_target_reason(row, interval), *kept_conditions(record)]),
+        " ".join([reason, *kept_conditions(record)]),
         row=record.row,
         limits=record.limits,
         row_record=record,
     )
+
+
+def _qualify_point(
+    record: Support,
+    row: SupportRow,
+    target: Target | None,
+    interval: TargetInterval,
+    arms: ArmTargets | None,
+    advice: str = "",
+) -> Support:
+    """``record`` with the target reason first where the point ``row`` did not measure ``target``.
+
+    An experimental record keeps its own reasons and evidence after the new one, so a sparse
+    arm and an unmeasured target are both named. The reason is added once.
+    """
+    if _is_measured(row, target, interval):
+        return record
+    reason = _unmeasured_target_reason(row, interval, {} if arms is None else arms.labels)
+    if record.label == "supported":
+        return _unmeasured(record, f"{reason}{advice}")
+    if reason in record.reason:
+        return replace(record, reason=record.reason.replace(reason, f"{reason}{advice}", 1))
+    return replace(record, reason=f"{reason}{advice} {record.reason}", row_record=record)
+
+
+#: What the reason of a custom contrast on a declaring point row adds.
+CUSTOM_CONTRAST_REASON: Final[str] = (
+    "No study scores a custom contrast. Request the average treatment effect or a ratio by name "
+    "to read its own evidence."
+)
+
+
+def qualify_derived(
+    record: Support,
+    parents: Iterable[Support],
+    target: Target | None,
+    interval: TargetInterval,
+    arms: ArmTargets,
+) -> Support:
+    """The support of a function of a point fit's estimates, checked for its own target.
+
+    A combined record of experimental inputs names no row (:func:`combine_support`), so the
+    declaring row is read from the inputs.
+
+    Parameters
+    ----------
+    record : Support
+        The combined record. A caller that knows the target combines the inputs' records
+        before their target check (:func:`before_target_check`).
+    parents : iterable of Support
+        The support of each input estimate.
+    target : Target or None
+        What the derived estimate estimates, or ``None`` for an arbitrary function, whose reason
+        then says to request a named effect (:data:`CUSTOM_CONTRAST_REASON`).
+    interval : {"wald", "percentile", "bca", "point"}
+        The interval it shows, ``"point"`` when it shows none.
+    arms : ArmTargets
+        The labels of the fit's arms (:func:`arm_targets`).
+
+    Returns
+    -------
+    Support
+        ``record`` when no input names a point row that declares its targets, or when that row
+        measured ``target``. Otherwise an experimental record that names what it measured.
+    """
+    rows = (_row_of(parent) for parent in parents)
+    row = next(
+        (row for row in rows if row and row.targets is not None and row.key.kind == "point"), None
+    )
+    if row is None:
+        return record
+    advice = "" if target is not None else f" {CUSTOM_CONTRAST_REASON}"
+    return _qualify_point(record, row, target, interval, arms, advice)
+
+
+def unchecked_derived(record: Support, parents: Sequence[Support]) -> Support:
+    """The support of a function of estimates whose target no caller checks.
+
+    The functions of :mod:`cleverly.inference.results`, such as
+    :func:`~cleverly.inference.results.smooth_contrast`, see estimates and not their fit, so a
+    direct call cannot name what it estimates. The result methods can, and check it.
+
+    Parameters
+    ----------
+    record : Support
+        The combined record.
+    parents : sequence of Support
+        The support of each input estimate.
+
+    Returns
+    -------
+    Support
+        ``record`` when no input names a row that declares its targets. Otherwise an
+        experimental record that names what the row measured, a point arm by its code.
+    """
+    rows = (_row_of(parent) for parent in parents)
+    row = next((row for row in rows if row is not None and row.targets is not None), None)
+    if row is None:
+        return record
+    if row.key.kind == "point":
+        return _qualify_point(record, row, None, "wald", None, f" {CUSTOM_CONTRAST_REASON}")
+    return qualify_target(record, None, "wald")
 
 
 def _listed(items: Sequence[str]) -> str:
@@ -5748,10 +6041,36 @@ _RATIO_NAMES: Final[Mapping[str, str]] = {
 }
 
 
+def _arm_text(code: Descriptor, labels: Mapping[str, str]) -> str:
+    """An arm by the label the user gave it, quoted, or by its code when no label is known."""
+    label = labels.get(str(code))
+    return f"code {code}" if label is None else json.dumps(label, ensure_ascii=False)
+
+
+def _arm_targets_text(targets: Sequence[MeasuredTarget], labels: Mapping[str, str]) -> list[str]:
+    """What a point row's ``targets`` name, one phrase per statistic."""
+    groups: dict[str, list[tuple[str, ...]]] = {}
+    for item in targets:
+        arms = tuple(_arm_text(code, labels) for code in item.regimens)
+        groups.setdefault(item.statistic, []).append(arms)
+    texts = []
+    for statistic, members in groups.items():
+        plural = "s" if len(members) > 1 else ""
+        if statistic == "level":
+            texts.append(f"the mean{plural} under arm{plural} {_listed([a for (a,) in members])}")
+            continue
+        name = "difference" if statistic == "difference" else _RATIO_NAMES[statistic]
+        pairs = [f"{first} and {second}" for first, second in members]
+        text = f"the {name}{plural} between arms {pairs[0]}"
+        texts.append("".join([text, *(f", and between arms {pair}" for pair in pairs[1:])]))
+    return texts
+
+
 def _targets_text(targets: Sequence[MeasuredTarget], *, competing: bool) -> list[str]:
     """What ``targets`` name, one phrase per statistic, reference, cause set and visit range."""
     groups: dict[tuple[Any, ...], list[Descriptor]] = {}
     for item in targets:
+        assert item.visits is not None  # a longitudinal row declares its visits
         groups.setdefault((item.statistic, item.regimens[1:], item.causes, item.visits), []).append(
             item.regimens[0]
         )
@@ -5787,12 +6106,21 @@ _INTERVAL_NOUNS: Final[Mapping[str, str]] = {
 }
 
 
-def _unmeasured_target_reason(row: SupportRow, interval: TargetInterval) -> str:
-    """The one sentence of a row's estimates whose target its studies did not measure."""
+def _unmeasured_target_reason(
+    row: SupportRow, interval: TargetInterval, labels: Mapping[str, str] | None = None
+) -> str:
+    """The one sentence of a row's estimates whose target its studies did not measure.
+
+    ``labels`` holds the user's label of each arm code, which the sentence of a point row
+    quotes.
+    """
     assert row.targets is not None
     scored = [item for item in row.targets if interval in ("point", item.interval)]
-    texts = _targets_text(scored, competing="competing" in row.key.family)
-    texts += _restricted_texts(row.id, interval)
+    if row.key.kind == "point":
+        texts = _arm_targets_text(scored, labels or {})
+    else:
+        texts = _targets_text(scored, competing="competing" in row.key.family)
+        texts += _restricted_texts(row.id, interval)
     intervals = {item.interval for item in row.targets}
     noun = _INTERVAL_NOUNS.get(interval)
     scope = f"the {noun} interval of " if noun and intervals - {interval} else ""
@@ -5916,7 +6244,9 @@ def classify(
     (:func:`point_policy_maps`). It checks map kinds and, on the two fixed shift grids,
     the shift and cap of each policy and each requested comparison. A
     :class:`~cleverly.interventions.FittedPolicy` reads as declared until the nuisances
-    resolve it (:func:`resolved_policy_maps`).
+    resolve it (:func:`resolved_policy_maps`). The width of an in-sample outcome regression is
+    read again on every call (:func:`~cleverly._design_width.design_width`), so a retarget, a
+    replay and a loaded result carry it.
 
     Parameters
     ----------
@@ -5981,6 +6311,16 @@ def classify(
     classification = point_truncation(classification, estimator, data, estimands, **bounds)
     classification = point_nuisance_floor(
         classification, estimator, data, nuisance_bound=nuisance_bound
+    )
+    classification = replace(
+        classification,
+        design_width=design_width(
+            estimator,
+            data,
+            estimands,
+            row=None if classification.row is None else classification.row.id,
+            fits_outcome=fits_outcome,
+        ),
     )
     policies = tuple(getattr(estimator, "policies", None) or ())
     if classification.row is not None and classification.row.id == "T21":
@@ -6126,10 +6466,12 @@ def band_support(
     members = frozenset(targets)
     if row is not None and members and members in row.measured_bands:
         supports = tuple(before_target_check(support) for support in supports)
-    if supports and classification is not None and classification.conditions:
-        # Each estimate of the fit carries the fit's conditions already, so the band's own
-        # kind reads the row alone and the combination states each condition once.
-        classification = replace(classification, conditions=())
+    if supports and classification is not None:
+        # Each estimate of the fit carries the fit's conditions and width already, so the
+        # band's own kind reads the row alone. The combination drops a repeated reason only when
+        # the whole reason repeats, so members whose reasons differ elsewhere, as with a
+        # sparse-arm sentence, can each state the width.
+        classification = replace(classification, conditions=(), design_width=None)
     if (
         supports
         and classification is not None
@@ -6427,6 +6769,9 @@ def classify_point_fit(
             nuisance_bound=nuisance_bound,
             fits_outcome=fits_outcome,
         )
+        if classification.row is not None and classification.row.targets is not None:
+            arms = arm_targets(data, estimator._reference_arm(data))
+            classification = replace(classification, arms=arms)
     except Exception as error:
         directory = recording_directory()
         if directory is not None:

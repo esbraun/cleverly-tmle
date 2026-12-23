@@ -39,6 +39,7 @@ import pandas as pd
 import pytest
 from scipy.special import expit
 
+from cleverly._support import MeasuredTarget
 from cleverly.estimators import TMLE
 from tests.studies import _option_by_arm_law as law
 from tests.unit.test_outcome_tail import BINARY, BOUNDED, UNBOUNDED
@@ -265,7 +266,8 @@ def _without_rows(monkeypatch: pytest.MonkeyPatch, prefix: str) -> None:
     )
 
 
-ATE_ONLY = "This study checked only the ATE interval for this fitting mode."
+#: The sentence of a stacked row for an estimate it did not measure, without the row id.
+ATE_ONLY = 'measured only the difference between arms "1" and "0", not this estimate.'
 BINARY_SETTINGS = ("binary_in_sample", "binary_stacked")
 # Setting, row, outcome qualification and estimates with interval support.
 STUDY_SUPPORT = (
@@ -409,7 +411,8 @@ class TestIntervalEvidence:
             assert row.key.splitting == (mode,)
             assert dict(row.key.options)["outcome_by_arm"] is True
             assert row.kinds == {"point", "wald"}
-            assert row.wald_estimands == ({"ate"} if mode == "stacked" else None)
+            ate = MeasuredTarget("difference", ("1", "0"), None)
+            assert row.targets == ((ate,) if mode == "stacked" else None)
             cells = [f"interval_calibration/{mode}_{outcome}__correctly_specified"]
             if key == "T53.in_sample.binary":
                 cells.extend(["double_robustness/treatment_correct", "ey1", "ey0"])
@@ -420,12 +423,20 @@ class TestIntervalEvidence:
         from cleverly.estimators._arm_leverage import _sparse_support
 
         row = next(r for r in support_module.registered_rows() if r.id == "T53.stacked.binary")
-        classification = support_module.Classification(row.key, row=row)
+        result = _regular_fit("binary_stacked", law.ESTIMANDS)
+        classification = support_module.Classification(
+            row.key, row=row, arms=support_module.arm_targets(result.data, 0.0)
+        )
         missing = support_module.support_for(classification, "influence_curve")
         assert missing.label == "experimental" and ATE_ONLY in missing.reason
-        point = support_module.support_for(classification, "influence_curve", kind="point")
-        assert point.label == "supported" and ATE_ONLY not in point.reason
-        result = _regular_fit("binary_stacked", law.ESTIMANDS)
+        # A withheld interval leaves the point estimate, and an error common to both arms, which
+        # cancels in the difference the study checked, is a fault of a mean's point estimate.
+        for name in law.ESTIMANDS:
+            point = support_module.support_for(
+                classification, "influence_curve", kind="point", estimand=name
+            )
+            assert point.label == ("supported" if name == "ate" else "experimental")
+            assert (ATE_ONLY in point.reason) == (name != "ate")
         record = STATUS_RECORDS[SPARSE_ARM_STATUS]
         assert record.shown_reason is not None
         for name in law.ESTIMANDS:

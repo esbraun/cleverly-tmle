@@ -320,6 +320,7 @@ AREAS: tuple[Area, ...] = (
         (
             S + "_support.py",
             S + "_support_rows.py",
+            S + "_design_width.py",
             S + "_adaptive_evidence.py",
             S + "_reruns_pending.py",
             S + "longitudinal/_target_descriptors.py",
@@ -599,6 +600,7 @@ AREAS: tuple[Area, ...] = (
         "structural nested mean model",
         (
             S + "longitudinal/structural.py",
+            S + "longitudinal/_structural_leverage.py",
             S + "longitudinal/_structural_memory.py",
             S + "longitudinal/_structural_summary.py",
             S + "longitudinal/_blip_features.py",

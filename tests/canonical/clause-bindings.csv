@@ -505,6 +505,18 @@ composite-missing-drtmle,simultaneous_coverage,joint coverage in calibration ban
 composite-missing-drtmle,treatment_complete_case,bias discriminated,affine
 composite-missing-drtmle,type_i_error,coverage floor,coverage/0.5
 composite-missing-drtmle,type_i_error,rejection ceiling,rejection/0.1
+composite-tmle-targets,corrected_mar_inference,bias discriminated,pair_collapse
+composite-tmle-targets,corrected_mar_inference,bias equivalent,bias
+composite-tmle-targets,corrected_mar_inference,coverage floor,coverage/0.5
+composite-tmle-targets,corrected_mar_inference,se ratio in union band,se/0.05
+composite-tmle-targets,corrected_mar_inference,se ratio sanity,se_high
+composite-tmle-targets,interval_calibration,coverage in calibration band,bias
+composite-tmle-targets,interval_calibration,noise se ratio below band,se_high
+composite-tmle-targets,interval_calibration,se ratio below band,se_high
+composite-tmle-targets,interval_calibration,se ratio in calibration band,affine
+composite-tmle-targets,interval_calibration,untargeted se ratio above band,pair_collapse
+composite-tmle-targets,target_bias,bias discriminated,pair_collapse
+composite-tmle-targets,target_bias,bias equivalent,bias
 conditional-projection,bias,bias discriminated,bias
 conditional-projection,bias,bias equivalent,bias
 conditional-projection,interval_calibration,coverage in calibration band,bias
@@ -763,6 +775,14 @@ full-refit-bootstrap-and-derived-contrasts,interval_calibration,coverage in cali
 full-refit-bootstrap-and-derived-contrasts,interval_calibration,failed bootstrap share under the cap,extra|bootstrap_failed|interval_calibration|boot_ate_end_of_study__correctly_specified|shift
 full-refit-bootstrap-and-derived-contrasts,interval_calibration,se ratio below band,se_high
 full-refit-bootstrap-and-derived-contrasts,interval_calibration,se ratio in calibration band,bias
+in-sample-design-width,inside_limit,coverage floor,se_low
+in-sample-design-width,interval_calibration,bias equivalent,bias
+in-sample-design-width,interval_calibration,coverage in calibration band,coverage/0.5
+in-sample-design-width,interval_calibration,se ratio in calibration band,affine
+in-sample-design-width,label_supported,coverage floor,se_low
+in-sample-design-width,learned_rule_bias,bias discriminated on the declared side,control_diffuse
+in-sample-design-width,names_width,coverage floor,se_low
+in-sample-design-width,narrow_past_limit,se ratio below ceiling,se_high
 incremental-interventions,interval_calibration,coverage in calibration band,shift/0.7
 incremental-interventions,interval_calibration,efficiency above band,pair_collapse
 incremental-interventions,interval_calibration,efficiency empirical in efficiency band,two_point/0.8892/1.03
@@ -1836,6 +1856,7 @@ small-sample-wald,heldout_coverage,coverage lower leg,none
 small-sample-wald,heldout_coverage,"coverage upper leg, shown only",se_high
 small-sample-wald,non_h1,non-H1 control upper end,se_high
 small-sample-wald,non_h1,non-H1 lower end,se_low
+snmm-near-floor,near_floor_calibration,the declared gates of snmm-near-floor on the cell,none
 stacked-mar-arm-indexed-cvtmle,crossfit_overfitting,control se ratio under its ceiling,pair_collapse
 stacked-mar-arm-indexed-cvtmle,crossfit_overfitting,coverage gain,shift/3
 stacked-mar-arm-indexed-cvtmle,crossfit_overfitting,cross-fit se ratio honest,se_low

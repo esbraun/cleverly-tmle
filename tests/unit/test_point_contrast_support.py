@@ -262,11 +262,19 @@ def test_longitudinal_and_rowless_records(ordinary: Any) -> None:
         Support("supported", "Mediation blocks.", derives=("risk ratio",)),
     ):
         inputs = {k: replace(ordinary[k], support=support) for k in PAIR}
-        ratio = ratio_contrast(inputs, *PAIR, n=ordinary.n, name="rr")
-        assert ratio.support.label == "supported"
-        difference = smooth_contrast(inputs, lambda p: p[0] - p[1], PAIR, n=ordinary.n)
-        assert difference.support.label == ("supported" if support.row else "experimental")
-        assert GAP not in difference.support.reason
+        # G01 declares its targets, so a caller that checks them keeps the label and a direct
+        # call does not (X239). Neither path reads the point rule.
+        for checked in (True, None):
+            ratio = ratio_contrast(inputs, *PAIR, n=ordinary.n, name="rr", own_target=checked)
+            difference = smooth_contrast(
+                inputs, lambda p: p[0] - p[1], PAIR, n=ordinary.n, own_target=checked
+            )
+            kept = checked or support.row is None
+            assert ratio.support.label == ("supported" if kept else "experimental")
+            kept = checked and support.row is not None
+            assert difference.support.label == ("supported" if kept else "experimental")
+            for found in (ratio, difference):
+                assert GAP not in found.support.reason
 
 
 def test_both_multiarm_comparisons() -> None:
@@ -481,6 +489,8 @@ STUDIES = {
     "D10.outcome": "composite-missing-drtmle",
     "D10.outcome_treatment": "composite-missing-drtmle",
     "D10.three_arm": "composite-missing-drtmle",
+    "D10.tmle_outcome_treatment": "composite-tmle-targets",
+    "D10.tmle_three_arm": "composite-tmle-targets",
     "C11.binary": "ctmle-oat-per-arm-parametric",
     "C11.stacked": "ctmle-oat-per-arm-parametric-crossfit",
     "C11.k_arms": "ctmle-oat-per-arm-parametric-extensions",
@@ -498,8 +508,6 @@ EXCLUDED = {
     "T01.continuous",
     "T02.continuous",
     "T05.continuous",
-    "D10.tmle_outcome_treatment",
-    "D10.tmle_three_arm",
 }
 
 
