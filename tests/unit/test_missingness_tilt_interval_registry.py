@@ -140,7 +140,8 @@ def test_each_study_fit_reads_its_interval_scope(scenario: str) -> None:
         for target in targets:
             assert fit_configuration(result, target).inference == "sparse_arm_plugin"
         result = _weighted_4k()
-    # Each measured gamma keeps its licence, whatever the estimate's own label.
+    # These fits are inside the width limit, so each measured gamma keeps its licence whatever
+    # the estimate's own label.
     tilt = missingness_tilt(result, study.GAMMAS)
     assert tilt.descriptive == ()
     assert [(name, gamma) for name, gamma, _ in tilt.readings] == list(_pairs(result, study.GAMMAS))

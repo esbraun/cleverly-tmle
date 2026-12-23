@@ -659,7 +659,10 @@ read training residuals. No study measured those routes past the limit, so they 
 `experimental` there, without a stated direction. The intervals of the
 [targeted missingness tilt](validation-methods.md#targeted-missingness-tilt) read the same residuals,
 so on a fit past the limit they read descriptive at every nonzero $\gamma$. `LTMLE` with `n_folds=1` has the same problem and
-no such condition yet.
+no such condition yet. Neither do the limits of the
+[omitted-variable bounds](validation-methods.md#omitted-variable-limits-and-their-coverage-evidence)
+and of a stratum's [E-value](validation-methods.md#e-value), so on a fit past the
+limit, read them with the caution that its own estimate states.
 
 ## Calibrated variance propensity
 
