@@ -1201,6 +1201,36 @@ def _outcome_law(request: ContinuousRequest, labels: Sequence[str]) -> str:
     )
 
 
+def _preparation_bytes(n: int, J: int, q: int) -> int:
+    """Predict extra numerical storage through the zero replay, before calibration or refits.
+
+    Count indices and masks as eight-byte slots. The envelope adds allowances even
+    across phases that reuse storage. It excludes data already held, Python objects
+    and opaque solver workspace, so it cannot bound process memory.
+    """
+    n, processes, q = int(n), int(J) + 1, int(q)
+    slots = (
+        # Five rectangles (uniforms, eta, levels, jumps, membership), three for
+        # stack sources or indexed copies and eight for weights, cumulative sums,
+        # scaling and verification. Zero replay instead uses latent times, masks,
+        # stacked weight sources and the same cumulative scratch.
+        16 * n * processes
+        # Standardized baseline, designs including changed treatment, Cox scaling,
+        # sorted rows, weighted and cumulative blocks and matrix-product inputs.
+        + 16 * n * q
+        # Previous and current information, gain, penalty and Newton solve copies.
+        + 10 * q * q
+        # Coefficients and scaling vectors across fits, plus active Newton vectors.
+        + 12 * processes * q
+        # Sorted indices, risk vectors, row selections, extra streams, censoring and
+        # atom arrays (at most n observed events across all fitted processes).
+        + 64 * n
+        # One unit's sorted support, log masses, trial variates and selected indices.
+        + 32 * processes
+    )
+    return 8 * slots
+
+
 def continuous_surface(
     result: Any,
     estimand: str,
@@ -1233,6 +1263,7 @@ def continuous_surface(
         One cell per treatment strength and outcome strength.
     """
     from ..data.weighting import WeightSpec, describe_weights
+    from ..utils.memory import check_memory_budget
     from ..utils.random import resolve_assessment_seed
     from ..validation.simulation import ReplicationFailure
     from ._simulated_confounding_survival import coupling_seed
@@ -1249,6 +1280,18 @@ def continuous_surface(
     estimator = result.estimator
     root_seed = resolve_assessment_seed(result, random_state)
     coded, codes, labels, (level0, level1), cause_index = _observed_arrays(result)
+    predicted = _preparation_bytes(data.n, len(codes), 1 + data.baseline.shape[1])
+    check_memory_budget(
+        predicted,
+        max_memory_bytes=estimator.max_memory_bytes,
+        what=f"continuous simulated-confounding replay preparation (n={data.n}, J={len(codes)})",
+        factor=1.0,
+        excess="The prediction conservatively counts scratch arrays from separate phases together",
+        alternative=(
+            f"If physical memory permits, refit with max_memory_bytes of at least {predicted:,} "
+            "bytes for replay preparation."
+        ),
+    )
     seed = coupling_seed(root_seed)
     if _replay_models is None:
         state = _state(result, coded, codes, labels, cause_index, seed)
