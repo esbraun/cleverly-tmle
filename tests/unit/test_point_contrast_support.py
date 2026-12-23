@@ -314,6 +314,10 @@ def test_means_only_require_the_registered_reference_and_corrections(stacked: bo
         post = fit.ratio(*pair, kind=kind)
         _supported(post, row, STUDIES[row])
         _same_ratio(post, full[kind])
+        rebuilt = fit._unreported_ratio(kind, pair, kind, None)
+        assert rebuilt.outcome_family == full[kind].outcome_family == "binomial"
+        incomplete = {**fit.estimates, pair[0]: replace(fit[pair[0]], outcome_family=None)}
+        assert fit._unreported_ratio(kind, pair, kind, incomplete).outcome_family is None
         for estimates in (missing, shifted):
             broken = replace(fit, estimates=estimates).ratio(*pair, kind=kind)
             assert broken.psi == pytest.approx(post.psi)

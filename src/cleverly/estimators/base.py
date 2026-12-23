@@ -84,6 +84,7 @@ from ..inference.results import (
     refuse_odds_ratio,
     reported_status,
     select_estimates,
+    shared_family,
     smooth_contrast,
     sole_estimate,
     with_derived_bootstrap,
@@ -1489,6 +1490,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
                 log_psi=value,
                 reference_df=None if reference is None else reference.reference_df(name, curve),
                 centring=None if reference is None else reference.centring(name),
+                outcome_family=shared_family((a, b)),
                 rule_widened=a.rule_widened or b.rule_widened,
             )
             draws.append({name: expected})
