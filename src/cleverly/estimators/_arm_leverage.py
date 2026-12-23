@@ -30,6 +30,7 @@ from typing import Any, NamedTuple
 import numpy as np
 
 from .._inference_status import (
+    ARM_COUNT_UNAVAILABLE_REASON,
     ARM_DF_CAP_SCOPE,
     ARM_DF_CAP_SCOPES,
     ARM_LEVERAGE_ALLOWANCE,
@@ -50,6 +51,7 @@ from .._typing import BoolArray, FloatArray
 from ..data.causal_data import CausalData
 from ..fluctuation.iterative import InitialFit
 from ..inference.influence import (
+    ARM_LEVERAGE_COUNT_FLOOR,
     ArmLeverage,
     LeverageCorrection,
     ParameterEstimate,
@@ -81,7 +83,7 @@ __all__ = [
 ]
 
 #: The reason an estimate takes the sparse-arm label without the correction: its estimand is not
-#: an arm mean of one treatment mechanism, or the draw exposes no arm count.
+#: an arm mean of one treatment mechanism.
 UNCORRECTED_ARM_REASON = (
     "The arm leverage correction is not derived for this estimand, so its interval is not "
     "widened for an inverse-propensity weight that sits on few rows."
@@ -93,7 +95,7 @@ UNCORRECTED_ARM_REASON = (
 #: its leverage ``l`` can be under half.
 CONCENTRATED_LEVERAGE_NOTE = (
     "One row or cluster holds more than half the variance share of an arm it reads (effective "
-    "count by leverage {count:.2f}, floor 2), so its variance has under one degree of freedom."
+    "count by leverage {count}, floor {floor}), so its variance has under one degree of freedom."
 )
 
 #: Stems whose estimate reads one arm's weight, or the minimum over two arms' weights.
@@ -781,18 +783,34 @@ def _sparse_support(
     estimate: ParameterEstimate,
     status: str,
     classification: Classification | None,
-    note: str,
+    note: str | None,
+    counted: bool = True,
 ) -> Support:
-    """The support of an estimate under the sparse-arm label, with ``note`` appended."""
-    support = support_for(classification, status, estimate.reference_df, estimand=estimate.name)
+    """The support of an estimate under the sparse-arm label, with ``note`` appended.
+
+    ``counted`` says whether the fit has a count of the arm's rows. Without one the label states
+    :data:`~cleverly._inference_status.ARM_COUNT_UNAVAILABLE_REASON`, not a measured shortfall.
+    """
+    shown = (
+        STATUS_RECORDS[SPARSE_ARM_STATUS].shown_reason if counted else ARM_COUNT_UNAVAILABLE_REASON
+    )
+    assert shown is not None
+    support = support_for(
+        classification,
+        status,
+        estimate.reference_df,
+        estimand=estimate.name,
+        shown_reasons={SPARSE_ARM_STATUS: shown},
+    )
     if classification is None:
         return support
     record = STATUS_RECORDS[SPARSE_ARM_STATUS]
-    assert record.shown_reason is not None and record.reopened_by is not None
+    assert record.reopened_by is not None
     reasons = [support.reason]
     if status != SPARSE_ARM_STATUS:
-        reasons.append(record.shown_reason)
-    reasons.append(note)
+        reasons.append(shown)
+    if note is not None:
+        reasons.append(note)
     return replace(
         support,
         label="experimental",
@@ -802,7 +820,11 @@ def _sparse_support(
 
 
 def _labelled(
-    estimate: ParameterEstimate, classification: Classification | None, note: str
+    estimate: ParameterEstimate,
+    classification: Classification | None,
+    note: str | None,
+    *,
+    counted: bool = True,
 ) -> ParameterEstimate:
     """``estimate`` under the sparse-arm label, unless a withheld status already rules it."""
     status = precedent_status([estimate.inference, SPARSE_ARM_STATUS])
@@ -811,7 +833,7 @@ def _labelled(
     return replace(
         estimate,
         inference=status,
-        support=_sparse_support(estimate, status, classification, note),
+        support=_sparse_support(estimate, status, classification, note, counted),
     )
 
 
@@ -916,7 +938,7 @@ def with_arm_leverage(
     out = dict(estimates)
     if any(draw is None for draw in counts):
         for name in _arm_names(estimates):
-            out[name] = _labelled(estimates[name], classification, UNCORRECTED_ARM_REASON)
+            out[name] = _labelled(estimates[name], classification, None, counted=False)
         return out
     for name, estimate in estimates.items():
         per_draw = [draw[name] for draw in counts if draw is not None and name in draw]
@@ -942,7 +964,8 @@ def with_arm_leverage(
             smallest = min(
                 1.0 / max(2.0 * arm.leverage - arm.leverage_square, 1e-300) for arm in record.arms
             )
-            note = CONCENTRATED_LEVERAGE_NOTE.format(count=smallest)
+            held, needed = distinct_texts(smallest, ARM_LEVERAGE_COUNT_FLOOR, spec=".2f")
+            note = CONCENTRATED_LEVERAGE_NOTE.format(count=held, floor=f"{float(needed):g}")
             corrected = _labelled(corrected, classification, note)
         out[name] = corrected
     return out
@@ -976,7 +999,9 @@ def uncorrected_arm_note(count: float, floor: float, what: str) -> str | None:
     return None
 
 
-def with_sparse_note(estimate: ParameterEstimate, note: str) -> ParameterEstimate:
+def with_sparse_note(
+    estimate: ParameterEstimate, note: str, *, counted: bool = True
+) -> ParameterEstimate:
     """``estimate`` under the sparse-arm label, its support built on the one it carries.
 
     The replay of a longitudinal fit reads it: the result keeps each estimate's support and not
@@ -988,6 +1013,9 @@ def with_sparse_note(estimate: ParameterEstimate, note: str) -> ParameterEstimat
         The estimate, with its support before the label.
     note : str
         The reason of :func:`uncorrected_arm_note`.
+    counted : bool
+        Whether a count was read. Without one the reason is
+        :data:`~cleverly._inference_status.ARM_COUNT_UNAVAILABLE_REASON`, not a shortfall.
 
     Returns
     -------
@@ -999,21 +1027,24 @@ def with_sparse_note(estimate: ParameterEstimate, note: str) -> ParameterEstimat
         return estimate
     support = estimate.support
     if support != UNCLASSIFIED:
-        support = _noted(support, note)
+        support = _noted(support, note, counted)
     return replace(estimate, inference=status, support=support)
 
 
-def _noted(support: Support, note: str) -> Support:
+def _noted(support: Support, note: str, counted: bool) -> Support:
     """``support`` made experimental by ``note``, and its record before the target check too."""
     record = STATUS_RECORDS[SPARSE_ARM_STATUS]
     assert record.shown_reason is not None and record.reopened_by is not None
+    shown = record.shown_reason if counted else ARM_COUNT_UNAVAILABLE_REASON
     kept = support.label == "experimental"
     return replace(
         support,
         label="experimental",
-        reason=" ".join([*([support.reason] if kept else []), record.shown_reason, note]),
+        reason=" ".join([*([support.reason] if kept else []), shown, note]),
         evidence=tuple(dict.fromkeys([*(support.evidence if kept else ()), record.reopened_by])),
-        row_record=None if support.row_record is None else _noted(support.row_record, note),
+        row_record=None
+        if support.row_record is None
+        else _noted(support.row_record, note, counted),
     )
 
 
@@ -1063,7 +1094,7 @@ def label_sparse_arms(
         return out
     for name in names:
         if name in out and supplies_inference(out[name].inference):
-            out[name] = _labelled(out[name], classification, note)
+            out[name] = _labelled(out[name], classification, note, counted=not math.isnan(count))
     return out
 
 
