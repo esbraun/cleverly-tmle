@@ -432,7 +432,9 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "no_inference": "warning",
         "experimental": "note",
         "outcome_assumption": "note",
+        "cluster_population": "note",
         "in_sample_flexible": "warning",
+        "wide_design": "warning",
         "weights_capped": "note",
         "weighted_population": "note",
         "t_reference": "note",
@@ -560,7 +562,8 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 #: Plain words for the qualifiers of a longitudinal fit, which name each treatment and
-#: censoring factor the data declares known by role and node (``known_treatment@1``).
+#: censoring factor the data declares known by role and node (``known_treatment@1``), and the
+#: censoring factors estimated beside declared ones (``estimated_censoring@1``).
 SUPPORT_KNOWN_FACTORS: Final = "which treatment and censoring mechanisms are declared known"
 
 #: Fit-time warnings a note already states, by that note's code: when the note prints, a
@@ -667,6 +670,31 @@ WEIGHTED_POPULATION_DESIGN: Final[Mapping[str, str]] = MappingProxyType(
 #: Appended to a quoted warning the fit raised more than once.
 REPEATS: Final = " ({count} times)"
 
+#: The samples that miss a kind of cluster with the share the cluster note prints
+#: (:func:`~cleverly.inference.cluster.absent_cluster_share` at its default level).
+ABSENT_SAMPLES: Final = "1 in 20"
+#: The rare cells of the study clustered-site-composition: the share of clusters that respond,
+#: the interval's level, its lowest coverage and the design that coverage was read at.
+RARE_CLUSTER_READING: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "rare": "10%",
+        "level": "95%",
+        "coverage": "87.6%",
+        "design": "26 clusters of unequal size",
+    }
+)
+#: The clusters an estimate's interval reads, by ``SampledClusters.group``.
+SAMPLED_CLUSTERS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "all": "{count} sampled ones with observed outcomes",
+        "arm": "{count} sampled clusters with observed outcomes in that treatment group",
+        "smallest_arm": (
+            "{count} sampled clusters with observed outcomes in the group that has the fewest"
+        ),
+        "regimen": "{count} sampled clusters with observed outcomes under the regimen",
+    }
+)
+
 NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
     {
         "no_inference": (
@@ -686,10 +714,31 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "The numbers are computed as for a validated fit; read {what} with more caution. "
             "The full summary gives the reason."
         ),
+        "cluster_population": (
+            "{names}: this interval describes a population of clusters from {clusters}. A kind "
+            "of cluster that makes up {share} of the clusters in the population is absent from "
+            "{absent} such samples."
+        ),
+        "cluster_population_limit": (
+            "This is not a safe limit. A more common kind can be drawn too few times, and the "
+            "interval can still miss too often: in simulations where {rare} of clusters responded, "
+            "{level} intervals covered as little as {coverage} ({design}). "
+            "More rows in the same clusters do not help."
+        ),
         "in_sample_flexible": (
             "The models were fitted and evaluated on the same rows. With flexible learners "
             "this can make the interval too narrow; cross-fitting (cross_fit=True, or "
             "CrossFitting() in a study method) gives out-of-fold predictions."
+        ),
+        "wide_design": (
+            "The outcome model has too many columns for the rows or clusters it was both fitted "
+            "and evaluated on, so the support label does not extend to the interval of {names}. "
+            "{advice}"
+        ),
+        "unread_design": (
+            "cleverly could not count the columns of the outcome model, which was fitted and "
+            "evaluated on the same rows, so the support label does not extend to the interval of "
+            "{names}. {advice}"
         ),
         "in_sample_flexible_bounds": (
             "Cross-fitting a continuous outcome also needs the lowest and highest values it can "
@@ -3504,6 +3553,10 @@ STRUCTURAL_EXTREME: Final = (
     "Largest share of rows with an estimated treatment probability within {margin} of 0 or 1, "
     "over the time points: {share}."
 )
+STRUCTURAL_THIN_CELL: Final = (
+    "Thinnest cell: at time {time}, level {level} against level {reference}{where} rests on "
+    "{rows} row(s), about {information} rows' worth of information."
+)
 STRUCTURAL_RESTRICTION: Final = (
     "the effect of each treatment time, with later treatments at their reference, is linear "
     "in the declared blip features"
@@ -3700,6 +3753,13 @@ DIAGNOSTICS_TIME: Final = "time {time}"
 DIAGNOSTICS_EIGENVALUE: Final = "smallest eigenvalue"
 DIAGNOSTICS_EXTREME: Final = "near 0 or 1"
 DIAGNOSTICS_RATIO: Final = "identification ratio"
+DIAGNOSTICS_CELL_TABLE: Final = "Where the fewest rows decide the coefficients"
+DIAGNOSTICS_CELL: Final = "thinnest cell"
+DIAGNOSTICS_LEVEL: Final = "{level} vs {reference}"
+DIAGNOSTICS_CELL_ROWS: Final = "rows"
+DIAGNOSTICS_CELL_WORTH: Final = "rows' worth"
+DIAGNOSTICS_UNIT: Final = "largest unit share"
+DIAGNOSTICS_CELL_WHERE: Final = " where {cell}"
 DIAGNOSTICS_CONSTANT: Final = "Fits with a one-class fold"
 DIAGNOSTICS_READING: Final = (
     "smallest eigenvalue is the smallest standardized eigenvalue of the estimating "
@@ -3710,7 +3770,12 @@ DIAGNOSTICS_READING: Final = (
     "second moment times the treatment's own variance: near zero, the history nearly "
     "determines the treatment where a blip feature is nonzero. near 0 or 1 is the share of "
     "rows whose estimated treatment probability lies within the positivity margin of 0 or "
-    "1; a dose has none."
+    "1; a dose has none. thinnest cell is the pattern of the blip features, and the "
+    "comparison of two treatment levels there, that the data say least about. rows counts the "
+    "rows that decide it, and rows' worth is the information behind it: a fit "
+    "refuses below 5 and warns below 10. largest unit share is the most that one row, or "
+    "one cluster, contributes to any direction of that time's coefficients: near 100%, that "
+    "one decides a coefficient."
 )
 
 #: What one row of a longitudinal table estimates, keyed by the name's prefix and the
@@ -4513,6 +4578,10 @@ T4_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "limits_withheld": "warning",
         "limits_descriptive": "warning",
         "limits_descriptive_gamma": "warning",
+        "limits_descriptive_level": "warning",
+        "tilt_descriptive_gamma": "warning",
+        "tilt_descriptive_between": "warning",
+        "tilt_descriptive_width": "warning",
         "rv_limit": "note",
         "alignment_stated": "note",
         "joint_strength": "note",
@@ -4882,6 +4951,25 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "limits_descriptive_gamma": (
             "No validation study licenses the {what} at gamma {gammas}: the study of this "
             "kind of fit measured {measured} only, so read those rows as descriptive."
+        ),
+        "limits_descriptive_level": (
+            "No validation study licenses the {what} at the {level} level: the study of this "
+            "kind of fit measured {measured} intervals only, so read it as descriptive."
+        ),
+        "tilt_descriptive_gamma": (
+            "No validation study licenses the interval for {names} at gamma {gammas}: the "
+            "study of this kind of fit measured gamma {measured} only, and no gamma outside "
+            "that range is covered, so read those rows as descriptive."
+        ),
+        "tilt_descriptive_between": (
+            "No validation study licenses the interval for {names} at gamma {gammas}: the "
+            "study of this kind of fit measured gamma {measured} only, and a gamma between "
+            "them is covered only when the estimate itself is supported, which it is not here, "
+            "so read those rows as descriptive."
+        ),
+        "tilt_descriptive_width": (
+            "No validation study licenses the interval off a gamma of zero for {names}: {cause}, "
+            "so read those rows as descriptive."
         ),
         "uniform_benchmark": (
             "The value of the best rule has a bound that holds for every rule, so this "

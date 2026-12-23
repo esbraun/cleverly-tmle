@@ -75,6 +75,7 @@ from .estimator import (
     _frozen_plans,
     _HazardBlock,
     _HazardReplay,
+    _known_declarations,
     _LongitudinalReplayRecipe,
     _Preflight,
     _Reported,
@@ -96,6 +97,7 @@ from .sequential import Mechanism, NodeBound, RegimenFit
 if TYPE_CHECKING:
     from .._planned_fits import PlanBuilder
     from .._summary import Detail, Summary
+    from ..inference.cluster_jackknife import RefitRoute
 
 __all__ = [
     "DENOMINATOR_FLOOR",
@@ -1302,6 +1304,14 @@ GUARD_REFUSAL = _gap(
     "X62",
     "Pass guard=('Q', 'g') for the drift correction, or guard=() for hazard LTMLE.",
 )
+EMPTY_GUARD_VARIANCE_REFUSAL = Refusal(
+    RefusalReason.API_REDIRECTION,
+    "SurvivalDRTMLE with guard=() is hazard LTMLE, and this class takes no refitted variance.",
+    alternative=(
+        "Fit LTMLE(survival_model='hazard'), which takes cluster_variance='jackknife', or "
+        "replicate_variance='refit' with n_folds=1."
+    ),
+)
 POINT_SETTINGS_REFUSAL = _invalid(
     "SurvivalDRTMLE does not take the reduced-regression settings of point DRTMLE "
     "(reduction=, reduced_outcome_learner=, reduced_treatment_learner=, "
@@ -1586,7 +1596,11 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     alpha_sig : float, default=0.05
         The significance level of the intervals.
     guard : tuple of str, default=("Q", "g")
-        ``("Q", "g")`` runs the drift correction.  ``()`` runs hazard ``LTMLE``.
+        ``("Q", "g")`` runs the drift correction.  ``()`` runs hazard ``LTMLE``
+        (``survival_model="hazard"``) and reports its estimates, intervals and inference
+        statuses at the same ``horizons``.  Its support label is that of hazard ``LTMLE`` too,
+        unless the treatment and every censoring factor are declared: the corrected fit then
+        subtracts nothing, and both guards are labelled by the study of that case.
     max_iter : int, default=200
         The iteration cap of each drift loop.  The source states none.
     hazard_pooling : {"node", "pooled"}, default="node"
@@ -1658,13 +1672,11 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     'influence_curve'
     """
 
-    #: The support-record engine, read in place of :attr:`_estimator`, which keeps ``"tmle"``
-    #: for the status and the hazard machinery.
+    #: The support-record engine of the corrected fit, read in place of :attr:`_estimator`,
+    #: which keeps ``"tmle"`` for the hazard machinery. The support key reads
+    #: :meth:`_key_engine`, which also names the engine of an empty guard.
     _support_engine: ClassVar[tuple[str, ...]] = ("drtmle", "univariate")
     _density_only_ratio: ClassVar[str | None] = "this estimator reads static arms only"
-    #: A constant node keeps the constant-node status: the curve subtracts residual-regression
-    #: terms at each node, which the boundary-node supplement does not bound.
-    _boundary_kind: ClassVar[str | None] = "drift"
     #: Guarded: the hazard nuisances' draw, and the drift loop's own term (X168-F7).
     _retention_guard: ClassVar[bool] = True
     #: Read by the memory guard's ``fit_counts``: the fit runs the drift loop after its
@@ -1887,6 +1899,162 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
             both &= events[observed == code].any(axis=0)
         nodes = tuple(int(k) + 1 for k in np.flatnonzero(both))
         return nodes or (data.n_times,)
+
+    def _jackknife_configuration_refusal(self, route: RefitRoute | None) -> Refusal | None:
+        """The refusal of a refitted variance, in words true of the guard.
+
+        Parameters
+        ----------
+        route : {"jackknife", "refit"} or None
+            The refit variance asked for.
+
+        Returns
+        -------
+        Refusal or None
+            The refusal, or ``None`` without a refit variance.
+        """
+        if route is not None and not self.guard:
+            return EMPTY_GUARD_VARIANCE_REFUSAL
+        return super()._jackknife_configuration_refusal(route)
+
+    # -- what the fit's evidence and statuses follow
+
+    def _estimated_censoring(self, data: LongitudinalData) -> tuple[int, ...]:
+        """The visits whose censoring factor the fit estimates.
+
+        A visit at which an eligible unit is censored and whose retention is not declared.
+        :func:`paper_view` holds every other visit.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+
+        Returns
+        -------
+        tuple of int
+            The visits, counted from one.
+        """
+        if not data.censoring_names:
+            return ()
+        _, censored = eligible_censoring(data)
+        declared = {node for role, node, _ in _known_declarations(data) if role == "censoring"}
+        return tuple(
+            node
+            for node in range(1, data.n_times + 1)
+            if node not in declared and bool(censored[:, node - 1].any())
+        )
+
+    def _every_factor_declared(self, data: LongitudinalData) -> bool:
+        """Whether the fit estimates neither the treatment nor any visit's censoring.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+
+        Returns
+        -------
+        bool
+            ``True`` when the drift correction has no term to subtract.
+        """
+        treatment = any(role == "treatment" for role, _, _ in _known_declarations(data))
+        return treatment and not self._estimated_censoring(data)
+
+    def _key_engine(self, data: LongitudinalData) -> tuple[str, ...]:
+        """The engine whose studies measured this fit, which its support key names.
+
+        An empty guard runs hazard ``LTMLE``.  With every factor declared the corrected loop
+        solves the same score equation and subtracts nothing, and the ``survival-dr-tmle``
+        study measured that case, so both guards keep its engine there.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+
+        Returns
+        -------
+        tuple of str
+            The engine axis of the support key.
+        """
+        if self.guard or self._every_factor_declared(data):
+            return self._support_engine
+        return (self._estimator,)
+
+    def _key_qualifiers(self, data: LongitudinalData) -> tuple[str, ...]:
+        """The support qualifiers of a fit that declares some censoring factors and not all.
+
+        ``estimated_censoring@t`` per estimated visit.  The declared factors alone do not tell
+        a visit without censoring from a visit whose censoring is estimated, and the
+        correction subtracts a term at the second only.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared panel.
+
+        Returns
+        -------
+        tuple of str
+            The qualifiers, empty when the key names hazard ``LTMLE`` or no censoring factor
+            is declared.
+        """
+        if self._key_engine(data) != self._support_engine:
+            return ()
+        if not any(role == "censoring" for role, _, _ in _known_declarations(data)):
+            return ()
+        return tuple(f"estimated_censoring@{node}" for node in self._estimated_censoring(data))
+
+    def _truncation_mode(self) -> str:
+        """The truncation mode: ``"off"`` with the correction, hazard ``LTMLE``'s without it.
+
+        Returns
+        -------
+        str
+            ``"off"``, ``"auto"`` or ``"fixed"``.
+        """
+        if self.guard:
+            return super()._truncation_mode()
+        return "auto" if isinstance(self.g_bounds, str) else "fixed"
+
+    def _boundary_reach(
+        self,
+        data: LongitudinalData,
+        plans: Sequence[Plan],
+        *,
+        repeated: bool,
+        learned: bool,
+        separable: bool,
+    ) -> str | None:
+        """``"drift"`` with the correction, hazard ``LTMLE``'s reach without it.
+
+        The corrected curve subtracts residual-regression terms at each node, which the
+        boundary-node supplement does not bound, so a constant node keeps its status there.
+
+        Parameters
+        ----------
+        data : LongitudinalData
+            The prepared data of the fit.
+        plans : sequence of Plan
+            The resolved plans.
+        repeated : bool
+            Whether the fit combines several fold draws.
+        learned : bool
+            Whether the fit learns its regimen.
+        separable : bool
+            Whether the fit reports separable interventions.
+
+        Returns
+        -------
+        str or None
+            The out-of-reach key, or ``None``.
+        """
+        if self.guard:
+            return "drift"
+        return super()._boundary_reach(
+            data, plans, repeated=repeated, learned=learned, separable=separable
+        )
 
     # -- the correction
 

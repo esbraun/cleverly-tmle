@@ -65,8 +65,10 @@ linear term, so the two variances agree to first order (Kolenikov 2010, Section 
 parametric nuisance model is misspecified, the stack's curve carries a nuisance-estimation term
 that the efficient curve omits. The refit then estimates the estimator's actual variance and the
 linearized variance does not. Choose `"refit"` for an in-sample fit with regression-model
-learners whose model may be wrong. Keep the default for cross-fitted or data-adaptive learners,
-which the refit refuses, since no argument covers a refit of them.
+learners whose model may be wrong. An outcome model past the
+[in-sample width limit](inference.md#width-of-an-in-sample-outcome-model), counted here in sampling
+units, reads experimental under either variance. Keep the default for cross-fitted or data-adaptive
+learners, which the refit refuses, since no argument covers a refit of them.
 
 The point-TMLE cluster jackknife is refused because `few-cluster-floor-tmle` found it not
 non-inferior to the influence-curve interval. At the family's floor of nine clusters, the 99%

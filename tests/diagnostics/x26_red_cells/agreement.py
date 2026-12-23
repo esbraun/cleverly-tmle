@@ -58,6 +58,9 @@ The rows go to ``agreement-rows.csv`` and the verdict to ``agreement-reading.csv
 
     OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
         python -m tests.diagnostics.x26_red_cells.agreement --jobs 4
+
+``--scenario binary_unbalanced`` makes the same comparison for the ATC of the in-sample unbalanced
+law, where one fold holds every row.  Its files take the prefix ``binary_unbalanced-``.
 """
 
 from __future__ import annotations
@@ -85,6 +88,8 @@ HERE = Path(__file__).resolve().parent
 SCENARIO = "multinomial_logistic_crossfit"
 #: The parameters of the two red cells.
 TOKENS = ("ate_2v0", "att_2v0")
+#: The parameters compared in each scenario that holds a red cell.
+SCENARIO_TOKENS = {SCENARIO: TOKENS, "binary_unbalanced": ("atc",)}
 REPLICATES = 20
 
 #: The tolerance of the unit witnesses W5 and the sandwich, relative to the largest value.
@@ -124,18 +129,21 @@ READING_COLUMNS = (
 )
 
 
-def sample_seed(replicate: int) -> int:
+def sample_seed(replicate: int, scenario: str = SCENARIO) -> int:
     """The seed of the draw that property replicate ``replicate`` of the declared run fitted."""
-    return stream_seed(study.STUDY, "property_sample", "interval_calibration", SCENARIO, replicate)
+    return stream_seed(study.STUDY, "property_sample", "interval_calibration", scenario, replicate)
 
 
-def draw(replicate: int) -> pd.DataFrame:
+def draw(replicate: int, scenario: str = SCENARIO) -> pd.DataFrame:
     """The sample of replicate ``replicate``."""
-    return study.draw_from_seed(SCENARIO, study.PRIMARY_N, sample_seed(replicate))[0]
+    return study.draw_from_seed(scenario, study.PRIMARY_N, sample_seed(replicate, scenario))[0]
 
 
-def fit_tight(frame: pd.DataFrame) -> Any:
+def fit_tight(frame: pd.DataFrame, scenario: str = SCENARIO) -> Any:
     """The declared fit of the scenario with the treatment model solved to full precision."""
+    options: dict[str, Any] = {"cross_fit": study.TRAITS[scenario][2]}
+    if options["cross_fit"]:
+        options.update(n_folds=study.CROSSFIT_FOLDS, q_bounds=study.CROSSFIT_Q_BOUNDS)
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return (
@@ -145,10 +153,8 @@ def fit_tight(frame: pd.DataFrame) -> Any:
                 simultaneous=False,
                 estimands=("ate", "att", "atc"),
                 random_state=0,
-                cross_fit=True,
-                n_folds=study.CROSSFIT_FOLDS,
-                q_bounds=study.CROSSFIT_Q_BOUNDS,
                 g_bounds=study.WIDE_G_BOUNDS,
+                **options,
             )
             .fit(frame, outcome="Y", treatment="A")
             .single()
@@ -156,21 +162,25 @@ def fit_tight(frame: pd.DataFrame) -> Any:
 
 
 def folds_of(result: Any) -> list[tuple[np.ndarray, np.ndarray]]:
-    """The ``(train, test)`` rows of each fold."""
+    """The ``(train, test)`` rows of each fold; one fold of every row for an in-sample fit."""
     folds = result.repeats[0].nuisance.folds
+    if not result.config.cross_fit:
+        rows = np.arange(np.asarray(result.data.treatment).size)
+        return [(rows, rows)]
     return [(np.asarray(train), np.asarray(test)) for train, test in folds]
 
 
-def oracle_name(token: str) -> str:
+def oracle_name(token: str, scenario: str = SCENARIO) -> str:
     """The arm-index name of a parameter, for :mod:`tests.discrete_law_logistic`."""
-    stem, _, rest = study.PARAMETERS[SCENARIO][token][0].partition("[")
-    arm, reference = (int(float(part)) for part in rest[:-1].split(" vs "))
+    name, _, arm_level, reference_level = study.PARAMETERS[scenario][token]
+    stem = name.partition("[")[0]
+    arm, reference = int(arm_level), int(reference_level)
     return f"{stem}[{arm} vs {reference}]"
 
 
-def bounds_of(result: Any, token: str) -> tuple[float, float]:
+def bounds_of(result: Any, token: str, scenario: str = SCENARIO) -> tuple[float, float]:
     """The truncation bounds the package applies to a parameter's representer."""
-    group = study.PARAMETERS[SCENARIO][token][1]
+    group = study.PARAMETERS[scenario][token][1]
     chosen = (
         result.config.g_bounds_conditional if group in ("att", "atc") else result.config.g_bounds
     )
@@ -199,7 +209,7 @@ def refit(
     weights: np.ndarray,
 ) -> np.ndarray:
     """Each fold's model refitted at ``weights``, predicting its test rows."""
-    out = np.zeros((x.shape[0], 3))
+    out = np.zeros((x.shape[0], np.unique(a).size))
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         for train, test in folds:
@@ -260,7 +270,8 @@ def sandwich(
     n = x.shape[0]
     arms = a.astype(int)
     design = np.column_stack([np.ones(n), x])
-    indicator = np.eye(3)[arms]
+    n_arms = np.unique(arms).size
+    indicator = np.eye(n_arms)[arms]
     weights = np.ones(n)
     thetas = []
     with warnings.catch_warnings():
@@ -268,7 +279,7 @@ def sandwich(
         for train, _ in folds:
             model = LogisticRegression(C=np.inf, **TIGHT).fit(x[train], a[train])
             full = np.column_stack([model.intercept_, model.coef_])
-            thetas.append(full[1:] - full[0])
+            thetas.append(full if n_arms == 2 else full[1:] - full[0])
     shape = thetas[0].shape
     p = thetas[0].size
     k = len(folds)
@@ -282,7 +293,7 @@ def sandwich(
     def psi(parameters: np.ndarray) -> np.ndarray:
         coefficients = parameters[: k * p].reshape(k, *shape)
         columns = []
-        mechanism = np.zeros((n, 3))
+        mechanism = np.zeros((n, n_arms))
         for index in range(k):
             g = logistic.softmax(design, coefficients[index])
             score = np.einsum("im,ij->imj", (indicator - g)[:, 1:], design).reshape(n, -1)
@@ -297,7 +308,7 @@ def sandwich(
         return weights[:, None] * np.column_stack(columns)
 
     share_value = None if conditioning is None else float(np.mean(arms == conditioning))
-    mechanism = np.zeros((n, 3))
+    mechanism = np.zeros((n, n_arms))
     for index, (_, test) in enumerate(folds):
         mechanism[test] = logistic.softmax(design, thetas[index])[test]
     nu2 = plugin_nu2(name, mechanism, arms, weights, bounds)
@@ -323,17 +334,20 @@ def selected_rows(curves: dict[str, np.ndarray]) -> np.ndarray:
     return np.array(sorted(chosen))
 
 
-def reported_standard_error(frame: pd.DataFrame, token: str, result: Any | None = None) -> float:
+def reported_standard_error(
+    frame: pd.DataFrame, token: str, result: Any | None = None, scenario: str = SCENARIO
+) -> float:
     """The standard error of the lower bound that the declared fit reports."""
-    fitted = study.fit(frame, SCENARIO) if result is None else result
-    return float(study.parameter_rows(fitted, SCENARIO, token).bounds["lower"].std_error)
+    fitted = study.fit(frame, scenario) if result is None else result
+    return float(study.parameter_rows(fitted, scenario, token).bounds["lower"].std_error)
 
 
-def replicate_rows(replicate: int) -> list[dict[str, float | int | str]]:
+def replicate_rows(replicate: int, scenario: str = SCENARIO) -> list[dict[str, float | int | str]]:
     """The two comparisons of every parameter on one draw."""
-    frame = draw(replicate)
-    declared = study.fit(frame, SCENARIO)
-    tight = fit_tight(frame)
+    tokens = SCENARIO_TOKENS[scenario]
+    frame = draw(replicate, scenario)
+    declared = study.fit(frame, scenario)
+    tight = fit_tight(frame, scenario)
     for (train_a, test_a), (train_b, test_b) in zip(
         folds_of(declared), folds_of(tight), strict=True
     ):
@@ -343,14 +357,14 @@ def replicate_rows(replicate: int) -> list[dict[str, float | int | str]]:
     a = np.asarray(tight.data.treatment, dtype=float)
     n = x.shape[0]
     folds = folds_of(tight)
-    names = {token: oracle_name(token) for token in TOKENS}
-    bounds = {token: bounds_of(tight, token) for token in TOKENS}
+    names = {token: oracle_name(token, scenario) for token in tokens}
+    bounds = {token: bounds_of(tight, token, scenario) for token in tokens}
     curves: dict[str, dict[str, np.ndarray]] = {"study": {}, "tight": {}}
     elements: dict[str, dict[str, Any]] = {"study": {}, "tight": {}}
     for label, result in (("study", declared), ("tight", tight)):
-        for token in TOKENS:
+        for token in tokens:
             found = ov.sensitivity_elements(
-                result, study.PARAMETERS[SCENARIO][token][0], nu2_estimator="plugin"
+                result, study.PARAMETERS[scenario][token][0], nu2_estimator="plugin"
             )
             if found.psi_nu2 is None:
                 raise RuntimeError(f"the plug-in curve of {token!r} is missing")
@@ -359,7 +373,7 @@ def replicate_rows(replicate: int) -> list[dict[str, float | int | str]]:
     rows = selected_rows(curves["tight"])
     expected = jackknife(x, a, folds, rows, names, bounds)
     out: list[dict[str, float | int | str]] = []
-    for token in TOKENS:
+    for token in tokens:
         scale = float(np.max(np.abs(expected[token])))
         deviation = {
             label: float(np.max(np.abs(curves[label][token][rows] - expected[token])) / scale)
@@ -384,8 +398,8 @@ def replicate_rows(replicate: int) -> list[dict[str, float | int | str]]:
                 "curve_variance_study": float(influence_variance(curves["study"][token], None))
                 * (n - 1)
                 / n,
-                "lower_se_study": reported_standard_error(frame, token, declared),
-                "lower_se_tight": reported_standard_error(frame, token, tight),
+                "lower_se_study": reported_standard_error(frame, token, declared, scenario),
+                "lower_se_tight": reported_standard_error(frame, token, tight, scenario),
             }
         )
     return out
@@ -398,7 +412,7 @@ def reading(rows: pd.DataFrame) -> pd.DataFrame:
     standard error over the ``tight`` fit's, less one.  It measures the effect of the solver.
     """
     out = []
-    for token in TOKENS:
+    for token in dict.fromkeys(rows["parameter"]):
         cell = rows.loc[rows["parameter"] == token]
         tight = float(cell["jackknife_deviation_tight"].max())
         gap = float(cell["sandwich_gap"].max())
@@ -423,21 +437,27 @@ def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--replicates", type=int, default=REPLICATES)
+    parser.add_argument("--scenario", choices=tuple(SCENARIO_TOKENS), default=SCENARIO)
     parser.add_argument("--output", type=Path, default=HERE)
     arguments = parser.parse_args(argv)
-    batches = map_parallel(replicate_rows, list(range(arguments.replicates)), n_jobs=arguments.jobs)
+    batches = map_parallel(
+        replicate_rows,
+        [(replicate, arguments.scenario) for replicate in range(arguments.replicates)],
+        n_jobs=arguments.jobs,
+    )
+    prefix = "" if arguments.scenario == SCENARIO else f"{arguments.scenario}-"
     rows = pd.DataFrame([row for batch in batches for row in batch], columns=list(ROW_COLUMNS))
     rows = rows.sort_values(["replicate", "parameter"], ignore_index=True)
     arguments.output.mkdir(parents=True, exist_ok=True)
     rows.to_csv(
-        arguments.output / "agreement-rows.csv",
+        arguments.output / f"{prefix}agreement-rows.csv",
         index=False,
         float_format="%.17g",
         lineterminator="\n",
     )
     summary = reading(rows)
     summary.to_csv(
-        arguments.output / "agreement-reading.csv",
+        arguments.output / f"{prefix}agreement-reading.csv",
         index=False,
         float_format="%.6g",
         lineterminator="\n",

@@ -5,13 +5,13 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-case-control",
-      "cleverly_version": "0.2.10",
-      "cleverly_commit": "9b092e364cd71047878da8d40c841361a4c5bc75",
+      "cleverly_version": "0.2.11",
+      "cleverly_commit": "4940e26bc9fcdb626c9f03544899c95fdf31a680",
       "cleverly_worktree_clean": true,
       "python": "3.13.14",
-      "numpy": "2.5.5",
+      "numpy": "2.5.4",
       "scipy": "1.18.1",
-      "pandas": "3.1.2",
+      "pandas": "3.1.1",
       "scikit_learn": "1.9.1",
       "joblib": "1.6.0",
       "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
@@ -123,28 +123,28 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/case_control_known_prevalence.py": "33fb8d5ac4222c4f173bd21f6fb9f453baba82a8084be6904687834f39d23172",
+    "tests/studies/case_control_known_prevalence.py": "e08457e1d8efb7df81ef35d78fbe93f9c4250c4ac518b5953b11ba9d4d76a4f0",
     "tests/studies/case_control_known_prevalence_properties.py": "02edf646dd9d7f8e343edddc25a752cea6879be92a93a626adff8d3adc3daeb4",
     "tests/studies/case_control_known_prevalence_pilot.py": "01373c05ebff575b14a5075ec14f3b45cc57fe29a28d299505bdabaec0f6ea6a",
     "tests/studies/_case_control_known_prevalence_law.py": "a80d409602011e81ed176d96c5e9f0eeab6eee9f036cb1ef8bf83793a063f1e8",
     "tests/studies/mtp_study_tools.py": "5e97c48a18d2d1f171522bab3a3cf70f122a12fed89ca39e35d0966fda10d994",
-    "src/cleverly/estimators/two_phase.py": "d949180e13b34c5fd68a6c9afa7abfc840c9874f0ebc0c854f65967532cae400",
-    "src/cleverly/estimators/tmle.py": "e0c776d4bc4f9ea0e9729b19c6e17799114c929c8b4cc0ce7d3ad0e1478c227a",
-    "src/cleverly/inference/cluster.py": "ac0b00482bae7d137df071bc2b250b09e8a65e693b8dd55b7fdb7e0a436ee15d",
-    "src/cleverly/_support.py": "3460e1bcf16dcdcc3bea804473623a7388d7d286b26e8157e677a09ab33ccd20",
+    "src/cleverly/estimators/two_phase.py": "4d479cab2d35db4751524bac9aa964537ff9e96c8b63e5e8240254f11a484421",
+    "src/cleverly/estimators/tmle.py": "d99e0f2e6318c8d1c1b792de871c53c84bcc2b86f4089157e9dbec45f5e6225f",
+    "src/cleverly/inference/cluster.py": "a66fdc705d1bae45c12bd130f88bad425b2d56a33faf649e941dcc549799c7c0",
+    "src/cleverly/_support.py": "7f25d6ca58a76557a5962af5801e401f1b57cf2965a82ee88af7cdb8be98e221",
     "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
-    "tests/studies/evidence/properties.py": "6c4f58258d6741b733cbfab29567aeb099d762a75a16ae12624332b617c025cd",
-    "tests/studies/evidence/property_verdicts.py": "b9d424ec87046a4664d94dae4386d790e1d20bb1372d5145e1937e2c03caec8a",
-    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/properties.py": "fbc56215897f64cc87c2d8de94bbc158d533020515e65bea4f9adc9fe7219ee6",
+    "tests/studies/evidence/property_verdicts.py": "130a9bf804b15a7101fc2987ec7d9b4abf25112c8b8f6168c51e61b814855e0e",
+    "tests/studies/evidence/schema.py": "f2b33975a3d2ddcad70259b6a1176e959d3dbf7f935283aced3f2172eb2c259c",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
   "reference_sha256": {},
   "sha256": {
-    "replicates.parquet": "e447080e006d2462cce6864b4b5cc8227935c4ebf6ca01075b712efb412811f0",
-    "summary.csv": "ae37bd759a0cf2caae177e8d30b4ba901a4b6206fea161d75a4fb03fe861b874",
+    "replicates.parquet": "7499cb7b3fe72c340b47b6aabf017cf04de0fbde99d06e0148d3883b5e69178d",
+    "summary.csv": "3b69e2cf9f4b014fc3da8497c1ef8ba8542498197a989bc610906f4de80e35dd",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "6b292f60d8e26890e52138a345032fd50df995f5fcc014fb401c91e6cc892d75",
-    "property-replicates.parquet": "d80b50a551e9278be837b0f02338d226cae3b24a0790f31844b8d5264b138790",
-    "properties.csv": "4513301b4fa309e52263766b0675e1b9f4a9965ad9516d0b77db6c219234305c"
+    "performance-tests.csv": "1af287e14b9591d389173d79568353cdc32e022c6ad83c15e9aba40a2875cc43",
+    "property-replicates.parquet": "4f89cc1425a2d4b69a9d8842af54c1da2ea7e277d426a91557b263367568ff38",
+    "properties.csv": "04b7fb6d874a4aa65462ccac9b9e4539d916b1022c549b4c58621e7146dddc7a"
   }
 }

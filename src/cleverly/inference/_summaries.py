@@ -31,7 +31,14 @@ from .._summary import (
     vocabulary,
 )
 from .._summary._cells import number_cell
-from .._support import BINARY_ASSUMPTION, BOUNDS_ASSUMPTION, UNDECLARED_BOUNDS, outcome_conditions
+from .._support import (
+    BINARY_ASSUMPTION,
+    BOUNDS_ASSUMPTION,
+    CLUSTER_POPULATION,
+    UNDECLARED_BOUNDS,
+    outcome_conditions,
+    support_conditions,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .bootstrap import BootstrapResult
@@ -171,7 +178,9 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
                 "bootstrap_experimental",
                 vocabulary.NOTE_TEXTS["bootstrap_experimental"].format(names=estimate.name)
                 + " "
-                + additional_support_reason(estimate.bootstrap.support.reason),
+                + additional_support_reason(
+                    estimate.bootstrap.support.reason, estimate.support.reason
+                ),
             )
         )
     sections: list[SummarySection] = []
@@ -214,10 +223,11 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
     )
 
 
-_OUTCOME_MARKS = {
-    BINARY_ASSUMPTION: "binary only, unseen costs possible",
-    BOUNDS_ASSUMPTION: "true bounds required",
-    UNDECLARED_BOUNDS: "rare costs possible",
+_CONDITION_MARKS = {
+    BINARY_ASSUMPTION: "binary only",
+    BOUNDS_ASSUMPTION: "true bounds",
+    UNDECLARED_BOUNDS: "rare costs",
+    CLUSTER_POPULATION: "see cluster note",
 }
 
 
@@ -252,9 +262,15 @@ def estimate_repr(estimate: ParameterEstimate) -> str:
     mark = (
         [("", vocabulary.EXPERIMENTAL)] if estimate.support.label == vocabulary.EXPERIMENTAL else []
     )
-    mark.extend(("", _OUTCOME_MARKS[text]) for text in outcome_conditions(estimate.support.reason))
-    # A long name drops the row count, then the interval, before it can cut the mark.
-    for kept in ([*facts, *mark, ("n", estimate.n)], [*facts, *mark], [facts[0], *mark]):
+    marks = [("", _CONDITION_MARKS[text]) for text in support_conditions(estimate.support.reason)]
+    # A long name drops the row count, then the marks of the standing conditions, then the
+    # interval. The experimental mark always stays: the summary states every condition.
+    for kept in (
+        [*facts, *mark, *marks, ("n", estimate.n)],
+        [*facts, *mark, *marks],
+        [*facts, *mark],
+        [facts[0], *mark],
+    ):
         text = short_repr("ParameterEstimate", kept)
         if not text.endswith("...)"):
             return text
@@ -560,6 +576,8 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
         notes.append(_failed_note(summary.n_failed_refits, requested))
     if conditions := outcome_conditions(summary.support.reason):
         notes.append(note("outcome_assumption", " ".join(conditions)))
+    if CLUSTER_POPULATION in summary.support.reason:
+        notes.append(note("cluster_population", CLUSTER_POPULATION))
     if summary.support.label == vocabulary.EXPERIMENTAL:
         notes.append(
             note(
@@ -692,6 +710,8 @@ def bands_summary(bands: SimultaneousBands, detail: Detail) -> Summary:
     notes = [note("simultaneous_bands", " ".join(sentences))]
     if conditions := outcome_conditions(bands.support.reason):
         notes.append(note("outcome_assumption", " ".join(conditions)))
+    if CLUSTER_POPULATION in bands.support.reason:
+        notes.append(note("cluster_population", CLUSTER_POPULATION))
     sections: list[SummarySection] = []
     if detail == "full":
         lines = [

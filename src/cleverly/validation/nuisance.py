@@ -1782,7 +1782,8 @@ def _recalibration(
 
     A weighted logistic regression of the label on one indicator per validation fold with positive
     weight and on :math:`\operatorname{logit} p`, with no other intercept.  The last coefficient is
-    the slope.  Rows with zero weight remain in the sandwich's row and cluster counts.
+    the slope.  Rows with zero weight remain in the sandwich's row count.  A cluster whose rows
+    all have zero weight leaves its cluster count, as in every clustered variance.
     Each fold is then a fixed prediction rule scored on rows it never saw, which is the setting
     of Cox (1958), and the folds share one slope.  One fold gives Cox's pooled recalibration.
 

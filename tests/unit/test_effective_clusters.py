@@ -301,12 +301,17 @@ class TestTheExactTraces:
 
 # ------------------------------------------------------------------------------- (E2): V3
 def _brute_jackknife(phi: np.ndarray, c: np.ndarray, cluster: np.ndarray) -> float:
-    """CV3 (MNW eq. 18) of the ratio ``sum phi / sum c``, centred at the full estimate."""
-    J = int(cluster.max()) + 1
+    """CV3 (MNW eq. 18) of the ratio ``sum phi / sum c``, centred at the full estimate.
+
+    ``J`` counts the clusters the ratio reads: deleting one with no mass and a zero numerator
+    changes nothing, so it is not one of the deletions.
+    """
+    read = [
+        g for g in np.unique(cluster) if np.any(c[cluster == g] > 0) or np.any(phi[cluster == g])
+    ]
+    J = len(read)
     psi = phi.sum() / c.sum()
-    deleted = np.array(
-        [phi[cluster != g].sum() / c[cluster != g].sum() for g in range(J)], dtype=float
-    )
+    deleted = np.array([phi[cluster != g].sum() / c[cluster != g].sum() for g in read], dtype=float)
     return float((J - 1) / J * np.sum((deleted - psi) ** 2))
 
 
@@ -326,8 +331,12 @@ class TestTheDeleteOneClusterVariance:
         curve = (phi - c * psi) * n / c.sum()
         expected = _brute_jackknife(phi, c, cluster)
         assert influence_variance(curve, cluster, centring=c) == pytest.approx(expected, rel=1e-12)
-        # V0 for V3: the de-meaned variance misses the jackknife at unequal masses.
+        # The count of every cluster, for the clusters read, misses it where the two differ.
         today = cluster.max() + 1
+        read = np.unique(cluster[c > 0]).size
+        whole = expected * (read / (read - 1)) * ((today - 1) / today)
+        assert (whole == pytest.approx(expected, rel=1e-3)) == (read == today)
+        # V0 for V3: the de-meaned variance misses the jackknife at unequal masses.
         v0 = float(today * np.var(np.bincount(cluster, curve), ddof=1) / n**2)
         assert v0 != pytest.approx(expected, rel=1e-3)
 
@@ -461,15 +470,15 @@ class TestTheArmCount:
         rows = np.full(6, 20.0)
         codes = cluster.astype(np.int64)
         varying = np.isin(cluster, (0, 1, 2))
-        assert cluster_module._arms_vary_by_cluster([varying, ~varying], codes, rows)
+        assert cluster_module.arms_vary_by_cluster([varying, ~varying], codes, rows)
         alternating = np.arange(cluster.size) % 2 == 0
-        assert not cluster_module._arms_vary_by_cluster([alternating, ~alternating], codes, rows)
+        assert not cluster_module.arms_vary_by_cluster([alternating, ~alternating], codes, rows)
 
     def test_the_fallback_below_two_multi_row_clusters(self) -> None:
         cluster = giant(0.5, n=200)
         rows = np.bincount(cluster).astype(float)
         a = np.arange(cluster.size) % 2 == 0
-        assert cluster_module._arms_vary_by_cluster([a, ~a], cluster.astype(np.int64), rows)
+        assert cluster_module.arms_vary_by_cluster([a, ~a], cluster.astype(np.int64), rows)
 
     def test_the_arm_count_is_at_most_the_smaller_arm(self) -> None:
         for treated in (4, 12, 36):

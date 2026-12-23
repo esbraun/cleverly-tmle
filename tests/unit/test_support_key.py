@@ -878,10 +878,12 @@ class TestRecordSwitch:
         start, end = records
         assert start["source"] == "TMLE._fit_single"
         assert start["key"]["engine"] == ["tmle"]
-        assert start["label"] == "supported"
+        # 5 columns on 200 rows are past the width the label extends to.
+        assert start["label"] == "experimental"
+        assert start["conditions"] == []
         assert start["row"] == "T01.continuous"
         assert on["ate"].support.label == "experimental"
-        assert on["ate"].support.reason == UNBOUNDED
+        assert on["ate"].support.reason.endswith(f" {UNBOUNDED}")
         assert start["subdirectory"] == "fast"
         assert "test_support_key.py" in start["pytest"]
         assert end["statuses"] == ["influence_curve"]

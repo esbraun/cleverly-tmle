@@ -1200,7 +1200,18 @@ class TestPublishedVerdicts:
         published = pd.read_csv(study.artifact("equivalence.csv"))
         if study.publication_policy == "reporting":
             return
-        assert published["subject_valid"].all(), published.loc[~published["subject_valid"]]
+        # A subject truth row admitted by a named exception leaves ``subject_valid`` false for its
+        # scenario and estimand, and only there.
+        accepted = {
+            key.key.split("/", 1)[1]
+            for key in ACCEPTED_BY_EXCEPTION
+            if key.slug == study.slug
+            and key.kind == "truth"
+            and key.key.split("/", 1)[0] != study.reference
+        }
+        invalid = published.loc[~published["subject_valid"]]
+        named = invalid["scenario"] + "/" + invalid["estimand"]
+        assert named.isin(accepted).all(), invalid.loc[~named.isin(accepted)]
         if not study.accepted_reference_failure:
             assert published["reference_valid"].all(), published.loc[~published["reference_valid"]]
             return
@@ -1490,6 +1501,22 @@ class TestPublishedVerdicts:
                 assert bool(row.passed) is bool(expected), (
                     f"{row.cell} publishes passed={row.passed} against its own limit"
                 )
+
+        shares = {"label_supported", "inside_limit", "names_width"}
+        width = published.loc[published["property"].isin({"narrow_past_limit", *shares})]
+        for row in width.itertuples():
+            declared = study.properties()
+            if row.role == property_verdicts.DIAGNOSTIC_ROLE:
+                expected = True
+            elif row.property == "narrow_past_limit":
+                expected = row.se_ratio_ci_upper < declared.NARROW_CEILING[row.cell]
+            elif row.property == "names_width":
+                expected = row.coverage_ci_lower >= declared.EVERY_DRAW
+            else:
+                expected = row.coverage_ci_lower >= declared.SHARE_FLOOR
+            assert bool(row.passed) is bool(expected), (
+                f"{row.property}/{row.cell} publishes passed={row.passed} against its own endpoint"
+            )
 
         root_n = published.loc[published["property"] == "root_n_and_efficiency"]
         for row in root_n.itertuples():
@@ -1787,6 +1814,28 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own gates"
                 )
 
+        # ``snmm-near-floor`` (X231): a gated or control cell passes when every gate that decides
+        # it passes. The gates are recomputed from the committed rows and held to ``gates.csv``.
+        near_floor = published["property"] == "near_floor_calibration"
+        if near_floor.any():
+            assert study.slug == "snmm-near-floor", (
+                f"{study.slug} reuses the near_floor_calibration family name, which only X231's "
+                f"rule below checks; give it its own per-row rule"
+            )
+            declared = study.runner()
+            rows = read_rows(study.artifact("property-replicates.parquet"))
+            committed = pd.read_csv(study.artifact(declared.GATES_FILE))
+            # Values, interval ends and limits as well as verdicts: the bootstrap is seeded.
+            pd.testing.assert_frame_equal(
+                declared.gate_table(rows), committed, check_dtype=False, rtol=1e-6
+            )
+            decided = committed.groupby("cell")["passed"].all()
+            gated = published.loc[near_floor & (published["role"] != "diagnostic")]
+            assert set(gated["cell"]) == set(decided.index)
+            for row in gated.itertuples():
+                assert bool(row.passed) is bool(decided[row.cell]), row.cell
+            assert published.loc[near_floor & (published["role"] == "diagnostic"), "passed"].all()
+
         gain = published.loc[
             (published["property"] == "efficiency_gain")
             & published["role"].isin(["positive", "control"])
@@ -1988,7 +2037,13 @@ class TestPublishedVerdicts:
                     # ``mtp-tuning-extensions`` declares node 2's term with the continuous
                     # sub-density mis-normalised, and the curve without the atom term.
                     expected = row.se_ratio_ci_upper < study.margins.calibration_se_ratio[0]
-                elif suffix in ("inflated_se_control", "continuity_form_control"):
+                elif suffix in (
+                    "inflated_se_control",
+                    "continuity_form_control",
+                    "untargeted_control",
+                ):
+                    # ``composite-tmle-targets`` reads the untargeted plug-in with the targeted
+                    # standard error, which overstates its spread.
                     # ``mtp-tuning-extensions`` adds the continuity form of node 2's tuner
                     # influence at a quantile on the atom, which must read above the band.
                     expected = row.se_ratio_ci_lower > study.margins.calibration_se_ratio[1]
@@ -2733,6 +2788,11 @@ def _alternatives_hold(frame: pd.DataFrame) -> bool:
 #: positive row's equivalence interval inside the margin, a control's outside it.
 BIAS_GATED_PROPERTIES = frozenset(
     {
+        # The bias of the calibration cells, read apart from their intervals
+        # (``composite-tmle-targets``).
+        "target_bias",
+        # ``in-sample-design-width``: a rule scored on its own rows, biased upward.
+        "learned_rule_bias",
         # R1 ``riesz_tmle`` union-model bias: a positive inside the margin, a both-wrong control
         # wholly outside it. ``riesz-direct``'s ``ladder_bias`` holds positives only.
         "union_bias",
@@ -3078,6 +3138,12 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "patience_witness",
         "late_confounder_stop",
         "greedy_late_confounder",
+        # ``in-sample-design-width`` (X237): an SE ratio below each control's ceiling, and
+        # shares of labels above their floors.  Checked row by row below.
+        "narrow_past_limit",
+        "label_supported",
+        "inside_limit",
+        "names_width",
         # ``mediation-static``: a robustness control read on its declared side, and the
         # two-arm coverage witness of the submodel.  Checked row by row above.
         "mediation_robustness",
@@ -3092,6 +3158,9 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # near-violation floor, the identity and the trigger reconstruction), recomputed from
         # the committed rows. Checked row by row above.
         "cumulative_bound_rate",
+        # ``snmm-near-floor`` (X231): a gated or control cell answers to every declared gate that
+        # decides it, recomputed from the committed rows. Checked row by row above.
+        "near_floor_calibration",
     }
 )
 
@@ -3100,6 +3169,10 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
 #: not test that premise.  ``survival-node-bounds``: the binding witness shows that the bounds
 #: bind on the draws of the calibration cells, so the calibration cells measure a bounded fit.
 SAME_DRAW_FAMILIES = {
+    # ``composite-tmle-targets`` (X239): the bias cells read the point estimates of the
+    # calibration fits. The calibration verdict reads the interval and no bias, and a target is
+    # declared only when both verdicts pass, so the shared draws make no claim easier.
+    "composite-tmle-targets": (frozenset({"interval_calibration", "target_bias"}),),
     # ``deep-ltmle-stack`` (X94 part D): the bias rows repeat the calibration rows' estimates
     # on the same fits. The calibration verdict reads the interval and the bias verdict the
     # point estimate, and no claim reads two verdicts jointly.
@@ -3211,6 +3284,15 @@ SAME_DRAW_FAMILIES = {
                 "ordered_whole_path",
             }
         ),
+    ),
+    # ``in-sample-design-width`` (X237): the label and the interval of one fit.  The claim is
+    # about the pair: a design's calibration reads every draw, and its label cell reads the share
+    # of those same draws that the label supports, or whose label names the width.
+    "in-sample-design-width": (
+        frozenset({"interval_calibration", "inside_limit"}),
+        frozenset({"interval_calibration", "inside_limit", "label_supported"}),
+        frozenset({"narrow_past_limit", "names_width"}),
+        frozenset({"learned_rule_bias", "names_width"}),
     ),
     # ``known-mechanism-sample-weights`` (Fix-16): every cell of a size reads one draw stream,
     # the paired design of method-benchmarking.md, so each control's paired difference against
@@ -3388,6 +3470,9 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # constructed-error ladder, its fitted slope and the parametric fit
         # (``option-treatment-adjustment``).
         "pooled_outcome",
+        # ``composite-tmle-targets`` (X239): one SD added to both arm means, on the calibration
+        # draws, reported with no verdict.
+        "common_error",
         # X76 (a): the plain interval beside each widened one, the relative fit on the same
         # draws, the threshold-times-1 and relative references of the necessity law, the
         # contrasts of L2, and the step-bounded walk, each reported with no verdict.
@@ -3416,6 +3501,9 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         "calibration_reading",
         # ``mediation-incremental``: the ``g`` tilt's readings and the paired displacement.
         "g_targeting_necessity_reading",
+        # ``in-sample-design-width``: the arm means at the limits, and two ridge penalties.
+        "arm_means",
+        "penalty_contrast",
     }
 )
 
@@ -3757,6 +3845,11 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "exact (quadrature) truth; tests/unit/test_cumulative_bound_rate_design.py::"
         "test_every_committed_property_truth_is_its_law_s_own binds every committed row"
     ),
+    "snmm-near-floor": (
+        "a declared cell names a fit set and an estimate, and its truth is a coefficient of the "
+        "outcome formula; tests/unit/test_snmm_near_floor_design.py::"
+        "test_every_committed_truth_is_its_laws_own binds every committed row"
+    ),
     "inverse-weight-calibration": (
         "a rate cell's truth is the nominal level 0.05 and B1's the SMD's null centre 0, which "
         "no draw of a law integrates; tests/unit/test_inverse_weight_calibration_design.py::"
@@ -3996,6 +4089,10 @@ INERT_REFERENCE_MOVE = 1e-6
 #: pipeline and the index), so ``(law, seed)`` does not identify a stream. Each names the test
 #: that checks every key's seed is distinct instead.
 STREAM_SEEDED_STUDIES: dict[str, str] = {
+    # The named test also holds the cell codes distinct; ``SeedSequence`` spawn keys do the rest.
+    "snmm-near-floor": (
+        "tests/unit/test_snmm_near_floor_design.py::test_a_smoke_never_draws_a_declared_sample"
+    ),
     "cumulative-bound-rate": (
         "tests/unit/test_cumulative_bound_rate_design.py::"
         "test_the_draws_are_shared_within_a_cell_and_disjoint_across_streams"
@@ -6175,6 +6272,9 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         # control's metric, a floor over the fits that show an interval, an exact identity or a
         # trigger count, and a lost fit has no candidate value the study can defend.
         ("cumulative_bound_rate", "the declared gates of cumulative-bound-rate on the cell"),
+        # snmm-near-floor (X231): the gates pair the corrected and first-order curves of one fit
+        # and bootstrap a root mean square, so a lost fit has no candidate value to defend.
+        ("near_floor_calibration", "the declared gates of snmm-near-floor on the cell"),
     }
 )
 

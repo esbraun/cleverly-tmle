@@ -166,8 +166,9 @@ DEFAULT_POINT_INTERVAL_CLUSTERS: Final[int] = 10
 #: propensity is declared through ``treatment_probabilities=``. The training complement of a
 #: validation fold is every cluster outside it, the clusters its nuisances are fitted on. The
 #: registered ``few-cluster-fold-variance`` study measures the centred fold cluster variance from
-#: 2 to 24 training clusters: with either mechanism every cell passes from 4, and at 2 the
-#: all-draw coverage or the coverage band fails. A fit whose smallest training complement holds
+#: 2 to 24 training clusters: with either mechanism every cell and every control passes from 4.
+#: At 2 the interval covers, but on one law the deflated control covers too, so the study could
+#: not see a variance that is too small there. A fit whose smallest training complement holds
 #: fewer takes ``"few_cluster_plugin"``, on top of the fit family's floor in
 #: :data:`CLUSTER_INTERVAL_FLOORS` on the whole fit.
 MINIMUM_FOLD_TRAINING_CLUSTERS: Final[Mapping[str, int]] = MappingProxyType(

@@ -270,7 +270,7 @@ class TestTheLimitsAtZeroStrength:
         monkeypatch.setattr(
             ov,
             "_bound_std_error",
-            lambda curve, bias, fit, learned: float(
+            lambda curve, bias, fit, learned, centring: float(
                 np.sqrt(influence_variance(np.asarray(curve) + np.asarray(bias), fit.data.cluster))
             ),
         )

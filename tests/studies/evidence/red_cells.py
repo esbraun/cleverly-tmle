@@ -175,6 +175,17 @@ class AcceptedRow:
     replicates_sha256: str
 
 
+#: The project owner's decision on the over-wide rows of two gated studies re-run at 4940e26b.
+_RERUN_DECISION = (
+    'Eric, 2026-12-22 21:53Z, on the X151 decision card "Accept 5 slightly-too-wide readings in '
+    'two re-run gated studies?": "Accept them, owners named". '
+)
+_MULTI_ARM_ACCEPTED = (
+    _RERUN_DECISION + "The calibrated propensity variance of 0.2.12 adds about 2% to these "
+    "standard errors and moves no estimate. The four rows read SE ratios of 1.119 to 1.126, with "
+    "99% upper ends of 1.200 to 1.203 against the limit of 1.2, and coverage of 0.966 to 0.971. "
+    "X315-calibrated-variance owns them."
+)
 #: The red verdicts of ``gated`` studies admitted by a named exception.  Each row stays red in
 #: the committed tables, and the ledger does not require the ``reporting`` policy for it.  A row
 #: :data:`OWNERS` does not list was accepted as valid; a row it lists stays owned until its ask
@@ -200,20 +211,34 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
         ),
         replicates_sha256="c0f1e57a942145731ed25d912f4e56321396a188fcca0f074297741eea720023",
     ),
+    **{
+        RedKey(
+            "canonical-multi-arm-tmle",
+            "truth",
+            f"cleverly-multi-arm-tmle/multi_arm_binary/{estimand}",
+        ): AcceptedRow(
+            reason=_MULTI_ARM_ACCEPTED,
+            replicates_sha256="c598adf97b50cc402c31f8bd4f88aa6e908f1d4688fae6b4d89a462a37df5d65",
+        )
+        for estimand in (
+            "ate[medium vs high]",
+            "or[medium vs high]",
+            "rr[low vs high]",
+            "rr[medium vs high]",
+        )
+    },
     RedKey(
         "ctmle-oat-per-arm-parametric",
         "property",
-        "interval_calibration/kappa_cubic__ate__corrected",
+        "interval_calibration/kappa_cubic__ey0__corrected",
     ): AcceptedRow(
         reason=(
-            'Eric, 2026-12-18 15:04Z, on the X151 decision card: "Accept, owned by X151-F5". '
-            "The X151 post-release rerun at 08a5e5ac (runner results 09e18bd3) reads the cubic-kappa "
-            "ATE over-wide: SE ratio 1.068, its 99% interval 1.054 to 1.082 crossing the band's "
-            "1.07, with coverage 0.961 inside its band and the bias equivalent. The sparse-arm "
-            "leverage multiplier (#1152) widens that interval; X151-F5 owns it and re-selects the "
-            "multiplier in 0.2.12."
+            _RERUN_DECISION + "The fits that widen the cubic-kappa arm-0 mean hold the leverage "
+            "factor at 3 and carry the sparse-arm label. The cell reads an SE ratio of 1.071, "
+            "with a 99% upper end of 1.086 against the band's 1.07, and coverage of 0.961 inside "
+            "its band. X313-held-factor owns it."
         ),
-        replicates_sha256="e288bde09b2d37c9a3ad41f371ebe05b7c756f3b4b68dae2668f980f3d74ce88",
+        replicates_sha256="f06213f6e0f6506dd075d0fab3131335bc4817801ebd24039c1e64dadcc19b5e",
     ),
 }
 
@@ -583,18 +608,20 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "cleverly/interior_n200/risk_regimen[always @ t=4]",
         "cleverly/interior_n200/ate_regimen[always vs never @ t=4]",
     ),
+    # A tenth of the clusters respond to treatment, at clusters of 30 to 140 rows (X238): the
+    # reading ``predicted shortfall``, declared before the run
+    # (``clustered_site_composition_properties.cell_reading``; committed in ``readings.csv``).
+    "X238-rare-clusters": _keys(
+        "clustered-site-composition",
+        "property",
+        "few_cluster_reference/in_sample-ate__rare_unequal__j26__reported_interval",
+        "few_cluster_reference/in_sample-ey1__rare_unequal__j26__reported_interval",
+        "few_cluster_reference/in_sample-ey1__rare_unequal__j52__reported_interval",
+        "few_cluster_reference/stacked-ate__rare_unequal__j26__reported_interval",
+        "few_cluster_reference/stacked-ey1__rare_unequal__j26__reported_interval",
+    ),
     # The declared negative control of ``sequential-baselines``: law ``X`` makes every
     # main-terms ``GLM`` wrong, so the calibration rule must fail.  Nothing is owed.
-    # The training-floor limit of the centred fold cluster variance (X54 part (e)): the three
-    # positive cells at 2 training clusters, below each configuration's floor of 4, held under
-    # the declared reading ``declared_route`` returns from the committed summary
-    # (few_cluster_fold_variance_properties.declared_route; the design test recomputes it).
-    "X54-training-floor": _keys(
-        "few-cluster-fold-variance",
-        "property",
-        "fold_variance_calibration/equal10__v2_j4__t_reference",
-        "fold_variance_calibration/equal10__v2_j4__known_propensity",
-    ),
     # The few-cluster floor studies (X54 parts (a) to (c)): every red of ``few-cluster-floor-tmle``
     # below its family's shipped floor (the over-wide IID controls at or above it are X151-F5's,
     # below), under the reading ``declared_route``, and every red part (c) row, under the reading
@@ -1134,25 +1161,16 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
     "X40-sdr-heavy-ratios": (
         *_keys("mtp-boundaries", "property", "interval_calibration/p4_sdr__correctly_specified"),
     ),
-    # The lower bound of the ATE of arm 2 against arm 0 on the cross-fitted three-arm fit.  Rule 8
-    # of the study's red-cell policy reads it as conservative, after rule 2 found the package
-    # curve in agreement with a jackknife and a sandwich.  The rerun at n = 4000 reads an SE ratio
-    # of 0.998 (99% interval 0.973 to 1.025), so the reading is "conservative, contracting".
-    "X26-plugin-conservative": (
-        *_keys(
-            "omitted-variable-bound-plugin-se",
-            "property",
-            "interval_calibration/multinomial_logistic_crossfit_ate_2v0_lower__correctly_specified",
-        ),
-    ),
-    # The lower bound of the ATT of arm 2 against arm 0 on the same fit.  Its endpoints are in
-    # band, and only the worst-case clause of the failure accounting turns it red, so rule 7
-    # reads it as refusal-limited.  The rerun at n = 4000 lost no replicate and reads an SE ratio
-    # of 1.002 (99% interval 0.977 to 1.027).
+    # The lower bounds of the ATE and the ATT of arm 2 against arm 0 on the cross-fitted three-arm
+    # fit.  Their complete cases are in band, and only the worst-case clause of the failure
+    # accounting turns them red, so rule 7 of the study's red-cell policy reads them as
+    # refusal-limited.  The rerun at n = 4000 lost no replicate and reads SE ratios of 0.999 and
+    # 1.005, with 99% intervals that contain 1.
     "X26-refusal-limited": (
         *_keys(
             "omitted-variable-bound-plugin-se",
             "property",
+            "interval_calibration/multinomial_logistic_crossfit_ate_2v0_lower__correctly_specified",
             "interval_calibration/multinomial_logistic_crossfit_att_2v0_lower__correctly_specified",
         ),
     ),
@@ -1196,6 +1214,40 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "cleverly-deep-ltmle-stack/deep_ltmle_stack_survival/risk_regimen[always @ t=5]",
         ),
     ),
+    # The consolidated X151 re-run at 4940e26b.  The calibrated propensity adds about 2% to the
+    # standard errors of the first study and about 1% to the two cells of the second, and moves no
+    # estimate; refits with the calibration off return the earlier standard errors.  Every reading
+    # is over-wide, never short.
+    "X315-calibrated-variance": (
+        *_keys(
+            "canonical-multi-arm-tmle",
+            "truth",
+            "cleverly-multi-arm-tmle/multi_arm_binary/ate[medium vs high]",
+            "cleverly-multi-arm-tmle/multi_arm_binary/or[medium vs high]",
+            "cleverly-multi-arm-tmle/multi_arm_binary/rr[low vs high]",
+            "cleverly-multi-arm-tmle/multi_arm_binary/rr[medium vs high]",
+        ),
+        *_keys(
+            "omitted-variable-bound-plugin-se",
+            "property",
+            "interval_calibration/binary_unbalanced_atc_lower__correctly_specified",
+            "interval_calibration/binary_unbalanced_atc_upper__correctly_specified",
+        ),
+        *_keys(
+            "case-control-known-prevalence",
+            "property",
+            "interval_calibration/case_control_design_i_j1_ey0__gated",
+            "interval_calibration/case_control_design_i_j1_rr__gated",
+            "interval_calibration/case_control_design_i_j3_ey0__gated",
+        ),
+    ),
+    # The same re-run.  C-TMLE does not calibrate; the fits that widen this cell sit at the
+    # leverage factor held at 3 and carry the sparse-arm label.
+    "X313-held-factor": _keys(
+        "ctmle-oat-per-arm-parametric",
+        "property",
+        "interval_calibration/kappa_cubic__ey0__corrected",
+    ),
     # Eric 2026-12-13: ship 0.2.11 with the F5 sparse-arm leverage widening as it is; these
     # rows read over-wide intervals (SE ratio above 1, coverage at or above nominal) or
     # controls the widened reference no longer separates.  0.2.12 replaces the multiplier.
@@ -1211,29 +1263,10 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "stratified_both_correct/ate[V=2]",
         ),
         *_keys(
-            "case-control-known-prevalence",
-            "property",
-            "interval_calibration/case_control_design_ii_j2_ate__gated",
-            "interval_calibration/case_control_design_ii_j2_ey1__gated",
-            "interval_calibration/case_control_design_ii_j2_rr__gated",
-        ),
-        *_keys(
-            "case-control-known-prevalence-small",
-            "truth",
-            "cleverly-case-control/design_ii_j2/case_control: rr",
-        ),
-        *_keys(
             "clustered-unequal-cvtmle",
             "property",
             "clustered_inference/cluster_robust_fold_evaluated_cluster_covariate",
             "clustered_inference/iid_control_fold_evaluated_cluster_covariate",
-        ),
-        # X151 post-release Q1: the leverage-widened cubic-kappa ATE reads over-wide (SE ratio
-        # 1.068, its 99% interval 1.054 to 1.082 crossing the band's 1.07; coverage 0.961 passes).
-        *_keys(
-            "ctmle-oat-per-arm-parametric",
-            "property",
-            "interval_calibration/kappa_cubic__ate__corrected",
         ),
         *_keys(
             "few-cluster-arm-means",
@@ -1555,91 +1588,39 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         *_keys(
             "few-cluster-floor-stacked",
             "property",
-            "few_cluster_candidate/stacked_d5_estimated__unequal_informative__j10__cluster_jackknife",
-            "few_cluster_candidate/stacked_d5_estimated__unequal_informative__j10__reference_for_cluster_jackknife",
-            "few_cluster_candidate/stacked_d5_estimated__unequal_informative__j15__cluster_jackknife",
-            "few_cluster_candidate/stacked_d5_estimated__unequal_informative__j15__reference_for_cluster_jackknife",
-            "few_cluster_candidate/stacked_d5_estimated__unequal_informative__j20__cluster_jackknife",
-            "few_cluster_candidate/stacked_d5_estimated__unequal_informative__j20__reference_for_cluster_jackknife",
-            "few_cluster_candidate/stacked_d5_estimated__unequal_informative__j30__cluster_jackknife",
-            "few_cluster_candidate/stacked_d5_estimated__unequal_informative__j30__reference_for_cluster_jackknife",
-            "few_cluster_candidate/stacked_d5_known__unequal_informative__j10__cluster_jackknife",
-            "few_cluster_candidate/stacked_d5_known__unequal_informative__j10__reference_for_cluster_jackknife",
-            "few_cluster_candidate/stacked_estimated__equal10__j10__cluster_jackknife",
-            "few_cluster_candidate/stacked_estimated__equal10__j10__reference_for_cluster_jackknife",
-            "few_cluster_candidate/stacked_estimated__equal10__j15__cluster_jackknife",
-            "few_cluster_candidate/stacked_estimated__equal10__j15__reference_for_cluster_jackknife",
-            "few_cluster_candidate/stacked_estimated__equal10__j20__cluster_jackknife",
-            "few_cluster_candidate/stacked_estimated__equal10__j20__reference_for_cluster_jackknife",
             "few_cluster_candidate/stacked_estimated__unequal_informative__j10__cluster_jackknife",
             "few_cluster_candidate/stacked_estimated__unequal_informative__j10__reference_for_cluster_jackknife",
-            "few_cluster_candidate/stacked_estimated__unequal_informative__j15__cluster_jackknife",
-            "few_cluster_candidate/stacked_estimated__unequal_informative__j15__reference_for_cluster_jackknife",
-            "few_cluster_candidate/stacked_estimated__unequal_informative__j20__cluster_jackknife",
-            "few_cluster_candidate/stacked_estimated__unequal_informative__j20__reference_for_cluster_jackknife",
-            "few_cluster_candidate/stacked_estimated__unequal_informative__j30__cluster_jackknife",
-            "few_cluster_candidate/stacked_estimated__unequal_informative__j30__reference_for_cluster_jackknife",
-            "few_cluster_candidate/stacked_known__equal10__j15__cluster_jackknife",
-            "few_cluster_candidate/stacked_known__equal10__j15__reference_for_cluster_jackknife",
             "few_cluster_candidate/stacked_known__unequal_informative__j10__cluster_jackknife",
             "few_cluster_candidate/stacked_known__unequal_informative__j10__reference_for_cluster_jackknife",
-            "few_cluster_candidate/stacked_known__unequal_informative__j15__cluster_jackknife",
-            "few_cluster_candidate/stacked_known__unequal_informative__j15__reference_for_cluster_jackknife",
-            "few_cluster_candidate/stacked_known__unequal_informative__j20__cluster_jackknife",
-            "few_cluster_candidate/stacked_known__unequal_informative__j20__reference_for_cluster_jackknife",
             "few_cluster_candidate_pooled/stacked_d5_estimated__cluster_jackknife",
             "few_cluster_candidate_pooled/stacked_d5_known__cluster_jackknife",
             "few_cluster_candidate_pooled/stacked_estimated__cluster_jackknife",
             "few_cluster_candidate_pooled/stacked_known__cluster_jackknife",
-            "few_cluster_reference/stacked_d5_estimated__unequal_informative__j10__iid_t_control",
-            "few_cluster_reference/stacked_d5_estimated__unequal_informative__j15__iid_t_control",
-            "few_cluster_reference/stacked_d5_estimated__unequal_informative__j20__iid_t_control",
-            "few_cluster_reference/stacked_d5_estimated__unequal_informative__j30__iid_t_control",
             "few_cluster_reference/stacked_d5_estimated__unequal_informative__j5__iid_t_control",
             "few_cluster_reference/stacked_d5_estimated__unequal_informative__j6__iid_t_control",
             "few_cluster_reference/stacked_d5_estimated__unequal_informative__j7__iid_t_control",
             "few_cluster_reference/stacked_d5_estimated__unequal_informative__j8__iid_t_control",
             "few_cluster_reference/stacked_d5_estimated__unequal_informative__j9__iid_t_control",
-            "few_cluster_reference/stacked_d5_known__unequal_informative__j10__iid_t_control",
-            "few_cluster_reference/stacked_d5_known__unequal_informative__j15__iid_t_control",
             "few_cluster_reference/stacked_d5_known__unequal_informative__j4__iid_t_control",
             "few_cluster_reference/stacked_d5_known__unequal_informative__j5__iid_t_control",
             "few_cluster_reference/stacked_d5_known__unequal_informative__j6__iid_t_control",
             "few_cluster_reference/stacked_d5_known__unequal_informative__j7__iid_t_control",
             "few_cluster_reference/stacked_d5_known__unequal_informative__j8__iid_t_control",
-            "few_cluster_reference/stacked_d5_known__unequal_informative__j9__iid_t_control",
-            "few_cluster_reference/stacked_estimated__equal10__j10__iid_t_control",
-            "few_cluster_reference/stacked_estimated__equal10__j15__iid_t_control",
-            "few_cluster_reference/stacked_estimated__equal10__j20__iid_t_control",
             "few_cluster_reference/stacked_estimated__equal10__j5__iid_t_control",
             "few_cluster_reference/stacked_estimated__equal10__j6__iid_t_control",
-            "few_cluster_reference/stacked_estimated__equal10__j7__iid_t_control",
-            "few_cluster_reference/stacked_estimated__equal10__j8__iid_t_control",
-            "few_cluster_reference/stacked_estimated__equal10__j9__iid_t_control",
-            "few_cluster_reference/stacked_estimated__unequal_informative__j10__iid_t_control",
-            "few_cluster_reference/stacked_estimated__unequal_informative__j15__iid_t_control",
-            "few_cluster_reference/stacked_estimated__unequal_informative__j20__iid_t_control",
             "few_cluster_reference/stacked_estimated__unequal_informative__j4__iid_t_control",
             "few_cluster_reference/stacked_estimated__unequal_informative__j5__iid_t_control",
             "few_cluster_reference/stacked_estimated__unequal_informative__j6__iid_t_control",
             "few_cluster_reference/stacked_estimated__unequal_informative__j7__iid_t_control",
             "few_cluster_reference/stacked_estimated__unequal_informative__j8__iid_t_control",
             "few_cluster_reference/stacked_estimated__unequal_informative__j9__iid_t_control",
-            "few_cluster_reference/stacked_known__equal10__j10__iid_t_control",
-            "few_cluster_reference/stacked_known__equal10__j15__iid_t_control",
             "few_cluster_reference/stacked_known__equal10__j5__iid_t_control",
             "few_cluster_reference/stacked_known__equal10__j6__iid_t_control",
-            "few_cluster_reference/stacked_known__equal10__j7__iid_t_control",
-            "few_cluster_reference/stacked_known__equal10__j8__iid_t_control",
-            "few_cluster_reference/stacked_known__equal10__j9__iid_t_control",
-            "few_cluster_reference/stacked_known__unequal_informative__j10__iid_t_control",
-            "few_cluster_reference/stacked_known__unequal_informative__j15__iid_t_control",
             "few_cluster_reference/stacked_known__unequal_informative__j4__iid_t_control",
             "few_cluster_reference/stacked_known__unequal_informative__j5__iid_t_control",
             "few_cluster_reference/stacked_known__unequal_informative__j6__iid_t_control",
             "few_cluster_reference/stacked_known__unequal_informative__j7__iid_t_control",
             "few_cluster_reference/stacked_known__unequal_informative__j8__iid_t_control",
-            "few_cluster_reference/stacked_known__unequal_informative__j9__iid_t_control",
         ),
         *_keys(
             "few-cluster-floor-stacked",
@@ -1702,29 +1683,8 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         *_keys(
             "few-cluster-fold-variance",
             "property",
-            "fold_variance_calibration/cluster_covariate__v2_j12__deflated_control",
             "fold_variance_calibration/cluster_covariate__v2_j4__deflated_control",
             "fold_variance_calibration/cluster_covariate__v2_j4__known_deflated_control",
-            "fold_variance_calibration/cluster_covariate__v2_j8__deflated_control",
-            "fold_variance_calibration/cluster_covariate__v2_j8__known_deflated_control",
-            "fold_variance_calibration/cluster_covariate__v5_j10__deflated_control",
-            "fold_variance_calibration/cluster_covariate__v5_j10__known_deflated_control",
-            "fold_variance_calibration/equal10__v2_j12__deflated_control",
-            "fold_variance_calibration/equal10__v2_j4__deflated_control",
-            "fold_variance_calibration/equal10__v2_j4__known_deflated_control",
-            "fold_variance_calibration/equal10__v2_j8__deflated_control",
-            "fold_variance_calibration/equal10__v2_j8__known_deflated_control",
-            "fold_variance_calibration/equal10__v2_j8__t_reference",
-            "fold_variance_calibration/equal10__v5_j10__deflated_control",
-            "fold_variance_calibration/equal10__v5_j10__known_deflated_control",
-            "fold_variance_calibration/equal10__v5_j20__deflated_control",
-        ),
-        *_keys(
-            "few-cluster-fold-variance",
-            "truth",
-            "cleverly/equal10__v5_j20/ate",
-            "cleverly/equal10__v5_j20/ey0",
-            "cleverly/equal10__v5_j20/ey1",
         ),
         *_keys(
             "few-cluster-point-estimands",
@@ -1748,11 +1708,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "learner-assessment-point",
             "truth",
             "cleverly-learner-assessment/L1/ate",
-        ),
-        *_keys(
-            "learner-assessment-reassignment",
-            "truth",
-            "cleverly-learner-assessment-reassignment/L1/ate",
         ),
         *_keys(
             "stacked-mar-arm-indexed-cvtmle",

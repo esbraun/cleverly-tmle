@@ -25,7 +25,14 @@ from .._inference_status import (
     is_labelled,
     status_record,
 )
-from .._support import UNCLASSIFIED, UNDECLARED_BOUNDS, outcome_conditions
+from .._support import (
+    CLUSTER_POPULATION,
+    UNCLASSIFIED,
+    UNDECLARED_BOUNDS,
+    outcome_conditions,
+    support_conditions,
+)
+from ..inference.cluster import SampledClusters, absent_cluster_share
 from ..inference.influence import ParameterEstimate, spread_name
 from ..inference.replicate import replicate_reference_note
 from . import Cell, Note, SummaryTable, note, vocabulary
@@ -105,6 +112,10 @@ def reason_kind(reason: str) -> str:
 _ID = re.compile(r"\b(?:[A-Z]{1,2}\d+[a-z]?(?:\.[A-Za-z_]+)*)\b")
 
 
+#: A quoted label, with a quote inside it escaped.
+_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
+
+
 #: A sentence that points at a roadmap item, and a roadmap id in parentheses.
 _ROADMAP_SENTENCE = re.compile(r"\s*\b[A-Z]{1,2}\d+[a-z]? in docs/roadmap\.md\b[^.]*\.")
 _ROADMAP_PAREN = re.compile(r"\s*\(\s*(?:roadmap\s+)?[A-Z]{1,2}\d+[a-z]?(?:\s+part\s+[a-z])?\s*\)")
@@ -140,10 +151,24 @@ def without_roadmap(text: str) -> str:
     return _ROADMAP_PART.sub(_later_work, text).strip()
 
 
-def additional_support_reason(reason: str) -> str:
-    """The detailed reason beyond the outcome conditions already in the estimates notes."""
-    for text in outcome_conditions(reason):
-        reason = reason.replace(text, "")
+def additional_support_reason(reason: str, noted: str | None = None) -> str:
+    """The detailed reason beyond the standing conditions the notes already print.
+
+    Parameters
+    ----------
+    reason : str
+        A ``support.reason``.
+    noted : str or None, default=None
+        The reason whose conditions the notes print, when it is another record's: an estimate's
+        for its bootstrap interval. ``None`` when the notes print every condition of ``reason``.
+
+    Returns
+    -------
+    str
+        The reason in plain words, without the conditions already printed.
+    """
+    for text in support_conditions(reason if noted is None else noted):
+        reason = reason.replace(f"{text} ", "").replace(text, "")
     return plain_support_reason(reason.strip())
 
 
@@ -197,8 +222,8 @@ def plain_support_reason(reason: str) -> str:
         if name in vocabulary.SUPPORT_QUALIFIERS:
             return vocabulary.SUPPORT_QUALIFIERS[name]
         # A longitudinal fit's other qualifiers name each treatment and censoring factor it
-        # declares known by role and node (``known_censoring@2``); the ids would mean nothing
-        # to a reader.
+        # declares known by role and node (``known_censoring@2``), or estimates beside declared
+        # ones (``estimated_censoring@1``); the ids would mean nothing to a reader.
         return vocabulary.SUPPORT_KNOWN_FACTORS
 
     def axis_words(axis: str) -> str:
@@ -233,6 +258,14 @@ def plain_support_reason(reason: str) -> str:
         axes = [axis_words(axis) for axis in match[1].split(", ")]
         return f"The nearest validated kind of fit differs in {', '.join(axes)}."
 
+    # The labels a user gave the arms are quoted, and may read like a row id (``"A1"``).
+    quoted: list[str] = []
+
+    def keep(match: re.Match[str]) -> str:
+        quoted.append(match[0])
+        return f"\x00{len(quoted) - 1}\x00"
+
+    reason = _QUOTED.sub(keep, reason)
     text = re.sub(
         r"Nearest row: \S+(?: \([^)]*\))?, differing on ([^.]*)\.", nearest, without_roadmap(reason)
     )
@@ -242,10 +275,13 @@ def plain_support_reason(reason: str) -> str:
         r"The validation study \1",
         text,
     )
+    # Drop the whole provenance sentence before stripping individual row ids.
+    text = re.sub(r"\bInput rows are [\w.-]+(?:, [\w.-]+)*\.", "", text)
     text = text.replace("registered study", "validation study")
     text = _ID.sub("", text)
     text = re.sub(r"\(\s*[,;]?\s*\)", "", text)
-    return re.sub(r"\s{2,}", " ", text).replace(" .", ".").strip()
+    text = re.sub(r"\s{2,}", " ", text).replace(" .", ".").strip()
+    return re.sub(r"\x00(\d+)\x00", lambda match: quoted[int(match[1])], text)
 
 
 #: The degrees of freedom a df cell prints in full; at this many and above it reads "250+".
@@ -284,6 +320,54 @@ def df_cell(estimate: ParameterEstimate) -> Cell:
         df = float(estimate.effective_df)
         return Cell(df, f"{df:.1f}" if df < DF_SHOWN_BELOW else f"{DF_SHOWN_BELOW:.0f}+")
     return Cell(None, "normal")
+
+
+def cluster_population_note(estimates: Mapping[str, Any]) -> Note | None:
+    """The note on the population of clusters, for the rows whose interval carries the condition.
+
+    Parameters
+    ----------
+    estimates : mapping of str to ParameterEstimate
+        The rows, in report order.
+
+    Returns
+    -------
+    Note or None
+        One statement per count of sampled clusters, with the share of a kind of cluster that 1
+        in 20 such samples miss. Rows whose arms are not known print the condition without a
+        number. ``None`` when no row carries it.
+    """
+    groups: dict[SampledClusters | None, list[str]] = {}
+    for name, estimate in estimates.items():
+        if estimate.supplies_inference and CLUSTER_POPULATION in estimate.support.reason:
+            groups.setdefault(estimate.sampled_clusters, []).append(name)
+    if not groups:
+        return None
+    # The rows without a count come last, so the limit sentence follows the percentages.
+    unnumbered = groups.pop(None, None)
+    sentences = []
+    for sampled, names in groups.items():
+        assert sampled is not None
+        listed = vocabulary.EVERY_ROW if len(names) == len(estimates) > 3 else _names(names)
+        sentences.append(
+            vocabulary.NOTE_TEXTS["cluster_population"].format(
+                names=listed,
+                clusters=vocabulary.SAMPLED_CLUSTERS[sampled.group].format(count=sampled.count),
+                share=f"{100.0 * absent_cluster_share(sampled.count):.1f}%",
+                absent=vocabulary.ABSENT_SAMPLES,
+            )
+        )
+    if groups:
+        sentences.append(
+            vocabulary.NOTE_TEXTS["cluster_population_limit"].format(
+                **vocabulary.RARE_CLUSTER_READING
+            )
+        )
+    if unnumbered:
+        every = len(unnumbered) == len(estimates) > 3
+        listed = vocabulary.EVERY_ROW if every else _names(unnumbered)
+        sentences.append(f"{listed}: {CLUSTER_POPULATION}")
+    return note("cluster_population", " ".join(sentences))
 
 
 def estimates_table(
@@ -514,6 +598,9 @@ def estimates_table(
     if qualifications:
         text = " ".join(f"{_names(names)}: {body}" for body, names in qualifications.items())
         notes.append(note("outcome_assumption", text))
+    population = cluster_population_note(dict(items))
+    if population is not None:
+        notes.append(population)
     ratio = [
         name for name, estimate in items if estimate.scale == "ratio" and estimate.transform is None
     ]

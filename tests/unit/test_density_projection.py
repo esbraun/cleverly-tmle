@@ -14,6 +14,7 @@ a blocked Householder TSQR of a design built block by block. These tests hold it
 
 from __future__ import annotations
 
+import time
 import tracemalloc
 import weakref
 from fractions import Fraction
@@ -22,6 +23,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from threadpoolctl import threadpool_limits
 
 from cleverly.validation import _density_checks as dc
 from cleverly.validation import _learner_longitudinal as ll
@@ -571,34 +573,54 @@ def test_history_cost_scales_with_node_and_redraw_dimensions(
     assert ll.history_seconds(n, c, m, k, basis_seconds=0.1) == pytest.approx(expected)
 
 
+def _bound_and_call(
+    monkeypatch: pytest.MonkeyPatch, n: int, p: int, form: str, *, priced: int, run: int
+) -> list[tuple[float, float]]:
+    """The bound of ``priced`` redraws beside the CPU time of a call that runs ``run`` of them.
+
+    Both sides read the process's CPU time with the BLAS held to one thread. Wall time also counts
+    the waits for a core that other test workers hold, and a threaded BLAS multiplies them: its
+    threads wait for each other, so on a busy machine one call takes many times its idle wall time,
+    and more CPU time too, because waiting threads spin. Neither says whether the bound prices the
+    call's work.
+
+    This does not check threaded speed-up or CPU-quota throttling, which only wall time shows.
+
+    Each attempt measures the rates afresh beside its own call, up to the first that covers it.
+    """
+    labels, probability, x, flags = _history_inputs(n, p)
+    width, _, found = ll._basis_width(x, flags, None)
+    assert found == form
+    monkeypatch.setattr(ll, "_time", SimpleNamespace(perf_counter=time.process_time))
+    pairs = []
+    with threadpool_limits(limits=1):
+        for _ in range(3):
+            monkeypatch.setattr(ll, "_RATE", {})
+            bound = ll.history_seconds(n, width, priced, form=form, features=p)
+            start = time.process_time()
+            test = dc.history_test(
+                labels, probability, x, flags, np.random.default_rng(1), draws=run, sequential=False
+            )
+            pairs.append((bound, time.process_time() - start))
+            assert test.draws == run
+            if bound >= pairs[-1][1]:
+                break
+    return pairs
+
+
 @pytest.mark.parametrize(("n", "p", "form"), [(40_000, 10, "spline"), (4000, 1500, "pc")])
 def test_the_bound_covers_a_call_run_to_m(
     n: int, p: int, form: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The rates are measured here, under the load the call then runs under.
-
-    Each attempt measures the rates afresh and then runs the call, so the bound and the call
-    see the same load.  A shared runner's load changes between the two, which only ever
-    makes one attempt look worse; the bound holds when it covers the call in some attempt.
-    """
-    import time
-
-    labels, probability, x, flags = _history_inputs(n, p)
-    width, _, found = ll._basis_width(x, flags, None)
-    assert found == form
-    pairs = []
-    for _ in range(3):
-        monkeypatch.setattr(ll, "_RATE", {})
-        bound = ll.history_seconds(n, width, 512, form=form, features=p)
-        start = time.perf_counter()
-        test = dc.history_test(
-            labels, probability, x, flags, np.random.default_rng(1), draws=512, sequential=False
-        )
-        pairs.append((bound, time.perf_counter() - start))
-        assert test.draws == 512
-        if bound >= pairs[-1][1]:
-            break
+    """In one-thread CPU time, the bound at the rates measured here covers the call in some attempt."""
+    pairs = _bound_and_call(monkeypatch, n, p, form, priced=512, run=512)
     assert any(bound >= elapsed for bound, elapsed in pairs), pairs
+
+
+def test_a_call_over_the_bound_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The control: a call of four times the priced redraws, about twice the bound, never passes."""
+    pairs = _bound_and_call(monkeypatch, 40_000, 10, "spline", priced=512, run=2048)
+    assert all(bound < elapsed for bound, elapsed in pairs), pairs
 
 
 def test_the_warning_reads_the_whole_call_once(monkeypatch: pytest.MonkeyPatch) -> None:

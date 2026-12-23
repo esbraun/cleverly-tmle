@@ -135,7 +135,7 @@ class TestIntervalLimitsOnTheRecords:
             )
 
         study = CoverageStudy(
-            dgp=nonlinear_dgp(), estimator=fit, n=150, n_replicates=4, estimands=("ate",), seed=1
+            dgp=nonlinear_dgp(), estimator=fit, n=300, n_replicates=4, estimands=("ate",), seed=1
         )
         real = study.run()
         assert len(real.replications) == 4

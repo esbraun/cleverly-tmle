@@ -514,6 +514,16 @@ from models that never saw it. With `cross_fit=False` and a flexible learner the
 `experimental`, its interval is still shown, and the reason says to cross-fit; a cross-fitted
 continuous outcome then needs `q_bounds`.
 
+A linear or logistic regression is simple enough only while it is narrow. In a fit without
+cross-fitting, an outcome model with more than one column for every 50 rows also reads
+`experimental`, because its interval can be too narrow. Columns count the treatment, dummy
+variables, product terms and spline terms, also those a penalty shrinks to zero. Clusters and small
+treatment groups lower the number allowed
+([in-sample width](../technical-reference/inference.md#width-of-an-in-sample-outcome-model)).
+Cross-fit instead, or choose fewer covariates before you look at the outcomes. A class of your own
+that builds its own terms should state how many: define `cleverly_design_columns(self, inputs)`,
+which returns the number of fitted columns for a given number of input columns.
+
 Before you report, check your learners on your data with these tools:
 
 - `result.diagnostics.learners()` runs the learner checks: calibration, the overfit gap,
@@ -877,11 +887,10 @@ Elsewhere it prints its readings and says no calibration covers the fit.
 
 `refute(tests=("reassignment",))` runs the same test directly, and `ReassignmentLaw` changes the
 treatment models it chooses from. In
-[that study](../technical-reference/method-evidence/learner-assessment-reassignment.md), the check failed none of the 80 to 120 samples
-of each working pipeline it was checked on, and failed a pipeline with a wrong outcome model in 27
-to 30 of 30 samples
+[that study](../technical-reference/method-evidence/learner-assessment-reassignment.md), the check
+failed none of the 80 to 120 samples of each working pipeline it was checked on, and failed a
+pipeline with a wrong outcome model in 27 to 30 of 30 samples
 ([refutation operations](../technical-reference/validation-methods.md#refutation-operations), "The reassignment plasmode").
-**Rerun pending** for the reassignment readings.
 
 ## One network for every time point
 

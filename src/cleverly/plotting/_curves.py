@@ -142,14 +142,18 @@ def _spread(values: Sequence[float], gap: float) -> list[float]:
 
 
 def _support_notes(estimates: Sequence[Any], what: str) -> list[str]:
-    """One note per distinct reason the fit's estimates are labelled experimental (rule 3)."""
+    """The standing conditions of the intervals drawn, then each reason they are experimental."""
     from .._summary._estimates import plain_support_reason
+    from .._support import stated_support
 
+    conditions: dict[str, None] = {}
     reasons: dict[str, None] = {}
     for estimate in estimates:
-        if getattr(estimate.support, "label", "supported") == "experimental":
-            reasons[plain_support_reason(estimate.support.reason)] = None
-    return [f"The {what} is experimental. {reason}" for reason in reasons]
+        stated, reason = stated_support(estimate.support)
+        conditions.update(dict.fromkeys(stated))
+        if estimate.support.label == "experimental":
+            reasons[plain_support_reason(reason)] = None
+    return [*conditions, *(f"The {what} is experimental. {reason}" for reason in reasons)]
 
 
 def _withheld_notes(estimates: Sequence[Any]) -> list[str]:
@@ -164,12 +168,14 @@ def _withheld_notes(estimates: Sequence[Any]) -> list[str]:
 
 
 def _band_note(support: Any, what: str) -> list[str]:
+    """The standing conditions of a drawn band, then why it is experimental."""
     from .._summary._estimates import plain_support_reason
+    from .._support import stated_support
 
     if getattr(support, "label", "supported") != "experimental":
         return []
-    reason = plain_support_reason(support.reason) if getattr(support, "reason", "") else ""
-    return [f"The {what} is experimental. {reason}".strip()]
+    conditions, reason = stated_support(support)
+    return [*conditions, f"The {what} is experimental. {plain_support_reason(reason)}".strip()]
 
 
 # ----------------------------------------------------------------------- dispatch

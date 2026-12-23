@@ -288,7 +288,7 @@ class TestRegistry:
         assert "TMLE" in other.sentence
 
     def test_an_outside_fit_names_the_nearest_row_not_the_first(self) -> None:
-        """The sentence reads the row that differs on the fewest axes."""
+        """The nearest row differs least on method, outcome and treatment, then on all axes."""
         far = replace(
             _covering_row("placebo", "t"),
             scope=CalibrationScope(

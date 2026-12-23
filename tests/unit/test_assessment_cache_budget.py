@@ -1066,6 +1066,10 @@ def test_every_operation_is_classified() -> None:
 #: call changes a count and must be classified here (design review finding 26).
 _DIRECT_FITS = {
     "_curve_assessment.py": (1, "effect-modification refit rows; the curve cache is unused"),
+    "_design_width.py": (
+        2,
+        "fit time: a clone of a fixed basis on a small synthetic matrix, to count its columns",
+    ),
     "survival/_pit.py": (
         2,
         "local_calibration's split regressor and the per-step regressor of the path readings, "
