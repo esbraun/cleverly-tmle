@@ -560,6 +560,7 @@ make the interval experimental, even for the measured difference.
 The recorded coverage predates changes to the standard errors and interval limits.
 All six truth tests pass. On `binary_declared_pair`, the Python interval covered the truth in
 743 of 800 fits. The stated limit on `C10.in_sample` preserves the earlier result of 741 of 800.
+
 The parity witness passes on `binary_declared_pair` and `binary_constant_q`. All 21 property cells pass,
 including the both-wrong control, the cluster-robust cell against its IID control, and three
 wrong-outcome cells. Three test modules hold the C-TMLE0 checks.
