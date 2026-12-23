@@ -141,7 +141,7 @@ def _surfaces(estimate: Any) -> None:
     assert "experimental" in short and "full summary gives the reason" in short
     full = estimate.summary(detail="full")
     detail = plain_support_reason(reason.replace(BINARY, "").strip())
-    assert f"Why experimental: {detail}" in full.section("Settings").lines
+    assert f"Why {estimate.name} is experimental: {detail}" in full.section("Settings").lines
     assert plain_support_reason(GAP) in detail
     assert " ".join(full.as_text().split()).count(BINARY) == 1
     fig = plotting.forest(estimate)
