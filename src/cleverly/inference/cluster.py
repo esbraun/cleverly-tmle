@@ -64,7 +64,7 @@ __all__ = [
     "cross_validated_variance",
     "effective_clusters",
     "fewest_clusters",
-    "fold_centring",
+    "fold_cluster_terms",
     "fold_evaluated_covariance",
     "fold_evaluated_reference_df",
     "fold_evaluated_variance",
@@ -639,15 +639,11 @@ class FoldPartition:
         rows as independent.
     form : {"second_moment", "fold_centered"}, default="second_moment"
         How the variance reads the folds (:data:`FoldForm`).
-    centring : ndarray or None, default=None
-        ``(n,)`` centring mass of each row with ``cluster``, which the variance inside each
-        fold reads (:func:`fold_centring`). ``None`` reads one per row.
     """
 
     folds: tuple[IntArray, ...]
     cluster: IntArray | None = None
     form: FoldForm = "second_moment"
-    centring: FloatArray | None = None
 
     def _cache_token(self) -> tuple[str, str]:
         """A digest of the partition, so a cache key never reads a truncated array repr."""
@@ -658,43 +654,59 @@ class FoldPartition:
         if self.cluster is not None:
             hasher.update(b"cluster")
             hasher.update(np.ascontiguousarray(self.cluster, dtype=np.int64).tobytes())
-        if self.centring is not None:
-            hasher.update(b"centring")
-            hasher.update(np.ascontiguousarray(self.centring, dtype=float).tobytes())
         return (self.form, hasher.hexdigest())
 
 
-def fold_centring(cluster: IntArray, weights: FloatArray, *, learned: bool) -> FloatArray:
-    """The centring mass a clustered fold-evaluated report reads inside each fold.
+def fold_cluster_terms(
+    influence_curve: FloatArray,
+    folds: Sequence[IntArray],
+    cluster: IntArray,
+    centring: FloatArray | None = None,
+) -> ClusterTerms:
+    r"""The :class:`ClusterTerms` of one clustered fold-evaluated curve.
 
-    A learned-rule value is a weighted mean over the fold's rows, so its mass is the weights.
-    Every other clustered fold-evaluated fit is admitted only when each cluster of positive
-    weight holds the same mass of each requested estimand, whether the total weight or an arm's.
-    One mass per such cluster, spread over its rows, is then every estimand's own mass up to a
-    constant, and a cluster of weight zero has none.
+    Each cluster lies in one validation fold, so its variance term is :func:`cluster_terms`
+    inside that fold, on the shares of the estimate's mass there. The sum of squares over
+    :math:`n^2` is then :func:`cross_validated_variance`, and products of two estimates' terms
+    give their covariance (:func:`fold_evaluated_covariance`). The band terms are those of the
+    whole curve: a band centres its cluster sums at their overall mean, not fold by fold.
 
     Parameters
     ----------
+    influence_curve : ndarray
+        ``(n,)`` stored curve, which carries the :math:`n / (V n_v)` fold weights.
+    folds : sequence of ndarray
+        The validation row indices of each fold.
     cluster : ndarray of int
-        ``(n,)`` cluster codes.
-    weights : ndarray
-        ``(n,)`` the observation weights, one per row on an unweighted fit.
-    learned : bool
-        Whether the fit reports a learned rule's value.
+        ``(n,)`` cluster codes, each cluster whole in one fold.
+    centring : ndarray or None, default=None
+        ``(n,)`` centring mass, as in :func:`influence_variance`.
 
     Returns
     -------
-    ndarray
-        ``(n,)`` the mass of each row.
+    ClusterTerms
+        The terms, in the order of :func:`cluster_sums`.
+
+    Raises
+    ------
+    ValueError
+        When a fold holds fewer than two clusters.
     """
-    mass = np.asarray(weights, dtype=float).reshape(-1)
-    if learned:
-        return mass
-    _, inverse, counts = np.unique(
-        np.asarray(cluster).reshape(-1), return_inverse=True, return_counts=True
-    )
-    held = np.bincount(inverse, weights=mass) > 0.0
-    return np.asarray(np.where(held, 1.0 / counts, 0.0)[inverse], dtype=float)
+    ic = np.asarray(influence_curve, dtype=float).reshape(-1)
+    codes = np.asarray(cluster).reshape(-1)
+    labels = np.unique(codes)
+    variance = np.zeros(labels.size, dtype=float)
+    for index in folds:
+        held = np.unique(codes[index])
+        if held.size < 2:
+            raise ValueError(
+                "a clustered fold-evaluated covariance needs at least 2 clusters in every "
+                "validation fold"
+            )
+        own = None if centring is None else np.asarray(centring, dtype=float)[index]
+        part = cluster_terms(ic[index], codes[index], own)
+        variance[np.searchsorted(labels, held)] = part.variance
+    return ClusterTerms(variance, cluster_terms(ic, codes, centring).band)
 
 
 def fold_evaluated_covariance(
@@ -713,8 +725,10 @@ def fold_evaluated_covariance(
     :math:`n^{-2}\sum_v J_v\,\widehat{\mathrm{cov}}(S_{v\cdot})`, with :math:`S_{vj}` the
     sum of the stored curves over the rows of cluster :math:`j` in fold :math:`v` and the
     ``ddof=1`` covariance over the fold's :math:`J_v` clusters. At unequal cluster masses
-    inside a fold (:attr:`FoldPartition.centring`) the fold's part is
-    :func:`influence_covariance` on those masses, as the stored variance reads them.
+    inside a fold, each entry is the product of the two curves' :func:`fold_cluster_terms`.
+    This function reads one unit of mass per row. An estimate with another mass carries its
+    terms (:attr:`~cleverly.inference.ParameterEstimate.cluster_terms`), and
+    :func:`~cleverly.inference.results.estimate_covariance` reads those.
 
     Under the ``"fold_centered"`` form, the curve is each fold's own influence function and
     the matrix is :math:`n^{-1} V^{-1}\sum_v \widehat{\mathrm{cov}}_v(D_v)`, the centred
@@ -748,18 +762,12 @@ def fold_evaluated_covariance(
             centred = part - part.mean(axis=0)
             covariance += centred.T @ centred / index.size
         return covariance / (len(partition.folds) * n)
-    codes = np.asarray(partition.cluster).reshape(-1)
-    for index in partition.folds:
-        sums = cluster_sums(ic[index], codes[index])
-        if sums.shape[0] < 2:
-            raise ValueError(
-                "a clustered fold-evaluated covariance needs at least 2 clusters in every "
-                "validation fold"
-            )
-        own = None if partition.centring is None else np.asarray(partition.centring)[index]
-        part = influence_covariance(ic[index], codes[index], centring=own)
-        covariance += part * float(index.size) ** 2
-    return covariance / float(n) ** 2
+    assert partition.cluster is not None
+    terms = [
+        fold_cluster_terms(ic[:, column], partition.folds, partition.cluster).variance
+        for column in range(k)
+    ]
+    return terms_covariance(np.column_stack(terms), n)
 
 
 def fold_evaluated_variance(

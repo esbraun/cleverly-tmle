@@ -743,10 +743,12 @@ covariance diagonal and the variance of a contrast are read from the same matrix
 fit each estimate carries the fit's validation partition (`ParameterEstimate.partition`), which
 the cluster form reads.
 
-The partition also holds the centring mass that the variance and the
-covariance share. Outside a learned-rule fit it is one mass for every cluster with positive weight,
-because a fit whose clusters differ in a requested mass is refused. A learned-rule fit, which that
-refusal exempts, reads each row's weight.
+Inside each validation fold, a clustered estimate reads its own centring mass on the fold's rows
+([unequal cluster sizes](#unequal-cluster-sizes)). Its stored variance, `covariance()` and a contrast
+share the per-cluster terms this gives. The masses matter for a learned-rule fit, which the refusal of
+unequal masses exempts, and for the fold-evaluated report beside a `targeting_scheme="fold"` fit,
+which is computed at any cluster sizes. `tests/unit/test_cluster_centring.py` checks both against a
+jackknife inside each fold.
 
 The skew-widened t of an unclustered fold-evaluated estimate reads its
 curve uncentered, as for `"second_moment"`; the stored curves have mean zero to rounding. The
@@ -1063,9 +1065,11 @@ $$
 T_{jk}=\sqrt{\frac{m_k-1}{m_k}}\,\frac{S_{jk}-s_{jk}\sum_h S_{hk}}{1-s_{jk}} .
 $$
 
-`covariance()` returns $\widehat\Sigma$, whose diagonal is each input's own variance before the
-[arm leverage correction](#arm-leverage-correction). That correction is a factor of each reported
-estimate, so a contrast carries its own, and the identity holds before the factor.
+$\widehat\Sigma$ is the matrix before the [arm leverage correction](#arm-leverage-correction).
+`covariance()` scales row and column $k$ by the square root of estimate $k$'s correction factor, so its
+diagonal is the reported variance. A contrast takes one factor of its own, so the identity holds
+before the factors.
+
 `tests/unit/test_cluster_centring.py` checks each mass against the curve it centres, each stratum
 against a fit of its clusters' curve alone, and each contrast against the quadratic form. Its
 mutation controls restore the marginal mass, the full cluster count and the first input's mass.
@@ -1135,7 +1139,7 @@ while its coverage does not rise with it.
 | path | variance at unequal sizes |
 | --- | --- |
 | in sample, and the stacked cross-fitted report | the leveraged cluster variance above |
-| `cv_evaluation=True` | refused, with a redirection to the stacked report, when the clusters differ in a requested estimand's denominator mass; a learned-rule fit is exempt ([CV-TMLE](cv-tmle.md#clusters-of-unequal-mass)). Where it runs, the centered cluster variance inside each validation fold, with 2 clusters of positive weight mass in each fold. A learned-rule fit takes the leveraged form on its weights in each fold |
+| `cv_evaluation=True` | refused, with a redirection to the stacked report, when the clusters differ in a requested estimand's denominator mass; a learned-rule fit is exempt ([CV-TMLE](cv-tmle.md#clusters-of-unequal-mass)). Where it runs, the centered cluster variance inside each validation fold, with 2 clusters of positive weight mass in each fold. A learned-rule fit takes the leveraged form on its weights in each fold, and the fold-evaluated report of a `targeting_scheme="fold"` fit takes it on each estimate's mass |
 | `targeting_scheme="fold"`, `DRTMLE` cross-fitted, and `repeats` above 1 | the variance of the shipped construction. Each sums the curve within clusters |
 | baseline strata | the leveraged cluster variance of the stratum curve, embedded at $n/n_s$, on the stratum's own centring mass and over the clusters the stratum reads |
 | longitudinal node and policy estimates in a weighted fit | the leveraged cluster variance at row shares, a convention |

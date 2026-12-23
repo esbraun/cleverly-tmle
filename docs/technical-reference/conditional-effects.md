@@ -577,7 +577,9 @@ pending, and a missing comparator does not block the row.
 
 Weights define the weighted law, as for every point target. With `PointTreatment(cluster=...)` the cluster is the unit:
 the variance sums the influence curve within clusters, with the $G/(G - 1)$ factor of the shipped
-cluster-robust variance, and folds are grouped by cluster. With missing outcomes the clever
+cluster-robust variance at equal clusters ([unequal cluster sizes](inference.md#unequal-cluster-sizes)),
+and folds are grouped by cluster. $G$ counts the clusters the estimate reads, those of the stratum for
+a stratum coefficient. With missing outcomes the clever
 covariate carries $\Delta/\Pi$, and a cross-fitted fit meets the
 [arm-indexed contract](scope-and-refusals.md#missing-outcome-arm-indexed-contract).
 

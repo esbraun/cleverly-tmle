@@ -1964,11 +1964,12 @@ class ParameterEstimate:
         of an ATT, times the stratum indicator for a stratum estimate. ``None`` reads one per
         row, unless :attr:`cluster_terms` is set.
     cluster_terms : ClusterTerms or None
-        On a clustered estimate derived from estimates with different centring masses, the
-        gradient's combination of their per-cluster terms, each at its own mass
-        (:class:`~cleverly.inference.cluster.ClusterTerms`), on the scale of
-        :attr:`influence_curve`. The variance, the joint covariance and a band read them in
-        place of the curve and :attr:`centring`. ``None`` on every other estimate.
+        The per-cluster terms (:class:`~cleverly.inference.cluster.ClusterTerms`) of a clustered
+        estimate whose curve and one mass do not give them, on the scale of
+        :attr:`influence_curve`: one derived from estimates with different centring masses,
+        which combines its inputs' terms by the gradient, or a fold-evaluated one, whose terms
+        centre inside its validation folds. The variance, the joint covariance and a band read
+        them in place of the curve and :attr:`centring`. ``None`` on every other estimate.
     score_offset : float
         The sample mean the curve carries by construction rather than through an unsolved
         equation; :attr:`score` subtracts it. Zero except for a continuous dose's working-model
@@ -4005,8 +4006,9 @@ def make_estimate(
         an ATT. ``None`` reads one per row.
     cluster_terms : ClusterTerms or None, default=None
         The terms of a clustered estimate derived from estimates with different centring
-        masses (:attr:`ParameterEstimate.cluster_terms`). They replace the curve's variance at
-        one mass wherever it is read, so ``centring`` is not given beside them.
+        masses, or from fold-evaluated ones (:attr:`ParameterEstimate.cluster_terms`). They
+        replace the curve's variance at one mass wherever it is read, so ``centring`` is not
+        given beside them.
     score_offset : float, default=0.0
         The curve's mean by construction (:attr:`ParameterEstimate.score_offset`).
 
@@ -4113,7 +4115,11 @@ def make_estimate(
     elif covariance_rule == "fold_evaluated":
         if cluster is not None and (partition is None or partition.cluster is None):
             raise ValueError(FOLD_PARTITION_REFUSAL)
-        variance = fold_evaluated_variance(ic, partition)
+        variance = (
+            fold_evaluated_variance(ic, partition)
+            if cluster_terms is None
+            else terms_variance(cluster_terms.variance, ic.size)
+        )
     elif covariance_rule == "centered":
         variance = curve_variance()
     else:

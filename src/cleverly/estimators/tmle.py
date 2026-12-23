@@ -225,7 +225,7 @@ from ..inference.cluster import (
     cluster_inference_status,
     cross_validated_variance,
     fewest_clusters,
-    fold_centring,
+    fold_cluster_terms,
     influence_variance,
     smallest_training_clusters,
     unequal_positive_cluster_mass,
@@ -9159,7 +9159,7 @@ class TMLE:
                         n=data.n,
                         cluster=data.cluster,
                         alpha=level,
-                        centring=_fold_mass(data, self),
+                        centring=_fold_centring(self, data, pooled, reference),
                     ),
                     pooled,
                 )
@@ -9459,7 +9459,7 @@ class TMLE:
                     n=data.n,
                     cluster=data.cluster,
                     alpha=level,
-                    centring=_fold_mass(data, self),
+                    centring=_fold_centring(self, data, pooled, reference),
                 ),
                 pooled,
             )
@@ -11900,12 +11900,21 @@ def _carry_cell_status(
     return out
 
 
-def _fold_mass(data: CausalData, estimator: Any) -> FloatArray | None:
-    """The centring mass of a clustered fold-evaluated report, ``None`` on independent rows."""
+def _fold_centring(
+    estimator: Any, data: CausalData, names: Iterable[str], reference: float
+) -> dict[str, FloatArray]:
+    """The centring mass of each fold-evaluated estimate of a clustered fit, keyed by name.
+
+    The masses the in-sample report reads (:func:`_conditional_centring`), and the weights for
+    every other name. A name of an unweighted fit that is left out reads one per row. Each
+    validation fold reads its own rows' part. Empty on independent rows.
+    """
     if data.cluster is None:
-        return None
-    learned = getattr(estimator, "learned_rule", None) is not None
-    return fold_centring(data.cluster, data.weights, learned=learned)
+        return {}
+    names = tuple(names)
+    weights = dict.fromkeys(names, data.weights) if data.is_weighted else {}
+    known_score = estimator._known_score(data, "att")
+    return {**weights, **_conditional_centring(data, names, reference, known_score)}
 
 
 def _average_over_folds(
@@ -11916,7 +11925,7 @@ def _average_over_folds(
     n: int,
     cluster: IntArray | None,
     alpha: float,
-    centring: FloatArray | None = None,
+    centring: Mapping[str, FloatArray] | None = None,
 ) -> dict[str, ParameterEstimate]:
     """Assemble the original fold-evaluated CV-TMLE from its fold-wise pieces.
 
@@ -11934,9 +11943,10 @@ def _average_over_folds(
     full-sample mean represents the equal ``1/V`` fold average even when fold sizes differ.
     A common validation update need not make any one fold's score zero, which is why
     :func:`cross_validated_variance` uses the uncentred fold second moments for rows; the
-    cluster branch centres within each fold, on ``centring``
-    (:func:`~cleverly.inference.cluster.fold_centring`), which the partition carries so the
-    joint covariance reads the same mass.
+    cluster branch centres within each fold, on the estimate's own mass: ``centring`` by
+    name, one per row for a name it leaves out. The estimate carries its per-cluster terms
+    (:func:`~cleverly.inference.cluster.fold_cluster_terms`), so the joint covariance and a
+    contrast read the same mass.
 
     A clustered fit without a learned rule whose fold denominators are random never reaches
     this average: its request refuses first (:func:`fold_evaluated_cluster_refusal`). The
@@ -11951,9 +11961,7 @@ def _average_over_folds(
     partition = (
         None
         if cluster is None
-        else FoldPartition(
-            tuple(indices), np.asarray(cluster), form="second_moment", centring=centring
-        )
+        else FoldPartition(tuple(indices), np.asarray(cluster), form="second_moment")
     )
 
     for name in supported:
@@ -11980,11 +11988,12 @@ def _average_over_folds(
         else:
             psi = float(np.mean([part.psi for part in parts]))
 
+        mass = None if centring is None else centring.get(name)
         out[name] = ParameterEstimate(
             name=name,
             psi=psi,
             influence_curve=influence_curve,
-            variance=cross_validated_variance(fold_curve, indices, cluster, centring=centring),
+            variance=cross_validated_variance(fold_curve, indices, cluster, centring=mass),
             n=n,
             n_clusters=n_clusters,
             scale=scale,
@@ -11996,6 +12005,9 @@ def _average_over_folds(
             # docs/technical-reference/inference.md states this contract.
             covariance_rule="fold_evaluated",
             partition=partition,
+            cluster_terms=None
+            if cluster is None
+            else fold_cluster_terms(influence_curve, indices, np.asarray(cluster), mass),
             bounds=parts[0].bounds,
             rule_widened=any(part.rule_widened for part in parts),
             # The aggregate curve's mean is the folds' equal average of their means, so the

@@ -33,10 +33,11 @@ from cleverly.inference.cluster import (
     cluster_sums,
     cluster_terms,
     cross_validated_variance,
-    fold_centring,
+    fold_cluster_terms,
     fold_evaluated_variance,
     influence_covariance,
     influence_variance,
+    terms_variance,
 )
 from cleverly.inference.influence import (
     ClusterReference,
@@ -45,7 +46,7 @@ from cleverly.inference.influence import (
     ratio_estimates,
 )
 from cleverly.inference.multiplier import multiplier_critical_value
-from cleverly.inference.results import estimate_covariance, smooth_contrast
+from cleverly.inference.results import _rule_covariance, estimate_covariance, smooth_contrast
 from cleverly.learners import GLM
 from cleverly.longitudinal import StructuralNestedMean
 from cleverly.plotting._diagnostics import _variance_gap
@@ -991,35 +992,83 @@ def test_the_public_ratio_estimates_takes_the_mass() -> None:
 # ----------------------------------------------------------------------- the fold-evaluated rule
 
 
-class TestTheFoldEvaluatedVarianceAndItsMatrixReadOneMass:
-    """At unequal rows per cluster the stored variance and the joint matrix read one mass."""
+def _stored(curve: np.ndarray, folds: Any) -> np.ndarray:
+    """The fold curve on the report's scale, with the ``n / (V n_v)`` fold weights."""
+    out = np.asarray(curve, dtype=float).copy()
+    for index in folds:
+        out[index] *= out.size / (len(folds) * index.size)
+    return out
+
+
+def _fold_brute(estimate: Any, mass: np.ndarray) -> float:
+    """The fold-evaluated jackknife variance by hand, on the stored curve and one mass."""
+    curve, folds = np.asarray(estimate.influence_curve), estimate.partition.folds
+    parts = [_brute(curve[i], mass[i], CODES[i]) * i.size**2 for i in folds]
+    return float(sum(parts) / curve.size**2)
+
+
+class TestTheFoldEvaluatedEstimatesReadTheirOwnMass:
+    """Inside each validation fold, the variance, the matrix and a contrast read one mass."""
 
     FOLDS = tuple(np.flatnonzero(v == CODES % 5) for v in range(5))
 
-    @pytest.mark.parametrize("learned", [True, False])
-    def test_the_matrix_holds_the_stored_variance(self, learned: bool) -> None:
+    @pytest.mark.parametrize("weighted", [True, False])
+    def test_the_terms_hold_the_stored_variance(self, weighted: bool) -> None:
         rng = np.random.default_rng(2)
         curve = rng.normal(size=N) + rng.normal(size=J)[CODES]
-        mass = fold_centring(CODES, WEIGHTS, learned=learned)
-        stored = curve.copy()
-        for index in self.FOLDS:
-            stored[index] *= N / (len(self.FOLDS) * index.size)
+        mass = WEIGHTS if weighted else None
         got = cross_validated_variance(curve, self.FOLDS, CODES, centring=mass)
-        partition = FoldPartition(self.FOLDS, CODES, centring=mass)
-        assert fold_evaluated_variance(stored, partition) == pytest.approx(got, rel=1e-12)
-        direct = sum(_brute(curve[i], mass[i], CODES[i]) for i in self.FOLDS) / 25
+        stored = _stored(curve, self.FOLDS)
+        terms = fold_cluster_terms(stored, self.FOLDS, CODES, mass)
+        assert terms_variance(terms.variance, N) == pytest.approx(got, rel=1e-12)
+        own = np.ones(N) if mass is None else mass
+        direct = sum(_brute(curve[i], own[i], CODES[i]) for i in self.FOLDS) / 25
         assert got == pytest.approx(direct, rel=1e-9)
-        # One per row is another mass, and another partition record.
-        assert cross_validated_variance(curve, self.FOLDS, CODES) != pytest.approx(got, rel=1e-4)
-        assert partition._cache_token() != FoldPartition(self.FOLDS, CODES)._cache_token()
+        np.testing.assert_array_equal(terms.band, cluster_terms(stored, CODES, mass).band)
+        if mass is None:
+            partition = FoldPartition(self.FOLDS, CODES)
+            assert fold_evaluated_variance(stored, partition) == pytest.approx(got, rel=1e-12)
 
-    def test_an_admitted_fit_gives_each_weighted_cluster_one_mass(self) -> None:
-        sizes = np.bincount(CODES)
-        weights = np.where(CODES == 7, 0.0, 1.0 / sizes[CODES])
-        mass = fold_centring(CODES, weights, learned=False)
-        totals = np.bincount(CODES, mass)
-        assert totals[7] == 0.0
-        np.testing.assert_allclose(np.delete(totals, 7), 1.0)
+    @pytest.mark.parametrize("weighted", [True, False])
+    @pytest.mark.parametrize("known", [True, False])
+    def test_a_fold_targeted_fit_admits_unequal_clusters(self, weighted: bool, known: bool) -> None:
+        """``targeting_scheme="fold"`` publishes a fold-evaluated report and never refuses a mass."""
+        form = {"conditional_form": "known_score"} if known else {}
+        names = ("att", "atc") if known else ("ate", "att", "atc", "ey1", "ey0")
+        result = _fit(
+            weighted=weighted,
+            known=known,
+            cross_fit=True,
+            targeting_scheme="fold",
+            n_folds=5,
+            estimands=names,
+            **form,
+        )
+        report = result.cv_targeting.fold_evaluated
+        for name in names:
+            mass = _user_mass(name, arms=2, stratum=None, weighted=weighted, known=known)
+            estimate = report[name]
+            own = _fold_brute(estimate, mass)
+            assert uncorrected_variance(estimate) == pytest.approx(own, rel=1e-9), name
+            # Mutation control: one equal mass per cluster gives another number.
+            equal = _fold_brute(estimate, 1.0 / np.bincount(CODES)[CODES])
+            assert abs(equal / own - 1.0) > 1e-3, name
+        pair = ["att", names[1] if known else "ate"]
+        covariance = _rule_covariance(report, pair, cluster=CODES)
+        for index, name in enumerate(pair):
+            assert covariance[index, index] == pytest.approx(
+                uncorrected_variance(report[name]), rel=1e-10
+            )
+        gap = smooth_contrast(
+            report,
+            lambda psi: psi[0] - psi[1],
+            pair,
+            n=N,
+            cluster=CODES,
+            gradient=lambda _: np.array([1.0, -1.0]),
+        )
+        quadratic = covariance[0, 0] + covariance[1, 1] - 2 * covariance[0, 1]
+        assert uncorrected_variance(gap) == pytest.approx(quadratic, rel=1e-9)
 
     def test_a_weighted_fit_with_unequal_rows_reports_one_variance(self) -> None:
         sizes = np.bincount(CODES)
@@ -1052,6 +1101,8 @@ READERS: dict[str, int | None] = {
     "cross_validated_variance": 2,
     "band_scores": 1,
     "cluster_terms": 1,
+    "fold_cluster_terms": 2,
+    "_average_over_folds": None,
     "t_critical_values": 2,
     "multiplier_critical_value": None,
 }
@@ -1091,9 +1142,9 @@ LISTED: dict[tuple[str, str, str, int], tuple[str, str]] = {
         STAMPED,
         "the stamp gives a component its parent's mass",
     ),
-    ("estimators/tmle.py", "_average_over_folds", "ParameterEstimate", 1): (
+    ("inference/cluster.py", "fold_evaluated_covariance", "fold_cluster_terms", 1): (
         DEFAULT,
-        "the variance and the partition read fold_centring; the fold rule reads no centring field",
+        "a curve with a partition and no mass; an estimate of a fit carries its terms",
     ),
     ("estimators/two_phase.py", "_rebuilt", "make_estimate", 1): (
         REFUSED,
@@ -1153,6 +1204,8 @@ def _called(function: ast.expr) -> str | None:
 def _is_operator(value: ast.expr, names: frozenset[str]) -> bool:
     if isinstance(value, ast.Call):
         return _called(value.func) == "variance_operator"
+    if isinstance(value, ast.Attribute):
+        return value.attr.endswith("operator")
     return isinstance(value, ast.Name) and value.id in names
 
 
@@ -1160,7 +1213,13 @@ def _unread(node: ast.Call, operators: frozenset[str]) -> bool:
     """Whether the call reads a cluster and names no centring."""
     name = _called(node.func)
     keywords = {item.arg: item.value for item in node.keywords}
-    named, hidden = bool(MASS & set(keywords)), None in keywords
+    # A literal ``centring=None`` names no mass.
+    named = any(
+        not (isinstance(value, ast.Constant) and value.value is None)
+        for key, value in keywords.items()
+        if key in MASS
+    )
+    hidden = None in keywords
     if name in READERS:
         position, cluster = READERS[name], keywords.get("cluster")
         if position is not None:
@@ -1224,7 +1283,13 @@ class TestNoUnlistedReader:
             ("def f():\n    m.influence_covariance(c, cluster=k)", True),
             ("def f():\n    ParameterEstimate(name=n, n_clusters=3)", True),
             ("def f():\n    make_estimate(n, p, c, n=3, **options)", True),
-            ("def f():\n    make_estimate(n, p, c, n=3, centring=None, **options)", False),
+            ("def f():\n    make_estimate(n, p, c, n=3, centring=None, **options)", True),
+            ("def f():\n    make_estimate(n, p, c, n=3, centring=m, **options)", False),
+            ("def f():\n    self.operator.variance(c)", True),
+            ("def f():\n    op = self.operator\n    op.variance(c)", True),
+            ("def f():\n    _average_over_folds(p, s, i, n=3, cluster=k)", True),
+            ("def f():\n    fold_cluster_terms(c, folds, k)", True),
+            ("def f():\n    cluster_terms(c, k, m)", False),
         ],
     )
     def test_the_scan_sees_each_form(self, source: str, found: bool) -> None:

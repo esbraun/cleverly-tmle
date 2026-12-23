@@ -46,6 +46,7 @@ from .cluster import (
     ClusterTerms,
     FoldPartition,
     cluster_terms,
+    fold_cluster_terms,
     fold_evaluated_covariance,
     influence_covariance,
     rounded_clusters,
@@ -791,10 +792,14 @@ def _rule_covariance(
     if rule == "second_moment":
         return stacked_second_moment_covariance(curves)
     if rule == "fold_evaluated":
-        return fold_evaluated_covariance(
-            curves, shared_partition(estimates, chosen, rule, cluster=cluster)
-        )
-    if cluster is not None and any(estimates[name].cluster_terms is not None for name in chosen):
+        partition = shared_partition(estimates, chosen, rule, cluster=cluster)
+        if partition is None or partition.cluster is None:
+            return fold_evaluated_covariance(curves, partition)
+        cluster = partition.cluster
+    if cluster is not None and (
+        rule == "fold_evaluated"
+        or any(estimates[name].cluster_terms is not None for name in chosen)
+    ):
         terms = [_estimate_terms(estimates[name], cluster).variance for name in chosen]
         return terms_covariance(np.column_stack(terms), curves.shape[0])
     return influence_covariance(
@@ -818,6 +823,10 @@ def _estimate_terms(estimate: ParameterEstimate, cluster: Any) -> ClusterTerms:
     """The per-cluster terms of an estimate: those it stores, else its curve's at its own mass."""
     if estimate.cluster_terms is not None:
         return estimate.cluster_terms
+    if estimate.partition is not None:
+        return fold_cluster_terms(
+            estimate.influence_curve, estimate.partition.folds, cluster, estimate.centring
+        )
     return cluster_terms(estimate.influence_curve, cluster, estimate.centring)
 
 
@@ -831,13 +840,14 @@ def _input_terms(
     have no common one: each input's terms are taken at its own mass, and the derived
     estimate carries the gradient's combination of them. Its variance is then the gradient's
     quadratic form with :func:`~cleverly.inference.influence_covariance` of the inputs, each
-    column at its own mass.
+    column at its own mass. A clustered fold-evaluated estimate always carries its terms,
+    which centre inside its validation folds.
     """
     inputs = [estimates[name] for name in chosen]
     first = inputs[0].centring
     if (
         cluster is None
-        or rule != "centered"
+        or rule not in ("centered", "fold_evaluated")
         or (
             all(item.cluster_terms is None for item in inputs)
             and all(same_centring(first, item.centring) for item in inputs)
