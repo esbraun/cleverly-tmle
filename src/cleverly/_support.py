@@ -173,6 +173,7 @@ __all__ = [
     "support_for",
     "truncation_reason",
     "uncounted_arm_reasons",
+    "with_reference_advice",
     "with_score_condition",
     "without_truncation",
 ]
@@ -500,6 +501,34 @@ def combine_support(
     return with_cluster_condition(combined) if clustered else combined
 
 
+#: How the reason of an unverified point contrast opens (:func:`point_contrast_gap`).
+_CONTRAST_GAP: Final = "No registered study checks this point contrast and its {} construction."
+
+#: What replaces that opening for a ratio whose pair a study scored, on a fit whose reference is a
+#: third arm.
+OTHER_REFERENCE_REASON: Final[str] = (
+    "A registered study scored this ratio, but its interval can be checked only when one of the "
+    "two arms is the reference of the fit. Set reference= to one of them and fit again."
+)
+
+
+def with_reference_advice(support: Support) -> Support:
+    """An unverified ratio's record that says to change the reference arm.
+
+    Parameters
+    ----------
+    support : Support
+        The record :func:`point_contrast_gap` returned for a ratio whose pair a study scored.
+
+    Returns
+    -------
+    Support
+        The record with :data:`OTHER_REFERENCE_REASON` in place of its opening.
+    """
+    opening = _CONTRAST_GAP.format("interval")
+    return replace(support, reason=support.reason.replace(opening, OTHER_REFERENCE_REASON, 1))
+
+
 def point_contrast_gap(
     combined: Support,
     parents: Sequence[Support],
@@ -518,7 +547,7 @@ def point_contrast_gap(
         return combined
     interval = "bootstrap interval" if bootstrap else "interval"
     reasons = [
-        f"No registered study checks this point contrast and its {interval} construction.",
+        _CONTRAST_GAP.format(interval),
         "Support for the inputs applies to those estimates only.",
     ]
     if custom:

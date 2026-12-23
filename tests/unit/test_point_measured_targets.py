@@ -32,6 +32,7 @@ from cleverly._inference_status import SPARSE_ARM_STATUS, STATUS_RECORDS
 from cleverly._summary._estimates import plain_support_reason, reason_kind
 from cleverly._support import (
     CUSTOM_CONTRAST_REASON,
+    OTHER_REFERENCE_REASON,
     ArmTargets,
     Classification,
     MeasuredTarget,
@@ -379,6 +380,19 @@ class TestDerivedRatios:
         for arm in ("low", "high"):
             derived = result.ratio(f"ey[{arm}]", "ey[mid]", kind=kind)
             _same_label(derived.support, result[f"{kind}[{arm} vs mid]"].support)
+            # The guarded fit's comparison of low and mid was scored by the later study alone.
+            later = setting == "tables" or arm == "low"
+            assert derived.support.evidence == (
+                "composite-tmle-targets" if later else "composite-missing-drtmle",
+            )
+
+    @pytest.mark.parametrize("setting", ["tables", "guarded"])
+    def test_a_scored_pair_without_the_reference_says_to_change_it(self, setting: str) -> None:
+        result = _shared(law.THREE_ARM, setting, "high")
+        support = result.ratio("ey[low]", "ey[mid]").support
+        assert support.label == "experimental"
+        assert support.reason.startswith(OTHER_REFERENCE_REASON)
+        assert "No registered study" not in support.reason
 
     def test_a_measured_ratio_of_unmeasured_levels_is_supported(
         self, monkeypatch: pytest.MonkeyPatch

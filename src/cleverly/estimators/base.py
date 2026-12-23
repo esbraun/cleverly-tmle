@@ -42,6 +42,7 @@ from .._support import (
     qualify_derived,
     registered_rows,
     resolved_policy_maps,
+    with_reference_advice,
     without_truncation,
 )
 from .._typing import BoolArray, FloatArray, ParameterAxis
@@ -1415,7 +1416,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         report: Mapping[str, ParameterEstimate] | None = None,
     ) -> ParameterEstimate:
         """Narrow the input verdict to evidence for this fitted arm ratio alone."""
-        from .._support_rows import point_ratio_study
+        from .._support_rows import declares_point_ratio, point_ratio_study
 
         config = self.config
         key = config.support_key
@@ -1464,6 +1465,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             intermediate=self.intermediate_value,
         )
         if study is None or study not in combined.evidence:
+            if config.reference_arm not in pair and declares_point_ratio(row, kind, *pair):
+                ratio = replace(ratio, support=with_reference_advice(ratio.support))
             return ratio
         reverse = top == config.reference_arm
         forward = (denominator, numerator) if reverse else (numerator, denominator)

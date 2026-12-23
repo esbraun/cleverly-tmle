@@ -534,6 +534,14 @@ POINT_RATIOS: Final[dict[str, RatioCell]] = {
 }
 
 
+def declares_point_ratio(row: SupportRow, kind: str, top: float, bottom: float) -> bool:
+    """Whether a point row that declares its targets lists this ratio of two arm codes."""
+    pair = Target(
+        "risk_ratio" if kind == "rr" else "odds_ratio", (str(int(top)), str(int(bottom))), None
+    )
+    return any(item.covers(pair, "wald") for item in row.targets or ())
+
+
 def point_ratio_study(
     row: SupportRow,
     key: SupportKey,
@@ -577,10 +585,7 @@ def point_ratio_study(
     if row.targets is not None:
         # The row declares each pair its studies scored, whichever arm the fit calls the
         # reference, so the declaration decides in place of the cell's reference arm.
-        pair = Target(
-            "risk_ratio" if kind == "rr" else "odds_ratio", (str(int(top)), str(int(bottom))), None
-        )
-        if not any(item.covers(pair, "wald") for item in row.targets):
+        if not declares_point_ratio(row, kind, top, bottom):
             return None
         cell = replace(cell, reference=int(reference))
     if kind == "or":
