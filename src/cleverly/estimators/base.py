@@ -2309,8 +2309,9 @@ def treatment_arms(data: CausalData) -> tuple[BoolArray, ...]:
     """The arm indicators the effective cluster count of a point fit reads.
 
     One indicator per observed treatment code for an arm-coded treatment, the binary and
-    multi-arm point families; none for a continuous or vector treatment, whose effective count
-    falls back to the weight count alone (:func:`~cleverly.inference.cluster.effective_clusters`).
+    multi-arm point families and a categorical vector, whose arms are its declared tuples; none
+    for a continuous treatment or a vector with a dose, whose effective count falls back to the
+    weight count alone (:func:`~cleverly.inference.cluster.effective_clusters`).
 
     Parameters
     ----------
@@ -2322,7 +2323,7 @@ def treatment_arms(data: CausalData) -> tuple[BoolArray, ...]:
     tuple of ndarray of bool
         One ``(n,)`` indicator per level, or the empty tuple.
     """
-    if data.is_vector_treatment or data.is_continuous_treatment:
+    if not data.has_arms:
         return ()
     treatment = np.asarray(data.treatment, dtype=float).reshape(-1)
     return tuple(treatment == code for code in np.unique(treatment[np.isfinite(treatment)]))

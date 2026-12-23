@@ -52,8 +52,9 @@ levels = study.estimate(CounterfactualMean(), method=quick, random_state=3)
 relative = study.estimate(RiskRatio(reference=0), method=quick, random_state=3)
 ```
 
-Multi-valued treatments preserve original arm labels in `ParameterKey.value` and
-`ParameterKey.reference`.
+`reference=` is a level as it appears in your treatment column: `reference="usual care"` for text,
+`reference=10` for doses 10 and 20. `ParameterKey.value` and `ParameterKey.reference` hold the same
+labels.
 
 `NaturalCourseMean()` can also target the mean before outcome nonresponse when the study declares
 `missingness=`. That path uses the outcome regression and the response mechanism. It uses no
