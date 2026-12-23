@@ -195,3 +195,15 @@ def test_intermediate_passthrough_is_a_valid_transformer():
         child.transform_input = ["groups"]
         with pytest.raises(MethodConfigurationError, match="transform_input"):
             fit_learner(model, X, Y, **VECTORS)
+
+
+@pytest.mark.parametrize("error", [TypeError, ValueError])
+def test_unavailable_fit_property_claims_no_support(error):
+    class Unavailable:
+        @property
+        def fit(self):
+            raise error("fit is unavailable")
+
+    model = Unavailable()
+    assert not supports_sample_weight(model) and not names_sample_weight(model)
+    assert not accepts_groups(model) and not accepts_units(model)
