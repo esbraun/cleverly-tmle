@@ -9754,8 +9754,7 @@ STUDY_CELLS.update(
         **{
             (_EW_SLUG, "narrow_past_limit", name): (
                 f"{words}: the ATE interval",
-                "the SE-ratio interval must end below "
-                + ("0.97" if name == "rare_wide" else "0.95"),
+                "the SE-ratio interval must end below 0.98",
             )
             for name, words in _EW_PAST.items()
         },

@@ -60,8 +60,9 @@ CALIBRATION = "interval_calibration"
 REPLICATES = 20_000
 #: The families in which every completed fit must hold the event.
 EVERY_FIT = ("names_width",)
-#: What the upper end of each control's SE-ratio interval must fall below.
-NARROW_CEILING = {"uneven_wide": 0.95, "rare_wide": 0.97}
+#: What the upper end of each control's SE-ratio interval must fall below: the ratio that the limit
+#: allows by its formula, ``1 - .02``.
+NARROW_CEILING = 0.98
 
 #: The draw-level statistic the accounting reports for each lost replicate.
 PROPERTY_WITNESS = property_verdicts.SAMPLE_WITNESS
@@ -212,7 +213,7 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     for cell in sorted(groups):
         ratio = ratio_columns(summary, groups[cell], STUDY, "narrow_past_limit", cell, None)
         mask = (summary["property"] == "narrow_past_limit") & (summary["cell"] == cell)
-        summary.loc[mask, "passed"] = bool(ratio.high < NARROW_CEILING[cell])
+        summary.loc[mask, "passed"] = bool(ratio.high < NARROW_CEILING)
     for family in ("label_supported", "inside_limit", *EVERY_FIT):
         coverage_limit_verdicts(summary, family=family, floor=SHARE_FLOOR)
     for family in EVERY_FIT:
@@ -225,11 +226,10 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
 
 
 def _narrow_rule() -> property_failures.FamilyRule:
-    """The upper end of a control's SE-ratio interval below its own ceiling."""
+    """The upper end of a control's SE-ratio interval below :data:`NARROW_CEILING`."""
 
     def judge(ctx: Any, row: pd.Series, iv: Any) -> property_failures.Judged:
-        ceiling = NARROW_CEILING[str(row["cell"])]
-        return property_failures.Judged(ceiling - iv.high, bool(iv.high < ceiling))
+        return property_failures.Judged(NARROW_CEILING - iv.high, bool(iv.high < NARROW_CEILING))
 
     return property_failures.FamilyRule(
         families=frozenset({"narrow_past_limit"}),

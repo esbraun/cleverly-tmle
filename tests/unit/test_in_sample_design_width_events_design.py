@@ -84,9 +84,10 @@ class TestTheDeclaration:
             design = law.DESIGNS[name]
             assert re.search(rf"\b{design.columns} columns", words), name
             assert f"{design.units:,} " in words, name
-        for name, ceiling in properties.NARROW_CEILING.items():
+        assert properties.NARROW_CEILING == 1.0 - DESIGN_WIDTH_LIMIT
+        for name in law.PAST_LIMIT:
             holds = descriptions.STUDY_CELLS[study.SLUG, "narrow_past_limit", name][1]
-            assert holds.endswith(f"{ceiling:.2f}")
+            assert holds.endswith(f"{properties.NARROW_CEILING:.2f}")
 
     def test_every_design_has_its_own_stream(self) -> None:
         seeds = [properties.sample_seed(name, index) for name in law.DESIGNS for index in (0, 1)]
@@ -239,11 +240,11 @@ def gated_probabilities(summary: pd.DataFrame) -> dict[str, float]:
         # The width alone moves the label, and its share is computed.
         out[f"inside/{name}"] = out[f"supported/{name}"] = float(binom.sf(least - 1, size, share))
     run = 1.0 / (2.0 * size)
-    for name, ceiling in properties.NARROW_CEILING.items():
+    for name in law.PAST_LIMIT:
         ratio, n = float(summary.loc[name, "se_ratio"]), int(summary.loc[name, "draws"])
         half = float(norm.ppf(0.5 + MARGINS.confidence_level / 2.0)) * ratio * math.sqrt(run)
         spread = ratio * math.sqrt(run + 1.0 / (2.0 * n))
-        out[f"narrow/{name}"] = float(norm.cdf((ceiling - half - ratio) / spread))
+        out[f"narrow/{name}"] = float(norm.cdf((properties.NARROW_CEILING - half - ratio) / spread))
         # A lost fit is a miss in the worst case.  Another test holds every completed fit.
         lost = int(summary.loc[name, "failed"])
         out[f"names/{name}"] = float(betabinom.sf(least - 1, size, n + 0.5, lost + 0.5))
@@ -341,7 +342,7 @@ class TestTheVerdicts:
 
     def test_each_mutation_is_red_in_its_own_cell(self) -> None:
         assert red(
-            ratio={"uneven_4k": 0.9, "uneven_wide": 0.94, "rare_wide": 0.96},
+            ratio={"uneven_4k": 0.9, "uneven_wide": 0.98, "rare_wide": 0.97},
             bias={"rare_4k": 0.4},
             misses={
                 ("inside_limit", "by_arm_8k"): 80,
