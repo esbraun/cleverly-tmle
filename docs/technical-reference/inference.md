@@ -1736,7 +1736,9 @@ Bootstrap configuration is refused for engines that cannot implement it. An engi
 accept and then discard this configuration. `TMLE` and `LTMLE` both take `n_bootstrap=`, and each
 replicate refits the whole estimator. The
 [longitudinal bootstrap contract](longitudinal-tmle.md#the-full-refit-bootstrap) states what a
-replicate resamples and refits. The
+replicate resamples and refits.
+
+The
 [full-refit bootstrap study](method-evidence/full-refit-bootstrap-and-derived-contrasts.md)
 measures the percentile interval with correctly specified cell-mean nuisances on finite binary
 laws, at $n = 1000$, and at 1,500 rows in 60 clusters for the cluster bootstrap. No result covers
