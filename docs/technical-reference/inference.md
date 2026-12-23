@@ -993,7 +993,7 @@ rename a number on a non-inferential status.
 
 | report | inferential name | name on a non-inferential status |
 | --- | --- | --- |
-| `result.cv_targeting.to_frame()` | `cv_std_err`, `pooled_std_err` | `cv_plugin_std_err`, `pooled_plugin_std_err`, and an `inference` column |
+| `result.cv_targeting.to_frame()` | `cv_std_err`, `pooled_std_err` | `cv_plugin_std_err`, `pooled_plugin_std_err`, and an `inference` column. At every status, `fold_evaluated_support` and `pooled_support` hold the evidence label of each report |
 | `result.cv_targeting.std_error` | the property | refused. `plugin_std_error` returns the same numbers |
 | `omitted_variable_bounds(...).to_dict()` | `ci_lower`, `ci_upper`, `robustness_value_ci` | `plugin_interval_lower`, `plugin_interval_upper`, `robustness_value_plugin_interval`, and an `inference` key |
 | `robustness_value(...)` | `rva` | `rv_plugin_interval`, and an `inference` key |
@@ -1084,7 +1084,7 @@ A selection that mixes statuses either takes the parameter status or raises `Val
 | a longitudinal fit with `repeats` above 1, and its `contrast()`, `ratio()`, `rmst()`, `rmtl()`, `incidence_total()`, `covariance()` and band | one name with different statuses in different draws | each draw's estimate first takes the precedent status of the name's draws (`with_precedent_status`), so `median_estimates` sees one status. A `constant_node_plugin` in one draw withholds the interval of the report |
 
 A support row can declare the targets its studies measured
-([point fits](point-treatment-tmle.md#which-composite-estimates-a-study-scored),
+([point fits](point-treatment-tmle.md#which-estimates-a-study-scored),
 [longitudinal fits](longitudinal-tmle.md#which-estimates-a-support-row-covers)). The result methods
 check the derived estimate against that list. A direct call of `smooth_contrast`,
 `ratio_contrast`, `linear_functional` or `derived_bootstrap` sees the estimates and not what they

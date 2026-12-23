@@ -1423,6 +1423,51 @@ def score_verdict_support(
     return result, updated
 
 
+def _carry_support(result: TMLEResult) -> TMLEResult:
+    """``result`` with no supported copy of an estimate that is itself experimental.
+
+    The arm correction and the sparse-arm label reach ``result.estimates`` alone
+    (``TMLE._with_leverage``). Each draw and the fold-level reports hold the same estimates
+    without them, so a copy that read supported takes the support record of the result's
+    estimate. A copy that is experimental keeps its own reason. Its numbers and its status stay,
+    because its interval is what it was.
+
+    Parameters
+    ----------
+    result : TMLEResult
+        The fit's report, after the arm correction.
+
+    Returns
+    -------
+    TMLEResult
+        ``result`` with only the ``support`` of some copies changed.
+    """
+
+    def carried(copies: Mapping[str, ParameterEstimate]) -> dict[str, ParameterEstimate]:
+        found = dict(copies)
+        for name, estimate in copies.items():
+            reported = result.estimates.get(name)
+            if (
+                reported is not None
+                and reported.support.label == "experimental"
+                and estimate.support.label == "supported"
+            ):
+                found[name] = replace(estimate, support=reported.support)
+        return found
+
+    repeats = tuple(
+        repeat if repeat.estimates is None else replace(repeat, estimates=carried(repeat.estimates))
+        for repeat in result.repeats
+    )
+    extra = dict(result.extra)
+    detail = extra.get("cv_tmle")
+    if isinstance(detail, CVTargeting):
+        extra["cv_tmle"] = replace(
+            detail, pooled=carried(detail.pooled), fold_evaluated=carried(detail.fold_evaluated)
+        )
+    return replace(result, repeats=repeats, extra=extra)
+
+
 class TMLE:
     """Targeted maximum likelihood estimator for a binary point treatment.
 
@@ -5170,7 +5215,9 @@ class TMLE:
         incremental tilt, a working model, an effect modifier, a missing treatment and an
         intermediate level take the sparse-arm label below the floor without a correction: the
         correction is not derived for them (X151-F5 0.2.12 plan, section 2.1). A continuous
-        treatment has no arm and is left unchanged.
+        treatment has no arm and is left unchanged. The draws and the fold-level reports keep
+        their uncorrected numbers, and none reads supported where the result does not
+        (:func:`_carry_support`).
         """
         estimates = self._leveraged(
             result.estimates,
@@ -5185,7 +5232,7 @@ class TMLE:
                 else None
             ),
         )
-        return replace(result, estimates=estimates)
+        return _carry_support(replace(result, estimates=estimates))
 
     def _leveraged(
         self,
@@ -9634,6 +9681,7 @@ class TMLE:
                 fold_estimates=fold_estimates,
                 epsilon=epsilon,
                 fold_epsilon=fold_epsilon,
+                headline="fold_evaluated" if self.cv_evaluation else "pooled",
                 pooled=_in_report_order(pooled_report, requested),
                 fold_evaluated=_in_report_order(fold_evaluated_report, requested),
                 backend=data.backend,

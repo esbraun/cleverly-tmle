@@ -4334,6 +4334,7 @@ T1_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "split_spread": "note",
         "spread_missing": "note",
         "cv_two_reports": "note",
+        "cv_other_report": "note",
         "cv_first_split": "note",
         "left_out": "note",
         "search_stopped": "note",
@@ -4400,6 +4401,10 @@ T1_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "differ for ratios and for effects among the treated or untreated. Neither "
             "column here holds the correction for few effective rows in a treatment group, so "
             "the interval in the result's main table can be wider."
+        ),
+        "cv_other_report": (
+            "The result reports the {headline} estimate. Its evidence label does not cover the "
+            "{other} estimate, which is experimental in this report."
         ),
         "cv_first_split": (
             "Both estimates combine {repeats} splits by their median; the fold columns "
