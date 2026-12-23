@@ -269,6 +269,8 @@ class FitConfiguration:
         occurrences over ``n``: the events of any cause at or before the grid's end in the
         survival run, the censorings before the fit's last time in the censoring run. ``None``
         on every other reading.
+    ratio_route : str or None
+        Resolved density ratio method, or None if unavailable.
     """
 
     method: str
@@ -298,6 +300,7 @@ class FitConfiguration:
     in_sample_adaptive: bool = False
     coarsened: bool = False
     observed_share: float | None = None
+    ratio_route: str | None = None
 
 
 def event_count(data: Any) -> int | None:
@@ -357,6 +360,13 @@ def method_axis(estimator: Any) -> str:
         form = str(getattr(estimator, "form", "targeted"))
         return name if form == "targeted" else f"{name}[{form}]"
     return name
+
+
+def _ratio_route(result: Any) -> str | None:
+    """Read the resolved method, never the request or the learner's name."""
+    config = getattr(result, "config", None)
+    route = getattr(getattr(config, "ratio_route", None), "route", None)
+    return route if isinstance(route, str) and route in ("classifier", "density") else None
 
 
 def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
@@ -436,6 +446,7 @@ def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
         outcome_family=family,
         treatment_kind=str(data.treatment_kind),
         learners=learners,
+        ratio_route=_ratio_route(result),
         in_sample_adaptive=in_sample
         and not all(donsker(item) for item in _in_sample_learners(estimator, data)),
         coarsened=not bool(np.all(data.observed))
@@ -580,6 +591,7 @@ def _longitudinal_axes(result: Any) -> FitConfiguration:
         outcome_family=kind if kind != "end_of_study" else str(data.family),
         treatment_kind=treatment_kind,
         learners=learners,
+        ratio_route=_ratio_route(result),
         in_sample_adaptive=folds <= 1 and not all(donsker(item) for item in used),
         coarsened=bool(data.has_censoring),
         cross_fitting=f"folds={folds}" if folds > 1 else "off",
@@ -1016,6 +1028,8 @@ class CalibrationScope:
     observed_share_range : tuple of float or None
         The covered range ``(low, high)`` of :attr:`FitConfiguration.observed_share`, both
         ends included. A fit that records no observed share lies outside a restricted range.
+    ratio_routes : frozenset of str or None
+        Density ratio methods covered for the original fit and every placebo refit.
     """
 
     methods: frozenset[str] | None = None
@@ -1044,6 +1058,7 @@ class CalibrationScope:
     targeting_schemes: frozenset[str] | None = None
     strength_max: float | None = None
     observed_share_range: tuple[float, float] | None = None
+    ratio_routes: frozenset[str] | None = None
 
     def __post_init__(self) -> None:
         for name in (
@@ -1058,6 +1073,7 @@ class CalibrationScope:
             "replicates",
             "nodes",
             "placebo_draws",
+            "ratio_routes",
             "causes",
             "variances",
             "rule_learners",
@@ -1106,6 +1122,7 @@ class CalibrationScope:
             ("replicate count", self.replicates, fit.replicates),
             ("node count", self.nodes, fit.nodes),
             ("placebo draw", self.placebo_draws, fit.placebo_draw),
+            ("density ratio method", self.ratio_routes, fit.ratio_route),
             ("rule learner", self.rule_learners, fit.rule_learner),
             ("weighted", self.weighted, fit.weighted),
             ("targeting scheme", self.targeting_schemes, fit.targeting),
@@ -1209,6 +1226,7 @@ class CalibrationScope:
             ("treatment kinds", self.treatment_kinds),
             ("cross-fitting", self.cross_fitting),
             ("inference", self.inference),
+            ("density ratio methods", self.ratio_routes),
         ):
             if values is not None:
                 parts.append(f"{label} {sorted(map(str, values))}")
@@ -1734,6 +1752,7 @@ def _band_rows() -> tuple[VerdictEvidence, ...]:
                     arms=frozenset({1}),
                     replicates=frozenset({20}),
                     nodes=frozenset({nodes}),
+                    ratio_routes=frozenset({"classifier"}),
                     placebo_draws=frozenset({draw}),
                     n_min=2000,
                     covariates_per_row_max=covariates,
@@ -3108,7 +3127,17 @@ def resolve(
         )
     if candidates:
         # The nearest row differs on the fewest axes; a tie keeps registry order.
-        row = min(candidates, key=lambda candidate: len(candidate.scope.mismatches(fit)))
+        # Compare a band draw with its own design even if several conditions fail.
+        matching = [
+            candidate
+            for candidate in candidates
+            if candidate.study[:1] == (_BAND_STUDY,)
+            and fit is not None
+            and fit.placebo_draw in (candidate.scope.placebo_draws or ())
+        ]
+        row = min(
+            matching or candidates, key=lambda candidate: len(candidate.scope.mismatches(fit))
+        )
         found = row.scope.mismatches(fit)
         mismatch = found[0] if len(found) == 1 else ", ".join(found[:-1]) + " and " + found[-1]
         return Resolution(
@@ -3267,6 +3296,8 @@ def plain_scope(scope: CalibrationScope) -> str:
     if scope.outcome_families is not None:
         families = {_PLAIN_FAMILIES.get(value, value) for value in scope.outcome_families}
         parts.append(f"a {_either(families)} outcome")
+    if scope.ratio_routes is not None:
+        parts.append(f"a {_either(scope.ratio_routes)} density ratio")
     if scope.treatment_kinds is not None:
         parts.append(f"a {_either(scope.treatment_kinds)} treatment")
     if not scope.in_sample_adaptive:
@@ -3331,6 +3362,12 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
         found.append(
             "another way of drawing the shuffled treatment"
             + ("" if fit.placebo_draw is None else f" ({fit.placebo_draw})")
+        )
+    if scope.ratio_routes is not None and fit.ratio_route not in scope.ratio_routes:
+        found.append(
+            "conditional density estimation"
+            if fit.ratio_route == "density"
+            else "an unverified density ratio method"
         )
     if scope.rule_learners is not None and fit.rule_learner not in scope.rule_learners:
         found.append("another way of learning the rule")
@@ -3476,6 +3513,8 @@ def check_scope_containment(
                 f"{row.instrument}/{row.rule}: axis placebo_draws restricts a test that draws "
                 "no placebo"
             )
+        if row.study[:1] == (_BAND_STUDY,):
+            axes = (*axes, ("ratio_routes", scope.ratio_routes, lambda c: c.ratio_route))
         unrestricted = False
         for axis, covered, _read in axes:
             if covered is None:
