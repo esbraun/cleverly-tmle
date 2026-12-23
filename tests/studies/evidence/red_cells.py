@@ -1696,14 +1696,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
                 raised=True,
             ),
         ),
-        # X151 post-release LAP: P-ok's sanity row on law L1 reads over-wide after the leverage
-        # multiplier (coverage 0.987, SE ratio 1.155 with its 99% interval 1.090 to 1.231 past
-        # the 1.20 screen); bias stays equivalent.  The study is reporting and no verdict reads it.
-        *_keys(
-            "learner-assessment-point",
-            "truth",
-            "cleverly-learner-assessment/L1/ate",
-        ),
         *_keys(
             "stacked-mar-arm-indexed-cvtmle",
             "property",

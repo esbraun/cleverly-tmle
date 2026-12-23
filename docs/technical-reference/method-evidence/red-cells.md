@@ -158,8 +158,8 @@ The test fails on four states.
 | [`X54-supplement-width`](../../roadmap.md#red-cell-owners) | 2 | the boundary-node supplement of LTMLE |
 | [`X315-calibrated-variance`](../../roadmap.md#red-cell-owners) | 12 | ordinary multi-arm point-treatment TMLE, omitted-variable bound plug-in standard error, The augmented two-phase TMLE, The case-control TMLE with a known prevalence |
 | [`X313-held-factor`](../../roadmap.md#red-cell-owners) | 1 | outcome-adaptive per-arm C-TMLE with a parametric outcome |
-| [`X151-F5`](../../roadmap.md#red-cell-owners) | 465 | DR-TMLE with baseline strata, clustered point-treatment CV-TMLE at unequal cluster sizes, stacked arm-indexed missing-outcome CV-TMLE, learner-assessment readings, the centred fold cluster variance at few clusters per fold, the clustered interval floor of point TMLE and in-sample LTMLE, the clustered interval floor of stacked cross-fitted TMLE, the clustered interval floor of the arm means, the clustered interval floors of the other point estimates, Adaptive-propensity IPTW against drtmle |
-| total | 1031 | 53 studies |
+| [`X151-F5`](../../roadmap.md#red-cell-owners) | 464 | DR-TMLE with baseline strata, clustered point-treatment CV-TMLE at unequal cluster sizes, stacked arm-indexed missing-outcome CV-TMLE, the centred fold cluster variance at few clusters per fold, the clustered interval floor of point TMLE and in-sample LTMLE, the clustered interval floor of stacked cross-fitted TMLE, the clustered interval floor of the arm means, the clustered interval floors of the other point estimates, Adaptive-propensity IPTW against drtmle |
+| total | 1030 | 52 studies |
 <!-- /generated -->
 
 ## The red rows
@@ -216,7 +216,6 @@ same text as the "measured" column of its study page.
 | [CV-TMLE of the fold-local learned-rule value at exceptional and weak-blip laws](learned-rule-cvtmle-boundary.md) | truth | `cleverly-learned-rule-cvtmle/exceptional/ey_learned_rule[learned rule]` | cleverly-learned-rule-cvtmle | its truth gate | bias -0.000748 to 0.000535, coverage 0.8938, SE ratio 0.8211 | [`F27`](../../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) |
 | [CV-TMLE of the fold-local learned-rule value at exceptional and weak-blip laws](learned-rule-cvtmle-boundary.md) | truth | `cleverly-learned-rule-cvtmle/weak_blip/ey_learned_rule[learned rule]` | cleverly-learned-rule-cvtmle | its truth gate | bias -0.000514 to 0.000732, coverage 0.8948, SE ratio 0.8314 | [`F27`](../../roadmap.md#f27-learned-policy-value-outside-the-published-conditions) |
 | [Learned treatment rules over three arms](learned-rule-arms.md) | property | `conservative_coverage/missing_quadratic__declared` | positive | its own rule | bias -0.0019 to 0.000403, margin 0.0039, coverage 0.9173 to 0.9541, SE ratio 0.9960 | [`learned-rule-arms-coverage-draws`](../../roadmap.md#red-cell-owners) |
-| [learner-assessment readings](learner-assessment-point.md) | truth | `cleverly-learner-assessment/L1/ate` | cleverly-learner-assessment | its truth gate | bias -0.0066 to 0.0124, coverage 0.9870, SE ratio 1.1554 | [`X151-F5`](../../roadmap.md#red-cell-owners) |
 | [Targeting curves (TOC, cumulative gain, AUTOC, Qini)](targeting-curves.md) | property | `interval_calibration/H_S_minus_S_B_toc_0.1__correctly_specified` | positive | its own rule | coverage 0.9559 to 0.9687, SE ratio 1.0350 to 1.0857 | [`X92-paired-conservative`](../../roadmap.md#red-cell-owners) |
 | [Small-sample Wald intervals](small-sample-wald-intervals.md) | property | `heldout_coverage/ho_hurdle_ey1` | positive | its own rule | lower leg 0.9184 to 0.9475, shown 0.9194 to 0.9483, failures 2 of 2000 (complete case fails) | [`F3-normal-reference`](../../roadmap.md#red-cell-owners) |
 | [Small-sample Wald intervals](small-sample-wald-intervals.md) | property | `heldout_coverage/ho_logit_msm_a` | positive | its own rule | lower leg 0.9195 to 0.9484, shown 0.9195 to 0.9484 | [`X8-logit-small-stratum`](../../roadmap.md#red-cell-owners) |
@@ -1223,6 +1222,7 @@ row. A move to `gated` is a separate registry decision.
 | [incremental mediation effects under a slowly learned treatment model](incremental-mediation-effects-slow-g.md) | 24 | 0 |
 | [randomized multi-arm missing-outcome DR-TMLE](randomized-multi-arm-missing-outcome-dr-tmle.md) | 49 | 0 |
 | [Projection methods (DR-TMLE, per-arm C-TMLE)](projection-methods.md) | 22 | 0 |
+| [learner-assessment readings](learner-assessment-point.md) | 5 | 0 |
 | [learner-assessment readings on a dose](learner-assessment-dose.md) | 22 | 0 |
 | [learner-assessment readings on the remaining families](learner-assessment-families.md) | 18 | 0 |
 | [learner-assessment readings on longitudinal fits](learner-assessment-longitudinal.md) | 19 | 0 |

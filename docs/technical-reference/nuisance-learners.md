@@ -469,7 +469,7 @@ show. None returns a verdict that a learner is adequate.
 
 The registered [learner-assessment study](method-evidence/learner-assessment-point.md) confirms,
 on one law at $n = 1000$, that the drift and the subsample ladder compute what they claim. The
-ladder rejected at the 0.7 rung on 44% and 45% of data sets from two pipelines known to work, so
+ladder rejected at the 0.7 rung on 42% and 32% of data sets from two pipelines known to work, so
 its rejection is not a test at its nominal size, and no check gives a verdict on a learner. The
 registered [learner-assessment study on a dose](method-evidence/learner-assessment-dose.md)
 confirms, at $n = 1000$, that the `density` and `ratio_balance` tests hold their level on the
@@ -482,7 +482,6 @@ hold their level on the true mechanisms, densities and ratios, that each detects
 fitted without a variable it depends on and the regression slopes an overfitted regression, and
 that the ladder separates an in-sample `LTMLE` pipeline from a cross-fitted one. The valid
 pipelines' ladders rejected upward often there too (71 of 200 `LTMLE` fits at the 0.7 rung).
-**Rerun pending** for the learner readings.
 
 The registered [learner-assessment study on the remaining families](method-evidence/learner-assessment-families.md)
 measures the history test at three laws: static mediation at $n = 2000$ with three covariates
