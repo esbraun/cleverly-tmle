@@ -580,9 +580,11 @@ def _bound_and_call(
 
     Both sides read the process's CPU time with the BLAS held to one thread. Wall time also counts
     the waits for a core that other test workers hold, and a threaded BLAS multiplies them: its
-    threads wait for each other, so on a busy 4-core machine one call took 25 times its idle wall
-    time, and more CPU time too, because waiting threads spin. Neither says whether the bound
-    prices the call's work.
+    threads wait for each other, so on a busy machine one call takes many times its idle wall time,
+    and more CPU time too, because waiting threads spin. Neither says whether the bound prices the
+    call's work.
+
+    This does not check threaded speed-up or CPU-quota throttling, which only wall time shows.
 
     Each attempt measures the rates afresh beside its own call, up to the first that covers it.
     """
@@ -610,13 +612,13 @@ def _bound_and_call(
 def test_the_bound_covers_a_call_run_to_m(
     n: int, p: int, form: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The bound at the rates measured here covers the call in some attempt."""
+    """In one-thread CPU time, the bound at the rates measured here covers the call in some attempt."""
     pairs = _bound_and_call(monkeypatch, n, p, form, priced=512, run=512)
     assert any(bound >= elapsed for bound, elapsed in pairs), pairs
 
 
 def test_a_call_over_the_bound_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The control: a call that runs four times the priced redraws exceeds the bound every time."""
+    """The control: a call of four times the priced redraws, about twice the bound, never passes."""
     pairs = _bound_and_call(monkeypatch, 40_000, 10, "spline", priced=512, run=2048)
     assert all(bound < elapsed for bound, elapsed in pairs), pairs
 
