@@ -217,6 +217,13 @@ of $8\min(n,4096)$ bytes for $n$ observed rows. It also adds $32(c+V)$ bytes of 
 per stage with $c>0$ and $V$ outer folds, summed across draws and, for regimens, across plans
 and the nodes included at each fitted horizon.
 
+A policy's weighted sum over a truncated appendix start uses the same row stride as a slice
+of the full start matrix. For full width $w$ (constant, continuous terms and categorical
+indicators), the guard allows $8w\min(r,2b)$ bytes per policy when $1<\ell<w$, where $b$ is
+the solver's block size in rows. For $\ell=1<w$ all policies share this allocation. The
+previous block stays live while the next is built, and their rows are disjoint. The guard
+includes the largest such allowance in the candidate that combines maxima.
+
 Fitted dictionaries keep the observed history and training indices by reference. Their
 `knots` sequence supports indexing, slicing and iteration in continuous-column order.
 Each requested vector requires a fresh check of the observed column and fold indices against
