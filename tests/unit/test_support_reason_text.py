@@ -9,6 +9,7 @@ before the texts changed.
 * ``TestMediationDerived`` (X225): the shared contrast helpers claim no support a study lacks.
 * ``TestStructuralLearners`` (X233): the learner advice names records the fit holds.
 * ``TestFewClusterReasons`` (X284): the reason names the df the interval uses.
+* ``TestSparseArmCases`` (X302): the sparse-arm reason states a shortfall only when it was counted.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ import math
 import re
 import warnings
 from dataclasses import replace
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
@@ -28,9 +30,13 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import _support
 from cleverly._inference_status import (
+    ARM_COUNT_UNAVAILABLE_REASON,
+    SPARSE_ARM_STATUS,
     STATUS_RECORDS,
     UNMEASURED_REASONS,
 )
+from cleverly._summary import vocabulary
+from cleverly._summary._estimates import plain_status_reason
 from cleverly._support import (
     NO_ROW_DERIVED_REASON,
     RATE_CONDITION_SENTENCE,
@@ -41,17 +47,26 @@ from cleverly._support import (
     truncation_reason,
 )
 from cleverly.estimators import TMLE, _arm_leverage
+from cleverly.estimators._arm_leverage import (
+    UNCORRECTED_ARM_REASON,
+    ArmCount,
+    label_sparse_arms,
+    with_arm_leverage,
+)
 from cleverly.estimators.dose_response import _pair_support, dose_response_support
 from cleverly.estimators.mediation import mediation_support
+from cleverly.inference.influence import ArmLeverage
 from cleverly.inference.results import ratio_contrast, smooth_contrast
 from cleverly.interventions import Incremental
 from cleverly.learners import SuperLearner
+from cleverly.longitudinal import estimator as longitudinal_estimator
 from cleverly.utils.bounds import resolve_g_bounds
 from cleverly.utils.text import distinct_texts
 from tests.conftest import FAST_KWARGS
 from tests.studies import point_survival_curve_properties as hazard
 from tests.studies import point_survival_properties as iterated
 from tests.unit import _capability_sweep_support as sweep
+from tests.unit import _riesz_kinds
 from tests.unit.test_estimand_floors import point_fit
 
 #: Standard errors before any text of this module changed; main at 67e12827d gives the same.
@@ -71,6 +86,10 @@ STORED: dict[str, dict[str, float]] = {
         "risk_regimen[arm1 @ t=5]": 0.0259389623272,
         "ate_regimen[arm1 vs arm0 @ t=5]": 0.0267028831861,
     },
+    "riesz ate": {"ate": 0.0519049274636},
+    "riesz rr": {"rr": 0.103685563735},
+    "tilt": {"ey_ipsi[odds x2]": 0.0323042605076},
+    "jackknife": {"ate": 0.0905345132924, "ey1": 0.0830705115286, "ey0": 0.0361398020933},
 }
 
 
@@ -606,3 +625,236 @@ class TestFewClusterReasons:
         for record in (own, none):
             assert "with J - 2" not in f"{record.reason} {record.shown_reason}"
             assert "measured it only from" not in f"{record.shown_reason} {record.plain_reason}"
+
+
+# --------------------------------------------------------------------------- X302
+
+
+@functools.cache
+def riesz_fit(kind: str) -> Any:
+    fitted = {"ate": _riesz_kinds.fit_direct_ate, "rr": _riesz_kinds.fit_direct_rr}[kind]()
+    return fitted.single() if hasattr(fitted, "single") else fitted
+
+
+@functools.cache
+def riesz_means() -> Any:
+    from cleverly import CounterfactualMean
+
+    return _riesz_kinds._arm(CounterfactualMean())
+
+
+@functools.cache
+def tilt_fit() -> Any:
+    from tests.unit.test_arm_leverage_compositions import _fit, _frame
+
+    return _fit(_frame(250, -3.0, seed=1), incremental=[Incremental(2.0)])
+
+
+@functools.cache
+def jackknife_fit() -> Any:
+    from tests.unit.test_arm_leverage import KNOWN, _estimator, _known_frame
+
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return (
+            _estimator(
+                estimands=("ey1", "ey0", "ate"),
+                outcome_learner=LogisticRegression(max_iter=1000),
+                cluster_variance="jackknife",
+            )
+            .fit(
+                _known_frame(seed=4),
+                outcome="y",
+                treatment="a",
+                covariates=["x"],
+                id="g",
+                **KNOWN,
+            )
+            .single()
+        )
+
+
+class TestSparseArmCases:
+    MEASURED = "sit on few effective rows"
+
+    CORRECTED = "widens its interval"
+
+    @staticmethod
+    def _by_plain(result: Any) -> dict[str, str]:
+        return {
+            name: plain_status_reason(estimate)
+            for name, estimate in result.estimates.items()
+            if estimate.inference == SPARSE_ARM_STATUS
+        }
+
+    @pytest.mark.parametrize("kind", ["ate", "rr"])
+    def test_a_direct_riesz_fit_has_no_count(self, kind: str) -> None:
+        result = riesz_fit(kind)
+        estimate = result.estimates[kind]
+        assert estimate.inference == SPARSE_ARM_STATUS
+        assert estimate.leverage is None
+        assert estimate.support.label == "experimental"
+        assert "F44" in estimate.support.evidence
+        assert estimate.std_error == pytest.approx(STORED[f"riesz {kind}"][kind], rel=1e-6)
+        reason = estimate.support.reason
+        assert reason.count(ARM_COUNT_UNAVAILABLE_REASON) == 1
+        # The control: what the reason said before is what it must not say now.
+        assert self.MEASURED not in reason and UNCORRECTED_ARM_REASON not in reason
+        assert reason in result.to_frame().astype(str).to_numpy()
+        text = flat(result.summary())
+        assert vocabulary.SPARSE_ARM_UNCOUNTED in text
+        assert self.MEASURED not in text and self.CORRECTED not in text
+
+    def test_an_option_mismatch_stays_beside_the_missing_count(self) -> None:
+        from cleverly.riesz import DirectRiesz
+
+        result = _riesz_kinds._arm(representer=DirectRiesz(penalty=0.5))
+        (estimate,) = result.estimates.values()
+        assert "tuning='user'" in estimate.support.reason
+        assert ARM_COUNT_UNAVAILABLE_REASON in estimate.support.reason
+
+    def test_the_band_and_a_contrast_of_two_riesz_means_inherit_it(self) -> None:
+        result = riesz_means()
+        names = list(result.estimates)[:2]
+        derived = result.contrast(lambda p: float(p[0] - p[1]), names)
+        assert plain_status_reason(derived) == vocabulary.SPARSE_ARM_UNCOUNTED
+        assert result.simultaneous is not None
+        for support in (derived.support, result.simultaneous.support):
+            assert ARM_COUNT_UNAVAILABLE_REASON in support.reason
+            assert self.MEASURED not in support.reason
+
+    def test_a_composition_below_its_floor_is_counted_and_not_corrected(self) -> None:
+        result = tilt_fit()
+        assert set(self._by_plain(result).values()) == {vocabulary.SPARSE_ARM_UNCORRECTED}
+        for name, estimate in result.estimates.items():
+            assert estimate.std_error == pytest.approx(STORED["tilt"][name], rel=1e-6)
+            reason = estimate.support.reason
+            assert self.MEASURED in reason and UNCORRECTED_ARM_REASON in reason
+            assert ARM_COUNT_UNAVAILABLE_REASON not in reason
+        assert self.CORRECTED not in flat(result.summary())
+
+    def test_a_refitted_variance_is_not_called_widened(self) -> None:
+        result = jackknife_fit()
+        for name, estimate in result.estimates.items():
+            assert estimate.std_error == pytest.approx(STORED["jackknife"][name], rel=1e-6)
+        sparse = [e for e in result.estimates.values() if e.inference == SPARSE_ARM_STATUS]
+        # The label may be outranked by a few-cluster status; the sentence follows the record.
+        for estimate in sparse or [
+            replace(e, inference=SPARSE_ARM_STATUS) for e in result.estimates.values()
+        ]:
+            assert estimate.leverage is not None and not estimate.leverage.scales_variance
+            assert plain_status_reason(estimate) == vocabulary.SPARSE_ARM_OWN_VARIANCE
+        # A longitudinal estimate holds its jackknife record and no arm leverage record.
+        for estimate in result.estimates.values():
+            bare = replace(estimate, inference=SPARSE_ARM_STATUS, leverage=None)
+            assert bare.jackknife is not None
+            assert plain_status_reason(bare) == vocabulary.SPARSE_ARM_OWN_VARIANCE
+            refitted = replace(bare, jackknife=None)
+            assert plain_status_reason(refitted) == vocabulary.SPARSE_ARM_UNCORRECTED
+
+    @staticmethod
+    @functools.cache
+    def _classified() -> tuple[Any, Any]:
+        """A supported ATE without a correction, and its fit's classification."""
+        from tests.unit.test_arm_leverage_compositions import _fit, _frame
+
+        result = _fit(_frame(1_000, 0.0), estimands=("ate",))
+        classification = _support.classify(result.estimator, result.data, ("ate",))
+        return replace(result.estimates["ate"], leverage=None), classification
+
+    @pytest.mark.parametrize(
+        ("label_count", "arm", "note"),
+        [
+            (12.0, None, "about 12 effective rows (floor 20)"),
+            (19.6, None, "about 19.6 effective rows (floor 20)"),
+            (20.0, None, None),
+            (45.0, None, None),
+            (45.0, (0.05, 0.05), None),
+            (45.0, (0.9, 0.95), "(effective count by leverage 1.18, floor 2)"),
+            (45.0, (0.5001, 0.5001), "(effective count by leverage 1.9996, floor 2)"),
+        ],
+        ids=["below", "just below", "at", "above", "spread arm", "concentrated", "barely"],
+    )
+    def test_the_counted_cases(self, label_count: float, arm: Any, note: str | None) -> None:
+        estimate, classification = self._classified()
+        arms = () if arm is None else (self._arm(*arm),)
+        count = ArmCount(label_count, label_count, label_count, False, arms)
+        concentrated = any(piece.concentrated for piece in arms)
+        out = with_arm_leverage(
+            {"ate": estimate}, [{"ate": count}], cross_fit=True, classification=classification
+        )["ate"]
+        assert out.leverage is not None and out.variance > estimate.variance
+        if label_count >= 20.0 and not concentrated:
+            assert out.inference == estimate.inference
+            assert out.support == estimate.support
+            return
+        assert out.inference == SPARSE_ARM_STATUS
+        assert note is not None and note in out.support.reason
+        assert "mostly on one row or cluster" in out.support.reason
+        assert ARM_COUNT_UNAVAILABLE_REASON not in out.support.reason
+        assert plain_status_reason(out) == vocabulary.SPARSE_ARM_WIDENED
+
+    @staticmethod
+    def _arm(leverage: float, square: float) -> ArmLeverage:
+        """An arm whose equal-weight effective count is ``1 / (2 A - B)``."""
+        return ArmLeverage(leverage, square, 45.0, 0.25, key="arm:1")
+
+    def test_a_status_that_outranks_the_label_keeps_its_own_reason(self) -> None:
+        estimate, classification = self._classified()
+        ruled = replace(estimate, inference="few_cluster_plugin")
+        own = STATUS_RECORDS["few_cluster_plugin"].shown_reason
+        assert own is not None
+        out = with_arm_leverage(
+            {"ate": ruled}, [None], cross_fit=True, classification=classification
+        )["ate"]
+        assert out.inference == "few_cluster_plugin"
+        assert own in out.support.reason
+        assert out.support.reason.endswith(ARM_COUNT_UNAVAILABLE_REASON)
+        assert self.MEASURED not in out.support.reason
+
+    def test_a_composition_without_a_count(self) -> None:
+        estimate, classification = self._classified()
+        out = label_sparse_arms(
+            {"ate": estimate}, ["ate"], math.nan, 20.0, classification, what="rows"
+        )["ate"]
+        assert ARM_COUNT_UNAVAILABLE_REASON in out.support.reason
+        assert out.support.reason.endswith("No count of rows can be read.")
+        assert self.MEASURED not in out.support.reason
+        assert out.variance == estimate.variance
+
+    @pytest.mark.parametrize(("count", "counted"), [(19.6, True), (math.nan, False)])
+    def test_a_replayed_history_label(self, count: float, counted: bool) -> None:
+        estimate, _ = self._classified()
+        draw: Any = {"ate": (SimpleNamespace(effective_n=count),)}
+        out = longitudinal_estimator._replayed_history_labels({"ate": estimate}, [draw], "tmle")
+        reason = out["ate"].support.reason
+        assert (self.MEASURED in reason) is counted
+        assert (ARM_COUNT_UNAVAILABLE_REASON in reason) is not counted
+        assert ("about 19.6 (floor 20)" in reason) is counted
+
+    def test_a_bootstrap_of_an_estimate_without_a_count(self) -> None:
+        from cleverly.inference.results import attach_bootstrap
+        from tests.unit.test_arm_leverage_compositions import _fit, _frame
+
+        result = _fit(_frame(1_000, 0.0), estimands=("ate",), n_bootstrap=20)
+        classification = _support.classify(result.estimator, result.data, ("ate",))
+        label = label_sparse_arms(
+            {"ate": replace(result.estimates["ate"], leverage=None)},
+            ["ate"],
+            math.nan,
+            20.0,
+            classification,
+            what="rows",
+        )
+        out = attach_bootstrap(
+            replace(result, estimates=label), result.bootstrap, classification=classification
+        )
+        summary = out.estimates["ate"].bootstrap
+        assert summary is not None
+        assert ARM_COUNT_UNAVAILABLE_REASON in summary.support.reason
+        assert self.MEASURED not in summary.support.reason
+
+    def test_the_status_text_is_true_in_every_case(self) -> None:
+        plain = STATUS_RECORDS[SPARSE_ARM_STATUS].plain_reason
+        assert "or the fit has no count of those rows" in plain
+        assert "widens" not in plain
