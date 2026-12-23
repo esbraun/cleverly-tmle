@@ -237,6 +237,7 @@ CURRENT: dict[str, str] = {
     # or the reported ratio interval on the log scale) at 40 or more clusters.
     "clustered-in-sample-tmle": "run under the shipped intervals (X182-F8 declared run at "
     "0778311f)",
+    "in-sample-design-width": "run under the shipped intervals (X237 declared run at d80d4309)",
     # Regenerated in full at 0.2.9 with the sanity phase at 1,000 replications (Fix-7 part D).
     "refuter-calibration-longitudinal": "regenerated under the shipped intervals (Fix-7 part D)",
     "refuter-calibration-point": "regenerated under the shipped intervals (Fix-7 part D)",

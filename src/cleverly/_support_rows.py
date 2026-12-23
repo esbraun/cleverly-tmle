@@ -9685,6 +9685,11 @@ LONGITUDINAL_ROWS: Final[tuple[SupportRow, ...]] = _with_targets(
 #: estimate cannot license a configuration, so it is not the evidence of a row. A study of an
 #: engine that no support key reads is the other case: its reason names what a row would need.
 EXEMPT_STUDIES: Final[Mapping[str, str]] = {
+    "in-sample-design-width": (
+        "It measures how many columns an in-sample outcome regression may hold before the interval "
+        "is too narrow. That ratio narrows the label of rows that other studies license, and the "
+        "limits of T11.in_sample and T12 name its cells, so it licenses no estimate of its own."
+    ),
     "blip-projection-ladder": (
         "It reports the size ladder of the learned blip-projection cell N-sl at n = 1,000 and "
         "2,000 under the reporting policy, beside N-sl at n = 4,000. It gates no verdict, so it "
