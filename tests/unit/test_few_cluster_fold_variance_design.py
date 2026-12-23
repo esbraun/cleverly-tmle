@@ -745,50 +745,48 @@ def test_the_pilot_file_is_committed() -> None:
 # ------------------------------------------------------------------------- the declared run
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "X151-F5: the regenerated fold-variance record reads route ('unlicensed', 6, None) "
-        "instead of the registered training floor of 4 after the F1+F5 regeneration; its reds "
-        "are owned by X151-F5 and the route is re-declared with the 0.2.12 few-cluster F5 study"
-    ),
-)
-def test_the_committed_run_takes_the_declared_routes() -> None:
-    """The registered verdicts, read through ``declared_route``, and the ledger's owner keys."""
-    from tests.studies.evidence.red_cells import CLAIMS
+#: The deflated controls the rerun at release 0.2.12 no longer fails, by configuration. Both lie at
+#: 2 training clusters, below the shipped floor of 4.
+UNPOWERED = {
+    "t_reference": "cluster_covariate__v2_j4__deflated_control",
+    "known_propensity": "cluster_covariate__v2_j4__known_deflated_control",
+}
+
+
+def test_the_committed_run_keeps_the_shipped_training_floor() -> None:
+    """The rerun reads unlicensed for one control alone, and holds the shipped floor of 4.
+
+    The declared rule needs every control to work. One deflated control per configuration passes
+    the positive rule at 2 training clusters, so no route ships from the summary. From the shipped
+    floor up, every positive cell passes and every control works, which is what the floor admits.
+    """
+    from cleverly._inference_status import MINIMUM_FOLD_TRAINING_CLUSTERS
+    from tests.studies.evidence.red_cells import OWNERS, RedKey
 
     summary = pd.read_csv(study.STUDY.artifact("properties.csv"))
-    held = (study.RED_OWNER, study.TRAINING_FLOOR_READING)
-    owned: set[str] = set()
-    for arm in study.POSITIVE_ARMS:
+    passed = summary.set_index("cell")["passed"].astype(bool)
+    assert set(passed.index[~passed]) == set(UNPOWERED.values())
+    floors = {"t_reference": "estimated", "known_propensity": "known"}
+    for arm, control in UNPOWERED.items():
         route = properties.declared_route(summary, arm)
-        assert (route.outcome, route.floor, route.minimum) == (properties.TRAINING_FLOOR, 4, 4)
-        assert route.non_monotone == () and route.reasons == ()
-        assert set(route.owners.values()) == {held}
-        owned |= set(route.owners)
-    claimed = {key.key.split("/", 1)[1] for key in CLAIMS[study.RED_OWNER]}
-    assert owned == claimed
-    red = set(summary.loc[~summary["passed"].astype(bool), "cell"])
-    assert red == owned
+        assert (route.outcome, route.minimum) == (properties.UNLICENSED, None)
+        assert route.reasons == (f"{control} passes the positive rule",)
+        assert route.owners == {} and route.non_monotone == ()
+        shipped = MINIMUM_FOLD_TRAINING_CLUSTERS[floors[arm]]
+        assert shipped == 4
+        (cell,) = [c for c in study.CELLS if control.startswith(c.name + "__")]
+        assert cell.training < shipped
+        assert RedKey(study.STUDY.slug, "property", f"{properties.FAMILY}/{control}") in OWNERS
+        # With that control repaired, the rule reads no floor above the shipped one.
+        repaired = summary.copy()
+        repaired.loc[repaired["cell"] == control, "passed"] = True
+        assert properties.declared_route(repaired, arm).outcome == properties.CALIBRATED
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "X151-F5: in the regenerated fold-variance record the predicted-red t-reference cell "
-        "cluster_covariate__v2_j4 now passes after the F1+F5 regeneration, so the pilot's "
-        "missed set changed; re-read with the 0.2.12 few-cluster F5 study (owner X151-F5)"
-    ),
-)
-def test_the_predicted_reds_that_passed_are_the_known_floor_s_two() -> None:
-    """The pilot predicted a known floor of 6; two of its predicted reds passed, so it is 4."""
+def test_every_predicted_red_passes_in_the_rerun() -> None:
+    """The pilot predicted five reds.  Two passed in the first run and all five pass in the rerun."""
     summary = pd.read_csv(study.STUDY.artifact("properties.csv")).set_index("cell")
     passed = summary["passed"].astype(bool)
-    missed = {
-        arm: {c for c in cells if passed[study.cell_name(c, arm)]}
-        for arm, cells in study.PREDICTED_RED.items()
-    }
-    assert missed == {
-        "t_reference": set(),
-        "known_propensity": {"cluster_covariate__v2_j4", "equal10__v2_j8"},
-    }
+    assert sum(len(cells) for cells in study.PREDICTED_RED.values()) == 5
+    for arm, cells in study.PREDICTED_RED.items():
+        assert all(passed[study.cell_name(c, arm)] for c in cells), arm

@@ -1200,7 +1200,18 @@ class TestPublishedVerdicts:
         published = pd.read_csv(study.artifact("equivalence.csv"))
         if study.publication_policy == "reporting":
             return
-        assert published["subject_valid"].all(), published.loc[~published["subject_valid"]]
+        # A subject truth row admitted by a named exception leaves ``subject_valid`` false for its
+        # scenario and estimand, and only there.
+        accepted = {
+            key.key.split("/", 1)[1]
+            for key in ACCEPTED_BY_EXCEPTION
+            if key.slug == study.slug
+            and key.kind == "truth"
+            and key.key.split("/", 1)[0] != study.reference
+        }
+        invalid = published.loc[~published["subject_valid"]]
+        named = invalid["scenario"] + "/" + invalid["estimand"]
+        assert named.isin(accepted).all(), invalid.loc[~named.isin(accepted)]
         if not study.accepted_reference_failure:
             assert published["reference_valid"].all(), published.loc[~published["reference_valid"]]
             return

@@ -461,10 +461,13 @@ The study leaves these limits, which the declaration states before the run:
   the held-out one, where three-arm in-sample means read an SE ratio of 0.874. No fit of the
   in-sample n = 8,000 cell reaches 160 in development, so those fits are labelled.
 - **Six or fewer clusters.** The interval stays too wide there, as an accepted exception.
-- **Outcome-adaptive per-arm C-TMLE.** The ATE interval of the parametric pair on the cubic-outcome
-  law stays over-wide: its SE ratio was 1.068 in the registered study and 1.025 on development
-  draws under the new constants, and it is not expected to clear its bound of 1.07 at the 99%
-  upper end. `X151-F5` keeps the cell in the [red-cell ledger](method-evidence/red-cells.md).
+- **Outcome-adaptive per-arm C-TMLE.** The rerun of the parametric pair on the U-shaped mechanism
+  clears the ATE, whose SE ratio falls from 1.068 to 1.043. The arm-0 mean is over-wide at 1.071,
+  because the factor is held at 3 on its labelled fits. `X313-held-factor` keeps that cell in the
+  [red-cell ledger](method-evidence/red-cells.md).
+- **Width on well-supported fits.** The calibration adds about 2 percent to the standard errors of
+  the ordinary multi-arm study at n = 1,500, and about 1 percent to the two unbalanced ATC bounds of
+  the omitted-variable bound study at n = 1,000. `X315-calibrated-variance` keeps the six red rows. The two bounds pass at n = 4,000.
 - **The factor alone.** With the calibration in place, removing only the leverage factor is
   no longer expected to fail a coverage gate, so the study reports that reading and gates on none. The factor's own evidence is exact: the trace expectations in
   `tests/unit/test_arm_leverage_derived.py`.
@@ -1201,12 +1204,12 @@ centred fold variance on $t_{J-V}$ at 2, 4, 6, 8, 16 and 24 training clusters. A
 the exact 99% interval of shown coverage lies inside [0.92, 0.98], the exact 99% lower end of
 all-draw coverage is at least 0.90, and the 99% lower end of the variance ratio is at least
 0.8649.
-**Rerun pending** for the fold cluster variance.
 
 With the propensity estimated or declared known, every cell passes from 4 training
 clusters. The conditions are equal cluster sizes, equal folds of 2 to 6 clusters at $V = 2$ and 5,
-unpenalized logistic learners and two binary-outcome laws. At 2 training clusters, the all-draw
-coverage falls below 0.90 or the shown coverage leaves the band.
+unpenalized logistic learners and two binary-outcome laws. At 2 training clusters the cells
+pass, but the control with a deflated variance passes too on one law, so the study does not license
+a floor of 2.
 
 A validation fold of 2 clusters passes when its complement is large, so the limit is the training
 complement and not the validation fold. `MINIMUM_FOLD_TRAINING_CLUSTERS` holds the floor per
@@ -1439,7 +1442,7 @@ al.'s inflated variance (B), $\frac{J}{J-p}\hat\sigma^2$ on $t_{J-p}$, on the sa
 | fit family | jackknife | as shipped |
 | --- | --- | --- |
 | in-sample `TMLE` | not admissible: the paired coverage gain over (A) has lower end -0.034 to -0.039 at the family's floor of 9 clusters, and -0.11 at `equal10`, 6 clusters, against the margin -0.03 | refused before any learner, code `inference_gap`, roadmap F28 |
-| stacked cross-fitted `TMLE` | admissible from 10 clusters, at `g_bounds="auto"` ([`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md)) | an option from 10 positive-mass clusters (`STACKED_JACKKNIFE_CLUSTERS`) under the experimental label. Below 10 it is refused before any learner, code `inference_gap`, roadmap F28 |
+| stacked cross-fitted `TMLE` | admissible from 10 clusters in the first run, at `g_bounds="auto"`. In the rerun at 0.2.12 it covers 0.939 to 0.957 and falls short of a default that covers above nominal ([`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md)) | an option from 10 positive-mass clusters (`STACKED_JACKKNIFE_CLUSTERS`) under the experimental label. Below 10 it is refused before any learner, code `inference_gap`, roadmap F28 |
 | in-sample `LTMLE` | admissible from 6 clusters | an option under the experimental label |
 | cross-fitted `LTMLE` | admissible from 10 clusters | an option under the experimental label |
 
@@ -1928,7 +1931,7 @@ and `multi-arm-mar-drtmle`, measure the Mammen logit band at 1,000 draws.
 | registered study | shapes it measures |
 | --- | --- |
 | [stacked arm-indexed missing-outcome CV-TMLE](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | the arm means and contrasts of four laws, through `CausalStudy`. **Rerun pending** for the missing-outcome CV-TMLE. |
-| [ordinary multi-arm TMLE](method-evidence/ordinary-multi-arm-tmle.md) | three arm means, two differences, two risk ratios and two odds ratios. **Rerun pending** for the ordinary multi-arm TMLE. |
+| [ordinary multi-arm TMLE](method-evidence/ordinary-multi-arm-tmle.md) | three arm means, two differences, two risk ratios and two odds ratios. |
 | [ordinary end-of-study longitudinal TMLE](method-evidence/ordinary-end-of-study-longitudinal-tmle.md) | three regimen means and two contrasts |
 | [ordinary survival-curve longitudinal TMLE](method-evidence/ordinary-survival-curve-longitudinal-tmle.md) | the risk curve of one plan over two horizons, and all ten parameters of three plans |
 | [ordinary competing-risk longitudinal TMLE](method-evidence/ordinary-competing-risk-longitudinal-tmle.md) | two causes at two horizons for one plan, and all ten parameters at horizon two |
