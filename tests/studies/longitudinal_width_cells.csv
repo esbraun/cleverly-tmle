@@ -406,20 +406,25 @@ G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0
 G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_vs_1.0_t1__in_sample,ate_regimen[odds x2 vs natural course @ t=1],2000,1.0,1.0
 G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_vs_1.0_t2__in_sample,ate_regimen[odds x2 vs natural course @ t=2],2000,0.994,0.995
 G37.in_sample,wald,wald,longitudinal-repeated-ipsi,interval_calibration/ipsi_2.0_vs_1.0_t3__in_sample,ate_regimen[odds x2 vs natural course @ t=3],2000,0.0,0.9965
-G38.in_sample,band,wald,longitudinal-repeated-sdr,simultaneous_coverage/all_reported__simultaneous_band,*,1569,0.0,0.99618
-G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_t1__in_sample,ey_regimen[always @ t=1],1569,1.0,1.0
-G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_t2__in_sample,ey_regimen[always @ t=2],1569,1.0,1.0
-G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_t3__in_sample,ey_regimen[always @ t=3],1569,0.0,0.99618
-G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_vs_never_t1__in_sample,ate_regimen[always vs never @ t=1],1569,1.0,1.0
-G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_vs_never_t2__in_sample,ate_regimen[always vs never @ t=2],1569,1.0,1.0
-G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_vs_never_t3__in_sample,ate_regimen[always vs never @ t=3],1569,0.0,0.99618
-G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/never_t1__in_sample,ey_regimen[never @ t=1],1569,1.0,1.0
-G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/never_t2__in_sample,ey_regimen[never @ t=2],1569,1.0,1.0
-G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/never_t3__in_sample,ey_regimen[never @ t=3],1569,0.0,1.0
-G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/rule_t2__in_sample,ey_regimen[treat then treat after an outcome @ t=2],1569,1.0,1.0
-G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/rule_t3__in_sample,ey_regimen[treat then treat after an outcome @ t=3],1569,0.0,1.0
-G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/rule_vs_never_t2__in_sample,ate_regimen[treat then treat after an outcome vs never @ t=2],1569,1.0,1.0
-G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/rule_vs_never_t3__in_sample,ate_regimen[treat then treat after an outcome vs never @ t=3],1569,0.0,1.0
+G38.continuous,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_t3__continuous,ey_regimen[always @ t=3],2000,0.0,0.995
+G38.continuous,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_vs_never_t3__continuous,ate_regimen[always vs never @ t=3],2000,0.0,0.995
+G38.continuous,wald,wald,longitudinal-repeated-sdr,interval_calibration/never_t3__continuous,ey_regimen[never @ t=3],2000,0.0,1.0
+G38.continuous,wald,wald,longitudinal-repeated-sdr,interval_calibration/rule_t3__continuous,ey_regimen[treat then treat after an outcome @ t=3],2000,0.0,1.0
+G38.continuous,wald,wald,longitudinal-repeated-sdr,interval_calibration/rule_vs_never_t3__continuous,ate_regimen[treat then treat after an outcome vs never @ t=3],2000,0.0,1.0
+G38.in_sample,band,wald,longitudinal-repeated-sdr,simultaneous_coverage/all_reported__simultaneous_band,*,2000,0.0,0.9955
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_t1__in_sample,ey_regimen[always @ t=1],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_t2__in_sample,ey_regimen[always @ t=2],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_t3__in_sample,ey_regimen[always @ t=3],2000,0.0,0.9955
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_vs_never_t1__in_sample,ate_regimen[always vs never @ t=1],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_vs_never_t2__in_sample,ate_regimen[always vs never @ t=2],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/always_vs_never_t3__in_sample,ate_regimen[always vs never @ t=3],2000,0.0,0.9955
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/never_t1__in_sample,ey_regimen[never @ t=1],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/never_t2__in_sample,ey_regimen[never @ t=2],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/never_t3__in_sample,ey_regimen[never @ t=3],2000,0.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/rule_t2__in_sample,ey_regimen[treat then treat after an outcome @ t=2],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/rule_t3__in_sample,ey_regimen[treat then treat after an outcome @ t=3],2000,0.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/rule_vs_never_t2__in_sample,ate_regimen[treat then treat after an outcome vs never @ t=2],2000,1.0,1.0
+G38.in_sample,wald,wald,longitudinal-repeated-sdr,interval_calibration/rule_vs_never_t3__in_sample,ate_regimen[treat then treat after an outcome vs never @ t=3],2000,0.0,1.0
 G38.in_sample,wald,wald,longitudinal-repeated-sdr,primary/repeated_folds_1,ate_regimen[always vs never @ t=1],2000,1.0,1.0
 G38.in_sample,wald,wald,longitudinal-repeated-sdr,primary/repeated_folds_1,ate_regimen[always vs never @ t=2],2000,1.0,1.0
 G38.in_sample,wald,wald,longitudinal-repeated-sdr,primary/repeated_folds_1,ate_regimen[always vs never @ t=3],2000,1.0,1.0
@@ -755,10 +760,10 @@ G50.in_sample,point,point,survival-ctmle,primary/s2_or10_qcorrect,risk_regimen[a
 G50.in_sample,point,point,survival-ctmle,primary/s2_or15_qcorrect,ate_regimen[a1 vs a0 @ t=2],10,1.0,1.0
 G50.in_sample,point,point,survival-ctmle,primary/s2_or15_qcorrect,risk_regimen[a1 @ t=2],10,1.0,1.0
 G55.sample_size.end_of_study,wald,wald,option-stopping-ltmle,interval_calibration/l3_ss_newton__widened,ate_regimen[always vs never],10,1.0,1.0
-G55.sample_size.survival,wald,wald,option-stopping-ltmle,interval_calibration/l4_ss_one_step__widened,ate_regimen[arm1 vs arm0 @ t=5],1946,1.0,1.0
+G55.sample_size.survival,wald,wald,option-stopping-ltmle,interval_calibration/l4_ss_one_step__widened,ate_regimen[arm1 vs arm0 @ t=5],2000,1.0,1.0
 G55.scaled_var.end_of_study,wald,wald,option-stopping-ltmle,interval_calibration/l3_sv_newton__widened,ate_regimen[always vs never],10,1.0,1.0
 G55.scaled_var.end_of_study,wald,wald,option-stopping-ltmle,primary/L3,ate_regimen[always vs never],10,1.0,1.0
-G55.scaled_var.survival,wald,wald,option-stopping-ltmle,interval_calibration/l4_sv_one_step__widened,ate_regimen[arm1 vs arm0 @ t=5],1946,1.0,1.0
+G55.scaled_var.survival,wald,wald,option-stopping-ltmle,interval_calibration/l4_sv_one_step__widened,ate_regimen[arm1 vs arm0 @ t=5],2000,1.0,1.0
 G55.scaled_var.survival,wald,wald,option-stopping-ltmle,primary/L4,ate_regimen[arm1 vs arm0 @ t=5],10,1.0,1.0
 G55.scaled_var.survival,wald,wald,option-stopping-ltmle,primary/L4,risk_regimen[arm1 @ t=5],10,1.0,1.0
 G56.ltmle.in_sample,point,point,option-ratio-trim,primary/LE,ey_regimen[always],10,1.0,1.0

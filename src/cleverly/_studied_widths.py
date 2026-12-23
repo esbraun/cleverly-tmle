@@ -353,18 +353,25 @@ LONGITUDINAL_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingPr
                 ("outcome", "plan_rows", 3, 3, 863, 6851),
             ),
         ),
+        "G38.continuous": (
+            *_designs(
+                "wald",
+                "wald",
+                ("outcome", "plan_rows", 3, 3, 107, 3434),
+            ),
+        ),
         "G38.in_sample": (
             *_designs(
                 "band",
                 "wald",
-                ("outcome", "events", 3, 3, 107, 2612),
-                ("outcome", "plan_rows", 3, 3, 107, 3407),
+                ("outcome", "events", 3, 3, 107, 2620),
+                ("outcome", "plan_rows", 3, 3, 107, 3413),
             ),
             *_designs(
                 "wald",
                 "wald",
-                ("outcome", "events", 3, 3, 107, 2612),
-                ("outcome", "plan_rows", 3, 3, 107, 3407),
+                ("outcome", "events", 3, 3, 107, 2620),
+                ("outcome", "plan_rows", 3, 3, 107, 3413),
             ),
         ),
         "G45.mean_model": (
