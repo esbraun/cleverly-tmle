@@ -10885,22 +10885,28 @@ class _SequentialEstimator:
             restricted_weights=weights,
         )
         estimates = {**result.estimates, **built}
-        repeats: tuple[LongitudinalRepeat, ...]
-        if result.n_repeats == 1:
-            repeats = (
-                replace(result.repeats[0], estimates={**result.repeats[0].estimates, **built}),
+
+        def with_restricted(draw: LongitudinalRepeat) -> LongitudinalRepeat:
+            single = result.n_repeats == 1
+            source = result.estimates if single else draw.estimates
+            own = _own_estimates(draw)
+            # A mean over a risk whose label the report replaced has a record of its own too.
+            moved = {risk for risk in own if own[risk].support != source[risk].support}
+            supports = {
+                name: estimate.support
+                for name, estimate in (_restricted_estimates(stored, own) if moved else {}).items()
+                if not moved.isdisjoint(weights[name][1])
+            }
+            return replace(
+                draw,
+                estimates={
+                    **draw.estimates,
+                    **(built if single else _restricted_estimates(stored, draw.estimates)),
+                },
+                replaced_support={**draw.replaced_support, **supports},
             )
-        else:
-            repeats = tuple(
-                replace(
-                    repeat,
-                    estimates={
-                        **repeat.estimates,
-                        **_restricted_estimates(stored, repeat.estimates),
-                    },
-                )
-                for repeat in result.repeats
-            )
+
+        repeats = tuple(with_restricted(draw) for draw in result.repeats)
         bootstrap = result.bootstrap
         if bootstrap is not None:
             draws = dict(bootstrap.draws)
