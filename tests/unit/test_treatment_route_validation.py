@@ -255,7 +255,12 @@ def test_explicit_cv_before_siblings_and_intentional_opt_out(nested: bool) -> No
     weights = np.linspace(0.4, 1.6, len(y))
     with config_context(enable_metadata_routing=True):
         cv = logistic_regression_cv(
-            cv=2, Cs=[1.0], scoring="neg_log_loss", l1_ratios=(0.0,), **_LEGACY_ATTRIBUTES
+            cv=2,
+            Cs=[1.0],
+            # Named scorers can request weights by default. Exercise an unset request.
+            scoring=get_scorer("neg_log_loss").set_score_request(sample_weight=None),
+            l1_ratios=(0.0,),
+            **_LEGACY_ATTRIBUTES,
         )
         cv.set_fit_request(sample_weight=True)
         candidate = Pipeline([("outer", Pipeline([("cv", cv)]))]) if nested else cv
