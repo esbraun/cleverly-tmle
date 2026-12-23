@@ -7,10 +7,10 @@ arm mean, 1 for a modified treatment policy) times functions of the stage histor
 The **default** ``q_j`` is the column 1 followed by the full tensor product of cosine bases
 ``{1, sqrt(2) cos(pi u), ..., sqrt(2) cos(pi (J - 1) u)}``, one per continuous history column
 after its empirical-CDF transform ``u`` to ``[0, 1]``, fully crossed with the indicators of the
-joint levels of the categorical history columns. A column is categorical when it has at most
-two distinct values on the training rows (the treatment of a modified treatment policy is
-always continuous). The transform and the levels are read off the outer training fold, as a
-nuisance fit is, and recovered from its observed history as needed.
+joint levels of the categorical history columns. The fit classifies a column as categorical
+when it has at most two distinct values across the whole point sample or the rows at risk at
+a longitudinal node. The dose of a modified treatment policy is always continuous. Each fold
+uses only its eligible training rows for the empirical CDFs and categorical levels.
 With ``d_c`` continuous columns and ``L`` joint levels the
 dictionary has ``p = 1 + L J^{d_c}`` columns, and ``J(n) = max(4, floor(n^{1/5}))`` grows with
 the training size ``n`` without bound, so the span becomes dense in ``L2`` of the history while
@@ -396,7 +396,8 @@ class StageDictionary:
     names : tuple of str
         The history columns, in the order of the history array.
     continuous : tuple of bool
-        Which history columns are continuous on the training rows.
+        Which columns are continuous across the whole point sample or the node's at-risk
+        rows. These flags are shared across folds even if a training fold has fewer levels.
     kind : {"sieve", "sieve_unbounded", "saturated", "fixed"}
         The dictionary's kind.
     basis : Basis
@@ -475,6 +476,12 @@ class StageDictionary:
     def default(self) -> bool:
         """Whether this is the default sieve."""
         return self.terms is not None
+
+    @property
+    def low_width(self) -> int:
+        """Full appendix width before truncation, including the constant."""
+        indicators = sum(max(0, len(values) - 1) for values in self.column_values)
+        return 1 + sum(self.continuous) + indicators
 
     @property
     def n_columns(self) -> int:

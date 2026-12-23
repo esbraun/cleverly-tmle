@@ -510,11 +510,30 @@ class _StageSource:
         """Each member's appendix start ``b^low`` at both states (D13)."""
         rows = self.rows[local]
         history = self.history
+        # Policy starts enter the weighted reduction without a cell multiplication.
+        # Keep the row stride of the full helper's slice so the reduction order is
+        # unchanged, even for an intercept alone. Only evaluate the retained terms.
+        width = (
+            self.dictionary.low_width
+            if history.policy and self.dictionary._low_limit is not None
+            else 0
+        )
+        intercept = None
+        if self.keep == 1 and width > 1:
+            ones = np.ones((len(rows), width))
+            ones.flags.writeable = False
+            intercept = ones[:, :1]
         out = []
         for level in self.levels:
             observed = self.dictionary.low_columns(history.observed[rows])[:, : self.keep]
             observed = observed * history.cells[level][rows][:, None]
-            star = self.dictionary.low_columns(history.states[level][rows])[:, : self.keep]
+            if intercept is not None:
+                star = intercept
+            elif self.keep < width:
+                star = np.zeros((len(rows), width))[:, : self.keep]
+                star[:] = self.dictionary.low_columns(history.states[level][rows])
+            else:
+                star = self.dictionary.low_columns(history.states[level][rows])[:, : self.keep]
             cell = history.cell_at(level, level)
             out.append((observed, star if cell is None else star * cell))
         return out
