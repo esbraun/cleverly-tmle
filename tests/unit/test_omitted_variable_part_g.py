@@ -235,9 +235,7 @@ def composite_fit(*, oracle: bool = False, copies: int = 1) -> Any:
     )
 
 
-def stratum_fit(
-    target: Any, *, missing: bool = True, oracle: bool = False, copies: int = 1
-) -> Any:
+def stratum_fit(target: Any, *, missing: bool = True, oracle: bool = False, copies: int = 1) -> Any:
     frame = exact_frame(copies=copies)
     if not missing:
         frame = frame[frame["D"] == 1.0].drop(columns="D")
