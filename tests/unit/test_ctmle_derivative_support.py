@@ -297,7 +297,9 @@ def test_procedure_is_required_even_with_a_measured_name() -> None:
 def test_only_the_completed_headline_and_equivalent_sweep_qualify(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from cleverly.estimators import tmle
+    from importlib import import_module
+
+    tmle = import_module("cleverly.estimators.tmle")
 
     fit = _fit("stacked", ALL)
     _check(fit["ate"], "stacked", measured=True)
