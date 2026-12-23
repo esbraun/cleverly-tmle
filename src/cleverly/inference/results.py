@@ -37,6 +37,7 @@ from .._support import (
     outcome_conditions,
     support_for,
     unchecked_derived,
+    uncounted_arm_reasons,
 )
 from .._typing import FloatArray, IntArray
 from ..exceptions import CapabilityError, RefusalReason
@@ -2252,7 +2253,12 @@ def attach_bootstrap(
             and estimate.inference in ESTIMAND_FLOOR_STATUSES
         )
         support = support_for(
-            classification, estimate.inference, estimate.reference_df, kind=kind, estimand=name
+            classification,
+            estimate.inference,
+            estimate.reference_df,
+            kind=kind,
+            shown_reasons=uncounted_arm_reasons([estimate.support]),
+            estimand=name,
         )
         # An estimate that is itself experimental keeps the generic reason, which names why
         # its own fit reads experimental, and adds the given one after it.
