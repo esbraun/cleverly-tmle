@@ -569,7 +569,8 @@ on a sample selected by a recorded covariate.
 `strata=` produces stratum-specific parameters. A stratum parameter is the marginal parameter of
 the law given $S=s$, for a fixed partition $S$ of the adjustment columns with $P(S=s)>0$. Every
 target group solves one score block $I(S=s) H_s / P_n(S=s)$ for each equation of its targeting.
-Each stratum curve is $I(S=s) D_s / P_n(S=s)$. The table gives the construction of each group.
+Each stratum curve is $I(S=s) D_s / P_n(S=s)$. With clusters, its variance reads the rows and the
+clusters of the stratum alone ([unequal cluster sizes](inference.md#unequal-cluster-sizes)). The table gives the construction of each group.
 
 | target group | stratum construction |
 | --- | --- |
