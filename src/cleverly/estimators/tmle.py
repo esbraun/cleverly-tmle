@@ -7816,9 +7816,11 @@ class TMLE:
 
         ``reference=None`` uses the lowest arm, which for a binary treatment is the
         control and so leaves ``ate`` meaning exactly what it always did.  Otherwise the
-        value is matched against the treatment's *own* levels -- pass ``"low"``, not
-        ``1.0`` -- because the codes are an encoding detail and the labels are what the
-        caller wrote down.  Levels sort in their natural order, which for strings is
+        value is matched against the treatment's *own* levels alone
+        (:meth:`~cleverly.data.CausalData.arm_code`) -- pass ``"low"``, not ``1.0`` --
+        because the codes are an encoding detail and the labels are what the caller wrote
+        down.  A code is refused: on levels ``(-1, 0)`` a ``0`` is one arm's label and the
+        other's code.  Levels sort in their natural order, which for strings is
         alphabetical, so the default reference on ``{"high", "low", "medium"}`` is
         ``"high"``; this argument is how to say otherwise.
         """
@@ -7845,14 +7847,10 @@ class TMLE:
             return self._reference_regime()
         if self.reference is None:
             return data.arm_codes[0]
-        labels = list(data.treatment_levels)
-        for code, label in zip(data.arm_codes, labels, strict=True):
-            if label == self.reference or code == self.reference:
-                return code
-        raise DataError(
-            f"reference={self.reference!r} is not a level of {data.treatment_name}; its "
-            f"levels are {labels}"
-        )
+        try:
+            return data.arm_code(self.reference)
+        except DataError as error:
+            raise DataError(f"reference={error}") from None
 
     def _folds(self, data: CausalData, seed: int | None = None) -> Folds:
         """One draw of the split, from ``seed`` or from the plan's own.
@@ -9491,7 +9489,7 @@ class TMLE:
                 strata=prepared.strata,
                 stratum_of=stratum_of,
                 arms=treatment_arms(prepared),
-                centring_of=_conditional_centring(self, prepared, estimates),
+                centring_of=_conditional_centring(prepared, estimates, reference),
                 reads=point_arms_read(
                     {*estimates, *pooled_report, *fold_evaluated_report}, prepared, self
                 ),
@@ -11403,29 +11401,23 @@ def _with_floors(
 
 
 def _conditional_centring(
-    estimator: Any, data: CausalData, estimates: Mapping[str, ParameterEstimate]
+    data: CausalData, estimates: Mapping[str, ParameterEstimate], reference: float
 ) -> dict[str, FloatArray]:
     """The centring mass of each ATT and ATC of a clustered point fit, keyed by name.
 
     An ATT's curve is centred on the treated weights and an ATC's on the reference arm's, so
-    the variance's leverage and the dominance condition read that mass. On more than two arms
-    the treated mass is every non-reference arm's, a convention: such an estimate is
-    experimental on a clustered fit.
+    the variance's leverage and the dominance condition read that mass. ``reference`` is the
+    arm *code* of :meth:`TMLE._reference_arm`, the coding ``data.treatment`` holds, never the
+    label the caller passed. On more than two arms the treated mass is every non-reference
+    arm's, a convention: such an estimate is experimental on a clustered fit.
     """
-    if data.is_vector_treatment or data.is_continuous_treatment:
+    stems = {name: parameter_stem(name) for name in estimates}
+    if not data.has_arms or not {"att", "atc"} & set(stems.values()):
         return {}
-    reference = getattr(estimator, "reference", None)
-    treatment = np.asarray(data.treatment, dtype=float).reshape(-1)
+    in_reference = np.asarray(data.treatment, dtype=float).reshape(-1) == reference
     weights = np.asarray(data.weights, dtype=float).reshape(-1)
-    code = 0.0 if reference is None else float(reference)
-    out: dict[str, FloatArray] = {}
-    for name in estimates:
-        stem = parameter_stem(name)
-        if stem == "att":
-            out[name] = weights * (treatment != code)
-        elif stem == "atc":
-            out[name] = weights * (treatment == code)
-    return out
+    masses = {"att": weights * ~in_reference, "atc": weights * in_reference}
+    return {name: masses[stem] for name, stem in stems.items() if stem in masses}
 
 
 def _in_report_order(
