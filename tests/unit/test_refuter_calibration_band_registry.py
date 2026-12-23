@@ -62,6 +62,9 @@ def _cells() -> dict[str, CalibrationCell]:
             replicates=int(recorded["replicates"]),
             nodes=None if nodes == "" else int(float(nodes)),
             placebo_draw=str(recorded["placebo_draw"]),
+            # The historical table predates this axis. Both study.estimator branches fix
+            # classifier explicitly, checked on actual fits in the public regressions below.
+            ratio_route="classifier",
         )
         kind: Literal["size", "power"] = "size" if row.property == "refuter_size" else "power"
         cells[f"{row.property}/{row.cell}"] = CalibrationCell(
@@ -214,3 +217,24 @@ def test_the_study_page_quotes_the_recorded_rejections() -> None:
         f"The size cells reject in {counts['PJ1']} (PJ1) and {counts['LJ1']} (LJ1) of {trials} "
         "trials" in page
     )
+
+
+@pytest.mark.parametrize("cell", ["PJ1", "LJ1"])
+def test_only_the_measured_ratio_route_is_licensed(cell: str) -> None:
+    row = _row(cell)
+    cells = _cells()
+    assert row.scope.ratio_routes == frozenset({"classifier"})
+    for routes in (None, frozenset({"classifier", "density"})):
+        widened = replace(row.scope, ratio_routes=routes)
+        assert check_scope_containment(replace(row, scope=widened), cells)
+    for key in row.study[1:]:
+        measured = cells[key].configuration
+        assert resolve("placebo", "t", measured).licensed
+        for route in ("density", None, "unrecognized"):
+            changed = replace(measured, ratio_route=route)
+            resolution = resolve("placebo", "t", changed)
+            assert not resolution.licensed
+            assert resolution.rung == "L0"
+            # Change just size or just power. The other endpoint cannot supply its route.
+            mutation = replace(cells[key], configuration=changed)
+            assert check_scope_containment(row, {**cells, key: mutation})
