@@ -46,7 +46,8 @@ import numpy as np
 from scipy import optimize
 from sklearn import get_config
 from sklearn.base import BaseEstimator
-from sklearn.utils.metadata_routing import process_routing
+from sklearn.exceptions import UnsetMetadataPassedError
+from sklearn.utils.metadata_routing import MetadataRouter, get_routing_for_object, process_routing
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
@@ -57,6 +58,8 @@ from ._fitting import (
     FitRoutingError,
     Task,
     _final_estimator,
+    accepts_groups,
+    accepts_units,
     as_target,
     clone_learner,
     fit_learner,
@@ -561,9 +564,9 @@ class SuperLearner(BaseEstimator):
         """Out-of-fold predictions, one column per candidate, and why a candidate failed.
 
         A candidate whose ``fit`` names ``groups`` receives its training rows' cluster codes,
-        so its own inner folds can keep a cluster together. A candidate that raises on a fold
-        gets a column of NaN and, by its index, the first error's type, first line and fold. A
-        ``MemoryError`` is raised, never read as a failed candidate.
+        so its own inner folds can keep a cluster together. An ordinary candidate failure
+        gets a column of NaN and, by its index, the first error's type, first line and fold.
+        Metadata routing errors, retention defects and memory errors abort the fit.
         """
         jobs = [
             (fold, index, train, test, estimator)
@@ -586,8 +589,11 @@ class SuperLearner(BaseEstimator):
                     follow_threads=self._follows_threads(),
                 )
                 return index, test, self._clip(predict_mean(model, x[test], task))
+            except UnsetMetadataPassedError as error:
+                # A candidate can construct a new router during fit.
+                raise FitRoutingError(str(error)) from error
             except (KeepingError, MemoryError, FitRoutingError):
-                raise  # a defect in cleverly, or the machine's limit: never a failed candidate
+                raise
             except Exception as error:  # a candidate that cannot fit this fold is dropped
                 first = (str(error).strip().splitlines() or [""])[0][:200]
                 text = f"{type(error).__name__}: {first}" if first else type(error).__name__
@@ -1012,19 +1018,34 @@ def validate_weighted_fit(
             first = first or missing
         return first
 
-    scorer = getattr(leaf, "scoring", None)
-    if (
-        get_config()["enable_metadata_routing"]
-        and getattr(scorer, "_cleverly_weighted_validation", False) is True
-    ):
-        weight = object()
+    if get_config()["enable_metadata_routing"]:
+        # A final learner can itself route fit arguments to a scorer or splitter.
+        # Bare learners receive the same arguments as pipeline leaves.
+        params = {}
+        if supports_sample_weight(leaf):
+            params["sample_weight"] = object()
+        if groups and accepts_groups(leaf):
+            params["groups"] = object()
+        if units and accepts_units(leaf):
+            params["units"] = object()
         try:
-            routed = process_routing(leaf, "fit", sample_weight=weight)
-            if routed.scorer.score.get("sample_weight") is not weight:
-                raise ValueError("The scorer did not request sample_weight.")
+            router = get_routing_for_object(leaf) if params else None
+            if isinstance(router, MetadataRouter):
+                routed = process_routing(router, "fit", **params)
+                scorer = getattr(leaf, "scoring", None)
+                if (
+                    getattr(scorer, "_cleverly_weighted_validation", False) is True
+                    and routed["scorer"]["score"].get("sample_weight")
+                    is not params["sample_weight"]
+                ):
+                    raise FitRoutingError(
+                        "The generated classifier needs sample_weight for validation log loss. "
+                        "Request sample_weight=True on its scorer."
+                    )
+        except FitRoutingError:
+            raise
         except (TypeError, ValueError, AttributeError, KeyError) as exc:
             raise FitRoutingError(
-                "The generated classifier needs sample_weight for validation log loss. "
-                "Request sample_weight=True on its scorer."
+                f"Cannot route fit metadata in {type(leaf).__name__}. {exc}"
             ) from exc
     return None if supports_sample_weight(leaf) else type(leaf).__name__

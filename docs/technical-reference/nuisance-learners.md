@@ -154,8 +154,9 @@ On each call to `fit` it:
    the penalty choice of the default library's lasso, receives no cluster codes;
 2. fits each candidate on each inner training set and predicts the held-out rows, after
    clipping to `clip` when one is set;
-3. drops, with a `UserWarning`, a candidate that raised on any fold, and raises `DataError` when
-   every candidate raised;
+3. drops a candidate with a `UserWarning` for an ordinary fold failure, such as a numerical
+   error, and raises `DataError` if all candidates fail. Metadata routing errors abort the
+   ensemble fit, as do memory errors and failures to retain fitted learners;
 4. scores each remaining candidate by its weighted cross-validated risk: squared error for a
    regression task, and the negative log-likelihood for a classification task, with predictions
    clipped to $[10^{-9}, 1 - 10^{-9}]$ before the log;
