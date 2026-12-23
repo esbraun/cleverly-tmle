@@ -106,7 +106,14 @@ from .._warnings import merge as merge_records
 from .._warnings import warn as _package_warn
 from ..data.known_mechanism import known_score_fit
 from ..estimators.direct_effect import declares_intermediate
-from ..exceptions import NO_ALTERNATIVE, CapabilityError, CleverlyError, Refusal, RefusalReason
+from ..exceptions import (
+    NO_ALTERNATIVE,
+    CapabilityError,
+    CleverlyError,
+    DataError,
+    Refusal,
+    RefusalReason,
+)
 from ..inference.bootstrap import Resampling, _bootstrap_design
 from ..inference.influence import _INVERSION_GRID, spread_name
 from ..utils.frames import emit_frame
@@ -2540,7 +2547,7 @@ def _resolve_arm_code(data: Any, endpoint: Any, role: str, name: str) -> float:
     data : CausalData
         Analysis rows that declare the arm codes and their labels.
     endpoint : Any
-        Label or code recorded on the parameter key.
+        Label recorded on the parameter key.
     role : str
         Which endpoint this is, named in a refusal.
     name : str
@@ -2556,11 +2563,12 @@ def _resolve_arm_code(data: Any, endpoint: Any, role: str, name: str) -> float:
     CapabilityError
         If no declared arm matches the endpoint.
     """
-    # Same label-or-code match the estimator's reference-arm resolution uses, so a key
-    # written in the user's own levels and one written in internal codes agree.
-    for code, label in zip(data.arm_codes, data.treatment_levels, strict=True):
-        if label == endpoint or code == endpoint:
-            return float(code)
+    # A key holds the user's own level. A level such as 0 can also be another arm's code, so
+    # only labels are matched, as the estimator's reference-arm resolution does.
+    try:
+        return float(data.arm_code(endpoint))
+    except DataError:
+        pass
     raise CapabilityError(
         f"{name} has no effect derivation for {role}={endpoint!r}; it is not an arm of "
         f"{data.treatment_name} whose levels are {list(data.treatment_levels)}",
@@ -3413,10 +3421,7 @@ def _validate_generated_eligibility(
     }
     codes = tuple(float(code) for code in data.arm_codes)
     if kind == "level":
-        endpoint = key.value
-        if endpoint is None:
-            endpoint = 1 if key.estimand == "ey1" else 0
-        value_code = _resolve_arm_code(data, endpoint, "the parameter key value", name)
+        value_code = _level_arm_code(data, key, name)
         target = PointTarget(
             kind="level", population="all", value_code=value_code, reference_code=None, **shared
         )
@@ -3470,8 +3475,7 @@ def _validate_generated_eligibility(
         )
     elif kind in ("par", "paf"):
         # The key value of ``par`` and ``paf`` is the reference arm r of ``ey_obs - ey[r]``.
-        endpoint = key.value if key.value is not None else data.arm_codes[0]
-        value_code = _resolve_arm_code(data, endpoint, "the parameter key value", name)
+        value_code = _reference_code(result, key.value, "the parameter key value", name)
         target = PointTarget(
             kind=kind,
             population="all",
@@ -3481,7 +3485,7 @@ def _validate_generated_eligibility(
             **shared,
         )
     else:
-        value_code, reference_code = _contrast_codes(data, key, name)
+        value_code, reference_code = _contrast_codes(result, key, name)
         population = {"att": "value", "atc": "reference"}.get(key.estimand, "all")
         target = PointTarget(
             kind=kind,
@@ -3735,17 +3739,27 @@ def _bounds_tuple(bounds: Any) -> tuple[float, float]:
     return (float(bounds[0]), float(bounds[1]))
 
 
-def _contrast_codes(data: Any, key: Any, name: str) -> tuple[float, float]:
+def _level_arm_code(data: Any, key: Any, name: str) -> float:
+    """The arm code an arm-mean key reads; a key without a value names its arm by its stem."""
+    if key.value is None:
+        return 1.0 if key.estimand == "ey1" else 0.0
+    return _resolve_arm_code(data, key.value, "the parameter key value", name)
+
+
+def _reference_code(result: Any, label: Any, role: str, name: str) -> float:
+    """The arm code of a key's reference ``label``, or the fit's own when the key has none."""
+    if label is None:
+        return float(result.config.reference_arm)
+    return _resolve_arm_code(result.data, label, role, name)
+
+
+def _contrast_codes(result: Any, key: Any, name: str) -> tuple[float, float]:
     """Resolve the value and reference arm codes of a contrast key."""
+    data = result.data
     # The key names the contrast direction, and the process declares its arm term per arm
     # code. A fit reported against a non-default reference therefore has the negated
     # effect, and reading the key is the only way to see it.
-    reference_endpoint = key.reference
-    reference_code = (
-        float(data.arm_codes[0])
-        if reference_endpoint is None
-        else _resolve_arm_code(data, reference_endpoint, "the parameter key reference", name)
-    )
+    reference_code = _reference_code(result, key.reference, "the parameter key reference", name)
     value_endpoint = key.value
     if value_endpoint is None:
         remaining = [float(code) for code in data.arm_codes if float(code) != reference_code]

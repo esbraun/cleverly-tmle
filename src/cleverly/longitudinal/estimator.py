@@ -5400,6 +5400,10 @@ def with_target_check(estimate: ParameterEstimate, target: Target | None) -> Par
         The estimate with its number, curve and intervals unchanged.
     """
     interval: TargetInterval = "wald" if estimate.supplies_inference else "point"
+    if interval == "wald" and estimate.covariance_rule == "policy_weighted":
+        # The option leaves the variance of the natural level at the influence curve's.
+        natural = target is not None and target.regimens == ("natural",)
+        interval = "wald" if natural else "policy"
     checked = replace(estimate, support=qualify_target(estimate.support, target, interval))
     return with_bootstrap_target_check(checked, target)
 
@@ -8422,6 +8426,7 @@ class _SequentialEstimator:
             )
         # After the last step that stamps a label, and before the bands combine the labels.
         row = None if classification is None else classification.row
+        targets: dict[str, Target] = {}
         if row is not None and row.targets is not None:
             targets = reported_targets(estimates, parameter_index, plans, config, prepared)
             estimates = _checked_targets(estimates, targets)
@@ -8464,12 +8469,18 @@ class _SequentialEstimator:
                 # then projected (Westling et al. 2020, Theorem 1 (iv)).  The critical value
                 # reads the influence curves only, so it is the same either way.
                 bands = _project_bands(
-                    self._bands(unprojected, prepared, status, classification=classification),
+                    self._bands(
+                        unprojected,
+                        prepared,
+                        status,
+                        classification=classification,
+                        targets=targets,
+                    ),
                     parameter_index,
                 )
             else:
                 bands = self._bands(
-                    estimates, prepared, status, repeats, multiplier_seed, classification
+                    estimates, prepared, status, repeats, multiplier_seed, classification, targets
                 )
         result = LongitudinalResult(
             estimates=estimates,
@@ -10466,6 +10477,7 @@ class _SequentialEstimator:
                 status,
                 (estimate.support for estimate in banded.values()),
                 kind="bootstrap_band",
+                targets=(targets.get(name) for name in banded),
             ),
         )
         return replace(result, bootstrap_band=band)
@@ -11302,6 +11314,7 @@ class _SequentialEstimator:
         repeats: Sequence[LongitudinalRepeat] = (),
         multiplier_seed: int | None = None,
         classification: Classification | None = None,
+        targets: Mapping[str, Target] = MappingProxyType({}),
     ) -> SimultaneousBands | None:
         """Joint bands over the reported parameters, when there is more than one.
 
@@ -11316,7 +11329,8 @@ class _SequentialEstimator:
         because ``simultaneous`` defaults to ``True``: a raise would stop every default fit
         with few clusters.  :meth:`LongitudinalResult.summary` states the omission.
         ``status`` is the one the fit stamped on ``estimates``. ``classification`` gives the band
-        its support: the row must license a ``band`` kind, and every estimate must be supported.
+        its support: the row must license a ``band`` kind, and every estimate must be supported
+        or the row must have measured the band over exactly these ``targets``.
 
         On a repeated fit the band is :func:`~cleverly.inference.multiplier.median_bands`:
         the median of the draws' critical values around the split-adjusted estimates, with
@@ -11378,6 +11392,7 @@ class _SequentialEstimator:
                 shape=band_shape(
                     weighted=data.is_weighted, repeated=len(repeats) > 1, cluster=data.cluster
                 ),
+                targets=(targets.get(name) for name in estimates),
             ),
         )
 
@@ -14696,7 +14711,7 @@ def _replayed_history_labels(
             continue
         note = uncorrected_arm_note(count, _arm_leverage.ARM_SUPPORT_FLOOR, _HISTORY_ROWS)
         if note is not None:
-            out[name] = with_sparse_note(estimate, note)
+            out[name] = with_sparse_note(estimate, note, counted=not math.isnan(count))
     return out
 
 

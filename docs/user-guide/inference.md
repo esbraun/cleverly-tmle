@@ -273,7 +273,9 @@ widened for the leverage of those rows and read from a t distribution. Below a f
 rows the estimate is labelled `experimental` (`sparse_arm_plugin`), and the note under the table
 says so. An estimate whose weight is not one treatment group's, such as a learned rule, a
 stochastic policy, a marginal structural model, or an `LTMLE`, `SDR` or longitudinal `IPSI` fit, is
-not widened, but it takes the same label below the floor.
+not widened, but it takes the same label below the floor. A fit with no count of those rows, such as
+one that estimates the weights directly (`DirectRiesz`), takes the label too, and its note says that
+the count is missing.
 
 TMLE also corrects for a treatment model that overstates a small chance of treatment. In a large
 part of the sample where few people were treated, a penalized model tends to do that, and the
@@ -435,7 +437,8 @@ gives it.
 | `variance="policy_weighted"` | for a continuous-dose policy, reports the larger of the usual standard error and one read at each row's policy dose. Not combined with `n_bootstrap` | `supported` where a support row licenses it ([policy-weighted variance study](../technical-reference/method-evidence/mtp-policy-variance.md)), otherwise `experimental` |
 | `result.diagnostics.influence()` | reports how few rows carry each influence curve. Call it directly: `run_all()` does not include it | a diagnostic, with no label |
 
-The BCa label checks the plan family of the fit. It does not check $n$, the learners or the quantity.
+The BCa label checks the plan family of the fit, and that the study gated the BCa interval of the
+quantity you read. It does not check $n$ or the learners.
 The long-horizon studies gate the BCa interval at $n$ from 4,000 to 128,000, and the first note of
 each row lists its sizes. At three and four decisions, BCa is `supported` for static and dynamic
 plans only. A known stochastic policy at those decisions reads `experimental`.

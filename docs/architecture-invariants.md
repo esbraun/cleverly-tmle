@@ -185,6 +185,11 @@ Per-arm arrays are keyed by treatment level. Use shared arm-mapping helpers and 
 labels into parameter names, tables, and errors. Do not parse user-visible names to recover arms;
 compose the known names forward and retain a structured index.
 
+An arm's code is its position among the sorted levels, and its label is what the user wrote. A label can
+be a number that is another arm's code. Convert with `CausalData.arm_code` and `arm_label`, and
+never accept either one for the other. `reference=` and the entries of a parameter key are labels.
+`data.treatment` and `config.reference_arm` are codes.
+
 The binary path is a bit-for-bit regression surface for generalized treatment support. A
 multi-arm change must leave binary results unchanged unless a documented compatibility change is
 intended.

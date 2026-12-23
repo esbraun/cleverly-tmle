@@ -202,8 +202,7 @@ def base_summary_facts(result: TMLEResult) -> SummaryFacts:
 
 
 def _arm_text(result: TMLEResult, code: Any) -> str:
-    if code is None:
-        return "?"
+    """The label of an arm *code*. A parameter key holds labels, which print as they are."""
     try:
         return str(result.data.arm_label(float(code)))
     except (TypeError, ValueError, KeyError, IndexError):
@@ -219,15 +218,18 @@ def _fill(template: str, result: TMLEResult, key: Any, target: str | None = None
     data = result.data
     value = getattr(key, "value", None)
     reference = getattr(key, "reference", None)
+    if key is None:
+        code = result.config.reference_arm
+        value = _arm_text(
+            result, _UNKEYED_ARM.get(target or "", 0.0 if float(code) == 1.0 else 1.0)
+        )
     if reference is None:
-        reference = result.config.reference_arm
-    if value is None and key is None:
-        value = _UNKEYED_ARM.get(target or "", 0.0 if float(reference) == 1.0 else 1.0)
+        reference = _arm_text(result, result.config.reference_arm)
     text = template.format(
         Y=data.outcome_name,
         A=data.treatment_name,
-        v=_arm_text(result, value),
-        r=_arm_text(result, reference),
+        v="?" if value is None else str(value),
+        r=str(reference),
     )
     stratum = getattr(key, "stratum", None)
     if stratum is not None and data.has_strata:

@@ -56,6 +56,7 @@ from cleverly.targets import resolve_estimands
 
 __all__ = [
     "CASES",
+    "PLAN_CASES",
     "Observed",
     "RowCase",
     "capture",
@@ -4398,3 +4399,89 @@ CASES: tuple[RowCase, ...] = (
     *_deep_ltmle_stack_cases(),
     *_clustered_in_sample_cases(),
 )
+
+
+def _plan_cases() -> tuple[RowCase, ...]:
+    """The study fits that hold a plan no case of :data:`CASES` holds."""
+    folds = "population_quantile_ltmle"
+    return (
+        _observed(
+            "G33.cross_fitted",
+            "longitudinal-incremental",
+            "per_node",
+            "longitudinal_incremental_properties.py:215",
+            "longitudinal_incremental_properties",
+            lambda module: module._draw_fit_set(
+                ("interval_calibration", "law_a_mixed", "calibration", 0, 2000, 1, "law_a_mixed")
+            ),
+            lambda module, frame: module._fit(frame, module.law.LAW_A, module.MIXED_PLANS),
+        ),
+        *(
+            _observed(
+                "G29.g2_g5",
+                "parametric-gformula",
+                f"nice_{law.lower()}_rule",
+                "canonical_parametric_gformula.py:352",
+                "canonical_parametric_gformula",
+                lambda study, law=law: study.law_of(law).sample(400, 0),
+                lambda study, frame, law=law: study.fit("nice", law, frame, rule_fit=True),
+            )
+            for law in ("G2", "G5")
+        ),
+        _observed(
+            "G23.cross_fitted",
+            "longitudinal-sdr",
+            "dynamic__correctly_specified",
+            "longitudinal_sdr_properties.py:427",
+            "longitudinal_sdr_properties",
+            lambda module: module._calibration_frame("discrete", 2000, 0)[0],
+            lambda module, frame: module.discrete_fit(frame),
+        ),
+        _observed(
+            "G36.classifier",
+            "vector-mtp",
+            "longitudinal_vector_ordered_classifier__correctly_specified",
+            "vector_mtp_properties.py:317",
+            "vector_mtp_properties",
+            lambda module: module.study.draw_from_seed(
+                "longitudinal_vector_ordered_classifier", 400, 0
+            )[0],
+            lambda module, frame: module.calibration_fit(
+                "longitudinal_vector_ordered_classifier", frame
+            ),
+        ),
+        *(
+            _observed(
+                "G41.ltmle_cross_fitted",
+                "mtp-tuning",
+                f"{label}__correctly_specified",
+                "mtp_tuning_properties.py:133",
+                "mtp_tuning_properties",
+                lambda module: _study("canonical_mtp_tuning").draw_from_seed(folds, 2000, 0)[0],
+                lambda module, frame, label=label: module.calibration_fit(label, frame),
+            )
+            for label in (
+                "fold_average_dose_quantile_tau2",
+                "fold_average_quantile_regression_tau2",
+            )
+        ),
+        *(
+            _long_horizon_cell_case(row, study, f"{cell}__known_mechanism")
+            for row, study, cell in (
+                ("G46.tmle.binary_k3", "S1", "policy_vs_policylast__k3"),
+                ("G46.tmle.binary_k4", "S1", "policy_vs_policylast__k4"),
+                ("G46.sdr.sdr_binary_k3", "S3", "binary_policy_vs_policylast__k3"),
+                ("G46.sdr.sdr_binary_k4", "S3", "binary_policy_vs_policylast__k4"),
+                ("G46.sdr.sdr_binary_k5", "S3", "binary_policy_vs_policylast__k5"),
+                ("G46.sdr.sdr_categorical_k3", "S3", "categorical_policy_vs_policylast__k3"),
+                ("G46.sdr.sdr_categorical_k3", "S3", "categorical_static_contrast__k3"),
+                ("G46.sdr.sdr_categorical_k4", "S3", "categorical_policy_vs_policylast__k4"),
+                ("G46.sdr.sdr_categorical_k4", "S3", "categorical_static_contrast__k4"),
+            )
+        ),
+    )
+
+
+#: Fits of rows that :data:`CASES` covers already, for :func:`resolved_plans` alone: each holds a
+#: plan of a scored cell that no case above holds.
+PLAN_CASES: tuple[RowCase, ...] = _plan_cases()

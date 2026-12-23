@@ -133,6 +133,32 @@ HEADER_LABELS: frozenset[str] = frozenset(
 ESTIMATE: Final = "estimate"
 P_VALUE: Final = "p-value"
 DF: Final = "df"
+
+#: The plain sentences of a ``sparse_arm_plugin`` estimate by case
+#: (:func:`~cleverly._summary._estimates.plain_status_reason`).
+SPARSE_ARM_WIDENED: Final = (
+    "The inverse-propensity weights behind this estimate sit on few effective rows of one "
+    "treatment arm, or mostly on one row or cluster, so cleverly widens its interval for the "
+    "leverage of those rows and still marks it experimental: no validation study supports the "
+    "widened interval there."
+)
+SPARSE_ARM_UNCORRECTED: Final = (
+    "The inverse-propensity weights behind this estimate sit on few effective rows of one "
+    "treatment arm, or mostly on one row or cluster, so cleverly marks its interval experimental: "
+    "no validation study supports it there. Its standard error carries no correction for the "
+    "leverage of those rows."
+)
+SPARSE_ARM_OWN_VARIANCE: Final = (
+    "The inverse-propensity weights behind this estimate sit on few effective rows of one "
+    "treatment arm, or mostly on one row or cluster, so cleverly marks its interval experimental: "
+    "no validation study supports it there. It keeps its jackknife or replicate-weight standard "
+    "error, without a separate correction for the leverage of those rows."
+)
+SPARSE_ARM_UNCOUNTED: Final = (
+    "This fit has no count of the effective rows behind its inverse-propensity weights, so "
+    "cleverly cannot check that enough rows support the interval, does not correct it for their "
+    "leverage, and marks it experimental."
+)
 SUPPORT: Final = "support"
 EXPERIMENTAL: Final = "experimental"
 MEANING: Final = "meaning"

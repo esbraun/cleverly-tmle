@@ -490,12 +490,19 @@ row `C12.greedy` and shows why a pre-ordered path stays experimental. `isotonic=
 `LTMLE` has the registered study
 [binding isotonic projection of a survival curve](method-evidence/isotonic-binding.md), which
 measures the interval at a level the projection moved and adds that evidence to row
-`G31.isotonic`. `treatment_adjustment=`
-has the registered study
-[treatment-mechanism covariates on point TMLE](method-evidence/option-treatment-adjustment.md),
-and `outcome_by_arm=` the registered study
-[per-arm outcome regressions on point TMLE](method-evidence/option-outcome-by-arm.md). The
-stopping rules `stopping="scaled_var"` and `"sample_size"` have the registered studies
+`G31.isotonic`.
+
+For `treatment_adjustment=`, the
+[restricted treatment study](method-evidence/option-treatment-adjustment.md) checks ATE
+interval calibration on a binary law under the restriction, in sample and stacked.
+Both fits request the arm means, but only the in-sample primary analysis reports their
+coverage.
+
+The [per-arm study](method-evidence/option-outcome-by-arm.md) checks ATE calibration
+with `outcome_by_arm=True`. Its primary checks also measure coverage for both arm means on
+the binary law in sample. Neither study measures ratio intervals or stacked mean intervals.
+
+The stopping rules `stopping="scaled_var"` and `"sample_size"` have the registered studies
 [stopping rules on point TMLE](method-evidence/option-stopping-point.md) and
 [stopping rules on LTMLE](method-evidence/option-stopping-ltmle.md), which measured rows `T52` and
 `G55`. On point TMLE the continuous in-sample rows of `T52` and `T53` lack declared bounds,
@@ -514,7 +521,7 @@ Python tests below gate the change.
 | `stopping=` alternating exits | `tests/unit/test_stopping_rule_engines.py` recomputes the outcome ratio by hand at every round of `DRTMLE` (both orders), the missing-outcome loop and point IPSI | the reported relative score exceeds `tol`, so the shipped exit could not fire. The restated and the solver's ratio differ by 0.78 under `benkeser` | an exit that reads the relative score or the solver's ratio, an outcome entry that drops the ratio, a restatement that keeps old thresholds |
 | `stopping=` per node | `tests/unit/test_stopping_rule_longitudinal.py` computes each node's threshold and ratio by hand | a crafted node where the shipped test takes 3 iterations and the rule takes 1 | no cluster code, no span, no MSM tile |
 | `step_bound=` | `tests/unit/test_step_bound.py` compares each step and the whole path with an exact walk written from `tmle3` (bisection on the analytic slope), at $10^{-10}$, and every longitudinal node. `tests/unit/test_hazard_step_slope.py` compares the hazard walk's slope with differences of the walk loss | the first bounded step is below the Newton step. A fit unconverged at `max_iter` moves the estimate | un-normalised $Hs$, reversed direction, the bounded loss search, a loose root tolerance, upper bound $2\delta$, Newton direction, unweighted loss; for the hazard slope, an ignored clip, a shift without the top rate, a left-sided tangent, a bounded node without its scale, unit weights, a dropped full cell, a lost empty-cell hold |
-| `outcome_by_arm=` | `tests/unit/test_outcome_by_arm.py` compares per-arm predictions with a hand fit at $10^{-12}$ at four sites. `tests/unit/test_option_outcome_by_arm_witness.py` returns the truth at $10^{-10}$ on an exact finite law with a wrong mechanism. The registered study [per-arm outcome regressions](method-evidence/option-outcome-by-arm.md) measures the interval; no study cell can show the option was honoured, so this witness carries that claim | an $A \times W$ interaction law, where per-arm and pooled predictions differ by more than $10^{-3}$, and the pooled fit's error on the exact law exceeds $10^{-3}$ | swapped arm models, a mask without the arm, the observed arm read for a shifted arm, the option ignored in the nuisance fit |
+| `outcome_by_arm=` | `tests/unit/test_outcome_by_arm.py` compares per-arm predictions with a hand fit at $10^{-12}$ at four sites. `tests/unit/test_option_outcome_by_arm_witness.py` returns the truth at $10^{-10}$ on an exact finite law with a wrong mechanism. The [study](method-evidence/option-outcome-by-arm.md) checks interval performance. Only the training tests and exact witness can detect a fit that ignores the option | an $A \times W$ interaction law, where per-arm and pooled predictions differ by more than $10^{-3}$, and the pooled fit's error on the exact law exceeds $10^{-3}$ | swapped arm models, a mask without the arm, the observed arm read for a shifted arm, the option ignored in the nuisance fit |
 | `patience=` | `tests/unit/test_patience.py` compares the counter with a transcription of the R loop, and the lazy path with the eager path. `tests/unit/test_option_patience_witness.py` fits samples of the laws of the registered study [`option-patience`](method-evidence/option-patience.md), and checks that a greedy fit with patience lands on `C12.greedy` | a law whose global minimum lies past the stop changes `selected`. A stopped greedy path returns the whole path's estimate, and an ordered path stopped before a confounder misses the truth by more than three SDs | `>=` for `>`, no reset on a tie, a counter that never stops, the last scored candidate selected |
 | `treatment_adjustment=` | `tests/unit/test_treatment_covariates.py` and `test_treatment_covariates_collaborative.py`. Exact-law witnesses reproduce $-1/75$ and $-0.0138815$ at $10^{-10}$, and a spy learner sees $W_g$ at every site. `tests/unit/test_option_adjustment_witness.py` checks the exact-law limit of the registered study [treatment-mechanism covariates](method-evidence/option-treatment-adjustment.md) against fits with its learners at $10^{-10}$ | the arm-1 error exceeds $10^{-3}$ when the restriction fails | fit $g$ on the full set, and in C-TMLE the pool, the preorder, the lasso design and the learners names |
 | `hazard` rules | `tests/unit/test_hazard_targeting_rules.py` computes each threshold by hand from the reported influence curves. A rule stops at its first iterate that meets it, and a per-horizon `best_iterate` equals the fit capped at that iterate | the one-step walk under a rule stops before the shipped walk and moves an estimate by more than $10^{-8}$ | a walk capped one step short misses the rule |

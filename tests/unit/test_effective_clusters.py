@@ -699,19 +699,17 @@ class TestEachFamilyTakesItsArms:
 
     def test_point_families_declare_one_arm_per_level_or_none(self) -> None:
         treatment = np.array([0.0, 1.0, 2.0, 1.0, np.nan])
-        coded = SimpleNamespace(
-            treatment=treatment, is_vector_treatment=False, is_continuous_treatment=False
-        )
+        coded = SimpleNamespace(treatment=treatment, has_arms=True)
         arms = treatment_arms(coded)  # type: ignore[arg-type]
         assert [arm.tolist() for arm in arms] == [
             [True, False, False, False, False],
             [False, True, False, True, False],
             [False, False, True, False, False],
         ]
-        continuous = SimpleNamespace(**{**vars(coded), "is_continuous_treatment": True})
-        vector = SimpleNamespace(**{**vars(coded), "is_vector_treatment": True})
-        assert treatment_arms(continuous) == ()  # type: ignore[arg-type]
-        assert treatment_arms(vector) == ()  # type: ignore[arg-type]
+        # A continuous treatment, or a vector with a dose. A categorical vector has arms
+        # (tests/unit/test_arm_label_invariance.py).
+        without = SimpleNamespace(treatment=treatment, has_arms=False)
+        assert treatment_arms(without) == ()  # type: ignore[arg-type]
 
     @staticmethod
     def ltmle(frame: pd.DataFrame) -> Any:

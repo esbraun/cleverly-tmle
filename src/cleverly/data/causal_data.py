@@ -1567,6 +1567,45 @@ class CausalData:
             )
         return self.treatment_levels[index]
 
+    def arm_code(self, label: Any) -> float:
+        """The internal arm code of a treatment level, the inverse of :meth:`arm_label`.
+
+        ``label`` is matched as the user wrote it: ``"low"`` on a text treatment, ``10`` on a
+        numeric one, a tuple on a categorical vector. A code is not a label: on levels
+        ``(-1, 0)`` the value ``0`` names the second arm, whose code is ``1.0``.
+
+        Parameters
+        ----------
+        label : Any
+            A declared treatment level. Numbers match by value, so ``1`` names the level ``1.0``.
+
+        Returns
+        -------
+        float
+            The arm's position in :attr:`treatment_levels`.
+
+        Raises
+        ------
+        DataError
+            If ``label`` is not a declared level, or the treatment is continuous.
+        CapabilityError
+            If the treatment is a vector with a dose, which has no arms.
+        """
+        self._refuse_vector("arm_code")
+        if self.is_continuous_treatment:
+            raise DataError(f"{self.treatment_name} is continuous and has no arms")
+        for index, declared in enumerate(self.treatment_levels):
+            if declared == label or (
+                isinstance(label, (int, float, np.integer, np.floating))
+                and isinstance(declared, (int, float, np.integer, np.floating))
+                and float(declared) == float(label)
+            ):
+                return float(index)
+        raise DataError(
+            f"{label!r} is not a level of {self.treatment_name}; its levels are "
+            f"{list(self.treatment_levels)}"
+        )
+
     @property
     def is_continuous_treatment(self) -> bool:
         """Whether the treatment lives on a continuum rather than a finite set of arms.

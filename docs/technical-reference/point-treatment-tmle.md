@@ -9,7 +9,8 @@ inverse propensity gives you an estimate whose variance depends on the worst-beh
 
 Point-treatment TMLE gives you a plug-in estimate of a parameter you named before you fitted
 anything. You [choose and validate the learners](../user-guide/methods-learners.md#choosing-and-checking-learners)
-for the outcome regression and the treatment mechanism.
+for the outcome regression and the treatment mechanism. Use `result.assess()` for diagnostics.
+A supported interval does not certify either learner.
 
 | your situation | what this method buys | what it costs |
 | --- | --- | --- |
@@ -1276,12 +1277,24 @@ at a product rate, and double robustness is unchanged. A per-arm fit helps where
 regression misses an arm-by-covariate interaction. An arm with few rows gives its regression
 few rows to learn from.
 
-**Evidence.** The registered study
-[`option-outcome-by-arm`](method-evidence/option-outcome-by-arm.md) measures the interval of the
-per-arm fit in sample and stacked, on binary, continuous and bounded outcomes, and a
-double-robustness pair with per-arm intercepts. For the means, ATE, risk ratio and odds ratio,
-`T53.in_sample.binary` and the stacked binary and bounded rows can support intervals. The
-interval on `T53.in_sample.continuous` reads experimental without declared bounds. A per-arm fit of the ATT or the ATC reads `experimental`.
+**Evidence.** The [per-arm study](method-evidence/option-outcome-by-arm.md) checked ATE
+interval calibration in four settings. Its primary accuracy checks also measured coverage for
+both arm means on the binary law in sample. For independent observations and two treatment
+arms, these are the Wald intervals that can read `supported` under the usual conditions.
+
+| fit | outcome | eligible estimates on the T53 rows |
+| --- | --- | --- |
+| in sample | binary | ATE and both arm means |
+| in sample | continuous without declared bounds | none, even for the ATE |
+| stacked | binary or bounded | ATE only |
+
+Request `ate` directly, alone or with either or both arm means. On a stacked fit the means
+read `experimental` even when the ATE reads `supported`. Asking for a risk ratio (`rr`) or an
+odds ratio (`or`) takes the whole request outside T53, so every interval in that fit reads
+`experimental`, including the ATE. The study did not check either ratio, the ATT or the ATC.
+
+After fitting, `ratio()` and `contrast()` give experimental intervals on these rows, even
+for the difference of two supported means. The original estimates keep their labels.
 
 No study cell can show that the option was honoured: with the correct mechanism the pooled fit
 is also unbiased in the exact-law limit, with an SE ratio of 1.0001 (binary) and 1.0010
@@ -1442,17 +1455,23 @@ raw-scale outcome stub.
 | mutation: fit $g$ on the full set | the classifier then returns $g_0$, the error becomes 0, and the witness fails |
 | spy learner | the mechanism learner sees exactly $W_g$ at every site. The other learners see the full set |
 
-**Advice.** To exclude instruments, omit them from `adjustment=`. Then the outcome regression and
-the treatment mechanism both use $W_g$, and the interval is covered. Use `treatment_adjustment=`
-when the outcome regression needs the columns and the treatment mechanism does not.
+**Advice.** To exclude instruments, omit them from `adjustment=`. Both models then use $W_g$.
+Use `treatment_adjustment=` when the outcome regression needs the columns and you can justify
+the restriction on the treatment mechanism.
 
-**Evidence.** The registered study
-[`option-treatment-adjustment`](method-evidence/option-treatment-adjustment.md) backs the support
-rows `T54.in_sample` and `T54.stacked`, which cover a declared restriction for the means, the
-ATE, the risk ratio and the odds ratio; the ATT and the ATC read `experimental`
-([scope and refusals](scope-and-refusals.md#targeting-and-fitting-option-refusals)). It reads
-the interval under the restriction, in sample and stacked, and double robustness with the mechanism on $W_g$. It also
-reads case B with an instrument $Z$, an outcome GLM on $W$ and the constructed outcome error
+**Evidence.** For a binary outcome under the restriction, the
+[study](method-evidence/option-treatment-adjustment.md) tests ATE interval calibration in
+sample and stacked. Each fit requests both arm means, but only the in-sample primary analysis
+reports their coverage. With the ATE and both means together, `T54.in_sample` supports all
+three intervals and `T54.stacked` supports only the ATE interval.
+
+A request that includes a risk ratio or an odds ratio makes every estimate in that fit
+`experimental`. The same label applies to the ATT, ATC and post-fit ratios and contrasts,
+even a difference of supported means. Request `ate` directly for that difference
+([scope and refusals](scope-and-refusals.md#targeting-and-fitting-option-refusals)).
+
+The study also checks double robustness with the mechanism on $W_g$. It examines case B
+with an instrument $Z$, an outcome GLM on $W$ and the constructed outcome error
 $n^{-1/4} Z$ on the logit scale. That fit's exact-law bias is 0.95, 1.35 and 1.91 standard
 deviations at n = 1,000, 4,000 and 16,000, and with the mechanism on the whole set it stays
 below 0.001. Without the constructed error, the case-B fit is unbiased, but its reported

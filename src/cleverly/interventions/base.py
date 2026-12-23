@@ -166,17 +166,7 @@ def _code_for(data: CausalData, level: Any) -> float:
     an error naming the ones it does: the alternative -- an all-zero density column --
     would be read downstream as a perfectly well-formed regime that never treats anyone.
     """
-    for index, declared in enumerate(data.treatment_levels):
-        if declared == level or (
-            isinstance(level, (int, float, np.integer, np.floating))
-            and isinstance(declared, (int, float, np.integer, np.floating))
-            and float(declared) == float(level)
-        ):
-            return float(index)
-    raise DataError(
-        f"{level!r} is not a level of {data.treatment_name}; its levels are "
-        f"{list(data.treatment_levels)}"
-    )
+    return data.arm_code(level)
 
 
 def _one_hot(codes: FloatArray, n_arms: int) -> FloatArray:
