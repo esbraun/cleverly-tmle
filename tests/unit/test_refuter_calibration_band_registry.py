@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import warnings
+from collections.abc import Sequence
 from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
@@ -274,14 +275,14 @@ def _original(cell: str, route: str | None, bins: int | None) -> Any:
     seed = 4201 if point else 5209
     if route == "published":
         return study.fit_cell(cell, frame, seed)
-    options: dict[str, Any] = dict(
-        ratio=route,
-        density_bins=bins,
-        treatment_learner=LogisticRegression(max_iter=2000),
-        n_folds=5,
-        simultaneous=False,
-        random_state=seed,
-    )
+    options: dict[str, Any] = {
+        "ratio": route,
+        "density_bins": bins,
+        "treatment_learner": LogisticRegression(max_iter=2000),
+        "n_folds": 5,
+        "simultaneous": False,
+        "random_state": seed,
+    }
     if point:
         pieces = (Piece(-np.inf, _knee, _up, _inverse, _jacobian), Piece(_knee, np.inf))
         policy = ModifiedPolicy("up", pieces=pieces, policy_kind="known")
@@ -317,7 +318,7 @@ def _controlled(
     monkeypatch: pytest.MonkeyPatch,
     result: Any,
     cell: str,
-    routes: list[str | None],
+    routes: Sequence[str | None],
     *,
     offset: float = 0.0,
 ) -> list[tuple[float, float]]:
@@ -477,7 +478,7 @@ def test_a_bad_placebo_draw_does_not_change_the_subset_reading(
     clean, changed = reports
     assert clean["placebo"].passed is True and changed["placebo"].passed is None
     assert clean["subset"].values
-    support.walk(clean["subset"], changed["subset"])
+    assert support.walk(clean["subset"]) == support.walk(changed["subset"])
 
 
 @pytest.mark.parametrize("route", ["classifier", "density", None])
