@@ -134,7 +134,7 @@ def _evidence(test: RefutationTest) -> str:
         return words[test.rung]
     # An excluded band placebo records its reason in the conditions. Calling it
     # studied here would imply that the study covered the excluded method.
-    if test.name == "placebo" and test.rung == "L0":
+    if test.name == "placebo" and test.rung == "L0" and test.withheld in test.conditions:
         return words["L0"]
     if test.withheld:
         return words["withheld"].format(reason=test.withheld)

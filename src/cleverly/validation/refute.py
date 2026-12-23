@@ -5125,6 +5125,12 @@ def _placebo_record(
     passed: bool | None = None
     if reading is not None and resolution.licensed:
         passed = not reading.rejects
+    conditions = _placebo_conditions(sentence, detail[plain_length:])
+    if route_gap:
+        withheld = f"{withheld.capitalize()}. {route_gap}" if withheld else route_gap
+        conditions += (withheld,)
+    elif not resolution.licensed:
+        withheld = ""
     return RefutationTest(
         name="placebo",
         estimand=estimand,
@@ -5143,16 +5149,9 @@ def _placebo_record(
         mean_kind=mean_kind,
         rung=resolution.rung,
         scope_sentence=f"{sentence} {resolution.sentence}",
-        conditions=_placebo_conditions(sentence, detail[plain_length:])
-        + ((route_gap,) if route_gap else ()),
+        conditions=conditions,
         evidence=resolution.plain,
-        withheld=(
-            " ".join(filter(None, (withheld + "." if withheld else "", route_gap)))
-            if route_gap
-            else withheld
-            if resolution.licensed
-            else ""
-        ),
+        withheld=withheld,
         statistic=None if reading is None else reading.t,
         statistic_name="t",
         statistic_pvalue=None if reading is None or level_reference is not None else reading.pvalue,
@@ -7248,7 +7247,10 @@ def _refute_fit(
                     for index, state in enumerate(banded_states)
                 ]
                 fits = [(psi, se) for psi, se, _ in draws]
-                if placebo_draw in ("band_permute", "band_markov"):
+                if any(
+                    _interpretation._band_design(row, fit, placebo_draw)
+                    for row in _interpretation.VERDICT_EVIDENCE
+                ):
                     placebo_fit_config, route_gap = _band_ratio(
                         fit, [route for _, _, route in draws]
                     )

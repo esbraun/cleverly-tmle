@@ -257,6 +257,29 @@ def test_only_the_measured_ratio_route_is_licensed(cell: str) -> None:
             assert check_scope_containment(combined, {**cells, key: mutation, extra: other})
 
 
+@pytest.mark.parametrize("cell", ["PJ1", "LJ1"])
+@pytest.mark.parametrize("axis", ["method", "estimand_kind", "placebo_draw"])
+def test_only_the_same_band_design_takes_precedence(cell: str, axis: str) -> None:
+    row = _row(cell)
+    measured = _cells()[f"refuter_size/{cell}__placebo"].configuration
+    fit = replace(measured, ratio_route=None, replicates=19)
+    # A closer comparison that still misses on the draw count.
+    neighbor = replace(
+        row,
+        study=("other",),
+        scope=replace(
+            row.scope, methods=None, estimand_kinds=None, placebo_draws=None, ratio_routes=None
+        ),
+    )
+    rows = (neighbor, row)
+    same = resolve("placebo", "t", fit, evidence=rows)
+    assert "classifier density ratio" in same.plain and "19 repeats" in same.plain
+    other = replace(fit, **{axis: "another"})
+    assert resolve("placebo", "t", other, evidence=rows) == resolve(
+        "placebo", "t", other, evidence=(neighbor,)
+    )
+
+
 # The study uses closures for the shift. Give those same pieces module-level functions
 # so the checkpoint can identify the policy across processes.
 def _knee(h: Any) -> np.ndarray:

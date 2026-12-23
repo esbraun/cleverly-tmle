@@ -3075,6 +3075,17 @@ VERDICT_EVIDENCE: tuple[VerdictEvidence, ...] = (
 )
 
 
+def _band_design(row: VerdictEvidence, fit: FitConfiguration | None, draw: str | None) -> bool:
+    """Does this reading concern the method, estimand and draw of PJ1 or LJ1?"""
+    return (
+        row.study[:1] == (_BAND_STUDY,)
+        and fit is not None
+        and fit.method in (row.scope.methods or ())
+        and fit.estimand_kind in (row.scope.estimand_kinds or ())
+        and draw in (row.scope.placebo_draws or ())
+    )
+
+
 def resolve(
     instrument: str,
     rule: str,
@@ -3126,31 +3137,32 @@ def resolve(
             plain=PLAIN_UNMEASURED,
         )
     if candidates:
-        # The nearest row differs on the fewest axes; a tie keeps registry order.
-        # Compare a band draw with its own design even if several conditions fail.
-        matching = [
-            candidate
-            for candidate in candidates
-            if candidate.study[:1] == (_BAND_STUDY,)
-            and fit is not None
-            and fit.placebo_draw in (candidate.scope.placebo_draws or ())
-        ]
-        row = min(
-            matching or candidates, key=lambda candidate: len(candidate.scope.mismatches(fit))
-        )
-        found = row.scope.mismatches(fit)
+        # Prefer the study's own design even when several other conditions fail.
+        # For other designs preserve the nearest-row comparison without attributing
+        # a ratio procedure to them. This affects only the explanation, after licensing.
+        draw = fit.placebo_draw if fit is not None else None
+        scopes = [row.scope for row in candidates if _band_design(row, fit, draw)]
+        if not scopes:
+            scopes = [
+                replace(row.scope, ratio_routes=None)
+                if row.study[:1] == (_BAND_STUDY,)
+                else row.scope
+                for row in candidates
+            ]
+        scope = min(scopes, key=lambda candidate: len(candidate.mismatches(fit)))
+        found = scope.mismatches(fit)
         mismatch = found[0] if len(found) == 1 else ", ".join(found[:-1]) + " and " + found[-1]
         return Resolution(
             rung="L0",
             licensed=False,
             sentence=(
-                f"{DESCRIPTIVE_SENTENCE} Covered: {row.scope.describe()}. "
+                f"{DESCRIPTIVE_SENTENCE} Covered: {scope.describe()}. "
                 f"This fit differs on {mismatch}."
             ),
             plain=(
-                f"The nearest fits studied: {plain_scope(row.scope)}. "
+                f"The nearest fits studied: {plain_scope(scope)}. "
                 f"Where this fit differs, it has "
-                f"{_joined(plain_mismatches(row.scope, fit))}."
+                f"{_joined(plain_mismatches(scope, fit))}."
             ),
         )
     return Resolution(rung="L0", licensed=False, sentence=DESCRIPTIVE_SENTENCE, plain=PLAIN_NONE)
