@@ -140,7 +140,7 @@ def test_the_t_reference_stops_one_cluster_below_the_threshold() -> None:
     below = _clustered(390, 10)
     assert marginal._reference_df(below, marginal._resolve_target(below, "ate")) == 37
     # At 40 clusters and more the degrees of freedom of the arms are the only ones.
-    above = _clustered(400, 10)
+    above = _clustered(800, 20)
     assert marginal._reference_df(above, marginal._resolve_target(above, "ate")) is None
     for fit in (below, above):
         bounds = marginal_sensitivity_bounds(fit, 1.0, estimand="ate")
