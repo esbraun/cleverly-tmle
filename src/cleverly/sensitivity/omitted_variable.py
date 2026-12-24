@@ -3841,18 +3841,19 @@ def _bound_std_error(
 ) -> float:
     """Apply the draw's variance rule to the estimate curve plus the signed bias curve.
 
-    Both curves represent full-sample means. Independent rows contribute their
-    uncentred squares under fold evaluation, including a learned rule's mean curve
-    over splits. For clusters undo the fold scaling on the sum and retain the target's
-    denominator shares within each fold at every strength. A known regime takes the
-    same rule as its standalone estimate. Stacked and in-sample reports retain the
-    headline centring mass and the fit's variance operator, including replicates.
+    Both curves represent full-sample means. For each partition undo the fold
+    scaling on the sum, retaining the estimate's order of operations even for
+    independent rows. Clusters keep the target's denominator shares within each
+    fold at every strength. A learned rule's mean over splits has no single
+    partition, so it uses the uncentred squares of the mean curve.
+    A known regime takes the same rule as its standalone estimate. Stacked and in-sample
+    reports retain the headline centring mass and the fit's variance operator, including replicates.
     """
     combined = np.asarray(psi_estimate, dtype=float) + np.asarray(psi_bias, dtype=float)
     if draw.covariance_rule == "fold_evaluated":
         n = combined.size
         cluster = result.data.cluster
-        if cluster is None:
+        if _split_mean_fit(result):
             return float(np.sqrt(np.sum(combined**2) / n**2))
         fold_curve = np.empty(n)
         for test in draw.tests:
