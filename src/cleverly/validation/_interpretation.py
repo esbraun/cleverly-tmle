@@ -3509,8 +3509,8 @@ def _plain_rows() -> tuple[VerdictEvidence, ...]:
                 sentence=(
                     f"The one-sided {level_texts(lowest)} limits of this bound passed the coverage "
                     "bands of a simulation study. The lowest coverage it measured was "
-                    f"{measured}. It ran {outcome} outcome with correct linear or logistic "
-                    "nuisances, 10 covariates at n = 2,000 and 20 at n = 8,000, "
+                    f"{measured}. It ran {outcome} outcome with correct main-terms linear or "
+                    "logistic nuisances, 10 covariates at n = 2,000 and 20 at n = 8,000, "
                     + ("in 5 and 10 folds" if crossed else "in sample")
                     + f", at {shown}. Another confounder no stronger than the last is licensed on "
                     "the pointwise theory and was not measured; another level or a stronger "
@@ -3522,7 +3522,8 @@ def _plain_rows() -> tuple[VerdictEvidence, ...]:
                         else "Another learner in the Donsker classes is covered under the rate "
                         "condition, which no cell measured"
                     )
-                    + "; another law is not covered."
+                    + ". The covariate cap does not count the columns that a learner builds, and "
+                    "no cell ran one with many product terms; another law is not covered."
                 ),
                 studies=(
                     StudyCells(

@@ -2089,7 +2089,9 @@ study](method-evidence/omitted-variable-bound-plugin-standard-error.md) gives on
 Every row covers `TMLE` with an estimated mechanism, two arms, unweighted and unclustered rows, no
 missing outcome, `targeting_scheme="pooled"` and the default settings. Here $p$ counts the
 adjustment columns. The bias of a cross-fitted end toward the estimate is of order $p/\sqrt{n}$
-standard errors, so a cap on $p/n$ alone would let it grow with $n$. At $n \ge 2{,}000$ the cap of
+standard errors, so a cap on $p/n$ alone would let it grow with $n$. The cap counts the
+covariates and not the columns that a learner builds from them. The cells ran main terms, so a
+learner with many product terms can be biased more than they measured. At $n \ge 2{,}000$ the cap of
 0.05 implies $p/n \le 0.005$. The event floor is the smallest count of events, or of non-events, in either arm.
 At zero strength the limits are the estimate's own interval, so a limit whose estimate is not
 `supported` stays unlicensed under these rows too. An in-sample fit of a continuous outcome has no

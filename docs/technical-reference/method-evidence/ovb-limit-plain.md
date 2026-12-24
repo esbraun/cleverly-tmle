@@ -127,6 +127,7 @@ from the committed results and checked at the precision printed.
 | Two or three strengths | A strength between them, or below the first, rests on the pointwise theory. A stronger confounder is outside every row |
 | The coverage band is 0.92 to 0.98 | A licensed 95% limit may cover as little as the result above says |
 | $p^2/n$ at most 0.05 and $n$ at least 2,000 | A cross-fitted fit with more covariates for its rows has a larger bias toward the estimate, and reads descriptive |
+| Main-terms nuisances, and splines of 3 covariates | The cap counts covariates, not the columns that a learner builds. One with many product terms can be biased more |
 | No in-sample fit of a continuous outcome | The estimate's own interval is `experimental` there, so its limits read descriptive |
 | Two laws | The rows do not check the law of the data |
 
