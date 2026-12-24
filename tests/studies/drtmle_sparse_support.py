@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import math
 import multiprocessing
 import os
 import platform
@@ -28,26 +29,20 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
-from tests.parallel import available_cores
+from tests.parallel import STUDY_JOBS, available_cores
+from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, StudyRecord
-from tests.studies.evidence.seeds import replicate_seed, stream_seed
+from tests.studies.evidence.schema import REPLICATE_COLUMNS
+from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_seed
 
 # Scenario zero must stay the eventual registered primary. The remaining
 # settings are properties and controls, with their own named streams.
-PRIMARY = StudyRecord(
-    name="DR-TMLE sparse support",
-    slug="drtmle-sparse-support",
-    artifacts=ROOT / "tests/canonical/drtmle-sparse-support",
-    document="drtmle-sparse-support",
-    anchor="drtmle-sparse-support",
-    scenarios={"Dprimary": ("EY1", "ATE")},
-    replicates=1200,
-    n=8000,
-    seed=314202612,
-)
+PRIMARY_SCENARIO = "Dprimary"
+PRIMARY_ESTIMANDS = ("EY1", "ATE")
+PRIMARY_AUDIT_FILE = "primary-audit.csv.gz"
 # (sample size, provisional registered R)
 CELLS = {
-    "Dprimary": (PRIMARY.n, PRIMARY.replicates),
+    "Dprimary": (8000, 1200),
     "Dnegative": (8000, 1200),
     "S4000": (4000, 3200),
     "S": (8000, 4400),
@@ -59,19 +54,68 @@ CELLS = {
     "L": (4000, 3200),
 }
 DEVELOPMENT = {"smoke": 2, "pilot": 400}
-STUDY = PRIMARY
-PRIMARY_SCENARIO = "Dprimary"
-PRIMARY_N = STUDY.n
-PRIMARY_REPLICATES = STUDY.replicates
+PRIMARY_N, PRIMARY_REPLICATES = CELLS[PRIMARY_SCENARIO]
 FAMILY = "sparse_support"
 PROPERTY_CELLS = {
     FAMILY: tuple(
         f"{cell}__{target}"
         for cell in CELLS
         if cell != PRIMARY_SCENARIO
-        for target in STUDY.scenarios[PRIMARY_SCENARIO]
+        for target in PRIMARY_ESTIMANDS
     )
 }
+CONFIGURATION = {
+    "cells": {cell: {"n": n, "replicates": count} for cell, (n, count) in CELLS.items()},
+    "fit": "DRTMLE, univariate reductions, ten foldwise splits except in-sample L",
+    "paired_bypass_draws": 20,
+}
+# Provisional until pilot interpretation and a fresh design review.
+STUDY = PRIMARY = StudyRecord(
+    name="DR-TMLE sparse support",
+    slug="drtmle-sparse-support",
+    artifacts=ROOT / "tests/canonical/drtmle-sparse-support",
+    document="docs/technical-reference/method-evidence/drtmle-sparse-support.md",
+    anchor="drtmle-sparse-support",
+    scenarios={PRIMARY_SCENARIO: PRIMARY_ESTIMANDS},
+    replicates=PRIMARY_REPLICATES,
+    n=PRIMARY_N,
+    seed=314202612,
+    failure_bound={"cleverly": 0.0},
+    modules=(
+        "tests/studies/drtmle_sparse_support.py",
+        "tests/studies/drtmle_sparse_support_properties.py",
+        "tests/studies/drtmle_sparse_support_laws.py",
+        "tests/studies/drtmle_sparse_support_readings.py",
+        "tests/studies/drtmle_sparse_support_metrics.py",
+        "tests/studies/drtmle_sparse_support_sizing.py",
+        "tests/studies/drtmle_one_wrong.py",
+        "tests/studies/sparse_arm_support_laws.py",
+        "tests/studies/cluster_mass_concentration_laws.py",
+        "tests/studies/clustered_longitudinal_laws.py",
+        "tests/studies/clustered_crossfit_ltmle.py",
+        "tests/studies/clustered_few_cluster_tmle.py",
+        "tests/studies/clustered_unequal_laws.py",
+        "tests/studies/few_cluster_floor_ltmle.py",
+        "tests/studies/few_cluster_floor.py",
+        "tests/studies/canonical_clustered_tmle.py",
+        "tests/studies/canonical_ltmle_crossfit.py",
+        "tests/studies/canonical_ltmle.py",
+        "tests/studies/canonical_cvtmle.py",
+        "tests/studies/canonical_tmle.py",
+        "tests/studies/fractional_glm.py",
+        "tests/studies/point_study_helpers.py",
+        "tests/conftest.py",
+        "tests/ci_timings.py",
+        "tests/memory_budget.py",
+        "tests/tiers.py",
+    ),
+    runner_module="tests.studies.drtmle_sparse_support",
+    properties_module="tests.studies.drtmle_sparse_support_properties",
+    property_cells=PROPERTY_CELLS,
+    extra_artifacts=(PRIMARY_AUDIT_FILE,),
+    property_artifacts=("sparse-support-readings.csv",),
+    publication_policy="gated",
+)
 THREADS = (
     "OMP_NUM_THREADS",
     "OPENBLAS_NUM_THREADS",
@@ -262,6 +306,108 @@ def _validate(job: Job, row: dict) -> None:
     if _encode({k: row[k] for k in meta}) != _encode(meta):
         raise ValueError(f"wrong metadata: {job.filename}")
     validate_row(row)
+
+
+def draw_from_seed(scenario: str, n: int, seed: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    """Expose the registered seed replay contract independently of the fold schedule."""
+    from tests.studies.drtmle_sparse_support_laws import draw, truths
+
+    if scenario != PRIMARY_SCENARIO:
+        raise KeyError(scenario)
+    return draw(scenario, n, seed)[0], truths(scenario)
+
+
+def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, dict[str, float]]:
+    return draw_replicate(STUDY, draw_from_seed, scenario, n, replicate)
+
+
+def primary_rows(job: Job, audit: dict) -> list[dict[str, Any]]:
+    """Both SEs are level-scale. Preserve the fitted range-logit and MOVER limits."""
+    _validate(job, audit)
+    encoded = _encode(audit).decode().rstrip()
+    rows = []
+    for name in PRIMARY_ESTIMANDS:
+        x = audit[name]
+        rows.append(
+            {
+                "implementation": STUDY.implementation,
+                "scenario": job.cell,
+                "replicate": job.draw,
+                "n": audit["n"],
+                "estimand": name,
+                "truth": x["truth"],
+                "estimate": x["point"],
+                "inference_estimate": x["point"],
+                "std_error": x["se"],
+                "ci_lower": x["lower"],
+                "ci_upper": x["upper"],
+                "inference_scale": "identity",
+                "covered": int(x["lower"] <= x["truth"] <= x["upper"]),
+                "initial_estimate": math.nan,
+                "audit": encoded,
+            }
+        )
+    return rows
+
+
+def _primary_draw(key: tuple[str, int, Job]) -> tuple[pd.DataFrame, list[str]]:
+    return draw_job(key[2])
+
+
+def _primary_fit(
+    key: tuple[str, int, Job], sample: tuple[pd.DataFrame, list[str]]
+) -> list[dict[str, Any]]:
+    job = key[2]
+    return primary_rows(job, fit_job(job, sample))
+
+
+def _primary_jobs(replicates: int) -> list[Job]:
+    if replicates == PRIMARY_REPLICATES:
+        phase = "registered"
+    elif 0 < replicates <= DEVELOPMENT["smoke"]:
+        phase = "smoke"
+    else:
+        raise ValueError("expected the full primary budget or a dedicated smoke prefix")
+    jobs, _ = phase_jobs(phase)
+    return [jobs[PRIMARY_SCENARIO, i] for i in range(replicates)]
+
+
+def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replication.PhaseResult:
+    if n != PRIMARY_N:
+        raise ValueError("undeclared primary sample size")
+    outcomes = replication.fit_primary(
+        [(job.cell, job.draw, job) for job in _primary_jobs(replicates)],
+        _primary_fit,
+        draw=_primary_draw,
+        rows_at=None,
+        n_jobs=n_jobs,
+        implementation=STUDY.implementation,
+        seed_of=lambda key: key[2].draw_seed,
+    )
+    built = pd.DataFrame([row for records in outcomes.kept for row in records])
+    if len(built) != replicates * len(PRIMARY_ESTIMANDS):
+        raise ValueError("incomplete primary draws")
+    return replication.result(outcomes, built.loc[:, [*REPLICATE_COLUMNS, "audit"]])
+
+
+def extra_artifacts(rows: pd.DataFrame) -> dict[str, pd.DataFrame]:
+    """Replay both rows from each complete paired audit, including restored checkpoints."""
+    jobs = _primary_jobs(rows["replicate"].nunique())
+    expected = []
+    audits = []
+    for job, (_, pair) in zip(jobs, rows.groupby("replicate", sort=True), strict=True):
+        encoded = pair["audit"].iloc[0]
+        expected.extend(primary_rows(job, json.loads(encoded)))
+        audits.append({"scenario": job.cell, "replicate": job.draw, "audit": encoded})
+    keys = ["replicate", "estimand"]
+    pd.testing.assert_frame_equal(
+        rows.sort_values(keys, ignore_index=True),
+        pd.DataFrame(expected).sort_values(keys, ignore_index=True),
+        check_exact=True,
+        check_dtype=False,
+        check_like=True,
+    )
+    return {PRIMARY_AUDIT_FILE: pd.DataFrame(audits)}
 
 
 def _restore(directory: Path, jobs: list[Job], run: str) -> list[Job]:
