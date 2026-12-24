@@ -585,12 +585,11 @@ its variance ratio is at least 0.8649. Every cell passes from 4 training cluster
 under the study's conditions: equal cluster sizes, equal folds of 2 to 6 clusters at $V = 2$ and
 5, unpenalized logistic learners, and its two binary-outcome laws.
 
-At 2 training clusters the cells pass too, but a control fails there: with the variance cut by 36
-percent, the interval on the covariate law still covers 0.93, inside the band. So the study cannot
-show that a wrong variance would be seen at 2, and the floor stays at 4. Of the `equal10` draws, 5.5%
-withhold their interval there. The intervals are wide at few training clusters: the ratio of the mean
-squared SE to the variance of the estimates reads 1.7 to 2.6 at 2 training clusters, 1.3 to 1.5 at 4,
-and 1.06 to 1.11 at 24.
+At 2 training clusters three of the four cells fail. 5.5% of the `equal10` draws withhold their
+interval, which leaves all-draw coverage below 0.90. On the covariate law a propensity fitted on 2
+clusters adds variance that the standard error does not read, and the interval covers 0.921. The ratio
+of the mean squared SE to the variance of the estimates reads 0.90 to 1.39 at 2 training clusters,
+0.98 to 1.07 at 4, and 0.98 to 1.02 at 24.
 
 `MINIMUM_FOLD_TRAINING_CLUSTERS` keys the floor by mechanism (4 estimated, 4 known), and a fit
 whose smallest training complement holds fewer positive-mass clusters takes

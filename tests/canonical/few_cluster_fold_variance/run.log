@@ -1,21 +1,21 @@
 === few-cluster-fold-variance declared run
-command: /tmp/claude-0/x151-rerun/venv/bin/python /tmp/claude-0/x151-rerun/few_cluster_fold_variance/tmle/tests/canonical/few_cluster_fold_variance/regenerate.py --output /tmp/claude-0/x151-rerun/few_cluster_fold_variance/out --jobs 4
-commit: 4940e26bc9fcdb626c9f03544899c95fdf31a680; upstream 4940e26bc9fcdb626c9f03544899c95fdf31a680
+command: /tmp/claude-0/x313-rerun/venv/bin/python /tmp/claude-0/x313-rerun/few_cluster_fold_variance/tmle/tests/canonical/few_cluster_fold_variance/regenerate.py --output /tmp/claude-0/x313-rerun/few_cluster_fold_variance/out --jobs 4
+commit: 837c744627adf2f3361137192ec8e125d960ee1b; upstream 837c744627adf2f3361137192ec8e125d960ee1b
 clean tree: True
-cleverly 0.2.11 from /tmp/claude-0/x151-rerun/few_cluster_fold_variance/tmle/src/cleverly/__init__.py
+cleverly 0.2.12 from /tmp/claude-0/x313-rerun/few_cluster_fold_variance/tmle/src/cleverly/__init__.py
 python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
-installed distributions: 117, sha256 0be3ad67115246ffbc7038350f6970eca23f16a1994a6f2ea92b749bf2f0e4f8
+installed distributions: 117, sha256 0b857103f1776cf9a2181164d5a70e0a95bfcde4c7c6e688fa97b8984d1e8494
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 4
-started: 2026-12-22T21:50:00+00:00
-finished: 2026-12-22T22:18:44+00:00
-wall seconds: 1724.0
+started: 2026-12-24T05:54:23+00:00
+finished: 2026-12-24T07:05:26+00:00
+wall seconds: 4262.4
 exit code: 0
 sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
-sha256 manifest.json: f62d46afe031b0fa73fb2f20ee109fbff030e939855ec9524cdebec5e46bd506
-sha256 performance-tests.csv: 2ba25baddc16a68afc46dac3a653817c636b21819b6f17511f9f3d5a9e9f6abb
-sha256 properties.csv: 78d909647faf424a5942dd24ffb5d8bb75e63d3685bfa1fffd09f2fc05f39bb2
-sha256 property-replicates.parquet: fd77a6710355ed4ea7a4623858b50d40693cd7073fdb386339b5ab349cfdbd53
-sha256 replicates.parquet: 70c57161ceb6315b301a95a3755e719710d4312024abe420b19eec74d42ac8be
-sha256 summary.csv: 84d5897f843ea719bb1e37eafc8f5d80092d0c675377d1ad910b3d50d67572a4
+sha256 manifest.json: cddd94a6c9291ee528c90503f2c86f86f251a4a4238c6541ef1cd81301555bc0
+sha256 performance-tests.csv: ef54b6624b141ddaace887cc6b24ae2521c07bd61b90fc23ac99cc8457876293
+sha256 properties.csv: 2633eb93f90a7dd7457b6bb32612628ba87be22758c016f683789ba50d13f624
+sha256 property-replicates.parquet: f8d8e9e5eac221dc4846c0ee71f80853e6d8e444a272ba5f529f7dbc37343d95
+sha256 replicates.parquet: b7783897daa0d7259f356ee6f8910691f993954b6b842944ae74f7de7a543bcf
+sha256 summary.csv: 63d292a06a2b833eb060469d6eff45fa7e88b63c68dbbb4cb51b01830b48b54d
 

@@ -1435,16 +1435,6 @@ _X94_STACK: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], 
 #: its label with the measured numbers as a stated limit.
 _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
     (
-        "clustered-unequal-cvtmle",
-        "property",
-        "clustered_inference/cluster_robust_fold_evaluated_cluster_covariate",
-        "T10.fold_evaluated",
-        ("wald_t",),
-        LIMIT,
-        "X313-few-cluster-width: the fold-evaluated t interval with a cluster covariate is conservative after the sparse-arm leverage correction: coverage 0.9541 to 0.9698, SE ratio 1.0184 to 1.0786",
-        "",
-    ),
-    (
         "canonical-stratified-drtmle",
         "paired",
         "stratified_both_correct/ate[V=2]",

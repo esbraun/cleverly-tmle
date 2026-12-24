@@ -3263,12 +3263,6 @@ MEASURED_LIMITS: Final[Mapping[str, tuple[str, ...]]] = {
         "coverage 0.9569 to 0.9614, SE ratio 1.0436 to 1.0647, with 99% upper ends to 1.0975, "
         "past the 1.07 bound",
     ),
-    # X313-few-cluster-width: conservative intervals after the sparse-arm leverage correction.
-    "T10.fold_evaluated": (
-        "X313-few-cluster-width: the fold-evaluated t interval with a cluster covariate is "
-        "conservative after the sparse-arm leverage correction: coverage 0.9541 to 0.9698, SE "
-        "ratio 1.0184 to 1.0786",
-    ),
     # X238 (2026-12-22): clustered-site-composition, a kind of cluster that is rare.
     "T11.in_sample": (
         "X238-rare-clusters: where a tenth of the clusters respond to treatment, the interval "
@@ -10135,9 +10129,8 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
     "few-cluster-fold-variance": (
         "It measures the centred fold cluster variance of cross-fitted TMLE to set "
         "MINIMUM_FOLD_TRAINING_CLUSTERS, below which an estimate takes few_cluster_plugin. Its "
-        "two red rows are deflated controls at 2 training clusters, below the floor, where a "
-        "variance made too small still covers. No support row was declared before the run, so the "
-        "study licenses none and moves no label."
+        "three red rows are positive cells at 2 training clusters, below the floor. No support "
+        "row was declared before the run, so the study licenses none and moves no label."
     ),
     "clustered-arm-reference": (
         "It measures the clustered arm interval of point TMLE where few clusters hold the "

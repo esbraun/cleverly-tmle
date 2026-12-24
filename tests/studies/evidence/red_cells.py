@@ -1343,6 +1343,22 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "property",
         "clustered_arm_calibration/site24__att__shipped",
     ),
+    # The training-floor limit of the centred fold cluster variance (X54 part (e)): the positive
+    # cells at 2 training clusters, below the floor of 4, under the reading ``declared_route``
+    # returns from the committed summary (the design test recomputes it).
+    "X54-training-floor": _keys(
+        "few-cluster-fold-variance",
+        "property",
+        "fold_variance_calibration/equal10__v2_j4__t_reference",
+        "fold_variance_calibration/equal10__v2_j4__known_propensity",
+    ),
+    # The third one reads a short variance, which ``declared_route`` lets no owner hold.  The
+    # study page records the diagnosis: a propensity fitted on 2 clusters, and no variance defect.
+    "X313-fitted-propensity-floor": _keys(
+        "few-cluster-fold-variance",
+        "property",
+        "fold_variance_calibration/cluster_covariate__v2_j4__t_reference",
+    ),
     # The exact leverage factor, read on clusters, widens a few-cluster interval.  The 0.2.12
     # factor lowers the count of these rows without closing them; X313 carries the width.
     "X313-few-cluster-width": (
@@ -1351,12 +1367,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "clustered-few-cluster-tmle",
             "property",
             "few_cluster_reference/drtmle_crossfit__equal10__j10__iid_t_control",
-        ),
-        *_keys(
-            "clustered-unequal-cvtmle",
-            "property",
-            "clustered_inference/cluster_robust_fold_evaluated_cluster_covariate",
-            "clustered_inference/iid_control_fold_evaluated_cluster_covariate",
         ),
         *_keys(
             "few-cluster-floor-stacked",
@@ -1413,12 +1423,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
             "few_cluster_reference/tmle_stacked_d5_estimated__unequal_informative__j9__iid_t_control",
             "few_cluster_reference/tmle_stacked_estimated__unequal_informative__j10__iid_t_control",
             "few_cluster_reference/tmle_stacked_estimated__unequal_informative__j9__iid_t_control",
-        ),
-        *_keys(
-            "few-cluster-fold-variance",
-            "property",
-            "fold_variance_calibration/cluster_covariate__v2_j4__deflated_control",
-            "fold_variance_calibration/cluster_covariate__v2_j4__known_deflated_control",
         ),
         *_keys(
             "few-cluster-point-estimands",

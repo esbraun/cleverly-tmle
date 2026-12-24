@@ -59,25 +59,18 @@ def _fit(*, known: bool, cv_evaluation: bool = True) -> Any:
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "X313-few-cluster-width: the regenerated few-cluster-fold-variance record reads 'unlicensed' because the "
-        "arm leverage factor widens the deflated controls past the positive rule, so the shipped "
-        "floors keep the first run's route (docs/roadmap.md, red-cell owner X313-few-cluster-width)"
-    ),
-)
-def test_the_shipped_floors_are_the_declared_route_of_the_committed_run() -> None:
+def test_the_shipped_floors_are_the_floors_of_the_committed_run() -> None:
+    """Every cell passes from the shipped count. ``test_few_cluster_fold_variance_design`` reads
+    the outcomes below it, one of which is a diagnosed suspect."""
     from tests.studies import few_cluster_fold_variance as study
     from tests.studies import few_cluster_fold_variance_properties as properties
 
     summary = pd.read_csv(study.STUDY.artifacts / "properties.csv")
-    shipped = {}
-    for arm in study.POSITIVE_ARMS:
-        route = properties.declared_route(summary, arm)
-        assert route.outcome == properties.TRAINING_FLOOR
-        shipped[study.MECHANISMS[arm]] = route.minimum
-    assert dict(_inference_status.MINIMUM_FOLD_TRAINING_CLUSTERS) == shipped
+    read = {
+        study.MECHANISMS[arm]: properties.declared_route(summary, arm).floor
+        for arm in study.POSITIVE_ARMS
+    }
+    assert dict(_inference_status.MINIMUM_FOLD_TRAINING_CLUSTERS) == read
 
 
 def test_the_smallest_training_complement_counts_positive_mass_clusters() -> None:

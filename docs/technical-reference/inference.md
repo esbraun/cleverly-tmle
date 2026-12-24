@@ -1512,9 +1512,9 @@ all-draw coverage is at least 0.90, and the 99% lower end of the variance ratio 
 
 With the propensity estimated or declared known, every cell passes from 4 training
 clusters. The conditions are equal cluster sizes, equal folds of 2 to 6 clusters at $V = 2$ and 5,
-unpenalized logistic learners and two binary-outcome laws. At 2 training clusters the cells
-pass, but the control with a deflated variance passes too on one law, so the study does not license
-a floor of 2.
+unpenalized logistic learners and two binary-outcome laws. At 2 training clusters three of the four
+cells fail: the all-draw coverage falls below 0.90, or a propensity fitted on 2 clusters adds variance
+that the standard error does not read.
 
 A validation fold of 2 clusters passes when its complement is large, so the limit is the training
 complement and not the validation fold. `MINIMUM_FOLD_TRAINING_CLUSTERS` holds the floor per
