@@ -173,3 +173,50 @@ def test_refits_and_closing_curve(monkeypatch, order, guard, kind, known, crossf
         assert estimate.psi == pytest.approx(q[:, j].mean())
         assert_allclose(estimate.influence_curve, curve[:, j], atol=1e-8)
     assert_allclose(result["ate"].influence_curve, curve[:, 1] - curve[:, 0], atol=1e-8)
+
+
+@pytest.mark.parametrize("guard", [(), ("g",), ("Q",), ("Q", "g")])
+def test_only_q_guard_tilts_the_declaration(monkeypatch, guard):
+    # Four treated in every ten. Both treatment columns are constant,
+    # so the free root is the empirical rate irrespective of their units.
+    a = np.tile([0] * 6 + [1] * 4, 4).astype(float)
+    y = np.tile([0, 1], 20).astype(float)
+    w = np.repeat([-1.0, 1.0], 20)
+    data = CausalData.from_arrays(y, a, w[:, None]).with_known_mechanism(np.full(40, 0.3))
+
+    def column(learner, *, fit_mask, task, **kwargs):
+        if fit_mask is not None:
+            return np.full(40, 0.3 if fit_mask[-1] else 0.7), None
+        if task == "classification":
+            return np.full(40, 0.5), None
+        return w / 4, None
+
+    monkeypatch.setattr(reduced, "_reduced_column", column)
+    settings = linear_drtmle(
+        estimands=("ey0", "ey1", "ate"),
+        cross_fit=False,
+        guard=guard,
+        n_jobs=1,
+        tol=1e-10,
+        outcome_learner=DummyRegressor(strategy="constant", constant=0.5),
+    )
+    result = DRTMLE(**settings).fit(data).single()
+    fit = result.fluctuations["mean"]
+    assert_allclose(result.nuisance.propensity.arm(1), 0.3)
+    tilted = "Q" in guard
+    if tilted:
+        assert_allclose(fit.mechanism.propensity, 0.4, rtol=0, atol=1e-9)
+        assert fit.reduction.treatment_policy.automatic
+    else:
+        assert fit.mechanism is None
+        assert fit.reduction is None or fit.reduction.treatment_policy is None
+    g = _pair(np.full(40, 0.4 if tilted else 0.3))
+    indicator = _pair(a)
+    curve = indicator / g * (y - 0.5)[:, None]
+    if tilted:
+        curve -= [0.7, 0.3] * (indicator / g - 1)
+    if "g" in guard:
+        curve -= indicator * (w / 2 * (y - 0.5))[:, None]
+    for j in (0, 1):
+        assert_allclose(result[f"ey{j}"].influence_curve, curve[:, j], atol=1e-9)
+    assert_allclose(result["ate"].influence_curve, curve[:, 1] - curve[:, 0], atol=1e-9)
