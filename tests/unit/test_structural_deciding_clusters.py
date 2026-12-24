@@ -863,6 +863,23 @@ def test_cluster_restamping_distinguishes_measured_and_missed_regimens(
         assert result[name].support.row_record is not None
 
 
+def test_a_point_only_check_covers_a_withheld_estimate_but_not_its_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    row = next(row for row in _support.registered_rows() if row.id == "G42.clustered")
+    assert row.targets
+    points = replace(row, targets=tuple(replace(t, interval="point") for t in row.targets))
+    monkeypatch.setattr(_support, "registered_rows", lambda: (points,))
+    withheld = _fit(_panel(EQUAL, (4, 4), rare=1, seed=3))
+    shown = _fit(_panel(EQUAL, 7, rare=1, seed=1))
+    for name in (ALWAYS, CONTRAST):
+        assert not withheld[name].supplies_inference
+        assert withheld[name].support.label == "supported"
+        assert shown[name].supplies_inference
+        assert shown[name].support.label == "experimental"
+        assert shown[name].support.row_record is not None
+
+
 def test_a_t_reads_experimental_without_its_licence(monkeypatch: pytest.MonkeyPatch) -> None:
     rows = tuple(
         replace(row, kinds=row.kinds - {"wald_t"}) if row.id == "G42.clustered" else row
