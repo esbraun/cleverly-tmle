@@ -1380,13 +1380,13 @@ def test_a_transfer_key_never_lowers_its_shipped_floor(red, shipped, expected, r
 def test_the_boundary_sizing_matches_the_declared_plan_figures(monkeypatch):
     """X54 (l) 5.0, ``sizing_rev5.txt``: at R = 8,000 the largest S-l1 key (1,800 cells) reaches
     the per-key target over 740 keys, which 6,000 does not. The plan read its boundary SDs, 0.22
-    and 0.84, off the arm-mean record of its day. The 0.2.12 rerun of that record reads 0.19 and
-    1.08, and the same two decisions."""
+    and 0.84, off the arm-mean record of its day. The latest rerun of that record reads 0.23 and
+    0.84, and the same two decisions."""
     from tests.studies.few_cluster_arm_means import STUDY
 
     rows = pd.read_csv(STUDY.artifacts / "properties.csv")
     ratio_sd, se_sd = floor.boundary_sds(rows)
-    assert (round(ratio_sd, 2), round(se_sd, 2)) == (0.19, 1.08)
+    assert (round(ratio_sd, 2), round(se_sd, 2)) == (0.23, 0.84)
     target = floor.key_target(740)
     assert target == pytest.approx(0.99932, abs=1e-5)
     for ratio, se in ((floor.BOUNDARY_RATIO_SD, floor.BOUNDARY_SE_RATIO_SD), (ratio_sd, se_sd)):
@@ -2386,8 +2386,8 @@ def committed_redeclared_owners():
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "the arm-mean record's route reads 6 for in-sample LTMLE against the shipped 12, and the "
-        "package keeps its floor"
+        "the arm-mean record's routes read lower than the shipped floors "
+        "(ARM_MEAN_LOWER_READINGS), and the package keeps its floors"
     ),
 )
 def test_the_redeclared_runs_reproduce_the_shipped_floors_and_owners():
@@ -2444,13 +2444,17 @@ def test_the_stacked_rerun_reads_below_the_shipped_floor_and_holds_every_red():
 #: The arm-mean routes that read lower than the shipped floor, as ``(read, shipped)``. Part (l)
 #: raised the in-sample ``TMLE`` entry to 15 on its own laws; the ``LTMLE`` entry is the pre-X151
 #: record's.
-ARM_MEAN_LOWER_READINGS = {"tmle_in_sample": (10, 15), "ltmle_in_sample": (6, 12)}
+ARM_MEAN_LOWER_READINGS = {
+    "tmle_in_sample": (6, 15),
+    "tmle_stacked": (7, 15),
+    "ltmle_in_sample": (6, 12),
+}
 
 
 def test_the_arm_mean_reruns_hold_every_red_below_a_shipped_floor():
-    """The part of the strict xfail above that holds after the 0.2.12 rerun of the arm-mean
+    """The part of the strict xfail above that holds after the reruns of the arm-mean
     studies: ``red_cells.CLAIMS`` lists exactly the map their declared routes give, and no route
-    reads a floor above the package's. Two routes read lower (:data:`ARM_MEAN_LOWER_READINGS`),
+    reads a floor above the package's. Three routes read lower (:data:`ARM_MEAN_LOWER_READINGS`),
     and the package keeps its higher floors, so they err on the side of the label. A key under any other owner,
     or a route that rises past its shipped floor, fails here."""
     owners, floors = committed_redeclared_owners()

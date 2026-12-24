@@ -10203,9 +10203,8 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "LONGITUDINAL_ESTIMAND_FLOORS, which the t-tier rows read for an arm "
         "mean. Its red rows, held by X54-estimand-floor, are cells below a family's arm-mean "
         "floor, IID controls on an ATE law that cannot show the cluster effect, and transfer "
-        "checks that agree with the committed cell they are compared with or lie below its "
-        "floor. No support row was declared before the run, so the study licenses none and moves "
-        "no label."
+        "checks below its floor. No support row was declared before the run, so the study "
+        "licenses none and moves no label."
     ),
     "few-cluster-point-estimands": (
         "It measures the clustered interval of every other estimate of point TMLE and DR-TMLE "
