@@ -122,10 +122,14 @@ def validate_artifact(
     # of the law SD on a different numerical stack can move the last digits.
     derived = list(EXTRA_COLUMNS[2:])
     copied = expected.columns.difference(derived)
+    low, high = actual["shifted_lower"], actual["shifted_upper"]
     if (
         len(actual) != len(expected)
         or actual.isna().any().any()
         or not (actual[copied] == expected[copied]).all().all()
+        or not (actual["covered"] == actual["truth"].between(low, high)).all()
+        or not (actual["rejected"] == ((low > 0) | (high < 0))).all()
+        or not np.allclose(high - low, actual["upper"] - actual["lower"], rtol=1e-14, atol=1e-14)
         or not np.allclose(actual[derived], expected[derived], rtol=1e-13, atol=1e-14)
     ):
         raise ValueError("displaced intervals disagree with paired calibration rows")
