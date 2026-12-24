@@ -3804,15 +3804,15 @@ class SupportRow:
 # ------------------------------------------------------------------ the Riesz options
 
 #: The values each option of a ``riesz_tmle`` key can take. ``representer`` names the strategy,
-#: ``submodel`` the fluctuation, ``dictionary`` the kind of a direct representer's dictionary
-#: (``"none"`` off the direct route; ``"declared_sieve"`` for a user sieve of the default's
-#: kind) and ``tuning`` its penalty tuning (direct keys only; ``"user"`` for a theorem tuning
+#: ``submodel`` the fluctuation, ``dictionary`` the direct dictionary declaration
+#: (``"none"`` off the direct route, ``"declared_sieve"`` for a scheduled user sieve)
+#: and ``tuning`` its penalty tuning (direct keys only; ``"user"`` for a theorem tuning
 #: with ``penalty``, ``c2`` or ``inner_folds`` set away from the studied defaults).
 #: ``policy_form`` sits only on point MTP keys of a direct representer (:func:`riesz_options`).
 RIESZ_OPTION_VALUES: Final[Mapping[str, tuple[str, ...]]] = {
     "representer": ("analytic", "direct", "provided", "custom"),
     "submodel": ("covariate", "weighted"),
-    "dictionary": ("sieve", "declared_sieve", "sieve_unbounded", "saturated", "fixed", "none"),
+    "dictionary": ("sieve", "declared_sieve", "saturated", "fixed", "none"),
     "tuning": ("theorem", "appendix", "user"),
     "policy_form": ("single_covering_piece", "other"),
 }
