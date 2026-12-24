@@ -102,3 +102,49 @@ def test_set_summary_keeps_withheld_and_missing_counts():
     assert summary["losses"] == 1 and summary["replaced"] == 29
     assert summary["head_losses"] == {"withheld": 1, "errors": 0, "failed_refits": 1}
     assert summary["support"]["inner/supported/shown -> lost"] == 1
+
+
+def test_guarded_outer_error_is_a_miss_and_refuses_registration(monkeypatch):
+    probe = s6.Reassignment()
+    probe.history = [True] * 30
+    (key,) = next(probe.rounds())
+
+    def fail(arm, index):
+        raise FloatingPointError("outer failure")
+
+    monkeypatch.setattr(s6.study, "run_sample", fail)
+    head = probe.evaluate(key)
+    assert head["row"]["status"] == "error" and head["uncaptured"] == 400
+    fit = {"estimate": 1, "support": "supported", "shown": True}
+    row = {
+        "arm": s6.ARM.name,
+        "index": 0,
+        "truth": 1.1,
+        "draws": 400,
+        "failed_refits": 0,
+        "shipped": {"se_ratio": {"upper": 0.8, "band": [0.85, 1.15]}},
+    }
+    before = {
+        "sample": "a",
+        "seed": key.payload["fit_seed"],
+        "outer": fit,
+        "inner": [fit] * 400,
+        "row": row,
+    }
+    pair = Pair(key, before, head)
+    probe.check(pair)
+    report = probe.summarize((pair,))
+    assert report["registration_refused"] == {"before": False, "head": True}
+    assert report["losses"] == 1 and report["head_losses"]["errors"] == 1
+    assert report["uncaptured_refits"]["head"] == 400
+
+
+def test_guard_cannot_swallow_diagnostic_failure(monkeypatch):
+    def observe(arm, index):
+        return s6.study.read_test(SimpleNamespace(failures=[object()]))
+
+    monkeypatch.setattr(s6.study, "run_sample", observe)
+    probe = s6.Reassignment()
+    (key,) = next(probe.rounds())
+    with pytest.raises(ValueError, match="capture"):
+        probe.evaluate(key)

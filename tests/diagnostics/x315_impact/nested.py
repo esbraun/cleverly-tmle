@@ -5,6 +5,7 @@ import json
 from collections import Counter
 from contextlib import contextmanager
 from fractions import Fraction
+from itertools import zip_longest
 from math import ceil, floor
 from unittest.mock import patch
 
@@ -47,14 +48,18 @@ def committed(study, family, name, count):
 def capture(module):
     """Observe the study's own fit and every inner refit, in draw order."""
     fit, refit = module.fit, TMLE.refit
-    record = {"inner": []}
+    record = {"inner": [], "outer": None}
 
     def outer(law, pipeline, frame, seed):
-        if "outer" in record:
+        record["observer_error"] = True
+        if "seed" in record:
             raise ValueError("multiple outer fits")
         record.update(sample=_fingerprint(frame), seed=seed)
+        record.pop("observer_error")
         result = fit(law, pipeline, frame, seed)
+        record["observer_error"] = True
         record["outer"] = _estimate(result["ate"])
+        record.pop("observer_error")
         return result
 
     def inner(self, data, **kwargs):
@@ -69,21 +74,25 @@ def capture(module):
 
     with patch.object(module, "fit", outer), patch.object(TMLE, "refit", inner):
         yield record
-    if any(item and item.get("capture_error") for item in record["inner"]):
+    if record.get("observer_error") or any(
+        item and item.get("capture_error") for item in record["inner"]
+    ):
         raise ValueError("failed nested fit capture")
 
 
 def transitions(pair):
     a, b = pair.before, pair.head
-    if (
-        a["sample"] != b["sample"]
-        or a["seed"] != b["seed"]
-        or a["seed"] != pair.key.payload["fit_seed"]
-    ):
-        raise ValueError("unpaired nested sample or fit seed")
+    for side in (a, b):
+        if "sample" not in side:
+            if side.get("row", {}).get("status") != "error":
+                raise ValueError("missing sample capture")
+        elif side["seed"] != pair.key.payload["fit_seed"]:
+            raise ValueError("wrong nested fit seed")
+    if "sample" in a and "sample" in b and a["sample"] != b["sample"]:
+        raise ValueError("unpaired nested samples")
     for label in ("outer", "inner"):
         left, right = ([x[label]] if label == "outer" else x[label] for x in (a, b))
-        for x, y in zip(left, right, strict=True):
+        for x, y in zip_longest(left, right):
             if y and (
                 not x
                 or (y["shown"] and not x["shown"])

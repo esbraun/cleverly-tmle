@@ -99,3 +99,56 @@ def test_gate_uses_upward_tail_floor_and_strict_separation():
         + point._interval(2, 3)["lower"]
         - point._interval(3, 3)["lower"]
     )
+
+
+def test_withheld_third_key_cannot_use_plugin(monkeypatch):
+    from cleverly.exceptions import refuse_inference
+
+    class Withheld:
+        @property
+        def std_error(self):
+            refuse_inference("working_mechanism_plugin", operation=".std_error")
+
+    probe = point.Point()
+    probe.compatible = True
+    probe.history = [{"top": 1.5, "small": 1.8}] * 200
+    probe.ok = 60
+    probe.registered = {"top": 199, "small": 200}
+    keys = [k for (k,) in probe.rounds()]
+    pairs = [_pair(k) for k in keys[:2]]
+    for pair in pairs:
+        probe.check(pair)
+    monkeypatch.setattr(point.study, "property_sample", lambda *a, **kw: None)
+    monkeypatch.setattr(nested, "_fingerprint", lambda frame: "a")
+    monkeypatch.setattr(point.study.laws, "fit", lambda *a: {"ate": Withheld()})
+    before = _pair(keys[2], "rescale").before
+    monkeypatch.setattr(nested, "_estimate", lambda e: dict(before["outer"], shown=False))
+    head = probe.evaluate(keys[2])
+    assert head["failure"]["registration_refused"]
+    pairs.append(Pair(keys[2], before, head))
+    probe.check(pairs[-1])
+    report = probe.summarize(pairs)
+    assert report["failed_sets"] == {"before": 0, "head": 1}
+    assert report["projected_fail"] and not report["zero_loss_passed"]
+    assert report["failure_projection"]["attempted"] == 3
+    assert not probe._shortcut()
+
+
+def test_recordable_ladder_loss_disables_rescaling(monkeypatch):
+    probe = point.Point()
+    probe.compatible = True
+    probe.history = [{"top": 1.5, "small": 1.8}] * 200
+    keys = [k for (k,) in probe.rounds()]
+
+    def fail(*args):
+        raise FloatingPointError("numerical failure")
+
+    monkeypatch.setattr(point.study, "property_sample", lambda *a, **kw: None)
+    monkeypatch.setattr(nested, "_fingerprint", lambda frame: "a")
+    monkeypatch.setattr(point.study.laws, "fit", fail)
+    failed = probe.evaluate(keys[0])
+    assert failed["failure"]["class"] == "FloatingPointError"
+    assert not failed["failure"]["registration_refused"]
+    probe.check(Pair(keys[0], _pair(keys[0]).before, failed))
+    probe.check(_pair(keys[1]))
+    assert not probe._shortcut()

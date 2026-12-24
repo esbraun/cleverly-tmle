@@ -6,6 +6,8 @@ from math import isclose, isfinite
 import pandas as pd
 from scipy.stats import chi2
 
+from cleverly.exceptions import CapabilityError
+from cleverly.validation._failures import failure_call, recordable
 from cleverly.validation._readings import subset_reading
 from tests.studies import _learner_assessment_rules as rules
 from tests.studies import learner_assessment_point as study
@@ -193,13 +195,37 @@ class Point:
         study.configure()
         frame = study.property_sample(family, pipeline, index, stream=stream)
         with nested.capture(study.laws) as result:
-            if self._shortcut():
-                study.laws.fit(study.LAW, pipeline, frame, key.payload["fit_seed"])
-                result["mode"] = "rescale"
+            result["mode"] = "rescale" if self._shortcut() else "full"
+            try:
+                if self._shortcut():
+                    fitted = study.laws.fit(study.LAW, pipeline, frame, key.payload["fit_seed"])
+                    public_se = float(fitted["ate"].std_error)
+                else:
+                    sample = study.ladder_set(pipeline, index, stream, frame=frame)
+                    public_se = sample["std_error"]
+            except Exception as error:
+                # The public SE refusal stops registration. Preserve that
+                # distinction from an ordinary recordable property failure.
+                refused = (
+                    isinstance(error, CapabilityError)
+                    and bool(result["outer"])
+                    and not result["outer"]["shown"]
+                )
+                if not refused and not recordable(error):
+                    raise
+                result["failure"] = {
+                    "class": type(error).__name__,
+                    "call": failure_call(error),
+                    "message": str(error),
+                    "registration_refused": refused,
+                    "cells": properties._cells_of(key.payload["payload"]),
+                }
             else:
-                sample = study.ladder_set(pipeline, index, stream, frame=frame)
-                sample.pop("seconds")
-                result.update(mode="full", sample_reading=sample, readings=_full(sample, result))
+                if not result["outer"]["shown"] or result["outer"]["std_error"] != public_se:
+                    raise ValueError("inconsistent public ladder SE")
+                if not self._shortcut():
+                    sample.pop("seconds")
+                    result.update(sample_reading=sample, readings=_full(sample, result))
         return result
 
     def check(self, pair):
@@ -209,6 +235,12 @@ class Point:
         mode = "rescale" if self._shortcut() else "full"
         if index != self.checked or a["mode"] != mode or b["mode"] != mode:
             raise ValueError("inconsistent ladder replay")
+        if a.get("failure") or b.get("failure"):
+            if a.get("failure") and not b.get("failure"):
+                raise ValueError("lost ladder promotion")
+            self.validated = False
+            self.checked += 1
+            return
         for side in (a, b):
             se = side["outer"]["std_error"]
             if not isfinite(se) or se <= 0:
@@ -226,7 +258,19 @@ class Point:
         readings = []
         for pair in pairs:
             a, b = pair.before, pair.head
-            if a["mode"] == "full":
+            if a.get("failure") or b.get("failure"):
+                if a["mode"] == "full":
+                    readings.append([a.get("readings"), b.get("readings")])
+                else:
+                    readings.append(
+                        [
+                            None
+                            if a.get("failure")
+                            else _rescaled(self.history[pair.key.replicate], 1.0, 1.0),
+                            None,
+                        ]
+                    )
+            elif a["mode"] == "full":
                 readings.append([a["readings"], b["readings"]])
             else:
                 readings.append(
@@ -239,15 +283,30 @@ class Point:
                         for side in (a, b)
                     ]
                 )
+        losses = [[item[i] is None for item in readings] for i in range(2)]
         result = {
             "support": nested.support(pairs),
             "rescaling_verified": self._shortcut(),
-            "complete_ladders": sum(p.before["mode"] == "full" for p in pairs),
-            "failed_sets": 0,
+            "complete_ladders": sum(
+                p.before["mode"] == "full" and not p.head.get("failure") for p in pairs
+            ),
+            "failed_sets": {"before": sum(losses[0]), "head": sum(losses[1])},
+            "failure_projection": nested.switches(*losses, 0, COUNT),
+            "failure_bound": properties.FAILURE_BOUND,
+            "zero_loss_passed": not any(losses[1]),
+            "registration_refused": any(
+                side.get("failure", {}).get("registration_refused", False)
+                for pair in pairs
+                for side in (pair.before, pair.head)
+            ),
         }
         for name in study.RUNGS:
-            before, head = ([item[i][name]["upward"] for item in readings] for i in range(2))
+            before, head = (
+                [item[i] is not None and item[i][name]["upward"] for item in readings]
+                for i in range(2)
+            )
             result[name] = _project(
                 before, head, self.registered[name], self.ok if name == "top" else None
             )
+        result["projected_fail"] = not result["zero_loss_passed"] or result["top"]["projected_fail"]
         return result

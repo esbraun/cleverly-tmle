@@ -113,20 +113,25 @@ class Reassignment:
         read = study.read_test
 
         def remember(test):
+            result["observer_error"] = True
             result["failures"] = [asdict(failure) for failure in test.failures]
+            result.pop("observer_error")
             return read(test)
 
         with nested.capture(study) as result, patch.object(study, "read_test", remember):
-            row = study.run_sample(ARM, key.replicate, study.DECLARED, study.DRAWS)
-        row.pop("cpu_seconds")
+            row = study.guarded_sample(ARM, key.replicate)
+        row.pop("cpu_seconds", None)
         _whole(row, key.replicate)
-        if len(result["inner"]) != study.DRAWS:
+        result["row"] = row
+        result["uncaptured"] = study.DRAWS - len(result["inner"])
+        if study.errored(row):
+            return result
+        if result["uncaptured"] or not result["outer"]:
             raise ValueError("missing reassignment captures")
         for failure in result["failures"]:
             result["inner"][failure["replicate"]] = None
         if result["inner"].count(None) != row["failed_refits"]:
             raise ValueError("unmatched failed reassignment draws")
-        result["row"] = row
         return result
 
     def check(self, pair):
@@ -134,7 +139,7 @@ class Reassignment:
         a, b = pair.before["row"], pair.head["row"]
         if study.withheld(a) and not study.withheld(b):
             raise ValueError("S6 withheld promotion")
-        if a["truth"] != b["truth"]:
+        if not study.errored(a) and not study.errored(b) and a["truth"] != b["truth"]:
             raise ValueError("S6 reassignment truth changed")
 
     def summarize(self, pairs):
@@ -144,7 +149,15 @@ class Reassignment:
             _whole(b, i)
         result = _project(self.history, list(map(_hit, before)), list(map(_hit, head)))
         result["support"] = nested.support(pairs)
+        # S6 counts a guarded error as a miss, but run_rows cannot register
+        # an errored sample because its readings are absent.
+        result["registration_refused"] = {}
+        result["uncaptured_refits"] = {}
         for label, rows in (("before", before), ("head", head)):
+            result["registration_refused"][label] = any(map(study.errored, rows))
+            result["uncaptured_refits"][label] = sum(
+                study.DRAWS - len(getattr(p, label)["inner"]) for p in pairs
+            )
             result[label + "_losses"] = {
                 "errors": sum(map(study.errored, rows)),
                 "withheld": sum(map(study.withheld, rows)),
