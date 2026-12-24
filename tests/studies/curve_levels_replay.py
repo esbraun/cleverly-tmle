@@ -4,11 +4,20 @@ worktree. One serial process per side and shard. No job dispatch.
 
 from __future__ import annotations
 
+import argparse
+import gzip
 import hashlib
 import json
 import math
+import os
+import platform
+import re
+import subprocess
+import sys
+import tempfile
 import warnings
 from dataclasses import asdict
+from importlib.metadata import version
 from pathlib import Path
 from typing import Any
 from unittest.mock import patch
@@ -144,7 +153,7 @@ def _nodes(frame: pd.DataFrame, fit: Any) -> list[Record]:
     """Independent eligibility and pre-scaling target from the wide draw and retained fit."""
     plan, k = ARMS[fit.regimen.label], fit.horizon
     w = fit.obs_weights
-    _require(fit.cause is None and np.all(fit.assignment == plan), "contributor")
+    _require(fit.cause is None and np.all(fit.assignment[:, 0] == plan), "contributor")
     _require(np.array_equal(w, np.ones(len(frame))), "original weights")
     steps = {s.time: s for s in fit.steps}
     _require(len(steps) == len(fit.steps) == k and set(steps) == set(range(1, k + 1)), "steps")
@@ -457,3 +466,291 @@ def _capture(owner: Any, i: int, side: str) -> Record:
         "warnings": [[w.category.__name__, str(w.message)] for w in raised],
         "fit_warnings": [[w.category, w.message, w.count] for w in result.fit_warnings],
     }
+
+
+def _declaration(head: str, shards: int) -> Record:
+    _require(bool(re.fullmatch("[0-9a-f]{40}", head)) and head != BASE, "full head pin")
+    _ids("shard", 1, shards)
+    seeds = [seed(i) for i in range(R)]
+    _require(len(set(seeds)) == R, "duplicate seed")
+    return {
+        "schema": 1,
+        "slug": SLUG,
+        "row": ROW,
+        "target": TARGET,
+        "cell": CELL,
+        "base": BASE,
+        "head": head,
+        "driver": _digest(SCRIPT.read_bytes()),
+        "evidence": HASHES,
+        "shards": shards,
+        "smoke": [0, 1],
+        "seeds": seeds,
+        "keys": [_payload(i) for i in range(R)],
+        "passed": True,
+        "property_passed": True,
+        "losses": 0,
+    }
+
+
+def _write(path: Path, value: Record) -> None:
+    """Publish an immutable, self-checking block by exclusive hard link."""
+    raw = _json({"value": value, "sha256": _digest(_json(value))})
+    data = gzip.compress(raw, mtime=0) if path.suffix == ".gz" else raw
+    with tempfile.NamedTemporaryFile(dir=path.parent.parent) as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+        os.link(f.name, path)
+
+
+def _load(path: Path) -> Record:
+    _require(not path.is_symlink() and path.is_file(), "missing or linked block")
+    raw = path.read_bytes()
+    if path.suffix == ".gz":
+        raw = gzip.decompress(raw)
+    envelope = json.loads(raw)
+    value = envelope["value"]
+    _require(raw == _json({"value": value, "sha256": _digest(_json(value))}), "block digest")
+    return value
+
+
+def _part(phase: str, side: str, index: int) -> str:
+    return f"{phase}-{side}-{index:04d}"
+
+
+def _inventory(path: Path, ids: range, *, complete: bool) -> list[int]:
+    _require(path.is_dir() and not path.is_symlink(), "part directory")
+    names = {file.name for file in path.iterdir()}
+    present = [i for i in ids if f"{i:04d}.json.gz" in names]
+    _require(
+        names == {"part.json", *(f"{i:04d}.json.gz" for i in present)}
+        and present == list(ids)[: len(present)]
+        and (not complete or len(present) == len(ids)),
+        "unexpected, missing or non-prefix checkpoints",
+    )
+    return present
+
+
+def _block(path: Path, i: int, stamp: str, original: Record) -> Record:
+    block = _load(path / f"{i:04d}.json.gz")
+    _require(
+        (block["part"], block["index"], block["seed"]) == (stamp, i, seed(i)), "checkpoint key"
+    )
+    value = block["capture"]
+    _require(value["loss"] is None, "failure recorded, stop for review")
+    _compare(value["row"], original)
+    return value
+
+
+def _project(value: Record) -> Record:
+    report = value["views"]["report"][TARGET]
+    _require(
+        report["plans"] == [2, 0]
+        and report["target"]
+        == {"statistic": "difference", "visit": 3, "cause": 0, "regimens": ["2", "0"]},
+        "target",
+    )
+    ratios = [value["catalog"][i] for i in report["reads"]]
+    constants = [
+        n for n in value["nodes"] if n["plan"] in (2, 0) and n["horizon"] == 3 and n["reason"]
+    ]
+    return {"loss": None, "ratios": ratios, "constants": constants}
+
+
+def _pair(base: Record, head: Record) -> None:
+    _compare(base["row"], head["row"])
+    for key in ("input", "nodes", "key", "warnings", "fit_warnings"):
+        _require(base[key] == head[key], f"paired {key}")
+    for left, right in zip(base["catalog"], head["catalog"], strict=True):
+        for key in left.keys() - {"columns", "excess", "past"}:
+            _require(left[key] == right[key], f"paired ratio {key}")
+    for kind in ("report", "repeat"):
+        old, new = base["views"][kind], head["views"][kind]
+        _require(old.keys() == new.keys() and len(new) == 15, "paired roster")
+        for name, a in old.items():
+            b = new[name]
+            for x, y in zip([a, *a["components"]], [b, *b["components"]], strict=True):
+                for key in ("before", "target", "plans", "reads", "kind", "interval", "numbers"):
+                    _require(x[key] == y[key], f"paired {key} {name}")
+
+
+def _merge(root: Path, declaration: Record, *, verify: bool) -> list[Record]:
+    originals = _evidence(HEAD_ROOT)
+    shards = declaration["shards"]
+    expected = {
+        _part(phase, side, j)
+        for side in SIDES
+        for phase, count in (("smoke", 1), ("shard", shards))
+        for j in range(1, count + 1)
+    }
+    _require(
+        {p.name for p in root.iterdir()} == expected | ({"merge.json"} if verify else set()),
+        "parts or previous merge",
+    )
+    stamps = {}
+    environment = None
+    for phase, count in (("smoke", 1), ("shard", shards)):
+        for j in range(1, count + 1):
+            for side in SIDES:
+                name = _part(phase, side, j)
+                ids = _ids(phase, j, shards)
+                _inventory(root / name, ids, complete=True)
+                part = _load(root / name / "part.json")
+                if environment is None:
+                    environment = part["environment"]
+                _require(
+                    part
+                    == {
+                        "name": name,
+                        "declaration": declaration,
+                        "ids": list(ids),
+                        "environment": environment,
+                    },
+                    "part provenance",
+                )
+                stamps[name] = _digest(_json(part))
+    output, hashes = [], []
+    for i, original in enumerate(originals):
+        pair = {}
+        for side in SIDES:
+            name = _part("shard", side, 1 + i % shards)
+            value = _block(root / name, i, stamps[name], original)
+            if i < 2:
+                smoke = _part("smoke", side, 1)
+                _require(
+                    value == _block(root / smoke, i, stamps[smoke], original), "serial smoke drift"
+                )
+            pair[side] = value
+            hashes.append(_digest(_json(value)))
+        _pair(pair["base"], pair["head"])
+        output.append({"index": i, "seed": seed(i), **{k: _project(v) for k, v in pair.items()}})
+    merged = {
+        "declaration": declaration,
+        "environment": environment,
+        "parts": stamps,
+        "capture_sha256": hashes,
+        "projection_sha256": _digest(_json(output)),
+    }
+    if verify:
+        _require(merged == _load(root / "merge.json"), "merged evidence drift")
+    else:
+        _write(root / "merge.json", merged)
+    return output
+
+
+def verified_draws(root: Path) -> list[Record]:
+    """Verify the complete merged census before releasing the scored projection."""
+    declaration = _load(root / "merge.json")["declaration"]
+    return _merge(root, _declaration(declaration["head"], declaration["shards"]), verify=True)
+
+
+def _checkout(root: Path, pin: str) -> None:
+    def git(*args: str) -> str:
+        return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
+
+    _require(
+        Path(git("rev-parse", "--show-toplevel")).resolve() == root
+        and git("rev-parse", "HEAD") == pin
+        and not git("status", "--porcelain")
+        and bool(git("branch", "-r", "--contains", pin, "--list", "origin/*")),
+        "clean pushed source",
+    )
+    _require(Path(sys.prefix).resolve() == (Path.cwd() / ".venv").resolve(), "worktree environment")
+
+
+def _run(args: Any, declaration: Record) -> None:
+    _require(args.side in SIDES and args.index is not None, "side and index")
+    _require(
+        Path("/run/study-ready").is_file()
+        and sys.flags.isolated
+        and all(os.environ.get(f"{key}_NUM_THREADS") == "1" for key in THREADS),
+        "launcher and thread caps",
+    )
+    root = Path.cwd()
+    _checkout(root, declaration[args.side])
+    _require(
+        not args.root.is_relative_to(root) and not args.root.is_relative_to(HEAD_ROOT),
+        "external output",
+    )
+    sys.path[:0] = [str(root), str(root / "src")]
+    from tests.studies import point_survival_properties as owner
+
+    for name, module in list(sys.modules.items()):
+        if name.split(".")[0] in {"tests", "cleverly"} and getattr(module, "__file__", None):
+            _require(
+                Path(module.__file__)
+                .resolve()
+                .is_relative_to(root / ("src" if name.startswith("cleverly") else "tests")),
+                "foreign module",
+            )
+    _require(
+        owner.ESTIMAND[LABEL] == TARGET
+        and owner.THREE_ARMS == ARMS
+        and [list(key[0]) for key in owner._payloads(None) if key[0][:2] == (FAMILY, LABEL)]
+        == declaration["keys"]
+        and [owner._seed(FAMILY, LABEL, i) for i in range(R)] == declaration["seeds"],
+        "owner declaration",
+    )
+    originals = _evidence(root)
+    ids = _ids(args.phase, args.index, args.shards)
+    name = _part(args.phase, args.side, args.index)
+    path = args.root / name
+    environment = {
+        "python": platform.python_version(),
+        "lock": _digest((root / "uv.lock").read_bytes()),
+        **{p: version(p) for p in ("numpy", "pandas", "scipy", "scikit-learn", "pyarrow")},
+    }
+    part = {"name": name, "declaration": declaration, "ids": list(ids), "environment": environment}
+    stamp = _digest(_json(part))
+    if args.resume:
+        _require(_load(path / "part.json") == part, "resume provenance")
+    else:
+        path.mkdir(parents=True, exist_ok=False)
+        _write(path / "part.json", part)
+    present = _inventory(path, ids, complete=False)
+    for i in present:
+        _block(path, i, stamp, originals[i])
+    for i in ids[len(present) :]:
+        dest = path / f"{i:04d}.json.gz"
+        identity = {"part": stamp, "index": i, "seed": seed(i)}
+        try:
+            value = _capture(owner, i, args.side)
+            _json(value)
+        except Exception as exc:
+            _write(dest, {**identity, "capture": {"loss": type(exc).__name__}})
+            raise
+        _write(dest, {**identity, "capture": value})
+        _block(path, i, stamp, originals[i])
+        print(name, i, flush=True)
+    _checkout(root, declaration[args.side])
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("phase", choices=("smoke", "shard", "merge"))
+    parser.add_argument("--root", type=Path, required=True)
+    parser.add_argument("--head", required=True)
+    parser.add_argument("--shards", type=int, required=True)
+    parser.add_argument("--index", type=int)
+    parser.add_argument("--side", choices=SIDES)
+    parser.add_argument("--resume", action="store_true")
+    args = parser.parse_args()
+    args.root = args.root.resolve()
+    declaration = _declaration(args.head, args.shards)
+    _checkout(HEAD_ROOT, args.head)
+    if args.phase == "merge":
+        _require(
+            Path.cwd() == HEAD_ROOT
+            and not args.resume
+            and args.index is None
+            and args.side is None,
+            "merge once from head",
+        )
+        _merge(args.root, declaration, verify=False)
+    else:
+        _run(args, declaration)
+
+
+if __name__ == "__main__":
+    main()
