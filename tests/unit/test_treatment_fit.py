@@ -175,6 +175,8 @@ def test_carry_projects_locally_even_if_production_did_not(bounds) -> None:
     np.testing.assert_allclose(carried, [expected, upper[1], 0.1, upper[3]])
     assert diagnostics[0]["former_increment_exceeded"] == (bounds is not None)
     assert diagnostics[0]["projected_rows"] == 2
+    assert diagnostics[0]["upper_contacts"] == 2
+    assert diagnostics[0]["explicit_upper_contacts"] == (None if bounds is None else 2)
     assert former[-1] == (1.0 if bounds is None else bounds[1])
     with pytest.raises(treatment.TreatmentFailure, match="numerical"):
         treatment.apply_treatment(

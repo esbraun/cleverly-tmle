@@ -85,6 +85,16 @@ def _former(raw: FloatArray, change: FloatArray, bounds: _Bounds, detail: _Detai
     return endpoint
 
 
+def _contacts(p: FloatArray, bounds: _Bounds, box: TreatmentBox, detail: _Detail) -> None:
+    """Keep explicit contacts distinct even when both limits coincide."""
+    detail.update(
+        explicit_lower_contacts=None if bounds is None else int((p == bounds[0]).sum()),
+        explicit_upper_contacts=None if bounds is None else int((p == bounds[1]).sum()),
+        lower_contacts=int((p == box.lower).sum()),
+        upper_contacts=int((p == box.upper).sum()),
+    )
+
+
 def apply_treatment(
     propensity: FloatArray,
     covariate: FloatArray,
@@ -139,6 +149,9 @@ def apply_treatment(
                     # carry. A zero step does not extrapolate them at all.
                     change = np.zeros_like(incoming)
                     previous = np.full_like(incoming, np.nan)
+                    detail.update(
+                        former_increment_exceeded=None, former_unavailable="zero_fraction"
+                    )
                 else:
                     columns = slice(code * width, (code + 1) * width)
                     change = _increment(covariate[:, j::k][rows, columns], coefficients[j, code])
@@ -147,6 +160,7 @@ def apply_treatment(
                     former.reshape(n, k)[rows, j] = previous
                 prediction, audit = carry_segment(incoming, change, interval, alpha)
                 detail.update(audit)
+                _contacts(prediction, bounds, interval, detail)
                 p[rows, j] = prediction
             except (ValueError, ArithmeticError) as exc:
                 raise TreatmentFailure(str(exc), "carry", **detail) from exc
@@ -321,6 +335,7 @@ def solve_treatment(
                 if not math.isfinite(segment.objective):
                     raise ValueError("treatment segment objective unavailable")
                 detail.update(segment.diagnostics)
+                _contacts(segment.prediction, bounds, interval, detail)
                 detail.update(fraction=segment.alpha, segment_valid=True)
                 fractions[j, code], p[rows, j] = segment.alpha, segment.prediction
                 objectives.append(segment.objective)
