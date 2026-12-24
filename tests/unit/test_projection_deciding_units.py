@@ -112,6 +112,12 @@ def test_a_contrast_a_point_and_a_hand_combination_agree(mixed: Any) -> None:
     if len(mixed.estimates[V].deciding) == 1:
         assert contrast.psi == pytest.approx(point["estimate"], rel=1e-9)
     assert contrast.std_error == pytest.approx(point["std_err"], rel=1e-9)
+    # On several splits the two read the skewness of different summaries of the split curves.
+    repeated = len(mixed.estimates[V].deciding) > 1
+    for limit, column in zip(contrast.ci, ("ci_lower", "ci_upper"), strict=True):
+        assert (limit - contrast.psi) / contrast.std_error == pytest.approx(
+            (point[column] - point["estimate"]) / point["std_err"], rel=2e-3 if repeated else 1e-9
+        )
     read = float(curve.model.references(grid).df[0])
     assert contrast.stamped_df == pytest.approx(read, rel=1e-9)
     by_hand = []

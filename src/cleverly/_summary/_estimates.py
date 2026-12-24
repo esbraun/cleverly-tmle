@@ -19,6 +19,7 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 from .._inference_status import (
     ARM_COUNT_UNAVAILABLE_REASON,
+    DECIDING_ROWS_NOTE,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
     SPARSE_ARM_STATUS,
@@ -431,6 +432,32 @@ def cluster_population_note(estimates: Mapping[str, Any]) -> Note | None:
     return note("cluster_population", " ".join(sentences))
 
 
+def experimental_reason_lines(estimates: Mapping[str, Any]) -> list[str]:
+    """One line for each reason that estimates of a report are experimental.
+
+    Parameters
+    ----------
+    estimates : mapping of str to ParameterEstimate
+        The report.
+
+    Returns
+    -------
+    list of str
+        The lines. A line names its estimates unless its reason holds for all of them.
+    """
+    reasons: dict[str, list[str]] = {}
+    for name, estimate in estimates.items():
+        if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason:
+            reasons.setdefault(estimate.support.reason, []).append(name)
+    lines = []
+    for reason, names in reasons.items():
+        subject = "the rows are"
+        if len(names) < len(estimates):
+            subject = f"{', '.join(names)} {'is' if len(names) == 1 else 'are'}"
+        lines.append(f"Why {subject} experimental: {additional_support_reason(reason)}")
+    return lines
+
+
 def estimates_table(
     estimates: Mapping[str, Any],
     *,
@@ -717,9 +744,11 @@ def estimates_table(
         notes.append(
             note(
                 "t_reference",
-                vocabulary.NOTE_TEXTS["t_reference"].format(threshold=FEW_CLUSTER_THRESHOLD)
-                if replicate is None
-                else replicate,
+                replicate
+                if replicate is not None
+                else vocabulary.NOTE_TEXTS["t_reference"].format(threshold=FEW_CLUSTER_THRESHOLD)
+                if any(e.n_clusters < e.n or e.reference_df is not None for _, e in items)
+                else DECIDING_ROWS_NOTE,
             )
         )
     return table, notes

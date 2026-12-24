@@ -2240,7 +2240,7 @@ ARM_COUNT_UNAVAILABLE_REASON: Final[str] = (
 SPARSE_ROWS_REASON: Final[str] = (
     "Few rows decide this estimate. Its interval carries the leverage correction of those rows "
     "and reads a t distribution on their number, and no registered study supports it there. F44 "
-    "in docs/roadmap.md holds the measurements by count."
+    "in docs/roadmap.md holds the open question."
 )
 
 #: The status of an inverse-propensity arm estimate whose arm count is below

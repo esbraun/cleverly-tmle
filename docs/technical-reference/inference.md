@@ -655,8 +655,8 @@ Because $V_gW_g^{-1}W_g$ is symmetric, $A_gW_gA_g^\top = V_g$. So under the work
 the sum of squares of the corrected scores is unbiased for the variance of every linear
 combination of the coefficients, with unequal weights and unequal clusters included. Recoding the
 basis, such as centring a modifier or changing the reference level of a factor, moves the
-corrected curve as it moves the coefficients, so no interval of a fitted value changes. The
-symmetric root of Bell and McCaffrey (2002) is also unbiased but depends on the coding.
+corrected curve as it moves the coefficients, so no interval of a fitted value changes. A
+symmetric root around $V_g^{1/2}$ is also unbiased but depends on the coding.
 `tests/unit/test_projection_leverage.py` checks both properties against explicit residual-maker
 matrices, and `tests/unit/test_longitudinal_projection_pieces.py` checks each pull against small
 changes of the outcome put through the shipped solver.
@@ -675,7 +675,10 @@ the factor $(1-s_c)\sqrt{J/(J-1)}$ in place of that division.
 combination of rows that a contrast, a curve point or a fitted level reads. The working variance
 that unit $g$ gives the estimate is $\gamma_g = \sum_k a^\top K_kV_{kg}K_k^\top a$. The count $K$ is one plus the
 [degrees of freedom of the deciding clusters](structural-dynamic-effects.md#clusters), computed
-from these $\gamma_g$ with rows or clusters as the units.
+from these $\gamma_g$ with rows or clusters as the units. That closed form leaves out the
+correlation of the corrected totals. Where several directions decide an estimate it is up to 7%
+above the exact matrix value, on the exact designs computed when the rule was written. That is 0.5%
+to 2% of the width of an interval.
 
 | $K$ | what is reported |
 | --- | --- |
@@ -694,13 +697,17 @@ their intervals.
 returns whichever applies, and `estimate.design_df` the value of the clusters of the fit before
 this rule. A contrast reads its own units and not the smallest count of its inputs, with one
 exception: coefficients of two blip nodes have no joint record, so their contrast reads the
-smaller count. A repeated fit takes the smallest count of its splits.
+smaller count. A repeated fit takes the smallest count of its splits. There, on rows without
+clusters, the limits of a `contrast()` and of the same point of `effect_curve()` can differ by a few
+ten-thousandths of a standard error, because the two read the skewness of different summaries of
+the split curves. The standard error and the degrees of freedom agree.
 
 **The label.** An estimate takes [`sparse_arm_plugin`](#inference-status) when the rows that decide it, counted
 as rows on a clustered fit too, number below 24 on a cross-fitted fit (`ATT_ARM_FLOOR`) or round
 below 40 on an in-sample one. A coefficient's fluctuation has one contrast column that pools the
 arms, as the ATT's does, so it reads the ATT's floor. The label sits beside the arm counts of the
-fit, which keep their own floors.
+fit, which keep their own floors. A status of the whole design, such as a count of clusters below a
+[floor](#inference-status), takes precedence and is then the one shown.
 
 **Limits.**
 
@@ -750,7 +757,8 @@ $$
 
 - **Draws.** The seed is fixed, so a test repeats to the bit. It draws 20,000 matrices when at most
   250 units exceed the bound and 5,000 otherwise. That takes up to about two CPU-seconds with 8 terms
-  and up to 17 with 20 terms on 5,000 rows, times the splits of a repeated fit.
+  and up to 17 with 20 terms on 5,000 rows, times the splits of a repeated fit. The extra draws for a small
+  p-value, below, can raise the last figure to about 4.5 minutes.
 - **Small p-values.** The draws resolve a p-value when its simulation error is at most 20% of it.
   Otherwise they double, up to four times. A value that stays unresolved is replaced by an upper
   bound that holds with probability 0.99 over the draws (the empirical Bernstein bound of
@@ -762,7 +770,10 @@ $$
 - **Repeats.** The statistic reads the median coefficients and their covariance, and the p-value is
   the largest over the splits' references.
 - **Unequal weights.** $(I-G_g)^{-1/2}$ is the form of the correction at equal weights. With unequal
-  weights the test is conservative.
+  weights the test is conservative. At 0.05 it rejects 3.8% and 1.5% of simulated samples with
+  lognormal row weights of log standard deviation 0.5 and 1 and thin terms, and 4.1% and 2.2% with
+  cluster-level weights of the same spreads, dense terms and 60 clusters. The chi-square test
+  rejects 19% and 21% on those clustered designs.
 - **A stopping rule.** The test reads $\max(0, T-m)^2$, with $m$ the margin of
   [stopping rules](point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate).
 

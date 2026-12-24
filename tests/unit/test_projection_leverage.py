@@ -93,7 +93,9 @@ def _case(name: str, seed: int = 9) -> Case:
         cluster = np.unique(cluster, return_inverse=True)[1]
     fold = None
     if "folds" in name:
-        fold = np.arange(ROWS) % 2 if cluster is None else cluster % 2
+        # Strata can cut across clusters, and folds never do.
+        by_row = cluster is None or "crossed" in name
+        fold = np.arange(ROWS) % 2 if by_row else cluster % 2
     return Case(design, np.tile(weight[:, None], (1, arms)), pull, matrix, spread, cluster, fold)
 
 
@@ -107,6 +109,7 @@ CASES = (
     "clusters, weights, pull",
     "clusters, weights, arms, spread",
     "clusters, weights, folds",
+    "clusters, weights, pull, crossed folds",
 )
 
 
@@ -337,6 +340,52 @@ def test_the_cluster_factor_cancels_the_divisor_of_the_variance() -> None:
         got = influence_variance(curve[:, j], case.cluster, centring=weights)
         assert got == pytest.approx(expected, rel=1e-10)
         assert influence_variance(bare[:, j], case.cluster, centring=weights) > got
+
+
+def test_a_cluster_in_two_blocks_does_not_read_the_row_order() -> None:
+    case = _case("clusters, weights, pull, crossed folds")
+    residual = np.random.default_rng(8).normal(size=case.score.shape)
+    order = np.random.default_rng(9).permutation(ROWS)
+
+    def fitted(at: np.ndarray):
+        taken = {key: getattr(case, key)[at] for key in ("design", "score", "pull", "fold")}
+        return correct(
+            [case.piece(residual[at], **taken)], np.eye(3), ROWS, cluster=case.cluster[at]
+        )
+
+    plain, moved = fitted(np.arange(ROWS)), fitted(order)
+    np.testing.assert_allclose(moved.curve, plain.curve[order], atol=1e-11)
+    np.testing.assert_allclose(
+        moved.design.deciding_dfs(np.eye(3)), plain.design.deciding_dfs(np.eye(3)), rtol=1e-10
+    )
+
+
+@pytest.mark.parametrize("clustered", [False, True])
+def test_the_units_of_a_term_move_nothing(clustered: bool) -> None:
+    case = _case("clusters, weights, pull" if clustered else "rows, weights, pull, spread")
+    residual = np.random.default_rng(3).normal(size=case.score.shape)
+    jacobian = np.einsum("nrp,nrq->pq", case.design, case.design) / ROWS
+    dollars = np.diag([1.0, 1.0, 1e6])
+
+    def fitted(turn: np.ndarray) -> np.ndarray:
+        piece = case.piece(residual, design=case.design @ turn)
+        return correct([piece], turn @ jacobian @ turn, ROWS, cluster=case.cluster).curve
+
+    plain = fitted(np.eye(3))
+    np.testing.assert_allclose(fitted(dollars) @ dollars, plain, rtol=1e-8, atol=1e-8)
+
+
+@pytest.mark.parametrize("clustered", [False, True])
+def test_a_block_with_no_scored_row_adds_nothing(clustered: bool) -> None:
+    case = _case("clusters, weights, folds" if clustered else "rows, weights, folds")
+    residual = np.random.default_rng(3).normal(size=case.score.shape)
+    score = np.where(case.fold[:, None] == 1, 0.0, case.score)
+    curve = correct(
+        [case.piece(residual, score=score)], np.eye(3), ROWS, cluster=case.cluster
+    ).curve
+    assert np.all(np.isfinite(curve))
+    np.testing.assert_array_equal(curve[case.fold == 1], 0.0)
+    assert np.abs(curve[case.fold == 0]).max() > 0.1
 
 
 def test_one_row_in_each_cluster_gives_the_unclustered_curve() -> None:

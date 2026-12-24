@@ -284,8 +284,12 @@ def heterogeneity_test(
         )
     selected = tuple(names[j] for j in keep)
     df = len(keep)
+    thin = [n for n in selected if estimates[n].inference == FEW_DECIDING_UNITS_STATUS]
     for name in selected:
-        refuse_inference(estimates[name].inference, operation="heterogeneity_test()")
+        operation = "heterogeneity_test()"
+        if thin and estimates[name].inference == FEW_DECIDING_UNITS_STATUS:
+            operation += f", which reads the withheld {', '.join(thin)},"
+        refuse_inference(estimates[name].inference, operation=operation)
     replicate = any(estimates[name].replicate is not None for name in selected)
     recorded = not replicate and all(estimates[name].deciding for name in selected)
     # The df of the design: max(Kdf - 2, 1) below the few-cluster threshold, or a replicate
@@ -653,10 +657,15 @@ class ProjectionCurve:
         if not thin.size:
             return None
         shown = ", ".join(str(int(i)) for i in thin[:5]) + (", ..." if thin.size > 5 else "")
+        dense = thin.size < read.df.size
         return (
             f"{NO_T_REFERENCE_BANDS} Fewer than {FEW_CLUSTER_THRESHOLD} rows or clusters decide "
-            f"the curve at grid point {shown} (counted from 0). Leave such points out of the "
-            "grid to get a band over the others."
+            + (
+                f"the curve at grid point {shown} (counted from 0). Leave such points out of the "
+                "grid to get a band over the others."
+                if dense
+                else "the curve at every grid point. Read the pointwise intervals."
+            )
         )
 
     def skew_widened(self) -> bool:

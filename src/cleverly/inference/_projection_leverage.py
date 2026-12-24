@@ -118,6 +118,10 @@ class PooledCovariance:
     matrix: FloatArray
     spread: FloatArray | None = None
 
+    def __getstate__(self) -> dict[str, Any]:
+        """The state without its memos, which a loaded record computes again."""
+        return without_memos(type(self), self.__dict__)
+
     def root(self, rows: IntArray, design: FloatArray) -> FloatArray:
         """See :meth:`RowCovariance.root`."""
         scaled = design if self.spread is None else design * self.spread[rows][:, :, None]
@@ -270,7 +274,9 @@ class ScorePiece:
         The row numbers of the fit that the ``m`` rows are, or ``None`` for all of them.
     fold : ndarray or None, default None
         The ``(m,)`` codes of the blocks of rows that a piece solves its equations within, such
-        as folds or strata, or ``None`` when all rows solve them together.
+        as folds or strata, or ``None`` when all rows solve them together.  A cluster can have
+        rows in several blocks, and is then corrected block by block: the scores of two blocks
+        share no fitted equation, so they stay independent.
     solves : bool, default True
         Whether anything solved the piece's score equations at ``residual``.  A piece that solves
         nothing has no pull: its scores enter as they stand, and its working variance counts.
@@ -352,9 +358,9 @@ class UnitVariances:
         self.add(units, np.swapaxes(factors, 1, 2) @ factors)
 
     def add(self, units: IntArray, matrices: FloatArray) -> None:
-        """Add the ``(m, p, p)`` ``matrices`` to distinct ``units``."""
+        """Add the ``(m, p, p)`` ``matrices`` to ``units``, which can repeat."""
         assert self._packed is not None
-        self._packed[units] += matrices[:, self._upper[0], self._upper[1]]
+        np.add.at(self._packed, units, matrices[:, self._upper[0], self._upper[1]])
 
     def quadratic(self, coefficients: FloatArray) -> FloatArray:
         r"""``(units, m)`` values :math:`a^\top \Gamma_g a` for the rows of an ``(m, p)`` array."""
@@ -897,11 +903,14 @@ def _solve(
     """
     pull = _symmetric(pull)
     size = pull.shape[0]
-    values, vectors = np.linalg.eigh(_symmetric(metric))
+    # Each term is taken to unit length first, so its units do not decide what is kept.
+    length = np.sqrt(np.clip(np.diag(metric), 0.0, None))
+    length = np.where(length > 0.0, length, 1.0)
+    values, vectors = np.linalg.eigh(_symmetric(metric) / np.outer(length, length))
     keep = values > ZERO_VARIANCE * max(float(values[-1]), 0.0)
     # In the basis where the metric is the identity, a direction with no pull is one that no
     # scored row reads, whatever the terms' scales are.
-    basis = vectors[:, keep] / np.sqrt(values[keep])
+    basis = vectors[:, keep] / np.sqrt(values[keep]) / length[:, None]
     strength, turned = np.linalg.eigh(_symmetric(basis.T @ pull @ basis))
     top = float(strength[-1]) if strength.size else 0.0
     read = strength > ZERO_VARIANCE * max(top, 0.0)
@@ -1083,10 +1092,17 @@ def correct(
                     unread.append((read @ read.T, whole))
         place = np.arange(count) if piece.rows is None else np.asarray(piece.rows)
         own_codes = None if codes is None else codes[place]
+        # The unit of the correction is the part of a cluster inside one block.
+        blocks = 1 if piece.fold is None else int(piece.fold.max()) + 1
+        parts = own_codes
+        if own_codes is not None and piece.fold is not None:
+            parts = own_codes * blocks + piece.fold
         first = by_row.next_piece(residuals)
         scalar = codes is None and residuals == 1 and piece.pull is not None
         step = _block_rows(residuals, terms, size)
-        for rows, starts, units in _unit_blocks(count, own_codes, step):
+        for rows, starts, units in _unit_blocks(count, parts, step):
+            if parts is not None:
+                units = units // blocks
             score, root, pull, design = _piece_block(piece, rows)
             factors = root @ loading.T
             by_row.add_factors(place[rows], factors, first)
@@ -1138,6 +1154,9 @@ def correct(
             for code in np.unique(fold).tolist():
                 at = np.flatnonzero(fold == code)
                 one = solved[code]
+                if not one.white.size:
+                    # No row of the block is scored, so its scores are 0.
+                    continue
                 matrices, own, taken = _unit_roots(
                     _symmetric(one.white @ spread_g[at] @ one.white.T),
                     _symmetric(one.white @ pull_g[at] @ one.white.T),

@@ -110,6 +110,25 @@ def curve_experimental() -> Any:
     return fit.effect_curve()
 
 
+def curve_few_rows() -> Any:
+    """A curve with a coefficient that eight rows decide, one that a single row decides, and a
+    grid point at the first, so it has no band."""
+    frame = _frame()
+    frame["rare"] = (np.arange(len(frame)) % 40 == 0).astype(float)
+    frame["lone"] = (np.arange(len(frame)) == 7).astype(float)
+    study = CausalStudy(
+        frame,
+        design=PointTreatment(outcome="Y", treatment="A", adjustment=("age", "W2", "rare", "lone")),
+    )
+    terms = ["age", "rare", "lone"]
+    contrast = ConditionalContrast(Modifiers(terms), model=Linear(terms))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = study.identify(contrast).estimate(**_learners())
+    grid = pd.DataFrame({"age": [40.0, 40.0], "rare": [0.0, 1.0], "lone": [0.0, 0.0]})
+    return fit.effect_curve(grid=grid, random_state=0)
+
+
 def curve_outside() -> Any:
     """A curve whose in-sample predictions are stretched past the outcome's range.
 
@@ -243,10 +262,15 @@ def read_effect_curve(curve: Any, text: str) -> None:
     _, rows = _table(text, "Coefficients")
     se = np.sqrt(np.diag(curve.model.covariance))
     assert len(rows) == len(curve.model.terms)
+    read = curve.model._references(np.eye(len(curve.model.terms)))
+    withheld = {term for term, gone in zip(curve.model.terms, read.withheld, strict=True) if gone}
     for cells, term, beta, error in zip(rows, curve.model.terms, curve.model.beta, se, strict=True):
         assert cells[0] == term
         assert close(cells[1], float(beta)), (cells, beta)
-        assert close(cells[2], float(error)), (cells, error)
+        if term in withheld:
+            assert cells[2] == "-", cells
+        else:
+            assert close(cells[2], float(error)), (cells, error)
     _, rows = _table(text, "In-sample predictions")
     quantiles = [float(cells[0]) for cells in rows]
     spread = np.quantile(curve.in_sample, quantiles)
@@ -307,6 +331,9 @@ FIXTURES: dict[str, Case] = {
     "curve_log_ratio": Case(curve_log_ratio, names=("age",), fidelity=read_effect_curve),
     "curve_experimental": Case(
         curve_experimental, names=("age",), fidelity=read_effect_curve, sectioned=False
+    ),
+    "curve_few_rows": Case(
+        curve_few_rows, names=("age", "rare", "lone"), fidelity=read_effect_curve, sectioned=False
     ),
     "curve_outside": Case(
         curve_outside, names=("age",), fidelity=read_effect_curve, sectioned=False

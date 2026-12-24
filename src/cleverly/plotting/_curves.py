@@ -19,7 +19,7 @@ marks at the grid points otherwise.
 from __future__ import annotations
 
 import math
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal
@@ -2418,6 +2418,48 @@ def _level_rows(result: Any, name: str, level: Any, reference: Any) -> np.ndarra
     return None if not match else np.asarray(columns[:, match[0]] == 1)
 
 
+def _few_units_notes(
+    result: Any,
+    grid: np.ndarray,
+    modifier: str,
+    by: str | None,
+    predictions: Mapping[Any, Mapping[str, np.ndarray]],
+    held: Mapping[str, Any],
+    text: Callable[..., str],
+) -> list[str]:
+    """Where a drawn projection curve is decided by few rows or clusters, and why it has a gap."""
+    from .._inference_status import FEW_DECIDING_UNITS_STATUS, status_record
+
+    curve = result.model
+    read = tuple(getattr(curve.basis, "columns", None) or result.modifiers.columns)
+    thin: list[str] = []
+    gone: list[str] = []
+    for level in predictions:
+        frame = {modifier: grid} | {
+            name: np.full(grid.size, value) for name, value in held.items() if name in read
+        }
+        if by is not None:
+            frame[by] = np.full(grid.size, level)
+        found = curve.references(frame)
+        # A clustered design under the threshold reads its t reference at every point.
+        few = np.isfinite(found.df) & ~found.withheld & (curve.reference_df is None)
+        for marked, places in ((few, thin), (found.withheld, gone)):
+            if marked.any():
+                low, high = float(grid[marked].min()), float(grid[marked].max())
+                where = f"{modifier} from {low:.3g} to {high:.3g}"
+                places.append(where if by is None else f"{by} = {level} and {where}")
+    out = []
+    if thin:
+        where = f"the curve at {'; '.join(thin)}"
+        out.append(text(where, clustered=curve.cluster is not None))
+    if gone:
+        out.append(
+            f"No interval is drawn at {'; '.join(gone)}. "
+            + status_record(FEW_DECIDING_UNITS_STATUS).plain_reason
+        )
+    return out
+
+
 def _effect_curve(
     result: Any,
     *,
@@ -2436,7 +2478,12 @@ def _effect_curve(
 ) -> Figure:
     from .._inference_status import supplies_inference
     from .._summary import vocabulary
-    from .._summary._effect_curve import band_coverage
+    from .._summary._effect_curve import (
+        band_coverage,
+        coefficient_count_notes,
+        configuration_reason,
+        few_units_text,
+    )
     from .._summary._estimates import reason_kind
 
     mods = result.modifiers
@@ -2636,7 +2683,16 @@ def _effect_curve(
         notes.append(
             f"No interval is drawn. {status_record(str(result.inference_status)).plain_reason}"
         )
-    if result.status == "experimental":
+    if drawn_interval:
+        few = _few_units_notes(result, grid, modifier, by, predictions, held, few_units_text)
+        reason = configuration_reason(result)
+        notes += [*([reason] if reason else []), *few]
+        if result.band_reason:
+            notes.append(result.band_reason)
+        if result.status == "experimental" and not (reason or few or result.band_reason):
+            # The coefficients that few units decide have no weight at the values drawn.
+            notes += [item.text for item in coefficient_count_notes(result)]
+    elif result.status == "experimental":
         notes.append(
             vocabulary.EXPERIMENTAL_REASONS[reason_kind(result.status_reason)].format(
                 names="the curve"

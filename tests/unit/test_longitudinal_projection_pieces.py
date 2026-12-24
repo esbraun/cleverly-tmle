@@ -276,27 +276,31 @@ def _gap(shown: np.ndarray, expected: np.ndarray) -> float:
 STEP = 1e-3
 
 
-def _mean_moves(monkeypatch: pytest.MonkeyPatch, mutation: str) -> list[float]:
+def _mean_moves(
+    monkeypatch: pytest.MonkeyPatch, mutation: str, link: str = "identity"
+) -> list[float]:
     """The gap of each piece of an iterated-mean fit, over a small change of every outcome."""
     frame, columns = panel(400)
     move = np.random.default_rng(8).normal(size=len(frame)) * STEP
+    bounds = (-6.0, 9.0) if link == "identity" else (0.0, 40.0)
+    span = bounds[1] - bounds[0]
 
     def run(outcome: np.ndarray) -> Any:
         return fit(
             LTMLE,
             frame.assign(Y=outcome),
             columns,
-            msm=model(weighted=True),
+            msm=model(link, weighted=True),
+            q_bounds=bounds,
             weights="weight",
             outcome_learner=Fixed(),
             pseudo_learner=Fixed(),
             tol=1e-12,
         )
 
-    y = frame["Y"].to_numpy()
+    y = frame["Y" if link == "identity" else "P"].to_numpy()
     (low, _), (high, _) = (_spied(lambda s=s: run(y + s * move), monkeypatch) for s in (-1, 1))
     base, pieces = _spied(lambda: run(y), monkeypatch)
-    span = 15.0
 
     def cells(result: Any, field: str, node: int) -> np.ndarray:
         found = result.msm_fits[0]
@@ -330,6 +334,11 @@ def test_a_pull_without_its_slope_or_weight_fails(monkeypatch: pytest.MonkeyPatc
     assert min(_mean_moves(monkeypatch, "no weight")) > 1e-3
 
 
+def test_the_projection_of_a_log_link_has_its_slope(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert max(_mean_moves(monkeypatch, "none", "log")) < 1e-5
+    assert _mean_moves(monkeypatch, "no pull", "log")[2] > 1e-2
+
+
 @pytest.mark.parametrize("causes", [1, 2])
 def test_the_walk_moves_as_one_piece(causes: int, monkeypatch: pytest.MonkeyPatch) -> None:
     """One piece for each node, or for each cause, implies another move.
@@ -359,9 +368,19 @@ def test_the_walk_moves_as_one_piece(causes: int, monkeypatch: pytest.MonkeyPatc
                     tol=1e-11,
                 ),
                 monkeypatch,
-            )[1][0]
+            )
 
-    low, base, high = run(-1), run(0), run(1)
+    (first, (low, low_cells)), (_, (base, cells)), (last, (high, high_cells)) = map(run, (-1, 0, 1))
+    # The projection: its residual is the plug-in risk less the fitted one.
+    fitted = np.column_stack(
+        [
+            b.model.fitted(b.beta) - a.model.fitted(a.beta)
+            for a, b in zip(first.msm_fits, last.msm_fits, strict=True)
+        ]
+    )
+    plugged = fitted + high_cells.residual - low_cells.residual
+    assert _gap(fitted, _pulled(*_arrays(cells, "none"), plugged)) < 1e-4
+    assert _gap(fitted, _pulled(*_arrays(cells, "no pull"), plugged)) > 1e-2
     shown = (high.covariance.hazards - low.covariance.hazards).reshape(len(frame), -1)
     outcome = np.where(base.covariance.hazards != 0.0, 2.0 * noise, 0.0).reshape(len(frame), -1)
     score, moved = _arrays(base, "none")

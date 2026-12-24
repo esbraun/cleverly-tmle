@@ -6,6 +6,7 @@ share.
 
 from __future__ import annotations
 
+import importlib
 from dataclasses import replace
 from typing import Any
 
@@ -21,10 +22,11 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import CausalStudy, MSMProjection, PointTreatment, RegimeMean
 from cleverly._inference_status import status_record
+from cleverly._support import Classification, Support, experimental_for
 from cleverly.bases import Linear, Modifiers
 from cleverly.effect_modification import EffectModification
 from cleverly.estimators import DRTMLE, TMLE
-from cleverly.exceptions import CapabilityError
+from cleverly.exceptions import CapabilityError, DataWarning
 from cleverly.inference import influence as influence_module
 from cleverly.inference._projection_leverage import (
     UNESTIMABLE_SHARE,
@@ -33,8 +35,9 @@ from cleverly.inference._projection_leverage import (
     correct,
     pooled_covariance,
 )
-from cleverly.inference.influence import deciding_reference
+from cleverly.inference.influence import deciding_reference, sparse_rows_note
 from cleverly.interventions import Static
+from cleverly.longitudinal.estimator import _warn_parameter_statuses
 from cleverly.msm import working_model_means
 from cleverly.plotting import _core, curve, forest, influence, notes
 from cleverly.sensitivity import (
@@ -338,6 +341,95 @@ def test_the_effect_curve_draws_a_thin_and_a_withheld_point(thin: Any, withheld:
         figure = effect.plot(modifier="X", at={"V": level})
         assert _drawn(figure, "cleverly-curve") == 1
         assert bool(_drawn(figure, _core.GID_INTERVAL)) == drawn
+        said = " ".join(notes(figure))
+        assert ("Fewer than 40 rows decide the curve at X from" in said) == (level and drawn)
+        assert ("No interval is drawn at X from" in said) == (not drawn)
+        assert ("although the fit holds more, or one of them" in said) == (not drawn)
+
+
+def test_a_curve_reports_what_its_few_rows_withhold(thin: Any, withheld: Any) -> None:
+    grid = pd.DataFrame({"V": [0.0, 0.0, 1.0], "X": [0.0, 0.5, 0.0]})
+    curve = thin.effect_curve(grid=grid)
+    assert curve.band is None
+    printed = curve.summary()
+    assert printed.note("curve_no_band").text == curve.band_reason
+    assert "the coefficient of V" in printed.note("curve_few_units").text
+    assert "another kind of interval" not in str(printed)
+    assert any(curve.band_reason in line for line in notes(curve.plot(modifier="X", at={"V": 0})))
+    lone = thin.effect_curve(grid=grid.iloc[2:])
+    assert "every grid point" in lone.band_reason and "Leave such" not in lone.band_reason
+
+    # A coefficient without an interval makes the curve experimental on a row that a study covers.
+    curve = withheld.effect_curve()
+    assert curve.status == "experimental"
+    assert "fewer than 3 units decide it" in curve.status_reason
+    printed = curve.summary()
+    assert "the coefficient of V" in printed.note("curve_withheld").text
+    (row,) = [line for line in str(printed).splitlines() if line.strip().startswith("V ")]
+    assert row.split()[-1] == "-"
+    with pytest.raises(CapabilityError, match=r"reads the withheld cate_projection\[V\]"):
+        withheld.heterogeneity_test()
+
+
+def test_a_supported_row_is_not_supported_with_a_withheld_coefficient() -> None:
+    """The curve takes the label of a coefficient's interval and not of its point estimate."""
+    from tests.unit import test_projection_deciding_units as units
+
+    result = units.fit(units.draw((2,)), ("V", "X"))
+    supported = Support("supported", "A study covers it.", ("study",), row="R")
+    estimates = {name: replace(e, support=supported) for name, e in result.estimates.items()}
+    assert replace(result, estimates=estimates).effect_curve().status == "experimental"
+
+
+def test_a_curve_names_its_thin_coefficient_and_not_the_fit(thin: Any) -> None:
+    supported = Support("supported", "A study covers it.", ("study",), row="R")
+    few = experimental_for(supported, sparse_rows_note(thin.estimates[V].deciding))
+    estimates = {
+        name: replace(estimate, support=few if name == V else supported)
+        for name, estimate in thin.estimates.items()
+    }
+    curve = replace(thin, estimates=estimates).effect_curve()
+    assert curve.status == "experimental"
+    printed = curve.summary()
+    assert "curve_experimental" not in printed.note_codes
+    assert "the coefficient of V" in printed.note("curve_few_units").text
+    for level, subject in ((1.0, "the curve at X from"), (0.0, "the coefficient of V")):
+        said = notes(curve.plot(modifier="X", at={"V": level}))
+        assert any(f"rows decide {subject}" in line for line in said)
+        assert not any("other outcome types" in line for line in said)
+
+
+def test_the_longitudinal_warning_names_the_status_and_its_alternative(withheld: Any) -> None:
+    record = status_record("few_deciding_units_plugin")
+    with pytest.warns(DataWarning) as caught:
+        _warn_parameter_statuses(withheld.estimates)
+    (text,) = [str(item.message) for item in caught]
+    assert V in text and X not in text
+    assert record.reason in text and text.endswith(record.alternative)
+    assert "constant_node" not in text and "horizons" not in text
+
+
+def test_an_unsolved_node_score_keeps_the_label_of_few_rows(
+    thin: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The longitudinal fit stamps its estimates again once it has read its score equations."""
+    module = importlib.import_module("cleverly.longitudinal.estimator")
+    scores = importlib.import_module("cleverly.validation.longitudinal")
+    monkeypatch.setattr(scores, "_fitted_scores", lambda *args, **settings: None)
+    monkeypatch.setattr(module, "longitudinal_score_reason", lambda check: "A score is unsolved.")
+    _, _, stamped = module._with_score_verdict(
+        Classification(thin.config.support_key),
+        "tmle",
+        None,
+        None,
+        None,
+        (),
+        dict(thin.estimates),
+        policy=False,
+    )
+    for name, estimate in stamped.items():
+        assert estimate.support.label == "experimental"
+        assert ("Few rows decide" in estimate.support.reason) == (name == V)
 
 
 def test_the_working_model_curve_draws_a_withheld_level_as_a_point() -> None:

@@ -20,6 +20,7 @@ from .._inference_status import (
     FEW_DECIDING_UNITS_STATUS,
     InferenceStatus,
     is_labelled,
+    status_record,
     supplies_inference,
 )
 from .._ratio_route import RatioRoute
@@ -38,6 +39,7 @@ from .._support import (
     classify_point_fit,
     combine_support,
     declares_targets,
+    experimental_for,
     kept_conditions,
     point_contrast_gap,
     qualify_derived,
@@ -2376,7 +2378,16 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         lower, upper = self.nuisance.scaler.unscale_levels(np.array([0.0, 1.0]))
         support = combine_support(
             [
-                *(self.estimates[name].support for name in names),
+                # The support of a withheld coefficient is that of its point estimate alone.
+                *(
+                    experimental_for(
+                        self.estimates[name].support,
+                        status_record(FEW_DECIDING_UNITS_STATUS).reason,
+                    )
+                    if self.estimates[name].inference == FEW_DECIDING_UNITS_STATUS
+                    else self.estimates[name].support
+                    for name in names
+                ),
                 *(() if grid is None else dict.fromkeys(curve.point_supports(grid))),
             ]
         )

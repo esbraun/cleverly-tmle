@@ -5189,6 +5189,9 @@ EFFECT_CURVE_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "curve_outside_range": "note",
         "curve_band": "note",
         "curve_experimental": "note",
+        "curve_few_units": "note",
+        "curve_withheld": "warning",
+        "curve_no_band": "note",
         "score_external": "note",
         "score_paired": "note",
         "score_experimental": "note",
@@ -5221,6 +5224,13 @@ EFFECT_CURVE_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "{reason} Its intervals are computed as for a validated fit; read them with more "
             "caution."
         ),
+        "curve_few_units": (
+            "Fewer than {threshold} {units} decide {names}, although the fit holds more. "
+            "cleverly widens the interval there for the leverage of those {units}, reads it on a "
+            "Student t reference and marks it experimental: no validation study supports it "
+            "there."
+        ),
+        "curve_withheld": "No standard error or interval for {names}. {reason}",
         "ep_target": (
             "The curve estimates {target}. Check it out of fold with diagnostics.calibration() "
             "before acting on it."

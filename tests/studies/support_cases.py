@@ -2006,7 +2006,7 @@ def _long_cases() -> tuple[RowCase, ...]:
             lambda study, frame, scenario=scenario: study.fit(study.SETUP_OF[scenario], frame),
         )
 
-    # The gated thin cells of the few-deciding-units study (X318) with equal clusters.
+    # The gated thin cells of the few-deciding-clusters study (X318) with equal clusters.
     for scenario in ("spread0", "spread1", "packed"):
         seeded(
             "G42.clustered",

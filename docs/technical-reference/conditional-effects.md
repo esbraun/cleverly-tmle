@@ -241,8 +241,9 @@ When fewer than 3 do, the estimate keeps its value and has no interval
 
 Every other coefficient and point keeps its own reference, so a
 dense point has an interval beside a thin one. A curve's band needs every point dense:
-`curve.band()` refuses a grid with a thin point and names the reason, which `curve.band_refusal(grid)` returns without raising. If a feature is on in few
-rows, merge its level with another, drop the feature, or use cross-fitting.
+`curve.band()` refuses a grid with a thin point and names the reason, which
+`curve.band_refusal(grid)` returns without raising. If a feature is on in few rows, merge its level
+with another, drop the feature, or use cross-fitting.
 
 ## The EP learner
 

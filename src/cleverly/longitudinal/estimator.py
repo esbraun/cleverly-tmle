@@ -173,6 +173,7 @@ from ..data.known_mechanism import (
 from ..estimators import _arm_leverage
 from ..estimators._arm_leverage import (
     label_sparse_arms,
+    label_sparse_rows,
     uncorrected_arm_note,
     with_sparse_note,
 )
@@ -6440,14 +6441,16 @@ def _with_score_verdict(
             )
         return replace(
             estimate,
-            support=_support_of(updated, estimate.inference, estimate.reference_df, policy=policy),
+            support=_support_of(updated, estimate.inference, estimate.stamped_df, policy=policy),
             components=components,
         )
 
     def stamp(
         items: Mapping[str, ParameterEstimate], *, policy: bool
     ) -> dict[str, ParameterEstimate]:
-        return {name: restamped(estimate, policy=policy) for name, estimate in items.items()}
+        return label_sparse_rows(
+            {name: restamped(estimate, policy=policy) for name, estimate in items.items()}
+        )
 
     repeats = tuple(
         replace(repeat, estimates=stamp(repeat.estimates, policy=policy)) for repeat in repeats
@@ -6644,8 +6647,8 @@ def _warn_parameter_statuses(
             continue
         shown = ", ".join(names[:_WARNED_NAMES])
         more = f", and {len(names) - _WARNED_NAMES} more" if len(names) > _WARNED_NAMES else ""
-        if status == TRUNCATED_CUMULATIVE_STATUS:
-            # The bound, not the data's outcome values, withholds this interval, so the
+        if status != CONSTANT_NODE_STATUS:
+            # Something other than the data's outcome values withholds this interval, so the
             # warning ends with the record's own alternative.
             _warn(
                 f"{len(names)} reported parameter(s) take the {status!r} status: "
@@ -6653,16 +6656,12 @@ def _warn_parameter_statuses(
                 + status_record(status).reason
                 + " "
                 + status_record(status).alternative,
-                PositivityWarning,
+                PositivityWarning if status == TRUNCATED_CUMULATIVE_STATUS else DataWarning,
                 stacklevel=3,
             )
             continue
         kind = ""
-        if (
-            status == CONSTANT_NODE_STATUS
-            and boundary_reach is not None
-            and boundary_reach in BOUNDARY_NODE_OUT_OF_REACH
-        ):
+        if boundary_reach is not None and boundary_reach in BOUNDARY_NODE_OUT_OF_REACH:
             what, why = BOUNDARY_NODE_OUT_OF_REACH[boundary_reach]
             kind = f" This fit is {what}: {why}."
         _warn(
