@@ -14,6 +14,7 @@ from cleverly._inference_status import STACK_FAILURE_STATUS
 from cleverly.bases import Linear, Modifiers
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError, DataError, RefusalReason
+from cleverly.inference._joint_reference import joint_p_value
 from tests.unit.test_projection_compositions import binary_frame, declared, matrix_rule, points
 
 SLOPES = ("W2", "W1")
@@ -125,7 +126,15 @@ def test_wald_selected_covariance(projection: Any) -> None:
     assert test.reference_df is None
     assert test.residual_margin == 0
     assert test.statistic == pytest.approx(statistic, rel=1e-10)
-    assert test.p_value == pytest.approx(chi2.sf(statistic, 2), rel=1e-10, abs=0)
+    # The covariance is estimated, so the p-value reads the law of the statistic under it.
+    slopes = [[draw.estimates[key].deciding[0] for key in KEYS] for draw in fit.repeats]
+    read = max(
+        joint_p_value(statistic, parts[0].design, np.stack([p.coefficients for p in parts])).value
+        for parts in slopes
+    )
+    assert test.reference == "simulated covariance"
+    assert test.p_value == pytest.approx(read, rel=1e-10, abs=0)
+    assert test.p_value > 1.02 * chi2.sf(statistic, 2)
 
 
 def with_design(fit: Any, terms: tuple[str, ...], design: np.ndarray) -> Any:
