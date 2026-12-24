@@ -402,6 +402,8 @@ ONCE: frozenset[str] = frozenset(
         "x26_crossfit_bias_reading",
         "x26_red_cells_reading",
         "x315_audit",
+        "x315_certify",
+        "x315_certify_math",
         "x315_driver",
         "x315_fits",
         "x315_qualify",
