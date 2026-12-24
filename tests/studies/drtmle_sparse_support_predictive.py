@@ -13,7 +13,9 @@ from functools import cache
 import numpy as np
 from scipy.stats import beta, betabinom, binom, chi2, norm, t
 
-from tests.studies.drtmle_sparse_support_metrics import BOOTSTRAPS, Record
+from tests.studies.drtmle_sparse_support import PROVISIONAL
+from tests.studies.drtmle_sparse_support_metrics import BOOTSTRAPS, TARGETS, Record
+from tests.studies.drtmle_sparse_support_sizing import _check_pilot_counts
 from tests.studies.evidence.inference import clopper_pearson
 
 BANDS = {
@@ -224,4 +226,272 @@ def bias_miss(
         "n": n,
         "sd": sd,
         "half": half,
+    }
+
+
+def _measured(group: Record, scale: str, leg: str) -> tuple[float, float, float]:
+    values = group[scale]
+    pilot_n = group["share"]["count"]
+    if not (pilot_n >= 2 and values.get("resolved") is True and 0 < values["sd"] < math.inf):
+        raise ValueError(f"unresolved {scale} {leg}")
+    boot = values["bootstrap"]
+    if boot["attempted"] != BOOTSTRAPS or boot["valid"] != BOOTSTRAPS:
+        raise ValueError("incomplete bootstrap")
+    ratio = values[leg]
+    tau = boot[leg]["tau"]
+    if not (0 < ratio < math.inf and 0 < tau < math.inf):
+        raise ValueError("invalid ratio or dispersion")
+    return math.log(ratio), max(0.80, tau) ** 2 / pilot_n, tau
+
+
+def validate(pilots: Record) -> None:
+    """Check sizing inputs after complete-record verification by the evidence reader."""
+    if pilots.keys() != PROVISIONAL.keys():
+        raise ValueError("incomplete pilot settings")
+    for law, row in pilots.items():
+        phase, size = ("extension", 6400) if law in ("D", "W") else ("pilot", 400)
+        if (
+            row["setting"],
+            row["phase"],
+            row["n"],
+            row["draws"],
+            row["bypasses"],
+            row["numerical_failures"],
+        ) != (law, phase, PROVISIONAL[law][0], size, 20, 0):
+            raise ValueError(f"wrong pilot or audit failure in {law}")
+        _check_pilot_counts(row)
+        for target in TARGETS:
+            report = row[target]
+            groups = report["groups"]
+            sparse = groups["final_sparse"]["share"]["count"]
+            eligible = groups["final_unlabelled"]["share"]["count"]
+            excluded = size - sparse - eligible
+            superseded = report["superseded"]
+            if (superseded["count"], superseded["denominator"], superseded["fraction"]) != (
+                excluded,
+                size,
+                excluded / size,
+            ):
+                raise ValueError("inconsistent superseded count")
+            if law in ("D", "W", "Dnegative"):
+                required = (
+                    [report["negative"]]
+                    if law == "Dnegative"
+                    else [groups["all"], groups["final_unlabelled"]]
+                )
+                for group in required:
+                    if law == "Dnegative" and group["share"]["count"] != size:
+                        raise ValueError("wrong negative denominator")
+                    for leg in ("mean", "median"):
+                        _measured(group, "inference", leg)
+            if law in ("Dprimary", "D") or (law == "L" and target == "ATE"):
+                scale = "inference" if law == "L" else "original"
+                group = groups["all"]
+                if law != "L":
+                    _measured(group, scale, "mean")
+                if not (
+                    group[scale].get("resolved") is True
+                    and 0 < group[scale]["sd"] < math.inf
+                    and math.isfinite(group[scale]["standardized_bias"])
+                ):
+                    raise ValueError("unresolved pilot bias")
+
+
+def resample_miss(r: int, k: int) -> float:
+    return min(BOOTSTRAPS * float(binom.cdf(1, r, k / r)), 1.0) if k <= r else 1.0
+
+
+def _activation(r: int, k: int, x: int, pilot_n: int, rate: float | None) -> float:
+    """Detection passes but nonlabels (including superseded) could reach 3,000."""
+    end = r - 3000
+    if k > end:
+        return 0.0
+    if rate is None:
+        return _mass(r, k, end, x, pilot_n)
+    return float(binom.pmf(np.arange(k, end + 1), r, rate).sum())
+
+
+def _aggregate(cells: Record, calibration: list[str]) -> Record:
+    legs = {
+        f"{name}/{key}": leg["miss"]
+        for name, cell in cells.items()
+        for key, leg in cell["legs"].items()
+    }
+    if (
+        len(cells),
+        len(calibration),
+        len(legs),
+        sum("resample" in cell["legs"] for cell in cells.values()),
+    ) != (21, 8, 51, 4):
+        raise ValueError("incomplete prediction")
+
+    def bound(names: list[str]) -> float:
+        misses = [leg["miss"] for name in names for leg in cells[name]["legs"].values()]
+        if not all(0 <= miss <= 1 for miss in misses):
+            raise ValueError("invalid projected miss")
+        return max(0.0, 1 - math.fsum(misses))
+
+    for name, cell in cells.items():
+        cell["pass_lower"] = bound([name])
+    family = bound(calibration)
+    joint = bound(list(cells))
+    minimum = min(cells[name]["pass_lower"] for name in calibration)
+    return {
+        "cells": cells,
+        "calibration_lower": family,
+        "joint_lower": joint,
+        "minimum_cell": minimum,
+        "below_90": [name for name, cell in cells.items() if cell["pass_lower"] < 0.90],
+        "passes": minimum >= 0.90 and family >= 0.95 and joint >= 0.90,
+        "limiting_legs": sorted(legs, key=legs.get, reverse=True)[:8],
+    }
+
+
+BINDING = ("pooled", "unpooled", "target")
+MODES = (*BINDING, "plugin", "historical", "centered", "centered_unpooled")
+
+
+def project(
+    pilots: Record, r: int, mode: str, *, separate: bool = False, limit: str | None = None
+) -> Record:
+    """One joint reading. Limiting bounds exclude unresolved sparse activation."""
+    if mode not in MODES or limit not in (None, "analytic", "grid"):
+        raise ValueError("unknown projection")
+    target = mode == "target"
+    fixed = target or mode == "plugin"
+    cells: Record = {}
+    calibration = []
+    pairs: Record = {}
+    activation: Record = {}
+    k = cutoffs(r, "yield")[0]
+    source = "Dprimary" if separate or mode == "plugin" else "D"
+
+    def count(
+        observed: Record, kind: str, design: float, n: int, first: int | None = None
+    ) -> Record:
+        x, p = observed["count"], observed["denominator"]
+        rate = design if target else (x / p if fixed else None)
+        if limit and kind not in ("negative", "primary"):
+            return count_limit(kind, x, p, rate)
+        return count_miss(n if first is None else first, n, kind, x, p, rate)
+
+    def ratio(group: Record, leg: str, law: str, first: int, model: Record | None = None) -> Record:
+        primary = law == "Dprimary"
+        negative = law == "Dnegative"
+        scale = "original" if primary else "inference"
+        x, v, tau = _measured(group, scale, leg)
+        b, a = x, v
+        if fixed:
+            a = 0.0
+            if target:
+                b = math.log(0.70) if negative else 0.0
+        elif model is not None:
+            if mode in ("pooled", "centered"):
+                b, a = model["pooled"][int(law == "W")]
+            elif mode == "historical":
+                b, a = model["historical"]
+            if mode.startswith("centered"):
+                b = 0.0
+        low, high = (None, 0.93) if negative else ((0.8, 1.2) if primary else (0.93, 1.07))
+        result = ratio_miss(
+            first, r if model else first, b, a, max(tau, 0.80), low, high, limit if model else None
+        )
+        result.update(
+            tau=tau,
+            pilot_ratio=group[scale][leg],
+            pilot_n=group["share"]["count"],
+            scale=scale,
+            v=v,
+        )
+        return result
+
+    def bias(group: Record, negative: bool) -> Record:
+        scale = "inference" if negative else "original"
+        observed = group[scale]["standardized_bias"]
+        delta = (-0.60 if negative else 0.0) if target else observed
+        result = bias_miss(
+            delta, group["share"]["count"], 3200 if negative else 1200, negative, fixed
+        )
+        return {**result, "scale": scale, "pilot_bias": observed}
+
+    for estimand in TARGETS:
+        for law in ("S", "SW"):
+            report = pilots[law][estimand]
+            groups = report["groups"]
+            label = groups["final_sparse"]["share"]
+            detection = count(label, "detection", 0.999, r)
+            key = f"{law}/{estimand}"
+            if limit:
+                activation[key] = {
+                    "observed_eligible": groups["final_unlabelled"]["share"],
+                    "eventual": "unknown (one if eligible probability positive, zero otherwise)",
+                }
+            else:
+                charge = _activation(
+                    r, detection["low"], label["count"], label["denominator"], detection["rate"]
+                )
+                activation[key] = {
+                    "max_nonlabels_on_pass": r - detection["low"] if k <= r else None,
+                    "additional_miss_bound": charge,
+                }
+                detection["miss"] = min(detection["miss"] + charge, 1.0)
+            legs = {"detection": detection}
+            if law == "S":
+                legs["incremental"] = count(report["incremental"], "incremental", 0.70, r)
+            cells[key] = {"legs": legs}
+
+        for law in ("D", "W"):
+            eligible = pilots[law][estimand]["groups"]["final_unlabelled"]["share"]
+            cells[f"{law}/{estimand}/yield"] = {
+                "legs": {"yield": count(eligible, "yield", 0.999, r)}
+            }
+
+        for name in ("all", "final_unlabelled"):
+            groups = {law: pilots[law][estimand]["groups"][name] for law in ("D", "W")}
+            subset = name != "all"
+            first = k if subset else r
+            models = {}
+            for leg in ("mean", "median"):
+                d = _measured(groups["D"], "inference", leg)
+                w = _measured(groups["W"], "inference", leg)
+                models[leg] = pair(d[0], d[1], w[0], w[1])
+                pairs[f"{estimand}/{name}/{leg}"] = models[leg]
+            for law, group in groups.items():
+                key = f"{law}/{estimand}/{name}"
+                calibration.append(key)
+                legs = {"coverage": count(group["coverage"], "coverage", 0.95, r, first)}
+                for leg, model in models.items():
+                    legs[leg] = ratio(group, leg, law, first, model)
+                if subset:
+                    legs["resample"] = {"miss": 0.0 if limit else resample_miss(r, k)}
+                cells[key] = {"legs": legs}
+
+        primary = pilots[source][estimand]["groups"]["all"]
+        cells[f"Dprimary/{estimand}"] = {
+            "source": source,
+            "legs": {
+                "coverage": count(primary["coverage"], "primary", 0.95, 1200),
+                "mean": ratio(primary, "mean", "Dprimary", 1200),
+                "bias": bias(primary, False),
+            },
+        }
+        neg = pilots["Dnegative"][estimand]["negative"]
+        nominal = float(2 * norm.cdf(0.70 * norm.ppf(0.975)) - 1)
+        cells[f"Dnegative/{estimand}"] = {
+            "legs": {
+                "coverage": count(neg["coverage"], "negative", nominal, 1200),
+                "mean": ratio(neg, "mean", "Dnegative", 1200),
+                "median": ratio(neg, "median", "Dnegative", 1200),
+            }
+        }
+    cells["L/ATE"] = {"legs": {"bias": bias(pilots["L"]["ATE"]["groups"]["all"], True)}}
+    return {
+        **_aggregate(cells, calibration),
+        "mode": mode,
+        "r": None if limit else r,
+        "limit": limit,
+        "primary_source": source,
+        "pairs": pairs,
+        "activation": activation,
+        "excludes_conditional_activation": limit is not None,
     }
