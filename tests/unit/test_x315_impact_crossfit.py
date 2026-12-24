@@ -42,6 +42,7 @@ def _pair(probe, i):
         "alpha": 0.05,
         "truth": 0.15,
         "estimate": 0.1 + i / 100,
+        "witness": float(i),
         "std_error": 0.03,
         "replicate": i,
         "support": "experimental",
@@ -79,11 +80,19 @@ def test_gain_moves_joint_verdict(example):
 
 def test_lost_control_keeps_denominator_and_fill(example):
     probe, pairs = example
-    pairs[3].head[cv.CONTROL] = {"failure": {"replicate": 3}}
+    pairs[3].head[cv.CONTROL] = {
+        "failure": {
+            "group_id": "control/3",
+            "replicates": "3",
+            "scenarios": f"{cv.FAMILY}/{cv.CONTROL}",
+        },
+        "witness": 3.0,
+    }
     out = decode(encode(probe.summarize(pairs)))
     assert out["head"]["complete"]["gain_lower"] == 1
     assert out["head"]["filled"]["gain_lower"] == pytest.approx(11 / 12)
-    assert out["head"]["accounting"]
+    (witness,) = [r for r in out["head"]["accounting"] if r["leg"] == cv.pf.WITNESS_LEG]
+    assert witness["complete_case"] == 3.0 and witness["worst_case"] == pytest.approx(3 / 11)
     assert out["head_counts"]["overlap"] == 11
     assert {x["overlap"] for x in out["joint_counts"]["adjacent"]} == {366, 367}
     assert all(sum(x["table"].values()) == 400 for x in out["joint_counts"]["adjacent"])
@@ -109,6 +118,7 @@ def test_evaluation_preserves_original_sample_key_and_failure(monkeypatch, examp
 
     probe, pairs = example
     key = pairs[3].key
+    monkeypatch.setattr(cv.prop._CellDraw, "__call__", lambda *_: np.array([[0.0], [1.0], [2.0]]))
     calls = []
 
     def fake(study, i, seed):
@@ -125,4 +135,42 @@ def test_evaluation_preserves_original_sample_key_and_failure(monkeypatch, examp
     result = decode(encode(probe.evaluate(key)))
     assert calls == [(400, 3, key.payload["sample_seed"])] * 2
     assert result[probe.positive]["shown"] and result[probe.positive]["lower"] == 0.1
-    assert result[cv.CONTROL]["failure"]["replicate"] == 3
+    assert result[cv.CONTROL]["failure"]["replicates"] == "3"
+
+
+def test_invalid_property_row_is_lost(monkeypatch, example):
+    from cleverly.validation.simulation import ReplicationRecord
+
+    probe, pairs = example
+
+    def zero(study, i, seed):
+        return (
+            ReplicationRecord(i, seed, "ate", 0.15, 0.2, 0.0, 0.2, 0.2, False, True, 0.2, 0.05),
+        )
+
+    sample = np.array([[0.0], [1.0], [2.0]])
+    monkeypatch.setattr(cv.prop._CellDraw, "__call__", lambda *_: sample)
+    monkeypatch.setattr(cv.prop.CoverageStudy, "run_replication", zero)
+    result = decode(encode(probe.evaluate(pairs[0].key)))
+    for cell in probe.protocol:
+        assert result[cell]["failure"]["class"] == cv.rep.INVALID_RESULT
+        assert result[cell]["failure"]["stage"] == cv.rep.ROW_STAGE
+        assert result[cell]["witness"] == pytest.approx(1.0)  # sample SD uses ddof=1
+        assert not cv._state(result, probe.positive)[cell + "/shown"]
+
+
+@pytest.mark.parametrize("arm", ["positive", "control"])
+def test_initial_losses_stop_before_later_success(example, arm):
+    probe, _ = example
+    pairs = tuple(_pair(probe, i) for i in range(21))
+    cell = probe.positive if arm == "positive" else cv.CONTROL
+    for pair in pairs[:20]:
+        pair.head[cell] = {"failure": {"message": "invalid"}}
+        if arm == "positive":
+            pair.before[cell] = pair.head[cell]
+    for pair in pairs[:19]:
+        probe.check(pair)
+    with pytest.raises(cv.rep.SystematicFailure, match=cell):
+        probe.check(pairs[19])
+    with pytest.raises(cv.rep.SystematicFailure, match=cell):
+        probe.summarize(pairs)

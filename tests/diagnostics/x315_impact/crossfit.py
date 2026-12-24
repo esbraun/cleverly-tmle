@@ -6,6 +6,7 @@ import math
 from collections import Counter
 from dataclasses import asdict
 from importlib import import_module
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -14,9 +15,11 @@ from cleverly._inference_status import supplies_inference
 from tests.studies.evidence import properties as prop
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import property_verdicts as pv
+from tests.studies.evidence import replication as rep
 from tests.studies.evidence.manifest import read_rows
 from tests.studies.evidence.seeds import stream_seed
 
+from .checkpoint import encode
 from .interface import Key
 
 FAMILY = "crossfit_overfitting"
@@ -78,6 +81,7 @@ def _clauses(values):
 
 class Probe:
     def __init__(self, module):
+        self._prefix = {}
         self.module = module
         self.record = module.STUDY
         self.batch = module.sampling_batches()[0]
@@ -264,35 +268,74 @@ class Probe:
         if key != self.key(key.replicate):
             raise ValueError("wrong overfit stream")
         out = {}
+        # Use the actual property worker, classifier and row validator. Retain
+        # also the original support and CI that _CellFit drops from its row.
+        original = prop.CoverageStudy.run_replication
+        observed = []
+
+        def capture(study, index, seed):
+            result = original(study, index, seed)
+            observed.append(result)
+            return result
+
+        plan = rep._Plan(
+            fit_one=rep._PropertyFit(
+                prop._CellFit(self.batch.estimator), 0, prop._CellsOf({}), frozenset()
+            ),
+            draw=None,
+            on_failure=None,
+            validate=rep._PropertyRowCheck(0, None),
+            label=f"properties/{self.batch.name}",
+            implementation=self.record.implementation,
+            directory=None,
+        )
         for cell in self.cells:
-            # Use _CellFit's exact CoverageStudy call, retaining inference and CI
-            # fields that the CSV-oriented worker omits.
-            study = prop.CoverageStudy(
-                dgp=cell.dgp,
-                estimator=self.batch.estimator(cell),
-                n=cell.n,
-                n_replicates=cell.replicates,
-                estimands=(cell.estimand,),
-                fit_kwargs=dict(cell.fit_kwargs),
-                seed=cell.seed,
-                n_jobs=1,
-            )
-            values = study.run_replication(key.replicate, key.payload["sample_seed"])
-            if isinstance(values, prop.ReplicationFailure):
-                out[cell.cell] = {"failure": asdict(values)}
-            else:
-                (record,) = values
-                out[cell.cell] = {
-                    **{
+            i, seed = key.replicate, key.payload["sample_seed"]
+            payload = (cell, i, seed)
+            task = rep._Task(payload, i, i, prop._cell_of(payload), seed, "")
+            # The draw is outside the fit classifier. _CellFit redraws from
+            # the identical seed, leaving this witness independent of fitting.
+            sample = prop._CellDraw(self.batch.estimator)(payload)
+            witness = float(self.module.PROPERTY_WITNESS.statistic(sample))
+            observed.clear()
+            with patch.object(prop.CoverageStudy, "run_replication", capture):
+                _, failure = rep._fit(plan, task)
+            entry = {"witness": witness}
+            if observed and not isinstance(observed[0], prop.ReplicationFailure):
+                (record,) = observed[0]
+                entry.update(
+                    {
                         k: v.item() if isinstance(v, np.generic) else v
                         for k, v in asdict(record).items()
-                    },
-                    "shown": bool(supplies_inference(record.inference)),
-                }
+                    }
+                )
+                entry["shown"] = bool(supplies_inference(record.inference))
+            if failure is not None:
+                entry["failure"] = failure
+            elif "shown" not in entry:
+                raise ValueError("missing successful replication")
+            out[cell.cell] = entry
         return out
 
     def check(self, pair):
-        if pair.before[self.positive] != pair.head[self.positive]:
+        # Runtime replays check in key order on resume, including journalled
+        # pairs. Summarize also starts at zero and independently checks the prefix.
+        i = pair.key.replicate
+        if i == 0:
+            self._prefix.clear()
+        if i < rep.SYSTEMATIC_PREFIX:
+            for side in ("before", "head"):
+                for cell in self.protocol:
+                    failure = getattr(pair, side)[cell].get("failure")
+                    if failure is not None:
+                        losses = self._prefix.setdefault((side, cell), {})
+                        losses[i] = failure
+                        if len(losses) == rep.SYSTEMATIC_PREFIX:
+                            raise rep.SystematicFailure(
+                                f"{side}: first {rep.SYSTEMATIC_PREFIX} replicates of {cell} failed; "
+                                f"first: {losses[0]['message']}"
+                            )
+        if encode(pair.before[self.positive]) != encode(pair.head[self.positive]):
             raise ValueError("unaffected positive changed")
         a, b = pair.before[CONTROL], pair.head[CONTROL]
         if "failure" not in b and (
@@ -310,17 +353,21 @@ class Probe:
     def _frame(self, draws):
         rows = []
         failures = []
+        witnesses = []
         for c in self.cells:
             for i, draw in enumerate(draws):
                 value = draw[c.cell]
+                witnesses.append(
+                    {
+                        "property": FAMILY,
+                        "cell": c.cell,
+                        "replicate": i,
+                        "statistic": self.module.PROPERTY_WITNESS.name,
+                        "value": value["witness"],
+                    }
+                )
                 if "failure" in value:
-                    failures.append(
-                        {
-                            "group_id": f"{c.cell}/{i}",
-                            "replicates": str(i),
-                            "scenarios": f"{FAMILY}/{c.cell}",
-                        }
-                    )
+                    failures.append(value["failure"])
                     continue
                 if value["alpha"] != self.record.margins.alpha or value["replicate"] != i:
                     raise ValueError("misaligned property record")
@@ -338,9 +385,9 @@ class Probe:
                     }
                 )
         records = pd.DataFrame(failures) if failures else None
-        return pf.stamp(pd.DataFrame(rows), records), records
+        return pf.stamp(pd.DataFrame(rows), records), records, pd.DataFrame(witnesses)
 
-    def _reading(self, frame, records):
+    def _reading(self, frame, records, witnesses=None):
         margins = self.record.margins
         summary = prop.summarize_cells(
             frame,
@@ -351,7 +398,7 @@ class Probe:
         summary["passed"] = summary["property_passed"] = False
         pv.crossfit_overfitting_verdicts(summary, frame, self.record, positive_cell=self.positive)
         accounting = pf.property_accounting(
-            frame, records, summary, record=self.record, module=self.module
+            frame, records, summary, record=self.record, module=self.module, witnesses=witnesses
         )
         complete = _ends(summary)
         worst = complete.copy()
@@ -438,9 +485,9 @@ class Probe:
         out["joint_counts"] = self._joint(sides, out["loss_cases"])
         if min(x["overlap"] for x in counts) < 2:
             return {**out, "status": "inconclusive", "reason": "insufficient paired survivors"}
-        (a, ra), (b, rb) = [self._frame(side) for side in sides]
-        out["before"] = self._reading(a, ra)
-        out["head"] = self._reading(b, rb)
+        (a, ra, wa), (b, rb, wb) = [self._frame(side) for side in sides]
+        out["before"] = self._reading(a, ra, wa)
+        out["head"] = self._reading(b, rb, wb)
         out["smooth_shifts"] = self._uncertainty(a, b)
         passed = set()
         for leg in ("complete", "filled"):
@@ -479,10 +526,10 @@ def _state(draw, positive):
                 key + "/lost": lost,
                 key + "/shown": not lost and x["shown"],
                 key + "/withheld": not lost and not x["shown"],
-                key + "/supported": x.get("support") == "supported",
-                key + "/experimental": x.get("support") == "experimental",
-                key + "/hit": bool(x.get("covered")),
-                key + "/rejected": bool(x.get("rejected")),
+                key + "/supported": not lost and x.get("support") == "supported",
+                key + "/experimental": not lost and x.get("support") == "experimental",
+                key + "/hit": not lost and bool(x.get("covered")),
+                key + "/rejected": not lost and bool(x.get("rejected")),
             }
         )
     return result
