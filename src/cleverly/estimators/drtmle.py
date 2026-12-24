@@ -147,7 +147,7 @@ clusters.  Continuous treatment and other target groups remain refused by name.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from copy import copy
 from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any, ClassVar, cast
@@ -157,7 +157,7 @@ import numpy as np
 from .._inference_status import InferenceStatus, precedent_status
 from .._planned_fits import Count, FitCounter, PlanBuilder, PlanItem
 from .._summary._learners import learner_name
-from .._support import Preflight
+from .._support import Classification, Preflight
 from .._typing import BoolArray, FloatArray, Learner
 from ..data.causal_data import CausalData
 from ..data.known_mechanism import (
@@ -174,13 +174,17 @@ from ..exceptions import (
     Refusal,
     RefusalReason,
 )
+from ..fluctuation.iterative import Fluctuation
+from ..inference.influence import ParameterEstimate, _reduced_mechanism, _reduced_ratio
 from ..learners._fitting import Task, estimator_type
 from ..learners.crossfit import Folds
 from ..learners.library import _validate_learner
 from ..learners.super_learner import SuperLearnerDiagnostics
-from ..utils.bounds import OutcomeScaler
+from ..utils.bounds import OutcomeScaler, resolve_g_bounds
 from ..utils.frames import as_frame
-from ._nuisance import NuisanceEstimates, fit_inner_designs, screened_learner
+from ._arm_leverage import _DRDraw, _DRVector, _with_dr_support
+from ._nuisance import NuisanceEstimates, Propensity, fit_inner_designs, screened_learner
+from ._propensity_calibration import _calibrated_arm
 from ._strata import refuse_untrainable_leave_two_out, refuse_untrainable_stratum_folds
 from .base import MEAN_GROUP_ESTIMANDS, TMLEConfig, resolve_estimands
 from .composite import (
@@ -208,7 +212,7 @@ from .targeting import (
     ReductionOrder,
     ReductionSpec,
 )
-from .tmle import TMLE
+from .tmle import TMLE, reported_mechanism
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
@@ -506,6 +510,60 @@ def drtmle_axis_refusal(keyword: str) -> Refusal:
         alternative="Fit a plain TMLE, which is derived there.",
         roadmap=open_row,
     )
+
+
+# Fixed independently of TMLE's choice of variance mechanism (X314).
+_DR_MIN_TREATED = 20
+
+
+def _dr_calibrated_weights(
+    data: CausalData, prop: Propensity, bounds: tuple[float, float], auto: bool
+) -> dict[float, _DRVector]:
+    """Inverse F18 mean propensities from the initial scores, for the warning only."""
+    columns = prop.columns_for(data.treatment)
+    shape = prop.bounded(bounds)
+    result: dict[float, _DRVector] = {}
+    for j, arm in enumerate(prop.arms):
+        raw = np.asarray(prop.values[:, j], dtype=float)
+        if not np.isfinite(raw).all():
+            result[arm] = "nonfinite initial arm scores"
+            continue
+        calibrated = _calibrated_arm(
+            raw,
+            shape[:, j],
+            (columns == j).astype(float),
+            np.asarray(data.weights, dtype=float),
+            _DR_MIN_TREATED,
+            None,
+            None if auto else bounds,
+            None if data.strata is None else np.asarray(data.strata),
+        )
+        with np.errstate(divide="ignore", over="ignore"):
+            result[arm] = 1.0 / calibrated
+    return result
+
+
+def _dr_coefficients(
+    nuisance: NuisanceEstimates, mean: Fluctuation | None
+) -> dict[float, _DRVector]:
+    """Signed outcome coefficients of the final reduced curve, even on zero residuals."""
+    arms = nuisance.propensity.arms
+    if mean is None or mean.reduction is None:
+        return dict.fromkeys(arms, "missing final mean reduction")
+    record = mean.reduction
+    reduced = record.reduced
+    raw = reported_mechanism(nuisance, mean, reduced.arms)
+    mechanism, _, _ = _reduced_mechanism(raw, reduced.arms, record.bounds, nuisance.propensity.n)
+    gr = reduced.bounded_gr1(record.bounds) if "g" in record.guard else None
+    coefficients: dict[float, _DRVector] = {}
+    with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
+        for j, arm in enumerate(reduced.arms):
+            g = mechanism[arm]
+            coefficient = 1.0 / g
+            if gr is not None:
+                coefficient = coefficient - _reduced_ratio(reduced, j, g, gr)
+            coefficients[arm] = coefficient
+    return coefficients
 
 
 class DRTMLE(TMLE):
@@ -817,6 +875,51 @@ class DRTMLE(TMLE):
 
     def _uses_corrections(self) -> bool:
         return bool(self.guard)
+
+    def _leveraged(
+        self,
+        estimates: Mapping[str, ParameterEstimate],
+        data: CausalData,
+        config: TMLEConfig,
+        nuisances: Sequence[NuisanceEstimates],
+        classification: Classification | None,
+        intermediate_value: float | None,
+        fluctuations: Sequence[Mapping[str, Fluctuation]] | None = None,
+    ) -> dict[str, ParameterEstimate]:
+        """Keep the original correction and qualify sparse complete arm intervals."""
+        corrected = super()._leveraged(
+            estimates, data, config, nuisances, classification, intermediate_value, fluctuations
+        )
+        weights = np.asarray(data.weights, dtype=float)
+        if (
+            not self.guard
+            or config.parameter_axis != "arm"
+            or data.cluster is not None
+            or data.replicates is not None
+            or data.known_treatment is not None
+            or missing_data_route(self, data) != "complete"
+            or not (weights[0] > 0 and np.all(weights == weights[0]))
+        ):
+            return corrected
+
+        auto = self.g_bounds == "auto" and tuple(config.g_bounds) == resolve_g_bounds(
+            "auto", self._bounds_n(data), for_att=False
+        )
+        draws: list[_DRDraw] = []
+        for index, nuisance in enumerate(nuisances):
+            prop = self._ordinary_propensity(data, nuisance, intermediate_value)
+            if prop is None:
+                return corrected
+            mean = None if fluctuations is None else fluctuations[index].get("mean")
+            draws.append(
+                (
+                    _dr_coefficients(nuisance, mean),
+                    _dr_calibrated_weights(data, prop, config.g_bounds, auto),
+                )
+            )
+        return _with_dr_support(
+            corrected, data, self._reference_arm(data), draws, config.cross_fit, classification
+        )
 
     def _inference_status(self, data: CausalData) -> InferenceStatus:
         """Withhold inference on a guarded fit whose weights are declared estimated.

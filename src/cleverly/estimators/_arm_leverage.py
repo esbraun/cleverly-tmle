@@ -41,6 +41,8 @@ from .._inference_status import (
     CLUSTER_ARM_ALLOWANCE,
     CLUSTER_ARM_SHAPE,
     CLUSTER_ARM_SHAPES,
+    DRTMLE_SPARSE_REASON,
+    DRTMLE_UNAVAILABLE_REASON,
     SPARSE_ARM_STATUS,
     STATUS_RECORDS,
     precedent_status,
@@ -779,6 +781,102 @@ def regime_counts(
     return corrected, labelled
 
 
+_DR_SENSITIVITY = 0.07
+# Each draw gives one vector per arm and source, or the unavailable input's name.
+_DRVector = FloatArray | str
+_DRDraw = tuple[Mapping[float, _DRVector], Mapping[float, _DRVector]]
+
+
+def _dr_concentration(values: FloatArray) -> tuple[float, float] | str:
+    """Squared-weight count and squared excess sensitivity, or why they are unavailable."""
+    if not values.size:
+        return "no observed rows"
+    if not np.isfinite(values).all():
+        return "nonfinite values"
+    largest = float(np.max(np.abs(values)))
+    if largest == 0:
+        return "all values are zero"
+    count = _share(values / largest)
+    return count, max(0.0, 1.0 / count - 1.0 / values.size)
+
+
+class _DRWarning(NamedTuple):
+    severity: float
+    reason: str
+    detail: str
+
+
+def _dr_warning(
+    draws: Sequence[_DRDraw], arm: float, mask: BoolArray, floor: float
+) -> _DRWarning | None:
+    """Largest relative threshold violation, with ties in draw and then source order."""
+    worst = None
+    m = int(mask.sum())
+    for index, draw in enumerate(draws, start=1):
+        for source, by_arm in zip(
+            ("corrected outcome coefficient", "calibrated inverse propensity"), draw, strict=True
+        ):
+            prefix = f"DR-TMLE support check for arm {arm:g} on draw {index} ({source}, m={m})"
+            values = by_arm.get(arm, "missing arm column")
+            check = values if isinstance(values, str) else _dr_concentration(values[mask])
+            if isinstance(check, str):
+                return _DRWarning(
+                    math.inf, DRTMLE_UNAVAILABLE_REASON, f"{prefix} unavailable ({check})."
+                )
+            count, squared = check
+            if count >= floor and squared <= _DR_SENSITIVITY**2:
+                continue
+            sensitivity = math.sqrt(squared)
+            severity = max(floor / count, sensitivity / _DR_SENSITIVITY)
+            if worst is None or severity > worst.severity:
+                held, needed = distinct_texts(count, floor, spec=".4g")
+                observed, limit = distinct_texts(sensitivity, _DR_SENSITIVITY, spec=".4g")
+                worst = _DRWarning(
+                    severity,
+                    DRTMLE_SPARSE_REASON,
+                    f"{prefix} found an effective count of {held} (floor {needed}) "
+                    f"and sensitivity {observed} (threshold {limit}).",
+                )
+    return worst
+
+
+def _with_dr_support(
+    estimates: dict[str, ParameterEstimate],
+    data: CausalData,
+    reference: float,
+    draws: Sequence[_DRDraw],
+    cross_fit: bool,
+    classification: Classification | None,
+) -> dict[str, ParameterEstimate]:
+    """Attach one warning per affected target, after the raw leverage correction."""
+    out = dict(estimates)
+    column = {arm: j for j, arm in enumerate(data.arm_codes)}
+    # Only membership and masks are needed here. Unit denominators avoid importing
+    # either diagnostic vector into the leverage calculation.
+    ones = np.ones((data.n, len(column)))
+    for stratum, rows in estimate_scopes(data):
+        blocks = _estimand_blocks(data, ones, ones, None, column, reference, rows)
+        checks: dict[tuple[float, float], _DRWarning | None] = {}
+        for name, ((_, _, signed), stem) in blocks.items():
+            key = name if stratum is None else stratum_alias(name, stratum)
+            if key not in estimates or stem not in ("ey", *_DIFFERENCE_STEMS):
+                continue
+            floor = estimand_floor(key, cross_fit)
+            worst = None
+            for (mask, _), arm, _, _ in signed:
+                if (arm, floor) not in checks:
+                    checks[arm, floor] = _dr_warning(draws, arm, mask, floor)
+                check = checks[arm, floor]
+                # Ties across arms follow the estimand's signed membership order.
+                if check is not None and (worst is None or check.severity > worst.severity):
+                    worst = check
+            if worst is not None:
+                out[key] = _labelled(
+                    estimates[key], classification, worst.detail, reason=worst.reason
+                )
+    return out
+
+
 def _sparse_support(
     estimate: ParameterEstimate,
     status: str,
@@ -786,38 +884,47 @@ def _sparse_support(
     note: str | None,
     counted: bool = True,
     completed: bool = False,
+    reason: str | None = None,
 ) -> Support:
     """The support of an estimate under the sparse-arm label, with ``note`` appended.
 
     ``counted`` says whether the fit has a count of the arm's rows. Without one the label states
     :data:`~cleverly._inference_status.ARM_COUNT_UNAVAILABLE_REASON`, not a measured shortfall.
     """
-    shown = (
+    shown = reason or (
         STATUS_RECORDS[SPARSE_ARM_STATUS].shown_reason if counted else ARM_COUNT_UNAVAILABLE_REASON
     )
     assert shown is not None
-    support = support_for(
-        classification,
-        status,
-        estimate.reference_df,
-        estimand=estimate.name,
-        completed_estimate=estimate if completed else None,
-        shown_reasons={SPARSE_ARM_STATUS: shown},
-    )
-    if classification is None:
-        return support
+    # A previous sparse decision already has the correct classification, target
+    # qualification and precedence. Keep it intact when adding another warning.
+    previous = estimate.support
+    if previous._sparse_notes or ARM_COUNT_UNAVAILABLE_REASON in previous.reason:
+        support = previous
+    else:
+        support = support_for(
+            classification,
+            status,
+            estimate.reference_df,
+            estimand=estimate.name,
+            completed_estimate=estimate if completed else None,
+            shown_reasons={SPARSE_ARM_STATUS: shown},
+        )
     record = STATUS_RECORDS[SPARSE_ARM_STATUS]
     assert record.reopened_by is not None
     reopened_by = record.reopened_by
-    added = [] if status == SPARSE_ARM_STATUS else [shown]
-    if note is not None:
-        added.append(note)
 
     def noted(item: Support) -> Support:
         # The record before the target check is noted too, so a ratio built from it regains
         # no support.
+        added = [shown] if shown not in item.reason else []
+        notes = item._sparse_notes
+        if note is not None and note not in notes:
+            notes = (*notes, note)
+            if note not in item.reason:
+                added.append(note)
         return replace(
             item,
+            _sparse_notes=notes,
             label="experimental",
             reason=" ".join([item.reason, *added]),
             evidence=tuple(dict.fromkeys([*item.evidence, reopened_by])),
@@ -834,6 +941,7 @@ def _labelled(
     *,
     counted: bool = True,
     completed: bool = False,
+    reason: str | None = None,
 ) -> ParameterEstimate:
     """``estimate`` under the sparse-arm label, unless a withheld status already rules it."""
     status = precedent_status([estimate.inference, SPARSE_ARM_STATUS])
@@ -843,7 +951,7 @@ def _labelled(
         estimate,
         inference=status,
         support=_sparse_support(
-            estimate, status, classification, note, counted, completed=completed
+            estimate, status, classification, note, counted, completed=completed, reason=reason
         ),
     )
 
