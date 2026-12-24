@@ -19,6 +19,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly.inference._projection_leverage import constant_cells
 from cleverly.longitudinal import LTMLE, SDR, BlipProjection
+from cleverly.longitudinal.msm import cell_outcomes
 from cleverly.msm import MSM
 
 WITHHELD = "few_deciding_units_plugin"
@@ -62,7 +63,10 @@ def test_a_constant_cell_is_the_share_of_the_inverse_design() -> None:
 
 
 def test_a_model_that_pools_the_constant_cell_is_not_withheld() -> None:
-    """Without the product the other cells set every coefficient, and a continuous modifier pools."""
+    """Without the product the other cells set every coefficient, and a continuous modifier pools.
+
+    Every row of the continuous modifier is a cell of its own, so every cell is silent.
+    """
     design, weights = _saturated()[:, :, :3], np.ones((6, 2))
     observed = np.ones((6, 2), dtype=bool)
     values = np.tile([[0.0], [1.0], [0.0]], (2, 2))
@@ -70,7 +74,89 @@ def test_a_model_that_pools_the_constant_cell_is_not_withheld() -> None:
     assert constant_cells(design, weights, observed, values) == ()
     continuous = _saturated()
     continuous[:, :, 2] = np.arange(6.0)[:, None]
+    continuous[:, 1, 3] = np.arange(6.0)
     assert constant_cells(continuous, weights, observed, values) == ()
+    # Rows 0 and 1 of the second regimen have the only events: the slope there has no finite value.
+    values[:, 1] = [1.0, 1.0, 0.0, 0.0, 0.0, 0.0]
+    ((part, _),) = constant_cells(continuous, weights, observed, values)
+    assert np.flatnonzero(np.diag(part) > 1e-12).tolist() == [1, 3]
+
+
+def _by_dose(values: list[float]) -> tuple[Any, ...]:
+    """Four doses in one pattern of ``V``, one outcome a dose, beside a pattern that varies."""
+    dose, v = np.arange(4.0), np.repeat([1.0, 0.0, 0.0], 4)
+    dose = np.tile(dose, 3)
+    design = np.column_stack([np.ones(12), dose, v, v * dose])[:, None, :]
+    outcomes = np.r_[values, np.zeros(4), np.ones(4)][:, None]
+    return design, np.ones((12, 1)), np.ones((12, 1), dtype=bool), outcomes
+
+
+@pytest.mark.parametrize(
+    ("values", "held"),
+    [
+        ([0.0, 0.0, 0.0, 0.0], [2, 3]),  # one value
+        ([0.0, 0.0, 1.0, 1.0], [2, 3]),  # separated by dose
+        ([0.0, 1.0, 0.0, 1.0], []),  # both values, and no direction separates them
+        ([1.0, 0.0, 0.0, 1.0], []),
+        ([0.2, 0.7, 0.1, 0.4], []),  # a continuous outcome, one row a cell
+    ],
+)
+def test_silent_cells_that_disagree_keep_the_coefficient(
+    values: list[float], held: list[int]
+) -> None:
+    """Two terms over four silent cells: they pull against each other unless one line splits them."""
+    found = constant_cells(*_by_dose(values))
+    assert [j for (part, _) in found for j in np.flatnonzero(np.diag(part) > 1e-12)] == held
+
+
+def test_a_share_between_nought_and_one_has_its_hand_value() -> None:
+    """The mean of two cells, one of them silent, reads half of its variance there."""
+    design = np.eye(2)[None].repeat(3, axis=0)
+    values = np.array([[0.0, 0.0], [0.0, 1.0], [0.0, 0.0]])
+    ((part, whole),) = constant_cells(design, np.ones((3, 2)), np.ones((3, 2), bool), values)
+    for a, share in (([1.0, 1.0], 0.5), ([1.0, 3.0], 0.1), ([0.0, 1.0], 0.0)):
+        assert (a @ part @ a) / (a @ whole @ a) == pytest.approx(share)
+    # In units of a tenth of the first term the same combination has a tenth of the coefficient.
+    ((part, whole),) = constant_cells(
+        design * [10.0, 1.0], np.ones((3, 2)), np.ones((3, 2), bool), values
+    )
+    a = np.array([10.0, 1.0])
+    assert (a @ part @ a) / (a @ whole @ a) == pytest.approx(0.5)
+
+
+def test_two_silent_cells_of_one_direction_share_it() -> None:
+    """At one unit of variance a cell, the doses 1 and 2 give the slope a variance of 1/5."""
+    design = np.array([[[1.0, 0.0]], [[1.0, 0.0]], [[0.0, 1.0]], [[0.0, 2.0]]])
+    values = np.array([[0.0], [1.0], [0.0], [0.0]])
+    ((part, whole),) = constant_cells(design, np.ones((4, 1)), np.ones((4, 1), bool), values)
+    assert np.diag(part) == pytest.approx([0.0, 0.2])
+    assert np.diag(whole) == pytest.approx([1.0, 0.2])
+
+
+def test_a_lone_silent_cell_of_a_continuous_outcome_is_unread() -> None:
+    """No other cell reads the second term, so the model fits the constant exactly."""
+    design = np.eye(2)[None].repeat(3, axis=0)
+    values = np.array([[0.1, 0.5], [0.9, 0.5], [0.4, 0.5]])
+    ((part, _),) = constant_cells(design, np.ones((3, 2)), np.ones((3, 2), bool), values)
+    assert np.diag(part) == pytest.approx([0.0, 1.0])
+
+
+def test_a_part_of_the_rows_ends_the_search_and_never_withholds() -> None:
+    rng = np.random.default_rng(0)
+    n = 5_000
+    v = np.zeros(n)
+    v[rng.choice(n, 40, replace=False)] = 1.0
+    a = rng.integers(0, 2, n)
+    design = np.stack(
+        [np.column_stack([np.ones(n), np.full(n, d), v, d * v]) for d in (0.0, 1.0)], axis=1
+    )
+    observed = a[:, None] == np.arange(2)
+    y = rng.integers(0, 2, n).astype(float)
+    settings = design, np.ones((n, 2)), observed
+    assert constant_cells(*settings, np.repeat(y[:, None], 2, axis=1)) == ()
+    y[(v == 1.0) & (a == 1)] = 0.0
+    ((part, _),) = constant_cells(*settings, np.repeat(y[:, None], 2, axis=1))
+    assert np.flatnonzero(np.diag(part) > 1e-12).tolist() == [3]
 
 
 # ---- whole fits ----------------------------------------------------------------------------------
@@ -208,3 +294,77 @@ def test_a_blip_that_reads_the_silent_cell_is_withheld(silent: bool) -> None:
     held = {key for key, item in result.estimates.items() if not item.supplies_inference}
     assert len(held) == int(silent)
     assert all("V" in key for key in held)
+
+
+def _held(result: Any) -> set[str]:
+    return {key for key, item in result.estimates.items() if not item.supplies_inference}
+
+
+@pytest.mark.parametrize("name", ["risk", "hazard"])
+def test_the_second_cause_reads_its_own_cell(name: str) -> None:
+    frame, columns = _panel("risk", silent=True)
+    columns["outcome"] = {cause: columns["outcome"][cause] for cause in ("two", "one")}
+    hazard = {"survival_model": "hazard", "targeting": "one_step", "tol": 1e-2}
+    result = _fit(
+        LTMLE,
+        frame,
+        columns,
+        regimens=REGIMENS,
+        msm=_model("logit"),
+        **(hazard if name == "hazard" else {}),
+    )
+    assert _held(result) == {"msm_regimen[av, one]"}
+
+
+def test_the_outcomes_of_a_cell_are_the_followers_events() -> None:
+    """Counted from the frame: a horizon-2 cell shows its events of visit 1, of either cause."""
+    frame, columns = _panel("risk", silent=False)
+    result = _fit(LTMLE, frame, columns, regimens=REGIMENS, msm=_model("logit"), horizons=[1, 2])
+    a1, a2 = frame["A1"].to_numpy(), frame["A2"].to_numpy()
+    for msm_fit in result.msm_fits:
+        observed, values = cell_outcomes(result.data, msm_fit.fits)
+        for k, cell in enumerate(msm_fit.model.cells):
+            level = float(cell.label == "always")
+            first = (a1 == level) & (frame["C1"] == 1.0)
+            gone = (frame["one1"] == 1.0) | (frame["two1"] == 1.0)
+            both = first & (gone | ((a2 == level) & (frame["C2"] == 1.0)))
+            shown = (first if cell.horizon == 1 else both).to_numpy()
+            assert np.array_equal(observed[:, k], shown)
+            event = frame[f"{msm_fit.cause}{cell.horizon}"].to_numpy()
+            assert np.array_equal(values[shown, k], event[shown])
+            assert (gone & first).sum() > 20 and not values[~shown, k].any()
+
+
+@pytest.mark.parametrize("blip", [False, True])
+def test_a_row_of_no_weight_fills_no_cell(blip: bool) -> None:
+    frame, columns = _panel("end", silent=False)
+    treated = (frame["V"] == 1.0) & (frame["A2"] == 1.0) & frame["Y"].notna()
+    if not blip:
+        treated &= frame["A1"] == 1.0
+    frame.loc[treated, "Y"] = 0.0
+    row = frame.index[treated][0]
+    frame.loc[row, "Y"] = 1.0
+    frame["weight"] = 1.0
+    settings: dict[str, Any] = (
+        {"nodes": [2], "features": {2: ["V"]}}
+        if blip
+        else {"regimens": REGIMENS, "msm": _model("logit")}
+    )
+    estimator = BlipProjection if blip else LTMLE
+    assert not _held(_fit(estimator, frame, {**columns, "weights": "weight"}, **settings))
+    frame.loc[row, "weight"] = 0.0
+    held = _held(_fit(estimator, frame, {**columns, "weights": "weight"}, **settings))
+    assert len(held) == 1
+
+
+def test_a_blip_of_several_slots_withholds_the_silent_one() -> None:
+    """Node 1 has a slot for each horizon, and only the first horizon has no event of the cause."""
+    frame, columns = _panel("risk", silent=False)
+    settings = {"nodes": [1], "features": {1: ["V"]}, "horizons": [1, 2]}
+    assert not _held(_fit(BlipProjection, frame, columns, **settings))
+    # The treated events of visit 1 are of the other cause, and those of visit 2 stay.
+    moved = (frame["V"] == 1.0) & (frame["A1"] == 1.0) & (frame["one1"] == 1.0)
+    frame.loc[moved, ["one1", "one2"]] = 0.0
+    frame.loc[moved, ["two1", "two2"]] = 1.0
+    held = _held(_fit(BlipProjection, frame, columns, **settings))
+    assert held == {"blip_projection[A1:1.0:V, one @ t=1]"}

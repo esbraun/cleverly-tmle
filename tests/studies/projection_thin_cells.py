@@ -51,8 +51,10 @@ A sizing pilot of 20,000 fits a cell set the sizes above the first ones of 60,00
 fit in sample, as the supported hazard rows do. A *kept fit* returns and shows every interval of its
 gated coefficients. Replicate ``r`` of a cell draws attempts ``0, 1, ...`` from its own stream until one
 is kept, so coverage is conditional on that event, and ``attempts.csv`` publishes what it leaves out.
-In 1 of 2,000 fits of ``rows_competing`` no treated thin row has an event of one cause. The library
-withholds the coefficient that reads that cell, so the attempt counts as ``withheld``.
+The library withholds a coefficient that only cells of one outcome value set, so such an attempt counts
+as ``withheld``. In 1 of 2,000 fits of ``rows_competing`` no treated thin row has an event of one cause.
+In ``regimen_gap`` the cells of one row are more common, and the fits without them cover better, so read
+its ``share_withheld`` before its coverage.
 
 **Readings.** ``corrected`` is the shipped interval or p-value. ``first_order`` is the same estimate of
 the same fit on the curve without the correction and at the reference of the whole fit, which is what
@@ -86,7 +88,8 @@ with a green SE ratio points at the degrees of freedom, or at the skew of a bina
 coefficients then take the label at every count below 40. ``rows_hazard`` or ``rows_competing`` alone
 points at the hazard walk's covariate or the covariance of the causes, and a joint test alone at its
 reference law. ``packed_ltmle`` alone points at empty regimen cells (read ``regimen_gap``). A red width
-means the correction reaches coefficients that do not rest on the thin rows. A control that passes means
+means the correction reaches coefficients that do not rest on the thin rows. A red ``withheld`` points at
+the rules that withhold an interval, not at the correction. A control that passes means
 the study cannot see the defect. No red gate moves a band, a size, a law or a seed.
 """
 
@@ -894,12 +897,28 @@ def _primary_fit(key: tuple[str, int, int], drawn: Any) -> list[dict[str, Any]]:
     return primary_rows(key[0], key[1])
 
 
-def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replication.PhaseResult:
-    """Fit every declared primary replication, one checkpoint per key."""
+def shard_keys(replicates: int, shard: tuple[int, int] | None = None) -> list[tuple[str, int]]:
+    """The ``(scenario, replicate)`` keys of a run, or of one shard of it (:func:`in_shard`)."""
+    return [
+        (scenario, index)
+        for scenario in SCENARIOS
+        for index in range(replicates)
+        if replication.in_shard(index, shard)
+    ]
+
+
+def draw_and_fit(
+    *,
+    replicates: int,
+    n: int,
+    n_jobs: int = STUDY_JOBS,
+    shard: tuple[int, int] | None = None,
+) -> replication.PhaseResult:
+    """Fit every declared primary replication, or one shard of them, one checkpoint per key."""
     if n != PRIMARY_N:
         raise ValueError(f"the study is declared at n = {PRIMARY_N}, not {n}")
     outcomes = replication.fit_primary(
-        [(scenario, index, n) for scenario in SCENARIOS for index in range(replicates)],
+        [(scenario, index, n) for scenario, index in shard_keys(replicates, shard)],
         _primary_fit,
         draw=_primary_draw,
         rows_at=None,
@@ -919,4 +938,5 @@ __all__ = [
     "count_table",
     "draw_and_fit",
     "gate_table",
+    "shard_keys",
 ]

@@ -9,8 +9,10 @@ without the correction.
 from __future__ import annotations
 
 import dataclasses
+import shutil
 import warnings
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -22,11 +24,13 @@ from scipy.optimize import root
 from cleverly.exceptions import CleverlyError
 from cleverly.inference import _projection_leverage as leverage
 from tests.canonical import property_differential
+from tests.canonical.projection_thin_cells import regenerate
 from tests.studies import projection_thin_cells as study
 from tests.studies import projection_thin_cells_law as laws
 from tests.studies import projection_thin_cells_properties as properties
 from tests.studies import snmm_clustered_thin
 from tests.studies import snmm_near_floor as near
+from tests.studies.evidence import replication
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.unit.test_snmm_near_floor_design import _pass_probability
 from tests.unit.test_study_provenance import _required_from
@@ -122,6 +126,43 @@ def test_a_smoke_and_the_pilot_never_draw_a_declared_sample() -> None:
     assert (*roots, study.PILOT_SEED) == tuple(range(2026122431, 2026122436))
     others = {snmm_clustered_thin.PROPERTY_SEED, near.PROPERTY_SEED, near.SEED}
     assert not others & {*roots, study.PILOT_SEED}
+
+
+def test_the_shards_cover_the_run_and_merge_to_its_rows(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    keys = properties.payloads(3)
+    every = [name for name, _ in study.shard_keys(5)]
+    parts = [study.shard_keys(5, (index, 2)) for index in (1, 2)]
+    assert sorted(parts[0] + parts[1]) == sorted(study.shard_keys(5)) and len(every) == 5 * len(
+        study.SCENARIOS
+    )
+    chosen = [key for key in keys if key[0] in ("rows_binary", "dense50_difference")]
+    monkeypatch.setattr(properties, "payloads", lambda budget=None: chosen)
+    merged = tmp_path / "merged"
+    held = []
+    for index in (1, 2):
+        with replication.checkpoints(tmp_path / str(index)):
+            regenerate.RUN._property_shard((index, 2), 1)
+        own = properties.shard_checkpoints((index, 2))
+        held += own
+        for path in own:
+            (merged / path).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(tmp_path / str(index) / path, merged / path)
+    assert len(held) == len(set(held)) == len(chosen) == 6
+    assert set(held) == set(properties.shard_checkpoints(None))
+
+    def rows(root: Path) -> pd.DataFrame:
+        with (
+            replication.checkpoints(root),
+            replication.recording(study.STUDY.implementation, witness=properties.PROPERTY_WITNESS),
+        ):
+            return properties._rows(chosen, 1)
+
+    capsys.readouterr()
+    joined = rows(merged)
+    assert "/properties: reusing 6 checkpointed replicates" in capsys.readouterr().out
+    pd.testing.assert_frame_equal(joined, rows(tmp_path / "whole"))
 
 
 def test_the_record_lists_every_module_the_run_imports() -> None:

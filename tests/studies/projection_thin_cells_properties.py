@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import functools
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, Final
 
 import pandas as pd
@@ -25,12 +26,14 @@ import pandas as pd
 from tests.parallel import STUDY_JOBS
 from tests.studies import projection_thin_cells as study
 from tests.studies.evidence import property_failures as pf
-from tests.studies.evidence import property_verdicts
+from tests.studies.evidence import property_verdicts, replication
 from tests.studies.evidence.properties import REPLICATE_COLUMNS
 from tests.studies.evidence.property_verdicts import apply_shared_verdicts, finish
 from tests.studies.evidence.replication import fit_property_rows
 
 STUDY = study.STUDY
+#: The checkpoint label of the property loop.
+PROPERTIES_LABEL: Final[str] = "properties"
 
 #: The refusals this study expects are part of a kept fit, so a recorded failure is an error no one
 #: declared. The gates pair arms and read a bootstrap of a root mean square, for which no candidate
@@ -122,6 +125,42 @@ def _replicate_of(key: Key) -> int:
     return key[1]
 
 
+def _rows(keys: list[Key], n_jobs: int) -> pd.DataFrame:
+    return fit_property_rows(
+        keys,
+        _fit,
+        columns=COLUMNS,
+        sort_by=None,
+        draw=_draw,
+        cells_of=_cells_of,
+        cell_of=_cell_of,
+        replicate_of=_replicate_of,
+        n_jobs=n_jobs,
+    )
+
+
+def shard_checkpoints(shard: tuple[int, int] | None, *, budget: int | None = None) -> list[Path]:
+    """The checkpoint of every property key of the run, or of one shard of it.
+
+    Shard ``i`` of ``k`` holds every replicate ``r`` with ``r % k == i - 1`` of every fit set
+    (:func:`~tests.studies.evidence.replication.in_shard`), so the shards take the same time.
+    """
+    return [
+        replication.checkpoint_file(
+            STUDY.implementation, PROPERTIES_LABEL, _cell_of(key), _replicate_of(key)
+        )
+        for key in payloads(budget)
+        if replication.in_shard(_replicate_of(key), shard)
+    ]
+
+
+def fit_shard(shard: tuple[int, int], *, n_jobs: int, budget: int | None = None) -> None:
+    """Fit one shard's property keys into the run's checkpoints (``tests/canonical/primary_shards.py``)."""
+    _rows(
+        [key for key in payloads(budget) if replication.in_shard(_replicate_of(key), shard)], n_jobs
+    )
+
+
 def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = None) -> pd.DataFrame:
     """Fit every key and return one row per reading.
 
@@ -137,17 +176,7 @@ def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = Non
     pandas.DataFrame
         The property rows, with :data:`SIDE_COLUMNS`.
     """
-    rows = fit_property_rows(
-        payloads(budget),
-        _fit,
-        columns=COLUMNS,
-        sort_by=None,
-        draw=_draw,
-        cells_of=_cells_of,
-        cell_of=_cell_of,
-        replicate_of=_replicate_of,
-        n_jobs=n_jobs,
-    )
+    rows = _rows(payloads(budget), n_jobs)
     differing = set(rows["cell"].unique()) ^ set(study.PROPERTY_CELLS[study.FAMILY])
     if differing:
         raise RuntimeError(f"cells {sorted(differing)} differ from the declaration")

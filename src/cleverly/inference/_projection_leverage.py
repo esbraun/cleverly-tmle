@@ -46,6 +46,7 @@ from functools import cached_property
 from typing import Any, Protocol
 
 import numpy as np
+from scipy.optimize import linprog
 
 from .._inference_status import ATT_ARM_FLOOR, FEW_CLUSTER_THRESHOLD, SPARSE_ROWS_REASON
 from .._typing import BoolArray, FloatArray, IntArray
@@ -1323,22 +1324,33 @@ def empty_cells(
     return ((read @ read.T, inverse @ inverse.T),)
 
 
+#: The rows that :func:`constant_cells` reads first.  Most fits need no more.
+_SCREEN_ROWS = 512
+
+
 def constant_cells(
     design: FloatArray, weights: FloatArray, observed: BoolArray, values: FloatArray
 ) -> tuple[tuple[FloatArray, FloatArray], ...]:
-    r"""What a combination of a working model's coefficients reads from constant cells alone.
+    r"""What a combination of a working model's coefficients reads from silent cells alone.
 
-    A cell is one regimen and horizon at one modifier pattern.  When every outcome observed in it
-    is the same, such as a cell with no event, its fitted mean runs to that value and its residuals
-    to 0.  The curve then holds no variance of the cell, and under a logit link a coefficient that
-    only such cells set has no finite solution.
+    A cell is one row of the design: the regimens, horizons and modifiers that the model fits with
+    one mean.  It is silent when every outcome observed in it is the same, such as a cell with no
+    event.  A silent cell leaves its residuals at 0, and the curve without its variance, when the
+    model can follow it freely:
 
-    With :math:`\Phi` the designs of every cell and :math:`N` a basis of the directions that no
-    other cell reads, a combination :math:`a` has the variance :math:`a^\top(\Phi^\top\Phi)^{-1}a`
+    * no other cell reads some direction that it reads, so the model fits its mean exactly, or
+    * the outcome has two values, and one direction moves the means of a set of silent cells
+      towards their own value and no other mean.  The set is separated, and a coefficient under a
+      logit link then has no finite solution (Albert and Anderson 1984).
+
+    Silent cells at both values that no direction separates pull against each other.  Their
+    residuals stay, so they count as any other cell.
+
+    With :math:`\Phi` the designs of every cell and :math:`N` a basis of the directions that only
+    such cells read, a combination :math:`a` has the variance :math:`a^\top(\Phi^\top\Phi)^{-1}a`
     at equal cell variances, and :math:`a^\top N(N^\top\Phi^\top\Phi N)^{-1}N^\top a` of it lies in
-    those directions.  On a saturated model, with one cell a term, that is the share of the constant
-    cells in :math:`\Phi^{-1}`.  A model with more patterns than terms pools them, as it does with
-    a continuous modifier, and is not checked.
+    those directions.  On a saturated model, with one cell a term, that is the share of the silent
+    cells in :math:`\Phi^{-1}`.
 
     Parameters
     ----------
@@ -1358,36 +1370,136 @@ def constant_cells(
         coefficient.
     """
     rows = np.flatnonzero(np.any(weights > 0.0, axis=1))
-    found = distinct_rows(design, (weights > 0.0).astype(float), rows, limit=design.shape[2])
-    if found is None:
-        return ()
-    first, pattern = found
-    shape = (first.size, design.shape[1])
-    low, high = np.full(shape, np.inf), np.full(shape, -np.inf)
-    seen = observed[rows]
-    np.minimum.at(low, pattern, np.where(seen, values[rows], np.inf))
-    np.maximum.at(high, pattern, np.where(seen, values[rows], -np.inf))
-    read = weights[rows[first]] > 0.0
-    varies = high > low
-    if np.all(varies[read]):
-        return ()
-    cells = design[rows[first]]
-    everything = cells[read]
-    others = cells[read & varies]
+    # A direction that only silent cells of the whole sample read is one of any part of it too, so
+    # a part that shows none ends the search.
+    if rows.size > _SCREEN_ROWS:
+        part = rows[np.linspace(0, rows.size - 1, _SCREEN_ROWS).astype(int)]
+        if not _silent_directions(design, weights, observed, values, part):
+            return ()
+    return _silent_directions(design, weights, observed, values, rows)
+
+
+def _silent_directions(
+    design: FloatArray,
+    weights: FloatArray,
+    observed: BoolArray,
+    values: FloatArray,
+    rows: IntArray,
+) -> tuple[tuple[FloatArray, FloatArray], ...]:
+    """:func:`constant_cells` on the rows ``rows`` alone."""
+    cells, low, high = _distinct_cells(design, weights, observed, values, rows)
     # Unit columns, so that the rank does not depend on the units of a term.
-    scale = np.linalg.norm(everything, axis=0)
-    if np.any(scale == 0.0):
+    scale = np.linalg.norm(cells, axis=0)
+    scale = np.where(scale > 0.0, scale, 1.0)
+    cells = cells / scale
+    seen, silent = high >= low, high == low
+    if not _null_space(cells[seen & ~silent]).shape[1]:
         return ()
-    everything = everything / scale
-    _, singular, right = np.linalg.svd(others / scale, full_matrices=True)
-    rank = int(np.sum(singular > 1e-10 * np.sqrt(len(everything))))
-    null = right[rank:].T
+    alone = silent & (_leverages(cells, seen) > 1.0 - 1e-8)
+    known = np.unique(np.concatenate([low[seen], high[seen]]))
+    if known.size <= 2:
+        sign = np.where(low == known[-1], 1.0, -1.0) if known.size else low
+        alone |= _separated(cells, silent, seen & ~silent, sign)
+    null = _null_space(cells[seen & ~alone])
     if not null.shape[1]:
         return ()
-    gram = everything.T @ everything
+    gram = cells.T @ cells
     outer = 1.0 / np.outer(scale, scale)
-    part = null @ np.linalg.solve(null.T @ gram @ null, null.T)
-    return ((part * outer, np.linalg.inv(gram) * outer),)
+    read = null @ np.linalg.pinv(null.T @ gram @ null, hermitian=True) @ null.T
+    return ((read * outer, np.linalg.pinv(gram, hermitian=True) * outer),)
+
+
+def _distinct_cells(
+    design: FloatArray,
+    weights: FloatArray,
+    observed: BoolArray,
+    values: FloatArray,
+    rows: IntArray,
+) -> tuple[FloatArray, FloatArray, FloatArray]:
+    """The distinct designs, with the lowest and highest outcome seen in each.
+
+    A design with no outcome has ``inf`` and ``-inf``.
+    """
+    found = []
+    for column in range(design.shape[1]):
+        chosen = rows[weights[rows, column] > 0.0]
+        # Adding 0.0 turns -0.0 into 0.0.
+        cells, code = np.unique(design[chosen, column] + 0.0, axis=0, return_inverse=True)
+        ends = _shown(observed, values, chosen, column)
+        found.append((cells, *_extremes(code, cells.shape[0], *ends)))
+    stacked = np.concatenate([item[0] for item in found])
+    low, high = (np.concatenate([item[k] for item in found]) for k in (1, 2))
+    cells, code = np.unique(stacked, axis=0, return_inverse=True)
+    return (cells, *_extremes(code, cells.shape[0], low, high))
+
+
+def _shown(
+    observed: BoolArray, values: FloatArray, rows: IntArray, column: int
+) -> tuple[FloatArray, FloatArray]:
+    """The outcomes of one column, as a low and a high end that no unseen outcome moves."""
+    seen, value = observed[rows, column], values[rows, column]
+    return np.where(seen, value, np.inf), np.where(seen, value, -np.inf)
+
+
+def _extremes(
+    code: IntArray, count: int, low: FloatArray, high: FloatArray
+) -> tuple[FloatArray, FloatArray]:
+    """The lowest ``low`` and the highest ``high`` of each code."""
+    least, most = np.full(count, np.inf), np.full(count, -np.inf)
+    np.minimum.at(least, code.reshape(-1), low)
+    np.maximum.at(most, code.reshape(-1), high)
+    return least, most
+
+
+def _null_space(cells: FloatArray) -> FloatArray:
+    """An orthonormal basis of the directions that no row of ``cells`` reads."""
+    if not cells.shape[0]:
+        return np.eye(cells.shape[1])
+    _, singular, right = np.linalg.svd(cells.T @ cells, hermitian=True)
+    return np.asarray(right[int(np.sum(singular > 1e-12 * max(singular[0], 1e-300))) :].T)
+
+
+def _leverages(cells: FloatArray, chosen: BoolArray) -> FloatArray:
+    """The leverage of each chosen cell among them, 0 elsewhere."""
+    held = cells[chosen]
+    out = np.zeros(cells.shape[0])
+    inverse = np.linalg.pinv(held.T @ held, rcond=1e-12, hermitian=True)
+    out[chosen] = np.einsum("ij,jk,ik->i", held, inverse, held)
+    return out
+
+
+def _separated(
+    cells: FloatArray, silent: BoolArray, varying: BoolArray, sign: FloatArray
+) -> BoolArray:
+    r"""The silent cells that some direction moves towards their own value and moves no other.
+
+    The directions form a cone: :math:`s_c\Phi_c d \ge 0` on the silent cells, with :math:`s_c` the
+    side of the cell's value, and :math:`\Phi_c d = 0` on the varying ones.  Maximising
+    :math:`\sum_c \min(s_c\Phi_c d, 1)` finds a direction inside the cone, which moves every cell
+    that any of them moves.  The cone spans what the cells outside that set do not read.
+    """
+    free = _null_space(cells[varying])
+    out = np.zeros(cells.shape[0], dtype=bool)
+    moved = (cells[silent] * sign[silent, None]) @ free
+    size = np.linalg.norm(moved, axis=1)
+    reads = size > 1e-8 * max(1.0, float(np.max(size, initial=0.0)))
+    if not reads.any():
+        return out
+    moved = moved[reads] / size[reads, None]
+    count, width = moved.shape
+    solved = linprog(
+        np.concatenate([np.zeros(width), -np.ones(count)]),
+        A_ub=np.hstack([-moved, np.eye(count)]),
+        b_ub=np.zeros(count),
+        bounds=[(-_FARTHEST, _FARTHEST)] * width + [(0.0, 1.0)] * count,
+        method="highs",
+    )
+    out[np.flatnonzero(silent)[reads]] = solved.x[width:] > 0.5
+    return out
+
+
+#: The length of a separating direction at which every cell it moves must have moved by one.
+_FARTHEST = 1e4
 
 
 def in_block(

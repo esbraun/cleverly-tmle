@@ -349,6 +349,7 @@ UNMUTATED = {
 }
 
 
+@pytest.mark.usefixtures("first_order_projection")
 @pytest.mark.parametrize("label", sorted(UNMUTATED))
 def test_every_witness_passes_on_the_unmutated_library(label: str) -> None:
     """The control of the controls: a witness that fails here would fail under any fault."""
