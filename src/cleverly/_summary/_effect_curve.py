@@ -138,6 +138,8 @@ def effect_curve_summary(result: Any, *, detail: str = "short") -> Summary:
             )
         )
     sections: list[SummarySection] = []
+    if result.band_reason:
+        notes.append(note("curve_no_band", result.band_reason))
     if result.band is not None:
         band = result.band
         notes.append(

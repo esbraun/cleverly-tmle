@@ -55,6 +55,9 @@ from tests.discrete_law_longitudinal import CellMeans
 from tests.discrete_law_oat import SaturatedCategorical
 from tests.unit._natural_course_support import NeverFit
 
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 MODIFIERS = Modifiers(["W"], domains={"W": (0.0, 2.0)})
 STEM = {"difference": "cate_projection", "log_ratio": "log_crr_projection"}
 SCALES = ("difference", "log_ratio")
@@ -719,10 +722,11 @@ class TestTheCompositions:
     def test_the_cross_fitted_stacked_per_arm_fit_reads_its_registered_row(self) -> None:
         """``projection-evidence`` registered this composition as ``T50.intermediate``.
 
-        The law's 592 rows leave an arm under the sparse-arm floor, which would hide the row's
-        own label.
+        Eight copies of the law, because on its 592 rows about 8 decide the slope, and the row
+        licenses no t interval.
         """
-        identified = effect(1, "log_ratio", missing=False)
+        rows = pd.concat([law.frame(complete=True)] * 8, ignore_index=True)
+        identified = effect(1, "log_ratio", frame=rows, missing=False)
         fit = identified.estimate(
             outcome_learner=LogisticRegression(max_iter=2000),
             treatment_learner=LogisticRegression(max_iter=2000),

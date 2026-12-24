@@ -53,6 +53,9 @@ from tests.unit._natural_course_support import NeverFit
 from tests.unit.test_influence_gateaux_drtmle import Misspecified
 from tests.unit.test_reduced_projection import G_TIED, G_WRONG, Q_TIED, Q_WRONG_ARM1
 
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 EXACT = 1e-10
 FLOOR = 1e-3
 INERT = (1e-6, 1.0 - 1e-6)

@@ -43,17 +43,18 @@ import math
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, field, replace
 from functools import cached_property
-from typing import Protocol
+from typing import Any, Protocol
 
 import numpy as np
 
 from .._inference_status import ATT_ARM_FLOOR, FEW_CLUSTER_THRESHOLD, SPARSE_ROWS_REASON
 from .._typing import BoolArray, FloatArray, IntArray
+from ..fluctuation import node_arms
+from ..utils.memos import without_memos
 from ..utils.text import distinct_texts
 from .cluster import _centring_shares, deciding_clusters_df, rounded_clusters
 
 __all__ = [
-    "BLOCK_BYTES",
     "UNESTIMABLE_SHARE",
     "ZERO_VARIANCE",
     "Corrected",
@@ -70,10 +71,6 @@ __all__ = [
     "pooled_covariance",
     "sparse_rows_note",
 ]
-
-#: The most bytes of per-unit matrices held at once.  One cluster larger than this is a block of
-#: its own.
-BLOCK_BYTES = 64 * 2**20
 
 #: The share of a unit's own variance below which its fitted score has no variance in a
 #: direction: the unit alone sets that direction, and its fitted score is 0 there whatever its
@@ -121,9 +118,23 @@ class PooledCovariance:
     def root(self, rows: IntArray, design: FloatArray) -> FloatArray:
         """See :meth:`RowCovariance.root`."""
         scaled = design if self.spread is None else design * self.spread[rows][:, :, None]
+        return np.asarray(self._factor @ scaled, dtype=float)
+
+    @cached_property
+    def _factor(self) -> FloatArray:
+        """``(k, R)`` ``f`` with ``f' f`` the covariance, for the ``k`` directions it has.
+
+        The nodes of a dose rule are many and their residuals smooth in the dose, so ``k`` is
+        often far below ``R``.
+        """
         values, vectors = np.linalg.eigh(self.matrix)
-        factor = vectors * np.sqrt(np.clip(values, 0.0, None))
-        return np.asarray(np.einsum("rk,irq->ikq", factor, scaled), dtype=float)
+        rounding = np.finfo(float).eps * values.size * max(float(values[-1]), 0.0)
+        keep = values > rounding
+        # One row of zeros stands for a covariance of 0.
+        keep[-1] = True
+        return np.asarray(
+            (vectors[:, keep] * np.sqrt(np.clip(values[keep], 0.0, None))).T, dtype=float
+        )
 
 
 @dataclass(frozen=True)
@@ -207,8 +218,12 @@ def pooled_covariance(
         total += (w * r).T @ r
         mass += (w * on).T @ on
     assert total is not None and mass is not None
-    matrix = np.divide(total, mass, out=np.zeros_like(total), where=mass > 0.0)
-    values, vectors = np.linalg.eigh((matrix + matrix.T) / 2.0)
+    # A dose rule has many nodes, so this holds the arrays of one eigendecomposition and no more
+    # (:func:`cleverly.msm.continuous_msm_memory` counts them).  It reads the lower triangle.
+    np.divide(total, mass, out=total, where=mass > 0.0)
+    del mass
+    values, vectors = np.linalg.eigh(total)
+    del total
     matrix = (vectors * np.clip(values, 0.0, None)) @ vectors.T
     if unit:
         scale = np.sqrt(np.diag(matrix))
@@ -325,6 +340,18 @@ class UnitVariances:
         first, second = self._upper
         products = a[:, first] * a[:, second] * np.where(first == second, 1.0, 2.0)
         return np.asarray(np.clip(self._packed @ products.T, 0.0, None), dtype=float)
+
+    def total(self) -> FloatArray:
+        """The ``(p, p)`` sum of the matrices of every unit."""
+        if self._factors is not None:
+            flat = self._factors.reshape(-1, self.size)
+            return np.asarray(flat.T @ flat, dtype=float)
+        assert self._packed is not None
+        out = np.empty((self.size, self.size))
+        summed = self._packed.sum(axis=0)
+        out[self._upper] = summed
+        out[self._upper[1], self._upper[0]] = summed
+        return out
 
     def matrices(self, units: IntArray) -> FloatArray:
         """The ``(m, p, p)`` matrices of ``units``."""
@@ -443,6 +470,10 @@ class DecidingCombination:
     design: DecidingDesign = field(repr=False)
     coefficients: FloatArray
 
+    def __getstate__(self) -> dict[str, Any]:
+        """The state without its memos, which a loaded record computes again."""
+        return without_memos(type(self), self.__dict__)
+
     @cached_property
     def deciding_df(self) -> float:
         """The degrees of freedom of the units that decide it, and 0 when it is not estimable.
@@ -507,7 +538,7 @@ def sparse_rows_note(parts: Sequence[DecidingCombination]) -> str | None:
 
 def _dfs(units: UnitVariances, coefficients: FloatArray) -> FloatArray:
     a = np.atleast_2d(np.asarray(coefficients, dtype=float))
-    step = max(1, BLOCK_BYTES // (8 * max(units.count, 1)))
+    step = max(1, node_arms.TILE_BYTES // (8 * max(units.count, 1)))
     out = [
         deciding_clusters_df(column)
         for start in range(0, a.shape[0], step)
@@ -684,9 +715,12 @@ def _shape(piece: ScorePiece) -> tuple[int, int, int]:
 
 
 def _block_rows(residuals: int, terms: int, size: int) -> int:
-    """The rows whose per-row matrices fit in :data:`BLOCK_BYTES`."""
+    """The rows whose per-row matrices fit in one tile (``node_arms.TILE_BYTES``).
+
+    One cluster larger than a tile is a block of its own.
+    """
     held = 5 * residuals * terms + 6 * terms**2 + residuals * size + size**2
-    return max(1, BLOCK_BYTES // (8 * held))
+    return max(1, node_arms.TILE_BYTES // (8 * held))
 
 
 def _solve(

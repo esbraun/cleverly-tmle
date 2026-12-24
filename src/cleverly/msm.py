@@ -1879,7 +1879,10 @@ def continuous_msm_memory(
     whole grid's when it is smaller.  Under strata, each stratum's estimates read the working
     model on its rows (:meth:`MSMSet.subset`), which copies the by-row arrays of one stratum
     at a time, and fold-wise targeting (``targeting_scheme="fold"``) does the same for one
-    fold at a time.  The traced pilot of X142 9z measured these counts
+    fold at a time.  The leverage correction of the coefficients
+    (:mod:`cleverly.inference._projection_leverage`) decomposes the residual covariance of the
+    reported rule's nodes, a third of the ``K`` arms: the matrix, its copy, its vectors and
+    twice its size of workspace.  The traced pilot of X142 9z measured these counts
     (``rows/X142/9z-measurements``).
 
     Parameters
@@ -1916,7 +1919,8 @@ def continuous_msm_memory(
     # A subset's validation (MSMSet.__post_init__) also holds a one-byte finiteness mask of
     # its by-row arrays beside them, so each subset value counts 9 bytes.
     subsets = 9 * (int(stratum_rows) + int(fold_rows)) * int(n_arms) * by_row
-    return int(cell * (2 + by_row) + subsets + tile)
+    covariance = 5 * 8 * (int(n_arms) // 3) ** 2
+    return int(cell * (2 + by_row) + subsets + tile + covariance)
 
 
 def continuous_msm_term(

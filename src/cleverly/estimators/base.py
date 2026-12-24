@@ -17,6 +17,7 @@ import numpy as np
 
 from .._assessment_cache import AssessmentCache, result_cache_token
 from .._inference_status import (
+    FEW_DECIDING_UNITS_STATUS,
     InferenceStatus,
     is_labelled,
     supplies_inference,
@@ -66,6 +67,7 @@ from ..inference.influence import (
     ClusterReference,
     ParameterEstimate,
     Scale,
+    deciding_reference,
     make_estimate,
     median_estimates,
     minimum_reference_df,
@@ -1127,7 +1129,10 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         ]
 
     def _withheld_projection_status(self, names: Sequence[str]) -> str | None:
-        """The first status among ``names`` that supplies no inference, or ``None``.
+        """The first status among ``names`` that withholds inference from all, or ``None``.
+
+        :data:`~cleverly._inference_status.FEW_DECIDING_UNITS_STATUS` is about one coefficient:
+        the others, and each point of the curve, have their own deciding rows or clusters.
 
         It reads the reported estimates and, on a repeated projection fit, each name's
         precedent status over the draws (:func:`with_precedent_status`), so a coefficient
@@ -1138,7 +1143,11 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         stamped = with_precedent_status(draws)[0] if self._median_draws > 1 and draws else {}
         for name in names:
             for estimate in (self.estimates.get(name), stamped.get(name)):
-                if estimate is not None and not supplies_inference(estimate.inference):
+                if (
+                    estimate is not None
+                    and not supplies_inference(estimate.inference)
+                    and estimate.inference != FEW_DECIDING_UNITS_STATUS
+                ):
                     return str(estimate.inference)
         return None
 
@@ -2296,6 +2305,21 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             if self._median_draws > 1
             else ()
         )
+        # What decides each coefficient, by draw: each point of the curve combines them.
+        records = [self.estimates[name].deciding for name in names]
+        deciding = tuple(zip(*records, strict=True)) if all(records) else ()
+        designs = [self.estimates[name].design_df for name in names]
+        # The records of the coefficients that enough rows decide hold what applies to the whole
+        # fit, so a point that enough rows decide reads those alone.
+        supports = tuple(
+            dict.fromkeys(
+                self.estimates[name].support
+                for name in names
+                if self.estimates[name].supplies_inference
+                and deciding_reference(self.estimates[name].deciding) == (None, None)
+                and not any(part.sparse for part in self.estimates[name].deciding)
+            )
+        ) or tuple(dict.fromkeys(self.estimates[name].support for name in names))
         curve = ProjectionCurve(
             basis=spec.basis,
             modifiers=spec.modifiers,
@@ -2312,7 +2336,11 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             ),
             cluster=self.data.cluster,
             replicate=any(self.estimates[name].replicate is not None for name in names),
-            reference_df=minimum_reference_df([self.estimates[name] for name in names]),
+            reference_df=(
+                min((d for d in designs if d is not None), default=None)
+                if deciding
+                else minimum_reference_df([self.estimates[name] for name in names])
+            ),
             rule_widened=any(self.estimates[name].rule_widened for name in names),
             outcome_family=(
                 families.pop()
@@ -2323,10 +2351,14 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             draws=draws,
             centring=self.estimates[names[0]].centring,
             inference=self._withheld_projection_status(names) or "influence_curve",
+            scores=np.array([self.estimates[name].score for name in names]),
+            deciding=deciding,
+            supports=supports,
         )
+        band_reason = "" if grid is None else curve.band_refusal(grid) or ""
         band = (
             None
-            if grid is None
+            if grid is None or band_reason
             else curve.band(
                 grid,
                 alpha=alpha,
@@ -2338,7 +2370,12 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         if band is not None:
             band = replace(band, support=self._projection_band_support(names, band, draws))
         lower, upper = self.nuisance.scaler.unscale_levels(np.array([0.0, 1.0]))
-        support = combine_support(self.estimates[name].support for name in names)
+        support = combine_support(
+            [
+                *(self.estimates[name].support for name in names),
+                *(() if grid is None else dict.fromkeys(curve.point_supports(grid))),
+            ]
+        )
         stem = (
             "conditional average treatment effect"
             if contrast.scale == "difference"
@@ -2368,6 +2405,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             lower_bound=float(lower),
             upper_bound=float(upper),
             band=band,
+            band_reason=band_reason,
             backend=str(self.data.backend),
             identified_effect=self.identified_effect,
             provenance=self.provenance,

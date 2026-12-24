@@ -5553,9 +5553,9 @@ class TMLE:
                 if estimate is None:
                     continue
                 doubled[name] = float(fine[position, j])
-                if not estimate.std_error > 0.0:
+                if not estimate.plugin_std_error > 0.0:
                     continue
-                change = abs(fine[position, j] - coarse[position, j]) / estimate.std_error
+                change = abs(fine[position, j] - coarse[position, j]) / estimate.plugin_std_error
                 shift = max(shift, float(change))
         record = {"shift": shift, "limit": QUADRATURE_SHIFT_LIMIT, "doubled_rule": doubled}
         if shift <= QUADRATURE_SHIFT_LIMIT:

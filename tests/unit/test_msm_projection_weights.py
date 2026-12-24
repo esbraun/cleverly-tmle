@@ -89,6 +89,9 @@ from tests.unit._msm_declaration_support import (
 from tests.unit._natural_course_support import NeverFit, never_fit_learners
 from tests.unit._simulated_confounding_support import _GRID, _alias, _fit_msm
 
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 #: The two declaration refusals, imported from the module that raises them, so the text
 #: is written once.
 UNDECLARED = _UNDECLARED_WEIGHTS.message()

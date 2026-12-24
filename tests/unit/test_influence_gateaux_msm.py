@@ -42,6 +42,9 @@ from cleverly.msm import MSM, MSMSet
 from tests import discrete_law as law
 from tests.conftest import OracleOutcome, OracleTreatment
 
+# These checks read the first-order curve.
+pytestmark = pytest.mark.usefixtures("first_order_projections")
+
 #: Every link, checked on the same law and the same design.  The estimator reports its
 #: coefficients as ``msm[term]`` whatever the link -- a fit declares one -- so the oracle
 #: name is the one that varies; :func:`law.msm_names` is the map.

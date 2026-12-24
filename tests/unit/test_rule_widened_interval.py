@@ -990,7 +990,7 @@ def assert_band_widened(fit: Any) -> None:
 
 
 def assert_heterogeneity_read_at_the_residual(fit: Any) -> None:
-    """One tested term: the test reads ``(|psi| - |s|)^2 / se^2`` on one df."""
+    """One tested term: the test is the coefficient's own, read at ``(|psi| - |s|) / se``."""
     test = fit.heterogeneity_test()
     slope = list(fit.estimates.values())[1]
     margin = abs(slope.score) * np.sqrt(test.statistic) / abs(slope.psi)
@@ -1006,6 +1006,7 @@ def assert_two_term_margin(fit: Any) -> None:
     A margin that ignores the correlation of the coefficients, ``sqrt(sum s_j^2 / Sigma_jj)``,
     differs from it, so this check fails a diagonal-only margin.
     """
+    from cleverly.inference._joint_reference import joint_p_value
     from cleverly.inference.results import estimate_covariance
 
     test = fit.heterogeneity_test()
@@ -1016,7 +1017,11 @@ def assert_two_term_margin(fit: Any) -> None:
     assert test.df == 2
     assert test.residual_margin == pytest.approx(margin, rel=1e-10)
     read = max(0.0, np.sqrt(test.statistic) - margin) ** 2
-    assert test.p_value == pytest.approx(float(stats.chi2.sf(read, 2)), rel=1e-10)
+    parts = [fit.estimates[name].deciding[0] for name in names]
+    own = joint_p_value(read, parts[0].design, np.stack([part.coefficients for part in parts]))
+    assert not test.p_value_is_bound
+    assert test.p_value == pytest.approx(own.value, rel=1e-10)
+    assert test.p_value >= float(stats.chi2.sf(read, 2))
 
 
 def assert_fitted_means_widened(fit: Any) -> None:
@@ -1124,7 +1129,7 @@ class TestWidenedConsumers:
             [("np.sqrt(statistic) - margin", "np.sqrt(statistic)")],
         )
         with pytest.raises(AssertionError):
-            assert_heterogeneity_read_at_the_residual(ruled_curve())
+            assert_two_term_margin(ruled_two_term_curve())
 
     def test_the_mutation_that_reads_a_diagonal_margin_fails(
         self, monkeypatch: pytest.MonkeyPatch

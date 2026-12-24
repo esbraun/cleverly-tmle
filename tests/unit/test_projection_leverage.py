@@ -448,7 +448,7 @@ def test_row_blocks_change_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
         residual = np.random.default_rng(9).normal(size=case.score.shape)
         whole = correct([case.piece(residual)], np.eye(3), ROWS, cluster=case.cluster)
         with monkeypatch.context() as patch:
-            patch.setattr(module, "BLOCK_BYTES", 4096)
+            patch.setattr(module.node_arms, "TILE_BYTES", 4096)
             split = correct([case.piece(residual)], np.eye(3), ROWS, cluster=case.cluster)
         np.testing.assert_allclose(split.curve, whole.curve, atol=1e-12)
         np.testing.assert_allclose(

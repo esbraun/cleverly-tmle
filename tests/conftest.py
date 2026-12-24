@@ -6,6 +6,7 @@ the test is about estimator machinery rather than flexible learning.
 
 from __future__ import annotations
 
+import contextlib
 import inspect
 import json
 import os
@@ -1318,6 +1319,20 @@ _CORRECTED_MODULES = ("cleverly.inference.influence",)
 
 @pytest.fixture(scope="module")
 def first_order_projections() -> Iterator[None]:
+    """:func:`_first_order_curves` for every test of a module."""
+    with _first_order_curves():
+        yield
+
+
+@pytest.fixture
+def first_order_projection() -> Iterator[None]:
+    """:func:`_first_order_curves` for one test, which builds its own fit."""
+    with _first_order_curves():
+        yield
+
+
+@contextlib.contextmanager
+def _first_order_curves() -> Iterator[None]:
     """Projection curves without the leverage correction, summed from the pieces it reads.
 
     An exact-law check compares a curve with a Gateaux derivative, which is the first-order
