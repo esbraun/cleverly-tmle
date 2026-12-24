@@ -1,0 +1,174 @@
+"""Fixed primary rows and the committed summary tables only. No study draws or fits."""
+
+import math
+from dataclasses import replace
+from importlib import import_module
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from tests.diagnostics.x315_impact import primary, primary_gates
+from tests.diagnostics.x315_impact.checkpoint import encode
+from tests.diagnostics.x315_impact.interface import Pair
+from tests.studies import canonical_tmle
+from tests.studies.evidence import failures, inference, schema
+
+
+def _missing(*args):
+    raise FileNotFoundError("missing reference")
+
+
+@pytest.mark.parametrize(
+    ("module", "count"),
+    [
+        ("canonical_tmle", 17),
+        ("canonical_weighted_tmle", 5),
+        ("canonical_learned_weighted_tmle", 3),
+        ("canonical_option_outcome_by_arm", 3),
+        ("canonical_option_treatment_adjustment", 3),
+        ("canonical_option_stopping_point", 4),
+        ("omitted_variable_bound", 6),
+    ],
+)
+def test_registered_anchors_without_parquet(monkeypatch, module, count):
+    monkeypatch.setattr(primary, "_reference", _missing)
+    study = import_module("tests.studies." + module).STUDY
+    reader = primary.Primary(study)
+    anchors = reader.anchors()
+    assert encode(anchors)
+    assert len(anchors["cells"]) == count
+    assert all(("paired" in cell) == bool(study.reference) for cell in reader.cells.values())
+    if study.reference:
+        assert anchors["reference"].startswith("pending")
+    rounds = list(reader.rounds())
+    assert len(rounds) == 240
+    assert [k.route for k in rounds[0]] == ["primary/" + s for s in study.scenarios]
+    assert {k.replicate for k in rounds[-1]} == {239}
+
+
+def _fixed(arrays, statistics, **kwargs):
+    block = {key: np.asarray(values)[None, :] for key, values in arrays.items()}
+    return {key: stat(block) for key, stat in statistics.items()}
+
+
+@pytest.fixture
+def fixed(monkeypatch):
+    monkeypatch.setattr(primary, "_reference", _missing)
+    monkeypatch.setattr(inference, "bootstrap", _fixed)
+    monkeypatch.setattr(failures, "bootstrap", _fixed)
+    monkeypatch.setattr(
+        failures,
+        "bootstrap_each",
+        lambda candidates, stat, **kw: [_fixed(c, {"x": stat})["x"] for c in candidates],
+    )
+    reader = primary.Primary(canonical_tmle.STUDY, ("binary",))
+    reader.anchors()
+    reader.study = replace(reader.study, scenarios={"binary": ("ate",)}, comparison_overrides={})
+    points = (-1.1, -0.8, -0.2, 0.2, 0.8, 1.1)
+    history = []
+    pairs = []
+    for i, point in enumerate(points):
+        row = {
+            "implementation": "cleverly",
+            "scenario": "binary",
+            "replicate": i,
+            "n": 1000,
+            "estimand": "ate",
+            "truth": 0.0,
+            "estimate": point,
+            "inference_estimate": point,
+            "std_error": 0.8,
+            "ci_lower": point - 1.6,
+            "ci_upper": point + 1.6,
+            "inference_scale": "identity",
+            "covered": 1,
+            "initial_estimate": math.nan,
+        }
+        history.extend([row.copy(), row | {"implementation": "tmle3"}])
+        side = {
+            "rows": [row],
+            "sample": str(i),
+            "truth": {"ate": 0.0},
+            "support": {"ate": {"point": point, "shown": True, "label": "supported"}},
+        }
+        pairs.append(Pair(reader.key("binary", i), side, side))
+    reader.reference = (
+        pd.DataFrame(history, columns=schema.REPLICATE_COLUMNS)
+        .set_index(["implementation", "scenario", "replicate", "estimand"])
+        .sort_index()
+    )
+    return reader, pairs
+
+
+def test_translates_endpoints_and_reuses_both_original_readers(fixed):
+    reader, pairs = fixed
+    summary = reader.summarize(tuple(pairs))
+    assert encode(summary)
+    cell = summary["binary"]["cells"]["ate"]
+    for reading in ("truth", "paired"):
+        assert cell[reading]["status"] == "no projected failure"
+        for k, v in cell[reading]["translated"].items():
+            assert v == reader.cells["binary/ate"][reading]["row"][k]
+    assert not cell["truth"]["before"]["passed"]
+    assert cell["switches"]["lost"]["up"]["exact"]["high"] > 0
+    assert cell["switches"]["shown"]["overlap"] == len(pairs)
+    assert cell["paired"]["shift_intervals"]["calibration_excess"] == {"low": 0, "high": 0}
+    p = pairs[0]
+    pairs[0] = replace(p, head=p.head | {"rows": [p.head["rows"][0] | {"std_error": 3.0}]})
+    changed = reader.summarize(tuple(pairs))["binary"]["cells"]["ate"]
+    assert changed["truth"]["status"] == "projected failure"
+    assert changed["paired"]["status"] == "projected failure"
+
+
+def test_pending_and_failed_keys_retain_requested_denominators(fixed):
+    reader, pairs = fixed
+    reader.reference.loc[("cleverly", "binary", 0, "ate"), "estimate"] += 0.01
+    summary = reader.summarize(tuple(pairs))["binary"]
+    assert summary["reference"].startswith("pending")
+    assert "paired" not in summary["cells"]["ate"]
+    failure = {
+        "implementation": "cleverly",
+        "scenarios": "binary",
+        "replicates": "0",
+        "class": "fitting_failure",
+        "group_id": "primary/binary/r000000000",
+    }
+    lost = {"support": {}, "truth": {"ate": 0.0}, "sample": "0", "failure": failure}
+    pairs[0] = Pair(pairs[0].key, lost, lost)
+    summary = reader.summarize(tuple(pairs))["binary"]
+    cell = summary["cells"]["ate"]
+    assert cell["switches"]["lost"]["overlap"] == 1
+    assert cell["attempted"] == 6
+    assert cell["truth"]["before"]["replicates"] == 5
+    assert summary["accounting"]["before"][0]["requested"] == 6
+    assert len(cell["truth"]["worst_case_slacks"]) == 3
+    assert cell["truth"]["decision"]["passed"]
+
+
+def test_support_and_pair_guards(fixed):
+    reader, pairs = fixed
+    with pytest.raises(ValueError, match="misordered"):
+        reader.summarize(tuple(reversed(pairs)))
+    p = pairs[0]
+    with pytest.raises(ValueError, match="sample changed"):
+        reader.check(replace(p, head=p.head | {"sample": "changed"}))
+    status = p.before["support"]["ate"] | {"label": "experimental"}
+    with pytest.raises(ValueError, match="support promotion"):
+        reader.check(replace(p, before=p.before | {"support": {"ate": status}}))
+
+
+def test_original_superiority_and_resolution(fixed):
+    reader, _ = fixed
+    row = reader.cells["binary/ate"]["paired"]["row"] | {
+        "coverage_difference_lower": 0.01,
+        "paired_ci_upper": 1.0,
+        "calibration_excess_resolution": 0.06,
+    }
+    assert primary_gates.paired(row, True)["comparison_conclusion"] == "superior"
+    assert primary_gates.paired(row, False)["comparison_conclusion"] == "underpowered"
+    row["coverage_difference_lower"] = 0.0
+    assert not primary_gates.paired(row, True)["passed"]
+    paf = reader.cells["binary/paf"]["paired"]["row"]
+    assert not paf["se_comparable"]
+    assert "calibration_excess_upper" not in primary_gates.paired(paf, True)["legs"]
