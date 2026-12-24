@@ -47,6 +47,7 @@ from typing import Any, Protocol
 
 import numpy as np
 from scipy.optimize import linprog
+from scipy.sparse import csr_array, eye_array, hstack
 
 from .._inference_status import ATT_ARM_FLOOR, FEW_CLUSTER_THRESHOLD, SPARSE_ROWS_REASON
 from .._typing import BoolArray, FloatArray, IntArray
@@ -1355,7 +1356,8 @@ def constant_cells(
     Parameters
     ----------
     design : ndarray
-        The ``(n, C, p)`` designs of the regimen and horizon cells.
+        The ``(n, C, p)`` designs of the regimen and horizon cells, of full rank over the rows of
+        positive weight.
     weights : ndarray
         ``(n, C)`` projection weights, zero on every row that the fit gives no weight.
     observed : ndarray
@@ -1477,29 +1479,65 @@ def _separated(
     side of the cell's value, and :math:`\Phi_c d = 0` on the varying ones.  Maximising
     :math:`\sum_c \min(s_c\Phi_c d, 1)` finds a direction inside the cone, which moves every cell
     that any of them moves.  The cone spans what the cells outside that set do not read.
+
+    A continuous modifier makes every row a cell, so the program holds a few cells and takes in
+    those that its direction does not move.
     """
-    free = _null_space(cells[varying])
     out = np.zeros(cells.shape[0], dtype=bool)
-    moved = (cells[silent] * sign[silent, None]) @ free
-    size = np.linalg.norm(moved, axis=1)
-    reads = size > 1e-8 * max(1.0, float(np.max(size, initial=0.0)))
-    if not reads.any():
-        return out
-    moved = moved[reads] / size[reads, None]
+    sides = cells[silent] * sign[silent, None]
+    free = _null_space(cells[varying])
+    held = np.zeros(sides.shape[0], dtype=bool)
+    held[np.linspace(0, held.size - 1, min(held.size, _WORKING_CELLS)).astype(int)] = True
+    while free.shape[1]:
+        moved = sides @ free
+        size = np.linalg.norm(moved, axis=1)
+        reads = size > 1e-8
+        if not reads.any():
+            break
+        moved /= np.where(reads, size, 1.0)[:, None]
+        used = np.flatnonzero(held & reads)
+        if used.size:
+            direction, steps = _inside(moved[used])
+            if direction is None:
+                # No answer from the solver: say that the cells are separated, which withholds.
+                out[np.flatnonzero(silent)[reads]] = True
+                break
+            still = used[steps <= _MOVED]
+            if still.size:
+                # A cell that stays in the cone of some cells stays in the cone of all of them.
+                free = free @ _null_space(moved[still])
+                continue
+            reached = moved @ direction
+        else:
+            reached = np.zeros(held.size)
+        short = np.flatnonzero(reads & ~held & (reached <= _MOVED))
+        if not short.size:
+            out[np.flatnonzero(silent)[reads]] = True
+            break
+        held[short[np.argsort(reached[short], kind="stable")[:_WORKING_CELLS]]] = True
+    return out
+
+
+#: The silent cells that :func:`_separated` adds to its linear program at a time.
+_WORKING_CELLS = 256
+#: The length of a separating direction, and how far it must move a cell of unit length to count.
+#: Two groups closer than their ratio are not told apart, which is well above the solver's error.
+_FARTHEST, _MOVED = 1e4, 1e-3
+
+
+def _inside(moved: FloatArray) -> tuple[FloatArray | None, FloatArray]:
+    """A direction inside the cone ``moved @ d >= 0``, and how far it moves each row, up to 1."""
     count, width = moved.shape
     solved = linprog(
         np.concatenate([np.zeros(width), -np.ones(count)]),
-        A_ub=np.hstack([-moved, np.eye(count)]),
+        A_ub=hstack([csr_array(-moved), eye_array(count)], format="csr"),
         b_ub=np.zeros(count),
         bounds=[(-_FARTHEST, _FARTHEST)] * width + [(0.0, 1.0)] * count,
         method="highs",
     )
-    out[np.flatnonzero(silent)[reads]] = solved.x[width:] > 0.5
-    return out
-
-
-#: The length of a separating direction at which every cell it moves must have moved by one.
-_FARTHEST = 1e4
+    if solved.x is None:
+        return None, np.zeros(count)
+    return solved.x[:width], solved.x[width:]
 
 
 def in_block(

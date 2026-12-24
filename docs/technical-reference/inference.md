@@ -725,9 +725,10 @@ under a logit link has no finite solution ([references](../references.md)). Sile
 that no direction separates pull against each other, and count as any other cell. This holds for a
 continuous modifier too, where each row is a cell.
 
-An estimate with more than 1% of its variance, at
-equal cell variances, in directions that only separated or lone silent cells read is withheld under the
-same status. A point fit withholds the case of a saturated model as
+An estimate with more than 1% of its variance, at equal cell variances, in directions that only
+separated or lone silent cells read is withheld under the same status. The rule does not depend on the
+link of the working model: under the identity link the coefficient is finite, but the residuals of
+those cells still show no variance. A point fit withholds the case of a saturated model as
 [`constant_arm_cell_plugin`](#inference-status).
 
 `estimate.reference_df` holds the degrees of freedom of a clustered estimate and

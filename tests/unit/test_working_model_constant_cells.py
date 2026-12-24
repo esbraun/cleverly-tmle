@@ -14,9 +14,11 @@ from typing import Any
 import numpy as np
 import pandas as pd
 import pytest
+from scipy import optimize
 from scipy.special import expit
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
+from cleverly.inference import _projection_leverage as leverage
 from cleverly.inference._projection_leverage import constant_cells
 from cleverly.longitudinal import LTMLE, SDR, BlipProjection
 from cleverly.longitudinal.msm import cell_outcomes
@@ -162,6 +164,79 @@ def test_a_part_of_the_rows_ends_the_search_and_never_withholds() -> None:
     y[(v == 1.0) & (a == 1)] = 0.0
     ((part, _),) = constant_cells(*settings, np.repeat(y[:, None], 2, axis=1))
     assert np.flatnonzero(np.diag(part) > 1e-12).tolist() == [3]
+
+
+def _cone(cells: np.ndarray, sign: np.ndarray, silent: np.ndarray) -> np.ndarray:
+    """The separated cells by one program a cell, over all of the cells at once."""
+    sides = cells[silent] * sign[silent, None]
+    fixed = cells[~silent]
+    out = np.zeros(silent.size, dtype=bool)
+    for place, row in zip(np.flatnonzero(silent), sides, strict=True):
+        best = optimize.linprog(
+            -row,
+            A_ub=-sides,
+            b_ub=np.zeros(len(sides)),
+            A_eq=fixed if len(fixed) else None,
+            b_eq=np.zeros(len(fixed)) if len(fixed) else None,
+            bounds=[(-1e3, 1e3)] * cells.shape[1],
+        )
+        out[place] = -best.fun > 1e-4
+    return out
+
+
+@pytest.mark.parametrize("held", [1, 256])
+def test_the_separated_cells_are_those_of_one_program_a_cell(
+    held: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """On small designs of whole numbers, which hold every kind of separation."""
+    monkeypatch.setattr(leverage, "_WORKING_CELLS", held)
+    rng = np.random.default_rng(3)
+    some = 0
+    for _ in range(80):
+        cells = np.unique(rng.integers(-2, 3, (rng.integers(3, 14), 3)).astype(float), axis=0)
+        sign = rng.choice([-1.0, 1.0], len(cells))
+        silent = rng.random(len(cells)) < 0.85
+        expected = _cone(cells, sign, silent)
+        found = leverage._separated(cells, silent, ~silent, sign)
+        assert np.array_equal(found, expected)
+        some += bool(expected.any()) and not expected.all()
+    assert some >= 10
+
+
+@pytest.mark.parametrize("silent", [True, False])
+def test_a_large_fit_with_a_continuous_modifier_solves_small_programs(
+    silent: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every row is a cell there, so one program over all of them would need n by n numbers."""
+    sizes, shipped = [], leverage._inside
+
+    def spied(moved: np.ndarray) -> Any:
+        sizes.append(len(moved))
+        return shipped(moved)
+
+    monkeypatch.setattr(leverage, "_inside", spied)
+    rng = np.random.default_rng(1)
+    n = 20_000
+    v, x, a = np.zeros(n), rng.normal(size=n), rng.integers(0, 2, n)
+    v[rng.choice(n, 60, replace=False)] = 1.0
+    y = rng.integers(0, 2, n).astype(float)
+    if silent:
+        y[(v == 1.0) & (a == 1)] = 0.0
+    design = np.stack(
+        [np.column_stack([np.ones(n), np.full(n, d), v, d * v, x, d * x]) for d in (0.0, 1.0)],
+        axis=1,
+    )
+    found = constant_cells(
+        design, np.ones((n, 2)), a[:, None] == np.arange(2), np.repeat(y[:, None], 2, axis=1)
+    )
+    held = [j for part, _ in found for j in np.flatnonzero(np.diag(part) > 1e-12)]
+    assert held == ([3] if silent else [])
+    assert sizes and max(sizes) <= 1_024
+
+
+def test_a_program_without_an_answer_withholds(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(leverage, "_inside", lambda moved: (None, np.zeros(len(moved))))
+    assert constant_cells(*_by_dose([0.0, 1.0, 0.0, 1.0]))
 
 
 # ---- whole fits ----------------------------------------------------------------------------------
