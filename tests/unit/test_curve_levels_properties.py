@@ -7,10 +7,12 @@ import numpy as np
 import pandas as pd
 import pytest
 
+from cleverly.validation._failures import recordable
 from tests.studies import curve_levels as curves
 from tests.studies import curve_levels_properties as properties
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import replication
+from tests.unit.test_curve_levels_design import _report
 
 DESIGN = curves.WAVE_A[4]
 
@@ -91,6 +93,30 @@ def _primary() -> replication.PhaseResult:
     return replication.PhaseResult(rows, failures=failures)
 
 
+def _calibration_reports(module: properties.CurveProperties) -> pd.DataFrame:
+    """Pass synthetic reports through real extraction, with one bad middle SE."""
+    kept = []
+    lost = []
+    for i in range(module.replicates):
+        report = _report(DESIGN)
+        for obs in _vector(i):
+            estimate = report[obs.level.name]
+            estimate.psi = obs.estimate
+            estimate.std_error = obs.std_error
+            estimate.ci = (obs.lower, obs.upper)
+        if i == 1:
+            report[DESIGN.levels[1].name].std_error = 0
+        try:
+            vector = curves.extract(DESIGN, report)
+        except curves.InvalidInterval as error:
+            assert recordable(error)
+            lost.append(i)
+        else:
+            kept.extend(module._positive(i, vector, properties.CALIBRATION))
+    assert lost == [1]
+    return pd.DataFrame(kept)
+
+
 def test_paired_primary_and_calibration_ledgers_reject_corruption() -> None:
     # Construct both arms entirely in memory. No worker, generator, estimator or
     # checkpoint dispatch belongs in this test, even under a process-based backend.
@@ -98,13 +124,7 @@ def test_paired_primary_and_calibration_ledgers_reject_corruption() -> None:
     module.STUDY = replace(module.STUDY, replicates=5)
     primary = _primary()
     bias_rows = module._primary_rows(primary)
-    calibration = pd.DataFrame(
-        [
-            row
-            for i in (0, 2, 3, 4, 5)
-            for row in module._positive(i, _vector(i), properties.CALIBRATION)
-        ]
-    )
+    calibration = _calibration_reports(module)
     records = pd.DataFrame(
         [
             {
@@ -133,6 +153,8 @@ def test_paired_primary_and_calibration_ledgers_reject_corruption() -> None:
         calibrated = arm("correctly_specified")
         assert list(bias.index) == [0, 1, 3, 4]
         assert list(calibrated.index) == [0, 2, 3, 4, 5]
+        for suffix in ("shrunken_se_control", "noise_control", "displaced_control"):
+            assert arm(suffix).index.equals(calibrated.index)
         np.testing.assert_allclose(
             arm("bias_control").estimate - bias.estimate, level.efficiency_sd / sqrt(DESIGN.n)
         )
