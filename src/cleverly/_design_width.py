@@ -1001,6 +1001,12 @@ _WIDE_NODE: Final[re.Pattern[str]] = re.compile(
     rf"(?:At visit \d+|Over all visits) the (?:{'|'.join(_ROLE_WORDS.values())}) .*?fits "
 )
 
+#: The point sentence whose governing ratio counts the events of one arm.
+_WIDE_ARM_EVENTS: Final[re.Pattern[str]] = re.compile(
+    rf"{_WIDE_OPENING} ([\d,]+) columns? to ([\d,.]*\d) effective events, or non-events if fewer, "
+    "in the treatment group with the fewest"
+)
+
 
 def states_wide_design(reason: str) -> bool:
     """Whether a support reason holds the sentence of a width past its limit.
@@ -1021,6 +1027,29 @@ def states_wide_design(reason: str) -> bool:
         answers :func:`states_unread_width`.
     """
     return f"{_WIDE_OPENING} " in reason or _WIDE_NODE.search(reason) is not None
+
+
+def wide_arm_events(reason: str) -> tuple[tuple[int, float], ...] | None:
+    """The columns and events of each width sentence that counts events within an arm.
+
+    Parameters
+    ----------
+    reason : str
+        An estimate's ``support.reason``.
+
+    Returns
+    -------
+    tuple of tuple of int and float, or None
+        The columns of one arm and the effective events of the arm with the fewest, as printed.
+        ``None`` when the reason holds no width sentence, or one of another unit or of a width
+        that is only a lower bound.
+    """
+    found = _WIDE_ARM_EVENTS.findall(reason)
+    if not found or len(found) != reason.count(f"{_WIDE_OPENING} ") or _WIDE_NODE.search(reason):
+        return None
+    return tuple(
+        (int(columns.replace(",", "")), float(events.replace(",", ""))) for columns, events in found
+    )
 
 
 def states_unread_width(reason: str) -> bool:

@@ -709,7 +709,8 @@ must also have the 12.5 events per column.
 read training residuals. No study measured those routes past the limit, so they also read
 `experimental` there, without a stated direction. The intervals of the
 [targeted missingness tilt](validation-methods.md#targeted-missingness-tilt) read the same residuals,
-so on a fit past the limit they read descriptive at every nonzero $\gamma$. No such condition is on the limits of the
+so on a fit past the limit they read descriptive at every nonzero $\gamma$, unless their own study ran
+that width. No such condition is on the limits of the
 [omitted-variable bounds](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
 and of a stratum's [E-value](validation-methods.md#e-value), so on a fit past the
 limit, read them with the caution that its own estimate states.

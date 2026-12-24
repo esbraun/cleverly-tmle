@@ -30,6 +30,7 @@ from sklearn.pipeline import make_pipeline
 from sklearn.preprocessing import PolynomialFeatures, StandardScaler
 
 import cleverly.validation._interpretation as interpretation
+from cleverly._support import Support
 from cleverly.sensitivity.missingness import (
     DEFAULT_TILT_GRID,
     TILT_INTERVAL_INSTRUMENT,
@@ -140,8 +141,8 @@ def test_each_study_fit_reads_its_interval_scope(scenario: str) -> None:
         for target in targets:
             assert fit_configuration(result, target).inference == "sparse_arm_plugin"
         result = _weighted_4k()
-    # These fits are inside the width limit, so each measured gamma keeps its licence whatever
-    # the estimate's own label.
+    # These fits are inside the width limit, or no wider than the study's own draws, so each
+    # measured gamma keeps its licence whatever the estimate's own label.
     tilt = missingness_tilt(result, study.GAMMAS)
     assert tilt.descriptive == ()
     assert [(name, gamma) for name, gamma, _ in tilt.readings] == list(_pairs(result, study.GAMMAS))
@@ -336,9 +337,51 @@ def test_the_width_of_an_in_sample_outcome_model_withdraws_every_gamma(width: st
 
 def test_dropping_the_width_is_seen(monkeypatch: pytest.MonkeyPatch) -> None:
     """Mutation control: without the width, the label's rule alone licenses the measured gammas."""
-    monkeypatch.setattr(interpretation, "_tilt_width", lambda support: None)
+    monkeypatch.setattr(interpretation, "_tilt_width", lambda support, rule: None)
     gammas = (*BETWEEN, *study.GAMMAS)
     assert _descriptive_gammas(_width_fit("wide"), gammas) == set(BETWEEN)
+
+
+@pytest.mark.parametrize("weighted", [False, True])
+def test_the_study_ran_the_events_that_keep_the_licence(weighted: bool) -> None:
+    """At least 99% of 2,000 of its draws hold the fewest events, and some are past the limit."""
+    columns, fewest = interpretation._TILT_STUDIED_EVENTS[weighted]
+    scenario = study.WEIGHTED if weighted else study.IN_SAMPLE
+    counts = []
+    for replicate in range(2_000):
+        frame = study.draw_scenario(scenario, study.PRIMARY_N, replicate)[0]
+        weights = frame["wt"] if weighted else pd.Series(1.0, index=frame.index)
+        groups = weights[frame["Y"].notna()].groupby([frame["A"], frame["Y"]])
+        counts.append(min(part.sum() ** 2 / (part**2).sum() for _, part in groups))
+    held = np.asarray(counts)
+    assert np.mean(held >= fewest) >= 0.99
+    assert np.mean(held < 12.5 * columns) > 0.005
+
+
+@pytest.mark.parametrize(
+    ("rule", "columns", "events", "expected"),
+    [
+        ("contrast", 3, "34", None),
+        ("contrast", 3, "33.9", "wide"),
+        ("contrast", 4, "40", "wide"),
+        ("contrast+weighted", 3, "27", None),
+        ("contrast+weighted", 3, "26.9", "wide"),
+    ],
+)
+def test_the_studied_events_answer_no_wider_fit(
+    rule: str, columns: int, events: str, expected: str | None
+) -> None:
+    text = (
+        f"The outcome model fits {columns} columns to {events} effective events, or non-events if "
+        "fewer, in the treatment group with the fewest (0.1 per event)."
+    )
+    record = Support("experimental", text)
+    assert interpretation._tilt_width(record, rule) == expected
+    # A sentence on another unit beside it is not answered, nor is a lower bound.
+    other = "The outcome model fits 3 columns to 100 effective rows."
+    assert interpretation._tilt_width(Support("experimental", f"{text} {other}"), rule) == "wide"
+    least = text.replace("fits ", "fits at least ")
+    assert interpretation._tilt_width(Support("experimental", least), rule) == "wide"
 
 
 def test_the_width_withdraws_a_fit_with_another_reason_too() -> None:

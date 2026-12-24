@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 import numpy as np
 
 from .._continuous_survival_family import is_continuous_survival
-from .._design_width import states_unread_width, states_wide_design
+from .._design_width import states_unread_width, states_wide_design, wide_arm_events
 from .._inference_status import supplies_inference
 from .._reruns_pending import pending_limits
 from .._summary import distinct_texts
@@ -3785,15 +3785,30 @@ def _reads_supported(support: Any) -> bool:
     return getattr(support, "label", None) == "supported"
 
 
-def _tilt_width(support: Any) -> TiltWidth | None:
+#: The designs past the limit on events that ``missingness-tilt-inference`` ran and passed at every
+#: measured gamma, by whether the fit reads weights: the columns of the outcome model within an arm,
+#: and the fewest effective events, or non-events, of an arm. Of its 8,400 draws of 1,000 rows,
+#: 99.5% hold as many. The events are the largest of a fit's ratios to their limits, so on such a
+#: fit no other count of the model is past its limit by more than the events are.
+_TILT_STUDIED_EVENTS: Final[Mapping[bool, tuple[int, float]]] = {False: (3, 34.0), True: (3, 27.0)}
+
+
+def _tilt_width(support: Any, rule: str) -> TiltWidth | None:
     """How a support label states an outcome model past the width limit, if it does.
 
-    A label that could not be read leaves the width unchecked.
+    A label that could not be read leaves the width unchecked. A width that the study of the
+    tilt ran for ``rule`` counts as inside.
     """
     reason = getattr(support, "reason", None)
     if not isinstance(reason, str) or states_unread_width(reason):
         return "unread"
-    return "wide" if states_wide_design(reason) else None
+    if not states_wide_design(reason):
+        return None
+    most, fewest = _TILT_STUDIED_EVENTS[rule.endswith("+weighted")]
+    ran = wide_arm_events(reason)
+    if ran is not None and all(columns <= most and events >= fewest for columns, events in ran):
+        return None
+    return "wide"
 
 
 def cap_tilt(reading: Resolution, support: Any, gamma: float) -> Resolution:
@@ -3803,8 +3818,9 @@ def cap_tilt(reading: Resolution, support: Any, gamma: float) -> Resolution:
 
     *Width.* An in-sample outcome model with too many columns leaves training residuals that
     are too small, and the tilted influence curve reads them at every gamma as the estimate's
-    own curve does.  No cell measured such a fit, so a width past its limit, or one that could
-    not be checked, withdraws the license at every gamma, measured ones too.
+    own curve does.  A width past its limit, or one that could not be checked, therefore
+    withdraws the license at every gamma, measured ones too, unless the study of the tilt ran
+    that width (:data:`_TILT_STUDIED_EVENTS`).
 
     *Between the cells.* As gamma tends to zero the tilted interval tends to the estimate's own,
     for which the study of the tilt has no cell, so near zero the evidence is the estimate's
@@ -3830,7 +3846,7 @@ def cap_tilt(reading: Resolution, support: Any, gamma: float) -> Resolution:
     row = reading.evidence
     if not reading.licensed or row is None or row.scope.tilts is None:
         return reading
-    width = _tilt_width(support)
+    width = _tilt_width(support, row.rule)
     if width is not None:
         clause = TILT_WIDTH_CLAUSES[width]
         text = f"{clause[0].upper()}{clause[1:]}, so this interval is descriptive."
@@ -3989,7 +4005,7 @@ def studied_tilts(
                 gammas=None if tilts is None else tuple(sorted(tilts)),
                 levels=None if levels is None else tuple(sorted(levels)),
                 supported=_reads_supported(support),
-                width=_tilt_width(support),
+                width=_tilt_width(support, rule),
             )
     return None
 
