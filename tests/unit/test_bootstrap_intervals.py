@@ -21,6 +21,7 @@ from scipy.stats import norm
 from sklearn.linear_model import LinearRegression
 
 from cleverly import ATE, CausalStudy, PointTreatment, _support, load
+from cleverly._studied_widths import CONCENTRATED_LIMIT
 from cleverly.estimators import TMLE
 from cleverly.inference.bootstrap import (
     REFIT_CONTRACT,
@@ -116,7 +117,7 @@ def test_binary_ate_percentile_support_depends_on_refits(study: bool, tmp_path: 
         assert raw.level == summary.level == pytest.approx(0.95)
         assert summary.support.row == "T01.binary"
         assert summary.support.label == label
-        assert summary.support.limits == ()
+        assert summary.support.limits == (CONCENTRATED_LIMIT,)
         assert "Binary inference" in summary.support.reason
         if requested == 3:
             assert not summary.support.evidence
