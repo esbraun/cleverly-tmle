@@ -2,7 +2,7 @@
 
 import pickle
 from types import SimpleNamespace
-from unittest.mock import MagicMock, Mock
+from unittest.mock import MagicMock, Mock, patch
 
 import numpy as np
 import pandas as pd
@@ -13,6 +13,7 @@ from cleverly.estimators import DRTMLE
 from cleverly.estimators._treatment_failure import TargetingSafetyError, targeting_attempt
 from cleverly.fluctuation._treatment_fit import TreatmentFailure
 from cleverly.sensitivity import ConfounderStrengthGrid, simulated_confounding
+from cleverly.validation import _learner_assessment as learners
 from cleverly.validation.refute import _named_refit, _run_empirical_refits
 from tests.conftest import linear_drtmle
 
@@ -22,7 +23,8 @@ def _unsafe(*args, **kwargs):
         raise TreatmentFailure("unsafe proposal", "closing", equation="(8)", last_safe={"step": 1})
 
 
-def test_unsafe_cell_keeps_the_parent_but_withholds_the_grid_maximum(monkeypatch):
+@pytest.fixture(scope="module")
+def balanced_parent():
     frame = pd.DataFrame(
         {
             "W": np.tile(np.repeat([0, 1], 4), 8),
@@ -31,14 +33,23 @@ def test_unsafe_cell_keeps_the_parent_but_withholds_the_grid_maximum(monkeypatch
         }
     )
     settings = linear_drtmle(estimands=("ate",), cross_fit=False, guard=("Q",), n_jobs=1)
-    parent = DRTMLE(**settings).fit(frame, outcome="Y", treatment="A").single()
+    return DRTMLE(**settings).fit(frame, outcome="Y", treatment="A").single()
+
+
+def test_unsafe_cell_keeps_the_parent_but_withholds_the_grid_maximum(monkeypatch, balanced_parent):
+    parent = balanced_parent
     original = parent["ate"].psi
     monkeypatch.setattr(parent.estimator, "refit", _unsafe)
-    surface = simulated_confounding(
-        parent,
-        grid=ConfounderStrengthGrid(treatment=(0.0, 0.1), outcome=(0.0,)),
-        random_state=31,
-    )
+    with patch(
+        "cleverly.sensitivity.simulated_confounding._draw_latent",
+        return_value=np.linspace(-2.0, 2.0, parent.data.n),
+    ) as draw:
+        surface = simulated_confounding(
+            parent,
+            grid=ConfounderStrengthGrid(treatment=(0.0, 0.1), outcome=(0.0,)),
+            random_state=31,
+        )
+    draw.assert_called_once()
     anchor, failed = surface.cells
     assert anchor.estimate == parent["ate"].psi == original
     assert failed.estimate is failed.displacement is None
@@ -95,3 +106,53 @@ def test_named_refit_keeps_the_targeting_record():
     with pytest.raises(TargetingSafetyError, match="on draw 7") as caught:
         _named_refit(_unsafe, "on draw 7", named=True)
     assert caught.value.record.detail["last_safe"] == {"step": 1}
+
+
+@pytest.mark.parametrize("check", ["swaps", "drift"])
+def test_learner_check_stops_on_second_unsafe_refit(monkeypatch, balanced_parent, check):
+    parent = balanced_parent
+    seeds = []
+
+    def refit(data, *, random_state, **options):
+        seeds.append(random_state)
+        if len(seeds) == 2:
+            _unsafe()
+        return parent
+
+    estimator = SimpleNamespace(refit=refit)
+    baseline = Mock()
+    baseline.refit.return_value = parent
+    sets = learners._SwapSets(
+        {"other": estimator}, {"baseline": baseline, "other": estimator}, {}, {}
+    )
+    monkeypatch.setattr(learners, "_swap_sets", lambda *args: sets)
+    shared = Mock(return_value=estimator)
+    monkeypatch.setattr(learners, "_shared_estimator", shared)
+    with pytest.raises(TargetingSafetyError) as caught:
+        if check == "swaps":
+            learners._swaps_check(parent, "ate", 12, None, False)
+        else:
+            learners._drift_check(parent, "ate", 12, False)
+    assert len(seeds) == 2
+    record = caught.value.record
+    assert (record.draw, record.seed, record.reason) == (2, 71, "unsafe proposal")
+    assert record.detail["last_safe"] == {"step": 1}
+    assert record.detail["replicate"] == 1
+    assert record.detail["refit_seed"] == seeds[1]
+    if check == "swaps":
+        assert baseline.refit.call_count == learners.SWAP_SEEDS
+        assert record.detail["learner_set"] == "other"
+        assert seeds == learners.swap_seeds(12)[:2]
+    else:
+        assert seeds == [parent.estimator.random_state] * 2
+        assert record.detail["share"] == shared.call_args.args[1]
+        assert record.detail["share_seed"] == shared.call_args.args[2]
+
+
+def test_ordinary_learner_failure_stays_recorded():
+    estimator = Mock()
+    estimator.refit.side_effect = ValueError("ordinary failure")
+    failed = learners._refit(
+        SimpleNamespace(data=None), estimator, seed=17, options={}, replicate=2
+    )
+    assert failed == learners.ReplicationFailure(2, 17, "ValueError", "ordinary failure")

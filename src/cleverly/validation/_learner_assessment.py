@@ -54,6 +54,7 @@ from .._cost_check import _user_stacklevel
 from .._summary import Cell, Detail, Summary, SummaryTable, check_detail, note, vocabulary
 from .._warnings import FitWarning, collected, muted, recording
 from .._warnings import warn as _warn
+from ..estimators._treatment_failure import TargetingSafetyError
 from ..exceptions import CapabilityError
 from ..learners._training_share import _TrainingShare, padding_record
 from ..utils.frames import frame_from_dict
@@ -701,7 +702,13 @@ def _frozen_options(result: Any) -> dict[str, Any]:
 
 
 def _refit(
-    result: Any, estimator: Any, *, seed: int, options: Mapping[str, Any], replicate: int
+    result: Any,
+    estimator: Any,
+    *,
+    seed: int,
+    options: Mapping[str, Any],
+    replicate: int,
+    context: Mapping[str, object] | None = None,
 ) -> Any:
     """Refit on the fit's own data; the result, or a :class:`ReplicationFailure`."""
     from .refute import _intermediate_option
@@ -710,6 +717,19 @@ def _refit(
         refitted = estimator.refit(
             result.data, **_intermediate_option(result), random_state=seed, **options
         )
+    except TargetingSafetyError as error:
+        # A spread or drift interval over only the safe refits would select on
+        # targeting success. Keep the inner draw distinct from the outer refit.
+        error.record = replace(
+            error.record,
+            detail={
+                **error.record.detail,
+                "replicate": replicate,
+                "refit_seed": seed,
+                **(context or {}),
+            },
+        )
+        raise
     except Exception as error:  # an estimator failure belongs in the report
         return ReplicationFailure(
             replicate=replicate, seed=seed, error_type=type(error).__name__, message=str(error)
@@ -1542,7 +1562,12 @@ def _drift_check(result: Any, estimand: str, seed: int, plan_only: bool) -> Lear
             estimator = _shared_estimator(result, share, share_seed)
             with padding_record() as record:
                 refitted = _refit(
-                    result, estimator, seed=refit_seed, options=options, replicate=refits
+                    result,
+                    estimator,
+                    seed=refit_seed,
+                    options=options,
+                    replicate=refits,
+                    context={"share": share, "share_seed": share_seed},
                 )
             thinned.extend(record)
             refits += 1
@@ -2004,7 +2029,14 @@ def _swaps_check(
         if name in refused:
             continue
         for replicate, child in enumerate(seeds):
-            refitted = _refit(result, estimator, seed=child, options={}, replicate=replicate)
+            refitted = _refit(
+                result,
+                estimator,
+                seed=child,
+                options={},
+                replicate=replicate,
+                context={"learner_set": name},
+            )
             refits += 1
             if isinstance(refitted, ReplicationFailure):
                 failures[name].append(f"{refitted.error_type}: {refitted.message}")
