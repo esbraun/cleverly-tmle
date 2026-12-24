@@ -180,8 +180,23 @@ def _side(probe, draws):
     records = pd.DataFrame(losses) if losses else None
     stamped = pf.stamp(frame.assign(requested_replicates=n), records)
     summary = probe.module.summarize_properties(stamped)
+    witnesses = None
+    if losses:
+        witnesses = pd.DataFrame(
+            [
+                {
+                    "property": probe.module.FAMILY,
+                    "cell": name,
+                    "replicate": i,
+                    "statistic": probe.module.PROPERTY_WITNESS.name,
+                    "value": draw["witness"],
+                }
+                for i, draw in enumerate(draws)
+                for name in frame.cell.unique()
+            ]
+        )
     accounting = pf.property_accounting(
-        stamped, records, summary, record=probe.study, module=probe.module
+        stamped, records, summary, record=probe.study, module=probe.module, witnesses=witnesses
     )
     result["accounting"] = accounting.to_dict("records")
     corrected = pf.correct_properties(summary, accounting, module=probe.module)
@@ -284,6 +299,10 @@ def _cell(probe, name, left, right, a, b):
 
 def summarize(probe, pairs):
     streams = {}
+    if len(pairs) % len(probe.streams) or [p.key for p in pairs] != [
+        k for group in list(probe.rounds())[: len(pairs) // len(probe.streams)] for k in group
+    ]:
+        raise ValueError("incomplete paired rounds")
     for route, stream in probe.streams.items():
         group = [p for p in pairs if p.key.route == route]
         if not group or [p.key for p in group] != stream[: len(group)]:
@@ -313,6 +332,13 @@ def summarize(probe, pairs):
         }
     return {
         "streams": streams,
+        "review": [
+            name
+            for name, s in streams.items()
+            if s["joint_passed"] is None
+            or any(c.get("sensitivity_conflict") for c in s["cells"].values())
+            or (s["joint_counts"] is not None and not s["joint_counts"]["adjacent"])
+        ],
         "joint_passed": _conjoin([s["joint_passed"] for s in streams.values()]),
         "uncertainty": "Exact directional switches. Nonlinear interval shifts unresolved.",
     }

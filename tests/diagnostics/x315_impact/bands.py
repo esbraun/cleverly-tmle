@@ -86,6 +86,7 @@ def _bands(module, key, t):
     item = (tuple(key.payload["item"]),)
     drawn = module._draw(item)
     outcome = {"sample": _fingerprint(drawn[0]), "fits": {}, "band": None}
+    outcome["witness"] = float(module.PROPERTY_WITNESS.statistic(drawn))
     field = "fit_cell" if t else "_fit_sample"
     original = getattr(module, field)
 
@@ -185,6 +186,7 @@ def _trial(module, key):
         )
     ):
         raise ValueError("nonfinite required a1b control")
+    row["host_covered"] = row["covered"]
     row["cell"] = K1
     row["covered"] = int(row["control_ci_lower"] <= row["control_truth"] <= row["control_ci_upper"])
     return dict(outcome, failure=None, rows=[row])

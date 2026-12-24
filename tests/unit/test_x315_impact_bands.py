@@ -74,6 +74,7 @@ def _fixed(probe, key):
                     "rejected": 1 - hit,
                 }
             )
+    outcome["witness"] = i / 10
     return Pair(key, outcome, copy.deepcopy(outcome))
 
 
@@ -86,21 +87,23 @@ def test_project_with_fixed_indicators(name, monkeypatch):
     monkeypatch.setattr(properties, "bootstrap_draw_blocks", blocks)
     probe = bands.build(name)
     probe.anchors()
-    probe.configure(
-        {
-            route: {
-                "names": [
-                    k
-                    for k in s[0].payload["cells"]
-                    if probe.reference["cells"][k]["clauses"]
-                    or probe.reference["cells"][k]["role"] == "reference_control"
-                ],
-                "counts": {"111" if probe.t else "11": s[0].payload["requested"]},
+    tables = {}
+    if not probe.trial:
+        for route, s in probe.streams.items():
+            names = [
+                k
+                for k in s[0].payload["cells"]
+                if probe.reference["cells"][k]["role"] != "diagnostic"
+            ]
+            n = s[0].payload["requested"]
+            hits = [round(probe.reference["cells"][k]["coverage"] * n) for k in names]
+            # Deterministic nested patterns with the correct registered marginals.
+            counts = {
+                "1" * i + "0" * (len(names) - i): x - y
+                for i, (x, y) in enumerate(zip([n, *hits], [*hits, 0], strict=True))
             }
-            for route, s in probe.streams.items()
-            if not probe.trial
-        }
-    )
+            tables[route] = {"names": names, "counts": counts}
+    probe.configure(tables)
     pairs = tuple(_fixed(probe, k) for group in list(probe.rounds())[:12] for k in group)
     out = decode(encode(probe.summarize(pairs)))
     assert out["joint_passed"]
@@ -109,6 +112,9 @@ def test_project_with_fixed_indicators(name, monkeypatch):
             pair.head["rows"][0].update(covered=1, control_ci_lower=-1.0)
         assert not probe.summarize(pairs)["joint_passed"]
         return
+    assert not out["review"]
+    for stream in out["streams"].values():
+        assert stream["joint_counts"]["adjacent"][0]["passed"]
     lost = pairs[0]
     lost.head.update(
         rows=[],
