@@ -72,7 +72,7 @@ def test_a_row_id_is_read_as_titles_and_branches_write_it() -> None:
         "F44",
     ]
     assert row_ids("X151-F5 and x151-f7") == ["X151"]
-    assert row_ids("AX315 max3 0x12 claude/project-thread-hp3eyb") == []
+    assert row_ids("AX315 max3 0x12 claude/project-thread-x4r7hq") == []
 
 
 def test_the_row_line_counts_only_when_title_and_branch_name_no_row() -> None:
@@ -81,6 +81,7 @@ def test_the_row_line_counts_only_when_title_and_branch_name_no_row() -> None:
     assert rows_of(_pull(1, "Fix it", body="Cites X9.\r\nRow: X2\r\n")) == ["X2"]
     assert rows_of(_pull(1, "Fix it", body="Cites X9.\nRow: none")) == []
     assert rows_of(_pull(1, "Fix it", body="Cites X9.")) is None
+    assert rows_of(_pull(1, "Fix it", body="Row: to be decided")) is None
     assert rows_of(_pull(1, "Fix it", body="<!-- An example:\nRow: none -->\nRow:")) is None
     assert rows_of(_pull(1, "Fix it")) is None
 
@@ -127,6 +128,9 @@ def test_only_a_missing_resource_reads_as_none(monkeypatch: pytest.MonkeyPatch) 
             raise _error(codes.pop(0))
         return io.BytesIO(b'{"ok": 1}')
 
+    def unreachable(*_: Any, **__: Any) -> None:
+        raise OSError("down")
+
     monkeypatch.setenv("GH_TOKEN", "t")
     monkeypatch.setattr(urllib.request, "urlopen", answer)
     monkeypatch.setattr(check_row_hold.time, "sleep", lambda _: None)
@@ -134,6 +138,10 @@ def test_only_a_missing_resource_reads_as_none(monkeypatch: pytest.MonkeyPatch) 
     assert api("x") is None
     codes[:] = [502, 502]
     assert api("x") == {"ok": 1}
+    monkeypatch.setattr(urllib.request, "urlopen", unreachable)
+    with pytest.raises(OSError, match="down"):
+        api("x")
+    monkeypatch.setattr(urllib.request, "urlopen", answer)
     for failure in ([403], [502, 502, 502]):
         codes[:] = failure
         with pytest.raises(urllib.error.HTTPError):
@@ -160,6 +168,7 @@ def test_the_refresh_reruns_only_the_results_that_are_out_of_date() -> None:
         _pull(4, "X2 known", sha="s4"),
         _pull(5, "X1 still running", sha="s5"),
         _pull(6, "X2 without a run", sha="s6"),
+        _pull(7, "Names no row", sha="s7"),
     ]
     runs = {
         "s1": _run(11, "success"),
@@ -167,6 +176,7 @@ def test_the_refresh_reruns_only_the_results_that_are_out_of_date() -> None:
         "s3": _run(13, "failure"),
         "s4": _run(14, "success"),
         "s5": _run(15, None),
+        "s7": _run(17, "failure"),
     }
     github = _GitHub(pulls, {"X1": HELD, "X2": FREE}, runs)
     first, second = "repos/o/r/actions/runs/11/rerun", "repos/o/r/actions/runs/13/rerun"

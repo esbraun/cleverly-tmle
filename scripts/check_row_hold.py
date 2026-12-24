@@ -29,7 +29,7 @@ WORKFLOW = "row-hold.yml"
 
 #: A row ID as titles and branches write it: ``X315``, ``x315-variance``, ``Fix-21``, ``F44``. The
 #: ``F5`` of ``X151-F5`` is a finding of row X151, not a row.
-ROW_ID = re.compile(r"(?<![A-Za-z0-9])(X|Fix-|(?<![0-9]-)F)(\d+)(?![0-9])", re.IGNORECASE)
+ROW_ID = re.compile(r"(?<![A-Za-z0-9])(X|Fix-|(?<![0-9]-)F)(\d+)(?![A-Za-z0-9])", re.IGNORECASE)
 #: The line of the body that names the row when the title and the branch do not.
 ROW_LINE = re.compile(r"^[ \t]*Row:[ \t]*(\S.*)$", re.IGNORECASE | re.MULTILINE)
 PREFIX = {"x": "X", "f": "F", "fix-": "Fix-"}
@@ -145,7 +145,8 @@ def refresh(repo: str, call: Api) -> int:
             if last is None:
                 # Opened before this workflow, or in conflict with its base: GitHub starts no run.
                 print(
-                    f"#{pull['number']}: no check yet, and it would be a {wanted}. Edit the body."
+                    f"#{pull['number']}: no check yet, and it would be a {wanted}. "
+                    "Resolve any conflict, then edit the body."
                 )
                 problems += blocked
             elif last["status"] == "completed" and last["conclusion"] != wanted:
