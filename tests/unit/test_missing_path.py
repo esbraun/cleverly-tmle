@@ -148,3 +148,45 @@ def test_observation_and_joint_accept_exact_limits(start, end):
     assert all(
         r["R"] == end / start for r in records if r["evaluable"] and r["component"] != "treatment"
     )
+
+
+def test_invalid_entry_product_records_finite_value_and_stratum():
+    g = np.full((4, 2), 0.5)
+    m = np.full_like(g, 0.5)
+    g[2, 1], m[2, 1] = 1e-200, 1e-120
+    with pytest.raises(TreatmentFailure, match="invalid effective probability") as exc:
+        _randomized(g, m, strata=np.array([0, 0, 1, 0]))
+    detail = exc.value.detail
+    assert (detail["component"], detail["population"], detail["arm"]) == (
+        "joint_product",
+        "all",
+        4.0,
+    )
+    assert detail["stratum"] == 1
+    assert detail["failure_kind"] == "nonfinite_reciprocal"
+    assert detail["invalid_count"] == 1
+    assert detail["invalid_value"] == 1e-320
+
+
+@pytest.mark.parametrize(
+    ("value", "kind", "reported"),
+    [
+        (np.nan, "nonfinite_probability", None),
+        (1.25, "out_of_range_probability", 1.25),
+    ],
+)
+def test_invalid_observation_proposal_reports_first_frozen_stratum(value, kind, reported):
+    g = np.full((4, 2), 0.5)
+    m = np.full_like(g, 0.5)
+    codes = np.array([0, 1, 0, 1])
+    path = _randomized(g, m, strata=codes)
+    codes[:] = 0
+    m[1, 1], m[2, 1] = value, 0.0
+    with pytest.raises(TreatmentFailure, match="invalid effective probability") as exc:
+        path.check(g, m, arm=4.0)
+    detail = exc.value.detail
+    assert (detail["component"], detail["population"], detail["arm"]) == ("observation", "all", 4.0)
+    assert detail["stratum"] == 1
+    assert detail["failure_kind"] == kind
+    assert detail["invalid_count"] == 2
+    assert detail["invalid_value"] == reported

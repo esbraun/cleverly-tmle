@@ -19,18 +19,36 @@ class _Comparison:
     component: str
     population: str
     rows: IntArray
+    strata: IntArray | None
     path: TreatmentPath
 
 
-def _validate(p: FloatArray, component: str, arm: float) -> None:
-    with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
-        if not (np.all((p > 0) & (p <= 1)) and np.isfinite(1.0 / p).all()):
-            raise TreatmentFailure(
-                "invalid effective probability or reciprocal",
-                "path",
-                component=component,
-                arm=arm,
-            )
+def _validate(
+    p: FloatArray, component: str, arm: float, population: str, strata: IntArray | None
+) -> None:
+    with np.errstate(over="ignore", divide="ignore", invalid="ignore", under="ignore"):
+        valid = (p > 0) & (p <= 1) & np.isfinite(1.0 / p)
+    if valid.all():
+        return
+    first = int(np.argmin(valid))
+    value = float(p[first])
+    if not np.isfinite(value):
+        kind = "nonfinite_probability"
+    elif not 0 < value <= 1:
+        kind = "out_of_range_probability"
+    else:
+        kind = "nonfinite_reciprocal"
+    raise TreatmentFailure(
+        "invalid effective probability or reciprocal",
+        "path",
+        component=component,
+        arm=arm,
+        population=population,
+        stratum=None if strata is None else int(strata[first]),
+        invalid_count=int(np.count_nonzero(~valid)),
+        failure_kind=kind,
+        invalid_value=value if np.isfinite(value) else None,
+    )
 
 
 class MissingPath:
@@ -71,6 +89,8 @@ class MissingPath:
             # Keep a fitted stratum even if this arm has no rows there.
             n_strata = int(strata.max()) + 1 if strata.size else 0
 
+        all_strata = None if strata is None else strata.copy()
+
         def freeze(
             arm: float,
             component: str,
@@ -80,17 +100,20 @@ class MissingPath:
             rows: IntArray,
             population: str,
         ) -> None:
-            _validate(p[rows], component, arm)
+            aligned = all_strata
+            if aligned is not None and rows is not all_rows:
+                aligned = aligned[rows]
+            _validate(p[rows], component, arm, population, aligned)
             path = TreatmentPath(
                 p[rows, None],
                 weights[rows],
                 (arm,),
                 limits,
                 treatment=None if codes is None else codes[rows],
-                strata=None if strata is None else strata[rows],
+                strata=aligned,
                 n_strata=n_strata,
             )
-            self._paths[arm].append(_Comparison(component, population, rows, path))
+            self._paths[arm].append(_Comparison(component, population, rows, aligned, path))
 
         for j, arm in enumerate(arms):
             self._paths[arm] = []
@@ -161,7 +184,7 @@ class MissingPath:
             for comparison in self._paths[a]:
                 component = comparison.component
                 p = columns[component][comparison.rows]
-                _validate(p, component, a)
+                _validate(p, component, a, comparison.population, comparison.strata)
                 try:
                     groups = comparison.path.check(p[:, None])
                 except TreatmentFailure as exc:
