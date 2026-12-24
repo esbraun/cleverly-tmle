@@ -68,3 +68,111 @@ def test_joint_error_rate_switch_projected_at_original_size():
     cell = summary["cells"][name]
     assert cell["projected"]["rejection_rate"] == pytest.approx(499 / 12000 + 0.1)
     assert cell["corrected_projection"]["passed"] is False
+
+
+def test_schedule_and_gated_membership():
+    from tests.diagnostics.x315_impact.variable import build
+
+    adapter = build("variable_importance")
+    anchors = adapter.anchors()
+    assert len(anchors["primary"]["cells"]) == 60
+    expected = set(vp_cells()) | {
+        (vi.CALIBRATION, f"{target}_in_sample__{arm}")
+        for target in ("X1", "X5")
+        for arm in ("correctly_specified", "noise_control", "shrunken_se_control")
+    }
+    assert len(expected) == 37 and expected == adapter.reader.cells
+    assert sum(cell.endswith("X4__one_sided") for _, cell in expected) == 2
+    assert (vi.POWER, "independent_mixed__in_sample__Z2") in expected
+    assert (vi.POWER, "independent_mixed__in_sample__Z1") not in expected
+    rounds = list(adapter.rounds())
+    assert len(rounds) == 200
+    for i, keys in enumerate(rounds):
+        assert len(keys) == 10 and all(key.replicate == i for key in keys)
+        for law, primary, prop in zip(vi.GATED_LAWS, keys[:5], keys[5:], strict=True):
+            assert primary.route == f"primary/{law}__in_sample"
+            assert prop.route == f"property/{law}"
+            assert primary.payload["sample_seed"] != prop.payload["sample_seed"] == vp.seed(law, i)
+            assert prop.payload["requested"] == 12000
+            assert prop.payload["witness"] == (law == vi.WITNESS_LAW)
+
+
+def test_loss_keeps_whole_draw_and_derived_controls(monkeypatch):
+    from tests.diagnostics.x315_impact.variable import _moving, _property_fit, _property_key
+
+    def broken(*args):
+        raise FloatingPointError("synthetic failure")
+
+    key = _property_key(vi.WITNESS_LAW, 13)
+    monkeypatch.setattr(vp, "fit_replication", broken)
+    lost = _property_fit(key, pd.DataFrame())
+    assert lost["failure"]["replicates"] == "13"
+    assert all(r["failure"] and r["replicate"] == 13 for r in lost["rows"])
+    assert len(lost["rows"]) == len(_moving(vi.WITNESS_LAW)) == 13
+    assert "interval_calibration/X5_in_sample__noise_control" in lost["failure"]["scenarios"]
+
+
+def test_fixed_family_and_support(monkeypatch):
+    from types import SimpleNamespace as NS
+
+    import numpy as np
+
+    from tests.diagnostics.x315_impact.checkpoint import decode, encode
+    from tests.diagnostics.x315_impact.interface import Pair
+    from tests.diagnostics.x315_impact.variable import build
+
+    class Family(list):
+        multiplier_draws = 10000
+        multiplier_seed = 0
+        error_rate = "fwer"
+        adjustment_support = NS(label="supported")
+        correlation = np.eye(12)
+
+    e = NS(
+        psi=0.0,
+        std_error=0.1,
+        plugin_std_error=0.1,
+        plugin_interval=(-0.2, 0.2),
+        pvalue=1.0,
+        residual_margin=0.0,
+        supplies_inference=True,
+        inference="standard",
+        support=NS(label="supported"),
+        influence_curve=np.zeros(vi.N),
+        wald_test=lambda: NS(statistic=0.0),
+    )
+    family = Family(
+        NS(
+            candidate=name.split(":")[0],
+            parameter="ate" if ":" not in name else f"ate[{name[-1]}.0 vs 0.0]",
+            estimate=e,
+            adjusted_pvalue=1.0,
+        )
+        for name in vi.ESTIMANDS
+    )
+    frame = pd.DataFrame({"fixed": [1, 2]})
+    monkeypatch.setattr(vi, "truths", lambda *a, **k: dict.fromkeys(vi.ESTIMANDS, 0.0))
+    monkeypatch.setattr(vi, "exact_covariance", lambda law: np.eye(12))
+    monkeypatch.setattr(vi, "_draw", lambda key: (frame, vi.truths()))
+    monkeypatch.setattr(vp, "_draw", lambda key: frame)
+    monkeypatch.setattr(vi, "fit", lambda *a, **k: family)
+    monkeypatch.setattr(vi, "independent_max_t", lambda result: np.ones(12))
+    monkeypatch.setattr(vp, "null_draws", lambda result: np.zeros((2, 12)))
+    monkeypatch.setattr(vp.property_verdicts, "indexed_noise", lambda *a, **k: np.zeros(1))
+    adapter = build("variable_importance")
+    adapter.anchors()
+    pairs = []
+    for key in next(adapter.rounds()):
+        value = decode(encode(adapter.evaluate(key)))
+        assert len(value["records"]) == (2 if key.payload.get("witness") else 1)
+        pairs.append(Pair(key, value, decode(encode(value))))
+    result = decode(encode(adapter.summarize(tuple(pairs))))
+    assert result["properties"]["status"] == "inconclusive"
+    assert len(result["properties"]["switches"]) == 37
+    assert result["support"]["property/independent_null"]["family"]["supported"]["before"] == 1
+    for pair in (pairs[0], pairs[-1]):
+        for label in ("family", "Z:1"):
+            pair.before["support"][label]["label"] = "experimental"
+            with pytest.raises(ValueError, match="support promotion"):
+                adapter.check(pair)
+            pair.before["support"][label]["label"] = "supported"
