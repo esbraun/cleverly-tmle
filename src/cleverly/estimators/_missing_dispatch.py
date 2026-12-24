@@ -3,14 +3,16 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 import numpy as np
+from scipy.special import logit
 
 from ..fluctuation._missing_path import MissingPath
-from ..fluctuation._missing_step import solve_missing_step
+from ..fluctuation._missing_step import _tilt, solve_missing_step
 from ..fluctuation._treatment_fit import TreatmentFailure
-from ..fluctuation.mechanism import MechanismFluctuation
+from ..fluctuation.mechanism import _LOGIT_GUARD, MechanismFluctuation, mechanism_score
 from ._dr_entry import missing_entry_audit
 
 if TYPE_CHECKING:
@@ -18,7 +20,7 @@ if TYPE_CHECKING:
     from ..data import CausalData
     from ._nuisance import NuisanceEstimates
     from ._treatment_transaction import Transaction
-    from .targeting import StratumBlocks
+    from .targeting import ObservationMechanismFluctuation, StratumBlocks
 
 
 class MissingDispatch:
@@ -37,6 +39,7 @@ class MissingDispatch:
     ) -> None:
         self.audit: list[dict[str, object]] = []
         self.entry = missing_entry_audit(nuisance, bounds, nuisance_bound, weights)
+        self._accepted: list[MechanismFluctuation] = []
         self.arms = nuisance.arms
         self.bounds = bounds
         self.floor = nuisance_bound
@@ -89,10 +92,10 @@ class MissingDispatch:
     def endpoint(
         self,
         tx: Transaction,
-        propensity: FloatArray,
-        objective: float | None,
+        fit: MechanismFluctuation | ObservationMechanismFluctuation,
     ) -> None:
         """Verify the assembled endpoint before another component can consume it."""
+        propensity, objective = fit.propensity, fit.loglik
         observed = tx.component == "observation"
         lo, hi = (self.floor, float(np.nextafter(1.0, 0.0))) if observed else self.bounds
         shared = tx.component == "treatment" and len(self.arms) == 2
@@ -100,10 +103,19 @@ class MissingDispatch:
         values = propensity[:, None] if shared else propensity
         if values.shape != (len(self.rows), len(arms)):
             raise TreatmentFailure("invalid mechanism shape", "prediction")
+        accepted, self._accepted = self._accepted, []
+        if len(accepted) != len(arms):
+            raise TreatmentFailure("incomplete mechanism assembly", "prediction")
+        for name in ("epsilon", "score", "score_initial", "score_scale"):
+            expected = np.concatenate([getattr(part, name) for part in accepted])
+            if not np.array_equal(getattr(fit, name), expected):
+                raise TreatmentFailure(f"inconsistent assembled {name}", "assembly")
         treatment = np.asarray(tx.data.treatment, dtype=float)
         terms = []
         for j, arm in enumerate(arms):
             column = values[:, j]
+            if not np.array_equal(column[self.rows], accepted[j].propensity[self.rows]):
+                raise TreatmentFailure("inconsistent assembled prediction", "assembly", arm=arm)
             bad = self.rows & ~((column >= lo) & (column <= hi))
             if bad.any():
                 raise TreatmentFailure(
@@ -162,9 +174,63 @@ class MissingDispatch:
                 for row in details
             )
             tx.mechanism(fit, assembled=False)
-            p = fit.propensity[self.rows]
-            if not np.all((p >= bounds[0]) & (p <= bounds[1])):
-                raise TreatmentFailure("invalid returned mechanism probability", "prediction")
+            # Replay each block in the original units, including predictions outside
+            # the response solve's arm. Even an invisible null-space change must
+            # agree with the mapped coefficients certified by the solver.
+            width = covariate.shape[1] // self.n_strata
+            if len(details) != self.n_strata or fit.epsilon.shape != (covariate.shape[1],):
+                raise TreatmentFailure("invalid returned mechanism layout", "assembly")
+            prices = []
+            for code, detail in enumerate(details):
+                rows = self.rows if self.strata is None else self.rows & (self.strata == code)
+                columns = slice(code * width, (code + 1) * width)
+                coefficient = fit.epsilon[columns]
+                if not np.array_equal(coefficient, detail["epsilon"]):
+                    raise TreatmentFailure(
+                        "inconsistent returned coefficient", "assembly", stratum=detail["stratum"]
+                    )
+                offset = logit(np.clip(source[rows], _LOGIT_GUARD, 1.0 - _LOGIT_GUARD))
+                _, _, prediction = _tilt(offset, covariate[rows, columns], coefficient, bounds)
+                if not np.array_equal(prediction, fit.propensity[rows]):
+                    raise TreatmentFailure(
+                        "inconsistent returned tilt", "prediction", stratum=detail["stratum"]
+                    )
+                active = rows & (weights > 0)
+                p = fit.propensity[active]
+                price = math.fsum(
+                    weights[active] * np.where(response[active] == 1, np.log(p), np.log1p(-p))
+                )
+                prices.append(price)
+            if fit.loglik is None or not np.isclose(
+                math.fsum(prices), fit.loglik, rtol=128 * np.finfo(float).eps, atol=0
+            ):
+                raise TreatmentFailure(
+                    "inconsistent returned arm objective",
+                    "objective",
+                    actual=math.fsum(prices),
+                    reported=fit.loglik,
+                )
+            active = weights > 0
+            z = np.where(active, response, 0.0)
+            h = np.where(active[:, None], covariate, 0.0)
+            initial, _ = mechanism_score(z, np.where(active, incoming, 0.0), h, weights)
+            score, scale = mechanism_score(z, np.where(active, fit.propensity, 0.0), h, weights)
+            if not (
+                np.array_equal(initial, fit.score_initial)
+                and np.array_equal(score, fit.score)
+                and np.array_equal(scale, fit.score_scale)
+            ):
+                raise TreatmentFailure("inconsistent returned arm score or scale", "score")
+            self._accepted.append(
+                replace(
+                    fit,
+                    propensity=fit.propensity.copy(),
+                    epsilon=fit.epsilon.copy(),
+                    score=score,
+                    score_scale=scale,
+                    score_initial=initial,
+                )
+            )
         except TreatmentFailure as exc:
             exc.detail.setdefault("arm", arm)
             raise

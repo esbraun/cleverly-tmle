@@ -253,7 +253,7 @@ class Transaction:
         if fit.loglik is None or not math.isfinite(fit.loglik):
             raise TreatmentFailure("missing or nonfinite mechanism objective", "objective")
         if self.missing is not None and assembled:
-            self.missing.endpoint(self, fit.propensity, fit.loglik)
+            self.missing.endpoint(self, fit)
 
 
 def endpoint_likelihood(

@@ -276,3 +276,44 @@ def test_wrong_assembled_likelihood_stops_before_refit(monkeypatch, name):
     assert not calls
     assert error.value.detail["component"] == name
     assert error.value.detail["last_safe"]["step"] == "entry"
+
+
+@pytest.mark.parametrize(
+    "field", ["propensity", "epsilon", "score", "score_initial", "score_scale", "loglik"]
+)
+@pytest.mark.parametrize("assembled", [False, True])
+def test_finite_corruption_cannot_reach_next_operation(monkeypatch, field, assembled):
+    calls = []
+    owner, name = (
+        (targeting, "_solve_missing_observation_mechanism")
+        if assembled
+        else (dispatch, "solve_missing_step")
+    )
+    solve = getattr(owner, name)
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("consumed an inconsistent arm")
+
+    def corrupt(*args, **kwargs):
+        result = solve(*args, **kwargs)
+        fit = result if assembled else result[0]
+        if field == "loglik":
+            changed = fit.loglik + 1
+        else:
+            changed = getattr(fit, field).copy()
+            # Row 4 belongs to arm one. Changing its arm-zero prediction
+            # preserves every within-arm likelihood and score.
+            index = (4, 0) if assembled else 4
+            changed[index if field == "propensity" else 0] += 0.125
+        monkeypatch.setattr(dispatch, "solve_missing_step", forbidden)
+        monkeypatch.setattr(targeting, "_solve_missing_treatment_mechanism", forbidden)
+        bad = replace(fit, **{field: changed})
+        return bad if assembled else (bad, result[1])
+
+    monkeypatch.setattr(owner, name, corrupt)
+    with pytest.raises(TreatmentFailure, match="inconsistent") as error:
+        _fit("randomized_missing", "drtmle", calls)
+    assert not calls
+    assert error.value.detail["component"] == "observation"
+    if not assembled:
+        assert error.value.detail["arm"] == 0.0
