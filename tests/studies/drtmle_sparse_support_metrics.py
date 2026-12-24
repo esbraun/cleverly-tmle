@@ -148,13 +148,22 @@ def _rate(count: int, total: int) -> Record:
     return result
 
 
-def _bootstrap(points: np.ndarray, errors: np.ndarray, selected: np.ndarray, seed: int) -> Record:
+def _bootstrap(
+    points: np.ndarray,
+    errors: np.ndarray,
+    selected: np.ndarray,
+    seed: int,
+    *,
+    replicates: int | None = None,
+) -> Record:
     """Restart the same stream for every projection of the same complete draws."""
+    if replicates is None:
+        replicates = BOOTSTRAPS
     rng = np.random.default_rng(seed)
     n = len(points)
     samples = []
-    for start in range(0, BOOTSTRAPS, 100):
-        index = rng.integers(n, size=(min(100, BOOTSTRAPS - start), n))
+    for start in range(0, replicates, 100):
+        index = rng.integers(n, size=(min(100, replicates - start), n))
         # Compact selected rows without changing the draw's resampling weight.
         keep = selected[index]
         count = keep.sum(axis=1)
@@ -177,8 +186,8 @@ def _bootstrap(points: np.ndarray, errors: np.ndarray, selected: np.ndarray, see
                 )
             )
     values = np.concatenate(samples) if samples else np.empty((0, 3))
-    result: Record = {"attempted": BOOTSTRAPS, "valid": len(values)}
-    if len(values) == BOOTSTRAPS and np.isfinite(values).all() and (values > 0).all():
+    result: Record = {"attempted": replicates, "valid": len(values)}
+    if len(values) == replicates and np.isfinite(values).all() and (values > 0).all():
         for name, v in zip(("mean", "median", "rms"), values.T, strict=True):
             result[name] = {
                 "ci": np.quantile(v, [0.005, 0.995]).tolist(),
