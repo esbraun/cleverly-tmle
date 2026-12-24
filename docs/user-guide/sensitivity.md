@@ -48,6 +48,12 @@ cross-fitting, predicts each row from models trained without it, and on a contin
 needs a declared range of values, which this simulated `Y` lacks. If you have your own fitted
 result, skip the fit and use your result, with its own settings, in place of `linear_fit`.
 
+You choose the two models and are responsible for validating them on your data.
+For example, on a fit with cross-fitting, use the
+[model checks](methods-learners.md#choosing-and-checking-learners) in
+`result.diagnostics.learners()` to compare predictions with what you observed on
+rows held out of training.
+
 ```python
 from sklearn.linear_model import LinearRegression, LogisticRegression
 

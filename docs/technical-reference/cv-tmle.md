@@ -31,6 +31,12 @@ interval, and folds address one of them.
 The last condition is the one a *variant* of the estimator can weaken. That variant is
 [DR-TMLE](dr-tmle/index.md).
 
+You choose the outcome and treatment learners and are responsible for validating them on
+your data. A support label does not certify either learner. Use the
+[learner checks](nuisance-learners.md#checks-of-one-fits-learners) in
+`result.diagnostics.learners()` to assess calibration and compare training and held-out
+performance. These checks cannot establish the product rate.
+
 A worked applied analysis is in the [CV-TMLE tutorial](../examples/cross-fitting.ipynb). It
 measures what an in-sample interval costs under a flexible learner, declares shared teams with
 grouped folds and a team-level standard error, and checks that interval with a team bootstrap.
