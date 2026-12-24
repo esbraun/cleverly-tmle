@@ -194,6 +194,11 @@ class CurveProperties:
         rows = primary.rows
         design = self.design
         failures.reconcile(rows, primary.failures, record=self.STUDY)
+        if primary.failures is not None:
+            for lost in primary.failures.itertuples(index=False):
+                seed = curves.sample_seed(design, "primary", int(lost.replicates))
+                if str(lost.seed) != str(seed):
+                    raise ValueError("primary failure seed differs from its paired draw")
         truth = rows["estimand"].map(_Law(design).truth())
         if (
             set(rows["estimand"]) != set(_Law(design).truth())

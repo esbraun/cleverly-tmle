@@ -3,8 +3,6 @@
 from dataclasses import replace
 from math import sqrt
 
-
-
 import numpy as np
 import pandas as pd
 import pytest
