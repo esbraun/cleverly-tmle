@@ -234,6 +234,25 @@ def test_a_draw_whose_rule_treats_few_rows_passes_the_support_check(
             study.check_support(scenario, measured)
 
 
+def test_a_draw_whose_rule_treats_few_rows_carries_the_caution() -> None:
+    """The value of a one-sided learned rule reads ``supported`` and says that the sample which
+    learned it can misstate it (X329). A draw whose rule treats many rows carries no caution, and a
+    combination of the two records keeps the label and the caution."""
+    from cleverly._support import RULE_SELECTION, combine_support
+
+    keys = [k for k in properties._payloads(study.STUDY, None) if k[0][1] == "S5"]
+    name = law.parameter("S5", "z1").name
+    results = [law.fit("S5", properties._draw(keys[i]), keys[i][0][6])[1.0] for i in (0, 1)]
+    usual, one_sided = (result[name].support for result in results)
+    assert usual.label == one_sided.label == "supported"
+    assert RULE_SELECTION not in usual.reason and one_sided.reason.count(RULE_SELECTION) == 1
+    assert replace(one_sided, reason=usual.reason) == usual
+    codes = [result.summary().note_codes for result in results]
+    assert "one_sided_rule" not in codes[0] and codes[1].count("one_sided_rule") == 1
+    for pair in ([usual, one_sided], [one_sided, usual]):
+        assert combine_support(pair) == one_sided
+
+
 def test_the_support_check_stops_a_cell_whose_label_moved(
     pilot_draws: dict[str, law.Measured],
 ) -> None:

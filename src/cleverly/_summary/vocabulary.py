@@ -438,6 +438,7 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "experimental": "note",
         "outcome_assumption": "note",
         "cluster_population": "note",
+        "one_sided_rule": "warning",
         "in_sample_flexible": "warning",
         "wide_design": "warning",
         "weights_capped": "note",

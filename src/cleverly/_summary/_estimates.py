@@ -28,6 +28,7 @@ from .._inference_status import (
 )
 from .._support import (
     CLUSTER_POPULATION,
+    RULE_SELECTION,
     UNCLASSIFIED,
     UNDECLARED_BOUNDS,
     Support,
@@ -661,6 +662,13 @@ def estimates_table(
     population = cluster_population_note(dict(items))
     if population is not None:
         notes.append(population)
+    one_sided = [
+        name
+        for name, estimate in items
+        if inferential[name] and RULE_SELECTION in estimate.support.reason
+    ]
+    if one_sided:
+        notes.append(note("one_sided_rule", f"{_names(one_sided)}: {RULE_SELECTION}"))
     ratio = [
         name for name, estimate in items if estimate.scale == "ratio" and estimate.transform is None
     ]

@@ -444,9 +444,17 @@ CLUSTER_POPULATION: Final = (
     "cannot show, or drawn too few times. The interval can then miss the population effect, "
     "however many rows each cluster has."
 )
+RULE_SELECTION: Final = (
+    "The learned rule gives one treatment to very few rows of this sample. When the same sample "
+    "learns such a rule and values it, the value can be off by more than the interval allows. In "
+    "one simulation, 95% intervals covered 87% on such samples, and nearly all misses were values "
+    "that were too high."
+)
 #: The tiers of ``SupportKey.dependence`` whose intervals read a sample of clusters. A
 #: replicate design is none of them: its design, not a cluster sample, defines its population.
 _CLUSTERED_TIERS: Final[frozenset[str]] = frozenset({"clustered", "t", "below_floor"})
+#: The conditions that never set a label, so a caveat always states them apart.
+_APART_CONDITIONS: Final = (CLUSTER_POPULATION, RULE_SELECTION)
 _OUTCOME_CONDITIONS: Final = {
     ("gaussian", "unbounded"): UNDECLARED_BOUNDS,
     ("binomial",): BINARY_ASSUMPTION,
@@ -484,21 +492,29 @@ def _cluster_condition(key: SupportKey, kind: Kind) -> str | None:
 
 
 def support_conditions(reason: str) -> tuple[str, ...]:
-    """Every standing condition a support reason carries: the outcome's, then the clusters'."""
-    cluster = (CLUSTER_POPULATION,) if CLUSTER_POPULATION in reason else ()
-    return (*outcome_conditions(reason), *cluster)
+    """Every standing condition a support reason carries: the outcome's, then the others."""
+    return (
+        *outcome_conditions(reason),
+        *(text for text in _APART_CONDITIONS if text in reason),
+    )
 
 
 def without_cluster_condition(reason: str) -> str:
     """A support reason without the condition on the clusters, for a caller that states it apart."""
-    return reason.replace(f"{CLUSTER_POPULATION} ", "").replace(CLUSTER_POPULATION, "").strip()
+    return _without_text(reason, CLUSTER_POPULATION)
+
+
+def _without_text(reason: str, text: str) -> str:
+    """``reason`` without the sentence ``text``."""
+    return reason.replace(f"{text} ", "").replace(text, "").strip()
 
 
 def stated_support(support: Any) -> tuple[tuple[str, ...], str]:
     """What a caveat states about one record: its conditions, and why it is experimental.
 
     An outcome condition can be the only reason for an experimental label, so it stays in that
-    reason. The condition on the clusters never sets a label, so it is always stated apart.
+    reason. The conditions on the clusters and on a one-sided learned rule never set a label, so
+    they are always stated apart.
 
     Parameters
     ----------
@@ -514,18 +530,36 @@ def stated_support(support: Any) -> tuple[tuple[str, ...], str]:
     conditions = support_conditions(support.reason)
     if support.label != "experimental":
         return conditions, ""
-    apart = tuple(text for text in conditions if text == CLUSTER_POPULATION)
-    return apart, without_cluster_condition(support.reason)
+    apart = tuple(text for text in conditions if text in _APART_CONDITIONS)
+    reason = support.reason
+    for text in apart:
+        reason = _without_text(reason, text)
+    return apart, reason
 
 
 @under_width
 def with_cluster_condition(support: Support) -> Support:
     """``support`` with the cluster condition stated once, before a closing rate sentence."""
-    if CLUSTER_POPULATION in support.reason:
+    return _with_condition(support, CLUSTER_POPULATION)
+
+
+@under_width
+def with_rule_selection(support: Support) -> Support:
+    """``support`` with the condition on a one-sided learned rule stated once.
+
+    It qualifies the value and never sets the label: the coverage a study measured is an average
+    over samples, those with a one-sided rule included.
+    """
+    return _with_condition(support, RULE_SELECTION)
+
+
+def _with_condition(support: Support, text: str) -> Support:
+    """``support`` with ``text`` stated once, before a closing rate sentence."""
+    if text in support.reason:
         return support
     bare = _without_rate_sentence(support.reason)
     rate = support.reason[len(bare) :]
-    return replace(support, reason=f"{bare} {CLUSTER_POPULATION}{rate}".strip())
+    return replace(support, reason=f"{bare} {text}{rate}".strip())
 
 
 def _joined_reasons(reasons: Iterable[str], records: Iterable[Support]) -> str:
@@ -748,7 +782,10 @@ def _without_rate_sentence(reason: str) -> str:
 
 def _without_interval_sentences(reason: str) -> str:
     """``reason`` without the sentences only an interval carries, which a point reason lacks."""
-    return _without_rate_sentence(reason).replace(f" {CLUSTER_POPULATION}", "")
+    bare = _without_rate_sentence(reason)
+    for text in _APART_CONDITIONS:
+        bare = bare.replace(f" {text}", "")
+    return bare
 
 
 def _combine(records: tuple[Support, ...]) -> Support:
@@ -766,7 +803,8 @@ def _combine(records: tuple[Support, ...]) -> Support:
         for record in records
     ):
         # One record but for its reason: a point-only estimate's reason lacks the interval's
-        # rate sentence (RATE_CONDITION_SENTENCE) and cluster condition (CLUSTER_POPULATION).
+        # rate sentence (RATE_CONDITION_SENTENCE) and cluster condition (CLUSTER_POPULATION),
+        # and only a learned rule's own value carries RULE_SELECTION.
         return max(records, key=lambda record: len(record.reason))
     experimental = [record for record in records if record.label == "experimental"]
     if experimental:

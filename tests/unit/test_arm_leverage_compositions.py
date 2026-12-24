@@ -589,6 +589,8 @@ def test_a_learned_rules_value_counts_its_followers_as_a_known_rule_does(kind: s
     from cleverly.inference.influence import arm_variance_share
 
     result, calls = _follower_calls(lambda: _learned_fit(kind))
+    # The other calls read the same rows by arm, for the condition on a one-sided rule.
+    calls = [call for call in calls if "one_block" in call]
     assert calls and all(call["one_block"] for call in calls)
     assert len(calls) == {"strata": 3, "repeats": 2}.get(kind, 1)
     for call in calls:
@@ -692,6 +694,13 @@ def test_a_rule_that_treats_a_row_or_two_reads_as_one_that_treats_none() -> None
         _by_arm(patch)
         assert _level_fit(_treating(0))[name].inference != SPARSE_ARM_STATUS
         assert _level_fit(_treating(1))[name].inference == SPARSE_ARM_STATUS
+
+
+def test_a_declared_rule_carries_no_selection_caution() -> None:
+    """The caution is on a rule the same sample learned. The declared rule treats one row too."""
+    from cleverly._support import RULE_SELECTION
+
+    assert RULE_SELECTION not in _level_fit(_treating(1))["ey_regime[rule]"].support.reason
 
 
 def test_a_rule_few_rows_follow_is_labelled_on_its_own_followers() -> None:

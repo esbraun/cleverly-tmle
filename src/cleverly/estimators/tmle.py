@@ -137,6 +137,7 @@ from .._support import (
     resolved_policy_maps,
     score_reason,
     support_for,
+    with_rule_selection,
     with_score_condition,
     without_truncation,
 )
@@ -674,6 +675,10 @@ def _regime_rows(
 
 #: The stems whose estimate is the value of one regime of the fit.
 _REGIME_VALUE_STEMS = ("ey_regime", "ey_known_regime", "ey_learned_rule", "ey_optimal_rule")
+
+
+#: The stems of :data:`_REGIME_VALUE_STEMS` whose rule the same sample learned.
+_LEARNED_VALUE_STEMS = ("ey_learned_rule", "ey_optimal_rule")
 
 
 def _own_regime(
@@ -5466,7 +5471,9 @@ class TMLE:
                 own = _own_regime(name, stratum, first, cross_fit=config.cross_fit)
                 by_regime.setdefault(own, []).append(name)
             for regime, names in by_regime.items():
+                learned = [name for name in names if name.startswith(_LEARNED_VALUE_STEMS)]
                 counts = []
+                by_arm = []
                 for nuisance, variance in zip(nuisances, variances, strict=True):
                     read = _regime_rows(nuisance, data, regime)
                     if rows is not None:
@@ -5487,6 +5494,12 @@ class TMLE:
                     # count.
                     empty = math.isinf(count) and (stratum is not None or regime is not None)
                     counts.append(0.0 if empty else count)
+                    if regime is not None and learned:
+                        by_arm.append(
+                            composition_count(
+                                nuisance, data, config, variance=variance, divisor=extra, rows=read
+                            )
+                        )
                 # A draw without a count (nan) makes the count unreadable; min() would drop it.
                 smallest = math.nan if any(math.isnan(c) for c in counts) else min(counts)
                 counted = what if regime is None else followers
@@ -5498,6 +5511,14 @@ class TMLE:
                     classification,
                     what=counted if stratum is None else f"{counted}, on the rows of {stratum}",
                 )
+                # A learned rule that few rows of one arm follow: the count of its followers
+                # sees no short variance, but the sample that learned such a rule can misstate
+                # its value (docs/technical-reference/inference.md, "Arm leverage correction").
+                floor = sparse_arm_floor(config.cross_fit)
+                if classification is not None and any(count < floor for count in by_arm):
+                    for name in learned:
+                        support = with_rule_selection(out[name].support)
+                        out[name] = replace(out[name], support=support)
         return out
 
     def _retarget_leverage(

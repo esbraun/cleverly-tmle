@@ -35,6 +35,7 @@ from .._support import (
     BINARY_ASSUMPTION,
     BOUNDS_ASSUMPTION,
     CLUSTER_POPULATION,
+    RULE_SELECTION,
     UNDECLARED_BOUNDS,
     outcome_conditions,
     support_conditions,
@@ -228,6 +229,7 @@ _CONDITION_MARKS = {
     BOUNDS_ASSUMPTION: "true bounds",
     UNDECLARED_BOUNDS: "rare costs",
     CLUSTER_POPULATION: "see cluster note",
+    RULE_SELECTION: "one-sided rule",
 }
 
 
@@ -578,6 +580,8 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
         notes.append(note("outcome_assumption", " ".join(conditions)))
     if CLUSTER_POPULATION in summary.support.reason:
         notes.append(note("cluster_population", CLUSTER_POPULATION))
+    if RULE_SELECTION in summary.support.reason:
+        notes.append(note("one_sided_rule", RULE_SELECTION))
     if summary.support.label == vocabulary.EXPERIMENTAL:
         notes.append(
             note(
@@ -710,6 +714,8 @@ def bands_summary(bands: SimultaneousBands, detail: Detail) -> Summary:
         notes.append(note("outcome_assumption", " ".join(conditions)))
     if CLUSTER_POPULATION in bands.support.reason:
         notes.append(note("cluster_population", CLUSTER_POPULATION))
+    if RULE_SELECTION in bands.support.reason:
+        notes.append(note("one_sided_rule", RULE_SELECTION))
     sections: list[SummarySection] = []
     if detail == "full":
         lines = [

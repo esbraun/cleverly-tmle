@@ -40,7 +40,7 @@ from .._summary import (
 )
 from .._summary._cells import number_cell
 from .._summary._estimates import additional_support_reason, plain_support_reason, without_roadmap
-from .._support import CLUSTER_POPULATION, outcome_conditions
+from .._support import CLUSTER_POPULATION, RULE_SELECTION, outcome_conditions
 from ..inference._summaries import _df_text
 from ..inference.influence import spread_name
 
@@ -1098,6 +1098,8 @@ def evalue_summary(value: EValue, detail: Detail) -> Summary:
             notes.append(note("outcome_assumption", " ".join(conditions)))
         if CLUSTER_POPULATION in value.support.reason:
             notes.append(note("cluster_population", CLUSTER_POPULATION))
+        if RULE_SELECTION in value.support.reason:
+            notes.append(note("one_sided_rule", RULE_SELECTION))
     if value.limit_reading is not None and value.limit_descriptive:
         notes += _limit_notes(
             "E-value of the limit", value.limit_reading.causes, "evalue_limit", value.level
