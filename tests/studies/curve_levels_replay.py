@@ -16,6 +16,7 @@ import subprocess
 import sys
 import tempfile
 import warnings
+from collections.abc import Callable
 from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
@@ -267,7 +268,14 @@ def _catalog(frame: pd.DataFrame, widths: Any, side: str) -> tuple[list[Record],
 
 
 def _support(s: Any) -> Record:
-    return {"label": s.label, "reason": s.reason, "evidence": s.evidence, "row": s.row}
+    return {
+        "label": s.label,
+        "reason": s.reason,
+        "evidence": s.evidence,
+        "row": s.row,
+        "limits": s.limits,
+        "derives": s.derives,
+    }
 
 
 def _numbers(e: Any) -> Record:
@@ -497,7 +505,8 @@ def _write(path: Path, value: Record) -> None:
     """Publish an immutable, self-checking block by exclusive hard link."""
     raw = _json({"value": value, "sha256": _digest(_json(value))})
     data = gzip.compress(raw, mtime=0) if path.suffix == ".gz" else raw
-    with tempfile.NamedTemporaryFile(dir=path.parent.parent) as f:
+    scratch = path.parent.parent if path.name == "merge.json" else path.parent.parent.parent
+    with tempfile.NamedTemporaryFile(dir=scratch) as f:
         f.write(data)
         f.flush()
         os.fsync(f.fileno())
@@ -575,7 +584,13 @@ def _pair(base: Record, head: Record) -> None:
                     _require(x[key] == y[key], f"paired {key} {name}")
 
 
-def _merge(root: Path, declaration: Record, *, verify: bool) -> list[Record]:
+def _merge(
+    root: Path,
+    declaration: Record,
+    *,
+    verify: bool,
+    observe: Callable[[int, Record], None] | None = None,
+) -> list[Record]:
     originals = _evidence(HEAD_ROOT)
     shards = declaration["shards"]
     expected = {
@@ -624,6 +639,8 @@ def _merge(root: Path, declaration: Record, *, verify: bool) -> list[Record]:
             pair[side] = value
             hashes.append(_digest(_json(value)))
         _pair(pair["base"], pair["head"])
+        if observe is not None:
+            observe(i, pair)
         output.append({"index": i, "seed": seed(i), **{k: _project(v) for k, v in pair.items()}})
     merged = {
         "declaration": declaration,
@@ -639,10 +656,14 @@ def _merge(root: Path, declaration: Record, *, verify: bool) -> list[Record]:
     return output
 
 
-def verified_draws(root: Path) -> list[Record]:
+def verified_draws(
+    root: Path, *, observe: Callable[[int, Record], None] | None = None
+) -> list[Record]:
     """Verify the complete merged census before releasing the scored projection."""
     declaration = _load(root / "merge.json")["declaration"]
-    return _merge(root, _declaration(declaration["head"], declaration["shards"]), verify=True)
+    return _merge(
+        root, _declaration(declaration["head"], declaration["shards"]), verify=True, observe=observe
+    )
 
 
 def _checkout(root: Path, pin: str) -> None:
@@ -701,6 +722,29 @@ def _run(args: Any, declaration: Record) -> None:
         "lock": _digest((root / "uv.lock").read_bytes()),
         **{p: version(p) for p in ("numpy", "pandas", "scipy", "scikit-learn", "pyarrow")},
     }
+    if args.phase == "shard":
+        # Both serial smoke parts must already be in the runner's output root.
+        smoke = {}
+        for side in SIDES:
+            key = _part("smoke", side, 1)
+            directory = args.root / key
+            _inventory(directory, range(2), complete=True)
+            header = _load(directory / "part.json")
+            _require(
+                header
+                == {
+                    "name": key,
+                    "declaration": declaration,
+                    "ids": [0, 1],
+                    "environment": environment,
+                },
+                "serial smoke provenance",
+            )
+            smoke[side] = [
+                _block(directory, i, _digest(_json(header)), originals[i]) for i in range(2)
+            ]
+        for i in range(2):
+            _pair(smoke["base"][i], smoke["head"][i])
     part = {"name": name, "declaration": declaration, "ids": list(ids), "environment": environment}
     stamp = _digest(_json(part))
     if args.resume:
