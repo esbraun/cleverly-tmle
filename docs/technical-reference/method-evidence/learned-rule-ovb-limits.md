@@ -377,10 +377,12 @@ therefore licenses limits where the package reports them, at that refusal rate.
 
 The exact endpoint of a learned-rule end lies inward of its target, since $\nu_n \le \bar\nu_n$,
 so most `exact_endpoint_coverage` rows read about 0.97 to 0.99. Two rows read below 0.96 at their
-99% lower bound: S7's upper end (0.961) and S10's lower end (0.964). On both the exact endpoint is
-the declared target, and the shortfall below 0.975 is an inward second-order bias plus the
-range-logit interval's narrowing on that side, with no sign of a defect. At S7 the committed
-draws split the bias, and it is mostly the regret $\theta_s - \theta_n$. At S10 it is 0.17 SD,
+99% lower bound: S7's upper end (0.961) and S10's lower end (0.964).
+
+On both the exact endpoint is the declared target, and the shortfall below 0.975 has two parts. The recorded run read the logit
+scale at the moved end, which narrowed the limit on that side: a defect that X326 repaired. The
+rest is an inward second-order bias. At S7 the committed draws split it, and it is mostly the
+regret $\theta_s - \theta_n$. At S10 it is 0.17 SD,
 which matches the in-sample fit's published optimism, and the committed columns do not split it
 into point and scale.
 
