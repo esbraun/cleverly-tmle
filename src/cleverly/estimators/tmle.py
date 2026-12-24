@@ -8336,6 +8336,7 @@ class TMLE:
         fit_treatment_observation: bool = True,
         fit_outcome: bool = True,
         fit_missingness: bool = True,
+        preserve_raw_treatment: bool = False,
     ) -> NuisanceEstimates:
         outcome_task: Task = "classification" if data.family == "binomial" else "regression"
         msm: MSMSet | Callable[[], MSMSet] | None = self._msm_later(data)
@@ -8396,6 +8397,7 @@ class TMLE:
             policy_ratio=self._route,
             msm=msm,
             companion=companion,
+            preserve_raw_treatment=preserve_raw_treatment,
             n_jobs=self.n_jobs,
             fit_treatment=fit_treatment,
             fit_treatment_observation=fit_treatment_observation,

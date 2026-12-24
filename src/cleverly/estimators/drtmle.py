@@ -1131,6 +1131,7 @@ class DRTMLE(TMLE):
                 intermediate_value,
                 seed=seed,
                 companion=evaluation,
+                preserve_raw_treatment=policy is not None,
             )
         primary_failure = batch.failures[0] if batch is not None and batch.failures else None
         if primary_failure is not None:
@@ -1162,6 +1163,7 @@ class DRTMLE(TMLE):
                     treatment_learner=screened_learner(
                         treatment, data, self.screen_treatment, self.min_retain
                     ),
+                    preserve_raw_treatment=policy is not None,
                     n_jobs=self.n_jobs,
                     outcome_by_arm=self.outcome_by_arm,
                 ),

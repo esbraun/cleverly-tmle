@@ -3085,6 +3085,7 @@ def fit_nuisances(
     policy_ratio: str = "density",
     msm: MSMSet | Callable[[], MSMSet] | None = None,
     companion: CausalData | None = None,
+    preserve_raw_treatment: bool = False,
     n_jobs: int = 1,
     fit_treatment: bool = True,
     fit_treatment_observation: bool = True,
@@ -3143,6 +3144,10 @@ def fit_nuisances(
     model of the arm the prediction is for: the row's own arm when observed, arm ``a`` for
     the counterfactual ``a``, and the shifted arm for an arm-coded modified treatment policy.
     The default fits one regression on the covariates and the treatment.
+
+    With ``preserve_raw_treatment``, the complete-data DR-TMLE Q guard checks the
+    estimated probabilities at treatment entry, including each evaluation fold. Clipping
+    here would turn invalid predictions into endpoints eligible for numeric projection.
 
     ``companion`` is an independent draw at which every fold's mechanism and outcome
     regression is *also* evaluated, returned on
@@ -3473,7 +3478,7 @@ def fit_nuisances(
                 fit_mask=train,
                 groups=groups,
                 units=design_units,
-                clip=(0.0, 1.0),
+                clip=None if preserve_raw_treatment else (0.0, 1.0),
                 classes=arms,
                 n_jobs=n_jobs,
                 mechanisms=fold_mechanisms,
@@ -4440,6 +4445,7 @@ def fit_inner_designs(
     *,
     outcome_learner: Learner,
     treatment_learner: Learner,
+    preserve_raw_treatment: bool = False,
     n_jobs: int = 1,
     outcome_by_arm: bool = False,
 ) -> InnerDesigns:
@@ -4543,7 +4549,7 @@ def fit_inner_designs(
                     companion_designs={"g": data.mechanism_covariates[own]},
                     fit_mask=without,
                     groups=data.cluster,
-                    clip=(0.0, 1.0),
+                    clip=None if preserve_raw_treatment else (0.0, 1.0),
                     classes=arms,
                     n_jobs=n_jobs,
                     only=later,
