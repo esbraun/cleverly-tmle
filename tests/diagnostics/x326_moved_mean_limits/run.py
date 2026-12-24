@@ -1,35 +1,40 @@
-r"""Five rules for the limits of a moved binary mean, from common to rare outcomes (X326).
+r"""Six rules for the limits of a moved binary mean, from common to rare outcomes (X326).
 
 The end of an omitted-variable bound of a binary mean is the estimate moved by a bias term. The
 package read the estimate's logit rule at that end, where the sampling error does not shrink as
-the end nears 0 or 1, and the limits covered too little. This diagnostic compared the old rule
-with four others before the repair was chosen.
+the end nears 0 or 1, and the limits covered too little. This diagnostic compares the old rule
+with five others.
 
-The law has two covariates and in-sample logistic nuisances that hold it. ``intercept`` moves
-the outcome from common to rare. Each row of ``reading.csv`` is one end of the bound of ``ey1``
-or ``ey0`` at one bias multiplier, with ``events`` the mean count of outcomes in the rarer arm.
-A column ``<rule>_<level>`` is the one-sided coverage of the end's outer limit, and
-``length_<rule>_<level>`` its mean distance from the end over that of the normal limit.
+The laws have in-sample logistic nuisances that hold them (:data:`LAWS`). They move the outcome from
+common to rare, and in the last three the two arms differ strongly. There one arm can hold nearly
+all the outcomes, and the mean and the bias term nearly cancel at the lower end. Each row of
+``reading.csv`` is one end of the bound of ``ey1`` or ``ey0`` at one bias multiplier.
+``events`` is the mean count of the rarer outcome value in the arm of that mean, and
+``other_events`` the count in the other arm. ``draws`` counts the draws that report an interval:
+an arm with a constant outcome withholds its own, so it is left out. A column ``<rule>_<level>`` is
+the one-sided coverage of the end's outer limit, and ``length_<rule>_<level>`` its mean distance
+from the end over that of the normal limit.
 
 ``logit_at_end``
     The estimate's logit rule read at the moved end, which the package shipped before.
 ``normal``
     The end plus or minus z of its own standard errors.
-``transport``
+``carried``
     The estimate's own multiples of its standard error, carried to the end.
 ``mover``
-    The estimate's own interval joined with a symmetric one for the bias term.
-``joined``
-    The same, with the interval of the bias term on the log scale. The package ships this rule
+    The estimate's own interval joined with a symmetric one for the bias term, by the root of
+    correlated MOVER.
+``root``
+    The same, with the interval of the bias term on the log scale. It loses its half-width where
+    the two parts cancel, and there a higher level can give a shorter limit.
+``shipped``
+    The farthest move of the end over the ellipse of the two parts, and at least ``carried``
     (:func:`~cleverly.sensitivity._limits.moved_mean_half_width`).
 
-``joined`` has the highest lowest coverage of the rules that give the estimate's own limit at
-zero strength. It is not exact when outcomes are very few, where the estimate and the bias term
-are both skewed and strongly correlated.
+``shipped`` has the highest lowest coverage. It is not exact when an arm has few outcomes, where the
+estimate's own interval is not either.
 
-The committed reading holds 2,800 to 3,840 draws for each of four laws (:data:`LAWS`), with the
-seeds ``0`` to ``draws - 1``.
-``tests/unit/test_x326_moved_mean_limits_reading.py`` reads it.
+``tests/unit/test_x326_moved_mean_limits_reading.py`` reads the committed file.
 
     python -m tests.diagnostics.x326_moved_mean_limits.run --jobs 3 OUT.csv
 """
@@ -40,7 +45,7 @@ import argparse
 import math
 import warnings
 from pathlib import Path
-from typing import Any
+from typing import Any, NamedTuple
 
 import numpy as np
 import pandas as pd
@@ -48,33 +53,55 @@ from scipy.special import expit
 from scipy.stats import norm, t
 from sklearn.linear_model import LogisticRegression
 
+from cleverly._inference_status import UNREPORTED_INTERVAL_STATUSES
 from cleverly.estimators import TMLE
 from cleverly.inference.cluster import influence_variance
 from cleverly.sensitivity import omitted_variable as ov
-from cleverly.sensitivity._limits import bound_limits
+from cleverly.sensitivity._limits import bound_limits, moved_mean_half_width
 from cleverly.utils.parallel import map_parallel
 
 HERE = Path(__file__).resolve().parent
-#: Each law: the outcome intercept, the sample size and the draws of the committed reading.
-LAWS = ((-0.5, 2000, 3160), (-3.4, 2000, 2800), (-2.6, 1000, 3840), (-4.6, 1000, 3680))
+
+
+class Law(NamedTuple):
+    """The logit of the outcome in arm 0, what arm 1 adds, and the scale of the covariates."""
+
+    intercept: float
+    effect: float
+    slope: float
+    n: int
+    draws: int
+
+
+#: The seeds of each law run from 0 to ``draws - 1``.
+LAWS = (
+    Law(-0.5, 0.8, 1.0, 2000, 3160),
+    Law(-3.4, 0.8, 1.0, 2000, 2800),
+    Law(-2.6, 0.8, 1.0, 1000, 3840),
+    Law(-4.6, 0.8, 1.0, 1000, 3680),
+    Law(2.0, 2.4, 1.0, 1000, 3000),
+    Law(-6.3, 3.1, 0.0, 5000, 2000),
+    Law(-6.2, 2.3, 0.0, 1000, 3000),
+)
 LEVELS = (0.95, 0.975)
-STRENGTHS = (0.0305, 0.1054, 0.2739, 0.4629, 0.7071)
-RULES = ("logit_at_end", "normal", "transport", "mover", "joined")
+STRENGTHS = (0.0305, 0.1054, 0.2, 0.2739, 0.35, 0.4629, 0.7071)
+RULES = ("logit_at_end", "normal", "carried", "mover", "root", "shipped")
+KEYS = ["law", "n", "mean", "estimand", "strength", "end"]
 
 
-def law(w1: Any, w2: Any, intercept: float) -> tuple[Any, Any, Any]:
+def chances(w1: Any, w2: Any, law: Law) -> tuple[Any, Any, Any]:
     """The treatment chance and the two arms' outcome chances."""
-    index = intercept + 0.5 * w1 + 0.4 * w2
-    return expit(0.5 * w1 - 0.3 * w2), expit(index + 0.8), expit(index)
+    index = law.intercept + law.slope * (0.5 * w1 + 0.4 * w2)
+    return expit(law.slope * (0.5 * w1 - 0.3 * w2)), expit(index + law.effect), expit(index)
 
 
-def truth(intercept: float) -> dict[str, tuple[float, float]]:
+def truth(law: Law) -> dict[str, tuple[float, float]]:
     """Each arm mean and its bias scale, by quadrature."""
     x, w = np.polynomial.hermite_e.hermegauss(80)
     w = w / w.sum()
     u, v = np.meshgrid(x, x, indexing="ij")
     o = np.outer(w, w).ravel()
-    g, q1, q0 = law(u.ravel(), v.ravel(), intercept)
+    g, q1, q0 = chances(u.ravel(), v.ravel(), law)
     s2 = o @ (g * q1 * (1 - q1) + (1 - g) * q0 * (1 - q0))
     return {
         "ey1": (float(o @ q1), float(np.sqrt(s2 * (o @ (1 / g))))),
@@ -82,11 +109,15 @@ def truth(intercept: float) -> dict[str, tuple[float, float]]:
     }
 
 
-def fit(seed: int, intercept: float, n: int) -> tuple[Any, float]:
-    """The fit of one draw, and the count of outcomes in its rarer arm."""
-    rng = np.random.default_rng([3263, seed, n, int(100 * intercept) + 10_000])
+def fit(seed: int, law: Law) -> tuple[Any, dict[str, float]]:
+    """The fit of one draw, and the count of the rarer outcome value in each arm."""
+    n = law.n
+    entropy = [3263, seed, n, int(100 * law.intercept) + 10_000]
+    if law.effect != 0.8:
+        entropy.append(int(100 * law.effect))
+    rng = np.random.default_rng(entropy)
     w = rng.normal(size=(n, 2))
-    g, q1, q0 = law(w[:, 0], w[:, 1], intercept)
+    g, q1, q0 = chances(w[:, 0], w[:, 1], law)
     a = rng.binomial(1, g)
     y = rng.binomial(1, np.where(a == 1, q1, q0)).astype(float)
     frame = pd.DataFrame(w, columns=["W1", "W2"]).assign(A=a.astype(float), Y=y)
@@ -105,7 +136,8 @@ def fit(seed: int, intercept: float, n: int) -> tuple[Any, float]:
             .fit(frame, outcome="Y", treatment="A")
             .single()
         )
-    return result, float(min(y[a == 1].sum(), y[a == 0].sum()))
+    arms = {"ey1": y[a == 1], "ey0": y[a == 0]}
+    return result, {name: float(min(x.sum(), (1 - x).sum())) for name, x in arms.items()}
 
 
 def half_widths(result: Any, name: str, strength: float, side: int, level: float) -> dict[str, Any]:
@@ -133,7 +165,7 @@ def half_widths(result: Any, name: str, strength: float, side: int, level: float
     out = {
         "logit_at_end": distance(estimate.psi + side * bias, se),
         "normal": z * se,
-        "transport": d / se_own * se,
+        "carried": d / se_own * se,
         "std_error": se,
         "end": estimate.psi + side * bias,
     }
@@ -142,21 +174,35 @@ def half_widths(result: Any, name: str, strength: float, side: int, level: float
     # Past a relative error of 1 the exponential goes on along its tangent.
     scaled = upper / bias
     log_distance = bias * (math.expm1(scaled) if scaled <= 1.0 else math.e * scaled - 1.0)
-    for rule, q in (("mover", upper), ("joined", log_distance)):
+    for rule, q in (("mover", upper), ("root", log_distance)):
         out[rule] = math.sqrt(max(0.0, d**2 + q**2 - 2 * r * d * q))
+    out["shipped"] = moved_mean_half_width(
+        estimate,
+        level=level,
+        std_error=se_own,
+        bias=bias,
+        bias_std_error=se_unit,
+        end_std_error=se,
+        end=float(side),
+        side=float(side),
+    )
     return out
 
 
-def one(seed: int, intercept: float, n: int) -> list[dict[str, Any]]:
-    """The rows of one draw."""
-    result, events = fit(seed, intercept, n)
+def one(seed: int, at: int) -> list[dict[str, Any]]:
+    """The rows of one draw of ``LAWS[at]``."""
+    law = LAWS[at]
+    result, events = fit(seed, law)
     rows = []
-    for name, (psi, scale) in truth(intercept).items():
+    for name, (psi, scale) in truth(law).items():
+        if result[name].inference in UNREPORTED_INTERVAL_STATUSES:
+            continue
+        counts = {"events": events[name], "other_events": events["ey0" if name == "ey1" else "ey1"]}
         for strength in STRENGTHS:
             for side in (-1, 1):
                 target = psi + side * strength * scale
-                row = {"n": n, "mean": psi, "estimand": name, "strength": strength, "end": side}
-                row |= {"events": events}
+                row = {"law": at, "n": law.n, "mean": psi, "estimand": name}
+                row |= {"strength": strength, "end": side, **counts}
                 row |= {"supported": result[name].support.label == "supported"}
                 for level in LEVELS:
                     read = half_widths(result, name, strength, side, level)
@@ -168,16 +214,15 @@ def one(seed: int, intercept: float, n: int) -> list[dict[str, Any]]:
     return rows
 
 
-def reading(rows: pd.DataFrame, draws: int) -> pd.DataFrame:
+def reading(rows: pd.DataFrame) -> pd.DataFrame:
     """One row per law, end and strength, in the columns of ``reading.csv``."""
-    keys = ["n", "mean", "estimand", "strength", "end"]
-    grouped = rows.groupby(keys)
+    grouped = rows.groupby(KEYS)
     out = grouped.mean()
     spread = grouped["error"].std()
     out.insert(0, "se_ratio", out["se"] / spread)
     out.insert(0, "bias_sd", out["error"] / spread)
+    out.insert(0, "draws", grouped.size())
     out = out.drop(columns=["error", "se"]).round(4).reset_index()
-    out.insert(1, "draws", draws)
     out["mean"] = out["mean"].round(4)
     return out
 
@@ -188,11 +233,11 @@ def main() -> None:
     parser.add_argument("out", type=Path)
     options = parser.parse_args()
     parts = []
-    for intercept, n, draws in LAWS:
-        payloads = [(seed, intercept, n) for seed in range(draws)]
+    for at, law in enumerate(LAWS):
+        payloads = [(seed, at) for seed in range(law.draws)]
         found = map_parallel(one, payloads, n_jobs=options.jobs)
         rows = pd.DataFrame([row for part in found for row in part])
-        parts.append(reading(rows, draws))
+        parts.append(reading(rows))
     pd.concat(parts).to_csv(options.out, index=False, lineterminator="\n")
 
 

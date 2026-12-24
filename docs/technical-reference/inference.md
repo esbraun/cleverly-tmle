@@ -171,8 +171,8 @@ $r$ can be large when the covariates strongly predict the outcome.
 A sensitivity bound forms its limits about its own end point with its own standard error, under
 the rule of the estimate it bounds. `cleverly.inference.interval_reference` reads that rule at a
 given point, standard error, influence curve and level, and returns the two limits, their
-half-widths and the reference (normal, or t with its degrees of freedom). At no confounding the
-omitted-variable limits are the estimate's `ci`. The helper gives no limits for a withheld interval. A bound of
+half-widths and the reference (normal, or t with its degrees of freedom). At no
+confounding, on one split, the omitted-variable limits at `level` $1-\alpha/2$ are the estimate's `ci`. The helper gives no limits for a withheld interval. A bound of
 such an estimate keeps identity-scale plug-in limits as a diagnostic, which its accessors refuse.
 
 The two bounds of an unclustered bounded mean read the logit scale at different points:
@@ -181,40 +181,39 @@ The two bounds of an unclustered bounded mean read the logit scale at different 
   near 0 and 1 as that of a mean does. The limit reads the logit scale at the end.
 - **Omitted-variable bound.** Its end is $\hat\psi \pm \hat b$, the mean moved by a bias term
   $\hat b = S\hat\sigma\hat\nu$. The sampling error of that end does not shrink near 0 or 1, and the end can lie past them.
-  So the logit scale is read at $\hat\psi$ alone, and correlated MOVER adds an interval of the bias term.
+  So the logit scale is read at $\hat\psi$ alone, and the bias term moves on the log scale.
 
-Let $d$ be the distance from $\hat\psi$ to its own one-sided limit on the end's outer side, and
-$q = \hat b\{\exp(z\, \widehat{se}_b / \hat b) - 1\}$ the distance from $\hat b$ to its upper limit on the
-log scale, with $\widehat{se}_b$ the standard error of $\hat b$ and $z$ the one-sided quantile of the
-estimate's reference. A larger $\hat b$ moves both ends outward, so both limits use $q$:
+Let $z$ be the one-sided quantile of the estimate's reference. Move $\operatorname{logit}\hat\psi$ by $x$ and
+$\log\hat b$ by $y$ standard errors, over the ellipse
+$x^2 - 2\rho xy + y^2 \le z^2(1-\rho^2)$, where $\rho$ is the correlation of the two estimates:
 
 $$
-\hat\psi \pm \left(\hat b + \sqrt{d^2 + q^2 - 2 r d q}\right),
-\qquad
-r = \frac{\widehat{se}_\psi^2 + \widehat{se}_b^2 - \widehat{se}_{\rm end}^2}
-         {2\, \widehat{se}_\psi\, \widehat{se}_b}.
+\rho = \pm\frac{\widehat{se}_{\rm end}^2 - \widehat{se}_\psi^2 - \widehat{se}_b^2}
+              {2\, \widehat{se}_\psi\, \widehat{se}_b}.
 $$
 
-Where $z\, \widehat{se}_b / \hat b$ exceeds 1, the data hardly determine the bias term. There the exponential
-continues along its tangent, so $q$ stays below $e$ times $z\, \widehat{se}_b$.
+The half-width of the limit is the farthest that the end $\hat\psi \pm \hat b$ moves outward over the ellipse,
+with two safeguards:
 
-To first order the root is $z\, \widehat{se}_{\rm end}$, so the limit has the asymptotic coverage of the
+- **Offsets.** One part can move inward and offset the other. On a skewed scale the inward side can be the
+  longer one, so an offset is at most the part's shorter side.
+- **Floor.** The half-width is at least $d\,\widehat{se}_{\rm end}/\widehat{se}_\psi$, with $d$ the distance from
+  $\hat\psi$ to its own limit on that side.
+
+Where $z\, \widehat{se}_b / \hat b$ exceeds 1, the data hardly determine the bias term. There the exponential of
+its log scale continues along its tangent, so an outlying $\widehat{se}_b$ cannot blow up the limit.
+
+To first order both distances are $z\, \widehat{se}_{\rm end}$, so the limit has the asymptotic coverage of the
 [published one](validation-methods.md#standard-error-of-the-omitted-variable-bound). With no bias term
-it is the estimate's own limit. It moves without a jump as the end passes 0 or 1, and it can lie
-outside $[0, 1]$, as the bound can.
+it is the estimate's own limit. A higher level or a stronger confounder always moves it outward. It
+moves without a jump as the end passes 0 or 1, and it can lie outside $[0, 1]$, as the bound can.
 
-A rare outcome makes the limits less accurate. `tests/diagnostics/x326_moved_mean_limits` simulated the limits of
-two arm means at five strengths, with in-sample logistic models that hold the law. The lowest
-coverage of a 95% limit was:
+This is the limit on one split without a stopping rule. The margin of a stopping rule is added to the
+half-width. [Repeated splits](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
+combine each part by the median rule. Those errors can imply a $\rho$ outside $[-1, 1]$: it is cut there, and
+where the end's error exceeds the sum of the other two, the distance grows by that ratio.
 
-| $n$ | outcomes in the rarer arm, on average | this rule | the logit scale at the end |
-| ---: | ---: | ---: | ---: |
-| 2,000 | 375 | 0.942 | 0.917 |
-| 2,000 | 37 | 0.943 | 0.848 |
-| 1,000 | 38 | 0.939 | 0.917 |
-| 1,000 | 6 | 0.905 | 0.901 |
-
-With about 6 outcomes in an arm a 95% limit can therefore cover near 90%.
+@@SIM@@
 
 Every other estimate keeps its interval: a working-model coefficient of a binary outcome, a ratio
 or a transformed contrast (normal or $t$ reference on its own scale), an estimate whose outcome family is

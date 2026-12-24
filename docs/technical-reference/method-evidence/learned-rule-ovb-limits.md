@@ -1,8 +1,8 @@
 # Learned-rule omitted-variable bound limits
 
 **Recorded before** #1310 (X326), which changed the confidence limits of the bound of a binary mean. The
-committed run read them on the logit scale at the moved end of the bound; the shipped rule joins the
-interval of the estimate with one for the bias term
+committed run read them on the logit scale at the moved end of the bound; the shipped rule moves the
+estimate and the bias term each on its own scale
 ([small-sample scale](../inference.md#small-sample-scale)). A refit of 1,000 committed draws of each
 cell with such a limit moves its two-sided coverage by -0.004 to +0.008, and the 99% interval of every
 gated cell stays inside its band, so the result stands. The [recorded-before

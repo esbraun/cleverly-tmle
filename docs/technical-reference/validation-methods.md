@@ -2206,8 +2206,8 @@ $t$ or the bounded difference's side-specific MOVER multiples where applicable. 
 on one draw the two available limits at level $1-\alpha/2$ recover the estimate's `ci`. The median rule in
 *The bound after repeated cross-fitting* combines repeated draws separately.
 
-The end of the bound of a binary mean is no longer a mean. So the limit of an unclustered one joins
-the mean's own logit-scale limit with a log-scale limit of the bias term
+The end of the bound of a binary mean is no longer a mean. So the limit of an unclustered one
+moves the mean on the logit scale and the bias term on the log scale
 ([small-sample scale](inference.md#small-sample-scale)). The standard errors of the estimate, of
 the bias term and of the end all come from the variance above.
 `tests/unit/test_moved_mean_limits.py` checks the limit against the rule written apart, with a

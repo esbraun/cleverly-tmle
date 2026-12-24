@@ -3701,7 +3701,7 @@ def omitted_variable_bounds(
     SensitivityBounds
         Adjusted bounds, their confidence limits, and the robustness values. The limits follow
         the interval rule of the estimate. A bound of a binary mean can lie outside ``[0, 1]``,
-        and so can its limit, which joins the mean's own limit with one of the bias term. Under
+        and so can its limit, which reads the mean and the bias term each on its own scale. Under
         ``nu2_estimator="plugin"`` the bounds, ``max_bias`` and the point robustness value
         are reported, and the one-sided limits and the confidence-limit robustness value
         refuse when read, unless the mechanism is declared known or is a qualifying
@@ -3935,8 +3935,8 @@ def _limit(
     (:func:`~cleverly.inference.interval_reference`) about the bound and its standard error:
     its t reference, the skew-widened t of a continuous outcome, and the MOVER multiples of a
     bounded difference.  The end of the bound of an unclustered bounded mean is not itself a
-    mean, so its limit does not read the range-logit scale there.  It joins the estimate's own
-    range-logit limit with a log-scale limit of the bias term
+    mean, so its limit does not read the range-logit scale there.  It moves the estimate on
+    its own range-logit scale and the bias term on the log scale
     (:func:`~cleverly.sensitivity._limits.moved_mean_half_width`), and it can lie outside
     ``[0, 1]``, as the bound can.  At zero strength on one draw the two limits are the one-sided
     limits of the estimate's own interval, so at ``level = 1 - alpha / 2`` they are its
@@ -3982,8 +3982,8 @@ def _clamped_limit(
     # take the same multiplier: at zero strength they are the estimate's own interval.
     leverage = estimate.leverage
     inflation = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
-    # A bounded mean moved by the bias term is no longer a mean, so its limit joins the
-    # estimate's own interval with one of the bias term, from the standard error of each part.
+    # A bounded mean moved by the bias term is no longer a mean, so its limit moves the
+    # estimate and the bias term each on its own scale, from the standard error of each part.
     moved_mean = (
         estimate.interval_scale == "range_logit"
         and estimate.inference not in UNREPORTED_INTERVAL_STATUSES

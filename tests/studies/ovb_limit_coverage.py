@@ -337,7 +337,7 @@ def end_interval(
 
     ``end`` is ``-1`` for the lower end and ``1`` for the upper, ``bias`` the distance the end
     lies from the estimate, and ``bias_curve`` its curve. ``variance`` gives the variance the
-    limits read of a curve. A bounded mean joins its own interval with one of the bias term
+    limits read of a curve. A bounded mean and its bias term each move on their own scale
     (:func:`~cleverly.sensitivity._limits.moved_mean_half_width`); every other estimate reads
     its interval rule about the end (:func:`~cleverly.inference.interval_reference`).
     """

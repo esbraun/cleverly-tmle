@@ -12,12 +12,14 @@ moves the mean by a bias term, and its end is not itself a mean, so it reads no 
 from __future__ import annotations
 
 import math
+from collections.abc import Callable
 from dataclasses import replace
 from typing import Any
 
 import numpy as np
 
 from .._inference_status import UNREPORTED_INTERVAL_STATUSES
+from .._typing import FloatArray
 from ..inference.delta import one_sided_quantile
 from ..inference.influence import IntervalReference, ParameterEstimate, interval_reference
 
@@ -53,15 +55,35 @@ def bound_limits(estimate: ParameterEstimate, **options: Any) -> IntervalReferen
     return read
 
 
-def _log_scale_distance(scaled: float) -> float:
-    """The distance of a log-scale limit of a positive quantity from it, relative to it.
+#: The angles of the first pass of :func:`_farthest`, and of each finer pass around its best one.
+_ANGLES = np.linspace(-np.pi, np.pi, 257)
+_FINER = np.linspace(-1.0, 1.0, 33)
 
-    ``scaled`` is the relative standard error times the quantile, signed outward. The distance is
-    ``exp(scaled) - 1`` up to ``scaled = 1`` and its tangent there, ``e * scaled - 1``, past it. A
-    larger relative error means that the data hardly determine the quantity, and there the
-    exponential would grow without bound at any strength of the confounder.
+
+def _mean_distance(share: float, moved: FloatArray) -> FloatArray:
+    """How far a share moves when its logit moves up by each ``moved >= 0``."""
+    kept = np.exp(-moved)
+    return share * (1.0 - share) * -np.expm1(-moved) / ((1.0 - share) * kept + share)
+
+
+def _bias_distance(moved: FloatArray) -> FloatArray:
+    """How far a positive quantity moves, relative to it, when its log moves by ``moved``.
+
+    Past 1 the exponential continues along its tangent. A larger relative error means that the
+    data hardly determine the quantity, and there the exponential would grow without bound at any
+    strength of the confounder.
     """
-    return math.e * scaled - 1.0 if scaled > 1.0 else math.expm1(scaled)
+    return np.where(moved > 1.0, math.e * moved - 1.0, np.expm1(np.minimum(moved, 1.0)))
+
+
+def _farthest(distance: Callable[[FloatArray], FloatArray]) -> float:
+    """The largest value of ``distance`` over the angles of a circle."""
+    angles, step = _ANGLES, float(_ANGLES[1] - _ANGLES[0])
+    for _ in range(5):
+        values = distance(angles)
+        best = int(np.argmax(values))
+        angles, step = angles[best] + step * _FINER, step / 16.0
+    return float(max(values[best], np.max(distance(angles))))
 
 
 def moved_mean_half_width(
@@ -76,25 +98,26 @@ def moved_mean_half_width(
     side: float,
     margin: float = 0.0,
 ) -> float:
-    r"""The distance from an end of an omitted-variable bound of a bounded mean to its limit.
+    r"""The distance from one end of the bound of a bounded mean to one of its limits.
 
-    The end is :math:`\hat\psi \mp \hat b`, the mean moved by the bias term
-    :math:`\hat b = S \hat\sigma \hat\nu`. It is not a mean of a bounded outcome: its sampling
-    error does not shrink as it nears the edge of the range, and it can lie past that edge. So
-    the logit scale is read at the estimate only, and MOVER joins two intervals, each with its
-    own sides: the estimate's own one-sided limit, at distance :math:`d`, and the limit of the
-    bias term formed on the log scale, at distance
+    The end is :math:`\hat\psi \mp \hat b`, with :math:`\hat b = S \hat\sigma \hat\nu` the bias
+    term. It is not a mean, so its sampling error does not shrink near the edge of the range,
+    where the logit scale of the estimate would shrink it. The rule reads each part on a scale
+    that suits it: the mean on the logit scale, and the positive bias term on the log scale. The
+    two are correlated, by the correlation that the three standard errors imply.
 
-    .. math::
-        q = \hat b \{\exp(z S \widehat{se}_b / \hat b) - 1\}
+    Take the ellipse of the pairs within :math:`z` standard errors of the two estimates on those
+    scales, with :math:`z` the one-sided quantile of the estimate's reference. The half-width is
+    the farthest that the end moves toward ``side`` over the ellipse. A part that moves the other
+    way offsets the end by no more than its own shorter side allows, since a skewed scale would
+    otherwise offset too much. The half-width is at least
+    :math:`d\, \widehat{se}_{\rm end} / \widehat{se}_\psi`, the distance :math:`d` of the
+    estimate's own one-sided limit carried to the end.
 
-    on the outer side of the end, and :math:`\hat b \{1 - \exp(-z S \widehat{se}_b / \hat b)\}`
-    on the inner side. The half-width is :math:`\sqrt{d^2 + q^2 - 2 r d q}`, with :math:`r` the
-    correlation that the three standard errors imply. To first order it is
-    :math:`z\, \widehat{se}` of the end, the limit of Theorem 4 of Chernozhukov et al. (2026).
-    With no bias term it is :math:`d`. Where the relative error
-    :math:`z S \widehat{se}_b / \hat b` passes 1, the exponential continues along its tangent, so
-    :math:`q` stays below :math:`e` times the symmetric distance :math:`z S \widehat{se}_b`.
+    To first order both are :math:`z\, \widehat{se}_{\rm end}`, the limit of Theorem 4 of
+    Chernozhukov et al. (2026). With no bias term both are :math:`d`. On one split the limit moves
+    outward with the level and with the strength, and it is concave in the strength on the outer
+    side, so the robustness value of the limit is one number.
 
     Parameters
     ----------
@@ -126,8 +149,9 @@ def moved_mean_half_width(
     Notes
     -----
     On several splits the standard errors come from the median rule, which obeys no triangle
-    inequality, so the implied :math:`r` can leave ``[-1, 1]``. It is cut at 1 only: a cut at
-    -1 would shorten the limit.
+    inequality, so the implied correlation can leave ``[-1, 1]``. A value that would shorten the
+    limit past the ellipse's own range is cut there. In the other direction the end's error
+    exceeds the sum of the two parts', and the distance grows by that ratio.
     """
 
     def distance(extra: float) -> tuple[float, float | None]:
@@ -139,12 +163,35 @@ def moved_mean_half_width(
     if not (bias > 0.0 and bias_std_error > 0.0):
         return own + beyond
     z = one_sided_quantile(level, df)
-    outward = 1.0 if side * end > 0.0 else -1.0
-    moved = outward * bias * _log_scale_distance(outward * z * bias_std_error / bias)
-    correlation = 0.0
+    assert estimate.bounds is not None
+    low, high = estimate.bounds
+    width = high - low
+    share = (estimate.psi - low) / width
+    # The reach of each part on its own scale: the logit of the mean, the log of the bias term.
+    mean_reach = z * std_error / (width * share * (1.0 - share))
+    bias_reach = z * bias_std_error / bias
+    toward = side * end
+    # The correlation of the two moves that carry the end toward ``side``.
+    correlation, excess = 0.0, 1.0
     if std_error > 0.0:
-        shared = (std_error**2 + bias_std_error**2 - end_std_error**2) / 2.0
-        correlation = min(1.0, shared / (std_error * bias_std_error))
-    # d^2 + q^2 - 2 r d q, written so that a large q cannot cancel.
-    square = (moved - correlation * own) ** 2 + (1.0 - correlation**2) * own**2
-    return float(np.sqrt(max(0.0, square))) + beyond
+        shared = end_std_error**2 - std_error**2 - bias_std_error**2
+        correlation = min(1.0, max(-1.0, shared / (2.0 * std_error * bias_std_error)))
+        excess = max(1.0, end_std_error / (std_error + bias_std_error))
+    across = math.sqrt(1.0 - correlation**2)
+
+    def moved(angles: FloatArray) -> FloatArray:
+        first = np.cos(angles)
+        second = correlation * first + across * np.sin(angles)
+        mean = mean_reach * np.abs(first)
+        up, down = _mean_distance(share, mean), _mean_distance(1.0 - share, mean)
+        term = bias_reach * np.abs(second)
+        more, less = _bias_distance(term), -np.expm1(-term)
+        # Outward each part takes its own side, and against the end the shorter one.
+        shift = np.where(first >= 0.0, up if side > 0 else down, -np.minimum(up, down))
+        pull = np.where(second >= 0.0, more if toward > 0 else less, -less)
+        return width * shift + bias * pull
+
+    reach = excess * _farthest(moved)
+    if std_error > 0.0:
+        reach = max(reach, own * end_std_error / std_error)
+    return reach + beyond

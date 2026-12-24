@@ -2,9 +2,9 @@ r"""The limits of an omitted-variable bound of a bounded mean.
 
 The end of such a bound is :math:`\hat\psi \mp \hat b`, a mean moved by a bias term, so its
 sampling error does not shrink near the edge of ``(0, 1)`` and it can lie past that edge. The
-limit joins the estimate's own range-logit limit with a log-scale limit of the bias term
+limit moves the estimate on its own range-logit scale and the bias term on the log scale
 (:func:`~cleverly.sensitivity._limits.moved_mean_half_width`). A read of the logit scale at the
-moved end covered 0.87 where 0.95 is stated.
+moved end covered as little as 0.85 where 0.95 is stated.
 
 :func:`by_hand` writes the rule again from its parts, with one switch for each part, and never
 calls the package. Each mutation control flips a switch and must miss the package's value.
@@ -33,6 +33,7 @@ from cleverly.inference.cluster import influence_variance
 from cleverly.sensitivity._limits import bound_limits, moved_mean_half_width
 from tests.unit import test_omitted_variable_fold_limits as fold_fits
 from tests.unit import test_rule_widened_interval as widened_fits
+from tests.unit._moved_mean_support import farthest_move
 
 LEVEL = 0.95
 ROWS = 400
@@ -76,45 +77,43 @@ def by_hand(
     unit: float = UNIT,
     level: float = LEVEL,
     margin: float = 0.0,
-    sign: float = 1.0,
-    logit_at_end: bool = False,
-    swap_own: bool = False,
-    symmetric: bool = False,
-    swap_bias: bool = False,
     margin_inside: bool = False,
+    **mutation: Any,
 ) -> float:
-    """The half-width, written from section 2 of the X326 plan."""
-    z = stats.norm.ppf(level)
-    at = psi + end * bias if logit_at_end else psi
-    toward = -side if swap_own else side
-    slope = 1.0 / (at * (1.0 - at))
+    """The half-width, from section 2 of the X326 plan; ``mutation`` as in ``farthest_move``."""
+    z = float(stats.norm.ppf(level))
+    whole = math.sqrt(own**2 + unit**2 + 2 * end * correlation * own * unit)
+    slope = 1.0 / (psi * (1.0 - psi))
 
     def distance(extra: float) -> float:
-        return abs(float(expit(logit(at) + toward * (z * own + extra) * slope)) - at)
+        return abs(float(expit(logit(psi) + side * (z * own + extra) * slope)) - psi)
 
-    d = distance(0.0)
-    allowance = distance(margin) - d
     if margin_inside:
-        d, allowance = d + allowance, 0.0
-    outer = (side == end) != swap_bias
-    q = bias * (math.exp(z * unit / bias) - 1) if outer else bias * (1 - math.exp(-z * unit / bias))
-    if symmetric:
-        q = z * unit
-    # The end is psi + end * b, so the correlation of the two parts is that of psi and -end * b.
-    r = sign * -end * correlation
-    return math.sqrt(max(0.0, d**2 + q**2 - 2 * r * d * q)) + allowance
+        inflated = (z * own + margin) / z
+        return farthest_move(psi, bias, (inflated, unit, whole), end, side, z, **mutation)
+    far = farthest_move(psi, bias, (own, unit, whole), end, side, z, **mutation)
+    return far + distance(margin) - distance(0.0)
 
 
 def shipped(
-    psi: float, bias: float, correlation: float, end: int, side: int, margin: float = 0.0
+    psi: float,
+    bias: float,
+    correlation: float,
+    end: int,
+    side: int,
+    margin: float = 0.0,
+    *,
+    own: float = OWN,
+    unit: float = UNIT,
+    level: float = LEVEL,
 ) -> float:
-    variance = OWN**2 + UNIT**2 + 2 * end * correlation * OWN * UNIT
+    variance = own**2 + unit**2 + 2 * end * correlation * own * unit
     return moved_mean_half_width(
-        _estimate(psi),
-        level=LEVEL,
-        std_error=OWN,
+        _estimate(psi, own),
+        level=level,
+        std_error=own,
         bias=bias,
-        bias_std_error=UNIT,
+        bias_std_error=unit,
         end_std_error=math.sqrt(variance),
         end=float(end),
         side=float(side),
@@ -136,22 +135,21 @@ class TestTheClosedForm:
     ) -> None:
         side = outward * end
         assert shipped(psi, bias, correlation, end, side) == pytest.approx(
-            by_hand(psi, bias, correlation, end, side), rel=1e-10
+            by_hand(psi, bias, correlation, end, side), rel=1e-9
         )
 
-    def test_two_values_worked_by_hand(self) -> None:
-        """The numbers of the first end, so that ``by_hand`` is not its own witness.
+    def test_a_value_worked_by_hand(self) -> None:
+        """An independent bias term at its symmetric point, so ``by_hand`` has a witness too.
 
-        ``z = 1.644854``. ``logit(0.62) = 0.489548`` and the slope is ``4.244482``, so the lower
-        limit of the estimate is ``expit(0.342937) = 0.584904`` and ``d = 0.035096``. The bias term
-        gives ``q = 0.12 (exp(0.466042) - 1) = 0.071241``. With ``r = 0.4`` the root is
-        ``sqrt(0.0012317 + 0.0050753 - 0.0020002) = 0.065626``.
+        ``z = 1.644854``. ``logit(0.62) = 0.489548`` and the slope is ``4.244482``, so the reach of
+        the mean is ``z 0.021 4.244482 = 0.146613`` and that of the bias term
+        ``z 0.034 / 0.12 = 0.466042``. At the point ``(cos t, sin t)`` of the circle the lower
+        limit moves by ``0.62 - expit(0.489548 - 0.146613 cos t) + 0.12 (exp(0.466042 sin t) - 1)``.
+        At ``t = 1.15``: ``0.62 - expit(0.429660) + 0.12 (exp(0.425388) - 1) = 0.014204 + 0.063629``.
+        The farthest point is near, at a distance of at least that.
         """
-        assert shipped(0.62, 0.12, 0.4, -1, -1) == pytest.approx(0.065626, abs=2e-6)
-        z = 1.6448536
-        assert 0.62 - 1 / (1 + math.exp(-(0.489548 - z * 0.021 * 4.244482))) == pytest.approx(
-            0.035096, abs=2e-6
-        )
+        half = shipped(0.62, 0.12, 0.0, -1, -1)
+        assert 0.0 < half - (0.014204 + 0.063629) < 5e-4
 
     @pytest.mark.parametrize(
         "mutation",
@@ -164,22 +162,35 @@ class TestTheClosedForm:
         ],
         ids=lambda options: next(iter(options)) + str(next(iter(options.values()))),
     )
-    @pytest.mark.parametrize(("psi", "bias", "end"), ENDS)
     @pytest.mark.parametrize("outward", [1, -1])
-    def test_each_mutation_misses_it(
-        self, psi: float, bias: float, end: int, outward: int, mutation: dict[str, Any]
-    ) -> None:
-        side = outward * end
-        mutated = by_hand(psi, bias, CORRELATION, end, side, **mutation)
-        assert abs(shipped(psi, bias, CORRELATION, end, side) - mutated) > 1e-4
+    def test_each_mutation_misses_it(self, outward: int, mutation: dict[str, Any]) -> None:
+        gaps = []
+        for psi, bias, end in ENDS:
+            side = outward * end
+            mutated = by_hand(psi, bias, CORRELATION, end, side, carried=False, **mutation)
+            gaps.append(abs(shipped(psi, bias, CORRELATION, end, side) - mutated))
+        assert max(gaps) > 5e-4
 
-    @pytest.mark.parametrize(("psi", "bias", "end"), [(0.70, 0.25, 1), (0.25, 0.20, -1)])
-    def test_the_logit_at_the_end_misses_it(self, psi: float, bias: float, end: int) -> None:
-        mutated = by_hand(psi, bias, CORRELATION, end, end, logit_at_end=True)
-        assert abs(shipped(psi, bias, CORRELATION, end, end) - mutated) > 1e-4
+    @pytest.mark.parametrize("psi", [0.03, 0.97])
+    def test_a_part_that_offsets_the_end_is_capped(self, psi: float) -> None:
+        """The control offsets by the long side of a skewed mean, and gives a shorter limit."""
+        end = -1 if psi < 0.5 else 1
+        parts = {"own": 0.01, "unit": 0.03}
+        # The bias term rises with the count of the rarer outcome, so both ends draw nearer.
+        case = (psi, 0.05, 0.95 * -end, end, end)
+        capped, free = (by_hand(*case, **parts, carried=False, capped=c) for c in (True, False))
+        assert free < capped - 1e-5
+        assert shipped(*case, **parts) == pytest.approx(by_hand(*case, **parts), rel=1e-9)
+
+    def test_the_carried_distance_holds_where_the_end_hardly_moves(self) -> None:
+        """The upper limit of a rare mean, whose own limit is long: the control is shorter."""
+        case, parts = (0.02, 0.02, 0.3, 1, 1), {"own": 0.015, "unit": 0.009}
+        carried, free = by_hand(*case, **parts), by_hand(*case, **parts, carried=False)
+        assert free < carried - 1e-4
+        assert shipped(*case, **parts) == pytest.approx(carried, rel=1e-9)
 
     @pytest.mark.parametrize(("psi", "bias", "end"), ENDS)
-    def test_the_margin_is_added_outside_the_root(self, psi: float, bias: float, end: int) -> None:
+    def test_the_margin_is_added_to_the_distance(self, psi: float, bias: float, end: int) -> None:
         margin = 0.004
         with_margin = shipped(psi, bias, CORRELATION, end, end, margin)
         plain = shipped(psi, bias, CORRELATION, end, end)
@@ -191,7 +202,7 @@ class TestTheClosedForm:
         assert widths[1] - widths[0] > 1e-3
         assert with_margin - plain == pytest.approx(widths[1] - widths[0], abs=1e-12)
         assert with_margin == pytest.approx(
-            by_hand(psi, bias, CORRELATION, end, end, margin=margin), rel=1e-10
+            by_hand(psi, bias, CORRELATION, end, end, margin=margin), rel=1e-9
         )
         inside = by_hand(psi, bias, CORRELATION, end, end, margin=margin, margin_inside=True)
         assert abs(with_margin - inside) > 1e-4
@@ -238,17 +249,16 @@ class TestTheClosedForm:
             end=-1.0,
             side=-1.0,
         )
+        errors = (OWN, error, math.hypot(OWN, error))
+        assert half == pytest.approx(farthest_move(0.4, bias, errors, -1, -1, z), rel=1e-9)
         d = bound_limits(_estimate(0.4), level=LEVEL, sided="one", std_error=OWN).lower_half_width
-        scaled = z * relative
-        q = bias * (math.expm1(scaled) if scaled <= 1.0 else math.e * scaled - 1.0)
-        assert half == pytest.approx(math.hypot(d, q), rel=1e-12)
-        assert half <= math.hypot(d, math.e * z * error)
+        assert half <= math.hypot(d, math.e * z * error) * (1.0 + 1e-9)
+        if z * relative > 1.1 and relative < 10.0:
+            assert farthest_move(0.4, bias, errors, -1, -1, z, tangent=False) > half + 1e-6
 
     def test_the_tangent_meets_the_exponential(self) -> None:
-        below, at, above = (
-            limits_module._log_scale_distance(x) for x in (1.0 - 1e-6, 1.0, 1.0 + 1e-6)
-        )
-        assert at == math.expm1(1.0)
+        below, at, above = limits_module._bias_distance(np.array([1.0 - 1e-6, 1.0, 1.0 + 1e-6]))
+        assert at == pytest.approx(math.expm1(1.0), rel=1e-15)
         assert (at - below) / 1e-6 == pytest.approx(math.e, rel=1e-5)
         assert (above - at) / 1e-6 == pytest.approx(math.e, rel=1e-5)
 
@@ -268,8 +278,7 @@ class TestTheClosedForm:
         )
         read = bound_limits(estimate, level=LEVEL, sided="one", std_error=0.05)
         assert read.df is not None and estimate.interval_scale == "range_logit"
-        t = stats.t.ppf(LEVEL, read.df)
-        d, q = read.lower_half_width, 0.2 * math.expm1(t * 0.03 / 0.2)
+        t = float(stats.t.ppf(LEVEL, read.df))
         half = moved_mean_half_width(
             estimate,
             level=LEVEL,
@@ -280,9 +289,62 @@ class TestTheClosedForm:
             end=-1.0,
             side=-1.0,
         )
-        assert half == pytest.approx(math.hypot(d, q), rel=1e-12)
-        normal = 0.2 * math.expm1(stats.norm.ppf(LEVEL) * 0.03 / 0.2)
-        assert abs(half - math.hypot(d, normal)) > 1e-3
+        errors = (0.05, 0.03, math.hypot(0.05, 0.03))
+        assert half == pytest.approx(farthest_move(0.4, 0.2, errors, -1, -1, t), rel=1e-9)
+        normal = farthest_move(0.4, 0.2, errors, -1, -1, float(stats.norm.ppf(LEVEL)))
+        assert abs(half - normal) > 1e-3
+
+
+def _limit_grid(
+    psi: float, own: float, bias: float, relative: float, r: float, end: int, levels: Any
+) -> np.ndarray:
+    """The half-widths of the outer limits at ``levels``, with ``r`` the move that cancels."""
+    unit = relative * bias
+    return np.array(
+        [shipped(psi, bias, -end * r, end, end, own=own, unit=unit, level=x) for x in levels]
+    )
+
+
+class TestTheLimitsAreNested:
+    """A higher level and a stronger confounder move a limit outward, also where the parts cancel.
+
+    With ``r`` near 1 the mean and the bias term move together and nearly cancel at the end.
+    That happens when nearly all outcomes fall in one arm.
+    """
+
+    LEVELS = (0.8, 0.9, 0.95, 0.975, 0.99, 0.995)
+
+    def test_a_higher_level_widens_a_limit_where_the_parts_cancel(self) -> None:
+        # The independent review's input: a joined root gave .0052 at .95 and .0002 at .99.
+        half = _limit_grid(0.02, 0.00626, 0.024, 0.00368 / 0.024, 0.9999, -1, self.LEVELS)
+        assert np.all(np.diff(half) > 1e-5)
+
+    def test_a_higher_level_widens_every_limit(self) -> None:
+        rng = np.random.default_rng(326)
+        for _ in range(300):
+            psi, end = float(expit(rng.normal(0, 2))), int(rng.choice([-1, 1]))
+            own = min(psi, 1 - psi) * float(np.exp(rng.uniform(-4, -0.1)))
+            relative = float(np.exp(rng.uniform(-4, 0.3)))
+            bias = own * float(np.exp(rng.uniform(-3, 3))) / relative
+            r = 1.0 - float(np.exp(rng.uniform(-11, 0.69)))
+            half = _limit_grid(psi, own, bias, relative, r, end, self.LEVELS)
+            assert np.all(np.diff(half) > 0.0), (psi, own, bias, relative, r, end)
+
+    @pytest.mark.parametrize("r", [0.999, 0.7, 0.0, -0.9])
+    @pytest.mark.parametrize("relative", [0.1, 0.5, 2.0])
+    @pytest.mark.parametrize(("psi", "end"), [(0.002, -1), (0.998, 1), (0.3, -1)])
+    def test_a_stronger_confounder_moves_a_limit_out(
+        self, psi: float, end: int, relative: float, r: float
+    ) -> None:
+        """And the limit is concave in the strength, so it meets a null once."""
+        own = 0.95 * min(psi, 1 - psi)
+        strengths = np.linspace(0.0, 4.0, 81)[1:] * own / relative
+        out = [
+            b + shipped(psi, b, -end * r, end, end, own=own, unit=relative * b) for b in strengths
+        ]
+        steps = np.diff(out)
+        assert np.all(steps > -1e-12)
+        assert np.all(np.diff(steps) > -1e-9 * own)
 
 
 class TestTheLimitIsTheoremFours:
@@ -616,12 +678,27 @@ class TestSeveralSplits:
         )
         read = bound_limits(_estimate(0.5), level=LEVEL, sided="one", std_error=case.own)
         d, q = read.lower_half_width, bias * math.expm1(z * case.unit / bias)
-        assert half == pytest.approx(math.sqrt(d**2 + q**2 - 2 * implied * d * q), rel=1e-12)
+        ratio = case.end / (case.own + case.unit)
+        assert half == pytest.approx(max((d + q) * ratio, d * case.end / case.own), rel=1e-9)
         # Mutation control: a cut at -1 shortens the limit.
         assert half > d + q + 1e-3
 
+    def test_a_tiny_error_of_the_bias_term_does_not_cancel(self) -> None:
+        """Five splits can give a bias term with almost no error and an end with a large one."""
+        half = moved_mean_half_width(
+            _estimate(0.5),
+            level=LEVEL,
+            std_error=0.015625,
+            bias=0.1,
+            bias_std_error=2.0**-40,
+            end_std_error=0.046875,
+            end=-1.0,
+            side=-1.0,
+        )
+        assert half == pytest.approx(stats.norm.ppf(LEVEL) * 0.046875, rel=0.01)
+
     def test_the_rule_at_first_order_is_the_median_rules_error(self) -> None:
-        """With ``d`` and ``q`` at their leading terms the root is ``z`` times the end's error."""
+        """To first order the half-width is ``z`` times the end's error."""
         case, z, scale = self.WIDE, stats.norm.ppf(LEVEL), 1e-4
         half = moved_mean_half_width(
             _estimate(0.5),
