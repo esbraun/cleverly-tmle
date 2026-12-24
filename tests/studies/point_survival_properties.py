@@ -258,15 +258,19 @@ class MarginalProbabilities(BaseEstimator):
         return np.tile(self.shares_, (len(np.asarray(X)), 1))
 
 
-def learners(configuration: str = "both_correct") -> dict[str, Any]:
+def learners(
+    configuration: str = "both_correct", *, scenario: common.Scenario = common.SURVIVAL
+) -> dict[str, Any]:
     """The cell learners of one nuisance configuration."""
     q_correct = configuration in {"both_correct", "outcome_correct"}
     g_correct = configuration in {"both_correct", "mechanism_correct"}
     return {
-        "outcome_learner": common.CellMeans() if q_correct else InterceptOnly(),
-        "pseudo_learner": common.CellMeans() if q_correct else InterceptOnly(),
+        "outcome_learner": common.CellMeans("static", scenario) if q_correct else InterceptOnly(),
+        "pseudo_learner": common.CellMeans("static", scenario) if q_correct else InterceptOnly(),
         "treatment_learner": common.CellProbabilities() if g_correct else MarginalProbabilities(),
-        "censoring_learner": common.CellMeans() if g_correct else MarginalProbabilities(),
+        "censoring_learner": common.CellMeans("retention", scenario)
+        if g_correct
+        else MarginalProbabilities(),
     }
 
 
@@ -295,7 +299,7 @@ def fit_label(
         max_iter=100,
         tol=1e-10,
         random_state=0,
-        **learners(configuration),
+        **learners(configuration, scenario=scenario),
     ).fit(data)
 
 

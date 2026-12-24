@@ -213,8 +213,8 @@ def necessity_learners() -> dict[str, Any]:
     censoring mechanism keeps the declared pooled logistic regression.
     """
     return {
-        "outcome_learner": CellMeans(),
-        "pseudo_learner": CellMeans(),
+        "outcome_learner": CellMeans("necessity", None),
+        "pseudo_learner": CellMeans("necessity", None),
         "treatment_learner": MarginalProbabilities(),
     }
 

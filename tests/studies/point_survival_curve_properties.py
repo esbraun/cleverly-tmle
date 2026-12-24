@@ -323,7 +323,7 @@ def fit_label(
         survival_model="hazard",
         random_state=0,
         **_settings(targeting),
-        **learners(configuration, causes=scenario.causes),
+        **learners(configuration, causes=scenario.causes, scenario=scenario),
     ).fit(data)
 
 

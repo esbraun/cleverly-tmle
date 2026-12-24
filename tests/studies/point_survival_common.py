@@ -23,7 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 import numpy as np
 import pandas as pd
@@ -544,6 +544,12 @@ class CellProbabilities(BaseEstimator):
     #: :func:`cleverly._support.learner_family` reads it as parametric.
     cleverly_learner_family = "parametric"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """Assignment uses W only, with two times four possible strata."""
+        if columns != 2:
+            raise ValueError("Expected the two baseline columns for assignment")
+        return 7
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CellProbabilities:
         matrix = np.round(np.asarray(X, dtype=float), 9)
         target = np.asarray(y, dtype=float).reshape(-1)
@@ -586,12 +592,52 @@ class CellMeans(BaseEstimator):
     #: :func:`cleverly._support.learner_family` reads it as parametric.
     cleverly_learner_family = "parametric"
 
-    def cleverly_design_columns(self, columns: int) -> int:
-        """The cells of ``W1``, ``W2`` and the arms, less the one the intercept holds.
+    def __init__(
+        self,
+        role: Literal["static", "policy", "hazard", "retention", "necessity"],
+        scenario: Scenario | None,
+    ) -> None:
+        self.role = role
+        self.scenario = scenario
 
-        ``W1`` has two levels, ``W2`` four, and every other column is the indicator of an arm.
+    def cleverly_design_columns(self, columns: int, *, node: int | None = None) -> int:
+        """Count all possible cells less the intercept, even with unobserved histories.
+
+        Static Q fits follow one plan, so only the binary L prefix augments W.
+        The policy and hazard designs here have no L and one treatment block.
+        Retention is diagnostic only. On the evolving law its total and within-arm
+        input counts overlap, so the caller must specify the actual visit.
         """
-        return 8 * (columns - 1) - 1 if columns >= 2 else columns
+        law = self.scenario
+        if self.role == "necessity" and law is None and columns == 2 and node is None:
+            return 3  # Both W variables in the node-bounds control are binary.
+        if (
+            law is None
+            or law.n_times < 1
+            or (law.arms, law.dose) not in ((2, None), (3, None), (2, "discrete"))
+            or (law.time_varying and law != THREE_ARM)
+            or (self.role in ("static", "hazard") and law.dose is not None)
+            or (self.role == "policy" and law.arms != 2)
+        ):
+            raise ValueError("Unknown cell law")
+        if node is not None and not 1 <= node <= law.n_times:
+            raise ValueError("Invalid visit for the cell law")
+        if self.role == "static":
+            prefix = columns - 2
+            if 0 <= prefix < (law.n_times if law.time_varying else 1) and (
+                node is None or prefix == (node - 1 if law.time_varying else 0)
+            ):
+                return 8 * 2**prefix - 1
+        elif self.role in ("policy", "hazard", "retention"):
+            if law.time_varying and (self.role != "retention" or node is None):
+                raise ValueError("Only node-specific retention has both L and treatment")
+            prefix = node - 1 if law.time_varying and node is not None else 0
+            levels = len(law.levels)
+            if columns == 2 + prefix:
+                return 8 * 2**prefix - 1
+            if columns == 2 + prefix + levels - 1:
+                return 8 * levels * 2**prefix - 1
+        raise ValueError(f"Unexpected {columns} inputs for {self.role} on {law.name}")
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> CellMeans:
         matrix = np.round(np.asarray(X, dtype=float), 9)

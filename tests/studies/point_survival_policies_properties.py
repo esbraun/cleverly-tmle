@@ -74,6 +74,7 @@ EFFICIENCY_SD: dict[str, float] = {"policy_t5": 0.30868872551941806, "mtp_t5": 0
 
 def fit_label(label: str, frame: pd.DataFrame) -> Any:
     scenario = SCENARIO_OF[label]
+    law = study.SCENARIOS[scenario]
     return LTMLE(
         study.REGIMENS[scenario],
         reference=study.REFERENCE,
@@ -82,11 +83,11 @@ def fit_label(label: str, frame: pd.DataFrame) -> Any:
         max_iter=100,
         tol=1e-10,
         random_state=0,
-        outcome_learner=common.CellMeans(),
-        pseudo_learner=common.CellMeans(),
+        outcome_learner=common.CellMeans("policy", law),
+        pseudo_learner=common.CellMeans("policy", law),
         treatment_learner=common.CellProbabilities(),
-        censoring_learner=common.CellMeans(),
-    ).fit(study.SCENARIOS[scenario].container(frame))
+        censoring_learner=common.CellMeans("retention", law),
+    ).fit(law.container(frame))
 
 
 FIT_SETS: tuple[tuple[str, str, str, int, int, str], ...] = tuple(
