@@ -4,19 +4,30 @@ X54 (l): an ``LTMLE`` estimate's floor is the entry of
 :data:`~cleverly._inference_status.LONGITUDINAL_ESTIMAND_FLOORS` at its fit's family, its panel
 design (:func:`panel_design`) and its kind, which the regimen or the pair of regimens it reads
 decides (:func:`regimen_kind`, :func:`contrast_kind`). Neither reads a learner.
+:class:`FloorScope` holds what the fit itself decides: its family, its design, its policy-ratio
+route, and whether the study of its design fitted its recursion.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import Any, Final, Literal
 
 import numpy as np
 
-from .._inference_status import MEASURED_DESIGNS, PanelDesign
+from .. import _inference_status
+from .._inference_status import KIND_RANGES, MEASURED_DESIGNS, PanelDesign
 from ..inference.cluster import follow_share
 from .regimen import DynamicRegimen, Regimen
 
-__all__ = ["contrast_kind", "level_kind", "panel_design", "regimen_kind"]
+__all__ = [
+    "FloorScope",
+    "contrast_kind",
+    "level_kind",
+    "panel_design",
+    "policy_magnitude",
+    "regimen_kind",
+]
 
 RegimenClass = Literal["always", "never", "static", "rule", "stochastic", "policy"]
 OUTSIDE: Final[str] = "outside the measured magnitudes"
@@ -81,6 +92,94 @@ def panel_design(data: Any) -> PanelDesign | None:
         return None
     design = PanelDesign(nodes, levels, censoring, outcome)
     return design if design in MEASURED_DESIGNS else None
+
+
+@dataclass(frozen=True)
+class FloorScope:
+    """What a fit decides about its estimates' floors, before any one of them is named.
+
+    Parameters
+    ----------
+    family : str or None, default None
+        The fit's floor family (:func:`~cleverly._inference_status.longitudinal_floor_family`).
+    design : PanelDesign or None, default None
+        The fit's panel design (:func:`panel_design`), ``None`` outside the measured designs.
+    policy_route : str or None, default None
+        The route of the fit's policy ratios (``LTMLE.ratio_route``), ``None`` when no node
+        holds a dose.
+    measured_curve : bool, default True
+        Whether a curve outcome was fitted by the recursion the floor studies fitted: one
+        iterated-mean recursion per horizon, with no projection onto a monotone curve. A hazard
+        fit and an isotonic one are other estimators, so their curves read ``"no floor study"``.
+    """
+
+    family: str | None = None
+    design: PanelDesign | None = None
+    policy_route: str | None = None
+    measured_curve: bool = True
+
+    def read(
+        self, kind: str | None, reason: str | None, data: Any, *regimens: Any
+    ) -> tuple[str | None, str | None]:
+        """The kind and reason of an estimate of ``regimens`` on this fit.
+
+        A policy kind keeps its name only on the measured ratio route and within its key's shift
+        bound (:data:`~cleverly._inference_status.MEASURED_SHIFT_BOUNDS`).
+
+        Parameters
+        ----------
+        kind : str or None
+            The kind :func:`level_kind` or :func:`contrast_kind` read.
+        reason : str or None
+            Its reason when it is ``None``.
+        data : LongitudinalData
+            The fit's prepared panel.
+        *regimens : Regimen or DynamicRegimen
+            The regimens the estimate reads.
+
+        Returns
+        -------
+        tuple of (str or None, str or None)
+            The kind and the reason, unchanged inside the measured scope.
+        """
+        if kind is None or self.design is None:
+            return kind, reason
+        if self.design.outcome != "end" and not self.measured_curve:
+            return None, NO_STUDY
+        if kind in ("policy_mean", "policy_contrast"):
+            if self.policy_route != KIND_RANGES["policy_route"]:
+                return None, OUTSIDE
+            bound = _inference_status.MEASURED_SHIFT_BOUNDS.get((self.family, self.design, kind))
+            if bound is not None and not policy_magnitude(regimens, data) <= bound:
+                return None, OUTSIDE
+        return kind, reason
+
+
+def policy_magnitude(regimens: tuple[Any, ...], data: Any) -> float:
+    r"""The largest :math:`|\delta_k| / \mathrm{sd}(A_k)` over the nodes and shift regimens.
+
+    The standard deviation is over the rows that reach node :math:`k`, unweighted.
+
+    Parameters
+    ----------
+    regimens : tuple of DynamicRegimen
+        Regimens whose every node is a ``Shift``.
+    data : LongitudinalData
+        The fit's prepared panel.
+
+    Returns
+    -------
+    float
+        The magnitude the policy kinds are measured over.
+    """
+    treatment = np.asarray(data.treatment, dtype=float)
+    reached, _ = _reached(data)
+    spread = [np.std(treatment[reached[:, k], k], ddof=1) for k in range(treatment.shape[1])]
+    return max(
+        abs(float(node.delta)) / float(sd)
+        for regimen in regimens
+        for node, sd in zip(regimen.plan, spread, strict=True)
+    )
 
 
 def _code(data: Any, time: int, value: object) -> int | None:
