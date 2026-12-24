@@ -9,9 +9,8 @@ one over its predicted chance of its own treatment, so a row with a near-zero ch
 weight.
 
 Diagnostics ask whether the two models predict well, whether the weights are extreme, and whether
-the correction step finished its job. They read what the fit stored, so most of them are fast.
-`assess()` runs them together with the refutation tests and the sensitivity analyses and prints one
-combined report; this page reads that report and the diagnostics in it.
+the correction step finished its job. You [choose and validate the models](methods-learners.md#choosing-and-checking-learners).
+`assess()` combines the diagnostics, refutation tests and sensitivity analyses in one report.
 [Refutation](refutation.md) explains the refutation rows and [sensitivity
 analysis](sensitivity.md) the rows about a missing confounder, a variable that affects both the
 treatment and the outcome but is not in the data.
@@ -19,6 +18,95 @@ treatment and the outcome but is not in the data.
 A clean report says that these checks found no problem with how the estimate was computed. It does
 not show that the effect is causal. That needs every confounder to be among the covariates you
 adjusted for, and no check can see a variable the data do not hold.
+
+## Budget for the model checks
+
+On a single-time treatment fit (`TMLEResult`), check the simulation cost before calling
+`assess()` on a large sample. Even with `include_refits=False`, the default, the weight check can
+simulate treatment assignments from the fitted probabilities thousands of times. Keep it on
+when you can. It can catch errors among people with low predicted chances that a check across
+the whole sample misses.
+
+```python
+work = result.assessment_work()
+print(work["per_assessment_upper_bound"], work["unit"])
+print(work["members"], work["draws_per_member"], work["reuse"])
+```
+
+Use the first line to budget for one default assessment. The second shows the grouped row
+count for each probability the weight check examines, the redraw count and the
+[prospect of reuse](results-assessment.md#limit-the-memory-of-saved-answers).
+The preview itself summarizes predictions and groups rows, without
+fitting models, drawing random numbers or changing the cache.
+
+Suppose you have 100,000 independent rows and 100 adjustment columns. If the check uses all
+rows for each of two treatment options and makes 2,000 redraws per option, one run
+(`per_reading`) takes 400 million yes-or-no draws. Each draw asks whether one person got one
+option. Once you have the predictions, neither the column count nor the number of training
+splits multiplies that total.
+
+The [work cap](../technical-reference/validation-methods.md#inverse-weight-calibration) limits
+one such run to two billion draws. With unlimited cache space, validation and diagnostics
+share the result, so budget for at most 400 million in this example. If you set a byte limit
+on `result.assessment_cache.max_bytes`, the cache can drop the answer between checks.
+Budget for up to two runs, or 800 million draws here, even if the preview finds a saved answer.
+
+Repeating `assess()` normally reuses the model report or both the validation and diagnostics
+reports without new draws. Either of those two reports alone may leave work for the other
+check. For a case-control bootstrap the unit counts whole resamples. Zero draws can still
+mean extra model fits in a two-phase sample (`may_fit_augmentation`).
+
+If the work exceeds your budget, use `result.assess(include_redraws=False)` for a partial report.
+This skips the **whole model report**, even if cached or free of simulation. The partial report
+leaves out measures of prediction accuracy, checks across training splits, calibration slopes
+(whether predictions are too extreme) and the weight check. The slopes and weights share a
+threshold that depends on which tests run.
+
+An available model check now reads `deferred`, and validation cannot pass with that required
+check missing. Other findings still count. Run `result.assess()` later to get the full default
+checks. You can still request `include_retargets=True` on a partial report, but
+`include_refits=True` needs redraws enabled because the extra model checks can request calibration.
+
+In the 100,000-row example, the first default assessment took 3.68 seconds, including
+3.22 seconds for redraws. Fitting took 1.47 seconds. Repeating the full assessment on
+the same result took about 3 milliseconds.
+
+:::{dropdown} What took time and what the partial report missed
+
+These [measurements](https://github.com/esbraun/cleverly-beta-plans/blob/2ceef89aba478716e57539cdfba729a88f59d1c8/rows/X190/results.md)
+come from one machine using one compute thread and no cache limit. Each call sequence started in a
+fresh process. The first column of times gives the first run, and the second gives the
+median of three more runs, each with a fresh fit on the same data.
+
+| Work on 100,000 rows | First run (seconds) | Later median (seconds) |
+| --- | ---: | ---: |
+| Fit for the default assessment | 1.47 | 1.32 |
+| First default assessment | 3.68 | 3.63 |
+| Time in redraws | 3.22 | 3.20 |
+| Time left after subtracting redraws | 0.46 | 0.44 |
+| Repeat on the same fit | 0.0027 | 0.0029 |
+| First assessment with explicit `include_refits=False` | 3.67 | 3.66 |
+| Preview alone | 0.149 | 0.141 |
+| Partial assessment | 0.211 | 0.196 |
+| Full assessment after a partial one | 3.49 | 3.44 |
+
+The first default assessment took 2.20 seconds longer than fitting (2.50 times as long).
+For the later runs, the median difference was 2.31 seconds and the median ratio was 2.75.
+Each comparison pairs an assessment with its own fit, so the medians need not add up.
+Skipping the model report saved more than the redraw time because it also skipped the
+other model checks.
+
+Fitting trained the outcome and treatment models twice each on 50,000 rows per training
+split. Assessment trained neither model. During the first default assessment, memory use
+started at 454 MiB and peaked at 534 MiB in the samples. The later medians were 645 and
+725 MiB. We sampled the process and its children at the start, end and every 20 milliseconds,
+so brief peaks can go unseen.
+
+In a separate test on 10,000 rows, the model predicted a 20% chance of treatment for
+everyone when the true chance was 50%. The partial report marked the model check
+`deferred`. The next full call flagged both treatment options (`inverse_weight_finding`),
+and the cached report kept the warning.
+:::
 
 ## Run every check at once
 
@@ -55,11 +143,15 @@ robustness value               Left-out variables with both strengths at 0.514
                                not.
 confounding bound inputs       see report.report('elements')
 confounding grid               see report.report('contour')
-E-value                        An unmeasured confounder would need a risk
-                               ratio of 3.52 with both the treatment and the
-                               outcome, beyond the measured covariates, to
-                               explain away the estimate; 3.34 to move the
-                               interval to the null.
+E-value                        With equal links to the treatment and the
+                               outcome, an unmeasured confounder would need a
+                               risk ratio of 3.52 with each (approximate,
+                               because the effect was converted to a risk
+                               ratio), beyond the measured covariates, to
+                               explain away the estimate, and 3.34 to move the
+                               interval to the null; a weaker link to one
+                               needs a stronger link to the other, and
+                               sensitivity.evalue(...).plot() draws the pairs.
 ==============================================================================
 Checks
 check              result   finding
@@ -131,17 +223,18 @@ next step.
 
 ### Read the confounding rows
 
-The `unmeasured confounding`, `robustness value`, `confounding bound inputs`, `confounding grid`
-and `E-value` rows are sensitivity analyses: each says how strong a missing confounder would have
-to be to move the estimate. Here a confounder would need both of its strengths at about half
-(0.514) to move the estimate to 0, or a risk ratio of about 3.5 with both the treatment and the
-outcome. [Sensitivity analysis](sensitivity.md) explains each number and how to judge it against a
-covariate you recorded.
+The `unmeasured confounding`, `robustness value`, `confounding bound inputs`, `confounding grid` and
+`E-value` rows are sensitivity analyses: each says how strong a missing confounder would have to be
+to move the estimate. Here a confounder would need both of its strengths at about half (0.514) to
+move the estimate to 0, or equal risk ratios of about 3.5 with the treatment and the outcome. The
+3.5 is approximate, because the effect was converted to a risk ratio, and a weaker link to one needs
+a stronger link to the other. [Sensitivity analysis](sensitivity.md) explains each number and how to
+judge it against a covariate you recorded.
 
 ### Run the slower checks before you report
 
-`assess()` with no flags reads what the fit stored and fits no new model, so it is fast. Two flags
-add the slower checks. `include_retargets=True` reruns the correction step on the stored models at
+Two flags add work beyond the [default model checks](#budget-for-the-model-checks).
+`include_retargets=True` reruns the correction step on the stored models at
 other caps on extreme weights (the `cap on extreme weights` row). `include_refits=True` adds the
 checks that fit new models:
 
@@ -237,8 +330,8 @@ stability = result.diagnostics.truncation_curve()
 influence = result.diagnostics.influence()
 ```
 
-`validate()` runs the three quick checks: whether the correction step solved its equations
-(`score_equations()`), the overlap check of the predicted chances and weights
+`validate()` checks whether the correction step solved its equations
+(`score_equations()`), how much the groups overlap in predicted chances and weights
 (`result.diagnostics.support()`), and how well the outcome and treatment models predict
 (`result.diagnostics.nuisance_models()`). `truncation_curve()` re-estimates at other caps on extreme
 weights; print `stability.summary()` to see each estimate's change from the fitted one and the share
@@ -443,9 +536,11 @@ corrections = (
     if result.diagnostics.capability("corrections").available
     else None
 )
-all_cached = result.diagnostics.run_all()
+diagnostics = result.diagnostics.run_all()
 ```
 
+Calling `validate()`, `nuisance_models()` or `diagnostics.run_all()` directly can still trigger
+the [weight simulation](#budget-for-the-model-checks) after a partial assessment.
 `support()` and `nuisance_models()` return the overlap and model reports behind the first two
 `Results` rows, and `battery.report("support")` returns the same overlap report from a combined run. On an
 `LTMLE` fit with a joint network, the model report's `networks` also lists each fold's network
@@ -486,7 +581,7 @@ for step in battery.next_steps():
 ```
 
 `battery.to_frame()` carries the `surface`, `check`, `status`, `detail`, and `next_steps` columns.
-The `surface` column names the group a check belongs to: `validation` for the quick checks,
+The `surface` column names the group a check belongs to, with `validation` for the required checks,
 `diagnostics` for further checks such as the refutation tests and the weight-cap curve, and
 `sensitivity` for the missing-confounder analyses. `battery.next_steps()` lists the follow-up calls.
 `battery.attention` contains failures and warnings, and `battery.omissions` contains deferred,

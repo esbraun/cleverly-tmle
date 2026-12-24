@@ -10,7 +10,7 @@ No other implementation computes this variance, so the study has no comparator. 
 policy is `reporting`. The study was rerun at release 0.2.12, on the same draws, with the smaller
 sparse-arm leverage correction. Every point estimate is unchanged. Every positive cell now passes, and
 two deflated controls at 2 training clusters no longer fail. The
-[red-cell ledger](red-cells.md) lists those two under `X151-F5`. `MINIMUM_FOLD_TRAINING_CLUSTERS`
+[red-cell ledger](red-cells.md) lists those two under `X313-few-cluster-width`. `MINIMUM_FOLD_TRAINING_CLUSTERS`
 keeps the floor of 4, because the deflated control does not work at 2 on `cluster_covariate`.
 
 | part | what it is | status |

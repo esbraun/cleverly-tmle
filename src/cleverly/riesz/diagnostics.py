@@ -329,7 +329,7 @@ def _streamed_balance(
     Each pass evaluates a history once per block: an arm's two states read the same one.
     """
     fit = representer.member(level).fits[fold]
-    dictionary, history = representer.dictionaries[fold], representer.history
+    dictionary, history = representer.dictionaries[fold]._working(), representer.history
     size = block_rows(dictionary.n_columns)
 
     def terms() -> Iterator[tuple[IntArray, FloatArray]]:

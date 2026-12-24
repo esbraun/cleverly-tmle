@@ -1,12 +1,5 @@
 # Adaptive-propensity IPTW against drtmle
 
-**Rerun pending.** The agreement check passes for 77 of 82 keys. All five keys of
-`pd_known_arms_one_step` fail the standard error comparison. Only `cleverly` applied
-the leverage adjustment, giving relative gaps around 0.0043 against a bound of 0.0001.
-The next run will compare standard errors before that adjustment.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study pairs `AdaptiveIPTW` with R [`drtmle`](https://github.com/benkeser/drtmle) 1.1.2 at
 commit `538a3a2`, function `adaptive_iptw`, replicate by replicate. Both sides see the same rows,
 the same folds and the same initial mechanism at each key. Both fit the reduced regression $Q_r$
@@ -234,7 +227,7 @@ ratio come from the plug-in standard error and carry no verdict.
 | the stratified law with three baseline strata; the cross-fitted targeted fit of the ATE within each stratum and pooled, with the declared known mechanism | `ate[V=0]` | average treatment effect, in stratum V=0 | R `drtmle` `adaptive_iptw`, given this package's initial mechanism as `gn` | -0.0025 to 0.0017 | 0.9420 | 0.9840 | pass |
 | the stratified law with three baseline strata; the cross-fitted targeted fit of the ATE within each stratum and pooled, with the declared known mechanism | `ate[V=1]` | average treatment effect, in stratum V=1 | `cleverly` `AdaptiveIPTW`, the Horvitz-Thompson mean with a targeted propensity | -0.0011 to 0.0035 | 0.9680 | 1.0076 | pass |
 | the stratified law with three baseline strata; the cross-fitted targeted fit of the ATE within each stratum and pooled, with the declared known mechanism | `ate[V=1]` | average treatment effect, in stratum V=1 | R `drtmle` `adaptive_iptw`, given this package's initial mechanism as `gn` | -0.0011 to 0.0035 | 0.9640 | 1.0050 | pass |
-| the stratified law with three baseline strata; the cross-fitted targeted fit of the ATE within each stratum and pooled, with the declared known mechanism | `ate[V=2]` | average treatment effect, in stratum V=2 | `cleverly` `AdaptiveIPTW`, the Horvitz-Thompson mean with a targeted propensity | -0.0025 to 0.0018 | 0.9500 | 0.9748 | pass |
+| the stratified law with three baseline strata; the cross-fitted targeted fit of the ATE within each stratum and pooled, with the declared known mechanism | `ate[V=2]` | average treatment effect, in stratum V=2 | `cleverly` `AdaptiveIPTW`, the Horvitz-Thompson mean with a targeted propensity | -0.0025 to 0.0018 | 0.9500 | 0.9749 | pass |
 | the stratified law with three baseline strata; the cross-fitted targeted fit of the ATE within each stratum and pooled, with the declared known mechanism | `ate[V=2]` | average treatment effect, in stratum V=2 | R `drtmle` `adaptive_iptw`, given this package's initial mechanism as `gn` | -0.0025 to 0.0018 | 0.9450 | 0.9701 | pass |
 <!-- /generated -->
 
@@ -312,10 +305,10 @@ Comparator-backed: a paired comparison with `drtmle` on the same samples. Each r
 | law PD (law P's covariates and mechanism, effect-modified outcome); the cross-fitted targeted fit of the arm means, ATE, RR and OR with the declared known mechanism | `ey1` | counterfactual mean under treatment | 0.000002 | 0.000690 | 1.0001 | 0.0020 | matching implementation | 0.0081 vs 0.0500 | equivalent |
 | law PD (law P's covariates and mechanism, effect-modified outcome); the cross-fitted targeted fit of the arm means, ATE, RR and OR with the declared known mechanism | `or` | marginal odds ratio, reported on the log scale | 0.000008 | 0.000449 | 1.0001 | 0 | matching implementation | 0.0082 vs 0.0500 | equivalent |
 | law PD (law P's covariates and mechanism, effect-modified outcome); the cross-fitted targeted fit of the arm means, ATE, RR and OR with the declared known mechanism | `rr` | marginal risk ratio, reported on the log scale | 0.000003 | 0.000461 | 1.0001 | 0.0010 | matching implementation | 0.0054 vs 0.0500 | equivalent |
-| law PD (law P's covariates and mechanism, effect-modified outcome); the cross-fitted one-step fit of the arm means, ATE, RR and OR with the declared known mechanism | `ate` | average treatment effect | -2.059e-12 | 5.767e-10 | 1.0000 | 0.0010 | matching implementation | 0.0080 vs 0.0500 | equivalent |
+| law PD (law P's covariates and mechanism, effect-modified outcome); the cross-fitted one-step fit of the arm means, ATE, RR and OR with the declared known mechanism | `ate` | average treatment effect | -2.059e-12 | 5.767e-10 | 1.0000 | 0.0010 | matching implementation | 0.0081 vs 0.0500 | equivalent |
 | law PD (law P's covariates and mechanism, effect-modified outcome); the cross-fitted one-step fit of the arm means, ATE, RR and OR with the declared known mechanism | `ey0` | counterfactual mean under no treatment | 2.173e-12 | 8.369e-10 | 1.0000 | 0.0020 | matching implementation | 0.0076 vs 0.0500 | equivalent |
 | law PD (law P's covariates and mechanism, effect-modified outcome); the cross-fitted one-step fit of the arm means, ATE, RR and OR with the declared known mechanism | `ey1` | counterfactual mean under treatment | 1.136e-13 | 4.172e-11 | 1.0000 | 0.0030 | matching implementation | 0.0078 vs 0.0500 | equivalent |
-| law PD (law P's covariates and mechanism, effect-modified outcome); the cross-fitted one-step fit of the arm means, ATE, RR and OR with the declared known mechanism | `or` | marginal odds ratio, reported on the log scale | -6.694e-12 | 3.998e-10 | 1.0000 | 0.0010 | matching implementation | 0.0080 vs 0.0500 | equivalent |
+| law PD (law P's covariates and mechanism, effect-modified outcome); the cross-fitted one-step fit of the arm means, ATE, RR and OR with the declared known mechanism | `or` | marginal odds ratio, reported on the log scale | -6.694e-12 | 3.998e-10 | 1.0000 | 0.0010 | matching implementation | 0.0081 vs 0.0500 | equivalent |
 | law PD (law P's covariates and mechanism, effect-modified outcome); the cross-fitted one-step fit of the arm means, ATE, RR and OR with the declared known mechanism | `rr` | marginal risk ratio, reported on the log scale | -3.257e-12 | 4.405e-10 | 1.0000 | 0.0030 | matching implementation | 0.0072 vs 0.0500 | equivalent |
 | law PD (law P's covariates and mechanism, effect-modified outcome); the cross-fitted targeted fit of never treat, the rule and the stochastic regime with the declared known mechanism | `ate_regime[d vs never]` | difference in means, the rule (1{W1 > 0} on law PD, 1{W != 0} on the composite laws) versus never treat | 0.000002 | 0.000708 | 1.0001 | 0 | matching implementation | 0.000191 vs 0.0500 | equivalent |
 | law PD (law P's covariates and mechanism, effect-modified outcome); the cross-fitted targeted fit of never treat, the rule and the stochastic regime with the declared known mechanism | `ate_regime[s vs never]` | difference in means, the stochastic regime (expit(W1) on law PD, the tilt (0.2, 0.8, 0.8) on law RM) versus never treat | 0.000002 | 0.000745 | 1.0001 | 0 | matching implementation | 0.000457 vs 0.0500 | equivalent |
@@ -337,8 +330,8 @@ Comparator-backed: a paired comparison with `drtmle` on the same samples. Each r
 | the binary composite law with a missing outcome; the in-sample targeted fit of the rule 1{W != 0} and the tilt (0.2, 0.8, 0.8) | `ey_regime[s]` | mean under the stochastic regime (expit(W1) on law PD, the tilt (0.2, 0.8, 0.8) on law RM) | -2.139e-09 | 8.883e-07 | 1.0000 | 0 | matching implementation | n/a | equivalent |
 | the stratified law with three baseline strata; the cross-fitted targeted fit of the ATE within each stratum and pooled, with the declared known mechanism | `ate` | average treatment effect | 1.898e-08 | 0.000008 | 1.0000 | 0 | matching implementation | 0.000071 vs 0.0500 | equivalent |
 | the stratified law with three baseline strata; the cross-fitted targeted fit of the ATE within each stratum and pooled, with the declared known mechanism | `ate[V=0]` | average treatment effect, in stratum V=0 | 6.264e-07 | 0.000163 | 1.0000 | 0 | matching implementation | 0.0030 vs 0.0500 | equivalent |
-| the stratified law with three baseline strata; the cross-fitted targeted fit of the ATE within each stratum and pooled, with the declared known mechanism | `ate[V=1]` | average treatment effect, in stratum V=1 | -8.382e-07 | 0.000198 | 1.0001 | 0.0040 | matching implementation | 0.000148 vs 0.0500 | equivalent |
-| the stratified law with three baseline strata; the cross-fitted targeted fit of the ATE within each stratum and pooled, with the declared known mechanism | `ate[V=2]` | average treatment effect, in stratum V=2 | -1.713e-07 | 0.000044 | 1.0001 | 0.0050 | matching implementation | 0.0098 vs 0.0500 | superior |
+| the stratified law with three baseline strata; the cross-fitted targeted fit of the ATE within each stratum and pooled, with the declared known mechanism | `ate[V=1]` | average treatment effect, in stratum V=1 | -8.382e-07 | 0.000198 | 1.0001 | 0.0040 | matching implementation | 0.000149 vs 0.0500 | equivalent |
+| the stratified law with three baseline strata; the cross-fitted targeted fit of the ATE within each stratum and pooled, with the declared known mechanism | `ate[V=2]` | average treatment effect, in stratum V=2 | -1.713e-07 | 0.000044 | 1.0001 | 0.0050 | matching implementation | 0.0099 vs 0.0500 | superior |
 <!-- /generated -->
 
 The similarity rule above averages over replicates, so the per-replicate rule in
@@ -350,6 +343,11 @@ run the same arithmetic. It is 0.05 SE for a cross-fitted targeted fit on laws P
 C, where the tilt difference D9 is of order $1/n$. The measured-values table below gives the
 counts and the largest gap under each bound.
 
+The package multiplies a variance by a factor for the leverage of each arm and drtmle does not, so
+the rule divides each standard error by the square root of that factor before it compares the two.
+The `multiplier_max` column gives the largest factor of each key. It is above 1, at most 1.014, on `pd_known_arms`, `pd_known_arms_one_step` and
+`st_known`.
+
 On the three-arm C, CN and MA composites the cross-fitted targeted keys carry no verdict.
 drtmle's per-row tilts merge the mechanism levels that the saturated $Q_r$ reads, and CN's first
 step is large, so the targeted gap reached 0.07 to 0.22 SE in the 30-replicate pilot. These
@@ -357,8 +355,8 @@ keys were made descriptive after that pilot and before the declared run. Their o
 run the same arithmetic on both sides and carry the verdict at $10^{-4}$.
 
 A key whose mean targeting movement is under ten times its bound is labelled "targeting not
-witnessed", because agreement there could not see a missing step. Two keys carry the label. The mean movement is 0.428 SE for
-`ey_regime[s]` of `pd_known_regimes` and 0.499 SE for `ey1` of `pd_known_arms`, both below 0.5.
+witnessed", because agreement there could not see a missing step. One key carries the label:
+the mean movement is 0.428 SE for `ey_regime[s]` of `pd_known_regimes`, below 0.5.
 
 drtmle lost one replicate: on replicate 271 of `pd_regimes_insample` a mechanism reached its trim
 $[\text{tolg}, 1 - \text{tolg}]$, which the runner records as a failure. The study allows 10 per
@@ -379,15 +377,15 @@ the committed results and checked at the precision printed.
 | `paired_tests_passed` | 94 | of those, passing |
 | `agreement_keys_total` | 94 | keys in the agreement table |
 | `agreement_keys_judged` | 82 | of those, keys with an agreement verdict |
-| `agreement_keys_passed` | 77 | of those, passing |
+| `agreement_keys_passed` | 82 | of those, passing |
 | `agreement_keys_descriptive` | 12 | keys reported with no agreement verdict |
-| `agreement_keys_unwitnessed` | 2 | keys labelled "targeting not witnessed" |
+| `agreement_keys_unwitnessed` | 1 | keys labelled "targeting not witnessed" |
 | `agreement_tight_bound` | 0.000100 | agreement bound in sample and for the one-step form, in SEs |
 | `agreement_loose_bound` | 0.0500 | agreement bound for a cross-fitted targeted fit, in SEs |
 | `max_agreement_gap_tight` | 0.000002 | largest 99th-percentile gap under the tight bound, in SEs |
 | `max_agreement_gap_loose` | 0.0229 | largest 99th-percentile gap under the loose bound, in SEs |
 | `max_agreement_gap_descriptive` | 0.2052 | largest 99th-percentile gap of a descriptive key, in SEs |
-| `max_agreement_se_gap` | 0.0061 | largest 99th-percentile relative SE difference of a judged key |
+| `max_agreement_se_gap` | 0.0040 | largest 99th-percentile relative SE difference of a judged key |
 | `max_initial_gap` | 5.773e-15 | largest difference between the two initial estimates |
 | `reference_failures` | 1 | replicates drtmle lost |
 | `subject_failures` | 0 | replicates `cleverly` lost |

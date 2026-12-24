@@ -19216,3 +19216,73 @@ def _ctt_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
 
 
 STUDY_CELLS.update(_ctt_cells())
+
+
+#: ``dose-response-near-floor`` (X290): the shipped interval of a dose-response pair just above the
+#: support floor.  The arms, pairs and gates are those of
+#: ``tests/studies/dose_response_near_floor.py``, restated here;
+#: ``tests/unit/test_method_evidence.py`` checks that every published cell has a description.
+_DNF_SLUG = "dose-response-near-floor"
+IMPLEMENTATIONS["cleverly-dose-response-near-floor"] = (
+    "`cleverly` DoseResponseTMLE, with the skew-widened t interval of each pair"
+)
+PROPERTIES["near_floor_binary"] = (
+    "a pair's interval keeps its coverage just above the support floor on a binary outcome, where "
+    "the normal Wald interval of the same fits does not"
+)
+PROPERTIES["near_floor_gaussian"] = (
+    "a pair's interval keeps its coverage just above the support floor on a Gaussian outcome"
+)
+PROPERTIES["near_floor_reported"] = (
+    "the interval's coverage with learned nuisances, in a stratum, and on a law with a heavy-tailed "
+    "inverse density, reported without a verdict"
+)
+_DNF_PAIRS = ((1.0, 0.1), (1.0, 4.9), (0.5, 0.25), (0.5, 4.75))
+_DNF_ARMS = {
+    "binary": (_DNF_PAIRS, "binary outcome, true nuisances, n = 2,000"),
+    "gaussian": (_DNF_PAIRS, "Gaussian outcome, true nuisances, n = 2,000"),
+    "sieve": (_DNF_PAIRS, "binary outcome, learned nuisances, n = 2,000"),
+    "strata": (((1.0, 0.25),), "binary outcome, stratum V = 1, learned nuisances, n = 8,000"),
+    "heavy": (
+        ((0.8, 3.8), (1.2, 3.8)),
+        "a law with a heavy-tailed inverse dose density, true nuisances, n = 2,000",
+    ),
+}
+STUDY_SCENARIOS[_DNF_SLUG, "binary"] = (
+    f"{_DOSE_LAW}, binary outcome, four (bandwidth, dose) pairs whose expected Kish size is 73 to 74 "
+    "against the floor of 60, true nuisances, n = 2,000"
+)
+STUDY_ESTIMANDS.update(
+    {
+        (_DNF_SLUG, f"dose_response[h={h:.10g},a={a0:.10g}]"): _dose_words(h, a0)
+        for h, a0 in _DNF_PAIRS
+    }
+)
+
+
+def _dnf_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    out = {}
+    for arm, (pairs, words) in _DNF_ARMS.items():
+        gated = arm in ("binary", "gaussian")
+        family = f"near_floor_{arm}" if gated else "near_floor_reported"
+        for h, a0 in pairs:
+            cell = f"{arm}__h{h:g}_a{a0:g}".replace(".", "_")
+            where = f"bandwidth {h:g}, dose {a0:g}; {words}"
+            out[_DNF_SLUG, family, cell] = (
+                f"{where}: the shipped interval",
+                "coverage interval's lower limit at least 0.940" if gated else _DIAGNOSTIC_REQUIRED,
+            )
+            if gated:
+                out[_DNF_SLUG, family, f"{cell}__quarter_width_control"] = (
+                    f"{where}: the shipped interval at a quarter of its width",
+                    "control: coverage interval's upper limit below 0.945",
+                )
+            if arm == "binary" and h == 1.0:
+                out[_DNF_SLUG, family, f"{cell}__wald_control"] = (
+                    f"{where}: the normal Wald interval of the same fits",
+                    "control: coverage interval's upper limit below 0.945",
+                )
+    return out
+
+
+STUDY_CELLS.update(_dnf_cells())

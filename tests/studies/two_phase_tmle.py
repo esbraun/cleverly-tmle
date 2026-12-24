@@ -509,13 +509,15 @@ def extra_artifacts(rows: pd.DataFrame) -> dict[str, Any]:
 
     A reference-only run (the txshift comparator, X7 study S3) reuses the committed subject
     rows, which carry no harness columns, and fits nothing of the subject: it writes the
-    committed harness back unchanged.
+    committed harness back unchanged. A full run also hands over the comparator's rows, whose
+    harness columns are blank, and they are left out.
     """
     if not set(HARNESS_COLUMNS) <= set(rows.columns):
         return {HARNESS_ARTIFACT: pd.read_csv(STUDY.artifact(HARNESS_ARTIFACT))}
     columns = ["scenario", "replicate", "estimand", *HARNESS_COLUMNS]
+    subject = rows["implementation"] == STUDY.implementation
     return {
-        HARNESS_ARTIFACT: rows.loc[:, columns].sort_values(
+        HARNESS_ARTIFACT: rows.loc[subject, columns].sort_values(
             ["scenario", "replicate", "estimand"], ignore_index=True
         )
     }

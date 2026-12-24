@@ -122,11 +122,19 @@ def _regimen_method(**overrides: Any) -> RieszTMLEMethod:
 # ------------------------------------------------------------------ refuse and admit
 
 
-def test_the_point_route_refuses_below_its_prediction_before_any_learner() -> None:
+def test_the_point_route_refuses_below_its_prediction_before_any_learner(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     effect = _point()
     note = _memory_note(_quiet(effect.planned_fits, _point_method()))
     assert "the direct Riesz representer's fits" in note
     predicted = _predicted(note)
+    # The five equally sized folds use three continuous columns each. Deliberately omit
+    # sorted support from the preview to expose the exact change in the binding budget.
+    with monkeypatch.context() as patch:
+        patch.setattr(riesz_memory, "fold_size", lambda d, tuning: (d.n_columns, d.n_train, 0))
+        omitted = _predicted(_memory_note(_quiet(effect.planned_fits, _point_method())))
+    assert predicted - omitted == 51_840  # 1.35 * 8 * 1,600 * 3
     _Counting.fits = 0
     with pytest.raises(PointMemoryError) as refused:
         _quiet(effect.estimate, _point_method(max_memory_bytes=predicted - 1))
@@ -411,11 +419,13 @@ def test_the_point_history_counts_each_policy_state(monkeypatch: pytest.MonkeyPa
     from cleverly.interventions import Shift, Support
 
     seen: list[riesz_memory.StageCounts] = []
+    phases: list[float] = []
     phase = riesz_memory.largest_phase
 
     def spy(stage: riesz_memory.StageCounts, dictionaries: Any) -> float:
         seen.append(stage)
-        return phase(stage, dictionaries)
+        phases.append(phase(stage, dictionaries))
+        return phases[-1]
 
     monkeypatch.setattr(riesz_memory, "largest_phase", spy)
     n = 1_000
@@ -437,11 +447,117 @@ def test_the_point_history_counts_each_policy_state(monkeypatch: pytest.MonkeyPa
     _quiet(effect.planned_fits, _point_method())
     (stage,) = seen
     assert stage.shared and stage.members == 2
+    assert stage.digests == 32 * (4 + 5)
     assert stage.history == 8 * n * 4 * (2 + 2) + 8 * n * 2
     seen.clear()
     _quiet(_point(n).planned_fits, _point_method())
     (stage,) = seen
     assert not stage.shared and stage.history == 8 * n * stage.members
+
+    # Each policy reads four continuous columns. At p=3 the one-column start shares
+    # one backing matrix. At p=9 two distinct matrices supply the three-column starts.
+    # The full five columns fit at p=17 and need no padding.
+    for p, copies, k, tuning in (
+        (3, 1, 0, "appendix"),
+        (9, 2, 2, "appendix"),
+        (17, 0, 4, "appendix"),
+        (3, 0, 0, "theorem"),
+    ):
+        for block in (137, 600):
+            monkeypatch.setattr(_moments, "_BLOCK_ROWS", block)
+            strategy = DirectRiesz(dictionary=_wide_basis(p), tuning=tuning)
+            _quiet(effect.planned_fits, _point_method(representer=strategy))
+            stage = seen[-1]
+            assert stage.p == p and stage.n_train == 800
+            support = 8 * 800 * k
+            backing = 8 * min(800, 2 * block) * 5 * copies
+            assert phases[-1] == (
+                riesz_memory.phase_bytes(stage) + support + backing + 8 * n + 32 * (4 + 5)
+            )
+
+
+def test_policy_phase_combines_independent_maxima() -> None:
+    stage = _stage(p=100, n_train=2000, shared=True, tuning="appendix", digests=384)
+    folds = [(100, 1000, 16_000, 80_000), (80, 2000, 32_000, 64_000)]
+    assert riesz_memory.largest_phase(stage, folds) == (
+        riesz_memory.phase_bytes(stage) + 32_000 + 80_000 + 8 * 4096 + 384
+    )
+
+
+def test_support_competes_by_fold_and_digests_accumulate() -> None:
+    template = _stage(p=370, n_train=27_000, tuning="appendix", cache_threshold=300 * 2**20)
+    wide = dataclasses.replace(template, n_train=8_106)
+    narrow = dataclasses.replace(template, p=344)
+    assert narrow.cached and not template.cached
+    folds = [(370, 8_106, 8 * 8_106 * 8), (344, 27_000, 8 * 27_000 * 2)]
+    peak = max(fold[2] for fold in folds)
+    for threshold in (0, template.cache_threshold):
+
+        def price(stage: riesz_memory.StageCounts, threshold: int = threshold) -> float:
+            return riesz_memory.phase_bytes(dataclasses.replace(stage, cache_threshold=threshold))
+
+        expected = max(
+            price(template) + peak, price(wide) + folds[0][2], price(narrow) + folds[1][2]
+        )
+        assert expected == (price(narrow) + folds[1][2] if threshold else price(template) + peak)
+        counts = dataclasses.replace(template, cache_threshold=threshold, digests=640)
+        assert riesz_memory.largest_phase(counts, folds) == expected + 640 + 8 * 4096
+
+
+def test_digest_bytes_count_each_included_node_and_skip_discrete_stages() -> None:
+    from cleverly.riesz.dictionary import fit_dictionary
+
+    history = np.zeros((10, 3))
+    horizons = (1, 2, 4)
+    for time, c, copies in [(1, 1, 3), (2, 2, 2), (3, 0, 1), (4, 3, 1)]:
+        d = fit_dictionary(
+            None,
+            history,
+            np.ones(10, dtype=bool),
+            names=("x", "y", "z"),
+            declared_continuous=tuple(i < c for i in range(3)),
+            n_max=10,
+        )
+        assert riesz_memory.digest_bytes((d, d), time=time, horizons=horizons) == (
+            32 * (c + 2) * copies if c else 0
+        )
+
+
+@pytest.mark.parametrize("route", ["arms", "theorem", "appendix", "regimen"])
+def test_repeated_preview_prices_only_active_support(
+    monkeypatch: pytest.MonkeyPatch, route: str
+) -> None:
+    seen: list[tuple[riesz_memory.StageCounts, Any, float]] = []
+    phase = riesz_memory.largest_phase
+
+    def spy(stage: riesz_memory.StageCounts, dictionaries: Any) -> float:
+        value = phase(stage, dictionaries)
+        seen.append((stage, dictionaries, value))
+        return value
+
+    monkeypatch.setattr(riesz_memory, "largest_phase", spy)
+    n = 1000
+    if route == "regimen":
+        effect = _regimen(n)
+        method = _regimen_method(repeats=3)
+        stages, k = 3 * 2 * 2, 3
+    else:
+        effect = _point(n)
+        strategy = DirectRiesz()
+        if route in ("theorem", "appendix"):
+            strategy = DirectRiesz(dictionary=_wide_basis(9), tuning=route)
+        method = _point_method(repeats=3, representer=strategy)
+        stages, k = 3, {"arms": 3, "theorem": 0, "appendix": 2}[route]
+    _quiet(effect.planned_fits, method)
+    ((counts, folds, total),) = seen
+    digests = stages * 32 * (3 + 5)
+    assert counts.digests == digests
+    assert len(folds) == stages * 5
+    assert all(
+        support == np.empty((rows, k), dtype=np.float64).nbytes for _, rows, support in folds
+    )
+    plain = dataclasses.replace(counts, digests=0)
+    assert total == riesz_memory.phase_bytes(plain) + 8 * counts.n_train * k + 8 * n + digests
 
 
 def _readings() -> tuple[list[str], np.ndarray, np.ndarray]:

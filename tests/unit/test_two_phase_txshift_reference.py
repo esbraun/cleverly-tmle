@@ -97,6 +97,10 @@ def test_the_runner_reads_the_first_pass_at_a_runnable_max_iter():
 def test_the_parametric_sampling_fit_is_the_subjects_pi_n():
     """The harness's nuisance error of ``pi_n`` (RMS and ratio range against the law's ``pi``)."""
     harness = pd.read_csv(ARTIFACTS / study.HARNESS_ARTIFACT)
+    # The rerun of 0.2.12 wrote a blank row for each txshift fit beside the subject's.
+    blank = harness["pi_min"].isna()
+    assert harness.loc[blank, list(study.HARNESS_COLUMNS)].isna().all(axis=None)
+    harness = harness.loc[~blank]
     harness = harness.loc[harness["scenario"] == reference.FAMILY].set_index(
         ["replicate", "estimand"]
     )
@@ -117,6 +121,19 @@ def test_the_parametric_sampling_fit_is_the_subjects_pi_n():
             frame["pi__declared"],
             np.clip(truth, reference.lower_bound(study.PRIMARY_N), reference.UPPER_BOUND),
         )
+
+
+def test_the_harness_holds_no_comparator_row():
+    row = {"scenario": reference.FAMILY, "replicate": 0, "estimand": "psi"}
+    harness = dict.fromkeys(study.HARNESS_COLUMNS, 0.5)
+    rows = pd.DataFrame(
+        [
+            {**row, "implementation": study.STUDY.implementation, **harness},
+            {**row, "implementation": study.STUDY.reference},
+        ]
+    )
+    written = study.extra_artifacts(rows)[study.HARNESS_ARTIFACT]
+    assert written["pi_min"].tolist() == [0.5]
 
 
 def test_the_density_columns_clear_the_floor_and_keep_every_ratio():

@@ -258,6 +258,7 @@ from the committed results and checked at the precision printed.
 | One cross-fitting draw at the default 10 folds | A fit with `repeats` above 1 reads `+repeats`, which no row covers. The cross-fitted rows were measured at 10 folds only |
 | No clusters, strata, estimated weights, `arm_gamma` or targeting variant | `+clustered`, `+stratified`, `+estimated_weights`, `+arm_direction` and `+targeting_variant` are covered by no row |
 | `atc`, `or` and `paf` | The study measured `att` and `rr` only, and each row's scope names the estimand it measured. These three read descriptive |
+| The settings that the cells ran | A declared `g_bounds=` or `nuisance_bound=`, one-step targeting or targeting looser than the default reads descriptive. A weighted fit is covered by the four `+weighted` rows only, in sample |
 | Regime means and MSM coefficients | They keep the plug-in diagnostic under the `plugin_` names and have no interval off $\gamma = 0$ |
 | `DRTMLE` and `CTMLE` | The targeted tilt excludes them, so they keep the diagnostic |
 | The weighted cells cover the least | The eight lowest primary coverages are weighted cells, and `min_coverage` is one of them. Each still passed the declared floor |
