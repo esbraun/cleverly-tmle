@@ -168,12 +168,13 @@ def _thin() -> list[Check]:
 
 def check_citations(rows: Mapping[str, SupportRow], studies: dict[str, list[Check]]) -> None:
     """Join both bare and study-prefixed calibration cells, including non-regimen gates."""
-    expected = Counter()
+    expected: Counter[tuple[str, str]] = Counter()
     for slug, checks in studies.items():
         for check in checks:
             if check.row is not None:
                 assert slug in rows[check.row].evidence
             if check.cited:
+                assert check.row is not None
                 prefix = f"{slug}:" if "_k5__" in check.cell else ""
                 expected[check.row, prefix + check.cell] += 1
     actual = Counter(
@@ -229,7 +230,7 @@ def scored(
     """Only return scores after all the individual checks pass, including uncited N."""
     studies = {BASE: _ordinary(BASE), REPEATED: _ordinary(REPEATED), THIN: _thin()}
     check_citations(rows, studies)
-    found = defaultdict(list)
+    found: defaultdict[str, list[tuple[Target, TargetInterval, str, bool]]] = defaultdict(list)
     for slug, checks in studies.items():
         _check_records(slug, checks, artifact)
         for check in checks:
