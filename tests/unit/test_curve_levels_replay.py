@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -218,3 +220,47 @@ def test_merge_checks_independent_smoke_and_exact_set(
     assert observed == [0, 1]
     with pytest.raises(ValueError, match="previous merge"):
         replay._merge(root, declaration, verify=False)
+
+
+@pytest.mark.parametrize("failure", ["fit", "capture", None])
+def test_warning_checkpoint_sanitizes_on_success_and_unwind(
+    tmp_path: Path, failure: str | None
+) -> None:
+    part = tmp_path / "part"
+    part.mkdir()
+    path = part / "0000.json.gz"
+    text = "synthetic operator-only detail"
+
+    def record() -> None:
+        with replay._checkpoint(path, {"index": 0}) as log:
+            with replay._stage(log, "fit"):
+                warnings.warn(text, UserWarning, stacklevel=1)
+                if failure == "fit":
+                    raise RuntimeError(text)
+            log["fit_warnings"] = [replay._warning("fit", "UserWarning", text, 2)]
+            with replay._stage(log, "capture"):
+                if failure == "capture":
+                    warnings.warn(text, RuntimeWarning, stacklevel=1)
+                    raise RuntimeError(text)
+                log["loss"] = None
+
+    if failure:
+        with pytest.raises(RuntimeError, match=text):
+            record()
+    else:
+        record()
+    value = replay._load(path)["capture"]
+    assert text.encode() not in replay._json(value)
+    assert value["stage"] == (failure or "capture")
+    assert value["loss"] == ("RuntimeError" if failure else None)
+    first = {
+        "category": "UserWarning",
+        "stage": "fit",
+        "count": 1,
+        "message_sha256": hashlib.sha256(text.encode()).hexdigest(),
+    }
+    expected = [first]
+    if failure == "capture":
+        expected.append({**first, "category": "RuntimeWarning", "stage": "capture"})
+    assert value["warnings"] == expected
+    assert value["fit_warnings"] == ([] if failure == "fit" else [{**first, "count": 2}])

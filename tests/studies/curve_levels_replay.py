@@ -16,7 +16,8 @@ import subprocess
 import sys
 import tempfile
 import warnings
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import asdict
 from importlib.metadata import version
 from pathlib import Path
@@ -404,10 +405,45 @@ def _views(call: tuple[Any, ...], targets: Record, ratios: list[Record], final: 
     return views
 
 
-def _capture(owner: Any, i: int, side: str) -> Record:
+def _warning(stage: str, category: str, message: object, count: int = 1) -> Record:
+    return {
+        "stage": stage,
+        "category": category,
+        "count": count,
+        "message_sha256": _digest(str(message).encode("utf-8", errors="backslashreplace")),
+    }
+
+
+@contextmanager
+def _stage(log: Record, stage: str) -> Iterator[None]:
+    log["stage"] = stage
+    with warnings.catch_warnings(record=True) as raised:
+        warnings.simplefilter("always")
+        try:
+            yield
+        finally:
+            log["warnings"].extend(_warning(stage, w.category.__name__, w.message) for w in raised)
+
+
+@contextmanager
+def _checkpoint(dest: Path, identity: Record) -> Iterator[Record]:
+    """Retain warning digests even when fitting or subsequent checks fail."""
+    log: Record = {"stage": "draw", "warnings": [], "fit_warnings": []}
+    try:
+        yield log
+        _json(log)
+    except Exception as exc:
+        failure = {key: log[key] for key in ("stage", "warnings", "fit_warnings")}
+        _write(dest, {**identity, "capture": {**failure, "loss": type(exc).__name__}})
+        raise
+    _write(dest, {**identity, "capture": log})
+
+
+def _capture(owner: Any, i: int, side: str, log: Record) -> Record:
     from cleverly.longitudinal import estimator
 
-    frame = owner._draw((tuple(_payload(i)),))
+    with _stage(log, "draw"):
+        frame = owner._draw((tuple(_payload(i)),))
     _require(len(frame) == N, "draw size")
     input_hash = _digest(_json(frame.columns.tolist()) + frame.to_numpy(dtype="<f8").tobytes())
     label = estimator._FitWidths.label
@@ -419,13 +455,28 @@ def _capture(owner: Any, i: int, side: str) -> Record:
         return out
 
     with (
-        warnings.catch_warnings(record=True) as raised,
+        _stage(log, "fit"),
         patch.object(estimator._FitWidths, "label", observe),
     ):
-        warnings.simplefilter("always")
         result = owner.fit_label(
             LABEL, frame, configuration="both_correct", simultaneous=False, n_folds=1
         )
+    log["fit_warnings"] = [
+        _warning("fit", w.category, w.message, w.count) for w in result.fit_warnings
+    ]
+    with _stage(log, "capture"):
+        return _trace(owner, i, side, frame, input_hash, calls, result)
+
+
+def _trace(
+    owner: Any,
+    i: int,
+    side: str,
+    frame: pd.DataFrame,
+    input_hash: str,
+    calls: list[Any],
+    result: Any,
+) -> Record:
     config = result.config
     _require(
         (
@@ -477,8 +528,6 @@ def _capture(owner: Any, i: int, side: str) -> Record:
         "nodes": nodes,
         "catalog": ratios,
         "views": views,
-        "warnings": [[w.category.__name__, str(w.message)] for w in raised],
-        "fit_warnings": [[w.category, w.message, w.count] for w in result.fit_warnings],
     }
 
 
@@ -767,13 +816,8 @@ def _run(args: Any, declaration: Record) -> None:
     for i in ids[len(present) :]:
         dest = path / f"{i:04d}.json.gz"
         identity = {"part": stamp, "index": i, "seed": seed(i)}
-        try:
-            value = _capture(owner, i, args.side)
-            _json(value)
-        except Exception as exc:
-            _write(dest, {**identity, "capture": {"loss": type(exc).__name__}})
-            raise
-        _write(dest, {**identity, "capture": value})
+        with _checkpoint(dest, identity) as log:
+            log.update(_capture(owner, i, args.side, log))
         _block(path, i, stamp, originals[i])
         print(name, i, flush=True)
     _checkout(root, declaration[args.side])
