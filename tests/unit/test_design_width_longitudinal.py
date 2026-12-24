@@ -1164,6 +1164,24 @@ class TestSurfaces:
         loose = _refit_bound(wide, wide.repeats[0], (0.2, 1.0)).estimates
         assert loose[AT_TWO].support.reason.count(SENTENCE) == 1
 
+    def test_a_replay_keeps_the_kind_of_a_wide_restricted_mean(self) -> None:
+        """The exact comparison of a replay reads the width layer, which ``==`` skips."""
+        frame, roles = panel(
+            400, visits=3, baseline=6, varying=0, kind="survival", risk=0.2, held=True
+        )
+        fit = fitted(frame, roles, static(held=True), restricted_horizons=(3,)).result
+        means = [name for name in fit.restricted_weights if " vs " in name]
+        assert means
+        assert all(
+            fit.estimates[name].support.width.kind == "restricted_mean_difference"  # type: ignore[union-attr]
+            for name in means
+        )
+        replayed = _refit_bound(fit, fit.repeats[0], fit.config.g_bounds).estimates
+        for name, estimate in replayed.items():
+            assert estimate.support.width == fit.estimates[name].support.width
+        curve = fit.diagnostics.truncation_curve(bounds=[fit.config.g_bounds, (0.05, 1.0)])
+        assert len(curve)
+
     def test_the_total_risk_names_the_wide_horizon(self) -> None:
         frame, roles = panel(
             4_000, visits=2, baseline=4, varying=0, kind="competing", risks=(0.02, 0.3)

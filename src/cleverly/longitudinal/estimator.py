@@ -66,7 +66,7 @@ import math
 import numbers
 import warnings
 from abc import ABCMeta, abstractmethod
-from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Iterator, Mapping, Sequence
 from contextlib import AbstractContextManager, contextmanager
 from dataclasses import dataclass, field, fields, is_dataclass, replace
 from itertools import pairwise
@@ -14918,7 +14918,9 @@ def _refit_bound(
         for row in {estimate.support.row for estimate in fitted.values()}
     }
     estimates = {
-        name: _with_support_of(replayed[name], source, reasons[source.support.row])
+        name: _with_support_of(
+            replayed[name], source, reasons[source.support.row], result.restricted_weights
+        )
         for name, source in fitted.items()
     }
     if result.n_repeats == 1:
@@ -14994,22 +14996,29 @@ def _replay_truncation(
 
 
 def _with_support_of(
-    replayed: ParameterEstimate, fitted: ParameterEstimate, truncation: str | None = None
+    replayed: ParameterEstimate,
+    fitted: ParameterEstimate,
+    truncation: str | None = None,
+    restricted: Container[str] = (),
 ) -> ParameterEstimate:
     """``replayed`` under ``fitted``'s support record, and its components under theirs.
 
     A replay is built outside the classified fit, so its estimates and the levels a contrast
     records as :attr:`~ParameterEstimate.components` carry no classification until they take
     the fitted estimate's, with the truncation sentence of the replayed bound
-    (:func:`~cleverly._support.replay_support`).
+    (:func:`~cleverly._support.replay_support`). ``restricted`` names the restricted means.
     """
 
     def taken(own: ParameterEstimate, source: ParameterEstimate) -> ParameterEstimate:
         support = replay_support(source.support, truncation)
         if support.width is not None:
             # A replay can show an interval that the fit withheld, so the width is read for the
-            # interval of the replay.
-            support = with_width(support, support.width.ratios, *_shown_kind(own))
+            # interval of the replay. A restricted mean keeps its kind, which the interval does
+            # not show.
+            kind, interval = _shown_kind(own)
+            if source.name in restricted:
+                kind = support.width.kind
+            support = with_width(support, support.width.ratios, kind, interval)
         return replace(own, support=support)
 
     components = replayed.components
