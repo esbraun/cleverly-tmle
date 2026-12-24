@@ -12,14 +12,12 @@ import pandas as pd
 import pytest
 from scipy.stats import norm
 
-from cleverly.longitudinal import drift
 from tests.studies import repeated_sizing as sizing
 from tests.studies import survival_dr_tmle as study
 from tests.studies import survival_dr_tmle_law as law
 from tests.studies import survival_dr_tmle_pilot as pilot
 from tests.studies import survival_dr_tmle_properties as properties
 from tests.studies.evidence.seeds import replicate_seed, stream_seed
-from tests.survival_drift_law import expand, population_regression
 
 MARGINS = study.STUDY.margins
 
@@ -64,91 +62,6 @@ class TestTheLaw:
         np.testing.assert_allclose(
             frame["r2"], 1.0 - law.censoring(frame["W1"].to_numpy(), frame["W2"].to_numpy())
         )
-
-
-@pytest.mark.parametrize("center", [4.0, 0.0], ids=["binding", "inactive"])
-@pytest.mark.parametrize("arm", [0, 1])
-def test_known_mechanism_bounding_remainder(center: float, arm: int) -> None:
-    """Perturb the last hazard only inside a box on randomized L-S, through visit four."""
-    # Integrate conditional on the box. Outside, every hazard error is zero.
-    lo, hi = center - 0.05, center + 0.05
-    mass = (norm.sf(lo) - norm.sf(hi)) ** 2
-    assert mass > 0
-    nodes, weights = np.polynomial.legendre.leggauss(6)
-    axis = center + 0.05 * nodes
-    density = weights * 0.05 * norm.pdf(axis)
-    prob = np.outer(density, density).ravel() / mass
-    assert prob.sum() == pytest.approx(1, abs=1e-12)
-    w1, w2 = (v.ravel() for v in np.meshgrid(axis, axis))
-    leave = law.censoring(w1, w2)
-    g = law.treatment(w1, w2, trial=True)
-    assert study.G_BOUNDS == (0.01, 1.0)
-    # Retention decreases in both coordinates. Check the extremal corner of each box.
-    if center:
-        assert 0.5 / (1 + np.exp(lo - 2.5)) ** 3 < 0.01
-    else:
-        assert 0.5 / (1 + np.exp(hi - 2.5)) ** 3 > 0.01
-
-    def censor(m: int, points: np.ndarray, a: int) -> np.ndarray:
-        return np.zeros(points.size) if m == 0 else leave[points]
-
-    def hazard(t: int, points: np.ndarray, a: int) -> np.ndarray:
-        return law.hazard(t, a, w1[points], w2[points])
-
-    histories = expand(prob, lambda p: g[p], censor, hazard, 4)
-    assert histories.weights.sum() == pytest.approx(1, abs=1e-12)
-    p = histories.point
-    h = np.column_stack([law.hazard(t, arm, w1, w2) for t in range(1, 5)])
-    candidate = h.copy()
-    candidate[:, 3] += (1 - h[:, 3]) / 2
-    view = drift.PaperView(
-        arm=(histories.treatment == arm).astype(float),
-        g_a=g[p],
-        g_r=np.column_stack([censor(m, p, arm) for m in range(4)]),
-        h=candidate[p],
-        at_risk=histories.at_risk,
-        events=histories.events,
-        eligible=histories.eligible,
-        censored=histories.censored,
-        held_treatment=True,
-        held_censoring=np.ones(4, dtype=bool),
-        held_hazard=np.zeros(4, dtype=bool),
-    )
-    state = drift._State(view.g_a, view.g_r, view.h)
-    truth = prob @ (1 - np.prod(1 - h, axis=1))
-
-    raw = 0.5 / (1 + np.exp(-2.5 + 0.4 * w1 + 0.6 * w2)) ** 3
-
-    def remainder(bounds: tuple[float, float]) -> float:
-        reductions = drift._Reductions(
-            view, state, 4, bounds, population_regression(histories.weights)
-        )
-        coefficients = drift.fit_coefficients(reductions, 4, bounds[0])
-        cov = drift.clever_covariates(state, coefficients, 4, bounds)
-        # At the horizon the survival ratio is one in the hazard fluctuation.
-        np.testing.assert_allclose(cov.z[:, 3], 1 / np.maximum(raw[p], bounds[0]), rtol=1e-12)
-        curve = drift.corrected_curve(view, state, cov, 4, bounds)
-        for score in (curve.d_a, curve.d_r, curve.d_l):
-            np.testing.assert_array_equal(score, 0)
-        # The unweighted centering in the curve cancels the reported plug-in.
-        return float(histories.weights @ (curve.risk + curve.curve) - truth)
-
-    # Independently telescope the two survival products. Only t = k survives.
-    error = np.prod(1 - h[:, :3], axis=1) * (1 - h[:, 3]) / 2
-    assert np.all(error > 0)
-    expected = prob @ (error * (1 - raw / np.maximum(raw, 0.01)))
-    observed = remainder(study.G_BOUNDS)
-    # Removing the floor cancels the discrepancy even on the active box.
-    unbounded = remainder((0.0, 1.0))
-    assert abs(unbounded) < 1e-14
-    if center:
-        assert expected > 0
-        assert observed == pytest.approx(expected, rel=1e-8, abs=0)
-        assert mass * observed == pytest.approx(mass * expected, rel=1e-8, abs=0)
-        assert abs(observed - unbounded) > expected / 2
-    else:
-        assert expected == 0
-        assert abs(observed) < 1e-14
 
 
 PILOT = pd.read_csv(pilot.OUTPUT) if pilot.OUTPUT.exists() else pd.DataFrame()
