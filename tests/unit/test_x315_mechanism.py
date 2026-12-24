@@ -228,7 +228,9 @@ def test_scoped_override_and_eligibility():
 
     original = tmle.TMLE._variance_mechanism
     callee = tmle.variance_mechanism
-    baseline = read()
+    production = read()
+    baseline = x.version(20)
+    assert not np.allclose(production.mean, baseline.mean)
     for name in ("raw", "20", "override20", "guarded", "80", "160", "p20", "q20", "p160", "q160"):
         with m.override(name, p, p) as trace:
             result = read()
@@ -238,7 +240,10 @@ def test_scoped_override_and_eligibility():
                 np.testing.assert_array_equal(result.mean, again.mean)
             if name in ("20", "override20"):
                 np.testing.assert_array_equal(result.mean, baseline.mean)
+                np.testing.assert_array_equal(result.conditional, baseline.conditional)
             if name == "guarded":
+                np.testing.assert_array_equal(result.mean, production.mean)
+                np.testing.assert_array_equal(result.conditional, production.conditional)
                 assert trace.record()["branch"] == "160"
                 assert set(trace.record()["changed"]) == {
                     "mean:0",

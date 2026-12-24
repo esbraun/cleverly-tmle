@@ -230,6 +230,9 @@ def override(variant, p, q):
         def apply(raw, mean, conditional, columns, w, ref, k, **options):
             if k != 20:
                 raise ValueError("baseline minimum changed")
+            # Keep the development variants anchored to fb2d39d7d9ed. Only diagnose()
+            # may select a larger minimum here, even on a now-eligible production fit.
+            options.pop("guard", None)
             if not eligible(engine, data):
                 if variant == "guarded":
                     trace.raw, trace.weights = raw, w
