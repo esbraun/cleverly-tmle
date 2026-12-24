@@ -176,3 +176,40 @@ def test_fixed_family_and_support(monkeypatch):
             with pytest.raises(ValueError, match="support promotion"):
                 adapter.check(pair)
             pair.before["support"][label]["label"] = "supported"
+
+
+def test_all_moving_cells_recover_original_decisions_at_zero_shift(monkeypatch):
+    import numpy as np
+
+    from tests.diagnostics.x315_impact.variable import build
+    from tests.studies.evidence import properties as prop
+
+    def fixed_ratios(groups, **kwargs):
+        return [{"se_ratio": np.array([0.97, 0.99, 1.01])} for _ in groups]
+
+    monkeypatch.setattr(prop, "ratio_draws_each", fixed_ratios)
+    reader = build("variable_importance").reader
+    anchors = reader.anchors()["cells"]
+    rows = pd.DataFrame(
+        [
+            vp._row(
+                family,
+                cell,
+                reader.rows.loc[(family, cell), "role"],
+                replicate=i,
+                requested=12000,
+                truth=0.05,
+                estimate=(i + 1) / 10,
+                covered=i != 0,
+                rejected=i == 1,
+            )
+            for family, cell in sorted(reader.cells)
+            for i in range(8)
+        ]
+    )
+    out = reader.summarize(rows, rows)
+    assert out["status"] == "projected"
+    assert len(out["smooth_shift_intervals"]) == 6
+    for name, report in out["cells"].items():
+        assert report["decision"] == anchors[name]["decision"]
+        assert report["corrected_projection"]["property_passed"]
