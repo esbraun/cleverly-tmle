@@ -16,9 +16,9 @@ from dataclasses import replace
 from typing import Any
 
 import numpy as np
-from scipy import stats
 
 from .._inference_status import UNREPORTED_INTERVAL_STATUSES
+from ..inference.delta import one_sided_quantile
 from ..inference.influence import IntervalReference, ParameterEstimate, interval_reference
 
 __all__ = ["bound_limits", "moved_mean_half_width"]
@@ -138,7 +138,7 @@ def moved_mean_half_width(
     beyond = distance(margin)[0] - own if margin > 0.0 else 0.0
     if not (bias > 0.0 and bias_std_error > 0.0):
         return own + beyond
-    z = float(stats.norm.ppf(level) if df is None else stats.t.ppf(level, df))
+    z = one_sided_quantile(level, df)
     outward = 1.0 if side * end > 0.0 else -1.0
     moved = outward * bias * _log_scale_distance(outward * z * bias_std_error / bias)
     correlation = 0.0
