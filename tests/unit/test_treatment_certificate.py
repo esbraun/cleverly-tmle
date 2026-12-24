@@ -56,6 +56,46 @@ def test_zero_design_has_no_correction_or_tilt() -> None:
     assert 0 < cert.min_margin <= 0.25
 
 
+def test_subnormal_separator_survives_flushed_comparisons(monkeypatch: pytest.MonkeyPatch) -> None:
+    h = np.array([[1.0, 1.0], [1.0, 1.0], [0.0, 0.0], [0.0, 0.0]])
+    h.view(np.uint64)[2:, 1] = [(1 << 63) + 1, 1]
+    equal = np.array_equal
+
+    def flush(x: np.ndarray) -> np.ndarray:
+        if x.dtype == np.float64:
+            return np.where(np.abs(x) < 2.0**-1022, 0.0, x)
+        return x
+
+    monkeypatch.setattr(np, "array_equal", lambda x, y: equal(flush(x), flush(y)))
+    monkeypatch.setattr(_treatment_certificate, "_interval_available", lambda: False)
+    assert np.array_equal(h[:, 0], h[:, 1])
+    # Even the exact fallback would accept the incomplete basis.
+    a = np.array([0.0, 1.0, 0.0, 1.0])
+    cert = TreatmentCertificate(h, h[:, :1], a, np.ones(4), 4, _TOL)
+    assert cert.check(np.full(4, 0.5))
+    assert cert.method == "exact"
+    with pytest.raises(ValueError, match=r"scaling|subnormal"):
+        TreatmentDesign(h)
+
+
+def test_signed_zero_copies_and_subnormal_guards(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(_treatment_design, "_gradual_underflow", lambda: False)
+    design = TreatmentDesign(np.array([[1.0, 1.0], [-0.0, 0.0]]))
+    assert design.pivots == (0,)
+    np.testing.assert_array_equal(design.project(np.array([2.0, 0.0])), [1.0, 1.0])
+    with pytest.raises(ValueError, match="subnormal"):
+        TreatmentDesign(np.array([[1]], dtype=np.uint64).view(np.float64))
+    with pytest.raises(ValueError, match="subnormal"):
+        design.project(np.array([1, 0], dtype=np.uint64).view(np.float64))
+    with pytest.raises(ValueError, match="subnormal"):
+        design.coefficient(np.array([2.0**-1022]))
+    with pytest.raises(ValueError, match="subnormal"):
+        TreatmentDesign(np.ones((2, 1))).coefficient(np.array([2.0**-1022]))
+    dependent = TreatmentDesign(np.array([[1.0, 2.0], [1.0, 2.0]]))
+    with pytest.raises(ValueError, match="subnormal"):
+        dependent.project(np.array([2.0**-1022, 0.0]))
+
+
 def test_lossy_equilibration_is_refused() -> None:
     with pytest.raises(ValueError):
         TreatmentDesign(np.array([[1.0], [np.finfo(float).smallest_subnormal]]))

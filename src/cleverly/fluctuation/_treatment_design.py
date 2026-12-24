@@ -13,7 +13,35 @@ from math import frexp, ldexp
 import numpy as np
 from scipy.linalg import qr
 
-from .._typing import FloatArray
+from .._typing import FloatArray, IntArray
+
+
+def _gradual_underflow() -> bool:
+    """Verify both subnormal production and consumption in the current environment."""
+    with np.errstate(all="ignore"):
+        tiny = np.array([2.0**-1022])
+        half = tiny * 0.5
+        return bool(half.view(np.uint64)[0] == 1 << 51 and (half + half)[0] == tiny[0])
+
+
+def _bits(values: FloatArray) -> IntArray:
+    """Canonicalize signed zeros and guard conversions of stored subnormals."""
+    bits = values.view(np.int64)
+    magnitude = bits & ((1 << 63) - 1)
+    if np.any((magnitude > 0) & (magnitude < 1 << 52)) and not _gradual_underflow():
+        raise ValueError("subnormal treatment values require gradual underflow")
+    return np.where(magnitude == 0, 0, bits)
+
+
+def _checked_round(value: float, nonzero: bool) -> float:
+    """A zero from a nonzero input could itself be a flushed subnormal."""
+    if nonzero and abs(value) < 2.0**-1022 and not _gradual_underflow():
+        raise ValueError("subnormal treatment coefficient requires gradual underflow")
+    return value
+
+
+def _rounded(value: Fraction) -> float:
+    return _checked_round(float(value), bool(value))
 
 
 def _dot(x: list[Fraction], y: list[Fraction]) -> Fraction:
@@ -49,18 +77,18 @@ def _propose_rank(singular_values: FloatArray, n: int, d: int) -> int:
     return int(np.count_nonzero(singular_values > cutoff))
 
 
-def _groups(h: FloatArray) -> dict[int, list[int]]:
+def _groups(bits: IntArray) -> dict[int, list[int]]:
     """Group identical nonzero columns before scaling, including signed zeros."""
     groups: dict[int, list[int]] = {}
-    for j, column in enumerate(h.T):
+    for j, column in enumerate(bits.T):
         if np.any(column):
-            representative = next((i for i in groups if np.array_equal(column, h[:, i])), j)
+            representative = next((i for i in groups if np.array_equal(column, bits[:, i])), j)
             groups.setdefault(representative, []).append(j)
     return groups
 
 
 def _basis(
-    h: FloatArray, groups: dict[int, list[int]]
+    h: FloatArray, bits: IntArray, groups: dict[int, list[int]]
 ) -> tuple[FloatArray, tuple[int, ...], tuple[int, ...], float]:
     n, d = h.shape
     scales = [0] * d
@@ -73,7 +101,8 @@ def _basis(
         for k, j in enumerate(unique):
             exponent = -frexp(float(np.max(np.abs(h[:, j]))))[1]
             scaled[:, k] = np.ldexp(h[:, j], exponent)
-            if not np.array_equal(np.ldexp(scaled[:, k], -exponent), h[:, j]):
+            _bits(scaled[:, k])
+            if not np.array_equal(_bits(np.ldexp(scaled[:, k], -exponent)), bits[:, j]):
                 raise ValueError("lossy treatment design scaling")
             for i in groups[j]:
                 scales[i] = exponent
@@ -127,13 +156,15 @@ class TreatmentDesign:
     """
 
     def __init__(self, h: FloatArray) -> None:
+        h = np.asarray(h, dtype=float)
         if h.ndim != 2 or not np.all(np.isfinite(h)):
             raise ValueError("expected a finite treatment design matrix")
         self._width = h.shape[1]
-        self._groups = _groups(h)
+        bits = _bits(h)
+        self._groups = _groups(bits)
         self._columns: list[list[Fraction]] | None = None
         try:
-            self.c, self.pivots, self.scales, self.condition = _basis(h, self._groups)
+            self.c, self.pivots, self.scales, self.condition = _basis(h, bits, self._groups)
             self.rank = len(self.pivots)
             if self.rank < len(self._groups):
                 self._columns = _relations(h, self.c, self._groups, self.pivots, self.scales)
@@ -149,9 +180,11 @@ class TreatmentDesign:
         return self._map(a, project=True)
 
     def _map(self, values: FloatArray, *, project: bool) -> FloatArray:
+        values = np.asarray(values, dtype=float)
         size = self._width if project else self.rank
         if values.shape != (size,) or not np.all(np.isfinite(values)):
             raise ValueError("invalid treatment coefficient")
+        _bits(values)
         try:
             if self._columns is not None:
                 # Solve B B.T x = theta, using theta = B a for projection.
@@ -160,20 +193,24 @@ class TreatmentDesign:
                 v = _rational(values)
                 theta = [_dot(row, v) for row in rows] if project else v
                 x = solve_exact(gram, theta)
-                return np.array([float(_dot(col, x)) for col in self._columns])
+                return np.array([_rounded(_dot(col, x)) for col in self._columns])
 
             result = np.zeros(self._width)
             for k, j in enumerate(self.pivots):
                 copies = self._groups[j]
                 if len(copies) == 1:
-                    result[j] = values[j] if project else ldexp(float(values[k]), self.scales[j])
+                    if project:
+                        result[j] = values[j]
+                    else:
+                        value = float(values[k])
+                        result[j] = _checked_round(ldexp(value, self.scales[j]), bool(value))
                 else:
                     # Divide before the sole rounding, even if the total overflows binary64.
                     if project:
                         total = sum(_rational(values[copies]), Fraction())
                     else:
                         total = Fraction(float(values[k])) * Fraction(2) ** self.scales[j]
-                    result[copies] = float(total / len(copies))
+                    result[copies] = _rounded(total / len(copies))
             return result
         except ArithmeticError as exc:
             raise ValueError("unrepresentable treatment coefficient") from exc
