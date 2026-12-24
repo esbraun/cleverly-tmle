@@ -20,14 +20,9 @@ recomputes each correction's empirical mean **from the exact returned state**, c
 with the score the solver recorded, and reports the discrepancy as :math:`\Delta_g` and
 :math:`\Delta_Q` alongside the clipping bias :math:`B_{clip}` that explained it.
 
-The bounded implementation replaces the solver at the ``DRTMLE`` call sites with
-:func:`~cleverly.fluctuation.mechanism.solve_bounded_mechanism`, which solves the score at
-the *truncated* tilt -- the expression the second line above carries -- and the alternation
-now carries that truncated array forward.  The two lines are one line, :math:`\Delta` is at
-roundoff on every fit, and :math:`B_{clip}` is zero because there is no longer a second array
-for it to measure the distance to.  **Nothing here was weakened to make that true**: every
-threshold, tolerance and condition below is what it was when the identity failed, which is
-the only reason the rows are worth reading now.
+With a treatment policy, the score and correction read the same working treatment
+probabilities. Automatic tilts are free. Numeric tilts carry the constrained endpoints.
+The reduced regression keeps its own fitted bounds through a held retarget.
 
 Two failures, and they are not the same failure
 -----------------------------------------------
@@ -53,13 +48,6 @@ The instrument's first run against a ``guard=("g",)`` fit reported :math:`2.8\ti
 at arm 1 with **no** row clipped and no equation (9) anywhere in the fit -- and at the time
 the curve subtracted that term anyway.  It no longer does; the row that found it stays.
 
-What this does **not** do is choose a convention, and it did not need to: every identity here
-is valid under all four candidates, which is what let it land a piece ahead of the one that
-chose.  Which mechanism equation (9) ought to be solved against was a derivation rather than
-a taste -- the theorem's own algorithm truncates nothing at all, so there was no convention
-in the source to match and no document to wait for. The reasoning is on
-:func:`~cleverly.fluctuation.mechanism.solve_bounded_mechanism`.
-
 Five conditions on how the identity is checked, each ruling out a way of passing for the
 wrong reason, and all five are in the code below rather than in this docstring's good
 intentions:
@@ -74,66 +62,23 @@ intentions:
   **outcome's own scale**, so that a correction score and ``se / sqrt(n)`` are comparable
   numbers rather than two quantities a factor of ``range`` apart -- which is the same trap
   in a second place;
-* on a fixture where the truncation **binds**.  That one belongs to the tests, and the
-  witness is :attr:`CorrectionRow.margin` -- **not** :attr:`CorrectionRow.clipped`, which the
-  bounded state empties. The alternation carries the truncated array forward, so a converged fit
-  clips
-  nothing at the exit however hard the draw was, and a fixture selected on the exit count
-  would now be selected from nothing at all. That would make the check agree where it could not
-  have disagreed. What a constrained
-  root does instead is sit *against* the boundary, and the margin is how that shows.
+* with separate checks for changes on correction readout and for bound contact.
+  A probability exactly at a limit can pass through unchanged.
 
-Which estimator the fit is, which is a different question
----------------------------------------------------------
+What the truncation diagnostics describe
+----------------------------------------
 
-Everything above asks whether a fit solved what it reports.  :attr:`CorrectionCheck.contract`
-asks something no other column here answers: **which estimator the numbers are evidence
-about.** Truncation is not in
-Theorem 1's algorithm, so the theorem-backed guarantee is claimed for an in-sample fit whose
-truncations are *inactive*, and a fit where one binds is reported as empirically supported and
-outside the theorem.  Cross-fitting is not in the theorem either, so the summary of a
-cross-fitted fit with no active truncation says it uses Theorem 1's construction and names
-the open condition (S).  **Three** truncations have to be inactive for that on a
-complete-data fit, not one, and **five** on a randomized missing-outcome one -- which
-divides by two mechanisms, truncated separately at two different bounds:
+:attr:`CorrectionCheck.contract` summarizes recorded activity. It does not establish
+coverage, empirical support or equality with an unconstrained fit. The treatment
+entry, accepted production updates and exit are distinct stages. An interior exit
+can follow earlier clipping. Automatic treatment tilts have no treatment limits.
+Reference contacts in their audits are hypothetical. The signed reduced regression
+margin still uses the fitted reduction's bounds.
 
-=========================  ========================================  ===================
-truncation                 witness                                   in the assumptions
-=========================  ========================================  ===================
-:math:`\hat g` at the fit  :attr:`CorrectionRow.initial_clipped`      an assumption on
-                                                                     :math:`g_0`, not an
-                                                                     operation on
-                                                                     :math:`\hat g`
-:math:`\hat\pi` at the     :attr:`CorrectionRow.observation_clipped`  an assumption on
-fit                                                                  :math:`\pi_0`, on
-                                                                     the same footing
-:math:`g^*` at the exit    :attr:`CorrectionRow.margin`               the same one
-:math:`\pi^*` at the exit  :attr:`CorrectionRow.observation_margin`   the same one
-:math:`g_{r,1}`, or        :attr:`CorrectionRow.gr1_margin`           **none**: it is a
-:math:`\gamma_a` and                                                 regression of an arm
-:math:`\gamma_\Delta` on                                             indicator on
-a missing-outcome fit                                                :math:`\hat{\bar Q}`,
-                                                                     and :math:`g_0 >
-                                                                     \delta` does not
-                                                                     imply it is bounded
-                                                                     away from zero
-=========================  ========================================  ===================
-
-The two :math:`\pi` rows are on missing-outcome fits only; on a complete-data fit their
-columns hold their sentinels and :attr:`CorrectionCheck.truncations_active` does not name
-them.
-
-**The two observation rows are not implied by the treatment ones.**  A randomized trial's
-treatment mechanism is flat by design and cannot clip, while its observation mechanism is a
-fitted probability that can sit at its floor on a large share of rows -- so a check reading
-only the first three reports ``"theorem"`` on a fit that is squarely bound-active.
-
-**A bound-active fit is not a failing fit, and :attr:`CorrectionCheck.passed` does not read
-this.**  On ``weak_overlap_dgp`` every identity holds at ``1e-17`` and every score is
-negligible while a third of the ``(row, arm)`` pairs clip at the initial mechanism; that is a
-scope label, and folding it into a verdict would report the fit as broken.  The label needs a
-threshold where the two margin columns deliberately have none, so the threshold is on the
-label -- :data:`MARGIN_ACTIVE` -- and the raw columns stay what they were.
+The observation mechanism on a missing-outcome fit has separate entry and exit
+diagnostics. Its reduced margin combines the treatment and observation regressions.
+:data:`MARGIN_ACTIVE` flags proximity at readout. :attr:`CorrectionCheck.passed`
+depends on the score and identity checks alone.
 """
 
 from __future__ import annotations
@@ -220,54 +165,20 @@ class CorrectionRow:
         column; the sign is the orientation
         :attr:`~cleverly.inference.influence.CorrectionParts.clip_bias` defines it in,
         and the two differed because one residual read :math:`1_a - g` and the other
-        :math:`1_a - g^b`.  It is **zero now**, on every fit, because there is no longer a
-        raw tilted mechanism for it to measure the distance to.
+        :math:`1_a - g^b`. Policy fits use their working probabilities directly, giving
+        zero bias on readout even when previous updates clipped.
     clipped:
-        How many rows the truncation binds on *at the exit*. Zero on every converged bounded fit,
-        and that is the point rather than a defect in the column: the alternation carries
-        the truncated array forward, so at a fixed point :math:`\\epsilon \\to 0` and the raw
-        and truncated tilts coincide.  What it says now is that the fix took.  Use
-        :attr:`margin` to ask whether the draw was a hard one.
+        Rows changed by truncation when constructing the final corrections. A working
+        endpoint enters directly, even when it lies exactly at a limit.
     margin:
-        Positive infinity on a free treatment tilt, which has no truncation limit.
-        Otherwise the closest the targeted **treatment** mechanism comes to either bound, as a
-        fraction of the
-        interval between them: ``min_i min(g*_i - lo, hi - g*_i) / (hi - lo)``.  This is the
-        witness that replaces :attr:`clipped`, and it says what that column used to say --
-        **whether the truncation had anything to do on this draw** -- in the only form that
-        survives bounded targeting. A constrained root sits *at* the boundary of the feasible
-        set, so a
-        draw whose unconstrained tilt wanted to leave the bounds comes back with the
-        mechanism pressed against one: measured at ``1.2e-06`` on the original failing draw
-        on, against ``0.14`` on its sibling that never clipped.  Five orders, and no
-        threshold inside the column -- a test picks its own.
-
-        It is not a proof that the constraint was active, and nothing derivable from the
-        returned arrays is: the trajectory that got there is not on the record.  What it is
-        is a property that separates the two draws by five orders and cannot be manufactured
-        by the fix, which is what a fixture's precondition has to be.
+        Minimum distance to a treatment limit at exit divided by the interval width.
+        Zero indicates contact. Positive infinity denotes a free tilt.
     initial_clipped:
-        How many ``(row, arm)`` pairs of the **initial treatment** mechanism -- the
-        cross-fitted
-        :meth:`~cleverly.estimators._nuisance.Propensity.arm`, untruncated -- lie outside the
-        truncation.  A property of the *draw* rather than of the alternation, and so the one
-        truncation witness here that is not about what the loop did: it counts what
-        :meth:`~cleverly.estimators._nuisance.Propensity.bounded` had to do on the way into
-        equation (8)'s covariate. Unlike :attr:`clipped`, which the bounded state empties, this
-        column
-        **can** disagree -- a 96-fit dispatch read a share of ``0.000``
-        on ``linear``, ``nonlinear`` and ``off-diagonal`` and ``0.231`` to ``0.338`` on
-        ``weak-overlap``, separating the measured overlap regimes.
+        Initial treatment projections counted in row-arm pairs. A binary projection
+        counts both arms. On policy fits only production rows of positive mass count.
     gr1_margin:
-        The closest :math:`g_{r,1}` comes to either bound, as a fraction of the interval,
-        read off the **untruncated** array :class:`~cleverly.estimators.reduced.ReducedSet`
-        stores -- so unlike :attr:`margin` it is **signed**, and a value at or below zero says
-        :meth:`~cleverly.estimators.reduced.ReducedSet.bounded_gr1` is doing something to
-        equation (10)'s denominator. It is the third relevant truncation and the one with no
-        counterpart in Theorem 1's assumption list:
-        :math:`g_{r,1}` is a regression of an arm indicator on :math:`\\hat{\\bar Q}`, and
-        :math:`g_0 > \\delta` does not imply it is bounded away from zero.
-        ``weak-overlap``'s ``min gr1`` of ``0.000`` is this bound binding.
+        Signed minimum distance of raw gr1 to its fitted limits divided by the
+        interval width. Zero denotes contact and negative values mark excursions.
 
         **On a missing-outcome fit this column carries something else**, because
         :math:`g_{r,1}` does not exist in that construction: it is the smaller of
@@ -293,11 +204,6 @@ class CorrectionRow:
         counterpart, two-sided for the same reason.  ``nan`` on a fit with no observation
         mechanism, which is a sentinel and not a zero: there is nothing to be close to.
 
-        Two-sided rather than a floor alone because
-        :func:`~cleverly.fluctuation.mechanism.solve_bounded_mechanism` is asked for a root
-        in the whole interval, so a tilt driven to the upper cap is equally a solve the
-        constraint changed -- and that, not "is the covariate large", is what
-        :attr:`CorrectionCheck.contract` asks.
     solved:
         Whether this fit solved the equation the correction comes from. The flag is also the
         question of whether the term is in the reported curve, because
@@ -330,6 +236,12 @@ class CorrectionRow:
     #: The basis term of a projection's row, or ``None`` on an arm-mean fit: a DR-TMLE
     #: projection solves equations (9) and (10) once per arm and term (P1 PR 3).
     term: str | None = None
+    #: Exact numeric-limit contact on positive-weight production rows.
+    entry_contact: bool = False
+    #: None when there is no production update audit for a constrained treatment.
+    update_contact: bool | None = None
+    #: Whether a production update actually changed a probability by clipping.
+    update_clipped: bool = False
 
     @property
     def residual(self) -> float:
@@ -378,8 +290,7 @@ class CorrectionCheck:
     backend : str or None, default None
         Dataframe backend of the fit's data, which :meth:`to_frame` returns.
     cross_fitted : bool
-        Whether any draw cross-fitted its nuisances. Theorem 1 covers the non-cross-fitted
-        estimator, so a cross-fitted fit uses its construction without its guarantee.
+        Whether any draw cross-fitted its nuisances.
     """
 
     rows: tuple[CorrectionRow, ...]
@@ -395,9 +306,6 @@ class CorrectionCheck:
     #: without a caller having to thread the container back in by hand.
     backend: str | None = None
     #: Required declaration of whether any draw cross-fitted its nuisances.
-    #: Theorem 1 covers the non-cross-fitted
-    #: estimator, so a cross-fitted fit uses the theorem's construction without its
-    #: guarantee (docs/technical-reference/dr-tmle/targeting.md, condition (S)).
     cross_fitted: bool = field(kw_only=True)
 
     @property
@@ -454,11 +362,7 @@ class CorrectionCheck:
 
     @property
     def clipped(self) -> int:
-        """The largest per-draw count of rows the truncation binds on at the exit.
-
-        Zero on every converged bounded fit; :attr:`margin` says whether the bound had
-        anything to do on this draw.
-        """
+        """Largest per-draw count of rows changed on final correction readout."""
         return max((row.clipped for row in self.rows), default=0)
 
     @property
@@ -520,31 +424,31 @@ class CorrectionCheck:
 
     @property
     def _truncation_count(self) -> int:
-        """How many truncations this fit's contract is a statement about."""
-        return 5 if self.has_observation_mechanism else 3
+        """Number of diagnostic stages or margins available on the route."""
+        if not self.rows:
+            return 0
+        if self.has_observation_mechanism:
+            return 5
+        if self.margin == float("inf"):
+            return 1
+        return 4 if any(row.update_contact is not None for row in self.rows) else 3
 
     @property
     def truncations_active(self) -> tuple[str, ...]:
-        """Which of the relevant truncations bite on this fit, named.
+        """Recorded projections, contacts and margins within :data:`MARGIN_ACTIVE`.
 
-        Empty when the fit uses the theorem's construction without active bounds.
-        This does not establish coverage for cross-fitting. Named rather than counted
-        because they are different objects with different standing: the mechanism ones are
-        operations on something the theorem assumes bounded, and the last has no assumption
-        in the theorem at all.
-
-        **Three on a complete-data fit and five on a missing-outcome one.**  That fit
-        divides by two mechanisms, truncated separately at two different bounds, and
-        neither implies the other -- a randomized trial's treatment mechanism is flat by
-        design while its observation mechanism is fitted and can sit at its floor.  The two
-        extra names are ``nan``-guarded rather than zero-guarded, so a complete-data fit
-        reports exactly the three it always did.
+        A free treatment fit checks the reduced regression alone. Numeric policy
+        fits also check treatment entry, audited production updates and exit.
+        Missing-outcome fits check both mechanisms at entry and exit and the
+        combined reduced margin. A missing update audit gives no path information.
         """
         active = []
-        if np.isfinite(self.initial_clip_share) and self.initial_clip_share > 0.0:
+        if self.initial_clip_share > 0.0 or any(row.entry_contact for row in self.rows):
             active.append("g-hat at the initial fit")
         if np.isfinite(self.observation_clip_share) and self.observation_clip_share > 0.0:
             active.append("pi-hat at the initial fit")
+        if any(row.update_contact or row.update_clipped for row in self.rows):
+            active.append("g* during targeting")
         if np.isfinite(self.margin) and self.margin <= MARGIN_ACTIVE:
             active.append("g* at the exit")
         if np.isfinite(self.observation_margin) and self.observation_margin <= MARGIN_ACTIVE:
@@ -557,21 +461,12 @@ class CorrectionCheck:
 
     @property
     def contract(self) -> str:
-        """Which estimator this fit's numbers are evidence about.
+        """Compatibility label for descriptive truncation diagnostics.
 
-        ``"theorem"`` where none of the relevant truncations is active, in which case
-        :func:`~cleverly.fluctuation.mechanism.solve_bounded_mechanism` returned the
-        unconstrained solve bit for bit and the fit uses Theorem 1's construction.  An
-        in-sample fit then **is** Theorem 1's estimator.  A cross-fitted fit is not
-        covered: the theorem has no cross-fitting, and condition (S) of
-        ``docs/technical-reference/dr-tmle/targeting.md`` is open for a reduction that
-        selects structure from the data (:attr:`cross_fitted`).
-        ``"bound-active"`` otherwise, which is *empirically supported and outside the
-        theorem* rather than wrong -- see this module's docstring.  ``"none"`` for a fit that
-        reports no corrections and so has no mechanism tilt to ask about.
-
-        **Not a verdict.**  :attr:`passed` does not read this, and a bound-active fit whose
-        identities hold and whose scores are negligible has passed every check here.
+        ``"bound-active"`` means a diagnostic flagged activity. The historical name
+        ``"theorem"`` means only that none did. Neither label establishes coverage,
+        empirical support or equality of solver trajectories. A fit without
+        corrections returns ``"none"``. These labels do not affect :attr:`passed`.
         """
         if not self.rows:
             return "none"
@@ -600,6 +495,9 @@ class CorrectionCheck:
             "clip_bias": [row.clip_bias for row in self.rows],
             "clipped": [row.clipped for row in self.rows],
             "margin": [row.margin for row in self.rows],
+            "entry_contact": [row.entry_contact for row in self.rows],
+            "update_contact": [row.update_contact for row in self.rows],
+            "update_clipped": [row.update_clipped for row in self.rows],
             "initial_clipped": [row.initial_clipped for row in self.rows],
             "gr1_margin": [row.gr1_margin for row in self.rows],
             "observation_clipped": [row.observation_clipped for row in self.rows],
@@ -779,6 +677,7 @@ def correction_check(
             margin, initial_clipped, gr1_margin = _complete_margins(
                 nuisance, reduction, final, weights
             )
+            entry_contact, update_contact, update_clipped = _production_contacts(reduction)
             if reduction.reduced.n_terms is not None:
                 rows.extend(
                     _term_rows(
@@ -794,6 +693,9 @@ def correction_check(
                         margin=margin,
                         initial_clipped=initial_clipped,
                         gr1_margin=gr1_margin,
+                        entry_contact=entry_contact,
+                        update_contact=update_contact,
+                        update_clipped=update_clipped,
                     )
                 )
                 continue
@@ -840,6 +742,9 @@ def correction_check(
                         margin=margin,
                         initial_clipped=initial_clipped,
                         gr1_margin=gr1_margin,
+                        entry_contact=entry_contact,
+                        update_contact=update_contact,
+                        update_clipped=update_clipped,
                         # `parts.guard` rather than `reduction.guard`: the selection has to
                         # come from the object the curve selected with, for the same reason
                         # the means come from the arrays the curve carries.
@@ -862,6 +767,9 @@ def correction_check(
                         margin=margin,
                         initial_clipped=initial_clipped,
                         gr1_margin=gr1_margin,
+                        entry_contact=entry_contact,
+                        update_contact=update_contact,
+                        update_clipped=update_clipped,
                         solved="g" in parts.guard,
                     )
                 )
@@ -875,6 +783,29 @@ def correction_check(
         backend=result.data.backend,
         cross_fitted=any(repeat.nuisance.folds.n_folds > 1 for repeat in result.repeats),
     )
+
+
+def _production_contacts(reduction: ReductionFluctuation) -> tuple[bool, bool | None, bool]:
+    """Read numeric contacts on accepted production states, excluding reference groups."""
+    policy = reduction.treatment_policy
+    if policy is None or policy.treatment_bounds is None:
+        return False, None, False
+    entry = any(
+        a.lower_contacts or a.upper_contacts
+        for a in reduction.entry_audit
+        if a.population == "production"
+    )
+    blocks = [
+        block
+        for step in reduction.treatment_audit
+        if step.get("population") == "production"
+        for block in cast("tuple[dict[str, object], ...]", step.get("blocks", ()))
+        if block.get("positive_rows")
+    ]
+    clipped = any(block.get("clipped") for block in blocks)
+    contact = clipped or any(b.get("lower_contacts") or b.get("upper_contacts") for b in blocks)
+    available = all("lower_contacts" in b and "upper_contacts" in b for b in blocks)
+    return entry, contact if contact or (blocks and available) else None, clipped
 
 
 def _complete_margins(
@@ -918,6 +849,9 @@ def _term_rows(
     margin: float,
     initial_clipped: int,
     gr1_margin: float,
+    entry_contact: bool,
+    update_contact: bool | None,
+    update_clipped: bool,
 ) -> list[CorrectionRow]:
     """One row per arm, basis term and equation of a DR-TMLE projection (P1 PR 3).
 
@@ -960,6 +894,9 @@ def _term_rows(
                         margin=margin,
                         initial_clipped=initial_clipped,
                         gr1_margin=gr1_margin,
+                        entry_contact=entry_contact,
+                        update_contact=update_contact,
+                        update_clipped=update_clipped,
                         solved=solved,
                         term=term,
                     )

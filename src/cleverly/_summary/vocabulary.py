@@ -1410,17 +1410,14 @@ T3_EQUATION_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "the value the standard error uses must agree to within {identity}."
         ),
         "theorem_in_sample": (
-            "No cap binds, so this in-sample fit is the estimator the DR-TMLE theorem "
-            "covers, under the theorem's conditions."
+            "The recorded truncation checks flagged no activity on this in-sample fit."
         ),
         "theorem_cross_fitted": (
-            "No cap binds, so this fit uses the theorem's construction, but the theorem does "
-            "not cover cross-fitted (out-of-fold) predictions."
+            "The recorded truncation checks flagged no activity on this cross-fitted fit."
         ),
         "cap_active": (
-            "A cap is active ({which}). Simulation studies support such fits, but the "
-            "theorem does not cover them. This is not a failure, and the result above does "
-            "not read it."
+            "Truncation checks flagged clipping, contact or proximity to a limit for {which}. "
+            "These diagnostics do not affect the score check."
         ),
         "unsolved_guard": (
             "The {equations} {verb} not among the equations this fit's guard= solves, so the "
@@ -1541,6 +1538,7 @@ CAP_NAMES: Final[Mapping[str, str]] = MappingProxyType(
         "g-hat at the initial fit": "the initial treatment model",
         "pi-hat at the initial fit": "the initial recording model",
         "g* at the exit": "the treatment model at the end",
+        "g* during targeting": "the treatment model during targeting",
         "pi* at the exit": "the recording model at the end",
         "g_r1": "the reduced regression",
         "gamma_a / gamma_m": "the reduced regressions",
@@ -1582,15 +1580,16 @@ PREDICTION_WORDS: Final[Mapping[bool, str]] = MappingProxyType(
 )
 
 #: A line of the correction check's full detail, one per split.
+CORRECTION_UPDATE_CLIPPED: Final = " A treatment update clipped a probability."
+CORRECTION_UPDATE_CONTACT: Final = " A treatment update reached a limit without clipping."
 CORRECTION_FREE_MARGIN: Final = (
     "{split}the treatment model has no truncation limits. "
     "The reduced regression has a signed margin of {reduced}."
 )
 
 CORRECTION_MARGINS: Final = (
-    "{split}the cap binds on {clipped} of {n} rows at the end; the treatment model comes "
-    "within {margin} of its limits{observation}, and the reduced {regression} within "
-    "{reduced}."
+    "{split}the final treatment margin is {margin}{observation}. "
+    "The signed margin for the reduced {regression} is {reduced}."
 )
 
 #: Titles of the equation and correction checks and their full-detail sections.

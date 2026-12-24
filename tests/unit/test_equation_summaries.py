@@ -143,8 +143,14 @@ def test_the_correction_details_give_each_split_its_margins() -> None:
     check = _check("corrections_splits")
     lines = check.summary(detail="full").section(vocabulary.SECTION_DETAILS).lines
     assert [line.split(":")[0] for line in lines] == ["Split 1", "Split 2"]
-    margin = min(row.margin for row in check.rows if row.draw == 0)
-    assert f"within {margin:.2g} of its limits" in lines[0]
+    for draw, line in enumerate(lines):
+        rows = [row for row in check.rows if row.draw == draw]
+        margin = min(row.margin for row in rows)
+        if margin == math.inf:
+            assert "no truncation limits" in line
+        else:
+            assert f"final treatment margin is {margin:.2g}" in line
+        assert f"{min(row.gr1_margin for row in rows):.2g}." in line
 
 
 @pytest.mark.parametrize(

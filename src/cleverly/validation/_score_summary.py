@@ -661,13 +661,17 @@ def _correction_details(check: CorrectionCheck) -> SummarySection:
         )
         line = template.format(
             split=f"Split {draw + 1}: " if len(draws) > 1 else "",
-            clipped=f"{max(row.clipped for row in rows):,}",
-            n=f"{check.n:,}",
             margin=f"{margin:.2g}",
-            observation=(f", the recording model within {recording:.2g}" if observation else ""),
+            observation=(
+                f" and the recording model margin is {recording:.2g}" if observation else ""
+            ),
             regression="regressions" if observation else "regression",
             reduced=f"{reduced:.2g}",
         )
+        if any(row.update_clipped for row in rows):
+            line += vocabulary.CORRECTION_UPDATE_CLIPPED
+        elif any(row.update_contact for row in rows):
+            line += vocabulary.CORRECTION_UPDATE_CONTACT
         lines.append(line[0].upper() + line[1:])
     return SummarySection(vocabulary.SECTION_DETAILS, tuple(lines))
 

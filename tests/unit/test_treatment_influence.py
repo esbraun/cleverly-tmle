@@ -8,11 +8,16 @@ from numpy.testing import assert_array_equal
 from cleverly.estimators._treatment_policy import EntryAudit, TreatmentPolicy
 from cleverly.estimators.reduced import ReducedSet
 from cleverly.estimators.targeting import ReductionFluctuation
+from cleverly.fluctuation._treatment_step import TreatmentBlock
 from cleverly.fluctuation.iterative import InitialFit
 from cleverly.fluctuation.reduced import reduced_mechanism_covariate, reduced_outcome_submodel
 from cleverly.inference.influence import reduced_correction_parts
-from cleverly.validation._score_summary import _correction_details
-from cleverly.validation.drtmle import CorrectionCheck, CorrectionRow, _complete_margins
+from cleverly.validation.drtmle import (
+    CorrectionCheck,
+    CorrectionRow,
+    _complete_margins,
+    _production_contacts,
+)
 
 _FITTED = (0.25, 0.75)
 _HELD = (0.125, 0.9375)
@@ -109,7 +114,13 @@ def test_real_and_hypothetical_contacts_are_distinct() -> None:
     row = CorrectionRow(0, 1.0, "one", "D*_g", 0, 0, 0, True, margin=margin, gr1_margin=gr)
     check = CorrectionCheck((row,), 1e-6, 1e-10, 2, 1.0, cross_fitted=False)
     assert check.truncations_active == ("g_r1",)
-    assert "no truncation limits" in _correction_details(check).lines[0]
+    assert check._truncation_count == 1
+    for detail in ("short", "full"):
+        summary = check.summary(detail=detail)
+        assert "the reduced regression" in summary.note("cap_active").text
+        assert "simulation" not in summary.lower()
+        assert "theorem" not in summary.lower()
+    assert "no truncation limits" in check.summary(detail="full")
     constrained = replace(_FREE, setting=_HELD, rule="constrained", treatment_bounds=_HELD)
     audit = EntryAudit(
         population="production",
@@ -139,3 +150,66 @@ def test_real_and_hypothetical_contacts_are_distinct() -> None:
         ),
     )
     assert _complete_margins(None, held, _G, np.ones(2)) == (0, 1, gr)
+
+    assert _production_contacts(held) == (True, None, False)
+    held_row = replace(row, margin=0.0, initial_clipped=1, entry_contact=True)
+    full = replace(check, rows=(held_row,)).summary(detail="full")
+    assert "final treatment margin is 0." in full
+    assert "binds on" not in full
+    interior = replace(row, margin=0.25, gr1_margin=0.25)
+    quiet = replace(check, rows=(interior,))
+    assert "final treatment margin is 0.25" in quiet.summary(detail="full")
+    assert quiet.truncations_active == ()
+    assert (
+        "initial treatment model"
+        in replace(quiet, rows=(replace(interior, entry_contact=True),))
+        .summary()
+        .note("cap_active")
+        .text
+    )
+    for cross_fitted in (False, True):
+        for detail in ("short", "full"):
+            summary = replace(quiet, cross_fitted=cross_fitted).summary(detail=detail)
+            assert "flagged no activity" in summary
+            assert "theorem" not in summary.lower()
+
+    # The exit is interior. A production block hit a numeric limit at an earlier step.
+    # A carry, zero-mass block or hypothetical reference contact alone cannot set this flag.
+    block = TreatmentBlock(
+        np.array([1.0, 1.0, 1.0, 0.0]), np.full(4, 0.75), np.ones((4, 1)), np.ones(4), 4, 1e-8
+    )
+    for increment in (0.0, 0.5):
+        result = block.finish(np.array([increment]), _FITTED)
+        assert result.diagnostics["upper_contacts"] == 4
+        assert result.diagnostics["lower_contacts"] == 0
+        assert result.diagnostics["clipped"] == (4 if increment else 0)
+        step = {"population": "production", "blocks": (dict(result.diagnostics, positive_rows=4),)}
+        path = replace(
+            held,
+            treatment_policy=replace(constrained, treatment_bounds=_FITTED, setting=_FITTED),
+            entry_audit=(),
+            treatment_audit=(step,),
+        )
+        entry, contact, clipped = _production_contacts(path)
+        assert (entry, contact, clipped) == (False, True, bool(increment))
+        updated = replace(interior, update_contact=contact, update_clipped=clipped)
+        transient = replace(check, rows=(updated,))
+        assert transient.truncations_active == ("g* during targeting",)
+        assert transient.contract == "bound-active"
+        for detail in ("short", "full"):
+            summary = transient.summary(detail=detail)
+            assert "during targeting" in summary.note("cap_active").text
+            assert "theorem" not in summary.lower()
+            assert "simulation" not in summary.lower()
+        message = "clipped a probability" if increment else "reached a limit without clipping"
+        assert message in " ".join(transient.summary(detail="full").split())
+        excluded = (
+            dict(step, population="training"),
+            dict(step, population="evaluation"),
+            {
+                "population": "production",
+                "blocks": ({"positive_rows": 0, "clipped": 1},),
+                "groups": ({"lower_contacts": 1},),
+            },
+        )
+        assert _production_contacts(replace(path, treatment_audit=excluded)) == (False, None, False)

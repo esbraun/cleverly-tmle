@@ -231,6 +231,8 @@ class TreatmentBlock:
             max_increment=float(np.max(np.abs(change))),
             max_clipped_increment=float(np.max(np.abs(change[clipped]), initial=0.0)),
             clipped=int(clipped.sum()),
+            lower_contacts=None if bounds is None else int((s == bounds[0]).sum()),
+            upper_contacts=None if bounds is None else int((s == bounds[1]).sum()),
         )
         if miss is not None:
             raise ValueError(miss)

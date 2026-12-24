@@ -1473,32 +1473,9 @@ def pinched():
 
 
 class TestTheContractSaysWhichEstimator:
-    """Item 25: which estimator a fit's numbers are evidence about, on the face of the fit.
+    """The compatibility label reports observed activity independently of score checks."""
 
-    Truncation is not in Theorem 1's algorithm -- there is one mechanism, produced by an
-    unconstrained ``expit`` fluctuation, and boundedness is an assumption about :math:`g_0`
-    rather than an operation on :math:`\\hat g`.  So the theorem-backed guarantee is claimed
-    for a fit whose truncations are **inactive**, where ``solve_bounded_mechanism`` returns
-    the unconstrained solve bit for bit and the estimator *is* the theorem's; a fit where one
-    binds is empirically supported and outside the theorem.
-
-    Until this class there was no way to ask a fit which of the two it was.  ``margin``
-    covered the targeted mechanism at the exit and **nothing** covered the initial mechanism
-    or :math:`g_{r,1}` -- and the third is the one with no assumption in the theorem at all,
-    since it is a regression of an arm indicator on :math:`\\hat{\\bar Q}` and
-    :math:`g_0 > \\delta` says nothing about it.
-
-    **The pair of fits is the test.**  A label that only ever read ``"theorem"`` would be
-    a degenerate check for a third time -- a column that could not disagree -- so the class fits
-    one of each and asserts they disagree.
-    """
-
-    def test_an_ordinary_fit_is_the_theorems_estimator(self, fit) -> None:
-        """No truncation active, so the label reads ``"theorem"``.
-
-        This fit is cross-fitted, so its summary says it uses Theorem 1's construction;
-        see the cross-fitted test below.
-        """
+    def test_an_ordinary_fit_has_no_flagged_activity(self, fit) -> None:
         check = fit.diagnostics.corrections()
 
         assert check.contract == "theorem"
@@ -1507,18 +1484,13 @@ class TestTheContractSaysWhichEstimator:
         assert check.margin > MARGIN_ACTIVE
         assert check.gr1_margin > MARGIN_ACTIVE
 
-    def test_a_pinched_fit_is_outside_it_and_names_all_three(self, pinched) -> None:
-        """The other side of the label, with each truncation named rather than counted.
-
-        The three are different objects with different standing -- two are operations on a
-        mechanism the theorem assumes bounded and the third has no assumption behind it --
-        so a reader has to be able to see which bit.
-        """
+    def test_a_pinched_fit_names_all_recorded_stages(self, pinched) -> None:
         check = pinched.diagnostics.corrections()
 
         assert check.contract == "bound-active"
         assert check.truncations_active == (
             "g-hat at the initial fit",
+            "g* during targeting",
             "g* at the exit",
             "g_r1",
         )
@@ -1553,21 +1525,15 @@ class TestTheContractSaysWhichEstimator:
         frame = check.to_frame()
 
         assert summary.note("cap_active").text == vocabulary.NOTE_TEXTS["cap_active"].format(
-            which="the initial treatment model, the treatment model at the end and the "
-            "reduced regression"
+            which="the initial treatment model, the treatment model during targeting, "
+            "the treatment model at the end and the reduced regression"
         )
         assert not {"theorem_in_sample", "theorem_cross_fitted"} & set(summary.note_codes)
         # Not a failure: the result reads the checks, not the cap.
         assert summary.facts[vocabulary.RESULT] == vocabulary.CHECK_RESULTS["passed"]
         assert {"initial_clipped", "gr1_margin"} <= set(frame.columns)
 
-    def test_a_cross_fitted_theorem_fit_is_not_called_the_theorems_estimator(self, fit) -> None:
-        """Theorem 1 covers the non-cross-fitted estimator; cross-fitting adds condition (S).
-
-        ``docs/technical-reference/dr-tmle/targeting.md`` states that cross-fitting is not in
-        the theorem, so the summary of a cross-fitted fit names the construction and the gap.
-        ``test_drtmle_missing.py`` holds the in-sample witness that keeps the old sentence.
-        """
+    def test_a_cross_fitted_fit_keeps_the_cross_fitted_note_code(self, fit) -> None:
         assert fit.nuisance.folds.n_folds > 1
         check = fit.diagnostics.corrections()
         summary = check.summary()
