@@ -171,10 +171,47 @@ $r$ can be large when the covariates strongly predict the outcome.
 A sensitivity bound forms its limits about its own end point with its own standard error, under
 the rule of the estimate it bounds. `cleverly.inference.interval_reference` reads that rule at a
 given point, standard error, influence curve and level, and returns the two limits, their
-half-widths and the reference (normal, or t with its degrees of freedom). The omitted-variable
-limits and the marginal sensitivity limits read it, so at no confounding the omitted-variable
-limits are the estimate's `ci`. The helper gives no limits for a withheld interval. A bound of
+half-widths and the reference (normal, or t with its degrees of freedom). At no confounding the
+omitted-variable limits are the estimate's `ci`. The helper gives no limits for a withheld interval. A bound of
 such an estimate keeps identity-scale plug-in limits as a diagnostic, which its accessors refuse.
+
+The two bounds of a bounded mean read the logit scale at different points:
+
+- **Marginal sensitivity bound.** Its end is itself a mean in $[0, 1]$, so its standard error shrinks
+  near 0 and 1 as that of a mean does. The limit reads the logit scale at the end.
+- **Omitted-variable bound.** Its end is $\hat\psi \pm \hat b$, the mean moved by a bias term
+  $\hat b = S\hat\sigma\hat\nu$. The sampling error of that end does not shrink near 0 or 1, and the end can lie past them.
+  So the logit scale is read at $\hat\psi$ alone, and correlated MOVER adds an interval of the bias term.
+
+Let $d$ be the distance from $\hat\psi$ to its own one-sided limit on the end's outer side, and
+$q = \hat b\{\exp(z\, \widehat{se}_b / \hat b) - 1\}$ the distance from $\hat b$ to its upper limit on the
+log scale, with $\widehat{se}_b$ the standard error of $\hat b$ and $z$ the one-sided quantile of the
+estimate's reference. A larger $\hat b$ moves both ends outward, so both limits use $q$:
+
+$$
+\hat\psi \pm \left(\hat b + \sqrt{d^2 + q^2 - 2 r d q}\right),
+\qquad
+r = \frac{\widehat{se}_\psi^2 + \widehat{se}_b^2 - \widehat{se}_{\rm end}^2}
+         {2\, \widehat{se}_\psi\, \widehat{se}_b}.
+$$
+
+To first order the root is $z\, \widehat{se}_{\rm end}$, so the limit has the asymptotic coverage of the
+[published one](validation-methods.md#standard-error-of-the-omitted-variable-bound). With no bias term
+it is the estimate's own limit. It moves without a jump as the end passes 0 or 1, and it can lie
+outside $[0, 1]$, as the bound can.
+
+A rare outcome makes the limits less accurate. `tests/diagnostics/x326_moved_mean_limits` simulated the limits of
+two arm means at five strengths, with in-sample logistic models that hold the law. The lowest
+coverage of a 95% limit was:
+
+| $n$ | outcomes in the rarer arm, on average | this rule | the logit scale at the end |
+| ---: | ---: | ---: | ---: |
+| 2,000 | 375 | 0.942 | 0.917 |
+| 2,000 | 37 | 0.943 | 0.848 |
+| 1,000 | 38 | 0.938 | 0.917 |
+| 1,000 | 6 | 0.905 | 0.900 |
+
+With about 6 outcomes in an arm a 95% limit can therefore cover near 90%.
 
 Every other estimate keeps its interval: a working-model coefficient of a binary outcome, a ratio
 or a transformed contrast (normal or $t$ reference on its own scale), an estimate whose outcome family is

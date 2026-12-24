@@ -421,7 +421,7 @@ def test_the_bound_reads_its_robustness_value_at_its_own_strength() -> None:
     """N1: the bound's printed RVa and robustness_value() agree on one licence.
 
     At the default strengths (multiplier 0.03) the limits are licensed. Their robustness value
-    against 0 lies near 0.575, whose multiplier lies far above the cap, so it prints
+    against 0 lies near 0.555, whose multiplier lies far above the cap, so it prints
     descriptive in the summary and in ``to_dict()``, as ``robustness_value()`` reads it.
     """
     result, name = _result("S1", "value")
@@ -462,8 +462,8 @@ def _null_at_rva(result: Any, name: str, target: float) -> tuple[float, float]:
         # rva 0.25 lies below the cap, but its multiplier 0.289 lies above: dropping the
         # inversion would license it.
         (0.25, False),
-        # Multiplier 0.88, far above the cap: forcing the strength to 0 would license it.
-        (0.575, False),
+        # Multiplier 0.71, far above the cap: forcing the strength to 0 would license it.
+        (0.5, False),
     ],
 )
 def test_the_robustness_value_licence_reads_its_strength(target: float, licensed: bool) -> None:

@@ -1363,11 +1363,10 @@ $R$ is the indicator of the rows the representer reads. On complete data $R$ is 
 [Second mechanisms and strata of the bound](#omitted-variable-bounds-robustness-value-benchmark-and-contours) defines $R$ for the other
 fits. The two primitives are exposed as `elements()`.
 
-The bounds and their confidence limits are formed on the identity scale for every target. Where the reported interval is formed otherwise, on an unclustered
-mean of a yes/no outcome (the logit scale), a bounded difference of two such means (MOVER) or an
-unclustered estimate of a continuous outcome (the skew-widened t)
-([small-sample scale](inference.md#small-sample-scale)), the limits at zero strength are therefore
-identity-scale limits and do not reduce to the reported interval.
+The bounds are formed on the identity scale for every target. Their confidence limits follow the
+interval rule of the estimate ([small-sample scale](inference.md#small-sample-scale)), so at zero
+strength they reduce to the reported interval. [Standard error of the omitted-variable
+bound](#standard-error-of-the-omitted-variable-bound) gives the rule.
 
 The estimate of $\nu^2$ reads the fitted treatment mechanism, so it needs a consistent assignment
 model. On a wrong model, the doubly robust estimate of $\nu^2$ falls below $\nu_0^2$ by
@@ -1649,7 +1648,7 @@ inside its point bound. Each limit is therefore clamped at its point end: the lo
 and the upper limit at least, the end of the point bound on its side. The clamp only moves a limit
 outward, so each limit stays at least as conservative for its target. It binds only when the point
 scale's lead over the limit scale exceeds the limit's sampling margin ($z\,\widehat{\rm se}$ on the
-identity scale, its transformed counterpart under the range-logit and MOVER readings). So it is
+identity scale, its transformed counterpart for a bounded mean or difference). So it is
 conservative rather than exact only where the two population scales are equal. `max_bias_limit` and
 its curve stay the pair the unclamped limit reads, and `limit_clamped` records which limit was moved.
 
@@ -2174,9 +2173,12 @@ clustered fit. The table gives each curve per row, with weights $w$ of mean one.
 
 Each limit extends its bound by the bounded estimate's own interval rule at that standard error,
 read through `cleverly.inference.interval_reference`: the t reference of a clustered fit, the
-logit scale of a binary mean, the skew-widened t of an unclustered continuous outcome (with the
+skew-widened t of an unclustered continuous outcome (with the
 degrees of freedom and acceleration of the limit's curve on one draw), and each side's MOVER
-multiple of the standard error for a bounded difference. At zero strength on one draw the two
+multiple of the standard error for a bounded difference. The end of the bound of a binary mean is
+no longer a mean, so its limit joins the mean's own logit-scale limit with a log-scale limit of the bias
+term ([small-sample scale](inference.md#small-sample-scale)). `tests/unit/test_moved_mean_limits.py`
+checks it against the rule written apart, with a control for each part. At zero strength on one draw the two
 limits at level $1 - \alpha/2$ are therefore the estimate's `ci`. Each rule converges to the normal
 quantile, so Theorem 4's asymptotic one-sided coverage is unchanged; the shape is a
 finite-sample choice that the registered studies measured with the normal quantile.
