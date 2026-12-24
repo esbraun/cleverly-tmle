@@ -4,7 +4,7 @@ import hashlib
 import math
 import os
 import time
-from collections import Counter
+from collections import Counter, deque
 from contextlib import ExitStack
 from dataclasses import asdict
 from importlib import import_module
@@ -99,43 +99,50 @@ class Replay:
 
     def __init__(self, journal: Journal, clock):
         self.journal = journal
-        self.start = clock()
         self.clock = clock
-        self.cursor = 1
-        self.spent = 0.0
-        self.interrupted = []
+        events = journal.events
+        last = events[-1]
+        self.spent = last.get("cpu", 0.0)
+        if "started" in last:
+            # Only an operation left in flight has unmeasured CPU. Bound that
+            # loss by wall time. Never charge elapsed downtime at clean boundaries.
+            seconds = max(0, time.time() - last["started"])
+            self.spent += seconds
+            journal.append({"step": last["step"], "interruption": seconds, "cpu": self.spent})
+        self.interrupted = [event for event in events if "interruption" in event]
+        self.prefix = deque(event for event in events if "value" in event)
 
     def elapsed(self):
-        return self.spent + self.clock() - self.start
+        # Exactly one registration per process. The clock already includes imports,
+        # Git checks, adapter construction and journal verification on this launch.
+        return self.spent + self.clock()
+
+    def anchors(self, adapter):
+        # The reader also initializes adapter state. Journal each revalidation
+        # without inserting another copy of the ledger into the replay prefix.
+        if self.prefix:
+            expected = self.step("anchors", adapter.anchors)
+            observed = self._measure("revalidate", lambda: digest(adapter.anchors()), "sha256")
+            if not expected or digest(expected) != observed:
+                raise ValueError("missing or changed committed readings")
+        elif not self.step("anchors", adapter.anchors):
+            raise ValueError("missing committed readings")
 
     def step(self, name, compute):
-        events = self.journal.events
-        while self.cursor < len(events):
-            event = events[self.cursor]
+        if self.prefix:
+            event = self.prefix.popleft()
             if event["step"] != name:
                 raise ValueError(f"checkpoint out of order at {name}")
-            self.cursor += 1
-            if "started" in event:
-                if self.cursor == len(events):
-                    # Charge elapsed wall time conservatively on a hard VM loss.
-                    seconds = max(0, time.time() - event["started"])
-                    self.journal.append(
-                        {"step": name, "interruption": seconds, "cpu": event["cpu"] + seconds}
-                    )
-                continue
-            self.spent = event["cpu"]
-            if "interruption" in event:
-                self.interrupted.append(event)
-                continue
             return event["value"]
+        return self._measure(name, compute, "value")
+
+    def _measure(self, name, compute, field):
         if self.elapsed() >= CAP:
             raise TimeoutError("CPU cap exhausted")
         self.journal.append({"step": name, "started": time.time(), "cpu": self.elapsed()})
-        self.cursor += 1
         # Apply the same JSON boundary on a fresh run as on a restored one.
         value = decode(encode(compute()))
-        self.journal.append({"step": name, "value": value, "cpu": self.elapsed()})
-        self.cursor += 1
+        self.journal.append({"step": name, field: value, "cpu": self.elapsed()})
         return value
 
     def finish(self, report):
@@ -177,9 +184,7 @@ def project(adapter: Adapter, archive, journal: Journal, *, clock=cpu):
         "paired": 0,
     }
     try:
-        anchors = adapter.anchors()
-        if not anchors or digest(anchors) != digest(replay.step("anchors", lambda: anchors)):
-            raise ValueError("missing or changed committed readings")
+        replay.anchors(adapter)
         preflight = replay.step("preflight", getattr(adapter, "preflight", dict))
         if hasattr(adapter, "configure"):
             adapter.configure(preflight)

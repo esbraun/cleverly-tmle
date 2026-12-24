@@ -194,3 +194,61 @@ def test_native_trace_counts_selected_return_not_attempted_pool(monkeypatch):
     )
     assert reading["selections"] == ["pooled", "fallback"]
     assert tmle.variance_mechanism is mechanism
+
+
+def test_setup_cpu_controls_admission(adapter, tmp_path):
+    adapter.spent = runtime.CAP - 599
+    result = adapter.run(tmp_path / "j")
+    assert result["status"] == "budget" and result["attempted"] == 0
+    assert result["cpu_seconds"] == adapter.spent
+
+
+def test_clean_checkpoint_charges_restart_setup_without_idle(adapter, tmp_path, monkeypatch):
+    path = tmp_path / "j"
+    journal = Journal(path, {"v": 1})
+    replay = runtime.Replay(journal, lambda: 11)
+    replay.anchors(adapter)
+    replay.step("preflight", adapter.preflight)
+    monkeypatch.setattr(runtime.time, "time", lambda: 10**12)
+    resumed = Synthetic()
+    resumed.spent = 9
+    result = resumed.run(path)
+    assert result["cpu_seconds"] == 11 + 9 + 12
+    assert not result["interruptions"]
+    assert "preflight" not in resumed.calls
+
+
+@pytest.mark.parametrize("stage", ["anchors", "revalidate"])
+def test_anchor_interruption_and_restart_cost(adapter, tmp_path, monkeypatch, stage):
+    path = tmp_path / "j"
+    journal = Journal(path, {"v": 1})
+    if stage == "revalidate":
+        runtime.Replay(journal, lambda: 7).anchors(adapter)
+
+    def interrupted():
+        raise KeyboardInterrupt
+
+    adapter.spent = 17
+    adapter.anchors = interrupted
+    monkeypatch.setattr(runtime.time, "time", lambda: 10)
+    with pytest.raises(KeyboardInterrupt):
+        adapter.run(path)
+    prior = 17 + (7 if stage == "revalidate" else 0)
+    assert Journal(path, {"v": 1}).events[-1] == {"step": stage, "started": 10, "cpu": prior}
+    monkeypatch.setattr(runtime.time, "time", lambda: 25)
+    resumed = Synthetic()
+    resumed.spent = 8
+    result = resumed.run(path)
+    assert result["cpu_seconds"] == prior + 15 + 8 + 12
+    assert result["interruptions"][0]["step"] == stage
+
+
+def test_interrupted_operation_can_exhaust_cap(adapter, tmp_path, monkeypatch):
+    path = tmp_path / "j"
+    journal = Journal(path, {"v": 1})
+    journal.append({"step": "anchors", "started": 20, "cpu": 17})
+    monkeypatch.setattr(runtime.time, "time", lambda: runtime.CAP + 20)
+    adapter.spent = 2
+    result = adapter.run(path)
+    assert result["status"] == "blocked" and result["overrun_seconds"] == 19
+    assert not adapter.calls
