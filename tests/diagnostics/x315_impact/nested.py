@@ -21,6 +21,10 @@ def build(registration):
         from .nested_reassignment import Reassignment
 
         return Reassignment()
+    if registration == "learner_assessment_point":
+        from .nested_point import Point
+
+        return Point()
     raise KeyError(registration)
 
 
