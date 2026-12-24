@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from itertools import product
 
 from tests.studies.evidence import comparison, failures
 
@@ -45,6 +46,23 @@ def projected(anchor, before, head, names):
     return anchor | {k: anchor[k] + (head[k] - before[k]) for k in names}
 
 
+def require_all(values):
+    """One known failure settles a conjunction even with unknown siblings."""
+    states = set(values)
+    if False in states:
+        return False
+    return None if None in states else True
+
+
+def common(values):
+    states = set(values)
+    return states.pop() if len(states) == 1 else None
+
+
+def options(value):
+    return (False, True) if value is None else (value,)
+
+
 def _leg(value, op, boundary):
     slack = (value - boundary) if op.startswith(">") else (boundary - value)
     return {
@@ -52,7 +70,7 @@ def _leg(value, op, boundary):
         "op": op,
         "boundary": boundary,
         "slack": slack,
-        "held": slack > 0 if op == ">" else slack >= 0,
+        "held": None if not math.isfinite(slack) else (slack > 0 if op == ">" else slack >= 0),
     }
 
 
@@ -74,12 +92,49 @@ def truth(row, ceiling):
     return {
         "legs": legs,
         "overcoverage_screen": screen,
-        "bias_equivalent": legs["bias_ci_lower"]["held"] and legs["bias_ci_upper"]["held"],
-        "se_calibrated": legs["se_ratio_ci_lower"]["held"] and legs["se_ratio_ci_upper"]["held"],
+        "bias_equivalent": require_all(
+            (legs["bias_ci_lower"]["held"], legs["bias_ci_upper"]["held"])
+        ),
+        "se_calibrated": require_all(
+            (legs["se_ratio_ci_lower"]["held"], legs["se_ratio_ci_upper"]["held"])
+        ),
         "coverage_valid": legs["coverage"]["held"],
-        "over_covered": not screen["held"],
-        "passed": all(v["held"] for v in legs.values()),
+        "over_covered": None if screen["held"] is None else not screen["held"],
+        "passed": require_all(v["held"] for v in legs.values()),
     }
+
+
+def routes(legs, subject_valid):
+    """Possible original verdicts. Resolution affects the name of a failure only."""
+    held = {k: v["held"] for k, v in legs.items()}
+    similar = require_all((held["paired_ci_lower"], held["paired_ci_upper"]))
+    calibrated = held.get("calibration_excess_upper", True)
+    resolved = held.get("calibration_excess_resolution", True)
+    shared = require_all((held["rmse ratio"], calibrated))
+    states = (
+        similar,
+        shared,
+        held["coverage difference"],
+        held["coverage superiority"],
+        subject_valid,
+        resolved,
+    )
+    for sim, ok, coverage, positive, valid, res in product(*(options(state) for state in states)):
+        if positive and not coverage:
+            continue
+        ni = ok and coverage
+        superior = positive and valid and ok
+        conclusion, passed = comparison.comparison_conclusion(
+            similar=sim, not_inferior=ni, coverage_superior=superior, resolved=res
+        )
+        yield {
+            "paired_similarity": sim,
+            "calibration_resolved": res,
+            "subject_not_inferior": ni,
+            "coverage_superior": superior,
+            "comparison_conclusion": conclusion,
+            "passed": passed,
+        }
 
 
 def paired(row, subject_valid):
@@ -95,6 +150,17 @@ def paired(row, subject_valid):
     if row["se_comparable"]:
         for name in ("calibration_excess_upper", "calibration_excess_resolution"):
             legs[name] = _leg(row[name], "<=", row["calibration_noninferiority_margin"])
+    result = {
+        "legs": legs,
+        "subject_valid": subject_valid,
+        "rmse_screen": _leg(row["rmse_ratio"], "<=", comparison.RMSE_SCREEN)["held"],
+        "coverage_shortfall_screen": _leg(
+            row["subject_coverage_shortfall"], "<=", comparison.COVERAGE_SHORTFALL_SCREEN
+        )["held"],
+    }
+    if subject_valid is None or any(v["held"] is None for v in legs.values()):
+        choices = list(routes(legs, subject_valid))
+        return result | {key: common(c[key] for c in choices) for key in choices[0]}
     verdict = comparison.comparison_verdict(
         paired_ci_lower=row["paired_ci_lower"],
         paired_ci_upper=row["paired_ci_upper"],
@@ -109,12 +175,7 @@ def paired(row, subject_valid):
         calibration_noninferiority_margin=row["calibration_noninferiority_margin"],
         subject_valid=subject_valid,
     )
-    return {
-        "legs": legs,
-        "subject_valid": subject_valid,
-        "rmse_screen": row["rmse_ratio"] <= comparison.RMSE_SCREEN,
-        "coverage_shortfall_screen": row["subject_coverage_shortfall"]
-        <= comparison.COVERAGE_SHORTFALL_SCREEN,
+    return result | {
         "paired_similarity": verdict.similar,
         "calibration_resolved": verdict.resolved,
         "subject_not_inferior": verdict.rmse and verdict.coverage and verdict.calibration,

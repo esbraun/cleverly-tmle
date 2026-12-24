@@ -241,3 +241,54 @@ def test_common_loss_retains_reference_and_projects_paired_fills(fixed, monkeypa
     pending = reader.summarize(tuple(pairs))["binary"]
     assert pending["reference"].startswith("pending")
     assert "truth" in pending["cells"]["ate"]
+
+
+def test_partial_bootstrap_preserves_identified_decisions(fixed, monkeypatch):
+    reader, pairs = fixed
+    pairs = pairs[:2]
+
+    def undefined_ratio(*args, **kwargs):
+        samples = _fixed(*args, **kwargs)
+        if "ratio" in samples:
+            samples["ratio"][:] = math.nan
+        return samples
+
+    monkeypatch.setattr(inference, "bootstrap", undefined_ratio)
+    cell = reader.summarize(tuple(pairs))["binary"]["cells"]["ate"]
+    assert cell["truth"]["decision"]["passed"] is None
+    assert cell["truth"]["decision"]["coverage_valid"]
+    assert cell["truth"]["status"].startswith("inconclusive")
+    assert cell["paired"]["decision"]["passed"]
+    assert cell["paired"]["decision"]["subject_valid"] is None
+
+    def undefined_calibration(*args, **kwargs):
+        samples = undefined_ratio(*args, **kwargs)
+        if "calibration_excess" in samples:
+            samples["calibration_excess"][:] = math.nan
+        return samples
+
+    monkeypatch.setattr(inference, "bootstrap", undefined_calibration)
+    p = pairs[0]
+    pairs[0] = replace(
+        p, head=p.head | {"rows": [p.head["rows"][0] | {"covered": 0, "ci_upper": -0.1}]}
+    )
+    cell = reader.summarize(tuple(pairs))["binary"]["cells"]["ate"]
+    assert encode(cell)
+    assert not cell["truth"]["decision"]["coverage_valid"]
+    assert cell["truth"]["decision"]["se_calibrated"] is None
+    assert cell["paired"]["decision"]["legs"]["coverage difference"]["held"] is False
+    assert cell["paired"]["decision"]["calibration_resolved"] is None
+    for kind in ("truth", "paired"):
+        assert cell[kind]["status"] == "projected failure"
+
+
+def test_missing_resolution_alone_cannot_erase_a_verdict(fixed):
+    reader, _ = fixed
+    anchor = reader.cells["binary/ate"]
+    row = anchor["truth"]["row"] | {"se_ratio_resolution": math.nan}
+    assert primary_gates.truth(row, 0.99)["passed"]
+    row = anchor["paired"]["row"] | {"calibration_excess_resolution": math.nan}
+    assert primary_gates.paired(row, True)["passed"]
+    decision = primary_gates.paired(row | {"rmse_ratio_upper": 1.2}, True)
+    assert decision["passed"] is False
+    assert decision["comparison_conclusion"] is None

@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 from dataclasses import asdict, replace
 from fractions import Fraction
+from itertools import product
 from unittest.mock import patch
 
 import numpy as np
@@ -88,7 +89,8 @@ def _uncertainty(a, b, seed, level):
     left, right = a["samples"][seed], b["samples"][seed]
     result = {}
     for stat in left:
-        shift = right[stat] - left[stat]
+        with np.errstate(invalid="ignore"):
+            shift = right[stat] - left[stat]
         result[stat] = (
             asdict(inference.percentile_interval(shift, confidence_level=level))
             if np.isfinite(shift).all()
@@ -216,24 +218,42 @@ def _paired_correction(reading, anchor, name, a, b):
             value + (right[key][field] - left[key][field])
             for field in ("complete_case", "worst_case")
         )
-        if not math.isfinite(complete) or not math.isfinite(worst):
-            reading.pop("decision")
-            reading["status"] = "inconclusive: undefined paired failure correction"
-            return
-        passed = worst > 0 if key == "coverage superiority" else worst >= 0
+        passed = (
+            None
+            if not math.isfinite(worst)
+            else (worst > 0 if key == "coverage superiority" else worst >= 0)
+        )
         projected.append(failures.Leg(key, complete, worst, "paired shift", passed))
-    # check() requires identical subject losses. All reference inputs survived.
-    # Hence both projected failure counts retain the historical zero.
-    gate = failures._paired_gate(0, 0, projected)
+
+    # The reader inspects only the signs of the slacks. Where unknown,
+    # retain conclusions common to all possible signs, including strict superiority.
+    def completions(leg):
+        complete = (leg.complete_case,) if math.isfinite(leg.complete_case) else (-1.0, 1.0)
+        return [
+            replace(leg, complete_case=c, passed=passed)
+            for c, passed in product(complete, gates.options(leg.passed))
+        ]
+
+    # Shared losses leave both projected failure counts at the registered zero.
+    possible = {
+        failures._paired_gate(0, 0, case)
+        for case in product(*(completions(leg) for leg in projected))
+    }
     decision = reading["decision"]
-    decision["comparison_conclusion"], decision["passed"] = failures.accounted_conclusion(
-        decision["comparison_conclusion"],
-        equivalent=decision["paired_similarity"] and decision["subject_not_inferior"],
-        gate=gate,
-    )
+    outcomes = {
+        failures.accounted_conclusion(
+            route["comparison_conclusion"],
+            equivalent=route["paired_similarity"] and route["subject_not_inferior"],
+            gate=gate,
+        )
+        for route in gates.routes(decision["legs"], decision["subject_valid"])
+        for gate in possible
+    }
+    decision["comparison_conclusion"] = gates.common(x[0] for x in outcomes)
+    decision["passed"] = gates.common(x[1] for x in outcomes)
     reading["accounting"] = {
-        "reason": gate[1],
-        "passed": gate[0],
+        "reason": gates.common(x[1] for x in possible),
+        "passed": gates.common(x[0] for x in possible),
         "legs": [asdict(x) for x in projected],
     }
 
@@ -247,8 +267,7 @@ def _translate(anchor, a, b, names, reader, uncertainty):
         "translated": {k: row[k] for k in names},
         "nonlinear_uncertainty": "unresolved",
     }
-    if not all(math.isfinite(row[k]) for k in names):
-        return result | {"status": "inconclusive: undefined endpoint"}
+    result["undefined"] = [k for k in names if not math.isfinite(row[k])]
     decision = reader(row)
     return result | {"decision": decision, "registered_pass": anchor["decision"]["passed"]}
 
@@ -258,6 +277,8 @@ def _status(reading):
         return
     if not reading["registered_pass"]:
         reading["status"] = "preserve registered red"
+    elif reading["decision"]["passed"] is None:
+        reading["status"] = "inconclusive: undefined binding endpoint"
     elif not reading["decision"]["passed"]:
         reading["status"] = "projected failure"
     else:
@@ -306,16 +327,15 @@ def _scenario(primary, scenario, pairs):
             lambda r: gates.truth(r, study.margins.over_coverage_ceiling),
             _uncertainty(a, b, perf_seed, level),
         )
-        if "decision" not in truth:
-            continue
         worst = _worst(a, b, name, anchor["truth"])
         truth["worst_case_slacks"] = worst
         truth["failure_bound"] = gates.failure_leg(study, study.implementation, scenario, 0)
-        if not all(math.isfinite(x) for x in worst.values()):
-            truth.pop("decision")
-            truth["status"] = "inconclusive: undefined failure correction"
-            continue
-        truth["decision"]["passed"] &= all(x >= 0 for x in worst.values())
+        truth["decision"]["passed"] = gates.require_all(
+            [
+                truth["decision"]["passed"],
+                *(x >= 0 if math.isfinite(x) else None for x in worst.values()),
+            ]
+        )
         _status(truth)
         cell["review_count_conflict"] = not cell["adjacent"] or any(
             x["coverage_valid"] != truth["decision"]["coverage_valid"] for x in cell["adjacent"]
