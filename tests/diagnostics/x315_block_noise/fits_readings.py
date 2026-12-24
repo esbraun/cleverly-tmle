@@ -127,6 +127,9 @@ def bounds(result: Any, truths: dict[str, float], token: str, base: Record) -> R
         rows[f"{token}_{end}"] = {
             "estimate": point,
             "truth": truth,
+            "inference_scale": "identity",
+            "natural_estimate": point,
+            "natural_truth": truth,
             "coverage": bool(point - half <= truth <= point + half),
             "lower": point - half,
             "upper": point + half,

@@ -14,14 +14,7 @@ from tests.studies import canonical_multi_arm_tmle as multi
 from tests.studies import multi_arm_common as common
 from tests.studies import omitted_variable_bound_plugin as ovb
 
-UNBALANCED = "binary_unbalanced"
-ROUTES = {
-    1: ("design_i_j1",),
-    2: ("design_i_j3",),
-    3: ("augmented_declared", "augmented_parametric", "augmented_booster"),
-    4: (multi.SCENARIO,),
-    5: (UNBALANCED,),
-}
+from .records import ROUTES
 
 
 @dataclass(frozen=True)

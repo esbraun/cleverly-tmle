@@ -9,7 +9,7 @@ import pandas as pd
 import pytest
 from scipy.special import expit, roots_hermitenorm, softmax
 
-from tests.diagnostics.x315_block_noise.fits_laws import UNBALANCED, population
+from tests.diagnostics.x315_block_noise.fits_laws import population
 from tests.studies import _case_control_known_prevalence_law as cc
 from tests.studies import _two_phase_tmle_law as cohort
 from tests.studies import multi_arm_common as common
@@ -74,7 +74,7 @@ def _continuous(n: int) -> np.ndarray:
     assert 1000 * share == pytest.approx(189, abs=1)
     # E[g/(1-g)] and E[(1-g)/g] are log-normal moments.
     odds, inv = math.exp(-1.5 + 0.07), math.exp(1.5 + 0.07)
-    truths = ovb.truths(UNBALANCED)
+    truths = ovb.truths("binary_unbalanced")
     for token, nu in {
         "ate": 2 + odds + inv,
         "att": odds / share**2,
@@ -160,3 +160,35 @@ def test_bound_refusal_keeps_both_keys(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(ovb, "parameter_rows", unknown)
     with pytest.raises(DataError, match="new refusal"):
         bounds(None, {}, "atc", {})
+
+
+def test_wrong_weights_and_first_pass_mutations() -> None:
+    from tests.diagnostics.x315_block_noise.fits import check_invariants, check_weights
+
+    frame = pd.DataFrame(
+        {"C": [1, 1, 0], "W1": [0.0, 1.0, 2.0], "W2": [0.0, 1.0, np.nan], "Y": [1, 0, 0]}
+    )
+    sample = population(3, frame, {})
+    pi = np.array([1.0, 0.5, 0.5])
+    check_weights(sample, np.array([1.0, 2.0, 0.0]), pi)
+    with pytest.raises(AssertionError):
+        check_weights(sample, np.array([1.0, 0.0, 2.0]), pi)
+    with pytest.raises(AssertionError, match="normalized design weights"):
+        check_weights(sample, np.array([1.5, 1.5, 0.0]), pi)
+    first = {"first_curve/ate": np.array([1.0, -2.0, 1.0]), "sampling": pi}
+    check_invariants(first, first.copy())
+    for key in first:
+        with pytest.raises(AssertionError, match=key):
+            check_invariants({**first, key: first[key][::-1] + 0.2}, first)
+
+
+def test_design_one_weights() -> None:
+    from tests.diagnostics.x315_block_noise.fits import check_weights
+
+    frame = pd.DataFrame(
+        {"W1": [0.0, 1.0, 2.0], "W2": [0.0, 1.0, 0.0], "Y": [1, 0, 0], "w": [0.1, 0.45, 0.45]}
+    )
+    sample = population(1, frame, {})
+    check_weights(sample, 3 * frame["w"].to_numpy(), None)
+    with pytest.raises(AssertionError, match="normalized design weights"):
+        check_weights(sample, np.ones(3), None)
