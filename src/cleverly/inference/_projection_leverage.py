@@ -1521,23 +1521,39 @@ def _separated(
 #: The silent cells that :func:`_separated` adds to its linear program at a time.
 _WORKING_CELLS = 256
 #: The length of a separating direction, and how far it must move a cell of unit length to count.
-#: Two groups closer than their ratio are not told apart, which is well above the solver's error.
+#: Two groups closer than about their ratio are not told apart, which is near the solver's error.
 _FARTHEST, _MOVED = 1e4, 1e-3
 
 
 def _inside(moved: FloatArray) -> tuple[FloatArray | None, FloatArray]:
-    """A direction inside the cone ``moved @ d >= 0``, and how far it moves each row, up to 1."""
+    """A direction inside the cone ``moved @ d >= 0``, and how far it moves each row, up to 1.
+
+    Where two groups lie close together, the longest direction can move one group fully and leave
+    a cell of the other at 0.  A second program moves the cells left behind.
+    """
+    direction = _farthest(moved, np.ones(moved.shape[0]))
+    if direction is None:
+        return None, np.zeros(moved.shape[0])
+    behind = moved @ direction <= _MOVED
+    if behind.any() and not behind.all():
+        second = _farthest(moved, behind.astype(float))
+        if second is None:
+            return None, np.zeros(moved.shape[0])
+        direction = direction + second
+    return direction, np.clip(moved @ direction, 0.0, 1.0)
+
+
+def _farthest(moved: FloatArray, wanted: FloatArray) -> FloatArray | None:
+    """The direction inside the cone that moves the ``wanted`` rows most, or no answer."""
     count, width = moved.shape
     solved = linprog(
-        np.concatenate([np.zeros(width), -np.ones(count)]),
+        np.concatenate([np.zeros(width), -wanted]),
         A_ub=hstack([csr_array(-moved), eye_array(count)], format="csr"),
         b_ub=np.zeros(count),
         bounds=[(-_FARTHEST, _FARTHEST)] * width + [(0.0, 1.0)] * count,
         method="highs",
     )
-    if solved.x is None:
-        return None, np.zeros(count)
-    return solved.x[:width], solved.x[width:]
+    return None if solved.x is None else np.asarray(solved.x[:width], dtype=float)
 
 
 def in_block(

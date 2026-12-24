@@ -234,6 +234,17 @@ def test_a_large_fit_with_a_continuous_modifier_solves_small_programs(
     assert sizes and max(sizes) <= 1_024
 
 
+@pytest.mark.parametrize("gap", [1e-2, 1e-4, 1e-6])
+def test_two_separated_groups_close_together_are_found_whole(gap: float) -> None:
+    x = np.r_[np.linspace(-1.0, -gap / 2.0, 150), np.linspace(gap / 2.0, 1.0, 150)]
+    cells = np.column_stack([np.ones(300), x])
+    every = np.ones(300, dtype=bool)
+    assert leverage._separated(cells, every, ~every, np.sign(x)).all()
+    crossed = np.sign(x)
+    crossed[[149, 150]] *= -1.0
+    assert not leverage._separated(cells, every, ~every, crossed).any()
+
+
 def test_a_program_without_an_answer_withholds(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(leverage, "_inside", lambda moved: (None, np.zeros(len(moved))))
     assert constant_cells(*_by_dose([0.0, 1.0, 0.0, 1.0]))
