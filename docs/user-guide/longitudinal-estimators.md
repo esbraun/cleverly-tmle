@@ -353,7 +353,8 @@ With multiple partitions, 12 splits, three folds or folds supplied through
 differs from the nearest [support row](../technical-reference/structural-dynamic-effects.md#support-label).
 
 At five folds or more, one split can stand alone. If you supply 11 copies of one valid
-five-fold split, each estimate keeps its label from that single split. For example, with
+five-fold split, the method checks each estimate against the single-split support row.
+A learner that uses randomness can still make different predictions across copies. With
 two binary decisions, always versus never can read `supported` while the mean under never
 reads `experimental`.
 
