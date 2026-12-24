@@ -256,6 +256,7 @@ from ..inference.influence import (
     ParameterEstimate,
     PropensityCalibration,
     bounded_status,
+    carry_support,
     constant_outcome_cells,
     has_t_reference,
     make_estimate,
@@ -387,7 +388,7 @@ from ..learners.crossfit import (
 )
 from ..learners.library import _validate_learner
 from ..learners.parametric import parametric_outcomes
-from ..learners.super_learner import SuperLearner, resolve_learner
+from ..learners.super_learner import SuperLearner, resolve_learner, validate_weighted_fit
 from ..msm import (
     MSM,
     QUADRATURE_SHIFT_LIMIT,
@@ -444,6 +445,7 @@ from ._nuisance import (
     RepeatFit,
     _refuse_by_arm_dose,
     classifier_branches,
+    design_row_units,
     fit_nuisances,
     plan_nuisances,
     screened_learner,
@@ -1421,6 +1423,40 @@ def score_verdict_support(
         config=replace(result.config, support_conditions=updated.conditions),
     )
     return result, updated
+
+
+def _carry_support(result: TMLEResult) -> TMLEResult:
+    """``result`` with no supported copy of an estimate that is itself experimental.
+
+    The arm correction and the sparse-arm label reach ``result.estimates`` alone
+    (``TMLE._with_leverage``). Each draw and the fold-level reports hold the same estimates
+    without them, so :func:`~cleverly.inference.influence.carry_support` lowers their labels.
+
+    Parameters
+    ----------
+    result : TMLEResult
+        The fit's report, after the arm correction.
+
+    Returns
+    -------
+    TMLEResult
+        ``result`` with only the ``support`` of some copies changed.
+    """
+    repeats = tuple(
+        repeat
+        if repeat.estimates is None
+        else replace(repeat, estimates=carry_support(repeat.estimates, result.estimates))
+        for repeat in result.repeats
+    )
+    extra = dict(result.extra)
+    detail = extra.get("cv_tmle")
+    if isinstance(detail, CVTargeting):
+        extra["cv_tmle"] = replace(
+            detail,
+            pooled=carry_support(detail.pooled, result.estimates),
+            fold_evaluated=carry_support(detail.fold_evaluated, result.estimates),
+        )
+    return replace(result, repeats=repeats, extra=extra)
 
 
 class TMLE:
@@ -3074,7 +3110,7 @@ class TMLE:
                 self._plan_single(data, builder, state, level, memory_note=index == 0)
             return builder.build(state, shape=point_shapes(data), threads=fit_threads(self))
         scaler = self._scaler(data)
-        draws = self._repeat_draws(data, estimands)
+        draws = self._repeat_draws(data, estimands, force_treatment=True)
         self._plan_memory_note(data, estimands, draws, builder)
         self._plan_multipliers(data, draws, builder)
         shared = self._config(data, estimands, scaler, draws[0][0])
@@ -3940,7 +3976,7 @@ class TMLE:
         is shared across both.
         """
         scaler = self._scaler(data)
-        realized = self._repeat_draws(data, estimands)
+        realized = self._repeat_draws(data, estimands, force_treatment=True, warn_unweighted=True)
         if point_memory.take_outer_check():
             self._check_point_memory(data, estimands, realized, levels=len(levels))
         draws = []
@@ -4913,7 +4949,7 @@ class TMLE:
             ]
             config = self._config(data, estimands, scaler, fold_draws[0])
         else:
-            scaler, draws, config = self._draw_preflight(data, estimands)
+            scaler, draws, config = self._draw_preflight(data, estimands, warn_unweighted=True)
             if check_memory:
                 # The last step before the first learner, after every refusal and the draw.
                 self._check_point_memory(data, estimands, draws)
@@ -5170,7 +5206,9 @@ class TMLE:
         incremental tilt, a working model, an effect modifier, a missing treatment and an
         intermediate level take the sparse-arm label below the floor without a correction: the
         correction is not derived for them (X151-F5 0.2.12 plan, section 2.1). A continuous
-        treatment has no arm and is left unchanged.
+        treatment has no arm and is left unchanged. The draws and the fold-level reports keep
+        their uncorrected numbers, and none reads supported where the result does not
+        (:func:`_carry_support`).
         """
         estimates = self._leveraged(
             result.estimates,
@@ -5185,7 +5223,7 @@ class TMLE:
                 else None
             ),
         )
-        return replace(result, estimates=estimates)
+        return _carry_support(replace(result, estimates=estimates))
 
     def _leveraged(
         self,
@@ -5847,7 +5885,7 @@ class TMLE:
         return preflight
 
     def _draw_preflight(
-        self, data: CausalData, estimands: tuple[str, ...]
+        self, data: CausalData, estimands: tuple[str, ...], *, warn_unweighted: bool = False
     ) -> tuple[OutcomeScaler, tuple[tuple[Folds, int], ...], TMLEConfig]:
         """The scaler, every realized and checked outer draw, and the config of a fit.
 
@@ -5856,7 +5894,7 @@ class TMLE:
         refusals.
         """
         scaler = self._scaler(data)
-        draws = self._repeat_draws(data, estimands)
+        draws = self._repeat_draws(data, estimands, warn_unweighted=warn_unweighted)
         # The realised fold count can differ between draws when a cap fires on one and
         # not another, so the config -- like every read-through attribute on the result
         # -- describes the first draw.  It is then the *same* config for every draw,
@@ -7911,8 +7949,33 @@ class TMLE:
             random_state=plan.random_state if seed is None else seed,
         )
 
+    def _validate_treatment_route(
+        self, data: CausalData, estimands: tuple[str, ...], *, force_treatment: bool
+    ) -> str | None:
+        """Check the discrete classifier on the whole design before drawing any seeds."""
+        if data.treatment_kind in ("continuous", "vector"):
+            return None
+        if not force_treatment and not self._plan_flags(data, estimands).get("fit_treatment", True):
+            return None
+        known = data.known_treatment is not None
+        if known and divides_by_declaration(data):
+            return None
+        learner = self._resolve_learner(self.treatment_learner, task="classification")
+        return validate_weighted_fit(
+            screened_learner(learner, data, self.screen_treatment, self.min_retain),
+            task="classification",
+            groups=data.cluster is not None,
+            units=design_row_units(data) is not None,
+            required="tilt" if known else "ordinary" if np.ptp(data.weights) > 0 else None,
+        )
+
     def _repeat_draws(
-        self, data: CausalData, estimands: tuple[str, ...]
+        self,
+        data: CausalData,
+        estimands: tuple[str, ...],
+        *,
+        force_treatment: bool = False,
+        warn_unweighted: bool = False,
     ) -> tuple[tuple[Folds, int], ...]:
         """Realize and validate all outer draws before fitting any nuisance model.
 
@@ -7941,6 +8004,15 @@ class TMLE:
         the C-TMLE selection folds, and :attr:`RepeatFit.seed` records it on the result.
         A caller-declared seed passes through unchanged.
         """
+        missing = self._validate_treatment_route(data, estimands, force_treatment=force_treatment)
+        if warn_unweighted and missing is not None:
+            _warn(
+                f"{missing} does not accept sample_weight; fitting it unweighted. "
+                "Observation weights will still be applied in the targeting step, but the "
+                "nuisance fit ignores them.",
+                UserWarning,
+                stacklevel=3,
+            )
         seeds = tuple(
             _fresh_seed() if seed is None else seed for seed in self.crossfit_plan(data).seeds()
         )
@@ -9634,6 +9706,7 @@ class TMLE:
                 fold_estimates=fold_estimates,
                 epsilon=epsilon,
                 fold_epsilon=fold_epsilon,
+                headline="fold_evaluated" if self.cv_evaluation else "pooled",
                 pooled=_in_report_order(pooled_report, requested),
                 fold_evaluated=_in_report_order(fold_evaluated_report, requested),
                 backend=data.backend,
@@ -11109,6 +11182,7 @@ class TMLE:
                     inference=estimate.inference,
                     bounds=estimate.bounds,
                     outcome_family=estimate.outcome_family,
+                    skew_interval=estimate.skew_interval,
                     # The embedded curve's mean is the stratum's own residual.
                     rule_widened=estimate.rule_widened,
                     # The embedding keeps the curve's mean, so the mean it carries by
@@ -11934,6 +12008,7 @@ def _carry_cell_status(
                 reads_out_of_range=inherited,
             ),
             outcome_family=None if source is None else source.outcome_family,
+            skew_interval=source is not None and source.skew_interval,
         )
     return out
 

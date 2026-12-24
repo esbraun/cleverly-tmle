@@ -3561,6 +3561,25 @@ class _CapabilityFacade:
         """
         return _bound_arguments(self._bind_arguments(operation, arguments, partial=True))
 
+    # Only a fresh diagnostics facade for a single point assessment can defer this row.
+    _defer_nuisance = False
+
+    def _deferred_nuisance(self, capability: AssessmentCapability) -> AssessmentItem | None:
+        if not (
+            self._defer_nuisance
+            and capability.available
+            and capability.operation == "nuisance_models"
+        ):
+            return None
+        step = "Run result.assess() for the full checks."
+        return AssessmentItem(
+            capability.operation,
+            AssessmentStatus.DEFERRED,
+            "Nuisance checks deferred, including model performance, split diagnostics, "
+            f"calibration slopes and inverse-weight calibration. {step}",
+            next_steps=(step,),
+        )
+
     def _run_all(
         self,
         *,
@@ -3585,6 +3604,8 @@ class _CapabilityFacade:
                 random_state=random_state,
             )
 
+        if self._defer_nuisance:
+            return compute()
         return _cached(
             self._result,
             f"{self._attribute}.run_all",
@@ -3626,7 +3647,7 @@ class _CapabilityFacade:
                 # caller replaying it from ``item.arguments`` reproduced a different
                 # draw from the one the report would have taken.
                 operation_arguments["random_state"] = random_state
-            skipped = self._skipped(
+            skipped = self._deferred_nuisance(capability) or self._skipped(
                 capability,
                 operation_arguments,
                 include_refits=include_refits,
@@ -4887,6 +4908,10 @@ class DiagnosticsFacade(_CapabilityFacade):
             capability = self.capability(name)
             if not capability.available:
                 items.append(_item_from_capability(capability))
+                continue
+            deferred = self._deferred_nuisance(capability)
+            if deferred is not None:
+                items.append(deferred)
                 continue
             report = getattr(self, name)()
             items.append(
@@ -6581,19 +6606,82 @@ def _support_warning(report: Any) -> str | None:
     return None
 
 
+def _assessment_work(result: Any) -> dict[str, Any]:
+    """Project default point calibration and inspect keys without retrieving answers."""
+    from .validation.nuisance import _nuisance_diagnostics
+
+    capability = result.diagnostics.capability("nuisance_models")
+    work: dict[str, Any] = {
+        "n": result.n,
+        "adjustment_width": result.data.covariates.shape[1],
+        "operation": "diagnostics.nuisance_models",
+        "available": capability.available,
+        "reason": capability.reason,
+        "members": (),
+        "family_size": 0,
+        "reference": None,
+        "draws_per_member": 0,
+        "work_rows": 0,
+        "unit": "indicator_draws",
+        "per_reading": 0,
+        "may_fit_augmentation": False,
+        "skip_call": "result.assess(include_redraws=False)",
+    }
+    if capability.available:
+        report = _nuisance_diagnostics(result, weight_reading=False, preview=work)
+        if report.weight_calibration is None:
+            work.update(
+                reason=report.weight_calibration_omission,
+                family_size=len(report._calibration_tested),
+            )
+
+    cache = result.assessment_cache
+    validation = _cache_key("validate", (), {}) in cache
+    diagnostics = (
+        _cache_key(
+            "diagnostics.run_all",
+            (),
+            {
+                "include_refits": False,
+                "include_retargets": False,
+                "arguments": {},
+                "random_state": None,
+            },
+        )
+        in cache
+    )
+    nuisance = _cache_key(work["operation"], (), {}) in cache
+    # With a byte budget even the answer just produced by validation may be gone
+    # before diagnostics asks for it. Residency only predicts reuse at this instant.
+    resident = nuisance or (validation and diagnostics)
+    budget = cache.max_bytes
+    work.update(
+        validation_cached=validation,
+        diagnostics_cached=diagnostics,
+        nuisance_cached=nuisance,
+        cache_budget_bytes=budget,
+        reuse="uncertain" if budget is not None else "expected" if resident else "cold",
+        per_assessment_upper_bound=work["per_reading"] * (1 if budget is None else 2),
+    )
+    return work
+
+
 def validate_result(result: Any, diagnostics: DiagnosticsFacade | None = None) -> ValidationReport:
-    """Run only cheap, cache-only checks appropriate to this fitted method."""
+    """Run the validation checks appropriate to this fitted method."""
 
     def compute() -> ValidationReport:
         facade = result.diagnostics if diagnostics is None else diagnostics
         return ValidationReport(facade._validation_items(), _result_backend(result))
 
+    if diagnostics is not None and diagnostics._defer_nuisance:
+        return compute()
     return _cached(result, "validate", (), {}, compute)
 
 
 def assess_result(
     result: Any,
     *,
+    include_redraws: bool = True,
     include_refits: bool = False,
     include_retargets: bool = False,
     arguments: Mapping[str, Mapping[str, Any]] | None = None,
@@ -6602,7 +6690,21 @@ def assess_result(
     """Compose a battery from one pair of operation facades."""
     _require_argument_mapping(arguments)
     supplied = {} if arguments is None else dict(arguments)
-    diagnostics, sensitivity = result.diagnostics, result.sensitivity
+    if not isinstance(include_redraws, bool):
+        raise TypeError("include_redraws must be a bool.")
+    if not include_redraws and include_refits:
+        raise ValueError(
+            "include_redraws=False cannot be combined with include_refits=True because "
+            "learner checks can request calibration. Run result.assess() with redraws "
+            "enabled or request individual refits directly."
+        )
+    if include_redraws:
+        diagnostics = result.diagnostics
+    else:
+        # Never change the result's shared facade or consult its full aggregate answers.
+        diagnostics = DiagnosticsFacade(result)
+        diagnostics._defer_nuisance = True
+    sensitivity = result.sensitivity
     diagnostic_names = set(diagnostics._capability_map)
     sensitivity_names = set(sensitivity._capability_map)
     unknown = sorted(set(supplied) - diagnostic_names - sensitivity_names)
@@ -6830,7 +6932,9 @@ def _structural_sensitivity_rows() -> tuple[AssessmentCapability, ...]:
             "evalue",
             _STRUCTURAL_EVALUE_REFUSAL,
             artifacts=("structured arm contrast", "ratio or derivation artifacts"),
-            interpretation="minimum risk-ratio association needed to explain away an effect",
+            interpretation=(
+                "equal-strength risk-ratio associations needed to explain away an effect"
+            ),
         ),
         refused(
             "missingness",
@@ -7785,7 +7889,9 @@ class SensitivityFacade(_CapabilityFacade):
             "evalue",
             _family(self._result),
             artifacts=("structured arm contrast", "ratio or derivation artifacts"),
-            interpretation="minimum risk-ratio association needed to explain away an effect",
+            interpretation=(
+                "equal-strength risk-ratio associations needed to explain away an effect"
+            ),
             methods=POINT_METHODS_WITH_IPTW if _family(self._result) == "point" else None,
             available=available,
             status=status,
@@ -8261,7 +8367,9 @@ class SensitivityFacade(_CapabilityFacade):
         Returns
         -------
         EValue
-            The minimum risk-ratio association that would explain the effect away.
+            The risk ratio that a confounder's associations with the treatment and with the
+            outcome would each need, if equal, to explain the effect away. Unequal
+            associations can trade off.
 
         See Also
         --------

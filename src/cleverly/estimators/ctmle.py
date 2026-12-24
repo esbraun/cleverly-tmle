@@ -3123,7 +3123,12 @@ default="greedy"
         return nuisance, {"ctmle": selection}
 
     def _repeat_draws(
-        self, data: CausalData, estimands: tuple[str, ...]
+        self,
+        data: CausalData,
+        estimands: tuple[str, ...],
+        *,
+        force_treatment: bool = False,
+        warn_unweighted: bool = False,
     ) -> tuple[tuple[Folds, int], ...]:
         """Realize every outer draw, then check each one against the per-arm design.
 
@@ -3145,7 +3150,9 @@ default="greedy"
         tuple of tuple
             One ``(folds, seed)`` pair per draw.
         """
-        draws = super()._repeat_draws(data, estimands)
+        draws = super()._repeat_draws(
+            data, estimands, force_treatment=force_treatment, warn_unweighted=warn_unweighted
+        )
         if is_per_arm_oat(self) and (
             data.has_strata or data.has_missing_outcome or data.has_missing_treatment
         ):

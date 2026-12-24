@@ -24,18 +24,19 @@ data and says nothing about a variable the data do not hold.
   strength allows, and `robustness_value()` the strength that would move the estimate to 0.
   `benchmark()` measures the strength of a covariate you did record, as a yardstick.
 - `evalue()` gives how strongly a missing confounder would need to be linked to both the treatment
-  and the outcome to explain the effect away, as risk ratios: the chance of something in one group
-  divided by the chance in another.
+  and the outcome, if the two links were equally strong, to explain the effect away. It measures
+  the links as risk ratios: the chance of something in one group divided by the chance in another.
 - `marginal_bounds()` gives the range of effects when a missing confounder can multiply each row's
   odds of treatment by at most a factor `gamma`, with no limit on its link to the outcome.
 - `simulated_confounding()` plants a confounder of chosen strengths in the data and refits.
 
 The robustness value and the E-value each answer "how strong would a missing confounder have to be
-to explain the effect away?" with one number, on different scales: shares of explained variation
-and risk ratios. `gamma` is a third scale, and the package converts none into another. For a
-manager, the clearest sentence compares a missing confounder with a covariate you recorded ([Compare
-with a covariate you recorded](#compare-with-a-covariate-you-recorded)); report the robustness value
-and the E-value beside it.
+to explain the effect away?" with one number, on different scales: shares of explained variation and
+risk ratios. Each number assumes that the confounder's two strengths are equal. `gamma` is a third
+scale, and the package converts none into another. For a manager, the clearest sentence compares a
+missing confounder with a covariate you recorded ([Compare with a covariate you
+recorded](#compare-with-a-covariate-you-recorded)); report the robustness value and the E-value
+beside it.
 
 ## Run the quick analyses
 
@@ -92,22 +93,30 @@ covariate benchmark          on request       needs an explicit covariates
 simulated confounder         on request       needs an explicit grid argument,
                                               which a combined report has no
                                               basis to choose
-E-value                      done             An unmeasured confounder would
-                                              need a risk ratio of 3.41 with
-                                              both the treatment and the
-                                              outcome, beyond the measured
-                                              covariates, to explain away the
-                                              estimate; 3.17 to move the
-                                              interval to the null.
+E-value                      done             With equal links to the
+                                              treatment and the outcome, an
+                                              unmeasured confounder would need
+                                              a risk ratio of 3.41 with each
+                                              (approximate, because the effect
+                                              was converted to a risk ratio),
+                                              beyond the measured covariates,
+                                              to explain away the estimate,
+                                              and 3.17 to move the interval to
+                                              the null; a weaker link to one
+                                              needs a stronger link to the
+                                              other, and
+                                              sensitivity.evalue(...).plot()
+                                              draws the pairs.
 worst-case bounds            on request       not run by default because it
                                               refits the models
 ```
 
 The `unmeasured confounding` and `E-value` rows answer the main question. A missing confounder would
-need strengths of about half (0.509) on both sides, or a risk ratio of 3.4 with both the treatment
-and the outcome, to erase an effect of 1.46. The benchmark and the planted confounder need an
-argument you choose, and the worst-case bounds (`marginal_bounds()`) fit extra models, so
-`run_all()` runs them only with `include_refits=True` or when you call them.
+need strengths of about half (0.509) on both sides, or equal risk ratios of about 3.4 with the
+treatment and the outcome, to erase an effect of 1.46. If one link is weaker, the other must be
+stronger. The benchmark and the planted confounder need an argument you choose, and the worst-case
+bounds (`marginal_bounds()`) fit extra models, so `run_all()` runs them only with
+`include_refits=True` or when you call them.
 
 ## How far could a missing confounder move the estimate?
 
@@ -159,9 +168,9 @@ checks on [Diagnostics](assessment.md) look for signs of a poor treatment model.
 
 ### Compare with a covariate you recorded
 
-A strength of 0.05 or 0.5 means little until you compare it with something you know. The benchmark
-refits without a recorded covariate, measures how much leaving it out hurts both models, and hands
-those two strengths to the bound:
+Choose a covariate you know well that matters for both treatment and outcome. The benchmark
+refits both models without it and uses the change in each model to set the strengths of a
+hypothetical missing confounder.
 
 ```python
 w1_strength = linear_fit.sensitivity.benchmark(covariates=("W1",), random_state=1)
@@ -178,19 +187,29 @@ Question:   how far left-out            Outcome-side strength:    0.995 (cf_y)
 ate      1.463   [1.205, 1.721]         [1.097, 1.829]
 ```
 
-`W1` explains almost all the outcome variation the others leave (0.995) but adds little to
-predicting the treatment (0.016). Under the bound's assumptions, the sentence for a manager is: "A
-missing factor as strong as `W1` could at worst lower the estimated effect from 1.46 to 1.21, or to
-1.10 allowing for sampling uncertainty, so it would not erase the effect." Name your own covariates
-in `covariates=`: ones you understand well and believe matter for both the treatment and the
-outcome, so that you can judge whether a missing confounder could be as strong.
+`W1` explains about half the outcome variation left after accounting for treatment and the other
+covariates. The benchmark asks what would happen if a missing factor reduced the remaining
+variation by the same amount again. That would explain almost all the variation left **after**
+including `W1` (`cf_y` of 0.995), while the treatment-side strength is small (`cf_d` of 0.016).
+
+You could tell a manager, "We tested a missing factor that explains almost all the remaining
+outcome variation but adds little to predicting treatment. Under those assumptions, the estimated
+effect could fall from 1.463 to 1.205. Even the one-sided 95% lower limit of 1.097 stays above
+zero."
+
+:::{dropdown} Details
+Adding `W1` reduces the residual variance from 1.969323 (`w1_strength.sigma2_short`) to
+0.986889 (`w1_strength.sigma2_long`), a drop of 0.982434. As a share of the variance **before**
+adding `W1`, that drop is $0.982434 / 1.969323 \approx 0.498869$. The bound uses the same drop
+as a share of the variance **after** adding `W1`, so $0.982434 / 0.986889 \approx 0.995486$.
+:::
 
 ## The E-value: link strength that explains the effect away
 
 `evalue()` gives how strongly a missing confounder would need to be linked to both the treatment and
-the outcome, as risk ratios beyond the measured covariates, to explain the effect away. It also
-gives a second value for the interval: how strong it would need to be to move the interval limit
-nearest no effect all the way to no effect.
+the outcome, as risk ratios beyond the measured covariates, to explain the effect away when the two
+links are equally strong. It also gives a second value for the interval: the equal strength that
+would move the interval limit nearest no effect all the way to no effect.
 
 ```python
 evalue = linear_fit.sensitivity.evalue()
@@ -211,9 +230,11 @@ roughly how much more likely the treated would be to land in the upper part of t
 approximation.
 
 An E-value of 1 means no confounding at all is needed, so larger means more robust. There is no
-fixed cutoff, and the package does not compute your covariates' risk ratios. Ask
-whether any factor you know of could make both the treatment and the outcome about 3.4 times as
-likely. The two links can trade off, one below the E-value if the other is above it.
+fixed cutoff, and the package does not compute your covariates' risk ratios. Judge the two links as
+a pair, because a weaker link to one can be offset by a stronger link to the other. On this scale, a
+factor with both links below 3.4, or with either link below about 2.0 (the risk ratio itself), could not
+explain the estimate away. For any other pair, read the curve that `evalue.plot()` draws. The
+interval gives way sooner: two links of 3.17 each are enough to move its limit to no effect.
 
 Some setups have no simulation study for their interval-limit E-value yet; a note then calls it
 descriptive, and `EValue.limit_descriptive` is true. The [E-value
@@ -680,7 +701,7 @@ not record could change the answer.
 
 | call | what it does | where it runs |
 | --- | --- | --- |
-| `result.sensitivity.evalue((numerator, denominator))` | reads the risk ratio of two reported risks at one time and says how strongly a missing confounder would need to be tied to both treatment and event to explain it away | two static plans at one horizon. Name the risks, numerator first, such as `("risk_regimen[arm1 @ t=4]", "risk_regimen[arm0 @ t=4]")`. On a fit with exact times, name the two arms' risks of one event at one target time, such as `("cif_regimen[treated, relapse @ t=2]", "cif_regimen[control, relapse @ t=2]")` |
+| `result.sensitivity.evalue((numerator, denominator))` | reads the risk ratio of two reported risks at one time and says how strongly a missing confounder would need to be tied to both treatment and event, if the two ties were equally strong, to explain it away | two static plans at one horizon. Name the risks, numerator first, such as `("risk_regimen[arm1 @ t=4]", "risk_regimen[arm0 @ t=4]")`. On a fit with exact times, name the two arms' risks of one event at one target time, such as `("cif_regimen[treated, relapse @ t=2]", "cif_regimen[control, relapse @ t=2]")` |
 | `result.sensitivity.simulated_confounding(...)` | plants a made-up confounder of chosen strengths and refits. It is a stress test, not a bound | a survival or competing-risk fit whose treatment is one baseline decision held over follow-up, censored or not, and a fit with exact times |
 
 `simulated_confounding` returns a surface: one estimate for each pair of confounder strengths in
@@ -697,14 +718,22 @@ grid cell with both strengths at zero gives the original estimate.
 [The stress surface](../technical-reference/validation-methods.md#simulated-common-cause-stress-surface)
 gives the replay and its checks.
 
-On a fit with exact times, the confounder scales each person's event rate of every event type
-up or down, and new event and censoring times are drawn from models the analysis fits for this
-purpose. Censoring is again drawn afresh only where the treatment changed, and both strengths at
-zero give back the recorded times and the original estimate. Each grid cell other than that one
-refits the whole analysis, so a 3 by 3 grid costs 8 refits: seconds at a few hundred people, and
-minutes for a large cross-fitted fit. The surface prints numbers, not a pass or fail.
-[Continuous-time survival replay](../technical-reference/validation-methods.md#simulated-common-cause-stress-surface)
-gives the law and its checks.
+With exact times, the analysis fits its own models and checks once per grid that zero strengths
+reproduce the recorded times and event types. Even a grid containing only that pair needs this
+preparation. The zero pair returns the original estimate. Other pairs can change treatment,
+scale event rates or do both. If a person's treatment stays the same, the model keeps their
+potential censoring time fixed. If the event moves past that time, the replay records the
+person as censored.
+
+When at least one strength is nonzero, a successful replay leads to one refit without the
+bootstrap. A successful 3 by 3 grid that includes the zero pair costs eight refits.
+You judge the movement in the estimates yourself.
+
+Preparation needs working space for each person and event type. Resolving ties takes more work
+when several types have a positive chance of occurring at the same recorded time for that person.
+A smaller grid saves refits but leaves the [preparation cost](../technical-reference/validation-methods.md#simulated-common-cause-stress-surface)
+unchanged. If preparation exceeds the memory budget and the machine has enough free memory,
+refit the original analysis with `max_memory_bytes` at least as large as the error recommends.
 :::
 
 Both analyses, and the checks that generate new outcomes (`dummy_outcome`, `simulated_outcome`,

@@ -223,15 +223,15 @@ A `support` column appears when an estimate is `experimental`, and a note below 
 why. [Read the support label](#read-the-support-label) explains the two labels.
 
 The word "licenses" in a warning means "covers". For example, the E-value says how strongly a
-missing confounder would need to be tied to both the treatment and the outcome to explain the
-effect away, and its "limit" version does the same for the end of the confidence interval nearer
-no effect. "No validation study licenses the E-value of the limit" means no study covers that
-number. You can still report it, with a plain caveat such as "this E-value describes this sample;
-no simulation study has checked it for this kind of analysis".
+missing confounder would need to be tied to both the treatment and the outcome, if the two links
+were equally strong, to explain the effect away, and its "limit" version does the same for the end
+of the confidence interval nearer no effect. "No validation study licenses the E-value of the limit"
+means no study covers that number. You can still report it, with a plain caveat such as "this
+E-value describes this sample; no simulation study has checked it for this kind of analysis".
 
 On a fit without clusters a note often says that an interval need not be centred on the estimate:
 it was built on the log-odds scale of a proportion, from two proportions' intervals, or widened on
-the side where a skewed outcome makes misses more likely
+the side where a skewed outcome or a few heavily weighted rows make misses more likely
 ([confidence intervals](inference.md#confidence-intervals-the-bootstrap-and-bands)).
 Other notes appear only when something changes how to read a number: for example, that a model was
 fitted and scored on the same rows, that a cap on extreme weights (the inverse chances of treatment that the correction step uses) changed
@@ -335,7 +335,8 @@ plan's result and the difference between plans, at every check time. Many simula
 measured only some of these, often the difference at the last check. On such a fit the difference
 reads `supported` and the two risks it is built from read `experimental`. The difference does not
 vouch for the risks: a bias that both plans share cancels when one is subtracted from the other, and
-stays in each risk.
+stays in each risk. A one-time treatment fitted with both `targeting_scheme="fold"` and
+`fold_evaluation=True` reads the same way: only the difference between the treatments was measured.
 
 The label compares each risk or difference with what the study measured: the plans, the kind of
 event and the check time. Plans are matched by what they do, not by the names you give them, so

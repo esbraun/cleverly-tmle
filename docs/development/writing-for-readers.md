@@ -123,7 +123,7 @@ column says the same thing accurately in plain words. The API name may follow in
 | rung, `L0`, `L1`, `L2`, verdict, registry, `VERDICT_EVIDENCE`, `Covered:` | "`cleverly` gives a pass or fail only when a simulation study or an exact reference backs that check for this kind of fit. Here neither does, so it shows the numbers and you judge them". Where an `L1` reading prints, say what that level reads on that page |
 | sensitivity analysis, robustness value, `cf_y`, `cf_d`, $\nu^2$, Riesz representer | "how strong would a missing confounder have to be to erase the effect?" Put the symbols in a Details block |
 | benchmark | for the omitted-variable bound: "a confounder as strong as `discharge_risk` could move the estimate at most this far, under the bound's assumptions". For a refit that drops a covariate: "dropping this variable moves the estimate this far; that is a comparison, not a bound" |
-| E-value | "how strongly a missing confounder would need to be linked to both the treatment and the outcome to explain the effect away" |
+| E-value | "how strongly a missing confounder would need to be linked to both the treatment and the outcome, if the two links were equally strong, to explain the effect away" |
 | registered study, review probe, method evidence | "a simulation study that checks this method"; "a simulation we ran for this page (script ...)" |
 | support label (`supported`, `experimental`) | "`cleverly` marks a result experimental when no validation study covers its setup" |
 | ATE, ATT, ATC | "the average effect if everyone got the offer compared with no one" (ATE); "the effect among those who actually got it" (ATT). Keep the acronym after the first definition |

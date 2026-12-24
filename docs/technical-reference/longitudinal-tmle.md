@@ -2374,7 +2374,7 @@ describes the configuration alone. So do the working-model rows, whose estimates
 coefficients.
 
 A row of a one-time treatment can declare targets too, by arm code and without a visit. The
-[missing-treatment rows](point-treatment-tmle.md#which-composite-estimates-a-study-scored) do.
+[missing-treatment rows](point-treatment-tmle.md#which-estimates-a-study-scored) do.
 
 ## Functionals of a fitted result
 

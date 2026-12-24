@@ -112,13 +112,13 @@ check for `T-two-phase-tmle`.
 
 `tests/unit/test_case_control.py` checks the design weights,
 the stratified variance in expectation, and the prevalence term against a Monte Carlo over the
-prevalence, with an uncentred direction and a dropped $a_0$ as controls. The
+prevalence, with an uncentred direction and a dropped $a_0$ as controls. The gated
+[two-phase study](method-evidence/two-phase-tmle.md) passes every primary row and 25 of its 28 gated
+property cells. The other three read slightly too wide (`X315-calibrated-variance`). The
 [case-control study](method-evidence/case-control-known-prevalence.md)
 reports 12 of 12 primary checks and 49 of 52 gated property cells passing for the arm means,
 ATE and risk ratio. In design I the untreated mean at one and three controls per case and the
 risk ratio at one failed calibration on the high side (`X315-calibrated-variance`). Neither case-control design measured the odds ratio, which remains experimental.
-
-**Rerun pending** for the [two-phase TMLE](method-evidence/two-phase-tmle.md).
 
 The registered [ordinary weighted longitudinal
 study](method-evidence/ordinary-weighted-end-of-study-longitudinal-tmle.md) and [cross-fitted
@@ -340,7 +340,6 @@ pairing, the same-row covariance, the band, and the held-out scale. The register
 [stacked arm-indexed missing-outcome study](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md)
 adds repeated-sampling evidence. It also compares R `tmle` 2.1.1 with the same stitched nuisance
 predictions.
-**Rerun pending** for the missing-outcome CV-TMLE.
 
 The randomized missing-outcome DR-TMLE surface is likewise an estimator variant over those
 registered targets. Its acceptance evidence is Díaz & van der Laan (2017), §2.1, equation (6),
@@ -821,7 +820,7 @@ point-treatment estimate kind, which also raised three point ATE floors to 9. Th
 binary outcome on the normal reference at 40, 60 and 100 clusters, for the arm means, the ATE and
 both ratios. The [site-composition study](method-evidence/clustered-site-composition.md) measures in-sample
 `TMLE` at 26, 52 and 104 clusters and stacked `TMLE` at 26 where a tenth, half or all of the clusters respond to
-treatment, for the ATE and the arm means. **Rerun pending** for few-cluster TMLE and the few-cluster floors.
+treatment, for the ATE and the arm means. **Rerun pending** for the few-cluster floors.
 
 The [in-sample width study](method-evidence/in-sample-design-width.md) measures how many columns an
 in-sample outcome regression may hold, on independent rows and on 40 to 200 clusters. It checks the

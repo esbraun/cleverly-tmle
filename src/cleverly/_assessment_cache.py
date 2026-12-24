@@ -261,6 +261,24 @@ def _exact(value: Any, seen: frozenset[int]) -> Any:
     if isinstance(value, np.ndarray):
         return _array_key(value, inner)
     module = type(value).__module__
+    if (
+        module.startswith("sklearn.metrics.")
+        and getattr(value, "_cleverly_weighted_validation", False) is True
+    ):
+        # The generated lasso's scorer has no get_params. Its metadata request
+        # points back to the scorer, so key the score requests separately from
+        # the metric, sign, response method and any other scorer settings.
+        from sklearn.utils.metadata_routing import MetadataRequest
+
+        settings = vars(value).copy()
+        request = settings.pop("_metadata_request", None)
+        if not isinstance(request, MetadataRequest):
+            raise NoExactKey("the generated scorer has no readable metadata request")
+        return {
+            "scorer": _named(type(value)),
+            "settings": _exact(settings, inner),
+            "requests": _exact(request.score.requests, inner),
+        }
     if module.startswith("pandas") or module.startswith("polars"):
         try:
             return _frame_key(value, inner)

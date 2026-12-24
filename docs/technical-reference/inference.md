@@ -129,7 +129,8 @@ splits' arms, and a risk difference of a survival fit (`ate_regimen` of `cleverl
 whose builder records no components.
 
 An unclustered estimate of a continuous outcome (`outcome_family == "gaussian"`) takes the
-skew-widened t. With $\nu$ the moment degrees of freedom of its influence curve (Fay and
+skew-widened t, and so does every pair of a [smoothed dose-response curve](dose-response.md), whose
+outcome can also be binary (`ParameterEstimate.skew_interval`). With $\nu$ the moment degrees of freedom of its influence curve (Fay and
 Graubard's Appendix A, `small_sample_df`), $t = t_{1-\alpha/2,\,\max(\nu, 5)}$, $a$ the curve's
 acceleration (DiCiccio and Efron's display 6.6, `curve_acceleration()`) and $K = 2z^2 + 1$,
 
@@ -149,7 +150,8 @@ of a continuous outcome take it too, from the curve of each.
 What the evidence covers differs by target. The containment of the t interval holds for every one of them, on every sample. The tail
 clause below was measured on stratified TMLE level means and stratum effects, with one
 identity-MSM coefficient reported, and $K$ is the polynomial of a studentized mean; for a
-Z-estimator coefficient the standard-error term of the expansion differs. IPTW, ATMLE, the
+Z-estimator coefficient and for a dose-response pair the standard-error term of the expansion
+differs. IPTW, ATMLE, the
 g-formula, structural nested mean model coefficients and effect-curve rows carry the containment
 only.
 
@@ -504,9 +506,15 @@ clusters and 1.09 at 30, and coverage read 0.96 to 0.98. A few unclustered cells
 of excess, an SE ratio up to 1.2 on the case-control design and in the learner-assessment study.
 
 Release 0.2.12 replaced the two conservative bounds with the derived factor, its residual
-shares and the weighted count, and removed the clustered term. The
-[red-cell ledger](method-evidence/red-cells.md) still lists few-cluster and learner-assessment
-cells under `X151-F5`. The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+shares and the weighted count, and removed the clustered term. The reruns ran at commit `4940e26b`,
+before the version number changed from 0.2.11. In them fewer cells are red, and the
+learner-assessment study passes. The exact leverage factor still makes a few-cluster interval wider
+than it needs to be. Read an interval there as valid but conservative.
+
+The few-cluster cells that are still too wide stay published under the `X313-few-cluster-width`
+owner of the [red-cell ledger](method-evidence/red-cells.md). The committed run of
+`few-cluster-point-estimands` predates the change. The
+[rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
 identifies which studies still report earlier runs.
 
 In the 0.2.12 [case-control rerun at 2,000 cases](method-evidence/case-control-known-prevalence.md),
@@ -1081,7 +1089,7 @@ rename a number on a non-inferential status.
 
 | report | inferential name | name on a non-inferential status |
 | --- | --- | --- |
-| `result.cv_targeting.to_frame()` | `cv_std_err`, `pooled_std_err` | `cv_plugin_std_err`, `pooled_plugin_std_err`, and an `inference` column |
+| `result.cv_targeting.to_frame()` | `cv_std_err`, `pooled_std_err` | `cv_plugin_std_err`, `pooled_plugin_std_err`, and an `inference` column. At every status, `fold_evaluated_support` and `pooled_support` hold the evidence label of each report |
 | `result.cv_targeting.std_error` | the property | refused. `plugin_std_error` returns the same numbers |
 | `omitted_variable_bounds(...).to_dict()` | `ci_lower`, `ci_upper`, `robustness_value_ci` | `plugin_interval_lower`, `plugin_interval_upper`, `robustness_value_plugin_interval`, and an `inference` key |
 | `robustness_value(...)` | `rva` | `rv_plugin_interval`, and an `inference` key |
@@ -1172,7 +1180,7 @@ A selection that mixes statuses either takes the parameter status or raises `Val
 | a longitudinal fit with `repeats` above 1, and its `contrast()`, `ratio()`, `rmst()`, `rmtl()`, `incidence_total()`, `covariance()` and band | one name with different statuses in different draws | each draw's estimate first takes the precedent status of the name's draws (`with_precedent_status`), so `median_estimates` sees one status. A `constant_node_plugin` in one draw withholds the interval of the report |
 
 A support row can declare the targets its studies measured
-([point fits](point-treatment-tmle.md#which-composite-estimates-a-study-scored),
+([point fits](point-treatment-tmle.md#which-estimates-a-study-scored),
 [longitudinal fits](longitudinal-tmle.md#which-estimates-a-support-row-covers)). The result methods
 check the derived estimate against that list. A direct call of `smooth_contrast`,
 `ratio_contrast`, `linear_functional` or `derived_bootstrap` sees the estimates and not what they
@@ -1556,7 +1564,13 @@ which every count of the family passes in
 and for the point families also in
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md), which measured the
 ATE again on unequal-share and unequal-arm laws and raised three floors to 9. A floor holds for
-the measured contrast alone. These floors are the pre-X151 readings of `few-cluster-floor-tmle` (run at `a28732b7`) and `few-cluster-point-estimands`; their X151 regenerations read higher floors from over-wide intervals alone, which `X151-F5` owns, and the floors are kept until it re-declares them.
+the measured contrast alone.
+
+These floors are the pre-X151 readings of `few-cluster-floor-tmle` (run at `a28732b7`) and
+`few-cluster-point-estimands`. The 0.2.12 rerun of [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md)
+reads each of its shipped floors again, except 10 for `DRTMLE` against 9, and the rerun of `few-cluster-floor-stacked` reads 10 for stacked `TMLE` against 9. The X151 regeneration of
+[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) reads higher floors too. These departures come from over-wide intervals alone, which `X313-few-cluster-width` owns,
+and the floors are kept.
 **Rerun pending** for the few-cluster floors.
 
 `POINT_ESTIMAND_FLOORS` holds the floor of every other estimate kind of the four point families,
@@ -2227,7 +2241,7 @@ The pointwise interval of a band member is its own `ci`, and the band is symmetr
 with half-width $\hat c\,\widehat{se}$. The two share the centre and the standard error, so the band
 contains the pointwise interval exactly when $\hat c$ reaches the member's pointwise critical value
 on each side. That value is 1.96 for a member on the identity scale (the log scale for a ratio).
-A continuous-outcome member (`interval_scale == "skew_t"`) reaches $t + |\hat a| K$ standard
+A `"skew_t"` member (a continuous outcome, or a dose-response pair of either outcome type) reaches $t + |\hat a| K$ standard
 errors on its heavy side and $t$ on the other, where $t$ is its capped $t$ quantile and
 $K = 2z^2 + 1$. A MOVER
 difference (`"mover"`) has two half-widths that differ:
@@ -2261,7 +2275,7 @@ and `multi-arm-mar-drtmle`, measure the Mammen logit band at 1,000 draws.
 
 | registered study | shapes it measures |
 | --- | --- |
-| [stacked arm-indexed missing-outcome CV-TMLE](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | the arm means and contrasts of four laws, through `CausalStudy`. **Rerun pending** for the missing-outcome CV-TMLE. |
+| [stacked arm-indexed missing-outcome CV-TMLE](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | the arm means and contrasts of four laws, through `CausalStudy`. |
 | [ordinary multi-arm TMLE](method-evidence/ordinary-multi-arm-tmle.md) | three arm means, two differences, two risk ratios and two odds ratios. |
 | [ordinary end-of-study longitudinal TMLE](method-evidence/ordinary-end-of-study-longitudinal-tmle.md) | three regimen means and two contrasts |
 | [ordinary survival-curve longitudinal TMLE](method-evidence/ordinary-survival-curve-longitudinal-tmle.md) | the risk curve of one plan over two horizons, and all ten parameters of three plans |

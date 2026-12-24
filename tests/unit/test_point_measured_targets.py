@@ -31,13 +31,13 @@ from cleverly import _support
 from cleverly._inference_status import SPARSE_ARM_STATUS, STATUS_RECORDS
 from cleverly._summary._estimates import plain_support_reason, reason_kind
 from cleverly._support import (
-    CUSTOM_CONTRAST_REASON,
     OTHER_REFERENCE_REASON,
     ArmTargets,
     Classification,
     MeasuredTarget,
     Target,
     arm_targets,
+    custom_contrast_reason,
     support_for,
 )
 from cleverly.estimators import base as base_module
@@ -251,7 +251,10 @@ class TestTheMechanism:
         assert rebuilt.psi == pytest.approx(result["ate[mid vs high]"].psi, abs=1e-12)
         assert rebuilt.support.label == "experimental"
         assert rebuilt.support.reason.count("not this estimate") == 1
-        assert rebuilt.support.reason.count(CUSTOM_CONTRAST_REASON) == 1
+        # The patched row measured no ratio, so the advice names none.
+        row = next(r for r in _support.registered_rows() if r.id == "D10.tmle_three_arm")
+        advice = custom_contrast_reason(row)
+        assert "ratio" not in advice and rebuilt.support.reason.count(advice) == 1
 
     def test_a_retarget_reads_the_labels_of_the_fit(self) -> None:
         result = _fit(law.THREE_ARM, "tables")
@@ -509,11 +512,12 @@ class TestOtherReports:
         before = plain.extra["cv_tmle"]
         for found, unpatched in (
             (result.estimates, plain.estimates),
-            (report.pooled, before.pooled),
             (report.fold_evaluated, before.fold_evaluated),
         ):
             assert _supported(unpatched) - {"ate"} != set()
             assert _supported(found) == {"ate"}
+        # The pooled report is another estimator, so it takes no label of the row (X274).
+        assert _supported(before.pooled) == _supported(report.pooled) == set()
 
     def test_a_band_is_not_checked_beyond_its_estimates(
         self, monkeypatch: pytest.MonkeyPatch

@@ -177,6 +177,7 @@ riesz-weak-overlap
 categorical-incremental
 continuous-modified-treatment-policies
 dose-response
+dose-response-near-floor
 dose-response-npcausal
 incremental-mediation-effects
 incremental-mediation-effects-slow-g

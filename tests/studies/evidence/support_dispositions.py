@@ -1409,30 +1409,11 @@ _X94_STACK: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], 
 )
 
 #: The X151 F1+F5 regeneration's positive red rows (2026-12-12). The owner chose on 2026-12-13 to
-#: ship the sparse-arm leverage correction as it is, own these cells as ``X151-F5`` and fix its
-#: over-width in 0.2.12: each interval over-covers, so each row keeps its label with the measured
-#: numbers as a stated limit.
+#: ship the sparse-arm leverage correction as it was and fix its over-width in 0.2.12. The 0.2.12
+#: reruns gave each cell that stays red its own owner. The stratified DR-TMLE leg was not rerun,
+#: because the smaller factor leaves it red (tests/canonical/recorded-before.md). Each interval over-covers, so each row keeps
+#: its label with the measured numbers as a stated limit.
 _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
-    (
-        "stacked-mar-arm-indexed-cvtmle",
-        "property",
-        "interval_calibration/l3_ate_low__learned_nuisances",
-        "T26.three_arm",
-        ("wald",),
-        LIMIT,
-        "X151-F5: law L3's interval at its low contrasts is conservative after the sparse-arm leverage correction: coverage 0.9439 to 0.9709, SE ratio 0.9879 to 1.0737 for the ATE and the risk ratio, past the 1.07 bound",
-        "",
-    ),
-    (
-        "stacked-mar-arm-indexed-cvtmle",
-        "property",
-        "interval_calibration/l3_rr_low__learned_nuisances",
-        "T26.three_arm",
-        ("wald",),
-        LIMIT,
-        "X151-F5: law L3's interval at its low contrasts is conservative after the sparse-arm leverage correction: coverage 0.9439 to 0.9709, SE ratio 0.9879 to 1.0737 for the ATE and the risk ratio, past the 1.07 bound",
-        "",
-    ),
     (
         "clustered-unequal-cvtmle",
         "property",
@@ -1440,7 +1421,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "T10.fold_evaluated",
         ("wald_t",),
         LIMIT,
-        "X151-F5: the fold-evaluated t interval with a cluster covariate is conservative after the sparse-arm leverage correction: coverage 0.9541 to 0.9698, SE ratio 1.0184 to 1.0786",
+        "X313-few-cluster-width: the fold-evaluated t interval with a cluster covariate is conservative after the sparse-arm leverage correction: coverage 0.9541 to 0.9698, SE ratio 1.0184 to 1.0786",
         "",
     ),
     (
@@ -1450,7 +1431,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "D03",
         ("wald",),
         LIMIT,
-        "X151-F5: the paired calibration leg at stratum V=2 reads a calibration excess bound of 0.0618 against 0.0500 at resolution 0.0725, underpowered; the estimate difference is -0.0011 to 0.0015 within 0.0083 and the coverage difference bound 0",
+        "X8-drtmle-small-stratum: the paired calibration leg at stratum V=2 reads a calibration excess bound of 0.0618 against 0.0500 at resolution 0.0725, underpowered; the estimate difference is -0.0011 to 0.0015 within 0.0083 and the coverage difference bound 0",
         "",
     ),
     # The consolidated X151 rerun at 4940e26b (2026-12-22).
@@ -1522,6 +1503,36 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         ("wald",),
         LIMIT,
         "X315-calibrated-variance: design I's interval is conservative for the mean under no treatment and the risk ratio, with the variance read at the calibrated propensity: coverage 0.9569 to 0.9614, SE ratio 1.0436 to 1.0647, with 99% upper ends to 1.0975, past the 1.07 bound",
+        "",
+    ),
+    (
+        "two-phase-tmle",
+        "property",
+        "interval_calibration/augmented_booster_case_cohort__gated",
+        "T-two-phase-tmle.case-cohort.fitted",
+        ("wald",),
+        LIMIT,
+        "X315-calibrated-variance: the case-cohort ATE's interval on the fitted routes is conservative with the variance read at the calibrated propensity: coverage 0.9700 to 0.9725, SE ratio 1.0380 to 1.0394, with 99% upper ends to 1.0715, past the 1.07 bound",
+        "",
+    ),
+    (
+        "two-phase-tmle",
+        "property",
+        "interval_calibration/augmented_declared_case_cohort__gated",
+        "T-two-phase-tmle.case-cohort.declared",
+        ("wald",),
+        LIMIT,
+        "X315-calibrated-variance: the case-cohort ATE's interval on the declared route is conservative with the variance read at the calibrated propensity: coverage 0.9700, SE ratio 1.0391, with a 99% upper end of 1.0722, past the 1.07 bound",
+        "",
+    ),
+    (
+        "two-phase-tmle",
+        "property",
+        "interval_calibration/augmented_parametric_case_cohort__gated",
+        "T-two-phase-tmle.case-cohort.fitted",
+        ("wald",),
+        LIMIT,
+        "X315-calibrated-variance: the case-cohort ATE's interval on the fitted routes is conservative with the variance read at the calibrated propensity: coverage 0.9700 to 0.9725, SE ratio 1.0380 to 1.0394, with 99% upper ends to 1.0715, past the 1.07 bound",
         "",
     ),
     (
