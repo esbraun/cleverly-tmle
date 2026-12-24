@@ -841,7 +841,21 @@ AREAS: tuple[Area, ...] = (
     # ---- study status -----------------------------------------------------------------------
     _area(
         "measured longitudinal risk levels",
-        ("tests/studies/curve_levels.py", "tests/studies/curve_levels_displaced.py"),
+        (
+            "tests/studies/canonical_curve_levels.py",
+            "tests/studies/canonical_curve_levels_g14_three_arm_n16000.py",
+            "tests/studies/canonical_curve_levels_g14_three_arm_n2000.py",
+            "tests/studies/canonical_curve_levels_g15_n2000.py",
+            "tests/studies/canonical_curve_levels_g17_three_arm_n16000.py",
+            "tests/studies/canonical_curve_levels_g17_three_arm_n2000.py",
+            "tests/studies/canonical_curve_levels_g31_three_arm_n2000.py",
+            "tests/studies/canonical_curve_levels_g31_weighted_n2000.py",
+            "tests/studies/canonical_curve_levels_g31_weighted_per_horizon_n2000.py",
+            "tests/studies/curve_levels.py",
+            "tests/studies/curve_levels_displaced.py",
+            "tests/studies/curve_levels_pilot.py",
+            "tests/studies/curve_levels_properties.py",
+        ),
         (TR + "longitudinal-tmle.md",),
         see=(TR + "evidence.md",),
         guards=(
