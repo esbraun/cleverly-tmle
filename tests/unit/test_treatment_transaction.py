@@ -17,6 +17,7 @@ from cleverly.estimators._nuisance import (
     InnerDesigns,
     NuisanceEstimates,
     Propensity,
+    _EvaluationBatch,
 )
 from cleverly.estimators._treatment_policy import TreatmentPolicy
 from cleverly.estimators.reduced import ReducedSet
@@ -24,6 +25,7 @@ from cleverly.fluctuation._treatment_fit import TreatmentFailure
 from cleverly.fluctuation.iterative import InitialFit
 from cleverly.learners.crossfit import Folds
 from cleverly.utils.bounds import OutcomeScaler
+from tests.unit.test_treatment_raw_predictions import _data, _primary
 
 ARMS = (0.0, 1.0)
 BOUNDS = (0.01, 0.99)
@@ -292,3 +294,55 @@ def test_weighted_prime_reaches_qr_training_residuals(order, weighted):
     expected = 0.5 if weighted == "logistic" else 0.25 + 0.25 * 0.375 / 0.25
     for residual in residuals:
         np.testing.assert_allclose(residual, np.array([0, 1, 0, 1]) - expected, atol=1e-10)
+
+
+@pytest.mark.parametrize(
+    ("family", "stage", "equation", "component"),
+    [
+        ("Q", "primary", "(8)", "outcome"),
+        ("g", "primary", "(9)", "treatment"),
+        ("gr1", "reduction", "(10)", "outcome"),
+        ("gr2", "reduction", "(10)", "outcome"),
+        ("qr", "reduction", "(9)", "treatment"),
+    ],
+)
+def test_entry_prediction_failure_keeps_its_equation(
+    monkeypatch, family, stage, equation, component
+):
+    record = _EvaluationBatch.record
+
+    def fail_fold(batch, fold, reason, *, propensity=False):
+        if fold == 1 and (batch.family or ("g" if propensity else "Q")) == family:
+            reason = "failed prediction"
+        record(batch, fold, reason, propensity=propensity)
+
+    monkeypatch.setattr(_EvaluationBatch, "record", fail_fold)
+    data = _data()
+    nuisance = _primary(data, reduced_crossfit="pooled", evaluation=data)
+    detail = nuisance.reduced.evaluation_failure
+    assert detail["family"] == family and detail["component"] == component
+    tx = targeting.Transaction(nuisance.reduced.treatment_policy, data, nuisance.folds)
+    tx.discard(detail)
+    failure = tx.evaluation_failure
+    assert failure["step"] == "entry" and failure["stage"] == stage
+    assert failure["component"] == component and failure["equation"] == equation
+    assert failure["fold"] == 1 and failure["reason"] == "failed prediction"
+
+
+@pytest.mark.parametrize(("order", "after"), [("drtmle", 1), ("drtmle", 2), ("benkeser", 2)])
+def test_design_failure_after_refit_belongs_to_outcome(monkeypatch, order, after):
+    refits = []
+    build = targeting.build_submodel
+
+    def fail_design(*args, **kwargs):
+        if len(refits) == after:
+            raise ValueError("failed design")
+        return build(*args, **kwargs)
+
+    monkeypatch.setattr(targeting, "build_submodel", fail_design)
+    with pytest.raises(TreatmentFailure, match="failed design") as exc:
+        _alternate(order, refits=refits)
+    failure = exc.value.detail
+    assert failure["step"] == "outer:1" and failure["stage"] == "targeting"
+    assert failure["component"] == "outcome" and failure["equation"] == "(8)"
+    assert failure["last_safe"]["step"] == "prime"

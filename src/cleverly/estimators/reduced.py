@@ -815,7 +815,7 @@ def fit_reduced(
                     None if treatment_policy is None or companion is None else companion.data
                 )
                 with (
-                    isolated_evaluation(evaluation, "reduction") as batch,
+                    isolated_evaluation(evaluation, "reduction", family=name) as batch,
                     kept_as(
                         nuisance=name,
                         arm=float(arm),
@@ -851,7 +851,7 @@ def fit_reduced(
                         companion_strata=companion_strata,
                     )
                     if batch is not None and batch.failures and evaluation_failure is None:
-                        evaluation_failure = dict(batch.failures[0], arm=arm, family=name)
+                        evaluation_failure = dict(batch.failures[0], arm=arm)
                     term_values.append(values)
                     if at_companion is not None:
                         if companion is not None:

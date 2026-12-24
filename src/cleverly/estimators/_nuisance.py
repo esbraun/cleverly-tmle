@@ -1389,12 +1389,23 @@ class _EvaluationBatch:
 
     active: BoolArray
     stage: str
+    family: str | None = None
     failures: list[dict[str, object]] = field(default_factory=list)
 
-    def record(self, fold: int, reason: str | None) -> None:
+    def record(self, fold: int, reason: str | None, *, propensity: bool = False) -> None:
         if reason is not None:
+            # Only primary treatment prediction returns a vector of class
+            # probabilities. A reduced batch always names its own family.
+            family = self.family or ("g" if propensity else "Q")
             self.failures.append(
-                {"stage": self.stage, "population": "evaluation", "fold": fold, "reason": reason}
+                {
+                    "stage": self.stage,
+                    "population": "evaluation",
+                    "fold": fold,
+                    "reason": reason,
+                    "family": family,
+                    "component": "treatment" if family in ("g", "qr") else "outcome",
+                }
             )
 
 
@@ -1404,9 +1415,15 @@ _evaluation_batch: ContextVar[_EvaluationBatch | None] = ContextVar(
 
 
 @contextmanager
-def isolated_evaluation(data: CausalData | None, stage: str) -> Iterator[_EvaluationBatch | None]:
+def isolated_evaluation(
+    data: CausalData | None, stage: str, *, family: str | None = None
+) -> Iterator[_EvaluationBatch | None]:
     """Collect optional prediction failures outside fold workers, scoped to one fit."""
-    batch = None if data is None else _EvaluationBatch(np.asarray(data.weights) > 0, stage)
+    batch = (
+        None
+        if data is None
+        else _EvaluationBatch(np.asarray(data.weights) > 0, stage, family=family)
+    )
     token = _evaluation_batch.set(batch)
     try:
         yield batch
@@ -1638,7 +1655,7 @@ def cross_fit_companion(
             node_out.append((np.arange(n), predictions.pop(_NODE_MATRIX)))
         at_fold, failure = companion_at(model, 0)
         if batch is not None:
-            batch.record(0, failure)
+            batch.record(0, failure, propensity=classes is not None)
         companion = {name: values[None, ...] for name, values in at_fold.items()}
         diagnostics = getattr(model, "diagnostics_", None)
         return predictions, companion, [diagnostics] if diagnostics is not None else []
@@ -1692,7 +1709,7 @@ def cross_fit_companion(
     records: dict[int, MechanismFit | None] = {}
     for fold, test, predictions, (companion_values, failure), diagnostics, record in results:
         if batch is not None:
-            batch.record(fold, failure)
+            batch.record(fold, failure, propensity=classes is not None)
         records[fold] = record
         # Read from the rows, by the test ``fit`` applies, rather than from the workers'
         # models, which a process pool does not hand back.

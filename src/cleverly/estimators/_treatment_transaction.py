@@ -62,10 +62,13 @@ class Transaction:
 
     def discard(self, detail: dict[str, object] | None) -> None:
         if detail is not None and self.evaluation_failure is None:
+            equation = {"Q": "(8)", "g": "(9)", "qr": "(9)", "gr1": "(10)", "gr2": "(10)"}.get(
+                str(detail.get("family")), self.equation
+            )
             self.evaluation_failure = {
                 "step": self.step,
-                "equation": self.equation,
-                "component": "treatment" if self.equation == "(9)" else "outcome",
+                "equation": equation,
+                "component": "treatment" if equation == "(9)" else "outcome",
                 "population": "evaluation",
                 **detail,
             }

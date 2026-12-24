@@ -2390,8 +2390,17 @@ def _iterate_reduction(
         tx.scores(replace(fit, score=score, score_scale=scale))
         return fit
 
-    submodel = build_submodel(data, current, group, bounds=bounds, nuisance_bound=nuisance_bound)
-    tx.equation = "(8)"
+    def outcome_design() -> Submodel:
+        tx.equation = "(8)"
+        return build_submodel(data, current, group, bounds=bounds, nuisance_bound=nuisance_bound)
+
+    def extra_design() -> Submodel:
+        tx.equation = "(10)"
+        return reduced_outcome_submodel(
+            data.treatment, reduced, bounds=bounds, propensity=targeted_g
+        )
+
+    submodel = outcome_design()
     fluctuation = _solve_reduction_outcome(
         scaled,
         nuisance.outcome,
@@ -2444,10 +2453,7 @@ def _iterate_reduction(
             # taken at two different vintages of the outcome regression, the mechanism
             # half at the once-updated one and Qr at the twice-updated one, where this
             # R package's order refits only the family the next equation consumes.
-            submodel = build_submodel(
-                data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
-            )
-            tx.equation = "(8)"
+            submodel = outcome_design()
             fluctuation = _solve_reduction_outcome(  # step 2: equation (8), along H_1(g^k)
                 scaled,
                 targeted_q,
@@ -2472,10 +2478,7 @@ def _iterate_reduction(
                 reduced = refit(
                     ("gr1", "gr2") if reduced.reduction == "univariate" else ("gr1",), reduced
                 )
-                extra_submodel = reduced_outcome_submodel(
-                    data.treatment, reduced, bounds=bounds, propensity=targeted_g
-                )
-                tx.equation = "(10)"
+                extra_submodel = extra_design()
                 extra = _solve_reduction_outcome(  # step 4: equation (10), along H_2
                     scaled,
                     targeted_q,
@@ -2521,10 +2524,7 @@ def _iterate_reduction(
                 reduced = refit(mechanism_families, reduced)
 
             if "g" in guard:
-                extra_submodel = reduced_outcome_submodel(
-                    data.treatment, reduced, bounds=bounds, propensity=targeted_g
-                )
-                tx.equation = "(10)"
+                extra_submodel = extra_design()
                 extra = _solve_reduction_outcome(
                     scaled,
                     targeted_q,
@@ -2548,10 +2548,7 @@ def _iterate_reduction(
                 if extra.failure is not None:
                     ill_conditioned += 1
 
-            submodel = build_submodel(
-                data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
-            )
-            tx.equation = "(8)"
+            submodel = outcome_design()
             fluctuation = _solve_reduction_outcome(
                 scaled,
                 targeted_q if extra is None else extra.targeted,
@@ -2585,12 +2582,9 @@ def _iterate_reduction(
         # call rather than a branch, so that the docstring's "re-evaluate all three scores at
         # the pair the round exits at" is structurally true of all three rather than true of
         # equation (8) by accident of where it sits.
-        submodel = build_submodel(
-            data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
-        )
+        submodel = outcome_design()
         # The ratio the solve itself reported, at the pair it solved at: kept beside the
         # restated one so a loop that exits under a declared rule shows both per round.
-        tx.equation = "(8)"
         solver_ratio = fluctuation.rule_ratio
         fluctuation = _restated_outcome_score(
             fluctuation,
@@ -2607,15 +2601,12 @@ def _iterate_reduction(
         reduced_score = 0.0
         reduced_absolute = 0.0
         if extra_submodel is not None:
-            tx.equation = "(10)"
             # At the *final* reductions, not the ones equation (10) was solved along. The
             # influence curve reads `reduction.reduced`, so a score taken at any other set
             # would report an equation the reported curve does not contain -- which is how
             # the per-estimand row of `score_check` came to disagree with the per-equation
             # rows by two orders of magnitude before this was written down.
-            extra_submodel = reduced_outcome_submodel(
-                data.treatment, reduced, bounds=bounds, propensity=targeted_g
-            )
+            extra_submodel = extra_design()
             extra_blocks = _blocked(blocks, extra_submodel)
             settled = score_columns(
                 scaled, targeted_q.observed, extra_blocks.observed, weights, mask
