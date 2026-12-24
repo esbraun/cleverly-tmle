@@ -42,8 +42,10 @@ from cleverly.estimators.targeting import (
 from cleverly.fluctuation._score import StopContext, score_columns
 from cleverly.fluctuation.iterative import Fluctuation
 from cleverly.fluctuation.reduced import reduced_mechanism_covariate, reduced_outcome_submodel
+from cleverly.fluctuation.submodel import mean_submodel
 from tests import discrete_law as law
 from tests.discrete_law_longitudinal import CellMeans
+from tests.unit import test_step_bound as bounded
 from tests.unit.test_reduced_regressions import (
     ARMS,
     INERT_BOUNDS,
@@ -427,6 +429,83 @@ class TestRoundObjectives:
         assert fit.loglik == pytest.approx(outcomes[-1][1], rel=1e-12)
         if "Q" in guard:
             assert fit.mechanism.loglik == pytest.approx(mechanisms[-1][1], rel=1e-12)
+
+    def test_best_iterate_objective_differs_from_the_last(self):
+        # The overshooting fixed-step walk also used in test_best_iterate.
+        s = bounded.setting(seed=3)
+        design = mean_submodel(s["a"], s["g1"])
+        args = (s["y"], s["initial"], design, s["ones"], np.ones(s["n"], dtype=bool))
+        spec = TargetingSpec(step_bound=0.3, step_search=False, max_iter=12)
+        last = solve_submodel(*args, spec, warn=False)
+        best = targeting._solve_reduction_outcome(*args, replace(spec, iterate="best"), warn=False)
+        assert best.best_iterate < best.n_iter == last.n_iter
+        expected = _bernoulli(s["y"], best.targeted.observed, s["ones"])
+        assert abs(expected - _bernoulli(s["y"], last.targeted.observed, s["ones"])) > 1e-6
+        assert best.loglik == pytest.approx(expected, rel=1e-12)
+
+    def test_changing_mechanism_and_best_previous_score_decide_different_rounds(self, monkeypatch):
+        """Ignoring the mechanism stalls at two. Using the last score misses the stall at three."""
+        data = causal_data()
+        a = np.asarray(data.treatment, dtype=float)
+        y = np.full(data.n, 0.9)
+        w = np.ones(data.n)
+        # Two independent, nearly constant columns keep the mechanism score
+        # below the outcome score throughout these controlled outer updates.
+        qr = np.column_stack((0.5 * w, 0.5 + 0.05 * (law.frame()["W"].to_numpy() == 0)))
+        fixed = replace(fitted(WRONG_G, WRONG_Q), qr=qr)
+        initial = replace(nuisances(WRONG_G, WRONG_Q), reduced=fixed)
+        q = [np.full(data.n, p) for p in (0.4, 0.3, 0.35)]
+        g = [np.full(data.n, p) for p in (0.05, 0.43, 0.1)]
+        outcomes = [_bernoulli(y, p, w) for p in q]
+        totals = [value + _bernoulli(a, p, w) for value, p in zip(outcomes, g, strict=True)]
+        assert outcomes[1] < outcomes[0]
+        assert totals[1] > totals[0] + SPEC.tol * (1 + abs(totals[1]))
+        assert totals[2] < totals[1]
+
+        # Keep the initial and closing solves, the score restatements and the
+        # stopping logic intact. Only the outer move endpoints are prescribed.
+        outcome_moves = iter([None, *q])
+        mechanism_moves = iter(g)
+        solve_mechanism = targeting._solve_reduced_mechanism
+
+        def move_outcome(*args, **kwargs):
+            fit = solve_submodel(*args, **kwargs)
+            p = next(outcome_moves, None)
+            if p is None:
+                return fit
+            return replace(
+                fit, targeted=fit.targeted.map_arms(lambda _: p), loglik=_bernoulli(y, p, w)
+            )
+
+        def move_mechanism(*args, **kwargs):
+            fit = solve_mechanism(*args, **kwargs)
+            p = next(mechanism_moves, None)
+            if p is None:
+                return fit
+            return replace(fit, propensity=p, loglik=_bernoulli(a, p, w))
+
+        monkeypatch.setattr(targeting, "solve_submodel", move_outcome)
+        monkeypatch.setattr(targeting, "_solve_reduced_mechanism", move_mechanism)
+        _, fit = solve_with_reduction(
+            data,
+            initial,
+            "mean",
+            SPEC,
+            reduction=ReductionSpec(refit=lambda *_: (fixed, (), ()), guard=("Q",)),
+            bounds=INERT_BOUNDS,
+            nuisance_bound=NUISANCE_BOUND,
+            scaled=y,
+            weights=w,
+            observed=data.observed,
+            max_outer=4,
+            warn=False,
+        )
+        assert (fit.reduction.rounds, fit.reduction.exit_reason) == (3, "stall")
+        rows = fit.reduction.trace[:-1]
+        np.testing.assert_allclose([r[4] for r in rows], totals, rtol=1e-12)
+        worst = [max(r[1:4]) for r in rows]
+        np.testing.assert_allclose(worst, [0.5, 0.6, 0.55], rtol=1e-12)
+        assert 0.95 * worst[0] < worst[2] <= 0.95 * worst[1]
 
     def test_shrinkage_changes_the_newton_objective(self):
         data = causal_data()
