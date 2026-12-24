@@ -30,9 +30,10 @@ The fit reads one row per interval between visits (`ContinuousLongitudinalData.f
 unit's first row starts at time 0, each later row starts at a visit time $s_k$, and the last row
 ends at the unit's follow-up time with its event code, $0$ for censored. Each row carries the
 baseline covariates $W$, the time-varying covariates $L(s_k)$ measured at the visit and the
-treatment $A(s_k)$ decided there. A boolean `decision=` column marks the visits where the
+treatment $A(s_k)$ decided there. A boolean or 0/1 `decision=` column marks the visits where the
 treatment may change; at any other visit the treatment carries forward, and no treatment model
-or rule is read there.
+or rule is read there. A unit's first row is always a decision visit, so its mark may be missing;
+a mark missing on a later visit is refused.
 
 Within one time the order is death, then the visit ($L$, then $A$), then censoring. A visit
 recorded at a unit's death time is read as following the death: the row is dropped with a
@@ -351,6 +352,7 @@ dict either function returns.
 | a known stochastic policy, a modified treatment policy, an odds tilt, a continuous treatment, or an intervention on the visit intensity | `CapabilityError`, implementation gap: the continuous-time submodel of these policies is not written. The discrete-time hazard LTMLE fits known stochastic policies |
 | a treatment with more than two levels | `CapabilityError`, implementation gap: the treatment model at each visit is a binary logistic library |
 | a text or category covariate | `DataError` naming the column: the container reads numbers and does not encode levels as the discrete-time containers do |
+| a start, stop, event or `decision=` column of text, categories, dates or durations; a mark other than true or false | `DataError` naming the column and its role: each is read as numbers, and numeric-looking text is not parsed |
 | `rmtl()` or `rmst()` | `CapabilityError`, API redirection: the fit targets the risks at its target times only |
 | a bare callable as a regime, or a `Rule` whose `rule_kind` is not `"known"` | `CapabilityError`, invalid declaration (an implementation gap for `"estimated"`), with the package's text: a callable can close over an estimate, so the declaration is the check |
 | a rule that returns a level outside the treatment's levels, or a missing value | `DataError` naming the rule, the value and the count |

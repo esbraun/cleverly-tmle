@@ -22,6 +22,8 @@ from __future__ import annotations
 
 import math
 from collections.abc import Mapping, Sequence
+from decimal import Decimal
+from numbers import Real
 from typing import Any
 
 import narwhals as nw
@@ -40,6 +42,7 @@ __all__ = [
     "has_nulls",
     "is_dataframe",
     "matrix_from_columns",
+    "numeric_column",
     "refuse_non_numeric",
     "resolve_backend",
 ]
@@ -221,24 +224,97 @@ def column_array(frame: nw.DataFrame[Any], name: str, *, dtype: Any = float) -> 
     return np.asarray(series.to_numpy(), dtype=dtype)
 
 
-def _refuse_text(series: nw.Series[Any], name: str, dtype: Any) -> None:
+def numeric_column(frame: nw.DataFrame[Any], name: str, role: str) -> FloatArray:
+    """Read the column that fills ``role`` as floats, or refuse it by role and name.
+
+    The cast is NumPy's, not the narwhals one of :func:`column_array`, which on pyarrow data
+    refuses an integer above ``2**53`` and can move a decimal by one unit in the last place.
+    A null reads as ``NaN``, which the caller judges.
+
+    Parameters
+    ----------
+    frame : narwhals.DataFrame
+        The frame.
+    name : str
+        The column.
+    role : str
+        What the column is, for the message, such as ``"time"``.
+
+    Returns
+    -------
+    ndarray
+        ``(n,)`` floats.
+
+    Raises
+    ------
+    DataError
+        For a column that holds text, categories, dates, durations or anything else that is
+        not a real number or a boolean.
+    """
+    _require(frame, [name])
+    series = frame[name]
+    _refuse_text(series, name, float, role)
+    try:
+        native = series.to_numpy()
+        if native.dtype.kind == "O":
+            native = np.array(native, dtype=object)
+            native[series.is_null().to_numpy().astype(bool)] = np.nan
+            numbers = all(
+                isinstance(value, Real | Decimal | np.bool_)
+                # NumPy registers a duration as an integer, and so as a real number.
+                and not isinstance(value, np.timedelta64)
+                for value in native
+            )
+        else:
+            numbers = native.dtype.kind in "fiub"
+        if numbers:
+            return np.asarray(native.astype(float), dtype=float)
+        detail = f"it is stored as {_stored_as(series)}"
+    except MemoryError:
+        raise
+    # Each backend raises its own class, and a number past the float range or a signalling NaN
+    # an arithmetic one; the reads and the cast are the only calls inside.
+    except Exception as error:
+        detail = str(error).strip().splitlines()[0] if str(error).strip() else type(error).__name__
+    raise DataError(
+        f"the {role} column {name!r} is read as numbers and holds values that are not ({detail}). "
+        "Convert it to plain numbers first, for example a date to the days since an origin."
+    )
+
+
+def _stored_as(series: nw.Series[Any]) -> str:
+    """The dtype of a column for a message: the backend's own where narwhals knows none."""
+    if series.dtype != nw.Unknown:
+        return str(series.dtype)
+    native = series.to_native()
+    return str(getattr(native, "dtype", None) or getattr(native, "type", series.dtype))
+
+
+def _refuse_text(series: nw.Series[Any], name: str, dtype: Any, role: str | None = None) -> None:
     """Refuse a column of text or categories that is read as numbers, naming it.
 
     A float cast parses ``"2"`` as 2 and fails on ``"1,200"``, so a weights, outcome or
     probability column exported as text would otherwise fit as numbers when every value
     parses and fail with the backend's own error when one does not (X151-F7). A
     categorical column would be read as its category values, a label read as a magnitude.
+    An object column, or one of a dtype narwhals does not know (a pandas sparse one), is
+    judged by its values. ``role``, when given, is named beside the column.
     """
     if not (dtype is float or dtype is np.float64):
         return
     kind = series.dtype
-    if kind == nw.Object:
-        text = any(isinstance(value, str | bytes) for value in series.to_numpy())
+    if kind in (nw.Object, nw.Unknown):
+        values = series.to_numpy()
+        text = values.dtype.kind == "O" and any(
+            isinstance(value, str | bytes | bytearray) for value in values
+        )
     else:
-        text = kind in (nw.String, nw.Categorical, nw.Enum)
+        text = kind in (nw.String, nw.Categorical, nw.Enum, nw.Binary)
     if text:
+        column = "column" if role is None else f"the {role} column"
+        stored = _stored_as(series)
         raise DataError(
-            f"column {name!r} is read as numbers and is stored as {kind}, and cleverly does "
+            f"{column} {name!r} is read as numbers and is stored as {stored}, and cleverly does "
             "not read text or category labels as numbers. Code it numerically first, for "
             "example a yes/no outcome as 1/0, or a weight exported as text with "
             "pandas.to_numeric after removing any thousands separators."
