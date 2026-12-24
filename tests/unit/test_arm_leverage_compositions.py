@@ -566,6 +566,9 @@ def _learned_fit(kind: str) -> Any:
         options["estimands"] = ("ey_optimal_rule",)
     elif kind == "repeats":
         options["repeats"] = 2
+    elif kind == "clusters":
+        keywords["id"] = "g"
+        frame["g"] = np.repeat(np.arange(n // 5), 5)
     from sklearn.pipeline import make_pipeline
     from sklearn.preprocessing import PolynomialFeatures
 
@@ -580,12 +583,15 @@ def _learned_fit(kind: str) -> Any:
     return fitted.single()
 
 
-@pytest.mark.parametrize("kind", ["plain", "weights", "three_arms", "strata", "optimal", "repeats"])
+@pytest.mark.parametrize(
+    "kind", ["plain", "weights", "three_arms", "strata", "optimal", "repeats", "clusters"]
+)
 def test_a_learned_rules_value_counts_its_followers_as_a_known_rule_does(kind: str) -> None:
     """The count of a cross-fitted learned rule's value is the hand count of ``w / (g pi)`` over
     every row that follows the rule, with ``w`` the weight of the reported estimate. At equal
     fold masses it equals the label count that ``regime_counts`` gives the same rule declared as
-    a known regime. The smaller arm's count differs on every case."""
+    a known regime. The smaller arm's count differs on every case. With
+    clusters the count is over clusters."""
     from cleverly.estimators import _arm_leverage
     from cleverly.inference.influence import arm_variance_share
 
@@ -614,6 +620,11 @@ def test_a_learned_rules_value_counts_its_followers_as_a_known_rule_does(kind: s
         if kind in ("weights", "strata"):
             assert call["value"] != pytest.approx(arm_variance_share((w / g)[block]), rel=1e-6)
         assert not np.any(rows & ~follows)
+        if kind == "clusters":
+            count = arm_variance_share(h[block], np.asarray(data.cluster)[block])
+            assert call["value"] == pytest.approx(count, rel=1e-10)
+            assert count < 0.9 * arm_variance_share(h[block])
+            continue
         assert call["value"] == pytest.approx(arm_variance_share(h[block]), rel=1e-10)
         by_arm = min(arm_variance_share(h[block & (a == c)]) for c in set(a[block].tolist()))
         assert by_arm < 0.9 * call["value"]

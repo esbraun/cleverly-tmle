@@ -1504,6 +1504,7 @@ def _carry_support(result: TMLEResult) -> TMLEResult:
     The arm correction and the sparse-arm label reach ``result.estimates`` alone
     (``TMLE._with_leverage``). Each draw and the fold-level reports hold the same estimates
     without them, so :func:`~cleverly.inference.influence.carry_support` lowers their labels.
+    The conditions on a one-sided learned rule reach them the same way.
 
     Parameters
     ----------

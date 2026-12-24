@@ -381,33 +381,34 @@ These readings were made after the run, by refitting its 4,000 S5 draws. They st
 
 At $z = 1$ the learned rule sometimes treats few rows. In the tenth of draws with the fewest treated
 followers at that level (at most 59), the 95% interval of the value itself covers 0.90, and in the 80
-draws whose smaller arm count is below 20 it covers 0.85 (99% interval 0.72 to 0.94). Over all 4,000
+draws whose smaller arm count is below 20 it covers 0.86 (99% interval 0.74 to 0.94). Over all 4,000
 draws it covers 0.953. The standard error is not short there: its ratio to the empirical SD is 1.02 on
 the 80 draws. The value is overstated, by 0.85 SD on average.
 
 The cause is selection. The sample that makes the rule treat few rows also makes the untreated mean
-look high. On the same 80 draws the value of treating nobody, which reads no treated row, covers 0.81.
+look high. On the same 80 draws the value of treating nobody, which reads no treated row, covers 0.83.
 When the same rules are fixed and refitted on fresh samples, the fits with 1 to 20 treated followers
 cover 0.959 (896 fits). A 95% interval holds on average over samples, not within the samples that led
 to one kind of rule. These draws read `supported`, because the study validates that average, and the
 summary prints a warning beside the value.
 
 The larger draws of [the study of the default level](ovb-limit-default-level.md) agree. At $z = 1$ its
-476 draws with a small arm count cover 0.876 (99% interval 0.832 to 0.912), against 0.947 on 1,500
+476 draws with a small arm count cover 0.882 (99% interval 0.839 to 0.917), against 0.947 on 1,500
 other draws. Of the 476, 461 report a limit: the one-sided 95% lower limit covers 0.79 and the upper
 one 0.996.
 
 The summary reads the share of rows that the rule gives another treatment than its most common one. Where
-that share is above 0 and at most 5%, it prints the warning `one_sided_rule`: the value covers 0.858
-on 646 such S5 draws of the two studies at $z = 1$, and all but one of the 92 misses are too high. The
-5% is provisional. Between 5% and 10% this study's value covers 0.924 on 171 draws, without a warning.
+that share is above 0 and at most 5%, it prints the warning `one_sided_rule`: the value covers 0.867
+(99% interval 0.829 to 0.899) on 647 such S5 draws of the two studies at $z = 1$, and all but one of
+the 86 misses are too high. The
+5% is provisional. Between 5% and 10% this study's value covers 0.930 on 171 draws, without a warning.
 In stratum 2 of S4, 38 draws with a small arm count cover 0.895, and their values are too low by 0.8
 standard errors on average, so the direction is a finding of S5 alone.
 
-A rule can also treat no one. The value then covers 0.66 on 41 such S5 draws of the two
-studies, and the summary prints a note. Such a rule is not a sign of trouble in itself: in strata 0
+A rule can also treat no one. The value then covers 0.70 (99% interval 0.51 to 0.86) on 47
+such S5 draws of the two studies, and the summary prints a note. Such a rule is not a sign of trouble in itself: in strata 0
 and 2 of S4, where one treatment is best for nearly everyone, the learned rule gives all rows that
-treatment in 7,987 of 8,000 cases, and the value covers 0.947.
+treatment in 7,987 of 8,000 cases, and the value covers 0.950.
 
 ### Exact endpoints and the fold-norm gap
 

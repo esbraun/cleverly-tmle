@@ -445,14 +445,15 @@ CLUSTER_POPULATION: Final = (
     "however many rows each cluster has."
 )
 RULE_SELECTION: Final = (
-    "The learned rule gives nearly every row the same treatment. In one simulation, samples that "
-    "produced such a rule often made its value look too good, and 95% intervals covered 86% on "
-    "them. The interval holds on average over samples and may miss more often in this situation."
+    "In at least one sample split, the rule learned from this sample gives at most 5% of the rows "
+    "another treatment than its most common one. If the sample led to such a rule by overrating "
+    "that treatment, the value can be too high: in one simulation of a learned rule's value, 95% "
+    "intervals covered about 87% on such samples."
 )
 RULE_ONE_TREATMENT: Final = (
-    "The learned rule gives every row the same treatment. In simulations, 95% intervals covered "
-    "95% on such samples where one treatment was better for nearly everyone, and 66% (41 samples) "
-    "where the best treatment differed between people and the sample missed it."
+    "The rule learned from this sample gives every row the same treatment. This is expected when "
+    "one treatment is best for nearly everyone. If the best treatment differs between people, the "
+    "value can be too high."
 )
 #: The conditions on the value of a one-sided learned rule, by the note code that prints each.
 RULE_CONDITIONS: Final[Mapping[str, str]] = {

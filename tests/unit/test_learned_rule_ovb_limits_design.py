@@ -270,6 +270,11 @@ def test_a_one_sided_rule_carries_the_caution() -> None:
         ):
             printed = {"one_sided_rule", "one_treatment_rule"} & set(summary.note_codes)
             assert printed == ({code} if code else set())
+        # The other reports of the same fit repeat the value, so they carry it as well.
+        copies = [result.cv_targeting.summary(), result.repeats[0].estimates[name].summary()]
+        for copy in copies:
+            printed = {"one_sided_rule", "one_treatment_rule"} & set(copy.note_codes)
+            assert printed == ({code} if code else set())
 
 
 def test_a_rate_sentence_survives_a_combination_with_a_one_sided_rule() -> None:
