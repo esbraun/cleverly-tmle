@@ -25,7 +25,9 @@ def _data() -> CausalData:
 
 
 def _primary(data: CausalData, **options: Any) -> _nuisance.NuisanceEstimates:
-    estimator = DRTMLE(**linear_drtmle(n_folds=3, n_jobs=1, g_bounds=(0.1, 0.9), **options))
+    estimator = DRTMLE(
+        **linear_drtmle(estimands=("ate",), n_folds=3, n_jobs=1, g_bounds=(0.1, 0.9), **options)
+    )
     config = estimator._config(data, ("ate",), _SCALER, _FOLDS)
     return estimator._nuisances(data, _FOLDS, _SCALER, config, None)[0]
 
