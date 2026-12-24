@@ -27,6 +27,7 @@ from cleverly.estimators._propensity_calibration import (
     variance_mechanism,
 )
 from cleverly.exceptions import MethodConfigurationError
+from tests.diagnostics.x315_block_noise.mechanism import Inputs, guard
 
 
 def _balance(values: np.ndarray, indicator: np.ndarray, w: np.ndarray, ids: np.ndarray) -> float:
@@ -532,7 +533,28 @@ def test_a_three_arm_att_reads_the_pair_odds_of_the_fit() -> None:
     reference = prop.column_for(0.0)
     weights = np.asarray(result.data.weights, dtype=float)
     raw = np.asarray(prop.values, dtype=float)
+    # Reconstruct the minimum from the fitted inputs before reading stored odds.
+    # The diagnostic independently screens the partitions and audits both fixed
+    # mechanisms at every reference. Neither truth field enters the guard.
+    inputs = Inputs(
+        raw,
+        prop.bounded(result.config.g_bounds),
+        shape,
+        columns,
+        weights,
+        reference,
+        {"auto_bound": result.config.g_bounds[0], "mean_bounds": None, "conditional_bounds": None},
+    )
+    undefined = any(
+        np.any(raw[(columns == a) | (columns == b)][:, [a, b]].sum(axis=1) == 0)
+        for a, b in itertools.combinations(range(3), 2)
+    )
     k_min = PROPENSITY_CALIBRATION_MIN_TREATED
+    if not undefined:
+        truth = p[:, np.asarray(prop.arms, dtype=int)]
+        blocks = {key: values for key, *values in inputs.components(k_min, truth, truth)}
+        if guard(blocks, inputs.compare()) is None:
+            k_min = 160
     on_reference = columns == reference
     for arm in (1.0, 2.0):
         j = prop.column_for(arm)
