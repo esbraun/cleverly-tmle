@@ -7468,8 +7468,10 @@ def _structural_rows() -> list[SupportRow]:
             targets=targets,
         )
 
+    # The level of the all-zero plan is ``ey_reference`` on every fit, because each coding of
+    # level or dose zero is the zero vector. The checks of ``ey_reference`` therefore score it.
     two = (2, 2)
-    always = (*_levels("1", visits=two), *_differences("1", reference="0", visits=two))
+    always = (*_levels("1", "0", visits=two), *_differences("1", reference="0", visits=two))
     binary = (
         *always,
         *_levels(("1", "0"), ("0", "1"), visits=two),
@@ -7496,14 +7498,17 @@ def _structural_rows() -> list[SupportRow]:
             "G42.three_nodes",
             _structural_cells("s3"),
             treatment=("2", "2", "2"),
-            targets=_differences("1", ("1", "0", "1"), reference="0", visits=(3, 3)),
+            targets=(
+                *_levels("0", visits=(3, 3)),
+                *_differences("1", ("1", "0", "1"), reference="0", visits=(3, 3)),
+            ),
         ),
         row(
             "G42.categorical",
             _structural_cells("k"),
             treatment=("3", "3"),
             targets=(
-                *_levels(("1", "2"), visits=two),
+                *_levels(("1", "2"), "0", visits=two),
                 *_differences(("1", "2"), ("2", "1"), reference="0", visits=two),
             ),
         ),
@@ -7512,7 +7517,7 @@ def _structural_rows() -> list[SupportRow]:
             _structural_cells("c"),
             treatment=("continuous", "continuous"),
             targets=(
-                *_levels(mid, visits=two),
+                *_levels(mid, "dose=0.0", visits=two),
                 *_differences(mid, high, reference="dose=0.0", visits=two),
             ),
         ),

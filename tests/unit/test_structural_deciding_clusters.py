@@ -833,9 +833,7 @@ def test_a_thin_and_a_dense_estimate_of_equal_clusters_are_both_supported() -> N
     assert thin.reference_df is not None and dense.reference_df is None
     row = next(row for row in _support.registered_rows() if row.id == "G42.clustered")
     assert {"wald", "wald_t"} <= row.kinds
-    assert result[NEVER].support.label == "experimental"
-    assert result[NEVER].support.row_record == dense.support
-    for estimate in (thin, dense, result[ALWAYS], result[CONTRAST]):
+    for estimate in (thin, dense, result[ALWAYS], result[NEVER], result[CONTRAST]):
         assert estimate.support.label == "supported"
         assert estimate.support.row == "G42.clustered"
         assert "snmm-clustered-thin" in estimate.support.evidence
@@ -857,7 +855,9 @@ def test_cluster_restamping_distinguishes_measured_and_missed_regimens(
             assert estimate.inference == FEW_DECIDING_CLUSTERS_STATUS
             assert not estimate.supplies_inference
         assert estimate.support.label == "supported"
-    for name in (NEVER, "ey_regimen[early]", "ate_regimen[early vs never]"):
+    assert result[NEVER].support == result["ey_reference"].support
+    assert result[NEVER].support.label == "supported"
+    for name in ("ey_regimen[early]", "ate_regimen[early vs never]"):
         assert result[name].support.label == "experimental"
         assert result[name].support.row == "G42.clustered"
         assert result[name].support.row_record is not None
