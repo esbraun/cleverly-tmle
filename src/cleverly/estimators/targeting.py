@@ -2000,7 +2000,19 @@ def _solve_reduction_outcome(
         scaled, initial, submodel, weights, observed, spec, warn=warn, carry=carry, stop=stop
     )
     if transaction is not None:
-        fit = transaction.outcome(fit, slabs, companion)
+        fit = transaction.outcome(fit, slabs, companion, priced=False)
+        if fit.loglik is None or not np.isfinite(fit.loglik):
+            # Linear least squares has no logistic objective. The unbounded Newton
+            # solver also leaves its NaN sentinel on its zero-design/zero-mass
+            # shortcut. Check the exact fitting form before pricing that endpoint.
+            skipped = fit.method == "linear"
+            if fit.method == "iterative" and spec.step_bound is None and not fit.epsilon.any():
+                design, mass = fitting_form(submodel, weights, target_weights=spec.target_weights)
+                rows = np.asarray(observed, dtype=bool)
+                skipped = np.allclose(design.observed[rows], 0.0) or not mass[rows].any()
+            if not skipped or fit.loglik is None or not np.isnan(fit.loglik):
+                raise TreatmentFailure("missing or nonfinite outcome objective", "objective")
+
     return replace(fit, loglik=_outcome_objective(fit, scaled, submodel, weights, observed, spec))
 
 
@@ -2203,6 +2215,33 @@ def solve_with_reduction(
         declared_rule=spec.stopping != "relative",
     )
     try:
+        if route != "complete_q":
+            from ._dr_entry import check_primaries, check_reductions
+
+            if isinstance(nuisance.reduced, ReducedSet):
+                tx.discard(nuisance.reduced.evaluation_failure)
+            if tx.evaluation_failure is not None:
+                nuisance = replace(nuisance, companion=None)
+            tx.discard(
+                check_primaries(data, nuisance, bounds, nuisance_bound, route=route, stage="entry")
+            )
+            if tx.evaluation_failure is not None:
+                nuisance = replace(nuisance, companion=None)
+            assert nuisance.reduced is not None
+            tx.discard(
+                check_reductions(
+                    data,
+                    nuisance,
+                    nuisance.reduced,
+                    () if nuisance.companion is None else nuisance.companion.reduced,
+                    () if nuisance.inner is None else nuisance.inner.reduced,
+                    route=route,
+                    guard=reduction.guard,
+                    stage="entry",
+                )
+            )
+            if tx.evaluation_failure is not None:
+                nuisance = replace(nuisance, companion=None)
         if randomized or route == "composite":
             from ._missing_dispatch import MissingDispatch
 
@@ -2227,11 +2266,11 @@ def solve_with_reduction(
                 stop=stop,
                 tx=tx,
             )
-        if policy is not None or route == "complete_g":
+        if policy is not None:
+            assert isinstance(nuisance.reduced, ReducedSet)
             tx.discard(nuisance.reduced.evaluation_failure)
             if tx.evaluation_failure is not None:
                 nuisance = replace(nuisance, companion=None)
-        if policy is not None:
             from ._treatment_dispatch import TreatmentDispatch
 
             entry = treatment_entry(data, nuisance, policy)
@@ -3425,7 +3464,7 @@ def _missing_treatment_score(
 ) -> tuple[FloatArray, FloatArray]:
     """Re-evaluate the treatment-drift equation on the route that solved it."""
     if len(arms) == 2:
-        return mechanism_score(treatment, propensity, covariate, weights)
+        return mechanism_score((treatment == arms[1]).astype(float), propensity, covariate, weights)
     return armwise_mechanism_score(treatment, propensity, covariate, weights, arms)
 
 
@@ -4033,6 +4072,8 @@ def _close_at_frozen_reductions(
         )
         fluctuation = replace(fluctuation, thresholds=outcome_thresholds, rule_ratio=outcome_ratio)
         extra = replace(extra, thresholds=extra_thresholds, rule_ratio=extra_ratio)
+        tx.scores(fluctuation)
+        tx.scores(extra)
 
     return _Closing(
         submodel=submodel,

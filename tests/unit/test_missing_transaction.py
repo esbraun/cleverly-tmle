@@ -20,7 +20,7 @@ from cleverly.learners.crossfit import Folds
 from cleverly.utils.bounds import OutcomeScaler
 
 
-def _fit(route, order, calls, *, guard=("Q", "g")):
+def _fit(route, order, calls, *, guard=("Q", "g"), zero_extra=False):
     # In both strata each arm has two observed responses (0, 1) and two misses.
     # All scores vanish at entry, with nonzero, redundant drift columns.
     w = np.repeat([0, 1], 8)
@@ -43,7 +43,13 @@ def _fit(route, order, calls, *, guard=("Q", "g")):
         data = composite_view(data)
         g = Propensity(half / 2, arms, simplex=False)
         m = None
-        reduced = ReducedSet(qr=drift, gr1=half / 2, gr2=drift, arms=arms, g_bounds=bounds)
+        reduced = ReducedSet(
+            qr=drift,
+            gr1=half / 2,
+            gr2=np.zeros_like(drift) if zero_extra else drift,
+            arms=arms,
+            g_bounds=bounds,
+        )
     else:
         g = Propensity(half, arms)
         m = half
@@ -214,3 +220,36 @@ def test_balanced_paths_reach_readout(route, guard):
         ] * 2
     else:
         assert not solves
+
+
+def test_no_information_outcome_prices_the_actual_endpoint(monkeypatch):
+    solve = targeting.solve_submodel
+    shortcuts = []
+
+    def observe(*args, **kwargs):
+        fit = solve(*args, **kwargs)
+        if np.isnan(fit.loglik):
+            assert fit.converged and not fit.epsilon.any()
+            shortcuts.append(fit)
+        return fit
+
+    monkeypatch.setattr(targeting, "solve_submodel", observe)
+    fit = _fit("composite", "benkeser", [], guard=("g",), zero_extra=True)
+    assert len(shortcuts) == 1
+    # The extra step is last in this order. Eight recorded binary responses at .5.
+    assert fit.reduction.trace[0][-1] == pytest.approx(-8 * np.log(2))
+
+
+def test_informative_outcome_cannot_erase_invalid_objective(monkeypatch):
+    solve = targeting.solve_submodel
+
+    def corrupt(*args, **kwargs):
+        fit = solve(*args, **kwargs)
+        assert np.isfinite(fit.loglik)
+        return replace(fit, loglik=np.nan)
+
+    monkeypatch.setattr(targeting, "solve_submodel", corrupt)
+    monkeypatch.setattr(targeting, "_outcome_objective", lambda *a: pytest.fail("repriced"))
+    with pytest.raises(TreatmentFailure, match="objective") as error:
+        _fit("composite", "drtmle", [], guard=("g",))
+    assert error.value.detail["last_safe"]["step"] == "entry"

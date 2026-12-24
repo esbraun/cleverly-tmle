@@ -102,16 +102,20 @@ class Transaction:
         if isinstance(trace, tuple):
             result["rounds"] = len(trace)
             result["last_trace"] = trace[-1] if trace else None
-        for key in ("fluctuation", "extra", "mechanism"):
+        from .targeting import ObservationMechanismFluctuation
+
+        for key in ("fluctuation", "extra", "mechanism", "observation_fit"):
             fit = safe.get(key)
-            if isinstance(fit, (Fluctuation, MechanismFluctuation)):
+            if isinstance(
+                fit, (Fluctuation, MechanismFluctuation, ObservationMechanismFluctuation)
+            ):
                 result[key] = {
                     "score": tuple(map(float, fit.score)),
                     "scale": None
                     if fit.score_scale is None
                     else tuple(map(float, fit.score_scale)),
                     "objective": fit.loglik,
-                    "iterations": fit.n_iter,
+                    "iterations": getattr(fit, "n_iter", None),
                 }
         return result
 
@@ -181,11 +185,12 @@ class Transaction:
         self.scores(fit)
         if fit.score_initial is not None and not np.isfinite(fit.score_initial).all():
             raise TreatmentFailure("nonfinite initial score", "score")
-        if isinstance(fit, Fluctuation):
-            if self.declared_rule and (fit.rule_ratio is None or fit.thresholds is None):
-                raise TreatmentFailure("missing outcome stopping rule", "score")
-            if fit.method != "linear" and (fit.loglik is None or not np.isfinite(fit.loglik)):
-                raise TreatmentFailure("missing or nonfinite outcome objective", "objective")
+        if (
+            isinstance(fit, Fluctuation)
+            and self.declared_rule
+            and (fit.rule_ratio is None or fit.thresholds is None)
+        ):
+            raise TreatmentFailure("missing outcome stopping rule", "score")
 
     def scores(
         self, fit: Fluctuation | MechanismFluctuation | ObservationMechanismFluctuation
@@ -203,9 +208,16 @@ class Transaction:
             )
 
     def outcome(
-        self, fit: Fluctuation, slabs: _Companion | None, companion: _Companion | None
+        self,
+        fit: Fluctuation,
+        slabs: _Companion | None,
+        companion: _Companion | None,
+        *,
+        priced: bool = True,
     ) -> Fluctuation:
         self.decision(fit)
+        if priced and (fit.loglik is None or not np.isfinite(fit.loglik)):
+            raise TreatmentFailure("missing or nonfinite outcome objective", "objective")
         if not _finite(fit.targeted, population_mask(self.data)):
             raise TreatmentFailure("nonfinite outcome objective or prediction", "outcome")
         n = 0 if slabs is None else slabs.n_folds
