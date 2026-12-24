@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections import Counter
+from dataclasses import replace
 from itertools import product
 
 import numpy as np
@@ -99,21 +101,49 @@ def _long(visits, causes):
     return pd.DataFrame(rows, columns=["A", "W1", "W2", "time", "event"])
 
 
+def _key(r):
+    return r.plan, r.cause, r.horizon, r.visit, r.ratio.unit
+
+
+def _check(ratios, expected):
+    """Check multiplicities before looking up any individual regression."""
+    assert Counter(map(_key, ratios)) == Counter(expected.keys()), "ratio roster"
+    for r in ratios:
+        columns, units = expected[_key(r)]
+        assert r.ratio.columns == columns
+        assert r.ratio.units == pytest.approx(units), f"wrong units for {_key(r)}"
+
+
+def _kish(mass):
+    return mass.sum() ** 2 / (mass**2).sum()
+
+
 @pytest.mark.parametrize("label", ["weighted_t5", "clustered_t5"])
 def test_no_l_changes_units_only(logs, label):
     frame = _long(5, 1)
     frame["id"] = np.arange(len(frame)) // 2
     mean.fit_label(label, frame)
     log = _read(logs, "outcome")
-    assert {r.ratio.columns for r in log.ratios} == {7}
-    if label == "clustered_t5":
-        assert any(r.ratio.unit.endswith("clusters") for r in log.ratios)
-    else:
-        for r in log.ratios:
-            if r.ratio.unit == "plan_rows":
-                risk = frame[(int(r.plan[-1]) == frame.A) & (frame.time >= r.visit)]
-                weights = 1 + 0.5 * risk.W1
-                assert r.ratio.units == pytest.approx(weights.sum() ** 2 / (weights**2).sum())
+    clustered = label == "clustered_t5"
+    # Each two-person cluster lies entirely in one arm. The first follower
+    # indicator alone has chi-square 160 on 79 df, inherited by every prefix.
+    assert frame.groupby("id")["A"].nunique().eq(1).all()
+    expected = {}
+    for a, k in product((0, 1), range(1, 6)):
+        for t in range(1, k + 1):
+            risk = frame[(a == frame.A) & (frame.time >= t)]
+            weights = 1 + (0 if clustered else 0.5) * risk.W1
+            key = (f"arm{a}", None, k, t)
+            if clustered:
+                masses = weights.groupby(risk["id"]).sum()
+                expected[*key, "plan_clusters"] = (7, _kish(masses))
+            else:
+                expected[*key, "plan_rows"] = (7, _kish(weights))
+            # Within each saturated W stratum the fractional response preserves
+            # subsequent event totals. Both w and w squared are constant there.
+            event = (risk.event == 1) & (risk.time <= k)
+            expected[*key, "events"] = (7, 4 * min(_kish(weights[event]), _kish(weights[~event])))
+    _check(log.ratios, expected)
 
 
 @pytest.mark.parametrize(("label", "arms", "width"), [("policy_t5", 2, 15), ("mtp_t5", 6, 47)])
@@ -121,19 +151,25 @@ def test_single_policy_block(logs, label, arms, width):
     frame = _wide(5, arms)
     policy.fit_label(label, frame)
     log = _read(logs, "outcome")
-    assert {r.plan for r in log.ratios} == set(policy.study.REGIMENS[policy.SCENARIO_OF[label]])
-    assert {r.ratio.unit for r in log.ratios} == {"level_rows", "plan_rows", "events"}
-    for r in log.ratios:
-        assert r.ratio.columns == (7 if r.ratio.unit == "level_rows" else width)
-        risk = frame[frame[f"Y{r.visit}"].notna()]
-        # q(1|W)=1 excludes untreated followers in these two strata only.
-        # The modified policy reads every observed dose, including dose five.
-        if arms == 2 and r.plan == "baseline policy":
-            risk = risk[~((risk.W1 == 1) & (risk.W2 >= 2) & (risk.A == 0))]
-        if r.ratio.unit == "level_rows":
-            assert r.ratio.units == risk.groupby("A" if arms == 2 else "D").size().min()
-        elif r.ratio.unit == "plan_rows":
-            assert r.ratio.units == len(risk)
+    expected = {}
+    intervention = "baseline policy" if arms == 2 else "baseline minus one"
+    for plan, k in product(("natural course", intervention), range(1, 6)):
+        for t in range(1, k + 1):
+            risk = frame[frame[f"Y{t}"].notna()]
+            # q(1|W)=1 excludes untreated followers in these two strata only.
+            # The modified policy reads every observed dose, including dose five.
+            if plan == "baseline policy":
+                risk = risk[~((risk.W1 == 1) & (risk.W2 >= 2) & (risk.A == 0))]
+            minimum = risk.groupby("A" if arms == 2 else "D").size().min()
+            events = risk[[f"Y{j}" for j in range(t, k + 1)]].sum().sum()
+            key = (plan, None, k, t)
+            expected[*key, "level_rows"] = (7, minimum)
+            expected[*key, "plan_rows"] = (width, len(risk))
+            expected[*key, "events"] = (width, 4 * min(events, len(risk) - events))
+    _check(log.ratios, expected)
+    missing = (intervention, None, 5, 2, "level_rows")
+    with pytest.raises(AssertionError, match="ratio roster"):
+        _check([r for r in log.ratios if _key(r) != missing], expected)
 
 
 @pytest.mark.parametrize("owner", [hazard, curve])
@@ -143,37 +179,47 @@ def test_shared_competing_risk_rows_exclude_earlier_cause(logs, owner):
     frame.loc[(frame.time == 4) & (frame.event == 2), "event"] = 0
     owner.fit_label("competing_t4", frame)
     log = _read(logs, "hazard")
-    assert {r.cause for r in log.ratios if r.visit == 4} == {"relapse"}
+    expected = {}
+    for cause, code in (("relapse", 1), ("death", 2)):
+        for t in range(1, 5 if code == 1 else 4):
+            earlier = (frame.time == t) & (frame.event == 1) & (code == 2)
+            risk = frame[(frame.time >= t) & ~earlier]
+            events = ((risk.time == t) & (risk.event == code)).sum()
+            expected[None, cause, None, t, "risk_rows"] = (15, len(risk))
+            expected[None, cause, None, t, "events"] = (15, 4 * min(events, len(risk) - events))
+            for a in (0, 1):
+                expected[f"arm{a}", cause, None, t, "level_rows"] = (7, (a == risk.A).sum())
+    _check(log.ratios, expected)
     selected = log.read(["arm0"], ["death"], 3)
-    assert {(r.cause, r.visit) for r in selected} == set(product(("relapse", "death"), range(1, 4)))
-    for r in selected:
-        assert r.ratio.columns == (7 if r.ratio.unit == "level_rows" else 15)
-        if r.ratio.unit == "risk_rows":
-            earlier = (frame.time == r.visit) & (frame.event == 1) & (r.cause == "death")
-            assert r.ratio.units == ((frame.time >= r.visit) & ~earlier).sum()
+    _check(
+        selected,
+        {key: value for key, value in expected.items() if key[0] in (None, "arm0") and key[3] <= 3},
+    )
+    pooled = expected[None, "death", None, 2, "risk_rows"][1]
+    wrong = [
+        replace(r, ratio=replace(r.ratio, units=pooled))
+        if _key(r) == ("arm0", "death", None, 2, "level_rows")
+        else r
+        for r in log.ratios
+    ]
+    with pytest.raises(AssertionError, match="wrong units"):
+        _check(wrong, expected)
 
 
 def test_s3_distinguishes_static_dynamic_and_stochastic_masks(logs):
     frame = _wide(3, 3)
     curve.fit_label("policy_t3", frame)
     log = _read(logs, "hazard")
-    assert {r.plan for r in log.ratios if r.ratio.unit == "level_rows"} == {
-        "arm0",
-        "rule",
-        "policy",
-    }
-    for r in log.ratios:
-        assert r.ratio.columns == (4 if r.ratio.unit == "level_rows" else 6)
-        if r.ratio.unit == "level_rows":
-            risk = frame[frame[f"Y{r.visit}"].notna()]
-            assert (
-                r.ratio.units
-                == {
-                    "arm0": (risk.A == 0).sum(),
-                    "rule": (risk.A == risk.W1).sum(),
-                    "policy": risk.groupby("A").size().min(),
-                }[r.plan]
-            )
+    expected = {}
+    for t in range(1, 4):
+        risk = frame[frame[f"Y{t}"].notna()]
+        events = risk[f"Y{t}"].sum()
+        expected[None, None, None, t, "risk_rows"] = (6, len(risk))
+        expected[None, None, None, t, "events"] = (6, 4 * min(events, len(risk) - events))
+        expected["arm0", None, None, t, "level_rows"] = (4, (risk.A == 0).sum())
+        expected["rule", None, None, t, "level_rows"] = (4, (risk.A == risk.W1).sum())
+        expected["policy", None, None, t, "level_rows"] = (4, risk.groupby("A").size().min())
+    _check(log.ratios, expected)
 
 
 def test_outer_splits_have_no_training_ratios(logs):
