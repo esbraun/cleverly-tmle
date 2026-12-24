@@ -127,6 +127,8 @@ ONCE: frozenset[str] = frozenset(
         "drtmle_foldwise_study_design",
         "drtmle_missing_multi_arm_study",
         "drtmle_one_wrong_design",
+        "drtmle_sparse_design",
+        "drtmle_sparse_driver",
         "econml_dynamic_dml_runner",
         "eliminated_competing_events_design",
         "eliminated_competing_reference",
