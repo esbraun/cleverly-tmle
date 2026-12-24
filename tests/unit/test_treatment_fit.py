@@ -176,7 +176,10 @@ def test_carry_projects_locally_even_if_production_did_not(bounds) -> None:
     assert diagnostics[0]["former_increment_exceeded"] == (bounds is not None)
     assert diagnostics[0]["projected_rows"] == 2
     assert diagnostics[0]["upper_contacts"] == 2
-    assert diagnostics[0]["explicit_upper_contacts"] == (None if bounds is None else 2)
+    assert diagnostics[0]["explicit_upper_contacts"] == (None if bounds is None else 1)
+    if bounds is not None:
+        assert carried[1] == 0.6
+        assert carried[3] == pytest.approx(0.5625, abs=2e-16)
     assert former[-1] == (1.0 if bounds is None else bounds[1])
     with pytest.raises(treatment.TreatmentFailure, match="numerical"):
         treatment.apply_treatment(
@@ -347,3 +350,46 @@ def test_strata_apply_distinct_fractions_after_local_projection() -> None:
         n_strata=3,
     )
     np.testing.assert_allclose(carried, [1 / (1 + 4 * 3**-alpha), 3 / 7, 0.2], atol=1e-14)
+
+
+@pytest.mark.parametrize("available", [True, False])
+def test_segment_rejection_never_reports_free_gain_as_actual(monkeypatch, available) -> None:
+    original = treatment.TreatmentBlock._check_gain
+
+    def reject(self, s, change, diagnostics=None):
+        if diagnostics is None:
+            return original(self, s, change)
+        if available:
+            original(self, s, change, diagnostics)
+            diagnostics["discrepancy"] = 1.0
+        raise ValueError("forced second-stage gain failure")
+
+    monkeypatch.setattr(treatment.TreatmentBlock, "_check_gain", reject)
+    with pytest.raises(treatment.TreatmentFailure, match="forced second-stage") as error:
+        treatment.solve_treatment(
+            (np.arange(10) < 5).astype(float),
+            np.full(10, 0.1),
+            np.ones((10, 1)),
+            np.ones(10),
+            _BINARY,
+            bounds=None,
+            tol=_TOL,
+        )
+    detail = error.value.detail
+    assert detail["stage"] == "segment"
+    assert detail["segment_reason"] == "wall"
+    assert detail["free"]["objective"] == pytest.approx(10 * math.log(0.5))
+    assert abs(detail["free"]["discrepancy"]) < 1e-12
+    if available:
+        assert detail["discrepancy"] == 1.0
+        assert detail["objective"] == pytest.approx(5 * math.log(0.25 * 0.75))
+        assert 0 < detail["gain"] < detail["free"]["gain"]
+    else:
+        assert {
+            "gain",
+            "objective",
+            "kl",
+            "actual_product",
+            "linear_product",
+            "discrepancy",
+        }.isdisjoint(detail)
