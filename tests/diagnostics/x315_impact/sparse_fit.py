@@ -74,7 +74,7 @@ def evaluate(key):
     calls = []
     fit = s.laws.fit
     fitted = []
-    attempted = False
+    fit_error = None
 
     def observe(*args, **kw):
         value = original(*args, **kw)
@@ -82,9 +82,12 @@ def evaluate(key):
         return value
 
     def remember(*args, **kw):
-        nonlocal attempted
-        attempted = True
-        result = fit(*args, **kw)
+        nonlocal fit_error
+        try:
+            result = fit(*args, **kw)
+        except Exception as error:
+            fit_error = error
+            raise
         fitted.append(result)
         return result
 
@@ -95,8 +98,10 @@ def evaluate(key):
     ):
         try:
             rows = s.one_rep(cell, key.replicate, probe)
-        except (ValueError, ArithmeticError, np.linalg.LinAlgError) as error:
-            if not attempted or fitted:
+        except Exception as error:
+            # Stamp only the very exception that escaped the estimator. Setup,
+            # replay and cleanup failures must propagate to the driver.
+            if error is not fit_error:
                 raise
             return {"error": f"{type(error).__name__}: {str(error)[:300]}"}
     if not calls or len(fitted) != 1:

@@ -169,3 +169,35 @@ def test_sparse_registered_bootstrap_alignment_without_draws(monkeypatch):
     for pair in pairs:
         pair.head["rows"][est]["lo"] = 0.01
     assert not sparse_reader._reading(s.BY_NAME["A3"], est, pairs, anchor)["projected"]["passed"]
+
+
+def test_sparse_stamps_only_exception_from_estimator(monkeypatch):
+    key = sparse._key("A3", 0)
+
+    def fail():
+        raise RuntimeError("x" * 350)
+
+    def replay(*args):
+        try:
+            s.laws.fit()
+        except RuntimeError as error:
+            raise RuntimeError("audit failure") from error
+
+    monkeypatch.setattr(s.laws, "fit", fail)
+    monkeypatch.setattr(s, "one_rep", lambda *args: s.laws.fit())
+    assert sparse_fit.evaluate(key) == {"error": "RuntimeError: " + "x" * 300}
+    monkeypatch.setattr(s, "one_rep", replay)
+    with pytest.raises(RuntimeError, match="audit failure"):
+        sparse_fit.evaluate(key)
+
+
+def test_sparse_trace_failure_is_not_a_fit_loss(monkeypatch):
+    from tests.diagnostics.x315_impact import runtime
+
+    key = sparse._key("A3", 0)
+    tmle, _ = s._modules()
+    monkeypatch.setattr(s, "one_rep", lambda *args: s.laws.fit())
+    monkeypatch.setattr(s.laws, "fit", lambda: tmle.variance_mechanism(guard=True))
+    monkeypatch.setattr(tmle, "variance_mechanism", lambda **kw: object())
+    with pytest.raises(RuntimeError, match="unknown calibration return path"):
+        runtime.evaluate(sparse.Sparse(), key, force=False, trace=False, native=True)

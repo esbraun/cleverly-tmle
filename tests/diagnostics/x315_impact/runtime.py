@@ -5,7 +5,7 @@ import math
 import os
 import time
 from collections import Counter, deque
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import asdict
 from importlib import import_module
 from unittest.mock import patch
@@ -31,36 +31,51 @@ def evaluate(adapter: Adapter, key: Key, *, force: bool, trace: bool, native: bo
     counts = tmle.arm_counts
     calls, selections, encoded = [], [], []
 
+    trace_errors = []
+
+    @contextmanager
+    def bookkeeping():
+        # Registered readers can count any estimator exception as a loss.
+        # A failure of this driver's instrumentation must still stop the run.
+        try:
+            yield
+        except Exception as error:
+            trace_errors.append(error)
+            raise
+
     def remember(*args, **kwargs):
         value = original_encode(*args, **kwargs)
-        if len(encoded) < 2:
-            encoded.append(value)
+        with bookkeeping():
+            if len(encoded) < 2:
+                encoded.append(value)
         return value
 
     def traced_mechanism(*args, **kwargs):
         encoded.clear()
         value = mechanism(*args, **kwargs)
-        if native:
-            if not kwargs["guard"]:
-                selections.append("ineligible")
-            elif len(encoded) == 2 and value is encoded[1]:
-                selections.append("pooled")
-            elif encoded and value is encoded[0]:
-                selections.append("fallback")
-            else:
-                raise RuntimeError("unknown calibration return path")
-        h = hashlib.sha256()
-        for array in (value.mean, value.conditional):
-            h.update(str((array.shape, array.dtype)).encode())
-            h.update(array.tobytes())
-        calls.append(["variance", int(args[5]), h.hexdigest(), float(value.max_weight_ratio)])
+        with bookkeeping():
+            if native:
+                if not kwargs["guard"]:
+                    selections.append("ineligible")
+                elif len(encoded) == 2 and value is encoded[1]:
+                    selections.append("pooled")
+                elif encoded and value is encoded[0]:
+                    selections.append("fallback")
+                else:
+                    raise RuntimeError("unknown calibration return path")
+            h = hashlib.sha256()
+            for array in (value.mean, value.conditional):
+                h.update(str((array.shape, array.dtype)).encode())
+                h.update(array.tobytes())
+            calls.append(["variance", int(args[5]), h.hexdigest(), float(value.max_weight_ratio)])
         return value
 
     def traced_counts(*args, **kwargs):
         value = counts(*args, **kwargs)
-        # ArmCount is a named tuple of scalars and ArmLeverage dataclasses.
-        entries = None if value is None else sorted(value.items())
-        calls.append(["counts", float(args[3]), digest(repr(entries))])
+        with bookkeeping():
+            # ArmCount is a named tuple of scalars and ArmLeverage dataclasses.
+            entries = None if value is None else sorted(value.items())
+            calls.append(["counts", float(args[3]), digest(repr(entries))])
         return value
 
     with ExitStack() as stack:
@@ -73,6 +88,8 @@ def evaluate(adapter: Adapter, key: Key, *, force: bool, trace: bool, native: bo
         if trace:
             stack.enter_context(patch.object(tmle, "arm_counts", traced_counts))
         result = adapter.evaluate(Key(**decode(encode(asdict(key)))))
+    if trace_errors:
+        raise trace_errors[0]
     encode(result)
     return {"result": result, "calls": calls, "selections": selections}
 
