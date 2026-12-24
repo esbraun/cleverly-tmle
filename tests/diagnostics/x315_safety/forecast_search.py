@@ -95,9 +95,9 @@ def solve(grid, keys=("ratio", "finite"), scenario=REFERENCE, save=False):
     }
 
 
-def _joint(rows, p):
+def _joint(rows, p, scenario=REFERENCE):
     c = min(prod(design(s, key, p=p) for s in rows[:5]) for key in ("ratio", "finite"))
-    return c, c * prod(design(s, p=p) for s in rows[5:])
+    return c, c * prod(design(s, scenario=scenario, p=p) for s in rows[5:])
 
 
 def vector_report(grid, sizes):
@@ -137,9 +137,7 @@ def vector_report(grid, sizes):
         "independent_no_stop": {
             str(rate): (1 - rate) ** sum(row["exposures"] for row in rows) for rate in RATES
         },
-        "discordance": {
-            name: prod(design(row, scenario=name) for row in rows) for name in rows[-1]["model"]
-        },
+        "discordance": {name: _joint(rows, P, name)[1] for name in rows[-1]["model"]},
     }
 
 

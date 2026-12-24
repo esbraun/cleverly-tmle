@@ -141,14 +141,26 @@ def test_factorized_search_and_recovery():
     grid = {law: {2000: row(law, 2000, 1.0)} for law in fs.LAWS}
     grid[11][2000]["model"]["finite"] = 0.94  # whole may pass despite calibration failure
     grid[11][2400] = row(11, 2400, 0.99)
+    grid[11][2400]["model"]["finite"] = 0.98
+    grid[12][2000]["model"]["ratio"] = 0.995  # opposite binding direction
     grid[21][2000] = row(21, 2000, 0.9)
     grid[21][2400] = row(21, 2400, 0.96)
     grid[22][2400] = row(22, 2400, 1.0)  # dominated after charging execution
+    for law in fs.REST:
+        for option in grid[law].values():
+            option["model"]["adverse"] = (
+                0.88 if law == 22 else option["model"].get(fs.REFERENCE, 1.0)
+            )
     result = fs.solve(grid, save=True)
     assert result["winner"][2] == (2400, 2000, 2000, 2000, 2000, 2000, 2000, 2400, 2000)
     assert len(result["remaining_front"]) == 2
     report = fs.vector_report(json.loads(json.dumps(grid)), result["winner"][2])
     assert report["p_max"] > fs.P
+    assert report["discordance"][fs.REFERENCE] == result["winner"][-1]
+    assert report["discordance"][fs.REFERENCE] < report["calibration_whole"]["design_ratio"][1]
+    assert report["discordance"]["adverse"] == pytest.approx(
+        result["winner"][-1] * (0.88 - 2000 * (fs.P + fs.KNOWN)) / (1 - 2000 * (fs.P + fs.KNOWN))
+    )
     assert report["risk"][str(fs.P)] == result["winner"][3:]
     assert fs.vector_report(grid, [2000] * 9)["p_max"] is None
     grid[11][2400]["floor"]["ratio"] = 0.8999
