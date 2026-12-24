@@ -200,6 +200,8 @@ def forecast(laws):
     for mode, values in screen.items():
         if values["finite"] < threshold <= values["finite_upper"]:
             flags.append([mode, "precision screen unresolved"])
+        if values["finite_upper"] < threshold <= values["ratio"]:
+            flags.append([mode, "finite bootstrap changes precision screen"])
     mode = (
         "fallback"
         if screen["centered"]["finite_upper"] < threshold <= screen["fallback"]["finite"]

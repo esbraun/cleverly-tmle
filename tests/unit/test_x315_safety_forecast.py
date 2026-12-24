@@ -4,7 +4,7 @@ from math import exp, log, sqrt
 
 import numpy as np
 import pytest
-from scipy.stats import betabinom, binom, dirichlet_multinomial, multinomial, norm
+from scipy.stats import betabinom, binom, multinomial, norm
 
 from tests.diagnostics.x315_safety import forecast_math as fm
 
@@ -54,11 +54,18 @@ def test_pair_union_by_enumeration(mixed, changed):
             for z in range(3)
             if max(x, y) + z <= j[n] and (not changed or x - y <= n // 200)
         ]
-        ref = (
-            dirichlet_multinomial.pmf(table, cells, n)
-            if mixed
-            else multinomial.pmf(table, n, cells / cells.sum())
-        )
+        if mixed:
+            # Independent decomposition from rev 2 via D, L|D, both|n-D.
+            a, b, c, d = cells
+            both, left, right, _ = np.asarray(table).T
+            discordant = left + right
+            ref = (
+                betabinom.pmf(discordant, n, b + c, a + d)
+                * betabinom.pmf(left, discordant, b, c)
+                * betabinom.pmf(both, n - discordant, a, d)
+            )
+        else:
+            ref = multinomial.pmf(table, n, cells / cells.sum())
         np.testing.assert_allclose(got[n], ref.sum(), rtol=1e-9)
 
 

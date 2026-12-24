@@ -126,12 +126,12 @@ def paired(j, cells, mixed, changed):
 
 
 def loss_pass(limit, left, right):
-    """Fixed signed loss pass. Discard all walks that ever exit [-768,768].
+    """Fixed signed loss pass. Discard walks ever >768 steps from rounded drift.
 
     Discarded mass counts against success, even if a walk would return.
     This also bounds the truncation error for adverse observed proportions.
     """
-    # Enlarge for non-reference plugin rates so the walk follows its drift.
+    # Follow the drift for non-reference plugin rates as well.
     width = 768
     p = np.zeros(2 * width + 1)
     p[width] = 1.0
