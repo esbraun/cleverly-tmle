@@ -27,16 +27,16 @@ from cleverly.fluctuation.iterative import InitialFit
 from cleverly.learners.crossfit import Folds
 from cleverly.utils.bounds import OutcomeScaler, resolve_g_bounds
 
-_FOLDS = Folds(np.repeat(np.arange(3), 2), 3)
+_FOLDS = Folds(np.repeat(np.arange(3), 4), 3)
 _SCALER = OutcomeScaler(0.0, 1.0)
 
 
 def _data() -> CausalData:
     return CausalData.from_arrays(
-        np.array([0, 0, 1, 1, 1, 0]),
-        np.array([0, 1, 0, 1, 0, 1]),
-        np.arange(6)[:, None],
-        weights=np.array([2, 1, 1, 1, 1, 1], dtype=float),
+        np.array([0, 0, 1, 1, 1, 0] * 2),
+        np.array([0, 1] * 6),
+        np.arange(_FOLDS.n)[:, None],
+        weights=np.array([2] + [1] * 11, dtype=float),
     )
 
 
@@ -51,12 +51,12 @@ def _policy(data: CausalData, setting: GBounds = "auto") -> TreatmentPolicy:
 
 
 def _binary(first: float) -> Propensity:
-    p = np.array([first, 0.9, 0.4, 0.5, 0.6, 0.7])
+    p = np.array([first, 0.9, 0.4, 0.5, 0.6, 0.7] + [0.5] * 6)
     return Propensity(np.column_stack([1.0 - p, p]), (0.0, 1.0))
 
 
 def _raw(p: Propensity) -> NuisanceEstimates:
-    q = np.full(6, 0.5)
+    q = np.full(p.n, 0.5)
     return NuisanceEstimates(
         p, InitialFit(observed=q, arms=dict.fromkeys(p.arms, q)), _SCALER, _FOLDS
     )
@@ -126,7 +126,7 @@ def test_asymmetric_projection_preserves_raw_marker_and_audits_complement(marker
 
 def test_separate_indicators_are_never_renormalized() -> None:
     data = _data()
-    raw = _raw(Propensity(np.tile([0.01, 0.24, 0.75], (6, 1)), (0.0, 1.0, 2.0)))
+    raw = _raw(Propensity(np.tile([0.01, 0.24, 0.75], (data.n, 1)), (0.0, 1.0, 2.0)))
     entry = treatment_entry(data, raw, _policy(data, 0.1))
     np.testing.assert_array_equal(entry.nuisance.propensity.values[0], [0.1, 0.24, 0.75])
 
@@ -158,15 +158,13 @@ def test_training_exclusion_and_evaluation_isolation() -> None:
     outcomes = (raw.outcome,) * 3
     safe, bad = _binary(0.3), _binary(0.0)
     slabs = InnerDesigns(outcomes, (bad, safe, safe))
-    companion = CompanionEstimates(data, outcomes, (safe, safe, bad), (2, 2, 2))
+    companion = CompanionEstimates(data, outcomes, (safe, safe, bad), (4, 4, 4))
     with_carries = replace(raw, inner=slabs, companion=companion)
     entry = treatment_entry(data, with_carries, policy)
     assert entry.nuisance.inner is not None
     assert entry.nuisance.inner.propensity[0].values[0, 1] == 0.4
     assert slabs.propensity[0].values[0, 1] == 0.0
-    np.testing.assert_array_equal(
-        training_mask(data, _FOLDS, 0), [False, False, True, True, True, True]
-    )
+    np.testing.assert_array_equal(training_mask(data, _FOLDS, 0), [False] * 4 + [True] * 8)
     assert entry.nuisance.companion is None
     assert entry.evaluation_failure is not None
     assert entry.evaluation_failure.detail["population"] == "evaluation"
@@ -193,10 +191,10 @@ def test_numeric_rule_cannot_rescue_invalid_declaration() -> None:
 
 def test_zero_weight_evaluation_rows_do_not_veto_production_or_other_predictions() -> None:
     data = _data()
-    evaluation = replace(data, weights=np.array([0.0, 1.0, 1.0, 1.0, 1.0, 1.0]))
+    evaluation = replace(data, weights=np.array([0.0] + [1.0] * 11))
     raw = _raw(_binary(0.4))
     companion = CompanionEstimates(
-        evaluation, (raw.outcome,) * 3, (_binary(np.nan),) * 3, (2, 2, 2)
+        evaluation, (raw.outcome,) * 3, (_binary(np.nan),) * 3, (4, 4, 4)
     )
     result = treatment_entry(data, replace(raw, companion=companion), _policy(data))
     assert result.evaluation_failure is None
@@ -204,4 +202,4 @@ def test_zero_weight_evaluation_rows_do_not_veto_production_or_other_predictions
     for p in result.nuisance.companion.propensity:
         assert np.all(np.isfinite(p.values))
         np.testing.assert_array_equal(p.values[1:], raw.propensity.values[1:])
-    assert result.audit[-1].count == 5 and result.audit[-1].mass == 5
+    assert result.audit[-1].count == 11 and result.audit[-1].mass == 11
