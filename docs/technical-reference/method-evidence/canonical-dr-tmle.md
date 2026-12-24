@@ -5,6 +5,9 @@ draws of both versions moves the standard errors by less than 0.15 percent, and 
 turns red when the committed rows are rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+The run also predates X314's [DR-TMLE support check](../inference.md#dr-tmle-arm-support).
+The extra warning leaves the estimates, standard errors and limits in the comparisons unchanged.
+Coverage includes flagged fits and says nothing about coverage conditional on clearing the check.
 
 This reporting study evaluates the binary complete-data DR-TMLE against the primary simulation
 law in Benkeser et al. (2017), Section 5.1, and against R

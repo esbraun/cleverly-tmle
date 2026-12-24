@@ -6,6 +6,11 @@ errors by a factor of 0.990, and no passing verdict turns red when the committed
 by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+The run also predates X314's [DR-TMLE support check](../inference.md#dr-tmle-arm-support).
+D2 measures size and power from raw placebo statistics and p-values. These stay the same
+whether the warning applies to the original estimate or a refit. A sparse original ATE gets
+no verdict. The recorded D2 configuration requires `influence_curve`, and its results do
+not establish size or power conditional on clearing the new check.
 
 This study calibrates three decision rules that `cleverly.refute` prints on a point-treatment fit.
 Each rule reads a refutation statistic and rejects at the 0.05 level. The

@@ -11,6 +11,9 @@ variance propensity: a paired probe of 20 draws of both versions moves the prima
 by factors of 0.998 to 1.018, a paired probe of 4 or 20 draws moves the mean standard error of
 each property cell by factors of 0.946 to 1.045, and no passing verdict turns red when the
 committed rows are rescaled by them.
+The run also predates X314's [DR-TMLE support check](../inference.md#dr-tmle-arm-support).
+A flagged interval remains visible. Its limits and both withholding triggers stay the same,
+so the additional warning changes neither coverage denominator.
 
 This study measures a small-sample rule for the 95% Wald interval of a TMLE estimate in a small
 stratum or a sparse arm. A bounded binary-outcome mean or difference takes the normal interval on

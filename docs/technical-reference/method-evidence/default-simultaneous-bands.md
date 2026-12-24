@@ -6,6 +6,10 @@ errors by factors of 0.983 to 1.005, and no passing verdict turns red when the c
 rescaled by them, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+The run also predates X314's [DR-TMLE support check](../inference.md#dr-tmle-arm-support).
+A newly flagged member makes the band experimental but stays in it. Membership, critical
+values and limits stay the same. Joint coverage includes these bands and gives no estimate
+of how often a band clears the check.
 
 This study measures the default simultaneous band of 25 shipped fit shapes. `TMLE` and `LTMLE`
 default to `simultaneous=True`. A fit that reports two or more inferential estimates then

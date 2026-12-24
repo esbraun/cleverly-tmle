@@ -5,6 +5,9 @@ red standard error comparison in stratum 2 by 0.5 percent. Rescaling all 800 com
 it red (0.056 against 0.05), so a rerun would not fix it, and no passing verdict turns red.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
+The run also predates X314's [DR-TMLE support check](../inference.md#dr-tmle-arm-support).
+The extra warning leaves the estimates, standard errors and limits in the comparisons unchanged.
+Coverage includes flagged fits and says nothing about coverage conditional on clearing the check.
 
 This study validates `DRTMLE(guard=("Q", "g"))` with baseline strata, `strata=["V"]`. The fit
 solves every equation of the doubly robust alternation with one block per stratum. It fits every
