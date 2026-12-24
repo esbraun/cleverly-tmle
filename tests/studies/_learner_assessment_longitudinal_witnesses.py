@@ -24,6 +24,7 @@ from scipy.special import expit
 
 from cleverly.validation import _density_checks as dc
 from tests.studies import _learner_assessment_longitudinal_laws as laws
+from tests.studies.fold_floor import few_folds_allowed
 
 #: The unadjusted level of every witness that counts rejections.
 LEVEL = 0.05
@@ -233,6 +234,7 @@ def markov_frame(n: int, seed: int) -> pd.DataFrame:
     )
 
 
+@few_folds_allowed()
 def markov_fit(n: int, seed: int) -> Any:
     """A cross-fitted GLM fit of :func:`markov_frame` under ``markov_order=1``."""
     from sklearn.linear_model import LinearRegression, LogisticRegression

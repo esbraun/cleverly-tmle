@@ -418,6 +418,7 @@ ONCE: frozenset[str] = frozenset(
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
         "binary_band_family",
+        "few_folds",
         "fit_record",
         "missingness_tilt_targeted",
         "sensitivity_limit_causes",

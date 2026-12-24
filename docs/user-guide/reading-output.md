@@ -275,7 +275,8 @@ the default, so a fit with 5 or fewer often reads `experimental`, and the reason
 reference](../technical-reference/cv-tmle.md#the-fold-count-in-the-support-label) gives the rule for
 each setting.
 
-Avoid a single split into two folds. Each model then learns from half the rows, and the answer can
+The main estimators refuse a single split into two, three or four folds. With two, each model learns
+from half the rows, and the answer can
 move a lot with the random seed that draws the split, which the interval does not show. In a
 [study of samples of 500](../technical-reference/cv-tmle.md#one-split-of-two-folds), such intervals
 covered the truth less often than ten-fold ones, while five folds did about as well as ten. Keep the

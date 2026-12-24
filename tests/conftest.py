@@ -30,7 +30,8 @@ import cleverly
 from cleverly.estimators import CTMLE, TMLE
 from cleverly.estimators.ctmle import CTMLEStrategy
 from cleverly.learners import SuperLearner
-from tests import ci_timings, memory_budget, tiers
+from tests import ci_timings, few_folds, memory_budget, tiers
+from tests.studies.fold_floor import few_folds_allowed
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -64,6 +65,16 @@ def _reset_fit_counters() -> None:
     if support is not None:
         support.NeverFit.calls = 0
         support.Counting.calls = 0
+
+
+@pytest.fixture(autouse=True, scope="module")
+def _few_folds(request: pytest.FixtureRequest) -> Iterator[None]:
+    """Let the modules of ``tests/few-fold-modules.txt`` fit one split of two to four folds."""
+    if few_folds.allowed(request.path):
+        with few_folds_allowed():
+            yield
+    else:
+        yield
 
 
 @pytest.fixture(autouse=True)

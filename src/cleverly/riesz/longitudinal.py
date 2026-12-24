@@ -805,6 +805,10 @@ class RieszLTMLE(LTMLE):
         The keyword arguments of :class:`~cleverly.longitudinal.LTMLE`.
     """
 
+    #: The two-fold study measured ``LTMLE`` itself, and this class targets another correction
+    #: (X310).
+    _exempt_fold_floor = True
+
     def __init__(
         self,
         regimens: Any,

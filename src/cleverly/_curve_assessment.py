@@ -139,7 +139,7 @@ class CurveCalibration:
         ...     .estimate(
         ...         outcome_learner=LogisticRegression(),
         ...         treatment_learner=LogisticRegression(),
-        ...         n_folds=2,
+        ...         n_folds=5,
         ...         random_state=0,
         ...     )
         ...     .effect_curve()

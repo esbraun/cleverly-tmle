@@ -213,6 +213,7 @@ class RieszTMLE(TMLE):
     #: The curve reads a Riesz representer, which no derivation calibrates after the fact
     #: (X151-F18).
     _calibrates_variance = False
+    _exempt_fold_floor = True
 
     _assessment_method = "riesz_tmle"
     simulated_confounding_replay = False

@@ -38,7 +38,7 @@ result = study.estimate(
     outcome_learner=LinearRegression(),
     pseudo_learner=LinearRegression(),
     treatment_learner=LogisticRegression(max_iter=1000),
-    n_folds=3,
+    n_folds=5,
     learner_folds=3,
     random_state=0,
 )
@@ -198,7 +198,7 @@ long_result = long_study.estimate(
     pseudo_learner=LinearRegression(),
     treatment_learner=LogisticRegression(max_iter=1000),
     censoring_learner=LogisticRegression(max_iter=1000),
-    n_folds=2,
+    n_folds=5,
     random_state=0,
 )
 print(long_result.summary())
@@ -391,7 +391,7 @@ clinic_learners = dict(
     pseudo_learner=LinearRegression(),
     treatment_learner=LogisticRegression(max_iter=1000),
     censoring_learner=LogisticRegression(max_iter=1000),
-    n_folds=2,
+    n_folds=5,
     random_state=0,
 )
 plans = RegimeContrast({"always": 1, "never": 0}, reference="never")
@@ -401,9 +401,9 @@ for variance in ("influence_curve", "jackknife"):
     print(variance, difference.ci, difference.reference_df, difference.support.label)
 ```
 
-The default standard error gives an interval from 0.165 to 0.504 for the difference between
+The default standard error gives an interval from 0.142 to 0.461 for the difference between
 treating at both time points and at neither. It reads `experimental`, because the study behind its
-support row measured no fewer than 20 clusters and no fewer than five folds. The third column is 10, the
+support row measured no fewer than 20 clusters. The third column is 10, the
 degrees of freedom of the interval. Below 40 clusters the interval comes from a t distribution
 with the cluster count minus 2 degrees of freedom, which widens it. Clusters of unequal size or
 weight count as fewer ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)). Below 3 clusters the fit

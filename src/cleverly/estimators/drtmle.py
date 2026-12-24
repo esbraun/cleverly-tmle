@@ -769,6 +769,7 @@ class DRTMLE(TMLE):
     #: Calibrating the main term would repair it twice and make the standard error wrong, often
     #: too short.
     _calibrates_variance = False
+    _exempt_fold_floor = True
 
     _assessment_method = "drtmle"
     #: ``ratio=None`` resolves to the density route on this estimator, which has no

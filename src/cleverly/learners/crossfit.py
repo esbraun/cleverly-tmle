@@ -61,7 +61,7 @@ from __future__ import annotations
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from numbers import Integral
-from typing import Any, Literal, cast
+from typing import Any, Final, Literal, cast
 
 import numpy as np
 from sklearn.model_selection import StratifiedGroupKFold, StratifiedKFold
@@ -79,20 +79,30 @@ from ..exceptions import (
 from ..utils.random import note_fresh_entropy
 
 __all__ = [
+    "MIN_SINGLE_SPLIT_FOLDS",
     "CrossFitPlan",
+    "FitSplits",
     "FoldOrigin",
     "Folds",
     "SplitPlan",
     "check_integrity",
+    "few_folds",
     "make_folds",
     "missing_training_support",
     "psu_balanced_folds",
     "psu_fold_count",
     "random_partition",
+    "refuse_few_folds",
     "refuse_scheme",
     "resolve_n_folds",
     "row_partition",
 ]
+
+#: The fewest realized outer folds of a fit that rests on one cross-fitted split.  Two folds were
+#: measured at n = 500 and lost coverage or were not shown to keep it, and five folds passed
+#: (X310; ``docs/technical-reference/cv-tmle.md``).  A structural nested mean model has its own
+#: measurement of the same floor (X165).
+MIN_SINGLE_SPLIT_FOLDS: Final = 5
 
 #: The generator name and version :func:`random_partition` writes on every
 #: :class:`FoldOrigin`.  The version changes when the same inputs would give a different
@@ -1545,6 +1555,69 @@ def row_partition(folds: Folds) -> bytes:
     rank = np.empty(first.size, dtype=np.int64)
     rank[np.argsort(first)] = np.arange(first.size)
     return rank[inverse.reshape(-1)].tobytes()
+
+
+class FitSplits(tuple[Folds, ...]):
+    """The splits of a fit, sliced to the rows of a refuter's refit, as ``frozen_folds``.
+
+    Slicing compacts the labels that the drawn rows leave empty, so a split of a valid five-fold
+    fit can realize four folds in the refit.  :func:`refuse_few_folds` protects the interval that
+    a user reports, and a refuter's refit reports none, so a ``refit`` that takes these splits
+    does not call it.
+    """
+
+
+def few_folds(folds: Folds) -> bool:
+    """Whether a split cross-fits with fewer than :data:`MIN_SINGLE_SPLIT_FOLDS` folds.
+
+    Parameters
+    ----------
+    folds : Folds
+        One realized split.
+
+    Returns
+    -------
+    bool
+        ``False`` for the single fold of an in-sample fit.
+    """
+    return not folds.is_single and folds.n_folds < MIN_SINGLE_SPLIT_FOLDS
+
+
+def refuse_few_folds(splits: Sequence[Folds], *, estimator: str, in_sample: str) -> None:
+    """Refuse a fit whose one cross-fitted split realizes two to four folds (X310).
+
+    The check reads the realized split, so a request that the rows, the clusters or the rarer
+    stratum cap below the floor is refused too.  Copies of one split are one split
+    (:func:`row_partition`).  A fit that combines two or more distinct splits passes: the median
+    rule adds the spread between them.
+
+    Parameters
+    ----------
+    splits : sequence of Folds
+        Every realized outer split of the fit.
+    estimator : str
+        The class the message names.
+    in_sample : str
+        How this estimator fits in sample, after "or".
+
+    Raises
+    ------
+    MethodConfigurationError
+        If the splits are one partition with two to four folds.
+    """
+    if not few_folds(splits[0]) or len({row_partition(folds) for folds in splits}) > 1:
+        return
+    raise MethodConfigurationError(
+        f"{estimator} cross-fits one split of {splits[0].n_folds} folds. The standard error of "
+        "one split cannot see how far the estimate moves with another split (Chernozhukov et al. "
+        "2018, Remark 3.1). In the library's study at n = 500, two-fold intervals covered less "
+        "often than ten-fold ones or were not shown to cover as often, and five-fold intervals "
+        "passed. The rows, the clusters and the rarer stratum cap the folds a request realizes.",
+        alternative=(
+            f"Pass n_folds >= {MIN_SINGLE_SPLIT_FOLDS} (the default is 10) with at least "
+            f"{MIN_SINGLE_SPLIT_FOLDS} clusters, or {in_sample}."
+        ),
+    )
 
 
 def _contiguous_blocks(size: int, n_folds: int) -> IntArray:

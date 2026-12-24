@@ -972,7 +972,7 @@ def cosine(optimizer):
 
 
 network = TDTransformer(optimizer=sgd, lr_scheduler=cosine, max_epochs=30, random_state=0)
-joint_fit = LTMLE({"always": 1, "never": 0}, n_folds=2, joint_learner=network, random_state=0).fit(
+joint_fit = LTMLE({"always": 1, "never": 0}, n_folds=5, joint_learner=network, random_state=0).fit(
     panel, **columns
 )
 joint_fit.diagnostics.nuisance_models().networks
@@ -1047,7 +1047,7 @@ def clipped(step):
 
 
 own = TDTransformer(module=module, train_step=clipped, max_epochs=30, random_state=0)
-own_fit = LTMLE({"always": 1, "never": 0}, n_folds=2, joint_learner=own, random_state=0).fit(
+own_fit = LTMLE({"always": 1, "never": 0}, n_folds=5, joint_learner=own, random_state=0).fit(
     panel, **columns
 )
 ```
@@ -1109,7 +1109,7 @@ kept = (
     TMLE(
         outcome_learner=LogisticRegression(),
         treatment_learner=LogisticRegression(),
-        n_folds=3,
+        n_folds=5,
         random_state=0,
         keep_learners=True,
     )
@@ -1136,7 +1136,8 @@ lists every key and fold label, and the fits that refuse the option.
 ## Two fold layers
 
 - `n_folds` defines the outer cross-fitting split used to keep each observation out of the nuisance
-  fit that predicts it. Default 10.
+  fit that predicts it. Default 10. `TMLE`, `LTMLE`, `SDR` and `IPSI` refuse a single split of two to
+  four folds ([why](../technical-reference/cv-tmle.md#one-split-of-two-folds)).
 - `learner_folds` sets the folds of the model selection inside each training set: the default
   Super Learner's scoring of its candidates, and the penalty or model choice of the adaptive,
   collaborative and survival fits. Default 5, and at least 2. A `SuperLearner` you pass yourself

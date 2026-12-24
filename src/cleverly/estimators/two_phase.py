@@ -1257,6 +1257,7 @@ def cohort_folds(estimator: TMLE, data: CausalData) -> tuple[Any, int]:
         folds = estimator._frozen_folds[0]
         if folds.n != data.n:
             raise DataError("frozen_folds must hold one split of the refit's rows")
+        estimator._refuse_few_folds(data, (folds,))
         return folds, seed
     if not plan.cross_fit:
         return Folds.single(data.n), seed
@@ -1271,9 +1272,12 @@ def cohort_folds(estimator: TMLE, data: CausalData) -> tuple[Any, int]:
             stratify=None,
             source_fingerprint=data_fingerprint(data),
         )
+        estimator._refuse_few_folds(data, planned)
         return planned[0], seed
     stratify = data.two_phase.phase_two.astype(float)
-    return make_folds(data.n, plan.n_folds, stratify=stratify, random_state=seed), seed
+    folds = make_folds(data.n, plan.n_folds, stratify=stratify, random_state=seed)
+    estimator._refuse_few_folds(data, (folds,))
+    return folds, seed
 
 
 def _fit_sampling(

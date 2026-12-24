@@ -51,6 +51,7 @@ from tests import discrete_law_longitudinal as present
 from tests import discrete_law_longitudinal_ipsi as ipsi
 from tests.studies import blip_projection as blip_study
 from tests.studies import blip_projection_laws as blip_laws
+from tests.studies.fold_floor import few_folds_allowed
 
 #: The sample size of every cell.
 N = 500
@@ -636,6 +637,7 @@ def _fit_blip(cell: Cell, frame: pd.DataFrame, folds: int, seed: int) -> Any:
     ).fit(frame, **blip_study._columns(cell.law))
 
 
+@few_folds_allowed()
 def fit(cell: Cell, frame: pd.DataFrame, folds: int, seed: int, repeats: int = 1) -> Any:
     """One fit of ``cell`` at ``folds`` folds; ``seed`` draws the partition and seeds the learners."""
     with warnings.catch_warnings():

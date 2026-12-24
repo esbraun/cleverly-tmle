@@ -2531,7 +2531,7 @@ def inverse_weight_calibration(
     >>> result = TMLE(
     ...     outcome_learner=LinearRegression(),
     ...     treatment_learner=LogisticRegression(max_iter=1000),
-    ...     n_folds=3,
+    ...     n_folds=5,
     ...     q_bounds=(-20.0, 20.0),
     ...     random_state=0,
     ... ).fit(frame, outcome="Y", treatment="A").single()

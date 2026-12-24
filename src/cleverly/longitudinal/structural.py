@@ -134,6 +134,7 @@ from ..learners._keeping import check_keep_learners, keeps_learners, kept_as
 from ..learners._keeping import draw as keeping_draw
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import (
+    MIN_SINGLE_SPLIT_FOLDS,
     CrossFitPlan,
     Folds,
     _fresh_seed,
@@ -240,7 +241,7 @@ _ENFORCE_CELL_FLOOR = True
 #: not see, and its intervals under-cover at moderate n; Chernozhukov et al. (2018, Remark 3.1)
 #: find that few folds do worse than a moderate number.  The floor of five is the library's own
 #: measured floor for one split.  ``n_folds=1`` fits in sample and is not refused.
-_MIN_SINGLE_SPLIT_FOLDS = 5
+_MIN_SINGLE_SPLIT_FOLDS = MIN_SINGLE_SPLIT_FOLDS
 
 #: The fewest cross-fitting splits that a fit with two to four realized folds combines
 #: (:func:`_refuse_few_fold_split`).  The median rule of Chernozhukov et al. (2018, equation

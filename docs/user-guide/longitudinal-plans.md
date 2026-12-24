@@ -45,7 +45,7 @@ rule_result = study.estimate(
     outcome_learner=LinearRegression(),
     pseudo_learner=LinearRegression(),
     treatment_learner=LogisticRegression(max_iter=1000),
-    n_folds=3,
+    n_folds=5,
     learner_folds=3,
     random_state=0,
 )
@@ -154,7 +154,7 @@ policy_result = study.estimate(
     outcome_learner=LinearRegression(),
     pseudo_learner=LinearRegression(),
     treatment_learner=LogisticRegression(max_iter=1000),
-    n_folds=3,
+    n_folds=5,
     learner_folds=3,
     random_state=0,
 )
@@ -407,7 +407,7 @@ both numbers:
 > the plan and are still observed (0.021 per row) and is evaluated on the same rows.
 
 Estimates at earlier time points can stay `supported`, because more people still follow the plan
-there. The fix is to cross-fit, with `n_folds` of two or more, or to adjust for fewer covariates that
+there. The fix is to cross-fit, with `n_folds` of five or more, or to adjust for fewer covariates that
 you choose before you look at the outcomes. A few people whose outcome is uncertain, among many whose
 outcome is almost settled, can narrow the interval even inside both counts. Cross-fit then too.
 
@@ -447,7 +447,7 @@ result = effect.estimate(
     outcome_learner=LinearRegression(),
     treatment_learner=LogisticRegression(),
     censoring_learner=LogisticRegression(),
-    n_folds=2,
+    n_folds=5,
     random_state=0,
     simultaneous=False,
 )

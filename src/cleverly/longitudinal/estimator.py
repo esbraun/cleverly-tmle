@@ -346,13 +346,16 @@ from ..learners._keeping import (
 from ..learners._keeping import draw as keeping_draw
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import (
+    MIN_SINGLE_SPLIT_FOLDS,
     CrossFitPlan,
+    FitSplits,
     Folds,
     SplitPlan,
     _fresh_seed,
     check_integrity,
     psu_balanced_folds,
     random_partition,
+    refuse_few_folds,
 )
 from ..learners.glm import GLM
 from ..learners.library import _validate_learner
@@ -2477,7 +2480,7 @@ class LongitudinalResult(Mapping[str, ParameterEstimate]):
     >>> frame, _ = make_longitudinal(n=200, seed=0)
     >>> result = LTMLE(
     ...     {"always": 1, "never": 0},
-    ...     n_folds=2,
+    ...     n_folds=5,
     ...     random_state=0,
     ...     outcome_learner=LinearRegression(),
     ...     treatment_learner=LogisticRegression(max_iter=1000),
@@ -7047,6 +7050,10 @@ class _SequentialEstimator:
     #: Whether this fit runs it.  A bootstrap replicate does not: the call that runs the
     #: replicates counted them before its first learner.
     _check_memory: bool = True
+    #: Whether a fit on one split of two to four folds runs
+    #: (:func:`~cleverly.learners.crossfit.refuse_few_folds`, X310).  Only a copy that refits a
+    #: fit's own split, or a blip projection's inner fit, sets it.
+    _exempt_fold_floor: bool = False
     #: One outer split per draw that a refit uses instead of drawing its own (:meth:`refit`).
     _frozen_folds: tuple[Folds, ...] | None = None
     #: One seed per draw that a refit uses instead of the seeds of ``random_state``.
@@ -7465,6 +7472,7 @@ class _SequentialEstimator:
         refitter = copy.copy(self)
         refitter.keep_learners = False
         refitter.replicate_variance = "linearized"
+        refitter._exempt_fold_floor = True  # one split of a fit that passed the floor
         refitter.simultaneous = False
         refitter.n_jobs = 1
 
@@ -11209,6 +11217,7 @@ class _SequentialEstimator:
             estimator.random_state = random_state
         if frozen_folds is not None:
             estimator._frozen_folds = tuple(frozen_folds)
+            estimator._exempt_fold_floor |= isinstance(frozen_folds, FitSplits)
         if frozen_seeds is not None:
             estimator._frozen_seeds = tuple(frozen_seeds)  # type: ignore[arg-type]
         # A refit of a result keeps the pair its parent resolved (:meth:`_frozen_template`).
@@ -12012,6 +12021,24 @@ class _SequentialEstimator:
         return _fresh_seed() if self.repeats > 1 else None
 
     def _draws(self, data: LongitudinalData) -> list[tuple[Folds, int | None]]:
+        """Every draw of the outer split and its seed, or the refusal of a few-fold split.
+
+        One split of two to four folds is refused (X310), unless the strata of a replicate
+        design cap a declaration of at least
+        :data:`~cleverly.learners.crossfit.MIN_SINGLE_SPLIT_FOLDS` folds.
+        """
+        draws = self._drawn(data)
+        design = data.replicates is not None and data.replicates.strata is not None
+        capped = design and self.n_folds >= MIN_SINGLE_SPLIT_FOLDS
+        if not (self._exempt_fold_floor or capped):
+            refuse_few_folds(
+                [folds for folds, _ in draws],
+                estimator=type(self).__name__,
+                in_sample="n_folds=1 to fit in sample",
+            )
+        return draws
+
+    def _drawn(self, data: LongitudinalData) -> list[tuple[Folds, int | None]]:
         """Every draw of the outer split and its seed, each checked for cluster integrity.
 
         One draw takes ``random_state``, or a fresh seed under ``None``, as an ordinary fit

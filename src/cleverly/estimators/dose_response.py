@@ -1715,7 +1715,7 @@ class DoseResponseTMLE:
     def _engine(self) -> Any:
         from .tmle import TMLE
 
-        return TMLE(
+        engine = TMLE(
             outcome_learner=self.outcome_learner,
             treatment_learner=self.treatment_learner,
             cross_fit=self.cross_fit,
@@ -1726,6 +1726,8 @@ class DoseResponseTMLE:
             random_state=self.random_state,
             n_jobs=self.n_jobs,
         )
+        engine._exempt_fold_floor = True  # its nuisances serve another correction
+        return engine
 
     @keeps_learners
     @records_fit

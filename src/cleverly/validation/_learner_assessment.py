@@ -1242,6 +1242,7 @@ def _point_gap_estimator(result: Any) -> tuple[Any, str, dict[str, Any]]:
         other = "cross-fitted" if in_sample else "in-sample"
     elif in_sample:
         estimator.cross_fit = True
+        estimator._exempt_fold_floor = True  # the gap reads held-out losses, and no interval
         if getattr(estimator, "n_folds", None) is None:
             # A cluster is atomic, so the refit's folds are capped at the cluster count.
             estimator.n_folds = resolve_n_folds(5, result.data.n, cluster=result.data.cluster)

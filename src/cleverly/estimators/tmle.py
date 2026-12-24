@@ -68,7 +68,7 @@ Example
 ...     outcome_learner=LinearRegression(),
 ...     treatment_learner=LogisticRegression(max_iter=1000),
 ...     q_bounds=(0.0, 1.0),
-...     n_folds=2,
+...     n_folds=5,
 ...     random_state=0,
 ... ).fit(frame, outcome="Y", treatment="A").single()
 >>> sorted(res.estimates)
@@ -375,8 +375,12 @@ from ..learners._keeping import (
 from ..learners._keeping import draw as keeping_draw
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import (
+    _IN_SAMPLE_REMEDY,
     _POST_DRAW_REMEDY,
+    LEARNED_RULE_IN_SAMPLE,
+    MIN_SINGLE_SPLIT_FOLDS,
     CrossFitPlan,
+    FitSplits,
     Folds,
     SplitPlan,
     _cross_fit_policy_refusal,
@@ -386,6 +390,7 @@ from ..learners.crossfit import (
     psu_balanced_folds,
     psu_fold_count,
     random_partition,
+    refuse_few_folds,
     resolve_n_folds,
     row_partition,
 )
@@ -2073,6 +2078,11 @@ class TMLE:
     #: (``calibrate_propensity``). An engine that targets or selects its own mechanism sets it
     #: off: none has a derivation for calibrating that mechanism after the fact (X151-F18).
     _calibrates_variance: bool = True
+    #: Whether a fit on one split of two to four folds runs
+    #: (:func:`~cleverly.learners.crossfit.refuse_few_folds`).  The study of X310 measured
+    #: ``TMLE`` with pooled targeting, so the subclasses with another correction set it on.  So
+    #: does a copy that refits a fit's own split.
+    _exempt_fold_floor: bool = False
 
     def __init__(
         self,
@@ -4150,6 +4160,7 @@ class TMLE:
             if estimator is self:
                 estimator = copy.copy(self)
             estimator._frozen_folds = tuple(frozen_folds)
+            estimator._exempt_fold_floor |= isinstance(frozen_folds, FitSplits)
         if frozen_seeds is not None:
             if estimator is self:
                 estimator = copy.copy(self)
@@ -5818,6 +5829,7 @@ class TMLE:
         refitter = copy.copy(self)
         refitter.keep_learners = False
         refitter.replicate_variance = "linearized"
+        refitter._exempt_fold_floor = True  # one split of a fit that passed the floor
         refitter.simultaneous = False
         refitter.n_jobs = 1
 
@@ -8093,6 +8105,7 @@ class TMLE:
                 stratify=stratify,
                 source_fingerprint=data_fingerprint(data),
             )
+        self._refuse_few_folds(data, folds)
         self._preflight_cluster_validation_folds(data, folds)
         if self.cluster_variance == "jackknife" and data.cluster is not None:
             # The jackknife holds this split fixed, so every fold must keep a positive-mass
@@ -8125,6 +8138,25 @@ class TMLE:
         self._preflight_training_support(data, estimands, folds)
         self._refuse_constant_binary_outcome(data, estimands)
         return tuple(zip(folds, seeds, strict=True))
+
+    def _refuse_few_folds(self, data: CausalData, folds: Sequence[Folds]) -> None:
+        """Refuse one split of two to four folds under pooled targeting (X310).
+
+        ``cv_evaluation=True`` was measured at two folds and passes
+        (``fold-targeted-cvtmle``).  So does a count that the strata of a replicate design cap,
+        when at least :data:`~cleverly.learners.crossfit.MIN_SINGLE_SPLIT_FOLDS` folds were
+        declared: ``replicate-weight-tmle`` measured it.
+        """
+        if self._exempt_fold_floor or self.cv_evaluation:
+            return
+        design = data.replicates is not None and data.replicates.strata is not None
+        if design and self.split_plan is None and self.n_folds >= MIN_SINGLE_SPLIT_FOLDS:
+            return
+        refuse_few_folds(
+            folds,
+            estimator=type(self).__name__,
+            in_sample=_IN_SAMPLE_REMEDY if self.learned_rule is None else LEARNED_RULE_IN_SAMPLE,
+        )
 
     def _refuse_arm_without_respondent(self, data: CausalData, estimands: Sequence[str]) -> None:
         """Refuse a missing-outcome fit that reads an arm with no observed outcome (X152-F4).

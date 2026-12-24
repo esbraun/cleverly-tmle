@@ -78,7 +78,7 @@ result = study.identify(RegimeContrast({"always": 1, "never": 0}, reference="nev
     pseudo_learner=LinearRegression(),
     treatment_learner=LogisticRegression(),
     censoring_learner=LogisticRegression(),
-    n_folds=2,
+    n_folds=5,
     random_state=0,
     simultaneous=False,
 )
@@ -369,7 +369,7 @@ non-rejection does not confirm the model.
 
 | the fit | what it reports |
 | --- | --- |
-| `n_folds > 1` | the influence-curve intervals |
+| `n_folds` of 5 or more | the influence-curve intervals |
 | `n_folds=1` and every learner a `GLM` | the influence-curve intervals, valid when every `GLM` is correct and stays [narrow for the rows on each plan](longitudinal-plans.md#count-the-rows-behind-each-plan) |
 | `n_folds=1` and another learner | the point estimate, with a diagnostic standard error |
 

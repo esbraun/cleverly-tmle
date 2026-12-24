@@ -1641,6 +1641,7 @@ def gap_estimator(result: Any) -> tuple[Any, str]:
     if in_sample(result):
         # A cluster is atomic, so the refit's folds are capped at the cluster count.
         estimator.n_folds = resolve_n_folds(5, result.data.n, cluster=result.data.cluster)
+        estimator._exempt_fold_floor = True  # it reads held-out losses, and no interval
         return estimator, "cross-fitted"
     estimator.n_folds = 1
     if getattr(estimator, "repeats", 1) != 1:

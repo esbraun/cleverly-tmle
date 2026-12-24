@@ -1679,6 +1679,9 @@ class SurvivalDRTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     _density_only_ratio: ClassVar[str | None] = "this estimator reads static arms only"
     #: Guarded: the hazard nuisances' draw, and the drift loop's own term (X168-F7).
     _retention_guard: ClassVar[bool] = True
+    #: The two-fold study measured ``LTMLE`` itself, and this class targets another correction
+    #: (X310).
+    _exempt_fold_floor = True
     #: Read by the memory guard's ``fit_counts``: the fit runs the drift loop after its
     #: nuisances when ``guard=("Q", "g")``.
     _drift_phase: ClassVar[bool] = True

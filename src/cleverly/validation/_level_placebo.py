@@ -123,6 +123,7 @@ def level_reference_estimator(result: Any) -> Any:
     derived.treatment_learner = result.estimator.intermediate_learner
     derived.intermediate_learner = None
     derived.simultaneous = False
+    derived._exempt_fold_floor = True  # the fit's own splits
     return derived
 
 

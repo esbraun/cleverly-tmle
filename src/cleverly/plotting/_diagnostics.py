@@ -506,7 +506,7 @@ def calibration(
     >>> result = study.identify(ATE()).estimate(
     ...     outcome_learner=LogisticRegression(max_iter=1000),
     ...     treatment_learner=LogisticRegression(max_iter=1000),
-    ...     n_folds=3,
+    ...     n_folds=5,
     ...     random_state=0,
     ... )
     >>> fig = calibration(result)

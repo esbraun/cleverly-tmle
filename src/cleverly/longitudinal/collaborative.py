@@ -1930,6 +1930,9 @@ class SurvivalCTMLE(LTMLE):  # numpydoc ignore=PR01,PR02
     #: retention check is off; :meth:`_memory_check` checks the selection's model instead
     #: (X169-F2).
     _retention_guard: ClassVar[bool] = False
+    #: The two-fold study measured ``LTMLE`` itself, and this class targets another correction
+    #: (X310).
+    _exempt_fold_floor = True
     #: The selection is priced serial work, so the cost check plans the fit whatever its
     #: learners are (X169-F1, :func:`cleverly._cost_check.check`).
     _cost_serial_work: ClassVar[bool] = True

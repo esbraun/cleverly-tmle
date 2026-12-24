@@ -2233,6 +2233,7 @@ default="greedy"
     #: The collaborative mechanism is selected, and no derivation calibrates it after the
     #: fact (X151-F18): the curve keeps it raw.
     _calibrates_variance = False
+    _exempt_fold_floor = True
 
     _assessment_method = "collaborative_tmle"
     #: ``ratio=None`` resolves to the density route on this estimator, which has no

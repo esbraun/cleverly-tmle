@@ -1014,6 +1014,7 @@ class AdaptiveIPTW(TMLE):
     #: The mechanism is targeted, and no derivation calibrates it after the fact
     #: (X151-F18): the curve keeps it raw.
     _calibrates_variance = False
+    _exempt_fold_floor = True
 
     _assessment_method = "adaptive_iptw"
     #: ``ratio=None`` resolves to the density route on this estimator, which has no

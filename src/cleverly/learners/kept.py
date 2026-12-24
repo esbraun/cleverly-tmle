@@ -149,7 +149,7 @@ class FittedLearners(Mapping[LearnerKey, FoldFits]):
     >>> result = TMLE(
     ...     outcome_learner=LogisticRegression(),
     ...     treatment_learner=LogisticRegression(),
-    ...     n_folds=2,
+    ...     n_folds=5,
     ...     random_state=0,
     ...     keep_learners=True,
     ... ).fit(frame, outcome="Y", treatment="A").single()

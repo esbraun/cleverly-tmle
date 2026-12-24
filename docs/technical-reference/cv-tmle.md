@@ -1013,6 +1013,17 @@ five folds, all four pass every gate against ten folds.
 | `SequentialDR` | loses coverage in the parametric cell | passes |
 | `LongitudinalIPSI` | loses coverage in the parametric cell | passes |
 
+**What is refused.** One split that realizes two to four folds raises `MethodConfigurationError` in these four
+estimators, in a fit and in a refit on frozen splits. The message names `n_folds >= 5` or an in-sample fit. Three
+and four folds were not measured, and are refused because they lie between a count that failed and one that passed. The
+check reads the realized count, so ten folds over three clusters are refused too. These fits still run:
+
+- a fit that combines two or more distinct splits (`repeats=`);
+- `TMLE` with `cv_evaluation=True`, which its own study measured at two folds;
+- a count that the design strata of replicate weights cap below a declared five or more;
+- the subclasses with another correction, such as `CTMLE`, `DRTMLE`, `SurvivalCTMLE`, `SurvivalDRTMLE` and
+  the Riesz estimators. This study did not measure them, and the support label tells which counts were.
+
 Lost is relative to ten folds. In the parametric cell the two-fold intervals of `LTMLE` still covered
 0.955 and 0.951, because its ten-fold intervals covered 0.967 and 0.965. The lowest two-fold coverage was 0.931, for
 `LongitudinalIPSI`.
@@ -1129,7 +1140,7 @@ the standard error of 3.1% of the `ltmle:cs` fits. The repeated fits of `Sequent
   error of 18% of fits at ten folds, 26% at five, and 52% to 54% at two.
 - A training half can leave a learner's own cross-validation with one member of a class. One of 20,000 two-fold
   `ltmle:ad` fits (a censoring model) and one of 25,000 `sdr:ad` fits (an outcome regression) stopped with that error.
-- It is a decision study: it tests whether a fit on one split of a few folds should run. No support row cites it, and a five-fold pass here does
+- It is a decision study: it decided that a fit on one split of two to four folds is refused. No support row cites it, and a five-fold pass here does
   not move a row whose own study ran ten folds.
 
 Keep the default of ten folds.
