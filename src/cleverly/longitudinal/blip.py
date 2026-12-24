@@ -910,7 +910,8 @@ class BlipProjection:
     H_t]` onto the features :math:`\\varphi_t(H_t)`.  Treatment before :math:`t` is natural
     and every later node is held at its reference level.  The target needs no blip model;
     where the blip is linear in the features it is the structural nested mean model's
-    coefficient vector, for every weight.
+    coefficient vector, for every weight.  A coefficient that few rows or clusters decide gets
+    a wider interval on a Student t reference, and none when fewer than 3 do.
 
     Parameters
     ----------

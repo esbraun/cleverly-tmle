@@ -489,6 +489,21 @@ change can have either sign, and it vanishes at $\beta_W=0$. The class
 `MSM.linear`. Both keep their intervals. The code cannot detect the false `"known"` declaration: the
 fixed-centre curve and the witness curve are bitwise equal.
 
+## Coefficients that few rows decide
+
+A coefficient rests on the rows where its term varies, such as the treated and untreated rows of a
+rare modifier level. Each coefficient's influence curve carries the leverage correction of those
+rows, and its interval reads a Student $t$ on their number when it is below 40. When fewer than 3
+rows or clusters decide it, the coefficient keeps its value and has no interval
+(`few_deciding_units_plugin`). If every row of a level received one arm, the terms that read the
+empty cell are withheld, and the sum that describes the filled cell keeps its interval through
+`result.contrast()`. `working_model_means` reads each level's own rows. For a rare level, merge it
+with another, drop its term, or use cross-fitting. [Leverage of a projection
+coefficient](inference.md#leverage-of-a-projection-coefficient) gives the correction for each estimator and its limits.
+
+A contrast of two coefficients is read on the rows that decide the contrast, which can be more or
+fewer than for either coefficient.
+
 ## Assessing a projection
 
 A projection fit runs the assessment operations of its result family, point-treatment or

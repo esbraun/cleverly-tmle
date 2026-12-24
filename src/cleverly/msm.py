@@ -722,6 +722,9 @@ class MSM:
     categorical column appears as the indicators the data layer expanded it into;
     ``data.covariate_names`` is the list to write a design against.
 
+    A coefficient whose term varies on few rows gets a wider interval, read from a Student t on
+    the number of rows or clusters that decide it, and none when fewer than 3 do.
+
     Parameters
     ----------
     design : callable

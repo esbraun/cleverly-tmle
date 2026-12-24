@@ -3075,6 +3075,18 @@ the EP learner, and the next two for the targeting curves of a priority score.
   the average over folds of fold-specific rules in a completely randomized experiment, which is
   why `targeting_curve` refuses a fold average.
 
+The [leverage correction and the joint test](technical-reference/inference.md#leverage-of-a-projection-coefficient)
+of projection coefficients use two more sources.
+
+- Bell & McCaffrey (2002), *Bias reduction in standard errors for linear regression with
+  multi-stage samples*, *Survey Methodology* 28(2):169–181. The source of a leverage correction of
+  the clustered variance by a matrix root for each cluster. The package uses another root, the
+  principal root of $V_gW_g^{-1}$, because theirs depends on the coding of the regressors.
+- Maurer & Pontil (2009), [*Empirical Bernstein bounds and sample variance
+  penalization*](https://arxiv.org/abs/0907.3740), arXiv:0907.3740. Theorem 4 bounds a mean of
+  bounded variables by their sample mean and sample variance. `heterogeneity_test()` reports that
+  bound when its draws do not resolve a small p-value.
+
 ## Proposed methods on the roadmap
 
 These sources locate unshipped methods in the [roadmap](roadmap.md). A roadmap citation does not

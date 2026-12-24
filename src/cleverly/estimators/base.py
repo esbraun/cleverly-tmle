@@ -2195,6 +2195,11 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         On a fit with ``repeats`` above 1 the statistic reads the reported (median)
         coefficients and their matrix-rule covariance (:meth:`covariance`).
 
+        The reference allows for the estimated covariance.  Where some rows or clusters hold
+        much of a term's variance, the p-value averages over covariances simulated from the
+        units that decide the coefficients, with a fixed seed; elsewhere it is the chi-square's.
+        Below 40 effective clusters it is at least the Hotelling F p-value.
+
         Parameters
         ----------
         stratum : str or None
@@ -2209,8 +2214,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         Raises
         ------
         CapabilityError
-            If this fit projects no conditional contrast, or its basis has no intercept
-            column or no non-constant term.
+            If this fit projects no conditional contrast, its basis has no intercept column or
+            no non-constant term, or fewer than 3 rows or clusters decide a tested coefficient.
         DataError
             If the tested coefficients' joint covariance is singular, as when the outcome is
             constant within each arm.

@@ -213,6 +213,10 @@ laws and the mutation controls that keep a nonzero witness for each.
 
 ### The leverage correction
 
+The [correction of projection coefficients](inference.md#leverage-of-a-projection-coefficient) extends this one
+to unequal weights and to a working covariance that differs over rows. At equal weights the two are
+the same root.
+
 The equations are linear in $\psi$, so each unit pulls the fit toward itself and its fitted
 residual is too small by its own leverage. Where a coefficient rests on $K$ exchangeable rows, the
 sandwich is low by the factor $(K - 1)/K$, whatever $n$ is. Let $A_i$ stack $\bar w_i \tilde Z_{t,t}$ in

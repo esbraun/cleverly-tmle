@@ -2602,7 +2602,7 @@ and every estimate for which no study sets a floor reads 40 under `"unmeasured_e
 | kept claim | kind | missing argument |
 | --- | --- | --- |
 | an interval below 4 clusters | arbitrary dependence | a supported construction for a fixed number of dependent units. Below 4 clusters the reference has fewer than 2 degrees of freedom, and at 2 clusters or fewer no independent-cluster argument applies |
-| an interval for an estimate of a clustered `StructuralNestedMean` fit that fewer than 3 clusters decide | arbitrary dependence | the same construction as for a fit below 4 clusters. `few_deciding_units_plugin` withholds that estimate's interval alone ([clusters](technical-reference/structural-dynamic-effects.md#clusters)) |
+| an interval for an estimate of a clustered `StructuralNestedMean` fit that fewer than 3 clusters decide, or for a projection or working-model coefficient that fewer than 3 rows or clusters decide | arbitrary dependence | the same construction as for a fit below 4 clusters. `few_deciding_units_plugin` withholds that estimate's interval alone ([clusters](technical-reference/structural-dynamic-effects.md#clusters), [coefficients](technical-reference/inference.md#leverage-of-a-projection-coefficient)) |
 | coverage of the average over a population of clusters when a kind of cluster is too rare to be drawn often enough | asymptotic | the limit theorem holds for a fixed population as the clusters grow, and not at a fixed count uniformly over the share of a kind. No sample can supply it: one without the kind looks regular. Every clustered interval states the condition, with the size of a kind its cluster count can miss where the count is known ([a population of clusters](technical-reference/inference.md#a-population-of-clusters)). A design that samples clusters by kind, with weights, would change the question. Measured by [`clustered-site-composition`](technical-reference/method-evidence/clustered-site-composition.md) and held under [`X238-rare-clusters`](#red-cell-owners) |
 
 The studies record these limits below the shipped floors. Each count below a floor has a red
@@ -2852,7 +2852,11 @@ derived from its fluctuation and reads a Student $t$ with $c - 1$ degrees of fre
 the arm-variance count of the arm it reads ([Arm leverage correction](technical-reference/inference.md#arm-leverage-correction)).
 An estimate whose count is below `ARM_SUPPORT_FLOOR` (20), or below
 `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting, takes the
-`sparse_arm_plugin` status: its corrected interval is shown and experimental.
+`sparse_arm_plugin` status: its corrected interval is shown and experimental. A projection or
+working-model coefficient has [its own correction and
+count](technical-reference/inference.md#leverage-of-a-projection-coefficient) and takes the same
+status when fewer than `ATT_ARM_FLOOR` (24) rows decide it on a cross-fitted fit, or a count that
+rounds below 40 on an in-sample one.
 
 The development selection of X151-F5 chose the allowance $b = 0$ and both floors, and a second
 development selection chose the clustered term $\kappa = (z^2 + 1)/2$ for fits whose treatment varies
