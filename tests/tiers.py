@@ -397,6 +397,8 @@ ONCE: frozenset[str] = frozenset(
         "x16_lasso_coverage_reading",
         "x26_crossfit_bias_reading",
         "x26_red_cells_reading",
+        "x315_driver",
+        "x315_fits",
         "x59_long_horizon_reference",
         "x59_parity",
         "x59_parity_records",
