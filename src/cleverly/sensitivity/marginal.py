@@ -1339,6 +1339,9 @@ def _draw_sides(
     assignment, n_folds = np.asarray(folds.assignment), int(folds.n_folds)
     propensity = _mechanism(result, repeat)
     level_index = {float(level): i for i, level in enumerate(propensity.arms)}
+    # This sensitivity estimand fits its own tail regressions against
+    # the bounded initial score. It does not replay DR targeting or
+    # reconstruct the treatment denominator of the fitted curve.
     g = propensity.bounded(result.config.g_bounds)
     y = np.asarray(data.outcome, dtype=float)
     x = np.asarray(data.covariates, dtype=float)

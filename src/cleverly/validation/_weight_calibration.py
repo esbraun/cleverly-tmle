@@ -2072,7 +2072,14 @@ def members(
 
     if nuisance.fits_treatment:
         propensity = nuisance.propensity
-        bounds = (float(config.g_bounds[0]), float(config.g_bounds[1]))
+        # This diagnostic reads initial scores and their actual projection.
+        # The automatic limit used by gr1 does not clip a free treatment fit.
+        policy = getattr(nuisance.reduced, "treatment_policy", None)
+        bounds = (
+            (float(config.g_bounds[0]), float(config.g_bounds[1]))
+            if policy is None
+            else policy.working_bounds
+        )
         moved = np.asarray(propensity.truncate(bounds).clipped, dtype=bool)
         role: Role
         if treatment_role == "collaborative_working_model":

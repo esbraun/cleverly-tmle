@@ -219,6 +219,8 @@ def truncation(
     upper = pick("ci_upper")
     capped = [float(value) for value in pick("truncated_fraction")]
     fitted = [bool(value) for value in pick("is_fitted_bound")]
+    free = pick("fitted_treatment_rule")[0] == "free"
+    reference_label = "Automatic reference" if free else "Limit the fit used"
     fitted_bound = float(pick("fitted_lower_bound")[0])
     fitted_upper = float(pick("fitted_upper_bound")[0])
 
@@ -232,7 +234,7 @@ def truncation(
             axis,
             fitted_bound,
             orientation="vertical",
-            label="Limit the fit used" if axis is top else None,
+            label=reference_label if axis is top else None,
             kind="marker",
         )
     _null_axis(top, _core.null_for(scale), scale == "ratio")
@@ -263,6 +265,9 @@ def truncation(
     else:
         bottom.set_xlabel("Lower limit of each declared pair of limits (log scale)")
         used = f"the fit used [{low_text}, {high_text}]"
+    if free:
+        bottom.set_xlabel("Lower treatment limit for constrained updates (log scale)")
+        used = f"the free fit has reference [{low_text}, {high_text}]"
     _core.header(
         top,
         title or "Estimate across probability limits",
@@ -290,7 +295,13 @@ def truncation(
             "No interval is drawn: the fit's inference status supplies none, so the curve "
             "shows estimates only."
         )
-    if not any(fitted):
+    if free:
+        found.append(
+            "The free fit is shown at its automatic reference."
+            if any(fitted)
+            else "The grid contains constrained updates only."
+        )
+    elif not any(fitted):
         found.append("The limit the fit used is not on this grid.")
     _core.add_notes(bottom, [*found, *_warnings(curve), _others(estimands, chosen) or ""])
     return fig
