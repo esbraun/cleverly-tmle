@@ -68,12 +68,11 @@ def _check_rules(x: Record, target: str, floor: int) -> None:
             sensitive |= t2 > 0.07**2
         calibrated |= arm["calibrated"] < floor
         floors |= arm["coefficient"] < floor
-    if not x["superseded"]:
-        _require(
-            x["old"] == (x["before"]["status"] == "sparse_arm_plugin")
-            and x["final"] == (x["status"] == "sparse_arm_plugin"),
-            "status mismatch",
-        )
+    _require(
+        x["old"] == (x["before"]["status"] == "sparse_arm_plugin")
+        and x["final"] == (x["status"] == "sparse_arm_plugin"),
+        "status mismatch",
+    )
     calibrated |= x["old"]
     floors |= calibrated
     _require(
@@ -337,9 +336,12 @@ def gates(setting: str, target: str, report: Record) -> dict[str, bool]:
 
 def summarize(setting: str, rows: list[Record], *, phase: str, bootstrap_seed: int) -> Record:
     """Recompute every subset, including all exits with numerical results."""
-    size = {"registered": REGISTERED[setting], "pilot": 400, "smoke": 2}[phase]
+    from tests.studies.drtmle_sparse_support import CELLS
+
+    n, registered = CELLS[setting]
+    _require(registered == REGISTERED[setting], "registered denominator mismatch")
+    size = {"registered": registered, "pilot": 400, "smoke": 2}[phase]
     law = "S" if setting in ("S4000", "S16000") else setting
-    n = {"S4000": 4000, "S16000": 16000, "L": 4000}.get(setting, 8000)
     rows = sorted(rows, key=lambda row: row["draw"])
     _require([row["draw"] for row in rows] == list(range(size)), "draw denominator")
     for row in rows:

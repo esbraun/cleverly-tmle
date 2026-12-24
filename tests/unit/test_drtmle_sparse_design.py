@@ -126,6 +126,32 @@ def _row(i):
     }
 
 
+def test_superseded_reports_still_require_matching_sparse_statuses():
+    row = _row(0)
+    target = row["EY1"]
+    target.update(superseded=True, status="reduced_regression_plugin")
+    metrics.validate_row(row)
+
+    target["before"]["status"] = "sparse_arm_plugin"
+    with pytest.raises(ValueError, match="status mismatch"):
+        metrics.validate_row(row)
+    target["before"]["status"] = "influence_curve"
+
+    # The sensitivity decision is internally consistent, but the saved
+    # final status disagrees with the label that the live audit requires.
+    arm = target["arms"]["1"]
+    arm.update(coefficient=40.0, t_coefficient=math.sqrt(1 / 40 - 1 / 4000))
+    target["final"] = True
+    with pytest.raises(ValueError, match="status mismatch"):
+        metrics.validate_row(row)
+
+
+def test_registered_denominator_drift_stops_replay(monkeypatch):
+    monkeypatch.setitem(metrics.REGISTERED, "D", CELLS["D"][1] - 1)
+    with pytest.raises(ValueError, match="registered denominator mismatch"):
+        metrics.summarize("D", [], phase="registered", bootstrap_seed=73)
+
+
 def test_audit_refuses_hidden_failures_and_wrong_denominators(monkeypatch):
     def summarize(rows):
         return metrics.summarize("D", rows, phase="smoke", bootstrap_seed=73)
