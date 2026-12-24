@@ -23,10 +23,8 @@ The default is declared as a :class:`cleverly.bases.Sieve` over a :class:`clever
 of :class:`cleverly.bases.Cosine` factors, built per fit with each factor's size equal to the
 schedule's value at the fit's largest training size, so the cap of :meth:`Sieve.at` never binds.
 
-:func:`dictionary_kind` classifies a user dictionary by what the rate theorems need of it
-(plan 2.4): ``"sieve"`` (dense, bounded), ``"sieve_unbounded"`` (dense, unbounded after
-scaling), ``"saturated"`` (the full cell-indicator design of an all-categorical history) or
-``"fixed"`` (anything else, whose interval is withheld).
+A declared sieve stops at its largest member. Its size schedule alone cannot establish
+that the dictionary approximates the required weights.
 """
 
 from __future__ import annotations
@@ -40,7 +38,7 @@ from typing import Any, Final, Literal, overload
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, IntArray
-from ..bases import BSpline, Constant, Cosine, Indicators, Sieve, Tensor
+from ..bases import Constant, Cosine, Indicators, Sieve, Tensor
 from ..exceptions import MethodConfigurationError
 
 __all__ = [
@@ -65,10 +63,7 @@ TERM_FLOOR: Final[int] = 4
 CELLS: Final[str] = "(cells)"
 
 #: Where a dictionary stands against CNS Assumption 1 (plan 2.4).
-DictionaryKind = Literal["sieve", "sieve_unbounded", "saturated", "fixed"]
-
-#: The sample sizes at which a callable user schedule is read to decide whether it grows.
-_GROWTH_PROBES: Final[tuple[int, int]] = (1_000, 1_000_000_000)
+DictionaryKind = Literal["sieve", "saturated", "fixed"]
 
 
 def _fifth_root(n: int) -> int:
@@ -175,42 +170,14 @@ def history_kinds(
     )
 
 
-def _factors(basis: Any) -> list[Any] | None:
-    """The factors of a nested :class:`~cleverly.bases.Tensor`, or ``None`` for another shape."""
+def _indicator_columns(basis: Any) -> list[str] | None:
+    """Return the columns of a product of declared indicators, or None for another basis."""
     if isinstance(basis, Tensor):
-        left, right = _factors(basis.left), _factors(basis.right)
+        left, right = _indicator_columns(basis.left), _indicator_columns(basis.right)
         return None if left is None or right is None else [*left, *right]
-    if isinstance(basis, (Cosine, BSpline, Indicators)):
-        return [basis]
+    if isinstance(basis, Indicators) and basis.levels:
+        return [basis.column]
     return None
-
-
-def _covers(factors: Sequence[Any], names: Sequence[str], continuous: Sequence[bool]) -> bool:
-    """Whether the factors read every history column once, each continuous one by a series."""
-    seen: list[str] = []
-    for factor in factors:
-        columns = tuple(factor.columns)
-        if len(columns) != 1:
-            return False
-        seen.append(columns[0])
-    if sorted(seen) != sorted(names):
-        return False
-    kind = dict(zip(names, continuous, strict=True))
-    return all(
-        not (kind[factor.columns[0]] and isinstance(factor, Indicators)) for factor in factors
-    )
-
-
-def _grows(size: Any) -> bool:
-    """Whether a sieve's size is a callable schedule that grows between the probes.
-
-    A mapping schedule holds a last entry, so it is bounded. A callable cannot be inspected, so
-    it is read at :data:`_GROWTH_PROBES`; a schedule that is equal there is read as bounded.
-    """
-    if not callable(size):
-        return False
-    small, large = (int(size(n)) for n in _GROWTH_PROBES)
-    return large > small
 
 
 def dictionary_kind(
@@ -229,49 +196,18 @@ def dictionary_kind(
 
     Returns
     -------
-    {"sieve", "sieve_unbounded", "saturated", "fixed"}
-        ``"sieve"`` for the default, and for a user sieve whose largest member is a full
-        tensor of single-column :class:`~cleverly.bases.Cosine` factors over the continuous
-        history columns crossed with :class:`~cleverly.bases.Indicators` of the categorical
-        ones, with a callable schedule that grows; ``"sieve_unbounded"`` for the same shape
-        with a :class:`~cleverly.bases.BSpline` factor; ``"saturated"`` for a fixed tensor of
-        indicators with declared levels over an all-categorical history; ``"fixed"`` for
-        every other dictionary (an additive, interaction or user basis, a partial tensor, or a
-        sieve of fixed size).
+    {"sieve", "saturated", "fixed"}
+        ``"sieve"`` for the default and ``"saturated"`` for bare indicators with declared
+        levels crossed over the entire categorical history. Every other dictionary is
+        ``"fixed"``, including a declared sieve over indicators, since a schedule can
+        select only the constant.
     """
     if dictionary is None:
         return "sieve"
-    if isinstance(dictionary, Sieve):
-        factors = _factors(dictionary.basis)
-        if (
-            factors is None
-            or not _grows(dictionary.size)
-            or not _covers(factors, names, continuous)
-        ):
-            return "fixed"
-        if any(isinstance(factor, BSpline) for factor in factors):
-            return "sieve_unbounded"
-        return "sieve"
-    factors = _factors(dictionary)
-    if (
-        factors is not None
-        and not any(continuous)
-        and all(isinstance(factor, Indicators) and factor.levels for factor in factors)
-        and _covers(factors, names, continuous)
-    ):
+    columns = _indicator_columns(dictionary)
+    if columns is not None and not any(continuous) and sorted(columns) == sorted(names):
         return "saturated"
     return "fixed"
-
-
-def _grown(basis: Any, size: int) -> Any:
-    """``basis`` with every series factor at ``size``, as :meth:`Sieve.at` would without a cap."""
-    if isinstance(basis, Tensor):
-        return Tensor(_grown(basis.left, size), _grown(basis.right, size))
-    if isinstance(basis, Cosine):
-        return replace(basis, size=size)
-    if isinstance(basis, BSpline):
-        return replace(basis, n_interior_knots=size)
-    return basis
 
 
 def _ecdf(knots: FloatArray, values: FloatArray) -> FloatArray:
@@ -398,7 +334,7 @@ class StageDictionary:
     continuous : tuple of bool
         Which columns are continuous across the whole point sample or the node's at-risk
         rows. These flags are shared across folds even if a training fold has fewer levels.
-    kind : {"sieve", "sieve_unbounded", "saturated", "fixed"}
+    kind : {"sieve", "saturated", "fixed"}
         The dictionary's kind.
     basis : Basis
         The member evaluated on the history: the default tensor on the empirical-CDF scale,
@@ -621,14 +557,7 @@ def fit_dictionary(
     column_values = tuple(np.unique(h[mask, c] + 0.0) for c in categorical)
     if dictionary is not None:
         kind = dictionary_kind(dictionary, names, continuous)
-        if isinstance(dictionary, Sieve):
-            member = (
-                _grown(dictionary.basis, dictionary.size_at(n_train))
-                if kind in ("sieve", "sieve_unbounded")
-                else dictionary.at(n_train)
-            )
-        else:
-            member = dictionary
+        member = dictionary.at(n_train) if isinstance(dictionary, Sieve) else dictionary
         levels = np.zeros((0, len(categorical)))
         return StageDictionary(
             tuple(names),
