@@ -226,7 +226,7 @@ def test_lost_cell_retains_other_projections():
     head.loc[head.property == "type_i_error", "failure"] = True
     head.loc[head.property == "power", "rejected"] = 0
     out = reader.summarize(before, head)
-    assert "type_i_error/sharp_null/passed" in out["unresolved"]
+    assert "type_i_error/sharp_null/passed" in out["projected_failures"]
     assert "power/alternative/passed" in out["projected_failures"]
     assert out["status"] == "projected failure"
 
@@ -259,7 +259,8 @@ def test_short_nonfinite_calibration_keeps_coverage_and_other_cells(monkeypatch)
     assert out["smooth_shift_intervals"][name]["se_ratio"] is None
 
 
-def test_missing_member_only_blocks_joint_verdict():
+@pytest.mark.parametrize("common", [False, True])
+def test_missing_member_retains_loss_bound_and_joint_verdict(common):
     import pandas as pd
 
     from tests.studies import option_stopping_point_properties as module
@@ -277,11 +278,16 @@ def test_missing_member_only_blocks_joint_verdict():
     )
     head = rows.copy()
     head.loc[head.role == "control", "failure"] = True
+    if common:
+        rows.loc[rows.role == "control", "failure"] = True
     out = reader.summarize(rows, head)
-    assert out["status"] == "inconclusive"
+    assert out["status"] == ("inconclusive" if common else "projected failure")
+    control = out["cells"]["/".join(keys[0])]
+    assert control["loss_bound_passed"] is common
+    assert control["corrected_projection"]["passed"] is (None if common else False)
     assert out["cells"]["/".join(keys[1])]["corrected_projection"] == {
         "passed": True,
-        "property_passed": None,
+        "property_passed": None if common else False,
     }
 
 

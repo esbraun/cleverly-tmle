@@ -672,17 +672,22 @@ class PropertyReader:
         for key in sorted(self.active):
             name = "/".join(key)
             item = results[name]
-            if item["decision"] is None:
-                if anchors[name]["decision"] is not None:
-                    flags[name] = None
+            if anchors[name]["decision"] is None:
                 continue
+            # The attempted-key loss bound is independent of overlap. Even
+            # with no estimable shift, a failed bound still defeats the gate.
             sources = [k for k in self.cells if k[0] == LADDER] if key[0] == RATE else [key]
-            checks = [item["decision"]["passed"]]
+            loss_checks = []
             for source in sources:
                 cases = out["switches"]["/".join(source)]["loss"]["adjacent"]
                 possible = {x["passed"] for x in cases}
-                checks.append(next(iter(possible)) if len(possible) == 1 else None)
-            if item["before"]["accounting"] or item["head"]["accounting"]:
+                loss_checks.append(next(iter(possible)) if len(possible) == 1 else None)
+            item["loss_bound_passed"] = _conjoin(loss_checks)
+            checks = [
+                item["loss_bound_passed"],
+                item["decision"]["passed"] if item["decision"] else None,
+            ]
+            if item["decision"] and (item["before"]["accounting"] or item["head"]["accounting"]):
                 for slack in item["worst_slack"].values():
                     checks.append(slack > 0 if slack else None)
             flags[name] = _conjoin(checks)
