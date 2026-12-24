@@ -581,6 +581,49 @@ class TestRecoverBoundedRoot:
         expected = expit(logit(base) + edge * 2.0**-29)
         np.testing.assert_allclose(fit.carried[0], expected, atol=1e-14, rtol=0)
 
+    @pytest.mark.parametrize("route", ["direct", "hybrid_miss"])
+    def test_rounded_directional_score_cannot_skip_an_interior_plateau(self, route):
+        a = np.array([1.0, 0.0, 1.0, 0.0])
+        g = np.array([0.3, 0.3, 0.01, 0.001])
+        h = np.array([[3.0], [5.0], [1.0], [1.0]]) * 2.0**-29
+        w = np.array([5 * 2.0**47, 3 * 2.0**47, 2.0**-6, 3 * 2.0**-6])
+        bounds = (0.25, 0.5)
+        edge = -logit(0.3) / h[0, 0]
+        # The first pair pins at the ceiling while the second pair stays at
+        # the floor. Taking the final knot instead misses the original tolerance.
+        assert np.mean(w * h[:, 0] * (a - 0.5)) == -(2.0**-37)
+        if route == "direct":
+            epsilon = _bounded_root.recover_bounded_root(a, logit(g), h, w, bounds, 1e-12)
+            assert epsilon is not None
+        else:
+            base = np.full(4, 0.25)
+            own = np.full_like(h, 2.0**-29)
+            trial = SimpleNamespace(x=np.zeros(1))
+            with (
+                patch.object(solver.optimize, "root", return_value=trial) as hybrid,
+                patch.object(
+                    solver, "recover_bounded_root", wraps=solver.recover_bounded_root
+                ) as recover,
+            ):
+                fit = solve_bounded_mechanism(
+                    a, g, h, w, bounds=bounds, tol=1e-12, carry=((base, own),)
+                )
+            hybrid.assert_called_once()
+            recover.assert_called_once()
+            assert fit.converged and fit.failure is None
+            np.testing.assert_array_equal(fit.score, [0.0])
+            np.testing.assert_array_equal(fit.propensity, [0.5, 0.5, 0.25, 0.25])
+            expected = expit(logit(base) + edge * 2.0**-29)
+            np.testing.assert_allclose(fit.carried[0], expected, atol=1e-14, rtol=0)
+            epsilon = fit.epsilon
+
+        assert epsilon[0] == pytest.approx(edge, rel=5e-14)
+        p = np.clip(expit(logit(g) + h @ epsilon), *bounds)
+        np.testing.assert_array_equal(p, [0.5, 0.5, 0.25, 0.25])
+        assert np.mean(w * h[:, 0] * (a - p)) == 0.0
+        scaled = (h / h.max()).T @ ((w / w.sum()) * (a - p))
+        assert abs(scaled[0]) <= 1e-12
+
     def test_joint_separation_even_though_each_axis_has_a_root(self, monkeypatch):
         a = np.array([0.0, 1.0])
         g = np.full(2, 0.3)
