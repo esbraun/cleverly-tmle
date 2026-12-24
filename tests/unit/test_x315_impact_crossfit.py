@@ -99,3 +99,30 @@ def test_no_promotions_or_changing_positive(example):
     pairs[1].head[probe.positive]["estimate"] = 0
     with pytest.raises(ValueError, match="positive"):
         probe.check(pairs[1])
+    pairs[2].before[cv.CONTROL]["shown"] = False
+    with pytest.raises(ValueError, match="promotion"):
+        probe.check(pairs[2])
+
+
+def test_evaluation_preserves_original_sample_key_and_failure(monkeypatch, example):
+    from cleverly.validation.simulation import ReplicationRecord
+
+    probe, pairs = example
+    key = pairs[3].key
+    calls = []
+
+    def fake(study, i, seed):
+        calls.append((study.n_replicates, i, seed))
+        if len(calls) == 2:
+            return cv.prop.ReplicationFailure(i, seed, "ValueError", "recorded")
+        return (
+            ReplicationRecord(
+                i, seed, "ate", 0.15, 0.2, 0.05, 0.1, 0.3, True, True, np.float64(0.2), 0.05
+            ),
+        )
+
+    monkeypatch.setattr(cv.prop.CoverageStudy, "run_replication", fake)
+    result = decode(encode(probe.evaluate(key)))
+    assert calls == [(400, 3, key.payload["sample_seed"])] * 2
+    assert result[probe.positive]["shown"] and result[probe.positive]["lower"] == 0.1
+    assert result[cv.CONTROL]["failure"]["replicate"] == 3

@@ -169,6 +169,7 @@ class Probe:
             "clauses": _clauses(endpoints),
             "decisions": decisions,
             "losses": dict.fromkeys(self.protocol, 0),
+            "failure_bound": self.module.FAILURE_BOUND,
             "allowed": pf.allowed(self.module.FAILURE_BOUND, 400),
             "coverage_hits": {r.cell: round(r.coverage * 400) for r in rows.itertuples()},
         }
@@ -294,7 +295,10 @@ class Probe:
         if pair.before[self.positive] != pair.head[self.positive]:
             raise ValueError("unaffected positive changed")
         a, b = pair.before[CONTROL], pair.head[CONTROL]
-        if "failure" not in b and b["support"] == "supported" and a.get("support") != "supported":
+        if "failure" not in b and (
+            (b["support"] == "supported" and a.get("support") != "supported")
+            or (b["shown"] and not a.get("shown"))
+        ):
             raise ValueError("support promotion")
         if (
             "failure" not in a
@@ -381,6 +385,9 @@ class Probe:
             "filled": worst,
             "accounting": accounting.to_dict("records"),
             "complete_decisions": _read(summary, self.module),
+            "corrected_decisions": pf.correct_properties(summary, accounting, module=self.module)
+            .set_index("cell")[["passed", "property_passed"]]
+            .to_dict("index"),
         }
 
     def _uncertainty(self, left, right):
@@ -418,6 +425,8 @@ class Probe:
         n = len(pairs)
         out = {
             "attempted": n,
+            "filled_denominator": n,
+            "loss_allowance": pf.allowed(self.module.FAILURE_BOUND, n),
             "before_counts": counts[0],
             "head_counts": counts[1],
             "switches": _switches(*sides, self.positive),
