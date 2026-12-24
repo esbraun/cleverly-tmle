@@ -182,6 +182,12 @@ from ..utils.bounds import OutcomeScaler
 from ..utils.frames import as_frame
 from ._nuisance import NuisanceEstimates, fit_inner_designs, screened_learner
 from ._strata import refuse_untrainable_leave_two_out, refuse_untrainable_stratum_folds
+from ._treatment_policy import (
+    EntryAudit,
+    TreatmentPolicy,
+    resolve_treatment_policy,
+    treatment_entry,
+)
 from .base import MEAN_GROUP_ESTIMANDS, TMLEConfig, resolve_estimands
 from .composite import (
     COMPOSITE_EVALUATION_REFUSAL,
@@ -257,9 +263,9 @@ class ReducedFit:
         Laan's five.  ``guard=()`` fits none and reports the setting asked for, there being
         no fit to report instead.
     g_bounds:
-        The truncation :math:`g_{r,2}`'s target was formed at, which is fixed at fit time --
-        see :func:`~cleverly.estimators.reduced.fit_reduced`.  On record because a reader of
-        a truncation curve needs to know which parts of the sweep reached these arrays.
+        The resolved reduced probability bounds. On a complete Q-guard fit,
+        ``treatment_policy`` records the separate treatment rule used to form the
+        designs and signed targets, and ``entry_audit`` describes its initial offsets.
     missingness_bound:
         The truncation :math:`\\gamma_\\Delta` and :math:`g_{r,\\Delta}`'s targets were formed
         at, for the same reason ``g_bounds`` is recorded -- a missing-outcome fit forms two
@@ -293,6 +299,9 @@ class ReducedFit:
     missingness_bound: float | None = None
     missing_data: str = "complete"
     reduced_crossfit: str = "in_sample"
+    treatment_policy: TreatmentPolicy | None = None
+    entry_audit: tuple[EntryAudit, ...] = ()
+    evaluation_failure: dict[str, object] | None = None
 
     def describe(self) -> str:
         """Return the line that :meth:`~cleverly.TMLEResult.summary` prints for this fit.
@@ -352,6 +361,10 @@ class ReducedFit:
         where every other array the alternation produced lives, and reading it off the
         fluctuation is what keeps one copy of it.
         """
+        for repeat in result.repeats:
+            record = getattr(repeat.fluctuations.get("mean"), "reduction", None)
+            if getattr(record, "evaluation_failure", None) is not None:
+                return None
         fluctuation = result.repeats[0].fluctuations.get("mean")
         reduction = getattr(fluctuation, "reduction", None)
         return None if reduction is None else reduction.evaluation
@@ -1177,9 +1190,27 @@ class DRTMLE(TMLE):
                 },
             )
 
-        reduced, diagnostics, at_companion, at_slabs = self._fit_reduced(
-            data, base, config.g_bounds
+        policy = resolve_treatment_policy(
+            data, config, setting=self.g_bounds, route=route, guard=self.guard
         )
+        # Replay starts from the raw law. Attach only the fitted reductions to it.
+        entry = None if policy is None else treatment_entry(data, base, policy)
+        reduced, diagnostics, at_companion, at_slabs = self._fit_reduced(
+            data,
+            base if entry is None else entry.nuisance,
+            config.g_bounds,
+            treatment_policy=policy,
+        )
+        audit = () if entry is None else entry.audit
+        failure = None
+        if entry is not None:
+            assert isinstance(reduced, ReducedSet)
+            failure = (
+                entry.evaluation_failure.detail
+                if entry.evaluation_failure is not None
+                else reduced.evaluation_failure
+            )
+            reduced = replace(reduced, entry_audit=audit, evaluation_failure=failure)
         if base.inner is not None:
             base = replace(base, inner=replace(base.inner, reduced=at_slabs))
         if base.companion is not None:
@@ -1202,6 +1233,9 @@ class DRTMLE(TMLE):
                     config.g_bounds,
                     diagnostics,
                     missingness_bound=config.missingness_bound if missing_outcome else None,
+                    treatment_policy=policy,
+                    entry_audit=audit,
+                    evaluation_failure=failure,
                     missing_data=route,
                     # Read off the fitted nuisances for the same reason: the slabs exist
                     # exactly when the foldwise construction ran.
@@ -1451,6 +1485,9 @@ class DRTMLE(TMLE):
         if not self.guard or nuisance.reduced is None:
             return None
         bounds = nuisance.reduced.g_bounds
+        policy = (
+            nuisance.reduced.treatment_policy if isinstance(nuisance.reduced, ReducedSet) else None
+        )
 
         def refit(
             current: NuisanceEstimates,
@@ -1461,7 +1498,7 @@ class DRTMLE(TMLE):
             tuple[ReducedSet, ...],
         ]:
             production, _, at_companion, at_slabs = self._fit_reduced(
-                data, current, bounds, families=families
+                data, current, bounds, families=families, treatment_policy=policy
             )
             return production, at_companion, at_slabs
 
@@ -1483,6 +1520,7 @@ class DRTMLE(TMLE):
             return production, at_companion, at_slabs
 
         return ReductionSpec(
+            treatment_policy=policy,
             refit=refit,
             missing_refit=(
                 missing_refit if isinstance(nuisance.reduced, MissingOutcomeReducedSet) else None
@@ -1606,6 +1644,7 @@ class DRTMLE(TMLE):
         nuisance: NuisanceEstimates,
         g_bounds: tuple[float, float],
         *,
+        treatment_policy: TreatmentPolicy | None = None,
         missingness_bound: float | None = None,
         families: tuple[ReducedFamily, ...] | None = None,
     ) -> tuple[
@@ -1656,6 +1695,7 @@ class DRTMLE(TMLE):
             mechanism_residual,
             kept_roles,
             missingness_bound=missingness_bound,
+            treatment_policy=treatment_policy,
             families=families,
         )
 
@@ -1669,6 +1709,7 @@ class DRTMLE(TMLE):
         mechanism_residual: Learner,
         kept_roles: dict[str, str],
         *,
+        treatment_policy: TreatmentPolicy | None = None,
         missingness_bound: float | None,
         families: tuple[ReducedFamily, ...] | None,
     ) -> tuple[
@@ -1703,6 +1744,7 @@ class DRTMLE(TMLE):
             classification_learner=classification,
             mechanism_residual_learner=mechanism_residual,
             g_bounds=g_bounds,
+            treatment_policy=treatment_policy,
             reduction=self.reduction,
             crossfit="foldwise" if self._foldwise() else "pooled",
             families=families,

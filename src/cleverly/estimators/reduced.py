@@ -93,6 +93,7 @@ from ._nuisance import (
     fit_on_rows,
 )
 from ._strata import companion_stratum_codes
+from ._treatment_policy import EntryAudit, TreatmentPolicy
 
 __all__ = [
     "REDUCED_CROSSFITS",
@@ -219,10 +220,8 @@ class ReducedSet:
         The arm codes every column above is keyed by, in column order.  The same tuple
         :attr:`~cleverly.estimators._nuisance.NuisanceEstimates.arms` reports.
     g_bounds:
-        The mechanism truncation :attr:`gr2`'s *target* was formed at.  On record because
-        it is the one bound in this package chosen at fit time rather than at targeting
-        time -- see :func:`fit_reduced` -- so a reader of a truncation curve has to be
-        able to find out that the sweep did not reach these arrays.
+        The resolved reduced probability bounds. When present, ``treatment_policy``
+        records the distinct treatment rule at the vintage of the regressions.
     reduction:
         Which of :data:`REDUCTIONS` produced them.
     """
@@ -233,6 +232,10 @@ class ReducedSet:
     arms: tuple[float, ...]
     g_bounds: tuple[float, float]
     reduction: str = "univariate"
+
+    treatment_policy: TreatmentPolicy | None = None
+    entry_audit: tuple[EntryAudit, ...] = ()
+    evaluation_failure: dict[str, object] | None = None
 
     def __post_init__(self) -> None:
         if self.reduction not in REDUCTIONS:
@@ -476,6 +479,7 @@ def fit_reduced(
     classification_learner: Learner,
     mechanism_residual_learner: Learner,
     g_bounds: tuple[float, float],
+    treatment_policy: TreatmentPolicy | None = None,
     reduction: str = "univariate",
     crossfit: str = "pooled",
     families: Sequence[ReducedFamily] | None = None,
@@ -512,7 +516,10 @@ def fit_reduced(
         ``gr`` learner.  The bivariate construction does not use
         ``mechanism_residual_learner``.
     g_bounds:
-        The truncation :math:`g_{r,2}`'s target divides by -- see below.
+        The bounds on the reduced treatment probability.
+    treatment_policy:
+        If supplied, all treatment arrays must already be working probabilities.
+        Otherwise the signed target uses the legacy truncation at g_bounds.
     crossfit:
         One of :data:`REDUCED_CROSSFITS`.  ``"pooled"`` reuses the primary split as it
         stands (R ``drtmle``'s ``cvFolds``); ``"foldwise"`` reads fold ``k``'s training
@@ -599,26 +606,10 @@ def fit_reduced(
     ``docs/technical-reference/dr-tmle/targeting.md`` carries the argument, its three
     conditions and which learners meet them.
 
-    **On the univariate construction, one bound is chosen here rather than at targeting
-    time**, and it is the only one in
-    this package that is.  :math:`g_{r,2}`'s *target* is a quotient by the mechanism, so
-    it cannot be left raw and re-truncated later the way
-    :meth:`~cleverly.estimators._nuisance.NuisanceEstimates.bounded_propensity` and
-    :meth:`~cleverly.estimators._nuisance.NuisanceEstimates.bounded_missingness` are: the
-    array *is* a regression of that quotient.  The fit's own declared ``g_bounds`` is
-    what it divides by, and it is recorded on :attr:`ReducedSet.g_bounds`.  The
-    consequence has to be said where a reader meets it rather than discovered:
-    :meth:`~cleverly.assessment.DiagnosticsFacade.truncation_curve` moves the clever
-    covariate's denominator and **does not** move these arrays, so the part of the curve
-    that comes from the extra equations is flat by construction.  Flat-by-construction
-    reads as insensitivity rather than as a limitation, which is exactly the mistake
-    ``bounded_missingness`` exists to avoid on the shift axis.
-
-    The *design* is the untruncated :math:`\hat g`, not the bounded one.  Truncation is
-    for denominators, and here the mechanism is a conditioning variable: bounding it
-    would collapse the extreme rows into ties and coarsen the sigma-algebra the reduction
-    projects onto, which is the one thing that decides how much of the remainder the
-    score equation removes.
+    The signed target is fixed when each regression is fitted. Complete Q-guard
+    fits use the current working treatment probability in both the index and the
+    quotient. A sensitivity retarget holding these regressions fixed cannot change
+    the targets they were fitted to.
     """
     if reduction not in REDUCTIONS:
         raise ValueError(f"reduction must be one of {list(REDUCTIONS)}; got {reduction!r}")
@@ -723,6 +714,7 @@ def fit_reduced(
     # ``(K, n)`` per role per arm: fold ``k``'s model at every row of slab ``k``.
     slab_columns: dict[str, list[FloatArray]] = {name: [] for name in names}
 
+    treatment_bounds = g_bounds if treatment_policy is None else None
     for arm in arms:
         indicator = (np.asarray(data.treatment, dtype=float) == float(arm)).astype(float)
         production = _roles(
@@ -730,7 +722,7 @@ def fit_reduced(
             arm,
             scaled=scaled,
             indicator=indicator,
-            g_bounds=g_bounds,
+            g_bounds=treatment_bounds,
             reduction=reduction,
         )
         training = (
@@ -742,7 +734,7 @@ def fit_reduced(
                     arm,
                     scaled=scaled,
                     indicator=indicator,
-                    g_bounds=g_bounds,
+                    g_bounds=treatment_bounds,
                     reduction=reduction,
                     inner=inner,
                     fold=fold,
@@ -879,6 +871,7 @@ def fit_reduced(
                         ),
                         arms=arms,
                         g_bounds=(float(g_bounds[0]), float(g_bounds[1])),
+                        treatment_policy=treatment_policy,
                         reduction=reduction,
                     )
                 )
@@ -907,6 +900,7 @@ def fit_reduced(
                         ),
                         arms=arms,
                         g_bounds=(float(g_bounds[0]), float(g_bounds[1])),
+                        treatment_policy=treatment_policy,
                         reduction=reduction,
                     )
                 )
@@ -925,6 +919,7 @@ def fit_reduced(
             gr2=fresh["gr2"] if reduction == "univariate" else np.full_like(gr1, np.nan),
             arms=arms,
             g_bounds=(float(g_bounds[0]), float(g_bounds[1])),
+            treatment_policy=treatment_policy,
             reduction=reduction,
         )
 
@@ -937,7 +932,7 @@ def _roles(
     *,
     scaled: FloatArray,
     indicator: FloatArray,
-    g_bounds: tuple[float, float],
+    g_bounds: tuple[float, float] | None,
     reduction: str,
     inner: InnerDesigns | None = None,
     fold: int = 0,
@@ -960,13 +955,19 @@ def _roles(
         mechanism_fit, regression_fit = inner.propensity[fold], inner.outcome[fold]
     designs = reduced_designs(mechanism_fit, regression_fit, arm, reduction=reduction)
     regression = regression_fit.arms[arm]
-    truncated = mechanism_fit.bounded(g_bounds)[:, mechanism_fit.column_for(arm)]
     roles = {
         "qr": (designs["qr"], scaled - regression),
         "gr1": (designs["gr1"], indicator),
     }
     if reduction == "univariate":
-        roles["gr2"] = (designs["gr2"], (indicator - truncated) / truncated)
+        # A held-reduction retarget can have a different active rule. Never
+        # reproject a moving probability through the original fit's bounds.
+        g = (
+            mechanism_fit.arm(arm)
+            if g_bounds is None
+            else mechanism_fit.bounded(g_bounds)[:, mechanism_fit.column_for(arm)]
+        )
+        roles["gr2"] = (designs["gr2"], (indicator - g) / g)
     return roles
 
 
