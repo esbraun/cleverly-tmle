@@ -235,6 +235,7 @@ from ..inference.influence import (
     ClusterReference,
     ParameterEstimate,
     Scale,
+    bars_default_band,
     bounded_status,
     carry_support,
     family_of,
@@ -11473,7 +11474,7 @@ class _SequentialEstimator:
             return None
         # No source gives a t-calibrated joint band, so a fit whose estimates carry a
         # Student t reference builds none either, and the summary says so.
-        if has_t_reference(estimates):
+        if bars_default_band(estimates, self.band_reference):
             return None
         # A logit band needs every bounded estimate strictly inside its range; the summary
         # names the ones that are not.

@@ -163,6 +163,7 @@ __all__ = [
     "WaldTest",
     "atc_estimate",
     "att_estimate",
+    "bars_default_band",
     "bootstrap_column",
     "bootstrap_is_diagnostic",
     "bootstrap_line",
@@ -1419,6 +1420,34 @@ def has_t_reference(estimates: Mapping[str, ParameterEstimate]) -> bool:
         prints a ``df`` column, and a fit skips its default simultaneous band.
     """
     return any(estimate.stamped_df is not None for estimate in estimates.values())
+
+
+def bars_default_band(
+    estimates: Mapping[str, ParameterEstimate], band_reference: str = "normal"
+) -> bool:
+    """Whether a Student t reference among ``estimates`` stops a fit's default band.
+
+    A :attr:`ParameterEstimate.reference_df` stops it whatever the band's reference. A
+    :attr:`ParameterEstimate.deciding_df` stops only the normal band, because a band with
+    ``band_reference="t"`` puts each member on its own t reference, capped at that value.
+
+    Parameters
+    ----------
+    estimates : mapping of str to ParameterEstimate
+        The members of the band, keyed by estimand.
+    band_reference : {"normal", "t"}, default="normal"
+        The reference that the fit asks for.
+
+    Returns
+    -------
+    bool
+        ``True`` when the fit reports no simultaneous band.
+    """
+    return any(
+        estimate.reference_df is not None
+        or (estimate.deciding_df is not None and band_reference == "normal")
+        for estimate in estimates.values()
+    )
 
 
 def fewest_sampled_clusters(estimates: Sequence[ParameterEstimate]) -> SampledClusters | None:

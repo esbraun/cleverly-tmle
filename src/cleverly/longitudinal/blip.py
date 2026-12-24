@@ -105,8 +105,8 @@ from ..inference.delta import Transform
 from ..inference.influence import (
     ParameterEstimate,
     Scale,
+    bars_default_band,
     family_of,
-    has_t_reference,
     make_estimate,
     restamp_cluster_reference,
 )
@@ -1788,9 +1788,13 @@ class BlipProjection:
     ) -> SimultaneousBands | None:
         """Joint multiplier bands over every reported coefficient."""
         chosen = {name: estimate for name, estimate in estimates.items() if band_member(estimate)}
-        # A few-cluster fit reads a Student t reference, which the multiplier band does not
+        # An estimate with a Student t reference is one that the multiplier band does not
         # cover (X165-F2): the fit reports no band, as the structural nested mean does.
-        if not self.simultaneous or len(chosen) < 2 or has_t_reference(chosen):
+        if (
+            not self.simultaneous
+            or len(chosen) < 2
+            or bars_default_band(chosen, self.band_reference)
+        ):
             return None
         bands = simultaneous_bands(
             chosen,

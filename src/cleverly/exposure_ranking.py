@@ -1671,13 +1671,14 @@ def rank_exposures(
         t_rows = [
             label
             for label, estimate in zip(labels, estimates, strict=True)
-            if estimate.reference_df is not None
+            if estimate.stamped_df is not None
         ]
         if t_rows:
             raise CapabilityError(
                 f"adjustment='max_t' rests on a Gaussian limit, and the tests of {t_rows} read "
-                "a Student t reference (a clustered fold-evaluated fit, or fewer than 40 "
-                "clusters with positive weight), which has no Gaussian joint law to draw from.",
+                "a Student t reference (a clustered fold-evaluated fit, fewer than 40 "
+                "clusters with positive weight, or fewer than 40 deciding rows), which has no "
+                "Gaussian joint law to draw from.",
                 reason=RefusalReason.INFERENCE_GAP,
                 alternative=_MAX_T_ALTERNATIVE,
             )

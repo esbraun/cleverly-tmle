@@ -256,10 +256,10 @@ from ..inference.influence import (
     OutcomeFamily,
     ParameterEstimate,
     PropensityCalibration,
+    bars_default_band,
     bounded_status,
     carry_support,
     constant_outcome_cells,
-    has_t_reference,
     make_estimate,
     median_estimates,
     missing_outcome_correction_parts,
@@ -5624,7 +5624,7 @@ class TMLE:
             and not constant_arm_members(estimates)
             and len(banded) > 1
             and supplies_inference(result.inference_status)
-            and not has_t_reference(banded)
+            and not bars_default_band(banded, self.band_reference)
             and not known_regime_estimates(banded)
             and not out_of_range(banded, self.band_scale)
             and not any(estimate.jackknife is not None for estimate in banded.values())

@@ -154,7 +154,8 @@ def reference(estimate: ParameterEstimate) -> float | None:
 
     Without arm leverage it is :attr:`reference_df`. Under leverage the record's df caps it:
     ``min(reference_df, df)`` when there is a reference, and otherwise ``max(df, 5)``, or
-    ``max(min(small_sample_df, df), 5)`` on a curve t reference.
+    ``max(min(small_sample_df, df), 5)`` on a curve t reference. A :attr:`deciding_df` caps
+    every one of them with no floor.
     """
     leverage = estimate.leverage
     if leverage is None:
@@ -168,7 +169,10 @@ def reference(estimate: ParameterEstimate) -> float | None:
         if estimate.curve_t_reference and estimate.small_sample_df is not None:
             cap = min(float(estimate.small_sample_df), cap)
         df = max(cap, 5.0)
-    return df
+    deciding = estimate.deciding_df
+    if deciding is None:
+        return df
+    return deciding if df is None else min(float(df), deciding)
 
 
 def critical(estimate: ParameterEstimate) -> float:
@@ -196,7 +200,8 @@ def assert_widened(estimate: ParameterEstimate) -> None:
         assert_asymmetric_widened(estimate)
         return
     expected = interval_slope(estimate) * (
-        critical(estimate) * estimate.std_error + abs(float(np.mean(estimate.influence_curve)))
+        critical(estimate) * estimate.std_error
+        + abs(float(np.mean(estimate.influence_curve)) - estimate.score_offset)
     )
     below, above = half_widths(estimate, estimate.ci)
     assert below == pytest.approx(expected, rel=0.0, abs=EXACT)
