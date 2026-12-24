@@ -156,10 +156,11 @@ class TestKinds:
         assert len(thin) == 7
         for cell in thin:
             assert sd.kinds_of(positive("snmm-clustered-thin", "property", cell)) == ("wald_t",)
-        for cell in set(row.cells) - set(thin):
-            if cell.startswith("interval_calibration/"):
-                kinds = sd.kinds_of(positive("structural-nested-mean", "property", cell))
-                assert kinds == ("wald",), cell
+        dense = [cell for cell in row.cells if cell.startswith("interval_calibration/")]
+        assert len(dense) == 4
+        for cell in dense:
+            kinds = sd.kinds_of(positive("structural-nested-mean", "property", cell))
+            assert kinds == ("wald",), cell
 
     def test_the_thin_cells_that_read_a_t_are_those_of_the_committed_run(self) -> None:
         from tests.studies import snmm_clustered_thin as study

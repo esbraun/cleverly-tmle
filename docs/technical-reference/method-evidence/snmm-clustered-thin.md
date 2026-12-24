@@ -30,16 +30,17 @@ shared outcome term in each cluster. In a thin cell, one level of A2 is rare whe
 | `weighted` | 250 of 8, lognormal weights | as `spread0` | 10,000 | none |
 | `skewed` | 250 of 8, centred exponential noise | as `spread0` | 10,000 | none |
 
-Every sample has 2,000 rows, except `few`, which has 1,200. Every fit uses `GLM` learners, five
+An estimate with no coverage gate reads the first 10,000 kept fits. Every sample has 2,000
+rows, except `few`, which has 1,200. Every fit uses `GLM` learners, five
 folds and one split.
 
 | gate | rule |
 | --- | --- |
 | coverage | the exact 99% interval lies inside [0.94, 0.97] for the thin cells and [0.935, 0.965] for `dense` and `dense40` |
 | SE ratio | the 99% bootstrap interval of the root-mean-square SE over the SD of the estimate lies inside [0.93, 1.07] |
-| control | at the reference of all the fit's clusters, the coverage interval leaves [0.94, 0.97] and lies wholly below 0.95 |
+| control | at the reference of all the fit's clusters, the coverage interval leaves [0.94, 0.97] and lies wholly below 0.95, with a value below that of the reported interval |
 | moment control | on `packed`, the same holds for a $t$ at the moment-matched degrees of freedom of the cluster totals, floored at 5 |
-| width | a dense estimate of a thin cell, and each target of `dense`, is on average less than 0.5% wider than at the reference of all the clusters |
+| width | two targets of each thin cell that rest on all the clusters (the intercept of the blip of A2 with the contrast, or with the blip of A1 in `spread1`), and each target of `dense`, are on average less than 0.5% wider than at the reference of all the clusters |
 | withheld | at most 1% of the attempts are withheld or refused for a reason the study does not name |
 
 The verdicts are in
@@ -215,10 +216,14 @@ fits in any gated cell have fewer than 3.8, so the range from 3 to 3.8 is shown 
 its own. The least count is 3.15, in `sizes`.
 
 **Where the estimate meets the switch.** On `dense40` the modifier covers 0.9417 and the other three
-targets 0.9476 to 0.9487. The modifier has 39.99 deciding clusters. They round to 40, where every
-clustered estimate moves to the normal reference. The brief declared this reading before the run.
-The rule does not change it, because the switch belongs to all clustered fits ([few
-clusters](../inference.md#few-clusters)).
+targets 0.9476 to 0.9487. The modifier has 39.99 deciding clusters. They round to 40, where a
+clustered estimate moves to the normal reference. The study module declared this reading before the
+run. The rule does not change it, because every clustered estimate has the switch, except a
+fold-evaluated one ([few clusters](../inference.md#few-clusters)).
+
+The other three targets of `dense40` have 38 to 39 deciding clusters, and
+94% to 100% of their fits read a $t$. Their intervals are on average about
+3% wider than at the reference of all the clusters. No gate reads that width.
 
 Five cells carry no gate:
 
@@ -235,7 +240,9 @@ Five cells carry no gate:
 level, so its coverage describes the samples on which the default `GLM` returns.
 
 Every kept fit outside `dense` has at least one estimate on a $t$, so a simultaneous band over all
-its estimates is refused.
+its estimates is refused (`share_band_lost` in `attempts.csv`). The default band holds the means and
+their contrast alone. It is left out in `spread1`, `dense40` and `few`, and in 0.03% of the
+`weighted` fits.
 
 ## Fitting failures
 
@@ -327,8 +334,9 @@ the committed results and checked at the precision printed.
 | skewed outcomes | with strongly skewed noise such an interval covers about 0.93 |
 | very uneven packing | where one cluster holds about half of the rows that decide an estimate, the standard error is about 9% short at root mean square |
 | 40 deciding clusters | an estimate at the switch reads the normal reference and covers about 0.94 |
-| 3 to 3.8 deciding clusters | such an estimate shows an interval, and too few fits fell there to measure it. Below 3 the interval is withheld |
+| 3 to 3.8 deciding clusters | such an estimate shows an interval, and too few gated fits fell there to gate it. The estimates that did covered about 0.97. Below 3 the interval is withheld |
 | several decisive directions | the count is approximate where more than one thin cell decides an estimate |
+| treatment of individuals | every law treats rows, and not whole clusters |
 | continuous outcomes | every law has a continuous outcome. A yes/no outcome near the floor is not measured |
 | conditional on a fit that returns | samples with fewer than five rows' worth of information are refused, and many near the floor are refused by a learner |
 | learners | the `GLM` of each node is correct for its law. No other learner is measured |

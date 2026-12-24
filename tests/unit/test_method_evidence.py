@@ -1845,12 +1845,15 @@ class TestPublishedVerdicts:
             )
             declared = study.runner()
             rows = read_rows(study.artifact("property-replicates.parquet"))
-            recomputed = declared.gate_table(rows).set_index(["gate", "cell"])["passed"]
+            table = declared.gate_table(rows)
+            recomputed = table.set_index(["gate", "cell"])["passed"]
             committed = pd.read_csv(study.artifact(declared.GATES_FILE))
             verdicts = committed.set_index(["gate", "cell"])["passed"]
             assert recomputed.to_dict() == verdicts.to_dict(), (
                 "gates.csv is not the gate table its committed rows render"
             )
+            values = ["gate", "cell", "value", "ci_lower", "ci_upper"]
+            pd.testing.assert_frame_equal(table[values], committed[values], rtol=1e-6)
             decided = committed.groupby("cell")["passed"].all()
             gated = published.loc[clustered_thin & (published["role"] != "diagnostic")]
             assert set(gated["cell"]) == set(decided.index)

@@ -269,11 +269,13 @@ an estimate that the warning names as the answer of a very small study
 ([the leverage correction](../technical-reference/structural-dynamic-effects.md#the-leverage-correction)).
 
 If your data have clusters, such as patients of one clinic, the fit counts how many clusters hold
-the people who decide each estimate. It widens the interval when they are few, and reports none when
-they are fewer than 3. In a [study with 150 to 250
+the people who decide each estimate. It widens the interval when they are few. It reports no
+interval when the count is below 3, and three clinics can count as fewer when one holds most of
+those people. In a [study with 150 to 250
 clusters](../technical-reference/method-evidence/snmm-clustered-thin.md), 95% intervals that rested
 on about four to six of them contained the truth 95% of the time. With a strongly skewed outcome it
-was 93%.
+was 93%. Where one cluster held about half of those people, the standard error was about 9% too
+small.
 
 Without clusters, 95% intervals for such an estimate contained the truth about 95% of the time in a
 [study of small groups](../technical-reference/method-evidence/snmm-near-floor.md), and 94% with

@@ -7486,14 +7486,16 @@ def _structural_rows() -> list[SupportRow]:
             extra=(
                 "An estimate that fewer than 40 clusters decide reads a Student t. In three laws "
                 "with 200 or 250 clusters, such estimates covered 0.951 to 0.955 "
-                "(snmm-clustered-thin), given a fit that returned. About four to six clusters "
-                "decided them. At most 0.08% of those fits had fewer than 3.8 deciding clusters, "
-                "and the least count was 3.3. An estimate with a count from 3 to 3.8 shows an "
-                "interval that was not measured on its own.",
+                "(snmm-clustered-thin), given a fit that returned. A median of about four to six "
+                "clusters decided them. At most 0.08% of those fits had fewer than 3.8 deciding "
+                "clusters, and the least count was 3.3. An estimate with a count from 3 to 3.8 "
+                "shows an interval that was not measured on its own. At about 21 deciding clusters "
+                "coverage was 0.950 to 0.952, reported and not gated. Treatment assigned by "
+                "cluster was not measured.",
                 "The same study reports coverage of 0.933 and 0.935 with centred exponential "
                 "noise. Where one cluster held about half of the rows that decide an estimate, the "
-                "mean standard error was about 17% below the SD of the estimate, with coverage "
-                "of 0.95.",
+                "root-mean-square standard error was about 9% below the SD of the estimate, with "
+                "coverage of 0.95.",
             ),
             evidence=("structural-nested-mean", "snmm-clustered-thin"),
             kinds=_LONG_WALD | _LONG_T,

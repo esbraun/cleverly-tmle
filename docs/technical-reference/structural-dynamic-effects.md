@@ -314,7 +314,7 @@ row keeps the reference of the unclustered fit. The default simultaneous band is
 estimate in it reads a $t$ ([few clusters](inference.md#few-clusters)).
 
 The [study of few deciding clusters](method-evidence/snmm-clustered-thin.md) gates this rule.
-Estimates that about four to six of 150 to 250 clusters decide covered 0.951 to 0.956. At the
+Estimates that about four to six of 150 to 250 clusters decide covered 0.951 to 0.955. At the
 reference of the whole fit the same estimates covered 0.851 to 0.899. Its gate is an exact 99%
 interval inside $[0.94, 0.97]$. The rule has four limits:
 
@@ -324,11 +324,14 @@ interval inside $[0.94, 0.97]$. The rule has four limits:
   error was about 9% short. Coverage stayed at 0.950 to 0.952, because the $t$ was wide enough on
   that law.
 - **The switch at 40.** An estimate that rounds to 40 deciding clusters reads the normal reference.
-  One at 39.99 covered 0.942. Every clustered estimate of the package has this switch.
+  One at 39.99 covered 0.942. Every clustered estimate of the package has this switch, except a
+  fold-evaluated one. Most estimates of a balanced fit of 40 equal clusters fall just below it:
+  three of four targets were about 3% wider than at the reference of the whole fit, and the default
+  band is left out.
 - **Several directions.** $d$ is exact when one direction decides the estimate. With several thin
-  cells it is an approximation. On the two-node designs of
-  `tests/unit/test_structural_deciding_clusters.py` the exact and the approximate value agree within
-  3%.
+  cells it is an approximation that can read high, which makes the interval slightly narrow. In
+  `tests/unit/test_structural_deciding_clusters.py` it is within 3% with 6 thin rows of 400, and 5%
+  high with 6 of 120.
 
 ## Status
 
