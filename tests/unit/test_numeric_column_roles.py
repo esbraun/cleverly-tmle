@@ -41,8 +41,8 @@ NUMBERS: dict[str, tuple[Callable[[], Any], list[float]]] = {
     "nullable integer": (lambda: _pandas([1, None], "Int64"), [1.0, np.nan]),
     "nullable boolean": (lambda: _pandas([True, None], "boolean"), [1.0, np.nan]),
     "object": (
-        lambda: _pandas([1, 2.5, True, Decimal("0.1"), np.int64(4), None], object),
-        [1.0, 2.5, 1.0, 0.1, 4.0, np.nan],
+        lambda: _pandas([1, 2.5, True, Decimal("0.1"), np.int64(4), np.bool_(True), None], object),
+        [1.0, 2.5, 1.0, 0.1, 4.0, 1.0, np.nan],
     ),
     "sparse": (lambda: _pandas(pd.arrays.SparseArray([0.0, 1.5])), [0.0, 1.5]),
     "pandas arrow big integer": (
@@ -72,6 +72,7 @@ NOT_NUMBERS: dict[str, Callable[[], Any]] = {
     "numeric text": lambda: _pandas(["1", "2"]),
     "object text": lambda: _pandas([1, "2"], object),
     "bytes": lambda: _pandas([b"1", b"2"], object),
+    "byte arrays": lambda: _pandas([bytearray(b"1"), bytearray(b"2")], object),
     "sparse text": lambda: _pandas(pd.arrays.SparseArray(np.array(["1", "2"], dtype=object))),
     "category of numbers": lambda: _pandas(pd.Categorical([1, 2])),
     "timestamp": lambda: _pandas(pd.to_datetime(["2020-01-01", "2020-01-02"])),
@@ -100,7 +101,7 @@ def test_any_other_column_is_refused_by_role_and_name(kind: str) -> None:
         numeric_column(as_frame(NOT_NUMBERS[kind]()), "x", "time")
 
 
-@pytest.mark.parametrize("kind", ["sparse text", "pyarrow binary"])
+@pytest.mark.parametrize("kind", ["byte arrays", "sparse text", "pyarrow binary"])
 def test_column_array_does_not_parse_text_in_these_dtypes_either(kind: str) -> None:
     with pytest.raises(DataError, match=r"^column 'x' is read as numbers and is stored as"):
         column_array(as_frame(NOT_NUMBERS[kind]()), "x")
@@ -275,6 +276,26 @@ def test_a_decision_column_is_true_or_false_and_missing_only_on_first_rows() -> 
     for missing in ([True, None, True, False], [1.0, np.nan, 1.0, 0.0]):
         with pytest.raises(DataError, match="the decision column 'C' is missing on a row after"):
             read(_visits().assign(C=missing))
+
+
+@pytest.mark.parametrize("missing", [None, np.nan])
+def test_a_missing_mark_is_no_error_on_a_visit_dropped_at_a_death(missing: float | None) -> None:
+    frame = _visits()
+    death = {"id": 2, "start": 4.0, "stop": 4.0, "D": 1, "A": 0, "W": 0.4, "V": 1.0}
+    rows = pd.concat([frame, pd.DataFrame([{**death, "L": 0.5, "M": 4.0}])], ignore_index=True)
+    rows["C"] = pd.Series([True, True, True, False, missing], dtype=object)
+    with pytest.warns(UserWarning, match="visit"):
+        data = VISIT_ROUTES["from_frame"](rows)
+    assert data.dropped_visits == 1
+    np.testing.assert_array_equal(data.event, [1, 1])
+    np.testing.assert_array_equal(data.decision, [True, True, True, False])
+
+
+def test_a_dtype_narwhals_does_not_know_is_named_as_the_backend_names_it() -> None:
+    with pytest.raises(DataError, match=r"stored as Sparse\[object"):
+        numeric_column(as_frame(NOT_NUMBERS["sparse text"]()), "x", "time")
+    with pytest.raises(DataError, match="stored as complex128"):
+        numeric_column(as_frame(NOT_NUMBERS["complex"]()), "x", "time")
 
 
 def _score_effect(score: Any) -> Any:

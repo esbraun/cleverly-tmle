@@ -344,14 +344,16 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
         last[tails] = True
         head = np.zeros(unit_of_row.size, dtype=bool)
         head[heads] = True
-        # A unit's first row is always a decision visit, so its mark may be missing, as one
-        # computed from the previous row is.
-        if np.any(np.isnan(declared) & ~head):
+        # A visit and a death at one time: death first, the visit dropped (below).
+        dropped = last & (stops == starts) & (codes != 0) & ~head
+        # A unit's first row is always a decision visit and a dropped row is none, so either
+        # mark may be missing, as a first one computed from the previous row is.
+        if np.any(np.isnan(declared) & ~head & ~dropped):
             raise DataError(
                 f"the decision column {str(decision)!r} is missing on a row after a unit's first, "
                 "where it says whether the treatment may change"
             )
-        marks = declared == 1.0
+        marks = declared != 0.0
         if np.any(starts[heads] != 0):
             raise DataError("every unit's first row starts at 0, its baseline visit")
         following = ~head
@@ -388,8 +390,6 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
                 "not a decision visit; at such a visit it is carried forward"
             )
         marks = marks | head
-        # A visit and a death at one time: death first, the visit dropped.
-        dropped = last & (stops == starts) & (codes != 0) & ~head
         count = int(dropped.sum())
         if count:
             previous = np.flatnonzero(dropped) - 1

@@ -891,7 +891,8 @@ class ContinuousLongitudinalTMLE:
         time_varying : sequence of str
             The covariates measured at each visit.
         decision : str or None
-            A boolean column of the visits where the treatment may change.
+            A boolean (or 0/1) column of the visits where the treatment may change. A unit's
+            first row is always one, so its mark may be missing.
         resolution : float or None
             Coarsen the times to the grid of this width before the fit
             (:meth:`ContinuousLongitudinalData.coarsen`): the fit then targets the risk of the

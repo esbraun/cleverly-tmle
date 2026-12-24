@@ -269,7 +269,7 @@ def numeric_column(frame: nw.DataFrame[Any], name: str, role: str) -> FloatArray
             numbers = native.dtype.kind in "fiub"
         if numbers:
             return np.asarray(native.astype(float), dtype=float)
-        detail = f"it is stored as {series.dtype}"
+        detail = f"it is stored as {_stored_as(series)}"
     except MemoryError:
         raise
     # Each backend raises its own class, and a number past the float range or a signalling NaN
@@ -280,6 +280,14 @@ def numeric_column(frame: nw.DataFrame[Any], name: str, role: str) -> FloatArray
         f"the {role} column {name!r} is read as numbers and holds values that are not ({detail}). "
         "Convert it to plain numbers first, for example a date to the days since an origin."
     )
+
+
+def _stored_as(series: nw.Series[Any]) -> str:
+    """The dtype of a column for a message: the backend's own where narwhals knows none."""
+    if series.dtype != nw.Unknown:
+        return str(series.dtype)
+    native = series.to_native()
+    return str(getattr(native, "dtype", None) or getattr(native, "type", series.dtype))
 
 
 def _refuse_text(series: nw.Series[Any], name: str, dtype: Any, role: str | None = None) -> None:
@@ -297,15 +305,16 @@ def _refuse_text(series: nw.Series[Any], name: str, dtype: Any, role: str | None
     kind = series.dtype
     if kind in (nw.Object, nw.Unknown):
         values = series.to_numpy()
-        text = values.dtype.kind in "SU" or (
-            values.dtype.kind == "O" and any(isinstance(value, str | bytes) for value in values)
+        text = values.dtype.kind == "O" and any(
+            isinstance(value, str | bytes | bytearray) for value in values
         )
     else:
         text = kind in (nw.String, nw.Categorical, nw.Enum, nw.Binary)
     if text:
         column = "column" if role is None else f"the {role} column"
+        stored = _stored_as(series)
         raise DataError(
-            f"{column} {name!r} is read as numbers and is stored as {kind}, and cleverly does "
+            f"{column} {name!r} is read as numbers and is stored as {stored}, and cleverly does "
             "not read text or category labels as numbers. Code it numerically first, for "
             "example a yes/no outcome as 1/0, or a weight exported as text with "
             "pandas.to_numeric after removing any thousands separators."
