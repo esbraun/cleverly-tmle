@@ -33,6 +33,10 @@ def _objective(y, q):
 @pytest.mark.parametrize("known", [False, True], ids=["estimated", "declared"])
 @pytest.mark.parametrize("crossfit", ["foldwise", "pooled"])
 def test_refits_and_closing_curve(monkeypatch, order, guard, kind, known, crossfit):
+    _check_curve(monkeypatch, order, guard, kind, known, crossfit)
+
+
+def _check_curve(monkeypatch, order, guard, kind, known, crossfit):
     # Three distinct treatment rates. The first estimated probability remains
     # below the old automatic floor, including on rows with observed treatment.
     group = np.repeat(np.arange(3), 20)
@@ -80,8 +84,8 @@ def test_refits_and_closing_curve(monkeypatch, order, guard, kind, known, crossf
             index = q[:, j]
             response = (indicator[:, j] - g[:, j]) / g[:, j]
             value = np.array([-0.1, 0.2 + 0.1 * vintage, 0.5])[group]
-        assert_allclose(design, index, atol=1e-14)
-        assert_allclose(target, response, atol=1e-14)
+        assert_allclose(design, index, atol=1e-14, err_msg=f"{name} design")
+        assert_allclose(target, response, atol=1e-14, err_msg=f"{name} response")
         latest[name][:, j] = value
         if crossfit == "pooled":
             assert training is None
@@ -111,7 +115,9 @@ def test_refits_and_closing_curve(monkeypatch, order, guard, kind, known, crossf
             h = indicator * extra()
         elif equation == "(8) and (10)":
             h = np.column_stack((h, indicator * extra()))
-        assert_allclose(submodel.observed, h, atol=1e-14)
+        assert_allclose(
+            submodel.observed, h, atol=1e-14, err_msg=f"{transaction.step} {equation} design"
+        )
         fit = solve_q(scaled, initial, submodel, *args, transaction=transaction, **kw)
         q = np.column_stack([fit.targeted.arms[j] for j in (0, 1)])
         return fit
@@ -120,7 +126,12 @@ def test_refits_and_closing_curve(monkeypatch, order, guard, kind, known, crossf
         nonlocal g
         events.append("(9)")
         assert_allclose(propensity, g[:, 1])
-        assert_allclose(covariate, latest["qr"] * [-1, 1] / g, atol=1e-14)
+        assert_allclose(
+            covariate,
+            latest["qr"] * [-1, 1] / g,
+            atol=1e-14,
+            err_msg=f"treatment design {events.count('(9)')}",
+        )
         fit, diagnostics = solve_g(response, propensity, covariate, *args, **kw)
         g = _pair(fit.propensity)
         return fit, diagnostics
@@ -271,3 +282,67 @@ def test_equal_pair_full_fit_round_trip(tmp_path, automatic):
         assert_allclose(fit.mechanism.propensity, p, atol=1e-13)
         for name, values in expected.items():
             assert_allclose(estimates[name].influence_curve, values, atol=1e-12)
+
+
+@pytest.mark.parametrize(
+    "mutation,witness",
+    [
+        ("old_floor", "prime (8) design"),
+        ("qr_on_q", "qr design"),
+        ("unsigned_gr2", "gr2 response"),
+        ("reversed_index", "gr1 design"),
+        ("unbounded_gr1", "outer:1 (10) design"),
+        ("complement_sign", "treatment design 1"),
+        ("stale_closing", "treatment design 2"),
+    ],
+)
+def test_curve_rejects_single_mutation(monkeypatch, mutation, witness):
+    # Change one production calculation upstream of the same independent
+    # assertions used by the unmodified fit. A solver failure is not a hit.
+    kind = "bivariate" if mutation == "reversed_index" else "univariate"
+    if mutation == "old_floor":
+        build = targeting.build_submodel
+
+        def bounded(data, *args, **kwargs):
+            kwargs["bounds"] = resolve_g_bounds("auto", data.n)
+            return build(data, *args, **kwargs)
+
+        monkeypatch.setattr(targeting, "build_submodel", bounded)
+    elif mutation in ("qr_on_q", "unsigned_gr2", "reversed_index"):
+        roles = reduced._roles
+
+        def changed(nuisance, arm, **kwargs):
+            columns = roles(nuisance, arm, **kwargs)
+            if mutation == "qr_on_q":
+                columns["qr"] = nuisance.outcome.arms[arm], columns["qr"][1]
+            elif mutation == "unsigned_gr2":
+                index, response = columns["gr2"]
+                columns["gr2"] = index, np.abs(response)
+            else:
+                index, response = columns["gr1"]
+                columns["gr1"] = index[:, ::-1], response
+            return columns
+
+        monkeypatch.setattr(reduced, "_roles", changed)
+    elif mutation == "unbounded_gr1":
+        monkeypatch.setattr(reduced.ReducedSet, "bounded_gr1", lambda self, bounds: self.gr1)
+    elif mutation == "complement_sign":
+        design = _treatment_dispatch.reduced_mechanism_covariate
+
+        def flipped(*args, **kwargs):
+            return design(*args, **kwargs) * [-1, 1]
+
+        monkeypatch.setattr(_treatment_dispatch, "reduced_mechanism_covariate", flipped)
+    else:
+        assert mutation == "stale_closing"
+        close = targeting._close_at_frozen_reductions
+
+        def stale(data, nuisance, *args, **kwargs):
+            kwargs["reduced"] = nuisance.reduced
+            return close(data, nuisance, *args, **kwargs)
+
+        monkeypatch.setattr(targeting, "_close_at_frozen_reductions", stale)
+
+    with pytest.raises(AssertionError) as caught:
+        _check_curve(monkeypatch, "drtmle", ("Q", "g"), kind, False, "pooled")
+    assert witness in str(caught.value)
