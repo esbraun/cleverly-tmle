@@ -13,7 +13,7 @@ from tests.studies import drtmle_sparse_support_metrics as metrics
 from tests.studies import drtmle_sparse_support_properties as props
 from tests.studies.evidence import manifest, replication
 from tests.studies.evidence import property_failures as pf
-from tests.unit.test_drtmle_sparse_design import _row
+from tests.unit.test_drtmle_sparse_design import _group, _row
 
 
 def test_shards_partition_every_declared_draw_and_both_targets():
@@ -283,3 +283,46 @@ def test_differential_detects_omitted_or_reversed_gate_on_one_target(
         changed = props.summarize_properties(rows)
         assert changed["passed"].all()
         assert _disagreements(rows, changed) == {cell}
+
+
+@pytest.mark.parametrize("view", ["all", "final_unlabelled"])
+@pytest.mark.parametrize("leg", ["coverage", "mean", "median"])
+def test_independent_calibration_checks_both_endpoints_of_each_leg(view, leg):
+    groups = {"all": _group(), "final_unlabelled": _group()}
+    report = {"groups": groups}
+    group = groups[view]
+    if leg == "coverage":
+        interval = group["coverage"]["ci"]
+        limits = [0.92, 0.98]
+    else:
+        interval = group["inference"]["bootstrap"][leg]["ci"]
+        limits = [0.93, 1.07]
+    for setting in ("D", "W"):
+        interval[:] = limits
+        assert all(props._independent_checks(setting, "EY1", report).values())
+        for index, delta in enumerate((-0.001, 0.001)):
+            interval[index] += delta
+            checks = props._independent_checks(setting, "EY1", report)
+            assert checks == metrics.gates(setting, "EY1", report)
+            assert {k for k, v in checks.items() if not v} == {
+                view.removeprefix("final_") + "_calibration"
+            }
+            interval[:] = limits
+
+
+def test_sparse_unlabelled_calibration_activates_at_3000_and_requires_resolved_ratios():
+    for count in (2999, 3000):
+        remaining = _group(count)
+        remaining["inference"]["resolved"] = False
+        report = {
+            "groups": {
+                "all": _group(),
+                "final_sparse": _group(4400 - count),
+                "final_unlabelled": remaining,
+            },
+            "incremental": metrics._rate(4400 - count, 4400),
+        }
+        for setting in ("S", "SW"):
+            checks = props._independent_checks(setting, "ATE", report)
+            assert checks == metrics.gates(setting, "ATE", report)
+            assert checks.get("unlabelled_calibration") is (False if count == 3000 else None)
