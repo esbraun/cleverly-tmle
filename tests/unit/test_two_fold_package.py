@@ -145,3 +145,18 @@ def test_a_pinned_reading_that_the_rows_do_not_give_is_refused(packed: Any, tmp_
     with pytest.raises(SystemExit, match="shift"):
         package.pack(argparse.Namespace(inputs=inputs, pinned=pinned, output=tmp_path / "again"))
     assert not (tmp_path / "again" / "reading.json").exists()
+
+
+def test_the_page_tables_come_from_the_reading(packed: Any, tmp_path: Path) -> None:
+    record = packed[2]
+    page = tmp_path / "page.md"
+    blocks = [
+        f"<!-- two-fold:{n}:start -->\n<!-- two-fold:{n}:stop -->" for n in ("gates", "calibration")
+    ]
+    page.write_text("before\n" + "\nbetween\n".join(blocks) + "\nafter\n")
+    assert package.fill(page, record) == ["gates", "calibration"]
+    assert package.fill(page, record) == []
+    row = next(line for line in page.read_text().splitlines() if line.startswith("| `sdr:cs` |"))
+    assert "| **defect** | **lost** |" in row
+    page.write_text(page.read_text().replace("**lost**", "within the margin"))
+    assert package.fill(page, record) == ["gates"]

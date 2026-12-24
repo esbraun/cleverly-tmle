@@ -28,6 +28,7 @@ read [per estimate](longitudinal-tmle.md#which-estimates-a-support-row-covers): 
 a difference supports it, and not the two means it is built from.
 A measured row with clusters also carries the condition on [a population of
 clusters](inference.md#a-population-of-clusters), which changes no label.
+
 A cross-fitted fit reads a study's row only at a
 [fold count that row covers](cv-tmle.md#the-fold-count-in-the-support-label).
 

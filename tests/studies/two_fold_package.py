@@ -6,6 +6,7 @@ study again from those files alone::
 
     python -m tests.studies.two_fold_package pack --inputs DIR... --pinned OUT/reading.json
     python -m tests.studies.two_fold_package check
+    python -m tests.studies.two_fold_package page
 
 =======================================  =========================================================
 file                                     content
@@ -19,9 +20,9 @@ file                                     content
 ``reading.json``                         every gate, bound, reading and outcome
 =======================================  =========================================================
 
-``pack`` refuses unless the reading holds every entry of ``--pinned``, the reading that
-``two_fold_run read`` wrote at the commit that drew the rows.  Neither command fits anything.
-Each resamples every cell 50,000 times, which takes about 30 minutes.
+``page`` writes the tables of the results section from ``reading.json``.  ``pack`` refuses unless the reading holds every entry of ``--pinned``, the reading that
+``two_fold_run read`` wrote at the commit that drew the rows.  No command fits anything.
+``pack`` and ``check`` resample every cell 50,000 times, which takes about an hour.
 """
 
 from __future__ import annotations
@@ -42,6 +43,8 @@ from tests.studies import two_fold_laws as laws
 from tests.studies import two_fold_run as run
 
 ARTIFACTS = Path(__file__).resolve().parents[1] / "canonical" / "two_fold"
+#: The page whose two-fold section holds the tables of :func:`render`.
+PAGE = ARTIFACTS.parents[2] / "docs" / "technical-reference" / "cv-tmle.md"
 FIT = ["stream", "cell", "folds", "split", "repeats", "draw"]
 ESTIMATE = ["psi", "se", "lo", "hi"]
 #: Two readings of the same rows on different libraries may differ by rounding.
@@ -243,6 +246,81 @@ def words(record: Mapping[str, Any]) -> dict[str, Any]:
     }
 
 
+def _pair(values: Sequence[float], digits: int) -> str:
+    # Adding zero turns a rounded -0.0 into 0.0.
+    return ", ".join(f"{round(value, digits) + 0.0:.{digits}f}" for value in values)
+
+
+def _coverage(found: Mapping[str, Any], folds: str) -> str:
+    return _pair([i["coverage"] for i in found["calibration"][folds]], 3)
+
+
+#: What the page calls each verdict, reading and outcome line.
+NAMES = {
+    "pass": "pass",
+    "defect": "**defect**",
+    "undetermined": "undetermined",
+    "calibrated": "calibrated",
+    "over_conservative": "**over-conservative**",
+    "k_effect": "**fold effect**",
+    "n_defect": "**under-covers**",
+    "covers": "within the margin",
+    "under_covers": "**lost**",
+    None: "not due",
+}
+
+
+def render(record: Mapping[str, Any]) -> dict[str, list[str]]:
+    """The tables of the results section, by the name of their block on :data:`PAGE`."""
+    gates = [
+        "| cell | excess, two folds | shift, two folds | gate, two folds | coverage lost "
+        "| excess, five folds | gate, five folds |",
+        "| --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    calibration = [
+        "| cell | folds | SE ratio | coverage | reading |",
+        "| --- | ---: | --- | --- | --- |",
+    ]
+    order = ("defect", "undetermined", "pass")
+    for name, found in record["cells"].items():
+        if not found["done"]:
+            continue
+        last = found["looks"][-1]["numbers"]
+        two = last.get("k2") or found["looks"][0]["numbers"]["k2"]
+        worst = {
+            k: next(v for v in order if v in [found["gates"][f"{g} k{k}"] for g in study.GATES])
+            for k in (2, 5)
+        }
+        gates.append(
+            f"| `{name}` | {_pair(two['excess'], 2)} | {_pair(two['shift'], 2)} "
+            f"| {NAMES[worst[2]]} | {NAMES[found['clause']]} "
+            f"| {_pair(last['k5']['excess'], 2)} | {NAMES[worst[5]]} |"
+        )
+        for folds in ("10", "5", "2"):
+            part = found["calibration"][folds]
+            read = study.worst([i["reading"] for i in part])
+            calibration.append(
+                f"| `{name}` | {folds} | {_pair([i['ratio'] for i in part], 2)} "
+                f"| {_coverage(found, folds)} | {NAMES[read]} |"
+            )
+    return {"gates": gates, "calibration": calibration}
+
+
+def fill(page: Path, record: Mapping[str, Any]) -> list[str]:
+    """Write every table of :func:`render` into ``page``; return the names of the stale ones."""
+    text = page.read_text(encoding="utf-8")
+    stale = []
+    for name, lines in render(record).items():
+        start, stop = (f"<!-- two-fold:{name}:{end} -->" for end in ("start", "stop"))
+        head, rest = text.split(start)
+        old, tail = rest.split(stop)
+        new = "\n" + "\n".join(lines) + "\n"
+        stale += [name] if old != new else []
+        text = head + start + new + stop + tail
+    page.write_text(text, encoding="utf-8")
+    return stale
+
+
 def _refuse(lines: Sequence[str]) -> None:
     if lines:
         raise SystemExit("refused: the readings differ at\n  " + "\n  ".join(lines[:20]))
@@ -291,6 +369,11 @@ def check(args: argparse.Namespace) -> None:
     run.report(record)
 
 
+def page(args: argparse.Namespace) -> None:
+    """The ``page`` stage: write the page's tables from ``reading.json``."""
+    print("rewritten:", fill(PAGE, json.loads((args.output / "reading.json").read_text())))
+
+
 def main(argv: Sequence[str] | None = None) -> None:
     """Run one stage."""
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
@@ -300,6 +383,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     packing.add_argument("--pinned", type=Path, required=True)
     packing.set_defaults(run=pack)
     stages.add_parser("check").set_defaults(run=check)
+    stages.add_parser("page").set_defaults(run=page)
     for stage in stages.choices.values():
         stage.add_argument("--output", type=Path, default=ARTIFACTS)
     args = parser.parse_args(argv)

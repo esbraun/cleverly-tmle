@@ -800,7 +800,8 @@ cross-fitted row holds the count its study ran (`src/cleverly/_support_folds.py`
 
 With pooled targeting each nuisance trains on $n(V-1)/V$ units. More folds train on more units, so
 the second-order remainder does not grow and a measurement at $V$ folds carries to more. Fewer
-folds can fail: one two-fold split of `StructuralNestedMean` under-covered on thin cells
+folds can fail: one two-fold split lost coverage for three longitudinal estimators
+([one split of two folds](#one-split-of-two-folds)), and for `StructuralNestedMean` on thin cells
 ([its support label](structural-dynamic-effects.md#support-label)). Fold evaluation and fold
 targeting also run a step on $n/V$ units, and that number falls as $V$ grows, so neither direction
 is licensed. An even number of splits has no central split, and the median then averages two
@@ -993,3 +994,120 @@ targets and evaluates inside each fold. The separate fold-targeted row compares 
 two folds, where zEpid nuisance training is the complete validation-fold complement. zEpid's mean
 over stacked targeted rows size-weights folds; it equals `cleverly`'s $1/V$ fold average here only
 because those folds are equal.
+
+## One split of two folds
+
+A two-fold split trains each nuisance on half the rows. An influence-curve standard error reads one
+realized split, so it cannot see how far the estimate would move with another one (Chernozhukov et
+al. 2018, Remark 3.1). The two-fold study (`tests/studies/two_fold.py`) measured what that costs at
+$n = 500$. It fits `TMLE`, `LTMLE`, `SequentialDR` and `LongitudinalIPSI` at two, five and ten folds
+on the same draws.
+
+**Result.** On one split of two folds, none of the four was shown to keep its coverage. On one split of
+five folds, all four pass every gate against ten folds.
+
+| estimator | one split of two folds | one split of five folds |
+| --- | --- | --- |
+| `TMLE` | not shown to cover: the variance is too large in the adaptive cell, and the coverage clause stayed undetermined | passes |
+| `LTMLE` | loses coverage in the parametric cell | passes |
+| `SequentialDR` | loses coverage in the parametric cell | passes |
+| `LongitudinalIPSI` | loses coverage in the parametric cell | passes |
+
+`BlipProjection` is in the study too, and its reading is not finished.
+
+**Design.** Each estimator has two deciding cells. A `cs` cell has correctly specified parametric
+nuisances: main-terms logistic models for `TMLE`, and saturated models on a finite two-node law for
+the others. An `ad` cell has a Super Learner of a main-terms GLM, two penalized expansions and a
+boosted tree. Each draw is fitted once at ten folds, once at five, and five times at two. With
+$z = (\hat\psi - \psi)/\widehat{\mathrm{SE}}$, three gates compare $K$ folds with ten:
+
+- *excess*, $\operatorname{Var}(z_K)/\operatorname{Var}(z_{10}) - 1$, with margin 0.04. At 0.04 an
+  interval calibrated at ten folds covers 0.945;
+- *shift*, the mean of $\hat\psi_K - \hat\psi_{10}$ in standard deviations of the ten-fold error,
+  with margin 0.1;
+- *blow-up*, the share of $|z| > 5$ less that at ten folds, with margin 0.005.
+
+A gate passes when its upper bound is inside the margin and is a defect when its lower bound is
+outside. Beside a two-fold defect, a coverage clause asks whether coverage stays within 0.01 of the
+ten-fold coverage and at or above 0.93. A cell has one or two looks at 4,000 to 48,000 draws, at one-sided
+levels 0.002 and 0.008. Eighteen controls with a known answer all returned it.
+
+Where a cell has two
+estimands, the tables give both. For `LTMLE` and `SequentialDR` they are the mean under always
+treating and its difference from never treating. For `LongitudinalIPSI` they are the mean under the tilt and
+its difference from the natural course.
+
+<!-- two-fold:gates:start -->
+| cell | excess, two folds | shift, two folds | gate, two folds | coverage lost | excess, five folds | gate, five folds |
+| --- | --- | --- | --- | --- | --- | --- |
+| `tmle:cs` | 0.03 | 0.00 | pass | not due | 0.01 | pass |
+| `tmle:ad` | 0.07 | -0.09 | **defect** | undetermined | 0.01 | pass |
+| `ltmle:cs` | 0.22, 0.23 | -0.05, -0.04 | **defect** | **lost** | 0.02, 0.02 | pass |
+| `ltmle:ad` | 0.05, 0.05 | -0.02, -0.03 | undetermined | not due | 0.01, 0.01 | pass |
+| `sdr:cs` | 0.29, 0.30 | -0.02, -0.02 | **defect** | **lost** | 0.03, 0.02 | pass |
+| `sdr:ad` | 0.08, 0.11 | -0.02, -0.06 | **defect** | undetermined | 0.00, 0.00 | pass |
+| `ipsi:cs` | 0.09, 0.17 | 0.01, 0.02 | **defect** | **lost** | 0.01, 0.01 | pass |
+| `ipsi:ad` | 0.02, 0.07 | 0.02, 0.06 | **defect** | undetermined | 0.00, 0.01 | pass |
+<!-- two-fold:gates:stop -->
+
+**Calibration of the shipped interval.** The SE ratio is the mean standard error over the standard deviation
+of the error. It is a separate reading and decides no gate. *Calibrated* means that its 99% interval lies in
+[0.93, 1.07] and that the coverage interval's lower end is at least 0.92. A *fold effect* fails that rule at
+two or five folds on an estimand that does not under-cover at ten.
+
+<!-- two-fold:calibration:start -->
+| cell | folds | SE ratio | coverage | reading |
+| --- | ---: | --- | --- | --- |
+| `tmle:cs` | 10 | 1.03 | 0.958 | calibrated |
+| `tmle:cs` | 5 | 1.03 | 0.957 | calibrated |
+| `tmle:cs` | 2 | 1.02 | 0.955 | calibrated |
+| `tmle:ad` | 10 | 1.06 | 0.966 | calibrated |
+| `tmle:ad` | 5 | 1.05 | 0.964 | calibrated |
+| `tmle:ad` | 2 | 1.02 | 0.955 | calibrated |
+| `ltmle:cs` | 10 | 1.07, 1.06 | 0.967, 0.965 | **over-conservative** |
+| `ltmle:cs` | 5 | 1.05, 1.05 | 0.966, 0.964 | calibrated |
+| `ltmle:cs` | 2 | 0.88, 0.90 | 0.955, 0.951 | **fold effect** |
+| `ltmle:ad` | 10 | 1.02, 1.04 | 0.950, 0.956 | calibrated |
+| `ltmle:ad` | 5 | 1.01, 1.03 | 0.952, 0.954 | calibrated |
+| `ltmle:ad` | 2 | 0.99, 1.01 | 0.948, 0.950 | calibrated |
+| `sdr:cs` | 10 | 1.07, 1.07 | 0.968, 0.965 | **over-conservative** |
+| `sdr:cs` | 5 | 1.05, 1.05 | 0.967, 0.964 | calibrated |
+| `sdr:cs` | 2 | 0.85, 0.88 | 0.954, 0.945 | **fold effect** |
+| `sdr:ad` | 10 | 1.02, 1.04 | 0.952, 0.956 | **over-conservative** |
+| `sdr:ad` | 5 | 1.02, 1.04 | 0.954, 0.955 | **over-conservative** |
+| `sdr:ad` | 2 | 0.95, 0.97 | 0.948, 0.947 | calibrated |
+| `ipsi:cs` | 10 | 1.02, 1.01 | 0.956, 0.947 | calibrated |
+| `ipsi:cs` | 5 | 1.01, 0.98 | 0.956, 0.948 | **fold effect** |
+| `ipsi:cs` | 2 | 0.93, 0.87 | 0.947, 0.931 | **fold effect** |
+| `ipsi:ad` | 10 | 1.01, 1.01 | 0.949, 0.950 | calibrated |
+| `ipsi:ad` | 5 | 1.01, 1.00 | 0.950, 0.947 | calibrated |
+| `ipsi:ad` | 2 | 1.00, 0.97 | 0.948, 0.940 | calibrated |
+<!-- two-fold:calibration:stop -->
+
+- In `ltmle:cs` and `sdr:cs` the ten-fold interval is too wide, with an SE ratio up to 1.07. In a
+  smaller probe at $n$ = 2,000 the ratio was 1.00 to 1.02, and no defect was found.
+- In `sdr:ad` the second estimand reads over-conservative at ten and five folds. With the
+  exact influence curve as a control variate the ratio is 1.036 (99% interval 1.023 to 1.049) at ten
+  folds, inside the band. The declared reading stays.
+- In `ipsi:cs` the second estimand's SE ratio at five folds is 0.98 and its coverage 0.948.
+
+**The seed moves a two-fold estimate.** The variance between splits of one data set, over the mean squared standard error, is
+0.5 to 0.9 in `ltmle:cs` and `sdr:cs`, 1.4 to 2.0 in `ipsi:cs`, 0.03 to 0.3 in the adaptive longitudinal cells and
+0.07 to 0.15 for `TMLE`. In `sdr:cs` the variance of the two-fold estimate is 2.1 to 2.4 times that of
+the ten-fold one.
+
+**Repeating the split.** `repeats=11` at two folds removes the excess variance. It is not a clean repair for `TMLE`, whose estimate
+stays shifted by 0.10 standard deviations in the adaptive cell, or for `LTMLE`, which then withholds
+the standard error of 3.1% of the `ltmle:cs` fits. The repeated fits of `SequentialDR` and `LongitudinalIPSI` are not read yet.
+
+**What the study does not say.**
+
+- It measured $n = 500$ only, and no weights, clusters, missing point-treatment outcomes or survival outcomes.
+- On a finite law with near-violations of positivity, reported without a gate, `LTMLE` and `SequentialDR` withhold the standard
+  error of 18% of fits at ten folds, 26% at five, and 52% to 54% at two.
+- Two folds need two members of the rarer outcome class. One `ltmle:ad` draw in 4,000 and one `sdr:ad`
+  draw in 5,000 had a single one, and the fit stopped with an error.
+- It is a decision study: it tests whether a fit on one split of a few folds should run. No support row cites it, and a five-fold pass here does
+  not move a row whose own study ran ten folds.
+
+Ten folds, the default, or several splits move least with the seed.
