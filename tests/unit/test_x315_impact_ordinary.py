@@ -174,3 +174,74 @@ def test_learner_weight_point_checks(monkeypatch):
     monkeypatch.setattr(module, "fit_cleverly", lambda *args, **kw: {"ate": _estimate(0)})
     with pytest.raises(ValueError, match="success set"):
         adapter.check(Pair(key, before, adapter.evaluate(key)))
+
+
+@pytest.mark.parametrize("registration", ordinary.STUDIES)
+def test_scheduled_property_keys_cover_all_anchors(registration):
+    adapter = ordinary.build(registration)
+    anchors = adapter.reader.anchors()["cells"]
+    scheduled = {}
+    for stream in adapter.streams:
+        key = stream[0]
+        if adapter.batch is not None:
+            scheduled[key.route.removeprefix("property/")] = (
+                key.payload["n"],
+                key.payload["requested"],
+            )
+        else:
+            for fit in key.payload["fits"]:
+                for cell in adapter.module._cells_of((tuple(fit),)):
+                    assert cell not in scheduled
+                    scheduled[cell] = fit[3], fit[4]
+    assert scheduled == {
+        name: (value["n"], value["requested"])
+        for name, value in anchors.items()
+        if not name.startswith("root_n_rate/")
+    }
+    assert adapter.reader.cells == {
+        tuple(name.split("/")) for name in scheduled if "_necessity/" not in name
+    }
+
+
+@pytest.mark.parametrize("registration", ["tmle_weighted", "tmle_learned_weighted"])
+def test_calibration_control_inputs_and_loss_accounting(monkeypatch, registration):
+    adapter = ordinary.build(registration)
+    module = adapter.module
+    key = next(s[7] for s in adapter.streams if "interval_calibration" in s[0].route)
+    monkeypatch.setattr(module, "_draw", lambda _: pd.DataFrame({"A": [0, 1]}))
+    monkeypatch.setattr(module, "fit_cleverly", lambda *args, **kw: {"ate": _estimate()})
+
+    def controls(rows, study, **kwargs):
+        assert rows.replicate.tolist() == [7]
+        assert rows.requested_replicates.tolist() == [2400]
+        assert study == module.STUDY
+        assert rows.cell.iloc[0] == "ate__" + kwargs["positive_suffix"]
+        return pd.concat(
+            [
+                rows.assign(cell="ate__" + name, role="control")
+                for name in ("shrunken_se_control", "noise_control")
+            ]
+        )
+
+    monkeypatch.setattr(module, "calibration_controls", controls)
+    before = adapter.evaluate(key)
+    monkeypatch.setattr(module, "fit_cleverly", lambda *args, **kw: {"ate": _estimate(0)})
+    head = adapter.evaluate(key)
+    pair = Pair(key, before, head)
+    adapter.check(pair)
+    monkeypatch.setattr(adapter.primary, "summarize", lambda primary: len(primary))
+
+    def read(left, right):
+        assert left.cell.tolist() == right.cell.tolist()
+        assert not left.failure.any() and right.failure.all()
+        assert right.replicate.tolist() == [7, 7, 7]
+        return len(right)
+
+    monkeypatch.setattr(adapter.reader, "summarize", read)
+    summary = adapter.summarize((pair,))
+    encode(summary)
+    assert summary["properties"] == 3
+    cell = before[0]["cell"]
+    counts = summary["transitions"][cell]
+    assert counts["lost_gain"] == 1 and counts["lost_drop"] == counts["overlap"] == 0
+    assert summary["exact_99"][cell]["lost_drop"]["high"] > 0
