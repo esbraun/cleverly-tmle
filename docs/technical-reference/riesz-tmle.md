@@ -276,16 +276,23 @@ alternatives; the preview and the refusals say so.
 
 ## Remainder and the support condition
 
-Remark 2 of Balkus et al. gives $\psi^* - \psi_0 = P_n D(P_0) + (P_n - P_0)[D(P^*) - D(P_0)] + R$
-with, in storage order, $R = \sum_j E_0[(\omega_n[j] - \omega_0[j])(\tilde Q_{n,j} - Q^*_{n,j})]$.
+For a fit that solves the efficient influence function (EIF) equation,
+[Remark 2 of Balkus et al.](https://arxiv.org/pdf/2604.21721v2#page=13) gives
+$\psi^* - \psi_0 = P_n D(P_0) + (P_n - P_0)[D(P^*) - D(P_0)] + R$.
+In storage order, write $e_j = \tilde Q_{n,j} - Q^*_{n,j}$ for the true conditional mean
+of the fitted pseudo-outcome minus the targeted regression. Then
+$R = \sum_j E_0[(\omega_n[j] - \omega_0[j])e_j]$.
 
-On an **analytic** fit $\omega_n - \omega_0$ is a product of mechanism errors and
-$\tilde Q - Q^*$ a regression error: a product of two nuisance errors, never linear in one, so
-the intervals ship as for the shipped engines. On a **direct** fit, write $\bar\alpha_p$ for the
-projection of $\alpha_0$ on the dictionary's span. The part
-$A_n = \sum_j E_0[(\bar\omega_p[j] - \omega_0[j])(\tilde Q_{n,j} - Q^*_{n,j})]$ is linear in the
-regression error when the weight projection error persists. Exact saturation makes $A_n$
-zero. With the default dictionary the interval requires the rate conditions below.
+On an **analytic** fit the cumulative weight error is the difference between two products
+of stage weights. Telescoping gives a sum in which each term contains one stage error
+multiplied by the remaining fitted or true factors.
+
+On a **direct** fit, let $\bar\alpha_{p,k}$ be the projection of stage $k$'s representer
+onto its dictionary span and $\bar\omega_p[j] = \prod_{k=j}^{J-1}\bar\alpha_{p,k}$.
+Splitting the cumulative weight error at $\bar\omega_p[j]$ gives the approximation term
+$A_n = \sum_j E_0[(\bar\omega_p[j] - \omega_0[j])e_j]$.
+Persistent approximation error can leave a term linear in regression error. Exact
+saturation at every stage makes $A_n$ zero.
 
 In the two-factor example, take independent uniform inputs on their declared domains
 and an independent binary variable. The fifth cosine of the first input is orthogonal to every tensor column
@@ -313,14 +320,29 @@ is unchecked. Stage by stage, on the law of $A_j$:
 | 10 | $m(W, \gamma)$ square integrable and the outcome fit consistent at the intervention state | the outcome learner's condition, stated |
 | 11 | the outcome fit's rate | the outcome learner's condition, stated |
 
-Beyond this list the interval needs the approximation-rate product
-$\lVert\bar\alpha_p - \alpha_0\rVert \cdot \lVert\tilde Q_n - Q^*_n\rVert = o_P(n^{-1/2})$ at every
-stage, and Remark 2's stage product $\lVert\alpha_n - \alpha_0\rVert \cdot \lVert Q_n -
-Q_0\rVert = o_P(n^{-1/2})$, which needs both nuisances consistent. With a consistent representer and
-an inconsistent regression the remainder is $O(\lVert\alpha_n - \alpha_0\rVert)$: the estimate stays consistent
-and its interval is not supported. The finite $c_1$ grid chosen by inner cross-validation and the
-column scaling are the steps the theorems do not state as printed; the
-[natural-extension verdicts](natural-extension-verdicts.md) record them in part (bd).
+For a fixed number of stages, Cauchy-Schwarz gives a sufficient condition for
+$R = o_P(n^{-1/2})$. At each stage $j$, in $L^2(P_0)$, it suffices that
+$\lVert\omega_n[j] - \omega_0[j]\rVert \cdot \lVert e_j\rVert = o_P(n^{-1/2})$.
+For a direct fit one can bound the two parts separately. The approximation part uses
+$\lVert\bar\omega_p[j] - \omega_0[j]\rVert \cdot \lVert e_j\rVert = o_P(n^{-1/2})$,
+and the estimation part uses
+$\lVert\omega_n[j] - \bar\omega_p[j]\rVert \cdot \lVert e_j\rVert = o_P(n^{-1/2})$.
+A small product need not imply that both factors tend to zero.
+
+Even with an inconsistent regression, if $\lVert e_j\rVert \le C$ at every stage then
+$\lvert R\rvert \le C \sum_j \lVert\omega_n[j] - \omega_0[j]\rVert$.
+Consistent cumulative weights then give $R = o_P(1)$. Consistency of the point estimate
+also requires the other terms of the expansion to vanish in probability.
+
+Remark 2 also assumes bounded representers and requires the empirical process term
+$(P_n - P_0)[D(P^*) - D(P_0)]$ to be $o_P(n^{-1/2})$. One sufficient route combines
+$L^2(P_0)$ consistency of the fitted EIF with cross-fitting or suitable Donsker
+conditions. The remainder bounds alone establish neither EIF consistency nor control
+of the empirical process term.
+
+The finite $c_1$ grid chosen by inner cross-validation and the column scaling go beyond
+the printed theorems. Part (bd) of the
+[natural-extension verdicts](natural-extension-verdicts.md) records both steps.
 
 ## Diagnostics, assessment and persistence
 
