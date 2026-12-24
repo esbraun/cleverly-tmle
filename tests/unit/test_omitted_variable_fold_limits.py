@@ -284,3 +284,139 @@ def test_signed_fold_limits(
         assert ov.robustness_value(result, name, level=0.975)["rva"] == pytest.approx(
             root, abs=1e-10
         )
+
+
+@pytest.mark.parametrize("fold", [False, True])
+def test_known_regime_follows_its_own_headline(fold: bool) -> None:
+    from tests.unit.test_learned_rule_contrast import KNOWN, REDUCTION, _reduction
+
+    learned, standalone = _reduction(fold, leveraged=False)
+    name = REDUCTION[KNOWN]
+    assert (learned[KNOWN].covariance_rule == "fold_evaluated") is fold
+    for fit, key in ((learned, KNOWN), (standalone, name)):
+        zero = _bound(fit, 0, key)
+        assert (zero.ci_lower, zero.ci_upper) == pytest.approx(fit[key].ci, abs=1e-12)
+    a = _bound(learned, 0.05, KNOWN)
+    b = _bound(standalone, 0.05, name)
+    assert (a.ci_lower, a.ci_upper) == pytest.approx((b.ci_lower, b.ci_upper), abs=1e-10)
+
+
+def test_learned_split_means_stay_one_draw() -> None:
+    result = support.fit(interventions=[Static(1)], repeats=2)
+    for name in result.estimates:
+        (draw,) = ov._bound_draws(result, name, "auto")
+        assert draw.psi == pytest.approx(np.mean([repeat.psi[name] for repeat in result.repeats]))
+        zero = _bound(result, 0, name)
+        assert (zero.ci_lower, zero.ci_upper) == pytest.approx(result[name].ci, abs=1e-12)
+        positive = _bound(result, 0.05, name)
+        assert positive.ci_lower < positive.lower < positive.upper < positive.ci_upper
+
+
+@pytest.mark.parametrize(("fold", "repeats"), [(True, 1), (False, 3)])
+def test_admitted_widening_and_reference_curve(
+    fold: bool, repeats: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    result = _fit(stopping=True, fold=fold, repeats=repeats)
+    estimate = result["ate"]
+    draws = ov._bound_draws(result, "ate", "auto")
+    margin = estimate.residual_margin if fold else max(abs(d.curve.mean()) for d in draws)
+    assert estimate.rule_widened
+    assert (estimate.covariance_rule == "fold_evaluated") is fold
+    calls = []
+
+    def capture(headline: Any, **kwargs: Any) -> Any:
+        assert headline is estimate
+        calls.append(kwargs)
+        return interval_reference(headline, **kwargs)
+
+    monkeypatch.setattr(ov, "bound_limits", capture)
+    for v in (0, 0.05):
+        calls.clear()
+        bound = _bound(result, v)
+        assert bound.ci_lower < bound.lower < bound.upper < bound.ci_upper
+        if fold and v == 0:
+            assert (bound.ci_lower, bound.ci_upper) == pytest.approx(estimate.ci, abs=1e-12)
+        for side, call in zip((-1, 1), calls[:2], strict=True):
+            assert call["margin"] == pytest.approx(margin, abs=1e-14)
+            if fold:
+                d = draws[0]
+                k = v / np.sqrt(1 - v)
+                expected = d.curve + side * k * d.elements.psi_max_bias
+                np.testing.assert_allclose(call["influence_curve"], expected)
+                assert call["std_error"] == pytest.approx(np.linalg.norm(expected) / len(expected))
+            else:
+                assert call["influence_curve"] is None
+
+
+@pytest.mark.parametrize("design", ["iid", "cluster"])
+def test_even_widened_repeats_still_withhold_limits(design: str) -> None:
+    result = _fit(design=design, stopping=True, repeats=2)
+    bound = _bound(result, 0.05)
+    assert bound.limit_refusal.key == "fold_median_stopping"
+    assert bound.lower < bound.psi < bound.upper
+    assert bound.robustness_value > 0
+
+
+@pytest.mark.parametrize("stopping", [True, False])
+def test_limit_readings_in_summaries_assessment_and_point_contour(stopping: bool) -> None:
+    import matplotlib.pyplot as plt
+
+    result = _fit(stopping=stopping, repeats=3)
+    settings = {"estimand": "ate", "level": 0.975}
+    arguments = {
+        "omitted_confounding": {**settings, "cf_y": 0.05, "cf_d": 0.05},
+        "robustness_value": settings,
+    }
+    bound = _bound(result, 0.05)
+    value = result.sensitivity.robustness_value(**settings)
+    report = result.sensitivity.run_all(arguments=arguments)
+    detail = report["robustness_value"].detail
+    assert f"[{bound.lower:.4g}, {bound.upper:.4g}]" in report["omitted_confounding"].detail
+    assert f"{bound.robustness_value:.4g}" in detail
+    assert value["rv"] == pytest.approx(bound.robustness_value)
+    for obj in (bound, value):
+        summary = obj.summary(detail="full")
+        rows = summary.table("Robustness value").rows
+        assert rows[0][1].value == pytest.approx(bound.robustness_value)
+        if stopping:
+            assert len(rows) == 1
+            assert "central score" in summary and "across draws" in summary
+            assert "one-sided limits" not in summary
+            assert "plug-in limit" not in summary
+        else:
+            assert rows[1][1].value == pytest.approx(bound.robustness_value_ci)
+    if stopping:
+        assert bound.limit_refusal.text in detail
+        assert ov._UNREACHABLE_RV not in detail
+        for mapping in (bound.to_dict(), value):
+            assert mapping["limit_refusal"] == bound.limit_refusal.text
+            assert (
+                not {
+                    "rva",
+                    "rva_plugin_interval",
+                    "ci_lower",
+                    "ci_upper",
+                    "plugin_interval_lower",
+                    "plugin_interval_upper",
+                    "robustness_value_ci",
+                    "robustness_value_plugin_interval",
+                    "limit_scale",
+                    "limit_clamped",
+                    "limit_sentence",
+                    "limit_licensed",
+                }
+                & mapping.keys()
+            )
+    else:
+        assert value["rva"] == pytest.approx(bound.robustness_value_ci)
+        assert f"{bound.robustness_value_ci:.4g}" in detail
+    # The public figure is a point contour, even on a fit that supplies limits.
+    contour = ov.contour_data(result, "ate", grid_size=6)
+    figure = contour.plot(robustness=value)
+    try:
+        ax = figure.axes[0]
+        (marker,) = [line for line in ax.lines if line.get_gid() == "cleverly-robustness-value"]
+        assert marker.get_xydata()[0] == pytest.approx([value["rv"]] * 2)
+        assert not any("interval" in str(a.get_gid()) for a in ax.collections)
+    finally:
+        plt.close(figure)
