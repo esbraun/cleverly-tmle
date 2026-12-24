@@ -10,6 +10,7 @@ driver: its plan, its fits on one draw of the fast cells and its reading of fabr
 from __future__ import annotations
 
 import argparse
+import functools
 import itertools
 import json
 import math
@@ -503,7 +504,8 @@ def test_an_unperturbed_pseudo_split_moves_no_gate() -> None:
 
 
 def _args(**changes: Any) -> argparse.Namespace:
-    base = {"stream": "gated", "cells": "cs", "look": 1, "reading": None, "draws": 0}
+    base = {"stream": "gated", "cells": "cs", "look": 1, "reading": None, "draws": 0,
+            "round": 1}  # fmt: skip
     return argparse.Namespace(**{**base, **changes})
 
 
@@ -597,6 +599,101 @@ def test_a_sample_the_library_refuses_is_a_failed_fit() -> None:
     assert rows["expected"].all()
 
 
+def test_round_two_draws_tmle_alone_on_its_own_seeds(
+    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    environment = {"code": {"src": "a"}}
+    monkeypatch.setattr(run, "_environment", lambda: environment)
+    again = functools.partial(_args, round=2, cells="all")
+    every = (10, 5, 2)
+    assert run.plan(again()) == [("tmle:cs", 0, 12_000, every), ("tmle:ad", 0, 5_000, every)]
+    assert run.plan(again(stream="control")) == [
+        ("tmle:cs", 0, 14_000, (10,)),
+        ("tmle:ad", 0, 6_000, (10,)),
+    ]
+    assert {c.cell for c in study.controls_of(2).values()} == set(study.ROUND_TWO)
+    assert len(study.controls_of(2)) == 7
+    assert study.controls_of(1) == study.CONTROLS
+    for stream in ("reported", "conditional", "smoke"):
+        with pytest.raises(SystemExit, match="round 2 has no"):
+            run.plan(again(stream=stream))
+    with pytest.raises(SystemExit, match="not cells of"):
+        run.plan(again(cells="ltmle:cs"))
+    reading = tmp_path / "reading.json"
+    found = {
+        "cells": {"tmle:ad": {"next_folds": [10, 5]}},
+        "environment": environment,
+        "instrument_holds": True,
+    }
+    second = functools.partial(again, cells="tmle:ad", look=2, reading=reading)
+    reading.write_text(json.dumps(found))
+    with pytest.raises(SystemExit, match="another round"):
+        run.plan(second())
+    reading.write_text(json.dumps({**found, "round": 2}))
+    assert run.plan(second()) == [("tmle:ad", 5_000, 20_000, (10, 5))]
+    with pytest.raises(SystemExit, match="another round"):
+        run.plan(second(round=1))
+    # Both the data and the partition of every fit are new.
+    monkeypatch.setattr(laws, "fit", lambda cell, frame, folds, seed, repeats: seed)
+    monkeypatch.setattr(laws, "realized_folds", lambda result: 0)
+    monkeypatch.setattr(laws, "finite_shares", lambda *args: {})
+    monkeypatch.setattr(
+        laws,
+        "readings",
+        lambda cell, seed: [
+            {"estimand": e, "psi": seed, "se": 1.0, "lo": 0.0, "hi": 0.0} for e in laws.truths(cell)
+        ],
+    )
+    for stream in ("gated", "control"):
+        first, other = (
+            pd.DataFrame(run.draw_rows(stream, "tmle:cs", 0, every, number)) for number in (1, 2)
+        )
+        assert first["oracle"].iloc[0] != other["oracle"].iloc[0]
+        assert not set(first["psi"]) & set(other["psi"])
+
+
+@pytest.mark.usefixtures("quick")
+def test_a_reading_of_round_two_from_files(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Its controls are those on its own cells, and no reading holds both rounds."""
+    here = {"code": {"src": "a"}, "tree": "", "libraries": {}, "lock": "l"}
+    monkeypatch.setattr(run, "_environment", lambda: here)
+
+    def write(stream: str, parts: list[pd.DataFrame], **changes: Any) -> Path:
+        directory = tmp_path / f"{stream}-{len(list(tmp_path.iterdir()))}"
+        (directory / "chunks").mkdir(parents=True)
+        for index, part in enumerate(parts):
+            part.to_parquet(directory / "chunks" / f"{index}.parquet")
+        key = {"stream": stream, "smoke": False, **here, **changes}
+        (directory / "run.json").write_text(json.dumps({"key": key}))
+        (directory / "done.json").write_text("{}")
+        return directory
+
+    def read(*inputs: Path) -> dict[str, Any]:
+        output = tmp_path / "out"
+        run.read(argparse.Namespace(inputs=list(inputs), output=output, accept_error=[]))
+        return dict(json.loads((output / "reading.json").read_text()))
+
+    control = write("control", [
+        _fabricated(name, most, 0.0, seed=40 + i, fits=study.CONTROL_FITS)
+        for i, (name, most) in enumerate((("tmle:cs", 14_000), ("tmle:ad", 6_000)))
+    ], round=2)  # fmt: skip
+    cells = [_fabricated(name, 3_000, 0.0, seed=60 + i) for i, name in enumerate(study.ROUND_TWO)]
+    gated = write("gated", cells, round=2)
+    found = read(control, gated)
+    assert found["round"] == 2
+    assert (found["controls_missing"], found["instrument_holds"]) == ([], True)
+    assert {name: line["two_folds"] for name, line in found["outcomes"].items()} == {
+        "tmle": "no_k_defect"
+    }
+    held = read(gated)
+    assert len(held["controls_missing"]) == 7
+    assert held["outcomes"] == {}
+    first = write("gated", cells)
+    with pytest.raises(SystemExit, match="both rounds"):
+        read(control, first)
+    assert "round" not in read(first)
+
+
 def test_an_unexpected_error_is_kept_and_never_read(
     tmp_path: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -611,7 +708,7 @@ def test_an_unexpected_error_is_kept_and_never_read(
     monkeypatch.setattr(laws, "fit", sometimes)
     monkeypatch.setattr(run, "_environment", lambda: {})
     (tmp_path / "chunks").mkdir()
-    task = (str(tmp_path), "smoke", "tmle:cs", 0, 2, (10, 5, 2))
+    task = (str(tmp_path), "smoke", "tmle:cs", 0, 2, (10, 5, 2), 1)
     name, _, errors = run._chunk(task)
     assert errors == ["TypeError: a bug"]
     assert run._chunk(task) == (name, 0.0, errors)
@@ -635,7 +732,7 @@ def test_an_unexpected_error_is_kept_and_never_read(
 
     monkeypatch.setattr(laws, "fit", exhausted)
     with pytest.raises(MemoryError):
-        run._chunk((*task[:3], 2, 4, task[5]))
+        run._chunk((*task[:3], 2, 4, *task[5:]))
     assert len(list((tmp_path / "chunks").iterdir())) == 1
 
     def never(*args: Any) -> Any:
@@ -643,7 +740,7 @@ def test_an_unexpected_error_is_kept_and_never_read(
 
     monkeypatch.setattr(laws, "fit", never)
     with pytest.raises(RuntimeError, match=r"every fit of .* failed"):
-        run._chunk((*task[:3], 2, 4, task[5]))
+        run._chunk((*task[:3], 2, 4, *task[5:]))
 
 
 def _fabricated(

@@ -52,6 +52,16 @@ plan's table.  The design test enumerates the states.
 :data:`CONTROL_LEVEL`.  A control that does not return its declared verdict means the instrument
 failed, and the study decides nothing until that is diagnosed: the driver writes no outcome.
 
+**Round 2** (:data:`ROUND_TWO`).  The first round was drawn at commit ``feec0717``.  The library then
+changed the standard error of ``TMLE`` (the arm leverage correction and the calibrated variance
+propensity).  A paired refit of the first round's draws reproduced every estimate of ``TMLE`` and
+moved the two-fold ``excess`` of ``tmle:cs`` from a pass to a defect, so the first round's outcome
+does not describe the shipped interval.  Round 2 is declared after that refit was read.  It draws
+``tmle:cs`` and ``tmle:ad``, and the controls on them, on seeds of its own, with every fit, gate,
+margin, look, level and outcome line as above.  It is read alone, whatever the first round read, and
+no reading pools the two.  The first round's outcomes stay published as they were declared.  Round 2
+has no conditional stage and no reported cell: the repeated fit of ``TMLE`` keeps its first reading.
+
 **Red cells.**  A defect is a finding that goes to the owner with its coverage numbers.  It is not a
 red cell to repair by a rerun.  A failed control, a cell that measured the wrong thing, or a fit
 that realized another fold count is a design bug: fix it and declare the study again on new seeds.
@@ -117,7 +127,15 @@ SLUG = "two-fold-single-split"
 #: The named seed streams.  Every seed is ``SeedSequence([root, cell, draw, role, folds, split])``,
 #: so no two streams, cells or fits share a key, and all keys have one length.
 GATED_SEED, CONTROL_SEED, SMOKE_SEED = 2026122201, 2026122202, 2026122203
-STREAMS: dict[str, int] = {"gated": GATED_SEED, "control": CONTROL_SEED, "smoke": SMOKE_SEED}
+#: The roots of :data:`ROUND_TWO`.
+GATED_SEED_2, CONTROL_SEED_2 = 2026122405, 2026122406
+STREAMS: dict[str, int] = {
+    "gated": GATED_SEED,
+    "control": CONTROL_SEED,
+    "smoke": SMOKE_SEED,
+    "gated-2": GATED_SEED_2,
+    "control-2": CONTROL_SEED_2,
+}
 #: The root of the reading's own generators: the bootstrap and the pseudo-splits.
 READING_SEED = 2026122204
 
@@ -156,6 +174,8 @@ LOOKS: dict[str, tuple[int, int]] = {
     "ipsi:ad": (4_000, 10_000),
     "blip:ad": (6_000, 24_000),
 }
+#: The cells of round 2, which read the standard error that ``TMLE`` has now.
+ROUND_TWO: tuple[str, ...] = ("tmle:cs", "tmle:ad")
 #: The draws of each reported cell: the present-law stress cells and the known-mechanism cells.
 REPORTED = {name: 12_000 for name in laws.CELLS if name not in LOOKS}
 
@@ -877,6 +897,11 @@ CONTROLS: dict[str, Control] = {
         for c in ("tmle:cs", "ltmle:cs")
     },
 }
+
+
+def controls_of(number: int) -> dict[str, Control]:
+    """The controls of round ``number``: in round 2, those whose cell it draws."""
+    return {k: c for k, c in CONTROLS.items() if number == 1 or c.cell in ROUND_TWO}
 
 
 def deviation_pool(pilot: Draws) -> np.ndarray:

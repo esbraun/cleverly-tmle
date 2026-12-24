@@ -33,6 +33,9 @@ draws the repeated fit (two folds, eleven splits) on the first-look draws of eac
 alternative.  ``--stream smoke --draws k`` draws ``k`` draws of each named cell on a stream of its
 own, with no guard.  ``read`` never reads a smoke.
 
+``--round 2`` draws the gated and control streams of :data:`tests.studies.two_fold.ROUND_TWO`, on
+its own seeds.  ``read`` refuses inputs of both rounds together.
+
 A sample that the library refuses is a failed fit.  Any other error is kept in the rows and printed
 by ``draw``, and ``read`` refuses it until ``--accept-error`` names it.
 """
@@ -109,10 +112,12 @@ def _fits(stream: str, folds: Sequence[int], name: str = "") -> list[tuple[int, 
     return [(k, split, 1) for k, split in study.FITS if k in folds]
 
 
-def draw_rows(stream: str, name: str, draw: int, folds: Sequence[int]) -> list[dict[str, Any]]:
-    """Every fit of one draw: one row per fit and estimand."""
+def draw_rows(
+    stream: str, name: str, draw: int, folds: Sequence[int], number: int = 1
+) -> list[dict[str, Any]]:
+    """Every fit of one draw of round ``number``: one row per fit and estimand."""
     cell = laws.CELLS[name]
-    named = _SEEDS[stream]
+    named = _SEEDS[stream] + ("" if number == 1 else f"-{number}")
     sample = laws.draw(cell.law, study.seed(named, name, draw))
     truths, exact = laws.truths(cell), laws.oracle(cell, sample)
     rows = []
@@ -154,15 +159,17 @@ def draw_rows(stream: str, name: str, draw: int, folds: Sequence[int]) -> list[d
 
 
 def _chunk(
-    task: tuple[str, str, str, int, int, tuple[int, ...]],
+    task: tuple[str, str, str, int, int, tuple[int, ...], int],
 ) -> tuple[str, float, list[str]]:
     """Fit one chunk unless it exists: its file, its CPU-seconds and its unexpected errors."""
-    directory, stream, name, start, stop, folds = task
+    directory, stream, name, start, stop, folds, number = task
     path = Path(directory) / "chunks" / f"{stream}_{name.replace(':', '_')}_{start:06d}.parquet"
     if path.exists():
         return path.name, 0.0, _unexpected(pd.read_parquet(path, columns=["error", "expected"]))
     clock = time.process_time()
-    rows = [row for draw in range(start, stop) for row in draw_rows(stream, name, draw, folds)]
+    rows = [
+        row for draw in range(start, stop) for row in draw_rows(stream, name, draw, folds, number)
+    ]
     if all(row["error"] for row in rows):
         raise RuntimeError(f"every fit of {path.name} failed: {rows[0]['error']}")
     partial = path.with_suffix(".partial")
@@ -177,7 +184,7 @@ def _unexpected(rows: pd.DataFrame) -> list[str]:
     return sorted(set(rows.loc[~rows["expected"], "error"]))
 
 
-def _named_cells(text: str, stream: str) -> list[str]:
+def _named_cells(text: str, stream: str, number: int = 1) -> list[str]:
     if stream == "control":
         pool = list(dict.fromkeys(control.cell for control in study.CONTROLS.values()))
     elif stream == "reported":
@@ -186,6 +193,8 @@ def _named_cells(text: str, stream: str) -> list[str]:
         pool = list(laws.CELLS)
     else:
         pool = list(study.LOOKS)
+    if number == 2:
+        pool = [name for name in pool if name in study.ROUND_TWO]
     if text == "all":
         return pool
     if text in ("cs", "ad"):
@@ -199,7 +208,9 @@ def _named_cells(text: str, stream: str) -> list[str]:
 
 def plan(args: argparse.Namespace) -> list[tuple[str, int, int, tuple[int, ...]]]:
     """``(cell, first draw, stop draw, fold counts)`` of every cell this command draws."""
-    cells = _named_cells(args.cells, args.stream)
+    if args.round != 1 and args.stream not in ("gated", "control"):
+        raise SystemExit(f"refused: round {args.round} has no {args.stream} stream")
+    cells = _named_cells(args.cells, args.stream, args.round)
     every = (10, 5, 2)
     if args.stream == "smoke":
         if not args.draws:
@@ -222,6 +233,8 @@ def plan(args: argparse.Namespace) -> list[tuple[str, int, int, tuple[int, ...]]
         raise SystemExit("refused: the reading's controls do not all return their verdicts")
     if reading["environment"]["code"] != _environment()["code"]:
         raise SystemExit("refused: the reading is of another commit's draws")
+    if round_of(reading) != args.round:
+        raise SystemExit("refused: the reading is of another round's draws")
     if args.stream == "conditional":
         lines = {e: found["two_folds"] for e, found in reading["outcomes"].items()}
         wanted = [e for e, line in lines.items()
@@ -265,13 +278,21 @@ def draw(args: argparse.Namespace) -> None:
         raise SystemExit(f"refused: --shard {args.shard} is not one of 1/k to k/k")
     output = outside(args.output, "two-fold")
     cells = plan(args)
-    key = {"stream": args.stream, "look": args.look if args.stream == "gated" else 1,
+    key = {"stream": args.stream, "round": args.round, "look": args.look if args.stream == "gated" else 1,
            "plan": [list(map(str, part)) for part in cells], "shard": args.shard,
            "smoke": smoke, **_environment()}  # fmt: skip
     floor_run._start(output, key, smoke)
     (output / "chunks").mkdir(exist_ok=True)
     tasks = [
-        (str(output), args.stream, name, start, min(start + chunk_draws(name), stop), folds)
+        (
+            str(output),
+            args.stream,
+            name,
+            start,
+            min(start + chunk_draws(name), stop),
+            folds,
+            args.round,
+        )  # fmt: skip
         for name, first, stop, folds in cells
         for start in range(first, stop, chunk_draws(name))
     ]
@@ -311,6 +332,8 @@ def _load(
         keys.append(key)
         for path in sorted((directory / "chunks").glob("*.parquet")):
             frames.append(pd.read_parquet(path).assign(stream=key["stream"]))
+    if len({round_of(key) for key in keys}) > 1:
+        raise SystemExit("refused: the inputs hold draws of both rounds")
     present = _environment() if here else keys[0]
     for field in ("code", "tree", "libraries", "lock"):
         if any(key[field] != keys[0][field] for key in keys):
@@ -322,6 +345,11 @@ def _load(
     rows = pd.concat(frames, ignore_index=True)
     _check(rows, accepted)
     return rows, keys
+
+
+def round_of(key: Mapping[str, Any]) -> int:
+    """The round that a run key or a reading names.  Those of round 1 were written without one."""
+    return int(key.get("round", 1))
 
 
 def _check(rows: pd.DataFrame, accepted: Sequence[str] = ()) -> None:
@@ -590,10 +618,11 @@ def record_of(
         mine = [cells.get(f"{estimator}:{arm}") for arm in ("cs", "ad")]
         if all(found is not None and found["done"] for found in mine):
             outcomes[estimator] = vars(study.outcome([cell_state(f) for f in mine if f]))
-    missing = [name for name in study.CONTROLS if name not in controls]
+    missing = [name for name in study.controls_of(round_of(key)) if name not in controls]
     holds = not missing and all(c["as_declared"] for c in controls.values())
     return {
         "study": study.SLUG,
+        **({"round": round_of(key)} if round_of(key) > 1 else {}),
         "environment": {k: key[k] for k in ("code", "tree", "libraries", "lock")},
         "accepted_errors": list(accepted),
         "controls": controls,
@@ -618,7 +647,7 @@ def report(record: Mapping[str, Any]) -> None:
         print(name, found["draws"], found["gates"], found["clause"], found["worst_calibration"],
               "done" if found["done"] else f"next look at folds {found['next_folds']}")  # fmt: skip
     print("controls as declared:", sum(c["as_declared"] for c in controls.values()),
-          "of", len(study.CONTROLS))  # fmt: skip
+          "of", len(study.controls_of(round_of(record))))  # fmt: skip
     print("outcomes:", {e: found["two_folds"] for e, found in record["outcomes"].items()}
           if holds else "none, because a control is missing or failed")  # fmt: skip
 
@@ -629,6 +658,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     stages = parser.add_subparsers(dest="stage", required=True)
     drawing = stages.add_parser("draw")
     drawing.add_argument("--stream", choices=STREAMS, default="gated")
+    drawing.add_argument("--round", type=int, choices=(1, 2), default=1)
     drawing.add_argument("--cells", default="all", help="all, cs, ad or a comma-separated list")
     drawing.add_argument("--look", type=int, choices=(1, 2), default=1)
     drawing.add_argument("--reading", type=Path)
