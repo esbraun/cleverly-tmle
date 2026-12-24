@@ -1830,8 +1830,6 @@ def _outcome_items(
             return current.extra_carry(bounds)
         return current.joint_carry(group, bounds, nuisance_bound)
 
-    if tx.policy is None:
-        return items(carrier)
     result: list[CarryItem] = []
     for k in range(carrier.n_folds):
         rows = (
@@ -1991,13 +1989,15 @@ def _solve_reduction_outcome(
     carry: Sequence[CarryItem] = (),
     stop: StopContext | None = None,
     transaction: Transaction | None = None,
+    slabs: _Companion | None = None,
+    companion: _Companion | None = None,
 ) -> Fluctuation:
     """Evaluate the returned iterate before refits or score restatement change the design."""
     fit = solve_submodel(
         scaled, initial, submodel, weights, observed, spec, warn=warn, carry=carry, stop=stop
     )
     if transaction is not None:
-        transaction.decision(fit)
+        fit = transaction.outcome(fit, slabs, companion)
     return replace(fit, loglik=_outcome_objective(fit, scaled, submodel, weights, observed, spec))
 
 
@@ -2014,7 +2014,7 @@ def _outcome_objective(
     _, fit_weights = fitting_form(
         submodel, weights, target_weights=spec.target_weights and not linear
     )
-    mask = np.asarray(observed, dtype=bool)
+    mask = np.asarray(observed, dtype=bool) & (weights > 0)
     y = np.asarray(scaled, dtype=float)[mask]
     q = np.asarray(fit.targeted.observed, dtype=float)[mask]
     w = np.asarray(fit_weights, dtype=float)[mask]
@@ -2199,14 +2199,27 @@ def solve_with_reduction(
             stop=stop,
         )
     policy = reduction.treatment_policy or nuisance.reduced.treatment_policy
-    tx = Transaction(policy, data, nuisance.folds)
+    route = (
+        "composite"
+        if data.composite_view
+        else ("complete_q" if "Q" in reduction.guard else "complete_g")
+    )
+    tx = Transaction(
+        policy,
+        data,
+        nuisance.folds,
+        route=route,
+        group=str(group),
+        declared_rule=spec.stopping != "relative",
+    )
     try:
-        if policy is not None:
-            from ._treatment_dispatch import TreatmentDispatch
-
+        if policy is not None or route == "complete_g":
             tx.discard(nuisance.reduced.evaluation_failure)
             if tx.evaluation_failure is not None:
                 nuisance = replace(nuisance, companion=None)
+        if policy is not None:
+            from ._treatment_dispatch import TreatmentDispatch
+
             entry = treatment_entry(data, nuisance, policy)
             tx.entry = entry.audit
             if entry.evaluation_failure is not None:
@@ -2242,7 +2255,7 @@ def solve_with_reduction(
         tx.rollback(exc)
         raise
     except (ArithmeticError, np.linalg.LinAlgError, ValueError) as exc:
-        if policy is None or isinstance(exc, (CapabilityError, DataError)):
+        if isinstance(exc, (CapabilityError, DataError)):
             raise
         failure = TreatmentFailure(str(exc), "targeting")
         tx.rollback(failure)
@@ -2354,7 +2367,7 @@ def _iterate_reduction(
             families,
         )
         tx.refitted(families)
-        if tx.policy is not None and fresh.evaluation_failure is not None:
+        if fresh.evaluation_failure is not None:
             tx.discard(fresh.evaluation_failure)
             companion = None
         if companion is not None:
@@ -2412,6 +2425,8 @@ def _iterate_reduction(
         carry=outcome_carry(),
         stop=stop,
         transaction=tx,
+        slabs=slabs,
+        companion=companion,
     )
     fluctuation = tx.outcome(fluctuation, slabs, companion)
     if tx.evaluation_failure is not None:
@@ -2465,6 +2480,8 @@ def _iterate_reduction(
                 carry=outcome_carry(),
                 stop=stop,
                 transaction=tx,
+                slabs=slabs,
+                companion=companion,
             )
             fluctuation = tx.outcome(fluctuation, slabs, companion)
             if tx.evaluation_failure is not None:
@@ -2490,6 +2507,8 @@ def _iterate_reduction(
                     carry=outcome_carry(),
                     stop=stop,
                     transaction=tx,
+                    slabs=slabs,
+                    companion=companion,
                 )
                 extra = tx.outcome(extra, slabs, companion)
                 if tx.evaluation_failure is not None:
@@ -2536,6 +2555,8 @@ def _iterate_reduction(
                     carry=outcome_carry(),
                     stop=stop,
                     transaction=tx,
+                    slabs=slabs,
+                    companion=companion,
                 )
                 extra = tx.outcome(extra, slabs, companion)
                 if tx.evaluation_failure is not None:
@@ -2563,6 +2584,8 @@ def _iterate_reduction(
                 carry=outcome_carry(),
                 stop=stop,
                 transaction=tx,
+                slabs=slabs,
+                companion=companion,
             )
             fluctuation = tx.outcome(fluctuation, slabs, companion)
             if tx.evaluation_failure is not None:
@@ -2752,15 +2775,26 @@ def _iterate_reduction(
                 fluctuation=replace(closing.fluctuation, carried=()),
                 mechanism=replace(closing.mechanism, carried=()),
             )
-        tx.commit(
-            closing.fluctuation.targeted,
-            targeted_g,
-            reduced,
-            slabs,
-            companion,
-            closing=closing,
-            trace=tuple(trace),
+    if tx.evaluation_failure is not None:
+        companion = None
+        closing = replace(
+            closing,
+            fluctuation=replace(closing.fluctuation, carried=()),
+            extra=None if closing.extra is None else replace(closing.extra, carried=()),
         )
+    tx.commit(
+        closing.fluctuation.targeted,
+        targeted_g,
+        reduced,
+        slabs,
+        companion,
+        fluctuation=closing.fluctuation,
+        extra=closing.extra,
+        mechanism=closing.mechanism,
+        joint=closing.joint,
+        closing_step=closing.steps,
+        trace=tuple(trace),
+    )
     submodel = closing.submodel
     fluctuation = closing.fluctuation
     mechanism = closing.mechanism
@@ -3756,6 +3790,7 @@ def _close_at_frozen_reductions(
             carry=_outcome_items(tx, spec, companion, group, bounds, nuisance_bound),
             stop=stop,
             transaction=tx,
+            companion=companion,
         )
         fluctuation = tx.outcome(fluctuation, None, companion)
         if tx.evaluation_failure is not None:
@@ -3824,6 +3859,7 @@ def _close_at_frozen_reductions(
         carry=_outcome_items(tx, spec, companion, group, bounds, nuisance_bound),
         stop=stop,
         transaction=tx,
+        companion=companion,
     )
     joint = tx.outcome(joint, None, companion)
     if tx.evaluation_failure is not None:

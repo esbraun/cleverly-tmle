@@ -1,4 +1,4 @@
-"""Commit boundaries for complete-data DR-TMLE targeting.
+"""Commit boundaries for coupled DR-TMLE targeting.
 
 The loop owns its working companions. A checkpoint stores the tuple bindings
 of both mutable carriers and the immutable production records. Every solve and
@@ -36,7 +36,7 @@ def _finite(fit: InitialFit, rows: BoolArray) -> bool:
 
 @dataclass
 class Transaction:
-    """Local to a single draw. A missing policy preserves the legacy route."""
+    """Local to one draw. Only complete Q-guard treatment requires a policy."""
 
     policy: TreatmentPolicy | None
     data: CausalData
@@ -49,6 +49,18 @@ class Transaction:
     last_safe: dict[str, object] = field(default_factory=dict)
     _committed: int = 0
     _vintage: dict[str, str] = field(default_factory=dict)
+
+    route: str = "complete_q"
+    group: str | None = None
+    declared_rule: bool = False
+
+    @property
+    def component(self) -> str:
+        if self.equation == "(9)":
+            return "composite" if self.route == "composite" else "treatment"
+        if self.equation in ("observation", "treatment"):
+            return self.equation
+        return "outcome"
 
     def begin(self, step: str, equation: str) -> None:
         self.step, self.equation = step, equation
@@ -67,6 +79,7 @@ class Transaction:
             )
             self.evaluation_failure = {
                 "step": self.step,
+                "route": self.route,
                 "equation": equation,
                 "component": "treatment" if equation == "(9)" else "outcome",
                 "population": "evaluation",
@@ -100,7 +113,10 @@ class Transaction:
 
     def rollback(self, failure: TreatmentFailure) -> None:
         detail = failure.detail
-        detail.setdefault("component", "treatment" if self.equation == "(9)" else "outcome")
+        detail.setdefault("component", self.component)
+        detail.setdefault("route", self.route)
+        detail.setdefault("group", self.group)
+        detail.setdefault("arm", detail.get("indicator"))
         detail.setdefault("equation", self.equation)
         detail.setdefault("step", self.step)
         detail.update(
@@ -121,8 +137,6 @@ class Transaction:
         companion: _Companion | None,
         **state: object,
     ) -> None:
-        if self.policy is None:
-            return
         # Keep the outer counters and prior trace when a closing step replaces
         # the current records. Do not retain a chain of previous array states.
         for key in ("trace", "rule_trace", "ill_conditioned"):
@@ -142,13 +156,13 @@ class Transaction:
             self._committed = len(self.dispatch.audit)
 
     def decision(self, fit: Fluctuation | MechanismFluctuation) -> None:
-        if self.policy is None:
-            return
         if not fit.converged or fit.failure is not None:
             raise TreatmentFailure(
                 fit.failure or "inner solve did not converge",
                 "solve",
                 converged=fit.converged,
+                iterations=fit.n_iter,
+                objective=fit.loglik,
                 score=tuple(map(float, fit.score)),
                 scale=None if fit.score_scale is None else tuple(map(float, fit.score_scale)),
                 proposal=tuple(map(float, fit.epsilon)),
@@ -156,10 +170,20 @@ class Transaction:
         if not np.isfinite(fit.epsilon).all():
             raise TreatmentFailure("nonfinite targeting coefficient", "solve")
         self.scores(fit)
+        if fit.score_initial is not None and not np.isfinite(fit.score_initial).all():
+            raise TreatmentFailure("nonfinite initial score", "score")
+        if isinstance(fit, Fluctuation):
+            if self.declared_rule and (fit.rule_ratio is None or fit.thresholds is None):
+                raise TreatmentFailure("missing outcome stopping rule", "score")
+            if fit.method != "linear" and (fit.loglik is None or not np.isfinite(fit.loglik)):
+                raise TreatmentFailure("missing or nonfinite outcome objective", "objective")
 
     def scores(self, fit: Fluctuation | MechanismFluctuation) -> None:
-        if self.policy is None:
-            return
+        if isinstance(fit, Fluctuation) and (
+            (fit.rule_ratio is not None and not np.isfinite(fit.rule_ratio))
+            or (fit.thresholds is not None and not np.isfinite(fit.thresholds).all())
+        ):
+            raise TreatmentFailure("nonfinite outcome stopping rule", "score")
         if not np.isfinite(fit.score).all() or (
             fit.score_scale is not None and not np.isfinite(fit.score_scale).all()
         ):
@@ -170,14 +194,8 @@ class Transaction:
     def outcome(
         self, fit: Fluctuation, slabs: _Companion | None, companion: _Companion | None
     ) -> Fluctuation:
-        if self.policy is None:
-            return fit
         self.decision(fit)
-        if (
-            fit.loglik is None
-            or not np.isfinite(fit.loglik)
-            or not _finite(fit.targeted, population_mask(self.data))
-        ):
+        if not _finite(fit.targeted, population_mask(self.data)):
             raise TreatmentFailure("nonfinite outcome objective or prediction", "outcome")
         n = 0 if slabs is None else slabs.n_folds
         for k in range(n):
