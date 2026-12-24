@@ -477,8 +477,14 @@ class TestStructuralLearners:
     @pytest.mark.parametrize("wrapped", [False, True])
     def test_the_advice_matches_what_the_fit_holds(self, wrapped: bool) -> None:
         result = self._fit(wrapped)
-        for estimate in result.estimates.values():
-            assert estimate.support.label == "supported"
+        assert "ey_regimen[never]" in result.estimates
+        for name, estimate in result.estimates.items():
+            if name == "ey_regimen[never]":
+                assert estimate.support.label == "experimental"
+                assert estimate.support.reason.startswith("Row G42.two_nodes measured only ")
+                assert estimate.support.row_record == result.estimates["ey_reference"].support
+            else:
+                assert estimate.support.label == "supported"
             assert estimate.support.reason.endswith(STRUCTURAL_RATE_CONDITION_SENTENCE)
             assert "result.assess()" not in estimate.support.reason
         report = result.assess().validation["nuisance_models"]
