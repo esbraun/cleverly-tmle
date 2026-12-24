@@ -139,6 +139,7 @@ def _row(key: Key, record: dict, target: str) -> dict:
         "unlabelled": not x["superseded"] and not x["final"],
         "incremental": x["status"] == "sparse_arm_plugin" and not x["calibrated"],
         "audit": _json(audit),
+        "pair_digest": study._digest(record),
     }
 
 
