@@ -722,3 +722,48 @@ def test_a_dr_tmle_never_calibrates(route: str) -> None:
 def test_the_switch_takes_a_bool_only(value) -> None:
     with pytest.raises(MethodConfigurationError, match="calibrate_propensity must be True or"):
         TMLE(calibrate_propensity=value)
+
+
+def test_guarded_pooling_caps_only_after_rescaling_and_aligns_to_the_raw_score():
+    from cleverly.targets.base import aligned
+
+    arm = np.repeat([1, 0, 1, 0], [20, 180, 180, 20])
+    score = np.repeat([0.06, 0.94], 200)
+    raw = np.column_stack([1 - score, score])
+    w = np.ones(400)
+
+    def selected(bounds):
+        return variance_mechanism(
+            raw,
+            raw,
+            raw,
+            arm,
+            w,
+            0,
+            20,
+            guard=True,
+            auto_bound=0.01,
+            mean_bounds=bounds,
+            conditional_bounds=bounds,
+        )
+
+    # Both choices remain sparse. The high group exceeds one before either cap.
+    scaled = score * ((20 / 0.06 + 180 / 0.94) / 400)
+    assert scaled[0] < 0.1 and scaled[-1] > 1
+    for bounds, cap in [(None, np.nextafter(1.0, 0.0)), ((0.06, 0.94), 0.94)]:
+        result = selected(bounds)
+        assert result.mean[-1, 1] == cap
+        np.testing.assert_allclose(
+            result.mean[:, 1], np.minimum(scaled, cap), atol=1e-10, rtol=1e-9
+        )
+        own = arm == 1
+        odds = result.conditional[own, 0] / result.conditional[own, 1]
+        np.testing.assert_allclose(
+            odds, 1 / np.minimum(scaled[own], cap) - 1, atol=1e-10, rtol=1e-9
+        )
+        residual = np.where(score < 0.5, 1.0, -1.0)
+        original = arm * residual / score
+        calibrated = arm * residual / result.mean[:, 1]
+        assert abs(original.mean()) > 0.1
+        assert abs(calibrated.mean() - original.mean()) > 0.1
+        assert aligned(calibrated, original, w).mean() == pytest.approx(original.mean(), rel=1e-9)
