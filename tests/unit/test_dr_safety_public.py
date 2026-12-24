@@ -120,7 +120,7 @@ def test_no_root_stops_at_first_infeasible_score(
     a, d = frame.A.to_numpy(), frame.D.to_numpy()
     if treatment:
         # The observation score vanishes at entry, in both arms.
-        for arm, (_, args, settings, fit) in enumerate(calls[2:4]):
+        for arm, (_, args, settings, (fit, _)) in enumerate(calls[2:4]):
             assert settings["component"] == "observation" and settings["indicator"] == arm
             assert_array_equal(args[0], d)
             assert_array_equal(args[3], float(arm))
