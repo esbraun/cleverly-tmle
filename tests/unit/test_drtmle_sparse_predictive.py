@@ -124,3 +124,155 @@ def test_standardized_bias_variance_and_inward_t_margin(fixed, n, delta, negativ
         (left + right, left, right), rel=1e-9, abs=0
     )
     assert pred.bias_miss(0.0, 400, 20)["miss"] == 1
+
+
+def test_exact_equality_is_excluded_only_by_strict_control(monkeypatch):
+    # Inject representable CP boundary values to distinguish < from <=.
+    n = 1237
+    low, high = _cp(1120, n).low, _cp(1140, n).high
+    with monkeypatch.context() as m:
+        m.setitem(pred.BANDS, "coverage", (low, high))
+        m.setitem(pred.BANDS, "negative", (None, high))
+        try:
+            assert pred.cutoffs(n, "coverage") == (1120, 1140)
+            assert pred.cutoffs(n, "negative") == (0, 1139)
+        finally:
+            pred.cutoffs.cache_clear()
+
+
+def test_exterior_center_and_limiting_count_boundaries():
+    # A fixed outside center becomes worse at larger n; looking only at K fails.
+    leg = pred.ratio_miss(4373, 4400, math.log(0.935), 0.0, 0.8, low=None, high=0.93)
+    assert leg["worst_n"] == 4400
+    assert 0 < leg["right_sum"] < leg["miss"] < 1
+    for p in (0.92, 0.98):
+        assert pred.count_limit("coverage", 380, 400, rate=p)["miss"] == 0.995
+    assert pred.count_limit("coverage", 380, 400)["miss"] == pytest.approx(
+        beta.cdf(0.92, 380.5, 20.5) + beta.sf(0.98, 380.5, 20.5)
+    )
+
+
+def _rate(x, n):
+    return {"count": x, "denominator": n, "fraction": x / n if n else None}
+
+
+def _scale(ratio, bias):
+    return {
+        "sd": 0.02,
+        "resolved": True,
+        "mean": ratio,
+        "median": ratio,
+        "standardized_bias": bias,
+        "bootstrap": {
+            "attempted": 10000,
+            "valid": 10000,
+            "mean": {"tau": 0.62},
+            "median": {"tau": 0.72},
+        },
+    }
+
+
+def _group(n, total, bias=0.0, ratio=1.0):
+    return {
+        "share": _rate(n, total),
+        "coverage": _rate(round(n * (0.83 if ratio == 0.7 else 0.95)), n),
+        "original": _scale(ratio, bias),
+        "inference": _scale(ratio, bias),
+    }
+
+
+def _pilots():
+    # Algebraic fixtures only. Leave all numerical exits in the pilot counts.
+    pilots = {}
+    for name in ("S4000", "S", "S16000", "SW", "D", "W", "DA", "L", "Dprimary", "Dnegative"):
+        fresh = name in ("D", "W")
+        sparse = name in ("S", "SW", "S4000", "S16000")
+        p = 6400 if fresh else 400
+        n = {"S4000": 4000, "S16000": 16000, "L": 4000}.get(name, 8000)
+        row = {
+            "setting": name,
+            "n": n,
+            "draws": p,
+            "phase": "extension" if fresh else "pilot",
+            "numerical_failures": 0,
+            "bypasses": 20,
+            "converged": _rate(p - 4, p),
+        }
+        for target in ("EY1", "ATE"):
+            groups = {
+                "all": _group(p, p, -0.60 if name == "L" else 0.0),
+                "final_sparse": _group(p if sparse else 0, p),
+                "final_unlabelled": _group(0 if sparse else p, p),
+            }
+            row[target] = {
+                "groups": groups,
+                "incremental": _rate(280 if sparse else 0, p),
+                "superseded": _rate(0, p),
+            }
+            if name == "Dnegative":
+                row[target]["negative"] = _group(p, p, ratio=0.70)
+        pilots[name] = row
+    return pilots
+
+
+def test_subset_denominators_guard_pairing_and_statistic_specific_dispersions():
+    pilots = _pilots()
+    report = pilots["W"]["EY1"]
+    report["superseded"] = _rate(20, 6400)
+    g = report["groups"]["final_unlabelled"] = _group(6380, 6400)
+    g["inference"]["median"] = 1.027
+    g["inference"]["bootstrap"]["median"]["tau"] = 0.94
+    pred.validate(pilots)
+    cells = pred.project(pilots, 4400, "unpooled")["cells"]
+    legs = cells["W/EY1/final_unlabelled"]["legs"]
+    coverage = legs["coverage"]
+    assert (coverage["first_n"], coverage["last_n"], coverage["x"], coverage["pilot_n"]) == (
+        4373,
+        4400,
+        6061,
+        6380,
+    )
+    assert coverage["miss"] == pred.count_miss(4373, 4400, "coverage", 6061, 6380)["miss"]
+    assert (
+        cells["W/EY1/yield"]["legs"]["yield"]["miss"]
+        == pred.count_miss(4400, 4400, "yield", 6380, 6400)["miss"]
+    )
+    assert cells["W/EY1/all"]["legs"]["coverage"]["first_n"] == 4400
+    for stat, tau, c, ratio in (("mean", 0.62, 0.80, 1.0), ("median", 0.94, 0.94, 1.027)):
+        leg = legs[stat]
+        assert (leg["tau"], leg["c"], leg["pilot_n"], leg["worst_n"]) == (tau, c, 6380, 4373)
+        assert (leg["b"], leg["a"], leg["s"]) == pytest.approx(
+            (math.log(ratio), c**2 / 6380, c / math.sqrt(4373))
+        )
+    pooled = pred.project(pilots, 4400, "pooled")["cells"]
+    expected = pred.pair(0.0, 0.8**2 / 6400, math.log(1.027), 0.94**2 / 6380)["pooled"]
+    for i, name in enumerate(("D", "W")):
+        subset = pooled[f"{name}/EY1/final_unlabelled"]["legs"]
+        assert (subset["median"]["b"], subset["median"]["a"]) == pytest.approx(expected[i])
+        assert subset["mean"]["b"] == 0
+        assert pooled[f"{name}/EY1/all"]["legs"]["median"]["b"] == 0
+        assert pooled[f"{name}/ATE/final_unlabelled"]["legs"]["median"]["b"] == 0
+
+
+def test_primary_uses_original_points_and_delivered_coverage_in_the_correct_stream():
+    pilots = _pilots()
+    for name, ratio, bias, tau in (("D", 1.031, 0.03, 0.91), ("Dprimary", 0.967, -0.09, 0.86)):
+        g = pilots[name]["EY1"]["groups"]["all"]
+        g["original"] = _scale(ratio, bias)
+        g["original"]["bootstrap"]["mean"]["tau"] = tau
+    for mode, separate, p, ratio, bias, c in (
+        ("pooled", False, 6400, 1.031, 0.03, 0.91),
+        ("unpooled", True, 400, 0.967, -0.09, 0.86),
+        ("plugin", False, 400, 0.967, -0.09, 0.86),
+        ("target", False, 6400, 1.0, 0.0, 0.91),
+        ("target", True, 400, 1.0, 0.0, 0.86),
+    ):
+        cells = pred.project(pilots, 4400, mode, separate=separate)["cells"]
+        legs = cells["Dprimary/EY1"]["legs"]
+        a = 0 if mode in ("target", "plugin") else c * c / p
+        mean = legs["mean"]
+        assert (mean["pilot_n"], mean["worst_n"], mean["c"]) == (p, 1200, c)
+        assert (mean["b"], mean["a"]) == pytest.approx((math.log(ratio), a))
+        assert (legs["bias"]["delta"], legs["bias"]["pilot_n"]) == (bias, p)
+        assert (legs["coverage"]["x"], legs["coverage"]["pilot_n"]) == (round(0.95 * p), p)
+        assert cells["D/EY1/all"]["legs"]["mean"]["b"] == 0
