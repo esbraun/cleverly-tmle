@@ -1314,7 +1314,10 @@ def exact_grid_law_module() -> Any:
 
 
 #: The modules that build a projection's pieces and pass them to the leverage correction.
-_CORRECTED_MODULES = ("cleverly.inference.influence",)
+_CORRECTED_MODULES = (
+    "cleverly.inference.influence",
+    "cleverly.inference._projection_leverage",
+)
 
 
 @pytest.fixture(scope="module")

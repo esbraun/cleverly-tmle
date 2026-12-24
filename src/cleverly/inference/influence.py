@@ -103,6 +103,7 @@ from ._projection_leverage import (
     correct,
     pooled_covariance,
     sparse_rows_note,
+    working_model_piece,
 )
 from .cluster import (
     FOLD_PARTITION_REFUSAL,
@@ -6169,19 +6170,13 @@ def _msm_projection_piece(
         )
         return np.asarray(q - fitted(rows)[1], dtype=float)
 
-    def active(rows: IntArray) -> FloatArray:
-        return np.asarray((h[rows] != 0.0) & (w[rows, None] > 0.0), dtype=float)
-
-    return ScorePiece(
-        lambda rows: phi[rows],
-        lambda rows: np.asarray(w[rows, None] * h[rows], dtype=float),
-        lambda rows: np.broadcast_to(
-            np.asarray(spec.slope(fitted(rows)[1]), dtype=float), (rows.size, phi.shape[1])
-        ),
+    return working_model_piece(
+        phi,
+        h,
+        w,
+        lambda rows: np.asarray(spec.slope(fitted(rows)[1]), dtype=float),
         residual,
-        pooled_covariance(residual, active, w, block=projection_tile_rows(*phi.shape[1:])),
-        np.eye(phi.shape[2]),
-        rows=np.arange(w.size),
+        block=projection_tile_rows(*phi.shape[1:]),
     )
 
 

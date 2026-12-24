@@ -115,8 +115,13 @@ def _central(values: np.ndarray) -> float:
 
 
 @pytest.mark.parametrize("design", sorted(support.GOLDEN))
+@pytest.mark.usefixtures("first_order_projection")
 def test_one_repeat_is_bit_for_bit_today(design: str) -> None:
-    """``repeats=1`` reproduces the record captured at ``300df99`` before the refactor."""
+    """``repeats=1`` reproduces the record captured at ``300df99`` before the refactor.
+
+    The record is older than the leverage correction, so the working model reads its first-order
+    curve.
+    """
     result, warned = support.fit_recording(design)
     record = GOLDEN[design]
     numbers = support.numbers(result)

@@ -106,6 +106,13 @@ from ..fluctuation.iterative import (
     solve_fluctuation,
 )
 from ..fluctuation.submodel import Submodel
+from ..inference._projection_leverage import (
+    Corrected,
+    ScorePiece,
+    correct_working_model,
+    pooled_covariance,
+    working_model_piece,
+)
 from ..learners.crossfit import Folds
 from ..msm import (
     MSM,
@@ -547,6 +554,13 @@ class MSMRegimenFit:
     #: models on every row, on the outcome's own scale: fold ``k``'s entry is a function of
     #: fold ``k``'s training rows alone.  ``None`` in sample and without ``keep_first``.
     fold_first: FloatArray | None = None
+    #: The curves with the leverage correction of the coefficients, and what decides each one.
+    #: ``influence_curves`` holds the first-order curves, which a variance that prices leverage
+    #: itself reads.
+    corrected: Corrected | None = None
+    #: The first column of ``corrected`` that is this cause's: the causes of a hazard fit share
+    #: one record, because one walk targets the coefficients of all of them.
+    corrected_from: int = 0
 
     @property
     def converged(self) -> bool:
@@ -844,11 +858,22 @@ def fit_regimens_msm(
     influence = _influence(
         data, model, steps, scaler, projection, projection.beta, _tuner_matrix(data, tuned)
     )
+    corrected = correct_working_model(
+        [
+            *_node_pieces(data, model, steps, scaler),
+            _projection_piece(data, model, projection, _raw_first(steps, scaler)),
+        ],
+        projection.jacobian,
+        data,
+        fixed=_tuner_curve(model, projection, scaler.unscale_influence(_tuner_matrix(data, tuned))),
+        cross_fitted=not folds.is_single,
+    )
     return MSMRegimenFit(
         model=model,
         cause=cause,
         beta=projection.beta,
         influence_curves=influence,
+        corrected=corrected,
         projection=projection,
         fits=tuple(
             _cell_fit(
@@ -1118,6 +1143,78 @@ def _influence(
     return np.asarray(np.linalg.solve(projection.jacobian, contribution.T).T, dtype=float)
 
 
+def _tuner_curve(
+    model: RegimenMSM, projection: ProjectionFit, terms: FloatArray
+) -> FloatArray | None:
+    """The coefficients' curve of the cells' weighted tuner terms, which solve no equation."""
+    if not np.any(terms):
+        return None
+    contribution = np.einsum("ikp,ik->ip", model.weighted_design, terms)
+    return np.asarray(np.linalg.solve(projection.jacobian, contribution.T).T, dtype=float)
+
+
+def _projection_piece(
+    data: LongitudinalData, model: RegimenMSM, projection: ProjectionFit, means: FloatArray
+) -> ScorePiece:
+    """The projection residual of the cells' ``(n, C)`` means, on the outcome's own scale."""
+    spec = link_for(str(model.link))
+    fitted = model.fitted(projection.beta)
+    return working_model_piece(
+        model.design,
+        model.weights,
+        np.asarray(data.weights, dtype=float),
+        lambda rows: np.asarray(spec.slope(fitted[rows]), dtype=float),
+        means - fitted,
+    )
+
+
+def _node_pieces(
+    data: LongitudinalData,
+    model: RegimenMSM,
+    steps: Sequence[Sequence[SequentialStep]],
+    scaler: OutcomeScaler,
+) -> list[ScorePiece]:
+    r"""One residual piece per node: the residuals of every cell live there, solved together.
+
+    Node :math:`s`'s stacked fluctuation solves
+    :math:`\sum_i \sum_c w_i h_{ic} H^c_{si} \varphi_{ic} (Z^c_{si} - \bar Q^{*c}_{si}) = 0`
+    by moving each cell's logit along :math:`\varphi_{ic}`.
+    """
+    weights = np.asarray(data.weights, dtype=float)
+    pieces = []
+    for time in range(1, max(cell.horizon for cell in model.cells) + 1):
+        live = [k for k, cell in enumerate(model.cells) if cell.horizon >= time]
+        nodes = [steps[k][time - 1] for k in live]
+        targeted = np.column_stack([node.targeted for node in nodes])
+        residual = scaler.unscale_influence(
+            np.column_stack([node.pseudo_outcome for node in nodes]) - targeted
+        )
+        clever = np.column_stack([node.clever for node in nodes])
+        score = np.asarray(weights[:, None] * model.weights[:, live] * clever, dtype=float)
+        slope = np.clip(targeted * (1.0 - targeted), 1e-12, None)
+        # A binary outcome has its model variance at the node that reads it. Every other
+        # node reads a later node's mean.
+        last = np.array([model.cells[k].horizon == time for k in live])
+        binary = last & (data.family == "binomial")
+        pieces.append(
+            ScorePiece(
+                model.design[:, live, :],
+                score,
+                slope,
+                residual,
+                pooled_covariance(
+                    residual,
+                    (score != 0.0).astype(float),
+                    weights,
+                    spread=np.where(binary, np.sqrt(slope), 1.0) if binary.any() else None,
+                    unit=binary,
+                ),
+                np.eye(model.n_terms),
+            )
+        )
+    return pieces
+
+
 def _cell_fit(
     data: LongitudinalData,
     model: RegimenMSM,
@@ -1169,6 +1266,7 @@ def project_sdr_cells(
     *,
     cause: str | None,
     estimator: str = "sdr",
+    cross_fitted: bool,
 ) -> MSMRegimenFit:
     r"""Project each cell's sequentially doubly robust transform onto the working model.
 
@@ -1209,6 +1307,8 @@ def project_sdr_cells(
         The estimator of the cells.  An :class:`~cleverly.longitudinal.IPSI` cell's
         :math:`\varphi_1` is its uncentered influence function, Kennedy (2019), Algorithm 1,
         and the projection reads it as it reads a transform.
+    cross_fitted : bool
+        Whether the cells' node regressions are out of fold.
 
     Returns
     -------
@@ -1263,11 +1363,19 @@ def project_sdr_cells(
     )
     contribution = np.einsum("ikp,ik->ip", covariate, data.weights[:, None] * bracket + tuner_terms)
     influence = np.asarray(np.linalg.solve(projection.jacobian, contribution.T).T, dtype=float)
+    corrected = correct_working_model(
+        [_projection_piece(data, model, projection, raw)],
+        projection.jacobian,
+        data,
+        fixed=_tuner_curve(model, projection, tuner_terms),
+        cross_fitted=cross_fitted,
+    )
     return MSMRegimenFit(
         model=model,
         cause=cause,
         beta=beta,
         influence_curves=influence,
+        corrected=corrected,
         projection=projection,
         fits=tuple(fits),
         nodes=(),

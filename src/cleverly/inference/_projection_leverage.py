@@ -67,9 +67,11 @@ __all__ = [
     "UnitVariances",
     "combine",
     "correct",
+    "correct_working_model",
     "first_order_curve",
     "pooled_covariance",
     "sparse_rows_note",
+    "working_model_piece",
 ]
 
 #: The share of a unit's own variance below which its fitted score has no variance in a
@@ -175,7 +177,7 @@ def pooled_covariance(
     weights: FloatArray,
     *,
     spread: FloatArray | None = None,
-    unit: bool = False,
+    unit: bool | BoolArray = False,
     block: int = 65536,
 ) -> PooledCovariance:
     r"""The working covariance read from the fitted residuals.
@@ -191,9 +193,9 @@ def pooled_covariance(
         The ``(n,)`` observation weights.
     spread : ndarray or None, default None
         The ``(n, R)`` model standard deviations that the residuals are divided by, or ``None``.
-    unit : bool, default False
+    unit : bool or ndarray, default False
         Whether to scale the diagonal to 1: the variance of a binary outcome is its model
-        variance and needs no scale.
+        variance and needs no scale.  An ``(R,)`` array says so residual by residual.
     block : int, default 65536
         The rows read at once.
 
@@ -225,12 +227,13 @@ def pooled_covariance(
     values, vectors = np.linalg.eigh(total)
     del total
     matrix = (vectors * np.clip(values, 0.0, None)) @ vectors.T
-    if unit:
+    whole = np.broadcast_to(np.asarray(unit, dtype=bool), (matrix.shape[0],))
+    if whole.any():
         scale = np.sqrt(np.diag(matrix))
-        safe = np.where(scale > 0.0, scale, 1.0)
+        safe = np.where(whole & (scale > 0.0), scale, 1.0)
         matrix = matrix / np.outer(safe, safe)
         # An entry with no residual at all still has its model variance.
-        matrix[np.diag_indices_from(matrix)] = 1.0
+        matrix[whole, whole] = 1.0
     return PooledCovariance(np.asarray(matrix, dtype=float), spread)
 
 
@@ -312,6 +315,23 @@ class UnitVariances:
             self._factors = np.zeros((count, ranks, size))
         else:
             self._packed = np.zeros((count, triangle))
+
+    def __eq__(self, other: object) -> bool:
+        """Whether both hold the same numbers, which a replay of a fit compares."""
+        if not isinstance(other, UnitVariances):
+            return NotImplemented
+        held = ((self._factors, other._factors), (self._packed, other._packed))
+        return (self.count, self.size, self._used) == (
+            other.count,
+            other.size,
+            other._used,
+        ) and all(
+            left is right
+            or (left is not None and right is not None and np.array_equal(left, right))
+            for left, right in held
+        )
+
+    __hash__ = None  # type: ignore[assignment]
 
     def next_piece(self, ranks: int) -> int:
         """The first factor row of a new piece that needs ``ranks`` of them."""
@@ -643,6 +663,92 @@ class PointLeverage:
         )
 
 
+def working_model_piece(
+    design: FloatArray,
+    projection_weights: FloatArray,
+    weights: FloatArray,
+    slope: Callable[[IntArray], FloatArray],
+    residual: RowArray,
+    *,
+    causes: int = 1,
+    block: int = 65536,
+) -> ScorePiece:
+    r"""The projection residual of a working model over arms, regimens or doses.
+
+    Parameters
+    ----------
+    design : ndarray
+        The ``(n, C, p)`` design :math:`\varphi`.
+    projection_weights : ndarray
+        The ``(n, C)`` weights :math:`h` of the projection.
+    weights : ndarray
+        The ``(n,)`` observation weights.
+    slope : callable
+        :math:`dm/d\eta` on a block of rows.
+    residual : ndarray or callable
+        The ``(n, C)`` targeted means less the fitted ones, on the outcome's own scale.
+    causes : int, default 1
+        The competing causes, which share the design.  Their projections are one piece, because
+        their residuals are functions of the same covariates and correlate.  ``slope`` and
+        ``residual`` then hold ``J C`` columns, cause by cause, and the piece ``J p`` terms.
+    block : int, default 65536
+        The rows read at once for the working covariance.
+    """
+
+    def score(rows: IntArray) -> FloatArray:
+        own = weights[rows, None] * projection_weights[rows]
+        return np.asarray(np.tile(own, (1, causes)) if causes > 1 else own, dtype=float)
+
+    def by_cause(rows: IntArray) -> FloatArray:
+        out = np.zeros((rows.size, causes, cells, causes, terms))
+        for cause in range(causes):
+            out[:, cause, :, cause] = design[rows]
+        return out.reshape(rows.size, causes * cells, causes * terms)
+
+    cells, terms = design.shape[1:]
+    return ScorePiece(
+        by_cause if causes > 1 else design,
+        score,
+        lambda rows: np.broadcast_to(
+            np.asarray(slope(rows), dtype=float), (rows.size, causes * cells)
+        ),
+        residual,
+        pooled_covariance(
+            residual, lambda rows: (score(rows) > 0.0).astype(float), weights, block=block
+        ),
+        np.eye(causes * terms),
+        rows=np.arange(weights.size),
+    )
+
+
+def correct_working_model(
+    pieces: Sequence[ScorePiece],
+    jacobian: FloatArray,
+    data: Any,
+    *,
+    fixed: FloatArray | None = None,
+    cross_fitted: bool,
+) -> Corrected:
+    """:func:`correct` on the rows, clusters and weights of a longitudinal container.
+
+    Parameters
+    ----------
+    pieces, jacobian, fixed, cross_fitted
+        As in :func:`correct`.
+    data : LongitudinalData
+        The fitted container.
+    """
+    return correct(
+        pieces,
+        jacobian,
+        data.n,
+        cluster=data.cluster,
+        centring=np.asarray(data.weights, dtype=float) if data.is_weighted else None,
+        fixed=fixed,
+        cross_fitted=cross_fitted,
+    )
+
+
 @dataclass(frozen=True)
 class Corrected:
     """The corrected curve of a coefficient vector, and what sizes its references.
@@ -657,6 +763,25 @@ class Corrected:
 
     curve: FloatArray
     design: DecidingDesign
+
+    def coefficient(self, column: int, first_order: FloatArray) -> dict[str, Any]:
+        """What the estimate of one coefficient records beside its corrected curve.
+
+        The correction adds to a curve's mean, which joins the score offset, so the score of the
+        estimate is still the equation the fit solved.
+
+        Parameters
+        ----------
+        column : int
+            The coefficient's position.
+        first_order : ndarray
+            The ``(n,)`` curve without the correction.
+        """
+        unit = np.eye(self.curve.shape[1])[column]
+        return {
+            "deciding": (DecidingCombination(self.design, unit),),
+            "score_offset": float(np.mean(self.curve[:, column]) - np.mean(first_order)),
+        }
 
 
 @dataclass(frozen=True)

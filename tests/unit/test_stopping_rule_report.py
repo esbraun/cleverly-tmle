@@ -104,8 +104,9 @@ def unit_scale(n_units: int) -> float:
 
 
 def hand_residual(estimate: Any) -> float:
-    """``|P_n IC| / se`` from the stored influence curve."""
-    return abs(float(np.mean(estimate.influence_curve))) / estimate.plugin_std_error
+    """``|P_n IC| / se`` from the stored influence curve, less the mean its correction adds."""
+    solved = float(np.mean(estimate.influence_curve)) - estimate.score_offset
+    return abs(solved) / estimate.plugin_std_error
 
 
 def hand_coverage(residual: float, alpha: float) -> float:
