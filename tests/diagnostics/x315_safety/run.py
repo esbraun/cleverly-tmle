@@ -323,6 +323,7 @@ def execute(output: Path, name: str, workers: int, verify: bool) -> Record:
 def project(output: Path, verify: bool) -> None:
     from .forecast import forecast
 
+    execute(output, "smoke", 1, True)
     result = execute(output, "pilot", 1, True)
     laws = {int(k): v for k, v in result["forecast_inputs"].items()}
     report = canonical({"pilot_sha256": digest(result), "projection": forecast(laws)})

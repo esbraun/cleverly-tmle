@@ -155,7 +155,7 @@ def test_immutable_checkpoints(tmp_path):
         run.checkpoint(path, key)
 
 
-def test_reaggregation_and_missing_keys(monkeypatch, tmp_path):
+def _synthetic_smoke(monkeypatch, tmp_path):
     from tests.diagnostics.x315_safety import run
 
     manifest = {"settings": {"phase": 1}}
@@ -203,6 +203,13 @@ def test_reaggregation_and_missing_keys(monkeypatch, tmp_path):
         run.publish(path, {"key": key, "draw": draw, "error": None, "core_seconds": 0.1})
     result = run.merge(directory, manifest)
     run.publish(directory / "summary.json", result)
+    return directory, paths, result
+
+
+def test_reaggregation_and_missing_keys(monkeypatch, tmp_path):
+    from tests.diagnostics.x315_safety import run
+
+    directory, paths, result = _synthetic_smoke(monkeypatch, tmp_path)
     with pytest.raises(ValueError, match="read-only"):
         run.execute(tmp_path, "smoke", 1, False)
     with pytest.raises(ValueError, match="pinned smoke summary"):
@@ -277,23 +284,43 @@ def test_failure_transitions_and_denominators():
 def test_forecast_rejects_rehashed_input_mutation(monkeypatch, tmp_path, verify):
     from tests.diagnostics.x315_safety import forecast, run
 
+    _, paths, smoke = _synthetic_smoke(monkeypatch, tmp_path)
+    monkeypatch.setattr(run, "SMOKE_SUMMARY", run.digest(smoke))
     pilot = tmp_path / "pilot"
     pilot.mkdir()
     manifest = {"settings": {"phase": 3}}
-    monkeypatch.setattr(run, "metadata", lambda phase: manifest)
-    monkeypatch.setattr(run, "LAWS", (16,))
-    monkeypatch.setattr(run, "inventory", lambda directory, m: {})
+    monkeypatch.setattr(run, "metadata", lambda phase: {"settings": {"phase": phase}})
+    real_inventory = run.inventory
+    real_summary = run.summarize
     monkeypatch.setattr(
-        run, "summarize", lambda phase, law, draws: ({}, {"targets": {}, "seconds": 1.0})
+        run,
+        "inventory",
+        lambda directory, m: {} if directory == pilot else real_inventory(directory, m),
     )
-    monkeypatch.setattr(forecast, "forecast", lambda laws: {"cost": laws[16]["seconds"]})
+    monkeypatch.setattr(
+        run,
+        "summarize",
+        lambda phase, law, draws: (
+            ({}, {"targets": {}, "seconds": 1.0}) if phase == 3 else real_summary(phase, law, draws)
+        ),
+    )
+    monkeypatch.setattr(forecast, "forecast", lambda laws: {"cost": laws[11]["seconds"]})
     run.publish(pilot / "manifest.json", manifest)
     result = run.merge(pilot, manifest)
     summary = pilot / "summary.json"
     run.publish(summary, result)
     run.project(tmp_path, False)
     assert run.read(tmp_path / "forecast.json")["projection"] == {"cost": 1.0}
-    result["forecast_inputs"]["16"]["seconds"] = 2.0
+    path = next(iter(paths))
+    saved = path.read_bytes()
+    path.unlink()
+    with pytest.raises(ValueError, match="missing checkpoint"):
+        run.project(tmp_path, verify)
+    path.write_bytes(saved + b" ")
+    with pytest.raises(ValueError, match="corrupt"):
+        run.project(tmp_path, verify)
+    path.write_bytes(saved)
+    result["forecast_inputs"]["11"]["seconds"] = 2.0
     summary.unlink()
     run.publish(summary, result)
     with pytest.raises(ValueError, match=r"summary\.json mismatch"):
