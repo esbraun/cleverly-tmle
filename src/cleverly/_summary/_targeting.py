@@ -151,13 +151,17 @@ def _notes(curve: Any, level: str) -> list[Any]:
                 vocabulary.NOTE_TEXTS["targeting_external"].format(column=curve.score),
             )
         )
-    if math.isfinite(float(curve.critical_value)):
+    members = [row for row in curve.rows("toc") if row["band_support"] is not None]
+    if members:
         notes.append(
             note(
                 "targeting_band",
                 vocabulary.NOTE_TEXTS["targeting_band"].format(
                     level=level,
-                    points=count_text(sum(1 for q in curve.grid if q < 1.0)),
+                    points=count_text(len(members)),
+                    score=curve.score,
+                    support=members[0]["band_support"],
+                    reason=members[0]["band_support_reason"],
                     critical=f"{curve.critical_value:.3g}",
                 ),
             )
