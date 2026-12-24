@@ -140,3 +140,78 @@ def test_only_pinned_inputs_can_optimize(monkeypatch):
     with pytest.raises(ValueError, match="pinned"):
         q.calculate({"extension": True}, {})
     assert q.vector_report(small(), q.V0)["passes_design"]
+
+
+def test_synthetic_payload_retains_triggers_and_predecessors(monkeypatch):
+    grid = small()
+    meta = {law: {} for law in fs.LAWS}
+    grid[11][5600] = row(11, 5600)
+    grid[11][5600]["model"]["ratio"] = 0.9
+    for law in fs.CAL:
+        grid[law][6000] = row(law, 6000)
+        for name, c in (("ate", 0.75), ("ey1", 0.975 / 1.10)):
+            target = meta[law][name] = {"n": 398, "c": c}
+            if law in (11, 15):
+                target["control"] = {"plugin": 0.88, "predictive": 0.99999, "t": 0.844}
+            for size, reading in grid[law].items():
+                count = float(fm.mass(size, 398.5, 2.5)[size - size // 20 :].sum())
+                reading["readings"][name] = {
+                    "fallback": {
+                        "count": count,
+                        "cover": count - 1e-5,
+                        "joint": dict.fromkeys(fs.CHECKS, 1.0),
+                    },
+                    "plugin": {"joint": {"ratio": 0.85}},
+                    "observed": {"joint": {"ratio": 0.84}},
+                }
+    meta[22]["att/changed"] = {"adverse_imbalance": True}
+    grid[22][6400]["readings"]["att/changed"] = {
+        "sensitivity": {fs.REFERENCE: {"joint": 1.0}},
+        "plugin": 0.3,
+        "observed": 0.55,
+    }
+    grid[22][6400]["model"]["adverse"] = 0.5
+    projection = q.canonical(
+        {
+            "mode": "fallback",
+            "search": {"winner": [0, 0, q.V0]},
+            "grid": grid,
+            "pilot": meta,
+            "assumptions": {},
+            "calibration_screen": {},
+            "review_flags": [["old"]],
+            "review_required": [],
+        }
+    )
+    monkeypatch.setattr(q.f, "sizes", lambda law: tuple(grid[law]))
+    monkeypatch.setattr(q, "PILOT", q.digest({}))
+    pin = q.digest({"pilot_sha256": q.PILOT, "projection": projection})
+    monkeypatch.setattr(q, "FORECAST", pin)
+    report = q.calculate({}, projection)
+    assert report.pop("comparison_sha256") == q.digest(report)
+    assert report["original_review_flags"] == [["old"]]
+    assert not report["extension_authorized"] and not report["acceptance_authorized"]
+    assert not report["original"]["passes_design"]
+    assert report["frozen_vector"][:5] == [6000] * 5
+    selected = report["selected"]
+    assert selected["passes_design"]
+    assert len(selected["independent_extension_required"]) == 15
+    assert selected["departure_flags"] == [[22, "att/changed", "adverse_imbalance"]]
+    assert selected["adverse_shortfalls"]["1e-06"] == ["adverse"]
+    assert not selected["preceding"][0]["passes_design"]
+    assert report["pilot"]["11"]["ate"]["c_star"] == 0.90
+    assert report["pilot"]["11"]["ey1"]["c_star"] == pytest.approx(0.975)
+    reading = report["grid"]["11"]["2400"]
+    joint = reading["readings"]["ey1"]["fallback"]
+    assert joint["joint"]["envelope"] == pytest.approx(joint["envelope"] - 1e-5)
+    assert joint["envelope_finite"] <= joint["envelope_finite_upper"]
+    assert reading["model"]["envelope"] == pytest.approx(
+        sum(r["fallback"]["joint"]["envelope"] for r in reading["readings"].values()) - 1 - 2e-5
+    )
+    assert selected["rates"] == q.canonical(
+        q.vector_report(report["grid"], report["frozen_vector"])["rates"]
+    )
+    assert q.digest({"pilot_sha256": q.PILOT, "projection": projection}) == pin
+    projection["pilot"]["11"]["ate"]["n"] += 1
+    with pytest.raises(ValueError, match="pinned"):
+        q.calculate({}, projection)
