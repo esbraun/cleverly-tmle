@@ -1016,6 +1016,14 @@ The [point-treatment reference](point-treatment-tmle.md#missing-outcomes-and-con
 defines the curve. The estimator is scalar, so its rule applies to a one-name `covariance()` and
 to a one-input smooth contrast.
 
+Result methods pass the fit's cluster codes to the helpers in `cleverly.inference.results`.
+When calling a covariance, contrast, transform, median or derived bootstrap helper directly,
+pass `cluster=result.data.cluster` if any selected estimate records `n_clusters < n`.
+The count alone cannot identify which rows to sum within each cluster. Omitting the codes
+raises `ValueError` even for a stored scalar variance or a percentile interval. The check
+includes each draw's inputs and callback result in `median_derived` and any supplied
+`derived` estimate in `derived_bootstrap`.
+
 Seven selections are refused. The six helper selections raise `ValueError`, and
 `simultaneous_bands` raises `CapabilityError`. No fit's own operations produce any of these
 inputs. The only
@@ -2367,7 +2375,8 @@ committed red-cell fits is 2.25. An effect curve reports both objects:
 A joint-coverage cell reads the default band of a fit and the pointwise intervals of the same fit.
 The band cell passes when its 99% joint-coverage interval lies inside $[0.92, 0.98]$. The control
 cell reads the pointwise intervals jointly and passes when its 99% upper endpoint is below 0.95.
-The control shows that the band's wider critical value does work.
+The rules overlap. For example, an interval from 0.924 to 0.937 satisfies both.
+These checks do not test a difference in coverage or isolate the effect of the critical value.
 `tests/unit/test_simultaneous_cell_design.py` checks before any run that each control can fail.
 
 Each study page gives the measured coverage. Every committed multiplier band cell of a fit measures

@@ -379,9 +379,8 @@ def efficiency_sd(law: Law, name: str) -> float:
 def pointwise_joint_coverage(law: Law, *, draws: int = 1_000_000, seed: int = 0) -> float:
     """The limiting share of samples whose pointwise 95% intervals all cover at once.
 
-    Read from the Gaussian limit of the standardized estimates.  A study that claims the
-    simultaneous band does work beside the pointwise intervals needs this below the nominal
-    rate, which is what the band's pointwise control asserts.
+    The Gaussian limit of the standardized estimates indicates whether the pointwise
+    control can under-cover jointly.  This calculation involves no simultaneous band.
     """
     covariance = influence_covariance(law)
     scale = np.sqrt(np.diag(covariance))
