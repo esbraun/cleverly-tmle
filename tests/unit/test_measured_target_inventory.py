@@ -39,6 +39,7 @@ from cleverly._support import (
 from cleverly._support_rows import LONGITUDINAL_ROWS, STUDIED_PLANS
 from cleverly.longitudinal._target_descriptors import plan_descriptors
 from tests import end_of_study_targets as end
+from tests import structural_targets as snmm
 from tests.documents import ROOT
 from tests.studies.evidence.registry import registered
 from tests.studies.support_cases import CASES, PLAN_CASES, resolved_plans
@@ -559,21 +560,6 @@ NAMED_PLANS: dict[str, tuple[str, ...]] = {
     ),
 }
 
-#: The structural nested mean rows, whose means are linear in fitted blips. What a check of a
-#: coefficient says about such a mean is open, so nothing checks the target of their estimates.
-UNDECLARED = frozenset(
-    f"G42.{name}"
-    for name in (
-        "two_nodes",
-        "three_nodes",
-        "categorical",
-        "dose",
-        "weighted",
-        "clustered",
-        "repeated",
-    )
-)
-
 # The end-of-study rows add their tables to those of the curves.
 PRIMARIES |= end.PRIMARIES
 CELLS |= end.CELLS
@@ -685,8 +671,42 @@ def _studies() -> set[str]:
 
 
 @functools.cache
+def _structural_scores() -> dict[str, list[tuple[Target, TargetInterval, str, bool]]]:
+    return snmm.scored(ROWS, _artifact)
+
+
+def test_structural_study_plans_resolve_to_the_expected_codes_and_references() -> None:
+    snmm.check_resolution()
+
+
+def _check_structural_targets(row: SupportRow) -> None:
+    assert row.targets is not None
+    expected = {
+        MeasuredTarget(
+            target.statistic,
+            target.regimens,
+            (target.visit, target.visit),
+            (target.cause,),
+            interval,
+        )
+        for target, interval, _, _ in _structural_scores()[row.id]
+        if target.visit is not None
+    }
+    assert set(row.targets) == expected, ("structural targets", row.id)
+    assert len(row.targets) == len(expected)
+
+
+def test_structural_targets_match_the_gated_records_in_both_directions() -> None:
+    assert set(_structural_scores()) == {row for row in DECLARED if row.startswith("G42.")}
+    for row in _structural_scores():
+        _check_structural_targets(DECLARED[row])
+
+
+@functools.cache
 def _scored(row: str) -> list[tuple[Target, TargetInterval, str, bool]]:
     """Every check of a row: its target, its interval, its name and whether it passed."""
+    if row.startswith("G42."):
+        return _structural_scores()[row]
     found: list[tuple[Target, TargetInterval, str, bool]] = []
     primary: TargetInterval = "point" if row in POINT_ROWS else "wald"
     for slug, scenario in PRIMARIES.get(row, ()):
@@ -851,8 +871,7 @@ def test_a_red_check_supports_a_target_only_where_the_row_states_its_shortfall()
 
 def test_every_regimen_row_declares_its_targets_and_the_others_are_pinned() -> None:
     regimens = {row.id for row in LONGITUDINAL_ROWS if "regimens" in row.key.family}
-    assert regimens - set(DECLARED) == UNDECLARED
-    assert set(DECLARED) <= regimens
+    assert regimens == set(DECLARED)
     elsewhere = {row.id for row in registered_rows() if row.targets is not None} - set(DECLARED)
     assert elsewhere == set(POINT_SCORED)
 
