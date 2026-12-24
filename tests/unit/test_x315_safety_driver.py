@@ -133,3 +133,77 @@ def test_control_denominators_and_stop():
     assert blockers({"21": {"targets": {"eye": {"cells": [0, 0, 0, 1], "changed": [0] * 4}}}}) == [
         "21/eye/empty changed"
     ]
+
+
+def test_immutable_checkpoints(tmp_path):
+    from tests.diagnostics.x315_safety import run
+
+    path = tmp_path / "draw.json"
+    key = {"law": 11, "index": 1}
+    payload = {"key": key, "draw": {}, "error": "fit failed", "core_seconds": 0.1}
+    run.publish(path, payload)
+    assert run.checkpoint(path, key) == payload
+    with pytest.raises(FileExistsError):
+        run.publish(path, payload)
+    with pytest.raises(ValueError, match="key"):
+        run.checkpoint(path, {"law": 11, "index": 2})
+    path.write_bytes(path.read_bytes().replace(b"failed", b"passed"))
+    with pytest.raises(ValueError, match="corrupt"):
+        run.checkpoint(path, key)
+
+
+def test_reaggregation_and_missing_keys(monkeypatch, tmp_path):
+    from tests.diagnostics.x315_safety import run
+
+    manifest = {"settings": {"phase": 1}}
+    monkeypatch.setattr(run, "metadata", lambda phase: manifest)
+    monkeypatch.setattr(run, "seeds", lambda phase, law, i: {"data": [law, i]})
+    monkeypatch.setattr(run, "LAWS", (11,))
+    directory = tmp_path / "smoke"
+    directory.mkdir()
+    run.publish(directory / "manifest.json", manifest)
+    paths = run.inventory(directory, manifest)
+    for path, key in paths.items():
+        draw = {name: _fit() for name in ("guarded", "20", "M1")}
+        del draw["M1"]["targets"]["ey0"]
+        for name, fit in draw.items():
+            fit["guard"] = {"reason": "cross_fit"}
+            fit["nuisance"].update(
+                dict.fromkeys(
+                    (
+                        "weight_min",
+                        "weight_max",
+                        "weight_ess",
+                        "g_rmse",
+                        "bounded_rmse",
+                        "q_rmse",
+                        "g_min",
+                        "truncated_rows",
+                        "empty_cells",
+                    ),
+                    1.0,
+                )
+            )
+            fit["nuisance"]["folds"] = []
+            for row in fit["targets"].values():
+                row.update(shift=1.0, carrier_count=20.0)
+                if name == "M1":
+                    row.update(
+                        width=0.08,
+                        lower=row["truth"] + 0.01,
+                        upper=row["truth"] + 0.09,
+                        h=0.04 / row["critical"],
+                        cover=False,
+                    )
+        run.publish(path, {"key": key, "draw": draw, "error": None, "core_seconds": 0.1})
+    result = run.execute(tmp_path, "smoke", 1, False)
+    assert result == run.execute(tmp_path, "smoke", 1, True)
+    assert result["laws"]["11"]["targets"]["ate"]["control"]["width_ratio"] == pytest.approx(0.8)
+    extra = directory / "foreign"
+    extra.touch()
+    with pytest.raises(ValueError, match="unexpected"):
+        run.execute(tmp_path, "smoke", 1, True)
+    extra.unlink()
+    next(iter(paths)).unlink()
+    with pytest.raises(ValueError, match="missing checkpoint"):
+        run.execute(tmp_path, "smoke", 1, False)
