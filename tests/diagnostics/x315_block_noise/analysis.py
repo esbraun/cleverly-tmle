@@ -160,7 +160,17 @@ def _pairs(draws: list[Record], target: str, version: str, names: tuple[str, ...
             moved = set(names).intersection(draw[version]["changed"])
             changes.update(moved)
             changed += bool(moved)
-        for field in ("se", "pre_se", "multiplier", "critical"):
+        if a["critical"] is None or b["critical"] is None:
+            require(a["critical"] is b["critical"], "critical value type changed")
+            for part, value in a["component_criticals"].items():
+                shifts["critical_" + part].append(
+                    0.0 if fallback else math.log(value) - math.log(b["component_criticals"][part])
+                )
+        else:
+            shifts["critical"].append(
+                0.0 if fallback else math.log(a["critical"]) - math.log(b["critical"])
+            )
+        for field in ("se", "pre_se", "multiplier"):
             shifts[field].append(0.0 if fallback else math.log(a[field]) - math.log(b[field]))
         numeric.append(shifts["se"][-1])
         if a["supported"] and b["supported"]:

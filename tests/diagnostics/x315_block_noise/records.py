@@ -96,7 +96,16 @@ def _reading(row: Record, route: str, where: str) -> None:
         return
     require(type(row["coverage"]) is bool and finite(row["estimate"]), where)
     require(isinstance(row["status"], str) and bool(row["status"]), where)
-    for field in ("se", "pre_se", "multiplier", "critical"):
+    if row["critical"] is None:
+        criticals = row["component_criticals"]
+        require(
+            set(criticals) == {"minuend", "subtrahend"}
+            and all(finite(c) and c > 0 for c in criticals.values()),
+            where,
+        )
+    else:
+        require(finite(row["critical"]) and row["critical"] > 0, where)
+    for field in ("se", "pre_se", "multiplier"):
         require(finite(row[field]) and row[field] > 0, f"{where}/{field}")
     parity(
         math.log(row["se"]),
