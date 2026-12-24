@@ -306,6 +306,10 @@ def test_strata_apply_distinct_fractions_after_local_projection() -> None:
     a = np.concatenate([(np.arange(10) < n) for n in (8, 4, 6, 5)]).astype(float)
     p = np.repeat([0.5, 0.5, 0.25], [20, 10, 10])
     entry = np.repeat([0.29, 0.5, 0.1], [10, 20, 10])
+    box = treatment.freeze_box(entry, None, True)
+    # The actually formed complement can tighten this wall by several ulps.
+    np.testing.assert_allclose(box.upper[-10:], 0.25, rtol=0, atol=2e-16)
+    p[-10:] = box.upper[-10:]
     h = np.eye(3)[strata]
     fit, audit = treatment.solve_treatment(
         a,
@@ -317,7 +321,7 @@ def test_strata_apply_distinct_fractions_after_local_projection() -> None:
         tol=_TOL,
         strata=strata,
         n_strata=3,
-        box=treatment.freeze_box(entry, None, True),
+        box=box,
     )
     alpha, full, zero = fit.segment_fractions
     assert 0 < alpha < 1 and full == 1 and zero == 0
