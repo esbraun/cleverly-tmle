@@ -27,7 +27,8 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from cleverly import targeting_curves as tc
 from cleverly.data import CausalData
 from cleverly.estimators import TMLE
-from cleverly.plotting import _core, _targeting, targeting
+from cleverly.plotting import _core, _targeting, notes, targeting
+from tests.unit.summary_fixtures.targeting import band_curve
 from tests.unit.test_plotting_core import assert_no_note_text
 
 pytestmark = pytest.mark.xdist_group("plotting_core")
@@ -245,3 +246,28 @@ def test_the_labels_name_the_outcome_and_the_score(curve: Any) -> None:
     title = toc.get_title(loc="left").replace("\n", " ")
     assert "treating by the predicted effect first" in title
     assert f"by {curve.score} first" not in title
+
+
+@pytest.mark.parametrize("constant_primary", [False, True])
+def test_band_support_follows_the_drawn_score(
+    monkeypatch: pytest.MonkeyPatch, constant_primary: bool
+) -> None:
+    fit = band_curve(monkeypatch, constant_primary=constant_primary)
+    for name in ("risk", "age"):
+        fig = targeting(fit, score=name)
+        text = " ".join(notes(fig))
+        assert_no_note_text(fig)
+        if constant_primary and name == "risk":
+            assert not _band_marks(fig.axes[0])
+            assert "The band for" not in text
+        else:
+            assert _band_marks(fig.axes[0])
+            member = fit.rows("toc", name)[0]
+            assert member["band_support"] == ("supported" if name == "risk" else "experimental")
+            assert f"The band for {name} is {member['band_support']}." in text
+            assert member["band_support_reason"] in text
+            assert "grid points only" in text
+    for view in ("difference", "gain"):
+        fig = targeting(fit, view=view)
+        assert "The band for" not in " ".join(notes(fig))
+        assert not _band_marks(fig.axes[0])

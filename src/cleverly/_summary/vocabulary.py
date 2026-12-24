@@ -731,14 +731,24 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "CrossFitting() in a study method) gives out-of-fold predictions."
         ),
         "wide_design": (
-            "The outcome model has too many columns for the rows or clusters it was both fitted "
-            "and evaluated on, so the support label does not extend to the interval of {names}. "
-            "{advice}"
+            "The outcome model has too many columns for the rows, clusters or events it was both "
+            "fitted and evaluated on, so the support label does not extend to the interval of "
+            "{names}. {advice}"
         ),
         "unread_design": (
             "cleverly could not count the columns of the outcome model, which was fitted and "
             "evaluated on the same rows, so the support label does not extend to the interval of "
             "{names}. {advice}"
+        ),
+        "wide_design_longitudinal": (
+            "An outcome or hazard model has too many columns for the rows, clusters or events it "
+            "was both fitted and evaluated on, so the support label does not extend to the "
+            "interval of {names}. {advice}"
+        ),
+        "unread_design_longitudinal": (
+            "cleverly could not count the columns of the outcome or hazard models, which were "
+            "fitted and evaluated on the same rows, so the support label does not extend to the "
+            "interval of {names}. {advice}"
         ),
         "in_sample_flexible_bounds": (
             "Cross-fitting a continuous outcome also needs the lowest and highest values it can "
@@ -765,7 +775,8 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         ),
         "t_reference": (
             "A row based on fewer than {threshold} effective clusters, in the fit or in its "
-            "stratum, or averaged over cross-fitting folds, takes its interval and p-value "
+            "stratum, or decided by fewer than that in a structural nested mean model, or "
+            "averaged over cross-fitting folds, takes its interval and p-value "
             "from a t distribution with the degrees of freedom in the df column, which widens "
             "them. The effective count is the number of clusters with positive weight mass "
             "when their masses are equal, and fewer when the mass is concentrated in some of "
@@ -866,6 +877,9 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         "bootstrap_experimental": (
             "No validation study covers the bootstrap interval of {names} for this kind of "
             "fit, so cleverly marks it experimental."
+        ),
+        "experimental_joint_coverage": (
+            "These experimental bands target {level} joint coverage across {count} rows. {reason}"
         ),
         "bands_experimental": (
             "No validation study covers the bands for this kind of fit, so cleverly marks "
@@ -5314,7 +5328,8 @@ TARGETING_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "other {n_eval}. The result describes that refit, not the curve fitted on every row."
         ),
         "targeting_band": (
-            "The band holds jointly at {level} over the {points} grid points below the whole "
+            "The band for {score} is {support}. {reason} "
+            "The band targets {level} joint coverage over the {points} grid points below the whole "
             "population, with critical value {critical}. It says nothing between grid points."
         ),
         "targeting_withheld": (

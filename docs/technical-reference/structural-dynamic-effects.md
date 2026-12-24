@@ -257,19 +257,14 @@ Exactness by cluster needs $V_g = M_g V$, which correlation within clusters brea
 go either way: small when the thin rows are spread over clusters, and large when one cluster holds
 most of them. `result.structural_diagnostics.largest_share` near 1 marks that case.
 
-The reference distribution is the larger error. A clustered fit with 40 or more effective clusters reads
-the normal reference, however few clusters decide the estimate. In the
-[near-floor study](method-evidence/snmm-near-floor.md), estimates that rest on about six rows in 200
-clusters covered 0.89. On a warning of a thin cell, treat a clustered interval as too short.
-
-**The reference.** The correction repairs the variance and not the reference distribution. A continuous
-outcome already reads the [skew-widened $t$](inference.md) at the curve's degrees of freedom, and a
-clustered fit the clustered reference. An independent binary outcome reads a Student $t$ at the same degrees of freedom,
-floored at 5 (`curve_t_reference`). In a probe of 4,000 fits with six or more rows at
-the rare level, two coefficients that rest on those rows covered 0.90 with the first-order curve, 0.91
-with the corrected curve and the normal reference, and 0.93 with the $t$. So near the floor
-these intervals still cover too rarely. No study measures a binary outcome, and such a fit reads
-`experimental`.
+**The reference.** The correction repairs the variance and not the reference distribution. A
+continuous outcome already reads the [skew-widened $t$](inference.md) at the curve's degrees of
+freedom, and a clustered fit the reference of [Clusters](#clusters). An independent binary outcome
+reads a Student $t$ at the same degrees of freedom, floored at 5 (`curve_t_reference`). In a probe
+of 4,000 fits with six or more rows at the rare level, two coefficients that rest on those rows
+covered 0.90 with the first-order curve, 0.91 with the corrected curve and the normal reference, and
+0.93 with the $t$. So near the floor these intervals still cover too rarely. No study measures a
+binary outcome, and such a fit reads `experimental`.
 
 The simultaneous band keeps a normal reference by default, for either outcome. Near the floor it can be
 narrower than the pointwise intervals. `band_reference="t"` gives each estimate its own $t$ there.
@@ -279,6 +274,64 @@ its residual there is 0 whatever the outcome, and the correction does not exist.
 [refuses](#refusals) it. `result.structural_diagnostics.largest_share` reports the largest
 eigenvalue at each node. A status that withholds the interval keeps the first-order curve as its
 diagnostic, and the refusal does not apply to it.
+
+### Clusters
+
+With `id=`, a fit can hold hundreds of clusters while a blip coefficient rests on the few that
+contain a rare treatment level. The variance of that coefficient then has few degrees of freedom,
+whatever the number of clusters in the fit. So each estimate counts the clusters that decide it.
+
+Hold the nuisances fixed. The first-order curve of an estimate in row $i$ is $H_i^\top x_i$, where
+$x_i$ stacks the node residuals and the estimate's own term, and $H_i$ holds its weights on them.
+Let $\hat\Sigma$ be the pooled weighted second moment of $x_i$. Cluster $g$ then holds the share
+
+$$
+p_g = \frac{\sum_{i \in g} H_i^\top \hat\Sigma H_i}{\sum_i H_i^\top \hat\Sigma H_i}
+$$
+
+of a working variance with independent rows. The degrees of freedom are those of the scaled $\chi^2$
+whose first two moments match the leverage-corrected cluster variance (Bell and McCaffrey, 2002):
+
+$$
+d = \Bigl(\sum_g p_g^2 + \sum_{g \ne h} c_g c_h\Bigr)^{-1}, \qquad c_g = \frac{p_g^2}{1 - p_g}.
+$$
+
+$K_e = d + 1$ is the number of clusters that decide the estimate. $K$ equal shares give $K_e = K$.
+The working variance sets the degrees of freedom only. The reported variance stays the
+cluster-robust one. The outcome enters through the pooled $\hat\Sigma$ alone, so one cluster's own
+residual cannot move the count much.
+
+| $K_e$ | what the estimate reports |
+| --- | --- |
+| below 3 | no interval: `few_deciding_clusters_plugin`, for this estimate alone |
+| 3 or more, and rounding below 40 | a Student $t$ at $d$ degrees of freedom, or at the [degrees of freedom of the whole fit](inference.md#few-clusters) when those are fewer |
+| rounding to 40 or more | the reference of the whole fit |
+
+`ParameterEstimate.reference_df` holds the result. `result.contrast()` counts the clusters of the
+contrast itself, so the difference of two levels equals the regimen contrast in every number. A
+repeated fit takes the smallest degrees of freedom of its splits. A fit whose clusters all hold one
+row keeps the reference of the unclustered fit. The default simultaneous band is left out when any
+estimate in it reads a $t$ ([few clusters](inference.md#few-clusters)).
+
+The [study of few deciding clusters](method-evidence/snmm-clustered-thin.md) gates this rule.
+Estimates that about four to six of 150 to 250 clusters decide covered 0.951 to 0.955. At the
+reference of the whole fit the same estimates covered 0.851 to 0.899. Its gate is an exact 99%
+interval inside $[0.94, 0.97]$. The rule has four limits:
+
+- **Skewed outcomes.** With centred exponential noise the thin estimates covered 0.933 and 0.935.
+  The match assumes normal totals, and few clusters give no central limit theorem.
+- **Uneven packing.** Where one cluster held 6 of 13 decisive rows, the root-mean-square standard
+  error was about 9% short. Coverage stayed at 0.950 to 0.952, because the $t$ was wide enough on
+  that law.
+- **The switch at 40.** An estimate that rounds to 40 deciding clusters reads the normal reference.
+  One at 39.99 covered 0.942. Every clustered estimate of the package has this switch, except a
+  fold-evaluated one. Most estimates of a balanced fit of 40 equal clusters fall just below it:
+  three of four targets were about 3% wider than at the reference of the whole fit, and the default
+  band is left out.
+- **Several directions.** $d$ is exact when one direction decides the estimate. With several thin
+  cells it is an approximation that can read high, which makes the interval slightly narrow. In
+  `tests/unit/test_structural_deciding_clusters.py` it is within 3% with 6 thin rows of 400, and 5%
+  high with 6 of 120.
 
 ## Status
 
@@ -290,6 +343,7 @@ diagnostic, and the refusal does not apply to it.
 | `weights_estimated=True` | `estimated_weight_plugin` | the plug-in interval with the weights held fixed, under the experimental label |
 | 3 to 19 clusters | `few_cluster_plugin` | the plug-in interval on a Student t reference with $\max(K_{df} - 2, 1)$ degrees of freedom ($J - 2$ at equal cluster masses), under the experimental label, as for `LTMLE` |
 | fewer than 3 clusters | `no_cluster_variance_plugin` | the point estimate, and a diagnostic curve under `plugin_std_error` |
+| fewer than 3 clusters decide one estimate | `few_deciding_clusters_plugin`, on that estimate | its point estimate, and a diagnostic curve under `plugin_std_error`. The other estimates keep their intervals |
 
 The `influence_curve` status for a cross-fitted fit rests on Lewis and Syrgkanis (2021),
 supplement Theorem 8. It asks that each nuisance converge faster than $n^{-1/4}$ and that average
@@ -414,10 +468,11 @@ Every estimate carries `.support`, as the estimates of the other estimators do. 
 `structural_key` reads the key before the first nuisance fit. The engine is `("snmm",)`, and the
 family holds `end_of_study`, `blips` and, with a declared regimen, `regimens` and `static`.
 
-The `G42` rows match fit configurations. A match cannot establish treatment overlap in the
-sample or validate the analyst's learners. Every row is
-cross-fitted, with a Gaussian outcome and no declared bounds. Each row licenses the point estimate
-and the Wald interval. The study fits no simultaneous band, so a band reads `experimental`.
+The `G42` rows match fit configurations. A match cannot establish treatment overlap in the sample or
+validate the analyst's learners. Every row is cross-fitted, with a Gaussian outcome and no declared
+bounds. Each row licenses the point estimate and the Wald interval. `G42.clustered` also licenses
+the Student $t$ interval of an estimate that few clusters decide. The study fits no simultaneous
+band, so a band reads `experimental`.
 
 | row | key |
 | --- | --- |
@@ -427,7 +482,7 @@ and the Wald interval. The study fits no simultaneous band, so a band reads `exp
 | `G42.dose` | two dose nodes. Law `C` |
 | `G42.covariate_feature` | a feature that reads a time-varying covariate, with no regimen. Law `L` |
 | `G42.weighted` | two binary nodes with known weights. Law `S2W` |
-| `G42.clustered` | two binary nodes with 200 or more equal clusters. Law `S2C` |
+| `G42.clustered` | two binary nodes with 200 or more equal clusters. Law `S2C`, and the cells `spread0`, `spread1` and `packed` of the [study of few deciding clusters](method-evidence/snmm-clustered-thin.md) |
 | `G42.repeated` | the key of `G42.two_nodes` with drawn repeated splits: two folds, an odd number of at least 11 splits, and at least 500 units. Laws `S2`, `H`, `P` and `M` of the [repeated two-fold study](method-evidence/structural-nested-mean-repeated.md) |
 | `G42.repeated_covariate_feature` | the key of `G42.covariate_feature` with the same repeated splits. Law `L` of the same study |
 
@@ -700,10 +755,10 @@ The fit runs two phases one after the other, and its peak is the larger:
 
 The prepared panel and a fixed allowance are resident in both. Each term is a count the fit fixes
 before any learner (units, nodes, history columns, blip coefficients, folds, repeats and
-regimens) times a constant fitted to 80 measured fits with `GLM` learners
+regimens) times a constant fitted to 86 measured fits with `GLM` learners
 (`tests/diagnostics/x141_p3_memory/`, records in `structural.jsonl`). The prediction is 1.35
 times the larger phase, plus the fold workers at `n_jobs > 1`, and exceeds the measured peaks by
-at most 1.75 times. The measured fits span 5,000 to 300,000 units, 3 to 8 nodes, 12 to 102
+at most 2 times. The measured fits span 5,000 to 300,000 units, 3 to 8 nodes, 12 to 102
 history columns, 3 to 90 blip coefficients, 1 to 10 folds, 1 to 3 repeats, up to 64 regimens,
 2 or 3 treatment levels and up to 6 workers; outside that range the refusal says the prediction
 is an extrapolation.
@@ -799,13 +854,13 @@ blocks.
 
 ## Validation
 
-The evidence label is "comparator-backed", against EconML 0.17.0 `DynamicDML`. The
-[structural nested mean study](method-evidence/structural-nested-mean.md) gives the
-repeated-sampling evidence, the
-[repeated two-fold study](method-evidence/structural-nested-mean-repeated.md) gives it for two
+The evidence label is "comparator-backed", against EconML 0.17.0 `DynamicDML`. The [structural
+nested mean study](method-evidence/structural-nested-mean.md) gives the repeated-sampling evidence,
+the [repeated two-fold study](method-evidence/structural-nested-mean-repeated.md) gives it for two
 folds with 11 splits (no comparator for repeated splits: `DynamicDML` has no repeat option), the
-gated [near-floor study](method-evidence/snmm-near-floor.md) gives it where few rows decide a blip, and
-the tests below give the exact-law evidence.
+gated [near-floor study](method-evidence/snmm-near-floor.md) gives it where few rows decide a blip,
+the gated [study of few deciding clusters](method-evidence/snmm-clustered-thin.md) where few
+clusters do, and the tests below give the exact-law evidence.
 
 | id | what it checks | test |
 | --- | --- | --- |
@@ -824,6 +879,7 @@ the tests below give the exact-law evidence.
 | W12 | a repeated fit keys `split_source`, `outer_folds`, `repeats` and `units`. `G42.repeated` covers drawn `2 x 11` and `2 x 13` fits at n = 500, and leaves `experimental`, each with its sentence, a `2 x 12` fit, 499 units, 3, 4, 5 and 10 folds, frozen folds, three levels, weights and clusters. A cluster-capped fit keys a single split. The range options cover 500 units and not 499, and 11 and 13 splits and not 12 | `TestARepeatedFitKeysItsSplits` and `TestTheSplitOptionsCompare` in `tests/unit/test_structural_support.py` |
 | W12 | the splits are distinct partitions: a label-swapped split reads one partition; seven clusters redraw their repeated partitions and fit 11 distinct ones, counted in `fold_redraws`; two and four clusters, a spent pool, frozen copies, a label-swapped frozen copy, repeated frozen seeds (at five folds too) and distinct seeds that draw one partition are refused in the fit, the refit and its preview; a learner redraw never repeats a kept partition, and at two to four folds never keeps one. Eleven frozen copies of one five-fold split key a single split and read `supported` with its estimates | the distinct-split tests of `tests/unit/test_structural_repeats.py` |
 | W13 | the leverage correction equals its definition with an independent matrix root. Over exact expectations, the corrected sum of squares is unbiased on a thin cell, by row and by cluster, and equals HC2 for one binary node. A weighted, unequally clustered fit equals a closed form that reads the weight shares. The controls drop the later node's leverage, transpose the share, use the row's share for the cluster's, keep the centring divisor, or read row shares on the weighted fit, and each fails | `tests/unit/test_structural_leverage.py` |
+| W14 | the closed form of $d$ equals the two moments of the quadratic form, from explicit matrices. The count of every estimate equals a loop over the rows. The controls drop the cross-node covariance, the own term, the weights or the clusters, and each moves the count. A thin and a dense estimate of one fit read a $t$ and the unchanged normal interval, and `contrast()` equals the regimen contrast | `tests/unit/test_structural_deciding_clusters.py` |
 | M1 | dropping the adjustment for later blips fails W1 on S3 | `test_m1_dropping_the_later_blip_adjustment_misses_the_truth_by_its_limit` |
 | M2 | residualizing on the period state fails W5 | `test_m2_a_period_state_treatment_nuisance_misses_by_the_limit` |
 | M3 | a wrong reference level fails W1 on law K | `test_m3_the_wrong_reference_moves_the_level_blips_and_the_reference_mean` |
@@ -862,4 +918,4 @@ estimand is consistent with 0.
 | the policy value inference for a covariate feature | Lewis and Syrgkanis (2021), arXiv version, Corollary 9 |
 | the floor of five folds on one cross-fitted split | Chernozhukov, Chetverikov, Demirer, Duflo, Hansen, Newey and Robins (2018), *The Econometrics Journal* 21(1), C1-C68, Remark 3.1 |
 | the degrees of freedom of the model-check covariance | Satterthwaite (1946), *Biometrics Bulletin* 2(6), 110-114 |
-| the correction of a robust variance with high-leverage rows | Bell and McCaffrey (2002), *Survey Methodology* 28(2), 169-181; Imbens and Kolesar (2016), *Review of Economics and Statistics* 98(4), 701-712 |
+| the correction of a robust variance with high-leverage rows, and the degrees of freedom of a clustered estimate | Bell and McCaffrey (2002), *Survey Methodology* 28(2), 169-181; Imbens and Kolesar (2016), *Review of Economics and Statistics* 98(4), 701-712 |

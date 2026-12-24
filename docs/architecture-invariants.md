@@ -65,7 +65,8 @@ validates the estimators and their own parts.
 
 A learner read in the support code is allowed only in three forms. It may be a condition of the
 estimator's theorem: a Donsker class for an in-sample fit, read from the learner's class or a
-declared marker, with its dimension, read from the class, its fixed basis or a declared width, or
+declared marker, with its dimension, read from the class, its fixed basis or a declared width, and
+compared with the rows and events of each regression that an estimate reads, or
 a parametric score that a stacked variance needs. It may mark a regime that no
 theorem covers, as the few-cluster tier does. Or it may read a part of the estimator itself, such
 as the binned density and its bins, the classifier ratio or a joint learner path, or an estimator
@@ -334,7 +335,9 @@ each stratum estimate. `stamp_inference` turns that record into `reference_df`, 
 only when the fit's status supplies inference. A fit at `"no_cluster_variance_plugin"` therefore
 keeps `reference_df=None` on every estimate, and no stratum count below 3 reaches
 `cluster_reference_df`. A fit at `"few_cluster_plugin"` shows its interval, so each estimate
-takes the degrees of freedom of its own rows.
+takes the degrees of freedom of its own rows. A clustered `StructuralNestedMean` fit passes a record
+of the clusters that decide each estimate, and the stamp takes the smaller degrees of freedom or
+withholds that estimate (`ClusterReference.deciding_df`).
 
 The stamp also sets the clustered variance on the estimate's own centring mass, the $c_i$ of its
 curve $\phi_i-c_i\hat\psi$ ([unequal cluster sizes](technical-reference/inference.md#unequal-cluster-sizes)).

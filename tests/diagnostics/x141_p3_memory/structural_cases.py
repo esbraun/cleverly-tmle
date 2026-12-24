@@ -127,6 +127,16 @@ for _name, _changes, _sizes in (
     for _n in _sizes:
         CELLS[f"{_name}-n{_n}"] = replace(CENTRE, name=f"{_name}-n{_n}", n=_n, **_changes)
 
+#: Clustered cells whose draws keep what sizes their Student t references (X318), a term that
+#: grows with the draws and the regimens.
+for _name, _changes, _sizes in (
+    ("c2r3", {"cluster": 2, "repeats": 3}, (20_000, 100_000)),
+    ("c2g4", {"cluster": 2, "regimens": 4}, (20_000, 100_000)),
+    ("c2f30w40r3", {"cluster": 2, "features": 30, "width": 40, "repeats": 3}, (20_000,)),
+):
+    for _n in _sizes:
+        CELLS[f"{_name}-n{_n}"] = replace(CENTRE, name=f"{_name}-n{_n}", n=_n, **_changes)
+
 #: The worker cells (``--tree``): ``n_jobs`` 2 and 4 fold workers beside the centre, and four
 #: beside the widest history, run after X165 made the nuisance regressions honour ``n_jobs``.
 TREE: dict[str, Cell] = {}

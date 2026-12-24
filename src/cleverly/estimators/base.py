@@ -1499,7 +1499,10 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         # The ratio has a target of its own, which _target_checked reads next.
         parents = [before_target_check(item.support) for item in inputs]
         combined = combine_support(
-            parents, kind="derived", arm_ratio=kind if pair is not None else None
+            parents,
+            kind="derived",
+            interval="wald" if ratio.supplies_inference else "point",
+            arm_ratio=kind if pair is not None else None,
         )
         if ratio.support.label == "supported":
             # A rowless license on a shared helper cannot identify a fitted arm pair.
@@ -2212,17 +2215,20 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         withheld = self._withheld_projection_status(names)
         if withheld is not None:
             refuse_inference(withheld, operation="heterogeneity_test()")
-        tested = [names[j] for j in range(len(names)) if j not in contrast.intercept_columns]
+        intercepts = contrast.intercept_columns
+        covariance = None
+        if self._median_draws > 1:
+            tested = [name for j, name in enumerate(names) if j not in intercepts]
+            if tested:
+                covariance = np.asarray(self.covariance(tested))
         return heterogeneity_test(
             self.estimates,
             names,
             tuple(contrast.terms),
-            contrast.intercept_columns,
+            intercepts,
             scale=contrast.scale,
             cluster=self.data.cluster,
-            covariance=(
-                np.asarray(self.covariance(tested)) if self._median_draws > 1 and tested else None
-            ),
+            covariance=covariance,
         )
 
     def effect_curve(

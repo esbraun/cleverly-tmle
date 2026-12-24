@@ -51,6 +51,7 @@ __all__ = [
     "ESTIMAND_FLOOR_STATUSES",
     "FEW_CLUSTER_ESTIMAND_STATUS",
     "FEW_CLUSTER_THRESHOLD",
+    "FEW_DECIDING_CLUSTERS_STATUS",
     "FLOOR_FAMILY_NAMES",
     "HELD_OUT_SCALE",
     "IN_SAMPLE_LTMLE_DESIGN",
@@ -122,6 +123,7 @@ InferenceStatus = Literal[
     "truncated_cumulative_plugin",
     "adaptive_baseline_plugin",
     "no_cluster_variance_plugin",
+    "few_deciding_clusters_plugin",
     "few_cluster_plugin",
     "unmeasured_estimand_plugin",
     "few_cluster_estimand_plugin",
@@ -1001,7 +1003,10 @@ T_REFERENCE_NOTE: Final[str] = (
     "fewer when the mass is concentrated in some clusters or the treated rows in few of them "
     "(Nugent et al. (2024), Section 2.2's J - 2, carried to the effective count). Where the "
     "influence curve is correlated within clusters and a few clusters carry its variance, the "
-    "degrees of freedom are smaller still, at least 1, and the interval is wider. An estimate "
+    "degrees of freedom are smaller still, at least 1, and the interval is wider. An estimate of "
+    "a clustered structural nested mean model can rest on a few of the fit's clusters: when "
+    f"fewer than {FEW_CLUSTER_THRESHOLD} clusters decide it, its degrees of freedom are at most "
+    "that number less one. An estimate "
     "averaged over V cross-fitting folds takes J - V at every cluster count, or less below "
     f"{FEW_CLUSTER_THRESHOLD} effective clusters. "
     "The fit has {clusters} clusters with positive weight "
@@ -1035,7 +1040,8 @@ NO_SIMULTANEOUS_BANDS: Final[str] = (
 #: carries a Student t reference.
 NO_T_REFERENCE_BANDS: Final[str] = (
     "No simultaneous bands: an estimate of this fit uses a t reference, because it is based on "
-    f"fewer than {FEW_CLUSTER_THRESHOLD} effective clusters or because it is "
+    f"fewer than {FEW_CLUSTER_THRESHOLD} effective clusters, because fewer than that decide it, "
+    "or because it is "
     "averaged over cross-fitting folds, and no source gives a band calibrated to a t "
     "reference, so the fit reports one-at-a-time intervals only."
 )
@@ -1529,6 +1535,46 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             diagnostic_noun="no-cluster-variance plug-in diagnostic",
             reopened_by="F28",
             alternative=NO_ALTERNATIVE,
+        ),
+        "few_deciding_clusters_plugin": StatusRecord(
+            plain_reason=(
+                f"Fewer than {MINIMUM_T_REFERENCE_CLUSTERS} clusters decide this estimate, "
+                "although the fit holds more. One or two clusters carry most of what "
+                "identifies it, so its variance cannot be estimated and no interval is reported. "
+                "The thin-cell check of the fit names the rows. Dropping the blip feature, or "
+                "merging treatment levels, can give an estimate that more clusters decide."
+            ),
+            reason=(
+                "An estimate of a clustered structural nested mean model reports no confidence "
+                "interval, no p-value and no standard error when fewer than "
+                f"{MINIMUM_T_REFERENCE_CLUSTERS} clusters decide it. The number of clusters that "
+                "decide an estimate is the Bell-McCaffrey degrees of freedom of its variance "
+                "plus one, read from each cluster's share of the working variance "
+                "(cleverly.inference.cluster.deciding_clusters_df). A blip coefficient can rest "
+                "on the rows of a few clusters in a fit that holds many, and the clusters that "
+                "do not inform it add nothing to its variance estimate. The point estimate "
+                "stands, and so do the intervals of the fit's other estimates. The plug-in "
+                "standard error of the reported curve remains as a diagnostic under "
+                "plugin_std_error and plugin_interval. "
+                "structural_diagnostics.limiting_cell names the thinnest cell of each node and "
+                "the estimates that rest on it. F28 in docs/roadmap.md holds estimates that "
+                f"fewer than {MINIMUM_T_REFERENCE_CLUSTERS} clusters decide."
+            ),
+            assessment_note=(
+                "the reported curve is a diagnostic: no confidence interval or p-value is "
+                f"available for an estimate that fewer than {MINIMUM_T_REFERENCE_CLUSTERS} "
+                "clusters decide, and F28 in the roadmap is the condition that reopens it"
+            ),
+            bootstrap_note=(
+                "a diagnostic; no result validates the bootstrap of an estimate that fewer than "
+                f"{MINIMUM_T_REFERENCE_CLUSTERS} clusters decide"
+            ),
+            diagnostic_noun="few-deciding-clusters plug-in diagnostic",
+            reopened_by="F28",
+            alternative=(
+                "Drop the blip feature that rests on those clusters, or merge treatment levels, "
+                "so that more clusters decide the estimate."
+            ),
         ),
         "few_cluster_plugin": StatusRecord(
             plain_reason=(
@@ -2046,27 +2092,25 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "riesz_fixed_dictionary_plugin": StatusRecord(
             plain_reason=(
-                "The weights were learned on a set of functions that may not approximate the "
-                "weight, so the estimate can keep a bias as large as the error of the outcome "
-                "model, and no valid standard error is available. Use the default set of "
-                "functions, or build the weights from a treatment model."
+                "The functions used to learn the weights may fail to approximate them. "
+                "A declared sieve stops at its basis limits. The point estimate remains "
+                "available with only diagnostic measures of uncertainty."
             ),
             reason=(
-                "A Riesz-representer TMLE fit whose direct representer uses a dictionary that "
-                "is not dense (an additive, interaction-limited, user-supplied or fixed-size "
-                "basis) reports no confidence interval, no p-value and no standard error. The "
-                "minimum-distance representer then converges to the projection of the "
-                "representer on the dictionary's span, and the remainder keeps a term linear "
-                "in the outcome regression's error unless that error lies in the span "
-                "(Chernozhukov, Newey and Singh 2022, Assumption 1), which no fit can check. "
-                "The point estimate stands. The plug-in standard error of the targeted curve "
-                "remains as a diagnostic under plugin_std_error and plugin_interval. R2 in "
-                "docs/roadmap.md holds this status."
+                "The dictionary may fail to approximate the required weights. A declared sieve "
+                "stops at its basis limits, even when its size rule keeps growing. The point "
+                "estimate remains available. Use plugin_std_error and plugin_interval only as "
+                "diagnostics. The fit reports no confidence interval, no p-value and no standard "
+                "error. "
+                "With a fixed span, the minimum-distance fit targets the projection of the "
+                "representer onto that span. Projection error can leave a remainder linear in "
+                "the outcome regression error (Chernozhukov, Newey and Singh 2022, Assumption 1). "
+                "R2 in docs/roadmap.md holds this status."
             ),
             assessment_note=(
-                "the reported curve is a fixed-dictionary diagnostic: no confidence interval "
-                "or p-value is available for a direct representer on a dictionary that is not "
-                "dense, and R2 in the roadmap holds this status"
+                "the dictionary may fail to approximate the required weights. A declared sieve "
+                "stops at its basis limits. The reported curve is diagnostic only and R2 in "
+                "the roadmap holds this status"
             ),
             bootstrap_note=(
                 "a diagnostic; the Riesz engine refuses n_bootstrap=, so no bootstrap range is "
@@ -2263,6 +2307,12 @@ FEW_CLUSTER_ESTIMAND_STATUS: Final[InferenceStatus] = "few_cluster_estimand_plug
 #: its interval, with the estimate's reason (:data:`UNMEASURED_REASONS`) on the estimate.
 UNMEASURED_ESTIMAND_STATUS: Final[InferenceStatus] = "unmeasured_estimand_plugin"
 
+#: The status of an estimate of a clustered :class:`~cleverly.longitudinal.StructuralNestedMean`
+#: fit that fewer than :data:`MINIMUM_T_REFERENCE_CLUSTERS` clusters decide
+#: (:func:`~cleverly.inference.cluster.deciding_clusters_df`), whatever the fit's own count is. A
+#: parameter status: the other estimates of the fit keep their intervals.
+FEW_DECIDING_CLUSTERS_STATUS: Final[InferenceStatus] = "few_deciding_clusters_plugin"
+
 #: The parameter statuses of an estimate below its own floor rather than its fit's: a measured
 #: estimate below its kind's entry, or one no study gives a floor below 40 clusters. A reader that
 #: treats one treats the other the same way (X54 (l) plan test 9).
@@ -2282,6 +2332,7 @@ PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
         TRUNCATED_CUMULATIVE_STATUS,
         FEW_CLUSTER_ESTIMAND_STATUS,
         UNMEASURED_ESTIMAND_STATUS,
+        FEW_DECIDING_CLUSTERS_STATUS,
         "stack_failure_plugin",
         "jackknife_refit_plugin",
         "replicate_refit_plugin",

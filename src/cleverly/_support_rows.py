@@ -19,8 +19,9 @@ from dataclasses import dataclass, replace
 from types import MappingProxyType
 from typing import Any, Final, Literal
 
-from ._design_width import WidthUnit
+from ._design_width import StudiedDesign
 from ._reruns_pending import pending_limits
+from ._studied_widths import CONCENTRATED_LIMIT, LONGITUDINAL_DESIGNS, width_limits
 from ._support import (
     CLUSTER_COUNT,
     CLUSTER_SIZE,
@@ -660,6 +661,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
         evidence=(*rows[-2].evidence, "default-simultaneous-bands"),
         kinds=rows[-2].kinds | {"band"},
         cells=(*rows[-2].cells, "default_fit"),
+        band_requirement=(frozenset({"ate", "att", "atc", "ey1", "ey0", "rr", "or"}), 0.05),
     )
     rows += rows_over(
         point_row(
@@ -3912,6 +3914,16 @@ def _cluster_limit_text(limit: tuple[float, float], count: int) -> str:
     )
 
 
+def _reads_events_in_sample(row: SupportRow) -> bool:
+    """Whether the row's intervals read the training residuals of a model of a binary outcome."""
+    key = row.key
+    return (
+        "in_sample" in key.splitting
+        and not {"ipw", "adaptive_iptw"} & {*key.engine}
+        and "binomial" in key.outcome
+    )
+
+
 def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
     """Attach the shortfall, limit, ``t`` band and band-draw tables to their rows.
 
@@ -3921,7 +3933,8 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
     :data:`STUDIED_POLICY_MAPS` and the cluster imbalance of each row of
     :data:`CLUSTER_LIMITS` and fewest clusters of :data:`CLUSTER_COUNTS`, which also join the
     row's key as the options ``cluster_size`` and ``cluster_count``. A
-    ``t`` band cell measured the band at :data:`DEFAULT_BAND_DRAWS` draws.
+    ``t`` band cell measured the band at :data:`DEFAULT_BAND_DRAWS` draws. An in-sample row of a
+    binary outcome takes :data:`~cleverly._studied_widths.CONCENTRATED_LIMIT`.
     """
     out = []
     for row in rows:
@@ -3936,6 +3949,7 @@ def _with_shortfalls(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
                     *MEASURED_LIMITS.get(row.id, ()),
                     *POLICY_NOTES.get(row.id, ()),
                     *ADAPTIVE_LEARNER_NOTES.get(row.id, ()),
+                    *((CONCENTRATED_LIMIT,) if _reads_events_in_sample(row) else ()),
                     *(
                         (
                             _SHIFT_PAIR_LIMITS.get(
@@ -7314,6 +7328,19 @@ def _structural_five_fold_cells(*setups: str) -> list[str]:
     ]
 
 
+#: The gated thin cells of ``snmm-clustered-thin`` with equal clusters, which the key of
+#: ``G42.clustered`` matches.
+_STRUCTURAL_THIN_CELLS: Final[tuple[str, ...]] = tuple(
+    f"clustered_thin_calibration/{cell}__{estimate}__deciding"
+    for cell, estimates in (
+        ("spread0", ("first", "modifier")),
+        ("spread1", ("modifier", "contrast", "level_a")),
+        ("packed", ("first", "modifier")),
+    )
+    for estimate in estimates
+)
+
+
 def _structural_rows() -> list[SupportRow]:
     """The rows of the structural nested mean model (``G42``): one per key the study fits.
 
@@ -7321,7 +7348,9 @@ def _structural_rows() -> list[SupportRow]:
     declared bounds, complete data and the Rademacher multiplier. The keys follow the support
     records of the declared run. ``S2``, ``H``, ``P`` and ``M`` share one key. The study fits
     no simultaneous band and no derived contrast, so each row licenses the point and the Wald
-    interval only.
+    interval only. ``G42.clustered`` also licenses the Student t of an estimate that few clusters
+    decide, on the gated thin cells of ``snmm-clustered-thin`` whose clusters are equal. The row
+    holds 200 clusters or more, where the count of all clusters never gives a t.
 
     No row names a learner (X129): the study fits ``GLM`` nuisances on laws where they are
     correct, and its law ``N`` measures one early-stopped booster, which passed. The interval
@@ -7402,6 +7431,7 @@ def _structural_rows() -> list[SupportRow]:
         evidence: tuple[str, ...] = study,
         is_repeated: bool = False,
         ladder: str = "laws S2 and H",
+        kinds: frozenset[Kind] = _LONG_WALD,
     ) -> SupportRow:
         options: tuple[tuple[str, Any], ...] = (("covariate_features", covariate_features),)
         if is_repeated:
@@ -7429,7 +7459,7 @@ def _structural_rows() -> list[SupportRow]:
         return SupportRow(
             row_id,
             key,
-            _LONG_WALD,
+            kinds,
             evidence,
             tuple(cells),
             None,
@@ -7472,13 +7502,24 @@ def _structural_rows() -> list[SupportRow]:
         ),
         row(
             "G42.clustered",
-            _structural_cells("s2c"),
+            [*_structural_cells("s2c"), *_STRUCTURAL_THIN_CELLS],
             dependence="clustered",
             extra=(
-                "In 200 clusters, two estimates that rest on about six rows covered 0.893 to 0.897 "
-                "(snmm-near-floor, reported). The clustered interval reads the normal reference "
-                "there, so it is too short when few clusters decide an estimate.",
+                "An estimate that fewer than 40 clusters decide reads a Student t. In three laws "
+                "with 200 or 250 clusters, such estimates covered 0.951 to 0.955 "
+                "(snmm-clustered-thin), given a fit that returned. A median of about four to six "
+                "clusters decided them. At most 0.08% of those fits had fewer than 3.8 deciding "
+                "clusters, and the least count was 3.3. An estimate with a count from 3 to 3.8 "
+                "shows an interval that was not measured on its own. At about 21 deciding clusters "
+                "coverage was 0.950 to 0.952, reported and not gated. Treatment assigned by "
+                "cluster was not measured.",
+                "The same study reports coverage of 0.933 and 0.935 with centred exponential "
+                "noise. Where one cluster held about half of the rows that decide an estimate, the "
+                "root-mean-square standard error was about 9% below the SD of the estimate, with "
+                "coverage of 0.95.",
             ),
+            evidence=("structural-nested-mean", "snmm-clustered-thin"),
+            kinds=_LONG_WALD | _LONG_T,
         ),
         row(
             "G42.repeated",
@@ -9987,7 +10028,7 @@ STUDIED_PLANS: Final[Mapping[str, str]] = {
 
 
 def _with_targets(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
-    """Attach the measured targets and the studied plans to their rows."""
+    """Attach the measured targets, the studied plans and the studied widths to their rows."""
     measured = _measured_targets()
     bands = _measured_bands()
     return tuple(
@@ -9995,7 +10036,11 @@ def _with_targets(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
             row,
             targets=measured.get(row.id),
             measured_bands=bands.get(row.id, ()),
-            limits=(*row.limits, *((STUDIED_PLANS[row.id],) if row.id in STUDIED_PLANS else ())),
+            limits=(
+                *row.limits,
+                *((STUDIED_PLANS[row.id],) if row.id in STUDIED_PLANS else ()),
+                *width_limits(row.id),
+            ),
         )
         for row in rows
     )
@@ -10047,6 +10092,15 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "It measures how many columns an in-sample outcome regression may hold before the interval "
         "is too narrow. That ratio narrows the label of rows that other studies license, and the "
         "limits of T11.in_sample and T12 name its cells, so it licenses no estimate of its own."
+    ),
+    "in-sample-design-width-events": (
+        "The label reads its limit of one column per 12.5 effective events, not its cells. Other "
+        "studies license the settings it fits, so it licenses no estimate of its own."
+    ),
+    "in-sample-design-width-longitudinal": (
+        "The label reads its limits on the columns of each regression of a longitudinal fit, not "
+        "its cells. No row takes its cells as evidence, and a design that no row covers stays "
+        "experimental."
     ),
     "blip-projection-ladder": (
         "It reports the size ladder of the learned blip-projection cell N-sl at n = 1,000 and "
@@ -10504,6 +10558,8 @@ STUDIED_G_BOUNDS: Final[Mapping[str, tuple[float, float]]] = MappingProxyType(
 #: group (:mod:`cleverly._design_width`). It is a tolerance and not a theorem: the largest
 #: two-decimal ratio at which ``2 Phi(1.96 (1 - d/m)) - 1`` loses at most half a percentage point
 #: of coverage. It comes from that formula, not from where a study cell failed.
+#: A regression of a binary outcome keeps it also on four times its effective events, or non-events
+#: where those are fewer: one column for 12.5 of them.
 DESIGN_WIDTH_LIMIT: Final[float] = 0.02
 
 #: The most columns per cluster when treatment shares do not differ between clusters, beside
@@ -10517,11 +10573,16 @@ CLUSTER_WIDTH_CAP: Final[float] = 0.20
 #: ``clustered-few-cluster-tmle``. The 3 on 40 are ``whole_40`` of ``in-sample-design-width``,
 #: whose fits read ``T11.in_sample``. ``T12`` takes the same pair, because the width moves the
 #: standard error and not the reference: ``whole_80`` of that study is the same design at the
-#: fewest whole-treated clusters that read ``T12``, under its normal reference.
-STUDIED_DESIGNS: Final[Mapping[str, tuple[tuple[int, int, WidthUnit], ...]]] = MappingProxyType(
+#: fewest whole-treated clusters that read ``T12``, under its normal reference. Those of a
+#: longitudinal row are in :mod:`cleverly._studied_widths`.
+STUDIED_DESIGNS: Final[Mapping[str, tuple[StudiedDesign, ...]]] = MappingProxyType(
     {
-        "T11.in_sample": ((3, 40, "clusters"), (3, 10, "equal_clusters")),
-        "T12": ((3, 40, "clusters"),),
+        "T11.in_sample": (
+            StudiedDesign(3, 40, "clusters"),
+            StudiedDesign(3, 10, "equal_clusters"),
+        ),
+        "T12": (StudiedDesign(3, 40, "clusters"),),
+        **LONGITUDINAL_DESIGNS,
     }
 )
 

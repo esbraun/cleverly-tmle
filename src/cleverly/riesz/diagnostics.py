@@ -366,7 +366,7 @@ class DirectDiagnostics:
         The held-out Riesz loss and its baselines.
     balance : float
         The largest standardized held-out moment imbalance over every fold and column.
-    kind : {"sieve", "sieve_unbounded", "saturated", "fixed"}
+    kind : {"sieve", "saturated", "fixed"}
         The dictionary's kind.
     terms : tuple of int or None
         ``J`` of each fold's default dictionary, or ``None`` for a user dictionary.

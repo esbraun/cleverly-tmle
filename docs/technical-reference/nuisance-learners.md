@@ -631,7 +631,8 @@ learners](../architecture-invariants.md#support-labels-do-not-track-nuisance-lea
 
 A learner read in the support code takes one of three forms, none of them a certificate. It is a
 condition of the estimator's theorem (the Donsker class of an in-sample fit, read from the class or
-a declared marker; the parametric score a stacked variance needs, as on the `G29` parametric
+a declared marker, with the [columns it offers](inference.md#width-of-a-longitudinal-regression)
+against the rows and the events of each regression; the parametric score a stacked variance needs, as on the `G29` parametric
 g-formula rows), a regime that no rate theorem covers (the few-cluster tier), or a part of the
 estimator itself (the binned density and its bins, the classifier ratio, a joint learner path). The
 paragraphs below state each one.

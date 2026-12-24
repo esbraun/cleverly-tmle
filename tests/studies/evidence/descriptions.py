@@ -2674,6 +2674,9 @@ REPEATED_REGIMENS: dict[str, str] = {
 
 #: The bracketed half of a longitudinal estimand key.
 REGIMENS: dict[str, str] = {
+    # ``in-sample-design-width-longitudinal`` (X237).
+    "treated": "treat at every visit",
+    "untreated": "treat at no visit",
     "arm0": "assign arm 0 at baseline and hold it",
     "arm1": "assign arm 1 at baseline and hold it",
     "arm2": "assign arm 2 at baseline and hold it",
@@ -9496,6 +9499,296 @@ STUDY_CELLS.update(
                 _DW_NONE,
             )
             for name, words in _DW_PENALTY.items()
+        },
+    }
+)
+
+#: ``in-sample-design-width-longitudinal`` (X237 part B): each design of
+#: ``tests/studies/_design_width_longitudinal_law.py``, which this module cannot import;
+#: ``tests/unit/test_in_sample_design_width_longitudinal_design.py`` pins the names.  A count of
+#: columns is that of the last regression, which the governing limit reads.
+_LW_SLUG = "in-sample-design-width-longitudinal"
+_LW_RARE = "a rare event over four visits, one treatment held, hazard models"
+_LW_UNEVEN = "`LTMLE` with very uneven risks, two visits"
+_LW_AT_LIMIT = {
+    "ltmle_4k": "`LTMLE`, two visits, 18 columns on 4,000 people",
+    "ltmle_16k": "`LTMLE`, two visits, 76 columns on 16,000 people",
+    "confounded_4k": (
+        "`LTMLE` under confounding with later covariates, two visits, 19 columns on 4,000 people"
+    ),
+    "confounded_16k": (
+        "`LTMLE` under confounding with later covariates, three visits, 39 columns on 16,000 people"
+    ),
+    "censored_4k": (
+        "`LTMLE` under confounding and dropout, two visits, 15 columns on 4,000 people"
+    ),
+    "bounded_4k": (
+        "`LTMLE` of an outcome between 0 and 1 under confounding, two visits, 19 columns on 4,000 "
+        "people"
+    ),
+    "sdr_4k": "`SDR` under confounding, two visits, 19 columns on 4,000 people",
+    "sdr_16k": "`SDR` under confounding, three visits, 39 columns on 16,000 people",
+    "ipsi_2k": "`IPSI` at three times the odds of treatment, two visits, 40 columns on 2,000 people",
+    "policies_2k": "`LTMLE` of two stochastic plans, two visits, 40 columns on 2,000 people",
+    "means_held_4k": (
+        "survival by iterated means over four visits, one treatment held, 9 columns on 4,000 people"
+    ),
+    "means_each_8k": (
+        "survival by iterated means over three visits, a treatment at each, 5 columns on 8,000 "
+        "people"
+    ),
+    "hazard_held_2k": (
+        "survival by hazard models over four visits, one treatment held, iterative targeting, "
+        "9 columns on 2,000 people"
+    ),
+    "one_step_held_2k": (
+        "survival by hazard models over four visits, one treatment held, one-step targeting, "
+        "9 columns on 2,000 people"
+    ),
+    "hazard_each_4k": (
+        "survival by hazard models over three visits, a treatment at each, 30 columns on 4,000 "
+        "people"
+    ),
+    "continuation_8k": (
+        "survival by hazard models with later covariates, three visits, 13 columns on 8,000 people"
+    ),
+    "pooled_2k": (
+        "survival by one hazard model pooled over four visits, 30 columns on 2,000 people"
+    ),
+    "weighted_5k": "`LTMLE` with sampling weights, two visits, 18 columns on 5,000 people",
+    "by_row_100": (
+        "`LTMLE` on 100 clusters of 40 people, treatment randomized by person, 18 columns"
+    ),
+    "whole_1900": "`LTMLE` on 1,900 clusters of 5 people treated whole, 8 columns",
+    "msm_4k": (
+        "a working model of the number of treated visits, two visits, 18 columns on 4,000 people"
+    ),
+    "gcomp_2k": "`SequentialGComputation`, two visits, 8 columns on 2,000 people",
+    "gformula_2k": "`ParametricGFormula`, two visits, 40 columns on 2,000 people",
+    "narrow_2k": "`LTMLE`, two visits, 3 columns on 2,000 people",
+    "rare_hazard_10k": f"{_LW_RARE}, 5 columns on 10,000 people",
+    "uneven_8k": f"{_LW_UNEVEN}, 6 columns on 8,000 people",
+    "products_8k": (
+        "`LTMLE` of two stochastic plans with every product of two columns, 36 columns within "
+        "each combination of treatments, on 8,000 people"
+    ),
+    "shift_2k": "`LTMLE` of a shifted dose, two visits, 40 columns on 2,000 people",
+    "competing_4k": (
+        "two competing causes by hazard models over three visits, one treatment held, 13 columns "
+        "on 4,000 people"
+    ),
+    "closing_240": (
+        "`LTMLE` on 240 clusters of 40 people, half of which close before the last visit, 2 columns"
+    ),
+    "steep_2k": (
+        "`LTMLE` with risks spread over the whole range, two visits, 8 columns on 2,000 people"
+    ),
+    "stratum_16k": (
+        "`LTMLE` with the risk and the largest weights in one small group, two visits, 8 columns "
+        "on 16,000 people"
+    ),
+    "early_node_9k": (
+        "`LTMLE` with squares and products in the first visit's model, 14 columns there, on 9,000 "
+        "people"
+    ),
+    "gformula_marker_8k": (
+        "`ParametricGFormula` with a rare covariate that raises a rare risk, two visits, "
+        "10 columns on 8,000 people"
+    ),
+}
+_LW_PAST = {
+    "ltmle_fifth": "`LTMLE`, two visits, 100 columns on 2,000 people",
+    "ltmle_three_fifth": "`LTMLE`, three visits, 100 columns on 4,000 people",
+    "ltmle_audit": (
+        "`LTMLE` of an outcome between 0 and 1, two visits, 200 columns on 2,000 people"
+    ),
+    "sdr_fifth": "`SDR`, two visits, 100 columns on 2,000 people",
+    "hazard_each_quarter": (
+        "survival by hazard models over three visits, a treatment at each, 103 columns on 1,000 "
+        "people"
+    ),
+    "hazard_held_quarter": (
+        "survival by hazard models over four visits, one treatment held, 86 columns on 1,000 people"
+    ),
+    "whole_200": "`LTMLE` on 200 clusters of 20 people treated whole, 8 columns",
+    "closing_200": (
+        "`LTMLE` on 200 clusters of 40 people, half of which close before the last visit, "
+        "20 columns"
+    ),
+    "rare_hazard_wide": f"{_LW_RARE}, 65 columns on 3,500 people",
+    "uneven_wide": f"{_LW_UNEVEN}, 80 columns on 8,000 people",
+}
+_LW_PERSISTENT = (
+    "`LTMLE` with a small group that nearly always has the event, two visits, 14 columns on 8,000 "
+    "people"
+)
+#: The designs that are read beside a twin, with the twin's columns.
+_LW_TWINS = {
+    "confounded_4k": 2,
+    "sdr_16k": 3,
+    "policies_2k": 4,
+    "hazard_held_2k": 2,
+    "weighted_5k": 1,
+    "whole_1900": 1,
+    "rare_hazard_10k": 2,
+    "uneven_8k": 1,
+    "steep_2k": 1,
+    "stratum_16k": 1,
+}
+PROPERTIES.update(
+    {
+        "early_horizon": "a fit too wide at its last visit names no width at its first",
+        "twin_ratio": "the same design at a few columns, whose SE ratio divides the wide one's",
+        "levels": "the intervals of the mean under one plan at the width limits, reported",
+    }
+)
+STUDY_SCENARIOS[(_LW_SLUG, "confounded_4k")] = _LW_AT_LIMIT["confounded_4k"]
+STUDY_CELLS.update(
+    {
+        **{
+            (_LW_SLUG, "interval_calibration", f"{name}__correctly_specified"): (
+                f"{words}: the interval of the effect",
+                "SE ratio and coverage intervals both inside their calibration bands, and the "
+                "standardized bias inside +-0.25",
+            )
+            for name, words in _LW_AT_LIMIT.items()
+        },
+        **{
+            (_LW_SLUG, "narrow_past_limit", name): (
+                f"{words}: the interval of the effect",
+                "the SE-ratio interval must end below "
+                + ("0.80" if name == "ltmle_audit" else "0.95"),
+            )
+            for name, words in _LW_PAST.items()
+        },
+        **{
+            (_LW_SLUG, "inside_limit", name): (
+                f"{words}: the share of draws whose label finds the width inside its limit",
+                _DW_SHARE,
+            )
+            for name, words in _LW_AT_LIMIT.items()
+        },
+        **{
+            (_LW_SLUG, "label_supported", name): (
+                f"{_LW_AT_LIMIT[name]}: the share of draws whose interval reads `supported`",
+                _DW_SHARE,
+            )
+            for name in ("censored_4k", "means_held_4k", "hazard_each_4k", "continuation_8k")
+        },
+        **{
+            (_LW_SLUG, "names_width", name): (
+                f"{words}: the share of draws whose label names the width",
+                "every completed fit, and " + _DW_SHARE,
+            )
+            for name, words in _LW_PAST.items()
+        },
+        (_LW_SLUG, "early_horizon", "early_horizon_4k"): (
+            "survival by iterated means over four visits, one treatment held, 20 columns on 4,000 "
+            "people: the share of draws whose label names no width at the first visit and names the "
+            "width at the last",
+            "every completed fit, and " + _DW_SHARE,
+        ),
+        **{
+            (_LW_SLUG, "twin_ratio", f"{name}_twin"): (
+                f"the law and size of `{name}` at {count} column{'s' * (count > 1)}: the interval "
+                "of the effect",
+                _DW_NONE,
+            )
+            for name, count in _LW_TWINS.items()
+        },
+        (_LW_SLUG, "twin_ratio", "persistent_8k"): (
+            f"{_LW_PERSISTENT}: the interval of the effect",
+            _DW_NONE,
+        ),
+        (_LW_SLUG, "twin_ratio", "persistent_8k_twin"): (
+            "the law and size of `persistent_8k` at 2 columns: the interval of the effect",
+            _DW_NONE,
+        ),
+        **{
+            (_LW_SLUG, "levels", name): (
+                f"{words}: the interval of the mean under the plan of interest",
+                _DW_NONE,
+            )
+            for name, words in _LW_AT_LIMIT.items()
+        },
+    }
+)
+
+#: ``in-sample-design-width-events`` (X237 part B): each design of
+#: ``tests/studies/_design_width_events_law.py``, which this module cannot import;
+#: ``tests/unit/test_in_sample_design_width_events_design.py`` pins the names.
+_EW_SLUG = "in-sample-design-width-events"
+_EW_UNEVEN = "a correct logistic regression of an outcome with very uneven risks"
+_EW_AT_LIMIT = {
+    "uneven_4k": f"{_EW_UNEVEN}, 16 columns on 4,000 rows with about 239 events",
+    "rare_4k": (
+        "a correct logistic regression of a rare outcome, 5 columns on 4,000 rows with about 86 "
+        "events"
+    ),
+    "by_arm_8k": (
+        f"{_EW_UNEVEN} within each arm, 13 columns on 8,000 rows with about 209 events in the "
+        "arm that has fewer"
+    ),
+    "weighted_4k": (
+        f"{_EW_UNEVEN} with sampling weights, 12 columns on 4,000 rows with about 192 effective "
+        "events"
+    ),
+}
+_EW_PAST = {
+    "uneven_wide": f"{_EW_UNEVEN}, 80 columns on 4,000 rows with about 239 events",
+    "rare_wide": (
+        "a correct logistic regression of a rare outcome, 80 columns on 4,000 rows with about 86 "
+        "events"
+    ),
+}
+STUDY_SCENARIOS[(_EW_SLUG, "uneven_4k")] = (
+    f"{_EW_AT_LIMIT['uneven_4k']}, treatment randomized to half the rows"
+)
+STUDY_CELLS.update(
+    {
+        **{
+            (_EW_SLUG, "interval_calibration", f"{name}__correctly_specified"): (
+                f"{words}: the ATE interval",
+                "SE ratio and coverage intervals both inside their calibration bands, and the "
+                "standardized bias inside +-0.25",
+            )
+            for name, words in _EW_AT_LIMIT.items()
+        },
+        **{
+            (_EW_SLUG, "narrow_past_limit", name): (
+                f"{words}: the ATE interval",
+                "the SE-ratio interval must end below 0.98",
+            )
+            for name, words in _EW_PAST.items()
+        },
+        **{
+            (_EW_SLUG, "label_supported", name): (
+                f"{words}: the share of draws whose ATE interval reads `supported`",
+                _DW_SHARE,
+            )
+            for name, words in _EW_AT_LIMIT.items()
+        },
+        **{
+            (_EW_SLUG, "inside_limit", name): (
+                f"{words}: the share of draws whose label finds the width inside its limit",
+                _DW_SHARE,
+            )
+            for name, words in _EW_AT_LIMIT.items()
+        },
+        **{
+            (_EW_SLUG, "names_width", name): (
+                f"{words}: the share of draws whose label names the width",
+                "every completed fit, and " + _DW_SHARE,
+            )
+            for name, words in _EW_PAST.items()
+        },
+        **{
+            (_EW_SLUG, "arm_means", f"{name}__{mean}"): (
+                f"{words}: the interval of the arm-{mean[2]} mean",
+                _DW_NONE,
+            )
+            for name, words in _EW_AT_LIMIT.items()
+            for mean in ("ey1", "ey0")
         },
     }
 )
@@ -19390,3 +19683,118 @@ def _dnf_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
 
 
 STUDY_CELLS.update(_dnf_cells())
+
+
+#: ``snmm-clustered-thin`` (X318): the clustered intervals of ``StructuralNestedMean`` where a few
+#: clusters decide an estimate. The laws, cells and gates are those of
+#: ``tests/studies/snmm_clustered_thin.py``, restated here; ``tests/unit/test_method_evidence.py``
+#: checks that every published cell has a description.
+_SCT_SLUG = "snmm-clustered-thin"
+PROPERTIES["clustered_thin_calibration"] = (
+    "the clustered intervals of the structural nested mean model stay calibrated where a few clusters "
+    "decide an estimate: narrow coverage and SE-ratio bands, the same fits at the reference of all the "
+    "clusters as the control, and dense estimates that the rule leaves as wide as before"
+)
+IMPLEMENTATIONS["cleverly-snmm-clustered-thin"] = (
+    "`cleverly` `StructuralNestedMean` with `id=`, `GLM` learners and one five-fold split"
+)
+_SCT_LAWS = {
+    "spread0": "250 clusters of 8, A2 = 0 on six or more scattered rows where A1 = 1, n = 2,000",
+    "spread1": "250 clusters of 8, A2 = 1 on six or more scattered rows where A1 = 1, n = 2,000",
+    "sizes": "50 clusters of 24 and 100 of 8, A2 = 0 on six or more scattered rows where A1 = 1, "
+    "n = 2,000",
+    "packed": "200 clusters of 10 with a strong shared outcome term, A2 = 0 where A1 = 1 on ten rows "
+    "in four clusters, n = 2,000",
+    "dense": "50 clusters of 24 and 100 of 8, A2 balanced everywhere, n = 2,000",
+    "dense40": "40 clusters of 50, A2 balanced everywhere, n = 2,000",
+}
+STUDY_SCENARIOS.update({(_SCT_SLUG, law): words for law, words in _SCT_LAWS.items()})
+_SCT_CELLS = {
+    **_SCT_LAWS,
+    "uneven": "200 clusters of 10 with a strong shared outcome term, A2 = 0 where A1 = 1 on 13 rows in "
+    "five clusters, six of them in one, n = 2,000",
+    "mid": "250 clusters of 8, A2 = 0 on 20 scattered rows where A1 = 1, n = 2,000",
+    "few": "30 clusters of 40, A2 = 0 on ten scattered rows where A1 = 1, n = 1,200",
+    "weighted": "`spread0` with lognormal weights",
+    "skewed": "`spread0` with centred exponential noise",
+}
+_SCT_ESTIMATES = {
+    "first": "the blip of A1",
+    "second": "the intercept of the blip of A2",
+    "modifier": "the coefficient of A1 in the blip of A2",
+    "contrast": "the always against never contrast",
+    "level_n": "the mean under never treat",
+    "level_a": "the mean under always treat",
+}
+_SCT_READINGS = {
+    "deciding": "the reported interval",
+    "fit_wide": "the same fits at the reference of all the fit's clusters",
+    "moment": "the same fits at a t with the moment-matched degrees of freedom of the cluster totals",
+}
+_SCT_TARGETS = ("first", "second", "modifier", "contrast")
+#: The gated estimates of each cell, and those whose width is gated.
+_SCT_GATED = {
+    "spread0": ("first", "modifier"),
+    "spread1": ("modifier", "contrast", "level_a"),
+    "sizes": ("first", "modifier"),
+    "packed": ("first", "modifier"),
+    "dense": _SCT_TARGETS,
+    "dense40": _SCT_TARGETS,
+}
+_SCT_WIDTHS = {
+    "spread0": ("second", "contrast"),
+    "spread1": ("first", "second"),
+    "sizes": ("second", "contrast"),
+    "packed": ("second", "contrast"),
+    "dense": _SCT_TARGETS,
+}
+_SCT_WIDTH = (
+    "the interval on average less than 0.5% wider than at the reference of all the clusters"
+)
+_SCT_CONTROL = (
+    "control: coverage fails the band 0.94 to 0.97 from below, its upper limit below 0.95 and its value "
+    "below that of the reported interval"
+)
+
+
+def _sct_required(cell: str, estimate: str, reading: str) -> str:
+    dense = cell.startswith("dense")
+    gated = estimate in _SCT_GATED.get(cell, ())
+    if reading != "deciding":
+        return _SCT_CONTROL if gated and not dense else _DIAGNOSTIC_REQUIRED
+    rules = []
+    if gated:
+        band = "0.935 to 0.965" if dense else "0.94 to 0.97"
+        rules += [
+            f"coverage inside {band}",
+            "the 99% interval of the root-mean-square SE ratio inside 0.93 to 1.07",
+            "at most 1% of the attempts withheld or refused for a reason the study does not name",
+        ]
+    if estimate in _SCT_WIDTHS.get(cell, ()):
+        rules.append(_SCT_WIDTH)
+    return "; ".join(rules) or _DIAGNOSTIC_REQUIRED
+
+
+def _sct_estimates(cell: str, reading: str) -> tuple[str, ...]:
+    if reading == "deciding":
+        return tuple(_SCT_ESTIMATES)
+    gated = _SCT_GATED.get(cell, ())
+    if reading == "fit_wide":
+        return tuple(name for name in _SCT_ESTIMATES if name in {*_SCT_TARGETS, *gated})
+    return gated if cell == "packed" else ()
+
+
+STUDY_CELLS.update(
+    {
+        (_SCT_SLUG, "clustered_thin_calibration", f"{cell}__{estimate}__{reading}"): (
+            f"{words}; {_SCT_ESTIMATES[estimate]}: {_SCT_READINGS[reading]}",
+            _sct_required(cell, estimate, reading),
+        )
+        for cell, words in _SCT_CELLS.items()
+        for reading in _SCT_READINGS
+        for estimate in _sct_estimates(cell, reading)
+    }
+)
+STUDY_ESTIMANDS[_SCT_SLUG, "ate_regimen[a vs n]"] = (
+    "difference in counterfactual means, treat at both nodes against treat at neither"
+)

@@ -642,13 +642,30 @@ weight, and every count is the Kish size $(\sum w)^2/\sum w^2$ of its weights.
 | `outcome_by_arm=True`, or a model with treatment-by-covariate terms | also the units of the smallest treatment group, against the columns that vary within it |
 
 The .20 cap is the size that the study ran, 20 columns on 100 clusters, and not a derived limit.
+
+**Events.** The leverage of a logistic regression follows $v = p(1-p)$. The share of the residual
+variance that the fit absorbs is about $d/K_v$, with $K_v$ the Kish size of $wv$. For a rare outcome
+$K_v$ is about $4E$ or more, where $E = (\sum wy)^2/\sum w^2y$ is the effective number of events. So
+the regression of a binary outcome must also keep $d \le .02 \cdot 4E$, one column per 12.5 events,
+and the count is of non-events where those are fewer. With `outcome_by_arm=True` the count is taken
+within each treatment group, and with treatment-by-covariate terms over all rows and within each
+group. It reads the outcome and none of the fitted risks, and it goes by row whatever the clusters.
+
+The bound on $K_v$ needs a residual variance that is spread over many rows. When a few uncertain
+rows hold most of it, the loss can be larger than the count says ([three such
+designs](#width-of-a-longitudinal-regression)), so cross-fit such an outcome.
+
 When several ratios apply, the one furthest past its limit gives the reason.
 
 **The columns.** $d$ counts the encoded covariates and treatment columns after any fixed basis is
 expanded, such as `PolynomialFeatures`, `SplineTransformer` or `GLM(interactions=2)`. It counts the
 columns a learner is offered, not those a penalty keeps. A `SuperLearner` counts its widest
-candidate. A class that declares its own family states its width with a
-`cleverly_design_columns(self, inputs)` method. Without one the package counts the input columns as
+candidate.
+
+A class that declares its own family states its width with a
+`cleverly_design_columns(self, inputs)` method, which is also called with the count of the inputs
+without the treatment columns. If it raises, the label reads experimental and names the error.
+Without one the package counts the input columns as
 a lower bound, and it cannot see terms that the class adds itself. The mechanisms are not counted:
 a wide mechanism spreads the weights, which the standard error and the
 [sparse-arm floor](#arm-leverage-correction) already read.
@@ -660,11 +677,19 @@ same ratio. In the study below, the fits on 40 clusters treated whole read `T11.
 reference, and the same design on 80 clusters reads `T12`, with a normal reference.
 
 **What the study measured.** The [in-sample width study](method-evidence/in-sample-design-width.md)
-fitted 22 designs inside or at a limit, 19 of them at or near one, with 20,000 samples each. Every ATE interval covered between .945 and .957,
+fitted 22 designs inside or at a limit, 19 of them at or near one, with 20,000 samples each.
+Every ATE interval covered between .945 and .957,
 and the SE over the sampling SD lay between .976 and 1.010. Past the limit, 100 columns on 1,000
-rows covered .921 to .925, and 250 columns .817 to .856. The package applies the same limits to
-every other point estimand, by the same argument about the training residuals. These uses were not
-measured:
+rows covered .921 to .925, and 250 columns .817 to .856.
+
+For rare outcomes, the [study of
+events](method-evidence/in-sample-design-width-events.md) fitted four designs at one column per 12.5
+events. Their ATE intervals covered between .944 and .954, and the ratios lay between .976 and 1.004.
+At 80 columns on 4,000 rows, inside the limit on rows but past the one on events, the ratios were .921
+and .939.
+
+The package applies the same limits to every other point estimand, by the same argument about the
+training residuals. These uses were not measured:
 
 - an outcome regression that is misspecified
 - the calibration of ATT, ATC and ratio intervals (the arm means are reported, not gated)
@@ -677,18 +702,98 @@ measured:
 
 **Learned rules.** A rule that is chosen and scored on the same rows has a value that reads too
 high, and the formula says nothing about bias. The in-sample learned-rule rows, `T43` and
-`T57.in_sample`, therefore stop at the size their studies ran: 6 columns on at least 2,000 rows.
+`T57.in_sample`, therefore stop at the size their studies ran: 6 columns on at least 2,000 rows. A yes-or-no outcome
+must also have the 12.5 events per column.
 
 **Other intervals.** A bootstrap interval, or a replicate variance that refits the learners, does not
 read training residuals. No study measured those routes past the limit, so they also read
 `experimental` there, without a stated direction. The intervals of the
 [targeted missingness tilt](validation-methods.md#targeted-missingness-tilt) read the same residuals,
-so on a fit past the limit they read descriptive at every nonzero $\gamma$. The limits of the
+so on a fit past the limit they read descriptive at every nonzero $\gamma$, unless their own study ran
+that width. The limits of the
 [omitted-variable bounds](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
 read them too, and those of the [E-value](validation-methods.md#e-value) do when the interval behind
 them does. On a fit past the limit both read descriptive and name the width. The limits of an
-in-sample learned rule are descriptive at any width, because no registry row covers them. `LTMLE`
-with `n_folds=1` has the same problem and no such condition yet.
+in-sample learned rule are descriptive at any width, because no registry row covers them. The
+regressions of a longitudinal fit are read [separately](#width-of-a-longitudinal-regression).
+
+## Width of a longitudinal regression
+
+An in-sample longitudinal fit (`n_folds=1`) runs several regressions, each on its own rows, and the
+rows shrink as people leave a plan or drop out. So the [limit of .02](#width-of-an-in-sample-outcome-model)
+applies to each regression that an estimate reads, on the rows that fitted it. An estimate past the
+limit reads `experimental`, and the reason names the visit, the plan and both counts. The estimate
+and its interval do not change.
+
+**Size of the loss.** Take least squares at each node $t$ with $d_t$ columns on the $m_t$ rows that
+still follow the plan, baseline covariates, known constant mechanisms and constant error variance
+$\sigma^2$ at the last node $K$. Write $m_0 = n$.
+
+- The coefficient error at node $K$ adds about $\frac{\sigma^2}{m_K}(1 - \frac{m_K}{n})\frac{r}{1-r}$ to
+  the variance $\sigma^2/m_K$, with $r = d_K/m_K$.
+- The influence curve reads training residuals whose mean square is $\sigma^2(1 - r)$. Part of what
+  they lose returns through the spread of the first node's predictions.
+- To first order the reported standard error over the sampling SD is
+  $1 - \sum_t d_t(1/m_t - 1/m_{t-1})$, which is at least $1 - \max_t(d_t)/m_K$.
+
+The losses therefore do not compound over nodes. `SDR` regresses a transformed outcome and has the
+same sum. `tests/unit/test_design_width_longitudinal.py` computes both sides exactly in the errors
+for `LTMLE` and `SDR` and matches the formula within .01 up to .10 column a row, and within .013 at .20.
+
+**Events.** A regression of a binary target must also keep one column per
+[12.5 effective events](#width-of-an-in-sample-outcome-model), or non-events where those are fewer.
+At a node before the last the target is a later prediction, and $E$ sums those predictions.
+
+A continuous outcome counts no events, because its scaled values would move with `q_bounds`. Nor
+does an `SDR` node before the last, whose transformed target leaves $[0, 1]$. A categorical target
+takes its rarest class. $E$ is read before a declared node bound rescales the target, so for a bound
+with a positive lower end the count can be too large.
+
+**The effective units.** Each entry is a Kish size of the observation weights.
+
+| regression | $m$ |
+| --- | --- |
+| node $t$ of `LTMLE`, `SDR` or `SequentialGComputation` | the rows that follow the plan and stay observed through $t$. At a node with a policy, the rows whose treatment the policy can draw |
+| node $t$ of `IPSI` | every row observed through $t$ |
+| hazard at a visit | the rows at risk and observed there, over all plans. A later cause leaves out the rows that had an earlier cause's event |
+| pooled hazard | the people, not the person-visits, because one person's residuals share one leverage |
+| later hazards given an earlier history, in a hazard fit with covariates after baseline | the people on the plan who enter the next visit |
+| each model of `ParametricGFormula` whose score enters its curve | the rows that fitted it, or the people when it pools visits |
+| a learner with treatment-by-covariate terms | also the rows on the plan in its smallest combination of treatment levels, against the columns that vary within it |
+| clusters | the clusters of those rows when the share that follows the plan and stays observed differs between clusters, or the plan is a policy. Otherwise the rows, and at most .20 columns per cluster |
+
+An iterated mean of one cause reads that cause alone, and a hazard fit reads every cause. An
+estimate at horizon $h$ reads visits $1$ to $h$, and the later hazards given an earlier history of
+visits $1$ to $h - 1$. A contrast, a restricted mean, a working-model
+coefficient and a band read every regression of their members, and the reason names the worst.
+The counts of columns follow the rules above. The mechanisms, a cross-fitted fit, `SequentialIPW`
+and a learner that is not a linear or GLM class are not counted.
+
+**Studied designs past the limit.** Some registered cells ran and passed past the limit. Each such
+design answers for fits of its support row with no more columns and no fewer units, for the kind of
+interval the cell measured, at the cell's visit and horizon or later. It answers for nothing else: a
+restricted mean that passed does not license the risks it averages, and a Wald interval that passed
+does not license a percentile interval or a band. The row's `limits` say where a design for an early
+or a shared regression rests on the calibration of a later estimate.
+
+**What the study measured.** The [longitudinal width
+study](method-evidence/in-sample-design-width-longitudinal.md) fitted 34 designs inside or at a limit,
+with 20,000 or 40,000 samples each. Their intervals covered between .944 and .951, and the SE over the
+sampling SD lay between .973 and 1.003. At .20 columns per person who follows the plan the ratio was
+.818 to .857, lowest with three visits, and at .40 it was .576.
+
+Ten of the designs were also fitted with 1 to 4 columns. Against those fits the estimated loss in the
+SE over the sampling SD was at most 2.1%, and the joint 99% intervals reach 3.7%. No design read past
+the loss declared for it before the run: 2% for eight designs, and 4% for the two whose residual
+variance sits in few rows. Bands, percentile intervals and restricted means take the same limits by
+the same argument, unmeasured.
+
+**What the count does not see.** The bound on $K_v$ assumes that the residual variance is spread over
+many rows. When a few uncertain rows hold most of it, theory puts the loss above what the count says.
+Three kinds of design do this: covariates that nearly determine a common outcome, heavy weights on a
+stratum of risk .6, and a state that most people keep from visit to visit. The study fitted one of
+each at the edge of the rule. Against their fits with few columns they read .981, .979 and .991, and
+no interval excludes the 2% that the count allows. Cross-fit such an outcome.
 
 ## Calibrated variance propensity
 
@@ -843,6 +948,14 @@ The [point-treatment reference](point-treatment-tmle.md#missing-outcomes-and-con
 defines the curve. The estimator is scalar, so its rule applies to a one-name `covariance()` and
 to a one-input smooth contrast.
 
+Result methods pass the fit's cluster codes to the helpers in `cleverly.inference.results`.
+When calling a covariance, contrast, transform, median or derived bootstrap helper directly,
+pass `cluster=result.data.cluster` if any selected estimate records `n_clusters < n`.
+The count alone cannot identify which rows to sum within each cluster. Omitting the codes
+raises `ValueError` even for a stored scalar variance or a percentile interval. The check
+includes each draw's inputs and callback result in `median_derived` and any supplied
+`derived` estimate in `derived_bootstrap`.
+
 Seven selections are refused. The six helper selections raise `ValueError`, and
 `simultaneous_bands` raises `CapabilityError`. No fit's own operations produce any of these
 inputs. The only
@@ -931,6 +1044,7 @@ status. A shown status returns the plug-in interval and the estimate carries the
 | `"truncated_cumulative_plugin"` | an `LTMLE` or `SDR` fit, on either survival model, or a `SurvivalDRTMLE(guard=())` fit, whose resolved cumulative bound (`g_bounds=`) clips more than 5% of a scored node's rows of a regimen, or, under `g_bounds="auto"`, admits a cumulative probability below 0.01 while a few rows carry the influence curve (relative SD of the variance above 0.125). The status reaches every estimate that reads the regimen. [Finite-sample choices](longitudinal-tmle.md#finite-sample-choices-that-are-part-of-the-algorithm) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F33](../roadmap.md#f33-other-intervention-and-design-compositions) |
 | `"adaptive_baseline_plugin"` | a `SequentialGComputation`, `SequentialIPW` or `ParametricGFormula` fit that reads a model fitted by a learner other than `GLM`. A g-computation fit reads its outcome regressions, an IPW fit reads its treatment and censoring models, and a parametric g-formula fit reads its covariate, outcome, hazard and natural-treatment models. [Sequential baselines](sequential-baselines.md#inference) and [parametric g-formula](parametric-gformula.md#status) give the reason. A `StructuralNestedMean` fit with `n_folds=1` and a learner other than `GLM` takes it too. [Structural dynamic effects](structural-dynamic-effects.md#status) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | none; fit `LTMLE` or `SDR` |
 | `"no_cluster_variance_plugin"` | a `TMLE`, `DRTMLE`, `AdaptiveIPTW` or `CTMLE(strategy="derivative")` fit with `id=` and fewer than 3 effective clusters $K$ in the fit or one reported baseline stratum, or an `LTMLE` fit with fewer than 3. A Student t reference with $K - 2$ degrees of freedom has none left. [Clusters](#clusters) gives the reason | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
+| `"few_deciding_clusters_plugin"` | an estimate of a clustered `StructuralNestedMean` fit that fewer than 3 of the fit's clusters decide, such as a blip coefficient whose rare treatment level occurs in two clusters. A parameter status: the other estimates of the fit keep their status and their intervals. [Clusters](structural-dynamic-effects.md#clusters) gives the count | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"few_cluster_plugin"` | a `TMLE`, `DRTMLE`, `AdaptiveIPTW` or `CTMLE(strategy="derivative")` fit with `id=`, or a longitudinal fit, with 3 effective clusters $K$ (rounded), in the fit or one reported baseline stratum, up to one below the fit's interval floor, or above it where one cluster dominates ($I>1.07$). A measured family's floor is the count from which its measured contrast passes. Every other fit takes 10 (point treatment) or 20 (longitudinal). [Clusters](#clusters) gives the floors and the reason | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"unmeasured_estimand_plugin"` | an estimate of a measured fit family for which no study sets an interval floor below 40 clusters, on a fit that reads at least the family's floor but fewer than 40 positive-mass clusters: its kind has no entry, its magnitude, follow share or panel lies outside the measured ones, or it was derived after the fit. A study at one cluster count sets no floor. The estimate records the reason in `estimand_floor_reasons`. [Clusters](#clusters) gives the rule | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) |
 | `"few_cluster_estimand_plugin"` | an estimate other than the measured contrast of a measured fit family, on a fit that reads at least the family's floor but fewer than the estimate's own floor: the entry of its kind in `POINT_ESTIMAND_FLOORS` or `LONGITUDINAL_ESTIMAND_FLOORS`. A parameter status: the measured contrast of the same fit keeps the ordinary status. [Clusters](#clusters) gives the reason | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) |
@@ -944,8 +1058,8 @@ status. A shown status returns the plug-in interval and the estimate carries the
 | `"concentrated_psu_plugin"` | an estimate of a replicate-weight fit (`replicates=`) whose PSUs, among the rows its curve reads, differ in weight mass and amount to fewer effective PSUs $\lfloor K+0.5\rfloor$ than the default interval floor of the fit's kind (10 point, 20 longitudinal). [Replicate weights](replicate-weights.md#conditions) gives the reason | shown: return the replicate values on the design degrees of freedom, under the experimental label | `std. error` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
 | `"constant_arm_cell_plugin"` | a mean of a yes/no outcome from `TMLE`, `DRTMLE`, `CTMLE` or another point-treatment TMLE-family fit with a discrete treatment, an arm mean or a mean under a regime, learned rule, IPSI tilt, policy or risk-ratio tilt, that reads a treatment arm holding a single observed outcome value (among rows of positive weight) in the stratum the estimate reads, and every contrast or ratio that reads it, `rr`, `or` and `paf` included. A working-model or projection coefficient of such a fit reads every arm and takes it too, and a coefficient of a model saturated over its arm-by-modifier cells also takes it when a cell it reads holds one outcome value. A difference reported by the same fit takes it too. The fit builds no simultaneous band. The other estimates keep their status. [Small-sample scale](#small-sample-scale) gives the reason | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
 | `"out_of_range_plugin"` | an estimate of a mean or a difference of a yes/no outcome, clustered or not, whose value lies on or outside the range the parameter can take, `(0, 1)` or `(-1, 1)` in float arithmetic, and every contrast or ratio that reads it. A constant arm cell takes precedence. The estimate stays in a band with `band_scale="identity"`. [Small-sample scale](#small-sample-scale) gives the reason | raise `CapabilityError` with the reason of the status. `plugin_interval` is `(nan, nan)` and no p-value is computed | `plug-in SE (diagnostic)` | [F41](../roadmap.md#f41-intervals-for-a-constant-arm-cell-or-an-estimate-on-its-bound) |
-| `"riesz_fixed_dictionary_plugin"` | a `RieszTMLEMethod` fit whose `DirectRiesz` representer uses a dictionary that is not dense: an additive, interaction-limited, user-supplied or fixed-size basis. The representer converges to its projection on the dictionary's span, and the remainder keeps a term linear in the outcome regression's error (Chernozhukov, Newey and Singh 2022, Assumption 1). The default dictionary is dense and keeps the interval | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion) |
-| `"riesz_score_unsolved"` | a `RieszTMLEMethod` fit whose fluctuation stopped before it solved a stage's score equation, or whose `DirectRiesz` minimum-distance solve at the chosen penalty reached its sweep limit (a penalty-search solve at the limit warns and keeps the interval). The stored curve then has a nonzero mean, or reads a representer that is not the minimizer, and the estimate is not the solved one. The fit's warning names the stage and the solver's failure | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion) |
+| `"riesz_fixed_dictionary_plugin"` | a solved `RieszTMLEMethod` fit with a `fixed` dictionary at any `DirectRiesz` stage. This includes every user `Sieve`, since the basis limits cap even a growing schedule. The dictionary may fail to approximate the required weights, leaving a term linear in the outcome regression error. The point estimate remains available. Use `plugin_std_error` and `plugin_interval` only as diagnostics. See the [projection argument](riesz-tmle.md#remainder-and-the-support-condition) | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion) |
+| `"riesz_score_unsolved"` | a `RieszTMLEMethod` fit whose fluctuation stopped before it solved a stage's score equation, or whose `DirectRiesz` minimum-distance solve at the chosen penalty reached its sweep limit (a penalty-search solve at the limit only warns). The stored curve then has a nonzero mean, or reads a representer that is not the minimizer, and the estimate is not the solved one. The fit's warning names the stage and the solver's failure | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [R2](../roadmap.md#r2-evidence-gated-riesz-catalog-expansion) |
 | `"working_model_projection"` | every `AdaptiveTMLEMethod` fit (`method="atmle"`) of `TrialATE` on a `TrialWithExternalData` design. The interval covers the projection of the trial effect onto the working models the fit selected. It covers the trial effect itself only under the oracle-approximation condition of arXiv:2405.07186v2, Theorem 1, which no data check confirms | shown: return the values from the influence curve of the projection, under the experimental label | `std. error` | [F40](../roadmap.md#f40-adaptive-tmle-the-oracle-approximation-condition-and-the-underived-scope) |
 
 A `TMLE` or `DRTMLE` fit with `treatment_adjustment=` keeps `"influence_curve"`. The interval is
@@ -1383,6 +1497,7 @@ or $\max(K_{df}-2,1)$ when that is smaller below 40.
 | a fold-evaluated estimate over $V$ validation folds: the `cv_evaluation=True` report and the `fold_evaluated` report of `cv_targeting` | $J-V$ at every cluster count, the pooled within-fold count, or $\max(K_{df}-2,1)$ when smaller and the rounded counts lie below 40. From 40 clusters too, so it is never `None` |
 | a derived estimate: `contrast()`, `ratio()`, and the median over `repeats` | the smallest `reference_df` of its inputs. `None` counts as infinite. Its variance re-centres each input on that input's own mass ([Unequal cluster sizes](#unequal-cluster-sizes)), and its leverage factor is its own |
 | an in-fit `rr` or `or` | the value of the arm means it reads |
+| an estimate or a `contrast()` of a clustered `StructuralNestedMean` fit | the smaller of the first row's value and the degrees of freedom of the clusters that decide it, where fewer than 40 do ([structural dynamic effects](structural-dynamic-effects.md#clusters)) |
 | every estimate of a `"no_cluster_variance_plugin"` fit | `None`. The diagnostic keeps the normal reference |
 
 The stamp in `TMLE._retarget_detailed` computes the value from the rows each estimate reads, and
@@ -1894,6 +2009,18 @@ cells measured. Any other choice makes the band `experimental` and
 leaves the pointwise intervals as they are, because pointwise inference never reads the
 multiplier.
 
+For pooled cross-fitting on a binary treatment and outcome (row `T02.binary`), the
+[default band study](method-evidence/default-simultaneous-bands.md) measured
+`default_fit__simultaneous_band` with ten folds. The row requires a 95% band (`alpha=0.05`)
+with Mammen multipliers, at least 10,000 draws, `band_scale="logit"` and the normal reference.
+The band must contain exactly `ate`, `att`, `atc`, `ey1`, `ey0`, `rr` and `or` after exclusions.
+Reordering these estimates preserves the maximum in each draw. Adding, dropping or replacing
+an estimate can change the critical value, so the recomputed band reads `experimental`.
+
+For example, adding `ey_obs`, `par` and `paf` can leave ten `supported` pointwise intervals.
+The study measured that ten-member band in sample (`ordinary_binary`), so it gives no joint
+coverage evidence for the cross-fitted band.
+
 Every committed band cell of a fit's multiplier band measures the default band. (The curve bands of
 `targeting-curves` and the bootstrap band of `long-horizon-categorical-ltmle` are other objects.)
 The band-finite-sample rerun re-measured each cell the change moved on its committed fits
@@ -2177,7 +2304,8 @@ committed red-cell fits is 2.25. An effect curve reports both objects:
 A joint-coverage cell reads the default band of a fit and the pointwise intervals of the same fit.
 The band cell passes when its 99% joint-coverage interval lies inside $[0.92, 0.98]$. The control
 cell reads the pointwise intervals jointly and passes when its 99% upper endpoint is below 0.95.
-The control shows that the band's wider critical value does work.
+The rules overlap. For example, an interval from 0.924 to 0.937 satisfies both.
+These checks do not test a difference in coverage or isolate the effect of the critical value.
 `tests/unit/test_simultaneous_cell_design.py` checks before any run that each control can fail.
 
 Each study page gives the measured coverage. Every committed multiplier band cell of a fit measures

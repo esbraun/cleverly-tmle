@@ -261,6 +261,13 @@ treatment over time.
 [Few clusters](../technical-reference/inference.md#few-clusters) gives each floor and the
 estimators it covers.
 
+A `StructuralNestedMean` fit also counts the clusters behind each estimate. If only 6 of 250 clinics
+have patients who stopped treatment, the effect of stopping rests on those 6, and its interval uses
+a t distribution sized for them. The count gives less credit when one clinic holds most of those
+patients, so three uneven clinics can count as fewer than 3. Below 3, that estimate reports no
+interval, and the other estimates of the fit keep theirs ([how the clusters are
+counted](../technical-reference/structural-dynamic-effects.md#clusters)).
+
 For TMLE and `DRTMLE` (a TMLE variant whose interval aims to stay valid when one of the two models
 is wrong), these rules also apply to each reported subgroup (stratum). Below the floor, the fit's
 bootstrap is published as `bootstrap sd` and a percentile range, and its summary labels both as
@@ -366,6 +373,17 @@ reads `supported`. The settings that build the band (`multiplier_kind`, `band_sc
 reference](settings.md#intervals-and-bands-inference) describes) can change the band's label either
 way. The label's reason names what was measured. [Simultaneous
 bands](../technical-reference/inference.md#simultaneous-bands) states the rule.
+
+For example, the default `TMLE()` fit for a yes/no treatment and a yes/no outcome pools
+predictions from separate folds. The [band
+study](../technical-reference/method-evidence/default-simultaneous-bands.md) used ten folds
+and checked 95% bands for exactly seven rows together (`ate`, `att`, `atc`, `ey1`, `ey0`,
+`rr` and `or`). You can list them in any order. Keep the default band settings and use at
+least 10,000 draws for that evidence to apply.
+
+Adding the observed mean (`ey_obs`) makes the band `experimental` even if all eight intervals
+read `supported`. The study also checked a band with three extra rows (`ey_obs`, `par` and
+`paf`), but that fit used the same data to train the models and make predictions.
 
 ### Ratios, differences and tests of estimates
 
@@ -476,7 +494,9 @@ gives it.
 | `result.diagnostics.influence()` | reports how few rows carry each influence curve. Call it directly: `run_all()` does not include it | a diagnostic, with no label |
 
 The BCa label checks the plan family of the fit, and that the study gated the BCa interval of the
-quantity you read. It does not check $n$ or the learners.
+quantity you read. It does not check $n$. For the outcome models of a fit without cross-fitting it
+checks two things: that each is a simple enough model, not a forest or boosted trees, and that it has
+[enough rows and events for its columns](longitudinal-plans.md#count-the-rows-behind-each-plan).
 The long-horizon studies gate the BCa interval at $n$ from 4,000 to 128,000, and the first note of
 each row lists its sizes. At three and four decisions, BCa is `supported` for static and dynamic
 plans only. A known stochastic policy at those decisions reads `experimental`.

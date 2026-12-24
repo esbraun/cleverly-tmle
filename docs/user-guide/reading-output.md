@@ -165,9 +165,11 @@ they got.
 
 `Out-of-fold predictions: no` means both models were fitted and scored on every row
 (`cross_fit=False`). That is sound for simple models like these linear and logistic regressions
-while they stay narrow: at most one column in the outcome model for every 50 rows. A wider model
+while they stay narrow: at most one column in the outcome model for every 50 rows and, for a
+yes-or-no outcome, for every 12.5 events (or non-events, if they are rarer). A wider model
 partly fits the noise in its own rows, so its errors look smaller than they are and the interval
-comes out too narrow. The estimate then reads `experimental`, and the reason gives both counts.
+comes out too narrow. The estimate then reads `experimental`, and the reason gives both counts. A
+treatment decided more than once has [fewer rows to count](longitudinal-plans.md#count-the-rows-behind-each-plan).
 
 With flexible models, such as random forests, boosting or the default library, fitting on
 every row can make the interval too narrow, so the estimate then reads `experimental`. For those, keep the default,
@@ -317,7 +319,7 @@ behind the labels.
 | `estimate.to_dict()` and `result.to_frame()` | `support` on every row. An experimental row adds `support_reason` and `support_evidence`. A supported row with a condition on the outcome or on the clusters also includes `support_reason`. A row with limits adds `support_limits` |
 | `estimate.bootstrap.support` and `bootstrap_support` | the label of the percentile interval, which a support entry can cover apart from the usual interval built from the standard error (the Wald interval) |
 | `result.simultaneous.support` | the label of the band that covers several estimates at once. It can read `experimental` where every estimate reads `supported` |
-| `simultaneous_support` in `result.to_frame()`, `band_support` in the dose-response table and in `curve()` tables | the same band label, beside the band's limits. `_reason`, `_evidence` and `_limits` columns follow it |
+| `simultaneous_support` in `result.to_frame()`, `band_support` in the dose-response table, `curve()` tables and `TargetingCurve.to_frame()` | the same band label, beside the band's limits. `_reason`, `_evidence` and `_limits` columns follow it |
 | `result.config.support_key` | the key that matched the fit to a support entry. `result.save()` and `cleverly.load()` keep it with every label |
 
 The `evidence` of a `supported` estimate holds the short names of its studies. The `evidence` of an

@@ -172,6 +172,8 @@ ONCE: frozenset[str] = frozenset(
         "heavy_ratio_reading",
         "inference_status_registry",
         "in_sample_design_width_design",
+        "in_sample_design_width_events_design",
+        "in_sample_design_width_longitudinal_design",
         "interval_audit",
         "inverse_weight_calibration_design",
         "inverse_weight_calibration_designs_design",
@@ -359,6 +361,7 @@ ONCE: frozenset[str] = frozenset(
         "simultaneous_cells",
         "small_sample_wald_design",
         "snmm_cell_floor_design",
+        "snmm_clustered_thin_design",
         "snmm_few_folds_design",
         "snmm_near_floor_design",
         "sparse_arm_support",
@@ -411,6 +414,7 @@ ONCE: frozenset[str] = frozenset(
 #: on every interpreter.
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
+        "binary_band_family",
         "fit_record",
         "missingness_tilt_targeted",
         "sensitivity_limit_causes",

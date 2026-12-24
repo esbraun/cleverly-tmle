@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
+from itertools import chain
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
 import numpy as np
@@ -31,14 +32,18 @@ from .._support import (
     Classification,
     Kind,
     Support,
+    TargetInterval,
     before_target_check,
     combine_support,
     interval_floor,
+    joint_ratios,
     point_contrast_gap,
     support_conditions,
     support_for,
     unchecked_derived,
     uncounted_arm_reasons,
+    with_width,
+    without_width,
 )
 from .._typing import FloatArray, IntArray
 from ..exceptions import CapabilityError, RefusalReason
@@ -154,6 +159,21 @@ def estimate_curves(estimates: Mapping[str, ParameterEstimate]) -> dict[str, Flo
     return {name: estimate.influence_curve for name, estimate in estimates.items()}
 
 
+def _missing_cluster_error(
+    estimates: Iterable[ParameterEstimate], cluster: Any
+) -> ValueError | None:
+    """A count identifies grouped rows but cannot recover their membership."""
+    if cluster is not None:
+        return None
+    for estimate in estimates:
+        if estimate.n_clusters < estimate.n:
+            return ValueError(
+                f"{estimate.name} records {estimate.n_clusters} clusters for {estimate.n} rows. "
+                "Pass cluster=result.data.cluster."
+            )
+    return None
+
+
 def covariance_rule(
     estimates: Mapping[str, ParameterEstimate],
     names: Sequence[str],
@@ -167,6 +187,9 @@ def covariance_rule(
     ``"switched"`` estimates is refused too: their variance is not the variance of their
     curves, so a contrast of the curves would report the influence-curve variance beside
     inputs that report the predictable variation.
+
+    Pass ``cluster=result.data.cluster`` if a selected estimate records fewer
+    clusters than rows.
     """
     rules = {estimates[name].covariance_rule for name in names}
     if "switched" in rules:
@@ -179,6 +202,8 @@ def covariance_rule(
     rule = rules.pop()
     if rule == "second_moment" and cluster is not None:
         raise ValueError(_SECOND_MOMENT_CLUSTER_REFUSAL)
+    if error := _missing_cluster_error((estimates[name] for name in names), cluster):
+        raise error
     return rule
 
 
@@ -195,7 +220,12 @@ def shared_partition(
     their curves alone. A selection whose estimates carry different partition records, or
     none where one is needed, is refused: the joint covariance of a clustered
     fold-evaluated fit is a sum over its validation folds.
+
+    Pass ``cluster=result.data.cluster`` if a selected estimate records fewer
+    clusters than rows.
     """
+    if error := _missing_cluster_error((estimates[name] for name in names), cluster):
+        raise error
     if rule != "fold_evaluated":
         return None
     if cluster is not None and any(
@@ -704,6 +734,9 @@ def estimate_covariance(
 
     An estimate under the arm leverage correction scales its row and column by the square root
     of its multiplier (:func:`leverage_scaled`), so the diagonal stays its stored variance.
+
+    Pass ``cluster=result.data.cluster`` if a selected estimate records fewer
+    clusters than rows.
     """
     chosen = select_estimates(estimates, names)
     return leverage_scaled(_rule_covariance(estimates, chosen, cluster=cluster), estimates, chosen)
@@ -860,6 +893,14 @@ def _input_terms(
     return [_estimate_terms(item, cluster) for item in inputs], None
 
 
+#: ``(slopes, curve) -> (status, df)``: the reference of a derived estimate read from its own
+#: gradient in the reported inputs and its own curve, not from its inputs' references.  A status
+#: withholds the interval; ``None`` keeps the status of the inputs.
+DerivedReference = Callable[
+    [Sequence[float], FloatArray], tuple[InferenceStatus | None, float | None]
+]
+
+
 def smooth_contrast(
     estimates: Mapping[str, ParameterEstimate],
     function: Callable[[FloatArray], float],
@@ -874,6 +915,7 @@ def smooth_contrast(
     transform: Transform | None = None,
     support_kind: Kind = "derived",
     own_target: bool | None = None,
+    reference_of: DerivedReference | None = None,
 ) -> ParameterEstimate:
     """Apply the delta method to a smooth function of jointly estimated parameters.
 
@@ -921,6 +963,12 @@ def smooth_contrast(
     and that each input must be measured too. ``True`` says that the caller checks it next as a
     target with cells of its own, so the records of the inputs before their target check are
     combined (:func:`~cleverly._support.before_target_check`).
+    ``reference_of`` replaces the smallest degrees of freedom of the inputs by the derived
+    estimate's own (:data:`DerivedReference`).  It is read only when the status of the inputs
+    supplies inference.
+
+    Pass ``cluster=result.data.cluster`` if a selected estimate records fewer
+    clusters than rows.
     """
     check_transform_scale(scale, transform)
     chosen = select_estimates(estimates, names)
@@ -967,8 +1015,16 @@ def smooth_contrast(
         carried.update(_jackknife_failed(estimates, chosen, jackknife))
     carried.update(_replicate_arguments(estimates, chosen, replicate, carried))
     parents = _input_records((estimates[key].support for key in chosen), bool(own_target))
-    support = _derived_support(estimates, chosen, own_target, kind=support_kind)
+    support = _derived_support(
+        estimates, chosen, own_target, _shown_interval(status, rule), kind=support_kind
+    )
     support = point_contrast_gap(support, parents, custom=True)
+    inputs = [estimates[key] for key in chosen]
+    slopes = _delta_gradient(function, [item.psi for item in inputs], gradient=gradient)
+    reference_df = minimum_reference_df(inputs)
+    if reference_of is not None and supplies_inference(status):
+        withheld, reference_df = reference_of([float(slope) for slope in slopes], curve)
+        status = withheld or status
     estimate = make_estimate(
         name or f"contrast({', '.join(chosen)})",
         value,
@@ -983,7 +1039,7 @@ def smooth_contrast(
         partition=shared_partition(estimates, chosen, rule, cluster=cluster),
         centring=centring,
         inference=status,
-        reference_df=minimum_reference_df([estimates[key] for key in chosen]),
+        reference_df=reference_df,
         support=support,
         outcome_family=shared_family([estimates[key] for key in chosen]),
         curve_t_reference=all(estimates[key].curve_t_reference for key in chosen),
@@ -993,9 +1049,6 @@ def smooth_contrast(
         and all(estimates[key].skew_interval for key in chosen),
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
-    inputs = [estimates[key] for key in chosen]
-    psis = [estimate.psi for estimate in inputs]
-    slopes = _delta_gradient(function, psis, gradient=gradient)
     estimate = with_leverage(
         replace(estimate, **floors, sampled_clusters=fewest_sampled_clusters(inputs)),
         shared_leverage(
@@ -1011,10 +1064,18 @@ def smooth_contrast(
     return _difference_of_means(estimate, [estimates[key] for key in chosen])
 
 
+def _shown_interval(status: str, rule: str) -> TargetInterval:
+    """The interval that an estimate with this status and covariance rule shows."""
+    if not supplies_inference(status):
+        return "point"
+    return "policy" if rule == "policy_weighted" else "wald"
+
+
 def _derived_support(
     estimates: Mapping[str, ParameterEstimate],
     chosen: Sequence[str],
     own_target: bool | None,
+    interval: TargetInterval,
     *,
     kind: Kind,
     quantity: str | None = None,
@@ -1029,6 +1090,7 @@ def _derived_support(
         _input_records(parents, bool(own_target)),
         kind=kind,
         quantity=quantity,
+        interval=interval,
         arm_ratio=arm_ratio,
     )
     return unchecked_derived(record, parents) if own_target is None else record
@@ -1134,7 +1196,8 @@ def transform_estimate(
     transform : Transform
         The monotone map of the inference scale.
     cluster : ndarray or None, default=None
-        Cluster codes of the fit, or ``None`` for independent rows.
+        Pass ``cluster=result.data.cluster`` if the estimate
+        records fewer clusters than rows. Use ``None`` for independent rows.
 
     Returns
     -------
@@ -1145,13 +1208,15 @@ def transform_estimate(
     ------
     ValueError
         When the value has no finite value or slope under ``transform``, or when an estimate
-        that carries its variance by cluster gets no ``cluster``.
+        that records fewer clusters than rows or carries cluster terms gets no ``cluster``.
     """
     if estimate.cluster_terms is not None and cluster is None:
         raise ValueError(
             f"{estimate.name} carries its variance by cluster, so transform_estimate needs the "
             "cluster codes of its fit. Pass cluster=result.data.cluster."
         )
+    if error := _missing_cluster_error((estimate,), cluster):
+        raise error
     slope = _transform_slope(estimate.psi, transform)
     carried: dict[str, Any] = (
         {}
@@ -1244,8 +1309,9 @@ def as_reported(draw: ParameterEstimate, reported: ParameterEstimate) -> Paramet
 
 def median_derived(
     per_draw: Sequence[Mapping[str, ParameterEstimate]],
-    function: Callable[[Mapping[str, ParameterEstimate]], ParameterEstimate],
+    function: Callable[[Mapping[str, ParameterEstimate]], ParameterEstimate] | None = None,
     *,
+    indexed: Callable[[int, Mapping[str, ParameterEstimate]], ParameterEstimate] | None = None,
     transform: Transform | None = None,
     cluster: Any = None,
 ) -> ParameterEstimate:
@@ -1266,13 +1332,17 @@ def median_derived(
     ----------
     per_draw : sequence of mappings
         One estimate mapping per draw.
-    function : callable
+    function : callable or None, default=None
         The derived estimate of one draw, as a function of that draw's estimates.  It
         returns an untransformed estimate when ``transform`` is given.
+    indexed : callable or None, default=None
+        ``function`` for a caller that also reads the draw's own record: it takes the draw's
+        index, counted from 0, and then the draw's estimates.  Pass one of the two.
     transform : Transform or None, default=None
         The map of the inference scale, applied to each draw's result.
     cluster : ndarray or None, default=None
-        Cluster codes of the fit, or ``None`` for independent rows.
+        Pass ``cluster=result.data.cluster`` if any draw input or callback result
+        records fewer clusters than rows. Use ``None`` for independent rows.
 
     Returns
     -------
@@ -1282,21 +1352,30 @@ def median_derived(
     Raises
     ------
     ValueError
-        When the transform has no finite value or slope at one draw's value, or when
-        ``function`` raises it in one draw.
+        When a draw lacks required cluster codes or its callback raises ``ValueError``.
     KeyError
         When ``function`` raises it in one draw, such as for a name a draw lacks.
     TypeError
         When ``function`` raises it in one draw.
     CapabilityError
-        When ``function`` refuses one draw.  Each error from ``function`` keeps its type,
+        When a transform has no finite value or slope at a draw's value or ``function``
+        refuses one draw. Each error from ``function`` keeps its type,
         and its message starts ``draw r of R:``.
     """
+    if (function is None) == (indexed is None):
+        raise TypeError("median_derived takes exactly one of function= and indexed=")
     total = len(per_draw)
     results: list[ParameterEstimate] = []
     for index, estimates in enumerate(per_draw, start=1):
         try:
-            results.append(function(estimates))
+            if missing := _missing_cluster_error(estimates.values(), cluster):
+                raise missing
+            if indexed is not None:
+                results.append(indexed(index - 1, estimates))
+            elif function is not None:
+                results.append(function(estimates))
+            if missing := _missing_cluster_error((results[-1],), cluster):
+                raise missing
         except (ValueError, KeyError, TypeError, CapabilityError) as error:
             raise _named_draw(error, index, total) from error
     if transform is not None:
@@ -1354,7 +1433,8 @@ def median_covariance(
     names : sequence of str
         The selected estimates, in output order.
     cluster : ndarray or None, default=None
-        Cluster codes of the fit, or ``None`` for independent rows.
+        Pass ``cluster=result.data.cluster`` if any selected estimate in any draw
+        records fewer clusters than rows. Use ``None`` for independent rows.
 
     Returns
     -------
@@ -1363,6 +1443,10 @@ def median_covariance(
     """
     stamped = with_precedent_status(per_draw)
     chosen = select_estimates(stamped[0], names)
+    if error := _missing_cluster_error(
+        (draw[name] for draw in stamped for name in chosen), cluster
+    ):
+        raise error
     if len(chosen) == 1:
         parts = [draw[chosen[0]] for draw in stamped]
         points = np.asarray([part.inference_value for part in parts], dtype=float)
@@ -1746,7 +1830,8 @@ def ratio_contrast(
     n : int
         Number of observations behind the estimates.
     cluster : ndarray or None, default=None
-        Cluster codes of the fit, or ``None`` for independent rows.
+        Pass ``cluster=result.data.cluster`` if either level
+        records fewer clusters than rows. Use ``None`` for independent rows.
     alpha : float, default=0.05
         Significance level of the interval.
     name : str
@@ -1766,7 +1851,8 @@ def ratio_contrast(
     ------
     ValueError
         When an input is not reported on the ``"level"`` scale, when the selection mixes
-        covariance rules or statuses, or when a level is outside the domain of the log.
+        covariance rules or statuses, when required cluster codes are missing, or when
+        a level is outside the domain of the log.
     """
     chosen = select_estimates(estimates, (numerator, denominator))
     for key in chosen:
@@ -1826,6 +1912,7 @@ def ratio_contrast(
         estimates,
         chosen,
         own_target,
+        _shown_interval(status, rule),
         kind="derived",
         quantity="risk ratio" if kind == "rr" and not complement else None,
         arm_ratio=arm_ratio if arm_ratio == kind and not complement else None,
@@ -1963,6 +2050,7 @@ def derived_bootstrap(
     derived: ParameterEstimate | None = None,
     cluster: IntArray | None = None,
     own_target: bool | None = None,
+    support_kind: Kind = "derived",
     arm_ratio: RatioKind | None = None,
 ) -> BootstrapSummary | None:
     """The bootstrap summary of a derived estimate, from its inputs' replicate draws.
@@ -1998,12 +2086,16 @@ def derived_bootstrap(
     derived : ParameterEstimate or None, default=None
         The derived estimate. Required when the inputs carry BCa summaries.
     cluster : ndarray or None, default=None
-        ``(n,)`` cluster codes of the fit. A BCa acceleration sums the curve within clusters
-        when the bootstrap resampled clusters.
+        Pass ``cluster=result.data.cluster`` if a selected input or ``derived`` records fewer
+        clusters than rows, even without draws. BCa acceleration sums the curve within
+        clusters when the bootstrap resampled clusters.
     own_target : bool or None, default=None
         Who checks the derived estimate's own target, as for :func:`smooth_contrast`. By
         default nobody does, and a summary on a row that declares its targets is
         experimental.
+    support_kind : str, default="derived"
+        The :data:`~cleverly._support.Kind` that the width of the inputs' regressions is read for
+        (:func:`~cleverly._support.with_width`). The rows are checked for ``"derived"``.
     arm_ratio : {"rr", "or"} or None, default None
         The ratio kind for two selected arm means, including the reciprocal comparison.
 
@@ -2015,18 +2107,31 @@ def derived_bootstrap(
     Raises
     ------
     ValueError
-        When the inputs carry BCa summaries and ``derived`` is ``None``, or the inputs mix
-        two intervals.
+        When the inputs carry BCa summaries and ``derived`` is ``None``, the inputs mix
+        two intervals, or required cluster codes are missing.
     """
+    selected = (estimates[name] for name in names if name in estimates)
+    inputs = selected if derived is None else chain(selected, (derived,))
     if bootstrap is None or any(name not in bootstrap.draws for name in names):
+        if error := _missing_cluster_error(inputs, cluster):
+            raise error
         return None
     summaries = [estimates[name].bootstrap for name in names]
     if any(summary is None for summary in summaries):
+        if error := _missing_cluster_error(inputs, cluster):
+            raise error
         return None
     intervals = {summary.interval for summary in summaries if summary is not None}
     if len(intervals) != 1:
         raise ValueError(f"the inputs of a derived bootstrap mix intervals {sorted(intervals)}")
     interval = intervals.pop()
+    # Keep BCa's more specific error ahead of missing codes. Otherwise evaluate
+    # the callback before checking for a derived estimate, as usual.
+    missing_derived = "a BCa summary of a derived estimate needs the derived estimate"
+    if error := _missing_cluster_error(inputs, cluster):
+        if interval == "bca" and derived is None:
+            raise ValueError(missing_derived)
+        raise error
     matrix = np.column_stack([np.asarray(bootstrap.draws[name], dtype=float) for name in names])
     values = np.array(
         [float(function(row)) if np.all(np.isfinite(row)) else np.nan for row in matrix]
@@ -2039,7 +2144,7 @@ def derived_bootstrap(
     )
     if interval == "bca":
         if derived is None:
-            raise ValueError("a BCa summary of a derived estimate needs the derived estimate")
+            raise ValueError(missing_derived)
         summary = replicates.interval(
             "derived",
             alpha,
@@ -2052,8 +2157,11 @@ def derived_bootstrap(
     else:
         summary = replicates.interval("derived", alpha)
     kept = [item for item in summaries if item is not None]
-    parents = _input_records((item.support for item in kept), bool(own_target))
-    support = combine_support(parents, kind="derived", arm_ratio=arm_ratio)
+    # The width of the inputs is written last, so the counts that each step below puts in front
+    # of a reason stay in front of it.
+    layered = _input_records((item.support for item in kept), bool(own_target))
+    parents = [without_width(item) for item in layered]
+    support = combine_support(parents, kind="derived", interval=interval, arm_ratio=arm_ratio)
     if interval == "percentile":
         # Name experimental inputs before identical reasons can coalesce. Keep
         # the original combined row, limits, evidence and derived-kind decision.
@@ -2065,8 +2173,8 @@ def derived_bootstrap(
                     record = replace(record, reason=f"{counts} {record.reason}")
             named.append(record)
         if named != parents:
-            named_support = combine_support(named, kind="derived", arm_ratio=arm_ratio)
-            support = replace(support, reason=named_support.reason)
+            joined = combine_support(named, kind="derived", interval=interval, arm_ratio=arm_ratio)
+            support = replace(support, reason=joined.reason)
     if own_target is None:
         support = unchecked_derived(support, parents)
     summary = _finalize_bootstrap(
@@ -2086,6 +2194,10 @@ def derived_bootstrap(
     )
     if qualified is not summary.support:
         summary = replace(summary, support=qualified, _measured=None)
+    ratios = joint_ratios(layered)
+    if ratios:
+        wide = with_width(summary.support, ratios, support_kind, interval)
+        summary = replace(summary, support=wide)
     # A derived estimate below its floor of 40 (:func:`derived_floor`) labels its bootstrap
     # interval as its inputs' do below theirs.
     unmeasured = derived is not None and derived.inference in ESTIMAND_FLOOR_STATUSES
@@ -2112,9 +2224,14 @@ def with_derived_bootstrap(
     *,
     cluster: IntArray | None = None,
     own_target: bool = False,
+    support_kind: Kind = "derived",
     arm_ratio: RatioKind | None = None,
 ) -> ParameterEstimate:
-    """``derived`` with the bootstrap summary :func:`derived_bootstrap` gives, if any."""
+    """``derived`` with the bootstrap summary :func:`derived_bootstrap` gives, if any.
+
+    Pass ``cluster=result.data.cluster`` if an input or ``derived`` records fewer
+    clusters than rows.
+    """
     summary = derived_bootstrap(
         estimates,
         bootstrap,
@@ -2124,6 +2241,7 @@ def with_derived_bootstrap(
         derived=derived,
         cluster=cluster,
         own_target=own_target,
+        support_kind=support_kind,
         arm_ratio=arm_ratio,
     )
     return derived if summary is None else derived.with_bootstrap(summary)
@@ -2189,7 +2307,8 @@ def linear_functional(
     n : int
         Number of observations behind the estimates.
     cluster : ndarray or None, default=None
-        Cluster codes of the fit, or ``None`` for independent rows.
+        Pass ``cluster=result.data.cluster`` if any selected estimate
+        records fewer clusters than rows. Use ``None`` for independent rows.
     alpha : float, default=0.05
         Significance level of the interval.
     name : str

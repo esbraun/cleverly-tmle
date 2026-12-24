@@ -268,10 +268,18 @@ estimates it decides, and `result.structural_diagnostics.limiting_cell` holds th
 an estimate that the warning names as the answer of a very small study
 ([the leverage correction](../technical-reference/structural-dynamic-effects.md#the-leverage-correction)).
 
-If your data have clusters or unequal weights, the interval of such an estimate is still too narrow. In a
-[study of this case](../technical-reference/method-evidence/snmm-near-floor.md), 95% intervals
-contained the truth about 89% of the time with clusters and 94% with unequal weights. The same study
-found about 95% without either. It used a continuous outcome. With a yes/no outcome, a smaller check
+If your data have clusters, such as patients of one clinic, the fit counts how many clusters hold
+the people who decide each estimate. It widens the interval when they are few. It reports no
+interval when the count is below 3, and three clinics can count as fewer when one holds most of
+those people. In a [study with 150 to 250
+clusters](../technical-reference/method-evidence/snmm-clustered-thin.md), 95% intervals that rested
+on about four to six of them contained the truth 95% of the time. With a strongly skewed outcome it
+was 93%. Where one cluster held about half of those people, the standard error was about 9% too
+small.
+
+Without clusters, 95% intervals for such an estimate contained the truth about 95% of the time in a
+[study of small groups](../technical-reference/method-evidence/snmm-near-floor.md), and 94% with
+unequal weights. Both studies used a continuous outcome. With a yes/no outcome, a smaller check
 found about 93%.
 
 The [structural nested mean study](../technical-reference/method-evidence/structural-nested-mean.md)
@@ -360,7 +368,7 @@ non-rejection does not confirm the model.
 | the fit | what it reports |
 | --- | --- |
 | `n_folds > 1` | the influence-curve intervals |
-| `n_folds=1` and every learner a `GLM` | the influence-curve intervals, valid when every `GLM` is correct |
+| `n_folds=1` and every learner a `GLM` | the influence-curve intervals, valid when every `GLM` is correct and stays [narrow for the rows on each plan](longitudinal-plans.md#count-the-rows-behind-each-plan) |
 | `n_folds=1` and another learner | the point estimate, with a diagnostic standard error |
 
 Suppose you want a separate effect for each of two groups. If everyone in one group received

@@ -1502,7 +1502,7 @@ class TestPublishedVerdicts:
                     f"{row.cell} publishes passed={row.passed} against its own limit"
                 )
 
-        shares = {"label_supported", "inside_limit", "names_width"}
+        shares = {"label_supported", "inside_limit", "names_width", "early_horizon"}
         width = published.loc[published["property"].isin({"narrow_past_limit", *shares})]
         for row in width.itertuples():
             declared = study.properties()
@@ -1510,6 +1510,8 @@ class TestPublishedVerdicts:
                 expected = True
             elif row.property == "narrow_past_limit":
                 expected = row.se_ratio_ci_upper < declared.NARROW_CEILING[row.cell]
+            elif row.property in getattr(declared, "EVERY_FIT", ()):
+                expected = row.coverage == 1.0 and row.coverage_ci_lower >= declared.SHARE_FLOOR
             elif row.property == "names_width":
                 expected = row.coverage_ci_lower >= declared.EVERY_DRAW
             else:
@@ -1836,6 +1838,35 @@ class TestPublishedVerdicts:
                 assert bool(row.passed) is bool(decided[row.cell]), row.cell
             assert published.loc[near_floor & (published["role"] == "diagnostic"), "passed"].all()
 
+        # ``snmm-clustered-thin`` (X318): the same rule on its own family.
+        clustered_thin = published["property"] == "clustered_thin_calibration"
+        if clustered_thin.any():
+            assert study.slug == "snmm-clustered-thin", (
+                f"{study.slug} reuses the clustered_thin_calibration family name, which only X318's "
+                f"rule below checks; give it its own per-row rule"
+            )
+            declared = study.runner()
+            # The columns the gates read: the 3.4 million rows are 25 columns wide.
+            read = ["cell", "replicate", "covered", "estimate", "std_error", "width"]
+            read += ["fit_attempts", "lost_withheld", "lost_unclassified"]
+            rows = read_rows(study.artifact("property-replicates.parquet"), columns=read)
+            table = declared.gate_table(rows)
+            recomputed = table.set_index(["gate", "cell"])["passed"]
+            committed = pd.read_csv(study.artifact(declared.GATES_FILE))
+            verdicts = committed.set_index(["gate", "cell"])["passed"]
+            assert recomputed.to_dict() == verdicts.to_dict(), (
+                "gates.csv is not the gate table its committed rows render"
+            )
+            values = ["gate", "cell", "value", "ci_lower", "ci_upper"]
+            pd.testing.assert_frame_equal(table[values], committed[values], rtol=1e-6)
+            decided = committed.groupby("cell")["passed"].all()
+            gated = published.loc[clustered_thin & (published["role"] != "diagnostic")]
+            assert set(gated["cell"]) == set(decided.index)
+            for row in gated.itertuples():
+                assert bool(row.passed) is bool(decided[row.cell]), row.cell
+            reported = published.loc[clustered_thin & (published["role"] == "diagnostic")]
+            assert reported["passed"].all()
+
         gain = published.loc[
             (published["property"] == "efficiency_gain")
             & published["role"].isin(["positive", "control"])
@@ -2122,8 +2153,8 @@ class TestPublishedVerdicts:
                 f"{row.cell} publishes passed={row.passed} against its calibration endpoint"
             )
 
-        # The band answers to the two-sided calibration coverage band, and its pointwise
-        # control must establish joint coverage below nominal, so the band does work.
+        # Band calibration and below-nominal joint coverage of pointwise intervals
+        # are separate claims. Their acceptance regions overlap.
         joint = published.loc[published["property"] == "simultaneous_coverage"]
         for row in joint.itertuples():
             expected = (
@@ -3160,6 +3191,7 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         "label_supported",
         "inside_limit",
         "names_width",
+        "early_horizon",
         # ``mediation-static``: a robustness control read on its declared side, and the
         # two-arm coverage witness of the submodel.  Checked row by row above.
         "mediation_robustness",
@@ -3177,6 +3209,8 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # ``snmm-near-floor`` (X231): a gated or control cell answers to every declared gate that
         # decides it, recomputed from the committed rows. Checked row by row above.
         "near_floor_calibration",
+        # ``snmm-clustered-thin`` (X318): the same rule on its own family. Checked above.
+        "clustered_thin_calibration",
         # ``dose-response-near-floor`` (X290): a gated pair against its coverage floor and a
         # narrowed control against its ceiling.  Checked row by row above.
         "near_floor_binary",
@@ -3313,6 +3347,17 @@ SAME_DRAW_FAMILIES = {
         frozenset({"interval_calibration", "inside_limit", "label_supported"}),
         frozenset({"narrow_past_limit", "names_width"}),
         frozenset({"learned_rule_bias", "names_width"}),
+    ),
+    # Its sibling on events.
+    "in-sample-design-width-events": (
+        frozenset({"interval_calibration", "inside_limit", "label_supported"}),
+        frozenset({"narrow_past_limit", "names_width"}),
+    ),
+    # Its longitudinal sibling.
+    "in-sample-design-width-longitudinal": (
+        frozenset({"interval_calibration", "inside_limit"}),
+        frozenset({"interval_calibration", "inside_limit", "label_supported"}),
+        frozenset({"narrow_past_limit", "names_width"}),
     ),
     # ``known-mechanism-sample-weights`` (Fix-16): every cell of a size reads one draw stream,
     # the paired design of method-benchmarking.md, so each control's paired difference against
@@ -3524,6 +3569,9 @@ DIAGNOSTIC_PROPERTIES = frozenset(
         # ``in-sample-design-width``: the arm means at the limits, and two ridge penalties.
         "arm_means",
         "penalty_contrast",
+        # ``in-sample-design-width-longitudinal``: the narrow twins, and the levels at the limits.
+        "twin_ratio",
+        "levels",
         # X290: the heavy-tailed, sieve and stratified pairs of the near-floor dose study.
         "near_floor_reported",
     }
@@ -3541,6 +3589,318 @@ GATED_IN_STUDY: dict[str, frozenset[str]] = {
 def _diagnostic_families(slug: str) -> frozenset[str]:
     """The families ``slug`` reports with no verdict."""
     return DIAGNOSTIC_PROPERTIES - GATED_IN_STUDY.get(slug, frozenset())
+
+
+_SURVIVAL_BAND = "all_reported__simultaneous_band"
+_SURVIVAL_CONTROL = "all_reported__pointwise_joint_control"
+
+
+def _survival_pair_counts(
+    band: pd.DataFrame, control: pd.DataFrame, requested: int
+) -> tuple[int, int, int, int, int]:
+    """Both, band only, pointwise only, neither and the signed excess on matched fits."""
+    for side, cell, role in (
+        (band, _SURVIVAL_BAND, "positive"),
+        (control, _SURVIVAL_CONTROL, "control"),
+    ):
+        assert side.index.is_unique and set(side.index) == set(range(requested))
+        assert (side["property"] == "simultaneous_coverage").all()
+        assert (side["cell"] == cell).all() and (side["role"] == role).all()
+        assert (side["n"] == 2000).all() and (side["requested_replicates"] == requested).all()
+        assert (side["failed_replicates"] == 0).all()
+        assert side["covered"].isin([0, 1]).all()
+        assert np.isfinite(side[["estimate", "std_error"]]).all().all()
+        assert (side["covered"] == (side["estimate"] <= side["std_error"])).all()
+    pairs = band[["covered"]].join(
+        control["covered"].rename("covered_point"), validate="one_to_one"
+    )
+    b, p = pairs["covered"].astype(bool), pairs["covered_point"].astype(bool)
+    band_only, point_only = int((b & ~p).sum()), int((p & ~b).sum())
+    return int((b & p).sum()), band_only, point_only, int((~b & ~p).sum()), band_only - point_only
+
+
+def test_survival_joint_coverage_on_matched_calibration_fits() -> None:
+    directory = ROOT / "tests/canonical/ltmle_survival"
+    rows = (
+        pq.read_table(
+            directory / "property-replicates.parquet",
+            filters=[
+                ("property", "=", "simultaneous_coverage"),
+                ("cell", "in", [_SURVIVAL_BAND, _SURVIVAL_CONTROL]),
+            ],
+        )
+        .to_pandas()
+        .set_index("replicate")
+    )
+    band = rows.loc[rows["cell"] == _SURVIVAL_BAND]
+    control = rows.loc[rows["cell"] == _SURVIVAL_CONTROL]
+    counts = _survival_pair_counts(band, control, 9600)
+    assert counts == (6940, 1996, 0, 664, 1996)
+    assert (band["estimate"] != control["estimate"].reindex(band.index)).all()
+    assert _survival_pair_counts(band, control.sample(frac=1, random_state=21), 9600) == counts
+
+    both, band_only, point_only, _, excess = counts
+    summary = pd.read_csv(directory / "properties.csv").set_index(["property", "cell", "role"])
+    for cell, role, successes in (
+        (_SURVIVAL_BAND, "positive", both + band_only),
+        (_SURVIVAL_CONTROL, "control", both + point_only),
+    ):
+        row = summary.loc[("simultaneous_coverage", cell, role)]
+        assert row["coverage"] == pytest.approx(successes / 9600, abs=1e-12)
+        interval = clopper_pearson(successes, 9600, confidence_level=0.99)
+        assert row["coverage_ci_lower"] == pytest.approx(interval.low, abs=1e-10)
+        assert row["coverage_ci_upper"] == pytest.approx(interval.high, abs=1e-10)
+    assert round(excess / 9600, 5) == 0.20792
+
+    # Move each maximum with its own cutoff and indicator, preserving destination keys.
+    fields = ["estimate", "std_error", "covered"]
+    copied = control.copy()
+    copied[fields] = band[fields]
+    assert _survival_pair_counts(band, copied, 9600) == (8936, 0, 0, 664, 0)
+    swapped = band.copy()
+    swapped[fields] = control[fields]
+    assert _survival_pair_counts(swapped, copied, 9600) == (6940, 0, 1996, 664, -1996)
+
+
+def test_survival_joint_coverage_pairing_and_scales() -> None:
+    # Each control maximum would cover under the band's cutoff. Substituting the
+    # band's maximum for the control's also changes the second indicator.
+    band = pd.DataFrame(
+        {
+            "property": "simultaneous_coverage",
+            "n": 2000,
+            "requested_replicates": 2,
+            "failed_replicates": 0,
+            "role": "positive",
+            "cell": _SURVIVAL_BAND,
+            "estimate": [2.3, 2.6],
+            "std_error": 2.5,
+            "covered": [1, 0],
+        }
+    )
+    control = band.assign(
+        role="control", cell=_SURVIVAL_CONTROL, estimate=[2.1, 1.8], std_error=1.96, covered=[0, 1]
+    )
+    assert _survival_pair_counts(band, control, 2) == (0, 1, 1, 0, 0)
+    for corrupt in (
+        pd.concat([control, control.iloc[:1]]),
+        control.drop(0),
+        control.rename(index={0: 2}),
+        control.assign(cell=[_SURVIVAL_CONTROL, "curve_always__pointwise_joint_control"]),
+        control.assign(covered=[1, 1]),
+        control.assign(covered=[0, 2]),
+    ):
+        with pytest.raises(AssertionError):
+            _survival_pair_counts(band, corrupt, 2)
+
+
+_COVERAGE_LIMIT = (
+    "These checks do not test a difference in coverage or isolate the effect of the critical value."
+)
+
+
+def _coverage_passage(page: str, heading: str, subject: str, *claims: str) -> None:
+    """Read one paragraph or one table row, including text after the required claims."""
+    sections = re.split(r"(?m)^#+ (.+)$", page)
+    (section,) = [
+        body for title, body in zip(sections[1::2], sections[2::2], strict=True) if title == heading
+    ]
+    blocks = [" ".join(block.split()) for block in re.split(r"\n\s*\n|\n(?=\|)", section)]
+    matches = [block for block in blocks if subject in block]
+    assert len(matches) == 1, (heading, subject, matches)
+    passage = matches[0]
+    for claim in claims:
+        assert claim in passage, (claim, passage)
+    assert not re.search(
+        r"critical value (?:does work|works|restores|improves|increases)|"
+        r"(?:wider|widening|band|cutoff)[^.]*\brestores? (?:the )?nominal|"
+        r"(?:shows?|proves?|demonstrates?|establishes?|confirms?)[^.]*"
+        r"(?:improv|gain|higher (?:joint )?coverage|increases? (?:joint )?coverage)|"
+        r"(?:band|cutoff) (?:improves|increases) (?:joint )?coverage",
+        passage,
+        re.IGNORECASE,
+    ), f"unsupported coverage claim: {passage}"
+
+
+def test_joint_coverage_documentation_distinguishes_the_two_rules() -> None:
+    root = ROOT / "docs/technical-reference"
+    inference = (root / "inference.md").read_text(encoding="utf-8")
+    evidence = root / "method-evidence"
+    default = (evidence / "default-simultaneous-bands.md").read_text(encoding="utf-8")
+    stacked = (evidence / "stacked-arm-indexed-missing-outcome-cvtmle.md").read_text(
+        encoding="utf-8"
+    )
+    survival = (evidence / "ordinary-survival-curve-longitudinal-tmle.md").read_text(
+        encoding="utf-8"
+    )
+    theory = "Theory properties"
+    _coverage_passage(
+        inference,
+        "Evidence for the default band",
+        "A joint-coverage cell",
+        "99% joint-coverage interval lies inside $[0.92, 0.98]$",
+        "99% upper endpoint is below 0.95",
+        _COVERAGE_LIMIT,
+    )
+
+    _coverage_passage(
+        default, "What was tested", "| band cell |", "99% exact interval", "[0.92, 0.98]"
+    )
+    _coverage_passage(
+        default,
+        "What was tested",
+        "| control cell |",
+        "pointwise 95% intervals",
+        "99% upper endpoint of the joint coverage must lie below 0.95",
+    )
+    _coverage_passage(
+        default,
+        "Result",
+        "Across all 25 shapes",
+        "99% upper endpoint",
+        "pointwise intervals fell below 0.95",
+        "23 of the 25 shapes",
+        "interval lay inside $[0.92, 0.98]$",
+        _COVERAGE_LIMIT,
+    )
+    _coverage_passage(
+        default,
+        "Result",
+        "two bands are red",
+        "reporting",
+        "categorical_ltmle",
+        "cde_z0",
+        "band-finite-sample",
+    )
+    for shape, observed, oracle in (
+        ("categorical_ltmle", "0.9333", "0.9337 at 2.689"),
+        ("cde_z0", "0.9267", "0.9308 at 2.331"),
+    ):
+        _coverage_passage(default, "Result", f"| `{shape}` |", observed, oracle)
+        _coverage_passage(default, theory, f"{shape}__simultaneous_band", "**fail**")
+
+    _coverage_passage(
+        stacked, theory, "Gaussian design calculation", "pointwise control", "less than 90%"
+    )
+    _coverage_passage(
+        stacked,
+        theory,
+        "On all four laws",
+        "99% upper endpoint",
+        "pointwise intervals fell below 0.95",
+        "interval lay inside $[0.92, 0.98]$",
+        "allows coverage below nominal",
+        _COVERAGE_LIMIT,
+    )
+    for law in range(1, 5):
+        _coverage_passage(
+            stacked,
+            theory,
+            f"l{law}__pointwise_joint_control",
+            "| control |",
+            "below the nominal rate",
+            "| pass |",
+        )
+        _coverage_passage(
+            stacked,
+            theory,
+            f"l{law}__simultaneous_band",
+            "| positive |",
+            "inside the calibration coverage band",
+            "| pass |",
+        )
+    _coverage_passage(
+        stacked, theory, "A separate check", "limiting max-t quantile", "quantile accuracy"
+    )
+    _coverage_passage(
+        stacked, theory, "stored band maxima", "Šidák", "Bonferroni", "three of the four", "L3"
+    )
+    _coverage_passage(
+        stacked, theory, "| target | the limiting max-t", "10,000 multiplier draws", "0.94991"
+    )
+    _coverage_passage(stacked, theory, "| mean committed critical value |", "within `0.005`")
+    _coverage_passage(
+        stacked, theory, "| mutation: a Šidák", "Bonferroni", "more than `0.07` above"
+    )
+    _coverage_passage(
+        stacked,
+        theory,
+        "observed absolute offset",
+        "0.005 tolerance",
+        "by more than four Monte Carlo standard errors",
+        "2,000 replications",
+    )
+
+    _coverage_passage(
+        survival,
+        theory,
+        "10,000 Mammen",
+        "logit",
+        "atanh",
+        "dedicated batch",
+        "eight distinct parameters",
+    )
+    _coverage_passage(
+        survival, theory, "former band", "Rademacher", "0.9214", "reuses the same fits"
+    )
+    _coverage_passage(
+        survival,
+        theory,
+        "both procedures covered",
+        "6,940 fits",
+        "default band alone on 1,996",
+        "pointwise intervals alone on 0",
+        "neither on 664",
+        "8,936/9,600 (0.93083)",
+        "6,940/9,600 (0.72292)",
+        "0.20792 is descriptive",
+        "do not imply nesting",
+    )
+    _coverage_passage(
+        survival,
+        theory,
+        "1.92 percentage points below nominal",
+        "[0.92389, 0.93734] lies inside the calibration range [0.92, 0.98]",
+        "upper endpoint fell below 0.95",
+        "[0.71099, 0.73462] ended below 0.95",
+        _COVERAGE_LIMIT,
+        "own scales",
+        "differed on all 9,600 pairs",
+    )
+    for cell, interval in (
+        (_SURVIVAL_BAND, "0.9239 to 0.9373"),
+        (_SURVIVAL_CONTROL, "0.7110 to 0.7346"),
+    ):
+        _coverage_passage(survival, theory, cell, interval, "| pass |")
+    for cell, field, published in (
+        (_SURVIVAL_BAND, "coverage", "0.9308"),
+        (_SURVIVAL_BAND, "coverage_ci_lower", "0.9239"),
+        (_SURVIVAL_BAND, "coverage_ci_upper", "0.9373"),
+        (_SURVIVAL_CONTROL, "coverage", "0.7229"),
+    ):
+        _coverage_passage(survival, "Measured values", f"{cell}]:{field}`", published)
+    _coverage_passage(
+        survival, "Limitations", "band over all ten parameters", "below the nominal 0.95"
+    )
+
+    for page, heading, subject, claim in (
+        (default, "Result", "Across all 25 shapes", "Each band's critical\nvalue does work."),
+        (
+            stacked,
+            theory,
+            "On all four laws",
+            "The band's wider critical value restores\nthe nominal joint rate.",
+        ),
+        (
+            inference,
+            "Evidence for the default band",
+            "A joint-coverage cell",
+            "The checks prove improvement.",
+        ),
+    ):
+        mutated = page.replace(subject, f"{claim}\n{subject}")
+        with pytest.raises(AssertionError, match="unsupported coverage claim"):
+            _coverage_passage(mutated, heading, subject, _COVERAGE_LIMIT)
 
 
 class TestNegativeControls:
@@ -3867,6 +4227,11 @@ TRUTH_BOUND_ELSEWHERE: dict[str, str] = {
         "exact (quadrature) truth; tests/unit/test_cumulative_bound_rate_design.py::"
         "test_every_committed_property_truth_is_its_law_s_own binds every committed row"
     ),
+    "snmm-clustered-thin": (
+        "a declared cell names a fit set, an estimate and a reading, and its truth is a coefficient "
+        "of the outcome formula; tests/unit/test_snmm_clustered_thin_design.py::"
+        "test_every_committed_truth_is_the_laws_own binds every committed row"
+    ),
     "snmm-near-floor": (
         "a declared cell names a fit set and an estimate, and its truth is a coefficient of the "
         "outcome formula; tests/unit/test_snmm_near_floor_design.py::"
@@ -4112,6 +4477,10 @@ INERT_REFERENCE_MOVE = 1e-6
 #: that checks every key's seed is distinct instead.
 STREAM_SEEDED_STUDIES: dict[str, str] = {
     # The named test also holds the cell codes distinct; ``SeedSequence`` spawn keys do the rest.
+    "snmm-clustered-thin": (
+        "tests/unit/test_snmm_clustered_thin_design.py::"
+        "test_a_smoke_and_the_pilot_never_draw_a_declared_sample"
+    ),
     "snmm-near-floor": (
         "tests/unit/test_snmm_near_floor_design.py::test_a_smoke_never_draws_a_declared_sample"
     ),
@@ -6297,6 +6666,9 @@ NOT_ACCOUNTABLE_CLAUSES = frozenset(
         # snmm-near-floor (X231): the gates pair the corrected and first-order curves of one fit
         # and bootstrap a root mean square, so a lost fit has no candidate value to defend.
         ("near_floor_calibration", "the declared gates of snmm-near-floor on the cell"),
+        # snmm-clustered-thin (X318): the gates pair two references of one fit and bootstrap a root
+        # mean square, so a lost fit has no candidate value to defend.
+        ("clustered_thin_calibration", "the declared gates of snmm-clustered-thin on the cell"),
     }
 )
 

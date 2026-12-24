@@ -36,7 +36,7 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 import numpy as np
 
 from .._continuous_survival_family import is_continuous_survival
-from .._design_width import states_unread_width, states_wide_design
+from .._design_width import states_unread_width, states_wide_design, wide_arm_events
 from .._inference_status import supplies_inference
 from .._reruns_pending import pending_limits
 from .._summary import distinct_texts
@@ -3845,8 +3845,8 @@ WidthFault = Literal["wide", "unread"]
 #: names what the width makes too narrow.
 WIDTH_CLAUSES: Final[Mapping[WidthFault, str]] = {
     "wide": (
-        "the outcome model has too many columns for the rows or clusters it was both fitted and "
-        "evaluated on, which can make {narrow}"
+        "the outcome model has too many columns for the rows, clusters or events it was both "
+        "fitted and evaluated on, which can make {narrow}"
     ),
     "unread": (
         "the number of columns in the outcome model, which was fitted and evaluated on the same "
@@ -3887,6 +3887,26 @@ def width_fault(support: Any) -> WidthFault | None:
     return "wide" if states_wide_design(reason) else None
 
 
+#: The design past the limit on events that ``missingness-tilt-inference`` ran and passed at every
+#: measured gamma: the columns of the outcome model within an arm, and the fewest effective events,
+#: or non-events, of an arm. At least 99.5% of its 8,400 unweighted draws of 1,000 rows hold as
+#: many. A weighted fit takes the same floor. No other ratio of the study's model is past a limit,
+#: so a fit with a second one is not answered.
+_TILT_STUDIED_EVENTS: Final[tuple[int, float]] = (3, 34.0)
+
+
+def _tilt_width(support: Any) -> WidthFault | None:
+    """The width fault of a tilted interval: :func:`width_fault`, less what its study ran."""
+    fault = width_fault(support)
+    if fault != "wide":
+        return fault
+    most, fewest = _TILT_STUDIED_EVENTS
+    ran = wide_arm_events(support.reason)
+    if ran is not None and all(columns <= most and events >= fewest for columns, events in ran):
+        return None
+    return fault
+
+
 def cap_tilt(reading: Resolution, support: Any, gamma: float) -> Resolution:
     """Withdraw a tilted interval's license where the estimate's support label rules it out.
 
@@ -3894,8 +3914,9 @@ def cap_tilt(reading: Resolution, support: Any, gamma: float) -> Resolution:
 
     *Width.* An in-sample outcome model with too many columns leaves training residuals that
     are too small, and the tilted influence curve reads them at every gamma as the estimate's
-    own curve does.  No cell measured such a fit, so a width past its limit, or one that could
-    not be checked, withdraws the license at every gamma, measured ones too.
+    own curve does.  A width past its limit, or one that could not be checked, therefore
+    withdraws the license at every gamma, measured ones too, unless the study of the tilt ran
+    that width (:data:`_TILT_STUDIED_EVENTS`).
 
     *Between the cells.* As gamma tends to zero the tilted interval tends to the estimate's own,
     for which the study of the tilt has no cell, so near zero the evidence is the estimate's
@@ -3921,7 +3942,7 @@ def cap_tilt(reading: Resolution, support: Any, gamma: float) -> Resolution:
     row = reading.evidence
     if not reading.licensed or row is None or row.scope.tilts is None:
         return reading
-    width = width_fault(support)
+    width = _tilt_width(support)
     if width is not None:
         clause = WIDTH_CLAUSES[width].format(narrow=TILT_NARROW)
         text = f"{clause[0].upper()}{clause[1:]}, so this interval is descriptive."
@@ -4080,7 +4101,7 @@ def studied_tilts(
                 gammas=None if tilts is None else tuple(sorted(tilts)),
                 levels=None if levels is None else tuple(sorted(levels)),
                 supported=_reads_supported(support),
-                width=width_fault(support),
+                width=_tilt_width(support),
             )
     return None
 

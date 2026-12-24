@@ -35,18 +35,21 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from cleverly import CausalStudy, ConditionalContrast, PointTreatment
 from cleverly import _pooled_targeting as pt
 from cleverly import targeting_curves as tc
+from cleverly._support import Support
 from cleverly.bases import Linear, Modifiers
 from cleverly.data import CausalData
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError, DataError, RefusalReason
-from cleverly.inference.bootstrap import studentized_critical_value
+from cleverly.inference.multiplier import SimultaneousBands, band_columns
 from cleverly.study import (
     SCORE_IN_SAMPLE_REFUSAL,
     SCORE_INPUTS_REFUSAL,
     SCORE_KIND_REFUSAL,
 )
+from cleverly.utils.frames import as_frame, available_backends
 from tests.discrete_law_longitudinal import CellMeans
 from tests.discrete_law_oat import SaturatedCategorical
+from tests.unit.summary_fixtures import targeting as fixtures
 
 #: Below this absolute size a difference counts as zero in the exactness checks.
 EXACT_FLOOR = 1e-12
@@ -591,6 +594,32 @@ def test_a_fixed_full_sample_cut_changes_the_spread() -> None:
 # ----------------------------------------------------------------- band and comparison
 
 
+_BAND_FIELDS = (
+    "band_support",
+    "band_support_reason",
+    "band_support_evidence",
+    "band_support_limits",
+)
+
+
+@_quiet
+def test_band_support_covers_even_the_measured_shares_of_a_mixed_grid() -> None:
+    curve = fixtures._effect(1000).targeting_curve(
+        "risk",
+        computed_from=["W1", "W2"],
+        score_kind="external",
+        n_half_samples=50,
+        random_state=0,
+        **fixtures._LEARNERS,
+    )
+    rows = curve.rows("toc")[:-1]
+    assert [row["status"] for row in rows] == ["experimental"] + ["supported"] * 8
+    assert all(math.isfinite(row[k]) for row in rows for k in ("band_lower", "band_upper"))
+    assert len({tuple(row[k] for k in _BAND_FIELDS) for row in rows}) == 1
+    assert rows[0]["band_support"] == "experimental"
+    assert "The top 10% has fewer than 200 rows." in rows[0]["band_support_reason"]
+
+
 @functools.cache
 def _paired_curve() -> Any:
     fit, data, w = _misspecified()
@@ -602,20 +631,23 @@ def _paired_curve() -> Any:
         )
 
 
-def test_the_band_is_the_sup_t_band_of_the_stored_draws() -> None:
+@pytest.mark.parametrize("name", ["S", "R"])
+def test_the_band_is_the_sup_t_band_of_the_stored_draws(name: str) -> None:
     curve = _paired_curve()
-    draws = tc.half_sample_draws(curve.evaluation, n_half_samples=200, random_state=3)["S"]
+    draws = tc.half_sample_draws(curve.evaluation, n_half_samples=200, random_state=3)[name]
     below = [q for q in curve.grid if q < 1.0]
-    rows = curve.rows("toc")
+    rows = curve.rows("toc", name)
     matrix = np.column_stack([draws[("toc", q)] for q in below])
     se = np.std(matrix, axis=0, ddof=1)
     estimates = np.array([row["estimate"] for row in rows[:-1]])
-    critical, _ = studentized_critical_value(
-        estimates, matrix, np.broadcast_to(se, matrix.shape), curve.alpha
-    )
-    assert curve.critical_value == pytest.approx(critical, rel=1e-12)
+    maxima = np.max(np.abs(matrix - estimates) / se, axis=1)
+    critical = sorted(maxima)[math.ceil((len(maxima) + 1) * (1 - curve.alpha)) - 1]
+    if name == curve.score:
+        assert curve.critical_value == pytest.approx(critical, rel=1e-12)
     for row, spread in zip(rows[:-1], se, strict=True):
         assert row["std_error"] == pytest.approx(spread, rel=1e-12)
+        assert row["band_lower"] == pytest.approx(row["estimate"] - critical * spread, rel=1e-12)
+        assert row["band_upper"] == pytest.approx(row["estimate"] + critical * spread, rel=1e-12)
         assert row["band_lower"] <= row["lower"] and row["upper"] <= row["band_upper"]
     assert math.isnan(rows[-1]["band_lower"]) and math.isnan(rows[-1]["std_error"])
     assert rows[-1]["estimate"] == pytest.approx(0.0, abs=EXACT_FLOOR)
@@ -999,10 +1031,12 @@ def test_fewer_than_forty_clusters_withhold_every_interval_and_the_band() -> Non
     assert shown["std_error"].isna().all()
     assert shown["status_reason"].str.contains("fewer than 40 clusters").all()
     assert math.isnan(few.critical_value)
+    assert estimates[list(_BAND_FIELDS)].isna().all().all()
     # The witness: at 50 clusters the same fit carries its intervals and band.
     enough = _clustered_curve(50)
     assert np.isfinite(enough.area("autoc")["std_error"])
     assert np.isfinite(enough.critical_value)
+    assert "Clustered rows" in enough.rows("toc")[0]["band_support_reason"]
 
 
 @_quiet
@@ -1290,3 +1324,197 @@ def test_the_summary_states_the_question_and_its_notes() -> None:
     assert any(line.startswith("AUTOC of S - R: ") for line in comparison)
     assert full.section("P-values against 0").lines
     assert repr(curve).startswith("TargetingCurve('S'")
+
+
+@pytest.mark.parametrize("options", [{}, {"n_half_samples": 50}, {"constant_primary": True}])
+def test_band_support_summary_reports_the_primary_only(
+    monkeypatch: pytest.MonkeyPatch, options: dict[str, Any]
+) -> None:
+    curve = fixtures.band_curve(monkeypatch, **options)
+    for detail in ("short", "full"):
+        report = curve.summary(detail=detail)
+        if options.get("constant_primary"):
+            assert "targeting_band" not in report.note_codes
+            assert curve.rows("toc", "age")[0]["band_support"] == "experimental"
+            continue
+        text = report.note("targeting_band").text
+        member = curve.rows("toc")[0]
+        assert f"The band for risk is {member['band_support']}." in text
+        assert member["band_support_reason"] in text
+        assert f"critical value {curve.critical_value:.3g}" in text
+        assert "0.950 joint coverage over the 9 grid points" in text
+
+
+def _band_rows(
+    *,
+    n: int = 2000,
+    grid: tuple[float, ...] = tc.DEFAULT_GRID,
+    draws: int = 2000,
+    alpha: float = 0.05,
+    compared: bool = True,
+    tie: str = "",
+    edge: bool = False,
+    atoms: bool = False,
+    few_clusters: bool = False,
+    **changes: Any,
+) -> dict[str, list[Any]]:
+    """Emit real cuts and row states with fixed draws, varying one band input at a time."""
+    config = dict(_MEASURED_BASE, route="external", outcome="continuous")
+    config.update(changes)
+    _, codes = tc.targeting_status(**config)
+    builder = tc._TargetingRows(z=1.96, alpha=alpha, config_codes=codes, few_clusters=few_clusters)
+    grid = tc.check_grid(grid)
+    mass = np.ones(n)
+    for name in ("first", "second") if compared else ("first",):
+        score = -np.arange(n, dtype=float)
+        if name == tie:
+            index = 199 if edge else 1200
+            score[index] = score[index - 1]
+        layout = tc._layout(score)
+        values = tc._point_values(layout, score, mass, grid, ())
+        builder.score_rows(
+            name,
+            values,
+            {key: np.linspace(-1, 1, draws) for key in values},
+            tc._cut_facts(layout, mass, grid),
+            atoms,
+            grid,
+            (),
+            score,
+            layout,
+            mass,
+            configuration=tc._configuration(
+                config["route"], config["outcome"], config["known_mechanism"]
+            ),
+            primary=name == "first",
+            compared=compared,
+        )
+    return builder.columns
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"compared": False}, "one score"),
+        ({"outcome": "binary"}, "binary outcome"),
+        ({"route": "split"}, "split route"),
+        ({"known_mechanism": True}, "known treatment"),
+        ({"weighted": True}, "Observation weights"),
+        ({"clustered": True}, "Clustered rows"),
+        ({"missing": True}, "Missing outcomes"),
+        ({"arms": 3}, "multi-arm"),
+        ({"cross_fitted": False}, "not cross-fitted"),
+        ({"alpha": 0.1}, "used 0.1."),
+        ({"draws": 1999}, "used 1,999."),
+        ({"draws": 2001}, "used 2,001."),
+        ({"grid": tc.DEFAULT_GRID[1:]}, "steps of 10%"),
+        ({"grid": (0.11, *tc.DEFAULT_GRID[1:])}, "steps of 10%"),
+        ({"n": 1990}, "The top 10% has fewer than 200 rows."),
+        ({"tie": "first"}, "top 60% falls inside a tied block"),
+        ({"tie": "first", "edge": True, "n": 2001}, "top 10% falls at or within one row"),
+    ],
+)
+def test_band_support_each_departure(changes: dict[str, Any], reason: str) -> None:
+    columns = _band_rows(**changes)
+    indices = [
+        i
+        for i, name in enumerate(columns["score"])
+        if name == "first" and columns["quantity"][i] == "toc" and columns["q"][i] < 1
+    ]
+    assert indices
+    for i in indices:
+        assert columns["band_support"][i] == "experimental"
+        assert reason in columns["band_support_reason"][i]
+        assert columns["band_support_evidence"][i] == ""
+    if not changes.keys() & {
+        "weighted",
+        "clustered",
+        "missing",
+        "arms",
+        "cross_fitted",
+        "n",
+        "tie",
+    }:
+        assert all(columns["status"][i] == "supported" for i in indices)
+
+
+def test_band_support_distinguishes_members_from_other_rows() -> None:
+    for changes in ({}, {"atoms": True}, {"tie": "second"}, {"grid": tc.DEFAULT_GRID[:-1]}):
+        columns = _band_rows(**changes)
+        assert columns["rows_in_top"][0] == 200
+        assert columns["band_support"][:9] == ["supported"] * 9
+        if changes.get("atoms"):
+            assert columns["status"][columns["quantity"].index("autoc")] == "experimental"
+        second = columns["score"].index("second")
+        assert columns["band_support"][second] == "experimental"
+        assert ("tied block" in columns["band_support_reason"][second]) == (
+            changes.get("tie") == "second"
+        )
+    mixed = _band_rows(draws=50, n=1990)
+    second = mixed["score"].index("second")
+    assert mixed["band_support_reason"][second] == (
+        "The study checked joint coverage only for the primary score. "
+        "The study checked joint coverage with 2,000 half-samples. This fit used 50. "
+        "The top 10% has fewer than 200 rows."
+    )
+
+
+@pytest.mark.parametrize(
+    "changes", [{"n": 490}, {"n": 500}, {"few_clusters": True}, {"grid": (1.0,)}]
+)
+def test_band_support_nulls_follow_withholding(changes: dict[str, Any]) -> None:
+    columns = _band_rows(**changes)
+    assert math.isfinite(columns["band_lower"][0]) == (changes.get("n") == 500)
+    for i, low in enumerate(columns["band_lower"]):
+        assert all(
+            (columns[field][i] is None) == (not math.isfinite(low)) for field in _BAND_FIELDS
+        )
+
+
+@pytest.mark.parametrize("constant_primary", [False, True])
+def test_band_support_serialization(
+    monkeypatch: pytest.MonkeyPatch, constant_primary: bool
+) -> None:
+    from dataclasses import replace
+
+    curve = fixtures.band_curve(monkeypatch, constant_primary=constant_primary)
+    columns = curve.estimates
+    assert tuple(columns)[-4:] == _BAND_FIELDS
+    if not constant_primary:
+        expected = Support(
+            "supported",
+            "The targeting-curves study checked joint coverage of the nominal 95% band over "
+            "the nine fractions from 10% through 90% for the primary external score "
+            "in a two-score fit.",
+            evidence=("targeting-curves",),
+            limits=(
+                "Cell H used two external scores, a continuous outcome and an estimated treatment "
+                "mechanism on 2,000 complete, independent, unweighted rows with binary treatment "
+                "and cross-fitted nuisances.",
+                "Joint coverage concerns only the nine grid points from 10% through 90%.",
+            ),
+        )
+        reference = SimultaneousBands(
+            2.0, {"member": (-1.0, 1.0)}, 0.05, 2000, "normal", support=expected
+        )
+        serialized = band_columns(reference, ["member"] * 9 + ["anchor"], "band")
+        for field in _BAND_FIELDS:
+            assert [row[field] for row in curve.rows("toc")] == serialized[field]
+    for i, low in enumerate(columns["band_lower"]):
+        member = (
+            columns["quantity"][i] == "toc"
+            and columns["q"][i] < 1
+            and (
+                columns["score"][i] == "age"
+                or (not constant_primary and columns["score"][i] == "risk")
+            )
+        )
+        assert math.isfinite(low) == member
+        assert all((columns[field][i] is not None) == member for field in _BAND_FIELDS)
+    for backend in available_backends():
+        frame = as_frame(replace(curve, backend=backend).to_frame())
+        for field in _BAND_FIELDS:
+            assert frame[field].is_null().to_list() == [x is None for x in columns[field]]
+            assert frame[field].drop_nulls().to_list() == [
+                x for x in columns[field] if x is not None
+            ]

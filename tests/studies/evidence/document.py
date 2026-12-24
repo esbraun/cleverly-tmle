@@ -603,16 +603,16 @@ def measured(row: Any) -> str:
         return measured
     if family in {"non_h1", "witness"}:
         return f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
-    if family in {"label_supported", "inside_limit", "names_width"}:
-        # ``in-sample-design-width``: the row's ``covered`` column holds an event of the label.
+    if family in {"label_supported", "inside_limit", "names_width", "early_horizon"}:
+        # The two studies of in-sample width: the row's ``covered`` column holds an event of the label.
         return f"share {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
-    if family == "arm_means":
+    if family in {"arm_means", "levels"}:
         return (
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {render(float(row.se_ratio))}"
         )
-    if family in {"narrow_past_limit", "penalty_contrast"}:
-        # The same study: a control or a reading of the interval's width.
+    if family in {"narrow_past_limit", "penalty_contrast", "twin_ratio"}:
+        # The same studies: a control or a reading of the interval's width.
         return (
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
@@ -1462,8 +1462,8 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {render(float(row.se_ratio))}"
         )
-    if family == "near_floor_calibration":
-        # X231: the gated SE ratio is a root mean square and is in ``gates.csv``; this row prints
+    if family in ("near_floor_calibration", "clustered_thin_calibration"):
+        # X231, X318: the gated SE ratio is a root mean square and is in ``gates.csv``; this row prints
         # the coverage it gates and the mean-SE ratio every study publishes.
         return (
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
