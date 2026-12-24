@@ -355,7 +355,7 @@ CONTROLS: Final[Mapping[str, Mapping[str, tuple[str, ...]]]] = {
     "arms": {"site": ("ate",), "siteu": ("ate", "att"), "site24": ("ate", "att")},
     "half": {"siteu": ("ate",), "site24": ("ate",)},
 }
-#: The readings that are published with no verdict, The module's docstring says why.
+#: The readings that are published with no verdict. The docstring of the module says why.
 REPORTED_READINGS: Final[Mapping[str, Mapping[str, tuple[str, ...]]]] = {
     "plain": {"site24": ESTIMATES},
     "arms": {"site": ("att",)},
