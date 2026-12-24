@@ -285,23 +285,33 @@ A ratio row is on the log scale, which is the scale its interval uses. A joint c
 estimand. Its row records the largest standardized deviation over the law's estimands, so the
 table quotes its joint coverage alone.
 
-The pointwise joint control is designed to under-cover. In the Gaussian limit, the pointwise
-intervals of one law cover every truth at once in less than 90% of samples
-(`tests/unit/test_arm_indexed_cvtmle_method_study.py`). The band cell therefore shows that the
-band's wider critical value restores the nominal joint rate.
+The Gaussian design calculation checks whether the pointwise control can under-cover jointly.
+In that limit the pointwise intervals of one law cover every truth at once in less than 90% of
+samples (`tests/unit/test_arm_indexed_cvtmle_method_study.py`).
 
-The control cannot fail a wrong band. A Šidák or Bonferroni band ignores the correlation between
-the estimands. Each one is wider than the max-t band and passes three of the four coverage cells.
-A second check reads the committed critical values of each law.
+On all four laws the measured 99% upper endpoint for joint coverage of the pointwise intervals
+fell below 0.95 and the band's 99% joint-coverage interval lay inside $[0.92, 0.98]$.
+This range allows coverage below nominal. These checks do not test a difference in coverage
+or isolate the effect of the critical value.
+
+The pointwise control cannot detect an incorrect band cutoff. Both Šidák and Bonferroni
+cutoffs ignore correlation between estimands. Reading the stored band maxima at either cutoff
+gives passing coverage intervals for three of the four laws. Only L3 exceeds the upper
+calibration limit.
+
+A separate check compares the committed critical values with each law's limiting max-t quantile.
+It measures quantile accuracy, leaving the coverage effect of changing only the cutoff unknown.
 
 | check | requirement |
 | --- | --- |
-| target | the limiting max-t quantile, from each law's exact influence-curve correlation, at the level that `np.quantile` of 1,000 multiplier draws reaches on average (0.94910) |
+| target | the limiting max-t quantile, from each law's exact influence-curve correlation, at the adjusted probability level for 10,000 multiplier draws, $(9999 \times 0.95 + 1)/10001 \approx 0.94991$ |
 | mean committed critical value | within `0.005` of the target for each law |
-| mutation: a Šidák or a Bonferroni critical value | at least `0.08` from the target for each law, so the check fails |
+| mutation: a Šidák or a Bonferroni critical value | more than `0.07` above the target for each law, so the check fails |
 
-Each critical value has a Monte Carlo standard deviation near 0.054 from its 1,000 draws. The
-tolerance is four standard errors of a mean over 2,000 replications.
+For each law the 0.005 tolerance exceeds the observed absolute offset of the mean critical
+value from its target by more than four Monte Carlo standard errors of the mean over 2,000
+replications. The tolerance predates the 10,000-draw results. The offset check uses those
+results to assess the tolerance.
 `tests/unit/test_arm_indexed_cvtmle_method_study.py` runs the check and both mutations.
 
 A wrong outcome regression is `1 - mu` on the `[0, 1]` scale. Each wrong mechanism is a fixed

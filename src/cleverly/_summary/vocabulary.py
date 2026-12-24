@@ -874,6 +874,9 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "No validation study covers the bootstrap interval of {names} for this kind of "
             "fit, so cleverly marks it experimental."
         ),
+        "experimental_joint_coverage": (
+            "These experimental bands target {level} joint coverage across {count} rows. {reason}"
+        ),
         "bands_experimental": (
             "No validation study covers the bands for this kind of fit, so cleverly marks "
             "them experimental."
@@ -5306,7 +5309,8 @@ TARGETING_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "other {n_eval}. The result describes that refit, not the curve fitted on every row."
         ),
         "targeting_band": (
-            "The band holds jointly at {level} over the {points} grid points below the whole "
+            "The band for {score} is {support}. {reason} "
+            "The band targets {level} joint coverage over the {points} grid points below the whole "
             "population, with critical value {critical}. It says nothing between grid points."
         ),
         "targeting_withheld": (

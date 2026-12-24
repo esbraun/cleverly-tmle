@@ -660,6 +660,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
         evidence=(*rows[-2].evidence, "default-simultaneous-bands"),
         kinds=rows[-2].kinds | {"band"},
         cells=(*rows[-2].cells, "default_fit"),
+        band_requirement=(frozenset({"ate", "att", "atc", "ey1", "ey0", "rr", "or"}), 0.05),
     )
     rows += rows_over(
         point_row(

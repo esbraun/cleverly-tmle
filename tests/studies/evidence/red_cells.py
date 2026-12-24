@@ -235,6 +235,21 @@ ACCEPTED_BY_EXCEPTION: Mapping[RedKey, AcceptedRow] = {
         )
     },
     RedKey(
+        "clustered-arm-reference",
+        "property",
+        "clustered_arm_calibration/site24__att__shipped",
+    ): AcceptedRow(
+        reason=(
+            'Eric, 2026-12-24 07:07Z, on the X313 decision card "Accept one failing cell in the '
+            'new few-cluster study, shown as failing?": "Accept it, F44 owns the fix". The study '
+            "declared the cell red before its run. At cluster counts under 2 the ATT covers "
+            "0.9363, with a 99% lower end of 0.9325 against 0.935, and the shortfall sits where "
+            "one cluster holds nearly the whole reference arm. X313-one-cluster-arm owns it, and "
+            "closes with part (d) of F44."
+        ),
+        replicates_sha256="cdc7b6096032f0bafb39b0b2936f3576e641009d713c0f9a094427d927d6bd97",
+    ),
+    RedKey(
         "ctmle-oat-per-arm-parametric",
         "property",
         "interval_calibration/kappa_cubic__ey0__corrected",
