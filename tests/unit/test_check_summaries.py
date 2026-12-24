@@ -263,6 +263,7 @@ AXIS_WORDS = (
     ("in-sample learner ", "Donsker"),
     ("n = ", "rows"),
     ("covariates per row ", "covariates"),
+    ("squared covariates per row ", "covariates for this number of rows"),
     ("minimum event count ", "events"),
     ("cluster count ", "clusters"),
     ("cause count ", "event types"),
