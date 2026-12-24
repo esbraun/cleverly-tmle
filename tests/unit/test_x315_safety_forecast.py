@@ -146,3 +146,47 @@ def test_factorized_search_and_recovery():
     assert fs.vector_report(grid, [2000] * 9)["p_max"] is None
     grid[11][2400]["floor"]["ratio"] = 0.8999
     assert fs.solve(grid)["winner"] is None
+
+
+def test_input_stops_and_tail_flags():
+    from tests.diagnostics.x315_safety import forecast as f
+
+    assert [len(f.sizes(law)) for law in f.fs.LAWS] == [11, 11, 11, 26, 1, 1, 1, 32, 32]
+    inputs = {}
+    for law in f.fs.LAWS:
+        names = {21: f.A3, 22: ("att", "atc"), 16: (), 17: ()}.get(law, ("ate", "ey1"))
+        inputs[law] = {
+            "seconds": 1.0,
+            "prefix_seconds": 0.0,
+            "targets": {key: {"cells": [360, 0, 0, 0], "changed": [120, 0, 0, 0]} for key in names},
+            "stops": 0,
+            "prefix_stops": 0,
+            "eligibility": 400,
+            "activation": 121,
+        }
+    f._check(inputs)
+    inputs[22]["targets"]["atc"]["changed"] = [119, 0, 0, 1]
+    with pytest.raises(ValueError, match="subset"):
+        f._check(inputs)
+    inputs[11]["prefix_stops"] = 1
+    with pytest.raises(ValueError, match="execution stop"):
+        f._check(inputs)
+    assert f._flags(
+        {22: {"att": {"low_cover_p": [0.06, 0.05], "total_p": 0.01, "direction_p": 0.2}}}
+    ) == [[22, "att", "low_cover_p"], [22, "att", "total_p"]]
+
+
+def test_pair_design_and_prefix_observations():
+    from tests.diagnostics.x315_safety import forecast as f
+
+    alternatives = f.fc.alternatives(f.fm.cutoffs(80))
+    assert len(alternatives) == 2 * (2 + 2 + 3 + 3)  # loss cannot exceed total
+    assert f.fs.REFERENCE in alternatives
+    assert [sum(f.fs.exposure(law, 0)) for law in f.fs.CAL] == [2020, 20, 20, 20, 6000 + 20]
+    assert f.fs.charge(11, 2000)["zero_event_miss"][1] == pytest.approx(
+        1 - betabinom.pmf(0, 20, 0.5, 20.5)
+    )
+    assert (
+        f._pair_design({"sensitivity": {f.fs.REFERENCE: {"joint": 0.99}}}, "0.95/0.016/0.005")
+        == 0.99
+    )
