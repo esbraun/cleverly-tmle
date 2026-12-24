@@ -140,13 +140,18 @@ binomial test against :data:`RULE4_NULL` rejects and whose point coverage is und
 (X151-F17) are reported, not claimed. The coverage cells gate no SE ratio.
 
 **Family.** :func:`forecasts` gives the pass probability of every gate that reads a rerun cell, under
-the Jeffreys predictive from the row's pilot (its own seeds, @PILOT@):
+the Jeffreys predictive from the row's pilot (its own seeds; 1,200 to 3,600 fits a cell and 12,000 on
+``ct_equal100``):
 a coverage clause by the beta-binomial at the run's expected supported count ``R * share``, an SE-ratio
 clause by the normal predictive, a band at the summed expected count of its rerun members beside the
 committed counts of its carried ones. The gates that read carried cells alone passed in revision F18
 and cannot move. A mutation that fires in either of two groups takes the larger single power, because
-the groups share fits. :func:`family` multiplies the forecasts: predictive @FAMILY@, against
-:data:`FAMILY_BAR`. Readings of one cell share fits, so the product understates the family.
+the groups share fits. :func:`family` multiplies the forecasts: predictive 0.710, against
+:data:`FAMILY_BAR`. One gate holds it under the bar: rule 3' (a) on the ATT forecasts 0.724, because
+the two laws' expected share is 0.9903 against a bar of 0.99. Every other forecast is at least 0.99, and
+no size of run would settle this one, so it stands as stated. A red there alone, with the label gate
+green, says that a little over 1% of the ATT fits of ``iid_equal100`` carry a true label. It is still
+a red, and the study's verdict is then FAIL. Readings of one cell share fits, so the product understates the family.
 
 **Seeds.** Replicate ``r`` of cell ``c`` spawns two children of
 ``SeedSequence([crc32(prefix + "|" + c), r])`` (:func:`replicate_seeds`): the draw's
@@ -162,7 +167,7 @@ a dirty tree and partial selections; ``--smoke`` permits both, under ``smoke-<he
 incomplete cells unless ``--allow-partial``.
 
 **Cost.** :data:`COST` holds the CPU seconds per replicate by kind, probe included. The rerun is about
-@COST@ core-hours, and ``carry`` about 4, of which 3.2 are the default learners'.
+5 core-hours, and ``carry`` about 4, of which 3.2 are the default learners'.
 
 .. code-block:: bash
 

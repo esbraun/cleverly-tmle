@@ -110,9 +110,9 @@ def test_pins_are_the_library_constants(monkeypatch: pytest.MonkeyPatch) -> None
 
 #: The gates that forecast under the sizing target, each at its stated value. The declaration gives
 #: the reason of each.
-STATED: dict[str, float] = {}
+STATED: dict[str, float] = {"rule3a att": 0.724}
 #: The family forecast that the module states.
-STATED_FAMILY = 0.0
+STATED_FAMILY = 0.710
 
 
 def test_the_gates_that_read_a_rerun_cell_are_likely_to_pass() -> None:
