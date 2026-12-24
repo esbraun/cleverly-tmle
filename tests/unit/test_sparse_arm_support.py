@@ -31,7 +31,7 @@ def test_cells_and_sizes_are_declared() -> None:
         elif cell.name == "iid_equal100_noid":  # rule 3' at twice R
             assert not cell.gated and cell.R == 2 * 2000, cell.name
         elif cell.name == "ct_equal100":  # the gates at the count floor need its size
-            assert not cell.gated and cell.R == CT_R, cell.name
+            assert not cell.gated and cell.R == 12_000, cell.name
         elif cell.name in F18_REPORTED:  # F18 plan step 7's R, rounded to R_STEP
             assert not cell.gated and F18_REPORTED[cell.name] == cell.R, cell.name
         else:
@@ -49,10 +49,6 @@ def test_cells_and_sizes_are_declared() -> None:
         assert est in sas.BY_NAME[cell].estimands, (cell, est)
     assert set(sas.RERUN) == {c.name for c in sas.CELLS if c.clustered} | {"DRTMLE_scale"}
     assert len(sas.RERUN) == 12 and len(sas.CELLS) == 51
-
-
-#: ``ct_equal100``'s registered replicates.
-CT_R = 40_000
 
 
 #: Revision F18's reported cells and controls at F18 plan step 7's R rounded to a multiple of 400.

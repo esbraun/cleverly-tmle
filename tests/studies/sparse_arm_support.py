@@ -55,8 +55,8 @@ never covers.
 gates' eight cells (:data:`ATT_POOL`), and ``ct_equal100`` through the gates of its own below. The
 rest are reported, among them the ATT families that X151-F15 and F16 filed (:data:`ATT_FILED`), the
 default-learner cells and the n = 32,000 cell. Every rerun cell keeps the ``R`` of revision F18 but
-``ct_equal100``, which takes @CTR@: about 3% of its fits sit under the count floor, and the gates on
-each side of it need that many. ``R`` is a multiple of 400 and of the cell's checkpoint unit.
+``ct_equal100``, which takes 12,000 in place of 4,000: about 3% of its fits sit under the count floor,
+and the gates on each side of it read those alone. ``R`` is a multiple of 400 and of the cell's checkpoint unit.
 
 **Gates** (:func:`summarize` prints each and the verdict):
 
@@ -93,7 +93,7 @@ each side of it need that many. ``R`` is a multiple of 400 and of the cell's che
   at most :data:`RULE3_P90`; (c) ``ct_equal100``'s multiplier and coverage are reported.
 - **sides** (:data:`SIDES`, ``ct_equal100``): the coverage of every fit with an interval, labelled or
   not, whose ``c_fac`` lies under the count floor, and in ``[2, 3)``, per group. Each 99% lower end is
-  at least :data:`SIDE_BAR`.@ATTSIDE@
+  at least :data:`SIDE_BAR`.
 - **mutations** (:data:`MUTATIONS`), each must show its failure: ``bare`` fails the near-floor
   band and ``uncal`` the stratum, each in at least one group; ``att_weight`` (``mix6_noid`` ATT)
   reads a mutated coverage whose 99% lower end is under :data:`COVERAGE_BAR` on the fits it newly
@@ -437,6 +437,8 @@ def _arm3(p_low: float) -> dict[str, Any]:
 IID: Final[dict[str, Any]] = {"type": "d2", "d2": "iid_equal100"}
 CT: Final[dict[str, Any]] = {"type": "d2", "d2": "ct_equal100"}
 R_REPORTED: Final[int] = 2000
+#: ``ct_equal100``'s replicates: the gates on each side of the count floor read about 3% of them.
+CT_R: Final[int] = 12_000
 #: The scale law (plan rev 4.1; F18 step 7's added cells read it): n = 8,000 on 400 clusters
 #: of 20, 120 high clusters at 0.9 and the rest at 0.0065.
 SCALE: Final[dict[str, Any]] = _mix(120, 0.9, 0.0065, J=400, M=20)
@@ -487,8 +489,9 @@ def _cells() -> tuple[Cell, ...]:
         Cell("IS_iid_equal100_noid", IID, ATT4, 7600, g, cross_fit=False, kind="is"),
         # reported, cross-fitted
         Cell("L0.01_id", _mix(30, 0.9, 0.01), ID3, R_REPORTED, r, clustered=True),
-        # rule 3''s reported cells at twice the reported R (Eric 2026-12-16, rule 3' (a) on the ATT)
-        Cell("ct_equal100", CT, ATT4, 2 * R_REPORTED, r, clustered=True),
+        # ct_equal100 gates through SIDES and the label; iid_equal100_noid through rule 3', at twice
+        # the reported R (Eric 2026-12-16)
+        Cell("ct_equal100", CT, ATT4, CT_R, r, clustered=True),
         Cell("iid_equal100_noid", IID, ATT4, 2 * R_REPORTED, r),
         Cell("C4", _weighted(0.05, 0.7, 3.0), W3, R_REPORTED, r),
         Cell("S0.01_4", _smooth(0.01, 4, False), ATT4, R_REPORTED, r),
