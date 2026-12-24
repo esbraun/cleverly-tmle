@@ -236,6 +236,26 @@ def transitions(pairs):
     return out
 
 
+def check_prefix(prefix, pair):
+    """Replay each route from its own key zero, including journalled pairs."""
+    i = pair.key.replicate
+    if i >= rep.SYSTEMATIC_PREFIX:
+        return
+    for side in ("before", "head"):
+        key = side, pair.key.route
+        if i == 0:
+            prefix[key] = {}
+        losses = prefix.setdefault(key, {})
+        failure = getattr(pair, side)["failure"]
+        if failure:
+            losses[i] = failure
+        if len(losses) == rep.SYSTEMATIC_PREFIX:
+            raise rep.SystematicFailure(
+                f"{side}: first {rep.SYSTEMATIC_PREFIX} replicates of {pair.key.route} failed; "
+                f"first: {losses[0]['message']}"
+            )
+
+
 class Probe:
     def __init__(self, module, registration):
         self.module = module
@@ -243,6 +263,7 @@ class Probe:
         self.trial = registration == "adaptive_tmle_trial"
         self.t = registration == "band_t_reference"
         self.streams = _keys(module, registration)
+        self._prefix = {}
 
     def rounds(self):
         yield from zip(*self.streams.values(), strict=True)
@@ -253,6 +274,7 @@ class Probe:
         return _trial(self.module, key) if self.trial else _bands(self.module, key, self.t)
 
     def check(self, pair):
+        check_prefix(self._prefix, pair)
         a, b = pair.before, pair.head
         if a["sample"] != b["sample"]:
             raise ValueError("sample mismatch")

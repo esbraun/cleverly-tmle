@@ -143,3 +143,46 @@ def test_strict_controls_and_promotion():
     pair.head["fits"]["trial_only"] = {"support": "supported", "shown": True}
     with pytest.raises(ValueError, match="promotion"):
         probe.check(pair)
+
+
+@pytest.mark.parametrize(
+    ("name", "route", "sides"),
+    [
+        ("default_bands", "weighted", ("before",)),
+        ("default_bands", "learned_weighted", ("head",)),
+        ("band_t_reference", bands.ORDINARY, ("before", "head")),
+        ("adaptive_tmle_trial", bands.TRIAL, ("before", "head")),
+    ],
+)
+def test_systematic_prefix_blocks_on_replay_and_despite_220_later_successes(name, route, sides):
+    probe = bands.build(name)
+    probe.anchors()
+    pairs = tuple(_fixed(probe, k) for group in probe.rounds() for k in group)
+    prefix = [p for p in pairs if p.key.route == route][:20]
+    for pair in prefix:
+        for side in sides:
+            getattr(pair, side).update(failure={"message": f"loss {pair.key.replicate}"}, rows=[])
+    message = f"{sides[0]}: first 20 replicates of {route} failed.*loss 0"
+    # Runtime replays all completed pairs after a restart. A partial first pass
+    # must neither double count failures nor lose them on other streams.
+    for pair in pairs[:10]:
+        probe.check(pair)
+    for pair in pairs:
+        if pair is prefix[-1]:
+            break
+        probe.check(pair)
+    with pytest.raises(bands.rep.SystematicFailure, match=message):
+        probe.check(prefix[-1])
+    with pytest.raises(bands.rep.SystematicFailure, match=message):
+        probe.summarize(pairs)
+
+
+def test_first_success_prevents_systematic_stop_even_with_twenty_later_losses():
+    probe = bands.build("default_bands")
+    probe.anchors()
+    for group in list(probe.rounds())[:21]:
+        for key in group:
+            pair = _fixed(probe, key)
+            if key.replicate:
+                pair.before.update(failure={"message": "later loss"}, rows=[])
+            probe.check(pair)

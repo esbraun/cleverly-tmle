@@ -10,7 +10,7 @@ from tests.studies.evidence import failures
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import property_verdicts as pv
 
-from .bands import K1, TRIAL, transitions
+from .bands import K1, TRIAL, check_prefix, transitions
 from .primary import _table
 from .property_reader import _conjoin, _exact, _switches
 
@@ -303,6 +303,9 @@ def summarize(probe, pairs):
         k for group in list(probe.rounds())[: len(pairs) // len(probe.streams)] for k in group
     ]:
         raise ValueError("incomplete paired rounds")
+    prefix = {}
+    for pair in pairs:
+        check_prefix(prefix, pair)
     for route, stream in probe.streams.items():
         group = [p for p in pairs if p.key.route == route]
         if not group or [p.key for p in group] != stream[: len(group)]:
