@@ -1,0 +1,213 @@
+"""Synthetic historical width logs only. No draws, dispatch or estimation."""
+
+from __future__ import annotations
+
+import pytest
+
+from cleverly._design_width import RegressionWidth, StudiedDesign, open_regressions
+from tests.studies import curve_levels_recount as audit
+from tests.studies.curve_levels_replay import seed
+
+EVENTS = ("outcome", "events", 3, 3, 31)
+ROWS = ("outcome", "plan_rows", 3, 3, 31)
+
+
+def item(unit: str, columns: int, units: float, visit: int = 3) -> RegressionWidth:
+    return RegressionWidth(
+        "outcome",
+        "arm2",
+        None,
+        visit,
+        3,
+        False,
+        columns,
+        units,
+        unit,
+        0.02,
+        False,
+        audit.ROW,
+        False,
+        "",
+    )
+
+
+@pytest.mark.parametrize(
+    ("unit", "units", "past"),
+    [
+        ("plan_rows", 1549, True),
+        ("plan_rows", 1550, False),
+        ("events", 4 * 387, True),
+        ("events", 4 * 388, False),
+        ("plan_rows", 0, True),
+    ],
+)
+def test_ordinary_limit(unit: str, units: float, past: bool) -> None:
+    ratio = item(unit, 31, units)
+    assert audit._past((ratio,)) == ({("outcome", unit, 3, 3, 31): units} if past else {})
+
+
+@pytest.mark.parametrize(
+    ("units", "live", "eligible"),
+    [(123.99, False, False), (123.99999995, True, False), (124, True, True)],
+)
+def test_exact_study_floor_survives_combining_pairs(
+    units: float, live: bool, eligible: bool
+) -> None:
+    ratio = item("events", 31, units)
+    design = StudiedDesign(31, 124, "events", "wald", "wald", "outcome", 3, 3)
+    assert design.answers(ratio, "wald", "wald") is live
+    observed = {EVENTS: units}
+    combined = [(*EVENTS, 124), (*ROWS, 348)]
+    decision = audit._decision(observed, combined)
+    assert decision["answered"] is live
+    assert decision["kept"] is eligible
+    draws = [observed] + [{EVENTS: 124}] * 199
+    assert len(draws) == 200
+    assert sum(audit._kept(x, combined) for x in draws) == 199 + int(eligible)
+    assert audit.derive(draws) == ([(*EVENTS, 124)], [0] if eligible else [])
+
+
+@pytest.mark.parametrize("cap", audit.CAPS)
+def test_deployment_perimeter(cap: audit.counts.Design) -> None:
+    _, unit, visit, _, columns, minimum = cap
+    for width, units, accepted in (
+        (columns, minimum, True),
+        (columns + 1, minimum, False),
+        (columns, minimum - 1, False),
+        (columns - 1, minimum + 1, True),
+    ):
+        x = item(unit, width, units, visit)
+        assert open_regressions([x], "wald", "wald") == (() if accepted else (x,))
+        audit._check_live((x,), audit._decision(audit._past((x,)), audit.CAPS))
+    assert audit.dominates(cap, cap)
+    for i, value in enumerate(("hazard", "other", visit + 1, 4, columns - 1, minimum + 0.001)):
+        assert not audit.dominates((*cap[:i], value, *cap[i + 1 :]), cap)
+
+
+def test_extension_is_an_actual_change_and_never_borrows_from_a_neighbor() -> None:
+    earned = [(*EVENTS, 168), (*ROWS, 340)]
+    extra = audit.proposed(earned)
+    assert extra == [(*EVENTS, 168), (*ROWS, 348)]
+    assert not audit.dominates(earned[0], audit.CAPS[1])
+    assert not audit.dominates((*EVENTS, 123.99), audit.CAPS[1])
+    assert audit.proposed([earned[0]]) == []
+    for width in (23, 24, 31, 32):
+        ratios = (item("events", width, 400), item("plan_rows", width, 500))
+        assert open_regressions(ratios, "wald", "wald") == (() if width == 23 else ratios)
+        assert audit._kept(audit._past(ratios), extra) == (width <= 31)
+    for g in (
+        ("outcome", "events", 2, 3, 31),
+        ("outcome", "events", 3, 2, 31),
+        ("hazard", "events", 3, 3, 31),
+    ):
+        assert not audit._kept({g: 400}, extra)
+
+
+def test_integer_gate_losses_and_floor_share_only_one_budget() -> None:
+    lost = [None] * 5
+    assert audit._enough(lost + [{}] * 995, ())
+    assert not audit._enough([*lost, None] + [{}] * 994, ())
+    assert audit.derive(lost) == ([], [])
+    assert not audit._enough(lost, ())
+    failed = {EVENTS: 123.99999995, ROWS: 0}
+    assert audit.derive([None, failed] + [{EVENTS: 124}] * 398) == ([(*EVENTS, 124)], [])
+    assert audit.derive([None, failed] + [{EVENTS: 124}] * 397) == ([], [])
+
+
+def test_stable_joint_ranking_and_later_node_pruning() -> None:
+    # Each early extreme ranks first in a different group. Missing groups rank last.
+    low_events = {EVENTS: 140}
+    low_rows = {ROWS: 340}
+    typical = {EVENTS: 164.9999, ROWS: 348}
+    pairs, tail = audit.derive([low_events, low_rows] + [typical] * 198)
+    assert tail == [0]
+    assert pairs == [(*EVENTS, 164.99), (*ROWS, 340)]
+    assert not audit._kept(low_events, pairs)
+    earlier = ("outcome", "events", 2, 3, 15)
+    later = ("outcome", "events", 3, 3, 15)
+    assert audit.derive([{earlier: 300, later: 301}]) == ([(*earlier, 300)], [])
+
+
+def fit(final: int, tail: bool = False) -> audit.Record:
+    units = ((650, 500), (448, 432.615), (347, 160) if tail else (348, 164))
+    return {
+        "loss": None,
+        "constants": [],
+        "ratios": [
+            {
+                "plan": p,
+                "role": "outcome",
+                "visit": t,
+                "horizon": 3,
+                "unit": u,
+                "units": n,
+                "columns": c,
+            }
+            for p in (2, 0)
+            for t, (c, sizes) in enumerate(zip((7, 15, final), units, strict=True), 1)
+            for u, n in zip(("plan_rows", "events"), sizes, strict=True)
+        ],
+    }
+
+
+def test_raw_reconstruction_and_permuted_shards() -> None:
+    # Eight identical extremes leave all four historical minima at the CSV values.
+    records = [
+        {"index": i, "seed": seed(i), "base": fit(23, i < 8), "head": fit(31, i < 8)}
+        for i in range(1600)
+    ]
+    report = audit.audit(records)
+    assert report == audit.audit(records[1::2] + records[::2])
+    assert report["both_final"] == 1600
+    assert report["blockers"] == ["deployed"]
+    assert report["results"]["deployed"]["failed"] == list(range(1600))
+    for name in ("historical", "former_raw", "empirical", "proposal"):
+        assert report["results"][name]["failed"] == list(range(8))
+        assert report["results"][name]["kept"] == 1592
+    assert report["proposal"]["authorized"] is False
+    assert report["proposal"]["additions"] == [(*EVENTS, 164), (*ROWS, 348)]
+    assert report["ledger"][8]["deployed"]["open"] == [(*EVENTS, 164), (*ROWS, 348)]
+    assert all(link["earned"] for link in report["cap_links"])
+    for bad in (
+        records[:-1],
+        [*records[:-1], records[0]],
+        [*records[:-1], {**records[-1], "seed": seed(0)}],
+    ):
+        with pytest.raises(ValueError, match="manifest"):
+            audit.audit(bad)
+
+
+def test_missing_reads_need_a_reason_and_constants_cannot_earn_empty_credit() -> None:
+    rec = fit(31)
+    rec["ratios"].pop()
+    with pytest.raises(ValueError, match="missing historical"):
+        audit._read(rec, 31)
+    rec["ratios"].pop()
+    rec["constants"].append({"plan": 0, "visit": 3, "reason": "constant"})
+    assert len(audit._read(rec, 31)) == 10
+    rec["ratios"] = []
+    rec["constants"] = [
+        {"plan": p, "visit": t, "reason": "constant"} for p in (0, 2) for t in (1, 2, 3)
+    ]
+    assert not audit._kept(audit._past(audit._read(rec, 31)), audit.CAPS)
+
+
+@pytest.mark.parametrize(
+    ("key", "bad"),
+    [
+        ("plan", 1),
+        ("horizon", 2),
+        ("visit", 3),
+        ("role", "hazard"),
+        ("unit", "events"),
+        ("columns", 15),
+        ("units", float("nan")),
+        ("lower_bound", True),
+        ("unread", "unknown"),
+    ],
+)
+def test_invalid_read(key: str, bad: object) -> None:
+    rec = fit(31)
+    rec["ratios"][0][key] = bad
+    with pytest.raises(ValueError, match="invalid historical"):
+        audit._read(rec, 31)
