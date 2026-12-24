@@ -643,7 +643,9 @@ def _targeted_outcome(fluctuations: Mapping[str, Fluctuation]) -> dict[str, Init
     return out
 
 
-def _regime_rows(nuisance: NuisanceEstimates, data: CausalData) -> BoolArray | None:
+def _regime_rows(
+    nuisance: NuisanceEstimates, data: CausalData, regime: int | None = None
+) -> BoolArray | None:
     """The rows that follow some regime of a regime fit (a learned rule's included), or carry a
     categorical policy's mass, else ``None``.
 
@@ -652,7 +654,8 @@ def _regime_rows(nuisance: NuisanceEstimates, data: CausalData) -> BoolArray | N
     rule's values are its out-of-fold rule at each row (``learned_rule_treat``), so its rows are
     the rows that follow the rule in their evaluation fold. A policy's clever covariate at the
     observed treatment (``PolicySet.ratio``) is nonzero on the rows whose arm the policy assigns
-    with positive mass, so an arm the policy never assigns is not read.
+    with positive mass, so an arm the policy never assigns is not read. ``regime`` reads the
+    followers of that one regime column.
     """
     policies = nuisance.policies
     if policies is not None and policies.is_discrete:
@@ -663,7 +666,33 @@ def _regime_rows(nuisance: NuisanceEstimates, data: CausalData) -> BoolArray | N
         return None
     values = np.asarray(regimes.values, dtype=float)
     arm = np.nan_to_num(np.asarray(data.treatment, dtype=float), nan=0.0).astype(int)
+    if regime is not None:
+        values = values[:, :, [regime]]
     return np.asarray(np.any(values[np.arange(data.n), arm, :] > 0.0, axis=1), dtype=bool)
+
+
+#: The stems whose estimate is the value of one regime of the fit.
+_REGIME_VALUE_STEMS = ("ey_regime", "ey_known_regime", "ey_learned_rule", "ey_optimal_rule")
+
+
+def _own_regime(name: str, stratum: str | None, nuisance: NuisanceEstimates) -> int | None:
+    """The column of the deterministic regime whose value ``name`` reports, else ``None``.
+
+    The clever covariate of such a value is nonzero on the rows that follow that one regime, and
+    is one weight there. A contrast, a stochastic regime's value and any other estimate of the
+    fit read no single regime's followers.
+    """
+    regimes = nuisance.regimes
+    if regimes is None or nuisance.policies is not None:
+        return None
+    values = np.asarray(regimes.values, dtype=float)
+    for code in regimes.codes:
+        for stem in _REGIME_VALUE_STEMS:
+            marginal = parameter_name(stem, arm=regimes.labels[code])
+            if name == (marginal if stratum is None else stratum_alias(marginal, stratum)):
+                column = values[:, :, int(code)]
+                return int(code) if np.all((column == 0.0) | (column == 1.0)) else None
+    return None
 
 
 def _stratum_of(
@@ -5422,32 +5451,42 @@ class TMLE:
             in_stratum.setdefault(_stratum_of(name, estimates, data), []).append(name)
         out = dict(estimates)
         for stratum, scope in estimate_scopes(data):
-            names = in_stratum.get(stratum)
-            if not names:
-                continue
-            counts = []
-            for nuisance, variance in zip(nuisances, variances, strict=True):
-                read = _regime_rows(nuisance, data)
-                if rows is not None:
-                    read = rows if read is None else rows & read
-                if stratum is not None:
-                    read = scope if read is None else scope & read
-                count = composition_count(
-                    nuisance, data, config, variance=variance, divisor=extra, rows=read
+            by_regime: dict[int | None, list[str]] = {}
+            for name in in_stratum.get(stratum, []):
+                by_regime.setdefault(_own_regime(name, stratum, first), []).append(name)
+            for regime, names in by_regime.items():
+                counts = []
+                for nuisance, variance in zip(nuisances, variances, strict=True):
+                    read = _regime_rows(nuisance, data, regime)
+                    if rows is not None:
+                        read = rows if read is None else rows & read
+                    if stratum is not None:
+                        read = scope if read is None else scope & read
+                    count = composition_count(
+                        nuisance,
+                        data,
+                        config,
+                        variance=variance,
+                        divisor=extra,
+                        rows=read,
+                        one_block=regime is not None,
+                    )
+                    # An infinite count is an empty scope. A stratum with no row to read, or a
+                    # regime no row follows, has no support, which must not pass for a large
+                    # count.
+                    empty = math.isinf(count) and (stratum is not None or regime is not None)
+                    counts.append(0.0 if empty else count)
+                # A draw without a count (nan) makes the count unreadable; min() would drop it.
+                smallest = math.nan if any(math.isnan(c) for c in counts) else min(counts)
+                read_by = what if regime is None else f"{what}, among those that follow the rule"
+                out = label_sparse_arms(
+                    out,
+                    names,
+                    smallest,
+                    sparse_arm_floor(config.cross_fit),
+                    classification,
+                    what=read_by if stratum is None else f"{read_by}, on the rows of {stratum}",
                 )
-                # An infinite count is an empty scope. A stratum with no row to read has no
-                # support, which must not pass for a large count.
-                counts.append(0.0 if stratum is not None and math.isinf(count) else count)
-            # A draw without a count (nan) makes the count unreadable; min() would drop it.
-            smallest = math.nan if any(math.isnan(c) for c in counts) else min(counts)
-            out = label_sparse_arms(
-                out,
-                names,
-                smallest,
-                sparse_arm_floor(config.cross_fit),
-                classification,
-                what=what if stratum is None else f"{what}, on the rows of {stratum}",
-            )
         return out
 
     def _retarget_leverage(

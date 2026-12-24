@@ -596,6 +596,7 @@ def composition_count(
     divisor: FloatArray | None = None,
     rows: BoolArray | None = None,
     arms: Sequence[float] | None = None,
+    one_block: bool = False,
 ) -> float:
     """The smallest arm row count of a composition whose clever covariate divides by the arms.
 
@@ -605,6 +606,11 @@ def composition_count(
     ``d_a`` the column ``a`` of ``divisor`` (such as ``P(Delta_A = 1 | W)`` or
     ``P(Z = z | A = a, W)``). The count of a policy, an incremental tilt, a working model and an
     effect modifier reads every arm (X151-F5 0.2.12 plan, section 2.1).
+
+    The value of one deterministic regime, a learned rule's included, has the single clever
+    covariate ``1{A = d(W)} w / (g pi d)``. With ``one_block`` the count is the share of that one
+    weight over every row in ``rows``, as :func:`regime_counts` reads a known regime's followers.
+    An arm the rule assigns to few rows then counts by the variance its rows carry.
 
     Parameters
     ----------
@@ -622,6 +628,9 @@ def composition_count(
         ``(n,)`` mask of the rows the composition's clever covariate is nonzero on.
     arms : sequence of float or None, default=None
         The arm codes to read; ``None`` reads every arm.
+    one_block : bool, default=False
+        Whether the arms' rows carry one clever covariate, so their weights are one block. The
+        default takes each arm's rows as a block and returns the smallest count.
 
     Returns
     -------
@@ -643,7 +652,7 @@ def composition_count(
     observed = np.ones(data.n, dtype=bool) if missing is None else np.asarray(data.observed, bool)
     scope = observed if rows is None else observed & np.asarray(rows, dtype=bool)
     extra = None if divisor is None else np.asarray(divisor, dtype=float)
-    smallest = math.inf
+    blocks: list[FloatArray] = []
     for arm in codes:
         j = prop.column_for(arm)
         mask = scope & (treatment == arm)
@@ -654,8 +663,10 @@ def composition_count(
             denominator = denominator * np.asarray(missing, dtype=float)[mask, j]
         if extra is not None:
             denominator = denominator * (extra[mask] if extra.ndim == 1 else extra[mask, j])
-        smallest = min(smallest, _share(weights[mask] / denominator))
-    return smallest
+        blocks.append(weights[mask] / denominator)
+    if one_block and blocks:
+        return _share(np.concatenate(blocks))
+    return min((_share(block) for block in blocks), default=math.inf)
 
 
 def regime_counts(
