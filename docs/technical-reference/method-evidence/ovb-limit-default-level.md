@@ -1,6 +1,6 @@
 # Omitted-variable bound limits at the default level
 
-**Recorded before** X326, which changed the confidence limits of the bound of a binary mean. The
+**Recorded before** #1310 (X326), which changed the confidence limits of the bound of a binary mean. The
 committed run read them on the logit scale at the moved end of the bound; the shipped rule joins the
 interval of the estimate with one for the bias term
 ([small-sample scale](../inference.md#small-sample-scale)). A refit of 1,000 committed draws of each
