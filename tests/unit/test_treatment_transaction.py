@@ -43,7 +43,8 @@ def _alternate(order, *, evaluation=False, poison=None, refits=None, weighted=No
     policy = TreatmentPolicy("complete", guard, "auto", "free", None, BOUNDS, BOUNDS, data.n)
     folds = Folds(np.repeat([0, 1], 8), 2)
     q = InitialFit(np.full(16, 0.5), {a: np.full(16, 0.5) for a in ARMS})
-    g = Propensity(np.tile([0.625, 0.375], (16, 1)), ARMS)
+    entry = 0.125 if poison == "wall" else 0.375
+    g = Propensity(np.tile([1 - entry, entry], (16, 1)), ARMS)
     reduced = ReducedSet(
         qr=np.tile([0.0, 0.125], (16, 1)),
         gr1=np.full((16, 2), 0.5),
@@ -292,6 +293,36 @@ def test_ordinary_stall_and_closing_cap_survive_successful_inner_solves(monkeypa
     assert record.closing_capped and record.closing == 2
     assert not record.converged and record.failure == "max_iter_reached"
     assert record.treatment_audit[-1]["step"] == "final"
+
+
+@pytest.mark.parametrize("order", ORDERS)
+def test_fixed_entry_wall_allows_refit_without_clearing_equation(monkeypatch, order):
+    close = targeting._close_at_frozen_reductions
+
+    def one_step(*args, **kwargs):
+        return close(*args, max_steps=1, **kwargs)
+
+    monkeypatch.setattr(targeting, "_close_at_frozen_reductions", one_step)
+    fit = _alternate(order, poison="wall", evaluation=True)
+    # A constant .125 entry limits the upper probability to .3 while
+    # the free intercept still targets .5 after each denominator refresh.
+    np.testing.assert_allclose(fit.mechanism.propensity, 0.3, atol=1e-15, rtol=0)
+    record = fit.reduction
+    assert record.exit_reason == "stall" and record.closing_capped
+    assert not record.converged and record.failure == "max_iter_reached"
+    assert not fit.mechanism.converged and fit.mechanism.segment_valid
+    steps = [
+        row
+        for row in record.treatment_audit
+        if row["population"] == "production" and "fractions" in row
+    ]
+    assert [row["fractions"] for row in steps] == [(1.0,), (0.0,), (0.0,)]
+    for row in steps:
+        assert row["segment_valid"] and not row["fixed_converged"]
+        assert row["after_update"]["score"][1] == pytest.approx(0.125 / 0.3 * 0.2)
+        assert any(group["failure"] == "treatment_ratio_high" for group in row["former_groups"])
+        assert all(group["failure"] is None for group in row["groups"])
+    assert steps[0]["round_exit"] == steps[0]["after_update"]
 
 
 @pytest.mark.parametrize("order", ORDERS)
