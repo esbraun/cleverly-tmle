@@ -9,6 +9,7 @@ ones, at the shared margins.
 from __future__ import annotations
 
 import dataclasses
+from collections.abc import Callable
 from typing import Any
 
 import pandas as pd
@@ -88,13 +89,28 @@ def declared_cells() -> tuple[PropertyCell, ...]:
     )
 
 
+@dataclasses.dataclass(frozen=True)
+class FiveFoldFit:
+    """An estimator whose every fit passes :func:`~tests.studies.five_fold_cvtmle.require_five_folds`."""
+
+    estimator: TMLE
+
+    def fit(self, frame: pd.DataFrame, **kwargs: Any) -> Any:
+        """The estimator's own fit, checked."""
+        fitted = self.estimator.fit(frame, **kwargs)
+        require_five_folds(fitted.single())
+        return fitted
+
+
+def estimator(cell: PropertyCell) -> Callable[[], Any]:
+    """The shared factory at five folds, with every cross-fitted fit checked."""
+    build = cvtmle_properties.estimator(VARIANT, n_folds=N_FOLDS)(cell)
+    return build if cell.cell == "in_sample_control" else lambda: FiveFoldFit(build())
+
+
 def sampling_batches() -> tuple[PropertyBatch, ...]:
     """The sampling call of the shared cells. The joint cells have their own loop."""
-    return (
-        PropertyBatch(
-            "shared", shared_cells(), cvtmle_properties.estimator(VARIANT, n_folds=N_FOLDS)
-        ),
-    )
+    return (PropertyBatch("shared", shared_cells(), estimator),)
 
 
 def fit_default(frame: pd.DataFrame) -> Any:

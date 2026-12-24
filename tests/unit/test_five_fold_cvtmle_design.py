@@ -2,7 +2,8 @@
 
 The study is ``canonical-cvtmle`` and the ``default_fit`` band cell at five folds: same laws, learners,
 gates and cells, other seeds and sizes. The sizes give the whole study the declared pass
-probability, a fit of another fold count stops the run, and each gate fails on a broken input.
+probability, a fit of another construction stops the run, and each property gate fails on a broken
+input.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from tests.studies import five_fold_cvtmle as study
 from tests.studies import five_fold_cvtmle_properties as properties
 from tests.studies.evidence import property_verdicts as verdicts
 from tests.studies.evidence.registry import Margins
+from tests.studies.evidence.replication import recording
 from tests.studies.evidence.seeds import replicate_seed
 from tests.unit.test_study_provenance import _required_from
 
@@ -147,12 +149,30 @@ def test_a_repeated_five_fold_fit_is_refused() -> None:
         study.require_five_folds(repeated)
 
 
-def test_the_property_cells_are_fitted_with_five_folds() -> None:
+def test_the_property_cells_differ_from_the_ten_fold_fits_in_the_folds_only() -> None:
     (batch,) = properties.sampling_batches()
     for cell in batch.cells:
-        estimator = batch.estimator(cell)()
-        assert estimator.n_folds == 5
-        assert estimator.cross_fit == (cell.cell != "in_sample_control")
+        five, ten = batch.estimator(cell)(), cvtmle_properties.estimator("stacked")(cell)()
+        control = cell.cell == "in_sample_control"
+        assert isinstance(five, properties.FiveFoldFit) is not control
+        after = vars(five if control else five.estimator)
+        assert {k for k, v in vars(ten).items() if repr(v) != repr(after[k])} == {"n_folds"}
+
+
+@pytest.mark.parametrize("changed", [{"n_folds": 10}, {"repeats": 3}, {"cv_evaluation": True}])
+def test_a_shared_cell_on_another_construction_stops_the_run(
+    changed: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Through the real loop: the error is not a recordable failure of one draw."""
+    cell = dataclasses.replace(SHARED["double_robustness", "both_correct"], replicates=2)
+    batch = properties.PropertyBatch("shared", (cell,), properties.estimator)
+    assert len(batch.run(n_jobs=1)) == 2
+    real = cvtmle_properties.estimator
+    monkeypatch.setattr(
+        cvtmle_properties, "estimator", lambda variant, **kw: real(variant, **{**kw, **changed})
+    )
+    with recording("test"), pytest.raises(RuntimeError, match="this study"):
+        batch.run(n_jobs=1)
 
 
 def test_the_band_fit_is_the_default_fit_at_five_folds() -> None:
@@ -275,7 +295,8 @@ def _misses(*, adverse: bool, scale: float = 1.0) -> dict[tuple[str, ...], float
             gain = coverage - other - step - verdicts.OVERFIT_COVERAGE_GAIN
             passing *= float(stats.norm.cdf(gain / error - stats.norm.ppf(0.995)))
         else:
-            passing = _inside(0.0, verdicts.OVERFIT_SE_CONTROL_CEILING, ratio, size)
+            worse = values[2] * (1 + step / math.sqrt(2.0))
+            passing = _inside(0.0, verdicts.OVERFIT_SE_CONTROL_CEILING, worse, size)
         out[name] = 1 - passing
     size = int(scale * SHARED["root_n_and_efficiency", "n_500"].replicates)
     # Three equally spaced log sizes: the slope is a difference of two log spreads.
@@ -400,3 +421,23 @@ def test_each_gate_reads_its_rows() -> None:
     control = "simultaneous_coverage/default_fit__pointwise_joint_control"
     assert _red(_rows(scale=0.93, joint=0.925)) == {calibration, band}
     assert _red(_rows(scale=1.08, joint=0.99, pointwise=0.95)) == {calibration, band, control}
+
+
+def test_every_property_cell_turns_red_on_its_own_defect() -> None:
+    rows = _rows(joint=0.925, pointwise=0.95)
+    sd = 1.0 / np.sqrt(rows["n"])
+    cell, family = rows["cell"], rows["property"]
+    rows.loc[cell == "both_wrong", "estimate"] -= 2.0 * sd
+    biased = cell.isin(["both_correct", "outcome_correct", "treatment_correct", "n_500", "n_2000"])
+    rows.loc[biased, "estimate"] += 0.3 * sd
+    # The largest rung contracts at n to the -1/4 on both scales, and covers nothing.
+    top = cell == "n_8000"
+    rows.loc[top, "estimate"] = 5.0 + 2.0 * (rows.loc[top, "estimate"] - 5.0)
+    rows.loc[top, "std_error"] *= 2.0
+    rows.loc[top, "covered"] = 0
+    rows.loc[family == "interval_calibration", "std_error"] *= 0.93
+    rows.loc[family == "type_i_error", "rejected"] = (rows["replicate"] % 10 == 0).astype(int)
+    rows.loc[family == "power", "rejected"] = (rows["replicate"] % 5 != 0).astype(int)
+    rows.loc[cell == "stacked_cvtmle", "std_error"] *= 0.85
+    rows.loc[cell == "in_sample_control", "std_error"] *= 1.7
+    assert len(_red(rows)) == sum(map(len, study.PROPERTY_CELLS.values()))

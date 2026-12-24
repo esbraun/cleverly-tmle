@@ -8,15 +8,19 @@ the rows can cover five folds as well. Each training split then holds 80% of the
 Taken from the two studies: the laws, the exact truths, the GLM learners, the fixed propensity
 bounds, the unstratified split, the margins, every gate and every property family except
 ``fold_policy``, which reports and gates nothing. Changed: ``N_FOLDS``, the seeds and the
-replication counts. The primary phase measures every estimand of ``canonical-cvtmle``, the risk
+replication counts. The ten-fold ``default_fit`` scenario also gates pointwise intervals at the
+default propensity bound; here the primary phase does that at the fixed bounds, and neither
+bound binds on that law. The primary phase measures every estimand of ``canonical-cvtmle``, the risk
 ratio and the odds ratio included, because the row licenses those ratios too. The study has no
 comparator.
 
 Declared before the run
 -----------------------
 
-* **Seeds.** Every sample comes from a root of this study. No draw is shared with
+* **Seeds.** Every sample comes from a root of this study. No stream is shared with
   ``canonical-cvtmle``, ``default-simultaneous-bands`` or the sizing pilot.
+* **Folds.** Every cross-fitted fit of every phase passes :func:`require_five_folds`, which stops the
+  run on any split but one plain five-fold split and on a fold-evaluated estimate.
 * **Sizes.** The counts below give all gated cells together a pass probability of at least 0.90 when
   the method is right. ``tests/unit/test_five_fold_cvtmle_design.py`` computes it.
 * **Red cells.** Every cell is gated. A red ``interval_calibration`` cell is a finite-sample red only
@@ -24,8 +28,10 @@ Declared before the run
   above 0.95, and a diagnosis finds no defect. Any other red cell is a defect suspect and is
   diagnosed before anything is registered. No cell is declared as an expected red, and no cell
   has a conservative reading.
-* **Use.** The two ``T02`` rows go to five folds only if every gated cell passes. A red cell that
-  bears on one row alone keeps that row at ten folds.
+* **Use.** The primary ``binary`` rows and the two ``default_fit`` cells bear on ``T02.binary`` alone,
+  the primary ``continuous`` rows on ``T02.continuous`` alone, and every other property cell on both.
+  A row goes to five folds only if every cell that bears on it passes. A finite-sample red
+  counts as a red here.
 * **Publication.** ``reporting``: a red result is written and published as red, with an owner.
 """
 
@@ -103,8 +109,8 @@ CONFIGURATION = {
     "default_fit": (
         "TMLE(n_folds=5) with outcome_learner and treatment_learner "
         "LogisticRegression(C=1e6, max_iter=2000) on W1..W3 and random_state=0, on the binary law "
-        "at n = 1000; every other argument at its shipped default, the default estimands and the "
-        "default simultaneous band included"
+        "at n = 1000; every other argument at its shipped default, the default estimands, the "
+        "default simultaneous band and g_bounds='auto' included"
     ),
 }
 
@@ -120,7 +126,7 @@ def draw_scenario(scenario: str, n: int, replicate: int) -> tuple[pd.DataFrame, 
 
 
 def require_five_folds(result: Any) -> Any:
-    """``result``, or :class:`RuntimeError` when its split is not one plain five-fold split."""
+    """``result``, or :class:`RuntimeError` when it is not a stacked fit on one five-fold split."""
     canonical_cvtmle.assert_unstratified_scheme(result)
     plan = result.config.crossfit
     held_out = [len(test) for _, test in result.nuisance.folds]
@@ -129,6 +135,8 @@ def require_five_folds(result: Any) -> Any:
             f"this study fits one split of {N_FOLDS} folds, and the fit realized "
             f"{plan.repeats} split(s) of {plan.n_folds} with {len(held_out)} held-out parts"
         )
+    if result.cv_targeting is not None:
+        raise RuntimeError("this study evaluates over the whole sample, not fold by fold")
     return result
 
 
