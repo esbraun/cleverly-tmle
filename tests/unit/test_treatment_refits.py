@@ -37,7 +37,26 @@ def balanced_parent():
 
 
 def test_unsafe_cell_keeps_the_parent_but_withholds_the_grid_maximum(monkeypatch, balanced_parent):
-    parent = balanced_parent
+    from cleverly import ATE, CausalStudy, CrossFitting, DRTMLEMethod, PointTreatment
+
+    data = balanced_parent.data
+    frame = pd.DataFrame({"W": data.covariates[:, 0], "A": data.treatment, "Y": data.outcome})
+    study = CausalStudy(frame, design=PointTreatment(outcome="Y", treatment="A", adjustment=("W",)))
+    settings = linear_drtmle()
+    parent = study.identify(ATE()).estimate(
+        method=DRTMLEMethod(
+            cross_fitting=CrossFitting(enabled=False),
+            guard=("Q",),
+            reduced_outcome_learner=settings["reduced_outcome_learner"],
+            reduced_treatment_learner=settings["reduced_treatment_learner"],
+            reduced_mechanism_residual_learner=settings["reduced_mechanism_residual_learner"],
+        ),
+        outcome_learner=settings["outcome_learner"],
+        treatment_learner=settings["treatment_learner"],
+        learner_folds=2,
+        random_state=0,
+        simultaneous=False,
+    )
     original = parent["ate"].psi
     monkeypatch.setattr(parent.estimator, "refit", _unsafe)
     with patch(
