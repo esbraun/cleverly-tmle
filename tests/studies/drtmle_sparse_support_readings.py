@@ -73,11 +73,17 @@ def _vectors(setting: str, frame: pd.DataFrame, result: Any) -> tuple[dict, dict
     prop = result.nuisance.propensity
     if mean.variance_mechanism is not None or tuple(prop.arms) != (0.0, 1.0):
         raise AssertionError("expected uncalibrated binary DR fit")
-    if record.reduced.reduction != "univariate" or "g" not in record.guard:
-        raise AssertionError("expected univariate g correction")
+    expected = {"g"} if setting in ("SW", "W") else {"Q", "g"}
+    if record.reduced.reduction != "univariate" or set(record.guard) != expected:
+        raise AssertionError("wrong guard or reduction")
+    for values in (prop.values, record.reduced.gr1, record.reduced.gr2):
+        if not np.isfinite(values).all():
+            raise ValueError("nonfinite nuisance or reduced regression")
     initial = np.clip(prop.arm(1.0), *record.bounds)
     solved = initial
     if "Q" in record.guard:
+        if not np.isfinite(mean.mechanism.propensity).all():
+            raise ValueError("nonfinite solved mechanism")
         solved = np.clip(mean.mechanism.propensity, *record.bounds)
     checks = {}
     changes = {}
@@ -160,7 +166,7 @@ def control_reports(
     }
 
 
-def scaled_reports(result: Any, factor: float) -> dict[str, dict[str, float]]:
+def control_inputs(result: Any) -> dict[str, Any]:
     ey, ate = result["ey1"], result["ate"]
     # Recover both raw curves even when the bounded-difference check declined MOVER.
     first = ey.influence_curve
@@ -180,16 +186,19 @@ def scaled_reports(result: Any, factor: float) -> dict[str, dict[str, float]]:
         if ate.components is None
         else tuple(arm.psi for arm in ate.components)
     )
-    return control_reports(
-        covariance,
-        factor=factor,
-        points=points,
-        multipliers=(ey.leverage.multiplier, ate.leverage.multiplier),
-        dfs=(ey._curve_df(), ate._test_df(), *component_df),
-        margins=(ey.residual_margin, ate.residual_margin),
-        alpha=ey.alpha,
-        mover=ate.interval_scale == "mover",
-    )
+    return {
+        "covariance": covariance.tolist(),
+        "points": list(points),
+        "multipliers": [ey.leverage.multiplier, ate.leverage.multiplier],
+        "dfs": [ey._curve_df(), ate._test_df(), *component_df],
+        "margins": [ey.residual_margin, ate.residual_margin],
+        "alpha": ey.alpha,
+        "mover": ate.interval_scale == "mover",
+    }
+
+
+def scaled_reports(result: Any, factor: float) -> dict[str, dict[str, float]]:
+    return control_reports(**control_inputs(result), factor=factor)
 
 
 def _report(item: Any) -> dict[str, Any]:
@@ -262,7 +271,9 @@ def decisions(arms: dict, floor: int) -> dict[str, bool]:
     old = raw < floor or 1 - 1 / raw < 0.5
     calibrated = old or any(a["calibrated"] < floor for a in arms.values())
     floors = calibrated or any(a["coefficient"] < floor for a in arms.values())
-    final = floors or any(max(a["t_coefficient"], a["t_calibrated"]) > 0.07 for a in arms.values())
+    final = floors or any(
+        1 / min(a["coefficient"], a["calibrated"]) - 1 / a["m"] > 0.07**2 for a in arms.values()
+    )
     return {"old": old, "calibrated": calibrated, "floors": floors, "final": final}
 
 
@@ -307,7 +318,10 @@ def readings(setting: str, frame: pd.DataFrame, result: Any, before: dict, truth
                 np.var(item.influence_curve + delta, ddof=1) / len(frame) * item.leverage.multiplier
             )
     if setting == "Dnegative":
-        unit, negative = scaled_reports(result, 1.0), scaled_reports(result, 0.70)
+        inputs = control_inputs(result)
+        output["ATE"]["control_inputs"] = inputs
+        unit = control_reports(**inputs, factor=1.0)
+        negative = control_reports(**inputs, factor=0.70)
         for name, values in unit.items():
             for field in ("se", "lower", "upper"):
                 np.testing.assert_allclose(
