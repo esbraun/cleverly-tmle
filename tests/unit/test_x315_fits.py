@@ -192,3 +192,14 @@ def test_design_one_weights() -> None:
     check_weights(sample, 3 * frame["w"].to_numpy(), None)
     with pytest.raises(AssertionError, match="normalized design weights"):
         check_weights(sample, np.ones(3), None)
+
+
+def test_iid_variance_mutation() -> None:
+    from tests.diagnostics.x315_block_noise.fits import check_design_variance
+
+    case = np.array([True, True, False, False])
+    curve = np.array([2.0, 4.0, -5.0, -1.0])
+    mapped = np.sqrt(1.5) * np.array([-1.0, 1.0, -2.0, 2.0])
+    check_design_variance(curve, mapped, case)
+    with pytest.raises(AssertionError, match="design-I conditional variance"):
+        check_design_variance(curve, curve, case)

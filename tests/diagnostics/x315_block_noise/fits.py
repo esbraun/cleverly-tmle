@@ -47,6 +47,14 @@ def check_invariants(current: Record, reference: Record) -> None:
             parity(value, reference[key], key)
 
 
+def check_design_variance(before: np.ndarray, after: np.ndarray, case: np.ndarray) -> None:
+    """The weighted input already carries n times each design row's probability."""
+    expected = (
+        sum(rows.sum() * np.var(before[rows], ddof=1) for rows in (case, ~case)) / len(case) ** 2
+    )
+    _same(np.var(after, ddof=1) / len(case), expected, "design-I conditional variance")
+
+
 def _fit(route: str, sample: Sample, seed: int, stable: Record) -> tuple[Any, Record]:
     frame = sample.frame
     if route in ROUTES[3]:
@@ -81,7 +89,17 @@ def _fit(route: str, sample: Sample, seed: int, stable: Record) -> tuple[Any, Re
         return multi.fit_cleverly(frame, route), {}
     if route == OVB:
         return ovb.fit(frame, route), {}
-    return cc.fit("case_control", route, frame, seed), {}
+    mapping = two_phase.case_control_estimates
+
+    def check_mapping(estimates: Record, data: Any) -> Record:
+        mapped = mapping(estimates, data)
+        case = frame["Y"].to_numpy() == 1
+        for name, estimate in estimates.items():
+            check_design_variance(estimate.influence_curve, mapped[name].influence_curve, case)
+        return mapped
+
+    with patch.object(two_phase, "case_control_estimates", check_mapping):
+        return cc.fit("case_control", route, frame, seed), {}
 
 
 def _audit(route: str, result: Any, sample: Sample, trace: Any, stable: Record) -> Record:
@@ -125,11 +143,21 @@ def _audit(route: str, result: Any, sample: Sample, trace: Any, stable: Record) 
         "p_min": float(expected.min()),
         "q_min": float(sample.q[mask].min()),
         "truncated_rows": int(truncated.units[mask].sum()),
-        "g_rmse": np.sqrt(np.mean((g - expected) ** 2, axis=0)).tolist(),
-        "outcome_rmse": np.sqrt(
-            np.mean((initial[mask] - sample.outcome[mask]) ** 2, axis=0)
-        ).tolist(),
-        "arm_counts": np.bincount(observed, minlength=len(labels)).tolist(),
+        "conditional_truncated_rows": int(
+            prop.truncate(result.config.g_bounds_conditional).units[mask].sum()
+        ),
+        "arms": {
+            str(label): {
+                "rows": int((observed == j).sum()),
+                "g_rmse": float(np.sqrt(np.mean((g[:, j] - expected[:, j]) ** 2))),
+                "outcome_rmse": float(
+                    np.sqrt(np.mean((initial[mask, j] - sample.outcome[mask, j]) ** 2))
+                ),
+                "p_min": float(expected[:, j].min()),
+                "g_min": float(g[:, j].min()),
+            }
+            for j, label in enumerate(labels)
+        },
     }
 
 
@@ -167,6 +195,9 @@ def run_draw(
                     for name in components(route)
                 }
             fits[variant] = row
+        if route in ROUTES[3]:
+            # Invariant across all settings, including the independent smoke replay.
+            fits["20"]["second_pass_weights"] = reference["weights"].tolist()
         if route == PRIMARY:
             if independent_seed is None or independent_seed == data_seed:
                 raise ValueError("independent design-I partition requires its own key")
