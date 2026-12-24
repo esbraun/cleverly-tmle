@@ -27,11 +27,12 @@ Every fit uses 10 outer folds (the default path, Theorem 3).
 
 **Sizes.** :math:`n = 1{,}000`, :math:`4{,}000` and :math:`16{,}000` for both cells.
 
-**Gates.** Each primary row tests the drift-corrected fit against the shared margins and the
-design's standardized-bias margin of 0.2.  For each arm risk and the risk difference, the 99%
-upper bound of :math:`|\text{bias}|/\text{SD}` must be at most 0.2, the lower end of the exact
-coverage interval at least 0.90 and the SE ratio within :math:`[0.8, 1.2]`.  The fit-failure
-share must stay under :data:`FAILURE_BOUND`.
+**Gates.** For each arm risk and the risk difference, the drift-corrected fit's entire 99%
+Student t interval for bias must lie within :math:`\pm 0.2` empirical SD of zero.  The lower
+limit of the exact 99% coverage interval must be at least 0.90.  The entire 99% percentile
+bootstrap interval for mean reported SE divided by empirical SD must lie within
+:math:`[0.8, 1.2]`.  In each cell the drift-corrected fit's failure share must be at most
+:data:`FAILURE_BOUND`.
 
 **Reported, not gated.** Hazard ``LTMLE`` (``survival_model="hazard"``, the same learners and
 folds) is fitted on every replicate and carried on the subject's rows; ``paired-difference.csv``
