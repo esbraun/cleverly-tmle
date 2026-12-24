@@ -122,3 +122,41 @@ def test_population_column_order() -> None:
     np.testing.assert_allclose(s.p[0], softmax([-0.4, 0, 0.4]))
     np.testing.assert_allclose(s.outcome[0], expit([0.4, 1.0, 1.6]))
     np.testing.assert_array_equal(s.p, s.q)
+
+
+def test_inference_scale_mutation(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.inference import make_estimate
+    from tests.diagnostics.x315_block_noise import fits_readings as readings
+
+    curve = np.array([-0.3, 0.2, -0.2, 0.3])
+    estimate = make_estimate(
+        "rr", 2.0, curve, n=4, rule_widened=False, scale="ratio", log_psi=math.log(2.0)
+    )
+    row = readings.reading(estimate, 2.0)
+    assert row["estimate"] == math.log(2.0)
+    assert row["se"] == pytest.approx(np.std(curve, ddof=1) / 2)
+    monkeypatch.setattr(
+        readings, "reported_inference", lambda e: (e.psi * e.plugin_std_error, *e.plugin_interval)
+    )
+    with pytest.raises(ValueError, match="inference scale"):
+        readings.reading(estimate, 2.0)
+
+
+def test_bound_refusal_keeps_both_keys(monkeypatch: pytest.MonkeyPatch) -> None:
+    from cleverly.exceptions import DataError
+    from tests.diagnostics.x315_block_noise.fits_readings import bounds
+
+    def refuse(result: object, scenario: str, token: str) -> None:
+        raise DataError(f"the plug-in bound of {token!r} refused: truncation_active")
+
+    monkeypatch.setattr(ovb, "parameter_rows", refuse)
+    rows = bounds(None, {}, "atc", {})
+    assert set(rows) == {"atc_lower", "atc_upper"}
+    assert all(v["refusal"] == "truncation_active" and v["se"] is None for v in rows.values())
+
+    def unknown(*args: object) -> None:
+        raise DataError("new refusal")
+
+    monkeypatch.setattr(ovb, "parameter_rows", unknown)
+    with pytest.raises(DataError, match="new refusal"):
+        bounds(None, {}, "atc", {})
