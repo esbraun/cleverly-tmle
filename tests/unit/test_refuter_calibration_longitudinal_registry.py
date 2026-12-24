@@ -47,7 +47,7 @@ REFITS = {"placebo": 20, "subset": 20, "negative_control": 1}
 
 
 def _rows() -> list[VerdictEvidence]:
-    return [row for row in VERDICT_EVIDENCE if row.study[:1] == (STUDY.slug,)]
+    return [row for row in VERDICT_EVIDENCE if STUDY.slug in row.study_ids]
 
 
 #: The axes that ``cells.csv`` predates (X320).
@@ -163,21 +163,21 @@ def test_the_study_registers_one_row_per_size_reading() -> None:
         ]
         if instrument not in WITHDRAWN
     }
-    found = {(row.instrument, row.study[1].split("/")[1].split("__")[0]) for row in _rows()}
+    found = {(row.instrument, row.cells[0].split("/")[1].split("__")[0]) for row in _rows()}
     assert found == expected
     assert len(_rows()) == 13
 
 
-@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.study[1]}")
+@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.cells[0]}")
 def test_each_row_lies_inside_its_passing_cells(row: VerdictEvidence) -> None:
     assert check_scope_containment(row, _cells()) == []
 
 
-@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.study[1]}")
+@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.cells[0]}")
 def test_each_row_names_cells_the_run_recorded(row: VerdictEvidence) -> None:
     cells = _cells()
-    assert all(cell in cells for cell in row.study[1:])
-    kinds = {cells[cell].kind for cell in row.study[1:]}
+    assert all(cell in cells for cell in row.cells)
+    kinds = {cells[cell].kind for cell in row.cells}
     assert kinds == {"size", "power"}
 
 
@@ -185,7 +185,7 @@ def test_a_failed_size_cell_would_withdraw_the_row() -> None:
     # Deliberate-mutation control: the containment check reads the recorded verdicts.
     row = _rows()[0]
     cells = _cells()
-    size = row.study[1]
+    size = row.cells[0]
     cells[size] = replace(cells[size], passed=False)
     assert check_scope_containment(row, cells) == [
         f"{row.instrument}/{row.rule}: no passing size cell"
@@ -221,7 +221,7 @@ UNMEASURED = {
 def test_a_row_dropped_or_widened_on_a_design_axis_fails_containment(cell: str, field: str) -> None:
     # Deliberate-mutation controls for the axes of X320, whose loss would let the row reach
     # another survival model, design, time, regimen, setting, targeting or weighting.
-    (row,) = [item for item in _rows() if item.study[1] == f"refuter_size/{cell}__placebo"]
+    (row,) = [item for item in _rows() if item.cells[0] == f"refuter_size/{cell}__placebo"]
     covered = getattr(row.scope, field)
     dropped = replace(row, scope=replace(row.scope, **{field: None}))
     assert f"placebo/t: axis {field} is unrestricted" in check_scope_containment(dropped, _cells())
