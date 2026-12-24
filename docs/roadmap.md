@@ -220,7 +220,7 @@ It moved each part that an established method or a natural extension carries to 
 | EP learner theory | an interval for the EP curve, pointwise or over a range; the EP curve with a sieve size chosen by cross-validation; a declared final learner on the curve, on either scale; the value of the optimal rule from an EP rule with a declared final learner | asymptotic; adaptive-optimum inference for the CV size and the optimal value | the EP curve reports points with no interval. A declared schedule reads supported where `ep-cate` (continuous outcomes, difference scale), `ep-outcome-types` (binary outcomes, difference scale) and `ep-crr` (binary outcomes, log ratio) measured it; the log ratio on a continuous outcome reads experimental. A declared model at a fixed size on the difference scale reads supported on a binary outcome, where `ep-cate` measured it, and on a continuous one, where `ep-outcome-types` measured it. A CV-chosen size and a declared final learner read experimental. `T51` and `T51.optimal` label the EP rule's learned value supported with a declared sieve or learner. The optimal value with a declared final learner keeps its interval, labelled experimental | [F42](#f42-ep-learner-theory) |
 | Mediation with a non-binary intermediate confounder | an interventional direct or indirect effect whose mediator-outcome confounder `Z` takes more than two values | algorithm definition | `MediatedTreatment` refuses a confounder with more than two values before any learner | [F43](#f43-mediation-with-a-non-binary-intermediate-confounder) |
 | Inverse-propensity arm intervals below the support floor | an interval for a `TMLE` arm mean or contrast whose arm-variance count is below `ARM_SUPPORT_FLOOR` (20 cross-fitted, 160 in sample), and a validated interval for the clustered ATT | asymptotic | the leverage-corrected interval of [Arm leverage correction](technical-reference/inference.md#arm-leverage-correction), shown under the `sparse_arm_plugin` status below the floor. The clustered ATT stays experimental | [F44](#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
-| A softer hold at the arm count floor | a rule for the degrees of freedom that does not jump where one row or cluster holds half of an arm's variance share, for a fit with many rows and its weight in one cluster | asymptotic | the interval at one degree of freedom (5 on an unclustered fit) and a factor of 3 for that arm, shown under the `sparse_arm_plugin` status | [F45](#f45-a-softer-hold-at-the-arm-count-floor) |
+| A softer hold at the arm count floor | a rule for the degrees of freedom of independent rows that does not jump where one row holds half of an arm's variance share | asymptotic | the interval at 5 degrees of freedom and a factor of 3 for that arm, shown under the `sparse_arm_plugin` status | [F45](#f45-a-softer-hold-at-the-arm-count-floor) |
 
 ## Eligibility
 
@@ -2928,27 +2928,19 @@ study of `DRTMLE` on a sparse-stratum law, with a wrong propensity model among i
 
 ### F45. A softer hold at the arm count floor
 
-Where one row or one cluster holds more than half of an arm's variance share, the library labels the
-estimate, holds that arm's factor at 3 and the degrees of freedom at 1 (5 on an unclustered fit).
-The factor is continuous there and the degrees of freedom are not. On an unweighted fit with the
-treatment assigned by cluster they fall from about 38 to 1 as the cluster count crosses 2, and the
-treated mean's median width over the uncorrected one rises from 1.76 to 11.23 (7 fits just above
-the floor and 11 just below it). The label is warranted on the arm means and the ATT, whose
-uncorrected intervals cover 0.80 to 0.89 of these fits. On the ATE, 0.934 of 121 fits does not
-settle it. The width is not informative.
+This item covers fits of independent rows. Where one row holds more than half of an arm's variance
+share, the library labels the estimate, holds that arm's factor at 3 and the degrees of freedom at
+5. The factor is continuous there and the degrees of freedom are not. The interval is shown and is
+wide.
 
-X313 owns this item and the exception that release 0.2.12 ships with: the FAIL of the registered
-`sparse-arm-support` study
-([readings](technical-reference/inference.md#arm-leverage-correction)).
+The factor held at 3 also widens an interval that takes no calibrated variance. The
+`kappa_cubic__ey0__corrected` cell of `ctmle-oat-per-arm-parametric` reads an SE ratio of 1.071
+with coverage 0.961, and `X313-held-factor` owns it.
 
-The item also covers the width of clustered intervals at few clusters. The exact leverage factor
-read on clusters adds to a $t$ reference that already prices the small count, so those intervals
-over-cover, and the `X313-few-cluster-width` red cells record it.
+Clustered fits left this item. Their factor and degrees of freedom are read on the clusters, are
+continuous at the count floor and do not hold
+([clustered arm estimates](technical-reference/inference.md#clustered-arm-estimates)).
 
-Acceptance: a derived rule for the degrees of freedom that is continuous at the count floor, a
-leverage factor on few clusters that does not over-cover, and a
-registered study on fresh draws. The draws of revision F18 suggested the change, so they cannot
-support it. The study declares both label rules, reads its label share on the shipped label, states
-before the run what share is acceptable on laws with the treatment assigned by cluster, and includes
-a mutation that drops the count-floor label. On those laws, coverage holds on both sides of the
-floor and the width does not jump.
+Acceptance: a derived rule for the degrees of freedom of independent rows that is continuous at the
+count floor, and a registered study on fresh draws that reads both sides of the floor and includes a
+mutation that drops the count-floor label.

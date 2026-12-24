@@ -13,6 +13,7 @@ from typing import Any
 
 import numpy as np
 import pytest
+from scipy import stats
 
 from cleverly.exceptions import DataError
 from tests.studies import sparse_arm_support as sas
@@ -497,11 +498,12 @@ def test_a_refit_without_the_count_floor_fails_both_label_checks() -> None:
 
 def test_a_clustered_interval_is_continuous_at_the_count_floor() -> None:
     """The fit below the floor takes the clustered rule: over 1 degree of freedom, and a factor of
-    at most 2."""
+    at most 2 (the uncorrected interval reads at least the normal quantile)."""
     z = _concentrated_fit()[CONCENTRATED[1]]
     assert z["df"] > 1.0
     shipped, raw = z["hi"] - z["lo"], z["raw_hi"] - z["raw_lo"]
-    assert shipped / raw < 11.0 / 2.0
+    quantiles = stats.t.ppf(0.975, z["df"]) / stats.norm.ppf(0.975)
+    assert 1.0 < shipped / raw <= math.sqrt(2.0) * quantiles * (1 + 1e-12)
 
 
 def test_units_without_the_later_fields_still_read() -> None:
@@ -551,25 +553,81 @@ def test_the_side_gates_read_each_side_of_the_count_floor(monkeypatch: pytest.Mo
         assert not any(r["pass"] for r in rep["rule3"])
 
 
-def test_the_carried_gap_and_a_moved_field(tmp_path: Path) -> None:
+def test_the_carried_gap_and_a_moved_field(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     assert sas.carried_gap(math.nan, math.nan) == sas.carried_gap(math.inf, math.inf) == 0.0
     assert sas.carried_gap(math.nan, 1.0) == sas.carried_gap(1.0, math.inf) == math.inf
     assert sas.carried_gap(1001.0, 1000.0) == pytest.approx(1e-3)
     # the proof refits the committed replicates, so a moved field fails it
-    cell = sas.BY_NAME["W"]
+    cell = dataclasses.replace(sas.BY_NAME["W"], R=sas.BY_NAME["W"].unit)
+    monkeypatch.setitem(sas.BY_NAME, "W", cell)
     rows = [sas.one_rep(cell, rep) for rep in range(sas.CARRY_REPS)]
-    stored = {
-        f: np.array([[row[e][f] for e in cell.estimands] for row in rows]) for f in sas.SCALARS
-    }
-    meta = {"head": sas.CARRIED_HEAD, "pins": sas.CARRIED_PINS}
-    meta |= dict.fromkeys(("python", "numpy", "pandas", "scipy", "sklearn"), "x")
+    stored = {}
+    for f in sas.SCALARS:
+        full = np.full((cell.R, len(cell.estimands)), np.nan)
+        full[: sas.CARRY_REPS] = [[row[e][f] for e in cell.estimands] for row in rows]
+        stored[f] = full
+    here = sas.provenance() | {"head": "a" * 40, "dirty": False}
+    meta = {"head": sas.CARRIED_HEAD, "pins": sas.CARRIED_PINS} | {k: here[k] for k in sas.RUNTIME}
+    meta["python"] = "x"
     file = sas.unit_path(tmp_path / sas.key_of(sas.CARRIED_HEAD, False), "W", 0, cell.unit)
     file.parent.mkdir(parents=True)
-    for shift, passes in ((0.0, True), (1e-6, False)):
-        moved = stored | {"df": stored["df"] + shift}
-        np.savez(file, meta=np.array(json.dumps(meta)), **moved)
-        got = sas.carry_cell((str(tmp_path), str(tmp_path / f"proof{shift}"), "W"))
-        assert got["pass"] is passes and got["replicates"] == sas.CARRY_REPS
+
+    def prove(name: str, fields: dict[str, np.ndarray]) -> dict[str, Any]:
+        np.savez(file, meta=np.array(json.dumps(meta)), **fields)
+        out = tmp_path / name / sas.key_of(here["head"], False)
+        return sas.carry_cell((str(tmp_path), str(out), "W", json.dumps(here)))
+
+    good = prove("good", stored)
+    assert good["pass"] and good["replicates"] == sas.CARRY_REPS
+    assert good["runtime_differs"] == ["python"]
+    assert not prove("moved", stored | {"df": stored["df"] + 1e-6})["pass"]
+    # a later replicate under the count floor is refitted too, here against a row it cannot match
+    rare = stored["c_fac"].copy()
+    rare[30, 0] = 1.5
+    got = prove("rare", stored | {"c_fac": rare})
+    assert (got["replicates"], got["under_count_floor"], got["pass"]) == (21, 1, False)
+
+    # the proof belongs to one commit, one set of pins and a clean tree
+    assert [r["cell"] for r in sas.load_carry(tmp_path / "good", here["head"])] == ["W"]
+    with pytest.raises(DataError, match="no proof"):
+        sas.load_carry(tmp_path / "good", "b" * 40)
+    file = tmp_path / "good" / sas.key_of(here["head"], False) / "W.json"
+    for change in ({"head": "a" * 12 + "b" * 28}, {"dirty": True}, {"pins": sas.CARRIED_PINS}):
+        file.write_text(json.dumps(good | {"provenance": here | change}), encoding="utf-8")
+        with pytest.raises(DataError, match="the proof of W"):
+            sas.load_carry(tmp_path / "good", here["head"])
+
+
+def test_no_correction_fires_where_the_uncorrected_side_fails(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    shares = {est: {"labelled": 2_000, "fits": 40_000} for est in sas.ATT4}
+    monkeypatch.setattr(sas, "inputs", lambda: {"ct_shares": shares})
+    data = _ct_rows(0.97, 0.97, 0.05)
+    raw = data["ct_equal100"]
+    low = np.flatnonzero(raw["c_fac"][:, 0] < 2.0)
+    for covered, fires in ((1.0, False), (0.88, True)):
+        raw["raw_lo"][:], raw["raw_hi"][:] = -1.0, 1.0
+        raw["raw_lo"][low[round(covered * low.size) :]] = 0.5
+        rep: dict = {"sides": [], "rule3": [], "count_floor": [], "mutations": []}
+        sas._ct_label(data, rep)
+        sas._mutations(data, rep)
+        got = {m["mutation"]: m for m in rep["mutations"]}["no_correction"]
+        assert got["fires"] is fires
+        assert set(got["groups"]) == set(sas.SIDE_GROUPS)
+        # the reported ranges hold no gate
+        assert all("pass" not in r for r in rep["count_floor"] if "group" in r)
+
+
+def test_uncal_scale_reads_the_width_at_the_raw_propensity() -> None:
+    cell = sas.BY_NAME[sas.UNCAL_CELL]
+    raw = _att_rows(cell, np.full(50, 60.0), np.ones(50, bool), 20.0)
+    for shift, fires in ((1.0, False), (1.21, True)):
+        raw["shift"][:] = shift
+        got = sas.uncal_reading(raw)
+        assert got["fires"] is fires
+        for est in sas.UNCAL_ESTIMANDS:
+            assert got["readings"][est]["width_ratio"] == pytest.approx(1 / math.sqrt(shift))
 
 
 def test_att_pool_fails_when_the_floor_admits_an_undercovered_band() -> None:

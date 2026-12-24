@@ -10,9 +10,9 @@ and every number that a forecast reads.
 interval takes the clustered arm rule of :class:`~cleverly.inference.cluster.ClusterForm`, and
 ``DRTMLE_scale``, which revision F18 ran before ``DRTMLE`` read its own propensity for the variance.
 The other 39 cells hold no clusters. Their F18 units (:data:`CARRIED_HEAD`) are carried forward, and
-``carry`` proves it: the first :data:`CARRY_REPS` replicates of each are fitted again at the run's
-commit, and every stored field must agree to :data:`CARRY_TOLERANCE` (:func:`carry_cell`). A cell that
-differs would rerun whole. The revision also corrects the declaration that revision F18 failed on:
+``carry`` proves it: the first :data:`CARRY_REPS` replicates of each, and every one with a count under
+the count floor, are fitted again at the run's commit, and every stored field that the study reads must
+agree to :data:`CARRY_TOLERANCE` (:func:`carry_cell`). A cell that differs would rerun whole. The revision also corrects the declaration that revision F18 failed on:
 that one stated the library's first label rule and left out the second, the count floor. ``run``
 refuses a registered run while :data:`PENDING` names anything.
 
@@ -57,7 +57,8 @@ rest are reported, among them the ATT families that X151-F15 and F16 filed (:dat
 default-learner cells and the n = 32,000 cell. Every rerun cell keeps the ``R`` of revision F18 but
 three. ``ct_equal100`` takes 12,000 in place of 4,000: about 3% of its fits sit under the count floor,
 and the gates on each side of it read those alone. ``iid_equal100`` takes 20,000 in place of 10,400,
-because its labelled ATT share sits near the bar of rule 3' (a), and ``scale_L0.0065_id`` 6,000 in place of 2,000, for its SE ratio. ``R`` is a multiple of 400 and of the cell's checkpoint unit.
+because its labelled ATT share sits near the bar of rule 3' (a), and ``scale_L0.0065_id`` 6,000 in
+place of 2,000, for its SE ratio. ``R`` is a multiple of 400 and of the cell's checkpoint unit.
 
 **Gates** (:func:`summarize` prints each and the verdict):
 
@@ -89,12 +90,17 @@ because its labelled ATT share sits near the bar of rule 3' (a), and ``scale_L0.
   ``iid_equal100_noid`` is at least :data:`RULE3_SHARE`; (a, share) on ``ct_equal100`` the labelled
   share agrees with the expected one, from 40,000 fits (:data:`SHARE_FITS`) of its own stream whose labels are
   recomputed from the propensity with no outcome read (:func:`share_unit`), within the
-  :data:`SHARE_CONFIDENCE` interval of the difference; (b) on ``iid_equal100_noid`` the width
+  :data:`SHARE_CONFIDENCE` interval of the difference. Both shares come from one label function, so
+  this is no second proof of the label: it catches lost fits and a propensity that moved; (b) on ``iid_equal100_noid`` the width
   multiplier (shipped over uncorrected) has median at most :data:`RULE3_MEDIAN` and 90th percentile
   at most :data:`RULE3_P90`; (c) ``ct_equal100``'s multiplier and coverage are reported.
 - **sides** (:data:`SIDES`, ``ct_equal100``): the coverage of every fit with an interval, labelled or
   not, whose ``c_fac`` lies under the count floor, and in ``[2, 3)``, per group. Each 99% lower end is
-  at least :data:`SIDE_BAR`.
+  at least :data:`SIDE_BAR`. These gates pass because the interval over-covers there: the pilot reads
+  coverage 0.986 to 1.000 and SE ratios of 1.10 to 1.19, on 1.8 to 6.1 median degrees of freedom. At
+  the expected counts an interval that covered exactly 0.95 would pass each gate with probability 0.05
+  to 0.17. The report gives the upper end and the SE ratio of each side, and the same readings at
+  counts in :data:`REPORTED_SIDES`.
 - **mutations** (:data:`MUTATIONS`), each must show its failure: ``bare`` fails the near-floor
   band and the stratum (``bare_stratum``), each in at least one group; ``att_weight`` (``mix6_noid`` ATT)
   reads a mutated coverage whose 99% lower end is under :data:`COVERAGE_BAR` on the fits it newly
@@ -103,11 +109,15 @@ because its labelled ATT share sits near the bar of rule 3' (a), and ``scale_L0.
   the labelled share by at least :data:`C4_SHARE_DROP` with a median width ratio (shipped over
   mutated) of at least :data:`C4_WIDTH_RATIO`; M1 (:func:`calibration_control`, on
   ``scale_L0.0065_noid``'s first ``R`` draws) narrows the interval to at most
-  :data:`CONTROL_WIDTH_BAR` of the shipped width on EY1 and the ATE; ``no_count_floor`` fails the
-  label check on every estimand of ``ct_equal100``.
+  :data:`CONTROL_WIDTH_BAR` of the shipped width on EY1 and the ATE, and is a carried cell, so its
+  reading is known; ``uncal_scale`` (:func:`uncal_reading`) makes the same reading of ``uncal`` on the
+  clustered ``scale_L0.0065_id``; ``no_count_floor`` fails the label check on every estimand of
+  ``ct_equal100``; ``no_correction``, the interval without the clustered factor and degrees of freedom,
+  fails the side gate under the count floor in every group. The stratum gate sees the correction and
+  the calibration removed together and neither one alone.
 - **reported witnesses** (:func:`_witnesses`, never gated): ``factor``, the near-floor band under the
   uncorrected interval and its median width multiplier; ``uncal`` on the stratum, which the pilot reads
-  at 0.940 against a bar of 0.935, so it cannot be counted (M1 counts the missing calibration); M2 and M3 (level sets fitted on shuffled
+  at 0.940 against a bar of 0.935, so it cannot be counted there (``uncal_scale`` counts it); M2 and M3 (level sets fitted on shuffled
   ranks, and against ``1(A != a)``); the null (the correct parametric propensity) against
   :data:`NULL_BAND`.
 
@@ -134,13 +144,15 @@ the Jeffreys predictive from the row's pilot (its own seeds, @PILOT@):
 a coverage clause by the beta-binomial at the run's expected supported count ``R * share``, an SE-ratio
 clause by the normal predictive, a band at the summed expected count of its rerun members beside the
 committed counts of its carried ones. The gates that read carried cells alone passed in revision F18
-and cannot move. :func:`family` multiplies the forecasts: predictive @FAMILY@, against
-:data:`FAMILY_BAR`.
+and cannot move. A mutation that fires in either of two groups takes the larger single power, because
+the groups share fits. :func:`family` multiplies the forecasts: predictive @FAMILY@, against
+:data:`FAMILY_BAR`. Readings of one cell share fits, so the product understates the family.
 
 **Seeds.** Replicate ``r`` of cell ``c`` spawns two children of
 ``SeedSequence([crc32(prefix + "|" + c), r])`` (:func:`replicate_seeds`): the draw's
 generator and the fit's ``random_state``. The prefix is :data:`RERUN_PREFIX` on a rerun cell and
-:data:`SEED_PREFIX` on a carried one. The bootstrap of each reading draws from
+:data:`SEED_PREFIX` on a carried one. A ``--smoke`` run and one unit test fit a few of the same
+seeds, and read no coverage. The bootstrap of each reading draws from
 ``crc32("sparse-arm-support-boot|<cell>|<est>")``.
 
 **Checkpoints.** ``run`` writes each unit of the cell's :attr:`Cell.unit` replicates atomically to
@@ -709,6 +721,11 @@ CONTROL_CELLS: Final[dict[str, str]] = {
 REPORTED_CONTROLS: Final[tuple[str, ...]] = ("M2", "M3", "null")
 #: The two sides of the count floor on ``ct_equal100``, as ranges ``[lo, hi)`` of ``c_fac``.
 SIDES: Final[tuple[tuple[str, float, float], ...]] = (("below", 1.0, 2.0), ("above", 2.0, 3.0))
+#: The ranges of ``c_fac`` above the gated ones, reported.
+REPORTED_SIDES: Final[tuple[tuple[str, float, float], ...]] = (
+    ("[3, 5)", 3.0, 5.0),
+    ("[5, 8)", 5.0, 8.0),
+)
 #: The estimands each side pools.
 SIDE_GROUPS: Final[dict[str, tuple[str, ...]]] = {
     "con": ("ate",),
@@ -779,10 +796,22 @@ MUTATIONS: Final[dict[str, str]] = {
     "weights_ignored": "C4/ey1",
     "M1": "M1_identity, ey1 and ate (paired width ratio)",
     "no_count_floor": "ct_equal100 (the label recomputed from the propensity)",
+    "no_correction": "ct_equal100 under the count floor, every group (the interval without factor or df)",
+    "uncal_scale": "scale_L0.0065_id, ey1 and ate (width ratio, the variance at the raw propensity)",
 }
 
 #: The counted mutations that read a rerun cell. The others fired in revision F18.
-RERUN_MUTATIONS: Final[tuple[str, ...]] = ("bare", "bare_stratum", "wrong_arm", "no_count_floor")
+RERUN_MUTATIONS: Final[tuple[str, ...]] = (
+    "bare",
+    "bare_stratum",
+    "wrong_arm",
+    "no_count_floor",
+    "no_correction",
+    "uncal_scale",
+)
+#: The cell and estimands of ``uncal_scale``: M1's law with clusters.
+UNCAL_CELL: Final[str] = "scale_L0.0065_id"
+UNCAL_ESTIMANDS: Final[tuple[str, ...]] = ("ey1", "ate")
 
 #: Per replicate and estimand.
 SCALARS: Final[tuple[str, ...]] = (
@@ -808,7 +837,6 @@ SCALARS: Final[tuple[str, ...]] = (
 #: (:func:`~tests.studies.clustered_arm_reference.expected_label`), and the sparse label of the
 #: replay without the count floor.
 LATER_FIELDS: Final[tuple[str, ...]] = ("expected", "expected_count", "no_count_floor_lab")
-FIELDS: Final[tuple[str, ...]] = ("concentrated",)
 FIELDS: Final[tuple[str, ...]] = (
     SCALARS
     + tuple(f"{v}_{part}" for v in VARIANTS for part in ("lo", "hi", "lab", "sup"))
@@ -1423,7 +1451,7 @@ class Forecast:
 def forecasts() -> dict[str, Forecast]:
     """The forecast of every gate that reads a rerun cell, keyed ``block cell/est`` or ``band
     group``. A gate that reads carried cells alone passed in revision F18 and cannot move. The share
-    gate has none: it passes with probability :data:`SHARE_CONFIDENCE` where the label is right.
+    gate passes with probability :data:`SHARE_CONFIDENCE` where the label is right.
     """
     out = {}
     for block, readings in (("calibration", CALIBRATION), ("coverage", COVERAGE)):
@@ -1437,6 +1465,7 @@ def forecasts() -> dict[str, Forecast]:
             out[f"{band.name} {grp}"] = Forecast(p_pooled(new, kept, band.bar), new[2] + kept[0])
     for est in ATT4:
         out[f"rule3a {est}"] = Forecast(rule3a_pass(est), math.nan)
+        out[f"share {est}"] = Forecast(SHARE_CONFIDENCE, math.nan)
     for grp in SIDE_GROUPS:
         for side, _low, _high in SIDES:
             out[f"{side} {grp}"] = Forecast(*side_pass(grp, side))
@@ -1456,7 +1485,8 @@ def reading_pass(cell: str, est: str, R: int) -> float:
 
 
 def family(each: dict[str, Forecast] | None = None) -> float:
-    """The family-wise predictive pass: the product over the gated readings."""
+    """The product of the predictive passes over the gated readings, as if they were independent.
+    Readings of one cell share fits, so the true family pass lies between this and the smallest."""
     each = forecasts() if each is None else each
     return float(np.prod([f.pass_probability for f in each.values()]))
 
@@ -1464,14 +1494,29 @@ def family(each: dict[str, Forecast] | None = None) -> float:
 def mutation_power(name: str) -> float:
     """The predictive power of a counted mutation that reads a rerun cell (:data:`RERUN_MUTATIONS`)."""
     m = inputs()["mutations"]
-    if name in ("bare", "bare_stratum"):  # the band's gate fails: either group
+    if name in ("bare", "bare_stratum"):  # the band's gate fails in either group. The groups
+        # share fits, so the larger single power is the bound that holds under any dependence
         band = BAND_BY_NAME["near-floor" if name == "bare" else "stratum"]
-        holds = 1.0
+        powers = []
         for grp in band.members:
             (_n, _x, N), _kept = band_counts(band, grp)
             d = m[name][grp]
-            holds *= p_pooled((d["n"], d["x"], N), (d["kept_n"], d["kept_x"]), band.bar)
-        return 1.0 - holds
+            holds = p_pooled((d["n"], d["x"], N), (d["kept_n"], d["kept_x"]), band.bar)
+            powers.append(1.0 - holds)
+        return max(powers)
+    if name == "no_correction":  # the side under the count floor fails in every group
+        out = 1.0
+        for grp, d in m[name].items():
+            _p, N = side_pass(grp, "below")
+            out *= p_fail(d["x"], d["n"], N, SIDE_BAR)
+        return out
+    if name == "uncal_scale":  # the width ratio's normal predictive on both estimands
+        out = 1.0
+        R = BY_NAME[UNCAL_CELL].R
+        for d in m[name].values():
+            sd = d["ratio_sd"] * math.sqrt(1.0 / d["N"] + 1.0 / R)
+            out *= float(stats.norm.cdf((CONTROL_WIDTH_BAR - d["ratio"]) / sd))
+        return out
     if name == "wrong_arm":  # the drop's normal predictive at R draws
         d = m[name]
         R = BY_NAME[d["cell"]].R
@@ -1596,11 +1641,16 @@ def load(
             raise DataError(f"cell {cell.name}: no checkpoints under {base}")
         zs = [np.load(f, allow_pickle=False) for f in files]
         reps = np.concatenate([z["reps"] for z in zs])
-        if len(set(reps.tolist())) != len(reps) or (not allow_partial and len(reps) != cell.R):
+        whole = sorted(reps.tolist()) == list(range(cell.R))
+        if len(set(reps.tolist())) != len(reps) or (not allow_partial and not whole):
             raise DataError(f"cell {cell.name}: {len(reps)} replicates, declared {cell.R}")
         for z in zs:
             meta = json.loads(str(z["meta"]))
             pins = CARRIED_PINS if inherited else PINS
+            if meta.get("cell", cell.name) != cell.name:
+                raise DataError(f"cell {cell.name}: holds a unit of {meta['cell']}")
+            if meta.get("dirty") and not smoke:
+                raise DataError(f"cell {cell.name}: a unit ran from a dirty tree")
             if inherited and meta["head"] != CARRIED_HEAD:
                 raise DataError(
                     f"cell {cell.name}: carried from {meta['head']}, not {CARRIED_HEAD}"
@@ -1622,43 +1672,70 @@ def load(
 
 
 # --------------------------------------------------------------------- the carried cells' proof
-def carry_cell(task: tuple[str, str, str]) -> dict[str, Any]:
-    """Refit a carried cell's first :data:`CARRY_REPS` replicates and compare every stored field.
+RUNTIME: Final[tuple[str, ...]] = ("python", "numpy", "pandas", "scipy", "sklearn")
 
-    A difference is absolute up to size 1 and relative above it. A field that is NaN, or infinite, on
-    one side alone is an infinite difference.
+
+def carry_cell(task: tuple[str, str, str, str]) -> dict[str, Any]:
+    """Refit replicates of a carried cell and compare every stored field that the study reads.
+
+    They are the first :data:`CARRY_REPS`, and every later one with a count under the count floor,
+    which are too rare for the first ones to hold. A difference is absolute up to size 1 and
+    relative above it. A field that is NaN, or infinite, on one side alone is an infinite
+    difference. The proof holds the refit's own :func:`provenance` beside the units' runtime.
     """
-    carried, out, name = task
-    cell = BY_NAME[name]
+    carried, out, name, meta = task
+    cell, here = BY_NAME[name], json.loads(meta)
     done = Path(out) / f"{name}.json"
     if done.exists():
         return dict(json.loads(done.read_text(encoding="utf-8")))
     old = Path(carried) / key_of(CARRIED_HEAD, False)
     worst: dict[str, float] = {}
     runtime: dict[str, Any] = {}
-    reps = 0
-    for _name, a, b in units([cell], CARRY_REPS):
-        file = unit_path(old, name, a, min(a + cell.unit, cell.R))
+    reps = rare = 0
+    for _name, a, b in units([cell]):
+        file = unit_path(old, name, a, b)
         with np.load(file, allow_pickle=False) as z:
-            meta = json.loads(str(z["meta"]))
-            if meta["head"] != CARRIED_HEAD or meta["pins"] != CARRIED_PINS:
+            unit = json.loads(str(z["meta"]))
+            if unit["head"] != CARRIED_HEAD or unit["pins"] != CARRIED_PINS:
                 raise DataError(f"{file} is not a unit of {CARRIED_HEAD}")
-            runtime = {k: meta[k] for k in ("python", "numpy", "pandas", "scipy", "sklearn")}
+            with np.errstate(invalid="ignore"):
+                low = (z["c_fac"] < PINS["ARM_LEVERAGE_COUNT_FLOOR"]).any(axis=1)
+            chosen = [i for i, rep in enumerate(range(a, b)) if rep < CARRY_REPS or low[i]]
+            if not chosen:
+                continue
+            runtime = {k: unit[k] for k in RUNTIME}
             stored = {f: z[f] for f in FIELDS if f in z.files}
-            for i, rep in enumerate(range(a, b)):
-                rows = one_rep(cell, rep)
-                reps += 1
-                for j, est in enumerate(cell.estimands):
-                    for f, values in stored.items():
-                        gap = carried_gap(rows[est][f], float(values[i, j]))
-                        worst[f] = max(worst.get(f, 0.0), gap)
+        for i in chosen:
+            rows = one_rep(cell, a + i)
+            reps += 1
+            rare += int(a + i >= CARRY_REPS)
+            for j, est in enumerate(cell.estimands):
+                for f, values in stored.items():
+                    gap = carried_gap(rows[est][f], float(values[i, j]))
+                    worst[f] = max(worst.get(f, 0.0), gap)
     largest = max(worst.values())
-    got = {"cell": name, "replicates": reps, "fields": len(worst), "max_diff": largest}
-    got |= {"worst_field": max(worst, key=lambda f: worst[f]), "runtime": runtime}
-    got["pass"] = reps == min(CARRY_REPS, cell.R) and largest <= CARRY_TOLERANCE
+    got = {"cell": name, "replicates": reps, "under_count_floor": rare, "fields": len(worst)}
+    got |= {"max_diff": largest, "worst_field": max(worst, key=lambda f: worst[f])}
+    got |= {"provenance": here, "units_runtime": runtime}
+    got["runtime_differs"] = sorted(k for k in RUNTIME if here[k] != runtime[k])
+    got["pass"] = reps >= min(CARRY_REPS, cell.R) and largest <= CARRY_TOLERANCE
     done.parent.mkdir(parents=True, exist_ok=True)
     done.write_text(json.dumps(_jsonable(got), indent=1) + "\n", encoding="utf-8")
     return got
+
+
+def load_carry(root: Path, head: str) -> list[dict[str, Any]]:
+    """The proof that ``carry`` wrote at ``head``. A proof from another commit, another set of pins
+    or a dirty tree is refused."""
+    files = sorted((root / key_of(head, False)).glob("*.json"))
+    proof = [json.loads(f.read_text(encoding="utf-8")) for f in files]
+    if not proof:
+        raise DataError(f"{root}: no proof of the carried cells at {head}")
+    for row in proof:
+        at = row["provenance"]
+        if at["head"] != head or at["dirty"] or at["pins"] != PINS:
+            raise DataError(f"the proof of {row['cell']} ran at {at}, not at a clean {head}")
+    return proof
 
 
 def carried_gap(new: float, old: float) -> float:
@@ -1979,6 +2056,7 @@ def summarize(
                 "cells": len(carry),
                 "replicates": sum(r["replicates"] for r in carry),
                 "max_diff": max((r["max_diff"] for r in carry), default=math.nan),
+                "runtime_differs": sorted({k for r in carry for k in r["runtime_differs"]}),
                 "pass": {r["cell"] for r in carry} == carried and all(r["pass"] for r in carry),
             }
         )
@@ -2043,21 +2121,30 @@ def _ct_label(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> No
     cell = BY_NAME["ct_equal100"]
     read = {est: arrays(cell, data[cell.name], est) for est in cell.estimands}
     for grp, members in SIDE_GROUPS.items():
-        for side, low, high in SIDES:
-            masks, covs, bare = [], [], []
+        for side, low, high in (*SIDES, *REPORTED_SIDES):
+            masks, covs, bare, half, error = [], [], [], [], []
             for est in members:
                 z = read[est]
                 masks.append(has_interval(z) & (z["c_fac"] >= low) & (z["c_fac"] < high))
                 covs.append(covers(z))
                 bare.append(covers(z, "raw_"))
+                half.append(half_width(z))
+                error.append(z["psi"] - z["truth"])
             mask = np.concatenate(masks)
-            got = coverage(mask, np.concatenate(covs), SIDE_BAR)
-            uncorrected = coverage(mask, np.concatenate(bare), SIDE_BAR)["coverage"]
-            rep["sides"].append(
-                {"cell": cell.name, "group": grp, "side": side}
-                | got
-                | {"uncorrected_coverage": uncorrected}
+            row = {"cell": cell.name, "group": grp, "side": side}
+            row |= coverage(mask, np.concatenate(covs), SIDE_BAR)
+            row["uncorrected"] = coverage(mask, np.concatenate(bare), SIDE_BAR)
+            spread = (
+                float(np.std(np.concatenate(error)[mask], ddof=1)) if row["n"] > 2 else math.nan
             )
+            row["ratio"] = (
+                float(np.mean(np.concatenate(half)[mask])) / spread if row["n"] else math.nan
+            )
+            if (side, low, high) in SIDES:
+                rep["sides"].append(row)
+            else:
+                row.pop("pass")
+                rep["count_floor"].append({"reading": f"count in {side}"} | row)
     for est, z in read.items():
         expected = inputs()["ct_shares"][est]
         x = int(np.sum((z["lab"] == 1) | (z["outranked"] == 1)))
@@ -2139,6 +2226,8 @@ def _mutations(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> N
         groups = {g: _pooled(data, stratum, g, "bare_") for g in stratum.members}
         fires = any(not r["pass"] for r in groups.values())
         rep["mutations"].append({"mutation": "bare_stratum", "groups": groups, "fires": fires})
+    if UNCAL_CELL in data:
+        rep["mutations"].append({"mutation": "uncal_scale"} | uncal_reading(data[UNCAL_CELL]))
     if "C4" in data:
         rep["mutations"].append({"mutation": "weights_ignored"} | c4_reading(data["C4"]))
     if "ct_equal100" in data:
@@ -2152,6 +2241,11 @@ def _mutations(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> N
         rep["mutations"].append(
             {"mutation": "no_count_floor", "cell": "ct_equal100"}
             | {"mismatches": dict(zip(ATT4, wrong, strict=True)), "fires": min(wrong) > 0}
+        )
+        below = {r["group"]: r["uncorrected"] for r in rep["sides"] if r["side"] == "below"}
+        rep["mutations"].append(
+            {"mutation": "no_correction", "cell": "ct_equal100", "groups": below}
+            | {"fires": all(r["n"] > 0 and not r["pass"] for r in below.values())}
         )
     for name, cell_name in CONTROL_CELLS.items():
         if cell_name in data and name in MUTATIONS:
@@ -2287,6 +2381,25 @@ def paired_width(
     c = np.array([hw_c[r] for r in both])
     b = np.array([hw_b[r] for r in both])
     return {"width_ratio": float(c.mean() / b.mean()), "paired": len(both)}
+
+
+def uncal_reading(raw: dict[str, np.ndarray]) -> dict[str, Any]:
+    """``uncal`` on :data:`UNCAL_CELL`: its mean half width over the shipped one's, on EY1 and the
+    ATE, at most :data:`CONTROL_WIDTH_BAR` on both. It is M1's reading on a clustered cell."""
+    rows = {}
+    for est in UNCAL_ESTIMANDS:
+        z = arrays(BY_NAME[UNCAL_CELL], raw, est)
+        shipped, uncal = half_width(z), (z["uncal_hi"] - z["uncal_lo"]) / (z["hi"] - z["lo"])
+        both = np.isfinite(shipped) & np.isfinite(uncal)
+        seen = bool(both.any())
+        ratio = float(np.sum((shipped * uncal)[both]) / np.sum(shipped[both])) if seen else math.nan
+        rows[est] = {
+            "width_ratio": ratio,
+            "n": int(both.sum()),
+            "fires": ratio <= CONTROL_WIDTH_BAR,
+        }
+    fires = all(r["fires"] for r in rows.values())
+    return {"cell": UNCAL_CELL, "readings": rows, "fires": fires}
 
 
 def c4_reading(raw: dict[str, np.ndarray]) -> dict[str, Any]:
@@ -2518,6 +2631,8 @@ def main(argv: Sequence[str] | None = None) -> None:
         print(f"max |recomputed - recorded| = {truth_error():.3g}")
         return
     if a.command == "shares":
+        check_pins()
+        print(json.dumps({"provenance": provenance()}), flush=True)
         for name, fits in SHARE_FITS.items():
             tasks = [(name, i, min(i + 200, fits)) for i in range(0, fits, 200)]
             total = dict.fromkeys(ATT4, 0)
@@ -2532,6 +2647,10 @@ def main(argv: Sequence[str] | None = None) -> None:
         if a.carried is None:
             raise SystemExit("carry needs --carried")
         check_pins()
+        meta = provenance()
+        if not meta["head"] or meta["dirty"]:
+            raise SystemExit(f"run guard: the tree must be a clean checkout at a commit: {meta}")
+        root = a.output / key_of(meta["head"], False)
         kept = [
             c
             for c in CELLS
@@ -2539,7 +2658,9 @@ def main(argv: Sequence[str] | None = None) -> None:
         ]
         kept.sort(key=lambda c: -COST[c.kind])
         for row in _pool(
-            carry_cell, [(str(a.carried), str(a.output), c.name) for c in kept], a.jobs
+            carry_cell,
+            [(str(a.carried), str(root), c.name, json.dumps(meta)) for c in kept],
+            a.jobs,
         ):
             print(time.strftime("%H:%M:%S"), json.dumps(_jsonable(row)), flush=True)
         return
@@ -2550,8 +2671,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             raise SystemExit("summarize needs --carry, the proof of the carried cells")
         proof = None
         if a.carry is not None:
-            files = sorted(a.carry.glob("*.json"))
-            proof = [json.loads(f.read_text(encoding="utf-8")) for f in files]
+            proof = load_carry(a.carry, head)
         report = summarize(data, proof) | {"head": head, "partial": a.allow_partial}
         print_report(report)
         if a.json is not None:
@@ -2574,6 +2694,8 @@ def main(argv: Sequence[str] | None = None) -> None:
     check_pins()
     if not a.smoke and PENDING:
         raise SystemExit(f"run guard: the registered run waits on {PENDING} (PENDING)")
+    if not a.smoke and inputs()["ct_shares"] is None:
+        raise SystemExit("run guard: the inputs hold no expected label share (ct_shares)")
     if not a.smoke and (not meta["head"] or meta["dirty"]):
         raise SystemExit(f"run guard: the tree must be a clean checkout at a commit: {meta}")
     print(
