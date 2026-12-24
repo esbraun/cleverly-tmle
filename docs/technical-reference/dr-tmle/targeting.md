@@ -70,9 +70,8 @@ Two neighbouring things deliberately keep the relative bar alone.
 is routinely true on a fit that solved everything, because equation (9)'s covariate reads the
 mechanism it tilts. Read it beside `failure`, which answers the other question on both rulers.
 
-The closing stage itself exits on the relative bar because of what it is for. It exists so the
-mean of the curve the fit *reports* is zero, it costs arithmetic rather than refits, and running
-every step is therefore its cheap outcome. Letting it stop on the absolute bar moved the reported
+The closing stage uses the relative bar to bring the mean of the reported curve closer to
+zero with the reductions fixed. Letting it stop on the absolute bar moved the reported
 curve's mean from `5.8e-7` to `1.5e-6` at `n = 600`, which
 `tests/unit/test_drtmle_fit.py::TestTheCurveReadsWhatTheAlternationLeft` caught.
 
@@ -393,6 +392,71 @@ Under `g_bounds="auto"`, `lo → 0` and the envelope **grows with `n`**. That pu
 bound-sequence row of [the scope section](targeting.md#the-bound-inactive-scope), where exactly that shrinkage
 is what makes the truncation asymptotically inactive. Both are open.
 
+## How the mechanism update finds a root
+
+For equation (9), `solve_bounded_mechanism` in `fluctuation/mechanism.py` fixes the
+covariate matrix $H$, including its incoming denominator, and the guarded logit offset $o$.
+For binary response $A$ and solve weights $w$, it seeks a zero in every column of
+
+$$
+p_i(\epsilon) = \operatorname{clip}(\operatorname{expit}(o_i + H_i\epsilon), \ell, u),
+\qquad
+F_j(\epsilon) = \frac{1}{n}\sum_i w_i H_{ij}\{A_i-p_i(\epsilon)\}.
+$$
+
+The divisor counts all rows. For example, the observation update uses the recording
+indicator as its response and gives rows outside the arm zero weight. Missing outcomes
+within the arm contribute with response zero. The upper bound for that update is the
+largest floating-point number below one.
+
+The solver first tries an unconstrained Newton update. The fitting rows alone determine
+which check applies. Each check uses the inner `tol` in absolute value, column by column.
+
+| Newton proposal | When the solver accepts it |
+| --- | --- |
+| No row clips and Newton skipped a numerically zero design | The full-sample score $F$ passes. Empty designs and zero total weight need no update. |
+| No row clips and Newton reports convergence after fitting | The gradient divided by total weight passes. A small coefficient step can still change the predictor substantially when $H$ is large. |
+| Any row clips | The solver checks $F$ at the Newton coefficients with clipping applied. If this warm start misses, it tries a hybrid root solver and checks $F$ again, regardless of the solver's status. |
+
+The solver keeps the first accepted proposal. It also preserves explicit failures on
+the unclipped path, including a Newton iteration cap. If a singular Hessian accompanies
+a small step that fails the gradient check, the result records nonconvergence.
+
+When both clipped proposals miss or an otherwise successful unclipped proposal fails
+its check, `fluctuation/_bounded_root.py` starts again at zero coefficients. Along a
+line the directional score is nonincreasing, even for signed covariates. It can be flat
+until a row leaves a bound. The search brackets crossings at clipping breakpoints and
+probes plateaus for roots. For coupled columns it uses BFGS directions, with coordinate
+searches and least-squares Newton steps on the free rows if needed. The search minimizes
+a convex function with gradient equal to the negative score. The
+[reported log likelihood](#what-counts-as-progress) can fall during this search.
+
+Recovery scales each active column by its maximum absolute value on positive-weight
+rows and normalizes the weights to sum to one. A replacement must pass both the scaled
+score check and $F$ in the original units. Replacing a failed small step also requires
+the gradient check, even if the replacement clips. Recovery has its own iteration
+limits. `n_iter` still counts Newton iterations.
+
+If recovery fails, the clipped path retains the valid hybrid endpoint, falling back to
+the warm start for an invalid hybrid trial. It reports `bounds_pinned` when more than
+1% of rows lie at a bound there and `max_iter_reached` otherwise. Failed recovery on
+the unclipped path retains the Newton endpoint with `max_iter_reached`. Neither label
+rules out a root elsewhere.
+
+The initial score uses the incoming probabilities. The endpoint log likelihood uses
+guarded probabilities on the free path, even when Newton skipped the objective.
+The bounded path uses the returned probabilities directly. Clipped and recovered fits
+omit the Hessian condition number and
+coefficient standard errors. Carried predictions use the selected coefficients on
+their own offsets and covariates. They follow the bounded convention whenever the
+original proposal or the selected fit clips a fitting row. In foldwise targeting,
+`AdaptiveIPTW` uses the same solver but bounds its fold predictions separately,
+then refits its regression and checks the new relative score.
+
+DR-TMLE checks equation (9) again with the updated denominator and after refitting
+the reductions. A small inner residual alone establishes neither centering of the
+reported curve nor its validity as an influence function at a clipping boundary.
+
 ## The bound-inactive scope
 
 **Truncation is not in the theorem's algorithm.** The theorem's `D_g` is evaluated at the same
@@ -401,15 +465,6 @@ an unconstrained `expit` fluctuation, appears identically in equation (9)'s cova
 (9)'s residual, and in `D_A`. Boundedness is an *assumption about `g_0`*, not an operation on
 `ĝ`. So the theorem supports neither this package's original hybrid (bounded
 denominator, raw residual) nor R's post-fit clip.
-
-The package uses a **constrained estimating equation**. It puts `clip` inside `F`
-and seeks a root (`fluctuation/mechanism.py::solve_bounded_mechanism`). When no fitting
-row clips, the unconstrained update stands. If Newton skipped the objective because
-the design was empty or numerically zero or the total weight was zero, the solver
-evaluates the guarded log likelihood at that endpoint. On the clipped path it evaluates
-the log likelihood directly at the returned probabilities inside `(0, 1)`. The initial
-score still uses the incoming probabilities. The clipped solve leaves the Hessian
-condition number and coefficient standard errors unavailable.
 
 The guarantee is therefore scoped rather than assumed through:
 
