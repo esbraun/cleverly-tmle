@@ -180,6 +180,7 @@ from ..learners.library import _validate_learner
 from ..learners.super_learner import SuperLearnerDiagnostics
 from ..utils.bounds import OutcomeScaler
 from ..utils.frames import as_frame
+from ._dr_entry import check_primaries, check_reductions
 from ._nuisance import (
     KnownPropensity,
     NuisanceEstimates,
@@ -1124,11 +1125,13 @@ class DRTMLE(TMLE):
             data, config, setting=self.g_bounds, route=route, guard=self.guard
         )
         evaluation = self._companion(data)
-        if policy is not None and evaluation is not None and data.known_treatment is not None:
-            refusal = evaluation_bound_refusal(evaluation, policy.treatment_bounds)
+        if self.guard and evaluation is not None and data.known_treatment is not None:
+            refusal = evaluation_bound_refusal(
+                evaluation, config.g_bounds if policy is None else policy.treatment_bounds
+            )
             if refusal is not None:
                 raise CapabilityError.from_refusal(refusal)
-        with isolated_evaluation(evaluation if policy is not None else None, "primary") as batch:
+        with isolated_evaluation(evaluation if self.guard else None, "primary") as batch:
             base = self._fit_nuisances(
                 data,
                 folds,
@@ -1136,13 +1139,13 @@ class DRTMLE(TMLE):
                 intermediate_value,
                 seed=seed,
                 companion=evaluation,
-                preserve_raw_treatment=policy is not None,
+                preserve_raw_treatment=bool(self.guard),
             )
         primary_failure = batch.failures[0] if batch is not None and batch.failures else None
         if primary_failure is not None:
             base = replace(base, companion=None)
         elif (
-            policy is not None
+            self.guard
             and base.companion is not None
             and isinstance(base.propensity, KnownPropensity)
         ):
@@ -1168,7 +1171,7 @@ class DRTMLE(TMLE):
                     treatment_learner=screened_learner(
                         treatment, data, self.screen_treatment, self.min_retain
                     ),
-                    preserve_raw_treatment=policy is not None,
+                    preserve_raw_treatment=bool(self.guard),
                     n_jobs=self.n_jobs,
                     outcome_by_arm=self.outcome_by_arm,
                 ),
@@ -1202,6 +1205,7 @@ class DRTMLE(TMLE):
                 base,
                 g_bounds=config.g_bounds,
                 nuisance_bound=config.missingness_bound,
+                guarded=True,
             )
             reduced, diagnostics, _, _ = self._fit_reduced(state.data, state.nuisance, state.bounds)
             return (
@@ -1228,11 +1232,10 @@ class DRTMLE(TMLE):
         )
         audit = () if entry is None else entry.audit
         failure = None
-        if entry is not None:
-            assert isinstance(reduced, ReducedSet)
+        if isinstance(reduced, ReducedSet):
             failure = (
                 entry.evaluation_failure.detail
-                if entry.evaluation_failure is not None
+                if entry is not None and entry.evaluation_failure is not None
                 else primary_failure or reduced.evaluation_failure
             )
             reduced = replace(reduced, entry_audit=audit, evaluation_failure=failure)
@@ -1715,7 +1718,29 @@ class DRTMLE(TMLE):
                 self.reduced_mechanism_residual_learner, "mechanism_residual", "outcome"
             ),
         }
-        return self._fit_reduced_at(
+        route = (
+            "composite"
+            if data.composite_view
+            else "randomized_missing"
+            if missing_data_route(self, data) == "randomized_missing_outcome"
+            else "complete_g"
+            if treatment_policy is None
+            else "complete_q"
+        )
+        stage = "entry" if nuisance.reduced is None else "refit"
+        failure = None
+        if treatment_policy is None:
+            failure = check_primaries(
+                data,
+                nuisance,
+                g_bounds,
+                self.nuisance_bound if missingness_bound is None else missingness_bound,
+                route=route,
+                stage=stage,
+            )
+            if failure is not None:
+                nuisance = replace(nuisance, companion=None)
+        fitted = self._fit_reduced_at(
             data,
             nuisance,
             g_bounds,
@@ -1723,10 +1748,33 @@ class DRTMLE(TMLE):
             classification,
             mechanism_residual,
             kept_roles,
+            safety_route=route if treatment_policy is None else None,
             missingness_bound=missingness_bound,
             treatment_policy=treatment_policy,
             families=families,
         )
+
+        if treatment_policy is None:
+            production, diagnostics, evaluated, slabs = fitted
+            issue = check_reductions(
+                data,
+                nuisance,
+                production,
+                evaluated,
+                slabs,
+                route=route,
+                guard=self.guard,
+                stage=stage,
+            )
+            if failure is not None or issue is not None:
+                assert isinstance(production, ReducedSet)
+                return (
+                    replace(production, evaluation_failure=failure or issue),
+                    diagnostics,
+                    (),
+                    slabs,
+                )
+        return fitted
 
     def _fit_reduced_at(
         self,
@@ -1738,6 +1786,7 @@ class DRTMLE(TMLE):
         mechanism_residual: Learner,
         kept_roles: dict[str, str],
         *,
+        safety_route: str | None = None,
         treatment_policy: TreatmentPolicy | None = None,
         missingness_bound: float | None,
         families: tuple[ReducedFamily, ...] | None,
@@ -1774,6 +1823,7 @@ class DRTMLE(TMLE):
             mechanism_residual_learner=mechanism_residual,
             g_bounds=g_bounds,
             treatment_policy=treatment_policy,
+            safety_route=safety_route,
             reduction=self.reduction,
             crossfit="foldwise" if self._foldwise() else "pooled",
             families=families,

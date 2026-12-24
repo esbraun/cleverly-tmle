@@ -1,0 +1,218 @@
+"""Required prediction checks for guarded DR reductions without a free treatment rule."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+import numpy as np
+
+from ..fluctuation._treatment_fit import TreatmentFailure
+from ._nuisance import KnownPropensity
+from ._treatment_policy import population_mask, training_mask
+
+if TYPE_CHECKING:
+    from .._typing import BoolArray, FloatArray
+    from ..data import CausalData
+    from ..fluctuation.iterative import InitialFit
+    from ._nuisance import NuisanceEstimates, Propensity
+    from .reduced import MissingOutcomeReducedSet, ReducedSet
+
+
+@dataclass(frozen=True)
+class PredictionBatch:
+    """A population whose predictions are used together, excluding inert slab storage."""
+
+    data: CausalData
+    rows: BoolArray
+    route: str
+    stage: str
+    population: str = "production"
+    fold: int | None = None
+
+    def check(
+        self,
+        family: str,
+        values: FloatArray,
+        *,
+        arm: float | None = None,
+        probability: bool = False,
+        interior: bool = False,
+        divisor: bool = False,
+    ) -> None:
+        x = np.asarray(values, dtype=float)[self.rows]
+        bad = ~np.isfinite(x)
+        reason = f"nonfinite {family} prediction"
+        if probability or divisor:
+            bad |= (x < 0) | (x > 1)
+            reason = f"invalid {family} probability"
+        if interior:
+            bad |= (x == 0) | (x == 1)
+            reason = "invalid declared treatment probability"
+        if divisor:
+            with np.errstate(over="ignore", divide="ignore", invalid="ignore"):
+                inverse = 1.0 / x
+                weights = self.data.weights[self.rows].reshape((-1,) + (1,) * (x.ndim - 1))
+                bad |= ~np.isfinite(inverse) | ~np.isfinite(inverse * weights)
+            reason = f"invalid {family} divisor or weighted inverse"
+        if not bad.any():
+            return
+        index = tuple(np.argwhere(bad)[0])
+        row = int(np.flatnonzero(self.rows)[index[0]])
+        if arm is None and len(index) > 1:
+            arm = self.data.arm_codes[index[1]]
+        component, equation = "outcome", "(8)"
+        if family in ("gr1", "gr2", "gamma_a", "gamma_m", "gamma_product", "r_a", "r_m"):
+            equation = "(10)"
+        elif family in ("g", "qr", "composite"):
+            component = "composite" if self.route == "composite" else "treatment"
+            equation = "(9)"
+        elif family in ("missingness", "treatment_observation"):
+            component = equation = "observation"
+        elif family == "joint_product":
+            component = equation = family
+        raise TreatmentFailure(
+            reason,
+            self.stage,
+            route=self.route,
+            component=component,
+            equation=equation,
+            family=family,
+            population=self.population,
+            fold=self.fold,
+            row=row,
+            stratum=None if self.data.strata is None else int(self.data.strata[row]),
+            arm=arm,
+            raw=float(x[index]),
+            failures=int(bad.sum()),
+        )
+
+    def primary(
+        self, propensity: Propensity, outcome: InitialFit, bounds: tuple[float, float]
+    ) -> FloatArray:
+        family = "composite" if self.data.composite_view else "g"
+        self.check(
+            family,
+            propensity.values,
+            probability=True,
+            interior=isinstance(propensity, KnownPropensity),
+        )
+        effective = propensity.bounded(bounds)
+        self.check(family, effective, divisor=True)
+        self.check("Q", outcome.observed, probability=self.stage == "entry")
+        for arm, column in outcome.arms.items():
+            self.check("Q", column, arm=arm, probability=self.stage == "entry")
+        return effective
+
+    def reductions(
+        self, reduced: ReducedSet | MissingOutcomeReducedSet, guard: tuple[str, ...]
+    ) -> None:
+        from .reduced import MissingOutcomeReducedSet
+
+        if isinstance(reduced, MissingOutcomeReducedSet):
+            for name in ("gamma_a", "gamma_m", "r_a", "r_m", "e"):
+                self.check(name, getattr(reduced, name), probability=name.startswith("gamma"))
+            a = reduced.bounded_gamma_a(reduced.g_bounds)
+            m = reduced.bounded_gamma_m(reduced.missingness_bound)
+            self.check("gamma_m", m, divisor=True)
+            self.check("gamma_product", a * m, divisor=True)
+            return
+        if "Q" in guard:
+            self.check("qr", reduced.qr)
+        if "g" in guard:
+            self.check("gr1", reduced.gr1, probability=True)
+            self.check("gr1", reduced.bounded_gr1(reduced.g_bounds), divisor=True)
+            if reduced.reduction == "univariate":
+                self.check("gr2", reduced.gr2)
+
+
+def check_primaries(
+    data: CausalData,
+    nuisance: NuisanceEstimates,
+    bounds: tuple[float, float],
+    lower: float,
+    *,
+    route: str,
+    stage: str,
+) -> dict[str, object] | None:
+    """Check the actual indices and divisors before constructing a reduced target."""
+    batch = PredictionBatch(data, population_mask(data), route, stage)
+    g = batch.primary(nuisance.propensity, nuisance.outcome, bounds)
+    if nuisance.treatment_observation is not None:
+        batch.check("treatment_observation", nuisance.treatment_observation, probability=True)
+    if nuisance.missingness is not None:
+        batch.check("missingness", nuisance.missingness, probability=True)
+        m = nuisance.bounded_missingness(lower)
+        assert m is not None
+        if route == "randomized_missing":
+            batch.check("missingness", m, divisor=True)
+            batch.check("joint_product", g * m, divisor=True)
+    inner = nuisance.inner
+    if inner is not None:
+        for k in range(nuisance.folds.n_folds):
+            rows = training_mask(data, nuisance.folds, k)
+            batch = PredictionBatch(data, rows, route, stage, "training", k)
+            batch.primary(inner.propensity[k], inner.outcome[k], bounds)
+    companion = nuisance.companion
+    if companion is not None:
+        rows = population_mask(companion.data)
+        for k in range(companion.n_folds):
+            batch = PredictionBatch(companion.data, rows, route, stage, "evaluation", k)
+            try:
+                batch.primary(companion.propensity[k], companion.outcome[k], bounds)
+            except TreatmentFailure as exc:
+                return exc.detail
+    return None
+
+
+def check_reductions(
+    data: CausalData,
+    nuisance: NuisanceEstimates,
+    production: ReducedSet | MissingOutcomeReducedSet,
+    evaluated: tuple[ReducedSet | MissingOutcomeReducedSet, ...],
+    slabs: tuple[ReducedSet, ...],
+    *,
+    route: str,
+    guard: tuple[str, ...],
+    stage: str,
+) -> dict[str, object] | None:
+    """Validate production and training returns before adopting any companion."""
+    from .reduced import ReducedSet
+
+    PredictionBatch(data, population_mask(data), route, stage).reductions(production, guard)
+    if nuisance.inner is not None:
+        for k in range(nuisance.folds.n_folds):
+            if k >= len(slabs):
+                raise TreatmentFailure(
+                    "missing training reductions",
+                    stage,
+                    route=route,
+                    population="training",
+                    fold=k,
+                    component="outcome",
+                    equation="(10)",
+                )
+            rows = training_mask(data, nuisance.folds, k)
+            PredictionBatch(data, rows, route, stage, "training", k).reductions(slabs[k], guard)
+    if isinstance(production, ReducedSet) and production.evaluation_failure is not None:
+        return production.evaluation_failure
+    companion = nuisance.companion
+    if companion is not None:
+        rows = population_mask(companion.data)
+        for k in range(companion.n_folds):
+            if k >= len(evaluated):
+                return {
+                    "reason": "missing evaluation reductions",
+                    "stage": stage,
+                    "route": route,
+                    "population": "evaluation",
+                    "fold": k,
+                    "component": "outcome",
+                    "equation": "(10)",
+                }
+            try:
+                batch = PredictionBatch(companion.data, rows, route, stage, "evaluation", k)
+                batch.reductions(evaluated[k], guard)
+            except TreatmentFailure as exc:
+                return exc.detail
+    return None

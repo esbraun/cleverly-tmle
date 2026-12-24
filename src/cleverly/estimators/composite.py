@@ -346,6 +346,7 @@ def composite_state(
     g_bounds: tuple[float, float],
     nuisance_bound: float,
     missingness: FloatArray | None = None,
+    guarded: bool = False,
 ) -> CompositeState:
     """The targeting inputs of the composite construction at one pair of bounds.
 
@@ -361,6 +362,8 @@ def composite_state(
         The floor of each observation factor.
     missingness : ndarray or None
         A replacement outcome observation factor, or ``None``.
+    guarded : bool
+        Check raw factors on a guarded initial fit, before reductions exist.
 
     Returns
     -------
@@ -369,6 +372,11 @@ def composite_state(
     """
     if data.composite_view:
         raise ValueError("composite_state takes the prepared data, and this is already a view")
+    if guarded or nuisance.reduced is not None:
+        from ._dr_entry import check_primaries
+
+        factors = nuisance if missingness is None else replace(nuisance, missingness=missingness)
+        check_primaries(data, factors, g_bounds, nuisance_bound, route="composite", stage="entry")
     mechanism = composite_mechanism(nuisance, g_bounds, nuisance_bound, missingness=missingness)
     targeted = replace(
         nuisance,

@@ -81,6 +81,7 @@ from ..learners.crossfit import _POST_DRAW_REMEDY
 from ..learners.super_learner import SuperLearnerDiagnostics
 from ..utils.bounds import bound
 from ..utils.parallel import map_parallel
+from ._dr_entry import PredictionBatch
 from ._nuisance import (
     _CROSS_FIT_REMEDY,
     CompanionEstimates,
@@ -96,7 +97,7 @@ from ._nuisance import (
     isolated_evaluation,
 )
 from ._strata import companion_stratum_codes
-from ._treatment_policy import EntryAudit, TreatmentPolicy, training_mask
+from ._treatment_policy import EntryAudit, TreatmentPolicy, population_mask, training_mask
 
 __all__ = [
     "REDUCED_CROSSFITS",
@@ -390,6 +391,12 @@ def fit_missing_outcome_reduced(
     # Every alternation iteration refits all five, so one count numbers the iteration.
     round_ = next_round("reduced")
 
+    batch = PredictionBatch(
+        data,
+        population_mask(data),
+        "randomized_missing",
+        "entry" if nuisance.reduced is None else "refit",
+    )
     for j, arm in enumerate(nuisance.arms):
         indicator = (treatment == float(arm)).astype(float)
         at_arm = np.asarray(indicator == 1.0, dtype=bool)
@@ -453,10 +460,11 @@ def fit_missing_outcome_reduced(
                     data=data,
                     nuisance=nuisance,
                     task=task,
-                    clip=clip,
+                    clip=None,
                     n_jobs=n_jobs,
                     diagnostics=diagnostics[name],
                 )
+                batch.check(name, values, arm=arm, probability=clip is not None)
                 columns[name].append(values)
 
     return (
@@ -483,6 +491,7 @@ def fit_reduced(
     mechanism_residual_learner: Learner,
     g_bounds: tuple[float, float],
     treatment_policy: TreatmentPolicy | None = None,
+    safety_route: str | None = None,
     reduction: str = "univariate",
     crossfit: str = "pooled",
     families: Sequence[ReducedFamily] | None = None,
@@ -523,6 +532,8 @@ def fit_reduced(
     treatment_policy:
         If supplied, all treatment arrays must already be working probabilities.
         Otherwise the signed target uses the legacy truncation at g_bounds.
+    safety_route:
+        Guarded routes that retain the existing treatment bounds and check raw reductions.
     crossfit:
         One of :data:`REDUCED_CROSSFITS`.  ``"pooled"`` reuses the primary split as it
         stands (R ``drtmle``'s ``cvFolds``); ``"foldwise"`` reads fold ``k``'s training
@@ -698,7 +709,9 @@ def fit_reduced(
         else companion_stratum_codes(data, companion.data)
     )
     # Foldwise storage is evaluation rows followed by training rows. Under
-    # the treatment policy these are separate prediction calls on each model.
+    # a guarded fit these are separate prediction calls on each model.
+    isolate = treatment_policy is not None or safety_route is not None
+    stage = "entry" if nuisance.reduced is None else "refit"
     evaluation_failure: dict[str, object] | None = None
     m = 0 if companion is None else companion.data.n
     if inner is not None and data.strata is not None:
@@ -720,7 +733,7 @@ def fit_reduced(
     # All positive training rows need predictions even for an arm-specific qr fit.
     slab_masks = (
         None
-        if inner is None or treatment_policy is None
+        if inner is None or not isolate
         else [training_mask(data, nuisance.folds, k) for k in range(inner.n_folds)]
     )
     treatment_bounds = g_bounds if treatment_policy is None else None
@@ -819,9 +832,7 @@ def fit_reduced(
             term_values: list[FloatArray] = []
             term_slabs: list[FloatArray] = []
             for term, weight in enumerate(term_weights):
-                evaluation = (
-                    None if treatment_policy is None or companion is None else companion.data
-                )
+                evaluation = None if not isolate or companion is None else companion.data
                 with (
                     isolated_evaluation(evaluation, "reduction", family=name) as batch,
                     kept_as(
@@ -854,13 +865,26 @@ def fit_reduced(
                         data=data,
                         nuisance=nuisance,
                         task=spec.task,
-                        clip=spec.clip,
+                        clip=spec.clip if safety_route is None else None,
                         n_jobs=n_jobs,
                         diagnostics=diagnostics[name],
                         companion_strata=companion_strata,
                     )
                     if batch is not None and batch.failures and evaluation_failure is None:
                         evaluation_failure = dict(batch.failures[0], arm=arm)
+                    if safety_route is not None:
+                        batch_check = PredictionBatch(
+                            data, population_mask(data), safety_route, stage
+                        )
+                        batch_check.check(name, values, arm=arm, probability=name == "gr1")
+                        if at_companion is not None and slab_masks is not None:
+                            for k, rows in enumerate(slab_masks):
+                                training_check = PredictionBatch(
+                                    data, rows, safety_route, stage, "training", k
+                                )
+                                training_check.check(
+                                    name, at_companion[k, m:], arm=arm, probability=name == "gr1"
+                                )
                     term_values.append(values)
                     if at_companion is not None:
                         if companion is not None:

@@ -1385,7 +1385,7 @@ _NODE_MATRIX = "\x00nodes"
 
 @dataclass
 class _EvaluationBatch:
-    """Only the optional prediction population of a complete Q-guard fit."""
+    """Only the optional prediction population of a guarded complete-data fit."""
 
     active: BoolArray
     stage: str
@@ -3180,7 +3180,7 @@ def fit_nuisances(
     the counterfactual ``a``, and the shifted arm for an arm-coded modified treatment policy.
     The default fits one regression on the covariates and the treatment.
 
-    With ``preserve_raw_treatment``, the complete-data DR-TMLE Q guard checks the
+    With ``preserve_raw_treatment``, guarded DR-TMLE checks the treatment and observation
     estimated probabilities at treatment entry, including each evaluation fold. Clipping
     here would turn invalid predictions into endpoints eligible for numeric projection.
 
@@ -3581,7 +3581,7 @@ def fit_nuisances(
                 predict_designs={"pi_a": data.covariates},
                 groups=groups,
                 units=design_units,
-                clip=(0.0, 1.0),
+                clip=None if preserve_raw_treatment else (0.0, 1.0),
                 n_jobs=n_jobs,
             )
         treatment_observation = recorded_out["pi_a"]
@@ -3610,7 +3610,7 @@ def fit_nuisances(
                 fit_mask=recorded,
                 groups=groups,
                 units=design_units,
-                clip=(0.0, 1.0),
+                clip=None if preserve_raw_treatment else (0.0, 1.0),
                 n_jobs=n_jobs,
             )
         # Released before the outcome step, which would otherwise hold a second ``[A, W]``.
