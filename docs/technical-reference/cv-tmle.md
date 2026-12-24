@@ -85,7 +85,9 @@ $t_{J-V}$ tends to the normal as $J$ grows, so the rule needs no cutoff. When th
 cluster counts of [unequal cluster sizes](inference.md#the-effective-number-of-clusters) round
 below 40, the reference takes $\max(K_{df}-2,1)$ instead when that is smaller, the stacked rule's
 df on concentrated cluster masses (`fold_evaluated_reference_df`). At equal masses $K_{df}=J$ and
-$J-V\le J-2$ for $V\ge2$, so the fold count sets the df.
+$J-V\le J-2$ for $V\ge2$, so the fold count sets the df of the reference. An estimate of
+inverse-propensity arms also reads the
+[degrees of freedom of its arms](inference.md#clustered-arm-estimates), and takes the smaller.
 
 A fold-evaluated fit with `id=` therefore needs at least 2 clusters in every validation fold, and
 so does a fit with `targeting_scheme="fold"`, which builds each fold's estimate with a clustered
@@ -619,7 +621,9 @@ The package follows Nugent et al., on the effective number of clusters $K$
 ([unequal cluster sizes](inference.md#the-effective-number-of-clusters)). Below 40 effective
 clusters, in the fit or in the stratum an estimate reads, each estimate uses $t$ with
 $\max(K_{df}-2,1)$ degrees of freedom ($J-2$ at equal masses), and a fold-evaluated estimate uses
-$J-V$ at every count, or the stacked df when it is smaller. Below the fit's interval floor the fit takes the
+$J-V$ at every count, or the stacked df when it is smaller. An estimate of inverse-propensity arms
+takes the smaller of that and the [degrees of freedom of its arms](inference.md#clustered-arm-estimates),
+at every count. Below the fit's interval floor the fit takes the
 `"few_cluster_plugin"` status. For the ATE the floor is 9 in sample, 9 stacked and 8
 fold-evaluated, the counts from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),

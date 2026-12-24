@@ -229,7 +229,9 @@ A cluster is a group of rows that are not independent of each other, such as pat
 declared when you describe the data ([data and study design](data-design.md)). With clusters, the
 independent unit is the cluster, not the row. A cluster counts when at least one of its rows has a
 nonzero weight. Below 40 such clusters, the interval uses a t distribution with the cluster count
-minus 2 degrees of freedom, and the summary prints a `df` column. When the clusters differ in
+minus 2 degrees of freedom, and the summary prints a `df` column. An estimate that weights
+treatment groups by the propensity model can take fewer, at any number of clusters: the count then
+reflects how evenly the clusters share each group's weight. When the clusters differ in
 size or weight, these rules read the effective number of clusters instead, a smaller count when a
 few clusters hold most of the weight or most of one treatment group, and the summary prints both
 counts ([the effective number of clusters](../technical-reference/inference.md#the-effective-number-of-clusters)).
