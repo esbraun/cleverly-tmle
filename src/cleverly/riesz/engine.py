@@ -71,7 +71,7 @@ __all__ = ["RieszTMLE", "stage_records"]
 #: The inference status of a fit whose stage score equation was left unsolved.
 UNSOLVED: Literal["riesz_score_unsolved"] = "riesz_score_unsolved"
 
-#: The inference status of a direct fit on a dictionary that is not dense (plan 2.7).
+#: The inference status of a direct fit with a dictionary classified as fixed (plan 2.7).
 FIXED_DICTIONARY: Literal["riesz_fixed_dictionary_plugin"] = "riesz_fixed_dictionary_plugin"
 
 
@@ -263,11 +263,12 @@ class RieszTMLE(TMLE):
     def support_options(self, data: CausalData) -> dict[str, Any]:
         """The arguments of :func:`cleverly._support.riesz_options` for this fit's key.
 
-        A direct fit names its dictionary's kind, read on the whole sample before any
-        learner, and its tuning; a direct policy fit adds its ``policy_form`` (plan 6.4). A
-        declared sieve and a changed theorem tuning key apart from the studied defaults
-        (:attr:`~cleverly.riesz.DirectRiesz.support_tuning`,
-        :meth:`~cleverly.riesz.DirectRiesz.support_dictionary`).
+        A direct fit records the dictionary declaration and tuning. A scheduled user
+        sieve keys as ``"declared_sieve"`` even though its fitted kind is ``"fixed"``.
+        The key uses the whole sample before fitting learners and adds ``policy_form``
+        for direct policy fits.
+        Only the default keys as ``"sieve"``. See
+        :meth:`~cleverly.riesz.DirectRiesz.support_dictionary`.
 
         Parameters
         ----------
@@ -708,9 +709,9 @@ class RieszTMLE(TMLE):
         so the point estimate is not the solution of the targeted estimating equation and
         the curve's spread does not describe it (``riesz_score_unsolved``). A direct
         representer whose minimum-distance solve reached its sweep limit is not the minimizer
-        its rate theorem reads, and takes the same status. A direct
-        representer on a dictionary that is not dense leaves a remainder term linear in the
-        regression's error (``riesz_fixed_dictionary_plugin``, plan 2.7).
+        its rate theorem reads, and takes the same status. For a direct dictionary of kind
+        ``fixed``, approximation is unverified. Projection error can leave a remainder term
+        linear in the regression error (``riesz_fixed_dictionary_plugin``, plan 2.7).
         """
         estimates, fluctuations, detail = super()._retarget_detailed(data, nuisance, **kwargs)
         applied: list[str] = []

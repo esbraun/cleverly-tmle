@@ -125,7 +125,7 @@ __all__ = [
 #: The inference status of a fit whose stage score equation was left unsolved.
 UNSOLVED: Literal["riesz_score_unsolved"] = "riesz_score_unsolved"
 
-#: The inference status of a direct fit on a dictionary that is not dense (plan 2.7).
+#: The inference status of a direct fit with a dictionary classified as fixed (plan 2.7).
 FIXED_DICTIONARY: Literal["riesz_fixed_dictionary_plugin"] = "riesz_fixed_dictionary_plugin"
 
 
@@ -355,8 +355,8 @@ def _fit_stage(
             f"the penalty search of the direct representer of {stage.text(label)} reached "
             f"{MAX_SWEEPS:,} coordinate-descent sweeps on an inner fold of outer fold(s) "
             f"{searching}, so a held-out loss of the search reads an unfinished solve. "
-            "The chosen penalty's representer is solved on the whole fold, and the "
-            "interval stands.",
+            "The chosen penalty's representer is solved on the whole fold. "
+            "This warning alone does not withhold inference.",
             ConvergenceWarning,
             stacklevel=2,
         )
@@ -964,13 +964,13 @@ class RieszLTMLE(LTMLE):
     def support_options(self, data: LongitudinalData) -> dict[str, Any]:
         """The arguments of :func:`cleverly._support.riesz_options` for this fit's key.
 
-        As on a point fit: the representer and the submodel, and on a direct fit the
-        dictionary's kind and the tuning. Each node classifies its dictionary on its own
-        covariate history, read on every row before any learner, and the key holds the one
-        kind every node shares, else the first non-default kind in
-        :data:`cleverly._support.RIESZ_OPTION_VALUES` order, so a fit with any node off the
-        default sieve is never covered by a row of the default dictionary. A declared sieve and
-        a changed theorem tuning key apart from the studied defaults, as on a point fit.
+        A direct fit records the dictionary declaration and tuning. A scheduled user
+        sieve keys as ``"declared_sieve"`` even though its fitted kind is ``"fixed"``.
+        Each node uses its own history before fitting learners. When nodes differ,
+        the key takes the first declaration in :data:`cleverly._support.RIESZ_OPTION_VALUES`
+        order among the nodes.
+        Only the default keys as ``"sieve"``. See
+        :meth:`~cleverly.riesz.DirectRiesz.support_dictionary`.
 
         Parameters
         ----------
@@ -1280,8 +1280,9 @@ class RieszLTMLE(LTMLE):
         (:func:`~cleverly.riesz.diagnostics.warn_extreme_tails`).
 
         A node whose score equation was left unsolved, or a direct solve that stopped at its
-        sweep limit, withholds the interval (``riesz_score_unsolved``); a direct dictionary that
-        is not dense withholds it too (``riesz_fixed_dictionary_plugin``, plan 2.7).
+        sweep limit, withholds the interval (``riesz_score_unsolved``). A direct dictionary
+        of kind ``fixed`` also withholds it because approximation is unverified
+        (``riesz_fixed_dictionary_plugin``, plan 2.7).
         """
         with (
             cache_limit(self._riesz_cache_threshold),
