@@ -159,13 +159,49 @@ by up to `1.7e-3`, which is 8% of one sampling standard deviation. Act on a
 is the one the loop stopped at. Read it beside `score_check`, which says whether the scores the
 fit left are small enough to matter.
 
+## What counts as progress
+
+The last entry of each `reduction.trace` row is the objective at the end of that round.
+It counts the outcome once, using the final outcome update of the round. This is equation
+(10) under `"benkeser"` with guard `g` and equation (8) otherwise. The closing pass adds
+a separate row for its single or stacked outcome solve and leaves the outer exit unchanged.
+
+`Fluctuation.loglik` records the outcome term at the returned predictions, after any
+shrinkage or iterate selection. It uses the scaled response and the fitting weights of
+that solve on rows with observed outcomes. Logistic fits use the weighted binomial
+quasi-log-likelihood with probabilities guarded at `1e-15` and `1 - 1e-15` for the logs.
+Linear fits use minus half the weighted residual sum of squares, even for predictions
+outside `[0, 1]`.
+
+Guard `Q` adds the weighted Bernoulli log likelihood of the returned treatment mechanism.
+Armwise fits sum one binary term per arm without normalising the probabilities across arms.
+This includes composite missing treatment even with two arms. The randomized missing-outcome
+loop adds both treatment and observation terms to its stacked outcome term. Each observation
+fit uses the recording indicator on every row assigned to its arm, including rows with
+missing outcomes. That loop exits at tolerance or the cap and has no closing pass.
+
+**The objective can fall.** Equation (9) retains residuals from rows pinned at a bound,
+even where the clipped probability has zero derivative. A root of that equation can
+therefore lower the Bernoulli log likelihood. Fitting weights can also change between
+rounds, and the armwise terms need not define a joint categorical likelihood.
+
+The ordinary loop checks tolerance first. From the second round on, it stalls when
+the objective increase over the preceding round is at most `tol * (1 + abs(current objective))`
+and the worst relative score exceeds 95% of its best previous value. The
+[declared stopping rules](#the-exits-under-a-declared-stopping-rule) change the outcome
+score used in this comparison. Check the final scores separately from the outer exit.
+
+Earlier traces could use an unconstrained proposal or an earlier outcome update.
+Recomputing the objective at the returned predictions can change the stopping round
+and hence the estimate. The historical exit counts on this page predate that correction.
+
 ## The exits under a declared stopping rule
 
 `Targeting(stopping="scaled_var")` and `"sample_size"` change how the loop judges the outcome
 equation. The alternation tests the outcome equation by the rule ratio, the largest score over its
 threshold, and it keeps `tol` for equations (9) and (10).
 [Stopping rules](../point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate) defines the
-ratio. The default `stopping="relative"` keeps each exit as it was.
+ratio. The default `stopping="relative"` uses the relative outcome score for the stall test.
 
 A ratio is valid only at the pair of fit and score where it was computed. The `"benkeser"` order
 moves the regression and the mechanism after the outcome solve, and so does each round of the
@@ -366,11 +402,14 @@ an unconstrained `expit` fluctuation, appears identically in equation (9)'s cova
 `ĝ`. So the theorem supports neither this package's original hybrid (bounded
 denominator, raw residual) nor R's post-fit clip.
 
-The package instead uses a **constrained estimating equation**. It puts `clip` inside `F` and
-solves that for a root, so the final score *is* the declared estimator's score
-(`fluctuation/mechanism.py::solve_bounded_mechanism`). Where nothing clips, that solver returns
-the unconstrained solve untouched, so such a fit **is** the estimator Theorem 1 is stated for, not
-an approximation to it.
+The package uses a **constrained estimating equation**. It puts `clip` inside `F`
+and seeks a root (`fluctuation/mechanism.py::solve_bounded_mechanism`). When no fitting
+row clips, the unconstrained update stands. If Newton skipped the objective because
+the design was empty or numerically zero or the total weight was zero, the solver
+evaluates the guarded log likelihood at that endpoint. On the clipped path it evaluates
+the log likelihood directly at the returned probabilities inside `(0, 1)`. The initial
+score still uses the incoming probabilities. The clipped solve leaves the Hessian
+condition number and coefficient standard errors unavailable.
 
 The guarantee is therefore scoped rather than assumed through:
 

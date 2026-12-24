@@ -432,8 +432,13 @@ class Fluctuation:
         A diagnostic only: the parameter's inference comes from the influence curve,
         not from ``epsilon``.
     loglik : float
-        Quasi-log-likelihood at the fitted ``epsilon``.  The submodel is fit by
-        maximising it, so it must not decrease along the path.
+        Outcome objective when available. For reduction fits this uses the returned
+        predictions after any shrinkage or iterate selection, on observed rows with
+        the solve's fitting weights. Logistic fits report the weighted binomial
+        quasi-log-likelihood and linear fits report minus half the weighted residual
+        sum of squares. The Newton line search checks for decreases up to numerical
+        slack within a fixed logistic solve. The reduction objective can decrease
+        between rounds.
     mechanism : object or None
         The treatment-mechanism half of the targeting, for a group whose parameter is
         defined through the mechanism.
