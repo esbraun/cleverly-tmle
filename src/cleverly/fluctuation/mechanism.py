@@ -87,6 +87,7 @@ from scipy import optimize
 from scipy.special import expit, logit
 
 from .._typing import FloatArray
+from ._bounded_root import recover_bounded_root
 from ._score import quasi_loglik, relative_score, score_columns, score_scale
 from .iterative import (
     _LINE_SEARCH_SLACK,
@@ -670,20 +671,23 @@ def solve_bounded_mechanism(
             \bigl(\operatorname{expit}(\operatorname{logit}\hat g + H_g\epsilon),\;
                   \text{lo},\,\text{hi}\bigr),
 
-    which is a different equation on exactly the rows the bound clips.  **That difference is
-    the whole reason this function exists**: :math:`\bar g_\epsilon` is the mechanism
-    :func:`~cleverly.inference.influence.reduced_correction_parts` divides by *and* subtracts,
-    so :math:`F` **is** the pair of per-arm correction means and a root makes the reported
-    curve's centring an identity rather than a second thing to check.  Solving the raw score
-    instead leaves the two agreeing on every row the bound leaves alone and parting company on
-    every row it clips -- one clipped row of 600 was enough to leave a curve uncentred at
-    ``5.8e-04`` while the solver recorded ``1e-09``. The bounded solve prevents that mismatch.
+    where the covariate, including its incoming denominator, stays fixed throughout
+    the solve. The outer loop must check the score again after changing the denominator
+    or refitting reductions. Solving this inner equation alone cannot establish that the
+    final influence curve is centered.
 
-    When no fitting row clips, the unconstrained solve stands. If Newton returned before
-    evaluating its objective, we fill in the guarded log likelihood at that same endpoint.
-    On the clipped path we report the Bernoulli log likelihood of the returned probabilities.
-    It can decrease as the bounded score approaches zero. Curvature from the unconstrained
-    proposal is unavailable for this root. Both paths retain the raw incoming score.
+    When no fitting row clips, the unconstrained solve stands unless Newton skipped
+    a numerically small design whose actual score exceeds tolerance. When fitting rows
+    clip, we check the bounded score at the warm start and then, if needed, at a hybrid
+    solver proposal. Recovery starts from zero if both miss or the small-design shortcut
+    failed its check. Every recovery candidate must pass the original weighted score
+    test with the full sample divisor.
+
+    The reported objective uses the guarded log likelihood on the free path and the
+    Bernoulli log likelihood of the returned probabilities on the clipped path. It can
+    decrease as the bounded score approaches zero. Clipped and recovered roots omit
+    proposal curvature and coefficient standard errors. All paths retain the raw
+    incoming score.
 
     **Why not fluctuate inside the bounds instead.**  A smooth bounded submodel --
     :math:`\text{lo} + (\text{hi} - \text{lo})\operatorname{expit}(\operatorname{logit} u_0 +
@@ -698,11 +702,9 @@ def solve_bounded_mechanism(
     the clipped state's first-order condition -- is an argument against clipping afterwards,
     which is what this function does not do.
 
-    **A root need not exist**, and that is reported rather than approximated.  With every row
-    pinned, :math:`\partial\bar g_\epsilon/\partial\epsilon` is zero everywhere and no
-    :math:`\epsilon` moves :math:`F` at all; the failure is ``"bounds_pinned"``, whose existing
-    wording in :mod:`cleverly.fluctuation.iterative` already says exactly this.  Returning the
-    last iterate as though it were a solution is the one outcome this must not have.
+    A flat score can change beyond the next clipping breakpoint. If recovery fails,
+    ``bounds_pinned`` describes the share of pinned rows at the retained endpoint.
+    Neither this label nor exhaustion of a search budget establishes infeasibility.
 
     Parameters
     ----------
@@ -741,70 +743,97 @@ def solve_bounded_mechanism(
     raw = np.asarray(plain.propensity, dtype=float)
     if not np.all((raw >= 0.0) & (raw <= 1.0)):
         raise ValueError("the mechanism proposal must contain finite probabilities")
-    if not np.any((raw < lower) | (raw > upper)):
-        # Carry-only contact leaves the entire unconstrained update in place.
-        # Mirror the two exits before _newton_logistic first evaluates its objective.
-        if (plain.loglik is None or np.isnan(plain.loglik)) and (
-            h.size == 0 or np.allclose(h, 0.0) or not np.any(w)
-        ):
+    clipped = bool(np.any((raw < lower) | (raw > upper)))
+    if not clipped:
+        # Match the early exits before _newton_logistic evaluates its objective.
+        # Only its numerical-zero shortcut can skip an unsolved free score.
+        missing = plain.loglik is None or np.isnan(plain.loglik)
+        shortcut = missing and (h.size == 0 or np.allclose(h, 0.0))
+        if missing and (shortcut or not np.any(w)):
             plain = replace(plain, loglik=quasi_loglik(a, raw, w))
         _finite_mechanism_loglik(plain.loglik)
-        return plain
+        if not (shortcut and plain.converged and np.any(np.abs(plain.score) > tol)):
+            return plain
 
     offset = logit(np.clip(g, _LOGIT_GUARD, 1.0 - _LOGIT_GUARD))
     everywhere = np.ones(a.size, dtype=bool)
 
     def at(epsilon: FloatArray) -> tuple[FloatArray, FloatArray]:
-        """``(raw tilt, truncated tilt)`` at ``epsilon``."""
         tilt = np.asarray(expit(offset + h @ epsilon), dtype=float)
         return tilt, np.clip(tilt, lower, upper)
 
     def residual(epsilon: FloatArray) -> FloatArray:
         return score_columns(a, at(epsilon)[1], h, w, everywhere)
 
-    # A clipped warm start can already solve the equation, including when there
-    # are no columns. Otherwise let Powell's hybrid method propose a root of the
-    # piecewise smooth score. The residual determines the verdict on either path.
-    epsilon = np.asarray(plain.epsilon, dtype=float)
-    score = residual(epsilon)
-    converged = bool(score.size == 0 or np.max(np.abs(score)) <= tol)
-    if not converged:
-        solved = optimize.root(residual, epsilon, method="hybr")
-        epsilon = np.asarray(solved.x, dtype=float)
-        score = residual(epsilon)
-        converged = bool(score.size == 0 or np.max(np.abs(score)) <= tol)
+    def endpoint(epsilon: FloatArray) -> tuple[MechanismFluctuation, bool] | None:
+        # Check original units on every fitting row, including zero-weight rows.
+        if epsilon.shape != plain.epsilon.shape or not np.all(np.isfinite(epsilon)):
+            return None
+        with np.errstate(over="ignore", invalid="ignore"):
+            tilt, prediction = at(epsilon)
+            if not np.all(np.isfinite(prediction)):
+                return None
+            score = score_columns(a, prediction, h, w, everywhere)
+            if not np.all(np.isfinite(score)):
+                return None
+            # A clipped proposal keeps bounded semantics even at an interior root.
+            bounded = clipped or bool(np.any((tilt < lower) | (tilt > upper)))
+            if bounded:
+                # The observation ceiling can be nextafter(1, 0).
+                logp = np.where(a == 1.0, np.log(prediction), np.log1p(-prediction))
+                loglik = float(np.sum(w * logp))
+            else:
+                loglik = quasi_loglik(a, prediction, w)
+            if not np.isfinite(loglik):
+                return None
+        converged = bool(np.all(np.abs(score) <= tol))
+        failure: TargetingFailure | None = None
+        if not converged:
+            pinned = float(np.mean((tilt <= lower) | (tilt >= upper)))
+            failure = "bounds_pinned" if pinned > _PINNED_SHARE else "max_iter_reached"
+        fit = replace(
+            plain,
+            propensity=prediction,
+            carried=(),
+            epsilon=epsilon,
+            score=score,
+            converged=converged,
+            epsilon_std_error=None,
+            hessian_condition=None,
+            loglik=loglik,
+            failure=failure,
+        )
+        return fit, bounded
 
-    tilt, truncated = at(epsilon)
-    failure: TargetingFailure | None = None
-    if not converged:
-        # Named from the endpoint, as `iterative._classify` names the outcome
-        # side's: a state whose rows are pinned against the bound is one no epsilon can move,
-        # since the clip is flat there and contributes nothing to the derivative.  A pinned
-        # share is only a failure *given* an unsolved score -- under this convention rows sit
-        # at the bound on ordinary fits whose equation is solved exactly.
-        pinned = float(np.mean((tilt <= lower) | (tilt >= upper)))
-        failure = "bounds_pinned" if pinned > _PINNED_SHARE else "max_iter_reached"
-    if not np.all((truncated > 0.0) & (truncated < 1.0)):
-        raise ValueError("the clipped mechanism must contain strictly interior probabilities")
-    # The observation ceiling can be nextafter(1, 0). A second probability
-    # guard here would change the contribution of an unobserved outcome.
-    loglik = float(np.sum(w * np.where(a == 1.0, np.log(truncated), np.log1p(-truncated))))
+    if clipped:
+        warm = endpoint(plain.epsilon)
+        if warm is None:
+            raise ValueError("the bounded mechanism warm start must have a finite endpoint")
+        fit, bounded = warm
+        if not fit.converged:
+            with np.errstate(over="ignore", invalid="ignore"):
+                solved = optimize.root(residual, plain.epsilon.copy(), method="hybr")
+            hybrid = endpoint(np.asarray(solved.x, dtype=float))
+            if hybrid is not None:
+                fit, bounded = hybrid
+    else:
+        fit = replace(plain, converged=False, failure="max_iter_reached")
+        bounded = False
+
+    if not fit.converged:
+        candidate = recover_bounded_root(a, offset, h, w, bounds, tol)
+        if candidate is not None:
+            recovered = endpoint(candidate)
+            if recovered is not None and recovered[0].converged:
+                fit, bounded = recovered
+
+    # Carries follow the selected fitting endpoint and never choose the branch.
     bases, covariates = split_mechanism_carry(carry, h)
-    return replace(
-        plain,
-        propensity=truncated,
-        carried=tuple(
-            apply_mechanism_tilt(base, own, epsilon, bounds=bounds)
-            for base, own in zip(bases, covariates, strict=True)
-        ),
-        epsilon=epsilon,
-        score=score,
-        converged=converged,
-        epsilon_std_error=None,
-        hessian_condition=None,
-        loglik=_finite_mechanism_loglik(loglik),
-        failure=failure,
+    carried = tuple(
+        apply_mechanism_tilt(base, own, fit.epsilon, bounds=bounds if bounded else None)
+        for base, own in zip(bases, covariates, strict=True)
     )
+    return replace(fit, carried=carried)
 
 
 def solve_armwise_bounded_mechanism(
