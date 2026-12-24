@@ -183,9 +183,11 @@ written for an average effect are refused on every fit of a conditional contrast
 
 Every check needs the fit the curve came from, which `effect_curve()` and a saved curve keep. A
 curve built without that fit refuses each check and asks you to fit it again.
-`curve.diagnostics.learners()` checks the learners of that fit, on a controlled direct effect
-curve too, and on an EP curve the checks read the fit of its first-stage models
-([choosing and checking learners](methods-learners.md#choosing-and-checking-learners)).
+
+You [choose and validate the learners](methods-learners.md#choosing-and-checking-learners)
+for your analysis, including the outcome and treatment models. No support label certifies them.
+`curve.diagnostics.learners()` checks the models that produced the curve, including those
+for a controlled direct effect. For an EP curve, it checks the first-stage models.
 
 ## Fit the effect without choosing a basis
 

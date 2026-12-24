@@ -487,10 +487,16 @@ Qini, Proposition 8 for the AUTOC). The rest rests on four natural extensions
 - D2, the sup-t band over the grid points below 1: simultaneous coverage at the grid points,
   not over continuous $q$, with the critical value of `studentized_critical_value`. It is
   withheld when any point's SE is 0 or withheld.
-- D3, ties: a cut strictly inside an atom is the delta method on five sample means, and a cut
-  at an atom's edge has a non-normal limit. A cut inside a sample tied block, or exactly on the
-  boundary next to one (`tie_share` is then NaN), sets `tied_cut` and reads `experimental`; an
-  atom edge the sample does not show cannot be detected. Areas on a score with finitely many values are smooth functions of block
+- D3, ties. A cut strictly inside a population atom admits the delta method on five sample
+  means. A cut at the atom's edge has a non-normal limit. Sample ties alone cannot determine
+  which limit applies.
+
+  The fit sets `tied_cut` and marks the row `experimental` when the cut
+  falls inside a tied block, on its boundary or partway through an adjacent single row.
+  Adjacency skips blocks of zero mass. Only a cut inside the tied block has a finite
+  `tie_share`.
+
+  Areas on a score with finitely many values are smooth functions of block
   masses and sums. Areas on a continuous score with atoms (a block holding at least 1% of the
   rows, and more than $n/10$ distinct values) rest on the source's unproved statement and read `experimental`.
 - D4, bootstrapping $\Gamma^*$: the targeting update is a fixed-dimension nuisance. With an
@@ -568,7 +574,7 @@ treatment, iid unweighted rows, complete outcomes, one split and cross-fitted nu
 | a declared split, a continuous outcome, an estimated mechanism | `S` |
 
 A paired difference reads `supported` in the first configuration only. Any other configuration,
-a grid point with fewer than 200 top rows, a cut in a tied block and an area on a continuous
+a grid point with fewer than 200 top rows, a flagged cut (`tied_cut`) and an area on a continuous
 score with atoms read `experimental`. These are Python property results. The `grf`
 comparison is pending.
 
@@ -593,7 +599,7 @@ A computed band reads `supported` in `band_support` when all three conditions ho
 - The fractions below 1 are exactly $0.1, 0.2, \ldots, 0.9$ in order, with `alpha=0.05`
   and `n_half_samples=2000`. Including 1 leaves the band unchanged.
 - All nine TOC rows for that score read `supported`. Each top group must contain at least
-  200 rows, with no cut inside or at the edge of a tied block.
+  200 rows and pass the sample tie check in D3 (`tied_cut` is false).
 
 Every other computed band reads `experimental`. Omitting the comparison score can change the
 span available to the pooled fit, and H did not check the comparison score's own band.
@@ -716,10 +722,11 @@ shown, as for every in-sample point bootstrap (roadmap
 
 ## Assessing a curve
 
-`result.diagnostics.learners()` on a projection curve, a controlled direct effect curve
-included, reads the fit that produced it (`curve.fit`), and on an EP curve its `nuisance_fit`
-([learner checks on the remaining families](validation-methods.md#refutation-operations)). Exact unit tests check the routing, and no
-rate is measured.
+You choose and [validate the nuisance learners](nuisance-learners.md#checks-of-one-fits-learners).
+No support label certifies them. On a projection curve, including a controlled direct effect
+curve, `result.diagnostics.learners()` reads the producing fit (`curve.fit`). On an EP curve it
+reads `nuisance_fit`. Unit tests check the routing of these
+[learner checks](validation-methods.md#refutation-operations) without measuring convergence rates.
 
 `EffectCurveResult.diagnostics` reads the producing fit for `support()`, `nuisance_models()`
 and `score_equations()`, and refits the producing estimator for four point readings with no
