@@ -1729,11 +1729,11 @@ class DRTMLE(TMLE):
         )
         stage = "entry" if nuisance.reduced is None else "refit"
         failure = None
-        if treatment_policy is None:
+        if treatment_policy is None or stage == "entry":
             failure = check_primaries(
                 data,
                 nuisance,
-                g_bounds,
+                g_bounds if treatment_policy is None else None,
                 self.nuisance_bound if missingness_bound is None else missingness_bound,
                 route=route,
                 stage=stage,
@@ -1754,6 +1754,10 @@ class DRTMLE(TMLE):
             families=families,
         )
 
+        if treatment_policy is not None and failure is not None:
+            production, diagnostics, _, slabs = fitted
+            assert isinstance(production, ReducedSet)
+            return replace(production, evaluation_failure=failure), diagnostics, (), slabs
         if treatment_policy is None:
             production, diagnostics, evaluated, slabs = fitted
             issue = check_reductions(

@@ -1464,6 +1464,7 @@ def cross_fit_companion(
     clip: tuple[float, float] | None = None,
     classes: Sequence[float] | None = None,
     n_jobs: int = 1,
+    preserve_invalid_outcome: bool = False,
     remedy: str = _CROSS_FIT_REMEDY,
     constant_folds: list[int] | None = None,
     models: list[Any] | None = None,
@@ -1575,7 +1576,15 @@ def cross_fit_companion(
         if isinstance(model, ConstantFit):
             return _clip(np.full(matrix.shape[0], model.value, dtype=float), clip)
         if classes is None:
-            return _clip(predict_mean(model, matrix, task), clip)
+            values = predict_mean(model, matrix, task)
+            if preserve_invalid_outcome:
+                # A classifier promises probabilities. A regression can legitimately
+                # extrapolate on the scaled outcome, but infinity is never a prediction.
+                if task == "classification" and hasattr(model, "predict_proba"):
+                    return values
+                if not np.isfinite(values).all():
+                    return np.where(np.isfinite(values), _clip(values, clip), values)
+            return _clip(values, clip)
         return _clip(predict_probabilities(model, matrix, classes), clip)
 
     def predict_design(model: Learner, matrix: Design, rows: IntArray | None) -> FloatArray:
@@ -2568,6 +2577,7 @@ def _fit_outcome_by_arm(
     companion_queries: Mapping[str, ArmQuery] | None = None,
     clip: tuple[float, float] | None = (0.0, 1.0),
     n_jobs: int = 1,
+    preserve_invalid_outcome: bool = False,
     remedy: str = _CROSS_FIT_REMEDY,
     left_out: int | None = None,
     only: Sequence[int] | None = None,
@@ -2720,6 +2730,7 @@ def _fit_outcome_by_arm(
                 predict_designs=predict_designs,
                 companion_designs=companion_designs,
                 fit_mask=eligible[arm],
+                preserve_invalid_outcome=preserve_invalid_outcome,
                 groups=data.cluster,
                 clip=clip,
                 n_jobs=n_jobs,
@@ -3797,6 +3808,7 @@ def fit_nuisances(
                     companion=companion,
                     companion_queries=by_arm_companion,
                     n_jobs=n_jobs,
+                    preserve_invalid_outcome=preserve_raw_treatment,
                     fold_plug_in_rules=fold_plug_in_rules,
                     constant_folds=outcome_constant,
                 )
@@ -3816,6 +3828,7 @@ def fit_nuisances(
                     units=design_units,
                     clip=(0.0, 1.0),
                     n_jobs=n_jobs,
+                    preserve_invalid_outcome=preserve_raw_treatment,
                     constant_folds=outcome_constant,
                     companion_reduce=pooled_reduce,
                     # The quadrature doses of a curve or a continuous MSM: one call per chunk.
@@ -4611,6 +4624,7 @@ def fit_inner_designs(
                         **{f"arm{arm}": ArmQuery(arm) for arm in arms},
                     },
                     n_jobs=n_jobs,
+                    preserve_invalid_outcome=preserve_raw_treatment,
                     left_out=fold,
                     only=later,
                     companion_rows=own,
@@ -4633,6 +4647,7 @@ def fit_inner_designs(
                     groups=data.cluster,
                     clip=(0.0, 1.0),
                     n_jobs=n_jobs,
+                    preserve_invalid_outcome=preserve_raw_treatment,
                     constant_folds=constant,
                     only=later,
                     units=design_row_units(data),

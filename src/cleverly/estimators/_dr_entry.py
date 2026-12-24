@@ -88,8 +88,14 @@ class PredictionBatch:
         )
 
     def primary(
-        self, propensity: Propensity, outcome: InitialFit, bounds: tuple[float, float]
+        self, propensity: Propensity, outcome: InitialFit, bounds: tuple[float, float] | None
     ) -> FloatArray:
+        self.check("Q", outcome.observed, probability=self.stage == "entry")
+        for arm, column in outcome.arms.items():
+            self.check("Q", column, arm=arm, probability=self.stage == "entry")
+        # Complete Q-guard entry has already prepared and audited its own working law.
+        if bounds is None:
+            return propensity.values
         family = "composite" if self.data.composite_view else "g"
         self.check(
             family,
@@ -99,9 +105,6 @@ class PredictionBatch:
         )
         effective = propensity.bounded(bounds)
         self.check(family, effective, divisor=True)
-        self.check("Q", outcome.observed, probability=self.stage == "entry")
-        for arm, column in outcome.arms.items():
-            self.check("Q", column, arm=arm, probability=self.stage == "entry")
         return effective
 
     def reductions(
@@ -129,7 +132,7 @@ class PredictionBatch:
 def check_primaries(
     data: CausalData,
     nuisance: NuisanceEstimates,
-    bounds: tuple[float, float],
+    bounds: tuple[float, float] | None,
     lower: float,
     *,
     route: str,

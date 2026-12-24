@@ -162,3 +162,17 @@ def test_randomized_refit_rejects_nonfinite_signed_prediction():
             stage="refit",
         )
     assert err.value.detail["family"] == "r_m" and err.value.detail["row"] == 1
+
+
+@pytest.mark.parametrize("guard", [("g",), ("Q",)])
+@pytest.mark.parametrize("by_arm", [False, True])
+def test_infinite_primary_outcome_cannot_be_clipped_to_one(monkeypatch, guard, by_arm):
+    def invalid(model, matrix, task):
+        return np.full(len(matrix), np.inf)
+
+    monkeypatch.setattr(_nuisance, "predict_mean", invalid)
+    with pytest.raises(TreatmentFailure) as err:
+        _primary(_data(), guard=guard, outcome_by_arm=by_arm)
+    assert err.value.detail["family"] == "Q"
+    assert err.value.detail["component"] == "outcome"
+    assert err.value.detail["raw"] == np.inf
