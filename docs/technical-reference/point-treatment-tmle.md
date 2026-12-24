@@ -697,12 +697,15 @@ cluster size to estimate the cluster-average mean $\mu_C$. Below 40 effective cl
 ([the effective number of clusters](inference.md#the-effective-number-of-clusters)) the interval
 uses a Student $t$ reference, a fold-evaluated estimate uses $t_{J-V}$ at every
 cluster count, and below 3 clusters the fit withholds the interval ([clusters](inference.md#clusters)).
-`cv_evaluation=True` refuses a clustered fit without a learned rule, before any learner, when the
-clusters differ in a requested estimand's denominator mass: the total weight, or the row count
-when unweighted, for the means and the ATE, the treated mass for the ATT and the control mass for
-the ATC. The refusal has code `api_redirection` and names the stacked report, which estimates the
-same parameter without the ratio bias of the equal fold average
-([clusters of unequal mass](cv-tmle.md#clusters-of-unequal-mass)).
+
+Without a learned rule, `cv_evaluation=True` checks the denominator mass across clusters
+of positive total weight before fitting any learner. The means and the ATE use total weight,
+or row count without weights. The ATT checks each non-reference arm and the ATC checks
+the reference arm. The default sums weights in that arm even with declared probabilities.
+`conditional_form="known_score"` instead sums the declared probabilities of that arm,
+weighted by observation weight, across the cluster. For unequal masses, the
+[`api_redirection` refusal](cv-tmle.md#clusters-of-unequal-mass) recommends
+`cv_evaluation=False` to estimate the same parameter from the pooled folds.
 
 A fit with a declared missing treatment admits fixed weights, clusters and baseline strata, as the
 missing-outcome TMLE does. The weights tilt the law, and the composite mechanism is the tilted
