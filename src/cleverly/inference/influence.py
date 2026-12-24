@@ -5052,7 +5052,8 @@ def reduced_corrections(
         solved against -- the refit, not the fit's own.  Typed loosely to keep this module
         free of :mod:`cleverly.estimators`, which imports it.
     bounds:
-        The same mechanism truncation the clever covariates divided by.
+        The truncation for routes without a treatment policy. Policy routes use
+        the final working treatment probabilities and the fitted bounds for gr1.
     guard:
         Which of the two extra equations this fit solved, in ``DRTMLE.guard``'s vocabulary,
         and so which corrections belong in its curve.  **Required, with no default**, which
@@ -5192,13 +5193,16 @@ def reduced_correction_parts(
     y = np.asarray(outcome, dtype=float).reshape(-1)
     a = np.asarray(treatment, dtype=float).reshape(-1)
     raw = np.asarray(propensity, dtype=float)
+    # A held retarget can use a different treatment rule. Its final probabilities
+    # already embody that rule, while the fitted reduction still owns gr1.
+    policy = getattr(reduced, "treatment_policy", None)
     # The carrier rule: one column is the two-arm complement form.  A composite mechanism
     # arrives as ``(n, K)`` at every arm count, because its columns do not sum to one.
     if raw.ndim == 1:
         if len(reduced.arms) != 2:
             raise ValueError(f"a one-column mechanism requires two arms; got {list(reduced.arms)}")
         raw1 = raw.reshape(-1)
-        g1 = bound(raw1, float(bounds[0]), float(bounds[1]))
+        g1 = raw1 if policy is not None else bound(raw1, *bounds)
         mechanism = {reduced.arms[0]: 1.0 - g1, reduced.arms[1]: g1}
         # The complement rather than a separately clipped array, exactly as
         # `Propensity.bounded` and `reduced_mechanism_covariate` take it.
@@ -5209,7 +5213,7 @@ def reduced_correction_parts(
             raise ValueError(
                 f"the targeted mechanism must be ({y.size}, {len(reduced.arms)}); got {raw.shape}"
             )
-        bounded = bound(raw, float(bounds[0]), float(bounds[1]))
+        bounded = raw if policy is not None else bound(raw, *bounds)
         mechanism = {arm: bounded[:, j] for j, arm in enumerate(reduced.arms)}
         untruncated = {arm: raw[:, j] for j, arm in enumerate(reduced.arms)}
         # Reduced **over the arms**, so this stays one bit per row as the binary branch's
@@ -5217,7 +5221,7 @@ def reduced_correction_parts(
         # column here, and counting the cells would report "3800 row(s) of 2000" on a
         # three-armed fit whose bound binds on two arms at most rows.
         clipped = np.asarray((raw != bounded).any(axis=1), dtype=bool)
-    gr = reduced.bounded_gr1(bounds)
+    gr = reduced.bounded_gr1(bounds if policy is None else policy.reduced_bounds)
 
     d_g: dict[float, FloatArray] = {}
     d_q: dict[float, FloatArray] = {}

@@ -125,20 +125,14 @@ def reduced_outcome_submodel(
         .ReducedSet.arms` decide the column order.  Read off the object rather than passed
         beside it, so that a caller cannot hand this the arms of a different fit.
     bounds:
-        Truncation for :math:`g_{r,1}`, which is the denominator here.
+        Fallback truncation for treatment and :math:`g_{r,1}` on legacy routes.
+        With a treatment policy, the propensity is already the working value and
+        :math:`g_{r,1}` keeps the fitted reduction's bounds during a held retarget.
 
     Notes
     -----
-    **The two reduced mechanisms are truncated at different times, and it is not an
-    inconsistency.**  :math:`g_{r,2}`'s *target* was a quotient by :math:`\hat g`, so the
-    bound that formed it is on record at fit time and cannot be moved afterwards --
-    :func:`~cleverly.estimators.reduced.fit_reduced` says so, and it is why the part of a
-    truncation curve that comes from that array is flat by construction.  :math:`g_{r,1}`
-    is a *probability that this covariate divides by*, so it is bounded here, at targeting
-    time, exactly as the propensity is in
-    :func:`~cleverly.estimators.targeting.build_submodel`.  A sensitivity sweep therefore
-    does move this denominator, and a reader is entitled to know which half of the extra
-    equation it reached.
+    The signed regression :math:`g_{r,2}` keeps the target used when it was fitted.
+    In the bivariate ratio only the treatment probability follows the current tilt.
 
     :math:`g_{r,1}` is clipped column by column and **not** complemented across the arms:
     :math:`g_{r,1}(1|w)` and :math:`g_{r,1}(0|w)` condition on different designs --
@@ -153,15 +147,17 @@ def reduced_outcome_submodel(
         raise ValueError(
             f"the treatment has {a.shape[0]} rows and the reduced regressions {reduced.n}"
         )
+    policy = reduced.treatment_policy
+    gr_bounds = bounds if policy is None else policy.reduced_bounds
     if reduced.n_terms is not None:
-        return _term_outcome_submodel(a, reduced, bounds=bounds)
+        return _term_outcome_submodel(a, reduced, bounds=gr_bounds)
     if reduced.reduction == "univariate":
-        ratio = np.asarray(reduced.gr2, dtype=float) / reduced.bounded_gr1(bounds)
+        ratio = np.asarray(reduced.gr2, dtype=float) / reduced.bounded_gr1(gr_bounds)
     else:
         if propensity is None:
             raise ValueError("the bivariate outcome reduction needs the current propensity")
         mechanism = _bounded_armwise_propensity(reduced, propensity, bounds=bounds)
-        gr = reduced.bounded_gr1(bounds)
+        gr = reduced.bounded_gr1(gr_bounds)
         ratio = (gr - mechanism) / (mechanism * gr)
     zeros = np.zeros(a.shape[0])
     return Submodel(
@@ -240,7 +236,8 @@ def reduced_mechanism_covariate(
         (that one reads only the targeted :math:`\bar Q^*`) and why the alternation rebuilds
         it after every mechanism step rather than once.
     bounds:
-        Truncation for the mechanism in the denominator.  Binary treatment retains the
+        Truncation for routes without a treatment policy. Working predictions on
+        policy routes enter directly. Binary treatment retains the
         complement convention; multiple arms are bounded column by column.
 
     Notes
@@ -252,27 +249,15 @@ def reduced_mechanism_covariate(
     covariate as an equation already solved, and it is why no exact-law Gateaux module can
     see whether this function is right.
     """
-    arms = reduced.arms
-    values = np.asarray(propensity, dtype=float)
-    if values.ndim == 1:
-        if len(arms) != 2:
-            raise ValueError(f"a one-column reduced mechanism requires two arms; got {list(arms)}")
-        g1 = bound(values.reshape(-1), float(bounds[0]), float(bounds[1]))
-        if g1.shape[0] != reduced.n:
-            raise ValueError(
-                f"the mechanism has {g1.shape[0]} rows and the reduced regressions {reduced.n}"
-            )
+    mechanism = _bounded_armwise_propensity(reduced, propensity, bounds=bounds)
+    if np.ndim(propensity) == 1:
         qr = np.asarray(reduced.qr, dtype=float)
-        mechanism = np.column_stack([1.0 - g1, g1])
         # +1 for the arm the tilt is on, -1 for the one whose residual is its negation.
         signs = np.array([-1.0, 1.0])
         if reduced.n_terms is not None:
             return _term_major(signs[None, :, None] * qr / mechanism[:, :, None])
         return np.asarray(signs * qr / mechanism, dtype=float)
 
-    if values.shape != (reduced.n, len(arms)):
-        raise ValueError(f"the mechanism must be ({reduced.n}, {len(arms)}); got {values.shape}")
-    mechanism = bound(values, float(bounds[0]), float(bounds[1]))
     if reduced.n_terms is not None:
         return _term_major(np.asarray(reduced.qr, dtype=float) / mechanism[:, :, None])
     return np.asarray(reduced.qr, dtype=float) / mechanism
@@ -302,7 +287,7 @@ def _bounded_armwise_propensity(
             raise ValueError(
                 f"a one-column reduced mechanism requires two arms; got {list(reduced.arms)}"
             )
-        g1 = bound(values.reshape(-1), float(bounds[0]), float(bounds[1]))
+        g1 = values if reduced.treatment_policy is not None else bound(values, *bounds)
         if g1.shape[0] != reduced.n:
             raise ValueError(
                 f"the mechanism has {g1.shape[0]} rows and the reduced regressions {reduced.n}"
@@ -312,4 +297,4 @@ def _bounded_armwise_propensity(
         raise ValueError(
             f"the mechanism must be ({reduced.n}, {len(reduced.arms)}); got {values.shape}"
         )
-    return np.asarray(bound(values, float(bounds[0]), float(bounds[1])), dtype=float)
+    return values if reduced.treatment_policy is not None else bound(values, *bounds)

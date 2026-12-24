@@ -139,7 +139,7 @@ label -- :data:`MARGIN_ACTIVE` -- and the raw columns stay what they were.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -154,6 +154,8 @@ from ..utils.records import sentinel_equality
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..estimators.base import TMLEResult
+    from ..estimators.reduced import ReducedSet
+    from ..estimators.targeting import ReductionFluctuation
 
 __all__ = [
     "IDENTITY_TOLERANCE",
@@ -227,7 +229,8 @@ class CorrectionRow:
         and truncated tilts coincide.  What it says now is that the fix took.  Use
         :attr:`margin` to ask whether the draw was a hard one.
     margin:
-        The closest the targeted **treatment** mechanism comes to either bound, as a
+        Positive infinity on a free treatment tilt, which has no truncation limit.
+        Otherwise the closest the targeted **treatment** mechanism comes to either bound, as a
         fraction of the
         interval between them: ``min_i min(g*_i - lo, hi - g*_i) / (hi - lo)``.  This is the
         witness that replaces :attr:`clipped`, and it says what that column used to say --
@@ -695,11 +698,9 @@ def correction_check(
                 continue
             clipped = int(np.count_nonzero(parts.clipped))
             mechanism = fluctuation.mechanism
-            margin = _margin(
-                reported_mechanism(nuisance, fluctuation, reduction.reduced.arms),
-                reduction.bounds,
-            )
+            final = reported_mechanism(nuisance, fluctuation, reduction.reduced.arms)
             if parts.d_a is not None and parts.d_m is not None and parts.d_y is not None:
+                margin = _margin(final, reduction.bounds)
                 observation = reduction.observation
                 missingness = nuisance.missingness
                 if (
@@ -775,6 +776,9 @@ def correction_check(
                             )
                         )
                 continue
+            margin, initial_clipped, gr1_margin = _complete_margins(
+                nuisance, reduction, final, weights
+            )
             if reduction.reduced.n_terms is not None:
                 rows.extend(
                     _term_rows(
@@ -788,21 +792,11 @@ def correction_check(
                         scale=scale,
                         clipped=clipped,
                         margin=margin,
+                        initial_clipped=initial_clipped,
+                        gr1_margin=gr1_margin,
                     )
                 )
                 continue
-            # Item 25's other two witnesses. Both are properties of this draw rather than of
-            # a single arm's equation, so they ride on every row of it exactly as `clipped`
-            # and `margin` do -- and both come off the arrays the covariates divide by: the
-            # untruncated initial mechanism `Propensity.bounded` was applied to, and the
-            # untruncated `gr1` `bounded_gr1` was applied to. This branch is complete-data
-            # only -- a missing-outcome fit returns above -- so the propensity is the whole
-            # of what equation (8)'s covariate divides by and reading it here is exact. The
-            # second mechanism, and the second bound, exist only on the branch that has
-            # `observation_clipped` and `observation_margin` to report them.
-            initial_clipped = int(
-                np.count_nonzero(nuisance.propensity.truncate(reduction.bounds).clipped)
-            )
             if result.extra.get("missing_data") == "composite":
                 initial_clipped = int(
                     np.count_nonzero(
@@ -811,7 +805,6 @@ def correction_check(
                         )
                     )
                 )
-            gr1_margin = _margin(reduction.reduced.gr1, reduction.bounds)
             stored_g = (
                 _marginal_scores(
                     mechanism.score,
@@ -884,6 +877,33 @@ def correction_check(
     )
 
 
+def _complete_margins(
+    nuisance: Any, reduction: ReductionFluctuation, final: np.ndarray, weights: np.ndarray
+) -> tuple[float, int, float]:
+    """Treatment exit margin, entry projections and fitted gr1 margin on production."""
+    active = reduction.treatment_policy
+    reduced = cast("ReducedSet", reduction.reduced)
+    if active is None:
+        return (
+            _margin(final, reduction.bounds),
+            int(np.count_nonzero(nuisance.propensity.truncate(reduction.bounds).clipped)),
+            _margin(reduced.gr1, reduction.bounds),
+        )
+    fitted = reduced.treatment_policy
+    if fitted is None:
+        raise ValueError("a treatment policy requires the fitted reduction's gr1 bounds")
+    required = weights > 0
+    # Infinity is neutral across draws. Hypothetical reference contacts live on
+    # the treatment audit and cannot activate the treatment truncation label.
+    margin = (
+        float("inf")
+        if active.treatment_bounds is None
+        else _margin(final[required], active.treatment_bounds)
+    )
+    projected = sum(a.projected for a in reduction.entry_audit if a.population == "production")
+    return margin, projected, _margin(reduced.gr1[required], fitted.reduced_bounds)
+
+
 def _term_rows(
     draw: int,
     data: Any,
@@ -896,6 +916,8 @@ def _term_rows(
     scale: float,
     clipped: int,
     margin: float,
+    initial_clipped: int,
+    gr1_margin: float,
 ) -> list[CorrectionRow]:
     """One row per arm, basis term and equation of a DR-TMLE projection (P1 PR 3).
 
@@ -910,8 +932,6 @@ def _term_rows(
     complement = complement_form(nuisance.propensity)
     stored_g = np.zeros(0) if mechanism is None else np.asarray(mechanism.score, dtype=float)
     stored_q = np.asarray(reduction.score, dtype=float)
-    gr1_margin = _margin(reduction.reduced.gr1, reduction.bounds)
-    initial_clipped = int(np.count_nonzero(nuisance.propensity.truncate(reduction.bounds).clipped))
     rows: list[CorrectionRow] = []
     for column, arm in enumerate(arms):
         for j, term in enumerate(terms):

@@ -1582,6 +1582,11 @@ PREDICTION_WORDS: Final[Mapping[bool, str]] = MappingProxyType(
 )
 
 #: A line of the correction check's full detail, one per split.
+CORRECTION_FREE_MARGIN: Final = (
+    "{split}the treatment model has no truncation limits. "
+    "The reduced regression has a signed margin of {reduced}."
+)
+
 CORRECTION_MARGINS: Final = (
     "{split}the cap binds on {clipped} of {n} rows at the end; the treatment model comes "
     "within {margin} of its limits{observation}, and the reduced {regression} within "

@@ -654,7 +654,12 @@ def _correction_details(check: CorrectionCheck) -> SummarySection:
         margin = min(row.margin for row in rows)
         reduced = min(row.gr1_margin for row in rows)
         recording = min(row.observation_margin for row in rows)
-        line = vocabulary.CORRECTION_MARGINS.format(
+        template = (
+            vocabulary.CORRECTION_FREE_MARGIN
+            if margin == math.inf
+            else vocabulary.CORRECTION_MARGINS
+        )
+        line = template.format(
             split=f"Split {draw + 1}: " if len(draws) > 1 else "",
             clipped=f"{max(row.clipped for row in rows):,}",
             n=f"{check.n:,}",
