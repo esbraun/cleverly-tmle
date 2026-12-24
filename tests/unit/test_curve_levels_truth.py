@@ -16,6 +16,7 @@ import pytest
 from tests.studies import point_survival_common as common
 from tests.studies import point_survival_curve_properties as curve
 from tests.studies import point_survival_properties as mean
+from tests.studies.curve_levels import WAVE_A
 from tests.studies.evidence.inference import standardized_bias_verdict
 
 _STRATA = tuple(product(range(2), range(4)))
@@ -183,3 +184,11 @@ def test_common_bias_is_invisible_to_the_difference():
         verdict = standardized_bias_verdict(error, margin=0.25, confidence_level=0.99)
         assert not verdict.equivalent
         assert verdict.interval.low > verdict.margin
+
+
+@pytest.mark.parametrize("design", WAVE_A, ids=lambda design: design.slug)
+def test_level_truth_and_root_n_sd(design):
+    for level in design.levels:
+        truth, sd = _level(design.law, level.plan, level.visit)
+        assert level.truth == pytest.approx(truth, abs=1e-13), level.name
+        assert level.efficiency_sd == pytest.approx(sd, abs=1e-12), level.name
