@@ -2758,14 +2758,40 @@ def _iterate_reduction(
         trace.append(
             (outer, fluctuation.relative_score_norm, reduced_score, mechanism_relative, joint)
         )
+        # The stall ruler uses the original solve prices above. A rollback
+        # snapshot instead reports both equations at the committed pair.
+        tx.equation = "(8)"
+        checkpoint = replace(fluctuation, targeted=targeted_q)
+        checkpoint = replace(
+            checkpoint,
+            loglik=_outcome_objective(
+                checkpoint, scaled, _blocked(blocks, submodel), weights, observed, spec
+            ),
+        )
+        checkpoint_extra = None
+        if extra is not None:
+            assert extra_submodel is not None
+            tx.equation = "(10)"
+            checkpoint_extra = replace(extra, targeted=targeted_q)
+            checkpoint_extra = replace(
+                checkpoint_extra,
+                loglik=_outcome_objective(
+                    checkpoint_extra,
+                    scaled,
+                    _blocked(blocks, extra_submodel),
+                    weights,
+                    observed,
+                    spec,
+                ),
+            )
         tx.commit(
             targeted_q,
             targeted_g,
             reduced,
             slabs,
             companion,
-            fluctuation=fluctuation,
-            extra=extra,
+            fluctuation=checkpoint,
+            extra=checkpoint_extra,
             mechanism=mechanism,
             joint=joint,
             trace=tuple(trace),
@@ -3883,7 +3909,9 @@ def _close_at_frozen_reductions(
                             scaled, fluctuation.targeted.observed, second.observed, weights, mask
                         ),
                         score_scale=score_scale(second.observed, weights, mask),
-                        loglik=objective,
+                        loglik=_outcome_objective(
+                            checkpoint, scaled, second, weights, observed, spec
+                        ),
                     )
                     tx.scores(checkpoint_extra)
                 tx.equation = "(9)"
