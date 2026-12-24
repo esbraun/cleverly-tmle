@@ -15,12 +15,14 @@ from cleverly.estimators._treatment_failure import TargetingSafetyError
 
 
 def _frame(sizes, counts, means):
-    a = np.repeat([0.0, 1.0], sizes)
+    a = np.repeat(np.arange(len(sizes), dtype=float), sizes)
     y = np.full(len(a), np.nan)
     for arm, (count, mean) in enumerate(zip(counts, means, strict=True)):
         rows = np.flatnonzero(a == arm)[:count]
         y[rows] = (np.arange(count) % 4 < 4 * mean).astype(float)
-    return pd.DataFrame({"W": 0.0, "A": a, "D": np.isfinite(y).astype(float), "Y": y})
+    return pd.DataFrame(
+        {"W": np.arange(len(a)) % 7, "A": a, "D": np.isfinite(y).astype(float), "Y": y}
+    )
 
 
 def _constant(value):
@@ -28,6 +30,8 @@ def _constant(value):
 
 
 def _fit(frame, *, declared=False, guard=("Q", "g"), fixed=False, **settings):
+    k = frame.A.nunique()
+    known = np.full(len(frame), 0.5) if k == 2 else np.full((len(frame), k), 1 / k)
     estimator = DRTMLE(
         cross_fit=False,
         targeting_scheme="pooled",
@@ -36,7 +40,7 @@ def _fit(frame, *, declared=False, guard=("Q", "g"), fixed=False, **settings):
         simultaneous=False,
         n_jobs=1,
         random_state=0,
-        estimands=("ey0", "ey1"),
+        estimands=("ey0", "ey1") if k == 2 else ("ey",),
         guard=guard,
         g_bounds=(0.25, 0.75),
         nuisance_bound=0.25,
@@ -54,7 +58,7 @@ def _fit(frame, *, declared=False, guard=("Q", "g"), fixed=False, **settings):
         treatment="A",
         covariates=["W"],
         delta="D" if frame.Y.isna().any() else None,
-        treatment_probabilities=np.full(len(frame), 0.5) if declared else None,
+        treatment_probabilities=known if declared else None,
     ).single()
 
 
@@ -160,3 +164,55 @@ def test_g_only_capped_prime_cannot_be_replaced_by_a_later_success(calls):
     )
     assert second.converged and second.failure is None
     assert_allclose(second.targeted.arms[1], 0.75, atol=1e-9, rtol=0)
+
+
+@pytest.mark.parametrize("k", [2, 3])
+@pytest.mark.parametrize(
+    "route, guard",
+    [
+        ("composite", ("Q",)),
+        ("composite", ("g",)),
+        ("composite", ("Q", "g")),
+        ("declared", ("Q", "g")),
+        ("randomized", ("Q", "g")),
+    ],
+)
+def test_balanced_missing_scores_and_corrected_arm_curves(k, route, guard):
+    """Fixed signed regressions make every enabled subtraction nonzero rowwise."""
+    frame = _frame((32,) * k, (16,) * k, (0.5,) * k)
+    labels = ["a", "b", "c"]
+    if k == 3:
+        frame["A"] = np.asarray(labels)[frame.A.to_numpy(dtype=int)]
+    result = _fit(
+        frame,
+        declared=route == "declared",
+        randomized=route == "randomized",
+        guard=guard,
+        fixed=True,
+    )
+    composite = route == "composite"
+    assert result.extra["missing_data"] == (
+        "composite" if composite else "randomized_missing_outcome"
+    )
+    assert result.diagnostics.score_equations().passed
+    assert result.diagnostics.corrections().passed
+    g, m, r = 1 / k, 0.5, 0.125
+    d = frame.D.to_numpy()
+    for arm in range(k):
+        label = arm if k == 2 else labels[arm]
+        assigned = frame.A.to_numpy() == label
+        complete = assigned * d
+        residual = complete * (frame.Y.fillna(0).to_numpy() - 0.5)
+        curve = residual / (g * m)
+        if composite:
+            if "Q" in guard:
+                curve -= r / (g * m) * (complete - g * m)
+            if "g" in guard:
+                curve -= r / (g * m) * residual
+        else:
+            curve -= r / g * (assigned - g)
+            curve -= r / (g * m) * assigned * (d - m)
+            curve -= (r / (g * m) + r / m) * residual
+        estimate = result.estimates[f"ey{arm}" if k == 2 else f"ey[{labels[arm]}]"]
+        assert estimate.psi == pytest.approx(0.5)
+        assert_allclose(estimate.influence_curve, curve, atol=1e-10, rtol=0)
