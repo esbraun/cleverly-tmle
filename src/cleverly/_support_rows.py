@@ -1917,8 +1917,8 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "Coverage is an average over samples. In samples whose learned rule sent few "
                 "rows to one arm, the interval covered less, because the same sample that "
                 "favors a one-sided rule overstates its value. At z = 1, 80 of 4,000 draws "
-                "were such samples and covered 0.85 (section 'Draws whose rule sends few rows to one "
-                "arm' of learned-rule-ovb-limits).",
+                "were such samples and covered 0.85 (section 'Draws whose rule sends few rows to "
+                "one arm' of learned-rule-ovb-limits).",
                 "The control without the factor 1{Z = z} / q of the clever covariate reads SE "
                 "ratio 0.591 and 0.731, so the instrument resolves a variance missing that "
                 "factor. With an outcome model that omits W1, a confounder of A, Z and Y, the "
