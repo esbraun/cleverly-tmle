@@ -129,7 +129,19 @@ def test_band_note_keeps_member_details_once_without_changing_the_record(anchor)
     opening = 'No study covers this fit. The arm is "A. A.". Its effective count is 38.5.'
     detail = "The interval has no leverage correction."
     other = opening.replace("38.5", "38.6")
+    # The schedules and intensity report has its own band gap before the
+    # repeated sparse-arm explanation and the member-specific count.
+    gap = "The validation study licenses no simultaneous band for this estimate."
+    sparse = (
+        "The inverse-propensity weights of an arm this estimate reads sit on few "
+        "effective rows, or mostly on one row or cluster, where no validation study "
+        "supports the interval."
+    )
+    count = "The smallest count is about 93 (floor 160)."
     for reason, expected in (
+        (f"{gap} {sparse} {sparse} {count}", f"{gap} {sparse} {count}"),
+        (f"{gap} {opening} {opening} {detail}", f"{gap} {opening} {detail}"),
+        ('Arm "X. A. A. Y".', 'Arm "X. A. A. Y".'),
         (f"{opening} {opening} {detail}", f"{opening} {detail}"),
         (f"{opening} {other} {detail}", f"{opening} {other} {detail}"),
         ("The count is 38. The count is 38.5.", "The count is 38. The count is 38.5."),

@@ -289,6 +289,38 @@ def plain_support_reason(reason: str) -> str:
 DF_SHOWN_BELOW: float = 250.0
 
 
+def _band_reason(reason: str) -> str:
+    """Collapse adjacent copies of a joint explanation without merging distinct members."""
+    text = plain_support_reason(reason)
+    # A period followed by a space ends a sentence, except inside a quoted label.
+    # Keep the punctuation so that a count of 38 never matches the start of 38.5.
+    sentences = []
+    start = 0
+    for match in re.finditer(rf"{_QUOTED.pattern}|\. ", text):
+        if match[0] == ". ":
+            sentences.append(text[start : match.end() - 1])
+            start = match.end()
+    sentences.append(text[start:])
+
+    # A member may repeat the band's reason before giving its own details. Only
+    # skip an exact copy of the immediately preceding sentence or group of sentences.
+    shown: list[str] = []
+    last: dict[str, int] = {}
+    index = 0
+    while index < len(sentences):
+        sentence = sentences[index]
+        if sentence in last:
+            previous = last[sentence]
+            size = len(shown) - previous
+            if shown[previous:] == sentences[index : index + size]:
+                index += size
+                continue
+        last[sentence] = len(shown)
+        shown.append(sentence)
+        index += 1
+    return " ".join(shown)
+
+
 def band_coverage_note(support: Support, count: int, level: str) -> str:
     """Describe the joint coverage target and any gap in its evidence.
 
@@ -307,13 +339,8 @@ def band_coverage_note(support: Support, count: int, level: str) -> str:
         The opening text of the simultaneous bands note.
     """
     if support.label == vocabulary.EXPERIMENTAL:
-        reason = plain_support_reason(support.reason)
-        # A member can carry the band's whole reason followed by its own details.
-        # Collapse only adjacent copies of the complete opening block. Deduplicating
-        # individual sentences would lose context across distinct member reasons.
-        reason = re.sub(r"^(.+?\.)(?: \1)+(?= |$)", r"\1", reason)
         return vocabulary.NOTE_TEXTS["experimental_joint_coverage"].format(
-            count=count, level=level, reason=reason
+            count=count, level=level, reason=_band_reason(support.reason)
         )
     return vocabulary.NOTE_TEXTS["simultaneous_bands"].format(count=count, level=level)
 
