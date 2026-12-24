@@ -4994,8 +4994,8 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         ),
         "limits_descriptive_strength": (
             "No validation study licenses the {what}: the study of this kind of fit measured "
-            "no combined confounding strength, |rho| sqrt(cf_y cf_d / (1 - cf_d)), above "
-            "{measured}, so read it as descriptive."
+            "no bias multiplier, which combines rho, cf_y and cf_d, above {measured}, so read "
+            "it as descriptive."
         ),
         "limits_descriptive_estimate": (
             "No validation study licenses the {what}: the estimate behind it is experimental, "

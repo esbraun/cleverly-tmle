@@ -22,6 +22,7 @@ import pytest
 from scipy import stats
 
 from cleverly.sensitivity import omitted_variable as ov
+from cleverly.utils.quantiles import beta_quantile
 from tests.canonical.ovb_limit_default_level.regenerate import RUN
 from tests.studies import _learned_rule_ovb_limits_law as rules
 from tests.studies import ovb_limit_coverage as regimes
@@ -447,13 +448,13 @@ def _predictive(share: float, draws: int, planned: int, passes: Any) -> float:
     prior.
     """
     counts = np.arange(planned + 1)
-    low = np.where(counts > 0, stats.beta.ppf(0.005, counts, planned - counts + 1), 0.0)
-    high = np.where(counts < planned, stats.beta.ppf(0.995, counts + 1, planned - counts), 1.0)
+    low = np.where(counts > 0, beta_quantile(0.005, counts, planned - counts + 1), 0.0)
+    high = np.where(counts < planned, beta_quantile(0.995, counts + 1, planned - counts), 1.0)
     allowed = counts[passes(low, high)]
     if not allowed.size:
         return 0.0
     levels = np.linspace(0.0025, 0.9975, 200)
-    p = stats.beta.ppf(levels, share * draws + 1, (1.0 - share) * draws + 1)
+    p = beta_quantile(levels, share * draws + 1, (1.0 - share) * draws + 1)
     inside = stats.binom.cdf(allowed.max(), planned, p) - stats.binom.cdf(
         allowed.min() - 1, planned, p
     )
