@@ -697,10 +697,11 @@ their intervals.
 An arm or regimen without a row among the rows that hold a feature leaves a cell empty. Nothing then
 shows how far the fitted mean of that cell is from the truth. A working model has an equation for
 each arm, so a direction that only the empty cell informs has no row, and the estimates that read it
-are withheld. A projection of a
-contrast pools the two arms in one equation. Its empty cells are found on a saturated basis, which
-has one term for each pattern of the modifiers, and the coefficients, contrasts and curve points that
-read one are withheld under the same status. A cell counts only the rows that inform the fluctuation:
+are withheld.
+
+A projection of a contrast pools the two arms in one equation. Its empty cells are found
+on a saturated basis, which has one term for each pattern of the modifiers. The coefficients,
+contrasts and curve points that read one are withheld under the same status. A cell counts only the rows that inform the fluctuation:
 those with an outcome, and at its own level of the intermediate for a controlled direct effect. A fit
 that solves its equations in each stratum looks for empty cells in each of them. Under
 `targeting_scheme="fold"` a projection counts the folds together, because an arm that one random fold

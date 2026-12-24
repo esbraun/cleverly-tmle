@@ -27,4 +27,4 @@ The `moved` column says which results the change moves. The `owner` column names
 
 | manifest | sha256 | section | moved | owner |
 | --- | --- | --- | --- | --- |
-| `few_cluster_point_estimands` | `69a613b358ce236080dcd5e3ac6b58ea74ed22984497a7e291e5a7aa91f0a07a` | `few-cluster-point-estimands.md#the-clustered-interval-floors-of-the-other-point-estimates` | clustered interval coverage and standard errors; its `stratum_*` cells also predate the stratum's own centring mass and cluster count, which raises their mean standard error by 1% to 4% where strata hold whole clusters | fix 6 |
+| `few_cluster_point_estimands` | `69a613b358ce236080dcd5e3ac6b58ea74ed22984497a7e291e5a7aa91f0a07a` | `few-cluster-point-estimands.md#the-clustered-interval-floors-of-the-other-point-estimates` | clustered interval coverage and standard errors; its `stratum_*` cells also predate the stratum's own centring mass and cluster count, which raises their mean standard error by 1% to 4% where strata hold whole clusters. Its `msm_*` and `projection_*` cells also predate X319, which widens their intervals and withholds some at 6 clusters | fix 6 |

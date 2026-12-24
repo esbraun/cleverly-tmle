@@ -1,5 +1,13 @@
 # Cross-fitted longitudinal MSM projection
 
+**Recorded before** the [few-row correction](../inference.md#leverage-of-a-projection-coefficient)
+of the working-model coefficients (X319). A paired probe of the committed draws at both versions
+(5,600 intervals) moves the median standard error of a cell by at most 0.9 percent, moves no point
+estimate and changes whether 9 intervals cover. Rescaling the committed standard error ratios by
+that shift leaves every verdict as it is, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the cross-fitted identity-link projection over four censored two-time-point
 treatment plans. The subject is the [ordinary longitudinal MSM projection](ordinary-longitudinal-msm-projection.md)
 subject at five outer folds. Each fold runs the untargeted recursion of every plan on its training

@@ -1,5 +1,13 @@
 # Score assessment compositions
 
+**Recorded before** the [few-row correction](../inference.md#leverage-of-a-projection-coefficient)
+of the calibration coefficients (X319). A paired probe of the committed draws at both versions
+(4,200 intervals) moves the median standard error of a cell by at most 0.2 percent, moves no point
+estimate and changes the coverage of no interval. Rescaling the committed standard error ratios by
+that shift leaves every verdict as it is, so the result stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates the assessment of an external score (`assess_score` with `compare=`) in five
 compositions that [score-assessment](score-assessment.md) did not reach: sampling weights,
 clustered rows, outcomes missing at random, the pair of arms of a three-arm treatment, and an ATE
