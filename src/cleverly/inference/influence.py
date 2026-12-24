@@ -5167,6 +5167,45 @@ class CorrectionParts:
         )
 
 
+def _reduced_mechanism(
+    propensity: FloatArray, arms: tuple[float, ...], bounds: tuple[float, float], n: int
+) -> tuple[dict[float, FloatArray], dict[float, FloatArray], BoolArray]:
+    """Bounded and raw arm probabilities and the clipping mask at the solved state."""
+    raw = np.asarray(propensity, dtype=float)
+    # The carrier rule: one column is the two-arm complement form.  A composite mechanism
+    # arrives as ``(n, K)`` at every arm count, because its columns do not sum to one.
+    if raw.ndim == 1:
+        if len(arms) != 2:
+            raise ValueError(f"a one-column mechanism requires two arms; got {list(arms)}")
+        raw1 = raw.reshape(-1)
+        g1 = bound(raw1, float(bounds[0]), float(bounds[1]))
+        mechanism = {arms[0]: 1.0 - g1, arms[1]: g1}
+        # The complement rather than a separately clipped array, exactly as
+        # `Propensity.bounded` and `reduced_mechanism_covariate` take it.
+        untruncated = {arms[0]: 1.0 - raw1, arms[1]: raw1}
+        clipped = np.asarray(raw1 != g1, dtype=bool)
+    else:
+        if raw.shape != (n, len(arms)):
+            raise ValueError(f"the targeted mechanism must be ({n}, {len(arms)}); got {raw.shape}")
+        bounded = bound(raw, float(bounds[0]), float(bounds[1]))
+        mechanism = {arm: bounded[:, j] for j, arm in enumerate(arms)}
+        untruncated = {arm: raw[:, j] for j, arm in enumerate(arms)}
+        # Reduced **over the arms**, so this stays one bit per row as the binary branch's
+        # is and as `clipped` is documented and reported: the arms are clipped column by
+        # column here, and counting the cells would report "3800 row(s) of 2000" on a
+        # three-armed fit whose bound binds on two arms at most rows.
+        clipped = np.asarray((raw != bounded).any(axis=1), dtype=bool)
+    return mechanism, untruncated, clipped
+
+
+def _reduced_ratio(reduced: Any, j: int, g: FloatArray, gr: FloatArray) -> FloatArray:
+    """Coefficient subtracted from the residual weight by the g guard, before masking."""
+    if reduced.reduction == "univariate":
+        return np.asarray(reduced.gr2, dtype=float)[:, j] / gr[:, j]
+    # Keep the association of the bivariate correction in R eval_Dstar_Q.
+    return (gr[:, j] - g) / (g * gr[:, j])
+
+
 def reduced_correction_parts(
     outcome: FloatArray,
     targeted: InitialFit,
@@ -5191,32 +5230,7 @@ def reduced_correction_parts(
     """
     y = np.asarray(outcome, dtype=float).reshape(-1)
     a = np.asarray(treatment, dtype=float).reshape(-1)
-    raw = np.asarray(propensity, dtype=float)
-    # The carrier rule: one column is the two-arm complement form.  A composite mechanism
-    # arrives as ``(n, K)`` at every arm count, because its columns do not sum to one.
-    if raw.ndim == 1:
-        if len(reduced.arms) != 2:
-            raise ValueError(f"a one-column mechanism requires two arms; got {list(reduced.arms)}")
-        raw1 = raw.reshape(-1)
-        g1 = bound(raw1, float(bounds[0]), float(bounds[1]))
-        mechanism = {reduced.arms[0]: 1.0 - g1, reduced.arms[1]: g1}
-        # The complement rather than a separately clipped array, exactly as
-        # `Propensity.bounded` and `reduced_mechanism_covariate` take it.
-        untruncated = {reduced.arms[0]: 1.0 - raw1, reduced.arms[1]: raw1}
-        clipped = np.asarray(raw1 != g1, dtype=bool)
-    else:
-        if raw.shape != (y.size, len(reduced.arms)):
-            raise ValueError(
-                f"the targeted mechanism must be ({y.size}, {len(reduced.arms)}); got {raw.shape}"
-            )
-        bounded = bound(raw, float(bounds[0]), float(bounds[1]))
-        mechanism = {arm: bounded[:, j] for j, arm in enumerate(reduced.arms)}
-        untruncated = {arm: raw[:, j] for j, arm in enumerate(reduced.arms)}
-        # Reduced **over the arms**, so this stays one bit per row as the binary branch's
-        # is and as `clipped` is documented and reported: the arms are clipped column by
-        # column here, and counting the cells would report "3800 row(s) of 2000" on a
-        # three-armed fit whose bound binds on two arms at most rows.
-        clipped = np.asarray((raw != bounded).any(axis=1), dtype=bool)
+    mechanism, untruncated, clipped = _reduced_mechanism(propensity, reduced.arms, bounds, y.size)
     gr = reduced.bounded_gr1(bounds)
 
     d_g: dict[float, FloatArray] = {}
@@ -5245,13 +5259,7 @@ def reduced_correction_parts(
         d_g[arm] = qr / mechanism[arm] * (indicator - mechanism[arm])
         # The outcome residual is at the arm this row took, so the indicator already puts
         # it at `arm` and nothing further selects rows.
-        if reduced.reduction == "univariate":
-            ratio = np.asarray(reduced.gr2, dtype=float)[:, j] / gr[:, j]
-        else:
-            # van der Laan's bivariate correction and pinned R `eval_Dstar_Q`:
-            # I(A=a) / gr * (gr-g) / g * (Y-Q).  `mechanism` is the same bounded
-            # targeted margin used by the ordinary and Qr corrections.
-            ratio = (gr[:, j] - mechanism[arm]) / (mechanism[arm] * gr[:, j])
+        ratio = _reduced_ratio(reduced, j, mechanism[arm], gr)
         d_q[arm] = indicator * ratio * (y - targeted.observed)
         clip_bias[arm] = qr / mechanism[arm] * (untruncated[arm] - mechanism[arm])
     return CorrectionParts(d_g, d_q, clip_bias, clipped, tuple(guard))

@@ -9927,31 +9927,10 @@ class TMLE:
             aggregate="median" if self.learned_rule is None else "mean",
         )
 
-    def _variance_mechanism(
-        self,
-        data: CausalData,
-        nuisance: NuisanceEstimates,
-        mean_bounds: tuple[float, float],
-        conditional_bounds: tuple[float, float],
-        reference: float,
-        *,
-        auto_mean: bool,
-        auto_conditional: bool,
-        intermediate_value: float | None = None,
-    ) -> VarianceMechanism | None:
-        """The calibrated variance propensity of one draw, or ``None`` where none applies.
-
-        ``None`` with ``calibrate_propensity=False``, on an engine that does not calibrate
-        (:attr:`_calibrates_variance`), and on a fit whose curve reads anything but an estimated
-        mechanism of a discrete treatment at its arms: a declared mechanism, a Riesz
-        representer, regimes, policies, incremental effects, an MSM, effect modification, an
-        intermediate, a learned rule or an unobserved treatment. ``auto_mean`` and
-        ``auto_conditional`` say whether each family's bound is the ``"auto"`` rule, which does
-        not clip the calibrated propensity; a numeric bound truncates it. A stratified fit
-        calibrates each stratum on its own rows.
-        """
-        if not (self.calibrate_propensity and self._calibrates_variance):
-            return None
+    def _ordinary_propensity(
+        self, data: CausalData, nuisance: NuisanceEstimates, intermediate_value: float | None
+    ) -> Propensity | None:
+        """The ordinary fitted arm scores eligible for level calibration, if any."""
         prop = nuisance.propensity
         if (
             data.treatment_kind != "discrete"
@@ -9977,6 +9956,36 @@ class TMLE:
         ):
             return None
         if any(arm not in prop.arms for arm in data.arm_codes):
+            return None
+        return prop
+
+    def _variance_mechanism(
+        self,
+        data: CausalData,
+        nuisance: NuisanceEstimates,
+        mean_bounds: tuple[float, float],
+        conditional_bounds: tuple[float, float],
+        reference: float,
+        *,
+        auto_mean: bool,
+        auto_conditional: bool,
+        intermediate_value: float | None = None,
+    ) -> VarianceMechanism | None:
+        """The calibrated variance propensity of one draw, or ``None`` where none applies.
+
+        ``None`` with ``calibrate_propensity=False``, on an engine that does not calibrate
+        (:attr:`_calibrates_variance`), and on a fit whose curve reads anything but an estimated
+        mechanism of a discrete treatment at its arms: a declared mechanism, a Riesz
+        representer, regimes, policies, incremental effects, an MSM, effect modification, an
+        intermediate, a learned rule or an unobserved treatment. ``auto_mean`` and
+        ``auto_conditional`` say whether each family's bound is the ``"auto"`` rule, which does
+        not clip the calibrated propensity; a numeric bound truncates it. A stratified fit
+        calibrates each stratum on its own rows.
+        """
+        if not (self.calibrate_propensity and self._calibrates_variance):
+            return None
+        prop = self._ordinary_propensity(data, nuisance, intermediate_value)
+        if prop is None:
             return None
         # The fitted mechanism orders the rows untruncated.
         return variance_mechanism(
