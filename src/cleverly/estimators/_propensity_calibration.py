@@ -37,7 +37,9 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .._typing import FloatArray, IntArray
+from .._inference_status import ARM_SUPPORT_FLOOR_IN_SAMPLE
+from .._typing import BoolArray, FloatArray, IntArray
+from ._arm_leverage import _arm_block, _piece, _pooled_block, _share, estimand_floor
 
 __all__ = [
     "EQUAL_TOLERANCE",
@@ -322,6 +324,19 @@ def _calibrated_arm(
     return out
 
 
+def _pair_inputs(
+    raw: FloatArray, shape: FloatArray, carrier: int, other: int, columns: IntArray
+) -> tuple[BoolArray, FloatArray, FloatArray, FloatArray]:
+    """Rank and rescale on the two-arm population, in input order."""
+    pair = (columns == carrier) | (columns == other)
+
+    def share(matrix: FloatArray) -> FloatArray:
+        own = matrix[pair, carrier]
+        return own / (own + matrix[pair, other])
+
+    return pair, share(raw), share(shape), (columns[pair] == carrier).astype(float)
+
+
 def pair_odds(
     raw: FloatArray,
     shape: FloatArray,
@@ -370,12 +385,9 @@ def pair_odds(
     ndarray
         The odds on the carrying arm's rows and zero elsewhere, ``(n,)``.
     """
-    pair = (treatment_columns == carrier) | (treatment_columns == other)
-    raw_pair = raw[pair]
-    shape_pair = shape[pair]
-    raw_share = raw_pair[:, carrier] / (raw_pair[:, carrier] + raw_pair[:, other])
-    shape_share = shape_pair[:, carrier] / (shape_pair[:, carrier] + shape_pair[:, other])
-    indicator = (treatment_columns[pair] == carrier).astype(float)
+    pair, raw_share, shape_share, indicator = _pair_inputs(
+        raw, shape, carrier, other, treatment_columns
+    )
     share = _calibrated_arm(
         raw_share,
         shape_share,
@@ -419,6 +431,88 @@ class VarianceMechanism:
     mean: FloatArray
     conditional: FloatArray
     max_weight_ratio: float
+
+
+# This is a row minimum. The label still uses an effective count.
+_POOL_MIN = int(ARM_SUPPORT_FLOOR_IN_SAMPLE)
+
+
+def _can_pool(indicator: FloatArray, weights: FloatArray, level_set: IntArray) -> bool:
+    """Keep fine resolution in any level below one eighth of the overall carrier rate."""
+    carriers = indicator * weights
+    if np.count_nonzero((indicator == 1.0) & (weights > 0.0)) < _POOL_MIN:
+        return False
+    mass = np.bincount(level_set, weights=weights)
+    arm_mass = np.bincount(level_set, weights=carriers)
+    if not ((mass > 0.0) & (arm_mass > 0.0)).all():
+        return False
+    return bool(np.all(arm_mass / mass >= carriers.sum() / weights.sum() / 8))
+
+
+def _support_flags(
+    v: VarianceMechanism,
+    columns: IntArray,
+    weights: FloatArray,
+    reference: int,
+    marginals: bool,
+) -> tuple[bool, ...] | None:
+    """Read the pre-precedence count and concentration flags, or fail on a degenerate block."""
+    flags: list[bool] = []
+    arms = range(v.mean.shape[1])
+    masks = [columns == j for j in arms]
+
+    def member(h: FloatArray, w: FloatArray) -> float:
+        piece = _piece(h, w, None, None)
+        if not np.isfinite([piece.rows, piece.count, piece.leverage, piece.leverage_square]).all():
+            return np.nan
+        flags.append(piece.concentrated)
+        return piece.rows
+
+    if marginals:
+        for a in arms:
+            own = masks[a]
+            _, h = _arm_block(weights, own, v.mean, a)
+            count = member(h, weights[own])
+            if not np.isfinite(count):
+                return None
+            flags.append(count < estimand_floor("ey", False))
+            # Each flat block is identical across references and orientations.
+            if not np.isfinite(member(weights[own], weights[own])):
+                return None
+
+    for j in arms:
+        if j == reference:
+            continue
+        for stem, a, b in (("att", reference, j), ("atc", j, reference)):
+            own, other = masks[a], masks[b]
+            carrier = _arm_block(weights, own, v.conditional, a, numerator=v.conditional[:, b])
+            if not np.isfinite(member(carrier[1], weights[own])):
+                return None
+            # Only the pooled count governs the label. A carrier can cross the
+            # floor alone without affecting the support decision.
+            _, pooled = _pooled_block((other, weights[other]), carrier)
+            count = _share(pooled)
+            if not np.isfinite(count):
+                return None
+            flags.append(count < estimand_floor(stem, False))
+    return tuple(flags)
+
+
+def _same_support(
+    baseline: VarianceMechanism,
+    candidate: VarianceMechanism,
+    columns: IntArray,
+    weights: FloatArray,
+    reference: int,
+    *,
+    marginals: bool = True,
+) -> bool:
+    """Veto changes in either direction, even when another status masks the label."""
+    with np.errstate(divide="ignore", invalid="ignore", over="ignore"):
+        old = _support_flags(baseline, columns, weights, reference, marginals)
+        return old is not None and old == _support_flags(
+            candidate, columns, weights, reference, marginals
+        )
 
 
 def variance_mechanism(
