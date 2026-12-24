@@ -39,10 +39,23 @@ from cleverly._inference_status import (
 from cleverly.estimators import TMLE
 from cleverly.estimators._estimand_kinds import point_estimand_kind
 from cleverly.inference.cluster import follow_share
-from cleverly.interventions import Incremental, RiskRatioTilt, Rule, Static, Stochastic
+from cleverly.interventions import (
+    Incremental,
+    RiskRatioTilt,
+    Rule,
+    Shift,
+    Static,
+    Stochastic,
+)
 from cleverly.longitudinal import DynamicRegimen, Regimen
 from cleverly.longitudinal import estimator as longitudinal_estimator_module
-from cleverly.longitudinal._estimand_kinds import contrast_kind, panel_design, regimen_kind
+from cleverly.longitudinal._estimand_kinds import (
+    FloorScope,
+    contrast_kind,
+    panel_design,
+    policy_magnitude,
+    regimen_kind,
+)
 from tests.studies import few_cluster_floor
 from tests.studies import few_cluster_floor_ltmle as xl
 from tests.studies import few_cluster_floor_tmle as source
@@ -409,6 +422,94 @@ class TestTheRegimenKinds:
         )
 
 
+def ship_shift(monkeypatch: pytest.MonkeyPatch, bounds: dict[Any, float]) -> None:
+    monkeypatch.setattr(_inference_status, "MEASURED_SHIFT_BOUNDS", MappingProxyType(bounds))
+
+
+class TestTheFitScope:
+    """A kind keeps its name only on the route, the shift sizes and the curve recursion that its
+    floor study fitted."""
+
+    FAMILY = "ltmle_in_sample"
+    DOSE = PanelDesign(2, "continuous", "censored", "end")
+    CURVE = PanelDesign(2, 2, "censored", "survival")
+
+    @staticmethod
+    def doses() -> Any:
+        """Two dose nodes: standard deviations 1 and 2, the second over the rows that reach it."""
+        first = np.array([-1.0, 0.0, 1.0, 0.0, np.sqrt(2.0), -np.sqrt(2.0), 0.0])
+        second = np.array([-2.0, 0.0, 2.0, np.nan, np.nan, np.nan, np.nan])
+        treatment = np.column_stack([first, second])
+        return SimpleNamespace(treatment=treatment, uncensored=np.isfinite(treatment))
+
+    @staticmethod
+    def shift(name: str, *deltas: float) -> DynamicRegimen:
+        return DynamicRegimen(name, tuple(Shift(delta, cap=None) for delta in deltas))
+
+    def test_the_magnitude_is_the_largest_over_nodes_and_regimens(self) -> None:
+        data = self.doses()
+        assert np.std(data.treatment[:, 0], ddof=1) == pytest.approx(1.0)
+        assert policy_magnitude((self.shift("a", 0.3, 0.2),), data) == pytest.approx(0.3)
+        # The second node's 0.8 over its own spread of 2, not over the first node's.
+        assert policy_magnitude((self.shift("b", 0.3, -0.8),), data) == pytest.approx(0.4)
+        pair = (self.shift("c", 0.0, 0.0), self.shift("d", 0.5, 0.5))
+        assert policy_magnitude(pair, data) == pytest.approx(0.5)
+
+    @pytest.mark.parametrize("kind", ["policy_mean", "policy_contrast"])
+    def test_a_policy_kind_reads_its_shift_bound(
+        self, kind: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        ship_shift(monkeypatch, {(self.FAMILY, self.DOSE, kind): 0.4})
+        scope = FloorScope(self.FAMILY, self.DOSE, "classifier")
+        data = self.doses()
+        assert scope.read(kind, None, data, self.shift("in", 0.39, 0.0)) == (kind, None)
+        assert scope.read(kind, None, data, self.shift("out", 0.41, 0.0)) == (
+            None,
+            "outside the measured magnitudes",
+        )
+
+    def test_a_policy_kind_needs_the_measured_route(self) -> None:
+        scope = FloorScope(self.FAMILY, self.DOSE, "density")
+        assert scope.read("policy_mean", None, self.doses(), self.shift("s", 0.1, 0.1)) == (
+            None,
+            "outside the measured magnitudes",
+        )
+
+    def test_a_curve_of_another_recursion_has_no_study(self) -> None:
+        other = FloorScope(self.FAMILY, self.CURVE, measured_curve=False)
+        assert other.read("arm_mean_static", None, None) == (None, "no floor study")
+        measured = FloorScope(self.FAMILY, self.CURVE)
+        assert measured.read("arm_mean_static", None, None) == ("arm_mean_static", None)
+        # An end-of-study outcome has one horizon, which neither option changes.
+        end = FloorScope(self.FAMILY, IN_SAMPLE_LTMLE_DESIGN, measured_curve=False)
+        assert end.read("arm_mean_static", None, None) == ("arm_mean_static", None)
+
+    def test_a_reason_survives_the_scope(self) -> None:
+        scope = FloorScope(self.FAMILY, self.DOSE, "density", measured_curve=False)
+        assert scope.read(None, "data-tuned policy", None) == (None, "data-tuned policy")
+
+    @pytest.mark.parametrize(
+        "option", [{}, {"survival_model": "hazard", "targeting": "one_step"}, {"isotonic": True}]
+    )
+    def test_a_curve_fit_passes_its_recursion(
+        self, option: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The fit itself: a shipped entry reaches the iterated-mean curve alone."""
+        from tests.unit.test_longitudinal_cluster_status import fit_survival
+
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = fit_survival(20, **option)
+            design = panel_design(result.data)
+            assert design is not None and design.outcome == "survival"
+            ship_longitudinal(monkeypatch, {(self.FAMILY, design, "arm_mean_always_never"): 7})
+            result = fit_survival(20, **option)
+        levels = [n for n in result.estimates if "always" in n and " vs " not in n]
+        assert levels
+        want = FEW_CLUSTER_THRESHOLD if option else 7
+        assert {result.estimand_floors[name] for name in levels} == {want}
+
+
 # ------------------------------------------------------------- test 2, no fallback
 
 
@@ -638,6 +739,9 @@ class TestTheWorkingModel:
         ranges = dict(_inference_status.KIND_RANGES, end_msm_terms=2)
         monkeypatch.setattr(longitudinal_estimator_module, "KIND_RANGES", ranges)
         result = self.fit(10, link)
+        # The truncation replay reads the fit's scope too: a replay whose status differs from the
+        # fit's is refused.
+        assert len(result.diagnostics.truncation_curve(bounds=[0.05])) == len(coefficients)
         want = 7 if link == "identity" else 8
         assert {result.estimand_floors[n] for n in coefficients} == {want}
 
