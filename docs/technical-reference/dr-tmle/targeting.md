@@ -435,7 +435,7 @@ Recovery scales each active column by its maximum absolute value on positive-wei
 rows and normalizes the weights to sum to one. A replacement must pass both the scaled
 score check and $F$ in the original units. Replacing a failed small step also requires
 the gradient check, even if the replacement clips. Recovery has its own iteration
-limits. `n_iter` still counts Newton iterations.
+limits. `n_iter` records the configured Newton iteration limit and excludes recovery work.
 
 If recovery fails, the clipped path retains the valid hybrid endpoint, falling back to
 the warm start for an invalid hybrid trial. It reports `bounds_pinned` when more than
