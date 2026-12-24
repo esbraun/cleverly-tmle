@@ -15,6 +15,7 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
+from cleverly.data.causal_data import CausalData
 from cleverly.data.known_mechanism import KnownMechanism
 from cleverly.estimators import AdaptiveIPTW
 from cleverly.estimators.iptw import refuse_untrainable_mechanism_pairs
@@ -165,6 +166,7 @@ def _stub(**overrides: Any) -> SimpleNamespace:
     n = 6
     settings: dict[str, Any] = {
         "n": n,
+        "arm_label": int,
         "treatment": np.array([0.0, 1.0, 0.0, 1.0, 0.0, 1.0]),
         "observed": np.ones(n, dtype=bool),
         "treatment_recorded": np.ones(n, dtype=bool),
@@ -205,3 +207,13 @@ def test_an_arm_seen_only_with_a_missing_treatment_does_not_count() -> None:
     # Arm 1 also sits at row 5 (fold 2), but that row records no treatment.
     with pytest.raises(DataError, match=r"outside folds 0 and 1.*arm 1"):
         refuse_untrainable_mechanism_pairs(data, folds, treatment=True)
+
+
+@pytest.mark.parametrize("levels", [(-1.0, 0.0), ("early", "late")])
+def test_pair_refusal_names_the_missing_treatment_level(levels: tuple[Any, Any]) -> None:
+    folds = [Folds(np.repeat([0, 1, 2], 4), 3)]
+    treatment = np.repeat(np.asarray(levels)[[0, 1, 0, 1, 1, 1]], 2)
+    data = CausalData.from_arrays(np.arange(12), treatment, np.arange(12)[:, None])
+    with pytest.raises(DataError, match="outside folds 0 and 1") as error:
+        refuse_untrainable_mechanism_pairs(data, folds, treatment=True)
+    assert f"no row with arm {levels[0]}," in str(error.value)

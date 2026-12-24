@@ -906,7 +906,7 @@ def refuse_untrainable_mechanism_pairs(
     needs: list[tuple[str, str, BoolArray, np.ndarray]] = []
     if treatment and not divides_by_declaration(data):
         for arm in np.unique(treated[recorded]):
-            needs.append(("treatment", f"arm {arm:g}", recorded, treated == arm))
+            needs.append(("treatment", f"arm {data.arm_label(arm)}", recorded, treated == arm))
     if data.has_missing_outcome:
         for value in (True, False):
             needs.append(
