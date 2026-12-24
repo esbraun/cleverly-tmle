@@ -1706,12 +1706,16 @@ class TMLE:
         learner. With ``calibrate_propensity=True`` the bound governs targeting and the point
         estimate; under ``"auto"`` it does not clip the calibrated propensity the influence
         curve reads, and a numeric bound truncates both.
-    calibrate_propensity:
+    calibrate_propensity : bool, default=True
         Read the influence curve and the arm counts at a calibrated propensity (X151-F18): on
         each level set of a constrained isotonic calibration of the fitted propensity, which
         holds at least
         :data:`~cleverly._inference_status.PROPENSITY_CALIBRATION_MIN_TREATED` rows of the arm,
-        the bounded fit rescaled so its inverse weights balance there. The point estimate is
+        the bounded fit rescaled so its inverse weights balance there. A single in-sample
+        fit without clusters, estimation strata, replicate weights or missingness indicators
+        can raise the minimum from 20 to 160 positive-weight carriers. This requires adequate
+        local arm frequencies and unchanged sparse-arm and concentration flags for every arm
+        and pair under every reference. The point estimate is
         unchanged: it reads the shape of the fitted propensity where treated rows are few but
         not its level, and the plug-in curve at the raw fit reads the level, which a penalty or
         the auto bound's clip pushes up, so its standard error falls short. Applies to an
@@ -9927,6 +9931,20 @@ class TMLE:
             aggregate="median" if self.learned_rule is None else "mean",
         )
 
+    def _guard_calibration(self, data: CausalData) -> bool:
+        """Whether this calibrated draw can consider the larger level minimum."""
+        return (
+            not self.cross_fit
+            and self.repeats == 1
+            and data.cluster is None
+            and data.strata is None
+            and data.replicates is None
+            and data.delta_name is None
+            and data.treatment_delta_name is None
+            and not data.has_missing_outcome
+            and not data.has_missing_treatment
+        )
+
     def _variance_mechanism(
         self,
         data: CausalData,
@@ -9948,7 +9966,9 @@ class TMLE:
         intermediate, a learned rule or an unobserved treatment. ``auto_mean`` and
         ``auto_conditional`` say whether each family's bound is the ``"auto"`` rule, which does
         not clip the calibrated propensity; a numeric bound truncates it. A stratified fit
-        calibrates each stratum on its own rows.
+        calibrates each stratum on its own rows. Only draws satisfying
+        :meth:`_guard_calibration` can use larger levels, after screening the original
+        partitions and comparing both bounded mechanisms.
         """
         if not (self.calibrate_propensity and self._calibrates_variance):
             return None
@@ -9987,6 +10007,7 @@ class TMLE:
             np.asarray(data.weights, dtype=float),
             prop.column_for(reference),
             PROPENSITY_CALIBRATION_MIN_TREATED,
+            guard=self._guard_calibration(data),
             auto_bound=resolve_g_bounds("auto", self._bounds_n(data), for_att=False)[0],
             cluster=None if data.cluster is None else np.asarray(data.cluster),
             mean_bounds=None if auto_mean else mean_bounds,

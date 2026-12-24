@@ -515,6 +515,100 @@ def _same_support(
         )
 
 
+def _encode(
+    mean: FloatArray,
+    att_odds: FloatArray,
+    atc_odds: FloatArray,
+    columns: IntArray,
+    reference: int,
+    ratio: float,
+) -> VarianceMechanism:
+    """Encode pair odds under the given reference before reading any support flags."""
+    # Each row holds its odds as ratios to one base column, scaled so every entry lies inside
+    # (0, 1): the base is 1 / (2 (1 + largest odds)) on the row.
+    conditional = np.full_like(mean, 0.5)
+    on_reference = columns == reference
+    base = 0.5 / (1.0 + att_odds[on_reference].max(axis=1))
+    conditional[on_reference] = att_odds[on_reference] * base[:, None]
+    conditional[on_reference, reference] = base
+    elsewhere = ~on_reference
+    base = 0.5 / (1.0 + atc_odds[elsewhere])
+    rows = np.flatnonzero(elsewhere)
+    conditional[rows, columns[elsewhere]] = base
+    conditional[rows, reference] = atc_odds[elsewhere] * base
+    return VarianceMechanism(mean, conditional, ratio)
+
+
+def _guarded_mechanism(
+    raw: FloatArray,
+    mean_shape: FloatArray,
+    conditional_shape: FloatArray,
+    columns: IntArray,
+    weights: FloatArray,
+    reference: int,
+    k_min: int,
+    auto_bound: float,
+    mean_bounds: tuple[float, float] | None,
+    conditional_bounds: tuple[float, float] | None,
+) -> VarianceMechanism:
+    """Choose one minimum for all arms, both orientations and every possible reference."""
+    n, k = raw.shape
+    arms = range(k)
+    rows = np.arange(n)
+
+    def build(minimum: int) -> tuple[FloatArray, FloatArray, float, bool]:
+        # Row i of arm a stores its odds for every other arm b in column b.
+        # Each orientation therefore needs just one calibration per minimum.
+        mean = np.empty((n, k))
+        odds = np.zeros((n, k))
+        eligible = minimum == k_min
+        for a in arms:
+            own = columns == a
+            y = own.astype(float)
+            _, ids = calibrate(raw[:, a], y, weights, minimum)
+            eligible = eligible and _can_pool(y, weights, ids)
+            mean[:, a] = _truncated(level_rescaled(mean_shape[:, a], y, weights, ids), mean_bounds)
+            for b in arms:
+                if a == b:
+                    continue
+                pair, score, shape, indicator = _pair_inputs(raw, conditional_shape, a, b, columns)
+                # Even for binary treatment the division by the pair sum can
+                # change a tie. Reuse the partition only at identical scores.
+                if k == 2 and np.array_equal(score, raw[:, a]):
+                    pair_ids = ids
+                    w = weights
+                else:
+                    w = weights[pair]
+                    _, pair_ids = calibrate(score, indicator, w, minimum)
+                    eligible = eligible and _can_pool(indicator, w, pair_ids)
+                share = _truncated(
+                    level_rescaled(shape, indicator, w, pair_ids), conditional_bounds
+                )
+                odds[own, b] = 1.0 / share[indicator == 1.0] - 1.0
+        ratio = float(np.max(1.0 / mean[rows, columns])) * float(auto_bound)
+        return mean, odds, ratio, eligible
+
+    mean, odds, ratio, eligible = build(k_min)
+    baseline = _encode(mean, odds, odds[:, reference], columns, reference, ratio)
+    if not eligible:
+        return baseline
+    pooled, other, scale, _ = build(_POOL_MIN)
+    candidate = _encode(pooled, other, other[:, reference], columns, reference, scale)
+    if not _same_support(baseline, candidate, columns, weights, reference):
+        return baseline
+    for ref in arms:
+        if ref != reference and not _same_support(
+            _encode(mean, odds, odds[:, ref], columns, ref, ratio),
+            _encode(pooled, other, other[:, ref], columns, ref, scale),
+            columns,
+            weights,
+            ref,
+            marginals=False,
+        ):
+            return baseline
+    return candidate
+
+
 def variance_mechanism(
     raw: FloatArray,
     mean_shape: FloatArray,
@@ -529,6 +623,7 @@ def variance_mechanism(
     mean_bounds: tuple[float, float] | None = None,
     conditional_bounds: tuple[float, float] | None = None,
     strata: np.ndarray | None = None,
+    guard: bool = False,
 ) -> VarianceMechanism:
     """Both variance propensities of one draw.
 
@@ -556,6 +651,10 @@ def variance_mechanism(
     strata : ndarray or None
         The estimation stratum of each row on a stratified fit; each stratum is calibrated on
         its own rows (:func:`_calibrated_arm`).
+    guard : bool, default=False
+        On an eligible in-sample fit, consider raising the row minimum from 20 to 160.
+        All marginal and pair levels must pass the local frequency screen and all reference
+        choices must preserve the sparse-arm and concentration flags.
 
     Returns
     -------
@@ -565,6 +664,24 @@ def variance_mechanism(
     n, k = raw.shape
     w = np.asarray(weights, dtype=float)
     columns = np.asarray(treatment_columns, dtype=np.int64)
+    if (
+        guard
+        and cluster is None
+        and strata is None
+        and np.all(np.bincount(columns[w > 0.0], minlength=k) >= _POOL_MIN)
+    ):
+        return _guarded_mechanism(
+            raw,
+            mean_shape,
+            conditional_shape,
+            columns,
+            w,
+            reference,
+            k_min,
+            auto_bound,
+            mean_bounds,
+            conditional_bounds,
+        )
     mean = np.empty((n, k))
     largest = 0.0
     for j in range(k):
@@ -575,8 +692,6 @@ def variance_mechanism(
         own = (indicator == 1.0) & (mean[:, j] > 0.0)
         if own.any():
             largest = max(largest, float(np.max(1.0 / mean[own, j])))
-    # Each row holds its odds as ratios to one base column, scaled so every entry lies inside
-    # (0, 1): the base is 1 / (2 (1 + largest odds)) on the row.
     att_odds = np.zeros((n, k))
     atc_odds = np.zeros(n)
     for j in range(k):
@@ -608,14 +723,4 @@ def variance_mechanism(
         )
         on_arm = columns == j
         atc_odds[on_arm] = atc[on_arm]
-    conditional = np.full((n, k), 0.5)
-    on_reference = columns == reference
-    base = 0.5 / (1.0 + att_odds[on_reference].max(axis=1))
-    conditional[on_reference] = att_odds[on_reference] * base[:, None]
-    conditional[on_reference, reference] = base
-    elsewhere = ~on_reference
-    base = 0.5 / (1.0 + atc_odds[elsewhere])
-    rows = np.flatnonzero(elsewhere)
-    conditional[rows, columns[elsewhere]] = base
-    conditional[rows, reference] = atc_odds[elsewhere] * base
-    return VarianceMechanism(mean, conditional, largest * float(auto_bound))
+    return _encode(mean, att_odds, atc_odds, columns, reference, largest * float(auto_bound))
