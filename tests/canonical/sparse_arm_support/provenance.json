@@ -36,13 +36,26 @@
    "branch": "claude/x313-sas-out",
    "commit": "93a14ac6fc78832a316355cb059b88bbc08a8d34",
    "path": "rows/X313/sas/out/units/23796e78e4bd"
+  },
+  "clean": true,
+  "commands": [
+   "python -m tests.studies.sparse_arm_support run --output units --jobs 2",
+   "python -m tests.studies.sparse_arm_support carry --carried <F18 units> --output carry",
+   "python -m tests.studies.sparse_arm_support summarize --output units --carried <F18 units> --carry carry --json summary.json"
+  ],
+  "modules": {
+   "tests/studies/sparse_arm_support.py": "12f17198635fd8f3e8608a220f950777dda5cc93a991142d25f508af66a092ba",
+   "tests/studies/sparse_arm_support_laws.py": "9b679ad93c48e3443f7e754216f6ee21e8bf57f73159dd32745792bee798fccf",
+   "tests/studies/clustered_arm_reference.py": "a55280452013ed18f11f9b36fb55856a6d8d60dd50e3ff17bf3aac0c81df5318",
+   "src/cleverly/estimators/_arm_leverage.py": "e81f4a3574fe3228866432f7cfb060e16859e2c203aea69b8393830928e6d249",
+   "src/cleverly/inference/influence.py": "550520b7232efe7db1d6ccfae83edb28ebf4ae47267680e23d8409901f10d9bf",
+   "src/cleverly/inference/cluster.py": "45ab316ff4f8716f3ccc77b291ac90815aff907483b324ffae0c0d82ee2afafc"
   }
  },
  "baseline": {
   "revision": "F18",
   "commit": "d69bdbd9dee6bba938f96ce0ac0440dacbe38eef",
   "provenance_sha256": "c34ed542ef0dd421dd26a033c51ec0810391b1a897dcad576e53ecb2d34f4fbd",
-  "summary_sha256": "76e9c5bb0742a25e4fdf2992213fe04a824a7c25dc67a709c2acea1d57d2e3e6",
   "run": "0d99f0708cb29cd344fc5cd0d58c24dec888008a",
   "verdict": "fail",
   "runtime": {
@@ -64,7 +77,9 @@
    "path": "rows/X151/fixes/F18/step7/out/shard-<i>/0d99f0708cb2",
    "note": "Each unit's metadata had a local path redacted before it was pushed. The digests here are of the pushed files; rows/X151/fixes/F18/step7/SHA256SUMS.txt pairs each with its original's."
   },
-  "note": "The other 39 cells hold no clusters and their committed units are carried forward."
+  "note": "The other 39 cells hold no clusters and their committed units are carried forward.",
+  "registered_summary_sha256": "76e9c5bb0742a25e4fdf2992213fe04a824a7c25dc67a709c2acea1d57d2e3e6",
+  "summary_sha256": "4a91b3dacee301b3f32e64d35f4f4740b07e66b04e0ecf27dcac0dd570cf4f7c"
  },
  "carry": {
   "check": {
@@ -336,5 +351,26 @@
    "sha256": "d83add1496983e21064945973cfb57e7d330abf8f931a65f71a71f45da36de2a",
    "run": "0d99f0708cb29cd344fc5cd0d58c24dec888008a"
   }
+ },
+ "design_changes": "The design is not that of F18. The safety check states both label rules, rule 3a reads the two laws with the treatment assigned by row, and the label, share and side gates, the DRTMLE rerun and four mutations are new. Three cells have more replicates (ct_equal100, iid_equal100, scale_L0.0065_id).",
+ "later_code": "Commit 726e3575ee8 changed the label of repeated fits and fold-evaluated attributable fractions, which no cell of this study fits. The label then read the count floor in _arm_leverage, so without_count_floor lifts it there too. 23 replicates of five rerun cells, refitted before and after, agree in every stored field.",
+ "drtmle_scale": {
+  "note": "Read from the 800 saved fits of the cell after the run. It gates nothing.",
+  "readings": {
+   "ate": {
+    "median_se_over_sd": 0.8662,
+    "mean_se_over_sd": 1.3403,
+    "max_se_over_median": 5.26
+   },
+   "ey1": {
+    "median_se_over_sd": 0.8376,
+    "mean_se_over_sd": 1.1093,
+    "max_se_over_median": 4.36
+   }
+  }
+ },
+ "artifacts": {
+  "summary.json": "85a09b40835ff8744f8e8ffb7823672fbb051c69cf494d402b5e0053a6a9d7d0",
+  "report.txt": "9513bdec60645c25cda22b9a6da53efd5c396a706f5811ce7e2e3697a839fa9e"
  }
 }

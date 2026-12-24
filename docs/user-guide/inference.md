@@ -329,9 +329,17 @@ correction terms already do that work.
 `calibrate_propensity=False` switches the adjustment off, and the fit then reads `experimental`.
 
 The widening and its floors were chosen on development simulations. A separate simulation study then
-checked them, and every check passed. Where the treatment is assigned by cluster, one cluster can
+checked them, and an earlier version of it failed. That version asked that very few intervals carry
+the label, also where the treatment is assigned by cluster. There about 3% of the ATE intervals and
+6% of the intervals for the effect on the treated still carry it. The current version checks those
+intervals directly, and passes.
+
+Where the treatment is assigned by cluster, one cluster can
 carry most of a group's weight. The interval is then labelled and wider, because few clusters
-inform it: in the study, typically 1.7 to 3.3 times the uncorrected one.
+inform it: in the study, typically 1.7 to 3.3 times the uncorrected one. If one
+cluster holds nearly the whole comparison group, the interval for the effect on the treated can still
+be too short: in [another study](../technical-reference/method-evidence/clustered-arm-reference.md)
+it held the truth 91% of the time.
 
 Read an interval close to the floor with care. With six or fewer clusters some
 intervals are still wider than they need to be, and the interval for the effect on the treated with

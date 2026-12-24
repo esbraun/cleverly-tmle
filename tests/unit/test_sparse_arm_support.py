@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import dataclasses
 import functools
+import hashlib
 import json
 import math
 import re
@@ -819,6 +820,8 @@ def test_the_provenance_names_the_run_of_each_cell() -> None:
     assert prov["replicates"] == sum(c.R for c in sas.CELLS) == 215_600
     assert prov["selection"]["replicates"] == sum(sas.BY_NAME[n].R for n in sas.RERUN)
     assert prov["errored_replicates"] == 0
+    for name, digest in prov["artifacts"].items():
+        assert hashlib.sha256((RECORD / name).read_bytes()).hexdigest() == digest, name
     # the carried cells are proved by refits at the run's commit
     carry = next(r for r in summary["implementation"] if r["check"] == "carry")
     assert prov["carry"]["check"] == {k: v for k, v in carry.items() if k != "check"}
@@ -856,12 +859,13 @@ def test_the_readings_the_docs_quote_are_the_records() -> None:
     for rows in (gated, scale, three):
         assert f"{_span(rows, 'coverage')}, with an SE ratio of {_span(rows, 'ratio')}" in text
     only = {r["est"]: r for r in summary["count_floor"] if r["reading"] == "count floor alone"}
+    reported = {
+        r["est"]: r for r in summary["reported"] if r["cell"] == "ct_equal100" and "rule" not in r
+    }
     names = {"ate": "ATE", "ey1": "treated mean", "ey0": "control mean", "att": "ATT"}
     assert set(only) == set(names)
     for est, r in only.items():
-        whole = next(
-            x for x in summary["reported"] if x["cell"] == "ct_equal100" and x["est"] == est
-        )
+        whole = reported[est]
         row = f"| {names[est]} | {100 * whole['labelled'] + 1e-9:.1f}% | {r['n']}"
         row += f" | {r['median_width_ratio']:.2f} | {r['uncorrected_coverage']:.3f}"
         row += f" | {r['coverage']:.3f} | {whole['coverage']:.3f} |"
@@ -891,3 +895,11 @@ def test_the_readings_the_docs_quote_are_the_records() -> None:
     dr = {r["est"]: r for r in summary["reported"] if r["cell"] == "DRTMLE_scale"}
     assert f"covers {dr['ey1']['coverage']:.3f} for the treated mean" in text
     assert f"and {dr['ate']['coverage']:.3f} for the ATE" in text
+    se = _record("provenance.json")["drtmle_scale"]["readings"]
+    one, two = (se[est]["median_se_over_sd"] for est in ("ey1", "ate"))
+    assert f"The median standard error is {one:.2f} and {two:.2f} of the spread" in text
+    # the bar that revision F18 set, on the average it used
+    shares = {r["est"]: r for r in summary["rule3"] if r["rule"] == "3a"}
+    old = [(shares[est]["law"] + 1 - reported[est]["labelled"]) / 2 for est in ("ate", "att")]
+    assert max(old) < sas.RULE3_SHARE
+    assert f"they still miss it here ({100 * old[0]:.1f}% and {100 * old[1]:.1f}%)" in text

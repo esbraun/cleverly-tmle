@@ -168,7 +168,7 @@ training clusters. The closest is the known `equal10__v2_j4` control, whose show
 0.9197 against 0.92.
 
 The positive rule gates the variance ratio's lower end only. With an estimated propensity on few
-training clusters, a few draws report an SE of up to 3.9 SDs of the estimate and carry the mean
+training clusters, a few draws report an SE of up to 4.1 SDs of the estimate and carry the mean
 squared SE. The coverage band's upper leg still gates a variance too large on typical draws.
 
 ## The declared route
@@ -180,6 +180,10 @@ summary to each configuration's route, and the design test recomputes it.
 | --- | --- | --- | --- |
 | propensity estimated | training floor, 4 | defect suspect, floor 4: `cluster_covariate__v2_j4__t_reference` reads a variance-ratio lower end of 0.858 against 0.8649 | 4 |
 | propensity known | training floor, 4 | training floor, 4 | 4 |
+
+**The shipped floor departs from the declared route for one configuration.** A defect suspect ships no
+floor under the declared rule. The library keeps 4 with the propensity estimated, because every cell
+passes from 4 and the diagnosis below finds no defect in the one short cell.
 
 **The suspect cell is no defect of the variance.** The declared rule calls every short variance a
 suspect until it is diagnosed. The same draws, folds and variance rule with the propensity declared

@@ -374,7 +374,7 @@ the recorded constants to the library's. Its revision X313 has 215,600 replicate
 [clustered rule](#clustered-arm-estimates) changed 11 cells and the propensity that `DRTMLE` reads
 changed one, so those 12 ran again on fresh seeds. The other 39 hold no clusters. Their replicates
 come from revision F18, and 798 of them refitted at the commit of the new run agree in every
-stored field.
+stored field that the study reads.
 
 - **Gated:** calibration and coverage on supported fits, pooled coverage in the bands just above
   each floor and on the clustered stratum, the ATT pooled and per cell on eight ATT laws, the share
@@ -392,7 +392,18 @@ stored field.
   calibration, the label without its count rule, and the clustered interval without its factor and
   degrees of freedom.
 
-Every gate passes and every counted control fires. The label equals its two rules, a count below the
+**Revision F18 failed, and this revision changed two of its rules.** F18 read the label against the
+row count alone and found 488 mismatches, all from the second label rule. This revision states both
+rules. F18 also asked that at least 99% of the fits carry no label, on an average that included the law
+with the treatment assigned by cluster. Read on both label rules, the ATE and the ATT missed that bar
+(98.3% and 96.5%), and by the same average they still miss it here (98.3% and 96.6%).
+
+The bar now
+covers only the two laws with the treatment assigned by row. On the law assigned by cluster the label
+is right about each fit that takes it, because one cluster does hold more than half of an arm's weight.
+There the study gates the label itself, its share and the interval instead.
+
+Under the revised rules every gate passes and every counted control fires. The label equals its two rules, a count below the
 floor or $1 - 2A + B < 1/2$, on all 792,400 readings. On the clustered cells it also equals the label
 recomputed from the fitted propensity by a separate function.
 
@@ -661,7 +672,9 @@ Limits of the rule:
 
 The rule replaced a factor $(c + 1)/(c - 1)$ on the whole variance, at the cluster count, with one
 degree of freedom below a count of 2. That form priced the shortfall again after the centring had
-repaired most of it. The registered runs that read clustered arm intervals are of that form until their studies rerun.
+repaired most of it. The registered runs that read clustered arm intervals and predate the new rule are of that form
+until their studies rerun. `clustered-arm-reference`, `clustered-unequal-cvtmle`,
+`few-cluster-fold-variance` and the clustered cells of `sparse-arm-support` ran under the new rule.
 
 ## Width of an in-sample outcome model
 
@@ -963,7 +976,7 @@ treated rows in a large low-propensity region.
 The reported `DRTMLE` cell of `sparse-arm-support` has 800 fits on the 120-stratum law. The interval
 covers 0.935 for the treated mean (99% binomial interval 0.909 to 0.955) and 0.956 for the ATE
 (0.934 to 0.973). The median standard error is 0.84 and 0.87 of the spread of the estimates. The
-mean one is 1.11 and 1.34, because some are up to five times the median.
+mean one is 1.11 and 1.34, because the largest are four to five times the median.
 
 At its own propensity the arm's count is high, so the
 `sparse_arm_plugin` label marked only 1 of the 800 fits. A `DRTMLE` interval on such data can
