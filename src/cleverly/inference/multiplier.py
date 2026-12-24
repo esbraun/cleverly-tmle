@@ -456,7 +456,9 @@ class SimultaneousBands:
         :func:`simultaneous_bands` or :func:`median_bands` leaves it unclassified, whatever its
         estimates carry, because their support speaks for each pointwise interval. A fit sets it
         from its row, the band options, the draws and the support of its estimates, and for a t
-        band also from its shape.
+        band also from its shape. Where the row requires a particular family and confidence
+        level, the set of estimands left after exclusions and the level given by ``1 - alpha``
+        must both match the study.
     band_scale : {"logit", "identity"}, default="identity"
         The scale the bands were requested on.
     scales : dict of str to str, default={}

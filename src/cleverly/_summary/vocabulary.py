@@ -868,6 +868,9 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "No validation study covers the bootstrap interval of {names} for this kind of "
             "fit, so cleverly marks it experimental."
         ),
+        "experimental_joint_coverage": (
+            "These experimental bands target {level} joint coverage across {count} rows. {reason}"
+        ),
         "bands_experimental": (
             "No validation study covers the bands for this kind of fit, so cleverly marks "
             "them experimental."
