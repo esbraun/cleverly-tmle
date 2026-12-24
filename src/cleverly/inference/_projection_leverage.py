@@ -65,6 +65,7 @@ __all__ = [
     "PooledCovariance",
     "ScorePiece",
     "UnitVariances",
+    "combination_df",
     "combine",
     "correct",
     "correct_working_model",
@@ -569,6 +570,36 @@ def _dfs(units: UnitVariances, coefficients: FloatArray) -> FloatArray:
         for column in units.quadratic(a[start : start + step]).T
     ]
     return np.asarray(out, dtype=float)
+
+
+def combination_df(design: FloatArray, matrix: FloatArray, cluster: IntArray) -> float:
+    r"""The degrees of freedom of the units that decide one curve :math:`H_i^\top x_i`.
+
+    The working variance of unit :math:`g` is :math:`\sum_{i \in g} H_i^\top \Sigma H_i`.
+
+    Parameters
+    ----------
+    design : ndarray
+        The ``(n, R)`` rows :math:`H_i`.
+    matrix : ndarray
+        The ``(R, R)`` covariance :math:`\Sigma` of :math:`x_i`, one for all rows.
+    cluster : ndarray
+        The ``(n,)`` dense cluster codes.
+
+    Returns
+    -------
+    float
+        :meth:`DecidingDesign.deciding_dfs` of the curve.
+    """
+    units = UnitVariances(int(cluster.max()) + 1, 1)
+    covariance = PooledCovariance(matrix)
+    for rows, starts, codes in _unit_blocks(
+        cluster.size, cluster, _block_rows(design.shape[1], 1, 1)
+    ):
+        factors = covariance.root(rows, design[rows][:, :, None])
+        squares = np.sum(factors**2, axis=(1, 2))
+        units.add(codes, np.add.reduceat(squares, starts)[:, None, None])
+    return float(DecidingDesign(units, units).deciding_dfs(np.ones((1, 1)))[0])
 
 
 @dataclass(frozen=True)

@@ -637,8 +637,17 @@ class TestLongitudinalFits:
             ).fit(_panel(), **LONGITUDINAL_COLUMNS)
 
         row = "G66.pre_node_censoring.two_nodes"
-        assert _labels(_quiet(lambda: fit((0.01, 1.0)))) == {("supported", row, False)}
-        assert _labels(_quiet(lambda: fit((0.05, 1.0)))) == {("experimental", row, True)}
+        # Few of these rows decide the other two blips, which reads experimental at any bound.
+        dense = "blip_projection[A2:1.0:intercept]"
+        for bounds, expected in (
+            ((0.01, 1.0), ("supported", row, False)),
+            ((0.05, 1.0), ("experimental", row, True)),
+        ):
+            result = _quiet(lambda bounds=bounds: fit(bounds))
+            support = result[dense].support
+            assert result[dense].stamped_df is None
+            assert (support.label, support.row, TRUNCATION_OPENING in support.reason) == expected
+            assert all(shown == expected[2] for _, _, shown in _labels(result))
 
     def test_the_g_computation_baseline_is_exempt(self) -> None:
         # The baseline's bound moves diagnostics only, so on G01's row it adds no condition,

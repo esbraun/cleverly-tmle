@@ -131,6 +131,7 @@ def test_t5b_the_policy_dose_prediction_moves_by_the_node_coefficient() -> None:
 # ------------------------------------------------------------------ T15, T16
 
 
+@pytest.mark.usefixtures("first_order_projection")
 def test_t15_a_projection_over_policy_cells_is_the_projection_of_the_cell_means() -> None:
     with warnings.catch_warnings(), mtp.exact_bins():
         warnings.simplefilter("ignore")
@@ -149,6 +150,7 @@ def test_t15_a_projection_over_policy_cells_is_the_projection_of_the_cell_means(
     assert abs(float(mapping[1] @ means)) > 0.01
 
 
+@pytest.mark.usefixtures("first_order_projection")
 @pytest.mark.parametrize("folds", [1, 5])
 def test_t16_a_saturated_projection_reproduces_the_policy_fits(folds: int) -> None:
     frame = law.sample(900, 7)

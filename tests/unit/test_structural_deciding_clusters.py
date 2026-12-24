@@ -23,6 +23,7 @@ import cleverly
 from cleverly import _support
 from cleverly._inference_status import FEW_DECIDING_UNITS_STATUS
 from cleverly.exceptions import CapabilityError
+from cleverly.inference import _projection_leverage
 from cleverly.inference.cluster import deciding_clusters_df
 from cleverly.inference.delta import Transform
 from cleverly.inference.influence import ClusterReference
@@ -497,7 +498,7 @@ def _without_the_rule(
 ) -> StructuralNestedMeanResult:
     """The fit with the reference it had before: the count of the whole fit alone."""
     with monkeypatch.context() as patch:
-        patch.setattr(module, "deciding_clusters_df", lambda shares: float("inf"))
+        patch.setattr(_projection_leverage, "deciding_clusters_df", lambda shares: float("inf"))
         return _fit(frame, **settings)
 
 
@@ -600,7 +601,7 @@ def test_the_band_goes_with_a_thin_member_and_stays_on_a_dense_fit() -> None:
     none = _fit(_panel(EQUAL, 6), **settings)
     assert none.simultaneous is None
     text = " ".join(none.summary(detail="full").section("Settings").lines)
-    assert "because fewer than that decide it" in text
+    assert "because fewer clusters or rows than that decide it" in text
     assert "its degrees of freedom are at most that number less one" in text
 
 
@@ -703,12 +704,13 @@ def test_a_withheld_estimate_leaves_the_rest_of_the_result_working(
         assert estimate.inference == FEW_DECIDING_UNITS_STATUS
         assert np.isfinite(estimate.psi) and estimate.plugin_std_error > 0.0
         assert estimate.reference_df is None
-        with pytest.raises(CapabilityError, match="fewer than 3 clusters decide"):
+        with pytest.raises(CapabilityError, match="fewer than 3 units decide"):
             _ = estimate.ci
     for name in (SECOND, "ey_reference", ALWAYS, NEVER, CONTRAST):
         assert result[name].inference == "influence_curve"
         assert np.all(np.isfinite(result[name].ci))
-    assert "Fewer than 3 clusters decide this estimate" in str(result.summary())
+    text = " ".join(str(result.summary()).split())
+    assert "Fewer than 3 clusters (rows, on data without clusters) decide this estimate" in text
     assert "few-deciding-units" not in str(result.summary())
     str(result.summary(detail="full"))
     assert len(result.to_frame()) == len(result)
