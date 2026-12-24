@@ -241,6 +241,10 @@ CURRENT: dict[str, str] = {
     # whose interval is not its standard error times the shipped critical value.
     "clustered-site-composition": "run under the shipped intervals (X238 declared run at c69b4202)",
     "in-sample-design-width": "run under the shipped intervals (X237 declared run at d80d4309)",
+    "in-sample-design-width-events": "run under the shipped intervals (X237 declared run at "
+    "f264877c)",
+    "in-sample-design-width-longitudinal": "run under the shipped intervals (X237 declared run at "
+    "04bc4e2e)",
     # Regenerated in full at 0.2.9 with the sanity phase at 1,000 replications (Fix-7 part D).
     "refuter-calibration-longitudinal": "regenerated under the shipped intervals (Fix-7 part D)",
     "refuter-calibration-point": "regenerated under the shipped intervals (Fix-7 part D)",

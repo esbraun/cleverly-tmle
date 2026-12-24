@@ -1233,6 +1233,29 @@ def module_without_sparse_arm_label() -> Iterator[None]:
         yield
 
 
+@pytest.fixture
+def without_longitudinal_width(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every regression of a longitudinal fit counts as narrow enough for its rows.
+
+    For a test whose panel is small and whose subject is another part of the label.
+    ``test_design_width_longitudinal.py`` holds the width itself, and
+    ``test_design_width_studies.py`` checks it on the fits of every study at their own sizes.
+    """
+    from cleverly import _support
+
+    monkeypatch.setattr(_support, "open_regressions", lambda *_: ())
+
+
+@pytest.fixture(scope="module")
+def module_without_longitudinal_width() -> Iterator[None]:
+    """:func:`without_longitudinal_width` for a whole module, its module-scoped fits included."""
+    from cleverly import _support
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_support, "open_regressions", lambda *_: ())
+        yield
+
+
 @pytest.fixture(scope="class")
 def class_without_sparse_arm_label() -> Iterator[None]:
     """:func:`without_sparse_arm_label` for one class, its class-scoped fits included."""

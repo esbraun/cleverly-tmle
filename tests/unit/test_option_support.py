@@ -231,6 +231,7 @@ def test_the_key_alone_keeps_a_rule_fit_off_the_default_row(
     assert_tail_only(point(stopping="scaled_var"), "T01.continuous")
 
 
+@pytest.mark.usefixtures("without_longitudinal_width")
 @pytest.mark.parametrize(
     ("rule", "label"), [("relative", "supported"), ("scaled_var", "experimental")]
 )

@@ -831,6 +831,11 @@ The [in-sample width study](method-evidence/in-sample-design-width.md) measures 
 in-sample outcome regression may hold, on independent rows and on 40 to 200 clusters. It checks the
 [width limits](inference.md#width-of-an-in-sample-outcome-model) that every in-sample point `TMLE`
 label reads. Its designs at a limit keep a calibrated ATE interval, and its designs past one do not.
+The [study of events](method-evidence/in-sample-design-width-events.md) does the same for rare
+outcomes, at one column per 12.5 effective events. The
+[longitudinal width study](method-evidence/in-sample-design-width-longitudinal.md) checks the
+[limits at each visit](inference.md#width-of-a-longitudinal-regression) that every in-sample
+longitudinal label reads.
 
 ## What this table says is missing
 
