@@ -683,6 +683,25 @@ _REGIME_VALUE_STEMS = ("ey_regime", "ey_known_regime", "ey_learned_rule", "ey_op
 _LEARNED_VALUE_STEMS = ("ey_learned_rule", "ey_optimal_rule")
 
 
+#: The largest share of rows outside a learned rule's most common treatment at which its value
+#: carries :data:`~cleverly._support.RULE_SELECTION`. Provisional: read on the S5 draws of
+#: learned-rule-ovb-limits and ovb-limit-default-level (X329).
+ONE_SIDED_SHARE: Final = 0.05
+
+
+def _scarce_share(
+    nuisance: NuisanceEstimates, regime: int, weights: FloatArray, scope: BoolArray
+) -> float:
+    """The weighted share of the rows in ``scope`` that a rule gives another treatment than its
+    most common one there."""
+    assert nuisance.regimes is not None
+    assigned = np.asarray(nuisance.regimes.values, dtype=float)[scope][:, :, regime]
+    masses = np.asarray(weights, dtype=float)[scope] @ assigned
+    scarce = masses.sum() - masses.max()
+    # An exact zero, whatever the rounding of the masses.
+    return float(scarce / masses.sum()) if np.count_nonzero(assigned.any(axis=0)) > 1 else 0.0
+
+
 def _own_regime(
     name: str, stratum: str | None, nuisance: NuisanceEstimates, *, cross_fit: bool
 ) -> int | None:
@@ -5446,9 +5465,9 @@ class TMLE:
         fit the value of one deterministic regime, such as a learned rule, is counted on the rows
         that follow it, as one block, with the weights of the reported estimate
         (:meth:`_validation_weights`; :func:`_own_regime`). A learned rule's value
-        carries :data:`~cleverly._support.RULE_SELECTION` when its smallest arm count is under
-        the floor, and :data:`~cleverly._support.RULE_ONE_TREATMENT` when its followers all take
-        one arm.
+        carries :data:`~cleverly._support.RULE_SELECTION` when the rule gives at most
+        :data:`ONE_SIDED_SHARE` of the rows a treatment other than its most common one, and
+        :data:`~cleverly._support.RULE_ONE_TREATMENT` when it gives every row the same one.
         """
         first = nuisances[0]
         rows: BoolArray | None = None
@@ -5498,8 +5517,7 @@ class TMLE:
             for regime, names in by_regime.items():
                 learned = [name for name in names if name.startswith(_LEARNED_VALUE_STEMS)]
                 counts = []
-                by_arm: list[float] = []
-                one_arm: list[bool] = []
+                shares: list[float] = []
                 for nuisance, variance, extra in zip(nuisances, variances, divisors, strict=True):
                     read = _regime_rows(nuisance, data, regime)
                     if rows is not None:
@@ -5523,18 +5541,8 @@ class TMLE:
                     empty = math.isinf(count) and (stratum is not None or regime is not None)
                     counts.append(0.0 if empty else count)
                     if regime is not None and learned:
-                        one_arm.append(np.unique(np.asarray(data.treatment)[read]).size == 1)
-                        by_arm.append(
-                            composition_count(
-                                nuisance,
-                                data,
-                                config,
-                                variance=variance,
-                                divisor=extra,
-                                rows=read,
-                                weights=reported,
-                            )
-                        )
+                        base = data.weights if reported is None else reported
+                        shares.append(_scarce_share(nuisance, regime, base, scope))
                 # A draw without a count (nan) makes the count unreadable; min() would drop it.
                 smallest = math.nan if any(math.isnan(c) for c in counts) else min(counts)
                 counted = what if regime is None else followers
@@ -5546,15 +5554,11 @@ class TMLE:
                     classification,
                     what=counted if stratum is None else f"{counted}, on the rows of {stratum}",
                 )
-                # A learned rule that few or no rows of one arm follow. Its variance is not short,
-                # but the sample that learned such a rule can overstate its value
+                # A learned rule that gives nearly every row one treatment: its variance is not
+                # short, but the sample that learned such a rule can misstate its value
                 # (docs/technical-reference/inference.md, "Arm leverage correction").
-                floor = sparse_arm_floor(config.cross_fit)
-                few = any(
-                    count < floor for count, one in zip(by_arm, one_arm, strict=True) if not one
-                )
-                if classification is not None and (few or any(one_arm)):
-                    text = RULE_SELECTION if few else RULE_ONE_TREATMENT
+                if classification is not None and shares and min(shares) <= ONE_SIDED_SHARE:
+                    text = RULE_SELECTION if max(shares) > 0.0 else RULE_ONE_TREATMENT
                     for name in learned:
                         support = with_rule_condition(out[name].support, text)
                         out[name] = replace(out[name], support=support)

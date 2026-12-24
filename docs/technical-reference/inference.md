@@ -645,7 +645,7 @@ What the row count reads depends on the estimate:
 
 | estimate | count |
 | --- | --- |
-| the value of a learned rule, of the optimal rule, or of a known deterministic rule beside them, beside a stochastic regime or at an intermediate level, on a cross-fitted fit | all rows that follow the rule, in whichever arm, as one weight. On a fold-evaluated report the weight also divides by the weight mass of the row's fold, and stratum, as the estimate does. With clusters, the smaller of the counts over rows and over clusters |
+| the value of a learned rule, of the optimal rule, or of a known deterministic rule beside them, beside a stochastic regime or at an intermediate level, on a cross-fitted fit | all rows that follow the rule, in whichever arm, as one weight. On a fold-evaluated report the weight also divides by the weight mass of the row's fold, and stratum, as the estimate does. With clusters, the count is over clusters |
 | the same values on an in-sample fit | the smaller of the arms' counts, among the rows that follow some rule of the fit |
 | a contrast of a learned rule | the smaller of the arms' counts, among the rows that follow some rule of the fit |
 | a contrast of two known rules that share rows, with no other composition | the smaller of the two rules' counts, each over all its followers |
@@ -658,16 +658,18 @@ to one arm does not by that rest on few rows. Refitting such rules as known ones
 study](method-evidence/learned-rule-ovb-limits.md#draws-whose-rule-sends-few-rows-to-one-arm)). The in-sample count stays by arm because that floor guards against nuisances that overfit a
 sparse arm, which a count of weights does not see.
 
-A learned rule that sends few rows to one arm raises another concern. The sample that learned it tends
-to overstate its value, although the standard error is right. The value then keeps its label and
-carries a condition, which `summary()` prints: the warning `one_sided_rule` when the smallest arm count
-of its followers is under the floor, and the note `one_treatment_rule` when they all take one arm. The
-linked section gives the measured coverage.
+A learned rule that gives nearly every row the same treatment raises another concern. In S5 the
+samples that learned such a rule tended to overstate its value, although the standard error was right.
+On a cross-fitted fit the value of such a rule keeps its label and carries a condition, which
+`summary()` prints: the warning `one_sided_rule` when at most 5% of the rows get another treatment than
+the most common one, and the note `one_treatment_rule` when none does. The bounds and the robustness value
+of omitted confounding read that estimate, so they repeat it (`SensitivityBounds.rule_conditions`). The
+rule's contrasts and in-sample fits carry no condition. The linked section gives the measured coverage.
 
 The count reads the weights and not the residuals. When the outcome varies far more in the arm that
 few followers take, the variance can rest on those followers while the count stays large. The count
-of a known regime has the same limit. The counts of arm means and known regimes also read the
-observation weights alone, without the fold masses.
+of a known regime has the same limit. The counts of arm means, contrasts and fits
+of known regimes alone read the observation weights, without the fold masses.
 
 `LTMLE`, SDR and longitudinal `IPSI` fits are
 labelled the same way where the rows that follow a treatment history through every time,

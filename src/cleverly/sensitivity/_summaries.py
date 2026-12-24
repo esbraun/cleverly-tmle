@@ -531,6 +531,7 @@ def bounds_summary(bounds: SensitivityBounds, detail: Detail) -> Summary:
     )
     if learned is not None:
         notes.append(learned)
+    notes += [note(RULE_CONDITIONS[text], text) for text in bounds.rule_conditions]
     if bounds.assumption is not None:
         notes.append(note("consistent_mechanism", TEXTS["consistent_mechanism"]))
 
@@ -663,6 +664,7 @@ def robustness_summary(value: RobustnessValue, detail: Detail) -> Summary:
     )
     if learned is not None:
         notes.append(learned)
+    notes += [note(RULE_CONDITIONS[text], text) for text in value.get("rule_conditions", ())]
     sections: list[SummarySection] = []
     if detail == "full":
         settings = [
@@ -1098,11 +1100,6 @@ def evalue_summary(value: EValue, detail: Detail) -> Summary:
             notes.append(note("outcome_assumption", " ".join(conditions)))
         if CLUSTER_POPULATION in value.support.reason:
             notes.append(note("cluster_population", CLUSTER_POPULATION))
-        notes += [
-            note(code, text)
-            for text, code in RULE_CONDITIONS.items()
-            if text in value.support.reason
-        ]
     if value.limit_reading is not None and value.limit_descriptive:
         notes += _limit_notes(
             "E-value of the limit", value.limit_reading.causes, "evalue_limit", value.level

@@ -397,10 +397,17 @@ The larger draws of [the study of the default level](ovb-limit-default-level.md)
 other draws. Of the 476, 461 report a limit: the one-sided 95% lower limit covers 0.79 and the upper
 one 0.996.
 
-A rule can also treat no one at that level. The value then covers 0.67 on 46 such draws of the two
-studies, and the summary prints a note. Such a rule is not a sign of trouble in itself: in the stratum
-of S4 where one treatment is better for nearly everyone, 885 draws whose rule gives that treatment to
-all cover 0.951.
+The summary reads the share of rows that the rule gives another treatment than its most common one. Where
+that share is above 0 and at most 5%, it prints the warning `one_sided_rule`: the value covers 0.858
+on 646 such S5 draws of the two studies at $z = 1$, and all but one of the 92 misses are too high. The
+5% is provisional. Between 5% and 10% this study's value covers 0.924 on 171 draws, without a warning.
+In stratum 2 of S4, 38 draws with a small arm count cover 0.895, and their values are too low by 0.8
+standard errors on average, so the direction is a finding of S5 alone.
+
+A rule can also treat no one. The value then covers 0.66 on 41 such S5 draws of the two
+studies, and the summary prints a note. Such a rule is not a sign of trouble in itself: in strata 0
+and 2 of S4, where one treatment is best for nearly everyone, the learned rule gives all rows that
+treatment in 7,987 of 8,000 cases, and the value covers 0.947.
 
 ### Exact endpoints and the fold-norm gap
 

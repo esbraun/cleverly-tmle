@@ -234,7 +234,7 @@ def test_a_draw_whose_rule_treats_few_rows_passes_the_support_check(
             study.check_support(scenario, measured)
 
 
-def test_a_draw_whose_rule_treats_few_rows_carries_the_caution() -> None:
+def test_a_one_sided_rule_carries_the_caution() -> None:
     """The value of a one-sided learned rule reads ``supported`` and says that the sample which
     learned it can misstate it (X329). A draw whose rule treats many rows carries no caution, and a
     combination of the two records keeps the label and the caution."""
@@ -242,14 +242,13 @@ def test_a_draw_whose_rule_treats_few_rows_carries_the_caution() -> None:
 
     keys = [k for k in properties._payloads(study.STUDY, None) if k[0][1] == "S5"]
     name = law.parameter("S5", "z1").name
-    # Replicate 1 treats few rows; the last one treats none.
-    draws = (0, 1, 629)
+    # The rules treat 28%, 3% and none of the rows.
+    draws = (0, 1, 834)
     results = [law.fit("S5", properties._draw(keys[i]), keys[i][0][6])[1.0] for i in draws]
     usual, one_sided, none = (result[name].support for result in results)
-    treated = np.asarray(results[2].nuisance.regimes.values)[:, 1, 0]
-    at_level = np.asarray(results[2].data.intermediate) == 1.0
-    follows = treated.astype(bool) & (np.asarray(results[2].data.treatment) == 1.0) & at_level
-    assert not follows.any() and none.label == "supported"
+    treated = [np.asarray(r.nuisance.regimes.values)[:, 1, 0].mean() for r in results]
+    assert treated[0] > 0.2 and 0.0 < treated[1] < 0.05 and treated[2] == 0.0
+    assert none.label == "supported"
     assert RULE_ONE_TREATMENT in none.reason and RULE_SELECTION not in none.reason
     assert "one_treatment_rule" in results[2].summary().note_codes
     assert usual.label == one_sided.label == "supported"
@@ -263,6 +262,31 @@ def test_a_draw_whose_rule_treats_few_rows_carries_the_caution() -> None:
     both = combine_support([one_sided, none])
     assert both.label == "supported"
     assert RULE_ONE_TREATMENT in both.reason and RULE_SELECTION in both.reason
+    # The bounds and the robustness value read the same estimate, so their summaries say it too.
+    for result, code in zip(results, (None, "one_sided_rule", "one_treatment_rule"), strict=True):
+        for summary in (
+            result.sensitivity.omitted_confounding(name, cf_y=0.03, cf_d=0.03).summary(),
+            result.sensitivity.robustness_value(name).summary(),
+        ):
+            printed = {"one_sided_rule", "one_treatment_rule"} & set(summary.note_codes)
+            assert printed == ({code} if code else set())
+
+
+def test_a_rate_sentence_survives_a_combination_with_a_one_sided_rule() -> None:
+    """The combination keeps the fuller record, whichever carries the caution."""
+    from cleverly._support import (
+        RATE_CONDITION_SENTENCE,
+        RULE_SELECTION,
+        Support,
+        combine_support,
+        with_rule_condition,
+    )
+
+    bare = Support("supported", "Covered.", ("study-a",), row="R1")
+    rated = replace(bare, reason=f"Covered. {RATE_CONDITION_SENTENCE}")
+    marked = with_rule_condition(bare, RULE_SELECTION)
+    for pair in ([rated, marked], [marked, rated]):
+        assert combine_support(pair) == with_rule_condition(rated, RULE_SELECTION)
 
 
 def test_the_support_check_stops_a_cell_whose_label_moved(

@@ -445,15 +445,14 @@ CLUSTER_POPULATION: Final = (
     "however many rows each cluster has."
 )
 RULE_SELECTION: Final = (
-    "The learned rule gives one treatment to very few of the rows it is scored on. When the same "
-    "sample learns such a rule and values it, the value can be off by more than the interval "
-    "allows. In one simulation, 95% intervals covered 87% on such samples, and nearly all misses "
-    "were values that were too high."
+    "The learned rule gives nearly every row the same treatment. In one simulation, samples that "
+    "produced such a rule often made its value look too good, and 95% intervals covered 86% on "
+    "them. The interval holds on average over samples and may miss more often in this situation."
 )
 RULE_ONE_TREATMENT: Final = (
-    "The learned rule gives the same treatment to every row it is scored on. In simulations, 95% "
-    "intervals covered 95% on such samples where one treatment was better for nearly everyone, and "
-    "67% (46 samples) where the best treatment differed between people and the sample missed it."
+    "The learned rule gives every row the same treatment. In simulations, 95% intervals covered "
+    "95% on such samples where one treatment was better for nearly everyone, and 66% (41 samples) "
+    "where the best treatment differed between people and the sample missed it."
 )
 #: The conditions on the value of a one-sided learned rule, by the note code that prints each.
 RULE_CONDITIONS: Final[Mapping[str, str]] = {
@@ -551,6 +550,11 @@ def stated_support(support: Any) -> tuple[tuple[str, ...], str]:
 def with_cluster_condition(support: Support) -> Support:
     """``support`` with the cluster condition stated once, before a closing rate sentence."""
     return _with_condition(support, CLUSTER_POPULATION)
+
+
+def rule_conditions(reason: str) -> tuple[str, ...]:
+    """The members of :data:`RULE_CONDITIONS` that a support reason carries."""
+    return tuple(text for text in RULE_CONDITIONS if text in reason)
 
 
 @under_width
@@ -815,7 +819,13 @@ def _combine(records: tuple[Support, ...]) -> Support:
         # One record but for its reason: a point-only estimate's reason lacks the interval's
         # rate sentence (RATE_CONDITION_SENTENCE) and cluster condition (CLUSTER_POPULATION),
         # and only a learned rule's own value carries RULE_CONDITIONS.
-        longest = max(records, key=lambda record: len(record.reason))
+        def without_rule(record: Support) -> str:
+            reason = record.reason
+            for text in RULE_CONDITIONS:
+                reason = _without_text(reason, text)
+            return reason
+
+        longest = max(records, key=lambda record: len(without_rule(record)))
         for text in RULE_CONDITIONS:
             if any(text in record.reason for record in records):
                 longest = _with_condition(longest, text)

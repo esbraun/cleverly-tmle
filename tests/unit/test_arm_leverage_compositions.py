@@ -590,8 +590,6 @@ def test_a_learned_rules_value_counts_its_followers_as_a_known_rule_does(kind: s
     from cleverly.inference.influence import arm_variance_share
 
     result, calls = _follower_calls(lambda: _learned_fit(kind))
-    # The other calls read the same rows by arm, for the condition on a one-sided rule.
-    calls = [call for call in calls if "one_block" in call]
     assert calls and all(call["one_block"] for call in calls)
     assert len(calls) == {"strata": 3, "repeats": 2}.get(kind, 1)
     for call in calls:
@@ -728,6 +726,47 @@ def test_each_draw_divides_by_its_own_intermediate_density(
     )
     assert seen == list(densities)
     assert labelled["ey1"].inference == SPARSE_ARM_STATUS
+
+
+@pytest.mark.parametrize("kind", ["plain", "optimal", "strata", "repeats"])
+@pytest.mark.parametrize("shares", [(0.05, 0.4), (0.4, 0.05), (0.0, 0.0), (0.06, 0.4)])
+def test_the_share_a_learned_rule_leaves_sets_its_condition(
+    monkeypatch: pytest.MonkeyPatch, kind: str, shares: tuple[float, float]
+) -> None:
+    """At most 5% in any draw gives the warning, none in every draw the note, and neither
+    condition sets the label. A contrast carries none."""
+    from itertools import cycle
+
+    from cleverly._support import RULE_ONE_TREATMENT, RULE_SELECTION, rule_conditions
+
+    plain = _learned_fit(kind)
+    values = [n for n in plain.estimates if n.startswith(("ey_learned_rule", "ey_optimal_rule"))]
+    assert values and not any(rule_conditions(plain[n].support.reason) for n in values)
+    draws = cycle(shares if kind == "repeats" else shares[:1])
+    monkeypatch.setattr(TMLE_MODULE, "_scarce_share", lambda *args: next(draws))
+    marked = _learned_fit(kind)
+    read = shares if kind == "repeats" else shares[:1]
+    expected = () if min(read) > 0.05 else (RULE_SELECTION,) if max(read) else (RULE_ONE_TREATMENT,)
+    for name in marked.estimates:
+        found = rule_conditions(marked[name].support.reason)
+        assert found == (expected if name in values else ()), name
+        assert marked[name].support.label == plain[name].support.label
+        assert marked[name].inference == plain[name].inference
+
+
+def test_the_scarce_share_reads_what_the_rule_gives() -> None:
+    """The share is of the rule's assignments in scope, weighted, not of a count of followers: a
+    balanced rule on a small sample reads one half."""
+    from types import SimpleNamespace
+
+    assigned = np.array([1, 1, 0, 0, 0, 0, 0, 0])
+    nuisance = SimpleNamespace(regimes=SimpleNamespace(values=np.eye(3)[assigned][:, :, None]))
+    everyone, w = np.ones(8, dtype=bool), np.ones(8)
+    share = TMLE_MODULE._scarce_share
+    assert share(nuisance, 0, w, everyone) == pytest.approx(0.25)
+    assert share(nuisance, 0, w, np.arange(8) < 4) == pytest.approx(0.5)
+    assert share(nuisance, 0, np.where(assigned == 1, 3.0, 1.0), everyone) == pytest.approx(0.5)
+    assert share(nuisance, 0, np.full(8, 0.1), assigned == 0) == 0.0
 
 
 def _level_frame(n: int = 800) -> pd.DataFrame:

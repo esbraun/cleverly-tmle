@@ -612,7 +612,7 @@ def composition_count(
     covariate ``1{A = d(W)} w / (g pi d)``. With ``one_block`` the count is the share of that one
     weight over every row in ``rows``, as :func:`regime_counts` reads a known regime's followers.
     An arm the rule assigns to few rows then counts by the variance its rows carry. On a
-    clustered fit the count is the smaller of the one over rows and the one over clusters.
+    clustered fit the count is over clusters, which is never above the one over rows.
 
     Parameters
     ----------
@@ -677,7 +677,7 @@ def composition_count(
         if data.cluster is None:
             return _share(block)
         cluster = np.asarray(data.cluster)
-        return min(_share(block), _share(block, np.concatenate([cluster[m] for m in masks])))
+        return _share(block, np.concatenate([cluster[m] for m in masks]))
     return min((_share(block) for block in blocks), default=math.inf)
 
 
