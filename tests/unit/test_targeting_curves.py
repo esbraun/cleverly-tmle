@@ -1031,10 +1031,12 @@ def test_fewer_than_forty_clusters_withhold_every_interval_and_the_band() -> Non
     assert shown["std_error"].isna().all()
     assert shown["status_reason"].str.contains("fewer than 40 clusters").all()
     assert math.isnan(few.critical_value)
+    assert estimates[list(_BAND_FIELDS)].isna().all().all()
     # The witness: at 50 clusters the same fit carries its intervals and band.
     enough = _clustered_curve(50)
     assert np.isfinite(enough.area("autoc")["std_error"])
     assert np.isfinite(enough.critical_value)
+    assert "Clustered rows" in enough.rows("toc")[0]["band_support_reason"]
 
 
 @_quiet
@@ -1467,6 +1469,8 @@ def test_band_support_nulls_follow_withholding(changes: dict[str, Any]) -> None:
         assert all(
             (columns[field][i] is None) == (not math.isfinite(low)) for field in _BAND_FIELDS
         )
+
+
 @pytest.mark.parametrize("constant_primary", [False, True])
 def test_band_support_serialization(
     monkeypatch: pytest.MonkeyPatch, constant_primary: bool
