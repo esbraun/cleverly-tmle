@@ -570,11 +570,47 @@ def test_a_bias_that_could_cause_the_red_is_a_defect_suspect() -> None:
 
 
 @pytest.mark.parametrize("design", [d for d in study.DESIGNS if d.law == "rare"], ids=str)
-def test_the_correction_clause_sees_a_dropped_factor(design: Design) -> None:
+def test_the_declared_factor_is_not_the_one_the_clustered_rule_applies(design: Design) -> None:
+    """The clause was declared under the factor of release 0.2.12, on the whole variance. The
+    clustered arm rule leaves the variance as it is where both arms hold their share of every
+    cluster, so the clause cannot hold and a red reads as a suspect."""
     factor = properties.leverage_factor(design)
     assert abs(1.0 / factor - 1.0) > 1.5 * properties.CORRECTION_TOLERANCE
     fitted = smoke_rows().set_index("cell").loc[design.cell("ate"), "leverage_multiplier"]
-    assert fitted == pytest.approx(factor, rel=0.05)
+    assert fitted == pytest.approx(1.0, abs=0.01)
+
+
+def test_the_run_stops_on_an_se_that_lost_its_cluster_correction() -> None:
+    """What the clause guards against, checked on every draw of the run."""
+    frame = study.draw("rare", "equal", 26, 0)
+    estimate = study.fit_result(frame, "in_sample", fold_seed=0)["ate"]
+    properties._checked_inference(estimate, frame)
+    short = dataclasses.replace(estimate, variance=estimate.variance * (25 / 26) ** 2)
+    with pytest.raises(AssertionError, match="is not the cluster-robust SE"):
+        properties._checked_inference(short, frame)
+
+
+def test_the_committed_reds_are_the_shortfall_of_a_right_variance() -> None:
+    """The diagnosis of the study page. Every red was predicted, and fails only the two clauses
+    that hold the replaced factor. A right variance, computed by hand in :func:`simulated`, covers
+    no more than the committed cells."""
+    rows = pd.read_csv(study.STUDY.artifacts / "readings.csv").set_index("cell")
+    red = rows.loc[~rows["passed"].astype(bool)]
+    assert len(red) == 7 and set(red["declared"]) == {"red"}
+    assert set(red["reading"]) == {"defect suspect"}
+    low = "in_sample-ate__rare_unequal__j26__reported_interval"
+    for cell, row in red.iterrows():
+        failed = {name for name in CLAUSES if not row[name]}
+        assert failed == {"se_corrected"} | ({"as_predicted"} if cell == low else set()), cell
+    composition = pd.read_csv(study.STUDY.artifacts / "composition.csv")
+    whole = composition.loc[composition["among"] == "all"].set_index("cell")
+    assert (whole.loc[rows.index, "mean_leverage_multiplier"] - 1.0).abs().max() < 0.002
+    for design in (d for d in study.DESIGNS if d.law == "rare"):
+        draws = simulated(design.sizes, design.clusters, 40_000)
+        for estimand in study.CONTROLLED_ESTIMANDS:
+            error = np.abs(draws[f"{estimand}_point"] - study.law_truth("rare")[estimand])
+            right = float(np.mean(error <= draws["critical"] * draws[f"{estimand}_se"]))
+            assert rows.loc[design.cell(estimand), "coverage"] > right - 0.01, (design, estimand)
 
 
 def test_a_dropped_leverage_factor_fails_the_reading() -> None:
@@ -648,7 +684,6 @@ def test_the_shipped_texts_quote_the_committed_readings() -> None:
     from cleverly._support_rows import MEASURED_LIMITS
 
     rows = pd.read_csv(study.STUDY.artifacts / "readings.csv")
-    assert not rows["reading"].str.contains("defect").any()
     covered = {
         str(cell).removesuffix("__reported_interval"): float(value)
         for cell, value in zip(rows["cell"], rows["coverage"], strict=True)

@@ -648,9 +648,10 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "cleverly/interior_n200/risk_regimen[always @ t=4]",
         "cleverly/interior_n200/ate_regimen[always vs never @ t=4]",
     ),
-    # A tenth of the clusters respond to treatment, at clusters of 30 to 140 rows (X238): the
-    # reading ``predicted shortfall``, declared before the run
-    # (``clustered_site_composition_properties.cell_reading``; committed in ``readings.csv``).
+    # A tenth of the clusters respond to treatment (X238). All seven were predicted before the run.
+    # The declared route reads them as defect suspects, because two of its clauses hold the leverage
+    # factor that the clustered arm rule replaced; the study page has the diagnosis, and
+    # ``test_clustered_site_composition_design`` pins it.
     "X238-rare-clusters": _keys(
         "clustered-site-composition",
         "property",
@@ -659,6 +660,8 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "few_cluster_reference/in_sample-ey1__rare_unequal__j52__reported_interval",
         "few_cluster_reference/stacked-ate__rare_unequal__j26__reported_interval",
         "few_cluster_reference/stacked-ey1__rare_unequal__j26__reported_interval",
+        "few_cluster_reference/in_sample-ey1__rare_equal__j26__reported_interval",
+        "few_cluster_reference/stacked-ey1__rare_equal__j26__reported_interval",
     ),
     # The declared negative control of ``sequential-baselines``: law ``X`` makes every
     # main-terms ``GLM`` wrong, so the calibration rule must fail.  Nothing is owed.

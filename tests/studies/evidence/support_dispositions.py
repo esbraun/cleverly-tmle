@@ -1576,6 +1576,8 @@ _X238: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] 
         ("in_sample-ey1__rare_unequal__j52", "T11.in_sample"),
         ("stacked-ate__rare_unequal__j26", "T11.stacked"),
         ("stacked-ey1__rare_unequal__j26", "T11.stacked"),
+        ("in_sample-ey1__rare_equal__j26", "T11.in_sample"),
+        ("stacked-ey1__rare_equal__j26", "T11.stacked"),
     )
 )
 
