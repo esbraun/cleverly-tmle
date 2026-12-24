@@ -115,9 +115,10 @@ def moved_mean_half_width(
     estimate's own one-sided limit carried to the end.
 
     To first order both are :math:`z\, \widehat{se}_{\rm end}`, the limit of Theorem 4 of
-    Chernozhukov et al. (2026). With no bias term both are :math:`d`. On one split the limit moves
-    outward with the level and with the strength, and it is concave in the strength on the outer
-    side, so the robustness value of the limit is one number.
+    Chernozhukov et al. (2026). With no bias term both are :math:`d`. On one split and with no
+    ``margin`` the limit moves outward with the level and with the strength. The distance of an
+    outer limit from the estimate is convex in the strength, so the robustness value of the limit
+    is one number.
 
     Parameters
     ----------
@@ -139,7 +140,7 @@ def moved_mean_half_width(
         ``-1`` for the limit below that end, ``1`` for the limit above it.
     margin : float, default=0.0
         The score a stopping rule leaves, an allowance for bias. What it adds to the estimate's
-        own distance is added to the half-width, outside the root.
+        own distance is added to the half-width.
 
     Returns
     -------

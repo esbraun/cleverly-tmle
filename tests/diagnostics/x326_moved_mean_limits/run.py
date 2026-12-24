@@ -1,17 +1,17 @@
-r"""Six rules for the limits of a moved binary mean, from common to rare outcomes (X326).
+r"""Seven rules for the limits of a moved binary mean, from common to rare outcomes (X326).
 
 The end of an omitted-variable bound of a binary mean is the estimate moved by a bias term. The
 package read the estimate's logit rule at that end, where the sampling error does not shrink as
 the end nears 0 or 1, and the limits covered too little. This diagnostic compares the old rule
-with five others.
+with six others.
 
 The laws have in-sample logistic nuisances that hold them (:data:`LAWS`). They move the outcome from
 common to rare, and in the last three the two arms differ strongly. There one arm can hold nearly
-all the outcomes, and the mean and the bias term nearly cancel at the lower end. Each row of
+all the outcomes, and the mean and the bias term nearly cancel at one end. Each row of
 ``reading.csv`` is one end of the bound of ``ey1`` or ``ey0`` at one bias multiplier.
-``events`` is the mean count of the rarer outcome value in the arm of that mean, and
-``other_events`` the count in the other arm. ``draws`` counts the draws that report an interval:
-an arm with a constant outcome withholds its own, so it is left out. A column ``<rule>_<level>`` is
+``draws`` counts the draws that report an interval: a mean whose arm has a constant outcome
+withholds its own, so it is left out. Over these draws, ``events`` is the mean count of the rarer
+outcome value in the arm of that mean, and ``other_events`` the count in the other arm. A column ``<rule>_<level>`` is
 the one-sided coverage of the end's outer limit, and ``length_<rule>_<level>`` its mean distance
 from the end over that of the normal limit.
 
@@ -27,12 +27,16 @@ from the end over that of the normal limit.
 ``root``
     The same, with the interval of the bias term on the log scale. It loses its half-width where
     the two parts cancel, and there a higher level can give a shorter limit.
+``root_floor``
+    The larger of ``root`` and ``carried``.
 ``shipped``
     The farthest move of the end over the ellipse of the two parts, and at least ``carried``
     (:func:`~cleverly.sensitivity._limits.moved_mean_half_width`).
 
-``shipped`` has the highest lowest coverage. It is not exact when an arm has few outcomes, where the
-estimate's own interval is not either.
+Over all the laws together, ``shipped`` has the highest lowest coverage. ``normal`` covers more in an
+arm with about 1 outcome, where the estimate's own interval covers too little, and far less
+elsewhere. ``root_floor`` covers a little more in some cells, but a higher level can still give it a
+shorter limit. No rule is exact when an arm has few outcomes.
 
 ``tests/unit/test_x326_moved_mean_limits_reading.py`` reads the committed file.
 
@@ -85,7 +89,7 @@ LAWS = (
 )
 LEVELS = (0.95, 0.975)
 STRENGTHS = (0.0305, 0.1054, 0.2, 0.2739, 0.35, 0.4629, 0.7071)
-RULES = ("logit_at_end", "normal", "carried", "mover", "root", "shipped")
+RULES = ("logit_at_end", "normal", "carried", "mover", "root", "root_floor", "shipped")
 KEYS = ["law", "n", "mean", "estimand", "strength", "end"]
 
 
@@ -176,6 +180,7 @@ def half_widths(result: Any, name: str, strength: float, side: int, level: float
     log_distance = bias * (math.expm1(scaled) if scaled <= 1.0 else math.e * scaled - 1.0)
     for rule, q in (("mover", upper), ("root", log_distance)):
         out[rule] = math.sqrt(max(0.0, d**2 + q**2 - 2 * r * d * q))
+    out["root_floor"] = max(out["root"], out["carried"])
     out["shipped"] = moved_mean_half_width(
         estimate,
         level=level,
