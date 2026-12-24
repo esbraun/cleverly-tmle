@@ -214,6 +214,10 @@ def _recheck(derivative: _Derivative, s: FloatArray, alpha: float) -> None:
         raise ValueError("treatment segment optimality recheck failed")
 
 
+def _extrema(values: FloatArray) -> tuple[float, float] | None:
+    return (float(values.min()), float(values.max())) if values.size else None
+
+
 def _audit(
     p: FloatArray,
     change: FloatArray,
@@ -239,9 +243,11 @@ def _audit(
         "max_projected_increment": float(np.max(np.abs(change[projected]), initial=0.0)),
         "max_projection": float(np.max(np.abs(change[projected] - d[projected]), initial=0.0)),
         "max_realized_increment": float(np.max(np.abs(actual), initial=0.0)),
-        "raw_increment": tuple(change.tolist()),
-        "projected_direction": tuple(d.tolist()),
-        "realized_increment": tuple(actual.tolist()),
+        # These records persist across rounds, indicators and carried folds.
+        "segment_rows": int(p.size),
+        "raw_increment_range": _extrema(change),
+        "projected_direction_range": _extrema(d),
+        "realized_increment_range": _extrema(actual),
     }
 
 

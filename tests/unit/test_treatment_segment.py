@@ -168,3 +168,22 @@ def test_round_trip_cannot_reverse_small_tilts() -> None:
     assert np.all(_tilt(p, tiny) >= p)
     assert np.all(_tilt(p, -tiny) <= p)
     np.testing.assert_array_equal(_tilt(p, np.zeros_like(p)), p)
+
+
+@pytest.mark.parametrize("repeats", [1, 4096])
+def test_block_audit_has_fixed_footprint(repeats: int) -> None:
+    p = np.full(2 * repeats, 0.5)
+    change = np.tile([-4.0, 6.0], repeats)
+    box = segment.freeze_box(p, None, True)
+    _, audit = segment.carry_segment(p, change, box, 0.5)
+    assert audit["segment_rows"] == len(p)
+    assert audit["raw_increment_range"] == (-4.0, 6.0)
+    radius = math.log(3)
+    assert audit["projected_direction_range"] == pytest.approx((-radius, radius))
+    assert audit["realized_increment_range"] == pytest.approx((-radius / 2, radius / 2))
+    for key, value in audit.items():
+        if key.endswith("_range"):
+            assert isinstance(value, tuple) and len(value) == 2
+            assert all(isinstance(x, float) for x in value)
+        else:
+            assert isinstance(value, (float, int))
