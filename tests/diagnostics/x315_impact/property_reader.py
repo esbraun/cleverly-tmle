@@ -148,8 +148,20 @@ def _boundaries(module, row):
             add("coverage_ci_lower", ">=", margins.coverage_floor)
     if family == "type_i_error":
         add("rejection_ci_upper", "<=", margins.alpha + margins.type_i_margin)
+    if family == "fwer_calibration":
+        alpha = module.cell_alpha(row["cell"])
+        band("rejection", (alpha * (1 - module.study.DELTA), module.ceiling(row["cell"])))
+    if family == "family_wise_error":
+        ceiling = module.ceiling(row["cell"])
+        if role == "positive":
+            add("rejection_ci_upper", "<=", ceiling)
+        else:
+            add("rejection_ci_lower", ">", ceiling)
     if family == "power":
-        add("rejection_ci_lower", ">=", pv.MINIMUM_POWER)
+        if role == "control" and module.STUDY.slug == "variable-importance":
+            add("rejection_ci_upper", "<", pv.MINIMUM_POWER)
+        else:
+            add("rejection_ci_lower", ">=", pv.MINIMUM_POWER)
     if family in ("inside_limit", "label_supported"):
         add("coverage_ci_lower", ">=", module.SHARE_FLOOR)
     if family == "residual_witness":
