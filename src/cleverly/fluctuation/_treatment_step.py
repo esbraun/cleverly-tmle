@@ -46,7 +46,12 @@ def _increment(h: FloatArray, epsilon: FloatArray) -> FloatArray:
 
 
 def _tilt(p: FloatArray, change: FloatArray) -> FloatArray:
-    return np.where(change == 0, p, expit(_log_odds(p) + change))
+    logits = _log_odds(p) + change
+    if not np.all(np.isfinite(logits)):
+        raise ValueError("nonfinite treatment proposal logit")
+    raw = expit(logits)
+    # A logit round trip must never reverse a small signed increment.
+    return np.where(change > 0, np.maximum(p, raw), np.where(change < 0, np.minimum(p, raw), p))
 
 
 def predict(p: FloatArray, h: FloatArray, epsilon: FloatArray, bounds: _Bounds) -> FloatArray:
@@ -248,16 +253,26 @@ class TreatmentBlock:
             raise ValueError("clipped treatment logit increment exceeds log(3)")
         return TreatmentResult(mapped, s, change, self.diagnostics.copy())
 
-    def _check_gain(self, s: FloatArray, change: FloatArray) -> None:
+    def _check_gain(
+        self, s: FloatArray, change: FloatArray, diagnostics: dict[str, object] | None = None
+    ) -> None:
         w, a = self._weights, self.a
         lp, lq = np.log(self.p), np.log1p(-self.p)
         ls, lt = np.log(s), np.log1p(-s)
         initial = _sum(_product(w, np.where(a == 1, lp, lq)))
         objective = _sum(_product(w, np.where(a == 1, ls, lt)))
         gain = objective - initial
-        kl = _product(w, s * (ls - lp) + (1 - s) * (lt - lq))
+        # For nearby endpoints retain the stored probability difference. For
+        # distant free proposals avoid forming a log1p argument close to -1.
+        dl, dr = ls - lp, lt - lq
+        delta = s - self.p
+        near = np.abs(delta) <= 0.5 * self.p
+        dl[near] = np.log1p(delta[near] / self.p[near])
+        near = np.abs(delta) <= 0.5 * (1 - self.p)
+        dr[near] = np.log1p(-delta[near] / (1 - self.p[near]))
+        kl = _product(w, s * dl + (1 - s) * dr)
         weighted = _product(w, a - s)
-        actual = _product(weighted, (ls - lt) - (lp - lq))
+        actual = _product(weighted, dl - dr)
         divergence, product = _sum(kl), _sum(actual)
         discrepancy = math.fsum((gain, -divergence, -product))
         scale = max(self._mass, abs(initial), abs(objective))
@@ -274,7 +289,8 @@ class TreatmentBlock:
             "gain_slack": slack,
             "identity_slack": identity_slack,
         }
-        self.diagnostics.update({k: math.ldexp(v, -self._shift) for k, v in statistics.items()})
+        report = self.diagnostics if diagnostics is None else diagnostics
+        report.update({k: math.ldexp(v, -self._shift) for k, v in statistics.items()})
         if gain < -slack:
             raise ValueError("negative treatment likelihood gain")
         if abs(discrepancy) > identity_slack:
