@@ -349,17 +349,17 @@ class TestDeclaredMass:
             declared(frame, score, ("att",), conditional_form="arm_mean")
 
     def test_all_preserves_the_first_conditional_refusal(self) -> None:
-        frame = law([[4, 4]] * 30)
+        frame = law([[4, 4]] * 30, continuous=True)
         score = np.where(frame["cluster"] % 2, 0.31251, 0.31252)
         with pytest.raises(CapabilityError) as raised:
-            declared(frame, score, "all", **never_fit_learners())
+            declared(frame, score, "all", continuous=True, **never_fit_learners())
         check_declared_error(
             raised.value, "att", "treatment probabilities", "from 2.5001 to 2.5002"
         )
         assert NeverFit.calls == 0
         frame["w"] = np.where(frame["cluster"] % 2, 1.0, 2.0)
         with pytest.raises(CapabilityError, match="their total weight differs"):
-            declared(frame, score, "all", **never_fit_learners())
+            declared(frame, score, "all", continuous=True, **never_fit_learners())
 
 
 class TestEveryRoute:
