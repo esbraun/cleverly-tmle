@@ -1336,3 +1336,129 @@ def test_band_support_summary_reports_the_primary_only(
         assert member["band_support_reason"] in text
         assert f"critical value {curve.critical_value:.3g}" in text
         assert "0.950 joint coverage over the 9 grid points" in text
+
+
+def _band_rows(
+    *,
+    n: int = 2000,
+    grid: tuple[float, ...] = tc.DEFAULT_GRID,
+    draws: int = 2000,
+    alpha: float = 0.05,
+    compared: bool = True,
+    tie: str = "",
+    edge: bool = False,
+    atoms: bool = False,
+    few_clusters: bool = False,
+    **changes: Any,
+) -> dict[str, list[Any]]:
+    """Emit real cuts and row states with fixed draws, varying one band input at a time."""
+    config = dict(_MEASURED_BASE, route="external", outcome="continuous")
+    config.update(changes)
+    _, codes = tc.targeting_status(**config)
+    builder = tc._TargetingRows(z=1.96, alpha=alpha, config_codes=codes, few_clusters=few_clusters)
+    grid = tc.check_grid(grid)
+    mass = np.ones(n)
+    for name in ("first", "second") if compared else ("first",):
+        score = -np.arange(n, dtype=float)
+        if name == tie:
+            index = 199 if edge else 1200
+            score[index] = score[index - 1]
+        layout = tc._layout(score)
+        values = tc._point_values(layout, score, mass, grid, ())
+        builder.score_rows(
+            name,
+            values,
+            {key: np.linspace(-1, 1, draws) for key in values},
+            tc._cut_facts(layout, mass, grid),
+            atoms,
+            grid,
+            (),
+            score,
+            layout,
+            mass,
+            configuration=tc._configuration(
+                config["route"], config["outcome"], config["known_mechanism"]
+            ),
+            primary=name == "first",
+            compared=compared,
+        )
+    return builder.columns
+
+
+@pytest.mark.parametrize(
+    ("changes", "reason"),
+    [
+        ({"compared": False}, "one score"),
+        ({"outcome": "binary"}, "binary outcome"),
+        ({"route": "split"}, "split route"),
+        ({"known_mechanism": True}, "known treatment"),
+        ({"weighted": True}, "Observation weights"),
+        ({"clustered": True}, "Clustered rows"),
+        ({"missing": True}, "Missing outcomes"),
+        ({"arms": 3}, "multi-arm"),
+        ({"cross_fitted": False}, "not cross-fitted"),
+        ({"alpha": 0.1}, "used 0.1."),
+        ({"draws": 1999}, "used 1,999."),
+        ({"draws": 2001}, "used 2,001."),
+        ({"grid": tc.DEFAULT_GRID[1:]}, "steps of 10%"),
+        ({"grid": (0.11, *tc.DEFAULT_GRID[1:])}, "steps of 10%"),
+        ({"n": 1990}, "The top 10% has fewer than 200 rows."),
+        ({"tie": "first"}, "top 60% falls inside a tied block"),
+        ({"tie": "first", "edge": True, "n": 2001}, "top 10% falls at or within one row"),
+    ],
+)
+def test_band_support_each_departure(changes: dict[str, Any], reason: str) -> None:
+    columns = _band_rows(**changes)
+    indices = [
+        i
+        for i, name in enumerate(columns["score"])
+        if name == "first" and columns["quantity"][i] == "toc" and columns["q"][i] < 1
+    ]
+    assert indices
+    for i in indices:
+        assert columns["band_support"][i] == "experimental"
+        assert reason in columns["band_support_reason"][i]
+        assert columns["band_support_evidence"][i] == ""
+    if not changes.keys() & {
+        "weighted",
+        "clustered",
+        "missing",
+        "arms",
+        "cross_fitted",
+        "n",
+        "tie",
+    }:
+        assert all(columns["status"][i] == "supported" for i in indices)
+
+
+def test_band_support_distinguishes_members_from_other_rows() -> None:
+    for changes in ({}, {"atoms": True}, {"tie": "second"}, {"grid": tc.DEFAULT_GRID[:-1]}):
+        columns = _band_rows(**changes)
+        assert columns["rows_in_top"][0] == 200
+        assert columns["band_support"][:9] == ["supported"] * 9
+        if changes.get("atoms"):
+            assert columns["status"][columns["quantity"].index("autoc")] == "experimental"
+        second = columns["score"].index("second")
+        assert columns["band_support"][second] == "experimental"
+        assert ("tied block" in columns["band_support_reason"][second]) == (
+            changes.get("tie") == "second"
+        )
+    mixed = _band_rows(draws=50, n=1990)
+    second = mixed["score"].index("second")
+    assert mixed["band_support_reason"][second] == (
+        "The study checked joint coverage only for the primary score. "
+        "The study checked joint coverage with 2,000 half-samples. This fit used 50. "
+        "The top 10% has fewer than 200 rows."
+    )
+
+
+@pytest.mark.parametrize(
+    "changes", [{"n": 490}, {"n": 500}, {"few_clusters": True}, {"grid": (1.0,)}]
+)
+def test_band_support_nulls_follow_withholding(changes: dict[str, Any]) -> None:
+    columns = _band_rows(**changes)
+    assert math.isfinite(columns["band_lower"][0]) == (changes.get("n") == 500)
+    for i, low in enumerate(columns["band_lower"]):
+        assert all(
+            (columns[field][i] is None) == (not math.isfinite(low)) for field in _BAND_FIELDS
+        )

@@ -1742,8 +1742,12 @@ class _TargetingRows:
             elif not self.columns["tied_cut"][i] and not self.config_codes:
                 reasons.append(f"The top {percent}% is experimental.")
             if self.columns["tied_cut"][i]:
-                code = "tied_cut" if math.isfinite(self.columns["tie_share"][i]) else "tied_edge"
-                reasons.append(f"For the top {percent}%, {_reason_text(code)}.")
+                location = (
+                    "inside a tied block"
+                    if math.isfinite(self.columns["tie_share"][i])
+                    else "at or within one row of the edge of a tied block"
+                )
+                reasons.append(f"The cut for the top {percent}% falls {location}.")
         if reasons:
             return Support("experimental", " ".join(reasons), limits=limits)
         return Support(
