@@ -174,10 +174,27 @@ same support condition, because the theory below does not depend on $d_c$ beyond
 
 | kind | when | Assumption 1 | interval |
 | --- | --- | --- | --- |
-| `sieve` | the default, or a user `Sieve` over a full `Tensor` of `Cosine` factors and joint-level `Indicators` with a schedule that grows without bound | dense, columns bounded uniformly in $p$ | shown; experimental for a user `Sieve`, which no study ran |
-| `sieve_unbounded` | the same full tensor of factors not uniformly bounded after scaling, such as `BSpline` | dense, but CNS Assumption 4 fails as $p$ grows | shown, experimental |
-| `saturated` | the full cell-indicator design of an all-categorical history with declared levels | holds exactly | shown, experimental |
-| `fixed` | any other fixed basis, a `Sieve` with an integer size, or a `Sieve` over `Additive`, `Interactions`, `UserBasis` or a partial `Tensor` | not established | withheld: `riesz_fixed_dictionary_plugin` |
+| `sieve` | the default dictionary | dense, columns bounded uniformly in $p$ | shown under the rate conditions |
+| `saturated` | a full cell-indicator basis with declared levels for an all-categorical history, supplied directly | holds exactly | shown, experimental |
+| `fixed` | every user `Sieve` and every other basis outside the two cases above | approximation not established | withheld under `riesz_fixed_dictionary_plugin` |
+
+For a declared `Sieve`, the fit uses `dictionary.at(n_train)` on the raw history values.
+Each stage counts its eligible outer training rows. A callable must return a deterministic
+nonnegative integer at every required count. Planning and fitting may call it repeatedly
+at the same count. A mapping uses the value at the largest key at or below the count and
+must have such a key for every count. Direct learning refuses `size="cv"`.
+
+Size zero selects a constant, even for a sieve of indicators. A positive size keeps indicators
+whole and caps each tensor factor at its own maximum. The size counts nonconstant cosine
+terms for `Cosine` and interior knots for `BSpline`. The default builds its basis afresh at
+each training size.
+
+For example, `{1: 3, 1024: 4}` and `lambda n: 3 if n < 1024 else 4` give the same columns.
+Cross two cosine factors with intercepts and four available modes each with the indicators
+of a binary variable. Including the cell column, the width rises from $1 + 2(1 + 3)^2 = 33$
+at 1,023 rows to $1 + 2(1 + 4)^2 = 51$ at 1,024. With both maxima set to three, the width
+stays at 33. Repeating an older fit can change the estimate if a callable previously expanded
+the factors past their maxima.
 
 **Nested stages.** Each stage learns its own factor $\alpha_t$ by the unconditional problem on
 $A_j$, to which CNS Theorems 1 and 2 apply; the engine forms the products. The rate of the
@@ -267,9 +284,16 @@ $\tilde Q - Q^*$ a regression error: a product of two nuisance errors, never lin
 the intervals ship as for the shipped engines. On a **direct** fit, write $\bar\alpha_p$ for the
 projection of $\alpha_0$ on the dictionary's span. The part
 $A_n = \sum_j E_0[(\bar\omega_p[j] - \omega_0[j])(\tilde Q_{n,j} - Q^*_{n,j})]$ is linear in the
-regression error while $\bar\alpha_p \ne \alpha_0$. It vanishes exactly on a `saturated`
-dictionary, and is a product of two errors only when $\|\bar\alpha_p - \alpha_0\|$ falls with $p$,
-which needs a dense dictionary. A `fixed` dictionary therefore withholds the interval.
+regression error when the weight projection error persists. Exact saturation makes $A_n$
+zero. With the default dictionary the interval requires the rate conditions below.
+
+In the two-factor example, take independent uniform inputs on their declared domains
+and an independent binary variable. The fifth cosine of the first input is orthogonal to every tensor column
+and has positive squared norm. Weight and regression errors along that same direction can
+therefore give a nonzero product. A size rule can level off after any finite set of checks,
+and even an unbounded rule cannot expand the declared basis past its limits. A `fixed`
+dictionary at any stage leaves the approximation rate unverified, so the fit withholds
+ordinary inference.
 
 The interval of a direct fit rests on Remark 2 (i) to (iii), with each stage representer's rate
 from CNS Theorem 1 and the variance as in D10. CNS numbering is arXiv v5; the published numbering
@@ -292,8 +316,8 @@ is unchecked. Stage by stage, on the law of $A_j$:
 Beyond this list the interval needs the approximation-rate product
 $\lVert\bar\alpha_p - \alpha_0\rVert \cdot \lVert\tilde Q_n - Q^*_n\rVert = o_P(n^{-1/2})$ at every
 stage, and Remark 2's stage product $\lVert\alpha_n - \alpha_0\rVert \cdot \lVert Q_n -
-Q_0\rVert = o_P(n^{-1/2})$, which needs both nuisances consistent. With an inconsistent
-regression the remainder is $O(\lVert\alpha_n - \alpha_0\rVert)$: the estimate stays consistent
+Q_0\rVert = o_P(n^{-1/2})$, which needs both nuisances consistent. With a consistent representer and
+an inconsistent regression the remainder is $O(\lVert\alpha_n - \alpha_0\rVert)$: the estimate stays consistent
 and its interval is not supported. The finite $c_1$ grid chosen by inner cross-validation and the
 column scaling are the steps the theorems do not state as printed; the
 [natural-extension verdicts](natural-extension-verdicts.md) record them in part (bd).
@@ -379,8 +403,11 @@ no cumulative mechanism and never takes that status.
 
 On point and regimen keys alike, the default tuning means `penalty="cv"`, `c2=0.1` and
 `inner_folds=5`, the settings every registered direct arm ran. A theorem tuning that changes
-any of them keys as `user`, and a user `Sieve` of kind `sieve` keys as `declared_sieve`. No row
-covers either, so such a fit reads experimental.
+any of them keys as `user`. The dictionary key `declared_sieve` records a callable or mapping
+schedule, including one on a partial tensor or spline. An integer size keys as `fixed`.
+Both forms of user `Sieve` have fitted kind `fixed`. No study row covers these declarations
+or the changed tuning, so they read experimental. The fitted kind determines whether the
+dictionary permits inference independently of that label.
 
 The unit evidence is in `tests/unit/test_riesz_exact.py` (exact laws, Gateaux derivatives and
 remainders with both errors nonzero), `test_riesz_parity.py` (analytic parity with the shipped
