@@ -3,7 +3,8 @@
 The fold-evaluated report averages the validation-fold estimates with equal weight. Each fold
 estimate divides by the mass of its clusters that the estimand reads: the total weight (the row
 count when unweighted) for the means and the ATE, the treated arm's mass for the ATT, and the
-reference arm's mass for the ATC. When that mass differs across clusters, each fold estimate
+reference arm's mass for the ATC. The arm mass uses observed assignments under arm_mean
+and declared probabilities under known_score, each times the observation weights. When that mass differs across clusters, each fold estimate
 carries a ratio bias and the equal average multiplies it by about the fold count
 (``test_fold_evaluated_ratio_bias.py`` rebuilds that from the law alone). The fit refuses before
 any learner and redirects to the stacked report, which estimates the same parameter.
@@ -294,6 +295,71 @@ class TestDefaultAndAllRequests:
         frame = law(EQUAL, continuous=True)
         result = estimator(continuous=True, estimands="all").fit(frame, **FIT).single()
         assert {"att", "atc"} <= set(result.estimates)
+
+
+def declared(frame: pd.DataFrame, score: Any, targets: Any, **settings: Any) -> Any:
+    options = {"weights": "w", "mechanism_law": "target"} if "w" in frame else {}
+    fit_args = {**FIT, **options, "treatment_probabilities": score}
+    if settings.pop("unclustered", False):
+        del fit_args["id"]
+    settings.setdefault("conditional_form", "known_score")
+    return estimator(estimands=targets, n_folds=3, **settings).fit(frame, **fit_args).single()
+
+
+def check_declared_error(
+    error: CapabilityError, target: str, arm: str, span: str, *, weighted: bool = False
+) -> None:
+    noun = "weighted sum" if weighted else "sum"
+    assert error.refusal.reason is RefusalReason.API_REDIRECTION
+    assert error.refusal.alternative == ALTERNATIVE
+    assert str(error) == (
+        f"cv_evaluation=True cannot be used with these clusters for {target}: the {noun} of "
+        f"the declared {arm} per cluster differs ({span} across 30 clusters). "
+        "With clusters that differ in this sum, giving every fold the same weight can bias "
+        "the estimate, and the bias is largest when clusters with larger sums have different "
+        f"outcomes. {ALTERNATIVE}"
+    )
+
+
+class TestDeclaredMass:
+    @pytest.mark.parametrize("name, arm", [("att", "treatment"), ("atc", "control")])
+    def test_equal_counts_unequal_scores(self, name: str, arm: str) -> None:
+        frame = law([[4, 4]] * 30)
+        j = frame["cluster"].to_numpy()
+        score = 0.25 + 0.5 * (j % 2)
+        mass = score if name == "att" else 1 - score
+        np.testing.assert_array_equal(np.unique(np.bincount(j, mass)), [2, 6])
+        with pytest.raises(CapabilityError) as raised:
+            declared(frame, score, (name,), **never_fit_learners())
+        assert NeverFit.calls == 0
+        check_declared_error(raised.value, name, f"{arm} probabilities", "from 2 to 6")
+        for kwargs in (
+            {"cv_evaluation": False},
+            {"conditional_form": "arm_mean"},
+            {"unclustered": True},
+        ):
+            assert np.isfinite(declared(frame, score, (name,), **kwargs)[name].psi)
+
+    def test_unequal_counts_equal_scores(self) -> None:
+        frame = law(alternate([5, 3], [3, 5], 30))
+        score = np.full(len(frame), 0.5)
+        result = declared(frame, score, ("att", "atc"))
+        assert {"att", "atc"} <= set(result.estimates)
+        with pytest.raises(CapabilityError, match="number of treated rows"):
+            declared(frame, score, ("att",), conditional_form="arm_mean")
+
+    def test_all_preserves_the_first_conditional_refusal(self) -> None:
+        frame = law([[4, 4]] * 30)
+        score = np.where(frame["cluster"] % 2, 0.31251, 0.31252)
+        with pytest.raises(CapabilityError) as raised:
+            declared(frame, score, "all", **never_fit_learners())
+        check_declared_error(
+            raised.value, "att", "treatment probabilities", "from 2.5001 to 2.5002"
+        )
+        assert NeverFit.calls == 0
+        frame["w"] = np.where(frame["cluster"] % 2, 1.0, 2.0)
+        with pytest.raises(CapabilityError, match="their total weight differs"):
+            declared(frame, score, "all", **never_fit_learners())
 
 
 class TestEveryRoute:
