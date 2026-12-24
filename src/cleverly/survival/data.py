@@ -116,12 +116,7 @@ class ContinuousSurvivalData:
         if len(names) < 4:
             raise DataError("TimeToEvent names at least one baseline covariate")
         L = baseline_matrix(frame, names[3:])
-        T = frame[names[0]].to_numpy().astype(float)
-        D = frame[names[1]].to_numpy().astype(float)
-        if not np.all(np.isfinite(T)) or np.any(T <= 0):
-            raise DataError("every follow-up time is a positive finite number")
-        if not np.all(np.isfinite(D)) or np.any(D < 0) or np.any(D % 1):
-            raise DataError("every event code is a non-negative integer, 0 for censored")
+        T, D = time_and_event(frame, names[0], names[1])
         codes = sorted({int(c) for c in D if c != 0})
         if not codes:
             raise DataError("the event column holds no event")
@@ -138,6 +133,69 @@ class ContinuousSurvivalData:
             names,
             None if causes is None else {int(k): str(v) for k, v in causes.items()},
             backend_of(frame),
+        )
+
+
+def time_and_event(frame: Any, time: str, event: str) -> tuple[FloatArray, FloatArray]:
+    """The follow-up times and event codes of a continuous-time fit, as floats.
+
+    Parameters
+    ----------
+    frame : narwhals.DataFrame
+        The frame, which holds both columns.
+    time : str
+        The follow-up time column.
+    event : str
+        The event-code column.
+
+    Returns
+    -------
+    tuple of ndarray
+        ``(n,)`` positive finite times and ``(n,)`` non-negative whole codes.
+
+    Raises
+    ------
+    DataError
+        Naming the column, for one that does not hold numbers, or that holds a missing or
+        out-of-range value.
+    """
+    from ..utils.frames import numeric_column
+
+    T = numeric_column(frame, time, "time")
+    D = numeric_column(frame, event, "event")
+    if not np.all(np.isfinite(T)) or np.any(T <= 0):
+        raise DataError(
+            "every follow-up time is a positive finite number, and the time column "
+            f"{time!r} holds a value that is not"
+        )
+    if not np.all(np.isfinite(D)):
+        raise DataError(
+            f"the event column {event!r} holds missing or non-finite values, and every event "
+            "code is a non-negative integer, 0 for censored"
+        )
+    refuse_event_codes(D, event)
+    return T, D
+
+
+def refuse_event_codes(codes: FloatArray, event: str) -> None:
+    """Refuse finite event codes that are negative or not whole, naming the column.
+
+    Parameters
+    ----------
+    codes : ndarray
+        The finite codes.
+    event : str
+        The event-code column.
+
+    Raises
+    ------
+    DataError
+        For the first check that fails.
+    """
+    if np.any(codes < 0) or np.any(codes % 1):
+        raise DataError(
+            "every event code is a non-negative integer, 0 for censored, and the event column "
+            f"{event!r} holds a value that is not"
         )
 
 
