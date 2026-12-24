@@ -57,7 +57,7 @@ def test_excess_sensitivity_is_the_norm_of_the_log_scale_derivative(x, scale):
 def _warning(x, *, calibrated=False, floor=20):
     vectors = ({1.0: x}, {1.0: np.ones(len(x))})
     return _dr_warning(
-        [vectors[::-1] if calibrated else vectors], 1.0, np.ones(len(x), bool), floor
+        [vectors[::-1] if calibrated else vectors], 1.0, np.ones(len(x), bool), floor, label=1
     )
 
 

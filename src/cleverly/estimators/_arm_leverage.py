@@ -807,7 +807,7 @@ class _DRWarning(NamedTuple):
 
 
 def _dr_warning(
-    draws: Sequence[_DRDraw], arm: float, mask: BoolArray, floor: float
+    draws: Sequence[_DRDraw], arm: float, mask: BoolArray, floor: float, *, label: Any
 ) -> _DRWarning | None:
     """Largest relative threshold violation, with ties in draw and then source order."""
     worst = None
@@ -816,7 +816,7 @@ def _dr_warning(
         for source, by_arm in zip(
             ("corrected outcome coefficient", "calibrated inverse propensity"), draw, strict=True
         ):
-            prefix = f"DR-TMLE support check for arm {arm:g} on draw {index} ({source}, m={m})"
+            prefix = f"DR-TMLE support check for arm {label} on draw {index} ({source}, m={m})"
             values = by_arm.get(arm, "missing arm column")
             check = values if isinstance(values, str) else _dr_concentration(values[mask])
             if isinstance(check, str):
@@ -865,7 +865,9 @@ def _with_dr_support(
             worst = None
             for (mask, _), arm, _, _ in signed:
                 if (arm, floor) not in checks:
-                    checks[arm, floor] = _dr_warning(draws, arm, mask, floor)
+                    checks[arm, floor] = _dr_warning(
+                        draws, arm, mask, floor, label=data.arm_label(arm)
+                    )
                 check = checks[arm, floor]
                 # Ties across arms follow the estimand's signed membership order.
                 if check is not None and (worst is None or check.severity > worst.severity):

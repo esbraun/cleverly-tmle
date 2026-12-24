@@ -152,3 +152,32 @@ def test_only_supported_copies_take_the_final_support(base: Any) -> None:
         assert item.influence_curve is copy.influence_curve
         assert item.psi == copy.psi
         assert item.variance == copy.variance
+
+
+@pytest.mark.parametrize("levels", [(-1, 0), ("early & often", "late")])
+@pytest.mark.parametrize("unavailable", [False, True])
+def test_contrast_and_band_name_the_original_arm(
+    base: Any, levels: tuple[Any, Any], unavailable: bool
+) -> None:
+    data = replace(base.data, treatment_levels=levels)
+    classification = _support.classify(base.estimator, data, ("ate",))
+    flat = np.ones(data.n)
+    affected = flat.copy()
+    affected[np.flatnonzero(data.treatment == 0)[0]] = 100
+    corrected = {0.0: "missing reduction" if unavailable else flat, 1.0: flat}
+    calibrated = {0.0: affected, 1.0: flat}
+    estimates = _with_dr_support(
+        {"ate": base["ate"]}, data, 0.0, [(corrected, calibrated)], True, classification
+    )
+    contrast = estimates["ate"]
+    assert contrast.inference == SPARSE_ARM_STATUS
+    band = _support.band_support(
+        classification,
+        contrast.inference,
+        [contrast.support],
+        options=("mammen", "logit", "t"),
+        shape="repeated",
+    )
+    source = "corrected outcome coefficient" if unavailable else "calibrated inverse propensity"
+    for support in (contrast.support, band):
+        assert f"arm {levels[0]} on draw 1 ({source}," in support.reason
