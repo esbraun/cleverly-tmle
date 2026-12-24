@@ -3646,17 +3646,60 @@ def _close_at_frozen_reductions(
             )
             mechanism = replace(solved, score=settled, score_scale=scale)
             tx.scores(mechanism)
-            tx.commit(
-                fluctuation.targeted,
-                targeted_g,
-                reduced,
-                frozen_slabs,
-                companion,
-                mechanism=mechanism,
-                fluctuation=fluctuation,
-                extra=extra,
-                closing_step=steps,
-            )
+            if tx.dispatch is not None:
+                # The frozen regressions stay put, but (8) and bivariate (10)
+                # read the moving denominator. Refresh the diagnostic copies
+                # only. The closing decision below still reads (9) alone.
+                tx.equation = "(8)"
+                current = _retargeted_mechanism(nuisance, targeted_g, arms)
+                design = _blocked(
+                    blocks,
+                    build_submodel(
+                        data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
+                    ),
+                )
+                objective = _outcome_objective(fluctuation, scaled, design, weights, observed, spec)
+                checkpoint = replace(
+                    fluctuation,
+                    score=score_columns(
+                        scaled, fluctuation.targeted.observed, design.observed, weights, mask
+                    ),
+                    score_scale=score_scale(design.observed, weights, mask),
+                    loglik=objective,
+                )
+                tx.scores(checkpoint)
+                checkpoint_extra = None
+                if extra is not None:
+                    tx.equation = "(10)"
+                    second = _blocked(
+                        blocks,
+                        reduced_outcome_submodel(
+                            data.treatment, reduced, bounds=bounds, propensity=targeted_g
+                        ),
+                    )
+                    checkpoint_extra = replace(
+                        extra,
+                        targeted=fluctuation.targeted,
+                        score=score_columns(
+                            scaled, fluctuation.targeted.observed, second.observed, weights, mask
+                        ),
+                        score_scale=score_scale(second.observed, weights, mask),
+                        loglik=objective,
+                    )
+                    tx.scores(checkpoint_extra)
+                tx.equation = "(9)"
+                tx.commit(
+                    fluctuation.targeted,
+                    targeted_g,
+                    reduced,
+                    frozen_slabs,
+                    companion,
+                    mechanism=mechanism,
+                    fluctuation=checkpoint,
+                    extra=checkpoint_extra,
+                    closing_step=steps,
+                    joint=_reduction_objective(objective, mechanism.loglik),
+                )
             mechanism_absolute = _largest(settled)
             # **Deliberately the relative bar alone, and deliberately unreachable.**  This is
             # the one place in the module where ``_solved``'s absolute branch must *not* be

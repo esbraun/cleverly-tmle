@@ -346,3 +346,76 @@ def test_design_failure_after_refit_belongs_to_outcome(monkeypatch, order, after
     assert failure["step"] == "outer:1" and failure["stage"] == "targeting"
     assert failure["component"] == "outcome" and failure["equation"] == "(8)"
     assert failure["last_safe"]["step"] == "prime"
+
+
+def test_moving_closing_checkpoint_restates_both_outcome_equations(monkeypatch):
+    # In each half P(A=1 | Y=1) = .75 and P(A=1 | Y=0) = .25.
+    # The outer treatment design is constant. The qr refit supplies a
+    # signed direction whose real closing solve reaches these two rates.
+    a = np.tile([0, 0, 0, 1, 0, 1, 1, 1], 2)
+    y = np.tile([0.0, 1.0], 8)
+    w = np.repeat([0, 1], 8)
+    data = CausalData.from_arrays(y, a, w[:, None])
+    policy = TreatmentPolicy("complete", ("Q", "g"), "auto", "free", None, BOUNDS, BOUNDS, data.n)
+    gr = np.where(w == 0, 0.375, 0.625)
+    reduced = ReducedSet(
+        qr=np.tile([0.0, 0.125], (16, 1)),
+        gr1=np.column_stack([gr, gr]),
+        gr2=np.full((16, 2), np.nan),
+        arms=ARMS,
+        g_bounds=BOUNDS,
+        treatment_policy=policy,
+        reduction="bivariate",
+    )
+    q = InitialFit(np.full(16, 0.5), {arm: np.full(16, 0.5) for arm in ARMS})
+    nuisance = NuisanceEstimates(
+        Propensity(np.full((16, 2), 0.5), ARMS),
+        q,
+        OutcomeScaler(0.0, 1.0),
+        Folds(w, 2),
+        reduced=reduced,
+    )
+
+    def refit(current, families):
+        if families == ("qr",):
+            return replace(reduced, qr=reduced.qr * (2 * y - 1)[:, None]), (), ()
+        return reduced, (), ()
+
+    solve = targeting.solve_submodel
+
+    def fail_joint(scaled, initial, submodel, *args, **kwargs):
+        if submodel.dim == 4:
+            raise TreatmentFailure("joint failure", "solve")
+        return solve(scaled, initial, submodel, *args, **kwargs)
+
+    monkeypatch.setattr(targeting, "solve_submodel", fail_joint)
+    with pytest.raises(TreatmentFailure, match="joint failure") as exc:
+        targeting.solve_with_reduction(
+            data,
+            nuisance,
+            "mean",
+            targeting.TargetingSpec(),
+            reduction=targeting.ReductionSpec(refit=refit, order="drtmle"),
+            bounds=BOUNDS,
+            nuisance_bound=1e-8,
+            scaled=data.outcome,
+            weights=data.weights,
+            observed=data.observed,
+            warn=False,
+            max_outer=1,
+        )
+    safe = exc.value.detail["last_safe"]
+    assert safe["step"] == "closing:1"
+    p = 0.25 + 0.5 * y
+    predicted = 0.25 + 0.5 * a
+    indicators = np.column_stack([1 - a, a])
+    h = indicators / np.column_stack([1 - p, p])
+    for key, design in (("fluctuation", h), ("extra", h - indicators / gr[:, None])):
+        expected = np.mean(design * (y - predicted)[:, None], axis=0)
+        assert np.all(np.abs(expected) > 0.01)
+        np.testing.assert_allclose(safe[key]["score"], expected, atol=1e-9)
+        np.testing.assert_allclose(safe[key]["scale"], np.mean(np.abs(design), axis=0), atol=1e-9)
+    outcome = np.log(np.where(y, predicted, 1 - predicted)).sum()
+    treatment = np.log(np.where(a, p, 1 - p)).sum()
+    assert safe["joint"] == pytest.approx(outcome + treatment, abs=1e-9)
+    assert safe["joint"] > safe["last_trace"][-1]
