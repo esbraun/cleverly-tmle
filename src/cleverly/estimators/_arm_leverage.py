@@ -41,9 +41,6 @@ from .._inference_status import (
     ARM_SUPPORT_FLOOR,
     ARM_SUPPORT_FLOOR_IN_SAMPLE,
     ATT_ARM_FLOOR,
-    CLUSTER_ARM_ALLOWANCE,
-    CLUSTER_ARM_SHAPE,
-    CLUSTER_ARM_SHAPES,
     SPARSE_ARM_STATUS,
     STATUS_RECORDS,
     precedent_status,
@@ -77,7 +74,6 @@ __all__ = [
     "UNCORRECTED_ARM_REASON",
     "ArmCount",
     "arm_counts",
-    "cluster_arm_allowance",
     "composition_count",
     "estimand_floor",
     "is_weighted",
@@ -135,9 +131,6 @@ class ArmCount(NamedTuple):
     row_factor_count : float
         The row count of the factor's weights, which equals ``factor_count`` on an unclustered
         fit.
-    varies_within_clusters : bool
-        Whether the fit is clustered and its treatment varies within a cluster of two or more
-        rows.
     arms : tuple of ArmLeverage, default=()
         The leverage pieces of each arm the derived factor reads, with its gradient
         (:func:`~cleverly.inference.influence.arm_leverage`).
@@ -148,7 +141,6 @@ class ArmCount(NamedTuple):
     factor_count: float
     label_count: float
     row_factor_count: float
-    varies_within_clusters: bool
     arms: tuple[ArmLeverage, ...] = ()
     weighted: bool = False
 
@@ -168,81 +160,6 @@ def is_weighted(weights: FloatArray | None) -> bool:
     if not low > 0.0:
         return high > low
     return high / low - 1.0 >= 1e-12
-
-
-def cluster_arm_allowance(
-    count: ArmCount,
-    coefficient: float | None = None,
-    shape: str | None = None,
-    *,
-    factor_count: float | None = None,
-    reference_df: float | None = None,
-) -> float:
-    """The clustered arm term the factor of the leverage correction adds over the count.
-
-    The cluster-summed variance's Satterthwaite degrees of freedom are the cluster-level count
-    ``c`` rather than the row count, so the interval misses part of the Student t term
-    ``kappa / c``. ``"bracket"`` adds ``kappa`` whatever the reference. ``"transfer"``
-    adds ``kappa (1 - c / c_lab)``, the term moved from ``t(c_lab - 1)``. ``"reference"``
-    adds ``kappa (1 - c / (df_ref + 1))``, the term the shipped reference ``t(df_ref)`` does not
-    carry, with ``df_ref`` the smaller of ``reference_df`` (the few-cluster reference) and
-    ``c_lab - 1``. The term is 0 unless the treatment varies within a cluster: where it is
-    assigned by cluster the cluster rule already reads it.
-
-    Parameters
-    ----------
-    count : ArmCount
-        The estimand's counts.
-    coefficient : float or None, default=None
-        ``kappa``; ``None`` reads :data:`~cleverly._inference_status.CLUSTER_ARM_ALLOWANCE`.
-    shape : str or None, default=None
-        One of :data:`~cleverly._inference_status.CLUSTER_ARM_SHAPES`; ``None`` reads
-        :data:`~cleverly._inference_status.CLUSTER_ARM_SHAPE`.
-    factor_count : float or None, default=None
-        The count ``c`` the term reads, one arm's Satterthwaite count under the derived factor;
-        ``None`` reads ``count.factor_count``.
-    reference_df : float or None, default=None
-        The degrees of freedom of the reference the estimate reads before the leverage cap, the
-        few-cluster rule's; ``None`` where it sets none.
-
-    Returns
-    -------
-    float
-        The term, never negative.
-
-    Raises
-    ------
-    ValueError
-        When ``shape`` is not a known shape.
-    """
-    kappa = CLUSTER_ARM_ALLOWANCE if coefficient is None else coefficient
-    form = CLUSTER_ARM_SHAPE if shape is None else shape
-    if form not in CLUSTER_ARM_SHAPES:
-        raise ValueError(
-            f"the clustered arm shape must be one of {CLUSTER_ARM_SHAPES}; got {form!r}"
-        )
-    if kappa == 0.0 or not count.varies_within_clusters:
-        return 0.0
-    if form == "bracket":
-        return kappa
-    c = count.factor_count if factor_count is None else factor_count
-    rows = count.label_count
-    if form == "reference":
-        rows = min(rows, math.inf if reference_df is None else float(reference_df) + 1.0)
-    if not (rows > 0.0 and math.isfinite(rows)):
-        return 0.0
-    return kappa * max(1.0 - c / rows, 0.0)
-
-
-def _varies_within_clusters(treatment: FloatArray, cluster: Any) -> bool:
-    """Whether some cluster of two or more rows holds two treatment values."""
-    _, inverse, sizes = np.unique(cluster, return_inverse=True, return_counts=True)
-    low = np.full(sizes.size, np.inf)
-    high = np.full(sizes.size, -np.inf)
-    np.minimum.at(low, inverse, treatment)
-    np.maximum.at(high, inverse, treatment)
-    big = sizes >= 2
-    return bool(np.any(low[big] != high[big]))
 
 
 def sparse_arm_floor(cross_fit: bool) -> float:
@@ -485,9 +402,6 @@ def arm_counts(
     missing = nuisance.bounded_missingness(config.missingness_bound)
     missingness = None if missing is None else np.asarray(missing, dtype=float)
     cluster = None if data.cluster is None else np.asarray(data.cluster)
-    varies = cluster is not None and _varies_within_clusters(
-        np.asarray(data.treatment, dtype=float), cluster
-    )
     weights = np.asarray(data.weights, dtype=float)
     weighted = is_weighted(weights)
     fits: Mapping[str, InitialFit | None] = (
@@ -551,9 +465,7 @@ def arm_counts(
                 for (mask, h), arm, sign, kind in signed
             )
             key = name if stratum is None else stratum_alias(name, stratum)
-            out[key] = ArmCount(
-                factor_count, label_count, row_factor_count, varies, exact, weighted
-            )
+            out[key] = ArmCount(factor_count, label_count, row_factor_count, exact, weighted)
     return out
 
 
@@ -840,7 +752,6 @@ def regime_counts(
     weights = np.asarray(data.weights, dtype=float)
     observed = np.ones(data.n, dtype=bool) if missing is None else np.asarray(data.observed, bool)
     cluster = None if data.cluster is None else np.asarray(data.cluster)
-    varies = cluster is not None and _varies_within_clusters(treatment, cluster)
     weighted = is_weighted(weights)
     if isinstance(targeted, Mapping):
         targeted = targeted.get("mean")
@@ -892,7 +803,7 @@ def regime_counts(
             )
             for code, sign in zip(codes, signs, strict=True)
         )
-        return ArmCount(factor, label, label, varies, pieces, weighted)
+        return ArmCount(factor, label, label, pieces, weighted)
 
     scopes = dict(estimate_scopes(data))
     corrected: dict[str, ArmCount] = {}
@@ -1038,7 +949,6 @@ def _record(
         min(draw.factor_count for draw in per_draw),
         min(draw.label_count for draw in per_draw),
         min(draw.row_factor_count for draw in per_draw),
-        any(draw.varies_within_clusters for draw in per_draw),
         (),
         any(draw.weighted for draw in per_draw),
     )
@@ -1046,14 +956,12 @@ def _record(
         raise ValueError(
             f"the df cap scope must be one of {ARM_DF_CAP_SCOPES}; got {ARM_DF_CAP_SCOPE!r}"
         )
-    reference_df = None if estimate.reference_df is None else float(estimate.reference_df)
     total = float(estimate.variance)
     if not ARM_LEVERAGE_EXACT or not all(draw.arms for draw in per_draw):
-        allowance = ARM_LEVERAGE_ALLOWANCE + cluster_arm_allowance(count, reference_df=reference_df)
         record = LeverageCorrection(
             count.factor_count,
             count.label_count,
-            allowance,
+            ARM_LEVERAGE_ALLOWANCE,
             arms=per_draw[0].arms,
             row_factor_count=count.row_factor_count,
             total_variance=total,
@@ -1068,28 +976,12 @@ def _record(
     cap = min(min(arm.count for arm in draw.arms) for draw in per_draw) if in_scope else None
     best: LeverageCorrection | None = None
     for draw in per_draw:
-        arms = tuple(
-            replace(
-                arm,
-                cluster_term=cluster_arm_allowance(
-                    count,
-                    shape="reference" if in_scope else None,
-                    factor_count=arm.count,
-                    reference_df=(
-                        reference_df
-                        if cap is None
-                        else min(math.inf if reference_df is None else reference_df, cap - 1.0)
-                    ),
-                ),
-            )
-            for arm in draw.arms
-        )
         candidate = LeverageCorrection(
             count.factor_count,
             count.label_count,
             ARM_LEVERAGE_ALLOWANCE,
             exact=True,
-            arms=arms,
+            arms=draw.arms,
             cap_count=cap,
             row_factor_count=count.row_factor_count,
             total_variance=total,

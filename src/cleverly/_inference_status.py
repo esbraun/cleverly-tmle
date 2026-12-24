@@ -39,9 +39,6 @@ __all__ = [
     "ATT_ARM_FLOOR",
     "BOUNDARY_NODE_BAND_NOTE",
     "BOUNDARY_NODE_OUT_OF_REACH",
-    "CLUSTER_ARM_ALLOWANCE",
-    "CLUSTER_ARM_SHAPE",
-    "CLUSTER_ARM_SHAPES",
     "CLUSTER_INTERVAL_FLOORS",
     "CONSTANT_ARM_CELL_STATUS",
     "CONSTANT_NODE_STATUS",
@@ -224,40 +221,6 @@ ARM_LEVERAGE_EXACT: Final[bool] = True
 #: the label alone, because its own factor and degrees of freedom are continuous there.
 ARM_LEVERAGE_COUNT_FLOOR: Final[float] = 2.0
 
-#: The coefficient ``kappa`` of the clustered arm term: on a clustered fit whose treatment varies
-#: within a cluster, the factor of the arm leverage correction adds ``term / c``
-#: (:func:`cleverly.estimators._arm_leverage.cluster_arm_allowance`), where ``c`` is the
-#: cluster-level Satterthwaite count of the arm's weights and the term's shape is
-#: :data:`CLUSTER_ARM_SHAPE`. ``kappa = (z^2 + 1) / 2`` at the interval's level is the Student t
-#: term of a variance with ``c`` degrees of freedom, to first order. 0 turns the term off. The
-#: second development selection (X151-F5, plans commit 71d1882a) chose ``kappa = (z^2 + 1) / 2`` at
-#: ``z = 1.959964`` with the bracket shape: with the term off and with the transfer, the clustered
-#: sparse stratum (cluster count under the floor) covers about 0.94 pooled and fails the coverage
-#: rules; the bracket passes them with the controls unchanged. The 0.2.12 selection
-#: (rows/X151/fixes/F5/v0212, ``results-v3.md``) re-read it on the calibrated variance propensity
-#: with the derived factor, and chose no clustered term (0): it clears the most owned reds and is
-#: the narrowest eligible candidate, and on the registered study's clustered stratum it covers 0.937
-#: (99% lower end) on development draws. That selection is a disclosed post-hoc correction
-#: (``diagnosis-5c.md``). The constant stays so the shapes can be replayed: the reported factor of
-#: a clustered fit (:class:`cleverly.inference.cluster.ClusterForm`) reads no such term.
-CLUSTER_ARM_ALLOWANCE: Final[float] = 0.0
-
-#: The shapes of the clustered arm term, keyed by name: ``"bracket"`` adds ``kappa`` whatever the
-#: reference; ``"transfer"`` adds ``kappa (1 - c / c_lab)``, the t term moved from the row
-#: count the reference was taken to read; ``"reference"`` adds
-#: ``kappa (1 - c / (df_ref + 1))``, the t term the shipped reference ``t(df_ref)`` does not
-#: carry, with ``df_ref`` the smaller of the few-cluster reference and ``c_lab - 1`` (the
-#: derived form). Each is floored at 0.
-CLUSTER_ARM_SHAPES: Final[tuple[str, ...]] = ("bracket", "transfer", "reference")
-
-#: The shape of the clustered arm term, one of :data:`CLUSTER_ARM_SHAPES`. The second development
-#: selection chose the bracket. The 0.2.12 selection (rows/X151/fixes/F5/v0212, section 5.6)
-#: re-reads the three shapes on the calibrated variance propensity and chose no term
-#: (:data:`CLUSTER_ARM_ALLOWANCE` 0), under which the shape is inert. Inside
-#: :data:`ARM_DF_CAP_SCOPE` the term is the ``"reference"`` shape whatever this says, so the t
-#: penalty is priced once.
-CLUSTER_ARM_SHAPE: Final[str] = "bracket"
-
 #: The scopes of the degrees-of-freedom cap at the Satterthwaite count ``c_S`` of the arm's
 #: weighted residual variance: ``"weighted"`` caps a fit with non-constant observation weights
 #: only, ``"every"`` caps every fit.
@@ -268,7 +231,7 @@ ARM_DF_CAP_SCOPES: Final[tuple[str, ...]] = ("weighted", "every")
 #: variance (X151-F5 0.2.12 plan, section 4.3); at unit weights it is the factor count, so under
 #: ``"every"`` an unweighted fit reads ``t(min(c_lab, c) - 1)``. Weights that are all equal read
 #: as unweighted. Without :data:`ARM_LEVERAGE_EXACT` no cap applies. The 0.2.12 selection
-#: chooses the scope after the shape, and ``"weighted"`` unless ``"every"`` passes a condition
+#: chooses the scope ``"weighted"`` unless ``"every"`` passes a condition
 #: it fails; it chose ``"weighted"`` (``results-v3.md``). A clustered fit reads the degrees of
 #: freedom of :class:`cleverly.inference.cluster.ClusterForm` in its place.
 ARM_DF_CAP_SCOPE: Final[str] = "weighted"

@@ -1742,9 +1742,6 @@ class ArmLeverage:
         ``gamma_a``, the delta-method gradient of the estimand in the arm's mean on its interval
         scale: 1 or -1 for a difference, ``1 / mu`` for a log risk ratio, ``1 / (mu (1 - mu))``
         for a log odds ratio.
-    cluster_term : float, default=0.0
-        The clustered arm term the factor adds over :attr:`count`
-        (:func:`cleverly.estimators._arm_leverage.cluster_arm_allowance`).
     rows : float, default=nan
         The arm's row count, :func:`arm_variance_share` of its weight on its rows.
     key : str, default=""
@@ -1771,17 +1768,16 @@ class ArmLeverage:
     count: float
     residual: float
     gradient: float = 1.0
-    cluster_term: float = 0.0
     rows: float = math.nan
     key: str = ""
     clusters: ArmTotals | None = field(default=None, repr=False, compare=False)
     level: float = field(default=math.nan, compare=False)
 
     @classmethod
-    def unit(cls, count: float, cluster_term: float = 0.0) -> ArmLeverage:
+    def unit(cls, count: float) -> ArmLeverage:
         """The pieces of an arm of ``count`` equal unit weights: ``A = B = 1 / count``."""
         inverse = 1.0 / max(count, LEVERAGE_FACTOR_COUNT_MIN)
-        return cls(inverse, inverse, count, math.nan, cluster_term=cluster_term, rows=count)
+        return cls(inverse, inverse, count, math.nan, rows=count)
 
     @property
     def concentrated(self) -> bool:
@@ -1791,26 +1787,19 @@ class ArmLeverage:
         )
 
     def factor(self, allowance: float) -> float:
-        """``(1 + (1 + b) B) / (1 - 2A + B) + term / c_S`` at the allowance ``b``.
+        """``(1 + (1 + b) B) / (1 - 2A + B)`` at the allowance ``b``.
 
-        A :attr:`concentrated` arm is held at the count floor: ``A = B = 1 / 2`` and the count
-        2, which gives ``3 + b`` plus the clustered term over 2. An arm of a clustered fit
-        takes ``1 / level`` between 1 and 2 (:func:`~cleverly.inference.cluster.level_factor`),
-        with no allowance: its cluster-robust variance already divides each cluster's total by
-        one minus its share.
+        A :attr:`concentrated` arm is held at the count floor: ``A = B = 1 / 2``, which gives
+        ``3 + b``. An arm of a clustered fit takes ``1 / level`` between 1 and 2
+        (:func:`~cleverly.inference.cluster.level_factor`), with no allowance: its
+        cluster-robust variance already divides each cluster's total by one minus its share.
         """
         if self.clusters is not None:
             return level_factor(self.level)
         leverage, square = self.leverage, self.leverage_square
-        count = max(self.count, LEVERAGE_FACTOR_COUNT_MIN)
         if self.concentrated:
-            # The whole arm is held at c = 2, its clustered term included. A concentrated arm has
-            # c_S < 2 at any weights, as 1 - 2A + B = 1 - 1 / c_S + sum((l - q)^2), so its term
-            # over c_S would pass the held one.
             leverage = square = 1.0 / ARM_LEVERAGE_COUNT_FLOOR
-            count = ARM_LEVERAGE_COUNT_FLOOR
-        base = (1.0 + (1.0 + allowance) * square) / (1.0 - 2.0 * leverage + square)
-        return base + self.cluster_term / count
+        return (1.0 + (1.0 + allowance) * square) / (1.0 - 2.0 * leverage + square)
 
 
 @dataclass(frozen=True)
@@ -1837,7 +1826,6 @@ class LeverageCorrection:
         The row count, which the degrees of freedom and the label read.
     allowance : float
         What the multiplier adds to the HC3 coefficient 2, for the bias that remains after it.
-        With :attr:`exact` it is ``b`` alone, and the clustered term sits on each arm.
     scales_variance : bool, default=True
         Whether the variance takes the multiplier. ``False`` on a jackknife or a replicate
         variance, linearized or refit, which takes the degrees-of-freedom cap only.
@@ -1845,9 +1833,7 @@ class LeverageCorrection:
         Whether the multiplier is the derived factor (``True``) or the first-order one.
     arms : tuple of ArmLeverage, default=()
         Each arm's pieces, read by the derived factor. Empty reads one arm of
-        ``factor_count`` unit weights with :attr:`cluster_term`.
-    cluster_term : float, default=0.0
-        The clustered term of a derived record without :attr:`arms`.
+        ``factor_count`` unit weights.
     cap_count : float or None, default=None
         The Satterthwaite count the degrees of freedom are capped at, the smallest over the
         arms, or ``None`` outside the cap's scope.
@@ -1890,7 +1876,6 @@ class LeverageCorrection:
     scales_variance: bool = True
     exact: bool = False
     arms: tuple[ArmLeverage, ...] = ()
-    cluster_term: float = 0.0
     cap_count: float | None = None
     row_factor_count: float = math.nan
     total_variance: float = math.nan
@@ -1899,7 +1884,7 @@ class LeverageCorrection:
 
     def _arms(self) -> tuple[ArmLeverage, ...]:
         """:attr:`arms`, or one arm of unit weights at ``factor_count``."""
-        return self.arms or (ArmLeverage.unit(self.factor_count, self.cluster_term),)
+        return self.arms or (ArmLeverage.unit(self.factor_count),)
 
     @property
     def shares(self) -> tuple[float, ...]:
@@ -3854,7 +3839,7 @@ def shared_leverage(
     The smallest factor and label counts of the inputs that carry a correction, at their
     allowance, as a fitted contrast reads the smallest count over the arms it involves. When
     every input's record is derived (:attr:`LeverageCorrection.exact`) the result is derived
-    too, with the largest clustered term and the smallest cap. Given the derived estimate's
+    too, with the smallest cap. Given the derived estimate's
     ``gradient`` in each input on that input's inference scale, and arm pieces on every input,
     it reads the inputs' arms, each arm's gradient multiplied by its input's, and an arm two
     inputs share once at the sum of its gradients: the residual-share combination of a fitted
@@ -3903,12 +3888,6 @@ def shared_leverage(
         allowance=max(record.allowance for record in records),
         exact=exact,
         arms=_contrast_arms(estimates, gradient) if exact else (),
-        cluster_term=max(
-            max([record.cluster_term, *(arm.cluster_term for arm in record.arms)])
-            for record in records
-        )
-        if exact
-        else 0.0,
         cap_count=min(caps) if exact and caps else None,
         total_variance=total_variance,
     )

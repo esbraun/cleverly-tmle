@@ -29,7 +29,6 @@ from cleverly._summary._estimates import estimates_table
 from cleverly.estimators import TMLE, _arm_leverage
 from cleverly.estimators._arm_leverage import (
     ArmCount,
-    cluster_arm_allowance,
     is_weighted,
     with_arm_leverage,
 )
@@ -48,7 +47,6 @@ from cleverly.inference.influence import (
 from tests.conftest import FAST_KWARGS
 
 TMLE_MODULE = sys.modules[TMLE.__module__]
-KAPPA = (stats.norm.ppf(0.975) ** 2 + 1.0) / 2.0
 
 
 @pytest.fixture(autouse=True)
@@ -213,7 +211,7 @@ def _estimate(name: str = "ey1", n: int = 40) -> ParameterEstimate:
 
 def _count(*arms: ArmLeverage, label: float = 60.0, **fields: Any) -> ArmCount:
     factor = min(arm.count for arm in arms)
-    return ArmCount(factor, label, factor, False, tuple(arms), **fields)
+    return ArmCount(factor, label, factor, tuple(arms), **fields)
 
 
 def _run(
@@ -309,16 +307,12 @@ def test_a_concentrated_arm_has_a_satterthwaite_count_under_two() -> None:
     assert heavy.leverage == pytest.approx((10.0 * 100.0 + 12.0) / (22.0 * 112.0), rel=1e-12)
 
 
-def test_a_concentrated_weighted_arm_holds_its_clustered_term_at_two() -> None:
-    """The whole factor of a concentrated arm, clustered term included, is held at c = 2 (review 1,
-    m1). Reading the term over the arm's own c_S = 1.25 instead gives 3 + b + term/1.25 and
-    fails."""
-    b, term = ARM_LEVERAGE_ALLOWANCE, KAPPA
-    arm = dataclasses.replace(_concentrated_weighted_arm(), cluster_term=term)
+def test_a_concentrated_weighted_arm_holds_its_factor_at_two() -> None:
+    """The factor of a concentrated arm is held at ``c = 2``; its own ``c_S`` is 1.25."""
+    arm = _concentrated_weighted_arm()
     assert arm.concentrated
     assert arm.count == pytest.approx(1.25, abs=0.01)
-    assert arm.factor(b) == pytest.approx(3.0 + b + term / 2.0, rel=1e-12)
-    assert not math.isclose(arm.factor(b), 3.0 + b + term / arm.count, rel_tol=1e-6)
+    assert arm.factor(ARM_LEVERAGE_ALLOWANCE) == pytest.approx(3.0 + ARM_LEVERAGE_ALLOWANCE)
 
 
 # ---------------------------------------------------------------------------- the df cap
@@ -351,28 +345,6 @@ def replace_count(arm: ArmLeverage, **fields: Any) -> ArmLeverage:
     from dataclasses import replace
 
     return replace(arm, **fields)
-
-
-def test_one_t_penalty_inside_the_cap_scope(monkeypatch: pytest.MonkeyPatch) -> None:
-    """On a weighted clustered fit with the df capped at c_S - 1, the clustered term is K1, which
-    is 0 there, under each shape; a mutation adding K0's kappa / c_S fails."""
-    arm = replace_count(ArmLeverage.unit(8.0), rows=60.0)
-    count = ArmCount(8.0, 60.0, 60.0, True, (arm,), True)
-    expected = (8.0 + 1.0 + ARM_LEVERAGE_ALLOWANCE) / 7.0
-    # A nonzero kappa (the shipped one is 0, the 0.2.12 selection), so the shapes can differ.
-    monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_ALLOWANCE", KAPPA)
-    for shape in ("bracket", "transfer", "reference"):
-        monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_SHAPE", shape)
-        out = _run("ey1", count)
-        assert out.leverage is not None
-        assert out.leverage.arms[0].cluster_term == 0.0, shape
-        assert out.leverage.multiplier == pytest.approx(expected, rel=1e-12), shape
-        assert out.leverage.multiplier != pytest.approx(expected + KAPPA / 8.0, rel=1e-6)
-    # Outside the scope (unweighted) the bracket keeps kappa / c_S.
-    monkeypatch.setattr(_arm_leverage, "CLUSTER_ARM_SHAPE", "bracket")
-    out = _run("ey1", count._replace(weighted=False))
-    assert out.leverage is not None
-    assert out.leverage.multiplier == pytest.approx(expected + KAPPA / 8.0, rel=1e-12)
 
 
 def _weights_fit(weights: Any) -> Any:
@@ -699,30 +671,6 @@ def test_one_arm_in_two_strata_stays_two_arms() -> None:
     assert merged.multiplier == pytest.approx(dense.leverage.multiplier, rel=1e-9)
 
 
-# ---------------------------------------------------------------------------- K1
-
-
-def test_the_reference_shape_prices_only_the_t_term_the_reference_lacks() -> None:
-    count = ArmCount(12.0, 30.0, 30.0, True)
-    # Zero where df_ref <= c_fac - 1: the reference already carries the whole term.
-    assert cluster_arm_allowance(count, KAPPA, "reference", reference_df=11.0) == 0.0
-    assert cluster_arm_allowance(count, KAPPA, "reference", reference_df=8.0) == 0.0
-    # Equal to the transfer where F1 sets no reference, or does not bind.
-    transfer = cluster_arm_allowance(count, KAPPA, "transfer")
-    assert cluster_arm_allowance(count, KAPPA, "reference") == pytest.approx(transfer)
-    assert cluster_arm_allowance(count, KAPPA, "reference", reference_df=35.0) == pytest.approx(
-        transfer
-    )
-    # Where F1 binds (df 20 < c_lab - 1), the term reads it; a mutation reading c_lab - 1 fails.
-    binding = cluster_arm_allowance(count, KAPPA, "reference", reference_df=20.0)
-    assert binding == pytest.approx(KAPPA * (1.0 - 12.0 / 21.0))
-    assert not math.isclose(binding, transfer, rel_tol=1e-6)
-    # A per-arm count overrides the estimand's.
-    assert cluster_arm_allowance(
-        count, KAPPA, "reference", factor_count=6.0, reference_df=20.0
-    ) == pytest.approx(KAPPA * (1.0 - 6.0 / 21.0))
-
-
 def _forty_clusters(seed: int = 1) -> pd.DataFrame:
     rng = np.random.default_rng(seed)
     clusters, size = 40, 20
@@ -776,7 +724,7 @@ def test_the_first_order_switch_reproduces_todays_record(monkeypatch: pytest.Mon
     """With the derived factor off the record is today's: ``1 + (2 + b + term)/c_fac`` at the
     smallest count and ``df = c_lab - 1``, whatever the arms' pieces say."""
     arm = replace_count(ArmLeverage.unit(9.0), rows=40.0)
-    count = ArmCount(9.0, 40.0, 40.0, False, (arm,), True)
+    count = ArmCount(9.0, 40.0, 40.0, (arm,), True)
     monkeypatch.setattr(_arm_leverage, "ARM_LEVERAGE_EXACT", False)
     out = _run("ey1", count)
     assert out.leverage is not None and not out.leverage.exact

@@ -200,7 +200,7 @@ class TestComparedNumbers:
     ) -> None:
         result = point_fit("tmle_fold_evaluated_known", 25, estimands=("ate",))
         classification = _support.classify(result.estimator, result.data, ("ate",))
-        count = _arm_leverage.ArmCount(factor, label, 30.0, True)
+        count = _arm_leverage.ArmCount(factor, label, 30.0)
         out = _arm_leverage.with_arm_leverage(
             {"ate": replace(result.estimates["ate"], leverage=None)},
             [{"ate": count}],
@@ -778,7 +778,7 @@ class TestSparseArmCases:
     def test_the_counted_cases(self, label_count: float, arm: Any, note: str | None) -> None:
         estimate, classification = self._classified()
         arms = () if arm is None else (self._arm(*arm),)
-        count = ArmCount(label_count, label_count, label_count, False, arms)
+        count = ArmCount(label_count, label_count, label_count, arms)
         concentrated = any(piece.concentrated for piece in arms)
         out = with_arm_leverage(
             {"ate": estimate}, [{"ate": count}], cross_fit=True, classification=classification
