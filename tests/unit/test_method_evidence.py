@@ -2122,8 +2122,8 @@ class TestPublishedVerdicts:
                 f"{row.cell} publishes passed={row.passed} against its calibration endpoint"
             )
 
-        # The band answers to the two-sided calibration coverage band, and its pointwise
-        # control must establish joint coverage below nominal, so the band does work.
+        # Band calibration and below-nominal joint coverage of pointwise intervals
+        # are separate claims. Their acceptance regions overlap.
         joint = published.loc[published["property"] == "simultaneous_coverage"]
         for row in joint.itertuples():
             expected = (
