@@ -434,6 +434,29 @@ class TestTheShippedLimits:
         with pytest.raises(AssertionError):
             assert_zero_strength(result, "ey1")
 
+    def test_repeated_splits_keep_the_largest_margin(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        result = _fit(
+            -0.5,
+            cross_fit=True,
+            n_folds=3,
+            repeats=3,
+            n=500,
+            targeting="one_step",
+            stopping="scaled_var",
+        )
+        draws = ov._bound_draws(result, "ey1", "auto", consistent=False, mechanism_learner=None)
+        largest = max(abs(float(np.mean(draw.curve))) for draw in draws)
+        assert len(draws) == 3 and largest > 1e-3
+        margins: list[float] = []
+
+        def record(target: Any, **options: Any) -> float:
+            margins.append(options["margin"])
+            return moved_mean_half_width(target, **options)
+
+        monkeypatch.setattr(ov, "moved_mean_half_width", record)
+        _limits(result, "ey1", 0.4)
+        assert margins == pytest.approx([largest, largest], rel=1e-12)
+
     def test_a_fold_evaluated_mean_takes_one_variance_rule_for_every_error(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:

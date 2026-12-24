@@ -3934,13 +3934,13 @@ def _limit(
     The limit reads the interval rule of the bounded estimate
     (:func:`~cleverly.inference.interval_reference`) about the bound and its standard error:
     its t reference, the skew-widened t of a continuous outcome, and the MOVER multiples of a
-    bounded difference.  The end of the bound of an unclustered bounded mean is not
-    itself a mean, so its limit does not read the range-logit scale there.  It joins the estimate's own range-logit
-    limit with a log-scale limit of the bias term
+    bounded difference.  The end of the bound of an unclustered bounded mean is not itself a
+    mean, so its limit does not read the range-logit scale there.  It joins the estimate's own
+    range-logit limit with a log-scale limit of the bias term
     (:func:`~cleverly.sensitivity._limits.moved_mean_half_width`), and it can lie outside
-    ``[0, 1]``, as the bound can.  At zero strength
-    on one draw the two limits are the one-sided limits of the estimate's own interval, so
-    at ``level = 1 - alpha / 2`` they are its :attr:`~cleverly.inference.ParameterEstimate.ci`.
+    ``[0, 1]``, as the bound can.  At zero strength on one draw the two limits are the one-sided
+    limits of the estimate's own interval, so at ``level = 1 - alpha / 2`` they are its
+    :attr:`~cleverly.inference.ParameterEstimate.ci`.
 
     One draw supplies its signed curve for the reference, except for an unclustered bounded
     mean, which reads the reference of its own curve. On ordinary repeats the
