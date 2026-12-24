@@ -30,8 +30,9 @@ equations of a GLM-nuisance TMLE gives :math:`\hat\theta_r-\hat\theta=\ell_r+\rh
 :math:`\ell_r` the replicate of the linearized total of the stack's own influence curve,
 nuisance-estimation terms included, and :math:`\rho_r` of relative order :math:`J^{-1}`
 (deletion types) or :math:`J^{-1/2}` (BRR, Fay, bootstrap). A refit that raises, or whose
-estimate takes a parameter status, leaves the variance undefined, and the estimate takes
-``"replicate_refit_plugin"``; no replicate is dropped, because dropping one breaks the balance
+estimate takes a parameter status, leaves the variance undefined. Recorded targeting failures
+take precedence over the fallback ``"replicate_refit_plugin"``, with ``"drtmle_targeting_unsafe"``
+ahead of ``"targeting_unsafe"``. No replicate is dropped, because dropping one breaks the balance
 of BRR and Fay and the one-deletion-per-PSU structure of the jackknife.
 
 **The reference.** Every interval takes a Student t with the estimate's design df
@@ -1009,8 +1010,9 @@ def refit_estimates(
     dict of str to ParameterEstimate
         Every estimate carries :class:`ReplicateVariance`. One that supplies inference and
         reads only finite refits stores its refitted variance and takes its design df. One
-        whose refit failed takes ``"replicate_refit_plugin"``, and one below ``floor`` takes
-        ``"replicate_refit_floor_plugin"``; both keep the curve's replicate variance as the
+        whose refit failed takes the applicable targeting safety status or, by default,
+        ``"replicate_refit_plugin"``. One with complete refits below the design df ``floor`` takes
+        ``"replicate_refit_floor_plugin"``. Both keep the curve's replicate variance as the
         plug-in diagnostic.
     """
     linear = {
@@ -1097,9 +1099,10 @@ def with_refit(
     Returns
     -------
     ParameterEstimate
-        The estimate with the refitted variance (plus the boundary-node supplement), or with
-        ``"replicate_refit_plugin"`` when a refit failed, or ``"replicate_refit_floor_plugin"``
-        when its df is below ``floor``.
+        The estimate with the refitted variance (plus the boundary-node supplement).
+        A failed refit gives ``"replicate_refit_plugin"`` unless a recorded targeting safety
+        failure takes precedence. With complete refits, a design df below ``floor`` gives
+        ``"replicate_refit_floor_plugin"``.
     """
     status: str | None = None
     if record.failed_replicates:
