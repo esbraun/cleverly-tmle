@@ -2794,8 +2794,9 @@ _SG_OVB_CELLS: Final[
         "discrete",
         2,
         250,
-        "a binary law, at level z = 0 of a binary intermediate Z (the other level was not "
-        "measured above the arm floor)",
+        "a binary law, at level z = 0 of a binary intermediate Z (at z = 1 few of its fits had "
+        "enough rows in each arm, and their limits covered less often under the stronger "
+        "confounder)",
         # The fits of cde_z1 fall below the arm floor that shipped after the run, so their
         # interval reads experimental, and the row does not cite that cell.
         ("cde_z0",),

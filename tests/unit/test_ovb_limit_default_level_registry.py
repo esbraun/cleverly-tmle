@@ -159,8 +159,12 @@ def test_the_declared_shortfalls_are_the_lowest_cells(table: pd.DataFrame) -> No
 def test_the_page_states_the_licensed_draws_at_z_1() -> None:
     """The one place where the ``intermediate`` row speaks for draws that no cell gates."""
     columns = ["property", "cell", "in_scope", "covered", "covered_975"]
+    columns += ["estimate", "std_error", "truth"]
     rows = read_rows(study.STUDY.artifacts / "property-replicates.parquet", columns=columns)
-    rows = rows.loc[(rows["property"] == study.DEFAULT_FAMILY) & (rows["in_scope"] == 1)]
+    rows = rows.loc[rows["property"] == study.DEFAULT_FAMILY]
+    rows["shift"] = (rows["estimate"] - rows["truth"]) / rows["std_error"]
+    every = rows.groupby("cell")["shift"].mean()
+    rows = rows.loc[rows["in_scope"] == 1]
     text = PAGE.read_text(encoding="utf-8")
     for end in study.ENDS:
         for strength in study.READS:
@@ -170,3 +174,9 @@ def test_the_page_states_the_licensed_draws_at_z_1() -> None:
             interval = clopper_pearson(hits, len(cell), confidence_level=0.99)
             line = f"| {end} | {strength} | {hits} | {interval.low:.3f} to {interval.high:.3f} | "
             assert f"{line}{int(cell['covered_975'].sum())} |" in text
+    licensed = rows.groupby("cell")["shift"].mean()
+    # Both ends move inward on the licensed draws, and neither moves over all draws.
+    assert licensed["O2_cde_z1_lower__measured"] == pytest.approx(0.79, abs=0.005)
+    assert licensed["O2_cde_z1_upper__measured"] == pytest.approx(-0.47, abs=0.005)
+    assert every.filter(like="O2_cde_z1").abs().max() < 0.1
+    assert "the lower one by 0.79 SE on average and the upper one by 0.47 SE" in text

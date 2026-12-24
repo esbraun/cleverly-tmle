@@ -47,7 +47,7 @@ The CDE at $Z = 1$ states no verdict. The [arm-count
 floor](../inference.md#arm-leverage-correction) marks that estimate's interval experimental on
 almost every draw of the law, so no row cites its cells. The `intermediate` row does not key the
 level of $Z$, so it still speaks for a fit at $Z = 1$ whose arms clear the floor.
-[Few draws of this law do](#held-level-one-of-the-cde).
+[Few draws of this law do at $n = 2000$](#held-level-one-of-the-cde).
 
 ## Accuracy against known truth
 
@@ -455,7 +455,7 @@ bias.
   falls a little short of it. That biases the end by -0.075 SD at the measured strength and -0.094 SD
   at the default one, which takes 0.8 to 0.9 points.
 - *The standard error.* S6's contrast with the natural course has the lowest SE ratio of the
-  property cells, 0.986.
+  gated property cells, 0.986.
 
 None of the three is a coding defect. All are finite-sample effects at $n = 2000$.
 
@@ -485,8 +485,11 @@ These 50 draws are not a sample of well-supported fits. They passed the floor be
 estimated weights came out small by chance, and small weights shrink the bound. At the measured
 strength both ends moved inward, the lower one by 0.79 SE on average and the upper one by 0.47 SE,
 while over all draws each moves by less than 0.1 SE. At $Z = 0$, where 99.9% of draws clear the
-floor, there is no such selection. The study has no law whose arms clear the floor at $Z = 1$ as a
-rule. If a fit only just clears the floor, treat its licensed limits with caution.
+floor, there is no such selection.
+
+The study has no law whose arms clear the floor at $Z = 1$ as a rule. The shortfall can appear at
+any size at which the arm counts sit near the floor, so if a fit only just clears it, treat its
+licensed limits with caution. The printed sentence of the row says so.
 
 ## Measured values
 

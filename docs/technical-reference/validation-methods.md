@@ -2016,8 +2016,8 @@ not exceed 0.274, the cells' value at $c_y = 0.3$, $c_d = 0.2$ and $\rho = 1$. T
 the CDE at $z = 1$. The `intermediate` row does not cite those cells, because the arm-count floor
 that came after the run marks the interval of that estimate experimental on nearly every draw of the
 study's law. The row does not key the level of `Z`, so it also licenses the limits at $z = 1$ of a
-fit whose arms clear the floor. [On the study's law such draws are rare, and their limits cover too
-little](method-evidence/ovb-limit-default-level.md#held-level-one-of-the-cde).
+fit whose arms clear the floor. [On the study's law such draws are rare, and under the
+stronger confounder their limits cover too little](method-evidence/ovb-limit-default-level.md#held-level-one-of-the-cde).
 
 Each event floor lies between the minimum and the 5th percentile of the smallest arm event count over
 the cell's 1,600 primary draws.
