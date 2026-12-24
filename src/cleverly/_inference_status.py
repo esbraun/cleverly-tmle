@@ -131,6 +131,7 @@ InferenceStatus = Literal[
     "stack_failure_plugin",
     "jackknife_refit_plugin",
     "drtmle_targeting_unsafe",
+    "targeting_unsafe",
     "replicate_refit_plugin",
     "replicate_refit_floor_plugin",
     "concentrated_psu_plugin",
@@ -1939,6 +1940,24 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             alternative=NO_ALTERNATIVE,
             code=RefusalReason.INVALID_DECLARATION,
         ),
+        "targeting_unsafe": StatusRecord(
+            plain_reason=(
+                "A required update failed a targeting safety check. "
+                "The failure record identifies the method, component and rejected step."
+            ),
+            reason=(
+                "An estimate that depends on a failed targeting update for inference has "
+                "no confidence interval, no p-value and no standard error. A point estimate "
+                "computed independently of that update stands. Its curve remains diagnostic "
+                "under plugin_std_error and plugin_interval."
+            ),
+            assessment_note="a required targeting update failed a safety check",
+            bootstrap_note="a failed targeting update invalidates the dependent distribution",
+            diagnostic_noun="targeting safety diagnostic",
+            reopened_by=None,
+            alternative=NO_ALTERNATIVE,
+            code=RefusalReason.INVALID_DECLARATION,
+        ),
         "replicate_refit_plugin": StatusRecord(
             plain_reason=(
                 "A refit under one of the replicate weight columns raised or withheld this "
@@ -2355,6 +2374,7 @@ PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
         "stack_failure_plugin",
         "jackknife_refit_plugin",
         "drtmle_targeting_unsafe",
+        "targeting_unsafe",
         "replicate_refit_plugin",
         "replicate_refit_floor_plugin",
         "concentrated_psu_plugin",
