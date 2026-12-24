@@ -277,12 +277,13 @@ def _fit(
     return result, reports[0], diagnostics
 
 
-def fit_draw(
-    setting: str, n: int, draw_seed: int, fold_seed: int, *, check_bypass: bool
+def fit_sample(
+    setting: str, sample: tuple[pd.DataFrame, list[str]], fold_seed: int, *, check_bypass: bool
 ) -> dict[str, Any]:
+    """Use the same supplied sample for the public fit and any bypass witness."""
     from tests.studies.drtmle_sparse_support_readings import compare_fits, readings
 
-    frame, cov = draw(setting, n, draw_seed)
+    frame, cov = sample
     result, before, diagnostics = _fit(setting, frame, cov, fold_seed, bypass=False)
     if check_bypass:
         baseline, _, _ = _fit(setting, frame, cov, fold_seed, bypass=True)

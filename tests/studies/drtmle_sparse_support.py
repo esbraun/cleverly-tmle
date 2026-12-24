@@ -20,11 +20,13 @@ import time
 import zlib
 from concurrent.futures import FIRST_COMPLETED, ProcessPoolExecutor, wait
 from dataclasses import dataclass
+from functools import cache
 from importlib.metadata import distributions
 from pathlib import Path
 from typing import Any
 
 import numpy as np
+import pandas as pd
 
 from tests.parallel import available_cores
 from tests.studies.evidence.registry import ROOT, StudyRecord
@@ -57,6 +59,19 @@ CELLS = {
     "L": (4000, 3200),
 }
 DEVELOPMENT = {"smoke": 2, "pilot": 400}
+STUDY = PRIMARY
+PRIMARY_SCENARIO = "Dprimary"
+PRIMARY_N = STUDY.n
+PRIMARY_REPLICATES = STUDY.replicates
+FAMILY = "sparse_support"
+PROPERTY_CELLS = {
+    FAMILY: tuple(
+        f"{cell}__{target}"
+        for cell in CELLS
+        if cell != PRIMARY_SCENARIO
+        for target in STUDY.scenarios[PRIMARY_SCENARIO]
+    )
+}
 THREADS = (
     "OMP_NUM_THREADS",
     "OPENBLAS_NUM_THREADS",
@@ -150,6 +165,21 @@ def schedule() -> tuple[dict[str, list[Job]], dict[str, dict[str, int]]]:
     return jobs, boot
 
 
+@cache
+def _index_schedule(cells: tuple, development: tuple) -> dict:
+    """Index once per design in the parent process, outside worker fit loops."""
+    jobs, boot = schedule()
+    return {
+        phase: ({(job.cell, job.draw): job for job in queue}, boot[phase])
+        for phase, queue in jobs.items()
+    }
+
+
+def phase_jobs(phase: str) -> tuple[dict[tuple[str, int], Job], dict[str, int]]:
+    """Return the phase's jobs and bootstrap seeds, shared by both study loops."""
+    return _index_schedule(tuple(CELLS.items()), tuple(DEVELOPMENT.items()))[phase]
+
+
 def _encode(value: Any) -> bytes:
     return (
         json.dumps(value, sort_keys=True, allow_nan=False, separators=(",", ":")) + "\n"
@@ -202,16 +232,27 @@ def _environment(workers: int) -> dict:
     }
 
 
-def _fit(job: Job) -> dict:
-    from tests.studies.drtmle_sparse_support_laws import fit_draw
+def draw_job(job: Job) -> tuple[pd.DataFrame, list[str]]:
+    from tests.studies.drtmle_sparse_support_laws import draw
 
     meta = job.metadata()
-    result = fit_draw(
-        meta["setting"], meta["n"], job.draw_seed, job.fold_seed, check_bypass=meta["check_bypass"]
-    )
+    return draw(meta["setting"], meta["n"], job.draw_seed)
+
+
+def fit_job(job: Job, sample: tuple[pd.DataFrame, list[str]]) -> dict:
+    from tests.studies.drtmle_sparse_support_laws import fit_sample
+
+    meta = job.metadata()
+    result = fit_sample(meta["setting"], sample, job.fold_seed, check_bypass=meta["check_bypass"])
     if meta.keys() & result.keys():
         raise ValueError("fit overwrote draw identifiers")
-    return meta | result
+    row = meta | result
+    _validate(job, row)
+    return row
+
+
+def _fit(job: Job) -> dict:
+    return fit_job(job, draw_job(job))
 
 
 def _validate(job: Job, row: dict) -> None:
