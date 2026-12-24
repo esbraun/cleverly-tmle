@@ -45,7 +45,7 @@ import json
 import math
 import os
 import time
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -293,12 +293,13 @@ def draw(args: argparse.Namespace) -> None:
 
 
 def _load(
-    inputs: Sequence[Path], accepted: Sequence[str] = ()
+    inputs: Sequence[Path], accepted: Sequence[str] = (), *, here: bool = True
 ) -> tuple[pd.DataFrame, list[dict[str, Any]]]:
     """Every row of the inputs, drawn on one commit with one set of libraries.
 
     ``accepted`` are the unexpected errors that a diagnosis has put down to the sample, as the rows
-    hold them.  Their fits count as failed, like those of any refused sample.
+    hold them.  Their fits count as failed, like those of any refused sample.  ``here=False`` skips
+    the comparison with this checkout's code: the package command reads rows of the run commit.
     """
     keys, frames = [], []
     for directory in inputs:
@@ -310,15 +311,21 @@ def _load(
         keys.append(key)
         for path in sorted((directory / "chunks").glob("*.parquet")):
             frames.append(pd.read_parquet(path).assign(stream=key["stream"]))
-    here = _environment()
+    present = _environment() if here else keys[0]
     for field in ("code", "tree", "libraries", "lock"):
         if any(key[field] != keys[0][field] for key in keys):
             raise SystemExit(f"refused: the inputs were drawn on different {field}")
-        if field in ("code", "tree") and here[field] != keys[0][field]:
+        if field in ("code", "tree") and present[field] != keys[0][field]:
             raise SystemExit(
                 f"refused: this checkout's {field} is not the one that drew the inputs"
             )
     rows = pd.concat(frames, ignore_index=True)
+    _check(rows, accepted)
+    return rows, keys
+
+
+def _check(rows: pd.DataFrame, accepted: Sequence[str] = ()) -> None:
+    """Refuse a fit held twice, an unexplained error, or a realized fold count of another size."""
     if rows.duplicated(["stream", "cell", "draw", "folds", "split", "estimand"]).any():
         raise SystemExit("refused: the inputs hold a fit twice")
     unexpected = _unexpected(rows)
@@ -331,7 +338,6 @@ def _load(
     fitted = rows["error"] == ""
     if (rows.loc[fitted, "realized"] != rows.loc[fitted, "folds"]).any():
         raise SystemExit("refused: a fit realized another fold count than it requested")
-    return rows, keys
 
 
 def _complete(
@@ -405,6 +411,7 @@ def read_cell(name: str, rows: pd.DataFrame, *, stopped: bool) -> dict[str, Any]
     }  # fmt: skip
     exact = _oracle(rows, names)
     shares = {k: study.withheld(d, k) for k, d in at.items()}
+    ordering = study.fold_ordering(draws, [*seeds, 4])
     return {
         "estimands": names,
         "draws": {str(k): d.size for k, d in at.items()},
@@ -424,7 +431,8 @@ def read_cell(name: str, rows: pd.DataFrame, *, stopped: bool) -> dict[str, Any]
         },
         "worst_calibration": study.worst([r for part in readings.values() for r in part]),
         "withheld": {str(k): {"share": s, "above": a} for k, (s, a) in shares.items()},
-        "reversed_folds": study.ordering_rejects(draws, [*seeds, 4]),
+        "reversed_folds": study.ordering_reversed(ordering),
+        "fold_ordering": ordering,
         "reported": {
             str(k): study.describe(d, k, exact[: d.size]) for k, d in at.items()
         },
@@ -483,10 +491,12 @@ def read_controls(rows: pd.DataFrame) -> dict[str, Any]:
         if control.cell != "sdr:present":
             pool = study.deviation_pool(sizing.pilot(control.cell))
             drawn = study.pseudo_splits(control, drawn, pool, np.random.default_rng(seeds))
-        verdicts = study.read_control(control, drawn, [*seeds, 1])
+        look = study.read_look(drawn, study.CONTROL_LEVEL, [*seeds, 1])
+        verdicts = study.control_verdicts(control, look)
         out[name] = {
             "expected": control.expected,
             "verdicts": verdicts,
+            "numbers": look.numbers,
             "withheld": {str(k): study.withheld(whole, k)[0] for k in failed},
             "failed": {str(k): {"share": s, "above": a} for k, (s, a) in failed.items()},
             "failures": _failures(part),
@@ -549,6 +559,16 @@ def read_conditional(rows: pd.DataFrame, gated: pd.DataFrame) -> dict[str, Any]:
 def read(args: argparse.Namespace) -> None:
     """The ``read`` stage."""
     rows, keys = _load(args.inputs, args.accept_error)
+    record = record_of(rows, keys[0], args.accept_error)
+    args.output.mkdir(parents=True, exist_ok=True)
+    (args.output / "reading.json").write_text(json.dumps(record, indent=1) + "\n")
+    report(record)
+
+
+def record_of(
+    rows: pd.DataFrame, key: Mapping[str, Any], accepted: Sequence[str] = ()
+) -> dict[str, Any]:
+    """The reading of every row drawn so far: the content of ``reading.json``."""
     streams = {name: rows[rows["stream"] == name] for name in STREAMS}
     controls = read_controls(streams["control"]) if len(streams["control"]) else {}
     cells: dict[str, Any] = {}
@@ -572,10 +592,10 @@ def read(args: argparse.Namespace) -> None:
             outcomes[estimator] = vars(study.outcome([cell_state(f) for f in mine if f]))
     missing = [name for name in study.CONTROLS if name not in controls]
     holds = not missing and all(c["as_declared"] for c in controls.values())
-    record = {
+    return {
         "study": study.SLUG,
-        "environment": {k: keys[0][k] for k in ("code", "tree", "libraries", "lock")},
-        "accepted_errors": args.accept_error,
+        "environment": {k: key[k] for k in ("code", "tree", "libraries", "lock")},
+        "accepted_errors": list(accepted),
         "controls": controls,
         "controls_missing": missing,
         "instrument_holds": holds,
@@ -589,14 +609,17 @@ def read(args: argparse.Namespace) -> None:
         ),
         "critical_values": {str(level): float(stats.norm.isf(level)) for level in study.LEVELS},
     }
-    args.output.mkdir(parents=True, exist_ok=True)
-    (args.output / "reading.json").write_text(json.dumps(record, indent=1) + "\n")
-    for name, found in cells.items():
+
+
+def report(record: Mapping[str, Any]) -> None:
+    """Print the state of every cell, the controls and the outcomes."""
+    controls, holds = record["controls"], record["instrument_holds"]
+    for name, found in record["cells"].items():
         print(name, found["draws"], found["gates"], found["clause"], found["worst_calibration"],
               "done" if found["done"] else f"next look at folds {found['next_folds']}")  # fmt: skip
     print("controls as declared:", sum(c["as_declared"] for c in controls.values()),
           "of", len(study.CONTROLS))  # fmt: skip
-    print("outcomes:", {e: found["two_folds"] for e, found in outcomes.items()}
+    print("outcomes:", {e: found["two_folds"] for e, found in record["outcomes"].items()}
           if holds else "none, because a control is missing or failed")  # fmt: skip
 
 

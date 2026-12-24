@@ -687,8 +687,14 @@ def _refuse(rows: pd.DataFrame, where: Any) -> pd.DataFrame:
 @pytest.fixture
 def quick(monkeypatch: pytest.MonkeyPatch) -> None:
     """The reading with the normal stand-in for the bootstrap and small looks."""
+    read_quickly(monkeypatch)
+
+
+def read_quickly(monkeypatch: pytest.MonkeyPatch) -> None:
+    """What the ``quick`` fixture patches."""
     for function in (
         study.read_look, study.read_control, study.calibration, study.ordering_rejects,
+        study.fold_ordering,
     ):  # fmt: skip
         monkeypatch.setitem(function.__kwdefaults__, "sampler", study.gaussian)
         monkeypatch.setitem(function.__kwdefaults__, "resamples", 2_000)

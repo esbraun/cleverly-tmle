@@ -89,8 +89,11 @@ about 0 with these shortfalls.  They leave every K gate and every outcome line a
 A cell whose worst reading is not *calibrated* withholds the n = 500 claim from its estimator's
 rows, which keep their own registered sample size.
 
-**Publication.**  The study registers as :data:`PUBLICATION_POLICY` once every estimator has an
-outcome.  A cell whose share of withheld or failed fits is above :data:`FAILURE_BOUND`, by
+**Publication.**  The study publishes as :data:`PUBLICATION_POLICY` once every estimator has an
+outcome.  It is a decision study: it tests whether one split of a few folds is refused.  The
+declaration foresaw a registered record, for support rows to cite.  No estimator reached the outcome
+that extends a row, so no row cites the study and it has no
+:class:`~tests.studies.evidence.registry.StudyRecord`.  A cell whose share of withheld or failed fits is above :data:`FAILURE_BOUND`, by
 its 99% lower bound, licenses no row.  The record holds the per-fit rows of every stream, ``reading.json`` and this declaration's
 gates, and it adds no gate.
 """
@@ -376,19 +379,38 @@ def shift_verdict(point: np.ndarray, resampled: np.ndarray, level: float) -> Ver
     return "undetermined"
 
 
-def coverage_clause(loss: np.ndarray, coverage: np.ndarray, level: float) -> Clause:
-    """The coverage clause from resamples of ``cov(K) - cov(10)`` and of ``cov(K)``.
+def clause_bounds(loss: np.ndarray, coverage: np.ndarray, level: float) -> dict[str, list[float]]:
+    """The bounds that :func:`clause_of` reads, one per estimand.
+
+    ``loss`` holds resamples of ``cov(K) - cov(10)`` and ``coverage`` of ``cov(K)``.
+    """
+    share = 1.0 - level / loss.shape[1]
+    return {
+        "loss_low": np.quantile(loss, level, axis=0).tolist(),
+        "loss_high": np.quantile(loss, share, axis=0).tolist(),
+        "coverage_low": np.quantile(coverage, level, axis=0).tolist(),
+        "coverage_high": np.quantile(coverage, share, axis=0).tolist(),
+    }
+
+
+def clause_of(bounds: Mapping[str, Sequence[float]]) -> Clause:
+    """The coverage clause from its bounds.
 
     A miss of the absolute part counts only for an estimand whose paired part does not read
     *covers*, because ten folds may cover as little.
     """
-    share = level / loss.shape[1]
-    paired = np.quantile(loss, level, axis=0) >= -COVERAGE_LOSS
-    if bool(paired.all() and (np.quantile(coverage, level, axis=0) >= COVERAGE_LEAST).all()):
+    held = {name: np.asarray(values) for name, values in bounds.items()}
+    paired = held["loss_low"] >= -COVERAGE_LOSS
+    if bool(paired.all() and (held["coverage_low"] >= COVERAGE_LEAST).all()):
         return "covers"
-    lost = np.quantile(loss, 1.0 - share, axis=0) < -COVERAGE_LOSS
-    low = np.quantile(coverage, 1.0 - share, axis=0) < COVERAGE_LEAST
+    lost = held["loss_high"] < -COVERAGE_LOSS
+    low = held["coverage_high"] < COVERAGE_LEAST
     return "under_covers" if bool((lost | (low & ~paired)).any()) else "undetermined"
+
+
+def coverage_clause(loss: np.ndarray, coverage: np.ndarray, level: float) -> Clause:
+    """The coverage clause from resamples of ``cov(K) - cov(10)`` and of ``cov(K)``."""
+    return clause_of(clause_bounds(loss, coverage, level))
 
 
 def _score(b: Any, c: Any, size: int) -> np.ndarray:
@@ -511,7 +533,9 @@ def read_look(
             "blowup": blowup_counts(draws, folds),
         }
         if folds == 2 and (due or "defect" in (gates["excess", 2], gates["shift", 2])):
-            clause = coverage_clause(sampled.loss, sampled.coverage, level)
+            bounds = clause_bounds(sampled.loss, sampled.coverage, level)
+            numbers["k2"]["clause_bounds"] = bounds
+            clause = clause_of(bounds)
     return Look(gates, clause, numbers)
 
 
@@ -637,6 +661,42 @@ def withheld(draws: Draws, folds: int) -> tuple[float, bool]:
     return float(share.max()), bool((share - stats.norm.isf(0.01) * spread > WITHHELD_SHARE).any())
 
 
+def fold_ordering(
+    draws: Draws,
+    seeds: Sequence[int],
+    *,
+    sampler: Sampler = bootstrap,
+    resamples: int = RESAMPLES,
+) -> dict[str, list[float]]:
+    """The bounds that :func:`ordering_reversed` reads, one per estimand.
+
+    One-sided at :data:`ORDERING_LEVEL`, split over both hypotheses and every estimand:
+    ``five_over_two`` is the lower bound of the log variance ratio of ``z`` at five folds over two,
+    and ``five_over_ten`` the upper bound at five folds over ten.
+    """
+    critical = stats.norm.isf(ORDERING_LEVEL / (2 * len(draws.truth)))
+    out: dict[str, list[float]] = {}
+    if 2 in draws.psi:
+        point, sampled = _paired(draws, 5, 2, sampler, resamples, [*seeds, 52])
+        spread = sampled.log_ratio.std(axis=0, ddof=1)
+        out["five_over_two"] = (point.log_ratio - critical * spread).tolist()
+    point, sampled = _paired(draws, 5, 10, sampler, resamples, [*seeds, 50])
+    spread = sampled.log_ratio.std(axis=0, ddof=1)
+    out["five_over_ten"] = (point.log_ratio + critical * spread).tolist()
+    return out
+
+
+def ordering_reversed(bounds: Mapping[str, Sequence[float]]) -> bool:
+    """Whether more folds did worse, so that "at least K folds" is no licence.
+
+    The five-fold variance of ``z`` exceeds the two-fold one, or the ten-fold variance exceeds the
+    five-fold one by more than :data:`EXCESS_MARGIN`.
+    """
+    return any(bound > 0.0 for bound in bounds.get("five_over_two", ())) or any(
+        bound < math.log1p(-EXCESS_MARGIN) for bound in bounds["five_over_ten"]
+    )
+
+
 def ordering_rejects(
     draws: Draws,
     seeds: Sequence[int],
@@ -644,21 +704,8 @@ def ordering_rejects(
     sampler: Sampler = bootstrap,
     resamples: int = RESAMPLES,
 ) -> bool:
-    """Whether more folds did worse, so that "at least K folds" is no licence.
-
-    One-sided tests at :data:`ORDERING_LEVEL`, split over both hypotheses and every estimand:
-    the five-fold variance of ``z`` exceeds the two-fold one, or the ten-fold variance exceeds the
-    five-fold one by more than :data:`EXCESS_MARGIN`.
-    """
-    critical = stats.norm.isf(ORDERING_LEVEL / (2 * len(draws.truth)))
-    out = False
-    if 2 in draws.psi:
-        point, sampled = _paired(draws, 5, 2, sampler, resamples, [*seeds, 52])
-        spread = sampled.log_ratio.std(axis=0, ddof=1)
-        out = bool((point.log_ratio - critical * spread > 0.0).any())
-    point, sampled = _paired(draws, 5, 10, sampler, resamples, [*seeds, 50])
-    spread = sampled.log_ratio.std(axis=0, ddof=1)
-    return out or bool((point.log_ratio + critical * spread < math.log1p(-EXCESS_MARGIN)).any())
+    """:func:`ordering_reversed` of :func:`fold_ordering`."""
+    return ordering_reversed(fold_ordering(draws, seeds, sampler=sampler, resamples=resamples))
 
 
 # -------------------------------------------------------------------------------- outcome
@@ -876,6 +923,12 @@ def pseudo_splits(
     return Draws(pair.truth, reference[0], reference[1], reference[2])
 
 
+def control_verdicts(control: Control, look: Look) -> dict[str, Verdict]:
+    """The gates that a control reads, from its look at :data:`CONTROL_LEVEL`."""
+    names = GATES if control.gate == "all" else (control.gate,)
+    return {gate: look.gates[gate, 2] for gate in names}
+
+
 def read_control(
     control: Control,
     draws: Draws,
@@ -884,10 +937,9 @@ def read_control(
     sampler: Sampler = bootstrap,
     resamples: int = RESAMPLES,
 ) -> dict[str, Verdict]:
-    """The gates a control reads, at :data:`CONTROL_LEVEL`."""
+    """:func:`control_verdicts` of the control's look."""
     look = read_look(draws, CONTROL_LEVEL, seeds, sampler=sampler, resamples=resamples)
-    names = GATES if control.gate == "all" else (control.gate,)
-    return {gate: look.gates[gate, 2] for gate in names}
+    return control_verdicts(control, look)
 
 
 # -------------------------------------------------------------------------- descriptives
