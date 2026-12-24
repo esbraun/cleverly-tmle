@@ -348,3 +348,81 @@ def test_curve_rejects_single_mutation(monkeypatch, mutation, witness):
     with pytest.raises(AssertionError) as caught:
         _check_curve(monkeypatch, "drtmle", ("Q", "g"), kind, False, "pooled")
     assert witness in str(caught.value)
+
+
+def test_distinct_training_refits(monkeypatch):
+    # Treatment rates .3 and .5. Round one fits an intercept (.4).
+    # The new qr slope doubles in the second group, forcing round two.
+    group = np.repeat([0, 1], 20)
+    a = (np.tile(np.arange(20), 2) < 6 + 4 * group).astype(float)
+    y = np.tile([0, 1], 20).astype(float)
+    data = CausalData.from_arrays(y, a, group[:, None])
+    monkeypatch.setattr(
+        _nuisance,
+        "predict_probabilities",
+        lambda model, matrix, classes: np.tile([0.7, 0.3], (len(matrix), 1)),
+    )
+    # Each fold carries the production coefficient on its own design.
+    # Rebuild those probabilities without reading the returned carries.
+    factors = np.array([0.6, 0.8, 1.2])[:, None]
+    slab_p = np.full((3, data.n), 0.3)
+    slopes = np.ones_like(slab_p)
+    seen = Counter()
+
+    def column(learner, *, fit_mask, task, training, nuisance, design, **kw):
+        name = "qr" if fit_mask is not None else ("gr1" if task == "classification" else "gr2")
+        vintage, j = divmod(seen[name], 2)
+        seen[name] += 1
+        if name == "gr1":
+            return np.full(data.n, 0.5), np.full_like(slab_p, 0.5)
+        for k, (x, z) in enumerate(training):
+            rows = nuisance.folds.assignment != k
+            g = slab_p[k] if j else 1 - slab_p[k]
+            if vintage:
+                assert not np.allclose(g[rows], nuisance.propensity.arm(j)[rows])
+            if name == "qr":
+                assert_allclose(x[rows], g[rows], rtol=0, atol=1e-13)
+            else:
+                expected = ((a == j) - g) / g
+                assert_allclose(z[rows], expected[rows], rtol=0, atol=1e-13)
+        if name == "gr2":
+            value = 0.2 * (2 * group - 1)
+            return value, np.tile(value, (3, 1))
+        if j == 0:
+            return np.zeros(data.n), np.zeros_like(slab_p)
+        slope = 1 + group * (vintage > 0)
+        slopes[:] = factors * slope
+        return design * slope, slab_p * slopes
+
+    dispatch = _treatment_dispatch.TreatmentDispatch
+    solve = dispatch.solve
+
+    def track(self, response, targeted_g, reduced, tol, slabs, companion, step):
+        fit = solve(self, response, targeted_g, reduced, tol, slabs, companion, step)
+        if step.startswith("outer:"):
+            assert slabs is not None
+            odds = slab_p / (1 - slab_p) * np.exp(slopes * fit.epsilon[1])
+            slab_p[:] = odds / (1 + odds)
+            if step == "outer:1":
+                assert_allclose(fit.propensity, 0.4, atol=1e-10, rtol=0)
+                assert np.unique(slab_p[:, 0]).size == 3
+        else:
+            assert slabs is None
+        return fit
+
+    monkeypatch.setattr(reduced, "_reduced_column", column)
+    monkeypatch.setattr(dispatch, "solve", track)
+    settings = linear_drtmle(
+        outcome_learner=DummyRegressor(strategy="constant", constant=0.5),
+        estimands=("ate",),
+        n_folds=3,
+        n_jobs=1,
+        reduced_crossfit="foldwise",
+        guard=("Q", "g"),
+        update_order="drtmle",
+        max_outer=2,
+        tol=1e-10,
+    )
+    result = DRTMLE(**settings).fit(data).single()
+    assert result.fluctuations["mean"].reduction.rounds == 2
+    assert seen == {"qr": 6, "gr1": 6, "gr2": 6}
