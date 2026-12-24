@@ -83,6 +83,14 @@ PRIMARY_RECORDS = {slug: primary_record(design) for slug, design in _DESIGNS.ite
 
 _Key = tuple[str, int, int]
 _Draw = tuple[pd.DataFrame, dict[str, float]]
+_Rows = list[dict[str, Any]]
+
+
+def _validate(value: _Rows | str) -> str | None:
+    """Give returned numerical failures the harness's invalid_result classification."""
+    if isinstance(value, str):
+        return value
+    return replication.invalid_rows(value, coverage=False)
 
 
 def _initials(
@@ -132,17 +140,20 @@ class PrimaryRunner:
         scenario, replicate, n = key
         return self.draw_scenario(scenario, n, replicate)
 
-    def _replicate(self, key: _Key, drawn: _Draw) -> list[dict[str, Any]]:
+    def _replicate(self, key: _Key, drawn: _Draw) -> _Rows | str:
         scenario, replicate, n = key
         frame, truth = drawn
         result = curves.fit(self.design, frame)
-        observations = curves.extract(self.design, result)
+        try:
+            observations = curves.extract(self.design, result)
+        except curves.InvalidInterval as error:
+            return str(error)
         names = self.STUDY.scenarios[scenario]
         if tuple(obs.level for obs in observations) != self.design.levels:
             raise ValueError(f"{self.STUDY.slug}: wrong level vector")
         initials = _initials(result, self.design, names)
         if not all(map(isfinite, initials.values())):
-            raise ValueError(f"{self.STUDY.slug}: non-finite initial level")
+            return f"{self.STUDY.slug}: non-finite initial level"
         return regimen_rows(
             self.STUDY,
             result,
@@ -160,11 +171,14 @@ class PrimaryRunner:
         """Run a prefix of the declared primary, accounting for failures by whole fit."""
         if n != self.STUDY.n or not 1 <= replicates <= self.STUDY.replicates:
             raise ValueError(f"{self.STUDY.slug}: outside declared primary")
-        outcomes = replication.fit_primary(
+        outcomes = replication.fit_replicates(
             [(self.design.scenario, i, n) for i in range(replicates)],
             self._replicate,
             draw=self._draw,
-            rows_at=None,
+            label="primary",
+            cell_of=lambda key: key[0],
+            replicate_of=lambda key: key[1],
+            validate=_validate,
             n_jobs=n_jobs,
             implementation=self.STUDY.implementation,
             seed_of=lambda key: replicate_seed(self.STUDY, key[0], key[1]),

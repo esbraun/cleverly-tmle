@@ -218,6 +218,10 @@ class Observation:
     upper: float
 
 
+class InvalidInterval(FloatingPointError):
+    """A returned numerical failure, recordable as a loss of the entire fit."""
+
+
 def extract(design: Design, result: LongitudinalResult) -> tuple[Observation, ...]:
     """Read the released intervals as a unit. A failed coordinate fails the whole vector."""
     config = result.config
@@ -258,7 +262,13 @@ def extract(design: Design, result: LongitudinalResult) -> tuple[Observation, ..
             raise ValueError(f"{design.slug}: unexpected target or inference for {level.name}")
         lower, upper = estimate.ci
         value, se = estimate.psi, estimate.std_error
-        if not all(map(isfinite, (value, se, lower, upper))) or se <= 0 or lower >= upper:
-            raise ValueError(f"{design.slug}: invalid interval for {level.name}")
         observations.append(Observation(level, value, se, lower, upper))
+    # Check every structural identity before allowing a numerical loss.
+    for obs in observations:
+        if (
+            not all(map(isfinite, (obs.estimate, obs.std_error, obs.lower, obs.upper)))
+            or obs.std_error <= 0
+            or obs.lower >= obs.upper
+        ):
+            raise InvalidInterval(f"{design.slug}: invalid interval for {obs.level.name}")
     return tuple(observations)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import MagicMock, call, patch
 
 import numpy as np
@@ -11,9 +12,29 @@ import pytest
 
 from tests.studies import canonical_curve_levels as primary
 from tests.studies import curve_levels as curves
+from tests.studies.evidence import replication
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import replicate_seed
 from tests.studies.evidence.study_imports import study_specific_imports
+from tests.unit.test_curve_levels_design import _report
+
+
+@pytest.fixture(autouse=True)
+def _in_process_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Never let a missing mock or ambient checkpoint dispatch a real fit."""
+
+    def forbidden(*args: Any, **kwargs: Any) -> None:
+        raise AssertionError("primary fixtures require explicit fakes and no worker")
+
+    def inline(worker: Any, payloads: Any, *, n_jobs: int) -> list[Any]:
+        assert n_jobs == 1
+        return [worker(*payload) for payload in payloads]
+
+    monkeypatch.setattr(replication, "checkpoint_root", lambda: None)
+    monkeypatch.setattr(replication, "Parallel", forbidden)
+    monkeypatch.setattr(replication, "map_parallel", inline)
+    monkeypatch.setattr(curves, "draw_from_seed", forbidden)
+    monkeypatch.setattr(curves, "fit", forbidden)
 
 
 def test_primary_roster_and_streams() -> None:
@@ -73,7 +94,7 @@ def test_module_and_gates(design: curves.Design) -> None:
 
 
 def _fixture(design: curves.Design) -> tuple[MagicMock, tuple[curves.Observation, ...]]:
-    result = MagicMock()
+    result = _report(design)
     result.data.weights = np.array([1.0, 1.5]) if design.law == "survival" else np.ones(2)
     result.parameter_index = {v.name: (v.plan, None, v.visit) for v in design.levels}
     result.fits = {
@@ -92,11 +113,11 @@ def _fixture(design: curves.Design) -> tuple[MagicMock, tuple[curves.Observation
         curves.Observation(v, v.truth + 0.01, 0.02, v.truth + (i % 2) * 0.001, v.truth + 0.03)
         for i, v in enumerate(design.levels)
     )
-    estimates = {
-        o.level.name: SimpleNamespace(psi=o.estimate, std_error=o.std_error, ci=(o.lower, o.upper))
-        for o in vector
-    }
-    result.__getitem__.side_effect = estimates.__getitem__
+    for o in vector:
+        estimate = result[o.level.name]
+        estimate.psi = o.estimate
+        estimate.std_error = o.std_error
+        estimate.ci = (o.lower, o.upper)
     return result, vector
 
 
@@ -110,7 +131,7 @@ def test_one_failure_costs_one_whole_vector(design: curves.Design) -> None:
         patch.object(
             curves, "fit", side_effect=[report, FloatingPointError("lost"), report]
         ) as fit,
-        patch.object(curves, "extract", return_value=vector) as extract,
+        patch.object(curves, "extract", wraps=curves.extract) as extract,
     ):
         phase = runner.draw_and_fit(replicates=3, n=design.n, n_jobs=1)
     assert phase.samples is None and phase.truths is None
@@ -139,6 +160,50 @@ def test_one_failure_costs_one_whole_vector(design: curves.Design) -> None:
         if design.owner == "hazard":
             expected = obs.level.visit / 10
         assert row.initial_estimate == pytest.approx(expected)
+
+
+@pytest.mark.parametrize("defect", ["se", "estimate", "endpoints", "initial"])
+def test_returned_numerical_failure_invalidates_middle_fit(defect: str) -> None:
+    design = curves.WAVE_A[0]
+    runner = primary.primary_record(design).runner()
+    good, _ = _fixture(design)
+    bad, _ = _fixture(design)
+    name = design.levels[3].name
+    if defect == "se":
+        bad[name].std_error = 0
+    elif defect == "estimate":
+        bad[name].psi = np.nan
+    elif defect == "endpoints":
+        bad[name].ci = (0.2, 0.2)
+    else:
+        bad.fits[name].steps[0].initial[0] = np.nan
+    with (
+        patch.object(curves, "draw_from_seed", return_value=pd.DataFrame()) as draw,
+        patch.object(curves, "fit", side_effect=[good, bad, good]) as fit,
+    ):
+        phase = runner.draw_and_fit(replicates=3, n=design.n, n_jobs=1)
+    assert draw.call_count == fit.call_count == 3
+    assert list(zip(phase.rows.replicate, phase.rows.estimand, strict=True)) == [
+        (i, level.name) for i in (0, 2) for level in design.levels
+    ]
+    assert len(phase.failures) == 1
+    lost = phase.failures.iloc[0]
+    assert lost["class"] == "invalid_result" and lost["stage"] == "row check"
+    assert lost["replicates"] == "1" and lost["scenarios"] == design.scenario
+    assert lost["seed"] == str(curves.sample_seed(design, "primary", 1))
+
+
+def test_structural_mismatch_stops_even_with_earlier_numerical_failure() -> None:
+    design = curves.WAVE_A[0]
+    report, _ = _fixture(design)
+    report[design.levels[0].name].std_error = 0
+    report[design.levels[-1].name].inference = "withheld"
+    with (
+        patch.object(curves, "draw_from_seed", return_value=pd.DataFrame()),
+        patch.object(curves, "fit", return_value=report),
+        pytest.raises(ValueError, match="unexpected target or inference"),
+    ):
+        primary.primary_record(design).runner().draw_and_fit(replicates=1, n=design.n, n_jobs=1)
 
 
 def test_incomplete_vector_is_a_design_error() -> None:

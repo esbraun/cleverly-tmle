@@ -213,5 +213,6 @@ def test_wrong_owner_or_invalid_interval_blocks_extraction(attribute: str, value
     design = next(d for d in study.WAVE_A if d.row == "G15")
     report = _report(design)
     setattr(report["risk_regimen[arm0 @ t=4]"], attribute, value)
-    with pytest.raises(ValueError, match="arm0 @ t=4"):
+    error = ValueError if attribute in {"support", "inference"} else study.InvalidInterval
+    with pytest.raises(error, match="arm0 @ t=4"):
         study.extract(design, report)
