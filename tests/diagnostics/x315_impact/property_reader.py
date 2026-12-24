@@ -21,6 +21,11 @@ LADDER = "root_n_and_efficiency"
 RATE = "root_n_rate"
 INDEX = ["property", "cell"]
 VALUES = (
+    "targeting_displacement",
+    "necessity_displacement",
+    "alternative_bias_margin",
+    "alternative_bias_ci_lower",
+    "alternative_bias_ci_upper",
     "bias",
     "bias_ci_lower",
     "bias_ci_upper",
@@ -83,7 +88,14 @@ def _boundaries(module, row):
     if role == pv.DIAGNOSTIC_ROLE:
         return []
     if (
-        family in (D, "instrument_slow_outcome")
+        family
+        in (
+            D,
+            "instrument_slow_outcome",
+            "weight_necessity",
+            "targeting_necessity",
+            "learner_weight_necessity",
+        )
         or (family == LADDER and role == "positive")
         or (family == K and hasattr(module, "SHARE_FLOOR"))
     ):
@@ -93,6 +105,15 @@ def _boundaries(module, row):
         else:
             add("bias_ci_lower", ">", margin, "discrimination")
             add("bias_ci_upper", "<", -margin, "discrimination")
+    for name in ("TARGETING_NECESSITY", "WEIGHT_NECESSITY", "LEARNER_WEIGHT_NECESSITY"):
+        spec = getattr(module, name, None)
+        if spec and spec.family == family:
+            add(spec.column, ">=", spec.threshold)
+            tests[-1]["target"] = "property_passed"
+            if role == "control" and spec.alternative_truths is not None:
+                band(
+                    "alternative_bias", (-row.alternative_bias_margin, row.alternative_bias_margin)
+                )
     if family == D or (family == LADDER and role == "positive"):
         low, high = pv.UNION_MODEL_SE_BAND if family == D else margins.se_ratio_sanity
         add("se_ratio", ">=", low)
@@ -165,14 +186,15 @@ def _read(module, summary):
         if row.role == pv.DIAGNOSTIC_ROLE:
             continue
         key = row.property, row.cell
-        tests = _boundaries(module, row)
+        boundaries = _boundaries(module, row)
+        tests = [t for t in boundaries if "target" not in t]
         groups = {t["or_group"] for t in tests if t["or_group"]}
         passed = all(t["passed"] for t in tests if not t["or_group"]) and all(
             any(t["passed"] for t in tests if t["or_group"] == g) for g in groups
         )
         if key not in result or result[key]["passed"] != passed:
             raise ValueError(f"unmatched registered clauses for {key}")
-        result[key]["boundaries"] = tests
+        result[key]["boundaries"] = boundaries
     return result
 
 
@@ -247,6 +269,10 @@ class PropertyReader:
         if LADDER in families:
             families.add(RATE)
         frame = pd.read_csv(self.record.artifact("properties.csv"), float_precision="round_trip")
+        families.update(
+            set(frame.property)
+            & {"weight_necessity", "targeting_necessity", "learner_weight_necessity"}
+        )
         self.frame = frame.loc[frame.property.isin(families)].reset_index(drop=True)
         self.rows = self.frame.set_index(INDEX, verify_integrity=True)
         if not self.cells.issubset(self.rows.index) or self.frame.failed_replicates.any():
@@ -301,3 +327,209 @@ class PropertyReader:
             "failure_bound": self.bound,
             "cells": result,
         }
+
+    def _groups(self, frame):
+        frame = frame.copy()
+        frame["failure"] = frame.failure.eq(True) if "failure" in frame else False
+        groups = {}
+        for key, group in frame.groupby(INDEX, sort=True):
+            if key not in self.cells:
+                raise ValueError(f"unregistered property attempt {key}")
+            anchor = self.rows.loc[key]
+            group = group.sort_values("replicate").reset_index(drop=True)
+            if list(group.replicate) != list(range(len(group))) or len(group) > anchor.replicates:
+                raise ValueError(f"not a registered prefix for {key}")
+            shown = group.loc[~group.failure]
+            if len(shown):
+                if not (shown.n.eq(anchor.n) & shown.role.eq(anchor.role)).all():
+                    raise ValueError(f"changed property protocol for {key}")
+                if not shown[["covered", "rejected"]].isin([0, 1]).all().all():
+                    raise ValueError("missing or invalid property indicator")
+            else:
+                group[["covered", "rejected"]] = 0
+            groups[key] = group
+        if set(groups) != self.cells:
+            raise ValueError("incomplete property round")
+        return groups
+
+    def _side(self, groups):
+        records, frames = [], []
+        for key, group in groups.items():
+            for i in group.loc[group.failure, "replicate"]:
+                records.append(
+                    {
+                        "group_id": f"{'/'.join(key)}/{i}",
+                        "scenarios": "/".join(key),
+                        "replicates": str(i),
+                    }
+                )
+            frames.append(
+                group.loc[~group.failure].assign(
+                    requested_replicates=len(group), failed_replicates=0
+                )
+            )
+        lost = pd.DataFrame(records) if records else None
+        frame = pf.stamp(pd.concat(frames, ignore_index=True), lost)
+        # Use only the moving rows. For example, applying a module's top-level
+        # reader to a subset would also fit its unrelated diagnostic ladders.
+        bounds = (
+            {self.module.TARGET: self.module.EFFICIENCY_SD}
+            if hasattr(self.module, "EFFICIENCY_RATIO_BAND")
+            else None
+        )
+        summary, rates = pv.apply_shared_verdicts(
+            frame,
+            self.record,
+            rate_labels=("",) if any(k[0] == RATE for k in self.active) else (),
+            efficiency_bounds=bounds,
+        )
+        summary = pv.finish(summary, rates)
+        decisions = _read(self.module, summary)
+        for i, row in summary.iterrows():
+            decision = decisions.get((row.property, row.cell))
+            for field in ("passed", "property_passed"):
+                summary.at[i, field] = decision[field] if decision else True
+        accounting = pf.property_accounting(
+            frame, lost, summary, record=self.record, module=self.module
+        )
+        corrected = pf.correct_properties(summary, accounting, module=self.module)
+        result = {}
+        for _, row in corrected.iterrows():
+            key = row.property, row.cell
+            entries = accounting.loc[accounting.property.eq(key[0]) & accounting.cell.eq(key[1])]
+            result[key] = {
+                "values": _values(row),
+                "shown": int(row.replicates),
+                "lost": int(row.failed_replicates),
+                "complete": decisions.get(key),
+                "passed": bool(row.passed),
+                "property_passed": bool(row.property_passed),
+                "accounting": entries.astype(object)
+                .where(entries.notna(), None)
+                .to_dict("records"),
+            }
+        if set(result) != self.active:
+            raise ValueError("incomplete property summary")
+        return result
+
+    def _smooth(self, left, right):
+        """Matched whole-key draws only. A changed survivor set has no such shift."""
+        m = self.margins
+        varies = self.record.truth_varies_by_replicate
+
+        def interval(draws):
+            return asdict(prop.percentile_interval(draws, confidence_level=m.confidence_level))
+
+        result = {}
+        for key in sorted(self.cells):
+            if key[0] not in (K, D, LADDER):
+                continue
+            name = "/".join(key)
+            if not left[key].failure.equals(right[key].failure):
+                result[name] = None
+                continue
+            groups = [g[key].loc[~g[key].failure] for g in (left, right)]
+            a, b = prop.ratio_draws_each(
+                groups,
+                replicates=m.bootstrap_replicates,
+                seed=stream_seed(self.record, *key),
+                bound=getattr(self.module, "EFFICIENCY_SD", None)
+                if key[0] == K and hasattr(self.module, "EFFICIENCY_RATIO_BAND")
+                else None,
+                truth_varies=varies,
+            )
+            result[name] = {k: interval(b[k] - a[k]) for k in a}
+        ladder = sorted(
+            (key for key in self.cells if key[0] == LADDER), key=lambda k: self.rows.loc[k, "n"]
+        )
+        for key in sorted(self.active - self.cells):
+            name = "/".join(key)
+            if any(result["/".join(k)] is None for k in ladder):
+                result[name] = None
+                continue
+            sizes = np.array([self.rows.loc[k, "n"] for k in ladder], dtype=float)
+            statistic = "spread" if key[1] == "empirical_sd" else "reported"
+            draws = []
+            for side in (left, right):
+                groups = [side[k].loc[~side[k].failure] for k in ladder]
+                values, truths = prop.rate_samples(groups, statistic, varies)
+                children = np.random.SeedSequence(stream_seed(self.record, *key)).spawn(len(groups))
+                logs = np.column_stack(
+                    [
+                        prop.rate_draws(x, t, statistic, replicates=m.bootstrap_replicates, seed=s)
+                        for x, t, s in zip(values, truths, children, strict=True)
+                    ]
+                )
+                draws.append(prop.log_slope(sizes, logs))
+            result[name] = {"slope": interval(draws[1] - draws[0])}
+        return result
+
+    def summarize(self, before, head):
+        anchors = self.anchors()["cells"]
+        out = {"nonlinear_uncertainty": "unresolved", "status": "inconclusive"}
+        if before.empty and head.empty:
+            return {**out, "reason": "no complete round"}
+        left, right = self._groups(before), self._groups(head)
+        switches = {}
+        insufficient = False
+        for key in sorted(self.cells):
+            a, b = left[key], right[key]
+            if len(a) != len(b):
+                raise ValueError("missing partner")
+            overlap = ~(a.failure | b.failure)
+            if overlap.any() and not np.array_equal(
+                a.loc[overlap, "truth"], b.loc[overlap, "truth"]
+            ):
+                raise ValueError("unpaired property truths")
+            insufficient |= int(overlap.sum()) < 2
+            switches["/".join(key)] = _switches(
+                a, b, self.rows.loc[key], self.bound, self.margins.confidence_level
+            )
+        out["switches"] = switches
+        if insufficient:
+            return {**out, "reason": "insufficient paired survivors"}
+        first, second = self._side(left), self._side(right)
+        projected = self.rows.copy()
+        for key in sorted(self.active):
+            a, b = first[key]["values"], second[key]["values"]
+            fields = _values(self.rows.loc[key])
+            for field in fields:
+                if field not in a or field not in b:
+                    raise ValueError(f"undefined paired endpoint {key}/{field}")
+                projected.loc[key, field] += b[field] - a[field]
+        decisions = _read(self.module, projected.reset_index())
+        out["smooth_shift_intervals"] = self._smooth(left, right)
+        results = {}
+        for key in sorted(self.active):
+            name = "/".join(key)
+            decision = decisions.get(key)
+            item = {
+                "before": first[key],
+                "head": second[key],
+                "projected": _values(projected.loc[key]),
+                "decision": decision,
+            }
+            if decision:
+                # The accounting reader returns the minimum signed slack over
+                # candidate fills, separately from the complete-case endpoint.
+                worst = {}
+                for clause, registered in anchors[name]["decision"]["clauses"].items():
+                    shifts = []
+                    for side in (first, second):
+                        row = side[key]
+                        shifts.append(
+                            next(
+                                (
+                                    leg["worst_case"]
+                                    for leg in row["accounting"]
+                                    if leg["leg"] == clause
+                                ),
+                                row["complete"]["clauses"][clause]["slack"],
+                            )
+                        )
+                    worst[clause] = registered["slack"] + (shifts[1] - shifts[0])
+                item["worst_slack"] = worst
+            results[name] = item
+        out["cells"] = results
+        out["status"] = "projected"
+        return out

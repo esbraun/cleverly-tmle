@@ -68,3 +68,58 @@ def test_committed(study, cells):
 def test_preserve_total():
     assert _adjacent([0, 4, 6], [1, -2, 1], 3, 10) == []
     assert _adjacent([0, 4, 6], [1, -1, 0], 3, 10) == [(3, 1, 6), (4, 0, 6)]
+
+
+def _null():
+    import pandas as pd
+
+    from tests.studies import canonical_properties
+
+    reader = PropertyReader(canonical_properties, [("type_i_error", "sharp_null")])
+    frame = pd.DataFrame(
+        [
+            dict(
+                property="type_i_error",
+                cell="sharp_null",
+                role="positive",
+                replicate=i,
+                n=1000,
+                estimate=0.01 * i,
+                truth=0.0,
+                std_error=0.1,
+                covered=1,
+                rejected=0,
+            )
+            for i in range(10)
+        ]
+    )
+    return reader, frame
+
+
+def test_paired_switch_and_loss():
+    reader, frame = _null()
+    key = "type_i_error/sharp_null"
+    head = frame.copy()
+    head.loc[0, ["covered", "rejected"]] = [0, 1]
+    head.loc[1, "failure"] = True
+    result = reader.summarize(frame, head)
+    json.dumps(result, allow_nan=False)
+    table = result["switches"][key]["covered"]
+    assert table["overlap"] == 9
+    assert table["transitions"]["1->0"]["hits"] == 1
+    assert table["transitions"]["0->1"]["interval"]["high"] > 0
+    cell = result["cells"][key]
+    assert cell["head"]["accounting"]
+    assert cell["head"]["lost"] == 1
+    assert cell["projected"]["coverage"] == pytest.approx(0.97 - 1 / 9)
+
+
+def test_pairing():
+    reader, frame = _null()
+    with pytest.raises(ValueError, match="missing partner"):
+        reader.summarize(frame, frame.iloc[:-1])
+    with pytest.raises(ValueError, match="prefix"):
+        reader.summarize(frame, frame.iloc[1:])
+    result = reader.summarize(frame, frame)
+    key = "type_i_error/sharp_null"
+    assert result["cells"][key]["decision"] == reader.anchors()["cells"][key]["decision"]
