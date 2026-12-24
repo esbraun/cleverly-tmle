@@ -22,6 +22,7 @@ from cleverly.estimators import _arm_leverage
 from cleverly.exceptions import DataError
 from tests.studies import clustered_arm_reference as study
 from tests.studies import clustered_arm_reference_properties as properties
+from tests.studies.evidence.manifest import RECORD_CONFIGURATION_KEYS
 from tests.unit.test_study_provenance import _required_from
 
 pytestmark = pytest.mark.xdist_group("clustered_arm_reference_design")
@@ -102,6 +103,12 @@ def test_the_laws_are_the_declared_ones() -> None:
     assert (study.THIN_HIGH, study.THIN_SHARES, study.LEAST_ROWS) == (40, (0.7, 0.03), 5)
     no_att = {name for name, cell in study.CELLS.items() if "att" not in cell.estimates}
     assert no_att == {"fold15", "drtmle14"}
+
+
+def test_the_shared_driver_can_read_the_module() -> None:
+    """The names the driver's parser reads, and a configuration that leaves the record its keys."""
+    assert (study.PRIMARY_REPLICATES, study.PRIMARY_N) == (study.STUDY.replicates, study.STUDY.n)
+    assert not RECORD_CONFIGURATION_KEYS & set(study.CONFIGURATION)
 
 
 def test_the_roles_follow_the_gates() -> None:
