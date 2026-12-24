@@ -87,7 +87,7 @@ from scipy import optimize
 from scipy.special import expit, logit
 
 from .._typing import FloatArray
-from ._score import relative_score, score_columns, score_scale
+from ._score import quasi_loglik, relative_score, score_columns, score_scale
 from .iterative import (
     _LINE_SEARCH_SLACK,
     InitialFit,
@@ -212,9 +212,8 @@ class MechanismFluctuation:
     loglik: float | None = None
     failure: TargetingFailure | None = None
     #: One ``(outer, q_score, g_score, joint_loglik)`` row per alternation step, filled
-    #: in by :func:`~cleverly.estimators.targeting.solve_with_mechanism`.  Kept because a
-    #: non-monotone joint likelihood is a bug in the alternation and nothing else would
-    #: show it.
+    #: in by :func:`~cleverly.estimators.targeting.solve_with_mechanism`. For bounded
+    #: DR-TMLE fits the endpoint objective tracks progress and can decrease.
     trace: tuple[tuple[int, float, float, float], ...] = field(default_factory=tuple)
     #: Under a declared stopping rule, the outcome rule ratio the outer exit read at each
     #: round, in step with :attr:`trace`.  Empty under ``stopping="relative"``.
@@ -641,6 +640,12 @@ def solve_multinomial_mechanism(
 _PINNED_SHARE = 0.01
 
 
+def _finite_mechanism_loglik(value: float | None) -> float:
+    if value is None or not np.isfinite(value):
+        raise ValueError("the bounded mechanism log likelihood must be present and finite")
+    return value
+
+
 def solve_bounded_mechanism(
     treatment: FloatArray,
     propensity: FloatArray,
@@ -674,14 +679,11 @@ def solve_bounded_mechanism(
     every row it clips -- one clipped row of 600 was enough to leave a curve uncentred at
     ``5.8e-04`` while the solver recorded ``1e-09``. The bounded solve prevents that mismatch.
 
-    **The unconstrained solve is tried first and returned untouched when nothing clips**, which
-    is not an optimisation but the guarantee that this changes no fit it should not.  Where the
-    clip is slack on every row it is the identity, so the unconstrained root *is* the bounded
-    root -- and a draw where the bound never binds therefore comes back bit for bit what
-    :func:`solve_mechanism` gives, down to ``hessian_condition`` and ``loglik``.  Every module
-    that fits at inert bounds (``tests/unit/test_influence_gateaux_drtmle.py`` at ``1e-12``
-    with ``rtol=0``, and ``tests/unit/test_theorem_drtmle.py``) is on that branch by
-    construction rather than by measurement.
+    When no fitting row clips, the unconstrained solve stands. If Newton returned before
+    evaluating its objective, we fill in the guarded log likelihood at that same endpoint.
+    On the clipped path we report the Bernoulli log likelihood of the returned probabilities.
+    It can decrease as the bounded score approaches zero. Curvature from the unconstrained
+    proposal is unavailable for this root. Both paths retain the raw incoming score.
 
     **Why not fluctuate inside the bounds instead.**  A smooth bounded submodel --
     :math:`\text{lo} + (\text{hi} - \text{lo})\operatorname{expit}(\operatorname{logit} u_0 +
@@ -704,7 +706,7 @@ def solve_bounded_mechanism(
 
     Parameters
     ----------
-    bounds:
+    bounds : tuple[float, float]
         The ``g_bounds`` truncation, the same pair
         :func:`~cleverly.fluctuation.reduced.reduced_mechanism_covariate` built ``covariate``'s
         denominator at and :func:`~cleverly.inference.influence.reduced_correction_parts`
@@ -727,16 +729,28 @@ def solve_bounded_mechanism(
     if not 0.0 < lower < upper < 1.0:
         raise ValueError(f"the mechanism truncation must satisfy 0 < lo < hi < 1; got {bounds}")
 
+    g = np.asarray(propensity, dtype=float).reshape(-1)
+    if g.shape != a.shape or w.shape != a.shape:
+        raise ValueError("mechanism responses, probabilities and weights must align")
+    if not np.all((a == 0.0) | (a == 1.0)):
+        raise ValueError("the bounded mechanism response must be binary")
+    if not np.all(np.isfinite(w) & (w >= 0.0)):
+        raise ValueError("bounded mechanism weights must be finite and nonnegative")
+
     plain = solve_mechanism(a, propensity, h, w, max_iter=max_iter, tol=tol, carry=carry)
     raw = np.asarray(plain.propensity, dtype=float)
+    if not np.all((raw >= 0.0) & (raw <= 1.0)):
+        raise ValueError("the mechanism proposal must contain finite probabilities")
     if not np.any((raw < lower) | (raw > upper)):
-        # The fast path returns the unconstrained solve untouched, so a carried array is
-        # untruncated here too: the whole point of this branch is that the estimator *is*
-        # the unconstrained one, and clipping only the carried arrays would make the two
-        # constructions differ by a truncation rather than by a construction.
+        # Carry-only contact leaves the entire unconstrained update in place.
+        # Mirror the two exits before _newton_logistic first evaluates its objective.
+        if (plain.loglik is None or np.isnan(plain.loglik)) and (
+            h.size == 0 or np.allclose(h, 0.0) or not np.any(w)
+        ):
+            plain = replace(plain, loglik=quasi_loglik(a, raw, w))
+        _finite_mechanism_loglik(plain.loglik)
         return plain
 
-    g = np.asarray(propensity, dtype=float).reshape(-1)
     offset = logit(np.clip(g, _LOGIT_GUARD, 1.0 - _LOGIT_GUARD))
     everywhere = np.ones(a.size, dtype=bool)
 
@@ -748,38 +762,17 @@ def solve_bounded_mechanism(
     def residual(epsilon: FloatArray) -> FloatArray:
         return score_columns(a, at(epsilon)[1], h, w, everywhere)
 
-    warm = np.asarray(plain.epsilon, dtype=float)
-    if warm.size == 0 or float(np.max(np.abs(residual(warm)))) <= tol:
-        # Already a root of the bounded equation, which is not a rare case: an all-zero
-        # covariate is one -- `Q_r` vanishes row by row wherever the outcome regression is
-        # right -- and it must not be handed to a root finder with no derivative to work
-        # with.  The mechanism still comes back *truncated*, since that is the array the
-        # curve reads.
-        bases, covariates = split_mechanism_carry(carry, h)
-        return replace(
-            plain,
-            propensity=at(warm)[1],
-            carried=tuple(
-                apply_mechanism_tilt(base, own, warm, bounds=bounds)
-                for base, own in zip(bases, covariates, strict=True)
-            ),
-            score=residual(warm),
-            converged=True,
-            failure=None,
-        )
-
-    # Warm-started from the unconstrained root, which is the nearest thing to the answer
-    # already paid for: the two equations differ only on the clipped rows.  `hybr` is
-    # MINPACK's Powell hybrid, a trust region rather than a plain Newton, which is what this
-    # equation wants: `F` is only piecewise smooth, so a step taken with one active set can
-    # land in another, and a hand-rolled damped Newton stalled at `1.9e-04` on a fixture
-    # where a root exists at `1e-17`.  The *verdict* below is still this module's own -- the
-    # solver proposes an iterate and the score decides whether it is a solution -- so there
-    # is one definition of converged here rather than two.
-    solved = optimize.root(residual, np.asarray(plain.epsilon, dtype=float), method="hybr")
-    epsilon = np.asarray(solved.x, dtype=float)
+    # A clipped warm start can already solve the equation, including when there
+    # are no columns. Otherwise let Powell's hybrid method propose a root of the
+    # piecewise smooth score. The residual determines the verdict on either path.
+    epsilon = np.asarray(plain.epsilon, dtype=float)
     score = residual(epsilon)
     converged = bool(score.size == 0 or np.max(np.abs(score)) <= tol)
+    if not converged:
+        solved = optimize.root(residual, epsilon, method="hybr")
+        epsilon = np.asarray(solved.x, dtype=float)
+        score = residual(epsilon)
+        converged = bool(score.size == 0 or np.max(np.abs(score)) <= tol)
 
     tilt, truncated = at(epsilon)
     failure: TargetingFailure | None = None
@@ -791,8 +784,14 @@ def solve_bounded_mechanism(
         # at the bound on ordinary fits whose equation is solved exactly.
         pinned = float(np.mean((tilt <= lower) | (tilt >= upper)))
         failure = "bounds_pinned" if pinned > _PINNED_SHARE else "max_iter_reached"
+    if not np.all((truncated > 0.0) & (truncated < 1.0)):
+        raise ValueError("the clipped mechanism must contain strictly interior probabilities")
+    # The observation ceiling can be nextafter(1, 0). A second probability
+    # guard here would change the contribution of an unobserved outcome.
+    loglik = float(np.sum(w * np.where(a == 1.0, np.log(truncated), np.log1p(-truncated))))
     bases, covariates = split_mechanism_carry(carry, h)
-    return MechanismFluctuation(
+    return replace(
+        plain,
         propensity=truncated,
         carried=tuple(
             apply_mechanism_tilt(base, own, epsilon, bounds=bounds)
@@ -800,13 +799,10 @@ def solve_bounded_mechanism(
         ),
         epsilon=epsilon,
         score=score,
-        score_scale=score_scale(h, w, everywhere),
-        score_initial=plain.score_initial,
         converged=converged,
-        n_iter=max_iter,
-        epsilon_std_error=plain.epsilon_std_error,
-        hessian_condition=plain.hessian_condition,
-        loglik=plain.loglik,
+        epsilon_std_error=None,
+        hessian_condition=None,
+        loglik=_finite_mechanism_loglik(loglik),
         failure=failure,
     )
 
@@ -828,7 +824,8 @@ def solve_armwise_bounded_mechanism(
     The R ``drtmle`` implementation calls the binary fluctuation once per arm with
     ``1(A=a)`` as its response.  This wrapper is that loop with the package's bounded-root
     convention retained.  Keeping it here makes the multi-arm route reuse the vetted
-    binary solver rather than grow a second optimisation implementation.
+    binary solver rather than grow a second optimisation implementation. The objective
+    sums all one-versus-rest log likelihoods without renormalising the probabilities.
     """
     a = np.asarray(treatment, dtype=float).reshape(-1)
     g = np.asarray(propensity, dtype=float)
@@ -866,7 +863,7 @@ def solve_armwise_bounded_mechanism(
     failures = [fit.failure for fit in solved if fit.failure is not None]
     standard_errors = [fit.epsilon_std_error for fit in solved]
     conditions = [fit.hessian_condition for fit in solved if fit.hessian_condition is not None]
-    logliks = [fit.loglik for fit in solved if fit.loglik is not None]
+    loglik = sum(_finite_mechanism_loglik(fit.loglik) for fit in solved)
     return MechanismFluctuation(
         propensity=np.column_stack([fit.propensity for fit in solved]),
         carried=tuple(
@@ -883,7 +880,7 @@ def solve_armwise_bounded_mechanism(
             if any(value is None for value in standard_errors)
             else np.concatenate([value for value in standard_errors if value is not None])
         ),
-        hessian_condition=max(conditions) if conditions else None,
-        loglik=sum(logliks) if logliks else None,
+        hessian_condition=max(conditions) if conditions and len(conditions) == k else None,
+        loglik=_finite_mechanism_loglik(loglik),
         failure=failures[0] if failures else None,
     )
