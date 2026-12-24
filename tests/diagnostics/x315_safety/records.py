@@ -1,5 +1,6 @@
 """Independent record validation at publication, resume and reaggregation."""
 
+import json
 import math
 from functools import cache
 
@@ -167,3 +168,31 @@ def validate(law: int, i: int, draw: Record) -> None:
     if branch == "20":
         for row in guarded["targets"].values():
             require(not row["membership_changed"] and not row["weight_changed"], "fallback changed")
+
+
+def canonical(value):
+    # Convert integer law keys before sorting and hashing the record.
+    return json.loads(json.dumps(value, allow_nan=False, default=lambda x: x.item()))
+
+
+def discrepancy(law: int, i: int, draw: Record) -> str | None:
+    """Reconstruct the original discrepancy independently of the diagnostic result."""
+    extra = law <= 15 and i >= 20
+    original = {v: f for v, f in draw.items() if not (extra and v == "20")}
+    reason = failure(law, i, original)
+    check_versions(law, i, draw, failed=reason is not None)
+    if extra and reason is not None:
+        require(draw["20"]["diagnostic_for"] == reason, "diagnostic reason")
+    return reason
+
+
+def failure(law: int, i: int, draw: Record) -> str | None:
+    draw = json.loads(json.dumps(draw, sort_keys=True, allow_nan=False))
+    for v, fit in draw.items():
+        if fit["errors"]:
+            return f"{v}: {fit['errors'][0]}"
+    try:
+        validate(law, i, draw)
+    except Exception as exc:
+        return f"{type(exc).__name__}: {exc}"
+    return None

@@ -24,6 +24,7 @@ from .fits_guard import (
 from .fits_laws import TARGETS, check_truths, require, same, sample
 from .fits_nuisance import diagnostics, fitted_models
 from .fits_readings import calibration_variances, readings, uncal
+from .records import canonical, failure
 
 
 def check_design(*, include_b1=True):
@@ -124,8 +125,8 @@ def run_draw(
     drawn = sample(law, np.random.default_rng(data_seed))
     stable = {}
     output = {}
-    names = list(versions(law, i, smoke))
-    for version in names:
+
+    def fit(version):
         start = time.process_time()
         wall = time.perf_counter()
         row = {"errors": []}
@@ -148,6 +149,12 @@ def run_draw(
             row["errors"].append(f"{type(exc).__name__}: {exc}")
         row["seconds"] = time.process_time() - start
         row["wall_seconds"] = time.perf_counter() - wall
-        if row["errors"] and law <= 15 and "20" not in names:
-            names.append("20")
+
+    for version in versions(law, i, smoke):
+        fit(version)
+    if law <= 15 and i >= 20:
+        reason = failure(law, i, canonical(output))
+        if reason is not None:
+            fit("20")
+            output["20"]["diagnostic_for"] = reason
     return output

@@ -307,3 +307,43 @@ def test_stopped_prefix_and_discrepancy_denominators():
     assert out["20_discrepancy"]["share_planned"] is None
     assert out["20_full_baseline"]["share_planned"] == 399 / 400
     assert out["20_full_baseline"]["planned"] == 400
+
+
+@pytest.mark.parametrize("early", [False, True])
+def test_live_discrepancy_refit(monkeypatch, tmp_path, early):
+    from tests.diagnostics.x315_safety import fits, run
+
+    sample = object()
+    calls = []
+    monkeypatch.setattr(fits, "sample", lambda *a: sample)
+    monkeypatch.setattr(fits.np.random, "default_rng", lambda ss: None)
+
+    def fake(drawn, seed, version, stable, row):
+        assert drawn is sample and seed == 777
+        calls.append(version)
+        if early and version == "guarded":
+            raise ValueError("early fit failure")
+        row.update(_fit())
+        if version == "M1":
+            row["calls"] = 0
+            del row["targets"]["ey0"]
+            row["targets"]["ate"]["center"] += 0.1
+
+    monkeypatch.setattr(fits, "_one", fake)
+    path = tmp_path / "key.json"
+    key = {"law": 11, "index": 20, "phase": 3, "seeds": {"data": [0], "fit": 777}}
+    run.worker((path, key))
+    assert calls == ["guarded", "M1", "20"]
+    result = run.checkpoint(path, key)
+    draw = result["draw"]
+    reason = "early fit failure" if early else "changed center"
+    assert reason in result["error"] == draw["20"]["diagnostic_for"]
+    assert not draw["20"]["errors"]
+    with pytest.raises(ValueError, match="unexpected fit"):
+        records.validate(11, 20, draw)
+    with pytest.raises(ValueError, match="unexpected fit"):
+        records.discrepancy(11, 20, {k: v for k, v in draw.items() if k != "20"})
+    if not early:
+        draw["M1"]["targets"]["ate"]["center"] = draw["guarded"]["targets"]["ate"]["center"]
+        with pytest.raises(ValueError, match="unexpected fit"):
+            records.discrepancy(11, 20, draw)

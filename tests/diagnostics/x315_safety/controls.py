@@ -118,9 +118,9 @@ def check_pair(base: Record, alternate: Record) -> None:
     parity(alternate["truth"], base["truth"], "changed truth")
 
 
-def check_versions(law: int, i: int, draw: Record) -> None:
+def check_versions(law: int, i: int, draw: Record, *, failed: bool = False) -> None:
     expected = {"guarded"}
-    if i < 20 or law >= 16:
+    if i < 20 or law >= 16 or failed:
         expected.add("20")
     if law >= 21:
         expected.add("160")

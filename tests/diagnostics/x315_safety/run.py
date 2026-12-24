@@ -5,7 +5,6 @@ Use --verify-only to reaggregate without ever replacing a checkpoint.
 """
 
 import argparse
-import json
 import os
 import platform
 import subprocess
@@ -23,13 +22,8 @@ from tests.diagnostics.x315_block_noise.run import digest, encode, publish, read
 from .aggregate import blockers, stopped_readings, summarize
 from .controls import arithmetic, check_mutations
 from .fits import check_design, run_draw, versions
-from .records import validate
+from .records import canonical, discrepancy, validate
 from .seeds import DRAWS, LAWS, PHASES, ROOT, TARGETS, check_schedule, seeds, words
-
-
-def canonical(value):
-    # Convert integer law keys before sorting and hashing the record.
-    return json.loads(json.dumps(value, allow_nan=False, default=lambda x: x.item()))
 
 
 def provenance() -> Record:
@@ -147,7 +141,7 @@ def worker(job: tuple[Path, Record]) -> str:
                 key["phase"] == 1,
             )
         )
-        validate(key["law"], key["index"], draw)
+        error = discrepancy(key["law"], key["index"], draw)
     except Exception as exc:
         error = f"{type(exc).__name__}: {exc}"
     publish(
@@ -167,6 +161,10 @@ def checkpoint(path: Path, key: Record) -> Record:
     require(row["error"] is None or isinstance(row["error"], str), path.name)
     if row["error"] is None:
         validate(key["law"], key["index"], row["draw"])
+    elif row["draw"] and key["law"] <= 15 and key["index"] >= 20:
+        require(
+            discrepancy(key["law"], key["index"], row["draw"]) == row["error"], "discrepancy replay"
+        )
     return row
 
 
