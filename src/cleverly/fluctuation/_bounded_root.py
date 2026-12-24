@@ -41,7 +41,11 @@ def _line(
     lower, upper = bounds
 
     def score(step: float) -> float:
-        p = np.clip(expit(t + step * b), lower, upper)
+        trial = t + step * b
+        if not np.isfinite(trial).all():
+            # Exclude this endpoint and bisect back into the finite interval.
+            return -np.inf
+        p = np.clip(expit(trial), lower, upper)
         return fsum(wb * (a - p))
 
     initial = score(0.0)
@@ -77,16 +81,22 @@ def _line(
     else:
         # A remote breakpoint can overflow. Doubling from at least one spans
         # the finite positive exponents in at most 1025 evaluations.
-        hi = max(1.0, float(np.nextafter(lo, np.inf)))
+        hi = float(np.nextafter(lo, np.inf))
         if not np.isfinite(hi):
             return sign * lo
         right = score(hi)
         while right > goal and hi < _MAX:
             lo, left = hi, right
-            hi = min(2 * hi, _MAX)
+            hi = min(max(1.0, 2 * hi), _MAX)
             right = score(hi)
 
     if abs(right) <= goal:
+        # Rounding at the entry knot of a zero plateau can leave the score
+        # just above the target there. Prefer its near edge to the exit knot.
+        if lo > 0:
+            for inner in (np.nextafter(lo, hi), lo + 0.5 * (hi - lo)):
+                if inner < hi and abs(score(inner)) <= goal:
+                    return sign * float(inner)
         return sign * hi
     if right > 0:
         return sign * hi if right <= max(noise, tol) else 0.0
@@ -107,6 +117,8 @@ def _line(
             lo, left = u, value
         else:
             hi, right = u, value
+    if not np.isfinite(right) and left > tol:
+        return 0.0
     return sign * (lo if left < -right else hi)
 
 
