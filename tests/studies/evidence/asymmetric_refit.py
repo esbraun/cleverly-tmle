@@ -17,7 +17,8 @@ interval scale, the degrees of freedom, the acceleration, MOVER's arms and the s
 limits.  A sensitivity bound forms its limits through
 :func:`~cleverly.sensitivity._limits.bound_limits`, which none of those paths sees, so the
 recorder also wraps that function where the bounds bind it (:data:`BOUND_MODULES`) and logs each
-read about a bound end with its standard error.  A registered row reads the two-sided interval at
+read about a bound end with its standard error. The omitted-variable bound of a bounded mean reads
+:func:`~cleverly.sensitivity._limits.moved_mean_half_width` instead, which it wraps too.  A registered row reads the two-sided interval at
 :data:`ROW_ALPHA` about the end, and the per-side ratio of a t quantile, a MOVER multiple or a
 logit slope depends on the level, so a read at another level (the one-sided limits of
 :func:`~cleverly.sensitivity.omitted_variable_bounds`) is also logged at :data:`ROW_ALPHA`, and
@@ -122,6 +123,8 @@ BOUND_RECORDER = 2
 #: The modules whose bounds form their limits through ``bound_limits``, each binding the name
 #: at import, so each is wrapped where it reads it.
 BOUND_MODULES = ("cleverly.sensitivity.omitted_variable", "cleverly.sensitivity.marginal")
+#: The module whose bound of a bounded mean forms its limits through ``moved_mean_half_width``.
+MOVED_MODULE = "cleverly.sensitivity.omitted_variable"
 
 RECORD_COLUMNS = (
     "stage",
@@ -242,6 +245,39 @@ def _bound_entry(read: Any) -> dict[str, Any]:
     }
 
 
+def _moved_entry(
+    half_width: Any, reader: Any, estimate: Any, alpha: float, options: Any
+) -> dict[str, Any]:
+    """The log entry of the limits about a moved bounded mean at two-sided ``alpha``.
+
+    :func:`~cleverly.sensitivity._limits.moved_mean_half_width` returns a distance, so the end is
+    rebuilt as the estimate moved by the bias term. That is the package's end on one split,
+    which every bound-end study fits. ``reader`` is the unwrapped
+    :func:`~cleverly.sensitivity._limits.bound_limits`, which gives the reference's df.
+    """
+    psi = float(estimate.psi) + float(options["end"]) * float(options["bias"])
+    se = float(options["end_std_error"])
+    shared = {**options, "level": 1.0 - alpha / 2.0}
+    below = float(half_width(estimate, **{**shared, "side": -1.0}))
+    above = float(half_width(estimate, **{**shared, "side": 1.0}))
+    half = _z(alpha) * se + float(options.get("margin", 0.0))
+    own = reader(estimate, level=shared["level"], sided="one", std_error=options["std_error"])
+    return {
+        "source": "bound",
+        "psi": psi,
+        "std_error": se,
+        "plugin_se": se,
+        "scale": str(estimate.interval_scale),
+        "effective_df": _float(own.df),
+        "acceleration": _float(None),
+        "alpha": alpha,
+        "shipped_lower": psi - below,
+        "shipped_upper": psi + above,
+        "normal_lower": psi - half,
+        "normal_upper": psi + half,
+    }
+
+
 def install() -> None:
     """Log every interval or test the package forms, in this process (idempotent)."""
     if _INSTALLED[0]:
@@ -315,9 +351,30 @@ def install() -> None:
             _GUARD[0] = False
         return read
 
+    moved = _limits.moved_mean_half_width
+
+    def logged_moved(estimate: Any, **options: Any) -> float:
+        half_width = moved(estimate, **options)
+        if _GUARD[0]:
+            return half_width
+        _GUARD[0] = True
+        try:
+            read = 2.0 * (1.0 - float(options["level"]))
+            _LOG.append(_moved_entry(moved, bound, estimate, read, options))
+            if abs(read - _ROW[0]) > 1e-12:
+                _LOG.append(_moved_entry(moved, bound, estimate, _ROW[0], options))
+        except Exception:  # the recorder never changes a fit
+            pass
+        finally:
+            _GUARD[0] = False
+        return half_width
+
     replacements: list[tuple[Any, str, Any]] = [
         (importlib.import_module(name), "bound_limits", logged_bound) for name in BOUND_MODULES
     ]
+    replacements.append(
+        (importlib.import_module(MOVED_MODULE), "moved_mean_half_width", logged_moved)
+    )
     replacements += [
         (ParameterEstimate, "_wald_interval", logged_interval),
         (ParameterEstimate, "_plugin_wald_test", logged_test),

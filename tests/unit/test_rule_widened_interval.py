@@ -1169,7 +1169,12 @@ class TestWidenedConsumers:
             omitted_module,
             # The margin is applied where each limit is read and clamped; _limit wraps it.
             "_clamped_limit",
-            [("margin=margin,", "margin=0.0,")],
+            [
+                (
+                    "influence_curve=curve,\n            margin=margin,",
+                    "influence_curve=curve,\n            margin=0.0,",
+                )
+            ],
         )
         with pytest.raises(AssertionError):
             assert_limits_widened(ruled())

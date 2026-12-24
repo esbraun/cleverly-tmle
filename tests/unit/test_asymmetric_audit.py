@@ -381,6 +381,76 @@ def test_the_recorder_reads_an_omitted_variable_bound_at_the_row_alpha(
     assert refit.match({"estimate": bounds.lower, "std_error": backed_out}, log) == {"scale": "own"}
 
 
+def test_the_recorder_reads_the_bound_of_a_binary_mean_at_the_row_alpha() -> None:
+    """The limit of a moved mean is a distance, so the recorder rebuilds the end and both sides."""
+    from sklearn.linear_model import LogisticRegression
+
+    from cleverly.estimators import TMLE
+    from cleverly.inference import interval_reference
+    from cleverly.inference.cluster import influence_variance
+    from cleverly.sensitivity import omitted_variable as ov
+    from cleverly.sensitivity._limits import moved_mean_half_width
+    from tests.studies.evidence import asymmetric_refit as refit
+
+    rng = np.random.default_rng(12)
+    w = rng.normal(size=400)
+    a = rng.binomial(1, 1 / (1 + np.exp(-w)))
+    y = rng.binomial(1, 1 / (1 + np.exp(-(0.5 * a + w - 1)))).astype(float)
+    fit = (
+        TMLE(
+            outcome_learner=LogisticRegression(),
+            treatment_learner=LogisticRegression(),
+            cross_fit=False,
+            estimands=("ey1",),
+            random_state=0,
+        )
+        .fit(pd.DataFrame({"W": w, "A": a, "Y": y}), outcome="Y", treatment="A")
+        .single()
+    )
+    with refit.logging() as log:
+        bounds = ov.omitted_variable_bounds(fit, "ey1", cf_y=0.3, cf_d=0.2, rho=1.0)
+    estimate, elements = fit["ey1"], ov.sensitivity_elements(fit, "ey1")
+    assert estimate.interval_scale == "range_logit"
+    own = np.asarray(estimate.influence_curve)
+    moved = bounds.confounding_strength * np.asarray(elements.psi_max_bias)
+    factor = estimate.leverage.multiplier
+    for side, end, limit in (
+        (-1.0, bounds.lower, bounds.ci_lower),
+        (1.0, bounds.upper, bounds.ci_upper),
+    ):
+        errors = [
+            float(np.sqrt(influence_variance(curve, None) * factor))
+            for curve in (own, moved, own + side * moved)
+        ]
+        entry = refit.match({"estimate": end, "std_error": errors[2]}, log)
+        assert entry["scale"] == "range_logit"
+        assert entry["alpha"] == pytest.approx(refit.ROW_ALPHA)
+        shipped = [
+            end
+            + way
+            * moved_mean_half_width(
+                estimate,
+                level=0.975,
+                std_error=errors[0],
+                bias=bounds.confounding_strength * elements.max_bias,
+                bias_std_error=errors[1],
+                end_std_error=errors[2],
+                end=side,
+                side=way,
+            )
+            for way in (-1.0, 1.0)
+        ]
+        assert (entry["shipped_lower"], entry["shipped_upper"]) == pytest.approx(
+            tuple(shipped), rel=1e-12
+        )
+        reference = interval_reference(estimate, level=0.975, sided="one", std_error=errors[0]).df
+        assert entry["effective_df"] == pytest.approx(
+            float("nan") if reference is None else reference, nan_ok=True
+        )
+        reported = "shipped_lower" if side < 0 else "shipped_upper"
+        assert any(item[reported] == pytest.approx(limit, rel=1e-12) for item in log)
+
+
 def test_the_recorder_reads_a_marginal_bound_at_the_row_alpha() -> None:
     """A marginal-sensitivity row at an end and its reported standard error matches the
     bound's MOVER read; the bound's own read is already at the row's alpha."""
