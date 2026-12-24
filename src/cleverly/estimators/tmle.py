@@ -9289,7 +9289,9 @@ class TMLE:
         # A held reduction can be replayed under another treatment pair. Check
         # declarations before computing any projected inputs, including the
         # companion's own declaration. A free complete-Q fit has no active pair.
-        if nuisance.reduced is not None and data.known_treatment is not None:
+        if nuisance.reduced is not None and (
+            data.known_treatment is not None or isinstance(nuisance.propensity, KnownPropensity)
+        ):
             from ._treatment_policy import evaluation_bound_refusal
 
             policy = getattr(nuisance.reduced, "treatment_policy", None)
@@ -9297,14 +9299,23 @@ class TMLE:
                 mean_bounds if policy is None or g_bounds is not None else policy.treatment_bounds
             )
             if active_pair is not None:
-                declared = KnownPropensity(data.known_treatment.values, data.arm_codes)
-                moved = declared.truncate(active_pair).units
-                if np.any(moved):
-                    raise CapabilityError.from_refusal(
-                        moved_known_values_refusal(
-                            int(np.count_nonzero(moved)), active_pair, declared.values
-                        )
+                # Direct callers can supply the original rows without the declaration
+                # metadata. A cached KnownPropensity still carries that constraint.
+                declarations = []
+                if data.known_treatment is not None:
+                    declarations.append(
+                        KnownPropensity(data.known_treatment.values, data.arm_codes)
                     )
+                if isinstance(nuisance.propensity, KnownPropensity):
+                    declarations.append(nuisance.propensity)
+                for declared in declarations:
+                    moved = declared.truncate(active_pair).units
+                    if np.any(moved):
+                        raise CapabilityError.from_refusal(
+                            moved_known_values_refusal(
+                                int(np.count_nonzero(moved)), active_pair, declared.values
+                            )
+                        )
                 if nuisance.companion is not None:
                     refusal = evaluation_bound_refusal(nuisance.companion.data, active_pair)
                     if refusal is not None:

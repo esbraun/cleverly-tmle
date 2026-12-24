@@ -217,3 +217,14 @@ def test_fixed_g_companion_declaration_on_replay_and_grid(balanced):
         fit.data, fit.nuisance, estimands=("ate",), g_bounds=(0.02, 0.98)
     )
     assert draws["mean"].reduction.evaluation is not None
+
+
+@pytest.mark.parametrize("guard", [("Q",), ("g",)])
+def test_retarget_retains_cached_declaration_on_original_rows(balanced, guard):
+    data = balanced.data
+    production = data.with_known_mechanism(np.full(data.n, 0.5))
+    settings = linear_drtmle(estimands=("ate",), cross_fit=False, guard=guard, n_jobs=1)
+    fit = DRTMLE(**settings).fit(production).single()
+    assert data.known_treatment is None
+    with pytest.raises(CapabilityError, match="outside the truncation bounds"):
+        fit.estimator.retarget(data, fit.nuisance, estimands=("ate",), g_bounds=(0.1, 0.45))
