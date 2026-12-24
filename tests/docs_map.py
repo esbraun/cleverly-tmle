@@ -840,6 +840,16 @@ AREAS: tuple[Area, ...] = (
     ),
     # ---- study status -----------------------------------------------------------------------
     _area(
+        "measured longitudinal risk levels",
+        ("tests/studies/curve_levels.py", "tests/studies/curve_levels_displaced.py"),
+        (TR + "longitudinal-tmle.md",),
+        see=(TR + "evidence.md",),
+        guards=(
+            "tests/unit/test_measured_target_inventory.py",
+            "tests/unit/test_method_evidence.py",
+        ),
+    ),
+    _area(
         "registered studies and their status",
         ("tests/canonical/*/manifest.json", "tests/studies/evidence/registry.py"),
         see=(
