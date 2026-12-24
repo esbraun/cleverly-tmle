@@ -1079,7 +1079,7 @@ class ContinuousSurvivalTMLE:
     ) -> Any:
         """The validated container :meth:`fit` builds from a frame."""
         from ..utils.frames import as_frame, backend_of
-        from .data import ContinuousSurvivalData, baseline_matrix
+        from .data import ContinuousSurvivalData, baseline_matrix, time_and_event
 
         if isinstance(baseline, str):
             raise ValueError("baseline names at least one covariate column, as a list")
@@ -1093,12 +1093,7 @@ class ContinuousSurvivalTMLE:
         if missing:
             raise DataError(f"the data have no column for {', '.join(missing)}")
         L = baseline_matrix(frame, baseline)
-        T = frame[time].to_numpy().astype(float)
-        D_raw = frame[event].to_numpy().astype(float)
-        if not np.all(np.isfinite(T)) or np.any(T <= 0):
-            raise DataError("every follow-up time is a positive finite number")
-        if not np.all(np.isfinite(D_raw)) or np.any(D_raw < 0) or np.any(D_raw % 1):
-            raise DataError("every event code is a non-negative integer, 0 for censored")
+        T, D_raw = time_and_event(frame, time, event)
         container = ContinuousSurvivalData(
             T,
             D_raw.astype(int),
