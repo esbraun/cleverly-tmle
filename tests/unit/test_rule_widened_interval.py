@@ -1042,7 +1042,9 @@ def ovb_pair(fit: Any) -> tuple[Any, Any]:
     with pytest.MonkeyPatch.context() as patch:
         # Each draw built without its flag: the same bounds from an unwidened estimate.
         patch.setattr(
-            omitted_module, "_Draw", lambda psi, curve, elements, _: draw(psi, curve, elements)
+            omitted_module,
+            "_Draw",
+            lambda *args, **kwargs: replace(draw(*args, **kwargs), widened=False),
         )
         plain_bounds = omitted_variable_bounds(fit, "ate", cf_y=0.02, cf_d=0.02)
     return widened, plain_bounds
