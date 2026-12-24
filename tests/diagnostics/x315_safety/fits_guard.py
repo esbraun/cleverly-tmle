@@ -12,7 +12,7 @@ import numpy as np
 
 from cleverly.estimators import _propensity_calibration as cal
 from tests.diagnostics.x315_block_noise.mechanism import Inputs, check_guard, guard, tmle
-from tests.diagnostics.x315_block_noise.mechanism_blocks import membership
+from tests.diagnostics.x315_block_noise.mechanism_blocks import Blocks, membership
 from tests.diagnostics.x315_block_noise.mechanism_support import audit, eligible, support
 from tests.studies import sparse_arm_support as s
 
@@ -199,13 +199,55 @@ def check_inventory(blocks, counts, k):
     )
 
 
+def _blocks(x, k):
+    """Use bounded shares only for undefined on-pair ranks, even on forced paths."""
+    out = {}
+    undefined = False
+    for name in sorted(keys(x.raw.shape[1])):
+        parts = name.split(":")
+        a = int(parts[1])
+        if parts[0] == "mean":
+            score = x.raw[:, a]
+            shape = x.mean[:, a]
+            y, w = (x.columns == a).astype(float), x.weights
+            bounds = x.options["mean_bounds"]
+        else:
+            b = int(parts[2])
+            pair = (x.columns == a) | (x.columns == b)
+            w = x.weights[pair]
+            y = (x.columns[pair] == a).astype(float)
+            shape = x.conditional[pair, a] / (x.conditional[pair, a] + x.conditional[pair, b])
+            total = x.raw[pair, a] + x.raw[pair, b]
+            undefined |= bool(np.any(total == 0))
+            score = np.divide(x.raw[pair, a], total, out=shape.copy(), where=total > 0)
+            bounds = x.options["conditional_bounds"]
+        _, ids = cal.calibrate(score, y, w, k)
+        # Development guard readers accept (partition, prior, posterior).
+        out[name] = (Blocks(score, shape, y, w, ids, bounds), None, None)
+    return out, undefined
+
+
+def _flags(metrics, k, ref, marginals):
+    flags = []
+    if marginals:
+        for a in range(k):
+            mean = metrics[f"mean:{a}"]
+            other = ref if a != ref else (a + 1) % k
+            flat = metrics[f"ref:{ref}:pair:{other}:{a}"]
+            flags.extend((mean["carrier_concentrated"], mean["sparse"], flat["flat_concentrated"]))
+    for j in range(k):
+        if ref != j:
+            for a, b in ((ref, j), (j, ref)):
+                pair = metrics[f"ref:{ref}:pair:{a}:{b}"]
+                flags.extend((pair["carrier_concentrated"], pair["sparse"]))
+    return tuple(flags)
+
+
 def reconstruct(x, sample, branch, observed):
     """All marginal levels, ordered pairs, and *each* possible reference."""
     arms = x.raw.shape[1]
-    blocks = {
-        str(k): {key: (level, p, q) for key, level, p, q in x.components(k, sample.p, sample.p)}
-        for k in (20, 160)
-    }
+    base, undefined = _blocks(x, 20)
+    blocks = {"20": base, "160": _blocks(x, 160)[0]}
     counts = {"20": {}, "160": {}}
     versions = {}
     for ref in range(arms):
@@ -215,6 +257,11 @@ def reconstruct(x, sample, branch, observed):
                 versions[minimum] = v
             actual = support(v, x.columns, x.weights, ref)
             require(actual == audit(v, x.columns, x.weights, ref), "independent support flags")
+            marginals = ref == x.reference
+            flags = cal._support_flags(v, x.columns, x.weights, ref, marginals)
+            require(
+                flags == _flags(actual, arms, ref, marginals), "production pre-precedence flags"
+            )
             values.update(actual)
             for key, (level, _, _) in blocks[minimum].items():
                 if key.startswith("mean:"):
@@ -229,10 +276,10 @@ def reconstruct(x, sample, branch, observed):
                         same(1 / share - 1, v.conditional[own, b] / v.conditional[own, a], key)
     for by_key in blocks.values():
         check_inventory(by_key, counts, arms)
-    base = blocks["20"]
-    reason = guard(base, counts)
+    reason = "undefined_rank" if undefined else guard(base, counts)
     require(branch == ("20" if reason else "160"), "selection mismatch")
-    check_guard(base, counts, branch)
+    if not undefined:
+        check_guard(base, counts, branch)
     equal_mechanism(observed, versions[branch])
     screens = {}
     for name, (block, _, _) in base.items():
@@ -258,7 +305,8 @@ def reconstruct(x, sample, branch, observed):
             "screens": screens,
             "counts": counts,
             "separated_low": separated,
-            "eligible": all(item["reason"] is None for item in screens.values()),
+            "undefined_rank": undefined,
+            "eligible": not undefined and all(item["reason"] is None for item in screens.values()),
         },
         blocks,
         versions,

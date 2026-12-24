@@ -119,3 +119,22 @@ def test_curve_reads_weighted_odds_only_on_consumed_rows():
     check_curve("atc", atc, v, a, w)
     with pytest.raises(AssertionError):
         check_curve("att", atc, v, a, w)
+
+
+def test_three_arms_check_all_flags_and_undefined_pair():
+    from tests.diagnostics.x315_block_noise.mechanism import Inputs
+    from tests.diagnostics.x315_safety.fits_guard import reconstruct
+
+    cols = np.repeat(np.arange(3), 200)
+    raw = np.full((600, 3), 1 / 3)
+    bounded = raw.copy()
+    raw[200] = [1.0, 0.0, 0.0]
+    options = {"mean_bounds": None, "conditional_bounds": None, "auto_bound": 0.01}
+    x = Inputs(raw, bounded, bounded, cols, np.ones(600), 0, options)
+    v = tmle.variance_mechanism(
+        raw, bounded, bounded, cols, x.weights, 0, 20, guard=True, **options
+    )
+    r, blocks, _ = reconstruct(x, SimpleNamespace(law=21), "20", v)
+    assert r["undefined_rank"] and not r["eligible"]
+    assert blocks["20"]["pair:1:2"][0].score[0] == 0.5
+    assert len(r["counts"]["160"]) == 15
