@@ -346,10 +346,11 @@ def _recorded(view: Record) -> Record:
     }
 
 
-def _compare_views(pair: Record, extra: Sequence[counts.Design]) -> Record:
+def _compare_views(pair: Record, extra: Sequence[counts.Design], row: Record) -> Record:
     """Retain changes once per view without adding draws to the census."""
     changes = []
     checked = 0
+    matched = 0
     for phase in ("report", "repeat"):
         for name, new in pair["head"]["views"][phase].items():
             old = pair["base"]["views"][phase][name]
@@ -364,6 +365,15 @@ def _compare_views(pair: Record, extra: Sequence[counts.Design]) -> Record:
                         if not reverse and states[side] != _recorded(view):
                             raise ValueError(f"captured support drift in {phase} {name}")
                     proposed_state = _overlay(b, pair["head"]["catalog"], extra, reverse=reverse)
+                    if _scope(b):
+                        matched += 1
+                        for reading, state in (
+                            ("former_raw", states["base"]),
+                            ("deployed", states["head"]),
+                            ("proposal" if extra else "deployed", proposed_state),
+                        ):
+                            if bool(row[reading]["open"]) != bool(state["open"]):
+                                raise ValueError("scoped open reads disagree with census")
                     if not _scope(b) and states["head"] != proposed_state:
                         raise ValueError("proposal changed an unrelated view")
                     if states["base"] != states["head"] or states["head"] != proposed_state:
@@ -377,6 +387,8 @@ def _compare_views(pair: Record, extra: Sequence[counts.Design]) -> Record:
                                 "proposal": proposed_state,
                             }
                         )
+    if matched != 4:
+        raise ValueError("missing measured view or reverse projection")
     return {"checked": checked, "changes": changes}
 
 
@@ -545,7 +557,7 @@ def main() -> None:
     def observe(i: int, pair: Record) -> None:
         if i != len(views):
             raise ValueError("view manifest order")
-        views.append(_compare_views(pair, report["proposal"]["additions"]))
+        views.append(_compare_views(pair, report["proposal"]["additions"], report["ledger"][i]))
 
     if verified_draws(args.root, observe=observe) != records or len(views) != N:
         raise ValueError("view census changed")

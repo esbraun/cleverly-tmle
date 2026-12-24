@@ -341,8 +341,10 @@ def test_paired_loss_stops_reproduction_and_charges_every_ledger() -> None:
         assert result["share"] == result["kept"] / 1600
 
 
-def _capture(width: int) -> audit.Record:
+def _capture(width: int, tail: bool = False) -> audit.Record:
     view, catalog = _view(width)
+    for r in catalog:
+        r["units"] = (347 if tail else 348) if r["unit"] == "plan_rows" else (160 if tail else 164)
     live = audit._overlay(view, catalog, ())
     view["after"] = live
     view["decisions"] = {str(i): {"open": i in live["open"]} for i in view["reads"]}
@@ -353,7 +355,7 @@ def test_adverse_command_preserves_and_verifies_the_whole_record(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     records = _records()
-    pair = {"base": _capture(23), "head": _capture(31)}
+    pairs = [{"base": _capture(23, tail), "head": _capture(31, tail)} for tail in (False, True)]
 
     def verified(
         root: Path, *, observe: Callable[[int, audit.Record], None] | None = None
@@ -361,7 +363,7 @@ def test_adverse_command_preserves_and_verifies_the_whole_record(
         assert root == tmp_path
         if observe:
             for i in range(len(records)):
-                observe(i, pair)
+                observe(i, pairs[int(i < 8)])
         return records
 
     monkeypatch.setattr(replay, "verified_draws", verified)
@@ -396,6 +398,10 @@ def test_adverse_command_preserves_and_verifies_the_whole_record(
             (p, r) for p in ("report", "repeat") for r in (False, True)
         }
         for d in views["changes"]:
+            if row["index"] < 8:
+                assert d["base"]["label"] == d["proposal"]["label"] == "experimental"
+                assert d["head"] == d["proposal"] and d["base"]["reason"] != d["head"]["reason"]
+                continue
             assert (
                 d["base"]
                 == d["proposal"]
