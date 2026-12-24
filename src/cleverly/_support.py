@@ -3564,6 +3564,9 @@ class SupportRow:
     band_option_draws : tuple of tuple, default ()
         Pairs of a band option and the multiplier draws its cell measured. A band built with
         that option and fewer draws is experimental. An option with no pair reads any count.
+    band_requirement : tuple of frozenset of str and float or None, default None
+        The exact member names and alpha required by a joint coverage cell. This can
+        restrict band support only, independently of each member's own evidence.
     targets : tuple of MeasuredTarget or None, default None
         The targets the row's studies measured. An estimate of any other target is
         experimental (:func:`support_for` on a point row, :func:`qualify_target` on a
@@ -3590,6 +3593,7 @@ class SupportRow:
     band_options: tuple[BandOption, ...] = (DEFAULT_BAND_OPTION,)
     band_option_shortfalls: tuple[tuple[BandOption, str], ...] = ()
     band_option_draws: tuple[tuple[BandOption, int], ...] = ()
+    band_requirement: tuple[frozenset[str], float] | None = None
     targets: tuple[MeasuredTarget, ...] | None = None
     measured_bands: tuple[frozenset[Target], ...] = ()
     derivative_target: Literal["binary", "multi_arm"] | None = None
@@ -3652,15 +3656,15 @@ class SupportRow:
 # ------------------------------------------------------------------ the Riesz options
 
 #: The values each option of a ``riesz_tmle`` key can take. ``representer`` names the strategy,
-#: ``submodel`` the fluctuation, ``dictionary`` the kind of a direct representer's dictionary
-#: (``"none"`` off the direct route; ``"declared_sieve"`` for a user sieve of the default's
-#: kind) and ``tuning`` its penalty tuning (direct keys only; ``"user"`` for a theorem tuning
+#: ``submodel`` the fluctuation, ``dictionary`` the direct dictionary declaration
+#: (``"none"`` off the direct route, ``"declared_sieve"`` for a scheduled user sieve)
+#: and ``tuning`` its penalty tuning (direct keys only; ``"user"`` for a theorem tuning
 #: with ``penalty``, ``c2`` or ``inner_folds`` set away from the studied defaults).
 #: ``policy_form`` sits only on point MTP keys of a direct representer (:func:`riesz_options`).
 RIESZ_OPTION_VALUES: Final[Mapping[str, tuple[str, ...]]] = {
     "representer": ("analytic", "direct", "provided", "custom"),
     "submodel": ("covariate", "weighted"),
-    "dictionary": ("sieve", "declared_sieve", "sieve_unbounded", "saturated", "fixed", "none"),
+    "dictionary": ("sieve", "declared_sieve", "saturated", "fixed", "none"),
     "tuning": ("theorem", "appendix", "user"),
     "policy_form": ("single_covering_piece", "other"),
 }
@@ -6415,6 +6419,9 @@ def band_support(
     draws: int | None = None,
     shape: BandShape = "plain",
     targets: Iterable[Target | None] = (),
+    *,
+    names: Iterable[str] | None = None,
+    alpha: float | None = None,
 ) -> Support:
     """What a simultaneous band carries: its row's band kind, combined with its estimates.
 
@@ -6449,6 +6456,11 @@ def band_support(
         What each member estimates. When they are exactly one of the row's
         :attr:`SupportRow.measured_bands`, the members count by their records from before the
         target check, because a cell of the row scored this band itself.
+    names : iterable of str or None, default None
+        The names in the returned band, one per support record. Required on rows with
+        a joint family restriction.
+    alpha : float or None, default None
+        The returned band's error probability, required on the same rows.
 
     Returns
     -------
@@ -6516,6 +6528,33 @@ def band_support(
         and classification is not None
         and row.licenses(kind, classification.key.family)
     ):
+        if row.band_requirement is not None:
+            required, measured_alpha = row.band_requirement
+            returned = tuple(names) if names is not None else ()
+            if (
+                len(returned) != len(supports)
+                or not returned
+                or not all(isinstance(name, str) for name in returned)
+                or len(set(returned)) != len(returned)
+            ):
+                option_reasons.append(
+                    "The band needs a distinct target name for each of its members."
+                )
+            elif set(returned) != required:
+                changes = []
+                if missing := required.difference(returned):
+                    changes.append("omits " + ", ".join(sorted(missing)))
+                if extra := set(returned) - required:
+                    changes.append("adds " + ", ".join(sorted(extra)))
+                option_reasons.append(
+                    f"Row {row.id} measured simultaneous coverage for "
+                    f"{', '.join(sorted(required))} together. This band {' and '.join(changes)}."
+                )
+            if alpha != measured_alpha:
+                option_reasons.append(
+                    f"Row {row.id} measured simultaneous coverage at the "
+                    f"{1 - measured_alpha:.0%} confidence level only."
+                )
         if options not in row.band_options:
             listed = " and ".join(_option_text(option) for option in row.band_options)
             option_reasons.append(

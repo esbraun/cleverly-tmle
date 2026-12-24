@@ -1008,6 +1008,18 @@ class TestSurfaces:
         assert text.count(NARROW) == (detail == "full")
         assert text.count(OPENING) == 1 + (detail == "full")
 
+    def test_the_band_keeps_distinct_gaps_around_the_width(self, wide: Any) -> None:
+        band = wide.simultaneous
+        reason = f"Unmeasured family. {band.support.reason} Unmeasured level."
+        changed = replace(band, support=replace(band.support, reason=reason))
+        result = replace(wide, simultaneous=changed)
+        for detail in ("short", "full"):
+            text = result.summary(detail=detail).note("simultaneous_bands").text
+            assert "Unmeasured family." in text and "Unmeasured level." in text
+            assert OPENING not in text and NARROW not in text
+            assert OPENING in changed.summary(detail=detail).note("simultaneous_bands").text
+        assert changed.support.reason == reason
+
     def test_a_flexible_mechanism_keeps_its_own_advice(self) -> None:
         """Fewer covariates do not help the mechanism, so both notes are printed."""
         forest = RandomForestClassifier(n_estimators=5, min_samples_leaf=50, random_state=0)
