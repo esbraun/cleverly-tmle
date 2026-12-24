@@ -842,6 +842,29 @@ AREAS: tuple[Area, ...] = (
     ),
     # ---- study status -----------------------------------------------------------------------
     _area(
+        "longitudinal survival study design widths",
+        (
+            "tests/studies/curve_levels_recount.py",
+            "tests/studies/curve_levels_replay.py",
+            "tests/studies/canonical_point_survival_crossfit.py",
+            "tests/studies/point_survival_common.py",
+            "tests/studies/point_survival_curve_properties.py",
+            "tests/studies/point_survival_hazard_properties.py",
+            "tests/studies/point_survival_policies_properties.py",
+            "tests/studies/point_survival_properties.py",
+            "tests/studies/survival_node_bounds_properties.py",
+        ),
+        (TR + "inference.md",),
+        see=(TR + "nuisance-learners.md", TR + "longitudinal-tmle.md"),
+        guards=(
+            "tests/unit/test_curve_levels_columns.py",
+            "tests/unit/test_curve_levels_masks.py",
+            "tests/unit/test_curve_levels_recount.py",
+            "tests/unit/test_curve_levels_replay.py",
+            "tests/unit/test_design_width_studies.py",
+        ),
+    ),
+    _area(
         "measured longitudinal risk levels",
         (
             "tests/studies/canonical_curve_levels.py",
