@@ -21,6 +21,7 @@ from __future__ import annotations
 import math
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
@@ -1918,6 +1919,7 @@ def _dose(
     title: str | None,
     ax: Axes | None,
 ) -> Figure:
+    from .._inference_status import supplies_inference
     from ..msm import working_model_means
 
     _check_levels(means, levels)
@@ -2016,9 +2018,15 @@ def _dose(
         )
         last = int(np.argmax(mx))
         ends.append((mx[last], float(fitted.estimate[last]), "Working model", model_color))
-        coefficients = [msm_fit.estimates[k] for k in msm_fit.estimates]
-        notes += _withheld_notes(coefficients)
-        notes += _support_notes(coefficients, "working-model fit")
+        # A level is read on the units that decide it, which are not those of a coefficient.
+        rows = [
+            SimpleNamespace(
+                inference=status, supplies_inference=supplies_inference(status), support=support
+            )
+            for status, support in zip(fitted.inference, fitted.support, strict=True)
+        ]
+        notes += _withheld_notes(rows)
+        notes += _support_notes(rows, "working-model fit")
         notes.append(
             f"The working model has the terms {', '.join(fitted.terms)} and the "
             f"{fitted.link} link. "

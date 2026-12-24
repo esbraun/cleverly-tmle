@@ -238,7 +238,7 @@ def test_a_thin_cell_of_one_arm_withholds_what_reads_the_empty_cell(repeats: int
     assert both.supplies_inference
 
 
-def _dose_frame(rare: int) -> Any:
+def dose_frame(rare: int) -> Any:
     """Three arms, the last on ``rare`` rows."""
     rng = np.random.default_rng(2)
     arm = np.r_[np.full(rare, 2.0), np.tile([0.0, 1.0], (ROWS - rare) // 2)]
@@ -247,17 +247,20 @@ def _dose_frame(rare: int) -> Any:
     return pd.DataFrame({"W": w, "A": arm, "Y": 0.4 * arm + 0.5 * w + rng.normal(size=ROWS)})
 
 
-@pytest.mark.parametrize(("rare", "repeats"), [(2, 1), (12, 1), (12, 3)])
-def test_each_level_of_a_working_model_reads_its_own_rows(rare: int, repeats: int) -> None:
-    model = MSM(
+def level_basis() -> MSM:
+    """A working model of three arms: the mean of the first, and the others less it."""
+    return MSM(
         lambda level, data: np.column_stack(
             [np.full(len(data), float(level == k)) + (k == 0) * (level != 0) for k in range(3)]
         ),
         terms=("one", "first", "second"),
         design_kind="known",
     )
-    result = TMLE(
-        msm=model,
+
+
+def level_model(frame: Any, repeats: int = 1) -> Any:
+    return TMLE(
+        msm=level_basis(),
         outcome_learner=LinearRegression(),
         treatment_learner=LogisticRegression(),
         cross_fit=repeats > 1,
@@ -265,7 +268,12 @@ def test_each_level_of_a_working_model_reads_its_own_rows(rare: int, repeats: in
         repeats=repeats,
         q_bounds=(-12.0, 14.0),
         random_state=0,
-    ).fit(_dose_frame(rare), outcome="Y", treatment="A", covariates=["W"])[None]
+    ).fit(frame, outcome="Y", treatment="A", covariates=["W"])[None]
+
+
+@pytest.mark.parametrize(("rare", "repeats"), [(2, 1), (12, 1), (12, 3)])
+def test_each_level_of_a_working_model_reads_its_own_rows(rare: int, repeats: int) -> None:
+    result = level_model(dose_frame(rare), repeats)
     means = working_model_means(result)
     assert means.reference_df[:2] == (None, None)
     assert all(np.isfinite(means.lower[:2])) and np.isfinite(means.estimate).all()

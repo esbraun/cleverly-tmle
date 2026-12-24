@@ -380,3 +380,43 @@ def test_the_walk_moves_as_one_piece(causes: int, monkeypatch: pytest.MonkeyPatc
     assert _gap(shown, apart(node)) > 0.2
     if causes > 1:
         assert _gap(shown, apart(cause)) > 0.3
+
+
+def test_a_contrast_across_causes_reads_the_joint_piece(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The plug-ins of two causes compete, so the rows that decide a difference read both."""
+    frame, columns = panel(500, causes=2)
+    names = ["msm_regimen[1, x]", "msm_regimen[1, y]"]
+
+    def deciding() -> tuple[float, Any]:
+        result = fit(
+            LTMLE,
+            frame,
+            columns,
+            msm=model("logit"),
+            survival_model="hazard",
+            targeting="one_step",
+        )
+        contrast = result.contrast(lambda t: t[0] - t[1], names)
+        (part,) = contrast.deciding
+        return part.deciding_df, result
+
+    joint, result = deciding()
+    first, second = (result.estimates[name].deciding[0] for name in names)
+    assert first.design is second.design
+    by_hand = first.design.deciding_dfs(first.coefficients - second.coefficients)[0]
+    assert joint == pytest.approx(float(by_hand), rel=1e-7)
+
+    shipped = hazard_module.working_model_piece
+
+    def apart(*args: Any, **settings: Any) -> Any:
+        piece = shipped(*args, **settings)
+        cells = piece.covariance.matrix.shape[0] // 2
+        own = np.kron(np.eye(2), np.ones((cells, cells)))
+        return replace(
+            piece, covariance=replace(piece.covariance, matrix=own * piece.covariance.matrix)
+        )
+
+    with monkeypatch.context() as patch:
+        patch.setattr(hazard_module, "working_model_piece", apart)
+        separate, _ = deciding()
+    assert abs(separate / joint - 1.0) > 1e-3
