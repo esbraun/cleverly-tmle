@@ -8,12 +8,14 @@ nearly equal values of the primitive or use the endpoint likelihood as a loss.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from functools import partial
 from math import fsum
 
 import numpy as np
 from scipy.special import expit, logit
 
-from .._typing import FloatArray
+from .._typing import BoolArray, FloatArray
 from ._score import score_columns
 
 _EPS = np.finfo(float).eps
@@ -62,6 +64,7 @@ def _line(
     noise = 4 * _EPS * fsum(abs(wb))
     goal = min(tol, noise)
     knots = np.unique(np.concatenate(((logit(lower) - t) / b, (logit(upper) - t) / b)))
+    remote = np.any(np.isposinf(knots))
     knots = knots[(knots > 0) & np.isfinite(knots)]
     lo, left = 0.0, abs(initial)
     start, end = 0, len(knots)
@@ -78,6 +81,10 @@ def _line(
     if start < len(knots):
         hi = float(knots[start])
         right = score(hi)
+    elif not remote:
+        # Every moving row has reached its final bound. A rounded positive
+        # tail cannot improve by doubling the step on this plateau.
+        return sign * lo
     else:
         # A remote breakpoint can overflow. Doubling from at least one spans
         # the finite positive exponents in at most 1025 evaluations.
@@ -142,7 +149,9 @@ def _solve(
     x: FloatArray,
     mass: FloatArray,
     bounds: tuple[float, float],
-    limits: FloatArray,
+    target: float,
+    tol: float,
+    verified: Callable[[FloatArray], bool],
 ) -> FloatArray | None:
     """Solve a connected block with the full sample normalization."""
     size = x.shape[1]
@@ -150,7 +159,6 @@ def _solve(
     t = offset
     p = np.clip(expit(t), *bounds)
     score = x.T @ (mass * (a - p))
-    tol = float(np.min(limits))
 
     def advance(direction: FloatArray) -> bool:
         nonlocal theta, t, p, score
@@ -161,7 +169,7 @@ def _solve(
         slope = x @ direction
         if not np.isfinite(slope).all():
             return False
-        step = _line(a, t, slope, mass, bounds, tol)
+        step = _line(a, t, slope, mass, bounds, target)
         proposal = theta + step * direction
         if not np.isfinite(proposal).all() or np.array_equal(proposal, theta):
             return False
@@ -174,7 +182,24 @@ def _solve(
         return True
 
     def solved() -> bool:
-        return bool(np.all(abs(score) <= limits))
+        nonlocal theta
+        # The refinement target can be below roundoff in scaled units.
+        # Test the actual mapped equation before taking another step.
+        if not np.all(abs(score) <= tol):
+            return False
+        if verified(theta):
+            return True
+        # Mapping a knot back can put a pinned row just inside the bounds.
+        # Probe both neighbors and a short distance inside a possible plateau.
+        for nearby in (
+            np.nextafter(theta, 0.0),
+            np.nextafter(theta, np.where(theta == 0, 0.0, np.copysign(np.inf, theta))),
+            theta * (1 + 16 * _EPS),
+        ):
+            if verified(nearby):
+                theta = nearby
+                return True
+        return False
 
     if solved():
         return theta
@@ -233,6 +258,8 @@ def recover_bounded_root(
     weights: FloatArray,
     bounds: tuple[float, float],
     tol: float,
+    *,
+    require_gradient: bool = False,
 ) -> FloatArray | None:
     """Return a verified coefficient in original units, or None on a miss."""
     positive = weights > 0
@@ -253,7 +280,33 @@ def recover_bounded_root(
         active = scale > 0
         x = h / np.where(active, scale, 1.0)
         limits = np.minimum(tol, (tol / scale) * (len(weights) / total) / np.max(w))
+        if require_gradient:
+            limits = np.minimum(limits, tol / scale)
         a, o = response[positive], offset[positive]
+
+        def verified(candidate: FloatArray, columns: BoolArray) -> bool:
+            # Evaluate the full arrays to match the reduction order and
+            # divisor of the reported score, even for a disconnected block.
+            if not np.isfinite(candidate).all():
+                return False
+            predictor = offset + design @ candidate
+            if not np.isfinite(predictor).all():
+                return False
+            p = np.clip(expit(predictor), *bounds)
+            scaled = x.T @ (mass * (a - p[positive]))
+            original = score_columns(response, p, design, weights, np.ones_like(positive))
+            if require_gradient:
+                gradient = design.T @ (weights * (response - p))
+                if not np.all(abs(gradient[columns]) / weights.sum() <= tol):
+                    return False
+            return bool(
+                np.all(abs(scaled[columns]) <= tol) and np.all(abs(original[columns]) <= tol)
+            )
+
+        def check_block(columns: BoolArray, theta: FloatArray) -> bool:
+            candidate = epsilon.copy()
+            candidate[columns] = theta / scale[columns]
+            return verified(candidate, columns)
 
         # Expand through shared positive-weight rows until the block closes.
         support = h != 0
@@ -269,7 +322,14 @@ def recover_bounded_root(
                 columns = linked
             try:
                 theta = _solve(
-                    a[rows], o[rows], x[rows][:, columns], mass[rows], bounds, limits[columns]
+                    a[rows],
+                    o[rows],
+                    x[rows][:, columns],
+                    mass[rows],
+                    bounds,
+                    float(np.min(limits[columns])),
+                    tol,
+                    partial(check_block, columns),
                 )
             except _Separated:
                 return None
@@ -278,14 +338,4 @@ def recover_bounded_root(
             epsilon[columns] = theta / scale[columns]
             pending[columns] = False
 
-        if not np.isfinite(epsilon).all():
-            return None
-        predictor = offset + design @ epsilon
-        if not np.isfinite(predictor).all():
-            return None
-        p = np.clip(expit(predictor), *bounds)
-        scaled = x.T @ (mass * (a - p[positive]))
-        original = score_columns(response, p, design, weights, np.ones_like(positive))
-        if np.all(abs(scaled) <= tol) and np.all(abs(original) <= tol):
-            return epsilon
-    return None
+        return epsilon if verified(epsilon, np.ones_like(active)) else None
