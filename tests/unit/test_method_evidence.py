@@ -1844,7 +1844,10 @@ class TestPublishedVerdicts:
                 f"rule below checks; give it its own per-row rule"
             )
             declared = study.runner()
-            rows = read_rows(study.artifact("property-replicates.parquet"))
+            # The columns the gates read: the 3.4 million rows are 25 columns wide.
+            read = ["cell", "replicate", "covered", "estimate", "std_error", "width"]
+            read += ["fit_attempts", "lost_withheld", "lost_unclassified"]
+            rows = read_rows(study.artifact("property-replicates.parquet"), columns=read)
             table = declared.gate_table(rows)
             recomputed = table.set_index(["gate", "cell"])["passed"]
             committed = pd.read_csv(study.artifact(declared.GATES_FILE))
