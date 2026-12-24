@@ -552,17 +552,26 @@ def _dr_coefficients(
         return dict.fromkeys(arms, "missing final mean reduction")
     record = mean.reduction
     reduced = record.reduced
+    if reduced is None or not record.guard:
+        return dict.fromkeys(arms, "missing final reduced fit or guard")
+    if "Q" in record.guard and mean.mechanism is None:
+        return dict.fromkeys(arms, "missing final tilted mechanism")
     raw = reported_mechanism(nuisance, mean, reduced.arms)
-    mechanism, _, _ = _reduced_mechanism(raw, reduced.arms, record.bounds, nuisance.propensity.n)
+    mechanism, original, _ = _reduced_mechanism(
+        raw, reduced.arms, record.bounds, nuisance.propensity.n
+    )
     gr = reduced.bounded_gr1(record.bounds) if "g" in record.guard else None
     coefficients: dict[float, _DRVector] = {}
     with np.errstate(divide="ignore", over="ignore", invalid="ignore"):
         for j, arm in enumerate(reduced.arms):
             g = mechanism[arm]
             coefficient = 1.0 / g
+            valid = np.isfinite(original[arm])
             if gr is not None:
                 coefficient = coefficient - _reduced_ratio(reduced, j, g, gr)
-            coefficients[arm] = coefficient
+                valid &= np.isfinite(reduced.gr1[:, j])
+            # Truncation must not turn an infinite input into a passing check.
+            coefficients[arm] = np.where(valid, coefficient, np.nan)
     return coefficients
 
 
