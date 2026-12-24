@@ -6,7 +6,7 @@ estimate and the Wald interval. Each class below names a component that can vani
 witness that fails when it does.
 
 * ``TestTheStudyRowsCoverTheFit`` pins that a cross-fitted ``GLM`` fit of two binary nodes reads
-  ``supported`` on ``G42.two_nodes``, that its band stays ``experimental``, and that the fit
+  a separate label for each target on ``G42.two_nodes``, that its band stays ``experimental``, and that the fit
   reads ``experimental`` once the ``G42`` rows are removed.
 * ``TestAnUncoveredFitReadsExperimental`` pins the label, the reason and the nearest row of an
   in-sample fit, which no row covers, at every surface a reader meets: the estimate, the frame,
@@ -51,7 +51,7 @@ from cleverly._summary._estimates import plain_support_reason
 from cleverly._support import UNCLASSIFIED, SupportRow, structural_key
 from cleverly.exceptions import CapabilityError, MethodConfigurationError, RefusalReason
 from cleverly.learners import GLM
-from cleverly.longitudinal import StructuralNestedMean, snmm
+from cleverly.longitudinal import StructuralNestedMean, estimator, snmm
 from cleverly.longitudinal import structural as module
 
 from .. import discrete_law_structural as laws
@@ -84,17 +84,36 @@ def uncovered() -> Any:
     return fit(n_folds=1)
 
 
+def _assert_labels(result: Any, row: str, missed: set[str]) -> None:
+    """Check the final report and every split of a covered configuration."""
+    assert missed < set(result.estimates)
+    for estimates in [result.estimates, *(part.estimates for part in result.repeats)]:
+        for name, estimate in estimates.items():
+            record = estimate.support
+            assert record.row == row, name
+            if name in missed:
+                assert record.label == "experimental" and record.evidence == (), name
+                assert record.reason.startswith(f"Row {row} measured only "), name
+                assert record.row_record is not None
+                assert record.row_record == estimates["ey_reference"].support
+            else:
+                assert record.label == "supported", name
+                assert record.row_record is None
+
+
 class TestTheStudyRowsCoverTheFit:
-    def test_every_estimate_is_supported_on_the_two_node_row(self, result: Any) -> None:
-        assert result.estimates
+    def test_the_zero_regimen_needs_its_own_check(self, result: Any) -> None:
+        _assert_labels(result, "G42.two_nodes", {"ey_regimen[never]"})
+        assert result["ey_regimen[never]"].psi == result["ey_reference"].psi
         for name, estimate in result.estimates.items():
-            assert estimate.support.label == "supported", name
-            assert estimate.support.row == "G42.two_nodes", name
-            assert estimate.support.evidence == (
+            assert _support.before_target_check(estimate.support).evidence == (
                 "structural-nested-mean",
                 "structural-nested-mean-repeated",
             ), name
-        assert set(result.to_frame()["support"]) == {"supported"}
+        assert list(result.to_frame()["support"]) == [
+            estimate.support.label for estimate in result.estimates.values()
+        ]
+        assert "ey_regimen[never]" in result.summary().note("experimental").text
 
     def test_the_band_is_experimental_because_the_row_licenses_no_band(self, result: Any) -> None:
         assert result.simultaneous is not None
@@ -118,7 +137,9 @@ class TestTheStudyRowsCoverTheFit:
         of the study found biased; the label does not single the learner out.
         """
         booster = HistGradientBoostingRegressor(max_iter=10)
-        estimate = fit(regression_learner=booster)["ey_regimen[always]"]
+        result = fit(regression_learner=booster)
+        _assert_labels(result, "G42.two_nodes", {"ey_regimen[never]"})
+        estimate = result["ey_regimen[always]"]
         assert estimate.support.label == "supported"
         assert estimate.support.row == "G42.two_nodes"
         assert any("rate condition" in limit for limit in estimate.support.limits)
@@ -127,6 +148,117 @@ class TestTheStudyRowsCoverTheFit:
         rows = [row for row in _support.registered_rows() if row.id.startswith("G42")]
         assert rows
         assert all(row.stacked_score_learners is None for row in rows)
+
+
+class TestMeasuredRegimens:
+    def test_means_and_differences_read_their_own_paths(self) -> None:
+        plans = {"off": [0, 0], "early": [1, 0], "late": [0, 1], "both": [1, 1]}
+        result = fit(regimens=plans, reference="off")
+        missed = "ate_regimen[late vs off]"
+        _assert_labels(result, "G42.two_nodes", {"ey_regimen[off]", missed})
+        reason = result[missed].support.reason
+        assert "the plan (arm 1, then arm 0) from static arm 0 at visit 2" in reason
+        assert reason in result.check_model(q_bounds=BOUNDS).support.reason
+
+        # The early difference reverses. Two measured means alone do not cover their pair.
+        reversed_fit = fit(regimens=plans, reference="early")
+        _assert_labels(
+            reversed_fit,
+            "G42.two_nodes",
+            {"ey_regimen[off]", "ate_regimen[late vs early]", "ate_regimen[both vs early]"},
+        )
+
+    def test_three_nodes_cover_only_two_differences(self) -> None:
+        frame = _simulated().assign(A3=np.random.default_rng(1).binomial(1, 0.5, 600))
+        plans = {"zero": [0, 0, 0], "full": [1, 1, 1], "gap": [1, 0, 1], "other": [1, 1, 0]}
+        result = snmm(
+            frame,
+            regimens=plans,
+            outcome="Y",
+            treatment=["A1", "A2", "A3"],
+            baseline=["W"],
+            time_varying=[["S1"], ["S2"], []],
+            outcome_learner=GLM(family="gaussian"),
+            treatment_learner=GLM(family="binomial"),
+            random_state=0,
+            simultaneous=False,
+            n_folds=5,
+        )
+        _assert_labels(
+            result,
+            "G42.three_nodes",
+            {f"ey_regimen[{plan}]" for plan in plans} | {"ate_regimen[other vs zero]"},
+        )
+        for plan in ("full", "gap"):
+            assert result[f"ate_regimen[{plan} vs zero]"].support.label == "supported"
+
+    def test_categorical_nodes_use_their_own_dense_codes(self) -> None:
+        rng = np.random.default_rng(1)
+        frame = _simulated().assign(A1=rng.choice([2, 4, 7], 600), A2=rng.choice([3, 6, 9], 600))
+        result = fit(
+            frame,
+            regimens={"base": [2, 3], "up": [4, 9], "down": [7, 6]},
+            treatment_learner=GLM(family="multinomial"),
+        )
+        _assert_labels(result, "G42.categorical", {"ey_regimen[base]", "ey_regimen[down]"})
+
+    def test_doses_match_exactly_at_each_node(self) -> None:
+        rng = np.random.default_rng(1)
+        frame = _simulated().assign(A1=rng.normal(size=600), A2=rng.normal(size=600))
+        result = fit(
+            frame,
+            continuous_treatment=["A1", "A2"],
+            treatment_learner=GLM(family="gaussian"),
+            regimens={
+                "zero": [-0.0, 0.0],
+                "mid": [0.5, 0.25],
+                "high": [1.0, -0.5],
+                "near": [0.5, np.nextafter(0.25, 1.0)],
+            },
+        )
+        _assert_labels(
+            result,
+            "G42.dose",
+            {
+                "ey_regimen[zero]",
+                "ey_regimen[high]",
+                "ey_regimen[near]",
+                "ate_regimen[near vs zero]",
+            },
+        )
+        reason = result["ey_regimen[high]"].support.reason
+        assert "dose 0.5, then dose 0.25" in reason
+        assert "dose 1.0, then dose -0.5" in reason
+        assert "from dose 0.0 at visit 2" in reason
+
+    def test_weights_do_not_inherit_the_unweighted_targets(self) -> None:
+        frame = _simulated().assign(w=np.random.default_rng(1).uniform(0.5, 1.5, 600))
+        result = fit(frame, weights="w", regimens=REGIMENS | {"early": [1, 0]}, reference="never")
+        _assert_labels(
+            result,
+            "G42.weighted",
+            {"ey_regimen[never]", "ey_regimen[early]", "ate_regimen[early vs never]"},
+        )
+
+    def test_disabling_the_check_changes_only_the_labels(
+        self, result: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(estimator, "qualify_target", lambda record, *_: record)
+        plain = fit()
+        assert all(estimate.support.label == "supported" for estimate in plain.estimates.values())
+        with pytest.raises(AssertionError, match=r"ey_regimen\[never\]"):
+            _assert_labels(plain, "G42.two_nodes", {"ey_regimen[never]"})
+        for name, checked in result.estimates.items():
+            other = plain[name]
+            assert (checked.psi, checked.std_error, checked.ci, checked.pvalue) == (
+                other.psi,
+                other.std_error,
+                other.ci,
+                other.pvalue,
+            )
+            assert np.array_equal(checked.influence_curve, other.influence_curve)
+            assert checked.inference == other.inference
+        assert result.simultaneous.bands == plain.simultaneous.bands
 
 
 class TestAnUncoveredFitReadsExperimental:
@@ -446,9 +578,9 @@ class TestARepeatedFitKeysItsSplits:
     @pytest.mark.parametrize("repeats", [11, 13])
     def test_odd_counts_from_eleven_read_supported_on_the_repeated_row(self, repeats: int) -> None:
         result = repeated(repeats=repeats)
-        for name, estimate in result.estimates.items():
-            assert estimate.support.label == "supported", name
-            assert estimate.support.row == REPEATED_ROW, name
+        _assert_labels(result, REPEATED_ROW, {"ey_regimen[never]"})
+        derived = result.contrast(lambda x: x[0] - x[1], ["ey_regimen[always]", "ey_reference"])
+        assert derived.support.label == "experimental"
 
     def test_an_even_count_reads_experimental(self) -> None:
         reason = _reason(repeated(repeats=12))
@@ -542,8 +674,9 @@ class TestARepeatedFitKeysItsSplits:
         assert copies.n_repeats == 11
         assert copies.config.support_key.splitting == ("cross_fitted",)
         assert copies.config.support_key == single.config.support_key
+        _assert_labels(copies, "G42.two_nodes", {"ey_regimen[never]"})
         for name, estimate in single.estimates.items():
-            assert copies[name].support.label == "supported", name
+            assert copies[name].support == estimate.support, name
             assert copies[name].support.row == "G42.two_nodes", name
             assert copies[name].psi == estimate.psi, name
             assert copies[name].std_error == estimate.std_error, name

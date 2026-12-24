@@ -833,10 +833,51 @@ def test_a_thin_and_a_dense_estimate_of_equal_clusters_are_both_supported() -> N
     assert thin.reference_df is not None and dense.reference_df is None
     row = next(row for row in _support.registered_rows() if row.id == "G42.clustered")
     assert {"wald", "wald_t"} <= row.kinds
-    for estimate in (thin, dense):
+    assert result[NEVER].support.label == "experimental"
+    assert result[NEVER].support.row_record == dense.support
+    for estimate in (thin, dense, result[ALWAYS], result[CONTRAST]):
         assert estimate.support.label == "supported"
         assert estimate.support.row == "G42.clustered"
         assert "snmm-clustered-thin" in estimate.support.evidence
+
+
+@pytest.mark.parametrize(("thin", "seed"), [(7, 1), ((4, 4), 3)])
+def test_cluster_restamping_distinguishes_measured_and_missed_regimens(
+    thin: int | tuple[int, int], seed: int
+) -> None:
+    result = _fit(
+        _panel(EQUAL, thin, rare=1, seed=seed),
+        regimens={"always": [1, 1], "never": [0, 0], "early": [1, 0]},
+    )
+    for name in (ALWAYS, CONTRAST):
+        estimate = result[name]
+        if isinstance(thin, int):
+            assert estimate.reference_df is not None
+        else:
+            assert estimate.inference == FEW_DECIDING_CLUSTERS_STATUS
+            assert not estimate.supplies_inference
+        assert estimate.support.label == "supported"
+    for name in (NEVER, "ey_regimen[early]", "ate_regimen[early vs never]"):
+        assert result[name].support.label == "experimental"
+        assert result[name].support.row == "G42.clustered"
+        assert result[name].support.row_record is not None
+
+
+def test_a_point_only_check_covers_a_withheld_estimate_but_not_its_interval(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    row = next(row for row in _support.registered_rows() if row.id == "G42.clustered")
+    assert row.targets
+    points = replace(row, targets=tuple(replace(t, interval="point") for t in row.targets))
+    monkeypatch.setattr(_support, "registered_rows", lambda: (points,))
+    withheld = _fit(_panel(EQUAL, (4, 4), rare=1, seed=3))
+    shown = _fit(_panel(EQUAL, 7, rare=1, seed=1))
+    for name in (ALWAYS, CONTRAST):
+        assert not withheld[name].supplies_inference
+        assert withheld[name].support.label == "supported"
+        assert shown[name].supplies_inference
+        assert shown[name].support.label == "experimental"
+        assert shown[name].support.row_record is not None
 
 
 def test_a_t_reads_experimental_without_its_licence(monkeypatch: pytest.MonkeyPatch) -> None:
