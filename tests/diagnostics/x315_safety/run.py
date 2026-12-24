@@ -132,14 +132,12 @@ def worker(job: tuple[Path, Record]) -> str:
     draw = {}
     error = None
     try:
-        draw = canonical(
-            run_draw(
-                key["law"],
-                key["index"],
-                np.random.SeedSequence(stream["data"]),
-                stream["fit"],
-                key["phase"] == 1,
-            )
+        draw = run_draw(
+            key["law"],
+            key["index"],
+            np.random.SeedSequence(stream["data"]),
+            stream["fit"],
+            key["phase"] == 1,
         )
         error = discrepancy(key["law"], key["index"], draw)
     except Exception as exc:

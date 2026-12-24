@@ -347,3 +347,38 @@ def test_live_discrepancy_refit(monkeypatch, tmp_path, early):
         draw["M1"]["targets"]["ate"]["center"] = draw["guarded"]["targets"]["ate"]["center"]
         with pytest.raises(ValueError, match="unexpected fit"):
             records.discrepancy(11, 20, draw)
+
+
+@pytest.mark.parametrize("invalid", ["guarded", "M1", "20"])
+def test_nonfinite_fit_recovery(monkeypatch, tmp_path, invalid):
+    from tests.diagnostics.x315_safety import fits, run
+
+    calls = []
+    monkeypatch.setattr(fits, "sample", lambda *a: object())
+    monkeypatch.setattr(fits.np.random, "default_rng", lambda ss: None)
+
+    def fake(drawn, seed, version, stable, row):
+        calls.append(version)
+        row.update(_fit())
+        if version == "M1":
+            row["calls"] = 0
+            del row["targets"]["ey0"]
+            if invalid == "20":
+                row["targets"]["ate"]["center"] += 0.1
+        if version == invalid:
+            row["targets"]["ate"]["center"] = float("nan")
+
+    monkeypatch.setattr(fits, "_one", fake)
+    path = tmp_path / "key.json"
+    key = {"law": 11, "index": 23, "phase": 3, "seeds": {"data": [0], "fit": 777}}
+    run.worker((path, key))
+    assert calls == ["guarded", "M1", "20"]
+    recovered = run.checkpoint(path, key)
+    draw = recovered["draw"]
+    assert set(draw) == set(calls)
+    assert "invalid JSON fit" in draw[invalid]["errors"][0]
+    reason = "changed center" if invalid == "20" else f"{invalid}: invalid JSON fit"
+    assert reason in recovered["error"] == draw["20"]["diagnostic_for"]
+    draw["20"]["diagnostic_for"] = "lost"
+    with pytest.raises(ValueError, match="diagnostic reason"):
+        records.discrepancy(11, 23, draw)

@@ -130,7 +130,6 @@ def run_draw(
         start = time.process_time()
         wall = time.perf_counter()
         row = {"errors": []}
-        output[version] = row
         try:
             if version == "uncal":
                 base = output["guarded"]
@@ -149,11 +148,24 @@ def run_draw(
             row["errors"].append(f"{type(exc).__name__}: {exc}")
         row["seconds"] = time.process_time() - start
         row["wall_seconds"] = time.perf_counter() - wall
+        try:
+            output[version] = canonical(row)
+        except (ValueError, TypeError, AttributeError, OverflowError) as exc:
+            # A nonfinite fit must still trigger a same-sample diagnostic. Never
+            # let one unserializable version erase the other versions or errors.
+            output[version] = {
+                "errors": [
+                    *map(str, row["errors"]),
+                    f"invalid JSON fit: {type(exc).__name__}: {exc}",
+                ],
+                "seconds": row["seconds"],
+                "wall_seconds": row["wall_seconds"],
+            }
 
     for version in versions(law, i, smoke):
         fit(version)
     if law <= 15 and i >= 20:
-        reason = failure(law, i, canonical(output))
+        reason = failure(law, i, output)
         if reason is not None:
             fit("20")
             output["20"]["diagnostic_for"] = reason
