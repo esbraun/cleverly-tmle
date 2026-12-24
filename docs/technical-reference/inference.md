@@ -504,7 +504,8 @@ The correction runs where `TMLE` assembles a point-treatment report, so `DRTMLE`
 `AdaptiveIPTW` and `RieszTMLE`, which report through it, take it too, and so do stratified,
 weighted and two-phase fits, whose weights enter $h$. A missing-outcome fit divides $h$ by the
 bounded observation probability on the observed rows. A fit of repeated fold draws reads the
-smallest count over its draws. The other estimates of a report follow from the corrected ones:
+smallest count over its draws, so the label reads every draw. The factor, and the hold of a
+concentrated arm, read the draw with the largest factor. The other estimates of a report follow from the corrected ones:
 
 - A post-fit contrast or ratio combines the input arms by residual shares at its gradient,
   with the smallest label count and applicable cap. A common transform slope cancels from
@@ -605,8 +606,8 @@ with $\ell$ and $q$ the clusters' totals of the shares above. On a fold-evaluate
 multiplied on both sides by the diagonal matrix of the clusters' fold weights, $1/V$ over the share
 of the mass that the arm's residual part divides by in the cluster's fold. The attributable
 fraction $1-\mu_0/E[Y]$ averages the folds' own fractions, so its slope $-1/E_v[Y]$ differs by fold. The
-weight of fold $v$ then carries that slope over the mean of the slopes, in the totals and in $C_a$
-alike.
+weight of fold $v$ then carries that slope over the mean of the slopes, in the totals, in $C_a$
+and in the plug-in part.
 
 The arm's level is
 $E_a = \operatorname{tr}(H C_a H^\top)$: the expectation of its part of the variance over the
@@ -651,7 +652,7 @@ Limits of the rule:
 - Where one cluster holds nearly all of an ATT's reference arm (a cluster count under about 1.3),
   that cluster's own residual total is close to 0 by construction. No factor recovers it, and the
   interval can be short: it covers 0.911 in the study at 24 clusters and 0.924 at 80 unequal ones.
-  The estimate is experimental there, with a reason that names the cluster.
+  The estimate is experimental there, with a reason that says one row or cluster holds most of the arm.
 - Where the treatment is assigned by cluster, an ATT at a cluster count of 3 or more covers 0.929 and
   0.935 on two of the study's laws, while its average over all counts is close to 0.95. A clustered ATT
   is experimental at every count. At counts of 8 or more the arm means cover 0.936 to 0.940 on those

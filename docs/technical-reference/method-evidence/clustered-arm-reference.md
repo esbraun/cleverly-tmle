@@ -191,23 +191,24 @@ shortfall sits at counts under 1.3, where one cluster holds nearly the whole ref
 | 2 to 3 | 13,904 | 0.9692 (0.9652 to 0.9729) |
 
 The ATE and the arm means pass on the same fits. Each of these ATT fits is `experimental`, and its
-reason names the cluster that holds the arm. The status itself is often `few_cluster_estimand_plugin`,
-which comes first. [`X313-one-cluster-arm`](../../roadmap.md#red-cell-owners) owns the cell.
+reason says that one row or cluster holds most of the arm. The status itself is
+`few_cluster_estimand_plugin`, which comes first. [`X313-one-cluster-arm`](../../roadmap.md#red-cell-owners) owns the cell.
 
 `siteu`, with 80 clusters, has the same shortfall. At counts under 1.3 its ATT covers 0.924 (0.917 to
 0.930) on 11,360 fits. Its gate passes, because the gate reads all the counts under 2 together.
 
 **Average coverage hides short intervals at high counts.** On `site` and `siteu` the ATT covers 0.948
 and 0.946 over all the fits, and the arm means more. By count, both intervals are short where the count
-is high, and no gate reads that part. The study declared this before the run. The replaced rule on
+is high, and no gate reads that part. The study declared this before the run, except for the
+arm means of `siteu`. The table leaves out counts of 2 to 3, which have a gate. The replaced rule on
 the same fits is in brackets.
 
 | cluster count | `site` ATT | `siteu` ATT | `site` arm means | `siteu` arm means |
 | --- | --- | --- | --- | --- |
 | under 1.3 | 0.968 (1.000) | 0.924 (1.000) | 0.990 to 0.991 (1.000) | 0.990 (1.000) |
 | 1.3 to 2 | 0.981 (1.000) | 0.971 (1.000) | 0.996 (1.000) | 0.995 to 0.996 (1.000) |
-| 3 to 5 | 0.939 (0.930) | 0.941 (0.945) | 0.966 to 0.967 (0.963 to 0.965) | 0.966 to 0.967 (0.957 to 0.960) |
-| 5 to 8 | 0.921 (0.920) | 0.924 (0.935) | 0.944 to 0.947 (0.945 to 0.949) | 0.945 (0.946 to 0.947) |
+| 3 to 5 | 0.939 (0.930) | 0.941 (0.945) | 0.966 to 0.967 (0.963 to 0.964) | 0.966 to 0.967 (0.957 to 0.960) |
+| 5 to 8 | 0.921 (0.920) | 0.924 (0.935) | 0.944 to 0.947 (0.945 to 0.948) | 0.945 (0.946 to 0.947) |
 | 8 or more | 0.922 (0.926) | 0.938 (0.950) | 0.936 to 0.937 (0.942) | 0.938 to 0.940 (0.945 to 0.949) |
 
 At counts of 3 or more the ATT covers 0.929 on `site` and 0.935 on `siteu`. The replaced rule covers
@@ -298,7 +299,7 @@ the committed results and checked at the precision printed.
 
 | limit | what it means for use |
 | --- | --- |
-| one cluster holds nearly the whole reference arm | an ATT interval covers 0.911 there at 24 clusters and 0.924 at 80 unequal ones. The estimate is `experimental`, and its reason names the cluster |
+| one cluster holds nearly the whole reference arm | an ATT interval covers 0.911 there at 24 clusters and 0.924 at 80 unequal ones. The estimate is `experimental`, and its reason says that one row or cluster holds most of the arm |
 | ATT with the treatment assigned by cluster, at counts of 3 or more | the interval covers about 0.92 to 0.94 on two of the three laws. No label warns of it |
 | arm means with the treatment assigned by cluster, at counts of 8 or more | the interval covers 0.936 to 0.940 on two of the three laws. No label warns of it |
 | over-coverage at low counts | at counts under 3, by-cluster intervals of the ATE and the arm means cover 0.972 to 0.994, so they are wider than they need to be |

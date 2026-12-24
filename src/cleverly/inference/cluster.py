@@ -858,7 +858,16 @@ class ArmTotals:
     def _cache_token(self) -> str:
         """A digest of the vectors, so a cache key never reads a truncated array repr."""
         hasher = hashlib.sha256()
-        for vector in (self.mass, self.share, self.total, self.centring, self.read):
+        for vector in (
+            self.mass,
+            self.share,
+            self.total,
+            self.centring,
+            self.read,
+            self.risk,
+            self.slope,
+            self.scale,
+        ):
             hasher.update(b"|" if vector is None else np.ascontiguousarray(vector).tobytes())
         return hasher.hexdigest()
 

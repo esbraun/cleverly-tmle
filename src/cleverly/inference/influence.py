@@ -3829,7 +3829,8 @@ def _shared_clustered(
             merged[key] = added if known is None else _merged_arm(known, added, folds)
             sizes[key] = sizes.get(key, 0.0) + abs(added.gradient)
     # A numerical gradient leaves a cancelled arm a slope of about 1e-10 of the parts that cancel.
-    arms = [arm for key, arm in merged.items() if abs(arm.gradient) > 1e-8 * sizes[key]]
+    # An unread gradient (NaN) keeps its arm, so the record falls back to its counts.
+    arms = [arm for key, arm in merged.items() if not abs(arm.gradient) <= 1e-8 * sizes[key]]
     corrected = all(item is None or item.scales_variance for item in records)
     return _formed(record, inputs, arms, folds, corrected)
 
@@ -3838,7 +3839,8 @@ def _merged_arm(first: ArmLeverage, second: ArmLeverage, folds: IntArray | None)
     """One arm that two inputs share, at the sum of their gradients.
 
     Inputs with one slope in every fold hold the same totals. An attributable fraction gives each
-    fold its own slope, and the totals and scales then add at their gradients.
+    fold its own slope, and the totals and scales then add at their gradients. The merged slope
+    marks such an arm for a third input.
     """
     gradient = first.gradient + second.gradient
     one, two = first.clusters, second.clusters

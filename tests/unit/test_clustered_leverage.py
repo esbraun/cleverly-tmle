@@ -662,6 +662,47 @@ def test_a_concentrated_draw_labels_a_repeated_estimate() -> None:
     assert labelled.ci == plain.ci
 
 
+def test_a_concentrated_draw_labels_a_repeated_estimate_of_independent_rows() -> None:
+    """The unclustered record reads the leverage count of every draw too."""
+    frame = _frame("binary", False, 3)
+    fit = (
+        TMLE(
+            outcome_learner=LogisticRegression(max_iter=1000),
+            treatment_learner=LogisticRegression(max_iter=1000),
+            cross_fit=True,
+            n_folds=3,
+            repeats=3,
+            random_state=0,
+            simultaneous=False,
+            estimands=("ate",),
+        )
+        .fit(frame, outcome="y", treatment="a", covariates=["x"])
+        .single()
+    )
+    held = [count["ate"] for count in fit.estimator._correction_counts(fit)]
+    plain = _arm_leverage._record(fit["ate"], held, None, None)[0]
+    arm = influence.replace(held[1].arms[0], leverage=0.9, leverage_square=0.9)
+    held[1] = held[1]._replace(arms=(arm, *held[1].arms[1:]))
+    changed = _arm_leverage._record(fit["ate"], held, None, None)[0]
+    assert plain.leverage_count > _arm_leverage.ARM_LEVERAGE_COUNT_FLOOR
+    assert changed.leverage_count == pytest.approx(arm.leverage_count)
+    assert changed.leverage_count < _arm_leverage.ARM_LEVERAGE_COUNT_FLOOR
+
+
+def test_an_arm_of_an_unread_gradient_is_kept() -> None:
+    """A NaN slope drops no arm: the record then reads its counts and not a factor of 1."""
+    fit = _fit()
+    cluster = np.asarray(fit.data.cluster)
+    ate = fit["ate"]
+    arms = tuple(influence.replace(arm, gradient=float("nan")) for arm in ate.leverage.arms)
+    broken = influence.replace(ate, leverage=influence.replace(ate.leverage, arms=arms))
+    built = influence.shared_leverage([broken], [1.0], cluster=cluster)
+    assert built is not None
+    assert len(built.arms) == len(arms)
+    assert built.multiplier > 1.0
+    assert np.isfinite(built.cluster_df)
+
+
 def test_an_arm_that_cancels_under_a_numerical_gradient_is_dropped() -> None:
     """``ate - ey1`` is ``-ey0``. A gradient taken numerically leaves the treated arm a slope of
     about 1e-10, whose factor would then loosen the bound of the variance."""
