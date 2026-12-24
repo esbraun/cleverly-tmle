@@ -54,10 +54,12 @@ VALUES = (
 
 
 def _values(row):
-    return {key: float(row[key]) for key in VALUES if pd.notna(row.get(key))}
+    return {
+        key: float(row[key]) for key in VALUES if pd.notna(row.get(key)) and math.isfinite(row[key])
+    }
 
 
-def _boundaries(module, row):
+def _boundaries(module, row, *, partial=False):
     """Expose both ends even when a registered clause stores only its minimum slack."""
     margins = module.STUDY.margins
     family, role = row["property"], row["role"]
@@ -66,6 +68,19 @@ def _boundaries(module, row):
     def add(name, op, bound, either=None):
         value = float(row[name])
         if not math.isfinite(value) or not math.isfinite(bound):
+            if partial and family == K and name.startswith("se_ratio_ci_"):
+                tests.append(
+                    {
+                        "endpoint": name,
+                        "op": op,
+                        "boundary": float(bound),
+                        "value": None,
+                        "slack": None,
+                        "passed": None,
+                        "or_group": either,
+                    }
+                )
+                return
             raise ValueError(f"undefined property endpoint {name}")
         tests.append(
             {
@@ -174,7 +189,7 @@ def _boundaries(module, row):
     return tests
 
 
-def _read(module, summary):
+def _read(module, summary, *, partial=False):
     """Use the original registered clause trees and family grouping."""
     ctx = pf.module_context(module.STUDY, pd.DataFrame(), summary, {}, module)
     result = {}
@@ -196,12 +211,24 @@ def _read(module, summary):
         if row.role == pv.DIAGNOSTIC_ROLE:
             continue
         key = row.property, row.cell
-        boundaries = _boundaries(module, row)
+        boundaries = _boundaries(module, row, partial=partial)
         tests = [t for t in boundaries if "target" not in t]
         groups = {t["or_group"] for t in tests if t["or_group"]}
         passed = all(t["passed"] for t in tests if not t["or_group"]) and all(
             any(t["passed"] for t in tests if t["or_group"] == g) for g in groups
         )
+        if any(t["passed"] is None for t in tests):
+            # Short prefixes can give an unbounded bootstrap ratio. Retain
+            # finite inequalities and any definitive failure among them.
+            decision = result[key]
+            decision["passed"] = decision["property_passed"] = _conjoin(
+                [t["passed"] for t in tests]
+            )
+            for clause, value in decision["clauses"].items():
+                if "se ratio" in clause:
+                    value.update(slack=None, passed=None)
+            decision["boundaries"] = boundaries
+            continue
         if key not in result or result[key]["passed"] != passed:
             raise ValueError(f"unmatched registered clauses for {key}")
         result[key]["boundaries"] = boundaries
@@ -412,7 +439,9 @@ class PropertyReader:
             raise ValueError("incomplete property round")
         return groups
 
-    def _side(self, groups):
+    def _side(self, groups, active):
+        if not groups:
+            return {}
         records, frames = [], []
         for key, group in groups.items():
             for i in group.loc[group.failure, "replicate"]:
@@ -440,15 +469,15 @@ class PropertyReader:
         summary, rates = pv.apply_shared_verdicts(
             frame,
             self.record,
-            rate_labels=("",) if any(k[0] == RATE for k in self.active) else (),
+            rate_labels=("",) if any(k[0] == RATE for k in active) else (),
             efficiency_bounds=bounds,
         )
         summary = pv.finish(summary, rates)
-        decisions = _read(self.module, summary)
+        decisions = _read(self.module, summary, partial=True)
         for i, row in summary.iterrows():
             decision = decisions.get((row.property, row.cell))
             for field in ("passed", "property_passed"):
-                summary.at[i, field] = decision[field] if decision else True
+                summary.at[i, field] = decision[field] is not False if decision else True
         accounting = pf.property_accounting(
             frame, lost, summary, record=self.record, module=self.module
         )
@@ -462,26 +491,32 @@ class PropertyReader:
                 "shown": int(row.replicates),
                 "lost": int(row.failed_replicates),
                 "complete": decisions.get(key),
-                "passed": bool(row.passed),
-                "property_passed": bool(row.property_passed),
-                "accounting": entries.astype(object)
-                .where(entries.notna(), None)
+                "passed": decisions[key]["passed"]
+                if key in decisions and decisions[key]["passed"] is None
+                else bool(row.passed),
+                "property_passed": decisions[key]["property_passed"]
+                if key in decisions and decisions[key]["property_passed"] is None
+                else bool(row.property_passed),
+                "accounting": entries.replace([np.inf, -np.inf], np.nan)
+                .astype(object)
+                .where(lambda df: df.notna(), None)
                 .to_dict("records"),
             }
-        if set(result) != self.active:
+        if set(result) != active:
             raise ValueError("incomplete property summary")
         return result
 
-    def _smooth(self, left, right):
+    def _smooth(self, left, right, active):
         """Matched whole-key draws only. A changed survivor set has no such shift."""
         m = self.margins
         varies = self.record.truth_varies_by_replicate
 
         def interval(draws):
-            return asdict(prop.percentile_interval(draws, confidence_level=m.confidence_level))
+            limits = asdict(prop.percentile_interval(draws, confidence_level=m.confidence_level))
+            return limits if all(map(math.isfinite, limits.values())) else None
 
         result = {}
-        for key in sorted(self.cells):
+        for key in sorted(active):
             if key[0] not in (K, D, LADDER):
                 continue
             name = "/".join(key)
@@ -498,11 +533,12 @@ class PropertyReader:
                 else None,
                 truth_varies=varies,
             )
-            result[name] = {k: interval(b[k] - a[k]) for k in a}
+            with np.errstate(invalid="ignore"):
+                result[name] = {k: interval(b[k] - a[k]) for k in a}
         ladder = sorted(
             (key for key in self.cells if key[0] == LADDER), key=lambda k: self.rows.loc[k, "n"]
         )
-        for key in sorted(self.active - self.cells):
+        for key in sorted(active - self.cells):
             name = "/".join(key)
             if any(result["/".join(k)] is None for k in ladder):
                 result[name] = None
@@ -531,7 +567,7 @@ class PropertyReader:
             return {**out, "reason": "no complete round"}
         left, right = self._groups(before), self._groups(head)
         switches = {}
-        insufficient = False
+        missing = {}
         for key in sorted(self.cells):
             a, b = left[key], right[key]
             if len(a) != len(b):
@@ -541,27 +577,40 @@ class PropertyReader:
                 a.loc[overlap, "truth"], b.loc[overlap, "truth"]
             ):
                 raise ValueError("unpaired property truths")
-            insufficient |= int(overlap.sum()) < 2
+            if int(overlap.sum()) < 2:
+                missing[key] = "insufficient paired survivors"
             switches["/".join(key)] = _switches(
                 a, b, self.rows.loc[key], self.bound, self.margins.confidence_level
             )
         out["switches"] = switches
-        if insufficient:
-            return {**out, "reason": "insufficient paired survivors"}
-        first, second = self._side(left), self._side(right)
-        projected = self.rows.copy()
-        for key in sorted(self.active):
+        if any(key[0] == LADDER for key in missing):
+            missing.update({key: "incomplete ladder" for key in self.active if key[0] == RATE})
+        active = self.active - missing.keys()
+        with np.errstate(divide="ignore", invalid="ignore"):
+            first, second = (
+                self._side({k: g for k, g in side.items() if k in active}, active)
+                for side in (left, right)
+            )
+        projected = self.rows.drop(index=list(missing))
+        for key in sorted(active):
             a, b = first[key]["values"], second[key]["values"]
             fields = _values(self.rows.loc[key])
             for field in fields:
                 if field not in a or field not in b:
+                    if key[0] == K and field.startswith("se_ratio_ci_"):
+                        projected.loc[key, field] = np.nan
+                        continue
                     raise ValueError(f"undefined paired endpoint {key}/{field}")
                 projected.loc[key, field] += b[field] - a[field]
-        decisions = _read(self.module, projected.reset_index())
-        out["smooth_shift_intervals"] = self._smooth(left, right)
+        decisions = _read(self.module, projected.reset_index(), partial=True)
+        with np.errstate(divide="ignore", invalid="ignore"):
+            out["smooth_shift_intervals"] = self._smooth(left, right, active)
         results = {}
         for key in sorted(self.active):
             name = "/".join(key)
+            if key in missing:
+                results[name] = {"decision": None, "projected": {}, "reason": missing[key]}
+                continue
             decision = decisions.get(key)
             item = {
                 "before": first[key],
@@ -587,7 +636,9 @@ class PropertyReader:
                                 row["complete"]["clauses"][clause]["slack"],
                             )
                         )
-                    if first[key]["accounting"] or second[key]["accounting"]:
+                    if None in shifts or decision["clauses"][clause]["slack"] is None:
+                        worst[clause] = None
+                    elif first[key]["accounting"] or second[key]["accounting"]:
                         worst[clause] = registered["slack"] + (shifts[1] - shifts[0])
                     else:
                         worst[clause] = decision["clauses"][clause]["slack"]
@@ -615,6 +666,8 @@ class PropertyReader:
             name = "/".join(key)
             item = results[name]
             if item["decision"] is None:
+                if anchors[name]["decision"] is not None:
+                    flags[name] = None
                 continue
             sources = [k for k in self.cells if k[0] == LADDER] if key[0] == RATE else [key]
             checks = [item["decision"]["passed"]]
@@ -624,7 +677,7 @@ class PropertyReader:
                 checks.append(next(iter(possible)) if len(possible) == 1 else None)
             if item["before"]["accounting"] or item["head"]["accounting"]:
                 for slack in item["worst_slack"].values():
-                    checks.append(slack > 0 if slack != 0 else None)
+                    checks.append(slack > 0 if slack else None)
             flags[name] = _conjoin(checks)
         failed, unresolved = [], []
         for key in sorted(self.active):
@@ -636,10 +689,12 @@ class PropertyReader:
             members = pf.group_members(self.frame, pf.module_groups(self.module), *key, rule.group)
             joint = _conjoin(
                 [
-                    item["decision"]["property_passed"],
+                    item["decision"]["property_passed"] if item["decision"] else None,
                     *[flags[f"{key[0]}/{cell}"] for cell in members if f"{key[0]}/{cell}" in flags],
                 ]
             )
+            if item["decision"] and joint is None:
+                item["decision"]["property_passed"] = None
             item["corrected_projection"] = {"passed": flags[name], "property_passed": joint}
             for field, value in item["corrected_projection"].items():
                 if value is None:

@@ -209,3 +209,77 @@ def test_property_manifest_guards():
     reader.table_hash = "stale"
     with pytest.raises(ValueError, match="hash mismatch"):
         reader.anchors()
+
+
+def test_lost_cell_retains_other_projections():
+    import pandas as pd
+
+    from tests.studies import canonical_properties
+
+    _, frame = _null()
+    reader = PropertyReader(
+        canonical_properties, [("type_i_error", "sharp_null"), ("power", "alternative")]
+    )
+    power = frame.assign(property="power", cell="alternative", rejected=1)
+    before = pd.concat([frame, power], ignore_index=True)
+    head = before.copy()
+    head.loc[head.property == "type_i_error", "failure"] = True
+    head.loc[head.property == "power", "rejected"] = 0
+    out = reader.summarize(before, head)
+    assert "type_i_error/sharp_null/passed" in out["unresolved"]
+    assert "power/alternative/passed" in out["projected_failures"]
+    assert out["status"] == "projected failure"
+
+
+def test_short_nonfinite_calibration_keeps_coverage_and_other_cells(monkeypatch):
+    import numpy as np
+    import pandas as pd
+
+    from tests.studies import canonical_properties
+    from tests.studies.evidence import properties as prop
+
+    def ratios(groups, **kwargs):
+        return [{"se_ratio": np.array([1.0, 1.0, np.inf])} for group in groups]
+
+    monkeypatch.setattr(prop, "ratio_draws_each", ratios)
+    _, frame = _null()
+    reader = PropertyReader(
+        canonical_properties, [("type_i_error", "sharp_null"), (K, "correctly_specified")]
+    )
+    k = frame.iloc[:3].assign(property=K, cell="correctly_specified", n=2000)
+    before = pd.concat([frame, k], ignore_index=True)
+    head = before.copy()
+    head.loc[head.property == "type_i_error", "rejected"] = 1
+    out = reader.summarize(before, head)
+    json.dumps(out, allow_nan=False)
+    name = K + "/correctly_specified"
+    assert name + "/passed" in out["unresolved"]
+    assert "type_i_error/sharp_null/passed" in out["projected_failures"]
+    assert "coverage_ci_lower" in out["cells"][name]["projected"]
+    assert out["smooth_shift_intervals"][name]["se_ratio"] is None
+
+
+def test_missing_member_only_blocks_joint_verdict():
+    import pandas as pd
+
+    from tests.studies import option_stopping_point_properties as module
+
+    family = "residual_necessity"
+    keys = [(family, "ln_ey1__plain"), (family, "ln_ey1__widened")]
+    reader = PropertyReader(module, keys)
+    _, frame = _null()
+    rows = pd.concat(
+        [
+            frame.assign(property=f, cell=c, n=2000, role=reader.rows.loc[(f, c), "role"])
+            for f, c in keys
+        ],
+        ignore_index=True,
+    )
+    head = rows.copy()
+    head.loc[head.role == "control", "failure"] = True
+    out = reader.summarize(rows, head)
+    assert out["status"] == "inconclusive"
+    assert out["cells"]["/".join(keys[1])]["corrected_projection"] == {
+        "passed": True,
+        "property_passed": None,
+    }
