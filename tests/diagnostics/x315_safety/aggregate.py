@@ -314,22 +314,38 @@ def stopped_readings(law: int, draws: list[Record]) -> Record:
             return fit.get("targets", {}).get(name, {})
 
         out = {}
-        for v in ("guarded", "20", "160", "M1", "uncal"):
-            fits = [
-                d for d in draws if v in d and (v not in ("M1", "uncal") or target in CALIBRATION)
+        samples = {"guarded": [d.get("guarded") for d in draws]}
+        baseline = [
+            d.get("20") if law >= 16 or i < 20 or "20" in d else d.get("guarded")
+            for i, d in enumerate(draws)
+        ]
+        samples["20"] = baseline[:20] if law <= 15 else baseline
+        if law <= 15:
+            samples["20_discrepancy"] = [d["20"] for d in draws[20:] if "20" in d]
+            samples["20_full_baseline"] = baseline
+        if law >= 21:
+            samples["160"] = [d.get("160") for d in draws]
+        if law in (11, 15) and target in CALIBRATION:
+            control = "M1" if law == 11 else "uncal"
+            samples[control] = [d.get(control) for d in draws]
+        for v, sample in samples.items():
+            planned = len(sample)
+            fits = [fit for fit in sample if fit is not None]
+            ok = [
+                f["targets"][target]
+                for f in fits
+                if not f["errors"] and target in f.get("targets", {})
             ]
-            if not fits:
-                continue
-            ok = [reading(d, v) for d in fits if not d[v]["errors"] and reading(d, v)]
             supported = [r for r in ok if r["supported"]]
             out[v] = {
+                "planned": planned if v != "20_discrepancy" else None,
                 "attempted": len(fits),
                 "successful": len(ok),
                 "supported": len(supported),
-                "share_planned": len(supported) / len(draws),
+                "share_planned": len(supported) / planned if v != "20_discrepancy" else None,
                 "share_successful": len(supported) / len(ok) if ok else None,
                 "covers": sum(r["cover"] for r in supported),
-                "error_share_over_005": (len(fits) - len(ok)) / len(fits) > 0.005,
+                "error_share_over_005": (planned - len(ok)) / planned > 0.005 if planned else None,
             }
         for v in ("guarded", "160") if law >= 21 else ("guarded",):
             table = {}

@@ -217,7 +217,9 @@ def merge(directory: Path, manifest: Record) -> Record:
                 for v, fit in row["draw"].items():
                     if fit["errors"]:
                         counts[v] += 1
-                        if law <= 15 and v in ("20", "M1", "uncal"):
+                        if law <= 15 and (
+                            v in ("M1", "uncal") or (v == "20" and key["index"] < 20)
+                        ):
                             prefix_errors[v] += 1
             else:
                 rows.append(compact(row["draw"]))

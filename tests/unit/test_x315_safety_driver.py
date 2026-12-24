@@ -291,3 +291,19 @@ def test_forecast_rejects_rehashed_input_mutation(monkeypatch, tmp_path, verify)
     run.publish(summary, result)
     with pytest.raises(ValueError, match=r"summary\.json mismatch"):
         run.project(tmp_path, verify)
+
+
+def test_stopped_prefix_and_discrepancy_denominators():
+    from tests.diagnostics.x315_safety.aggregate import stopped_readings
+
+    prefix = {"guarded": _fit(), "20": _fit()}
+    identity = {"guarded": _fit()}
+    diagnosis = {"guarded": _fit(), "20": {"errors": ["failed"]}}
+    out = stopped_readings(12, [prefix] * 20 + [identity] * 379 + [diagnosis])["ate"]
+    assert out["20"]["planned"] == 20
+    assert out["20"]["share_planned"] == 1.0
+    assert out["20_discrepancy"]["attempted"] == 1
+    assert out["20_discrepancy"]["successful"] == 0
+    assert out["20_discrepancy"]["share_planned"] is None
+    assert out["20_full_baseline"]["share_planned"] == 399 / 400
+    assert out["20_full_baseline"]["planned"] == 400
