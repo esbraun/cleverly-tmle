@@ -214,7 +214,7 @@ from .targets.population_intervention import (
     NATURAL_COURSE_TARGET,
     POPULATION_INTERVENTION_TARGETS,
 )
-from .utils.frames import as_frame, is_dataframe
+from .utils.frames import as_frame, is_dataframe, numeric_column
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .assessment import AssessmentReport
@@ -7519,7 +7519,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         assert isinstance(data, CausalData)
         source = None if self._study._source is None else as_frame(self._study._source)
         if source is not None and column in source.columns:
-            score = source[column].to_numpy().astype(float)
+            score = numeric_column(source, column, "score")
         else:
             score = _design_score(self._study.design, data, column)
         if score.shape[0] != data.n or not np.all(np.isfinite(score)):
