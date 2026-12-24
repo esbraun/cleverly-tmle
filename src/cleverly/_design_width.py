@@ -205,7 +205,8 @@ class DesignWidth:
     learned : bool, default False
         Whether the fit scores a rule that it learned on the same rows.
     others : bool, default False
-        Whether another ratio of the regression is past its limit too.
+        Whether another ratio of the regression is past its limit too. A ratio that a studied
+        design answers does not count, such as the rows of a learned rule inside its studied size.
     """
 
     columns: int

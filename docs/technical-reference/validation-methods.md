@@ -4049,11 +4049,12 @@ the curve of the estimate itself does. The rule reads the estimate's support lab
 *The studied design past the limit.* The study's own fits have 3 columns within an arm. On 1.5% of
 its 8,400 unweighted draws of 1,000 rows the arm with the fewest events holds fewer than the 37.5
 that the limit asks for, and its cells passed with those draws in them. So a measured $\gamma$ keeps
-its license with at most 3 columns within an arm and at least 34 effective events, which 99.5% of
-those draws hold. A weighted fit takes the same floor. A fit with a second count past its limit,
-such as the columns of the whole model per event, does not keep the license, because no draw of the
-study had one. `tests/unit/test_missingness_tilt_interval_registry.py` counts the events of 2,000
-draws, and checks the rule on a fit of each kind.
+its license with at most 3 columns within an arm and at least 34 effective events, as the label
+prints them. More than 99.5% of those draws hold as many. A weighted fit takes the same floor. A fit
+with a second count past its limit, such as the columns of the whole model per event, does not keep
+the license, because no draw of the study had one.
+`tests/unit/test_missingness_tilt_interval_registry.py` counts the events of 2,000 draws, and checks
+the rule on a fit of each kind.
 
 *Outside the range.* Above 2 the influence curve's tails grow fast: the excess kurtosis of `ate`
 at $\gamma = 5$ is more than ten times its largest value at the three cells. Below $-1$ no cell
