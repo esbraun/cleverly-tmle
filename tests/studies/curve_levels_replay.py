@@ -44,7 +44,13 @@ R = 1600
 N = 2000
 ARMS = {"arm0": 0, "arm1": 1, "arm2": 2}
 SIDES = ("base", "head")
-THREADS = ("OMP", "OPENBLAS", "MKL", "VECLIB_MAXIMUM", "NUMEXPR")
+THREADS = (
+    "OMP_NUM_THREADS",
+    "OPENBLAS_NUM_THREADS",
+    "MKL_NUM_THREADS",
+    "VECLIB_MAXIMUM_THREADS",
+    "NUMEXPR_NUM_THREADS",
+)
 Record = dict[str, Any]
 
 
@@ -506,11 +512,13 @@ def _write(path: Path, value: Record) -> None:
     raw = _json({"value": value, "sha256": _digest(_json(value))})
     data = gzip.compress(raw, mtime=0) if path.suffix == ".gz" else raw
     scratch = path.parent.parent if path.name == "merge.json" else path.parent.parent.parent
-    with tempfile.NamedTemporaryFile(dir=scratch) as f:
-        f.write(data)
-        f.flush()
-        os.fsync(f.fileno())
-        os.link(f.name, path)
+    with tempfile.TemporaryDirectory(dir=scratch) as staging:
+        temporary = Path(staging) / "block"
+        with temporary.open("xb") as f:
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.link(temporary, path)
 
 
 def _load(path: Path) -> Record:
@@ -685,7 +693,7 @@ def _run(args: Any, declaration: Record) -> None:
     _require(
         Path("/run/study-ready").is_file()
         and sys.flags.isolated
-        and all(os.environ.get(f"{key}_NUM_THREADS") == "1" for key in THREADS),
+        and all(os.environ.get(key) == "1" for key in THREADS),
         "launcher and thread caps",
     )
     root = Path.cwd()
@@ -720,6 +728,7 @@ def _run(args: Any, declaration: Record) -> None:
     environment = {
         "python": platform.python_version(),
         "lock": _digest((root / "uv.lock").read_bytes()),
+        "threads": {k: os.environ[k] for k in THREADS},
         **{p: version(p) for p in ("numpy", "pandas", "scipy", "scikit-learn", "pyarrow")},
     }
     if args.phase == "shard":

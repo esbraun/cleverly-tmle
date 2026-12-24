@@ -143,3 +143,78 @@ def test_read_identity_width_and_zero_units() -> None:
     for key, value in (("cause", "0"), ("horizon", 2), ("plan", "arm1"), ("lower_bound", True)):
         with pytest.raises(ValueError, match="identity"):
             replay._ratio(SimpleNamespace(**{**vars(item), key: value}), node, "head")
+
+
+def test_merge_checks_independent_smoke_and_exact_set(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Only file validation. Even if the fixture is removed, _merge cannot run a fit.
+    monkeypatch.setattr(replay, "R", 2)
+    monkeypatch.setattr(replay, "_evidence", lambda root: [{"replicate": i} for i in range(2)])
+    declaration = replay._declaration("b" * 40, 2)
+    root = tmp_path / "logs"
+    view = {
+        "target": {"regimens": ["2", "0"], "statistic": "difference", "visit": 3, "cause": 0},
+        "numbers": {},
+        "kind": "wald",
+        "interval": "wald",
+        "plans": [2, 0],
+        "reads": [0],
+        "components": [],
+        "before": {"label": "supported"},
+    }
+    views = {replay.TARGET: view, **{str(j): view for j in range(14)}}
+    environment = {"threads": dict.fromkeys(replay.THREADS, "1")}
+    for side in ("head", "base"):
+        for phase, j in (("shard", 2), ("smoke", 1), ("shard", 1)):
+            name = replay._part(phase, side, j)
+            path = root / name
+            path.mkdir(parents=True)
+            ids = list(replay._ids(phase, j, 2))
+            part = {
+                "name": name,
+                "ids": ids,
+                "declaration": declaration,
+                "environment": environment,
+            }
+            replay._write(path / "part.json", part)
+            for i in reversed(ids):
+                capture = {
+                    "row": {"replicate": i},
+                    "input": str(i),
+                    "nodes": [],
+                    "key": {},
+                    "loss": None,
+                    "views": {"report": views, "repeat": views},
+                    "catalog": [{"units": i + 1}],
+                    "warnings": [],
+                    "fit_warnings": [],
+                }
+                block = {
+                    "index": i,
+                    "part": replay._digest(replay._json(part)),
+                    "seed": replay.seed(i),
+                    "capture": capture,
+                }
+                replay._write(path / f"{i:04d}.json.gz", block)
+    spare = root / "unclaimed"
+    spare.touch()
+    with pytest.raises(ValueError, match="parts"):
+        replay._merge(root, declaration, verify=False)
+    spare.unlink()
+    smoke = root / "smoke-base-0001" / "0000.json.gz"
+    original = smoke.read_bytes()
+    bad = replay._load(smoke)
+    bad["capture"]["input"] = "other"
+    smoke.unlink()
+    replay._write(smoke, bad)
+    with pytest.raises(ValueError, match="serial smoke"):
+        replay._merge(root, declaration, verify=False)
+    smoke.write_bytes(original)
+    rows = replay._merge(root, declaration, verify=False)
+    assert [r["index"] for r in rows] == [0, 1]
+    observed = []
+    assert replay.verified_draws(root, observe=lambda i, pair: observed.append(i)) == rows
+    assert observed == [0, 1]
+    with pytest.raises(ValueError, match="previous merge"):
+        replay._merge(root, declaration, verify=False)
