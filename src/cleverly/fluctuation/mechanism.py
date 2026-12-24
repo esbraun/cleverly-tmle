@@ -862,7 +862,13 @@ def solve_armwise_bounded_mechanism(
 
     failures = [fit.failure for fit in solved if fit.failure is not None]
     standard_errors = [fit.epsilon_std_error for fit in solved]
-    conditions = [fit.hessian_condition for fit in solved if fit.hessian_condition is not None]
+    # Newton leaves NaN when it never formed a Hessian. An infinite condition
+    # number from a singular Hessian still contributes to the maximum.
+    conditions = [
+        fit.hessian_condition
+        for fit in solved
+        if fit.hessian_condition is not None and not np.isnan(fit.hessian_condition)
+    ]
     loglik = sum(_finite_mechanism_loglik(fit.loglik) for fit in solved)
     return MechanismFluctuation(
         propensity=np.column_stack([fit.propensity for fit in solved]),
