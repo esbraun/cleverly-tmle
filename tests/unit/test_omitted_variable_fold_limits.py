@@ -122,6 +122,8 @@ def test_matching_one_sided_level_recovers_each_interval(
         assert estimate.covariance_rule == "fold_evaluated"
         if design == "cluster":
             assert estimate.reference_df == 27
+        if stem == "ey1":
+            assert estimate.interval_scale == "range_logit"
         matched = _bound(result, 0, name, 1 - alpha / 2)
         assert (matched.ci_lower, matched.ci_upper) == pytest.approx(estimate.ci, abs=1e-12)
         assert _bound(result, 0, name, 0.90).ci_lower > matched.ci_lower
@@ -291,6 +293,10 @@ def test_signed_fold_limits(
     result = _fit(name, design=design, repeats=repeats)
     draws = ov._bound_draws(result, name, "auto")
     assert len(draws) == repeats
+    if design == "weighted":
+        # Each repeat reads the same 30 clusters with three fold means removed.
+        assert result[name].reference_df == 27
+        assert len({tuple(np.sort(r.nuisance.folds[0][1])) for r in result.repeats}) == repeats
     assert all(not d.widened for d in draws)
     zero = _bound(result, 0, name)
     assert (zero.ci_lower, zero.ci_upper) == pytest.approx(result[name].ci, abs=1e-12)
@@ -401,6 +407,12 @@ def test_limit_readings_in_summaries_assessment_and_point_contour(stopping: bool
     assert f"[{bound.lower:.4g}, {bound.upper:.4g}]" in report["omitted_confounding"].detail
     assert f"{bound.robustness_value:.4g}" in detail
     assert value["rv"] == pytest.approx(bound.robustness_value)
+    row = bound.summary().table("other").rows[0]
+    assert row[2].value == pytest.approx((bound.lower, bound.upper))
+    if stopping:
+        assert len(row) == 3
+    else:
+        assert row[3].value == pytest.approx((bound.ci_lower, bound.ci_upper))
     for obj in (bound, value):
         summary = obj.summary(detail="full")
         rows = summary.table("Robustness value" if obj is bound else "other").rows
