@@ -78,18 +78,18 @@ def _null():
     reader = PropertyReader(canonical_properties, [("type_i_error", "sharp_null")])
     frame = pd.DataFrame(
         [
-            dict(
-                property="type_i_error",
-                cell="sharp_null",
-                role="positive",
-                replicate=i,
-                n=1000,
-                estimate=0.01 * i,
-                truth=0.0,
-                std_error=0.1,
-                covered=1,
-                rejected=0,
-            )
+            {
+                "property": "type_i_error",
+                "cell": "sharp_null",
+                "role": "positive",
+                "replicate": i,
+                "n": 1000,
+                "estimate": 0.01 * i,
+                "truth": 0.0,
+                "std_error": 0.1,
+                "covered": 1,
+                "rejected": 0,
+            }
             for i in range(10)
         ]
     )
@@ -109,6 +109,8 @@ def test_paired_switch_and_loss():
     assert table["transitions"]["1->0"]["hits"] == 1
     assert table["transitions"]["0->1"]["interval"]["high"] > 0
     cell = result["cells"][key]
+    assert cell["corrected_projection"]["passed"] is False
+    assert table["adjacent"][0]["lost"] == 40
     assert cell["head"]["accounting"]
     assert cell["head"]["lost"] == 1
     assert cell["projected"]["coverage"] == pytest.approx(0.97 - 1 / 9)
@@ -123,3 +125,49 @@ def test_pairing():
     result = reader.summarize(frame, frame)
     key = "type_i_error/sharp_null"
     assert result["cells"][key]["decision"] == reader.anchors()["cells"][key]["decision"]
+
+
+def test_rate_ratio_translation(monkeypatch):
+    """Fixed arrays exercise the pairing logic without drawing bootstrap samples."""
+    import numpy as np
+    import pandas as pd
+
+    from tests.studies import canonical_properties
+    from tests.studies.evidence import properties as prop
+
+    def ratios(groups, **kwargs):
+        return [{"se_ratio": np.array([0.9, 1.0, 1.1]) * g.std_error.mean()} for g in groups]
+
+    def rates(values, truth, statistic, *, replicates, seed):
+        return np.full(replicates, prop.rate_observed(values, truth, statistic))
+
+    monkeypatch.setattr(prop, "ratio_draws_each", ratios)
+    monkeypatch.setattr(prop, "rate_draws", rates)
+    cells = [
+        (K, "correctly_specified"),
+        (D, "treatment_correct"),
+        *((LADDER, "n_" + str(n)) for n in (500, 2000, 8000)),
+    ]
+    reader = PropertyReader(canonical_properties, cells)
+    _, rows = _null()
+    frame = pd.concat(
+        [
+            rows.assign(
+                property=f,
+                cell=c,
+                n=reader.rows.loc[(f, c), "n"],
+                truth=reader.rows.loc[(f, c), "truth"],
+            )
+            for f, c in cells
+        ],
+        ignore_index=True,
+    )
+    head = frame.copy()
+    head.loc[head.property == K, "std_error"] *= 3
+    result = reader.summarize(frame, head)
+    json.dumps(result, allow_nan=False)
+    name = K + "/correctly_specified"
+    assert result["cells"][name]["decision"]["passed"] is False
+    assert name + "/passed" in result["projected_failures"]
+    assert result["smooth_shift_intervals"][name]["se_ratio"]["low"] == pytest.approx(0.1802)
+    assert result["smooth_shift_intervals"]["root_n_rate/reported_se"]["slope"]["high"] == 0.0

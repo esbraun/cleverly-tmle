@@ -223,6 +223,21 @@ def _switches(left, right, anchor, bound, level):
     requested = int(anchor.replicates)
     n = len(left)
     out = {}
+    lost = int(right.failure.sum() - left.failure.sum())
+    allowance = pf.allowed(bound, requested)
+    out["loss"] = {
+        "gain": _exact((~left.failure & right.failure).sum(), n, level),
+        "drop": _exact((left.failure & ~right.failure).sum(), n, level),
+        "adjacent": [
+            {
+                "lost": k,
+                "slack": allowance - k,
+                "passed": k <= allowance,
+                **_exact(k, requested, level),
+            }
+            for k, _ in _adjacent([0, requested], [lost, -lost], n, requested)
+        ],
+    }
     for column, endpoint in (("covered", "coverage"), ("rejected", "rejection_rate")):
         a, b = (np.where(x.failure, -1, x[column]).astype(int) for x in (left, right))
         hits = round(float(anchor[endpoint]) * requested)
@@ -527,9 +542,65 @@ class PropertyReader:
                                 row["complete"]["clauses"][clause]["slack"],
                             )
                         )
-                    worst[clause] = registered["slack"] + (shifts[1] - shifts[0])
+                    if first[key]["accounting"] or second[key]["accounting"]:
+                        worst[clause] = registered["slack"] + (shifts[1] - shifts[0])
+                    else:
+                        worst[clause] = decision["clauses"][clause]["slack"]
                 item["worst_slack"] = worst
             results[name] = item
         out["cells"] = results
-        out["status"] = "projected"
+        self._corrections(out, anchors)
         return out
+
+    def _corrections(self, out, anchors):
+        """Propagate loss limits and worst fills through each original joint rule.
+
+        Use both feasible adjacent outcomes. A zero projected slack at an
+        ambiguous strict boundary needs review, as does an impossible count.
+        """
+        results = out["cells"]
+        flags = {}
+        for key in sorted(self.active):
+            name = "/".join(key)
+            item = results[name]
+            if item["decision"] is None:
+                continue
+            sources = [k for k in self.cells if k[0] == LADDER] if key[0] == RATE else [key]
+            checks = [item["decision"]["passed"]]
+            for source in sources:
+                cases = out["switches"]["/".join(source)]["loss"]["adjacent"]
+                possible = {x["passed"] for x in cases}
+                checks.append(next(iter(possible)) if len(possible) == 1 else None)
+            if item["before"]["accounting"] or item["head"]["accounting"]:
+                for slack in item["worst_slack"].values():
+                    checks.append(slack > 0 if slack != 0 else None)
+            flags[name] = _conjoin(checks)
+        failed, unresolved = [], []
+        for key in sorted(self.active):
+            name = "/".join(key)
+            item = results[name]
+            if name not in flags:
+                continue
+            rule = pf.rule_for(key[0], self.module)
+            members = pf.group_members(self.frame, pf.module_groups(self.module), *key, rule.group)
+            joint = _conjoin(
+                [
+                    item["decision"]["property_passed"],
+                    *[flags[f"{key[0]}/{cell}"] for cell in members if f"{key[0]}/{cell}" in flags],
+                ]
+            )
+            item["corrected_projection"] = {"passed": flags[name], "property_passed": joint}
+            for field, value in item["corrected_projection"].items():
+                if value is None:
+                    unresolved.append(f"{name}/{field}")
+                elif not value and anchors[name]["decision"][field]:
+                    failed.append(f"{name}/{field}")
+        out["projected_failures"] = failed
+        out["unresolved"] = unresolved
+        out["status"] = (
+            "projected failure" if failed else "inconclusive" if unresolved else "projected"
+        )
+
+
+def _conjoin(checks):
+    return False if False in checks else None if None in checks else True
