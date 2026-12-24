@@ -1,0 +1,123 @@
+"""Independent record validation at publication, resume and reaggregation."""
+
+import math
+from functools import cache
+
+from scipy.stats import norm, t
+
+from cleverly._inference_status import SPARSE_ARM_STATUS, supplies_inference
+from tests.diagnostics.x315_block_noise.records import Record, finite, parity, require
+from tests.studies import sparse_arm_support as sparse
+
+from .controls import check_pair, check_versions
+from .fits_laws import TRUTHS
+from .seeds import TARGETS
+
+CALIBRATION = ("ate", "ey1")
+CHANGED = {21: ("ey[2.0]", "ate[2.0 vs 0.0]"), 22: ("att", "atc")}
+
+
+@cache
+def _critical(df):
+    if df == "inf":
+        return float(norm.ppf(0.975))
+    require(finite(df) and df > 0, "df")
+    return float(t.ppf(0.975, df))
+
+
+def reading(law: int, target: str, row: Record) -> None:
+    status = row["status"]
+    require(finite(row["center"]) and row["truth"] == TRUTHS[law][target], "center/truth")
+    require(
+        row["sparse"] is (status == SPARSE_ARM_STATUS)
+        and row["supplies_inference"] is supplies_inference(status),
+        "status",
+    )
+    require(row["supported"] is (row["supplies_inference"] and not row["sparse"]), "support")
+    require(row["outranks"] is sparse.outranks_sparse(status), "precedence")
+    require(row["parity"] == 0.0 and finite(row["parity"]), "exact replay")
+    for field in ("membership_changed", "weight_changed", "raw_inference"):
+        require(type(row[field]) is bool, field)
+    masked = row["raw_inference"] and finite(row["label_count"]) and finite(row["factor_count"])
+    require(row["safety_mask"] is masked and row["safety_mismatch"] is False, "safety")
+    if masked:
+        require(type(row["concentrated"]) is bool, "actual concentration")
+        below = row["label_count"] < (20 if law <= 15 else 160)
+        rule = below or (hasattr(sparse, "label_exact") and row["concentrated"])
+        require((row["sparse"] or row["outranks"]) if rule else not row["sparse"], "label rule")
+    if law == 15:
+        expected = row["expected_label"]
+        applicable = row["raw_inference"] and expected is not None and not row["outranks"]
+        require(
+            row["label_mask"] is applicable and row["label_mismatch"] is False, "label comparison"
+        )
+        if applicable:
+            require(expected is row["sparse"], "cluster label")
+    if row["supplies_inference"]:
+        require(masked and row["refusal"] is None, "inference")
+        lo, hi = row["lower"], row["upper"]
+        require(
+            finite(lo) and finite(hi) and hi > lo and row["cover"] is (lo <= row["truth"] <= hi),
+            "interval",
+        )
+        for field in ("h", "width", "critical", "se"):
+            require(finite(row[field]) and row[field] > 0, field)
+        q = _critical(row["df"])
+        parity(row["critical"], q, "critical")
+        parity(row["width"], hi - lo, "span")
+        parity(row["h"], (hi - lo) / (2 * q), "h")
+    else:
+        require(
+            all(row[k] is None for k in ("lower", "upper", "h", "cover")), "unavailable interval"
+        )
+
+
+def validate(law: int, i: int, draw: Record) -> None:
+    check_versions(law, i, draw)
+    guarded = draw["guarded"]
+    branch = guarded["branch"]
+    require(
+        branch in ("20", "160") and (branch == "20" or (law >= 16 and guarded["eligible"])),
+        "guard selection",
+    )
+    for name, fit in draw.items():
+        require(fit["errors"] == [] and finite(fit["seconds"]) and fit["seconds"] >= 0, "fit error")
+        require(
+            type(fit["eligible"]) is bool and fit["nuisance"]["converged"] is True,
+            "fit diagnostics",
+        )
+        if name in ("20", "160"):
+            require(fit["branch"] == name, "intervention")
+        expected = CALIBRATION if name in ("M1", "uncal") else TARGETS[law]
+        require(set(fit["targets"]) == set(expected), "target inventory")
+        for target, row in fit["targets"].items():
+            reading(law, target, row)
+            g = guarded["targets"][target]
+            check_pair(g, row)
+            if name == "20":
+                for field in ("supported", "status", "refusal"):
+                    parity(g[field], row[field], field)
+            if name == branch:
+                for field in (
+                    "status",
+                    "refusal",
+                    "supported",
+                    "cover",
+                    "lower",
+                    "upper",
+                    "se",
+                    "df",
+                    "critical",
+                    "label_count",
+                    "factor_count",
+                    "concentrated",
+                ):
+                    parity(g[field], row[field], f"selected {field}")
+            if name == "uncal" and g["h"] is not None:
+                require(finite(g["shift"]) and g["shift"] > 0, "missing shift")
+                parity(row["df"], g["df"], "uncal df")
+                parity(row["width"], g["width"] / math.sqrt(g["shift"]), "uncal width")
+                parity(row["lower"] + row["upper"], g["lower"] + g["upper"], "uncal midpoint")
+    if branch == "20":
+        for row in guarded["targets"].values():
+            require(not row["membership_changed"] and not row["weight_changed"], "fallback changed")
