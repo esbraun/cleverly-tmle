@@ -33,7 +33,7 @@ model's ATE and ATTE, not a regime value.
 | --- | --- |
 | n | 2,000 in every cell |
 | strengths | calibration: $c_Y = 0.3$, $c_D = 0.2$, $\rho = 1$, so $S = \lvert\rho\rvert\sqrt{c_Y c_D/(1 - c_D)} = 0.274$; necessity: $c_Y = c_D = 0.5$, $\rho = 1$, $S = 0.707$ |
-| level | `omitted_variable_bounds(..., level=0.975)`: each one-sided limit is one end of the two-sided 95% interval a row writes. Every verdict was read at this level; a licence at the default `level=0.95` rests on the same center, standard error and interval rule |
+| level | `omitted_variable_bounds(..., level=0.975)`: each one-sided limit is one end of the two-sided 95% interval a row writes. Every verdict was read at this level. [Another study](ovb-limit-default-level.md) measured the default `level=0.95` |
 | outcome and treatment learners | each reused law module's declared learners: logistic regressions on the pairwise products of the covariates and the treatment, correct models of their laws |
 | truth | per draw: refit every fold rule with the package's `fit_on_rows` on the fit's training rows, require the stored fold rule on every row, and integrate $\theta_n$, $\sigma_0$ and each fold rule's representer norm on the law module's own trapezoid grid |
 | policy | `gated` for S1 to S7; S8 to S10 report |
@@ -327,17 +327,24 @@ The registry gains one `ovb_limit` row for each feature rule a gated cell reads:
 `learned_rule+split_mean` (S3), `learned_rule+stratum+fold_evaluated_strata` and
 `learned_rule+fold_evaluated_strata` (S4), `intermediate+learned_rule` (S5),
 `learned_rule+rule_contrast` (S6's two contrasts) and `learned_rule+optimal_rule` (S7, with the
-treatment mechanism known). Each row keys what its cells ran: TMLE at $n \ge 2000$ on two arms,
+treatment mechanism known).
+
+Each row keys what its cells ran: TMLE at $n \ge 2000$ on two arms,
 the cell's estimand names, outcome and treatment learners and fold count, the plug-in rule, the
 intermediate's learner at S5 and none elsewhere, unweighted rows, pooled targeting,
 influence-curve inference and the cell's covariates per row. A binary outcome also needs at
 least 390 outcomes of each kind in each arm, or 420 at S5. The bias multiplier
 $|\rho|\sqrt{c_y c_d/(1 - c_d)}$ may not exceed the cells' 0.274 (cf_y 0.3, cf_d 0.2, rho 1).
+Each cell read its limits at one-sided 97.5%, and its gate judged the two limits of an end together.
+The package default is a one-sided 95% limit, which no gated cell measured. [Omitted-variable bound
+limits at the default level](ovb-limit-default-level.md) measured both levels one side at a time, and
+the rows cover both.
 
-A weaker confounder is licensed too, but only two strengths carry evidence. The cells measured
-0.274, and at zero strength the limits equal the estimate's own interval at the matching level
+A weaker confounder is licensed too, but only some strengths carry evidence. The cells measured
+0.274, and the study at the default level also measured 0.030. At zero strength the limits equal the
+estimate's own interval at the matching level
 (checked exactly in `tests/unit/test_learned_rule_bound_limits.py`), which the estimate cap
-licenses only when it reads `supported`. Strengths in between rest on the pointwise theory,
+licenses only when it reads `supported`. Other strengths up to 0.274 rest on the pointwise theory,
 whose Theorem 4 holds at every fixed strength, and were not measured. Coverage need not be
 monotone in the strength. The confidence-limit robustness value is read at its own strength,
 $|\rho|\,\mathrm{RV}_a/\sqrt{1 - \mathrm{RV}_a}$, so it can print descriptive beside licensed

@@ -1608,7 +1608,7 @@ $1\{A = d_{v(i)}(W_i)\} / g$, which belongs to no functional of $\bar Q$ alone.
 | $\nu^2$ | the mean of $2 m(O, \alpha) - \alpha^2$, or of $\alpha^2$ under `nu2_estimator="plugin"`, with $\alpha = g^\star / g$ |
 | feature | `learned_rule`, with `stacked_report` under the stacked report and `split_mean` in place of `repeats` at `repeats` above 1 |
 | limits, the confidence-limit robustness value | $\hat\psi \mp S\hat\sigma\hat{\bar\nu} \mp z\,\widehat{\rm se}$, with the fold-norm scale below in place of $\hat\nu$. `SensitivityElements.nu_limit` and `max_bias_limit` hold $\hat{\bar\nu}$ and $\hat\sigma\hat{\bar\nu}$, `psi_nu_limit` and `psi_max_bias_limit` their curves, and `limit_scale` reads `fold_norm_mean`. The in-sample fit reads the point scale, and its `limit_scale` is `None` |
-| `limit_reading` | the registry's reading for the fit's features, capped by the estimate's own label below |
+| `limit_reading` | the registry's reading for the fit's features, withdrawn when the estimate's own label is not `supported`, as below |
 | `benchmark()` | refits without the named covariates with every fold rule held fixed, and refuses with `invalid_declaration` when a rule reads one of them ([benchmarks of learned-rule values](#omitted-variable-bounds-robustness-value-benchmark-and-contours)) |
 | `weights=`, `id=`, `targeting_scheme="fold"` | admitted. The regime bound admits each of them, and none changes the functional or its representer. $\sigma^2$ and $\nu^2$ take the observation-weighted mean over every row, so the bound is of the fixed rules' value in the weighted population |
 | `repeats` above 1 | the mean over $R$ splits is linear in $\bar Q$, with representer $\bar g^\star / g$, $\bar g^\star = R^{-1}\sum_r g^\star_r$. The bound reads it as one draw: $\hat\sigma^2$, $\hat\nu^2$ and the representer are the means over splits of each split's, each split read at its own nuisances, and the bound is centred at the reported mean, not at a median of split bounds |
@@ -1712,8 +1712,8 @@ The summaries print a note that the bound keeps the rules the fit learned fixed,
 adds the sampling uncertainty of the estimate and of the bias, and, under cross-fitting, that the
 bias the limits read scores each fold's rule on its held-out rows. A limit's printed reading never exceeds the
 estimate it adjusts: when the bounded estimate's support label is not `supported`, the reading is
-unlicensed with the sentence "a limit cannot read better than the estimate it adjusts"
-(`cap_by_estimate`). The registry licenses these limits only on the fits that
+unlicensed, and its sentence says that a limit cannot read better than the estimate it adjusts. The
+registry licenses these limits only on the fits that
 [learned-rule omitted-variable bound limits](method-evidence/learned-rule-ovb-limits.md) measured,
 which the subsection "Omitted-variable limits and their coverage evidence" below lists. Any other fit reads them as descriptive.
 
@@ -1833,7 +1833,7 @@ $\hat\psi$ for $\theta_s$, which the fit's own conditions make negligible.
 | robustness value | the equal strength at which the side facing the null reaches it: the lower side's scale when the null lies below $\hat\psi$, the upper side's when it lies above. Its `side`, `max_bias` and `nu2_estimator` keys name that side, so it draws on the contour of the same `bound` |
 | contour | `bound="lower"` reads the lower scale and `bound="upper"` the upper one, and the contour's `max_bias` and `nu2` name that side |
 | limits, the confidence-limit robustness value | the learned-rule side reads the learned-rule limits of the setting, with the fold-norm scale. The side `sup_side` reads a scale with a curve in place of $\hat\nu^2_{\sup}$, whose maximum is not differentiable at ties of $g$. With every mechanism the representer reads known, that is the exact $\nu^2_{\sup} = P_n h$, $h(W)$ the row's vertex moment, with curve $h - P_n h$ and no nuisance remainder (`limit_scale` ends in `exact_known`). With an estimated mechanism, an intermediate included, it is the doubly robust majorant $M_K = E[\sum_a \kappa_a c_a] - E[k_0] \ge \nu^2_{\sup}$, with $\kappa_a = K(a)^2 + (1 - 2K(a))^+$ and $k_0 = \sum_b x_b^+ - \max_b x_b^+$, $x_b = 1 - 2K(b)$, plus 1 for the natural course (`majorant`). Each $E[\kappa_a c_a]$ is the $\nu^2$ of a known regime, so $\hat M_K$ is a sum of Lemma 3 scores with curve the centred score and remainder $-\sum_a E[\kappa_a g_0(1/\hat g(a) - 1/g_0(a))^2] \le 0$. At a balanced binary design $M = 3$ against $\nu^2_{\sup} = 2$. A stratum adds its share's term. `nu2_upper_limit` and `max_bias_upper_limit` hold the scale, `psi_nu2_upper_limit` and `psi_max_bias_upper_limit` its curves. $M_K \ge \nu^2_{\sup}$ holds in the population, and an estimate of $M_K$ can fall below the plug-in, so the limit on that side is clamped at the end of the point bound, which reads $\hat\sigma\hat\nu_{\sup}$. The point bound keeps the plug-in $\hat\nu^2_{\sup}$ |
-| `limit_reading` | capped by the estimate's own label, as for the learned-rule value |
+| `limit_reading` | withdrawn when the estimate's own label is not `supported`, as for the learned-rule value |
 | `benchmark()` | uniform gains over every regime of the remaining covariates, with `rho = 1`, under an estimated mechanism; a known mechanism keeps the known-treatment refusal ([benchmarks of learned-rule values](#omitted-variable-bounds-robustness-value-benchmark-and-contours)) |
 | strata, the stacked report, more than two arms, `repeats` above 1, an intermediate | one side is the learned-rule bound of that setting, and the side the rule's value pushes (`sup_side`) reads the setting's vertex scale above |
 | known regimes beside the rule | each known value reads its regime bound. The contrast `ate_optimal_rule[rule vs K]` reads the learned-rule contrast's bound on its lower side and the known-regime vertex scale on its upper side. The reversed contrast `ate_optimal_rule[K vs rule]`, which a fit with `reference=` set to the rule reports, is $\Psi_K - \theta$, so the vertex scale bounds its lower side and the learned-rule scale its upper side. `sup_side` records which side reads the vertex scale |
@@ -1997,20 +1997,30 @@ Each bound asks the evidence registry about its one-sided limits, with the instr
 The rule is the features of the fit, joined with `+`, for example `response+stratum`.
 [Omitted-variable bound limit coverage](method-evidence/ovb-limit-coverage.md) registers one L2 row
 for each single-feature rule in the table below. Each row covers only the configuration that the
-study measured.
+study measured. A second study, [omitted-variable bound limits at the default
+level](method-evidence/ovb-limit-default-level.md), read every limit of these rows and of the
+learned-rule rows below on its own side.
 
 | rule | covered configuration |
 | --- | --- |
 | `response` | in-sample `TMLE`, `ate` or `ey1`, binary outcome missing at random, at least 250 events |
-| `intermediate` | in-sample `TMLE`, the CDE at a level of a binary intermediate, at least 250 events |
+| `intermediate` | in-sample `TMLE`, the CDE at a level of a binary intermediate, measured at $z = 0$, at least 250 events |
 | `regime` | in-sample `TMLE`, the study's regime `coin` (arm 1 with probability 0.7) or its difference from `always`, at least 325 events |
 | `msm` | in-sample `TMLE`, `msm[W2]` or `msm[a:W2]` of the study's linear working model, at least 325 events |
 | `shift` | in-sample `TMLE`, the study's shift `+1`, capped at 3, or its difference from the natural course, on a dose with declared atoms and the density route |
 
 Every row also requires a binary outcome, unweighted rows, the default settings (or
 `g_bounds=(0.01, 0.99)`, which the cells ran), $n \geq 2{,}000$, influence-curve inference, and the
-saturated logistic nuisances of the study. Each event floor lies between the minimum and the 5th
-percentile of the smallest arm event count over the cell's 1,600 primary draws.
+saturated logistic nuisances of the study. The bias multiplier $|\rho|\sqrt{c_y c_d/(1 - c_d)}$ may
+not exceed 0.274, the cells' value at $c_y = 0.3$, $c_d = 0.2$ and $\rho = 1$. The study also passed
+the CDE at $z = 1$. The `intermediate` row does not cite those cells, because the arm-count floor
+that came after the run marks the interval of that estimate experimental on nearly every draw of the
+study's law. The row does not key the level of `Z`, so it also licenses the limits at $z = 1$ of a
+fit whose arms clear the floor. [On the study's law such draws are rare, and under the
+stronger confounder their limits cover too little](method-evidence/ovb-limit-default-level.md#held-level-one-of-the-cde).
+
+Each event floor lies between the minimum and the 5th percentile of the smallest arm event count over
+the cell's 1,600 primary draws.
 `tests/unit/test_sensitivity_limit_coverage_registry.py` recomputes that range from the declared
 seeds. A fit outside a row prints its limits as descriptive.
 
@@ -2029,11 +2039,10 @@ and treatment learners, the plug-in rule, unweighted rows, `targeting_scheme="po
 influence-curve inference. `intermediate+learned_rule` also keys the intermediate's learner, and
 every other row covers no intermediate. The covariates per row may not exceed the cell's (0.001,
 or 0.0015 on the strata law), and a binary outcome needs at least 390 outcomes of each kind in
-each arm, or 420 for `intermediate+learned_rule`. The bias multiplier
-$|\rho|\sqrt{c_y c_d/(1 - c_d)}$ may not exceed 0.274, the cells' value at $c_y = 0.3$,
-$c_d = 0.2$ and $\rho = 1$. Only that multiplier and zero, where the limits are the estimate's
-own interval at the matching level, carry evidence; strengths between them rest on the pointwise
-theory. The confidence-limit robustness value is read at its own multiplier
+each arm, or 420 for `intermediate+learned_rule`. The bias multiplier may not exceed
+0.274 here either. That multiplier and 0.030, that of the default strengths, were measured; other
+strengths up to 0.274 rest on the pointwise theory. The confidence-limit robustness value is read
+at its own multiplier
 $|\rho|\,\mathrm{RV}_a/\sqrt{1 - \mathrm{RV}_a}$, on the bound and in `robustness_value()` alike:
 `SensitivityBounds.rva_reading` holds that resolution, `rva_descriptive` is true when it is
 unlicensed, and `to_dict()` adds `rva_limit_licensed` and `rva_limit_sentence`.
@@ -2044,11 +2053,39 @@ covers `repeats=5` only. The law of the data and $n$ above 2,000 are not keyed;
 [the study's page](method-evidence/learned-rule-ovb-limits.md#limitations) states why.
 `tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a declared fit of
 its cells, with a control for each keyed axis.
-A joined rule, such as `response+stratum`, has no row. `SensitivityBounds.limit_reading` holds the
+A joined rule, such as `response+stratum`, has no row.
+
+**The level.** Every `ovb_limit` row covers one-sided 95% limits, the default, and one-sided 97.5%
+limits. Limits at another level read descriptive, and the summary names the measured levels.
+Coverage at one level does not settle it at another, because a skewed or biased estimate can cover
+at 97.5% and miss at 95%.
+
+**What a licensed limit covers.** The study's band for a 95% limit is 0.92 to 0.98, so a licensed
+limit can cover a little less than its level. Each row's sentence gives the lowest coverage its cells
+measured. That is 93.4% for the upper limit of the value of the optimal rule, 93.8% for that of a
+learned-rule value at a level of an intermediate variable, and about 94.2% or more for every other rule.
+[The study's page](method-evidence/ovb-limit-default-level.md#result) names each end that falls short
+and says why.
+
+**The width.** An in-sample outcome model past its
+[width limit](inference.md#width-of-an-in-sample-outcome-model), or one in the Donsker classes whose
+columns could not be counted, withdraws the license of the limits at every level and strength. Its
+training residuals are too small, and the limits of the bound read them as the estimate's own
+interval does. A cross-fitted fit has no such limit.
+
+Where a row covers the rest of the fit, a descriptive reading names each cause that holds: the
+level, the strength, the width, or an experimental estimate under a learned rule. Where none does,
+it describes the nearest studied fit of the same rule, if there is one, and names the width if that
+holds too. `Resolution.causes` holds them, and the summary, the combined report and
+`limit_sentence` print them. `tests/unit/test_sensitivity_limit_causes.py`
+checks each cause alone and beside the others, with a control for each.
+
+`SensitivityBounds.limit_reading` holds the
 resolution, and `SensitivityBounds.limit_descriptive` is true for a descriptive limit. `to_dict()`
 adds `features`, `limit_rung`, `limit_licensed`, and `limit_sentence`. `robustness_value()` adds
-`limit_licensed` and `limit_sentence`. The shipped bound asks the registry nothing, and its output
-does not change.
+`limit_licensed` and `limit_sentence`. A bound with no feature, such as that of a complete-data ATE,
+has no row. Its limits read the width alone: they are descriptive past the width limit, and
+otherwise carry no reading, of their level or of anything else, so `limit_reading` is `None`.
 
 `nu2_estimator=` accepts `"auto"`, `"doubly_robust"`, and `"plugin"`. `"auto"` resolves to
 `"doubly_robust"`. A value outside those three raises `ValueError` before the table above refuses a
@@ -3561,7 +3598,7 @@ instrument `evalue_limit` and one rule per configuration. Two configurations on 
 | rule | configuration | registry row |
 | --- | --- | --- |
 | `cde` | a controlled direct effect | none |
-| `stratum` | a contrast within a baseline stratum | in-sample `TMLE` risk ratios `rr[V=s]`, unweighted rows, the default settings or `g_bounds=(0.01, 0.99)`, at least 200 events |
+| `stratum` | a contrast within a baseline stratum | in-sample `TMLE` risk ratios of two strata, `rr[V=0]` and `rr[V=1]`, unweighted rows, the default settings or `g_bounds=(0.01, 0.99)`, at least 200 events |
 | `response_sd` | the standardized path with a response mechanism | none |
 | `derived_collaborative_tmle`, `derived_drtmle` | the derived risk ratio of a `CTMLE` or `DRTMLE` fit | none |
 | `time_to_event` | the risk ratio of a `TimeToEvent` pair | in-sample hazard `LTMLE`, one held treatment, the risks at the last of five nodes, at least 100 events |
@@ -3570,7 +3607,15 @@ Each row also requires a binary or survival outcome and $n \geq 2{,}000$. The ce
 learners; another learner in the Donsker classes is covered under the rate condition, which no cell
 measured. The `time_to_event` row covers only the algorithm that its cell ran: `targeting="iterative"`,
 a hazard per node, estimated censoring, unweighted rows, no `isotonic=`, no `node_bounds=`
-narrower than 0 to 1, the default `alpha=`, and targeting no looser than the default. A fit outside a row prints its limit as descriptive. `EValue.limit_reading` holds the
+narrower than 0 to 1, the default `alpha=`, and targeting no looser than the default.
+
+Both rows cover the limit of a two-sided 95% interval only, the default `alpha_sig=0.05`. An
+in-sample outcome model past its
+[width limit](inference.md#width-of-an-in-sample-outcome-model), or one in the Donsker classes whose
+columns could not be counted, withdraws the license. That rule also reaches an E-value with no rule
+in the table, such as that of a complete-data ATE, whose limit otherwise carries no reading. A fit
+outside a row prints its limit as descriptive, and names the level or the width when either is the
+cause. `EValue.limit_reading` holds the
 resolution, and `EValue.limit_descriptive` is true for a descriptive limit. A `DRTMLE` fit with an
 estimated mechanism also states that its remainder is linear in the mechanism error.
 
@@ -3747,8 +3792,9 @@ composition, in this order: `+multi_arm`, `+conditional` (`att`, `atc`), `+ratio
 `+clustered`. Study [SH](method-evidence/marginal-bound-limit-coverage.md) registers the
 `continuous` and `binary` rows. Each row covers the ATE of a five-fold cross-fitted `TMLE` with
 two arms, unweighted rows, the default targeting and probability limits, $n \ge 8000$ and at most
-0.0025 adjustment columns per row.
-The `binary` row also needs at least 875 events and non-events in each arm.
+0.0025 adjustment columns per row, at a two-sided `level=0.95`, the default. At another level every
+row of the grid reads descriptive and the summary names the measured level. The `binary` row also
+needs at least 875 events and non-events in each arm.
 
 Each row covers
 $\Gamma \le 1.5$, the value the cells measured: at $\Gamma = 1$ the limits are the fit's own interval
@@ -3760,7 +3806,7 @@ so one grid can print licensed limits at small $\Gamma$ and descriptive limits a
 `MarginalSensitivityBounds.descriptive_gammas` lists the descriptive values, and
 `limit_breakdown_licensed` says whether the interval's breakdown $\Gamma$ is a licensed one.
 `MarginalSensitivityBounds.studied_gamma` holds the largest measured value, and is `None` on a fit
-that lies outside every row for another reason. Every other fit prints its limits as descriptive.
+that lies outside every row for a reason other than its level. Every other fit prints its limits as descriptive.
 
 The summary, the repr, the plot and the combined report print each $\Gamma$ at six significant
 digits. They raise the digits only until distinct values print apart, and until a value above the
@@ -5581,9 +5627,9 @@ the fit does not record everything the bound touched.
 `tests/unit/test_verdict_setting_homes.py`
 lists every constructor and `fit` argument of each class that a row names, with the axis that
 holds it or a fit which shows that the reading does not depend on it. A seed, a resource, a band
-setting and a data column carry a stated reason and no fit. One gap is open: the rows of
-the E-value, omitted-variable and marginal-bound limits do not restrict the confidence level, so a
-limit at a level that no cell ran still reads as covered.
+setting and a data column carry a stated reason and no fit. The rows of the E-value,
+omitted-variable and marginal-bound limits restrict the confidence level, so a limit at a level
+that no cell ran reads as descriptive.
 
 Of the rows that rest on a simulation study, only the four `+weighted` rows of the
 [targeted missingness tilt](method-evidence/missingness-tilt.md) cover a weighted fit. Every other
