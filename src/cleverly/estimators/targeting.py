@@ -2237,6 +2237,8 @@ def solve_with_reduction(
                     () if nuisance.inner is None else nuisance.inner.reduced,
                     route=route,
                     guard=reduction.guard,
+                    bounds=bounds,
+                    nuisance_bound=nuisance_bound,
                     stage="entry",
                 )
             )
@@ -2431,6 +2433,8 @@ def _iterate_reduction(
                     at_slabs,
                     route=tx.route,
                     guard=guard,
+                    bounds=bounds,
+                    nuisance_bound=nuisance_bound,
                     stage="refit",
                 )
             )
@@ -3123,6 +3127,8 @@ def _solve_missing_outcome_reduction(
             slabs,
             route=tx.route,
             guard=reduction.guard,
+            bounds=bounds,
+            nuisance_bound=nuisance_bound,
             stage="refit",
         )
         tx.refitted(("gamma_a", "gamma_m", "r_a", "r_m", "e"))
