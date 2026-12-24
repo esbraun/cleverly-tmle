@@ -37,7 +37,10 @@ class TreatmentPolicy:
     reference_bounds: _Bounds | None
     n: float
     numerical_guard: float = 1e-12
-    version: int = 1
+    # rule describes the requested entry constraint. Both settings use the
+    # same fixed-entry envelope and certified proposal from version 2.
+    version: int = 2
+    update: Literal["projected_logit_segment"] = "projected_logit_segment"
 
     @property
     def automatic(self) -> bool:

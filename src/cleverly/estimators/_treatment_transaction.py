@@ -169,7 +169,14 @@ class Transaction:
     def decision(
         self, fit: Fluctuation | MechanismFluctuation | ObservationMechanismFluctuation
     ) -> None:
-        if not fit.converged or fit.failure is not None:
+        self._validate(fit, fit.converged)
+
+    def _validate(
+        self,
+        fit: Fluctuation | MechanismFluctuation | ObservationMechanismFluctuation,
+        accepted: bool,
+    ) -> None:
+        if not accepted or fit.failure is not None:
             raise TreatmentFailure(
                 fit.failure or "inner solve did not converge",
                 "solve",
@@ -249,7 +256,13 @@ class Transaction:
     ) -> None:
         if self.dispatch is not None:
             self.discard(self.dispatch.evaluation_failure)
-        self.decision(fit)
+            # Only the complete Q dispatch certifies a restricted segment.
+            # Its full fixed-design residual can still be nonzero.
+            if not isinstance(fit, MechanismFluctuation):
+                raise TreatmentFailure("missing treatment segment", "solve")
+            self._validate(fit, fit.segment_valid is True)
+        else:
+            self.decision(fit)
         if fit.loglik is None or not math.isfinite(fit.loglik):
             raise TreatmentFailure("missing or nonfinite mechanism objective", "objective")
         if self.missing is not None and assembled:

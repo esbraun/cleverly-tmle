@@ -2479,6 +2479,8 @@ def _iterate_reduction(
             response, fit.propensity, reduced, weights, arms, bounds=bounds, blocks=blocks
         )
         tx.scores(replace(fit, score=score, score_scale=scale))
+        if tx.dispatch is not None:
+            tx.dispatch.restated("after_update", score, scale)
         return fit
 
     def outcome_design() -> Submodel:
@@ -2734,6 +2736,8 @@ def _iterate_reduction(
             )
             mechanism = replace(mechanism, score=settled_g, score_scale=scale_g)
             tx.scores(mechanism)
+            if tx.dispatch is not None:
+                tx.dispatch.restated("round_exit", settled_g, scale_g)
             mechanism_relative = mechanism.relative_score
             mechanism_absolute = float(np.max(np.abs(settled_g))) if settled_g.size else 0.0
 
@@ -3871,6 +3875,8 @@ def _close_at_frozen_reductions(
             )
             mechanism = replace(solved, score=settled, score_scale=scale)
             tx.scores(mechanism)
+            if tx.dispatch is not None:
+                tx.dispatch.restated("after_update", settled, scale)
             if tx.dispatch is not None or tx.missing is not None:
                 # The frozen regressions stay put, but (8) and bivariate (10)
                 # read the moving denominator. Refresh the diagnostic copies

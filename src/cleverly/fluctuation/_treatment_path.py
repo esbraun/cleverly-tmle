@@ -164,11 +164,41 @@ class TreatmentPath:
             raise ValueError("Treatment path needs one probability per row and arm.")
         return tuple(values.T)
 
-    def check(self, current: FloatArray) -> tuple[dict[str, object], ...]:
-        """Return every group, retaining the entire proposed state on a veto."""
+    def former_groups(self, former: FloatArray) -> tuple[dict[str, object], ...]:
+        """Read the old ratio test without vetoing an endpoint or pricing unused rows."""
+        columns = self._columns(former)
+        records = []
+        with np.errstate(over="ignore", divide="ignore", invalid="ignore", under="ignore"):
+            for group in self._groups:
+                p = columns[group.column][group.indices]
+                record = dict(group.info, evaluable=False, R=None, failure=None)
+                if group.mass == 0:
+                    record["unavailable"] = "zero_mass"
+                elif not np.isfinite(p).all():
+                    record["unavailable"] = "unformed_proposal"
+                elif np.any((p <= 0) | (p >= 1)):
+                    record["unavailable"] = "saturated_proposal"
+                else:
+                    w = self._weights[group.indices]
+                    expected = _expected_mass(w, p, group.mass)
+                    entry = self._entry[group.column][group.indices]
+                    ratio, failure = _displacement(w, entry, p, group.baseline, expected)
+                    if math.isfinite(ratio):
+                        record.update(evaluable=True, R=ratio, failure=failure)
+                    else:
+                        record["unavailable"] = "nonfinite_ratio"
+                records.append(record)
+        return tuple(records)
+
+    def realized_groups(self, current: FloatArray) -> tuple[dict[str, object], ...]:
+        """Report realized ratios after a separate per-row envelope check."""
         columns = self._columns(current)
         with np.errstate(over="ignore", divide="ignore", invalid="ignore", under="ignore"):
-            records = tuple(self._record(g, columns[g.column]) for g in self._groups)
+            return tuple(self._record(g, columns[g.column]) for g in self._groups)
+
+    def check(self, current: FloatArray) -> tuple[dict[str, object], ...]:
+        """Return every group, retaining the entire proposed state on a veto."""
+        records = self.realized_groups(current)
         for record in records:
             if record["failure"]:
                 raise TreatmentFailure(

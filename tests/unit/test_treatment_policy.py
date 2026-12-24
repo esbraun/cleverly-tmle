@@ -68,6 +68,8 @@ def test_provenance_survives_identical_pairs() -> None:
     free = _policy(data)
     bounded = _policy(data, pair)
     assert free.n == bounded.n == data.effective_n != data.n
+    assert free.version == bounded.version == 2
+    assert free.update == bounded.update == "projected_logit_segment"
     assert free.automatic and free.rule == "free" and free.treatment_bounds is None
     assert free.working_bounds == (0, 1)
     assert not bounded.automatic and bounded.rule == "constrained"

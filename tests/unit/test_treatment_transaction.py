@@ -58,9 +58,11 @@ def _alternate(order, *, evaluation=False, poison=None, refits=None, weighted=No
         # there (or on an excluded row) without changing its incoming g.
         qr = reduced.qr.copy()
         if poison == population:
+            qr[0, 1] = np.nan
+        if poison == "overshoot" and population == "training":
             qr[0, 1] = 100.0
         if population == "training" and poison == "excluded":
-            qr[8, 1] = 100.0
+            qr[8, 1] = np.nan
         return reduced, replace(reduced, qr=qr)
 
     slab_g = g
@@ -261,7 +263,16 @@ def test_required_carry_aborts_but_optional_carry_disables_only_evaluation(order
     excluded = _alternate(order, evaluation=True, poison="excluded")
     assert excluded.reduction.evaluation_failure is None
     assert excluded.reduction.evaluation is not None
-    for fit in (failed, excluded):
+    overshoot = _alternate(order, poison="overshoot")
+    proposal = next(
+        row
+        for row in overshoot.reduction.treatment_audit
+        if row["step"] == "outer:1" and row["population"] == "training" and row["fold"] == 1
+    )
+    assert proposal["blocks"][0]["fraction"] == 1
+    assert proposal["blocks"][0]["max_increment"] > 100
+    assert any(g.get("unavailable") == "saturated_proposal" for g in proposal["former_groups"])
+    for fit in (failed, excluded, overshoot):
         assert fit.reduction.trace == plain.reduction.trace
         np.testing.assert_array_equal(fit.mechanism.propensity, plain.mechanism.propensity)
         np.testing.assert_array_equal(fit.targeted.observed, plain.targeted.observed)
