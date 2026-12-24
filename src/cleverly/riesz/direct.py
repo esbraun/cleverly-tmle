@@ -617,8 +617,8 @@ def fit_point(
     ConvergenceWarning
         When a member's solve at the chosen penalty reaches
         :data:`~cleverly.riesz.min_distance.MAX_SWEEPS`, and the engine then withholds the
-        interval (``riesz_score_unsolved``); or when only a penalty-search solve does, and the
-        interval stands.
+        interval (``riesz_score_unsolved``). If only a penalty-search solve reaches the
+        limit, the warning alone does not withhold inference.
     """
     weights = np.asarray(data.weights, dtype=float)
     units = np.arange(data.n) if data.cluster is None else np.asarray(data.cluster, dtype=np.int64)
@@ -671,8 +671,8 @@ def fit_point(
                 f"the penalty search of the direct representer of {stage.text(label)} reached "
                 f"{MAX_SWEEPS:,} coordinate-descent sweeps on an inner fold of outer fold(s) "
                 f"{searching}, so a held-out loss of the search reads an unfinished solve. "
-                "The chosen penalty's representer is solved on the whole fold, and the "
-                "interval stands.",
+                "The chosen penalty's representer is solved on the whole fold. "
+                "This warning alone does not withhold inference.",
                 ConvergenceWarning,
                 stacklevel=2,
             )
