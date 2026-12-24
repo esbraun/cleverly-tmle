@@ -94,8 +94,10 @@ def _assert_zero_plan_is_the_reference(result: Any, plan: str) -> None:
     for estimates in [result.estimates, *(part.estimates for part in result.repeats)]:
         level, reference = estimates[f"ey_regimen[{plan}]"], estimates["ey_reference"]
         assert np.array_equal(level.influence_curve, reference.influence_curve)
-        for field in ("psi", "std_error", "inference", "reference_df", "support"):
+        for field in ("psi", "inference", "reference_df", "support"):
             assert getattr(level, field) == getattr(reference, field), field
+        if level.supplies_inference:
+            assert level.std_error == reference.std_error
 
 
 def _assert_labels(result: Any, row: str, missed: set[str]) -> None:

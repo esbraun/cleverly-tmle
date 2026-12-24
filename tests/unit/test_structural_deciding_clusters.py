@@ -863,6 +863,30 @@ def test_cluster_restamping_distinguishes_measured_and_missed_regimens(
         assert result[name].support.row_record is not None
 
 
+@pytest.mark.parametrize("scattered", [True, False])
+def test_the_all_zero_mean_is_the_reference_mean_when_few_clusters_decide_it(
+    scattered: bool,
+) -> None:
+    from tests.unit.test_structural_support import _assert_zero_plan_is_the_reference
+
+    frame = _panel((14,) * 200)
+    rng = np.random.default_rng(1)
+    rare = rng.choice(len(frame), 28, replace=False) if scattered else np.arange(28)
+    frame["A1"] = 1
+    frame.loc[rare, "A1"] = 0
+    # Both second treatments among the untreated, so the fit passes the cell floor.
+    frame.loc[rare, "A2"] = np.arange(28) % 2
+    result = _fit(frame)
+    never = result[NEVER]
+    if scattered:
+        assert never.reference_df is not None and never.supplies_inference
+    else:
+        assert never.inference == FEW_DECIDING_CLUSTERS_STATUS
+    assert never.support.label == "supported"
+    assert never.support.row == "G42.clustered"
+    _assert_zero_plan_is_the_reference(result, "never")
+
+
 def test_a_point_only_check_covers_a_withheld_estimate_but_not_its_interval(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

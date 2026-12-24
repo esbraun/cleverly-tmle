@@ -513,7 +513,8 @@ An unlisted mean or difference keeps its estimate and inference and reads `exper
 For example, the three-node study checked always versus never but not the mean under always.
 The mean under the all-zero plan is `ey_reference`: the coding of level or dose zero is the zero
 vector, so every blip term of the level and of its curve vanishes on any fit. The checks of
-`ey_reference` therefore score it. Both covariate-feature rows omit regimens altogether.
+`ey_reference` therefore score it. On `G42.clustered` those checks read the normal interval, and
+the Student $t$ of this mean rests on the thin cells of the other estimates. Both covariate-feature rows omit regimens altogether.
 
 A fit outside these rows reads `experimental`. Examples are an in-sample fit, estimated weights,
 fewer than 200 clusters and a repeated fit on any other key or shape. The splitting of a fit of
