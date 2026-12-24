@@ -395,6 +395,7 @@ from .baselines import (
     IPW_NORMALIZATIONS,
     fit_gcomp_cell,
     fit_ipw_cell,
+    mechanism_factors,
     mechanism_reads_parametric,
 )
 from .data import LongitudinalData, Repeated
@@ -5035,6 +5036,7 @@ def _run_baseline(
     """
     causes: tuple[str | None, ...] = data.cause_labels or (None,)
     ratios = {plan.label: node_ratios(data, plan, mechanism) for plan in plans}
+    factors = mechanism_factors(data, mechanism) if estimator == "ipw" and parametric else None
     fits: dict[str, RegimenFit] = {}
     for plan in plans:
         for cause in causes:
@@ -5063,7 +5065,7 @@ def _run_baseline(
                         horizon=horizon,
                         cause=cause,
                         normalization=normalization,
-                        stacked=parametric,
+                        factors=factors,
                     )
                 key = _fit_key(plan.label, cause, horizon, data.reports_curve)
                 fits[key] = _with_node_ratio(fit, ratios[plan.label], mechanism)

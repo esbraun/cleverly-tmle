@@ -83,6 +83,7 @@ __all__ = [
     "IPW_NORMALIZATIONS",
     "fit_gcomp_cell",
     "fit_ipw_cell",
+    "mechanism_factors",
     "mechanism_reads_parametric",
     "reads_parametric",
 ]
@@ -284,32 +285,30 @@ def stacked_gcomp_curve(
     first = nodes[0]
     carried = first.initial if first.initial_marginal is None else first.initial_marginal
     curve = weights * (carried - psi)
-    derivative = _carried_derivative(data, plan, first)
-    if derivative is None:
+    if not _fits_model(first):
         return np.asarray(curve, dtype=float)
-    chain = (weights[:, None] * derivative).sum(axis=0) / n
+    design = outcome_design(data, plan, first.time)
+    chain = _carried_slope(data, plan, first, design, weights) / n
     for position, node in enumerate(nodes):
         model = node.model
         assert isinstance(model, GLM)
-        design = outcome_design(data, plan, node.time)
         fit_weights = np.where(node.fitted_on, weights, 0.0)
         target = as_target(node.pseudo_outcome, _node_task(data, node.time, nodes[-1].time))
         information = model.information(design, fit_weights) / n
-        projection = _solve(information, chain)
-        curve = curve + model.score_contributions(design, target, fit_weights) @ projection
-        if position + 1 == len(nodes):
+        along = model.design_dot(design, _solve(information, chain))
+        curve = curve + model.score_residual(design, target, fit_weights) * along
+        # A later node that read a constant target fitted no model, so this node's
+        # pseudo-outcome does not move with any coefficient, and the chain ends here.
+        if position + 1 == len(nodes) or not _fits_model(nodes[position + 1]):
             break
-        later = _carried_derivative(data, plan, nodes[position + 1])
-        if later is None:
-            # The later node read a constant target, so this node's pseudo-outcome does not
-            # move with any coefficient, and the chain ends here.
-            break
-        # The factor (1 - Y_t) is redundant: ``later`` is zero off the rows at risk at
+        # The factor (1 - Y_t) is redundant: the later slope is zero off the rows at risk at
         # t + 1, which excludes every row with an event at t.  It states the survival
         # pseudo-outcome Z_t = Y_t + (1 - Y_t) Q_{t+1} rather than relying on that zero.
         factor = 1.0 - data.event_by(node.time) if data.is_survival else np.ones(n)
-        link = model.design(design).T @ ((fit_weights * factor)[:, None] * later) / n
-        chain = link.T @ projection
+        later = nodes[position + 1]
+        del design
+        design = outcome_design(data, plan, later.time)
+        chain = _carried_slope(data, plan, later, design, fit_weights * factor * along) / n
     return np.asarray(curve, dtype=float)
 
 
@@ -318,29 +317,39 @@ def _node_task(data: LongitudinalData, time: int, horizon: int) -> Task:
     return "classification" if time == horizon and data.family == "binomial" else "regression"
 
 
-def _carried_derivative(
-    data: LongitudinalData, plan: Plan, node: _NodeRegression
-) -> FloatArray | None:
-    """``(n, p)`` derivative of what node ``t`` carries back, in its coefficients.
+def _fits_model(node: _NodeRegression) -> bool:
+    """Whether a node fitted a GLM, rather than carry the constant its target held."""
+    if node.model is None or isinstance(node.model, ConstantFit):
+        return False
+    assert isinstance(node.model, GLM)
+    return True
 
-    At a label or rule node it is the mean Jacobian at the observed history.  At a policy node
-    it is the policy-weighted sum of the Jacobians at each level, or at each branch dose of a
-    continuous node.  A prediction the ``(0, 1)`` clip moved has derivative zero.  ``None`` at
-    a node that read a constant target and fitted no model.
+
+def _carried_slope(
+    data: LongitudinalData,
+    plan: Plan,
+    node: _NodeRegression,
+    observed: FloatArray,
+    row_weights: FloatArray,
+) -> FloatArray:
+    """``(p,)`` derivative of ``sum(row_weights * carried)`` in node ``t``'s coefficients.
+
+    ``carried`` is what node ``t`` carries back.  At a label or rule node it is the mean at the
+    ``observed`` history design.  At a policy node it is the policy-weighted sum of the means at
+    each level, or at each branch dose of a continuous node, one level's design at a time.  A
+    prediction the ``(0, 1)`` clip moved has derivative zero.
     """
     model = node.model
-    if model is None or isinstance(model, ConstantFit):
-        return None
-    assert isinstance(model, GLM)
     if not plan.is_policy_node(node.time):
-        return _clipped_jacobian(model, outcome_design(data, plan, node.time), node.at_risk)
+        slope = _clipped_slope(model, observed, node.at_risk)
+        return np.asarray(model.design_tdot(observed, row_weights * slope), dtype=float)
     policy = plan.policy_at(node.time)
-    total: FloatArray | None = None
+    total = np.zeros(model.n_parameters)
     for code in range(policy.shape[1]):
         design = outcome_design(data, plan, node.time, arm=code)
-        term = policy[:, code][:, None] * _clipped_jacobian(model, design, node.at_risk)
-        total = term if total is None else total + term
-    assert total is not None
+        slope = policy[:, code] * _clipped_slope(model, design, node.at_risk)
+        total += model.design_tdot(design, row_weights * slope)
+        del design
     return total
 
 
@@ -390,14 +399,12 @@ def _refuse_aliased_extrapolation(
         )
 
 
-def _clipped_jacobian(model: GLM, design: FloatArray, at_risk: BoolArray) -> FloatArray:
-    """The mean Jacobian at ``design``, zero where the clip moved the prediction or off risk."""
-    jacobian = np.asarray(model.mean_jacobian(design), dtype=float)
-    keep = np.asarray(at_risk, dtype=bool)
-    if model.family_ == "gaussian":
-        mean = model.predict(design)
-        keep = keep & (mean >= 0.0) & (mean <= 1.0)
-    return np.where(keep[:, None], jacobian, 0.0)
+def _clipped_slope(model: GLM, design: FloatArray, at_risk: BoolArray) -> FloatArray:
+    """The mean's slope in the linear predictor, zero off risk and where the clip moved it."""
+    mean = np.asarray(model.predict(design), dtype=float)
+    if model.family_ == "binomial":
+        return np.where(at_risk, mean * (1.0 - mean), 0.0)
+    return np.where(np.asarray(at_risk, dtype=bool) & (mean >= 0.0) & (mean <= 1.0), 1.0, 0.0)
 
 
 def _replace_curve(fit: RegimenFit, curve: FloatArray) -> RegimenFit:
@@ -424,8 +431,9 @@ class _Factor:
 
     The weighted score rows are ``fit_weights`` times the unit-weight ones, so the curve term
     :math:`S I^{-1} b` is ``fit_weights * (S_1 @ solve(I, b))``, with :math:`S_1` the unit-weight
-    rows, which are also the factor's log-derivative at each row's observed value. They are
-    rebuilt from the history design when a mean reads them, one factor at a time.
+    rows, which are also the factor's log-derivative at each row's observed value. Row ``i`` of
+    :math:`S_1` is the unit residual times the row's design, so :meth:`curve_term`
+    reads the design by row blocks, rebuilt from the history one factor at a time.
 
     Parameters
     ----------
@@ -450,17 +458,40 @@ class _Factor:
     fit_weights: FloatArray
     information: FloatArray
 
-    def unit_scores(self) -> FloatArray:
-        """``(n, p)`` unit-weight score rows: the log-derivative at each observed value."""
+    def curve_term(self, moving: FloatArray) -> FloatArray:
+        """``(n,)`` curve term of a mean whose rows ``moving`` follow this factor.
+
+        The mean moves by :math:`b = -P_n[x\\, \\partial \\log g]`, with ``moving`` the rows
+        :math:`x`, and the term is :math:`S I^{-1} b`.
+        """
+        n = moving.shape[0]
         design = self.design()
-        return np.asarray(
-            self.model.score_contributions(design, self.label, np.ones(design.shape[0])),
-            dtype=float,
-        )
+        # One column per non-reference label, in the order of ``coef_``'s rows.
+        residual = self.model.score_residual(design, self.label).reshape(n, -1)
+        slope = -self.model.design_tdot(design, residual * moving[:, None]) / n
+        solved = _solve(self.information, slope.T.reshape(-1)).reshape(slope.T.shape)
+        along = self.model.design_dot(design, solved.T)
+        return np.asarray(self.fit_weights * (residual * along).sum(axis=1), dtype=float)
 
 
-def _mechanism_factors(data: LongitudinalData, mechanism: Mechanism) -> list[_Factor]:
-    """Every estimated GLM factor of the IPW denominator."""
+def mechanism_factors(data: LongitudinalData, mechanism: Mechanism) -> list[_Factor]:
+    """Every estimated GLM factor of the IPW denominator.
+
+    The factors depend on the mechanism alone, so one list serves every regimen, cause and
+    horizon.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The prepared panel.
+    mechanism : Mechanism
+        The fitted mechanism, with its models kept.
+
+    Returns
+    -------
+    list of _Factor
+        One factor per GLM of a treatment, censoring or competing node.
+    """
     n = data.n
     weights = np.asarray(data.weights, dtype=float)
     masks = data.regimen_masks(data.treatment)
@@ -511,12 +542,15 @@ def _factor(
 ) -> _Factor:
     built = design()
     information = np.asarray(model.information(built, fit_weights), dtype=float) / n
-    score = model.score_contributions(built, label, fit_weights)
+    residual = model.score_residual(built, label, fit_weights)
     # The rows, design and label are rebuilt here, not read from the fit.  At the fitted
     # coefficients the score sums to zero on the fit's own rows only, so a drift between the
     # two constructions shows here rather than as a wrong curve.
-    total = np.abs(score.sum(axis=0))
-    if np.any(total > _SCORE_TOLERANCE * np.maximum(1.0, np.abs(score).sum(axis=0))):
+    total = np.abs(model.design_tdot(built, residual))
+    mass = np.zeros_like(total)
+    for rows, block in model._blocks(built):
+        mass += np.abs(block).T @ np.abs(residual[rows])
+    if np.any(total > _SCORE_TOLERANCE * np.maximum(1.0, mass)):
         raise RuntimeError(
             f"the GLM mechanism at node {time} does not solve its score equation on the rows "
             "the stacked curve reads"
@@ -563,10 +597,7 @@ class _Means:
         for factor in self.factors:
             if factor.node > time:
                 continue
-            unit = factor.unit_scores()
-            slope = -(moving @ unit) / self.n
-            curve = curve + factor.fit_weights * (unit @ _solve(factor.information, slope))
-            del unit
+            curve = curve + factor.curve_term(moving)
         return mean, np.asarray(curve, dtype=float)
 
 
@@ -580,7 +611,7 @@ def fit_ipw_cell(
     horizon: int,
     cause: str | None,
     normalization: str,
-    stacked: bool,
+    factors: Sequence[_Factor] | None,
 ) -> RegimenFit:
     """One regimen's IPW estimate at one cause and horizon.
 
@@ -602,9 +633,9 @@ def fit_ipw_cell(
         The absorbing cause, on a competing-risk fit.
     normalization : {"hajek", "horvitz_thompson"}
         How the weighted sum is normalized.
-    stacked : bool
-        Whether the curve carries the mechanism terms.  ``False`` gives the fixed-mechanism
-        diagnostic curve.
+    factors : sequence of _Factor or None
+        The mechanism terms of the stacked curve, from :func:`mechanism_factors`.  ``None``
+        gives the fixed-mechanism diagnostic curve.
 
     Returns
     -------
@@ -615,7 +646,6 @@ def fit_ipw_cell(
     masks = plan.masks(data)
     numerator = plan.cumulative_numerator(data)
     unbounded, bounded = mechanism.cumulative_with_unbounded(data, plan, g_bounds)
-    factors = _mechanism_factors(data, mechanism) if stacked else None
     means = _Means(data, factors, unbounded, bounded)
     survival = data.is_survival
     clever: dict[int, FloatArray] = {}

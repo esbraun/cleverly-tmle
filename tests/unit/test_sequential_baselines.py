@@ -672,7 +672,7 @@ def _fixed_mechanism_curve(result: Any, name: str) -> Any:
         horizon=result.config.horizons[0],
         cause=None,
         normalization=result.config.normalization,
-        stacked=False,
+        factors=None,
     )
     assert fit.psi_scaled == result.fits["always"].psi_scaled
     return fit.influence_curve_scaled
@@ -1137,12 +1137,13 @@ def test_a_mechanism_factor_term_is_the_projected_score_product() -> None:
         value = getattr(factor, field.name)
         if isinstance(value, np.ndarray):
             assert value.ndim < 2 or value.shape[0] != n, field.name
-    slope = rng.normal(size=factor.information.shape[0])
     score = model.score_contributions(x, label, weights)
     projected = _solve(np.asarray(model.information(x, weights)) / n, score.T).T
-    unit = factor.unit_scores()
+    unit = model.score_contributions(x, label)
+    moving = rng.normal(size=n)
+    slope = -(moving @ unit) / n
     np.testing.assert_allclose(
-        factor.fit_weights * (unit @ _solve(factor.information, slope)),
+        factor.curve_term(moving),
         projected @ slope,
         rtol=1e-10,
         atol=1e-14,
