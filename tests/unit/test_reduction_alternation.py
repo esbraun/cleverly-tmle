@@ -369,6 +369,101 @@ class TestRoundObjectives:
         assert abs(raw.loglik - expected) > 1
         assert fit.loglik == pytest.approx(expected, rel=1e-12)
 
+    def test_nonfinite_observed_prediction_is_rejected(self, monkeypatch):
+        data = causal_data()
+        initial = nuisances(WRONG_G, WRONG_Q)
+        design = build_submodel(
+            data, initial, "mean", bounds=INERT_BOUNDS, nuisance_bound=NUISANCE_BOUND
+        )
+        args = (data.outcome, initial.outcome, design, data.weights, data.observed, SPEC)
+        raw = solve_submodel(*args, warn=False)
+        invalid = raw.targeted.map_arms(lambda values: np.full_like(values, np.nan))
+        monkeypatch.setattr(
+            targeting, "solve_submodel", lambda *a, **kw: replace(raw, targeted=invalid)
+        )
+        with pytest.raises(ValueError, match="invalid reduction outcome"):
+            targeting._solve_reduction_outcome(*args, warn=False)
+
+    def test_linear_endpoint_keeps_predictions_above_one(self):
+        data = causal_data()
+        initial = nuisances(WRONG_G, WRONG_Q)
+        design = build_submodel(
+            data, initial, "mean", bounds=INERT_BOUNDS, nuisance_bound=NUISANCE_BOUND
+        )
+        y = np.ones(data.n)
+        with pytest.warns(UserWarning, match="linear fluctuation produced"):
+            fit = targeting._solve_reduction_outcome(
+                y,
+                initial.outcome,
+                design,
+                data.weights,
+                data.observed,
+                TargetingSpec(fluctuation="linear"),
+                warn=False,
+            )
+        q = fit.targeted.observed
+        assert q.max() > 1
+        assert fit.loglik == pytest.approx(-0.5 * (data.weights @ (y - q) ** 2), rel=1e-12)
+
+    @pytest.mark.parametrize(
+        ("second_8", "second_10", "exit_reason"),
+        [(0.12, 0.2001, "stall"), (0.10, 0.201, "cap")],
+    )
+    def test_only_the_last_update_decides_progress(
+        self, monkeypatch, second_8, second_10, exit_reason
+    ):
+        """Control the two outcome moves while the loop restates both scores itself.
+
+        Both endpoints improve by too little in score to pass the five percent test.
+        The likelihood at (8) would make the opposite decision in each case.
+        """
+        data = causal_data()
+        initial = replace(nuisances(WRONG_G, WRONG_Q), reduced=fitted(WRONG_G, WRONG_Q))
+        weights = np.ones(data.n)
+        y = np.full(data.n, 0.8)
+        spec = TargetingSpec(tol=0.001)
+        moves = iter([0.15, 0.1, 0.2, second_8, second_10])
+
+        def objective(p):
+            return _bernoulli(y, np.full(data.n, p), weights)
+
+        def controlled_move(*args, **kwargs):
+            result = solve_submodel(*args, **kwargs)
+            p = next(moves, None)
+            if p is None:
+                # Leave the closing solve alone and check its starting predictions.
+                np.testing.assert_array_equal(args[1].observed, np.full(data.n, second_10))
+                return result
+            targeted = result.targeted.map_arms(lambda values: np.full_like(values, p))
+            return replace(result, targeted=targeted, loglik=objective(p))
+
+        monkeypatch.setattr(targeting, "solve_submodel", controlled_move)
+        _, fit = solve_with_reduction(
+            data,
+            initial,
+            "mean",
+            spec,
+            reduction=ReductionSpec(refit=refit_closure(data), guard=("g",), order="benkeser"),
+            bounds=INERT_BOUNDS,
+            nuisance_bound=NUISANCE_BOUND,
+            scaled=y,
+            weights=weights,
+            observed=data.observed,
+            max_outer=2,
+            warn=False,
+        )
+        first, second, closing = fit.reduction.trace
+        assert max(second[1:4]) > 0.95 * max(first[1:4]) > spec.tol
+        assert first[4] == pytest.approx(objective(0.2), rel=1e-12)
+        assert second[4] == pytest.approx(objective(second_10), rel=1e-12)
+        assert closing[4] == pytest.approx(_bernoulli(y, fit.targeted.observed, weights), rel=1e-12)
+        gain = second[4] - first[4]
+        stale_gain = objective(second_8) - objective(0.1)
+        assert gain > spec.tol
+        assert (gain <= spec.tol * (1 + abs(second[4]))) == (exit_reason == "stall")
+        assert (stale_gain <= spec.tol * (1 + abs(objective(second_8)))) != (exit_reason == "stall")
+        assert fit.reduction.exit_reason == exit_reason
+
     def test_the_trace_is_monotone_on_the_interior_law(self) -> None:
         """Restarting each round at the original Q drops the second value on this law."""
         reduction = alternate(WRONG_G, WRONG_Q).reduction
