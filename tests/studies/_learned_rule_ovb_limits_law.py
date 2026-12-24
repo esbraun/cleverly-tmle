@@ -67,7 +67,8 @@ side. The gate reads which limits the clamp moved from the bound
 scale, and reproduces the reported limit as the point end where it is set and as the rebuilt
 read where it is not; each :class:`EndReading` carries the flag (``clamped``). Each row's
 interval is the shipped rule's: both limits about the end's center at its rebuilt standard
-error by :func:`~cleverly.sensitivity._limits.bound_limits`, the end's own side clamped
+error by :func:`~cleverly.sensitivity._limits.bound_limits`, or for a bounded mean by
+:func:`~cleverly.sensitivity._limits.moved_mean_half_width`, the end's own side clamped
 (:attr:`EndReading.interval`).
 
 **Refusals.** A bound whose limits refuse on a draw (``SensitivityBounds.limit_refusal``) is an
@@ -92,6 +93,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from cleverly._inference_status import UNREPORTED_INTERVAL_STATUSES
 from cleverly.estimators import TMLE
 from cleverly.estimators._nuisance import fit_on_rows
 from cleverly.exceptions import DataError, InSampleLearnerWarning
@@ -99,7 +101,7 @@ from cleverly.inference.cluster import cross_validated_variance, influence_varia
 from cleverly.interventions import LearnedRule, NaturalCourse, Static
 from cleverly.interventions.learned import fold_rules
 from cleverly.sensitivity import omitted_variable as ov
-from cleverly.sensitivity._limits import bound_limits
+from cleverly.sensitivity._limits import bound_limits, moved_mean_half_width
 from tests.studies import _fold_evaluated_strata_law as e1
 from tests.studies import _learned_rule_arms_law as arms
 from tests.studies import _learned_rule_intermediate_law as intermediate
@@ -1023,23 +1025,51 @@ def end_reading(
     curve = np.asarray(estimate.influence_curve, dtype=float) + signed * np.asarray(bias_curve)
     std_error = float(np.sqrt(end_variance(scenario, result, curve)))
 
-    def interval(error: float) -> tuple[float, float, float]:
+    def half_widths(factor: float) -> tuple[float, float]:
+        """The distances from the end to its two limits, at ``factor`` times its error."""
+        if estimate.interval_scale == "range_logit" and (
+            estimate.inference not in UNREPORTED_INTERVAL_STATUSES
+        ):
+            own = np.asarray(estimate.influence_curve, dtype=float)
+            errors = {
+                "std_error": float(np.sqrt(end_variance(scenario, result, own))),
+                "bias_std_error": float(
+                    np.sqrt(end_variance(scenario, result, signed * np.asarray(bias_curve)))
+                ),
+                "end_std_error": std_error,
+            }
+            below, above = (
+                moved_mean_half_width(
+                    estimate,
+                    level=bounds.level,
+                    bias=bounds.confounding_strength * scale,
+                    end=side,
+                    side=way,
+                    **errors,
+                )
+                for way in (-1.0, 1.0)
+            )
+            return factor * below, factor * above
         read = bound_limits(
             estimate,
             level=bounds.level,
             sided="one",
             psi=center,
-            std_error=error,
+            std_error=factor * std_error,
             influence_curve=curve,
             margin=0.0,
         )
-        own = float(read.lower if side < 0 else read.upper)
+        return float(read.lower_half_width), float(read.upper_half_width)
+
+    def interval(factor: float) -> tuple[float, float, float]:
+        below, above = half_widths(factor)
+        own = center - below if side < 0 else center + above
         moved = clamp(side, own, point_end, reads_limit_scale)
         if side < 0:
-            return moved, float(read.upper), own
-        return float(read.lower), moved, own
+            return moved, center + above, own
+        return center - below, moved, own
 
-    lower, upper, unclamped = interval(std_error)
+    lower, upper, unclamped = interval(1.0)
     rebuilt = lower if side < 0 else upper
     flagged = clamp_flag(bounds, side)
     tie = abs(point_end - unclamped) <= LIMIT_TOLERANCE * max(1.0, abs(point_end))
@@ -1056,7 +1086,7 @@ def end_reading(
             f"{rebuilt!r} (read {unclamped!r}, point end {point_end!r}), not the reported "
             f"{reported!r}"
         )
-    inflated_lower, inflated_upper, _ = interval(INFLATED_SE_FACTOR * std_error)
+    inflated_lower, inflated_upper, _ = interval(INFLATED_SE_FACTOR)
     return EndReading(
         center=center,
         std_error=std_error,

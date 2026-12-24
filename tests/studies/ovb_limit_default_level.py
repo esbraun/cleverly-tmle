@@ -49,7 +49,6 @@ import pandas as pd
 
 from cleverly.inference.cluster import influence_variance
 from cleverly.sensitivity import omitted_variable as ov
-from cleverly.sensitivity._limits import bound_limits
 from tests.parallel import STUDY_JOBS
 from tests.studies import _learned_rule_ovb_limits_law as rules
 from tests.studies import ovb_limit_coverage as regimes
@@ -361,19 +360,23 @@ def _regime_end(
     estimate = result[name]
     leverage = estimate.leverage
     factor = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
-    curve = np.asarray(estimate.influence_curve, dtype=float)
-    curve = curve + side * bounds.confounding_strength * np.asarray(elements.psi_max_bias)
-    std_error = math.sqrt(influence_variance(curve, result.data.cluster) * factor)
+    bias = bounds.confounding_strength * np.asarray(elements.psi_max_bias, dtype=float)
+
+    def variance(curve: Any) -> float:
+        return float(influence_variance(curve, result.data.cluster)) * factor
+
+    curve = np.asarray(estimate.influence_curve, dtype=float) + side * bias
     center = float(bounds.lower if side < 0 else bounds.upper)
-    read = bound_limits(
+    interval = regimes.end_interval(
         estimate,
         level=bounds.level,
-        sided="one",
-        psi=center,
-        std_error=std_error,
-        influence_curve=curve,
+        end=side,
+        center=center,
+        bias=bounds.confounding_strength * elements.max_bias,
+        bias_curve=bias,
+        variance=variance,
     )
-    return center, std_error, (float(read.lower), float(read.upper))
+    return center, math.sqrt(variance(curve)), interval
 
 
 def _check_limit(where: str, rebuilt: float, reported: float) -> None:

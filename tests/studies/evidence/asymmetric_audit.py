@@ -284,7 +284,8 @@ SCREEN_REASONS: dict[str, str] = {
 }
 
 #: The studies whose rows are ends of a sensitivity bound, read through
-#: :func:`~cleverly.sensitivity._limits.bound_limits`.  Refit records of these studies count
+#: :func:`~cleverly.sensitivity._limits.bound_limits` or
+#: :func:`~cleverly.sensitivity._limits.moved_mean_half_width`.  Refit records of these studies count
 #: only when a recorder at :data:`~asymmetric_refit.BOUND_RECORDER` or later wrote them, as an
 #: older recorder never saw those reads and matched every row ``own``.
 #: ``tests/unit/test_asymmetric_audit.py`` ties this set to the studies that call the bounds.
