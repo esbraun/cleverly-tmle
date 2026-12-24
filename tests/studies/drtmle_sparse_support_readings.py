@@ -277,6 +277,13 @@ def decisions(arms: dict, floor: int) -> dict[str, bool]:
     return {"old": old, "calibrated": calibrated, "floors": floors, "final": final}
 
 
+def validate_interval(target: str, interval: str) -> None:
+    """Check the reported construction both at fit time and on audit replay."""
+    allowed = {"EY1": ("range_logit",), "ATE": ("identity", "mover")}
+    if interval not in allowed[target]:
+        raise ValueError(f"unexpected {target} interval: {interval!r}")
+
+
 def readings(setting: str, frame: pd.DataFrame, result: Any, before: dict, truth: dict) -> dict:
     checks, changes = _vectors(setting, frame, result)
     floor = 160 if setting == "L" else 20
@@ -299,10 +306,9 @@ def readings(setting: str, frame: pd.DataFrame, result: Any, before: dict, truth
         )
         if additional != (DRTMLE_SPARSE_REASON in item.support.reason):
             raise AssertionError(f"missing or spurious DR warning on {target}")
-        if target == "EY1" and (item.interval_scale != "range_logit" or item.bounds != (0.0, 1.0)):
-            raise AssertionError("unexpected mean scale")
-        if target == "ATE" and item.interval_scale not in ("identity", "mover"):
-            raise AssertionError("unexpected difference scale")
+        validate_interval(target, item.interval_scale)
+        if target == "EY1" and item.bounds != (0.0, 1.0):
+            raise AssertionError("unexpected mean bounds")
         output[target] = {
             **_report(item),
             **rules,

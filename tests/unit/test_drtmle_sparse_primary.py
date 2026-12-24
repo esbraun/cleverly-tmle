@@ -101,6 +101,16 @@ def test_audit_replays_each_pair_in_draw_order_and_refuses_moved_rows(monkeypatc
         study.extra_artifacts(rows)
 
 
+@pytest.mark.parametrize(("target", "interval"), [("EY1", "identity"), ("ATE", "range_logit")])
+def test_replay_refuses_two_matching_but_invalid_interval_tags(target, interval):
+    job = study._primary_jobs(2)[0]
+    audit = _audit(job)
+    report = audit[target]
+    report["interval"] = report["before"]["interval"] = interval
+    with pytest.raises(ValueError, match=f"unexpected {target} interval"):
+        study.primary_rows(job, audit)
+
+
 def test_primary_phase_cache_round_trips_the_exact_report(tmp_path, monkeypatch):
     monkeypatch.setattr(metrics, "BOOTSTRAPS", 100)
     jobs = study._primary_jobs(2)

@@ -12,6 +12,7 @@ from scipy.special import logit
 from scipy.stats import t
 
 from tests.studies.drtmle_sparse_support_laws import truths
+from tests.studies.drtmle_sparse_support_readings import validate_interval
 from tests.studies.evidence.inference import clopper_pearson
 
 REGISTERED = {
@@ -113,6 +114,7 @@ def validate_row(row: Record) -> None:
             math.isclose(x["truth"], expected[target], rel_tol=0, abs_tol=1e-12), "wrong truth"
         )
         _require(x["scale"] == ("logit" if target == "EY1" else "identity"), "wrong scale")
+        validate_interval(target, x["interval"])
         _require(target != "EY1" or 0 < x["point"] < 1, "undefined logit")
         _require(all(type(x[k]) is bool for k in (*RULES, "superseded")), "non-boolean rule")
         _require([x[k] for k in RULES] == sorted(x[k] for k in RULES), "non-nested rules")
