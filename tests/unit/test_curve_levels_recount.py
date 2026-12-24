@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import json
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
 import pytest
 
 from cleverly._design_width import RegressionWidth, StudiedDesign, open_regressions
 from tests.studies import curve_levels_recount as audit
+from tests.studies import curve_levels_replay as replay
 from tests.studies.curve_levels_replay import seed
 
 EVENTS = ("outcome", "events", 3, 3, 31)
@@ -157,12 +163,16 @@ def fit(final: int, tail: bool = False) -> audit.Record:
     }
 
 
-def test_raw_reconstruction_and_permuted_shards() -> None:
+def _records() -> list[audit.Record]:
     # Eight identical extremes leave all four historical minima at the CSV values.
-    records = [
+    return [
         {"index": i, "seed": seed(i), "base": fit(23, i < 8), "head": fit(31, i < 8)}
         for i in range(1600)
     ]
+
+
+def test_raw_reconstruction_and_permuted_shards() -> None:
+    records = _records()
     report = audit.audit(records)
     assert report == audit.audit(records[1::2] + records[::2])
     assert report["both_final"] == 1600
@@ -308,3 +318,104 @@ def test_proposal_uses_target_identity_and_preserves_prior_reasons(width: int) -
     result = audit._overlay(view, partial, extra)
     assert result["open"] == [3] and result["label"] == "experimental"
     assert 'plan "arm0"' in result["reason"]
+
+
+def test_paired_loss_stops_reproduction_and_charges_every_ledger() -> None:
+    records = _records()
+    lost = {"loss": "failure", "constants": [], "ratios": []}
+    records[50].update(base=lost, head=lost)
+    report = audit.audit(records)
+    assert "historical CSV reproduction" in report["blockers"]
+    assert report["losses"] == 1 and report["draws"] == len(report["ledger"]) == 1600
+    assert set(report["results"]) == {
+        "historical",
+        "former_raw",
+        "empirical",
+        "deployed",
+        "proposal",
+    }
+    for name, result in report["results"].items():
+        assert 50 in result["failed"]
+        assert not report["ledger"][50][name]["kept"]
+        assert result["kept"] + len(result["failed"]) == 1600
+        assert result["share"] == result["kept"] / 1600
+
+
+def _capture(width: int) -> audit.Record:
+    view, catalog = _view(width)
+    live = audit._overlay(view, catalog, ())
+    view["after"] = live
+    view["decisions"] = {str(i): {"open": i in live["open"]} for i in view["reads"]}
+    return {"views": {phase: {"alias": view} for phase in ("report", "repeat")}, "catalog": catalog}
+
+
+def test_adverse_command_preserves_and_verifies_the_whole_record(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    records = _records()
+    pair = {"base": _capture(23), "head": _capture(31)}
+
+    def verified(
+        root: Path, *, observe: Callable[[int, audit.Record], None] | None = None
+    ) -> list[audit.Record]:
+        assert root == tmp_path
+        if observe:
+            for i in range(len(records)):
+                observe(i, pair)
+        return records
+
+    monkeypatch.setattr(replay, "verified_draws", verified)
+    blobs = {}
+    for field in ("CELLS", "DESIGNS"):
+        path = getattr(audit.counts, field)
+        blobs[path.name] = path.read_bytes()
+        copy = tmp_path / path.name
+        copy.write_bytes(blobs[path.name])
+        monkeypatch.setattr(audit.counts, field, copy)
+
+    def pinned(command: list[str], *, cwd: Path) -> bytes:
+        assert cwd == tmp_path and command[:2] == ["git", "show"]
+        assert command[2].startswith("db5a9683934db995ba3cf55a94ab8915f22b5108:tests/studies/")
+        return blobs[command[2].split("/")[-1]]
+
+    monkeypatch.setattr(audit.subprocess, "check_output", pinned)
+    out = tmp_path / "report.json"
+    argv = ["recount", str(tmp_path), str(out)]
+    monkeypatch.setattr(sys, "argv", argv)
+    with pytest.raises(SystemExit, match=r"Stop registration.*deployed"):
+        audit.main()
+    data = out.read_bytes()
+    report = json.loads(data)
+    assert len(report["ledger"]) == 1600
+    assert report["results"]["deployed"]["failed"] == list(range(1600))
+    assert set(report["tables_sha256"]) == set(blobs)
+    for row in report["ledger"]:
+        views = row["views"]
+        assert views["checked"] == 4
+        assert {(d["phase"], d["reverse_projection"]) for d in views["changes"]} == {
+            (p, r) for p in ("report", "repeat") for r in (False, True)
+        }
+        for d in views["changes"]:
+            assert (
+                d["base"]
+                == d["proposal"]
+                == {"label": "supported", "reason": "Measured.", "open": []}
+            )
+            assert d["head"]["label"] == "experimental" and len(d["head"]["open"]) == 4
+    with pytest.raises(FileExistsError):
+        audit.main()
+    assert out.read_bytes() == data
+    argv.append("--verify")
+    with pytest.raises(SystemExit, match=r"Stop registration.*deployed"):
+        audit.main()
+    out.write_bytes(data[:-1] + b" ")
+    with pytest.raises(ValueError, match="recount verification failed"):
+        audit.main()
+    out.write_bytes(data)
+    for name, blob in blobs.items():
+        path = tmp_path / name
+        path.write_bytes(blob.replace(b"G14.competing", b"G14.mutated", 1))
+        audit.check_history()
+        with pytest.raises(ValueError, match=f"changed historical table {name}"):
+            audit.main()
+        path.write_bytes(blob)
