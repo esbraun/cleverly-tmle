@@ -388,9 +388,24 @@ The rows are sorted by the score, highest first. For each treated fraction $q$ i
 default every tenth, from 10% to 100%), the TOC column is the average effect among the top $q$ of
 rows minus the average effect over everyone. A TOC above 0 means the score puts rows with larger
 effects first. AUTOC averages the TOC over every fraction, and the Qini coefficient does the same
-with more weight on large fractions. Each carries an interval, and the TOC column also carries a
-band that holds at all the listed fractions at once. `gain.plot(view="gain")` draws the cumulative
-effect against the straight line of treating at random.
+with more weight on large fractions. Both have their own intervals.
+`gain.plot(view="gain")` draws the cumulative effect against
+the straight line of treating at random.
+
+For one fraction, read its interval and `status` in `gain.to_frame()`. For all the listed fractions
+below 100% together, read the simultaneous band (`band_lower`, `band_upper`) and its own label
+(`band_support`). The band covers the grid when it includes the true TOC at every one of those
+fractions. It says nothing about fractions between them.
+
+On the default grid with 1,000 rows, the top 10% contains only 100 rows. That fraction reads
+`experimental` even if the top 20% through 90% all read `supported`. Because every fraction below 100%
+contributes to the same band, the band reads `experimental` throughout. Even if each TOC row
+reads `supported`, the shorter grid in the code above falls outside the
+[joint coverage study](../technical-reference/conditional-effects.md#simultaneous-coverage-of-the-toc).
+
+Read `band_support_reason` for the explanation. The summary gives the primary score's label and
+reason when it shows the band. For the score in a plot, use `fig = gain.plot()` and read
+`cleverly.plotting.notes(fig)`.
 
 A second column passed as `compare=`, with its own `compare_computed_from=`, is scored on the
 same rows, and `gain.summary(detail="full")` shows the difference between the two scores
@@ -411,8 +426,8 @@ carries no interval, which does not withhold the band
 ([targeting curves](../technical-reference/conditional-effects.md#targeting-curves)).
 :::
 
-Each row of the result is labelled `supported` or `experimental`, and the `status_reason` column
-of `gain.to_frame()` says why. A row reads `supported` when a
+For individual rows, `status_reason` in `gain.to_frame()` explains an `experimental` label.
+An individual TOC below 100% can read `supported` when a
 [simulation study](../technical-reference/method-evidence/targeting-curves.md) checked its
 setting and its intervals covered at close to 95%. That setting is a two-arm treatment, the default
 cross-fitting, rows without weights, clusters or missing outcomes, and at least 200 rows in the

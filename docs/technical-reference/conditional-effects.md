@@ -551,13 +551,12 @@ size guard of its own.
 ran 6,000 replicates per cell at $n = 2{,}000$ (800 at $n = 1{,}000$ for the band's power), the
 count its declaration fixed from the oracle and pilot ratios. Every gated cell passed, and no
 fit failed. The 33 gated calibration rows have SE-ratio intervals inside 0.93 to 1.07 and
-coverage intervals inside 0.92 to 0.98. The band covers the grid jointly in 0.956 of the
-replications, with size 0.041 and 0.042 on the two null laws and power 0.874 at its declared
-slope. The one red cell is the reporting row, the paired TOC(0.1) difference: SE ratio 1.060
+coverage intervals inside 0.92 to 0.98. The one red cell is the reporting row,
+the paired TOC(0.1) difference with SE ratio 1.060
 (99% interval 1.035 to 1.086) and coverage 0.963 (0.956 to 0.969). It is conservative, as the
 oracle computation predicted, and both lower ends clear its one-sided gate.
 
-A curve reads `supported` when its configuration is one a cell measured, with a binary
+Row status starts with the configurations the study measured. These require a binary
 treatment, iid unweighted rows, complete outcomes, one split and cross-fitted nuisances
 (`TARGETING_MEASURED` in `cleverly.targeting_curves`):
 
@@ -570,8 +569,42 @@ treatment, iid unweighted rows, complete outcomes, one split and cross-fitted nu
 
 A paired difference reads `supported` in the first configuration only. Any other configuration,
 a grid point with fewer than 200 top rows, a cut in a tied block and an area on a continuous
-score with atoms read `experimental`. No comparator is registered; the `grf` comparison is
-pending, and a missing comparator does not block the row.
+score with atoms read `experimental`. These are Python property results. The `grf`
+comparison is pending.
+
+### Simultaneous coverage of the TOC
+
+The [targeting-curves study](method-evidence/targeting-curves.md) checked joint coverage under
+law H, with treatment effect $1 + W_1$ and $n = 2{,}000$. The pooled fluctuation used both
+external scores, $S = W_1 + 0.5 W_3$ and $S_B = W_1 + 1.5 W_3$. The study checked the band for
+$S$ alone. Its nominal 95% band covered all nine true TOCs in 95.55% of 6,000 replications
+(99% interval 94.82% to 96.21%). The pointwise 95% intervals covered all nine together in
+76.17%.
+
+Laws N and U measured rejection under the all-zero TOC (4.23% and 4.07%), and P
+measured power (87.38%). These checks leave joint calibration under varying effects open
+for those settings.
+
+A computed band reads `supported` in `band_support` when all three conditions hold.
+
+- It belongs to the primary score in a pooled fit of two external scores with a continuous
+  outcome, binary treatment and estimated treatment probabilities. The fit uses one split,
+  complete iid unweighted evaluation rows and cross-fitted nuisance estimates.
+- The fractions below 1 are exactly $0.1, 0.2, \ldots, 0.9$ in order, with `alpha=0.05`
+  and `n_half_samples=2000`. Including 1 leaves the band unchanged.
+- All nine TOC rows for that score read `supported`. Each top group must contain at least
+  200 rows, with no cut inside or at the edge of a tied block.
+
+Every other computed band reads `experimental`. Omitting the comparison score can change the
+span available to the pooled fit, and H did not check the comparison score's own band.
+The label records the scope of the evidence. It does not check the data law, learners, fold
+count or exact sample size against H.
+
+The maximum over the grid determines one critical value, so one experimental TOC makes
+the entire band experimental. Other quantities and the other score's row labels do not
+enter this check. Each member repeats `band_support`, `band_support_reason`,
+`band_support_evidence` and `band_support_limits`. All four are null on rows without band
+limits, including TOC(1).
 
 ## Weights, clusters and missing outcomes
 
