@@ -1,0 +1,175 @@
+"""Follow the complete-data DR equations from the primary fit to the public curve."""
+
+from collections import Counter
+
+import numpy as np
+import pytest
+from numpy.testing import assert_allclose, assert_array_equal
+from sklearn.dummy import DummyRegressor
+
+from cleverly.data import CausalData
+from cleverly.estimators import DRTMLE, _nuisance, _treatment_dispatch, reduced, targeting
+from tests.conftest import linear_drtmle
+
+
+def _pair(p):
+    return np.column_stack((1 - p, p))
+
+
+def _scores(record, design, residual):
+    assert_allclose(record.score, (design * residual[:, None]).mean(0), atol=1e-13)
+    assert_allclose(record.score_scale, np.abs(design).mean(0), atol=1e-13)
+
+
+def _objective(y, q):
+    return np.sum(y * np.log(q) + (1 - y) * np.log1p(-q))
+
+
+@pytest.mark.parametrize("order", ["drtmle", "benkeser"])
+@pytest.mark.parametrize("guard", [("Q",), ("Q", "g")])
+@pytest.mark.parametrize("kind", ["univariate", "bivariate"])
+@pytest.mark.parametrize("known,crossfit", [(False, "foldwise"), (True, "pooled")])
+def test_refits_and_closing_curve(monkeypatch, order, guard, kind, known, crossfit):
+    # Three distinct treatment rates. The first estimated probability remains
+    # below the old automatic floor, including on rows with observed treatment.
+    group = np.repeat(np.arange(3), 20)
+    a = (np.tile(np.arange(20), 3) < np.array([2, 8, 12])[group]).astype(float)
+    y = np.tile([0, 1, 0, 1, 1, 0, 1, 1, 0, 0], 6).astype(float)
+    raw = np.array([0.18 if known else 0.12, 0.36, 0.58])[group]
+    data = CausalData.from_arrays(y, a, raw[:, None])
+    if known:
+        data = data.with_known_mechanism(raw)
+    else:
+        monkeypatch.setattr(
+            _nuisance,
+            "predict_probabilities",
+            lambda model, matrix, classes: _pair(np.asarray(matrix)[:, -1]),
+        )
+
+    # Fix only the learner outputs. Keep the real reduction inputs, solver,
+    # refits, carries, closing and influence-curve construction.
+    indicator = _pair(a)
+    g = _pair(raw)
+    q = np.full_like(g, 0.46)
+    bounds = 5 / (np.sqrt(len(y)) * np.log(len(y)))
+    counts = Counter()
+    latest = {name: np.zeros_like(g) for name in ("qr", "gr1", "gr2")}
+    events = []
+
+    def column(learner, *, design, target, fit_mask, task, nuisance, training, slab_masks, **kw):
+        name = "qr" if fit_mask is not None else ("gr1" if task == "classification" else "gr2")
+        vintage, j = divmod(counts[name], 2)
+        counts[name] += 1
+        if j == 0:
+            events.append(name)
+        if name == "qr":
+            assert_array_equal(fit_mask, a == j)
+            index, response = g[:, j], y - q[:, j]
+            # The refit changes the relative slope across the two outer
+            # groups. Freezing the initial regression changes the answer.
+            multiplier = (group == 1) if j == 0 else np.array([1, 0, 0.7 + 0.4 * vintage])[group]
+            value = g[:, j] * multiplier
+        elif name == "gr1":
+            index = q[:, j] if kind == "univariate" else np.column_stack((q[:, j], g[:, j]))
+            response = indicator[:, j]
+            value = np.array([0.01, 0.4 + 0.1 * vintage, 0.99])[group]
+        else:
+            index = q[:, j]
+            response = (indicator[:, j] - g[:, j]) / g[:, j]
+            value = np.array([-0.1, 0.2 + 0.1 * vintage, 0.5])[group]
+        assert_allclose(design, index, atol=1e-14)
+        assert_allclose(target, response, atol=1e-14)
+        latest[name][:, j] = value
+        if crossfit == "pooled":
+            assert training is None
+            return value, None
+        assert len(training) == 3
+        for k, (x, z) in enumerate(training):
+            rows = nuisance.folds.assignment != k
+            assert_array_equal(slab_masks[k], rows)
+            assert_allclose(x[rows], index[rows], atol=1e-14)
+            assert_allclose(z[rows], response[rows], atol=1e-14)
+        return value, np.tile(value, (3, 1))
+
+    def extra():
+        u = np.clip(latest["gr1"], bounds, 1 - bounds)
+        return latest["gr2"] / u if kind == "univariate" else 1 / g - 1 / u
+
+    solve_q = targeting._solve_reduction_outcome
+    solve_g = _treatment_dispatch.solve_treatment
+
+    def outcome(scaled, initial, submodel, *args, transaction, **kw):
+        nonlocal q
+        equation = transaction.equation
+        events.append(equation)
+        assert_allclose(initial.observed, (indicator * q).sum(1))
+        h = indicator / g
+        if equation == "(10)":
+            h = indicator * extra()
+        elif equation == "(8) and (10)":
+            h = np.column_stack((h, indicator * extra()))
+        assert_allclose(submodel.observed, h, atol=1e-14)
+        fit = solve_q(scaled, initial, submodel, *args, transaction=transaction, **kw)
+        q = np.column_stack([fit.targeted.arms[j] for j in (0, 1)])
+        return fit
+
+    def mechanism(response, propensity, covariate, *args, **kw):
+        nonlocal g
+        events.append("(9)")
+        assert_allclose(propensity, g[:, 1])
+        assert_allclose(covariate, latest["qr"] * [-1, 1] / g, atol=1e-14)
+        fit, diagnostics = solve_g(response, propensity, covariate, *args, **kw)
+        g = _pair(fit.propensity)
+        return fit, diagnostics
+
+    monkeypatch.setattr(reduced, "_reduced_column", column)
+    monkeypatch.setattr(targeting, "_solve_reduction_outcome", outcome)
+    monkeypatch.setattr(_treatment_dispatch, "solve_treatment", mechanism)
+    settings = linear_drtmle(
+        outcome_learner=DummyRegressor(strategy="constant", constant=0.46),
+        estimands=("ey0", "ey1", "ate"),
+        n_folds=3,
+        n_jobs=1,
+        reduced_crossfit=crossfit,
+        guard=guard,
+        reduction=kind,
+        update_order=order,
+        max_outer=1,
+        tol=1e-9,
+    )
+    result = DRTMLE(**settings).fit(data).single()
+    fit = result.fluctuations["mean"]
+    record = fit.reduction
+    gr = ["gr1", "gr2"] if kind == "univariate" else ["gr1"]
+    middle = [*gr, "(10)"] if "g" in guard else []
+    outer = ["(9)", *middle, "(8)", "qr"] if order == "drtmle" else ["(8)", *middle, "qr", "(9)"]
+    last = "(8) and (10)" if "g" in guard else "(8)"
+    assert record.closing >= 2
+    assert events == ["qr", *gr, "(8)", *outer, *(["(9)"] * (record.closing - 1)), last]
+    assert_allclose(result.nuisance.propensity.arm(1), raw)
+    assert_allclose(fit.mechanism.propensity, g[:, 1])
+    assert not np.allclose(g[:, 1], raw)
+    if not known:
+        assert g[0, 1] < bounds
+    for name in ["qr", *gr]:
+        assert_allclose(getattr(record.reduced, name), latest[name])
+    assert not np.allclose(result.nuisance.reduced.qr, latest["qr"])
+
+    observed = (indicator * q).sum(1)
+    assert_allclose(fit.targeted.observed, observed)
+    residual = y - observed
+    assert np.all(residual != 0) and np.ptp(residual) > 0
+    _scores(fit, indicator / g, residual)
+    _scores(fit.mechanism, latest["qr"] * [-1, 1] / g, a - g[:, 1])
+    assert record.trace[-1][-1] == pytest.approx(
+        _objective(y, observed) + _objective(a, g[:, 1]), abs=1e-10
+    )
+    curve = q - q.mean(0) + indicator / g * residual[:, None] - latest["qr"] * (indicator / g - 1)
+    if "g" in guard:
+        _scores(record, indicator * extra(), residual)
+        curve -= indicator * extra() * residual[:, None]
+    for j in (0, 1):
+        estimate = result[f"ey{j}"]
+        assert estimate.psi == pytest.approx(q[:, j].mean())
+        assert_allclose(estimate.influence_curve, curve[:, j], atol=1e-8)
+    assert_allclose(result["ate"].influence_curve, curve[:, 1] - curve[:, 0], atol=1e-8)
