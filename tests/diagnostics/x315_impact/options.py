@@ -3,16 +3,18 @@
 from collections import defaultdict
 from dataclasses import replace
 from importlib import import_module
+from math import isfinite
 from unittest.mock import patch
 
 import pandas as pd
 
 from cleverly.estimators import TMLE
+from cleverly.sensitivity import omitted_variable as ov
 from tests.studies.evidence import replication as rep
 from tests.studies.evidence.seeds import stream_seed
 
 from .interface import Key
-from .ordinary import LIMIT, Ordinary, _estimate, _fingerprint
+from .ordinary import LIMIT, Ordinary, _check, _estimate, _fingerprint
 from .primary import Primary
 from .property_reader import D, K, PropertyReader
 
@@ -202,6 +204,40 @@ class Options(Ordinary):
         self.reader = PropertyReader(module, cells)
 
     def evaluate(self, key):
+        if self.name != BOUND:
+            return self._run(key)
+
+        # Both registered workers use bound_standard_errors, which independently
+        # rebuilds each curve and checks the package's one-sided limit. Retain
+        # those limits for parity separately from the two-sided study rows.
+        bounds = {}
+        original = ov.omitted_variable_bounds
+
+        def capture(result, name, **kwargs):
+            value = original(result, name, **kwargs)
+            limits = [float(value.ci_lower), float(value.ci_upper)]
+            if not all(map(isfinite, limits)) or name in bounds:
+                raise ValueError("invalid one-sided OVB limits")
+            bounds[name] = limits
+            return value
+
+        with patch.object(ov, "omitted_variable_bounds", capture):
+            output = self._run(key)
+        unit = output if key.route.startswith("primary/") else output[0]
+        if not unit.get("failure") and set(bounds) != set(self.module.FITTED):
+            raise ValueError("missing OVB limit check")
+        unit["one_sided_limits"] = bounds
+        return output
+
+    def check(self, pair):
+        if pair.key.route.startswith("primary/") or self.name != BOUND:
+            return super().check(pair)
+        # Pair the underlying TMLE points. The derived ends, like their SEs,
+        # are numeric endpoints of the comparison in their own right.
+        for a, b in zip(pair.before, pair.head, strict=True):
+            _check(_base_points(a), _base_points(b))
+
+    def _run(self, key):
         if key.route.startswith("primary/"):
             return self.primary.evaluate(key)
         if key != self.keys.get((key.route, key.replicate)):
@@ -221,6 +257,10 @@ class Options(Ordinary):
             )
             for unit in units
         ]
+
+
+def _base_points(unit):
+    return dict(unit, rows=[dict(r, estimate=None) for r in unit["rows"]])
 
 
 def build(registration):
