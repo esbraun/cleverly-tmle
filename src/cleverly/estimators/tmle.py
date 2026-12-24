@@ -106,6 +106,7 @@ from .._inference_status import (
     InferenceStatus,
     cluster_interval_floor,
     estimand_interval_floor,
+    precedent_status,
     supplies_inference,
 )
 from .._planned_fits import FitCounter, PlanBuilder, PlanItem, PlannedFits, point_shapes
@@ -5939,10 +5940,10 @@ class TMLE:
             }
         )
         if failed:
-            status = (
-                "drtmle_targeting_unsafe"
-                if any(isinstance(what, TargetingFailureRecord) for _, _, what in refits)
-                else "replicate_refit_plugin"
+            status = precedent_status(
+                item.inference
+                for item in out.values()
+                if item.replicate is not None and item.replicate.failed_replicates
             )
             _warn(
                 "replicate_variance='refit': the refit under replicate column(s) "

@@ -695,7 +695,7 @@ class ReplicateVariance:
     failed_replicates : tuple of int, default=()
         The replicate columns whose refit raised or withheld an estimate the gradient reads.
     targeting_failures : tuple of tuple, default=()
-        Each rejected DR-TMLE targeting attempt, indexed by replicate column.
+        Each rejected targeting attempt, indexed by replicate column.
 
     Attributes
     ----------
@@ -1106,7 +1106,11 @@ def with_refit(
         status = REPLICATE_REFIT_STATUS
         if record.targeting_failures:
             status = precedent_status(
-                (estimate.inference, status, record.targeting_failures[0][1].code)
+                (
+                    estimate.inference,
+                    status,
+                    *(failure.code for _, failure in record.targeting_failures),
+                )
             )
     elif floor is not None and record.df < floor:
         status = REPLICATE_REFIT_FLOOR_STATUS
