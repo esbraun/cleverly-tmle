@@ -161,6 +161,37 @@ alone). A value near 0 means a weak confounder could erase the
 effect; a value near 1 means only one that explains almost all the remaining variation on both sides
 could.
 
+To check the estimate's two-sided 95% interval, set both strengths to zero and leave
+2.5% in each tail. The two one-sided limits then match the interval endpoints.
+
+```python
+zero = linear_fit.sensitivity.omitted_confounding(cf_y=0, cf_d=0, level=0.975)
+print(zero.ci_lower, zero.ci_upper)
+```
+
+For this fit, the two numbers should round to 1.336 and 1.590, the endpoints printed
+above. At positive strengths the limits account for how much each row moves both the
+estimate and the possible bias.
+
+If you average estimates across held-out groups and take the median over repeated
+splits, a declared stopping rule leaves you with the range and the estimate's
+robustness value. The fit widens its interval for the correction left unfinished in
+the middle split or pair. A different split can move to the middle as the assumed
+strength changes, and it may need a wider margin. In this case
+[the bound omits the limits](../technical-reference/validation-methods.md#the-bound-after-repeated-cross-fitting)
+even at zero strength.
+
+:::{dropdown} Details
+For one split, the calculation uses how much each row moves the bound to choose
+the shape of its interval. A treatment rule learned from the data can average results
+over splits. That average counts as one estimate here.
+
+For a median with limits, each split contributes its own uncertainty and its distance
+from the median bound. The calculation keeps the original middle split or pair for
+the interval shape and keeps the fit's degrees of freedom. Repeating the split adds
+no new observations.
+:::
+
 The bound also assumes that the treatment model gets each row's chance of treatment right, at least
 approximately, and more closely as the data grow. If it does not, the average squared weight comes
 out too small and the bounds too narrow. No check proves this, but the treatment-model and balance
