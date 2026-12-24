@@ -8456,8 +8456,9 @@ def _survival_dr_tmle_rows() -> tuple[SupportRow, ...]:
     The numbers are the committed results (``tests/canonical/survival_dr_tmle``).
 
     ``guard=()`` runs hazard ``LTMLE``.  It reads ``G51.declared`` when the treatment and every
-    censoring factor are declared, where the correction subtracts nothing and the study scored
-    both fits.  With any factor estimated it takes the hazard ``LTMLE`` key and leaves ``G51``.
+    censoring factor are declared.  Both guards then target the same hazard score with different
+    stopping rules.  The study gated the drift-corrected fit and reported hazard ``LTMLE`` as a
+    paired reference.  With any factor estimated the empty guard takes the hazard ``LTMLE`` key.
     """
     slug = ["survival-dr-tmle"]
     shared = (

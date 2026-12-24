@@ -17,18 +17,21 @@ cell               law                 hazard model      treatment          cens
 hazard and the retention, and on ``W1, W2`` for the treatment; each is the true model's family.
 A pooled fit over the nodes would not be: node 1 has no censoring, so a retention model linear
 in the node time is misspecified (a first pilot read a bias of 0.7 SD at 16,000 in the
-mechanism-correct robustness cell from it, for this method and hazard ``LTMLE`` alike).  ``known_<n>`` is row 2
-of the design's case table: :math:`g` is declared, so it is never fluctuated, and the
-remainder is exactly zero for any hazard model, so the interval is valid with the hazard model
-wrong.  Every fit is cross-fitted with 10 outer folds (the default path, Theorem 3).
+mechanism-correct robustness cell from it, for this method and hazard ``LTMLE`` alike).
+
+In ``known_<n>``, the treatment and retention probabilities stay fixed and all three auxiliary
+scores vanish.  The ordinary hazard score still divides by the bounded probability of assignment
+and retention.  The 0.01 floor binds on part of law L-S, so hazard error there can leave drift
+even with both mechanisms known.  These cells measure coverage for the fitted hazard model.
+Every fit uses 10 outer folds (the default path, Theorem 3).
 
 **Sizes.** :math:`n = 1{,}000`, :math:`4{,}000` and :math:`16{,}000` for both cells.
 
-**Gates** (the shared margins, with the standardized-bias margin 0.2 of the design).  Every
-row of the record is gated: the 99% upper bound of :math:`|\text{bias}|/\text{SD}` at most 0.2,
-the coverage floor 0.90 at the lower end of the exact interval, and the SE-ratio screen
-:math:`[0.8, 1.2]`, for the risk of each arm and the risk difference; and the fit-failure share
-under :data:`FAILURE_BOUND`.
+**Gates.** Each primary row tests the drift-corrected fit against the shared margins and the
+design's standardized-bias margin of 0.2.  For each arm risk and the risk difference, the 99%
+upper bound of :math:`|\text{bias}|/\text{SD}` must be at most 0.2, the lower end of the exact
+coverage interval at least 0.90 and the SE ratio within :math:`[0.8, 1.2]`.  The fit-failure
+share must stay under :data:`FAILURE_BOUND`.
 
 **Reported, not gated.** Hazard ``LTMLE`` (``survival_model="hazard"``, the same learners and
 folds) is fitted on every replicate and carried on the subject's rows; ``paired-difference.csv``

@@ -820,7 +820,7 @@ event, and `LTMLE` reports every visit. The support label follows the algorithm 
 | guard | mechanisms | support evidence |
 | --- | --- | --- |
 | `("Q", "g")` | all estimated | `G51.estimated` |
-| `("Q", "g")` or `()` | treatment declared, and censoring declared at every visit where anyone is censored | `G51.declared`. The correction subtracts nothing, so both guards solve one score equation and differ only in the stopping rule. The study scored both |
+| `("Q", "g")` or `()` | treatment declared, and censoring declared at every visit where anyone is censored | `G51.declared`. Both guards target the same hazard score with different stopping rules. The study gated the drift-corrected fit and reported hazard `LTMLE` as a paired reference without a separate gate |
 | `("Q", "g")` | treatment declared, censoring estimated at one visit or more | no row. The curve subtracts $D_R$ at the estimated visits, a mixture the study did not measure. Beside declared visits the key names each estimated one, `estimated_censoring@t` |
 | `()` | any factor estimated | the row hazard `LTMLE` reads |
 
