@@ -74,3 +74,41 @@ def test_single_gates():
         binom.cdf(1, 200, 0.5), abs=1e-55
     )
     assert fm.loss_pass(200, 0.005, 0.0)[-1] == pytest.approx(binom.cdf(1, 200, 0.005))
+
+
+def test_count_gate_and_control_dispersion():
+    from tests.diagnostics.x315_safety import forecast_clauses as fc
+
+    p = fc.integrate(3, 100, 2, {"a": np.full(4, 0.6)})
+    assert p["count"] == pytest.approx(betabinom.sf(1, 3, 100.5, 300.5))
+    assert p["a"] == pytest.approx(0.6 * p["count"])
+    info = fc.control([[1.0, 2.0], [2.0, 2.0]], 2)
+    assert info["t"] == 0.75
+    assert info["d"] == pytest.approx(sqrt(0.125))
+    with pytest.raises(ValueError):
+        fc.control([[1.0, 2.0], [2.0, 4.0]], 2)
+
+
+def test_center_precision_and_bootstrap_bracket():
+    from scipy.integrate import quad
+    from scipy.special import ndtr
+    from scipy.stats import beta
+
+    from tests.diagnostics.x315_safety import forecast_clauses as fc
+
+    N = np.array([3420, 6000])
+    p = fc.ratio(400, N, 0.08, 0.9, True)
+    np.testing.assert_allclose(p, norm.cdf([0.849, 1.077]), atol=0.0002)
+    lo, hi = fc.ratio(400, N, 0.08, 0.9, True, finite=True)
+    for i, size in enumerate(N):
+        f = 0.9 / sqrt(size)
+
+        def integrand(z, f=f):
+            return (
+                ndtr((0.08 + z * f) / sqrt(0.045**2 + f**2))
+                * beta.pdf(ndtr(z), 10, 1991)
+                * norm.pdf(z)
+            )
+
+        ref = quad(integrand, -6, -1)[0]
+        assert lo[i] < ref < hi[i] < lo[i] + 3e-6
