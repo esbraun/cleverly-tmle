@@ -362,7 +362,9 @@ def test_shift_checks_stay_on_the_learned_row(
     assert classification.row is None and not _policy_conditions(classification)
 
 
-def test_another_covered_fold_count_keeps_the_learned_shift_checks(point_cases: dict[str, Any]) -> None:
+def test_another_covered_fold_count_keeps_the_learned_shift_checks(
+    point_cases: dict[str, Any],
+) -> None:
     original, data, estimands = point_cases[_LEARNED]
     estimator = copy.copy(original)
     estimator.n_folds = 5  # the row measured three, and covers more
