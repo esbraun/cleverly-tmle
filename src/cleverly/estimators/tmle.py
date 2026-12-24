@@ -8960,6 +8960,9 @@ class TMLE:
         # ``g_bounds_conditional``, every other group ``g_bounds`` (X177-F5).
         elif nuisance.fits_treatment:
             kind = "a known" if nuisance.treatment_mechanism == "known" else "an estimated"
+            policy = getattr(nuisance.reduced, "treatment_policy", None)
+            free = policy is not None and policy.automatic
+            description = "automatic reference range" if free else "truncation bounds"
             sentences = []
             for pair, groups in self._positivity_bound_groups(data, config, estimands):
                 units = nuisance.propensity.truncate(pair).units
@@ -8971,10 +8974,18 @@ class TMLE:
                     whose = "" if not groups else f", the bounds of {' and '.join(groups)},"
                     sentences.append(
                         f"{outside:.1%} of units have {kind} treatment probability outside "
-                        f"the truncation bounds [{pair[0]:.4g}, {pair[1]:.4g}]{whose} for at "
+                        f"the {description} [{pair[0]:.4g}, {pair[1]:.4g}]{whose} for at "
                         "least one arm."
                     )
-            if sentences:
+            if sentences and free:
+                _warn(
+                    " ".join(sentences) + " Treatment probabilities remain uncapped. "
+                    "Small values can give individual units large weights. Inspect "
+                    "res.diagnostics.support() and res.diagnostics.truncation_curve().",
+                    PositivityWarning,
+                    stacklevel=3,
+                )
+            elif sentences:
                 _warn(
                     " ".join(sentences) + " Those units still contribute, but their "
                     "contributions use bounded rather than fitted mechanism values and are "

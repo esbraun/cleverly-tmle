@@ -381,6 +381,7 @@ def overlap(
     recorded = np.isfinite(treatment)
     arms = tuple(float(arm) for arm in propensity.arms)
     bounds = _limits(result)
+    free = _free_treatment(result)
 
     def labelled(code: float) -> str | None:
         level = data.arm_label(code)
@@ -446,7 +447,11 @@ def overlap(
     _core.header(
         axes[0],
         title or "Predicted probability of treatment, by group",
-        f"{predictions}, before the limits were applied"
+        (
+            f"{predictions}, treatment probabilities uncapped"
+            if free
+            else f"{predictions}, before the limits were applied"
+        )
         + ("; bars weighted by the data's weights" if weighted else ""),
     )
     found = []
@@ -456,7 +461,11 @@ def overlap(
         )
     if bounds:
         found.append(
-            "The share of units beyond each limit is printed at its foot"
+            (
+                "The shares beyond the automatic reference are shown"
+                if free
+                else "The share of units beyond each limit is printed at its foot"
+            )
             + (", weighted by the data's weights." if weighted else ".")
         )
     if not binary:
@@ -514,6 +523,11 @@ def _mediation_overlap(
     return fig
 
 
+def _free_treatment(result: Any) -> bool:
+    policy = getattr(getattr(result.nuisance, "reduced", None), "treatment_policy", None)
+    return policy is not None and policy.automatic
+
+
 def _limits(result: Any) -> list[Limit]:
     """The limit pairs the reported estimates used, each with its key entry.
 
@@ -545,6 +559,8 @@ def _limits(result: Any) -> list[Limit]:
             if own
             else "Probability limits the fit used"
         )
+        if _free_treatment(result):
+            text = "Automatic reference for uncapped treatment probabilities"
         found.append((marginal_pair, text))
     if conditional_pair is not None and (not found or found[0][0] != conditional_pair):
         found.append((conditional_pair, f"Probability limits used for the effect among {words}"))

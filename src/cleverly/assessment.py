@@ -5624,6 +5624,14 @@ def _format_alias_ranges(ranges: Mapping[str, tuple[float, float] | None]) -> st
 def _evaluated_bound_detail(payload: Mapping[str, Sequence[Any]]) -> str:
     """Describe the one-dimensional point grid or two-dimensional cumulative grid."""
 
+    if payload.get("fitted_treatment_rule", (None,))[0] == "free":
+        constrained = [
+            bound
+            for bound, rule in zip(payload["bound"], payload["treatment_rule"], strict=True)
+            if rule == "constrained"
+        ]
+        label = f"constrained lower bounds {_format_range(_range(constrained))}"
+        return label + (" and the free fit" if "free" in payload["treatment_rule"] else "")
     if "lower_bound" not in payload or "upper_bound" not in payload:
         bounds = _range(payload.get("bound", payload.get("g_bound", ())))
         return f"evaluated lower bounds {_format_range(bounds)}"
@@ -5675,7 +5683,9 @@ def _truncation_item(
             omitted = sum(
                 not any(bool(markers[index]) for index in rows) for rows in groups.values()
             )
-            if omitted:
+            if omitted and payload.get("fitted_treatment_rule", (None,))[0] == "free":
+                detail += ". The grid includes constrained updates only."
+            elif omitted:
                 detail += f"; fitted pair not evaluated for {omitted} of {len(groups)}"
     return AssessmentItem(
         "truncation_curve",

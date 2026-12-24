@@ -2787,6 +2787,7 @@ CURVE_FITTED_WORDS: Final = " (the fitted limits)"
 T3_CURVE_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
     {
         "fitted_limits": "note",
+        "free_treatment": "note",
         "units_capped": "note",
         "cells_capped": "note",
         "no_spread": "note",
@@ -2796,6 +2797,7 @@ NOTE_CODES = MappingProxyType({**NOTE_CODES, **T3_CURVE_NOTE_CODES})
 T3_CURVE_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
     {
         "fitted_limits": "* marks the limits the fit used.",
+        "free_treatment": "The fit left treatment uncapped. Numeric pairs constrain treatment.",
         "units_capped": (
             "capped is the share of units whose probability the limits replaced at that cap."
         ),

@@ -105,6 +105,8 @@ def curve_summary(curve: TruncationCurve, detail: Detail) -> Summary:
     several = len(dict.fromkeys(names)) > 1
     longitudinal = "truncated_score_cells" in columns
 
+    free = columns.get("fitted_treatment_rule", [None])[0] == "free"
+    rules = columns.get("treatment_rule", [None] * len(names))
     rows = []
     for index, name in enumerate(names):
         marked = columns["is_fitted_bound"][index]
@@ -120,7 +122,9 @@ def curve_summary(curve: TruncationCurve, detail: Detail) -> Summary:
             Cell(name, name),
             Cell(
                 (lower[index], upper[index]),
-                limits + (vocabulary.CURVE_FITTED_MARK if marked else ""),
+                "Free (fitted)"
+                if rules[index] == "free"
+                else limits + (vocabulary.CURVE_FITTED_MARK if marked else ""),
             ),
             Cell(float(columns["psi"][index]), number_text(columns["psi"][index], decimals)),
             Cell(
@@ -132,7 +136,7 @@ def curve_summary(curve: TruncationCurve, detail: Detail) -> Summary:
         rows.append(cells if several else cells[1:])
     table_columns = vocabulary.CURVE_COLUMNS if several else vocabulary.CURVE_COLUMNS[1:]
 
-    pairs = list(dict.fromkeys(zip(lower, upper, strict=True)))
+    pairs = {(low, high, rule) for low, high, rule in zip(lower, upper, rules, strict=True)}
     if several:
         header = [
             (vocabulary.CURVE_ESTIMATES, count_text(len(dict.fromkeys(names)))),
@@ -144,7 +148,9 @@ def curve_summary(curve: TruncationCurve, detail: Detail) -> Summary:
             (vocabulary.CURVE_ESTIMATE, names[0]),
             (
                 vocabulary.CURVE_FITTED_LIMITS,
-                _limits(fitted_lower[0], fitted_upper[0], limit_decimals),
+                "None (free)"
+                if free
+                else _limits(fitted_lower[0], fitted_upper[0], limit_decimals),
             ),
             (vocabulary.CURVE_FITTED_ESTIMATE, number_text(fitted_psi, decimals)),
             (vocabulary.CURVE_LIMITS_TRIED, count_text(len(pairs))),
@@ -161,7 +167,9 @@ def curve_summary(curve: TruncationCurve, detail: Detail) -> Summary:
     )
 
     notes = []
-    if any(columns["is_fitted_bound"]):
+    if free:
+        notes.append(note("free_treatment", vocabulary.NOTE_TEXTS["free_treatment"]))
+    elif any(columns["is_fitted_bound"]):
         notes.append(note("fitted_limits", vocabulary.NOTE_TEXTS["fitted_limits"]))
     code = "cells_capped" if longitudinal else "units_capped"
     notes.append(note(code, vocabulary.NOTE_TEXTS[code]))
@@ -171,7 +179,9 @@ def curve_summary(curve: TruncationCurve, detail: Detail) -> Summary:
     sections: tuple[SummarySection, ...] = ()
     if detail == "full":
         lines = tuple(
-            vocabulary.CURVE_GRID_LINE.format(
+            f"{name} free fit (automatic reference [{lower[index]:.6g}, {upper[index]:.6g}])"
+            if rules[index] == "free"
+            else vocabulary.CURVE_GRID_LINE.format(
                 name=name,
                 lower=f"{lower[index]:.6g}",
                 upper=f"{upper[index]:.6g}",

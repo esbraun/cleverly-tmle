@@ -107,3 +107,28 @@ def test_evaluation_declaration_precedes_numeric_projection(balanced):
         assert record.evaluation is not None
         assert record.treatment_policy.treatment_bounds == pair
         assert all(entry.projected == 0 for entry in record.entry_audit)
+
+
+def test_free_treatment_public_readers(balanced):
+    from cleverly.assessment import TruncationCurve, _truncation_item
+    from cleverly.exceptions import PositivityWarning
+    from cleverly.plotting._overlap import _limits
+
+    nuisance = balanced.nuisance
+    low = np.tile([0.996, 0.004], (balanced.data.n, 1))
+    changed = replace(nuisance, propensity=replace(nuisance.propensity, values=low))
+    with pytest.warns(PositivityWarning, match="automatic reference range") as warnings:
+        balanced.estimator._warn_on_positivity(
+            balanced.data, changed, balanced.config, estimands=("ate",)
+        )
+    assert "remain uncapped" in str(warnings[0].message)
+    assert "Automatic reference" in _limits(balanced)[0].label
+    numeric = truncation_curve(balanced, bounds=[balanced.config.g_bounds])
+    assert "constrained updates only" in _truncation_item(numeric, balanced).detail
+    explicit = str(TruncationCurve(numeric).summary("full"))
+    assert "None (free)" in explicit
+    assert "Free (fitted)" not in explicit
+    marked = str(TruncationCurve(truncation_curve(balanced)).summary("full"))
+    assert "Free (fitted)" in marked
+    assert "automatic reference" in marked
+    assert "the limits the fit used" not in marked
