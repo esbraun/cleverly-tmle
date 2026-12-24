@@ -51,7 +51,7 @@ from cleverly._summary._estimates import plain_support_reason
 from cleverly._support import UNCLASSIFIED, SupportRow, structural_key
 from cleverly.exceptions import CapabilityError, MethodConfigurationError, RefusalReason
 from cleverly.learners import GLM
-from cleverly.longitudinal import StructuralNestedMean, snmm
+from cleverly.longitudinal import StructuralNestedMean, estimator, snmm
 from cleverly.longitudinal import structural as module
 
 from .. import discrete_law_structural as laws
@@ -148,6 +148,106 @@ class TestTheStudyRowsCoverTheFit:
         rows = [row for row in _support.registered_rows() if row.id.startswith("G42")]
         assert rows
         assert all(row.stacked_score_learners is None for row in rows)
+
+
+class TestMeasuredRegimens:
+    def test_means_and_differences_read_their_own_paths(self) -> None:
+        plans = {"off": [0, 0], "early": [1, 0], "late": [0, 1], "both": [1, 1]}
+        result = fit(regimens=plans, reference="off")
+        missed = "ate_regimen[late vs off]"
+        _assert_labels(result, "G42.two_nodes", {"ey_regimen[off]", missed})
+        reason = result[missed].support.reason
+        assert "the plan (arm 1, then arm 0) from static arm 0 at visit 2" in reason
+        assert reason in result.check_model(q_bounds=BOUNDS).support.reason
+
+        # The early difference reverses. Two measured means alone do not cover their pair.
+        reversed_fit = fit(regimens=plans, reference="early")
+        _assert_labels(
+            reversed_fit,
+            "G42.two_nodes",
+            {"ey_regimen[off]", "ate_regimen[late vs early]", "ate_regimen[both vs early]"},
+        )
+
+    def test_three_nodes_cover_only_two_differences(self) -> None:
+        frame = _simulated().assign(A3=np.random.default_rng(1).binomial(1, 0.5, 600))
+        plans = {"zero": [0, 0, 0], "full": [1, 1, 1], "gap": [1, 0, 1], "other": [1, 1, 0]}
+        columns = SIM | {"treatment": ["A1", "A2", "A3"], "time_varying": [["S1"], ["S2"], []]}
+        result = snmm(frame, regimens=plans, n_folds=5, **GLMS, **columns)
+        _assert_labels(
+            result,
+            "G42.three_nodes",
+            {f"ey_regimen[{plan}]" for plan in plans} | {"ate_regimen[other vs zero]"},
+        )
+        for plan in ("full", "gap"):
+            assert result[f"ate_regimen[{plan} vs zero]"].support.label == "supported"
+
+    def test_categorical_nodes_use_their_own_dense_codes(self) -> None:
+        rng = np.random.default_rng(1)
+        frame = _simulated().assign(A1=rng.choice([2, 4, 7], 600), A2=rng.choice([3, 6, 9], 600))
+        result = fit(
+            frame,
+            regimens={"base": [2, 3], "up": [4, 9], "down": [7, 6]},
+            treatment_learner=GLM(family="multinomial"),
+        )
+        _assert_labels(result, "G42.categorical", {"ey_regimen[base]", "ey_regimen[down]"})
+
+    def test_doses_match_exactly_at_each_node(self) -> None:
+        rng = np.random.default_rng(1)
+        frame = _simulated().assign(A1=rng.normal(size=600), A2=rng.normal(size=600))
+        result = fit(
+            frame,
+            continuous_treatment=["A1", "A2"],
+            treatment_learner=GLM(family="gaussian"),
+            regimens={
+                "zero": [-0.0, 0.0],
+                "mid": [0.5, 0.25],
+                "high": [1.0, -0.5],
+                "near": [0.5, np.nextafter(0.25, 1.0)],
+            },
+        )
+        _assert_labels(
+            result,
+            "G42.dose",
+            {
+                "ey_regimen[zero]",
+                "ey_regimen[high]",
+                "ey_regimen[near]",
+                "ate_regimen[near vs zero]",
+            },
+        )
+        reason = result["ey_regimen[high]"].support.reason
+        assert "dose 0.5, then dose 0.25" in reason
+        assert "dose 1.0, then dose -0.5" in reason
+        assert "from dose 0.0 at visit 2" in reason
+
+    def test_weights_do_not_inherit_the_unweighted_targets(self) -> None:
+        frame = _simulated().assign(w=np.random.default_rng(1).uniform(0.5, 1.5, 600))
+        result = fit(frame, weights="w", regimens=REGIMENS | {"early": [1, 0]}, reference="never")
+        _assert_labels(
+            result,
+            "G42.weighted",
+            {"ey_regimen[never]", "ey_regimen[early]", "ate_regimen[early vs never]"},
+        )
+
+    def test_disabling_the_check_changes_only_the_labels(
+        self, result: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(estimator, "qualify_target", lambda record, *_: record)
+        plain = fit()
+        assert all(estimate.support.label == "supported" for estimate in plain.estimates.values())
+        with pytest.raises(AssertionError, match=r"ey_regimen\[never\]"):
+            _assert_labels(plain, "G42.two_nodes", {"ey_regimen[never]"})
+        for name, checked in result.estimates.items():
+            other = plain[name]
+            assert (checked.psi, checked.std_error, checked.ci, checked.pvalue) == (
+                other.psi,
+                other.std_error,
+                other.ci,
+                other.pvalue,
+            )
+            assert np.array_equal(checked.influence_curve, other.influence_curve)
+            assert checked.inference == other.inference
+        assert result.simultaneous.bands == plain.simultaneous.bands
 
 
 class TestAnUncoveredFitReadsExperimental:
