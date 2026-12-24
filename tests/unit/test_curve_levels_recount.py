@@ -239,3 +239,72 @@ def test_changed_live_pair_stops_even_if_csv_unchanged(monkeypatch: pytest.Monke
     monkeypatch.setattr(audit, "STUDIED_DESIGNS", {audit.ROW: pairs[:-1]})
     with pytest.raises(ValueError, match="boundary changed"):
         audit.check_history()
+
+
+def _view(width: int) -> tuple[audit.Record, list[audit.Record]]:
+    catalog = [
+        {**r, "columns": width, "units": 500 if r["unit"] == "plan_rows" else 400}
+        for r in fit(31)["ratios"]
+        if r["visit"] == 3
+    ]
+    return {
+        "target": {"regimens": ["2", "0"], "cause": 0, "visit": 3, "statistic": "difference"},
+        "plans": [2, 0],
+        "kind": "wald",
+        "interval": "wald",
+        "reads": [0, 1, 2, 3],
+        "before": {"label": "supported", "reason": "Measured.", "row": audit.ROW},
+        "components": [],
+    }, catalog
+
+
+@pytest.mark.parametrize("width", [24, 31])
+def test_proposal_uses_target_identity_and_preserves_prior_reasons(width: int) -> None:
+    view, catalog = _view(width)
+    extra = [(*EVENTS, 164), (*ROWS, 348)]
+    for reverse in (False, True):
+        live = audit._overlay(view, catalog, (), reverse=reverse)
+        assert live["label"] == "experimental"
+        assert live["open"] == ([2, 3, 0, 1] if reverse else [0, 1, 2, 3])
+        assert f'plan "arm{0 if reverse else 2}"' in live["reason"]
+        for name in ("alias", "arm2 vs arm0"):
+            assert audit._overlay({**view, "name": name}, catalog, extra, reverse=reverse) == {
+                "label": "supported",
+                "reason": "Measured.",
+                "open": [],
+            }
+        other = {
+            **view,
+            "before": {**view["before"], "label": "experimental", "reason": "Independent hold."},
+        }
+        assert audit._overlay(other, catalog, extra, reverse=reverse) == {
+            "label": "experimental",
+            "reason": "Independent hold.",
+            "open": [],
+        }
+    for change in (
+        {"kind": "derived"},
+        {"interval": "bca"},
+        {"before": {**view["before"], "row": "G14.survival"}},
+        {"plans": [2], "target": {**view["target"], "regimens": ["2"], "statistic": "risk"}},
+        {"plans": [2, 1], "target": {**view["target"], "regimens": ["2", "1"]}},
+        {"target": {**view["target"], "cause": 1}},
+        {"target": {**view["target"], "visit": 4}},
+    ):
+        neighbor = {**view, **change}
+        assert audit._overlay(neighbor, catalog, extra) == audit._overlay(neighbor, catalog, ())
+    for mutation in (
+        {"horizon": 4, "visit": 4, "fitted_horizon": 4},
+        {"role": "hazard"},
+        {"shared": True},
+        {"cause_index": 1},
+        {"fitted_horizon": 4},
+        {"horizon": 4},
+        {"visit": 2},
+    ):
+        changed = [{**r, **mutation} for r in catalog]
+        assert audit._overlay(view, changed, extra) == audit._overlay(view, changed, ())
+    partial = [*catalog[:-1], {**catalog[-1], "units": 160}]
+    result = audit._overlay(view, partial, extra)
+    assert result["open"] == [3] and result["label"] == "experimental"
+    assert 'plan "arm0"' in result["reason"]

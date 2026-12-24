@@ -16,7 +16,8 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from cleverly._design_width import RegressionWidth, open_regressions
+from cleverly._design_width import RegressionWidth, longitudinal_advice, open_regressions
+from cleverly._support import Support, with_width
 from cleverly._support_rows import DESIGN_WIDTH_LIMIT, STUDIED_DESIGNS
 from tests.studies import longitudinal_width_counts as counts
 
@@ -258,6 +259,127 @@ def proposed(pairs: Sequence[counts.Design]) -> list[counts.Design]:
     return result
 
 
+def _scope(view: Record) -> bool:
+    t = view["target"]
+    return (
+        view["before"]["row"] == ROW
+        and (view["kind"], view["interval"]) == ("wald", "wald")
+        and (t["statistic"], t["cause"], t["visit"]) == ("difference", 0, 3)
+        and t["regimens"] in (["2", "0"], ["0", "2"])
+        and view["plans"] == [int(p) for p in t["regimens"]]
+    )
+
+
+def _overlay(
+    view: Record, catalog: list[Record], extra: Sequence[counts.Design], *, reverse: bool = False
+) -> Record:
+    """Apply extra answers only to exact reads, then use the live support writer.
+
+    Reversing a measured difference preserves target coverage and pre-width
+    conditions. Reverse contributor order too, for ties in the width sentence.
+    """
+    kind, interval = view["kind"], view["interval"]
+    before = Support(**view["before"])
+    ids = view["reads"]
+    if reverse:
+        plans = view["plans"][::-1]
+        view = {
+            **view,
+            "plans": plans,
+            "target": {**view["target"], "regimens": view["target"]["regimens"][::-1]},
+        }
+        ids = [i for p in plans for i in ids if catalog[i]["plan"] == p]
+    scoped = _scope(view)
+    items = {}
+    for i in ids:
+        r = catalog[i]
+        x = RegressionWidth(
+            r["role"],
+            f"arm{r['plan']}",
+            r["cause"],
+            r["visit"],
+            r["horizon"],
+            r["shared"],
+            r["columns"],
+            r["units"],
+            r["unit"],
+            r["limit"],
+            r["lower_bound"],
+            ROW,
+            False,
+            longitudinal_advice("tmle", needs_bounds=False),
+            r["unread"],
+        )
+        if x.excess <= 1 + 1e-9:
+            continue
+        if (
+            scoped
+            and r["plan"] in (0, 2)
+            and x.cause is None
+            and r["cause_index"] == 0
+            and not (x.lower_bound or x.unread or x.shared)
+            and (x.role, x.visit, x.horizon, r["fitted_horizon"]) == ("outcome", 3, 3, 3)
+            and x.unit in ("plan_rows", "events")
+            and any(
+                d[:5] == ("outcome", x.unit, 3, 3, 31)
+                and x.columns <= 31
+                and x.units >= d[5] * (1 - 1e-9)
+                for d in extra
+            )
+        ):
+            continue
+        items[i] = x
+    pending = open_regressions(items.values(), kind, interval)
+    after = with_width(before, tuple(items.values()), kind, interval)
+    return {
+        "label": after.label,
+        "reason": after.reason,
+        "open": [i for i, x in items.items() if x in pending],
+    }
+
+
+def _recorded(view: Record) -> Record:
+    return {
+        "label": view["after"]["label"],
+        "reason": view["after"]["reason"],
+        "open": [i for i in view["reads"] if view["decisions"].get(str(i), {}).get("open")],
+    }
+
+
+def _compare_views(pair: Record, extra: Sequence[counts.Design]) -> Record:
+    """Retain changes once per view without adding draws to the census."""
+    changes = []
+    checked = 0
+    for phase in ("report", "repeat"):
+        for name, new in pair["head"]["views"][phase].items():
+            old = pair["base"]["views"][phase][name]
+            for j, (a, b) in enumerate(
+                zip([old, *old["components"]], [new, *new["components"]], strict=True)
+            ):
+                for reverse in (False, True) if _scope(b) else (False,):
+                    checked += 1
+                    states = {}
+                    for side, view in (("base", a), ("head", b)):
+                        states[side] = _overlay(view, pair[side]["catalog"], (), reverse=reverse)
+                        if not reverse and states[side] != _recorded(view):
+                            raise ValueError(f"captured support drift in {phase} {name}")
+                    proposed_state = _overlay(b, pair["head"]["catalog"], extra, reverse=reverse)
+                    if not _scope(b) and states["head"] != proposed_state:
+                        raise ValueError("proposal changed an unrelated view")
+                    if states["base"] != states["head"] or states["head"] != proposed_state:
+                        changes.append(
+                            {
+                                "phase": phase,
+                                "name": name,
+                                "component": j - 1 if j else None,
+                                "reverse_projection": reverse,
+                                **states,
+                                "proposal": proposed_state,
+                            }
+                        )
+    return {"checked": checked, "changes": changes}
+
+
 def _json(value: Any) -> bytes:
     return (
         json.dumps(value, sort_keys=True, allow_nan=False, separators=(",", ":")) + "\n"
@@ -366,7 +488,7 @@ def audit(records: Sequence[Record]) -> Record:
     if any(not link["earned"] for link in links):
         blockers.append("cap domination")
     return {
-        "version": 1,
+        "version": 2,
         "source": SOURCE,
         "row": ROW,
         "kind": "wald",
@@ -414,7 +536,21 @@ def main() -> None:
         if source != path.read_bytes():
             raise ValueError(f"changed historical table {path.name}")
         hashes[path.name] = hashlib.sha256(source).hexdigest()
-    report = audit(verified_draws(args.root))
+    records = verified_draws(args.root)
+    report = audit(records)
+    # Stream the paired captures once thresholds are known. Never hold the full
+    # fit evidence in memory or use an unverified projection to issue a label.
+    views = []
+
+    def observe(i: int, pair: Record) -> None:
+        if i != len(views):
+            raise ValueError("view manifest order")
+        views.append(_compare_views(pair, report["proposal"]["additions"]))
+
+    if verified_draws(args.root, observe=observe) != records or len(views) != N:
+        raise ValueError("view census changed")
+    for row, diff in zip(report["ledger"], views, strict=True):
+        row["views"] = diff
     data = _json({**report, "tables_sha256": hashes})
     if args.verify:
         if args.report.read_bytes() != data:
