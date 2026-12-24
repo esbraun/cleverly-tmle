@@ -438,10 +438,15 @@ def target(cell: str, estimand: str, end: str, strength: str) -> float:
 # ----------------------------------------------------------------------------------- the fits
 
 
-def _adaptive_columns(covariates: Any) -> np.ndarray:
-    """The columns in which both nuisances of the adaptive law are linear."""
-    w = np.asarray(covariates, dtype=float)
-    return np.column_stack([np.sin(1.5 * w[:, 0]), np.cos(1.5 * w[:, 0]), w[:, 1]])
+def _adaptive_columns(design: Any) -> np.ndarray:
+    """The columns in which both nuisances of the adaptive law are linear.
+
+    The covariates are the last three columns of a design. The outcome regression's has the
+    treatment before them, and that column passes through.
+    """
+    x = np.asarray(design, dtype=float)
+    first, second = x[:, -3], x[:, -2]
+    return np.column_stack([x[:, :-3], np.sin(1.5 * first), np.cos(1.5 * first), second])
 
 
 def _learners(spec: Cell, diagnosis: bool) -> tuple[Any, Any]:
