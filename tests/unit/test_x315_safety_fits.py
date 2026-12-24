@@ -103,3 +103,19 @@ def test_cluster_concentration_can_bind_above_row_floor():
     assert expected_label(result, "ey1")
     assert expected_label(result, "ate")
     assert not expected_label(result, "ey0")
+
+
+def test_curve_reads_weighted_odds_only_on_consumed_rows():
+    from tests.diagnostics.x315_safety.fits_guard import check_curve
+
+    v = SimpleNamespace(
+        mean=np.full((3, 2), 0.5), conditional=np.array([[0.2, 0.8], [0.4, 0.6], [0.8, 0.2]])
+    )
+    a = np.array([0, 0, 1])
+    w = np.array([0.8, 0.8, 1.2])
+    att = np.array([[-4.0], [-1.5], [1.0]]) * (2.8 / 1.2)
+    atc = np.array([[-1.0], [-1.0], [4.0]]) * (2.8 / 1.6)
+    check_curve("att", att, v, a, w)
+    check_curve("atc", atc, v, a, w)
+    with pytest.raises(AssertionError):
+        check_curve("att", atc, v, a, w)

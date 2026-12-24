@@ -95,7 +95,40 @@ def equal_mechanism(a, b):
         same(getattr(a, field), getattr(b, field), field)
 
 
-def trace_fit(result, probe, calls, law, version):
+def check_curve(group, observed, v, columns, w):
+    """Check the actual curve input, independently of the stored count copy."""
+    k = v.mean.shape[1]
+    expected = []
+    if group == "mean":
+        expected = [(columns == a) / v.mean[:, a] for a in range(k)]
+    else:
+        require(group in ("att", "atc"), "unexpected target group")
+        for j in range(1, k):
+            a, b, sign = (0, j, -1.0) if group == "att" else (j, 0, 1.0)
+            own, flat = columns == a, columns == b
+            term = np.zeros(len(w))
+            term[own] = sign * v.conditional[own, b] / v.conditional[own, a]
+            term[flat] = -sign
+            expected.append(term / np.average(flat, weights=w))
+    same(observed, np.column_stack(expected), "actual " + group + " curve")
+
+
+@contextmanager
+def curve_inputs():
+    original = tmle.TMLE._variance_submodels
+    groups = {}
+
+    def observe(engine, data, nuisance, group, variance, *args, **kwargs):
+        pair = original(engine, data, nuisance, group, variance, *args, **kwargs)
+        check_curve(group, pair[0].observed, variance, data.treatment, data.weights)
+        groups[group] = variance
+        return pair
+
+    with patch.object(tmle.TMLE, "_variance_submodels", observe):
+        yield groups
+
+
+def trace_fit(result, probe, calls, law, version, groups):
     data = result.data
     config = result.config
     prop = result.nuisance.propensity
@@ -105,10 +138,23 @@ def trace_fit(result, probe, calls, law, version):
     )
     stored = tmle._stored_variance(result.repeats[0].fluctuations)
     counted = probe.count_calls[0][-1]["variance"]
+    require(
+        config.reference_arm == 0
+        and config.alpha_sig == 0.05
+        and not config.cv_evaluation
+        and config.targeting_scheme == "pooled",
+        "reference, level or targeting scheme",
+    )
     if version == "M1":
+        require(not groups, "M1 calibrated submodel")
         require(not calls and stored is None and counted is None, "M1 count/curve intervention")
         return "20", None, None
     require(bool(calls) and stored is not None and counted is not None, "missing calibrated path")
+    expected_groups = {17: {"att"}, 22: {"att", "atc"}}.get(law, {"mean"})
+    require(groups.keys() == expected_groups, "actual calibrated groups")
+    for group, variance in groups.items():
+        equal_mechanism(variance, stored)
+        equal_mechanism(variance, result.repeats[0].fluctuations[group].variance_mechanism)
     expected = law > 15
     require(
         eligible(SimpleNamespace(cross_fit=config.cross_fit, repeats=len(result.repeats)), data)

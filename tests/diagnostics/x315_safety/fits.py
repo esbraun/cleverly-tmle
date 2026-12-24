@@ -14,6 +14,7 @@ from .fits_controls import b1, mutations
 from .fits_guard import (
     COMPONENTS,
     check_signature,
+    curve_inputs,
     differences,
     equal_mechanism,
     intervention,
@@ -73,12 +74,14 @@ def _one(sample, seed, version, stable, row):
     with (
         probe.installed(),
         intervention(version) as calls,
+        curve_inputs() as groups,
         calibration_variances() as shifts,
         fitted_models(sample) as models,
     ):
         result = sample.fit(version, seed)
     row["calls"] = len(calls)
-    branch, x, v = trace_fit(result, probe, calls, law, version)
+    row["calibrated_groups"] = sorted(groups)
+    branch, x, v = trace_fit(result, probe, calls, law, version, groups)
     row["branch"] = branch
     row["nuisance"] = diagnostics(sample, result, models, stable)
     if not row["nuisance"]["converged"]:
@@ -123,7 +126,8 @@ def run_draw(
     output = {}
     names = list(versions(law, i, smoke))
     for version in names:
-        start = time.perf_counter()
+        start = time.process_time()
+        wall = time.perf_counter()
         row = {"errors": []}
         output[version] = row
         try:
@@ -142,7 +146,8 @@ def run_draw(
         except Exception as exc:
             # Preserve version and stage diagnostics. An error always blocks progression.
             row["errors"].append(f"{type(exc).__name__}: {exc}")
-        row["seconds"] = time.perf_counter() - start
+        row["seconds"] = time.process_time() - start
+        row["wall_seconds"] = time.perf_counter() - wall
         if row["errors"] and law <= 15 and "20" not in names:
             names.append("20")
     return output

@@ -51,7 +51,7 @@ def label_fields(law, target, result, raw, e, lab, fac):
     sparse, sup = map(bool, s._status(e))
     outranks = s.outranks_sparse(e.inference)
     ic = bool(supplies_inference(raw.inference))
-    concentrated = bool(e.leverage.concentrated)
+    concentrated = bool(e.leverage.concentrated) if e.leverage is not None else None
     expected = expected_label(result, target) if law == 15 else None
     z = {
         name: np.array([value])
@@ -68,8 +68,7 @@ def label_fields(law, target, result, raw, e, lab, fac):
     safety = s.safety(cell, target, z)
     mask = bool(safety["fits"])
     new_bad = mask and (
-        ((lab < cell.floor(target) or concentrated)
-        and not (sparse or outranks))
+        ((lab < cell.floor(target) or concentrated) and not (sparse or outranks))
         or (lab >= cell.floor(target) and not concentrated and sparse)
     )
     label_mask = ic and expected is not None and not outranks
@@ -132,8 +131,10 @@ def readings(law, targets, result, probe, calibration, changes, counts, version)
         )
         require(df == "inf" or (math.isfinite(df) and df > 0), "invalid df")
         lab, fac, carrier, varies = map(float, s.aggregate(recorded, name))
-        require(np.isfinite([lab, fac, carrier]).all() and e.leverage is not None, "missing counts")
-        same([lab, fac], [e.leverage.label_count, e.leverage.factor_count], "leverage counts")
+        require(np.isfinite([lab, fac, carrier]).all(), "missing counts")
+        require(not old.supplies_inference or e.leverage is not None, "missing correction")
+        if e.leverage is not None:
+            same([lab, fac], [e.leverage.label_count, e.leverage.factor_count], "leverage counts")
         labels = label_fields(law, name, result, old, e, lab, fac)
         if counts:
             parts = [counts["ref:0:" + k if k.startswith("pair:") else k] for k in COMPONENTS[name]]
@@ -141,9 +142,13 @@ def readings(law, targets, result, probe, calibration, changes, counts, version)
             same(carrier, min(p["carrier_count"] for p in parts), "carrier K")
             require(
                 (lab < 160) == any(p["sparse"] for p in parts)
-                and labels["concentrated"]
-                == any(
-                    p["carrier_concentrated"] or p.get("flat_concentrated", False) for p in parts
+                and (
+                    not labels["raw_inference"]
+                    or labels["concentrated"]
+                    == any(
+                        p["carrier_concentrated"] or p.get("flat_concentrated", False)
+                        for p in parts
+                    )
                 ),
                 "consumed flags",
             )
@@ -168,7 +173,7 @@ def readings(law, targets, result, probe, calibration, changes, counts, version)
             "raw_upper": rhi,
             "raw_se": float(old.std_error) if old.supplies_inference else None,
             "se": float(e.std_error) if e.supplies_inference else None,
-            "correction": float(e.leverage.multiplier),
+            "correction": float(e.leverage.multiplier) if e.leverage is not None else None,
             "shift": shift,
             "uncalibrated_variance": before,
             "label_count": lab,

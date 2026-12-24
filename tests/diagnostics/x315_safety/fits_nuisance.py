@@ -92,11 +92,9 @@ def describe(sample, config, w, index, g, q):
             "g_max": float(g[mask, col].max()),
             "q_min": float(q[mask, col].min()),
             "q_max": float(q[mask, col].max()),
-            "truncated_rows": int(
-                (trunc.units if j is None else trunc.values[:, j] != g[:, j])[mask].sum()
-            ),
+            "truncated_rows": int((trunc.units if j is None else trunc.clipped[:, j])[mask].sum()),
             "conditional_truncated_rows": int(
-                (cond.units if j is None else cond.values[:, j] != g[:, j])[mask].sum()
+                (cond.units if j is None else cond.clipped[:, j])[mask].sum()
             ),
         }
 
