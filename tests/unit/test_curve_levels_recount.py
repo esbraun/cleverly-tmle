@@ -139,6 +139,13 @@ def fit(final: int, tail: bool = False) -> audit.Record:
                 "role": "outcome",
                 "visit": t,
                 "horizon": 3,
+                "fitted_horizon": 3,
+                "cause": None,
+                "cause_index": 0,
+                "shared": False,
+                "limit": 0.02,
+                "lower_bound": False,
+                "unread": None,
                 "unit": u,
                 "units": n,
                 "columns": c,
@@ -197,6 +204,11 @@ def test_missing_reads_need_a_reason_and_constants_cannot_earn_empty_credit() ->
     [
         ("plan", 1),
         ("horizon", 2),
+        ("fitted_horizon", 2),
+        ("cause", "unrelated"),
+        ("cause_index", 1),
+        ("shared", True),
+        ("limit", 0.05),
         ("visit", 3),
         ("role", "hazard"),
         ("unit", "events"),
@@ -211,3 +223,19 @@ def test_invalid_read(key: str, bad: object) -> None:
     rec["ratios"][0][key] = bad
     with pytest.raises(ValueError, match="invalid historical"):
         audit._read(rec, 31)
+
+
+def test_rounded_replay_must_not_supply_the_raw_minimum() -> None:
+    items = (item("events", 15, 432.6096, 2),)
+    old = audit._past(items, historical=True)
+    raw = audit._past(items)
+    assert audit._kept(old, audit.CAPS)
+    assert not audit._kept(raw, audit.CAPS)
+    assert audit.derive([raw]) == ([("outcome", "events", 2, 3, 15, 432.60)], [])
+
+
+def test_changed_live_pair_stops_even_if_csv_unchanged(monkeypatch: pytest.MonkeyPatch) -> None:
+    pairs = audit.STUDIED_DESIGNS[audit.ROW]
+    monkeypatch.setattr(audit, "STUDIED_DESIGNS", {audit.ROW: pairs[:-1]})
+    with pytest.raises(ValueError, match="boundary changed"):
+        audit.check_history()

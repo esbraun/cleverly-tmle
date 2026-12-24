@@ -84,9 +84,13 @@ def _read(fit: Record, final: int) -> tuple[RegressionWidth, ...]:
             or r["columns"] != {1: 7, 2: 15, 3: final}[r["visit"]]
             or not math.isfinite(r["units"])
             or r["units"] < 0
-            or r.get("limit", 0.02) != 0.02
-            or r.get("lower_bound")
-            or r.get("unread")
+            or r["fitted_horizon"] != 3
+            or r["cause"] is not None
+            or r["cause_index"] != 0
+            or r["shared"] is not False
+            or r["limit"] != 0.02
+            or r["lower_bound"] is not False
+            or r["unread"] is not None
         ):
             raise ValueError(f"invalid historical read {key}")
         expected.remove(key)
