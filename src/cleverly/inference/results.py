@@ -22,6 +22,8 @@ from .._inference_status import (
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
     PARAMETER_STATUSES,
+    SPARSE_ARM_STATUS,
+    STATUS_RECORDS,
     UNMEASURED_ESTIMAND_STATUS,
     InferenceStatus,
     cluster_interval_floor,
@@ -34,12 +36,13 @@ from .._support import (
     Support,
     before_target_check,
     combine_support,
+    experimental_for,
     interval_floor,
     point_contrast_gap,
+    sparse_arm_reasons,
     support_conditions,
     support_for,
     unchecked_derived,
-    uncounted_arm_reasons,
 )
 from .._typing import FloatArray, IntArray
 from ..exceptions import CapabilityError, RefusalReason
@@ -2363,6 +2366,19 @@ class _BootstrappableResult(Protocol):
 _ResultT = TypeVar("_ResultT", bound=_BootstrappableResult)
 
 
+def _bootstrap_arm_notes(support: Support, notes: tuple[str, ...]) -> Support:
+    """Keep sparse evidence and individual notes on inputs to derived bootstrap ratios."""
+    owner = STATUS_RECORDS[SPARSE_ARM_STATUS].reopened_by
+    assert owner is not None
+    before = support.row_record
+    return replace(
+        support,
+        evidence=tuple(dict.fromkeys((*support.evidence, owner))),
+        _sparse_notes=notes,
+        row_record=None if before is None else _bootstrap_arm_notes(before, notes),
+    )
+
+
 def attach_bootstrap(
     result: _ResultT,
     bootstrap: BootstrapResult,
@@ -2467,14 +2483,21 @@ def attach_bootstrap(
             and default_floor is not None
             and estimate.inference in ESTIMAND_FLOOR_STATUSES
         )
+        sparse = sparse_arm_reasons([estimate.support])
         support = support_for(
             classification,
             estimate.inference,
             estimate.reference_df,
             kind=kind,
-            shown_reasons=uncounted_arm_reasons([estimate.support]),
+            shown_reasons=sparse,
             estimand=name,
         )
+        if sparse is not None:
+            # A stronger status or an unclassified fit bypasses the shown-reason override.
+            warning = sparse[SPARSE_ARM_STATUS]
+            if warning not in support.reason:
+                support = experimental_for(support, warning)
+            support = _bootstrap_arm_notes(support, estimate.support._sparse_notes)
         # An estimate that is itself experimental keeps the generic reason, which names why
         # its own fit reads experimental, and adds the given one after it.
         if experimental_reason is not None and support.label == "experimental":

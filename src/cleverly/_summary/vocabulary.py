@@ -136,6 +136,15 @@ DF: Final = "df"
 
 #: The plain sentences of a ``sparse_arm_plugin`` estimate by case
 #: (:func:`~cleverly._summary._estimates.plain_status_reason`).
+DRTMLE_SPARSE: Final = (
+    "Few observations carry much of one arm's weight in the DR-TMLE support check. "
+    "The interval is experimental and can be too short. This check leaves the standard "
+    "error unchanged."
+)
+DRTMLE_UNAVAILABLE: Final = (
+    "A required input for the DR-TMLE support check is unavailable. "
+    "The interval is experimental. This check leaves the standard error unchanged."
+)
 SPARSE_ARM_WIDENED: Final = (
     "The inverse-propensity weights behind this estimate sit on few effective rows of one "
     "treatment arm, or mostly on one row or cluster, so cleverly widens its interval for the "

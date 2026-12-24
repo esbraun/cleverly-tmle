@@ -39,6 +39,8 @@ import numpy as np
 from ._design_width import DesignWidth, design_width, design_width_reason
 from ._inference_status import (
     ARM_COUNT_UNAVAILABLE_REASON,
+    DRTMLE_SPARSE_REASON,
+    DRTMLE_UNAVAILABLE_REASON,
     FEW_CLUSTER_THRESHOLD,
     REPLICATE_DF_FLOOR,
     SPARSE_ARM_STATUS,
@@ -170,10 +172,10 @@ __all__ = [
     "riesz_options",
     "riesz_policy_form",
     "score_reason",
+    "sparse_arm_reasons",
     "structural_key",
     "support_for",
     "truncation_reason",
-    "uncounted_arm_reasons",
     "with_reference_advice",
     "with_score_condition",
     "without_truncation",
@@ -239,6 +241,8 @@ class Support:
         measured on its own, such as a restricted mean or a ratio, is combined from these
         records and not from the checked ones (:func:`before_target_check`). Each later
         condition of the label, such as a truncated replay, applies to this record too.
+    _sparse_notes : tuple of str
+        Arm-specific details in the reason, kept intact for bands and derived estimates.
     """
 
     label: SupportLabel
@@ -248,6 +252,7 @@ class Support:
     limits: tuple[str, ...] = ()
     derives: tuple[str, ...] = ()
     row_record: Support | None = field(default=None, repr=False)
+    _sparse_notes: tuple[str, ...] = field(default=(), repr=False)
 
 
 #: The support of an estimate built outside a classified fit.
@@ -402,14 +407,18 @@ def with_cluster_condition(support: Support) -> Support:
 def _joined_reasons(reasons: Iterable[str], records: Iterable[Support]) -> str:
     """Keep each standing condition once, including those of supported parents."""
     parts = list(reasons)
+    records = tuple(records)
+    # A band repeats the member warnings in its reconstructed status. Two arms can
+    # also share a warning while differing in their target or their count.
+    sparse = _sparse_sentences(records)
     conditions = _unique(
         text
         for reason in [*parts, *(r.reason for r in records)]
         for text in support_conditions(reason)
     )
-    for text in conditions:
+    for text in (*sparse, *conditions):
         parts = [part.replace(text, "").strip() for part in parts]
-    return " ".join([*_unique(part for part in parts if part), *conditions])
+    return " ".join([*_unique(part for part in parts if part), *sparse, *conditions])
 
 
 def combine_support(
@@ -512,6 +521,7 @@ def combine_support(
             ),
             combined.evidence if combined.label == "experimental" else (),
             row=target_row,
+            _sparse_notes=combined._sparse_notes,
             limits=combined.limits,
         )
     return with_cluster_condition(combined) if clustered else combined
@@ -582,6 +592,7 @@ def point_contrast_gap(
     return Support(
         "experimental",
         _joined_reasons(reasons, records),
+        _sparse_notes=combined._sparse_notes,
         limits=_unique(item for record in parents for item in record.limits),
     )
 
@@ -621,6 +632,7 @@ def _combine(records: tuple[Support, ...]) -> Support:
             "experimental",
             _joined_reasons((record.reason for record in experimental), records),
             _unique(item for record in experimental for item in record.evidence),
+            _sparse_notes=_unique(note for item in experimental for note in item._sparse_notes),
             limits=_unique(item for record in records for item in record.limits),
         )
     return Support(
@@ -4204,7 +4216,7 @@ def support_for(
         cannot establish derivative interval support.
     shown_reasons : mapping of str to str or None, default None
         The sentences a shown status adds here in place of its record's ``shown_reason``, by
-        status (:func:`uncounted_arm_reasons`).
+        status (:func:`sparse_arm_reasons`).
 
     Returns
     -------
@@ -4414,23 +4426,36 @@ def _configuration_support(
     )
 
 
-def uncounted_arm_reasons(supports: Iterable[Support]) -> Mapping[str, str] | None:
-    """What :data:`SPARSE_ARM_STATUS` says of a band or a bootstrap over estimates without a count.
+def _sparse_sentences(supports: Iterable[Support]) -> tuple[str, ...]:
+    """Read only reasons present on the members, including distinct arm and draw details."""
+    measured = STATUS_RECORDS[SPARSE_ARM_STATUS].shown_reason
+    assert measured is not None
+    markers = (
+        measured,
+        ARM_COUNT_UNAVAILABLE_REASON,
+        DRTMLE_SPARSE_REASON,
+        DRTMLE_UNAVAILABLE_REASON,
+    )
+    return _unique(
+        text for item in supports for text in (*markers, *item._sparse_notes) if text in item.reason
+    )
+
+
+def sparse_arm_reasons(supports: Iterable[Support]) -> Mapping[str, str] | None:
+    """Override the stock sparse reason when reconstructing band or bootstrap support.
 
     Parameters
     ----------
     supports : iterable of Support
-        The support of each estimate it covers.
+        The support of each estimate covered.
 
     Returns
     -------
     mapping of str to str, or None
-        ``shown_reasons`` for :func:`support_for`: the no-count sentence when one of ``supports``
-        states it, and ``None``, the record's own sentence, otherwise.
+        The distinct arm warnings for :func:`support_for`, or its default when none are marked.
     """
-    if any(ARM_COUNT_UNAVAILABLE_REASON in support.reason for support in supports):
-        return {SPARSE_ARM_STATUS: ARM_COUNT_UNAVAILABLE_REASON}
-    return None
+    sentences = _sparse_sentences(supports)
+    return {SPARSE_ARM_STATUS: " ".join(sentences)} if sentences else None
 
 
 def adaptive_nuisance_shortfall(classification: Classification, kind: Kind) -> str | None:
@@ -6515,7 +6540,7 @@ def band_support(
             else classification.t21_targets,
         )
     kind_support = support_for(
-        classification, status, None, kind=kind, shown_reasons=uncounted_arm_reasons(supports)
+        classification, status, None, kind=kind, shown_reasons=sparse_arm_reasons(supports)
     )
     option_reasons: list[str] = []
     if (

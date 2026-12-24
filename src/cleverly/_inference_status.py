@@ -48,6 +48,8 @@ __all__ = [
     "CROSS_FITTED_LTMLE_DESIGN",
     "DEFAULT_LONGITUDINAL_INTERVAL_CLUSTERS",
     "DEFAULT_POINT_INTERVAL_CLUSTERS",
+    "DRTMLE_SPARSE_REASON",
+    "DRTMLE_UNAVAILABLE_REASON",
     "ESTIMAND_FLOOR_STATUSES",
     "FEW_CLUSTER_ESTIMAND_STATUS",
     "FEW_CLUSTER_THRESHOLD",
@@ -1765,10 +1767,9 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "sparse_arm_plugin": StatusRecord(
             plain_reason=(
-                "The inverse-propensity weights behind this estimate rest on few effective rows of "
-                "one treatment arm, or mostly on a single row or cluster of it, or the fit has no "
-                "count of those rows. No validation study supports its interval there, so cleverly "
-                "marks it experimental."
+                "An arm has too few effective rows, its weights or corrected outcome coefficients "
+                "are concentrated, or the fit has no count of those rows or lacks another input "
+                "for the arm support check. The interval is experimental."
             ),
             reason=(
                 "An estimate that reads inverse-propensity weights takes the experimental label "
@@ -1782,15 +1783,18 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
                 "estimand without a derived correction reports its uncorrected interval. An "
                 "estimator that exposes no fitted treatment mechanism to the count takes the "
                 "label on every such estimate, without a correction, because the count is not "
-                "available. The sparse-arm-support study registered for X151-F5 pins all three "
+                "available. Guarded DR-TMLE also checks the concentration of corrected outcome "
+                "coefficients and weights based on calibrated arm frequencies. A failed or "
+                "unavailable check adds the label without changing the standard error. "
+                "The sparse-arm-support study registered for X151-F5 pins all three "
                 "floors. The estimate stays in the simultaneous band, which takes the label with "
                 "it. F44 in docs/roadmap.md holds the measurements below the floor."
             ),
             assessment_note=(
-                "the reported interval is experimental: the inverse-propensity weights of an "
-                "arm this estimate reads sit on few effective rows, or mostly on one row or "
-                "cluster, or no count of those rows is available, and F44 in the roadmap holds "
-                "the measurements below the floor"
+                "the reported interval is experimental because an arm has too few effective "
+                "rows, its weights or corrected outcome coefficients are concentrated, or a "
+                "required support check is unavailable. F44 in the roadmap holds the measurements "
+                "below the floor"
             ),
             bootstrap_note=(
                 "a diagnostic; in the development pilot the bootstrap interval on sparse arms "
@@ -2219,8 +2223,17 @@ ARM_COUNT_UNAVAILABLE_REASON: Final[str] = (
     "docs/roadmap.md holds the measurements by count."
 )
 
-#: The status of an inverse-propensity arm estimate whose arm count is below
-#: :data:`ARM_SUPPORT_FLOOR`. The estimator stamps it by name, so the name lives here once.
+#: These sentences distinguish the two DR-TMLE warnings in a support reason.
+DRTMLE_SPARSE_REASON: Final[str] = (
+    "Few observations carry much of an arm's weight in the DR-TMLE support check. "
+    "The interval can be too short. This check leaves the standard error unchanged (F44)."
+)
+DRTMLE_UNAVAILABLE_REASON: Final[str] = (
+    "The DR-TMLE support check lacks a required input. "
+    "The standard error is unchanged and the interval is experimental (F44)."
+)
+
+#: The status of an estimate with sparse arm support or an unavailable support check.
 SPARSE_ARM_STATUS: Final = "sparse_arm_plugin"
 #: The status of every adaptive TMLE estimate of a trial with external data.
 WORKING_MODEL_STATUS: Final = "working_model_projection"

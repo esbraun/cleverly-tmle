@@ -19,9 +19,12 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 
 from .._inference_status import (
     ARM_COUNT_UNAVAILABLE_REASON,
+    DRTMLE_SPARSE_REASON,
+    DRTMLE_UNAVAILABLE_REASON,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
     SPARSE_ARM_STATUS,
+    STATUS_RECORDS,
     is_labelled,
     status_record,
 )
@@ -179,7 +182,7 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
     They are the ``plain_reason`` of the status's record, except that a ``sparse_arm_plugin``
     estimate says which case it is: its variance carries the leverage correction, it keeps a
     jackknife or replicate-weight variance, its estimand has no derived correction, or its fit
-    has no count of the arm's rows.
+    has no count of the arm's rows. A DR-TMLE warning names its separate check.
 
     Parameters
     ----------
@@ -192,16 +195,28 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
         The sentences.
     """
     if estimate.inference == SPARSE_ARM_STATUS:
-        if ARM_COUNT_UNAVAILABLE_REASON in estimate.support.reason:
-            return vocabulary.SPARSE_ARM_UNCOUNTED
-        if estimate.jackknife is not None or estimate.replicate is not None:
-            return vocabulary.SPARSE_ARM_OWN_VARIANCE
-        if estimate.leverage is not None:
-            if estimate.leverage.scales_variance:
-                return vocabulary.SPARSE_ARM_WIDENED
-            return vocabulary.SPARSE_ARM_OWN_VARIANCE
-        if estimate.support != UNCLASSIFIED:
-            return vocabulary.SPARSE_ARM_UNCORRECTED
+        reason = estimate.support.reason
+        notes = []
+        measured = STATUS_RECORDS[SPARSE_ARM_STATUS].shown_reason
+        if ARM_COUNT_UNAVAILABLE_REASON in reason:
+            notes.append(vocabulary.SPARSE_ARM_UNCOUNTED)
+        if DRTMLE_SPARSE_REASON in reason:
+            notes.append(vocabulary.DRTMLE_SPARSE)
+        if DRTMLE_UNAVAILABLE_REASON in reason:
+            notes.append(vocabulary.DRTMLE_UNAVAILABLE)
+        if not notes or (measured and measured in reason):
+            if estimate.jackknife is not None or estimate.replicate is not None:
+                notes.append(vocabulary.SPARSE_ARM_OWN_VARIANCE)
+            elif estimate.leverage is not None:
+                notes.append(
+                    vocabulary.SPARSE_ARM_WIDENED
+                    if estimate.leverage.scales_variance
+                    else vocabulary.SPARSE_ARM_OWN_VARIANCE
+                )
+            elif estimate.support != UNCLASSIFIED:
+                notes.append(vocabulary.SPARSE_ARM_UNCORRECTED)
+        if notes:
+            return " ".join(notes)
     return status_record(estimate.inference).plain_reason
 
 
