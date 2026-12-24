@@ -42,6 +42,46 @@ def _truths(setting: str) -> Record:
     return truths(setting)
 
 
+def _check_rules(x: Record, target: str, floor: int) -> None:
+    arms = x["arms"]
+    _require(set(arms) == ({"1"} if target == "EY1" else {"0", "1"}), "missing arm")
+    raw = min(a["raw"] for a in arms.values())
+    _require(
+        raw > 0
+        and (raw < floor) == x["old"]
+        and math.isclose(x["label_count"], raw, rel_tol=1e-11, abs_tol=1e-12),
+        "old count",
+    )
+    _require(
+        x["superseded"] == (x["status"] not in ("influence_curve", "sparse_arm_plugin")),
+        "superseded",
+    )
+    calibrated = floors = sensitive = False
+    for arm in arms.values():
+        m = arm["m"]
+        _require(m > 0, "empty arm")
+        for source in ("calibrated", "coefficient"):
+            c = arm[source]
+            _require(0 < c <= m + 1e-8, "bad count")
+            t2 = max(0.0, 1 / c - 1 / m)
+            _require(math.isclose(arm["t_" + source] ** 2, t2, abs_tol=1e-12), "wrong sensitivity")
+            sensitive |= t2 > 0.07**2
+        calibrated |= arm["calibrated"] < floor
+        floors |= arm["coefficient"] < floor
+    if not x["superseded"]:
+        _require(
+            x["old"] == (x["before"]["status"] == "sparse_arm_plugin")
+            and x["final"] == (x["status"] == "sparse_arm_plugin"),
+            "status mismatch",
+        )
+    calibrated |= x["old"]
+    floors |= calibrated
+    _require(
+        (x["calibrated"], x["floors"], x["final"]) == (calibrated, floors, floors or sensitive),
+        "wrong decision",
+    )
+
+
 def validate_row(row: Record) -> None:
     """Reject a failed audit before it can enter a checkpoint or denominator."""
     setting = row["setting"]
@@ -65,7 +105,10 @@ def validate_row(row: Record) -> None:
         _require(all(type(x[k]) is bool for k in (*RULES, "superseded")), "non-boolean rule")
         _require([x[k] for k in RULES] == sorted(x[k] for k in RULES), "non-nested rules")
         _require(isinstance(x["support"], str) and isinstance(x["status"], str), "classification")
-        for k in ("point", "se", "lower", "upper"):
+        _check_rules(x, target, 160 if setting == "L" else 20)
+        for k in ("interval", "df"):
+            _require(x[k] == x["before"][k], f"moved {k}")
+        for k in ("point", "se", "lower", "upper", "label_count", "margin", "multiplier"):
             _require(
                 math.isfinite(x[k]) and float(x[k]).hex() == float(x["before"][k]).hex(),
                 f"moved {k}",
@@ -292,7 +335,18 @@ def summarize(setting: str, rows: list[Record], *, phase: str, bootstrap_seed: i
         "warnings": dict(Counter(w for d in diagnostics for w in d["warnings"])),
         "warned": _rate(sum(bool(d["warnings"]) for d in diagnostics), size),
         "numerical_failures": 0,
+        "exits": dict(Counter(d["exit_reason"] for d in diagnostics)),
+        "fallbacks": sum(len(d["fallbacks"]) for d in diagnostics),
+        "crossings": sum(len(d["crossings"]) for d in diagnostics),
+        "rounds_quantiles": np.quantile(
+            [d["rounds"] for d in diagnostics], [0, 0.5, 0.95, 1]
+        ).tolist(),
     }
+    if setting == "DA":
+        result["rmse_quantiles"] = {
+            k: np.quantile([d["rmse"][k] for d in diagnostics], [0.025, 0.5, 0.975]).tolist()
+            for k in ("g", "q0", "q1")
+        }
     for target in TARGETS:
         records = [row[target] for row in rows]
         full = {"all": np.ones(size, dtype=bool)}
@@ -308,6 +362,25 @@ def summarize(setting: str, rows: list[Record], *, phase: str, bootstrap_seed: i
             "superseded": _rate(int((~eligible).sum()), size),
             "support": dict(Counter(x["support"] for x in records)),
             "status": dict(Counter(x["status"] for x in records)),
+            "leverage_quantiles": np.quantile(
+                [x["multiplier"] for x in records], [0.025, 0.5, 0.975]
+            ).tolist(),
+            "arm_quantiles": {
+                arm: {
+                    k: np.quantile(
+                        [x["arms"][arm][k] for x in records], [0.025, 0.5, 0.975]
+                    ).tolist()
+                    for k in (
+                        "m",
+                        "raw",
+                        "calibrated",
+                        "coefficient",
+                        "t_calibrated",
+                        "t_coefficient",
+                    )
+                }
+                for arm in records[0]["arms"]
+            },
         }
         if setting == "Dnegative":
             report["negative"] = _groups(records, full, bootstrap_seed, negative=True)["all"]
