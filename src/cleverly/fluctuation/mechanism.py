@@ -80,7 +80,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING, TypeAlias
+from typing import TYPE_CHECKING, Literal, TypeAlias
 
 import numpy as np
 from scipy import optimize
@@ -219,6 +219,11 @@ class MechanismFluctuation:
     #: Under a declared stopping rule, the outcome rule ratio the outer exit read at each
     #: round, in step with :attr:`trace`.  Empty under ``stopping="relative"``.
     rule_trace: tuple[float, ...] = field(default_factory=tuple)
+
+    #: The bounded solver's acceptance units. A recovered root can be
+    #: interior even though the Newton proposal clipped, so the endpoint
+    #: alone cannot distinguish these checks.
+    score_rule: Literal["gradient", "mean", "both"] = "gradient"
 
     @property
     def relative_score(self) -> float:
@@ -772,7 +777,7 @@ def solve_bounded_mechanism(
             return plain
         solved_plain = not np.any(np.abs(plain.score) > tol) if shortcut else gradient_solved(raw)
         if solved_plain and (qualify is None or (plain.failure is None and qualify(plain.epsilon))):
-            return plain
+            return replace(plain, score_rule="mean") if shortcut else plain
         # A singular Hessian can leave a failure marker alongside a small
         # step. Keep the diagnosis and endpoint without claiming convergence.
         if plain.failure is not None:
@@ -830,6 +835,7 @@ def solve_bounded_mechanism(
             hessian_condition=None,
             loglik=loglik,
             failure=failure,
+            score_rule="both" if require_gradient else "mean",
         )
         return fit, bounded
 
