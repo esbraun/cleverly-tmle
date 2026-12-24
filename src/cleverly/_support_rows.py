@@ -10092,6 +10092,15 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "is too narrow. That ratio narrows the label of rows that other studies license, and the "
         "limits of T11.in_sample and T12 name its cells, so it licenses no estimate of its own."
     ),
+    "in-sample-design-width-events": (
+        "The label reads its limit of one column per 12.5 effective events, not its cells. Other "
+        "studies license the settings it fits, so it licenses no estimate of its own."
+    ),
+    "in-sample-design-width-longitudinal": (
+        "The label reads its limits on the columns of each regression of a longitudinal fit, not "
+        "its cells. No row takes its cells as evidence, and a design that no row covers stays "
+        "experimental."
+    ),
     "blip-projection-ladder": (
         "It reports the size ladder of the learned blip-projection cell N-sl at n = 1,000 and "
         "2,000 under the reporting policy, beside N-sl at n = 4,000. It gates no verdict, so it "
