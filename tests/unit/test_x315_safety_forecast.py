@@ -209,3 +209,68 @@ def test_pair_design_and_prefix_observations():
         f._pair_design({"sensitivity": {f.fs.REFERENCE: {"joint": 0.99}}}, "0.95/0.016/0.005")
         == 0.99
     )
+
+
+@pytest.mark.parametrize(
+    ("centered", "fixed", "expected"),
+    [
+        ((0.950000005,) * 3, (0.99,) * 3, "unresolved"),
+        ((0.96, 0.94, 0.94), (0.99,) * 3, "unresolved"),
+        ((0.96, 0.94, 0.96), (0.99,) * 3, "unresolved"),
+        ((0.94,) * 3, (0.950000005,) * 3, "unresolved"),
+        ((0.94,) * 3, (0.99,) * 3, "fallback"),
+        ((0.96,) * 3, (0.99,) * 3, "observed"),
+        ((0.94,) * 3, (0.94,) * 3, "observed"),
+    ],
+)
+def test_precision_decision(centered, fixed, expected):
+    from tests.diagnostics.x315_safety import forecast as f
+
+    def reading(values):
+        return {"joint": dict(zip(("ratio", "finite", "finite_upper"), values, strict=True))}
+
+    perfect = reading((1.0,) * 3)
+    grid = {}
+    for law in f.fs.CAL:
+        target = {"centered": reading(centered), "fallback": reading(fixed)}
+        other = {"centered": perfect, "fallback": perfect}
+        grid[law] = {2000: {"readings": {"ate": target if law == 11 else other, "ey1": other}}}
+    flags = []
+    _, mode = f._precision(grid, flags)
+    assert mode == expected
+    assert bool(flags) == (expected == "unresolved")
+
+
+def test_extension_flags_on_selected_vector():
+    from tests.diagnostics.x315_safety import forecast as f
+
+    grid = {}
+    meta = {}
+    for law in f.fs.LAWS:
+        readings = {}
+        meta[law] = {}
+        if law == 11:
+            readings["ate"] = {"plugin": {"joint": {"ratio": 0.88}}}
+            meta[law]["ate"] = {"control": {"plugin": 0.89}}
+        if law == 22:
+            readings["att/changed"] = {"plugin": 0.86}
+            meta[law]["att/changed"] = {}
+        model = dict.fromkeys(f.fs.CHECKS, 1.0) if law in f.fs.CAL else {f.fs.REFERENCE: 1.0}
+        grid[law] = {
+            2000: {
+                "readings": readings,
+                "seconds": 1.0,
+                "floor": {},
+                "model": model,
+                "plugin": 0.8,
+                "observed": 0.7,
+                "with_stops": 0.0,
+                **f.fs.charge(law, 2000),
+            }
+        }
+    selected = f._selected(grid, meta, (2000,) * 9)
+    assert selected["independent_extension_required"] == [
+        [11, "ate", "reading", 0.88],
+        [11, "ate", "control", 0.89],
+        [22, "att/changed", "reading", 0.86],
+    ]

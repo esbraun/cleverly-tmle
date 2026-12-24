@@ -141,8 +141,9 @@ def vector_report(grid, sizes):
     }
 
 
-def family_check(grid, mode, keys):
+def family_check(grid, mode, keys, *, optimistic=False):
     """Centered feasibility uses only the ten readings and support."""
+    floor = 0.90 - EPS if optimistic else 0.90 + EPS
     choices = []
     for law in CAL:
         choices.append(
@@ -153,9 +154,7 @@ def family_check(grid, mode, keys):
                 )
                 for row in grid[law].values()
                 if all(
-                    v[mode]["joint"][key] >= 0.9 + EPS
-                    for v in row["readings"].values()
-                    for key in keys
+                    v[mode]["joint"][key] >= floor for v in row["readings"].values() for key in keys
                 )
             ]
         )

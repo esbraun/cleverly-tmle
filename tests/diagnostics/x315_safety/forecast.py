@@ -184,44 +184,66 @@ def _selected(grid, meta, vector):
     }
 
 
+def _precision(grid, flags):
+    """Only a clear ordinary failure and clear fixed-center pass permit switching.
+
+    Relax each reading floor for upper screens. An uncertain ordinary result
+    or a finite-bootstrap reversal cannot establish pilot imprecision.
+    """
+    screen = {}
+    status = {}
+    for mode in ("centered", "fallback"):
+        values = screen[mode] = {
+            "ratio": fs.family_check(grid, mode, ("ratio",), optimistic=True),
+            "finite": fs.family_check(grid, mode, ("ratio", "finite")),
+            "finite_upper": fs.family_check(grid, mode, ("ratio", "finite_upper"), optimistic=True),
+        }
+        if values["finite"] >= 0.95 + fs.EPS:
+            status[mode] = "pass"
+        elif max(values["ratio"], values["finite_upper"]) < 0.95 - fs.EPS:
+            status[mode] = "fail"
+        else:
+            status[mode] = "unresolved"
+            flags.append([mode, "precision screen unresolved"])
+            if values["ratio"] >= 0.95 + fs.EPS and values["finite_upper"] < 0.95 - fs.EPS:
+                flags.append([mode, "finite bootstrap changes precision screen"])
+    if "unresolved" in status.values():
+        return screen, "unresolved"
+    if status["centered"] == "fail" and status["fallback"] == "pass":
+        return screen, "fallback"
+    return screen, "observed"
+
+
 def forecast(laws):
     """Both forecasts and plug-in stress test. Never authorize an acceptance run."""
     _check(laws)
     grid, meta, scenarios = _tables(laws)
-    screen = {
-        mode: {
-            key: fs.family_check(grid, mode, ("ratio", key))
-            for key in ("ratio", "finite", "finite_upper")
-        }
-        for mode in ("centered", "fallback")
-    }
     flags = _flags(meta)
-    threshold = 0.95 + fs.EPS
-    for mode, values in screen.items():
-        if values["finite"] < threshold <= values["finite_upper"]:
-            flags.append([mode, "precision screen unresolved"])
-        if values["finite_upper"] < threshold <= values["ratio"]:
-            flags.append([mode, "finite bootstrap changes precision screen"])
-    mode = (
-        "fallback"
-        if screen["centered"]["finite_upper"] < threshold <= screen["fallback"]["finite"]
-        else "observed"
-    )
-    _combine(grid, meta, mode, scenarios)
+    screen, mode = _precision(grid, flags)
+    # Preserve diagnostic tables in an unresolved screen, without choosing a vector.
+    _combine(grid, meta, "observed" if mode == "unresolved" else mode, scenarios)
     solution = fs.solve(grid, save=True)
+    if mode == "unresolved":
+        solution["winner"] = None
     winner = solution["winner"]
     checks = {
         key: fs.solve(grid, keys=("ratio", key) if key == "finite_upper" else (key,))["winner"]
         for key in fs.CHECKS
     }
-    if checks["finite_upper"] != winner and (
-        winner is None or checks["finite_upper"] is None or checks["finite_upper"][2] != winner[2]
+    if (
+        mode != "unresolved"
+        and checks["finite_upper"] != winner
+        and (
+            winner is None
+            or checks["finite_upper"] is None
+            or checks["finite_upper"][2] != winner[2]
+        )
     ):
         flags.append(["finite bootstrap changes optimal size within numerical bracket"])
     for key in ("log", "benchmark", "inflated", "tail"):
-        if (checks[key] is None) != (winner is None):
+        if mode != "unresolved" and (checks[key] is None) != (winner is None):
             flags.append([key, "feasibility differs"])
-    if not winner:
+    if mode != "unresolved" and not winner:
         flags.append(["no feasible design"])
     chosen = _selected(grid, meta, winner[2]) if winner else None
     if chosen:
