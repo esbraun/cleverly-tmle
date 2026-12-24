@@ -5943,15 +5943,19 @@ def _conditioning_population(report: Any) -> tuple[float | None, float | None, b
 def _simulated_item(
     report: Any, _result: Any, _arguments: Mapping[str, Any] = _NO_ARGUMENTS
 ) -> AssessmentItem:
-    movements = [
-        abs(float(cell.displacement))
-        for cell in report.successful_cells
-        if cell.displacement is not None
-    ]
+    if any(getattr(cell, "targeting_failure", None) is not None for cell in report.cells):
+        movement = "maximum displacement withheld after a targeting safety failure"
+    else:
+        movements = [
+            abs(float(cell.displacement))
+            for cell in report.successful_cells
+            if cell.displacement is not None
+        ]
+        movement = f"maximum successful displacement {max(movements, default=float('nan')):.4g}"
     corner = report.cells[-1].induced_treatment_association if report.cells else None
     minimum, anchor, collapsed = _conditioning_population(report)
     detail = (
-        f"maximum successful displacement {max(movements, default=float('nan')):.4g}; "
+        f"{movement}; "
         f"movement scale {report.movement_scale}; "
         f"failed cells {len(report.failures)}; corner association {corner}; "
         + "; ".join(report.population_lines())

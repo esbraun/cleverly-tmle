@@ -24,6 +24,7 @@ from .._summary import short_repr
 from .._trial_family import refuse_augmented_trial
 from ..data.causal_data import arm_share
 from ..data.known_mechanism import divides_by_declaration
+from ..estimators._treatment_failure import TargetingFailureRecord, TargetingSafetyError
 from ..learners._sklearn_logistic import logistic_regression
 from ..utils.frames import emit_frame
 from ..utils.random import resolve_assessment_seed
@@ -222,6 +223,8 @@ class SimulatedConfoundingCell:
         node where the unit had no observed event.  On a continuous-time survival fit, the
         share of replayed events whose time or cause differs from the unit's observed event,
         including units that had none.  ``None`` elsewhere, and when the cell has no event.
+    targeting_failure : TargetingFailureRecord or None
+        Rejected targeting transaction, including its repeat index and seed.
     """
 
     treatment_strength: float | tuple[float, ...]
@@ -237,6 +240,7 @@ class SimulatedConfoundingCell:
     censoring_redrawn_share: float | None = None
     extended_share: float | None = None
     new_event_share: float | None = None
+    targeting_failure: TargetingFailureRecord | None = None
 
     def __repr__(self) -> str:
         strength = self.treatment_strength
@@ -2414,6 +2418,9 @@ def simulated_confounding(
                     target_population_fraction=population_fraction,
                     **intermediate_fields(intermediate, intermediate_strength),
                     **outcome_fields(outcome),
+                    targeting_failure=(
+                        error.record if isinstance(error, TargetingSafetyError) else None
+                    ),
                     failure=ReplicationFailure(
                         replicate=cell_index,
                         seed=root_seed,

@@ -105,6 +105,7 @@ from .._warnings import FitWarning, collected, muted, mutes, recording
 from .._warnings import merge as merge_records
 from .._warnings import warn as _package_warn
 from ..data.known_mechanism import known_score_fit
+from ..estimators._treatment_failure import TargetingSafetyError
 from ..estimators.direct_effect import declares_intermediate
 from ..exceptions import (
     NO_ALTERNATIVE,
@@ -3914,18 +3915,32 @@ def _run_empirical_refits(
             outcome = stored
             resumed += 1
         else:
-            outcome = _empirical_draw(
-                result,
-                estimand=estimand,
-                replicate=replicate,
-                child_seed=child_seed,
-                replacement=replacement,
-                expected_family=expected_family,
-                retain_preparation_failures=retain_preparation_failures,
-                refit_options=refit_options,
-                refit_estimator=refit_estimator,
-                collect=collect,
-            )
+            try:
+                outcome = _empirical_draw(
+                    result,
+                    estimand=estimand,
+                    replicate=replicate,
+                    child_seed=child_seed,
+                    replacement=replacement,
+                    expected_family=expected_family,
+                    retain_preparation_failures=retain_preparation_failures,
+                    refit_options=refit_options,
+                    refit_estimator=refit_estimator,
+                    collect=collect,
+                )
+            except TargetingSafetyError as error:
+                # Never checkpoint a safety refusal as a skippable draw. Resuming
+                # would let the spread and shift use only the surviving refits.
+                error.record = replace(
+                    error.record,
+                    detail={
+                        **error.record.detail,
+                        "refutation_test": test,
+                        "replicate": replicate,
+                        "child_seed": child_seed,
+                    },
+                )
+                raise
             if session is not None:
                 session.save(test, replicate, outcome)
         outcomes.append(outcome)
@@ -3989,6 +4004,8 @@ def _empirical_draw(
     """
     try:
         prepared = replacement(replicate, child_seed)
+    except TargetingSafetyError:
+        raise
     except Exception as error:
         if not retain_preparation_failures:
             raise
@@ -4009,6 +4026,8 @@ def _empirical_draw(
             random_state=child_seed,
             **({} if refit_options is None else refit_options(replicate)),
         )
+    except TargetingSafetyError:
+        raise
     except Exception as error:  # an estimator failure belongs in the report
         return ReplicationFailure(
             replicate=replicate,
@@ -5933,6 +5952,10 @@ def _placebo_data(
 def _on_draw(error: CleverlyError, label: str) -> CleverlyError:
     """``error`` with its condition prefixed by the placebo draw that raised it."""
     refusal = replace(error.refusal, condition=f"{label}: {error.refusal.condition}")
+    if isinstance(error, TargetingSafetyError):
+        labelled = TargetingSafetyError(refusal=refusal)
+        labelled.record = error.record
+        return labelled
     return type(error)(refusal=refusal)
 
 
