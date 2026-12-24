@@ -66,7 +66,7 @@ from ..estimators._treatment_policy import evaluation_bound_refusal
 from ..estimators.composite import composite_state
 from ..estimators.direct_effect import targeted_rows
 from ..estimators.targeting import build_submodel
-from ..estimators.tmle import _treatment_inputs
+from ..estimators.tmle import _retarget_repeat, _treatment_inputs
 from ..exceptions import CapabilityError, DataError, OutcomeTailWarning
 from ..inference.influence import median_estimates
 from ..riesz._refusals import DIRECT_NO_PROPENSITY
@@ -1795,9 +1795,11 @@ def truncation_curve(
         # would read as sensitivity to the bound. Costs R times the sweep, which is still a
         # fraction of one refit.
         retargeted = [
-            estimator.retarget(
-                result.data,
-                repeat.nuisance,
+            _retarget_repeat(
+                result,
+                index,
+                trial_pair=pair,
+                trial_automatic=free,
                 estimands=names,
                 intermediate_value=result.intermediate_value,
                 g_bounds=None if mechanism or free else pair,
@@ -1805,7 +1807,7 @@ def truncation_curve(
                 nuisance_bound=lower if mechanism else None,
                 conditions=result.config.support_conditions,
             )
-            for repeat in result.repeats
+            for index in range(len(result.repeats))
         ]
         estimates = median_estimates([draw[0] for draw in retargeted])
         # The fit's arm leverage correction, at the counts this bound gives (X151-F5), so the

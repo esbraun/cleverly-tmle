@@ -8,7 +8,7 @@ from .._assessment_cache import _cached
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
 from .._warnings import suppressed
 from ..estimators.direct_effect import declares_intermediate
-from ..estimators.tmle import _replay_bounds
+from ..estimators.tmle import _replay_bounds, _retarget_repeat
 from ..exceptions import CapabilityError, OutcomeTailWarning
 from ..inference.influence import ParameterEstimate, median_estimates
 from ..targets.base import arm_alias, stratum_alias
@@ -51,10 +51,10 @@ def _derived_risk_ratio(
     def compute() -> ParameterEstimate:
         reports = []
         draws = []
-        for repeat in result.repeats:
-            estimates, fluctuations = result.estimator.retarget(
-                result.data,
-                repeat.nuisance,
+        for index, repeat in enumerate(result.repeats):
+            estimates, fluctuations = _retarget_repeat(
+                result,
+                index,
                 estimands=("rr",),
                 g_bounds=_replay_bounds(repeat.nuisance, result.config),
                 g_bounds_conditional=result.config.g_bounds_conditional,

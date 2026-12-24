@@ -132,3 +132,50 @@ def test_free_treatment_public_readers(balanced):
     assert "Free (fitted)" in marked
     assert "automatic reference" in marked
     assert "the limits the fit used" not in marked
+
+
+@pytest.mark.parametrize("route", ["numeric", "free", "derived", "omitted"])
+def test_later_retarget_refusal_has_trial_and_repeat(balanced, monkeypatch, route):
+    from cleverly.estimators._treatment_failure import TargetingSafetyError, targeting_attempt
+    from cleverly.fluctuation._treatment_fit import TreatmentFailure
+    from cleverly.sensitivity import _derived, omitted_variable, positivity
+
+    draw = balanced.repeats[0]
+    result = replace(balanced, repeats=(draw, replace(draw, seed=83)))
+    pair = result.config.g_bounds
+    calls = []
+
+    def retarget(*args, **kwargs):
+        if route == "free" and kwargs["g_bounds"] is not None:
+            return balanced.estimates, draw.fluctuations
+        calls.append(kwargs["g_bounds"])
+        if len(calls) == 2:
+            with targeting_attempt():
+                raise TreatmentFailure("held rejection", "closing", equation="(8)")
+        return balanced.estimates, draw.fluctuations
+
+    def forbid(*args, **kwargs):
+        pytest.fail("a failed repeat cannot enter aggregation")
+
+    monkeypatch.setattr(result.estimator, "retarget", retarget)
+    monkeypatch.setattr(_derived, "median_estimates", forbid)
+    monkeypatch.setattr(omitted_variable, "fit_wide_bound_refusal", lambda *a: None)
+    monkeypatch.setattr(omitted_variable, "_elements_for", lambda *a: None)
+    monkeypatch.setattr(omitted_variable, "_estimate_draw", lambda *a: None)
+    if route == "numeric":
+        monkeypatch.setattr(positivity, "median_estimates", forbid)
+    with pytest.raises(TargetingSafetyError) as caught:
+        if route == "derived":
+            _derived._derived_risk_ratio(result, "ate")
+        elif route == "omitted":
+            omitted_variable._bound_draws(result, "ate", "auto")
+        else:
+            truncation_curve(result, bounds=[pair] if route == "numeric" else None)
+    record = caught.value.record
+    assert (record.draw, record.seed, record.reason) == (1, 83, "held rejection")
+    assert len(calls) == 2
+    if route in ("numeric", "free"):
+        assert record.detail["trial_pair"] == pair
+        assert record.detail["trial_automatic"] is (route == "free")
+    else:
+        assert "trial_pair" not in record.detail

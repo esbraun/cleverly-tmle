@@ -168,7 +168,7 @@ from ..estimators.ctmle import (
 from ..estimators.direct_effect import declares_intermediate, targeted_rows
 from ..estimators.iptw import OPERATION_REFUSALS
 from ..estimators.targeting import build_submodel
-from ..estimators.tmle import _replay_bounds, _treatment_inputs
+from ..estimators.tmle import _replay_bounds, _retarget_repeat, _treatment_inputs
 from ..exceptions import CapabilityError, DataError, OutcomeTailWarning, refuse_inference
 from ..inference.cluster import cross_validated_variance
 from ..inference.cluster_jackknife import jackknife_fit
@@ -1529,9 +1529,9 @@ def _bound_draws(
     target = key.estimand if key is not None else parameter_stem(estimand)
     draws = []
     for index, repeat in enumerate(result.repeats):
-        estimates, _ = estimator.retarget(
-            result.data,
-            repeat.nuisance,
+        estimates, _ = _retarget_repeat(
+            result,
+            index,
             estimands=(target,),
             intermediate_value=result.intermediate_value,
             g_bounds=_replay_bounds(repeat.nuisance, result.config),

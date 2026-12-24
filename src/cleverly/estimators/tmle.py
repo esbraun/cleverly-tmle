@@ -616,6 +616,26 @@ def _reads_observed_law_only(data: CausalData, estimands: tuple[str, ...]) -> bo
 _CALIBRATED_GROUPS = frozenset({"mean", "att", "atc"})
 
 
+def _retarget_repeat(
+    result: TMLEResult,
+    index: int,
+    *,
+    trial_pair: tuple[float, float] | None = None,
+    trial_automatic: bool = False,
+    **options: Any,
+) -> tuple[dict[str, ParameterEstimate], dict[str, Fluctuation]]:
+    """Identify a rejected held draw and trial before any sensitivity aggregation."""
+    repeat = result.repeats[index]
+    try:
+        return result.estimator.retarget(result.data, repeat.nuisance, **options)
+    except TargetingSafetyError as error:
+        detail = dict(error.record.detail)
+        if trial_pair is not None:
+            detail.update(trial_pair=trial_pair, trial_automatic=trial_automatic)
+        error.record = replace(error.record, draw=index, seed=repeat.seed, detail=detail)
+        raise
+
+
 def _replay_bounds(nuisance: NuisanceEstimates, config: TMLEConfig) -> tuple[float, float] | None:
     """A fitted treatment policy owns its rule. Only a sweep supplies an override."""
     if getattr(nuisance.reduced, "treatment_policy", None) is not None:
