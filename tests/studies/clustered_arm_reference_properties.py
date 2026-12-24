@@ -205,7 +205,7 @@ PROPERTY_RULES = (
         clauses=(
             pf.unaccountable_clause(
                 "the declared gates of clustered-arm-reference on the cell",
-                statistic="exact coverage over the attempts, bootstraps of the root-mean-square SE "
+                statistic="exact coverage over the attempts (lower) and the kept fits (upper), bootstraps of the root-mean-square SE "
                 "ratio and of a ratio of medians, a label read fit by fit and the lost share",
                 read=_verdict_read,
                 applies=pf.roles("positive", "control"),

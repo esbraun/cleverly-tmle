@@ -494,6 +494,28 @@ def test_a_lost_attempt_is_a_miss_of_every_estimate(synthetic: pd.DataFrame) -> 
     )
 
 
+def test_the_upper_coverage_gate_reads_the_kept_fits(synthetic: pd.DataFrame) -> None:
+    """A coverage between the bars of the two denominators: a loss of 1.4% would pass a rule that is
+    too wide, and would let the control that must be too wide look right."""
+    rows = synthetic.copy()
+    positive, control = (
+        study.property_cell("site", "ate", name) for name in (study.SHIPPED, "arms")
+    )
+    first = rows["cell"] == positive
+    rows.loc[first, "fit_attempts"] = 1.0 + (np.arange(SIZE) % 71 == 0)
+    # 0.978 of the kept fits: the 99% interval ends at 0.983 over them and at 0.971 over the attempts.
+    for name in (positive, control):
+        rows.loc[rows["cell"] == name, "covered"] = (np.arange(SIZE) >= round(0.022 * SIZE)).astype(
+            int
+        )
+    table = study.gate_table(rows).set_index(["gate", "cell"])
+    assert not table.loc[("coverage_high", positive), "passed"]
+    assert table.loc[("coverage_high", control), "passed"]
+    attempts = int(rows.loc[first, "fit_attempts"].sum())
+    _, over_attempts = study._coverage(round(0.978 * SIZE), attempts)
+    assert over_attempts.high < study.COVERAGE_HIGH
+
+
 @pytest.mark.parametrize("reading", list(study.CONTROLS))
 def test_a_control_that_passes_its_gate_is_red(synthetic: pd.DataFrame, reading: str) -> None:
     """A control with the shipped readings, or one that fails on the other side, is no evidence."""

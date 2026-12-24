@@ -75,22 +75,24 @@ control        what it changes                                         gate it m
 =============  ======================================================  ==================================
 
 Three readings are published with no verdict. ``plain`` on ``site24`` is the reading with no factor beside
-the shipped one. ``whole``, the factor on the whole variance, sits at the bar on the arm means of ``site24``
+the shipped one: it lies outside its bar there, as a control would. ``whole``, the factor on the whole variance, sits at the bar on the arm means of ``site24``
 (SE ratio 1.066 to 1.069 in the sizing pilot, against 1.07), so a gate on it would decide nothing, and the study
 does not separate it from the shipped rule. The exact tests of ``tests/unit/test_cluster_form.py`` do.
 ``arms`` on the ATT of ``site`` covers 0.977 in the pilot and would pass its gate, so the study does not
 separate it from the shipped rule on that estimate.
 
 **Sizes.** A pilot of 20,000 fits a cell, on its own seeds, set them. With the pilot's own error in it, the
-misses of every gate but the expected red sum to 0.004, and the control passes to 0.001.
+misses of every gate but the expected red sum to 0.003, and the control passes to 0.001.
 
 **What the coverage gates do not say.** They read the average over the designs of a law, not the coverage at a
 given count. The pilot already shows a shortfall that the average hides: at counts of 3 or more the ATT covers
 0.924 on ``site`` (57% of its fits; 0.910 in [5, 8), at an SE of 0.83 of the SD), against 0.97 to 0.98 below 3,
-and 0.931 on ``siteu``. The former rule covers about the same there. The count reads the fitted propensity, so a
+and 0.931 on ``siteu``. The former rule is as short on ``site`` (0.920) and less short on ``siteu`` (0.940). At
+counts of 8 or more the arm means of ``site`` cover 0.934 and 0.929. The count reads the fitted propensity, so a
 high one partly means a slope that came out flat. No gate reads these bins, because one added now would be
-chosen from the pilot. Part (d) of F44 in ``docs/roadmap.md`` (the clustered ATT) owns the shortfall, and the
-evidence page gives the coverage at counts of 3 or more beside the overall figure (``counts.csv``).
+chosen from the pilot. F44 in ``docs/roadmap.md`` owns the shortfall, in part (d) for the ATT, and takes the arm
+means with the evidence page, which gives the coverage at counts of 3 or more beside the overall figure
+(``counts.csv``).
 
 **Expected red.** *below* on the ATT of ``site24``. With 24 clusters over half of the fits below the floor
 rest the reference arm on one cluster that holds over 87% of it. That cluster sets the arm's mean, so
@@ -353,7 +355,7 @@ CONTROLS: Final[Mapping[str, Mapping[str, tuple[str, ...]]]] = {
     "arms": {"site": ("ate",), "siteu": ("ate", "att"), "site24": ("ate", "att")},
     "half": {"siteu": ("ate",), "site24": ("ate",)},
 }
-#: The readings that are published with no verdict, because the pilot puts them near their bar.
+#: The readings that are published with no verdict, The module's docstring says why.
 REPORTED_READINGS: Final[Mapping[str, Mapping[str, tuple[str, ...]]]] = {
     "plain": {"site24": ESTIMATES},
     "arms": {"site": ("att",)},
@@ -1042,6 +1044,7 @@ CONFIGURATION: Final[Mapping[str, Any]] = {
         "jump": [list(b) for b in JUMP_BINS],
     },
     "count_floor": COUNT_FLOOR,
+    "row_floors": {"arm": ROW_FLOOR, "att": ATT_FLOOR, "in_sample": IN_SAMPLE_FLOOR},
     "se_ratio_band": list(SE_RATIO_BAND),
     "jump_limit": JUMP_LIMIT,
     "lost_limit": LOST_LIMIT,
