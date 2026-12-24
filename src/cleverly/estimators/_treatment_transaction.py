@@ -152,9 +152,11 @@ class Transaction:
             for k in range(companion.n_folds):
                 if n + k >= len(fit.carried) or not _finite(fit.carried[n + k], rows):
                     self.discard(
-                        dict(
-                            reason="missing or nonfinite evaluation outcome", stage="carry", fold=k
-                        )
+                        {
+                            "reason": "missing or nonfinite evaluation outcome",
+                            "stage": "carry",
+                            "fold": k,
+                        }
                     )
                     break
 

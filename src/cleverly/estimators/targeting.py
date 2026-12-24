@@ -52,6 +52,7 @@ from ..fluctuation._score import (
     score_columns,
     score_scale,
 )
+from ..fluctuation._treatment_fit import TreatmentFailure
 from ..fluctuation.iterative import (
     CarryItem,
     Fluctuation,
@@ -94,6 +95,8 @@ from ..learners.crossfit import Folds
 from ..utils.bounds import OutcomeScaler
 from ._nuisance import CompanionEstimates, NuisanceEstimates, Propensity
 from ._strata import companion_stratum_codes, stratum_probabilities
+from ._treatment_policy import EntryAudit, TreatmentPolicy, treatment_entry
+from ._treatment_transaction import Transaction, endpoint_likelihood
 from .composite import complement_form
 from .direct_effect import clever_covariate_inputs
 from .reduced import MissingOutcomeReducedSet, ReducedFamily, ReducedSet, _replace_families
@@ -1296,6 +1299,8 @@ class ReductionSpec:
     #: is the *estimator's* declaration, exactly as ``guard`` is, and because that keeps
     #: :meth:`~cleverly.TMLE._solve_reduction` free of a setting only one subclass has.
     order: ReductionOrder = "drtmle"
+    #: Active draw or held-retarget rule. The reduced set retains its fit vintage.
+    treatment_policy: TreatmentPolicy | None = None
 
 
 @dataclass(frozen=True)
@@ -1441,6 +1446,10 @@ class ReductionFluctuation:
     #: The largest of :attr:`score`'s columns over its threshold, beside :attr:`thresholds`.
     #: ``None`` under ``"relative"``.
     rule_ratio: float | None = None
+    treatment_policy: TreatmentPolicy | None = None
+    entry_audit: tuple[EntryAudit, ...] = ()
+    treatment_audit: tuple[dict[str, object], ...] = ()
+    evaluation_failure: dict[str, object] | None = None
 
     @property
     def relative_score(self) -> float:
@@ -1896,11 +1905,25 @@ def _solve_reduction_outcome(
     warn: bool,
     carry: Sequence[CarryItem] = (),
     stop: StopContext | None = None,
+    transaction: Transaction | None = None,
 ) -> Fluctuation:
     """Evaluate the returned iterate before refits or score restatement change the design."""
     fit = solve_submodel(
         scaled, initial, submodel, weights, observed, spec, warn=warn, carry=carry, stop=stop
     )
+    if transaction is not None:
+        transaction.decision(fit)
+    return replace(fit, loglik=_outcome_objective(fit, scaled, submodel, weights, observed, spec))
+
+
+def _outcome_objective(
+    fit: Fluctuation,
+    scaled: FloatArray,
+    submodel: Submodel,
+    weights: FloatArray,
+    observed: BoolArray,
+    spec: TargetingSpec,
+) -> float:
     # Linear least squares respects a submodel's fitting form but skips weighted_form.
     linear = fit.method == "linear"
     _, fit_weights = fitting_form(
@@ -1913,7 +1936,7 @@ def _solve_reduction_outcome(
     if not all(np.all(np.isfinite(v)) for v in (y, q, w)) or np.any(w < 0):
         raise ValueError("invalid reduction outcome response, predictions or fitting weights")
     objective = -0.5 * float(np.sum(w * (y - q) ** 2)) if linear else quasi_loglik(y, q, w)
-    return replace(fit, loglik=_reduction_objective(objective))
+    return _reduction_objective(objective)
 
 
 def solve_with_reduction(
@@ -2090,6 +2113,76 @@ def solve_with_reduction(
             blocks=blocks,
             stop=stop,
         )
+    policy = reduction.treatment_policy or nuisance.reduced.treatment_policy
+    tx = Transaction(policy, data, nuisance.folds)
+    try:
+        if policy is not None:
+            from ._treatment_dispatch import TreatmentDispatch
+
+            tx.discard(nuisance.reduced.evaluation_failure)
+            if tx.evaluation_failure is not None:
+                nuisance = replace(nuisance, companion=None)
+            entry = treatment_entry(data, nuisance, policy)
+            tx.entry = entry.audit
+            if entry.evaluation_failure is not None:
+                tx.discard(entry.evaluation_failure.detail)
+            nuisance = entry.nuisance
+            assert isinstance(nuisance.reduced, ReducedSet)
+            # The dispatch reads the active policy. A held retarget leaves the
+            # regression vintage and its gr1 bounds on the original set.
+            active = replace(nuisance, reduced=replace(nuisance.reduced, treatment_policy=policy))
+            tx.dispatch = TreatmentDispatch(data, active, blocks, weights)
+            tx.discard(tx.dispatch.evaluation_failure)
+            if tx.evaluation_failure is not None:
+                nuisance = replace(nuisance, companion=None)
+            bounds = policy.working_bounds
+        return _iterate_reduction(
+            data,
+            nuisance,
+            group,
+            spec,
+            reduction=reduction,
+            bounds=bounds,
+            nuisance_bound=nuisance_bound,
+            scaled=scaled,
+            weights=weights,
+            observed=observed,
+            max_outer=max_outer,
+            warn=warn,
+            blocks=blocks,
+            stop=stop,
+            tx=tx,
+        )
+    except TreatmentFailure as exc:
+        tx.rollback(exc)
+        raise
+    except (ArithmeticError, np.linalg.LinAlgError, ValueError) as exc:
+        if policy is None or isinstance(exc, (CapabilityError, DataError)):
+            raise
+        failure = TreatmentFailure(str(exc), "targeting")
+        tx.rollback(failure)
+        raise failure from exc
+
+
+def _iterate_reduction(
+    data: CausalData,
+    nuisance: NuisanceEstimates,
+    group: TargetGroup,
+    spec: TargetingSpec,
+    *,
+    reduction: ReductionSpec,
+    bounds: tuple[float, float],
+    nuisance_bound: float,
+    scaled: FloatArray,
+    weights: FloatArray,
+    observed: BoolArray,
+    max_outer: int,
+    warn: bool,
+    blocks: StratumBlocks | None,
+    stop: StopContext | None,
+    tx: Transaction,
+) -> tuple[Submodel, Fluctuation]:
+    assert isinstance(nuisance.reduced, ReducedSet)
     guard = tuple(reduction.guard)
     order = reduction.order
     if not guard:
@@ -2139,6 +2232,9 @@ def solve_with_reduction(
         None if nuisance.companion is None else _Companion.of(nuisance, nuisance.companion, blocks)
     )
 
+    tx.commit(nuisance.outcome, targeted_g, reduced, slabs, companion)
+    tx.begin("prime", "(8)")
+
     def outcome_carry() -> tuple[CarryItem, ...]:
         return _combine(
             None if slabs is None else slabs.outcome_carry(group, bounds, nuisance_bound),
@@ -2173,17 +2269,51 @@ def solve_with_reduction(
 
     def refit(families: tuple[ReducedFamily, ...], base: ReducedSet) -> ReducedSet:
         """Refit ``families`` at the current state and move every slab and companion set."""
+        nonlocal companion
+        tx.equation = "(9)" if "qr" in families else "(10)"
         fresh, at_companion, at_slabs = reduction.refit(
             _reduction_inputs(current, targeted_q, targeted_g, base, slabs, companion),
             families,
         )
+        tx.refitted(families)
+        if tx.policy is not None and fresh.evaluation_failure is not None:
+            tx.discard(fresh.evaluation_failure)
+            companion = None
         if companion is not None:
             companion.take_partial(at_companion, families)
         if slabs is not None:
             slabs.take_partial(at_slabs, families)
         return _replace_families(base, {name: getattr(fresh, name) for name in families})
 
+    def solve_mechanism_step() -> MechanismFluctuation:
+        nonlocal companion
+        tx.equation = "(9)"
+        if tx.dispatch is None:
+            return _solve_reduced_mechanism(
+                response,
+                targeted_g,
+                reduced,
+                weights,
+                arms,
+                bounds=bounds,
+                tol=spec.tol,
+                blocks=blocks,
+                carry=mechanism_carry(),
+            )
+        fit = tx.dispatch.solve(response, targeted_g, reduced, spec.tol, slabs, companion, tx.step)
+        tx.mechanism(fit)
+        if tx.evaluation_failure is not None:
+            companion = None
+        # Check the equation at the new denominator before any other
+        # fluctuation or refit can use it. The round restates it again at exit.
+        score, scale = _reduced_mechanism_score(
+            response, fit.propensity, reduced, weights, arms, bounds=bounds, blocks=blocks
+        )
+        tx.scores(replace(fit, score=score, score_scale=scale))
+        return fit
+
     submodel = build_submodel(data, current, group, bounds=bounds, nuisance_bound=nuisance_bound)
+    tx.equation = "(8)"
     fluctuation = _solve_reduction_outcome(
         scaled,
         nuisance.outcome,
@@ -2194,7 +2324,11 @@ def solve_with_reduction(
         warn=warn,
         carry=outcome_carry(),
         stop=stop,
+        transaction=tx,
     )
+    tx.outcome(fluctuation, slabs, companion)
+    if tx.evaluation_failure is not None:
+        companion = None
     take_outcome(fluctuation.carried)
 
     mechanism: MechanismFluctuation | None = None
@@ -2221,8 +2355,10 @@ def solve_with_reduction(
     # field, since the tail below and the closing pass both need "the current Qbar".
     targeted_q = fluctuation.targeted
     last_outcome = fluctuation
+    tx.commit(targeted_q, targeted_g, reduced, slabs, companion, fluctuation=fluctuation)
 
     for outer in range(1, max_outer + 1):
+        tx.begin(f"outer:{outer}", "(8)" if order == "benkeser" else "(9)")
         if order == "benkeser":
             # Steps 2 to 6 of the working paper's recursion, in its order (pp. 10-11;
             # `docs/technical-reference/dr-tmle/targeting.md`). The two refits are the paper's own
@@ -2233,6 +2369,7 @@ def solve_with_reduction(
             submodel = build_submodel(
                 data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
             )
+            tx.equation = "(8)"
             fluctuation = _solve_reduction_outcome(  # step 2: equation (8), along H_1(g^k)
                 scaled,
                 targeted_q,
@@ -2243,7 +2380,11 @@ def solve_with_reduction(
                 warn=False,
                 carry=outcome_carry(),
                 stop=stop,
+                transaction=tx,
             )
+            tx.outcome(fluctuation, slabs, companion)
+            if tx.evaluation_failure is not None:
+                companion = None
             targeted_q = fluctuation.targeted
             take_outcome(fluctuation.carried)
             if "g" in guard:
@@ -2256,6 +2397,7 @@ def solve_with_reduction(
                 extra_submodel = reduced_outcome_submodel(
                     data.treatment, reduced, bounds=bounds, propensity=targeted_g
                 )
+                tx.equation = "(10)"
                 extra = _solve_reduction_outcome(  # step 4: equation (10), along H_2
                     scaled,
                     targeted_q,
@@ -2266,7 +2408,11 @@ def solve_with_reduction(
                     warn=False,
                     carry=extra_carry(),
                     stop=stop,
+                    transaction=tx,
                 )
+                tx.outcome(extra, slabs, companion)
+                if tx.evaluation_failure is not None:
+                    companion = None
                 targeted_q = extra.targeted
                 take_outcome(extra.carried)
                 if first_initial is None:
@@ -2275,17 +2421,7 @@ def solve_with_reduction(
                     ill_conditioned += 1
             if "Q" in guard:
                 reduced = refit(("qr",), reduced)  # step 5, at the twice-updated Qbar
-                mechanism = _solve_reduced_mechanism(  # step 6: equation (9), along H_3
-                    response,
-                    targeted_g,
-                    reduced,
-                    weights,
-                    arms,
-                    bounds=bounds,
-                    tol=spec.tol,
-                    blocks=blocks,
-                    carry=mechanism_carry(),
-                )
+                mechanism = solve_mechanism_step()
                 targeted_g = mechanism.propensity
                 take_mechanism(mechanism.carried)
                 current = _retargeted_mechanism(
@@ -2293,21 +2429,7 @@ def solve_with_reduction(
                 )
         else:
             if "Q" in guard:
-                mechanism = _solve_reduced_mechanism(
-                    response,
-                    targeted_g,
-                    reduced,
-                    weights,
-                    arms,
-                    bounds=bounds,
-                    tol=spec.tol,
-                    blocks=blocks,
-                    carry=mechanism_carry(),
-                )
-                # The **truncated** tilt, which is what makes the next round's offset, every
-                # later covariate and the reported correction read one array. Carrying the
-                # raw one forward is what left a clipped row outside the bounds for the rest
-                # of the fit, which is the load-bearing half of the centring identity.
+                mechanism = solve_mechanism_step()
                 targeted_g = mechanism.propensity
                 take_mechanism(mechanism.carried)
                 current = _retargeted_mechanism(
@@ -2324,6 +2446,7 @@ def solve_with_reduction(
                 extra_submodel = reduced_outcome_submodel(
                     data.treatment, reduced, bounds=bounds, propensity=targeted_g
                 )
+                tx.equation = "(10)"
                 extra = _solve_reduction_outcome(
                     scaled,
                     targeted_q,
@@ -2334,7 +2457,11 @@ def solve_with_reduction(
                     warn=False,
                     carry=extra_carry(),
                     stop=stop,
+                    transaction=tx,
                 )
+                tx.outcome(extra, slabs, companion)
+                if tx.evaluation_failure is not None:
+                    companion = None
                 # Updated in place: equation (8) below starts from this endpoint, for the
                 # production regression and for every slab and companion copy alike.
                 take_outcome(extra.carried)
@@ -2346,6 +2473,7 @@ def solve_with_reduction(
             submodel = build_submodel(
                 data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
             )
+            tx.equation = "(8)"
             fluctuation = _solve_reduction_outcome(
                 scaled,
                 targeted_q if extra is None else extra.targeted,
@@ -2359,7 +2487,11 @@ def solve_with_reduction(
                 # companion took that result above.
                 carry=outcome_carry(),
                 stop=stop,
+                transaction=tx,
             )
+            tx.outcome(fluctuation, slabs, companion)
+            if tx.evaluation_failure is not None:
+                companion = None
             targeted_q = fluctuation.targeted
             take_outcome(fluctuation.carried)
             if "Q" in guard:
@@ -2380,6 +2512,7 @@ def solve_with_reduction(
         )
         # The ratio the solve itself reported, at the pair it solved at: kept beside the
         # restated one so a loop that exits under a declared rule shows both per round.
+        tx.equation = "(8)"
         solver_ratio = fluctuation.rule_ratio
         fluctuation = _restated_outcome_score(
             fluctuation,
@@ -2392,9 +2525,11 @@ def solve_with_reduction(
             stop=stop,
         )
 
+        tx.scores(fluctuation)
         reduced_score = 0.0
         reduced_absolute = 0.0
         if extra_submodel is not None:
+            tx.equation = "(10)"
             # At the *final* reductions, not the ones equation (10) was solved along. The
             # influence curve reads `reduction.reduced`, so a score taken at any other set
             # would report an equation the reported curve does not contain -- which is how
@@ -2410,12 +2545,14 @@ def solve_with_reduction(
             scale = score_scale(extra_blocks.observed, weights, mask)
             assert extra is not None
             extra = replace(extra, score=settled, score_scale=scale)
+            tx.scores(extra)
             reduced_score = relative_score(settled, scale)
             reduced_absolute = float(np.max(np.abs(settled))) if settled.size else 0.0
 
         mechanism_relative = 0.0
         mechanism_absolute = 0.0
         if mechanism is not None:
+            tx.equation = "(9)"
             settled_g, scale_g = _reduced_mechanism_score(
                 response,
                 targeted_g,
@@ -2426,6 +2563,7 @@ def solve_with_reduction(
                 blocks=blocks,
             )
             mechanism = replace(mechanism, score=settled_g, score_scale=scale_g)
+            tx.scores(mechanism)
             mechanism_relative = mechanism.relative_score
             mechanism_absolute = float(np.max(np.abs(settled_g))) if settled_g.size else 0.0
 
@@ -2449,6 +2587,20 @@ def solve_with_reduction(
         )
         trace.append(
             (outer, fluctuation.relative_score_norm, reduced_score, mechanism_relative, joint)
+        )
+        tx.commit(
+            targeted_q,
+            targeted_g,
+            reduced,
+            slabs,
+            companion,
+            fluctuation=fluctuation,
+            extra=extra,
+            mechanism=mechanism,
+            joint=joint,
+            trace=tuple(trace),
+            rule_trace=tuple(rule_rows),
+            ill_conditioned=ill_conditioned,
         )
         # Each equation is judged on whichever of the two rulers it can actually meet, and
         # all three get the same pair rather than equation (10) getting a special case:
@@ -2511,7 +2663,28 @@ def solve_with_reduction(
         companion=companion,
         blocks=blocks,
         stop=stop,
+        tx=tx,
+        frozen_slabs=slabs,
     )
+    if tx.dispatch is not None:
+        assert closing.mechanism is not None
+        if tx.evaluation_failure is not None:
+            companion = None
+        tx.equation = "(9)"
+        targeted_g = closing.mechanism.propensity
+        tx.dispatch.finish(targeted_g, slabs, companion)
+        tx.discard(tx.dispatch.evaluation_failure)
+        if tx.evaluation_failure is not None:
+            companion = None
+        tx.commit(
+            closing.fluctuation.targeted,
+            targeted_g,
+            reduced,
+            slabs,
+            companion,
+            closing=closing,
+            trace=tuple(trace),
+        )
     submodel = closing.submodel
     fluctuation = closing.fluctuation
     mechanism = closing.mechanism
@@ -2611,6 +2784,10 @@ def solve_with_reduction(
         closing=closing.steps,
         closing_capped=closing.capped,
         evaluation=None if companion is None else companion.record(),
+        treatment_policy=tx.policy,
+        entry_audit=tx.entry,
+        treatment_audit=tx.audit,
+        evaluation_failure=tx.evaluation_failure,
         rule_trace=tuple(rule_rows),
         thresholds=None if extra is None else extra.thresholds,
         rule_ratio=extra_ratio,
@@ -3273,6 +3450,8 @@ def _close_at_frozen_reductions(
     max_steps: int = 20,
     blocks: StratumBlocks | None = None,
     stop: StopContext | None = None,
+    tx: Transaction | None = None,
+    frozen_slabs: _Companion | None = None,
 ) -> _Closing:
     r"""Re-solve the three equations at the reductions the influence curve will read.
 
@@ -3350,22 +3529,33 @@ def _close_at_frozen_reductions(
     function returns and reports its difference from the score recorded here, per arm.  What
     changed is that the difference is now zero to roundoff rather than reported as itself.
     """
+    if tx is None:
+        tx = Transaction(None, data, nuisance.folds)
     steps = 0
     mechanism_absolute = 0.0
     if "Q" in guard:
         for _ in range(max_steps):
             steps += 1
-            solved = _solve_reduced_mechanism(
-                response,
-                targeted_g,
-                reduced,
-                weights,
-                arms,
-                bounds=bounds,
-                tol=spec.tol,
-                carry=() if companion is None else companion.mechanism_carry(bounds),
-                blocks=blocks,
-            )
+            tx.begin(f"closing:{steps}", "(9)")
+            if tx.dispatch is None:
+                solved = _solve_reduced_mechanism(
+                    response,
+                    targeted_g,
+                    reduced,
+                    weights,
+                    arms,
+                    bounds=bounds,
+                    tol=spec.tol,
+                    carry=() if companion is None else companion.mechanism_carry(bounds),
+                    blocks=blocks,
+                )
+            else:
+                solved = tx.dispatch.solve(
+                    response, targeted_g, reduced, spec.tol, None, companion, tx.step
+                )
+                tx.mechanism(solved)
+                if tx.evaluation_failure is not None:
+                    companion = None
             targeted_g = solved.propensity
             if companion is not None:
                 companion.take_mechanism(solved.carried)
@@ -3379,6 +3569,18 @@ def _close_at_frozen_reductions(
                 blocks=blocks,
             )
             mechanism = replace(solved, score=settled, score_scale=scale)
+            tx.scores(mechanism)
+            tx.commit(
+                fluctuation.targeted,
+                targeted_g,
+                reduced,
+                frozen_slabs,
+                companion,
+                mechanism=mechanism,
+                fluctuation=fluctuation,
+                extra=extra,
+                closing_step=steps,
+            )
             mechanism_absolute = _largest(settled)
             # **Deliberately the relative bar alone, and deliberately unreachable.**  This is
             # the one place in the module where ``_solved``'s absolute branch must *not* be
@@ -3406,6 +3608,15 @@ def _close_at_frozen_reductions(
     # both rulers there.
     capped = "Q" in guard and mechanism is not None and mechanism.relative_score > spec.tol
 
+    if tx.dispatch is not None:
+        assert mechanism is not None
+        value = endpoint_likelihood(response, targeted_g, weights, arms)
+        if not np.isfinite(value) or not np.isclose(
+            value, mechanism.loglik, rtol=128 * np.finfo(float).eps, atol=0
+        ):
+            raise TreatmentFailure("inconsistent endpoint treatment objective", "objective")
+        mechanism = replace(mechanism, loglik=value)
+    tx.begin(f"closing:{steps + 1}", "(8)" if "g" not in guard else "(8) and (10)")
     current = _retargeted_mechanism(nuisance, targeted_g, arms) if "Q" in guard else nuisance
     submodel = build_submodel(data, current, group, bounds=bounds, nuisance_bound=nuisance_bound)
     extra_submodel: Submodel | None = None
@@ -3425,9 +3636,30 @@ def _close_at_frozen_reductions(
             if companion is None
             else companion.outcome_carry(group, bounds, nuisance_bound),
             stop=stop,
+            transaction=tx,
         )
+        tx.outcome(fluctuation, None, companion)
+        if tx.evaluation_failure is not None:
+            companion = None
         if companion is not None:
             companion.take_outcome(fluctuation.carried)
+        if tx.policy is not None:
+            design = _blocked(blocks, submodel)
+            fluctuation = _restated_outcome_score(
+                fluctuation,
+                scaled=scaled,
+                targeted=fluctuation.targeted,
+                submodel=design,
+                weights=weights,
+                mask=mask,
+                stopping=spec.stopping,
+                stop=stop,
+            )
+            tx.scores(fluctuation)
+            fluctuation = replace(
+                fluctuation,
+                loglik=_outcome_objective(fluctuation, scaled, design, weights, observed, spec),
+            )
         return _Closing(
             submodel=submodel,
             fluctuation=fluctuation,
@@ -3472,9 +3704,20 @@ def _close_at_frozen_reductions(
         # one taken from the two-column submodel this function returns.
         carry=() if companion is None else companion.joint_carry(group, bounds, nuisance_bound),
         stop=stop,
+        transaction=tx,
     )
+    tx.outcome(joint, None, companion)
+    if tx.evaluation_failure is not None:
+        companion = None
     if companion is not None:
         companion.take_outcome(joint.carried)
+    if tx.policy is not None:
+        joint = replace(
+            joint,
+            loglik=_outcome_objective(
+                joint, scaled, _stacked(outcome_blocks, extra_blocks), weights, observed, spec
+            ),
+        )
     width = outcome_blocks.dim
     settled = score_columns(scaled, joint.targeted.observed, outcome_blocks.observed, weights, mask)
     settled_q = score_columns(scaled, joint.targeted.observed, extra_blocks.observed, weights, mask)
@@ -3493,6 +3736,8 @@ def _close_at_frozen_reductions(
         score=settled_q,
         score_scale=scale_q,
     )
+    tx.scores(fluctuation)
+    tx.scores(extra)
     reduced_score = relative_score(settled_q, scale_q)
     if spec.stopping != "relative":
         # The joint solve judged all four columns at its own pair. Equation (8) is judged by
@@ -3615,7 +3860,7 @@ def _reduction_inputs(
     every array would still be in range.
     """
     del mechanism  # already written onto `nuisance` by `_retargeted_mechanism`
-    updated = replace(nuisance, outcome=targeted, reduced=reduced)
+    updated = replace(nuisance, outcome=targeted, reduced=reduced, companion=None)
     if companion is not None:
         updated = replace(updated, companion=companion.record())
     if slabs is None or nuisance.inner is None:
