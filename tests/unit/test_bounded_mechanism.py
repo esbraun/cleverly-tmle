@@ -97,6 +97,20 @@ class TestTheFastPathIsTheOldSolver:
         assert bounded.hessian_condition == plain.hessian_condition
         assert bounded.failure is plain.failure
 
+    @pytest.mark.parametrize("scale, qualified", [(1.0, True), (1e12, False)])
+    def test_singular_free_exit_keeps_the_diagnosis_and_checks_the_gradient(self, scale, qualified):
+        h = np.tile([scale, 0.0], (2, 1))
+        args = np.array([0.0, 1.0]), np.full(2, 0.3), h, np.ones(2)
+        plain = solve_mechanism(*args)
+        assert plain.converged and plain.failure == "singular_hessian"
+        assert bool(np.max(abs(plain.score)) <= 1e-12) is qualified
+        fit = solve_bounded_mechanism(*args, bounds=BINDING)
+        assert fit.converged is qualified and fit.failure == plain.failure
+        assert fit.loglik == plain.loglik
+        np.testing.assert_array_equal(fit.epsilon, plain.epsilon)
+        np.testing.assert_array_equal(fit.propensity, plain.propensity)
+        np.testing.assert_array_equal(fit.score, plain.score)
+
     def test_weighted_gradient_exit_uses_total_weight(self):
         args = np.array([0.0, 1.0]), np.full(2, 0.5 + 2.0**-42), np.ones((2, 1)), np.full(2, 16.0)
         plain = solve_mechanism(*args)
