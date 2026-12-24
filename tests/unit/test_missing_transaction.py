@@ -1,0 +1,216 @@
+"""Rollback at each inner boundary on fixed, balanced missing-data designs."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from cleverly.data import CausalData
+from cleverly.estimators import _missing_dispatch as dispatch
+from cleverly.estimators import targeting
+from cleverly.estimators._nuisance import NuisanceEstimates, Propensity
+from cleverly.estimators.composite import composite_view
+from cleverly.estimators.reduced import MissingOutcomeReducedSet, ReducedSet
+from cleverly.fluctuation._treatment_fit import TreatmentFailure
+from cleverly.fluctuation.iterative import InitialFit
+from cleverly.learners.crossfit import Folds
+from cleverly.utils.bounds import OutcomeScaler
+
+
+def _fit(route, order, calls, *, guard=("Q", "g")):
+    # In both strata each arm has two observed responses (0, 1) and two misses.
+    # All scores vanish at entry, with nonzero, redundant drift columns.
+    w = np.repeat([0, 1], 8)
+    delta = np.tile([1, 1, 0, 0], 4)
+    frame = pd.DataFrame(
+        {
+            "W": w,
+            "A": np.tile(np.repeat([0, 1], 4), 2),
+            "D": delta,
+            "Y": np.where(delta, np.tile([0.0, 1.0], 8), np.nan),
+        }
+    )
+    data = CausalData.from_frame(frame, treatment="A", outcome="Y", delta="D", covariates=["W"])
+    arms = (0.0, 1.0)
+    bounds = (0.0625, 0.875)
+    half = np.full((16, 2), 0.5)
+    drift = half / 4
+    q = InitialFit(half[:, 0], {a: half[:, j] for j, a in enumerate(arms)})
+    if route == "composite":
+        data = composite_view(data)
+        g = Propensity(half / 2, arms, simplex=False)
+        m = None
+        reduced = ReducedSet(qr=drift, gr1=half / 2, gr2=drift, arms=arms, g_bounds=bounds)
+    else:
+        g = Propensity(half, arms)
+        m = half
+        reduced = MissingOutcomeReducedSet(
+            gamma_a=half,
+            gamma_m=half,
+            r_a=drift,
+            r_m=drift,
+            e=drift,
+            arms=arms,
+            g_bounds=bounds,
+            missingness_bound=0.125,
+        )
+    nuisance = NuisanceEstimates(
+        g, q, OutcomeScaler(0.0, 1.0), Folds.single(data.n), reduced=reduced, missingness=m
+    )
+
+    def refit(current, *args):
+        calls.append("refit")
+        return reduced, (), ()
+
+    return targeting.solve_with_reduction(
+        data,
+        nuisance,
+        "mean",
+        targeting.TargetingSpec(target_weights=False),
+        reduction=targeting.ReductionSpec(
+            refit=refit, missing_refit=refit, order=order, guard=guard
+        ),
+        bounds=bounds,
+        nuisance_bound=0.125,
+        scaled=np.where(delta, data.outcome, 0.0),
+        weights=data.weights,
+        observed=data.observed,
+        max_outer=3,
+        warn=False,
+        blocks=targeting.StratumBlocks(w, (0.5, 0.5), ("low", "high")),
+    )[1]
+
+
+@pytest.mark.parametrize("order", ["drtmle", "benkeser"])
+@pytest.mark.parametrize(
+    ("route", "component", "step", "equation", "previous"),
+    [
+        ("composite", "outcome", "prime", "(8)", "entry"),
+        ("composite", "outcome", "outer:1", "(8)", "prime"),
+        ("composite", "outcome", "outer:1", "(10)", "prime"),
+        ("composite", "composite", "outer:1", "(9)", "prime"),
+        ("composite", "composite", "closing:1", "(9)", "outer:1"),
+        ("composite", "outcome", "closing:2", "(8) and (10)", "closing:1"),
+        ("randomized_missing", "outcome", "outer:1", "stacked outcome", "entry"),
+        ("randomized_missing", "observation", "outer:1", "observation", "entry"),
+        ("randomized_missing", "treatment", "outer:1", "treatment", "entry"),
+    ],
+)
+def test_required_return_precedes_every_consumer(
+    monkeypatch, order, route, component, step, equation, previous
+):
+    calls = []
+    outcome = targeting.solve_submodel
+    mechanism = dispatch.solve_missing_step
+    if step == "prime" or route == "randomized_missing":
+        outcome_index = 1
+    elif step == "closing:2":
+        outcome_index = 4
+    else:
+        outcome_index = 2 if (order == "benkeser") == (equation == "(8)") else 3
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("a rejected return reached another targeting operation")
+
+    def reject(fit):
+        assert fit.converged and fit.failure is None
+        np.testing.assert_allclose(fit.score, 0.0, atol=1e-14)
+        for name in (
+            "_outcome_objective",
+            "_column_block",
+            "_reduced_mechanism_score",
+            "_restated_outcome_score",
+            "solve_submodel",
+        ):
+            monkeypatch.setattr(targeting, name, forbidden)
+        monkeypatch.setattr(dispatch, "solve_missing_step", forbidden)
+        calls.append("rejected")
+        # Exercise the two vetoes separately, despite an exactly zero returned score.
+        return replace(
+            fit,
+            score=np.zeros_like(fit.score),
+            converged=order == "drtmle",
+            failure="max_iter_reached" if order == "drtmle" else None,
+        )
+
+    def solve_outcome(*args, **kwargs):
+        calls.append("outcome")
+        fit = outcome(*args, **kwargs)
+        if component == "outcome" and calls.count("outcome") == outcome_index:
+            return reject(fit)
+        return fit
+
+    def solve_mechanism(*args, **kwargs):
+        name = kwargs["component"]
+        calls.append(name)
+        fit, diagnostics = mechanism(*args, **kwargs)
+        if (
+            name == component
+            and kwargs["indicator"] == 1.0
+            and calls.count(name) == (4 if step == "closing:1" else 1 if name == "treatment" else 2)
+        ):
+            fit = reject(fit)
+        return fit, diagnostics
+
+    monkeypatch.setattr(targeting, "solve_submodel", solve_outcome)
+    monkeypatch.setattr(dispatch, "solve_missing_step", solve_mechanism)
+    with pytest.raises(TreatmentFailure) as error:
+        _fit(route, order, calls)
+    assert calls[-1] == "rejected"
+    detail = error.value.detail
+    assert (detail["route"], detail["component"], detail["step"], detail["equation"]) == (
+        route,
+        component,
+        step,
+        equation,
+    )
+    assert detail["reason"] == (
+        "max_iter_reached" if order == "drtmle" else "inner solve did not converge"
+    )
+    assert detail["stage"] == "solve" and not any(detail["score"])
+    if component != "outcome":
+        assert detail["arm"] == 1.0
+    safe = detail["last_safe"]
+    assert safe["step"] == previous
+    if previous in ("outer:1", "closing:1"):
+        assert safe["rounds"] == safe["last_trace"][0] == 1
+        assert safe["vintage"] == dict.fromkeys(("gr1", "gr2", "qr"), "outer:1")
+    else:
+        assert "rounds" not in safe and safe["vintage"] == {}
+    assert all(row["step"] != step for row in detail["committed"])
+    assert all(row["step"] == step for row in detail["rejected"])
+
+
+@pytest.mark.parametrize(
+    "route,guard",
+    [
+        ("composite", ("Q",)),
+        ("composite", ("g",)),
+        ("composite", ("Q", "g")),
+        ("randomized_missing", ("Q", "g")),
+    ],
+)
+def test_balanced_paths_reach_readout(route, guard):
+    fit = _fit(route, "drtmle", [], guard=guard)
+    record = fit.reduction
+    assert record.converged and record.rounds == 1
+    audit = record.treatment_audit
+    assert audit[0]["phase"] == "entry" and audit[-1]["phase"] == "readout"
+    solves = [row for row in audit if "positive_rows" in row]
+    if route == "randomized_missing":
+        assert [
+            (row["component"], row["positive_rows"], row["required_rows"]) for row in solves
+        ] == [("observation", 4, 8)] * 4 + [("treatment", 8, 8)] * 2
+        assert not record.closing
+    elif "Q" in guard:
+        assert [(row["arm"], row["stratum"]) for row in solves] == [
+            (0.0, 0),
+            (0.0, 1),
+            (1.0, 0),
+            (1.0, 1),
+        ] * 2
+    else:
+        assert not solves
