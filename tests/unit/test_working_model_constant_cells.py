@@ -45,6 +45,11 @@ def test_a_constant_cell_is_the_share_of_the_inverse_design() -> None:
     assert part == pytest.approx(np.outer(inverse[:, 3], inverse[:, 3]), abs=1e-12)
     assert whole == pytest.approx(inverse @ inverse.T)
     assert np.flatnonzero(np.diag(part) > 1e-12).tolist() == [3]
+    # The untreated cell is read by V and, with the other sign, by the product.
+    other = np.tile([[0.0], [1.0], [0.0]], (2, 2))
+    other[3:, 0] = 0.0
+    ((crossed, _),) = constant_cells(design, weights, observed, other)
+    assert crossed == pytest.approx(np.outer(inverse[:, 2], inverse[:, 2]), abs=1e-12)
     # The units of a term scale the forms and not the share.
     units = np.array([1.0, 1e6, 1e-6, 10.0])
     ((scaled, total),) = constant_cells(design * units, weights, observed, values)

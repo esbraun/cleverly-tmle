@@ -723,7 +723,9 @@ reads. Or the outcome has two values, and one direction of the coefficients move
 silent cells towards their own value and no other mean. The set is then separated, and a coefficient
 under a logit link has no finite solution ([references](../references.md)). Silent cells at both values
 that no direction separates pull against each other, and count as any other cell. This holds for a
-continuous modifier too, where each row is a cell. An estimate with more than 1% of its variance, at
+continuous modifier too, where each row is a cell.
+
+An estimate with more than 1% of its variance, at
 equal cell variances, in directions that only separated or lone silent cells read is withheld under the
 same status. A point fit withholds the case of a saturated model as
 [`constant_arm_cell_plugin`](#inference-status).
