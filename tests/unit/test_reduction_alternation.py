@@ -39,7 +39,7 @@ from cleverly.estimators.targeting import (
     solve_submodel,
     solve_with_reduction,
 )
-from cleverly.fluctuation._score import score_columns
+from cleverly.fluctuation._score import StopContext, score_columns
 from cleverly.fluctuation.iterative import Fluctuation
 from cleverly.fluctuation.reduced import reduced_mechanism_covariate, reduced_outcome_submodel
 from tests import discrete_law as law
@@ -273,18 +273,79 @@ def _bernoulli(y, p, weights):
     return weights @ (y * np.log(p) + (1 - y) * np.log1p(-p))
 
 
+def _score_norms(design, residual, weights):
+    weighted = weights[:, None] * design
+    absolute = np.abs((weighted * residual[:, None]).mean(axis=0))
+    scale = np.mean(np.abs(weighted), axis=0)
+    return np.max(absolute / np.maximum(scale, 1e-300)), np.max(absolute)
+
+
+def _audit_exit(record, spec, rows, n, cap):
+    """Predict the first exit independently, excluding the closing row."""
+    prior = []
+    for i, (value, scores) in enumerate(rows):
+        relative, absolute = np.asarray(scores).T
+        np.testing.assert_allclose(record.trace[i][1:4], relative, rtol=1e-10, atol=1e-13)
+        met = (relative <= spec.tol) | (absolute <= 1e-3 / n)
+        if spec.stopping == "sample_size":
+            # Independent units, span two and a threshold of 1/n for each column.
+            ratio = absolute[0] * 2 * n
+            assert record.rule_trace[i][0] == pytest.approx(ratio, rel=1e-10, abs=1e-11)
+            met[0] = ratio <= 1
+            relative[0] = spec.tol * ratio
+        worst = max(relative)
+        if all(met):
+            expected = "tolerance"
+        elif (
+            prior
+            and value - rows[i - 1][0] <= spec.tol * (1 + abs(value))
+            and worst > 0.95 * min(prior)
+        ):
+            expected = "stall"
+        elif i + 1 == cap:
+            expected = "cap"
+        else:
+            prior.append(worst)
+            continue
+        assert (record.rounds, record.exit_reason) == (i + 1, expected)
+        return
+    pytest.fail("the loop stopped before any exit condition held")
+
+
 class TestRoundObjectives:
     """The trace reads the final solve of each round and the closing solve once."""
 
-    @pytest.mark.parametrize("order", ["drtmle", "benkeser"])
-    @pytest.mark.parametrize("guard", [BOTH, ("g",), ("Q",)])
-    @pytest.mark.parametrize("kind", ["logistic", "linear"])
-    def test_each_endpoint(self, monkeypatch, order, guard, kind):
+    @pytest.mark.parametrize(
+        ("order", "guard", "options"),
+        [
+            (order, guard, {"fluctuation": kind})
+            for order in ("drtmle", "benkeser")
+            for guard in (BOTH, ("g",), ("Q",))
+            for kind in ("logistic", "linear")
+        ]
+        + [
+            ("benkeser", BOTH, {"iterate": "best", "step_bound": 0.3, "step_search": False}),
+            ("drtmle", ("Q",), {"step_bound": 0.02}),
+            ("benkeser", BOTH, {"targeting": "one_step", "step_size": 0.01, "tol": 1e-5}),
+            ("benkeser", BOTH, {"stopping": "sample_size"}),
+        ],
+    )
+    def test_each_endpoint(self, monkeypatch, order, guard, options):
         data = causal_data()
         initial = replace(nuisances(WRONG_G, WRONG_Q), reduced=fitted(WRONG_G, WRONG_Q))
         # With guard g the closing design has overlapping columns, which weighted
         # logistic targeting refuses. Linear fits always use the original weights.
-        spec = TargetingSpec(fluctuation=kind, target_weights="g" not in guard, max_iter=2)
+        spec = TargetingSpec(target_weights="g" not in guard, max_iter=2, **options)
+        stop = StopContext(None, 2.0) if spec.stopping == "sample_size" else None
+        treatment = np.asarray(data.treatment, dtype=float)
+        refits = {"qr": [], "gr1": []}
+        refit = refit_closure(data)
+
+        def capture(current, families):
+            fresh, companion, slabs = refit(current, families)
+            refits[families[0]].append(fresh)
+            return fresh, companion, slabs
+
         weights = np.linspace(0.25, 2, data.n)
         mask = np.arange(data.n) % 7 != 0
         scaled = 0.1 + 0.8 * data.outcome
@@ -296,7 +357,7 @@ class TestRoundObjectives:
         def outcome(y, offset, design, w, observed, *args, **kwargs):
             fit = outcome_solve(y, offset, design, w, observed, *args, **kwargs)
             q = fit.targeted.observed[mask]
-            if kind == "linear":
+            if spec.fluctuation == "linear":
                 value = -0.5 * (weights[mask] @ (scaled[mask] - q) ** 2)
             else:
                 mass = weights[mask]
@@ -310,7 +371,7 @@ class TestRoundObjectives:
         def mechanism(*args, **kwargs):
             fit = mechanism_solve(*args, **kwargs)
             value = _bernoulli(np.asarray(data.treatment, dtype=float), fit.propensity, weights)
-            mechanisms.append(value)
+            mechanisms.append((fit.propensity, value))
             return fit
 
         monkeypatch.setattr(targeting, "_solve_reduction_outcome", outcome)
@@ -320,12 +381,13 @@ class TestRoundObjectives:
             initial,
             "mean",
             spec,
-            reduction=ReductionSpec(refit=refit_closure(data), guard=guard, order=order),
+            reduction=ReductionSpec(refit=capture, guard=guard, order=order),
             bounds=INERT_BOUNDS,
             nuisance_bound=NUISANCE_BOUND,
             scaled=scaled,
             weights=weights,
             observed=mask,
+            stop=stop,
             max_outer=3,
             warn=False,
         )
@@ -335,16 +397,36 @@ class TestRoundObjectives:
         width = 2 if "g" in guard else 1
         assert len(outcomes) == rounds * width + 2
         assert len(fit.reduction.trace) == rounds + 1
+        rows = []
         for i, row in enumerate(fit.reduction.trace):
             index = (i + 1) * width if i < rounds else -1
-            expected = outcomes[index][1]
+            q, expected = outcomes[index]
+            g = initial.propensity.arm(1.0)
             if "Q" in guard:
-                expected += mechanisms[i if i < rounds else -1]
+                g, term = mechanisms[i if i < rounds else -1]
+                expected += term
             assert row[4] == pytest.approx(expected, rel=1e-12)
+            if i == rounds:
+                continue
+            # Rebuild the score designs from the refitted families at the round's
+            # final pair, even when the outcome solve used the previous mechanism.
+            h = np.column_stack(((1 - treatment) / (1 - g), treatment / g))
+            primary = _score_norms(h, scaled - q, weights * mask)
+            extra = mechanism_score = (0.0, 0.0)
+            if "g" in guard:
+                design = reduced_outcome_submodel(
+                    treatment, refits["gr1"][i], bounds=INERT_BOUNDS, propensity=g
+                )
+                extra = _score_norms(design.observed, scaled - q, weights * mask)
+            if "Q" in guard:
+                columns = reduced_mechanism_covariate(refits["qr"][i], g, bounds=INERT_BOUNDS)
+                mechanism_score = _score_norms(columns, treatment - g, weights)
+            rows.append((expected, (primary, extra, mechanism_score)))
+        _audit_exit(fit.reduction, spec, rows, data.n, cap=3)
         np.testing.assert_array_equal(fit.targeted.observed, outcomes[-1][0])
         assert fit.loglik == pytest.approx(outcomes[-1][1], rel=1e-12)
         if "Q" in guard:
-            assert fit.mechanism.loglik == pytest.approx(mechanisms[-1], rel=1e-12)
+            assert fit.mechanism.loglik == pytest.approx(mechanisms[-1][1], rel=1e-12)
 
     def test_shrinkage_changes_the_newton_objective(self):
         data = causal_data()
