@@ -659,7 +659,7 @@ fig = cleverly.plotting.repeats(repeated)
 
 | task | how |
 | --- | --- |
-| read one draw | `repeated.repeats[r]` holds its folds, seed, fits and estimates |
+| read one draw | `repeated.repeats[r]` holds its folds, seed, fits and estimates. An estimate that the report marks `experimental` is never marked `supported` in a draw |
 | see how much the split moves each estimate | `repeated.repeat_spread()`, the standard deviation of the draws |
 | contrast or ratio the levels | `contrast()` and `ratio()` run in every draw and report the median |
 | set it on a method | `CrossFitting(repeats=3)` |

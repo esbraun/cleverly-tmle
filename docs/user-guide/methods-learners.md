@@ -1197,7 +1197,9 @@ no fold's correction reads another fold's rows. `fold_evaluation=True` (keyword
 averaged over the folds, with a variance computed the same way. A learned-rule value can be
 scored this way too ([learned treatment rules](estimands.md)). Both are point-treatment settings. Under
 `fold_evaluation=True` the risk ratio, odds ratio and MSM coefficients are refused;
-[variations](../technical-reference/cv-tmle.md) gives the estimators and their refusals.
+[variations](../technical-reference/cv-tmle.md) gives the estimators and their refusals. With both
+settings together, the validation study measured the average treatment effect alone, so the average
+outcome under each treatment is marked `experimental`.
 
 ## Reuse an outer split
 

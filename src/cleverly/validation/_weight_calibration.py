@@ -1975,6 +1975,7 @@ def members(
     floor: float = IW_FLOOR,
     seed: int | None = None,
     draws: int | None = None,
+    preview: dict[str, Any] | None = None,
     statistics: bool = True,
 ) -> InverseWeightCalibration:
     """Every member of a point TMLE fit, tested in one family with ``slopes`` slope tests.
@@ -2000,6 +2001,8 @@ def members(
         An explicit seed for the redraws, or ``None`` for the fit's.
     draws : int or None
         ``draws=`` of :func:`inverse_weight_calibration`.
+    preview : dict or None
+        Collect the reference and work projection for default assessment.
     statistics : bool
         ``False`` builds each member's eligibility and groups only: no statistic, no draw, no
         seed resolved, ``reference=None`` and ``seed=None``. The family size is the same.
@@ -2171,6 +2174,7 @@ def members(
         specs,
         omissions,
         slopes=slopes,
+        preview=preview,
         weights=weights,
         clustered=cluster is not None and replicates is None,
         replicated=replicates is not None,
@@ -2254,6 +2258,23 @@ def _phase_two_design(result: Any, state: Any, name: str, rows: BoolArray) -> Ph
     )
 
 
+def _reading_size(
+    eligible: Sequence[InverseWeightTest], slopes: int, *, analytic_design: bool
+) -> tuple[int, int]:
+    """Count tests for multiplicity and grouped rows for the cap independently."""
+    family = slopes + sum(test.tested for test in eligible)
+    work_rows = (
+        0
+        if analytic_design
+        else sum(
+            test.work if test.work is not None else sum(group.n for group in test.groups)
+            for test in eligible
+            if test.groups and test.omission != IW_FEW_CLUSTERS
+        )
+    )
+    return family, work_rows
+
+
 def assemble(
     result: Any,
     specs: Sequence[Spec],
@@ -2267,6 +2288,7 @@ def assemble(
     floor: float,
     seed: int | None,
     draws: int | None,
+    preview: dict[str, Any] | None = None,
     statistics: bool,
     backend: Any,
     seed_root: int | None = None,
@@ -2305,6 +2327,8 @@ def assemble(
         An explicit seed for the redraws.
     draws : int or None
         ``draws=`` of :func:`inverse_weight_calibration`.
+    preview : dict or None
+        Collect the reference and work projection for default assessment.
     statistics : bool
         ``False`` builds the eligibility only.
     backend : Any
@@ -2333,20 +2357,13 @@ def assemble(
     from .nuisance import CALIBRATION_FAMILY_ALPHA
 
     eligible = [build(statistics=False) for build in specs]
-    family = slopes + sum(test.tested for test in eligible)
-    work_rows = (
-        0
-        if clustered or replicated or two_phase
-        else sum(
-            test.work if test.work is not None else sum(group.n for group in test.groups)
-            for test in eligible
-            if test.groups and test.omission != IW_FEW_CLUSTERS
-        )
+    family, work_rows = _reading_size(
+        eligible, slopes, analytic_design=clustered or replicated or two_phase
     )
     reference: Reference | None = None
     chosen: int | None = None
     root: int | None = None
-    if statistics:
+    if statistics or preview is not None:
         reference, chosen = draw_plan(
             family,
             work_rows,
@@ -2356,6 +2373,21 @@ def assemble(
             two_phase=two_phase,
             case_control=case_control,
         )
+    if preview is not None:
+        grouped = tuple((test.name, sum(group.n for group in test.groups)) for test in eligible)
+        bootstrap = reference == "case_control_bootstrap"
+        units = sum(rows > 0 for _, rows in grouped) if bootstrap else work_rows
+        preview.update(
+            members=grouped,
+            work_rows=work_rows,
+            family_size=family,
+            reference=reference,
+            draws_per_member=chosen or 0,
+            unit="bootstrap_replicates" if bootstrap else "indicator_draws",
+            per_reading=units * (chosen or 0),
+            may_fit_augmentation=two_phase and any(rows for _, rows in grouped),
+        )
+    if statistics:
         if reference in ("redraw", "case_control_bootstrap") and work_rows > 0:
             root = (
                 int(seed_root)

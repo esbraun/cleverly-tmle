@@ -686,6 +686,13 @@ def _t_rows() -> tuple[SupportRow, ...]:
             families=("P1",),
             splitting=("fold_targeted_evaluated",),
             cells=["binary"],
+            limits=[
+                "The study compares the fit with zEpid on one binary-outcome law with complete "
+                "data, and its property cells draw bounded outcomes.",
+                "Every cross-fitted cell has two equal folds. The label does not check the number "
+                "of folds, and more folds leave fewer rows for the update of each fold.",
+            ],
+            targets=_arm_measured(differences=((1, 0),)),
         )
     )
     rows += rows_over(
