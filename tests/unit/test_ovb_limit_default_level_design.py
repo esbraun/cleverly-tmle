@@ -176,7 +176,7 @@ def test_the_targets_are_the_two_studies() -> None:
 
 
 def test_a_fit_no_row_covers_is_out_of_scope() -> None:
-    """The control of the in-scope share: O2's CDE at ``Z = 1``, whose interval is withheld."""
+    """The control of the in-scope share: O2's CDE at ``Z = 1``, whose interval is experimental."""
     readings = _readings("O2")
     assert readings["cde_z0"].scope_fault == ""
     assert readings["cde_z1"].scope_fault == "configuration"

@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import inspect
 from dataclasses import replace
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -19,6 +20,7 @@ from cleverly.validation import _interpretation as interpretation
 from cleverly.validation._interpretation import VERDICT_EVIDENCE, StudyCells, VerdictEvidence
 from tests.studies import ovb_limit_default_level as study
 from tests.studies.evidence.inference import clopper_pearson
+from tests.studies.evidence.manifest import read_rows
 
 pytestmark = pytest.mark.xdist_group("ovb_limit_default_level_registry")
 
@@ -27,6 +29,10 @@ FAMILIES = {
     study.DEFAULT_LEVEL: study.DEFAULT_FAMILY,
     study.MEASURED_LEVEL: study.UPPER_FAMILY,
 }
+PAGE = (
+    Path(__file__).resolve().parents[2]
+    / "docs/technical-reference/method-evidence/ovb-limit-default-level.md"
+)
 ROWS = [row for row in VERDICT_EVIDENCE if row.instrument == "ovb_limit"]
 
 
@@ -148,3 +154,19 @@ def test_the_declared_shortfalls_are_the_lowest_cells(table: pd.DataFrame) -> No
     gated = coverage[[f"{end}__{at}" for end in study.GATED_ENDS for at in study.STRENGTHS]]
     lowest = gated.groupby(gated.index.str.rsplit("__", n=1).str[0]).min().nsmallest(2)
     assert list(lowest.index) == list(study.EXPECTED_SHORT)
+
+
+def test_the_page_states_the_licensed_draws_at_z_1() -> None:
+    """The one place where the ``intermediate`` row speaks for draws that no cell gates."""
+    columns = ["property", "cell", "in_scope", "covered", "covered_975"]
+    rows = read_rows(study.STUDY.artifacts / "property-replicates.parquet", columns=columns)
+    rows = rows.loc[(rows["property"] == study.DEFAULT_FAMILY) & (rows["in_scope"] == 1)]
+    text = PAGE.read_text(encoding="utf-8")
+    for end in study.ENDS:
+        for strength in study.READS:
+            cell = rows.loc[rows["cell"] == f"O2_cde_z1_{end}__{strength}"]
+            assert len(cell) == 50
+            hits = int(cell["covered"].sum())
+            interval = clopper_pearson(hits, len(cell), confidence_level=0.99)
+            line = f"| {end} | {strength} | {hits} | {interval.low:.3f} to {interval.high:.3f} | "
+            assert f"{line}{int(cell['covered_975'].sum())} |" in text

@@ -78,8 +78,9 @@ representer to the stratum and divides by its share, as the ATT divides by the s
 arm, and the curve of ``nu^2`` carries the influence of that share.  The confidence limits
 of these configurations resolve through the ``ovb_limit`` rows of
 :mod:`cleverly.validation._interpretation`.  The ``ovb-limit-coverage`` study registers a
-row for each single-feature rule on its measured configuration, and every other fit prints
-its limits as descriptive.
+row for each single-feature rule and ``learned-rule-ovb-limits`` one for each learned-rule
+feature set, on their measured configurations.  ``ovb-limit-default-level`` measured every
+row at one-sided 95% and 97.5%, and any other fit or level prints its limits as descriptive.
 
 Repeated cross-fitting (X82 part G).  A fit with ``repeats`` above one has one bound per
 draw.  The reported bounds are the medians of the draws' bounds, and each one-sided limit

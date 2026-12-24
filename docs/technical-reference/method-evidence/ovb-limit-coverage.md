@@ -163,6 +163,8 @@ this run and marks the interval of that estimate experimental on nearly every dr
 (`sparse_arm_plugin`), so its limits stay descriptive here.
 `tests/unit/test_sensitivity_limit_coverage_registry.py` checks a fresh draw. The row does not key
 the level of `Z`, so it also licenses the limits at `Z = 1` of a fit whose arms clear the floor.
+[On this law such draws are rare, and their limits cover too
+little](ovb-limit-default-level.md#held-level-one-of-the-cde).
 
 ## Measured values
 

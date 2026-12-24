@@ -45,7 +45,9 @@ version set.
 
 The CDE at $Z = 1$ states no verdict. The [arm-count
 floor](../inference.md#arm-leverage-correction) marks that estimate's interval experimental on
-almost every draw of the law, so no row of the registry speaks for its limits.
+almost every draw of the law, so no row cites its cells. The `intermediate` row does not key the
+level of $Z$, so it still speaks for a fit at $Z = 1$ whose arms clear the floor.
+[Few draws of this law do](#held-level-one-of-the-cde).
 
 ## Accuracy against known truth
 
@@ -452,8 +454,8 @@ bias.
 - *Regret.* The upper end of S7 targets the value of the true optimal rule, and the estimated rule
   falls a little short of it. That biases the end by -0.075 SD at the measured strength and -0.094 SD
   at the default one, which takes 0.8 to 0.9 points.
-- *The standard error.* S6's contrast with the natural course has the lowest SE ratio of the study,
-  0.986.
+- *The standard error.* S6's contrast with the natural course has the lowest SE ratio of the
+  property cells, 0.986.
 
 None of the three is a coding defect. All are finite-sample effects at $n = 2000$.
 
@@ -466,6 +468,25 @@ is 0.947, in O3. The fits outside it have too few events in an arm.
 **The exact end.** A learned-rule limit targets the conservative fold-norm end. The exact end lies
 nearer the estimate, and `exact_end_coverage` in `properties.csv` gives each limit's coverage of it:
 0.934 to 0.978 for the 95% limits.
+
+### Held level one of the CDE
+
+Over all 20,000 draws the 95% limits at $Z = 1$ cover at 0.944 to 0.955. Only 50 of those draws
+clear the arm-count floor, and only on them do the limits read licensed:
+
+| end | strength | 95% limit covers, of 50 | 99% interval | 97.5% limit covers, of 50 |
+| --- | --- | --- | --- | --- |
+| lower | default | 48 | 0.827 to 0.998 | 49 |
+| upper | default | 48 | 0.827 to 0.998 | 49 |
+| lower | measured | 38 | 0.575 to 0.894 | 44 |
+| upper | measured | 44 | 0.716 to 0.968 | 47 |
+
+These 50 draws are not a sample of well-supported fits. They passed the floor because their
+estimated weights came out small by chance, and small weights shrink the bound. At the measured
+strength both ends moved inward, the lower one by 0.79 SE on average and the upper one by 0.47 SE,
+while over all draws each moves by less than 0.1 SE. At $Z = 0$, where 99.9% of draws clear the
+floor, there is no such selection. The study has no law whose arms clear the floor at $Z = 1$ as a
+rule. If a fit only just clears the floor, treat its licensed limits with caution.
 
 ## Measured values
 

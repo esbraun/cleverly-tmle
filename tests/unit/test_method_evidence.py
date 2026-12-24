@@ -1523,8 +1523,8 @@ class TestPublishedVerdicts:
         limit_levels = {
             "default_level_coverage",
             "upper_level_coverage",
-            "low_level_control",
-            "high_level_control",
+            "level_control",
+            "wide_level_control",
         }
         limits = published.loc[published["property"].isin(limit_levels)]
         for row in limits.itertuples():
@@ -1542,7 +1542,7 @@ class TestPublishedVerdicts:
                 )
             elif row.property == "upper_level_coverage":
                 expected = row.coverage_ci_lower >= declared.UPPER_FLOOR
-            elif row.property == "low_level_control":
+            elif row.property == "level_control":
                 expected = row.coverage_ci_upper < floor
             else:
                 expected = row.coverage_ci_lower > ceiling
@@ -3226,8 +3226,8 @@ ENDPOINT_GATED_PROPERTIES = frozenset(
         # its own band, floor or control side.  Checked row by row above.
         "default_level_coverage",
         "upper_level_coverage",
-        "low_level_control",
-        "high_level_control",
+        "level_control",
+        "wide_level_control",
         # ``mediation-static``: a robustness control read on its declared side, and the
         # two-arm coverage witness of the submodel.  Checked row by row above.
         "mediation_robustness",
@@ -3403,8 +3403,8 @@ SAME_DRAW_FAMILIES = {
             {
                 "default_level_coverage",
                 "upper_level_coverage",
-                "low_level_control",
-                "high_level_control",
+                "level_control",
+                "wide_level_control",
             }
         ),
     ),

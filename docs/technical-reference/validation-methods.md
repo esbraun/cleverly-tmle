@@ -2015,8 +2015,9 @@ saturated logistic nuisances of the study. The bias multiplier $|\rho|\sqrt{c_y 
 not exceed 0.274, the cells' value at $c_y = 0.3$, $c_d = 0.2$ and $\rho = 1$. The study also passed
 the CDE at $z = 1$. The `intermediate` row does not cite those cells, because the arm-count floor
 that came after the run marks the interval of that estimate experimental on nearly every draw of the
-study's law. The row does not key the level of `Z`, so it also licenses the limits at $z = 1$ of a fit whose
-arms clear the floor.
+study's law. The row does not key the level of `Z`, so it also licenses the limits at $z = 1$ of a
+fit whose arms clear the floor. [On the study's law such draws are rare, and their limits cover too
+little](method-evidence/ovb-limit-default-level.md#held-level-one-of-the-cde).
 
 Each event floor lies between the minimum and the 5th percentile of the smallest arm event count over
 the cell's 1,600 primary draws.
@@ -2062,7 +2063,7 @@ at 97.5% and miss at 95%.
 **What a licensed limit covers.** The study's band for a 95% limit is 0.92 to 0.98, so a licensed
 limit can cover a little less than its level. Each row's sentence gives the lowest coverage its cells
 measured. That is 93.4% for the upper limit of the value of the optimal rule, 93.8% for that of a
-learned-rule value at a level of an intermediate variable, and at least 94.2% for every other rule.
+learned-rule value at a level of an intermediate variable, and about 94.2% or more for every other rule.
 [The study's page](method-evidence/ovb-limit-default-level.md#result) names each end that falls short
 and says why.
 
