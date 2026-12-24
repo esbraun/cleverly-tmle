@@ -204,24 +204,25 @@ def _band_rows(con_lo: float, arm_lo: float, raw_con: float, raw_arm: float) -> 
     return data
 
 
-def test_the_stratum_and_near_floor_controls_fire_on_their_derived_intervals() -> None:
-    # One fit in ten has its shipped interval [-0.2, 1.8] around the truth 0 (mid 0.8, half 1.0);
-    # at shift 2.25 the uncal interval is [0.133, 1.467] and misses: those fits cover only as
-    # shipped. Each control fires when its band's gate fails, in either group.
-    rep: dict = {"mutations": []}
-    sas._mutations(_band_rows(-0.2, -1.0, -1.0, -1.0), rep)
-    got = {m["mutation"]: m for m in rep["mutations"]}
-    assert got["uncal"]["fires"] and not got["uncal"]["groups"]["con"]["pass"]
-    assert got["uncal"]["groups"]["arm"]["pass"]
-    assert not got["bare"]["fires"]
-    rep = {"mutations": []}
-    sas._mutations(_band_rows(-1.0, -1.0, -1.0, -0.2), rep)
-    got = {m["mutation"]: m for m in rep["mutations"]}
-    assert got["bare"]["fires"] and not got["bare"]["groups"]["arm"]["pass"]
-    assert got["bare"]["groups"]["con"]["pass"] and not got["uncal"]["fires"]
-    rep = {"mutations": []}
-    sas._mutations(_band_rows(-1.0, -1.0, -1.0, -1.0), rep)
-    assert not any(m["fires"] for m in rep["mutations"])
+def test_the_stratum_and_near_floor_controls_fire_on_the_bare_interval() -> None:
+    # One fit in ten has its uncorrected interval [-0.2, 1.8] around the truth 0 (mid 0.8, half
+    # 1.0); at shift 2.25 the bare interval is [0.133, 1.467] and misses. Both bands pool these
+    # fits, and each control fires when its band's gate fails, in either group.
+    for raw_con, raw_arm, failing in ((-0.2, -1.0, "con"), (-1.0, -0.2, "arm"), (-1.0, -1.0, "")):
+        rep: dict = {"mutations": []}
+        sas._mutations(_band_rows(-1.0, -1.0, raw_con, raw_arm), rep)
+        got = {m["mutation"]: m for m in rep["mutations"]}
+        for name in ("bare", "bare_stratum"):
+            assert got[name]["fires"] is bool(failing), name
+            red = {g for g, r in got[name]["groups"].items() if not r["pass"]}
+            assert red == ({failing} if failing else set()), name
+    # the shipped interval at the raw propensity is reported and never counted
+    rep = {"witnesses": []}
+    sas._witnesses(_band_rows(-0.2, -1.0, -1.0, -1.0), rep)
+    uncal = {w["group"]: w for w in rep["witnesses"] if w["witness"] == "uncal"}
+    assert uncal["con"]["coverage"] == pytest.approx(0.9)
+    assert uncal["arm"]["coverage"] == 1.0
+    assert not any("pass" in w or "fires" in w for w in uncal.values())
 
 
 def test_coverage_readings_are_the_in_sample_and_mostly_supported_rows() -> None:

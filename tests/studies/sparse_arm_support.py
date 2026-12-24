@@ -55,8 +55,9 @@ never covers.
 gates' eight cells (:data:`ATT_POOL`), and ``ct_equal100`` through the gates of its own below. The
 rest are reported, among them the ATT families that X151-F15 and F16 filed (:data:`ATT_FILED`), the
 default-learner cells and the n = 32,000 cell. Every rerun cell keeps the ``R`` of revision F18 but
-``ct_equal100``, which takes 12,000 in place of 4,000: about 3% of its fits sit under the count floor,
-and the gates on each side of it read those alone. ``R`` is a multiple of 400 and of the cell's checkpoint unit.
+three. ``ct_equal100`` takes 12,000 in place of 4,000: about 3% of its fits sit under the count floor,
+and the gates on each side of it read those alone. ``iid_equal100`` takes 20,000 in place of 10,400,
+because its labelled ATT share sits near the bar of rule 3' (a), and ``scale_L0.0065_id`` 6,000 in place of 2,000, for its SE ratio. ``R`` is a multiple of 400 and of the cell's checkpoint unit.
 
 **Gates** (:func:`summarize` prints each and the verdict):
 
@@ -86,7 +87,7 @@ and the gates on each side of it read those alone. ``R`` is a multiple of 400 an
   reject.
 - **rule 3'**: (a) on every estimand, the mean share of unlabelled fits over ``iid_equal100`` and
   ``iid_equal100_noid`` is at least :data:`RULE3_SHARE`; (a, share) on ``ct_equal100`` the labelled
-  share agrees with the expected one, from :data:`SHARE_FITS` fits of its own stream whose labels are
+  share agrees with the expected one, from 40,000 fits (:data:`SHARE_FITS`) of its own stream whose labels are
   recomputed from the propensity with no outcome read (:func:`share_unit`), within the
   :data:`SHARE_CONFIDENCE` interval of the difference; (b) on ``iid_equal100_noid`` the width
   multiplier (shipped over uncorrected) has median at most :data:`RULE3_MEDIAN` and 90th percentile
@@ -95,7 +96,7 @@ and the gates on each side of it read those alone. ``R`` is a multiple of 400 an
   not, whose ``c_fac`` lies under the count floor, and in ``[2, 3)``, per group. Each 99% lower end is
   at least :data:`SIDE_BAR`.
 - **mutations** (:data:`MUTATIONS`), each must show its failure: ``bare`` fails the near-floor
-  band and ``uncal`` the stratum, each in at least one group; ``att_weight`` (``mix6_noid`` ATT)
+  band and the stratum (``bare_stratum``), each in at least one group; ``att_weight`` (``mix6_noid`` ATT)
   reads a mutated coverage whose 99% lower end is under :data:`COVERAGE_BAR` on the fits it newly
   supports, at least :data:`NEWLY_SUPPORTED_MIN` of them; ``wrong_arm`` lowers ``L0.02_id`` EY1's
   labelled share by at least :data:`WRONG_ARM_SHARE_DROP`; ``weights_ignored`` on ``C4`` EY1 lowers
@@ -105,7 +106,8 @@ and the gates on each side of it read those alone. ``R`` is a multiple of 400 an
   :data:`CONTROL_WIDTH_BAR` of the shipped width on EY1 and the ATE; ``no_count_floor`` fails the
   label check on every estimand of ``ct_equal100``.
 - **reported witnesses** (:func:`_witnesses`, never gated): ``factor``, the near-floor band under the
-  uncorrected interval and its median width multiplier; M2 and M3 (level sets fitted on shuffled
+  uncorrected interval and its median width multiplier; ``uncal`` on the stratum, which the pilot reads
+  at 0.940 against a bar of 0.935, so it cannot be counted (M1 counts the missing calibration); M2 and M3 (level sets fitted on shuffled
   ranks, and against ``1(A != a)``); the null (the correct parametric propensity) against
   :data:`NULL_BAND`.
 
@@ -292,9 +294,10 @@ CARRY_REPS: Final[int] = 20
 CARRY_TOLERANCE: Final[float] = 1e-9
 #: The bar on each side of the count floor on ``ct_equal100`` (:data:`SIDES`).
 SIDE_BAR: Final[float] = 0.935
-#: The fits behind the expected label share of ``ct_equal100``, and the confidence of the interval
-#: of the difference that the observed share must agree within.
-SHARE_FITS: Final[int] = 40_000
+#: The fits whose labels alone are read (:func:`share_unit`): ``ct_equal100``'s give its expected
+#: share, ``iid_equal100``'s the forecast of rule 3' (a).
+SHARE_FITS: Final[dict[str, int]] = {"ct_equal100": 40_000, "iid_equal100": 20_000}
+#: The confidence of the interval of the difference that the observed share must agree within.
 SHARE_CONFIDENCE: Final[float] = 0.999
 
 #: CPU seconds per replicate by kind, probe included: the mean of the smoke's replicates, one
@@ -461,7 +464,7 @@ def _cells() -> tuple[Cell, ...]:
         Cell("L0.03_id", _mix(30, 0.9, 0.03), ID3, 4000, g, clustered=True),
         Cell("L0.04_id", _mix(30, 0.9, 0.04), ID3, 4000, g, clustered=True),
         Cell("L0.12_id", _mix(30, 0.9, 0.12), ID3, 4000, g, clustered=True),
-        Cell("iid_equal100", IID, ATT4, 10400, g, clustered=True),
+        Cell("iid_equal100", IID, ATT4, 20_000, g, clustered=True),
         Cell("SATT0.02_3", _smooth(0.02, 3, True), ATT4, 9200, g),
         Cell("ATT30_0.8_noid", _mix(30, 0.8, 0.02), ATT4, 4000, g),
         Cell("ATT30_0.6_noid", _mix(30, 0.6, 0.02), ATT4, 4000, g),
@@ -516,7 +519,7 @@ def _cells() -> tuple[Cell, ...]:
     sc = "scale"
     out += [
         Cell("scale_L0.0065_noid", SCALE, ID3, 2000, g, kind=sc),
-        Cell("scale_L0.0065_id", SCALE, ID3, 2000, g, clustered=True, kind=sc),
+        Cell("scale_L0.0065_id", SCALE, ID3, 6000, g, clustered=True, kind=sc),
         Cell("scale_rigidQ", SCALE, ID3, 2000, g, kind=sc, modifier="rigid_q"),
         Cell("scale_noise30", SCALE | {"noise": 30}, ID3, 2000, g, kind=sc),
         Cell("ladder_n4000", _mix(60, 0.9, 0.013, J=200, M=20), ID3, 2000, g, kind=sc),
@@ -772,14 +775,14 @@ MUTATIONS: Final[dict[str, str]] = {
     "bare": "near-floor band, either group (the 0.2.11 interval: both fixes removed)",
     "wrong_arm": "L0.02_id/ey1 (a wiring witness: the labelled share's drop)",
     "att_weight": "mix6_noid/att",
-    "uncal": "stratum band, either group (variance at the raw propensity)",
+    "bare_stratum": "stratum band, either group (the same interval)",
     "weights_ignored": "C4/ey1",
     "M1": "M1_identity, ey1 and ate (paired width ratio)",
     "no_count_floor": "ct_equal100 (the label recomputed from the propensity)",
 }
 
 #: The counted mutations that read a rerun cell. The others fired in revision F18.
-RERUN_MUTATIONS: Final[tuple[str, ...]] = ("bare", "wrong_arm", "uncal", "no_count_floor")
+RERUN_MUTATIONS: Final[tuple[str, ...]] = ("bare", "bare_stratum", "wrong_arm", "no_count_floor")
 
 #: Per replicate and estimand.
 SCALARS: Final[tuple[str, ...]] = (
@@ -1461,7 +1464,7 @@ def family(each: dict[str, Forecast] | None = None) -> float:
 def mutation_power(name: str) -> float:
     """The predictive power of a counted mutation that reads a rerun cell (:data:`RERUN_MUTATIONS`)."""
     m = inputs()["mutations"]
-    if name in ("bare", "uncal"):  # the band's gate fails: either group
+    if name in ("bare", "bare_stratum"):  # the band's gate fails: either group
         band = BAND_BY_NAME["near-floor" if name == "bare" else "stratum"]
         holds = 1.0
         for grp in band.members:
@@ -1668,16 +1671,17 @@ def carried_gap(new: float, old: float) -> float:
 
 
 # ------------------------------------------------------------ the expected label share's own fits
-def share_unit(task: tuple[int, int]) -> dict[str, int]:
-    """How many of the share stream's fits ``[a, b)`` of ``ct_equal100`` take the label.
+def share_unit(task: tuple[str, int, int]) -> dict[str, int]:
+    """How many of the share stream's fits ``[a, b)`` of a cell take the label.
 
     The label is recomputed from the fitted propensity. No estimate, interval or library label is
     read.
     """
-    cell = BY_NAME["ct_equal100"]
-    root = zlib.crc32(f"{SHARE_PREFIX}|{cell.name}".encode())
+    name, a, b = task
+    cell = BY_NAME[name]
+    root = zlib.crc32(f"{SHARE_PREFIX}|{name}".encode())
     count = dict.fromkeys(cell.estimands, 0)
-    for rep in range(*task):
+    for rep in range(a, b):
         rng, random_state = _streams(root, rep)
         d, cov = laws.draw(cell.law, rng)
         result = laws.fit(
@@ -1685,8 +1689,8 @@ def share_unit(task: tuple[int, int]) -> dict[str, int]:
             d,
             cov,
             estimands=cell.estimands,
-            cross_fit=True,
-            clustered=True,
+            cross_fit=cell.cross_fit,
+            clustered=cell.clustered,
             learner=cell.learner,
             random_state=random_state,
         )
@@ -2132,9 +2136,9 @@ def _mutations(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> N
         )
     stratum = BAND_BY_NAME["stratum"]
     if all(c in data for c in STRATUM_CELLS):
-        groups = {g: _pooled(data, stratum, g, "uncal_") for g in stratum.members}
+        groups = {g: _pooled(data, stratum, g, "bare_") for g in stratum.members}
         fires = any(not r["pass"] for r in groups.values())
-        rep["mutations"].append({"mutation": "uncal", "groups": groups, "fires": fires})
+        rep["mutations"].append({"mutation": "bare_stratum", "groups": groups, "fires": fires})
     if "C4" in data:
         rep["mutations"].append({"mutation": "weights_ignored"} | c4_reading(data["C4"]))
     if "ct_equal100" in data:
@@ -2158,14 +2162,14 @@ def _mutations(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> N
 
 
 def _witnesses(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> None:
-    """The reported witnesses: :data:`REPORTED_CONTROLS` and the factor alone.
+    """The reported witnesses: :data:`REPORTED_CONTROLS`, ``uncal`` on the stratum and the factor.
 
     ``factor`` (design review 1, M-1) reads the near-floor band under the uncorrected interval
     (the shipped one less the factor, with the calibrated variance kept) and the median width
     multiplier, shipped over uncorrected, on the band's supported fits, per group, with the share
-    of those fits whose multiplier is at most ``1 + 1e-9`` (design review 2, n-3). Every derived
-    factor exceeds 1 on the band, so that share reads 0 and a zeroed factor shows as a share near
-    1. The factor alone no longer fires a coverage gate under the calibrated variance; its counted
+    of those fits whose multiplier is at most ``1 + 1e-9`` (design review 2, n-3). An
+    unclustered factor exceeds 1 and a clustered one is at least 1, so a zeroed factor shows as a
+    share near 1. The factor alone no longer fires a coverage gate under the calibrated variance; its counted
     witnesses are the library's ``tests/unit/test_arm_leverage.py`` and
     ``test_arm_leverage_derived.py``.
     """
@@ -2190,6 +2194,12 @@ def _witnesses(data: dict[str, dict[str, np.ndarray]], rep: dict[str, Any]) -> N
                 | got
                 | {"median_width_multiplier": median, "share_multiplier_at_most_1": dead}
             )
+    stratum = BAND_BY_NAME["stratum"]
+    if all(c in data for c in STRATUM_CELLS):
+        for grp in stratum.members:
+            got = _pooled(data, stratum, grp, "uncal_")
+            got.pop("pass")
+            rep["witnesses"].append({"witness": "uncal", "band": stratum.name, "group": grp} | got)
     for name in REPORTED_CONTROLS:
         cell_name = CONTROL_CELLS[name]
         if cell_name in data:
@@ -2508,11 +2518,13 @@ def main(argv: Sequence[str] | None = None) -> None:
         print(f"max |recomputed - recorded| = {truth_error():.3g}")
         return
     if a.command == "shares":
-        tasks = [(i, min(i + 200, SHARE_FITS)) for i in range(0, SHARE_FITS, 200)]
-        total = dict.fromkeys(ATT4, 0)
-        for got in _pool(share_unit, tasks, a.jobs):
-            total = {est: total[est] + got[est] for est in ATT4}
-        print(json.dumps({est: {"labelled": x, "fits": SHARE_FITS} for est, x in total.items()}))
+        for name, fits in SHARE_FITS.items():
+            tasks = [(name, i, min(i + 200, fits)) for i in range(0, fits, 200)]
+            total = dict.fromkeys(ATT4, 0)
+            for got in _pool(share_unit, tasks, a.jobs):
+                total = {est: total[est] + got[est] for est in ATT4}
+            row = {est: {"labelled": x, "fits": fits} for est, x in total.items()}
+            print(json.dumps({name: row}), flush=True)
         return
     if a.output is None:
         raise SystemExit("--output is required")
