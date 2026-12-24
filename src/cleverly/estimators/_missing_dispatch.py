@@ -11,6 +11,7 @@ from ..fluctuation._missing_path import MissingPath
 from ..fluctuation._missing_step import solve_missing_step
 from ..fluctuation._treatment_fit import TreatmentFailure
 from ..fluctuation.mechanism import MechanismFluctuation
+from ._dr_entry import missing_entry_audit
 
 if TYPE_CHECKING:
     from .._typing import FloatArray
@@ -35,6 +36,7 @@ class MissingDispatch:
         randomized: bool,
     ) -> None:
         self.audit: list[dict[str, object]] = []
+        self.entry = missing_entry_audit(nuisance, bounds, nuisance_bound, weights)
         self.arms = nuisance.arms
         self.bounds = bounds
         self.floor = nuisance_bound
@@ -74,6 +76,7 @@ class MissingDispatch:
         groups = self.path.check(g, m, arm=arm)
         self.audit.append(
             {
+                **({"probabilities": self.entry} if phase == "entry" else {}),
                 "route": tx.route,
                 "step": tx.step,
                 "equation": tx.equation,
@@ -82,6 +85,50 @@ class MissingDispatch:
                 "groups": groups,
             }
         )
+
+    def endpoint(
+        self,
+        tx: Transaction,
+        propensity: FloatArray,
+        objective: float | None,
+    ) -> None:
+        """Verify the assembled endpoint before another component can consume it."""
+        observed = tx.component == "observation"
+        lo, hi = (self.floor, float(np.nextafter(1.0, 0.0))) if observed else self.bounds
+        shared = tx.component == "treatment" and len(self.arms) == 2
+        arms = self.arms[1:] if shared else self.arms
+        values = propensity[:, None] if shared else propensity
+        if values.shape != (len(self.rows), len(arms)):
+            raise TreatmentFailure("invalid mechanism shape", "prediction")
+        treatment = np.asarray(tx.data.treatment, dtype=float)
+        terms = []
+        for j, arm in enumerate(arms):
+            column = values[:, j]
+            bad = self.rows & ~((column >= lo) & (column <= hi))
+            if bad.any():
+                raise TreatmentFailure(
+                    "invalid returned mechanism probability",
+                    "prediction",
+                    arm=arm,
+                    stratum=None if self.strata is None else int(self.strata[bad][0]),
+                )
+            assigned = treatment == arm
+            rows = self.rows & assigned if observed else self.rows
+            response = np.asarray(tx.data.observed, dtype=bool) if observed else assigned
+            p = column[rows]
+            terms.append(
+                math.fsum(self.weights[rows] * np.where(response[rows], np.log(p), np.log1p(-p)))
+            )
+        value = math.fsum(terms)
+        if objective is None or not np.isclose(
+            value, objective, rtol=128 * np.finfo(float).eps, atol=0
+        ):
+            raise TreatmentFailure(
+                "inconsistent endpoint mechanism objective",
+                "objective",
+                reported=objective,
+                actual=value,
+            )
 
     def single(
         self,
@@ -114,7 +161,7 @@ class MissingDispatch:
                 dict(row, route=tx.route, step=tx.step, equation=tx.equation, arm=arm)
                 for row in details
             )
-            tx.mechanism(fit)
+            tx.mechanism(fit, assembled=False)
             p = fit.propensity[self.rows]
             if not np.all((p >= bounds[0]) & (p <= bounds[1])):
                 raise TreatmentFailure("invalid returned mechanism probability", "prediction")

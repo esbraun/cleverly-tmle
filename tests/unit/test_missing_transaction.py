@@ -205,6 +205,11 @@ def test_balanced_paths_reach_readout(route, guard):
     assert record.converged and record.rounds == 1
     audit = record.treatment_audit
     assert audit[0]["phase"] == "entry" and audit[-1]["phase"] == "readout"
+    entry = audit[0]["probabilities"]
+    assert {item["component"] for item in entry} == (
+        {"composite"} if route == "composite" else {"treatment", "observation", "joint_product"}
+    )
+    assert all(item["raw_range"] == item["effective_range"] for item in entry)
     solves = [row for row in audit if "positive_rows" in row]
     if route == "randomized_missing":
         assert [
@@ -252,4 +257,22 @@ def test_informative_outcome_cannot_erase_invalid_objective(monkeypatch):
     monkeypatch.setattr(targeting, "_outcome_objective", lambda *a: pytest.fail("repriced"))
     with pytest.raises(TreatmentFailure, match="objective") as error:
         _fit("composite", "drtmle", [], guard=("g",))
+    assert error.value.detail["last_safe"]["step"] == "entry"
+
+
+@pytest.mark.parametrize("name", ["observation", "treatment"])
+def test_wrong_assembled_likelihood_stops_before_refit(monkeypatch, name):
+    boundary = f"_solve_missing_{name}_mechanism"
+    solve = getattr(targeting, boundary)
+    calls = []
+
+    def corrupt(*args, **kwargs):
+        fit = solve(*args, **kwargs)
+        return replace(fit, loglik=fit.loglik + 1.0)
+
+    monkeypatch.setattr(targeting, boundary, corrupt)
+    with pytest.raises(TreatmentFailure, match="inconsistent endpoint") as error:
+        _fit("randomized_missing", "drtmle", calls)
+    assert not calls
+    assert error.value.detail["component"] == name
     assert error.value.detail["last_safe"]["step"] == "entry"

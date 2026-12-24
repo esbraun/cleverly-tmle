@@ -3096,9 +3096,6 @@ def _solve_missing_outcome_reduction(
             treatment,
             targeted_g,
             z_a,
-            weights,
-            arms,
-            bounds=bounds,
             tol=spec.tol,
             tx=tx,
             observation=targeted_m,
@@ -3438,10 +3435,7 @@ def _solve_missing_treatment_mechanism(
     treatment: FloatArray,
     propensity: FloatArray,
     covariate: FloatArray,
-    weights: FloatArray,
-    arms: tuple[float, ...],
     *,
-    bounds: tuple[float, float],
     tol: float,
     tx: Transaction,
     observation: FloatArray,
@@ -3926,7 +3920,7 @@ def _close_at_frozen_reductions(
     # both rulers there.
     capped = "Q" in guard and mechanism is not None and mechanism.relative_score > spec.tol
 
-    if tx.dispatch is not None or (tx.missing is not None and "Q" in guard):
+    if tx.dispatch is not None:
         assert mechanism is not None
         value = endpoint_likelihood(response, targeted_g, weights, arms)
         if (

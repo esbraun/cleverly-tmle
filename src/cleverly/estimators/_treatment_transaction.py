@@ -244,12 +244,16 @@ class Transaction:
             return replace(fit, carried=fit.carried[:n])
         return fit
 
-    def mechanism(self, fit: MechanismFluctuation | ObservationMechanismFluctuation) -> None:
+    def mechanism(
+        self, fit: MechanismFluctuation | ObservationMechanismFluctuation, *, assembled: bool = True
+    ) -> None:
         if self.dispatch is not None:
             self.discard(self.dispatch.evaluation_failure)
         self.decision(fit)
         if fit.loglik is None or not math.isfinite(fit.loglik):
             raise TreatmentFailure("missing or nonfinite mechanism objective", "objective")
+        if self.missing is not None and assembled:
+            self.missing.endpoint(self, fit.propensity, fit.loglik)
 
 
 def endpoint_likelihood(
