@@ -263,11 +263,12 @@ class RieszTMLE(TMLE):
     def support_options(self, data: CausalData) -> dict[str, Any]:
         """The arguments of :func:`cleverly._support.riesz_options` for this fit's key.
 
-        A direct fit names its dictionary's kind, read on the whole sample before any
-        learner, and its tuning; a direct policy fit adds its ``policy_form`` (plan 6.4). A
-        declared sieve and a changed theorem tuning key apart from the studied defaults
-        (:attr:`~cleverly.riesz.DirectRiesz.support_tuning`,
-        :meth:`~cleverly.riesz.DirectRiesz.support_dictionary`).
+        A direct fit records the dictionary declaration and tuning. A scheduled user
+        sieve keys as ``"declared_sieve"`` even though its fitted kind is ``"fixed"``.
+        The key uses the whole sample before fitting learners and adds ``policy_form``
+        for direct policy fits.
+        Only the default keys as ``"sieve"``. See
+        :meth:`~cleverly.riesz.DirectRiesz.support_dictionary`.
 
         Parameters
         ----------

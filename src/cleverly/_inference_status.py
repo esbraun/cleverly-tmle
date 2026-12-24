@@ -2046,27 +2046,24 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
         ),
         "riesz_fixed_dictionary_plugin": StatusRecord(
             plain_reason=(
-                "The weights were learned on a set of functions that may not approximate the "
-                "weight, so the estimate can keep a bias as large as the error of the outcome "
-                "model, and no valid standard error is available. Use the default set of "
-                "functions, or build the weights from a treatment model."
+                "The functions used to learn the weights may fail to approximate them. "
+                "A declared sieve stops at its basis limits. The point estimate remains "
+                "available with only diagnostic measures of uncertainty."
             ),
             reason=(
-                "A Riesz-representer TMLE fit whose direct representer uses a dictionary that "
-                "is not dense (an additive, interaction-limited, user-supplied or fixed-size "
-                "basis) reports no confidence interval, no p-value and no standard error. The "
-                "minimum-distance representer then converges to the projection of the "
-                "representer on the dictionary's span, and the remainder keeps a term linear "
-                "in the outcome regression's error unless that error lies in the span "
-                "(Chernozhukov, Newey and Singh 2022, Assumption 1), which no fit can check. "
-                "The point estimate stands. The plug-in standard error of the targeted curve "
-                "remains as a diagnostic under plugin_std_error and plugin_interval. R2 in "
-                "docs/roadmap.md holds this status."
+                "The dictionary may fail to approximate the required weights. A declared sieve "
+                "stops at its basis limits, even when its size rule keeps growing. The point "
+                "estimate remains available. Use plugin_std_error and plugin_interval only as "
+                "diagnostics. A standard error, confidence interval and p-value are unavailable. "
+                "With a fixed span, the minimum-distance fit targets the projection of the "
+                "representer onto that span. Projection error can leave a remainder linear in "
+                "the outcome regression error (Chernozhukov, Newey and Singh 2022, Assumption 1). "
+                "R2 in docs/roadmap.md holds this status."
             ),
             assessment_note=(
-                "the reported curve is a fixed-dictionary diagnostic: no confidence interval "
-                "or p-value is available for a direct representer on a dictionary that is not "
-                "dense, and R2 in the roadmap holds this status"
+                "the dictionary may fail to approximate the required weights. A declared sieve "
+                "stops at its basis limits. The reported curve is diagnostic only and R2 in "
+                "the roadmap holds this status"
             ),
             bootstrap_note=(
                 "a diagnostic; the Riesz engine refuses n_bootstrap=, so no bootstrap range is "

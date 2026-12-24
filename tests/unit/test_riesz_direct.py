@@ -1196,7 +1196,7 @@ def test_declared_spline_cap_and_default_growth() -> None:
 @pytest.mark.parametrize("panel", [False, True], ids=["point", "regimen"])
 def test_scheduled_fits_withhold_inference_at_default_tuning(panel: bool) -> None:
     """The same history at both nodes makes every fold vulnerable to false growth."""
-    frame = _arm_law(2160, 20)[0]
+    frame = _arm_law(4800 if panel else 2160, 20)[0]
     if panel:
         frame["A2"] = np.random.default_rng(9).integers(2, size=len(frame))
         study = CausalStudy(
@@ -1246,18 +1246,36 @@ def test_scheduled_fits_withhold_inference_at_default_tuning(panel: bool) -> Non
             result = _fit(frame, representer=rep, n_folds=2)
             stages = result.stacks[0]
             assert len(stages) == 2
-        if dictionary is scheduled:
-            assert set(calls) == {1080}
+        counts = set()
         kind = "sieve" if dictionary is None else "fixed"
         for stage in stages:
             record = stage.diagnostics.direct
             assert record.converged and record.kind == kind
             assert record.columns == (width, width)
             assert len(stage.direct.dictionaries) == 2
-            for d in stage.direct.dictionaries:
-                assert d.names == ("W1", "W2") and d.n_train == 1080
+            for fold, d in enumerate(stage.direct.dictionaries):
+                count = np.count_nonzero((stage.direct.folds != fold) & stage.moment_rows)
+                counts.add(count)
+                assert d.names == ("W1", "W2") and d.n_train == count > 1023
                 assert (d.kind, d.n_columns) == (kind, width)
-        classification = _support.classify(result.estimator, result.data, result.config.estimands)
+        if dictionary is scheduled:
+            assert set(calls) == counts
+        if panel:
+            panel_key, learners = _support.longitudinal_key(
+                result.estimator,
+                result.data,
+                outcome_kind="binary",
+                cross_fitted=True,
+                known_factors=(),
+                known_nodes=(),
+                has_msm=False,
+                regimen_kinds={"static"},
+            )
+            classification = _support.classify_key(panel_key, learners)
+        else:
+            classification = _support.classify(
+                result.estimator, result.data, result.config.estimands
+            )
         options = dict(classification.key.options)
         assert options["dictionary"] == key and options["tuning"] == "theorem"
         if dictionary is None:

@@ -964,13 +964,13 @@ class RieszLTMLE(LTMLE):
     def support_options(self, data: LongitudinalData) -> dict[str, Any]:
         """The arguments of :func:`cleverly._support.riesz_options` for this fit's key.
 
-        As on a point fit: the representer and the submodel, and on a direct fit the
-        dictionary's kind and the tuning. Each node classifies its dictionary on its own
-        covariate history, read on every row before any learner, and the key holds the one
-        kind every node shares, else the first non-default kind in
-        :data:`cleverly._support.RIESZ_OPTION_VALUES` order, so a fit with any node off the
-        default sieve is never covered by a row of the default dictionary. A declared sieve and
-        a changed theorem tuning key apart from the studied defaults, as on a point fit.
+        A direct fit records the dictionary declaration and tuning. A scheduled user
+        sieve keys as ``"declared_sieve"`` even though its fitted kind is ``"fixed"``.
+        Each node uses its own history before fitting learners. When nodes differ,
+        the key takes the first declaration in :data:`cleverly._support.RIESZ_OPTION_VALUES`
+        order among the nodes.
+        Only the default keys as ``"sieve"``. See
+        :meth:`~cleverly.riesz.DirectRiesz.support_dictionary`.
 
         Parameters
         ----------
