@@ -246,3 +246,21 @@ def test_serialized_veto_and_relabeling():
     del guard["counts"]["20"]["ref:0:pair:1:0"]
     with pytest.raises(ValueError, match="missing support pair"):
         records.check_selection(22, saved)
+
+
+def test_failure_transitions_and_denominators():
+    from tests.diagnostics.x315_safety.aggregate import stopped_readings
+
+    draw = {"20": _fit(), "guarded": _fit()}
+    changed = deepcopy(draw)
+    changed["guarded"]["targets"]["ate"].update(supported=False, status="sparse_arm_plugin")
+    failed = {"guarded": {"errors": ["failed fit"]}}
+    report = stopped_readings(16, [draw, changed, failed])["ate"]
+    assert report["guarded"]["share_successful"] == 0.5
+    assert report["guarded"]["share_planned"] == 1 / 3
+    assert report["guarded"]["error_share_over_005"]
+    assert report["20_vs_guarded"]["supported"] == {
+        "True -> True": 1,
+        "True -> False": 1,
+        "unavailable -> unavailable": 1,
+    }

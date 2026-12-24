@@ -302,3 +302,45 @@ def blockers(laws: Record) -> list[str]:
             ):
                 stops.append(f"{key}/{name}/invalid ratio or resample")
     return stops
+
+
+def stopped_readings(law: int, draws: list[Record]) -> Record:
+    """Keep transition directions and S success denominators even on an invalid run."""
+    report = {}
+    for target in TARGETS[law]:
+
+        def reading(draw, version, name=target):
+            fit = draw.get(version, {})
+            return fit.get("targets", {}).get(name, {})
+
+        out = {}
+        for v in ("guarded", "20", "160", "M1", "uncal"):
+            fits = [
+                d for d in draws if v in d and (v not in ("M1", "uncal") or target in CALIBRATION)
+            ]
+            if not fits:
+                continue
+            ok = [reading(d, v) for d in fits if not d[v]["errors"] and reading(d, v)]
+            supported = [r for r in ok if r["supported"]]
+            out[v] = {
+                "attempted": len(fits),
+                "successful": len(ok),
+                "supported": len(supported),
+                "share_planned": len(supported) / len(draws),
+                "share_successful": len(supported) / len(ok) if ok else None,
+                "covers": sum(r["cover"] for r in supported),
+                "error_share_over_005": (len(fits) - len(ok)) / len(fits) > 0.005,
+            }
+        for v in ("guarded", "160") if law >= 21 else ("guarded",):
+            table = {}
+            for field in ("status", "refusal", "supported"):
+                counts = Counter()
+                for i, d in enumerate(draws):
+                    base = "guarded" if law <= 15 and i >= 20 and "20" not in d else "20"
+                    left = reading(d, base).get(field, "unavailable")
+                    right = reading(d, v).get(field, "unavailable")
+                    counts[f"{left} -> {right}"] += 1
+                table[field] = dict(counts)
+            out["20_vs_" + v] = table
+        report[target] = out
+    return report

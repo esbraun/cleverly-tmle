@@ -79,7 +79,7 @@ def check_selection(law: int, guarded: Record) -> None:
     counts = guard["counts"]
     screens = guard["screens"]
     check_inventory(screens, counts, 3 if law in (17, 21) else 2)
-    eligible = True
+    eligible = not guard.get("undefined_rank", False)
     for row in screens.values():
         mass = row["mass"]
         carrier = row["carrier_mass"]

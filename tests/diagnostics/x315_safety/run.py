@@ -20,7 +20,7 @@ import numpy as np
 from tests.diagnostics.x315_block_noise.records import Record, require
 from tests.diagnostics.x315_block_noise.run import digest, encode, publish, read
 
-from .aggregate import blockers, summarize
+from .aggregate import blockers, stopped_readings, summarize
 from .controls import arithmetic, check_mutations
 from .fits import check_design, run_draw, versions
 from .records import validate
@@ -181,7 +181,10 @@ def compact(draw):
 
 def merge(directory: Path, manifest: Record) -> Record:
     phase = manifest["settings"]["phase"]
-    require(encode(metadata(phase)) == encode(manifest), "manifest drift")
+    require(
+        encode(metadata(phase)) == encode(manifest) == encode(read(directory / "manifest.json")),
+        "manifest drift",
+    )
     laws = {}
     inputs = {}
     hashes = {}
@@ -190,6 +193,8 @@ def merge(directory: Path, manifest: Record) -> Record:
     for law in LAWS:
         start = time.process_time()
         rows = []
+        outcomes = []
+        prefix_errors = Counter()
         errors = {}
         counts = Counter()
         seconds = 0.0
@@ -201,11 +206,19 @@ def merge(directory: Path, manifest: Record) -> Record:
             hashes[path.name] = digest(row)
             seconds += row["core_seconds"]
             storage += path.stat().st_size
+            outcomes.append(
+                {
+                    v: {"targets": f.get("targets", {}), "errors": f["errors"]}
+                    for v, f in row["draw"].items()
+                }
+            )
             if row["error"] is not None:
                 errors[path.name] = row["error"]
                 for v, fit in row["draw"].items():
                     if fit["errors"]:
                         counts[v] += 1
+                        if law <= 15 and v in ("20", "M1", "uncal"):
+                            prefix_errors[v] += 1
             else:
                 rows.append(compact(row["draw"]))
         if errors:
@@ -215,6 +228,8 @@ def merge(directory: Path, manifest: Record) -> Record:
                 "valid_draws": len(rows),
                 "errors": errors,
                 "errors_by_version": dict(counts),
+                "prefix_errors": dict(prefix_errors),
+                "targets": stopped_readings(law, outcomes),
                 "error_share_over_005": len(errors) / DRAWS[phase] > 0.005,
             }
         else:
