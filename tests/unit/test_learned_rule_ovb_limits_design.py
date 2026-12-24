@@ -5,13 +5,15 @@ sections 4.9 and 5). The grid laws are checked against the law modules they reus
 the necessity displacements and the controls' power are computed from declared inputs and, once
 it is committed, from the sizing pilot (``tests/studies/learned_rule_ovb_limits_pilot.csv``);
 one pilot draw per cell checks the support labels, the bound configuration and the truth
-harness; the declared seeds are only computed, never drawn from.
+harness. The declared seeds are only computed, except that two finished property draws are
+refitted to check their support label.
 """
 
 from __future__ import annotations
 
 import math
 import pickle
+import sys
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
 from typing import Any
@@ -21,6 +23,7 @@ import pandas as pd
 import pytest
 from scipy.stats import binom, norm
 
+from cleverly.estimators import TMLE
 from cleverly.sensitivity import omitted_variable as ov
 from cleverly.utils.quantiles import beta_quantile
 from cleverly.validation._failures import recordable
@@ -210,6 +213,25 @@ def test_each_cells_estimate_reads_the_label_its_role_needs(
         expected = "supported" if _cell(scenario) in law.GATED else "experimental"
         assert set(law.configurations(measured.readings).values()) == {expected}, scenario
         study.check_support(scenario, measured)
+
+
+@pytest.mark.parametrize(("scenario", "replicate"), [("S5", 1), ("S4", S4_FEW_TREATED)])
+def test_a_draw_whose_rule_treats_few_rows_passes_the_support_check(
+    scenario: str, replicate: int
+) -> None:
+    """A property draw of the study whose learned rule sends under 20 effective rows to one arm
+    (X329). The value counts every row that follows the rule, so it reads ``supported``; the
+    mutation that counts by arm reads ``experimental`` and stops the run, as main once did."""
+    keys = [k for k in properties._payloads(study.STUDY, None) if k[0][1] == scenario]
+    key = keys[replicate]
+    frame = properties._draw(key)
+    study.check_support(scenario, law.measured(scenario, frame, key[0][6]))
+    with pytest.MonkeyPatch.context() as patch:
+        module = sys.modules[TMLE.__module__]
+        patch.setattr(module, "_own_regime", lambda *args, **kwargs: None)
+        measured = law.measured(scenario, frame, key[0][6])
+        with pytest.raises(law.HarnessMismatch, match="reads 'experimental'"):
+            study.check_support(scenario, measured)
 
 
 def test_the_support_check_stops_a_cell_whose_label_moved(

@@ -2913,8 +2913,11 @@ correction recovered about a third of their gap. This item has five parts.
   `ContinuousLongitudinalTMLE` are exempt, because neither has one count of an arm's rows.
   `AdaptiveTMLE` is outside the correction: its estimates are already experimental
   (`working_model_projection`), and its working-model projection is not the per-arm fluctuation
-  the correction is derived for. What stays open is a derived count of the weight each labelled
-  curve reads, and a measurement of its coverage at small counts.
+  the correction is derived for. On a cross-fitted fit the value of a deterministic rule counts all
+  its followers as one weight. An arm mean at an intermediate level still counts the smaller of both
+  arms, which labels more fits than its own arm would. What stays open is a derived count of the
+  weight each other labelled curve reads, a count that also reads the residual variances, and a
+  measurement of coverage at small counts.
 - (f) `DRTMLE`. It cannot take the calibrated variance of `TMLE`, because its mechanism correction
   already repairs the propensity's level
   ([why](technical-reference/inference.md#why-dr-tmle-does-not-calibrate)). On the 120-stratum law

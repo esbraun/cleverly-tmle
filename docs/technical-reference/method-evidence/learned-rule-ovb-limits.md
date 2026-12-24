@@ -375,6 +375,22 @@ the 870 $z = 0$ draws whose smallest fold $t$-ratio lies in $(2, 3]$, two-sided 
 0.933 to 0.935 and one-sided 0.954 to 0.956, and no `near_cutoff_suspect` fires. The S5 registry row
 therefore licenses limits where the package reports them, at that refusal rate.
 
+### Draws whose rule sends few rows to one arm
+
+These readings were made after the run, by refitting its 4,000 S5 draws. They state no verdict. At
+$z = 1$ the learned rule sometimes treats few rows. In the tenth of draws with the fewest treated
+followers at that level (at most 59), the 95% interval of the value itself covers 0.90, and in the 80
+draws whose smaller arm count is below 20 it covers 0.85 (99% interval 0.72 to 0.94). Over all 4,000
+draws it covers 0.953. The standard error is not short there: its ratio to the empirical SD is 1.02 on
+the 80 draws. The value is overstated, by 0.85 SD on average.
+
+The cause is selection. The sample that makes the rule treat few rows also makes the untreated mean
+look high. On the same 80 draws the value of treating nobody, which reads no treated row, covers 0.81.
+When the same rules are fixed and refitted on fresh samples, the fits with 1 to 20 treated followers
+cover 0.959 (896 fits). A 95% interval holds on average over samples, not within the samples that led
+to one kind of rule, and no count of rows measures this. These draws read `supported`: if a learned
+rule sends almost everyone to one arm, read its value as possibly too favorable.
+
 ### Exact endpoints and the fold-norm gap
 
 The exact endpoint of a learned-rule end lies inward of its target, since $\nu_n \le \bar\nu_n$,

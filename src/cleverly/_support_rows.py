@@ -1914,6 +1914,11 @@ def _t_rows() -> tuple[SupportRow, ...]:
                 "(20,000 draws). The primary cells read coverage 0.946 and 0.931 and SE ratio "
                 "1.002 and 0.977 (1,200 draws). Plug-in learned rules read slightly below 1 at "
                 "n = 2,000, the between-fold covariance that T39 describes.",
+                "Coverage is an average over samples. In samples whose learned rule sent few "
+                "rows to one arm, the interval covered less, because the same sample that "
+                "favors a one-sided rule overstates its value: 0.85 on the 80 of 4,000 such "
+                "draws at z = 1 (section 'Draws whose rule sends few rows to one arm' of "
+                "learned-rule-ovb-limits).",
                 "The control without the factor 1{Z = z} / q of the clever covariate reads SE "
                 "ratio 0.591 and 0.731, so the instrument resolves a variance missing that "
                 "factor. With an outcome model that omits W1, a confounder of A, Z and Y, the "

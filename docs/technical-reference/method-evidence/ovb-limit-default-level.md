@@ -9,7 +9,12 @@ gated cell stays inside its band, so the result stands. The [paired
 readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x326_moved_mean_limits/paired-default-level-families.csv)
 give each cell with its gains, losses and gate. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
-identifies the recorded run.
+identifies the recorded run. The run also predates X329, which counts all rows that follow a learned
+rule as one weight ([arm leverage correction](../inference.md#arm-leverage-correction)). The committed
+run read 27 draws of `S4_s2`, 20 of S5 at $Z = 0$ and 476 at $Z = 1$ as out of scope for a count by
+arm. Refitted, all of them read `supported` with the same estimates and standard errors. The share of
+reported draws in scope rises from 0.970 to 0.993 for S5 at $Z = 1$, and by less than 0.002 in the
+other two. Their in-scope coverage moves by at most 0.004 and stays inside the band.
 
 `omitted_variable_bounds` reports one-sided confidence limits, at `level=0.95` unless the caller
 names another. [Omitted-variable bound limit coverage](ovb-limit-coverage.md) and [learned-rule
