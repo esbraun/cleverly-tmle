@@ -1139,11 +1139,6 @@ def test_scheduled_tensor_caps_each_factor(left: int, right: int, after: int) ->
     grid = (np.arange(32) + 0.5) / 16 - 1
     h = np.array(list(itertools.product(grid, grid, [0, 1])))
     basis = Tensor(_tensor(left, right), Indicators("Z", (0, 1)))
-    options = {
-        "names": ("W1", "W2", "Z"),
-        "declared_continuous": (True, True, False),
-        "n_max": len(h),
-    }
 
     def modes(j: int, size: int) -> list[np.ndarray]:
         return [
@@ -1164,8 +1159,18 @@ def test_scheduled_tensor_caps_each_factor(left: int, right: int, after: int) ->
         expected = np.column_stack([np.ones(len(h)), *columns])
         for schedule in (_step, {1: 3, 1024: 4}):
             sieve = Sieve(basis, schedule)
-            d = fit_dictionary(sieve, h, mask, **options)
-            meta = fit_dictionary(sieve, h, mask, metadata_only=True, **options)
+            d, meta = (
+                fit_dictionary(
+                    sieve,
+                    h,
+                    mask,
+                    names=("W1", "W2", "Z"),
+                    declared_continuous=(True, True, False),
+                    n_max=len(h),
+                    metadata_only=metadata_only,
+                )
+                for metadata_only in (False, True)
+            )
             assert d.kind == meta.kind == "fixed"
             assert d.n_columns == meta.n_columns == width
             matrix = d.evaluate(h)
@@ -1221,6 +1226,7 @@ def test_scheduled_fits_withhold_inference_at_default_tuning(panel: bool) -> Non
     display = None
     reference = None
     default_key = None
+    result: Any  # Both engines expose Riesz-specific stage records on their fits.
     for dictionary, key, width in [
         (None, "sieve", 17),
         (scheduled, "declared_sieve", 26),
@@ -1281,8 +1287,10 @@ def test_scheduled_fits_withhold_inference_at_default_tuning(panel: bool) -> Non
         if dictionary is None:
             default_key = classification.key
             if not panel:
+                assert classification.row is not None
                 assert classification.row.id == "RZ01"
         else:
+            assert default_key is not None
             assert classification.row is None
             assert (
                 dataclasses.replace(classification.key, options=default_key.options) == default_key
