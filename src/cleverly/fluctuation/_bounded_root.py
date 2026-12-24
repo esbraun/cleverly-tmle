@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from functools import partial
+from heapq import merge
 from math import fsum
 
 import numpy as np
@@ -138,12 +139,36 @@ def _plateau_probes(
     step: float,
 ) -> Iterator[float]:
     """Find plateaus a tight directional search may have passed or undershot."""
-    if step == 0:
-        return
-    sign = 1.0 if step > 0 else -1.0
     moving = slope != 0
-    b = sign * slope[moving]
+    b = slope[moving]
     t = predictor[moving]
+    a = response[moving]
+    wb = mass[moving] * b
+    noise = 8 * _EPS * fsum(abs(wb))
+    initial = fsum(wb * (a - np.clip(expit(t), *bounds)))
+    sign = 1.0 if step >= 0 else -1.0
+    forward = _oriented_probes(a, t, b, wb, bounds, noise, sign, step)
+    if abs(initial) <= noise:
+        # Normalization can erase or reverse the sign of the original score.
+        # Compare both rays by distance, even when _line returned zero.
+        reverse = _oriented_probes(a, t, b, wb, bounds, noise, -sign, 0.0)
+        yield from merge(forward, reverse, key=abs)
+    elif step != 0:
+        yield from forward
+
+
+def _oriented_probes(
+    a: FloatArray,
+    t: FloatArray,
+    b: FloatArray,
+    wb: FloatArray,
+    bounds: tuple[float, float],
+    noise: float,
+    sign: float,
+    step: float,
+) -> Iterator[float]:
+    """Probe successive plateau entrances along a single ray."""
+    b, wb = sign * b, sign * wb
     lower, upper = bounds
     first = (logit(lower) - t) / b
     second = (logit(upper) - t) / b
@@ -157,11 +182,8 @@ def _plateau_probes(
     if not np.any(gaps):
         return
     edges, exits = ends[gaps], following[gaps]
-    wb = mass[moving] * b
-    a = response[moving]
     before = wb * (a - np.where(b > 0, lower, upper))
     after = wb * (a - np.where(b > 0, upper, lower))
-    noise = 8 * _EPS * fsum(abs(wb))
 
     def pinned_score(edge: float) -> float:
         return fsum(np.where(starts <= edge, after, before))
@@ -175,7 +197,7 @@ def _plateau_probes(
             left = mid + 1
         else:
             right = mid
-    checked_step = False
+    checked_step = step == 0
     for edge, end in zip(edges[left:], exits[left:], strict=True):
         if pinned_score(edge) < -noise:
             break
