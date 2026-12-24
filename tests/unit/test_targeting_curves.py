@@ -47,6 +47,7 @@ from cleverly.study import (
 )
 from tests.discrete_law_longitudinal import CellMeans
 from tests.discrete_law_oat import SaturatedCategorical
+from tests.unit.summary_fixtures import targeting as fixtures
 
 #: Below this absolute size a difference counts as zero in the exactness checks.
 EXACT_FLOOR = 1e-12
@@ -589,6 +590,32 @@ def test_a_fixed_full_sample_cut_changes_the_spread() -> None:
 
 
 # ----------------------------------------------------------------- band and comparison
+
+
+_BAND_FIELDS = (
+    "band_support",
+    "band_support_reason",
+    "band_support_evidence",
+    "band_support_limits",
+)
+
+
+@_quiet
+def test_band_support_covers_even_the_measured_shares_of_a_mixed_grid() -> None:
+    curve = fixtures._effect(1000).targeting_curve(
+        "risk",
+        computed_from=["W1", "W2"],
+        score_kind="external",
+        n_half_samples=50,
+        random_state=0,
+        **fixtures._LEARNERS,
+    )
+    rows = curve.rows("toc")[:-1]
+    assert [row["status"] for row in rows] == ["experimental"] + ["supported"] * 8
+    assert all(math.isfinite(row[k]) for row in rows for k in ("band_lower", "band_upper"))
+    assert len({tuple(row[k] for k in _BAND_FIELDS) for row in rows}) == 1
+    assert rows[0]["band_support"] == "experimental"
+    assert "The top 10% has fewer than 200 rows." in rows[0]["band_support_reason"]
 
 
 @functools.cache
