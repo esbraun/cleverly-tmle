@@ -42,9 +42,15 @@ def test_stream_schedule_and_planning() -> None:
     assert sensitive["progression_lower"] == pytest.approx(0.530855066)
 
 
-def _reading(log_se: float) -> Record:
+def _reading(log_se: float, target: str = "ate") -> Record:
     return {
         "estimate": 0.5,
+        "truth": 0.5,
+        "lower": 0.0,
+        "upper": 2.0,
+        "inference_scale": "log" if target.startswith(("rr", "or")) else "identity",
+        "natural_estimate": math.exp(0.5),
+        "natural_truth": math.exp(0.5),
         "se": math.exp(log_se),
         "pre_se": math.exp(log_se),
         "multiplier": 1.0,
@@ -58,13 +64,23 @@ def _reading(log_se: float) -> Record:
 
 def _fit(route: str, sign: int = 1, smoke: bool = False) -> Record:
     shifts = {"20": 0.02 + 0.01 * sign, "override20": 0.02 + 0.01 * sign, "80": 0.01, "q20": 0.01}
+    n = 3 if route == MULTI else 2
+    names = [f"mean:{i}" for i in range(n)] + [
+        f"pair:{i}:{j}" for i in range(n) for j in range(n) if i != j
+    ]
     fits: Record = {}
     for version in records.versions(route, smoke):
         fits[version] = {
+            "branch": "20" if version == "override20" else version.lstrip("pq"),
+            "diagnostics": {"components": dict.fromkeys(names, 1)},
             "targets": {
-                target: _reading(shifts.get(version, 0.0)) for target in records.components(route)
-            }
+                target: _reading(shifts.get(version, 0.0), target)
+                for target in records.components(route)
+            },
         }
+    fits["guarded"]["diagnostics"].update(
+        difference=dict.fromkeys(names, 0), support={"20": {}, "160": {}}
+    )
     fits["guarded"].update(
         branch="160",
         reason="pooled",
@@ -162,12 +178,16 @@ def test_reading_mutations_and_fallback_substitution() -> None:
     with pytest.raises(ValueError, match="branch parity"):
         validate()
     fit = _fit(PRIMARY, smoke=True)
-    fit["override20"]["targets"]["rr"]["coverage"] = False
+    fit["override20"]["targets"]["rr"]["status"] = "refused"
     with pytest.raises(ValueError, match="smoke parity"):
         validate()
     fit = _fit(PRIMARY, smoke=True)
     fit["20"]["targets"]["ey0"]["supported"] = False
     with pytest.raises(ValueError, match="supported"):
+        validate()
+    fit = _fit(PRIMARY, smoke=True)
+    fit["q20"]["targets"]["rr"]["inference_scale"] = "identity"
+    with pytest.raises(ValueError, match="scale"):
         validate()
     del fit["p160"]
     with pytest.raises(ValueError, match="variants"):

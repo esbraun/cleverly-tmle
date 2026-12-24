@@ -79,7 +79,7 @@ def parity(a: Any, b: Any, where: str) -> None:
         require(type(a) is type(b) and a == b, where)
 
 
-def _reading(row: Record, route: str, where: str) -> None:
+def _reading(row: Record, route: str, target: str, where: str) -> None:
     require(type(row["supported"]) is bool, where)
     if row["refusal"] is not None:
         require(
@@ -96,6 +96,19 @@ def _reading(row: Record, route: str, where: str) -> None:
         return
     require(type(row["coverage"]) is bool and finite(row["estimate"]), where)
     require(isinstance(row["status"], str) and bool(row["status"]), where)
+    ratio = target.split("[")[0] in ("rr", "or")
+    require(row["inference_scale"] == ("log" if ratio else "identity"), f"{where}/scale")
+    truth = row["truth"]
+    if ratio:
+        parity(row["estimate"], math.log(row["natural_estimate"]), f"{where}/log center")
+        truth = row["natural_truth"]
+        parity(row["truth"], math.log(truth), f"{where}/log truth")
+    require(
+        all(map(finite, (truth, row["lower"], row["upper"])))
+        and row["lower"] <= row["upper"]
+        and row["coverage"] == (row["lower"] <= truth <= row["upper"]),
+        f"{where}/interval",
+    )
     if row["critical"] is None:
         criticals = row["component_criticals"]
         require(
@@ -119,12 +132,23 @@ def validate(law: int, draw: Record, smoke: bool) -> None:
     for route, fits in draw.items():
         require(set(fits) == set(versions(route, smoke)), f"{route}/variants")
         expected = components(route)
+        n = 3 if route == MULTI else 2
+        all_components = {f"mean:{i}" for i in range(n)} | {
+            f"pair:{i}:{j}" for i in range(n) for j in range(n) if i != j
+        }
         centers: Record = {}
         for version, fit in fits.items():
             where = f"{route}/{version}"
+            if version != "raw":
+                require(
+                    set(fit["diagnostics"]["components"]) == all_components, f"{where}/components"
+                )
+            if version != "guarded":
+                expected_branch = "20" if version == "override20" else version.lstrip("pq")
+                require(fit["branch"] == expected_branch, f"{where}/branch")
             require(set(fit["targets"]) == set(expected), f"{where}/targets")
             for target, row in fit["targets"].items():
-                _reading(row, route, f"{where}/{target}")
+                _reading(row, route, target, f"{where}/{target}")
                 if row["refusal"] is None:
                     parity(
                         row["estimate"],
@@ -149,13 +173,26 @@ def validate(law: int, draw: Record, smoke: bool) -> None:
         changed = guarded["changed"]
         require(
             isinstance(changed, list)
+            and set(changed) <= all_components
             and len(changed) == len(set(changed))
             and (branch == "160" or not changed),
             f"{route}/changed",
+        )
+        require(set(guarded["diagnostics"]["difference"]) == all_components, f"{route}/differences")
+        require(set(guarded["diagnostics"]["support"]) == {"20", "160"}, f"{route}/support")
+        parity(
+            guarded["diagnostics"]["components"],
+            fits[branch]["diagnostics"]["components"],
+            f"{route}/mechanism parity",
         )
         parity(guarded["targets"], fits[branch]["targets"], f"{route}/branch parity")
         for target, row in guarded["targets"].items():
             for field in ("refusal", "supported", "status"):
                 parity(row.get(field), baseline[target].get(field), f"{route}/{target}/{field}")
         if smoke:
+            parity(
+                fits["override20"]["diagnostics"],
+                fits["20"]["diagnostics"],
+                f"{route}/smoke mechanism parity",
+            )
             parity(fits["override20"]["targets"], baseline, f"{route}/smoke parity")
