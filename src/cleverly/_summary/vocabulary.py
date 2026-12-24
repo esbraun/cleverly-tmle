@@ -4598,6 +4598,8 @@ T4_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "limits_descriptive": "warning",
         "limits_descriptive_gamma": "warning",
         "limits_descriptive_level": "warning",
+        "limits_descriptive_width": "warning",
+        "limits_descriptive_strength": "warning",
         "tilt_descriptive_gamma": "warning",
         "tilt_descriptive_between": "warning",
         "tilt_descriptive_width": "warning",
@@ -4985,7 +4987,20 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         ),
         "limits_descriptive_level": (
             "No validation study licenses the {what} at the {level} level: the study of this "
-            "kind of fit measured {measured} intervals only, so read it as descriptive."
+            "kind of fit measured {measured} only, so read it as descriptive."
+        ),
+        "limits_descriptive_width": (
+            "No validation study licenses the {what}: {cause}, so read it as descriptive."
+        ),
+        "limits_descriptive_strength": (
+            "No validation study licenses the {what}: the study of this kind of fit measured "
+            "no bias multiplier, which combines rho, cf_y and cf_d, above {measured}, so read "
+            "it as descriptive."
+        ),
+        "limits_descriptive_estimate": (
+            "No validation study licenses the {what}: the estimate behind it is experimental, "
+            "and a limit cannot read better than the estimate it adjusts, so read it as "
+            "descriptive."
         ),
         "tilt_descriptive_gamma": (
             "No validation study licenses the interval for {names} at gamma {gammas}: the "
