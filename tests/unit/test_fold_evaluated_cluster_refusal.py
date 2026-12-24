@@ -361,6 +361,133 @@ class TestDeclaredMass:
         with pytest.raises(CapabilityError, match="their total weight differs"):
             declared(frame, score, "all", continuous=True, **never_fit_learners())
 
+    def test_weighted_fold_denominators_and_retarget(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        frame = law([[4, 4]] * 31)
+        j = frame["cluster"].to_numpy()
+        k = np.arange(len(frame)) % 2
+        score = 0.2 + 0.2 * (j % 2) + 0.4 * k
+        w = np.where(j == 30, 0.0, np.where(k == j % 2, 1.0, 3.0))
+        frame["w"] = w
+        seen = []
+        original = tmle_module.conditional_mass
+
+        def record(data: Any, arm: float, **kwargs: Any) -> Any:
+            mass = original(data, arm, **kwargs)
+            seen.append((arm, mass))
+            return mass
+
+        monkeypatch.setattr(tmle_module, "conditional_mass", record)
+        result = declared(frame, score, ("att", "atc"))
+        for name, arm, probability in (("att", 1, score), ("atc", 0, 1 - score)):
+            mass = w * probability
+            np.testing.assert_allclose(np.bincount(j, mass), [8] * 30 + [0])
+            targeted = result.fluctuations[name].targeted.arms
+            contrast = targeted[1.0] - targeted[0.0]
+            values = []
+            observed = next(m for a, m in seen if a == arm)
+            for _, test in result.nuisance.folds:
+                denominator = mass[test].sum()
+                assert observed[test].sum() * w.mean() == pytest.approx(denominator)
+                values.append(mass[test] @ contrast[test] / denominator)
+            assert result[name].psi == pytest.approx(np.mean(values), abs=1e-12)
+
+        changed = np.where(j == 30, 0.0, 1.0 + 2 * k)
+        np.testing.assert_allclose(np.bincount(j, changed * score), [8, 11.2] * 15 + [0])
+        reweighted = dataclasses.replace(result.data, weights=changed / changed.mean())
+        with pytest.raises(CapabilityError) as raised:
+            result.estimator.retarget(reweighted, result.nuisance, estimands=("att",))
+        check_declared_error(
+            raised.value, "att", "treatment probabilities", "from 8 to 11.2", weighted=True
+        )
+        frame["w"] = changed
+        with pytest.raises(CapabilityError) as raised:
+            declared(frame, score, ("atc",))
+        check_declared_error(
+            raised.value, "atc", "control probabilities", "from 4.8 to 8", weighted=True
+        )
+        assert np.isfinite(declared(frame, score, ("atc",), cv_evaluation=False)["atc"].psi)
+
+    def test_all_keeps_only_the_equal_reference_mass(self) -> None:
+        frame = law([[3, 3, 3]] * 30, continuous=True)
+        j = frame["cluster"].to_numpy()
+        a = np.where(j % 2, 0.2, 0.4)
+        b = np.full(len(j), 0.3)
+        c = 1 - a - b
+        table = {"a": a, "b": b, "c": c}
+        np.testing.assert_allclose(np.bincount(j, a), [3.6, 1.8] * 15)
+        np.testing.assert_allclose(np.bincount(j, b), 2.7)
+        with pytest.raises(CapabilityError) as raised:
+            declared(frame, table, ("att",), reference="b", continuous=True)
+        check_declared_error(
+            raised.value, "att[a vs b]", "probabilities of arm a", "from 1.8 to 3.6"
+        )
+        result = declared(frame, table, "all", reference="b", continuous=True)
+        assert {"atc[a vs b]", "atc[c vs b]"} <= set(result.estimates)
+        assert not any(key.startswith("att") for key in result.estimates)
+        swapped = {"a": b, "b": a, "c": c}
+        # The first non-reference arm now has constant mass. ATT must check the last too.
+        with pytest.raises(CapabilityError) as raised:
+            declared(frame, swapped, ("att",), reference="b", continuous=True)
+        check_declared_error(
+            raised.value, "att[c vs b]", "probabilities of arm c", "from 2.7 to 4.5"
+        )
+        with pytest.raises(CapabilityError) as raised:
+            declared(frame, swapped, ("atc",), reference="b", continuous=True)
+        check_declared_error(raised.value, "atc", "probabilities of arm b", "from 1.8 to 3.6")
+
+    def test_estimated_mechanism_still_refuses_first(self) -> None:
+        with pytest.raises(CapabilityError, match="this fit estimates the mechanism"):
+            fit(
+                law(UNEQUAL_TREATED),
+                estimands=("att",),
+                conditional_form="known_score",
+                **never_fit_learners(),
+            )
+        assert NeverFit.calls == 0
+
+    @pytest.mark.parametrize("mutation", ["indicator", "unweighted", "wrong_arm", "zero_total"])
+    def test_denominator_mutations(self, monkeypatch: pytest.MonkeyPatch, mutation: str) -> None:
+        frame = law(alternate([3, 5], [5, 3], 31))
+        j = frame["cluster"].to_numpy()
+        k = np.arange(len(frame)) % 2
+        score = 0.2 + 0.2 * (j % 2) + 0.4 * k
+        frame["w"] = np.where(j == 30, 0.0, np.where(k == j % 2, 1.0, 3.0))
+        reference = 0.0
+        if mutation == "wrong_arm":
+            frame = law([[3, 3, 3]] * 30)
+            a = np.where(frame["cluster"] % 2, 0.2, 0.4)
+            table = {"a": a, "b": np.full(len(a), 0.3), "c": 0.7 - a}
+            result = declared(frame, table, ("atc",), reference="b")
+            reference = 1.0
+        else:
+            result = declared(frame, score, ("atc",))
+
+        original = tmle_module.conditional_mass
+
+        def mutated(data: Any, arm: float, *, known_score: Any) -> Any:
+            if mutation == "indicator":
+                return original(data, arm)
+            if mutation == "unweighted":
+                return known_score[arm]
+            return original(data, 0.0, known_score=known_score)
+
+        if mutation == "zero_total":
+
+            def include_zero(cluster: Any, mass: Any, total: Any) -> Any:
+                return cluster_module.unequal_positive_cluster_mass(
+                    cluster, mass, np.ones_like(total)
+                )
+
+            monkeypatch.setattr(tmle_module, "unequal_positive_cluster_mass", include_zero)
+        else:
+            monkeypatch.setattr(tmle_module, "conditional_mass", mutated)
+        assert (
+            tmle_module.fold_evaluated_cluster_refusal(
+                result.data, result.estimator, ("atc",), reference
+            )
+            is not None
+        )
+
 
 class TestEveryRoute:
     def test_the_method_layer_refuses(self) -> None:
