@@ -21,6 +21,8 @@ import pytest
 from scipy import stats
 from scipy.special import expit, logit
 
+from cleverly._refusal import RefusalReason
+from cleverly.exceptions import CapabilityError
 from cleverly.inference import interval_reference
 from cleverly.sensitivity import omitted_variable as ov
 from cleverly.utils.quantiles import beta_quantile
@@ -301,6 +303,41 @@ def test_a_refused_limit_is_withheld_and_stops_no_run(monkeypatch: pytest.Monkey
     assert properties.reported_rows(rows).empty
     with pytest.raises(study.rules.LimitRefused):
         study._primary(("B0", 0, study.PRIMARY_N), frame)
+
+
+def test_a_negative_second_moment_withholds_its_estimand_alone(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The package then reports no bound at all: a refusal of that draw, and not a crash."""
+    frame, _ = _fitted("B0")
+    real = ov._elements_for
+
+    def elements(
+        result: Any, repeat: Any, parameter: Any, nu2_estimator: str, **kwargs: Any
+    ) -> Any:
+        if parameter.name != "att":
+            return real(result, repeat, parameter, nu2_estimator, **kwargs)
+        raise CapabilityError(
+            "the 'doubly_robust' estimator of nu^2 returned -1 for 'att'",
+            reason=RefusalReason.INVALID_DECLARATION,
+        )
+
+    monkeypatch.setattr(ov, "_elements_for", elements)
+    rows = pd.DataFrame(properties.rows_of("B0", 0, 1, study.measured("B0", frame, 5)))
+    gone = rows["cell"].str.startswith("B0_att_")
+    assert set(rows.loc[gone, "refusal"]) == {study.NEGATIVE_SECOND_MOMENT}
+    assert (rows["withheld"] == gone).all() and rows.loc[gone, "estimate"].isna().all()
+    assert set(properties.reported_rows(rows)["cell"]) == set(rows.loc[~gone, "cell"])
+    with pytest.raises(study.rules.LimitRefused):
+        study._primary(("B0", 0, study.PRIMARY_N), frame)
+
+    # The control: another refusal of the package is a defect of the harness and stops the run.
+    def other(*args: Any, **kwargs: Any) -> Any:
+        raise CapabilityError("another reason", reason=RefusalReason.INVALID_DECLARATION)
+
+    monkeypatch.setattr(ov, "_elements_for", other)
+    with pytest.raises(CapabilityError, match="another reason"):
+        study.measured("B0", frame, 5)
 
 
 def test_a_draws_rows_are_its_cells() -> None:
