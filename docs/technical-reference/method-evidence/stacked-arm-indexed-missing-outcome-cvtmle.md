@@ -285,14 +285,19 @@ A ratio row is on the log scale, which is the scale its interval uses. A joint c
 estimand. Its row records the largest standardized deviation over the law's estimands, so the
 table quotes its joint coverage alone.
 
-The pointwise joint control is designed to under-cover. In the Gaussian limit, the pointwise
-intervals of one law cover every truth at once in less than 90% of samples
-(`tests/unit/test_arm_indexed_cvtmle_method_study.py`). The band cell therefore shows that the
-band's wider critical value restores the nominal joint rate.
+The Gaussian design calculation checks whether the pointwise control can under-cover jointly.
+In that limit the pointwise intervals of one law cover every truth at once in less than 90% of
+samples (`tests/unit/test_arm_indexed_cvtmle_method_study.py`).
+
+On all four laws the measured 99% upper endpoint for joint coverage of the pointwise intervals
+fell below 0.95 and the band's 99% joint-coverage interval lay inside $[0.92, 0.98]$.
+This range allows coverage below nominal. These checks do not test a difference in coverage
+or isolate the effect of the critical value.
 
 The control cannot fail a wrong band. A Šidák or Bonferroni band ignores the correlation between
 the estimands. Each one is wider than the max-t band and passes three of the four coverage cells.
-A second check reads the committed critical values of each law.
+A separate check compares the committed critical values with each law's limiting max-t quantile.
+It measures quantile accuracy, leaving the coverage effect of changing only the cutoff unknown.
 
 | check | requirement |
 | --- | --- |

@@ -3543,6 +3543,107 @@ def _diagnostic_families(slug: str) -> frozenset[str]:
     return DIAGNOSTIC_PROPERTIES - GATED_IN_STUDY.get(slug, frozenset())
 
 
+_SURVIVAL_BAND = "all_reported__simultaneous_band"
+_SURVIVAL_CONTROL = "all_reported__pointwise_joint_control"
+
+
+def _survival_pair_counts(
+    band: pd.DataFrame, control: pd.DataFrame, requested: int
+) -> tuple[int, int, int, int, int]:
+    """Both, band only, pointwise only, neither and the signed excess on matched fits."""
+    for side, cell, role in (
+        (band, _SURVIVAL_BAND, "positive"),
+        (control, _SURVIVAL_CONTROL, "control"),
+    ):
+        assert side.index.is_unique and set(side.index) == set(range(requested))
+        assert (side["property"] == "simultaneous_coverage").all()
+        assert (side["cell"] == cell).all() and (side["role"] == role).all()
+        assert (side["n"] == 2000).all() and (side["requested_replicates"] == requested).all()
+        assert (side["failed_replicates"] == 0).all()
+        assert side["covered"].isin([0, 1]).all()
+        assert np.isfinite(side[["estimate", "std_error"]]).all().all()
+        assert (side["covered"] == (side["estimate"] <= side["std_error"])).all()
+    pairs = band[["covered"]].join(control[["covered"]], rsuffix="_point", validate="one_to_one")
+    b, p = pairs["covered"].astype(bool), pairs["covered_point"].astype(bool)
+    band_only, point_only = int((b & ~p).sum()), int((p & ~b).sum())
+    return int((b & p).sum()), band_only, point_only, int((~b & ~p).sum()), band_only - point_only
+
+
+def test_survival_joint_coverage_on_matched_calibration_fits() -> None:
+    directory = ROOT / "tests/canonical/ltmle_survival"
+    rows = (
+        pq.read_table(
+            directory / "property-replicates.parquet",
+            filters=[
+                ("property", "=", "simultaneous_coverage"),
+                ("cell", "in", [_SURVIVAL_BAND, _SURVIVAL_CONTROL]),
+            ],
+        )
+        .to_pandas()
+        .set_index("replicate")
+    )
+    band = rows.loc[rows["cell"] == _SURVIVAL_BAND]
+    control = rows.loc[rows["cell"] == _SURVIVAL_CONTROL]
+    counts = _survival_pair_counts(band, control, 9600)
+    assert counts == (6940, 1996, 0, 664, 1996)
+    assert (band["estimate"] != control["estimate"].reindex(band.index)).all()
+    assert _survival_pair_counts(band, control.sample(frac=1, random_state=21), 9600) == counts
+
+    both, band_only, point_only, _, excess = counts
+    summary = pd.read_csv(directory / "properties.csv").set_index(["property", "cell", "role"])
+    for cell, role, successes in (
+        (_SURVIVAL_BAND, "positive", both + band_only),
+        (_SURVIVAL_CONTROL, "control", both + point_only),
+    ):
+        row = summary.loc[("simultaneous_coverage", cell, role)]
+        assert row["coverage"] == pytest.approx(successes / 9600, abs=1e-12)
+        interval = clopper_pearson(successes, 9600, confidence_level=0.99)
+        assert row["coverage_ci_lower"] == pytest.approx(interval.low, abs=1e-10)
+        assert row["coverage_ci_upper"] == pytest.approx(interval.high, abs=1e-10)
+    assert round(excess / 9600, 5) == 0.20792
+
+    # Move each maximum with its own cutoff and indicator, preserving destination keys.
+    fields = ["estimate", "std_error", "covered"]
+    copied = control.copy()
+    copied[fields] = band[fields]
+    assert _survival_pair_counts(band, copied, 9600) == (8936, 0, 0, 664, 0)
+    swapped = band.copy()
+    swapped[fields] = control[fields]
+    assert _survival_pair_counts(swapped, copied, 9600) == (6940, 0, 1996, 664, -1996)
+
+
+def test_survival_joint_coverage_pairing_and_scales() -> None:
+    # Each control maximum would cover under the band's cutoff. Substituting the
+    # band's maximum for the control's also changes the second indicator.
+    band = pd.DataFrame(
+        {
+            "property": "simultaneous_coverage",
+            "n": 2000,
+            "requested_replicates": 2,
+            "failed_replicates": 0,
+            "role": "positive",
+            "cell": _SURVIVAL_BAND,
+            "estimate": [2.3, 2.6],
+            "std_error": 2.5,
+            "covered": [1, 0],
+        }
+    )
+    control = band.assign(
+        role="control", cell=_SURVIVAL_CONTROL, estimate=[2.1, 1.8], std_error=1.96, covered=[0, 1]
+    )
+    assert _survival_pair_counts(band, control, 2) == (0, 1, 1, 0, 0)
+    for corrupt in (
+        pd.concat([control, control.iloc[:1]]),
+        control.drop(0),
+        control.rename(index={0: 2}),
+        control.assign(cell=[_SURVIVAL_CONTROL, "curve_always__pointwise_joint_control"]),
+        control.assign(covered=[1, 1]),
+        control.assign(covered=[0, 2]),
+    ):
+        with pytest.raises(AssertionError):
+            _survival_pair_counts(band, corrupt, 2)
+
+
 class TestNegativeControls:
     """Corrupt one implementation and leave the other implementation's verdict unchanged."""
 
