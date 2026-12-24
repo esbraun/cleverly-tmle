@@ -98,3 +98,38 @@ def test_paired_identity():
     records.validate(11, 20, draw)
     with pytest.raises(ValueError):
         records.validate(11, 19, draw)
+
+
+def test_actual_exposure_and_selection():
+    from tests.diagnostics.x315_safety.aggregate import comparison
+
+    base = [
+        {**_fit()["targets"]["ate"], "label_count": k}
+        for k in (160, 640 / 3, 320, 159, 175, 180, 190)
+    ]
+    other = [
+        {**r, "cover": False, "membership_changed": True, "weight_changed": True} for r in base
+    ]
+    other[-2]["weight_changed"] = False
+    other[-3]["membership_changed"] = False
+    result = comparison(base, other, [True] * 6 + [False], 160)
+    assert result["changed"]["cells"] == [0, 2, 0, 0]
+    assert result["changed_near"]["n"] == 1
+    assert result["changed_share"] == 2 / 7
+    assert result["supported"]["n"] == 7
+
+
+def test_control_denominators_and_stop():
+    from tests.diagnostics.x315_safety.aggregate import blockers, control
+
+    g = [{"supported": flag, "h": h, "width": h * 4} for flag, h in ((True, 1.0), (False, 2.0))]
+    c = [{**g[0], "h": 0.5, "width": 2.0}, g[1]]
+    for derived in (True, False):
+        result = control(g, c, derived, None)
+        assert result["width_ratio"] == pytest.approx(2.5 / 3)
+        assert result["supported_ratio"] == result["joint_ratio"] == 0.5
+        with pytest.raises(ValueError, match="no-op"):
+            control(g, g, derived, None)
+    assert blockers({"21": {"targets": {"eye": {"cells": [0, 0, 0, 1], "changed": [0] * 4}}}}) == [
+        "21/eye/empty changed"
+    ]
