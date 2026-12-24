@@ -485,6 +485,13 @@ def test_a_lost_attempt_is_a_miss_of_every_estimate(synthetic: pd.DataFrame) -> 
     key = ("coverage_low", study.property_cell("site", "att"))
     assert after.loc[key, "value"] == pytest.approx(before.loc[key, "value"] * 1.005 / 1.05)
     assert not after.loc[key, "passed"]
+    # The upper gate reads the kept fits, where a loss hides no over-coverage.
+    key = ("coverage_high", study.property_cell("site", "att"))
+    assert (
+        after.loc[key, "value"]
+        == before.loc[key, "value"]
+        > before.loc[("coverage_low", key[1]), "value"]
+    )
 
 
 @pytest.mark.parametrize("reading", list(study.CONTROLS))

@@ -38,14 +38,15 @@ the logistic-normal margin meets only approximately. The truths are quadratures 
 
 **Kept fits.** A fit is kept when it returns with an interval on every estimate. Replicate ``r`` of a cell
 draws attempts ``0, 1, ...`` from its own stream until one is kept, and every attempt before it counts as
-a miss in the coverage gates. Lost attempts have no count of clusters and enter no other gate.
+a miss in the lower coverage gate. Lost attempts have no count of clusters and enter no other gate.
 
 **Gates** (:func:`gate_table`, published as ``gates.csv``), on the ATE, both arm means and the ATT of
 every cell but the last, which is reported with no verdict. Intervals are two-sided 99%, exact for a
 proportion and a bootstrap otherwise.
 
-* *coverage_low* and *coverage_high*: over the attempts, the interval's lower end is at least 0.935 and
-  its upper end at most 0.98.
+* *coverage_low*: over the attempts, the lower end of the coverage's interval is at least 0.935.
+* *coverage_high*: over the kept fits, where a lost attempt cannot hide over-coverage, its upper end is
+  at most 0.98.
 * *se_ratio*: the interval of the root-mean-square SE over the SD of the estimate lies in [0.93, 1.07].
 * *below* and *above*, on the ``site`` cells: coverage over the fits with a count under 2, and over those
   with a count in [2, 3), each has a lower end of at least 0.935. The count of an arm is ``1 / (2A - B)``,
@@ -57,7 +58,8 @@ proportion and a bootstrap otherwise.
 * *lost*: at most :data:`LOST_LIMIT` of the attempts are lost.
 
 **Controls.** Each reads the same fits (:data:`CONTROLS`), and the study is red if one passes the gate it
-must fail.
+must fail. A control fails its gate when the interval passes the bar on the declared side and lies wholly on
+that side of 1, for the SE ratio, or of 0.95, for the coverage.
 
 =============  ======================================================  ==================================
 control        what it changes                                         gate it must fail
@@ -72,22 +74,32 @@ control        what it changes                                         gate it m
 ``unlabelled`` the row-count label alone                               label
 =============  ======================================================  ==================================
 
-Three readings are published with no verdict, because the sizing pilot puts them within its error of
-their bar, where a control decides nothing: ``plain`` on ``site24``, ``arms`` on the ATT of ``site``
-(coverage 0.977, against 0.98) and ``whole``, the factor on the whole variance, on the arm means of
-``site24`` (SE ratio 1.066 to 1.069, against 1.07). The study does not separate the shipped rule from
-``whole``. The exact tests of ``tests/unit/test_cluster_form.py`` do.
+Three readings are published with no verdict. ``plain`` on ``site24`` is the reading with no factor beside
+the shipped one. ``whole``, the factor on the whole variance, sits at the bar on the arm means of ``site24``
+(SE ratio 1.066 to 1.069 in the sizing pilot, against 1.07), so a gate on it would decide nothing, and the study
+does not separate it from the shipped rule. The exact tests of ``tests/unit/test_cluster_form.py`` do.
+``arms`` on the ATT of ``site`` covers 0.977 in the pilot and would pass its gate, so the study does not
+separate it from the shipped rule on that estimate.
 
 **Sizes.** A pilot of 20,000 fits a cell, on its own seeds, set them. With the pilot's own error in it, the
-misses of every gate but the expected red sum to 0.002, and the control passes to 0.001.
+misses of every gate but the expected red sum to 0.004, and the control passes to 0.001.
+
+**What the coverage gates do not say.** They read the average over the designs of a law, not the coverage at a
+given count. The pilot already shows a shortfall that the average hides: at counts of 3 or more the ATT covers
+0.924 on ``site`` (57% of its fits; 0.910 in [5, 8), at an SE of 0.83 of the SD), against 0.97 to 0.98 below 3,
+and 0.931 on ``siteu``. The former rule covers about the same there. The count reads the fitted propensity, so a
+high one partly means a slope that came out flat. No gate reads these bins, because one added now would be
+chosen from the pilot. Part (d) of F44 in ``docs/roadmap.md`` (the clustered ATT) owns the shortfall, and the
+evidence page gives the coverage at counts of 3 or more beside the overall figure (``counts.csv``).
 
 **Expected red.** *below* on the ATT of ``site24``. With 24 clusters over half of the fits below the floor
 rest the reference arm on one cluster that holds over 87% of it. That cluster sets the arm's mean, so
-its residual is close to 0, the bound of 2 on the factor binds and the SE is about 0.86 of the SD. The
+its residual is close to 0, the bound of 2 on the factor binds and the SE is about 0.83 of the SD. The
 gate stays. In the pilot that coverage is 0.935, so the gate passes with probability 0.11. A red there is
 read under this diagnosis only if the ATE and the arm means pass the same gate, the shortfall sits in
 counts under 1.3, and the coverage over counts in [1.3, 2) has a lower end of at least 0.935
-(``counts.csv``). A clustered ATT is experimental whatever this study reads.
+(``counts.csv``). A clustered ATT is experimental whatever this study reads, so a study red on this gate alone,
+under this diagnosis, does not stop the rule. The study is published as gated: its record then reads FAIL.
 
 **Red reading,** declared before the run. *se_ratio* low on ``siteu`` alone: the working covariance
 misstates the correlation inside a cluster. Low elsewhere: the factor. High on ``fold15`` alone: the
@@ -837,16 +849,19 @@ def gate_table(rows: pd.DataFrame) -> pd.DataFrame:
             out.append((gate, name, value, ci.low, ci.high, low, high, bool(ok)))  # noqa: B023
 
         if positive or {"coverage_low", "coverage_high"} & set(fails):
-            value, ci = _coverage(int(covered.sum()), attempts[cell.name])
+            hits = int(covered.sum())
+            value, ci = _coverage(hits, attempts[cell.name])
+            kept, kept_ci = _coverage(hits, len(covered))
             if positive:
                 add("coverage_low", value, ci, COVERAGE_LOW, math.nan, ci.low >= COVERAGE_LOW)
-                add("coverage_high", value, ci, math.nan, COVERAGE_HIGH, ci.high <= COVERAGE_HIGH)
+                passed = kept_ci.high <= COVERAGE_HIGH
+                add("coverage_high", kept, kept_ci, math.nan, COVERAGE_HIGH, passed)
             if "coverage_low" in fails:
                 failed = ci.low < COVERAGE_LOW and ci.high < NOMINAL
                 add("coverage_low", value, ci, COVERAGE_LOW, math.nan, failed)
             if "coverage_high" in fails:
-                failed = ci.high > COVERAGE_HIGH and ci.low > NOMINAL
-                add("coverage_high", value, ci, math.nan, COVERAGE_HIGH, failed)
+                failed = kept_ci.high > COVERAGE_HIGH and kept_ci.low > NOMINAL
+                add("coverage_high", kept, kept_ci, math.nan, COVERAGE_HIGH, failed)
         if positive or {"se_ratio_low", "se_ratio_high"} & set(fails):
             psi, se = group["estimate"].to_numpy(float), group["std_error"].to_numpy(float)
             ci = rms_ratio_interval(psi, se, seed=stream_seed(STUDY, "rms_ratio", str(name)))
@@ -1007,7 +1022,7 @@ CONFIGURATION: Final[Mapping[str, Any]] = {
     "learners": "GLM outcome and treatment",
     "n": "the mean rows of a sample: siteu, within14 and insample14 draw their cluster sizes",
     "kept_fit": "the first attempt of the replicate's stream that returns with every interval; "
-    "a lost attempt is a miss in the coverage gates",
+    "a lost attempt is a miss in the lower coverage gate",
     "cells": {
         cell.name: {"clusters": cell.clusters, "n": cell.n, "kept": cell.kept}
         for cell in CELLS.values()
@@ -1021,6 +1036,12 @@ CONFIGURATION: Final[Mapping[str, Any]] = {
         for reading, cells in REPORTED_READINGS.items()
     },
     "coverage": [COVERAGE_LOW, COVERAGE_HIGH],
+    "count_bins": {
+        "below": list(BELOW),
+        "above": list(ABOVE),
+        "jump": [list(b) for b in JUMP_BINS],
+    },
+    "count_floor": COUNT_FLOOR,
     "se_ratio_band": list(SE_RATIO_BAND),
     "jump_limit": JUMP_LIMIT,
     "lost_limit": LOST_LIMIT,
