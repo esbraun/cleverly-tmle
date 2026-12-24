@@ -842,6 +842,14 @@ The [point-treatment reference](point-treatment-tmle.md#missing-outcomes-and-con
 defines the curve. The estimator is scalar, so its rule applies to a one-name `covariance()` and
 to a one-input smooth contrast.
 
+Result methods pass the fit's cluster codes to the helpers in `cleverly.inference.results`.
+When calling a covariance, contrast, transform, median or derived bootstrap helper directly,
+pass `cluster=result.data.cluster` if any selected estimate records `n_clusters < n`.
+The count alone cannot identify which rows to sum within each cluster. Omitting the codes
+raises `ValueError` even for a stored scalar variance or a percentile interval. The check
+includes each draw's inputs and callback result in `median_derived` and any supplied
+`derived` estimate in `derived_bootstrap`.
+
 Seven selections are refused. The six helper selections raise `ValueError`, and
 `simultaneous_bands` raises `CapabilityError`. No fit's own operations produce any of these
 inputs. The only
