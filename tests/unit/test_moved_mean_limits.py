@@ -337,6 +337,20 @@ class TestTheLimitsAreNested:
         half = _limit_grid(0.02, 0.00626, 0.024, 0.00368 / 0.024, 0.9999, -1, self.LEVELS)
         assert np.all(np.diff(half) > 1e-5)
 
+    @pytest.mark.parametrize(("psi", "end"), [(0.02, -1), (0.98, 1)])
+    def test_two_farthest_points_that_nearly_tie_keep_the_order(self, psi: float, end: int) -> None:
+        """A search that refines one peak returns the smaller one here, and the limit steps in."""
+
+        def half(bias: float, z: float) -> float:
+            return shipped(
+                psi, bias, -0.9 * end, end, end, own=0.014, unit=0.4 * bias, level=stats.norm.cdf(z)
+            )
+
+        z = 1.644853627
+        weak, strong = 0.02224688, 0.02224689
+        assert strong + half(strong, z) > weak + half(weak, z)
+        assert half(strong, 1.644854) > half(strong, z)
+
     def test_a_higher_level_widens_every_limit(self) -> None:
         rng = np.random.default_rng(326)
         for _ in range(300):
@@ -736,6 +750,25 @@ class TestSeveralSplits:
             side=-1.0,
         )
         assert half == pytest.approx(stats.norm.ppf(LEVEL) * 0.046875, rel=0.01)
+
+    def test_no_error_of_the_bias_term_keeps_the_carried_distance(self) -> None:
+        """Five splits whose median bias error is 0 can still have an end error above the mean's."""
+
+        def half(bias_std_error: float) -> float:
+            return moved_mean_half_width(
+                _estimate(0.5),
+                level=LEVEL,
+                std_error=0.01,
+                bias=0.1,
+                bias_std_error=bias_std_error,
+                end_std_error=0.03,
+                end=-1.0,
+                side=-1.0,
+            )
+
+        own = bound_limits(_estimate(0.5), level=LEVEL, sided="one", std_error=0.01)
+        assert half(0.0) == pytest.approx(3.0 * own.lower_half_width, rel=1e-12)
+        assert half(0.0) == pytest.approx(half(1e-12), rel=1e-6)
 
     def test_the_rule_at_first_order_is_the_median_rules_error(self) -> None:
         """To first order the half-width is ``z`` times the end's error."""

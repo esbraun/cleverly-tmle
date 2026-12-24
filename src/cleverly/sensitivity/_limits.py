@@ -55,7 +55,7 @@ def bound_limits(estimate: ParameterEstimate, **options: Any) -> IntervalReferen
     return read
 
 
-#: The angles of the first pass of :func:`_farthest`, and of each finer pass around its best one.
+#: The angles of the first pass of :func:`_farthest`, and of each finer pass around a peak.
 _ANGLES = np.linspace(-np.pi, np.pi, 257)
 _FINER = np.linspace(-1.0, 1.0, 33)
 
@@ -77,13 +77,22 @@ def _bias_distance(moved: FloatArray) -> FloatArray:
 
 
 def _farthest(distance: Callable[[FloatArray], FloatArray]) -> float:
-    """The largest value of ``distance`` over the angles of a circle."""
-    angles, step = _ANGLES, float(_ANGLES[1] - _ANGLES[0])
-    for _ in range(5):
-        values = distance(angles)
-        best = int(np.argmax(values))
-        angles, step = angles[best] + step * _FINER, step / 16.0
-    return float(max(values[best], np.max(distance(angles))))
+    """The largest value of ``distance`` over the angles of a circle.
+
+    Every local maximum of the grid is refined, because two of them can nearly tie.
+    """
+    values = distance(_ANGLES)
+    peaks = (values >= np.roll(values, 1)) & (values >= np.roll(values, -1))
+    farthest = float(np.max(values))
+    for start in _ANGLES[peaks]:
+        angle, step = float(start), float(_ANGLES[1] - _ANGLES[0])
+        for _ in range(5):
+            angles = angle + step * _FINER
+            near = distance(angles)
+            best = int(np.argmax(near))
+            angle, step = float(angles[best]), step / 16.0
+            farthest = max(farthest, float(near[best]))
+    return farthest
 
 
 def moved_mean_half_width(
@@ -114,8 +123,9 @@ def moved_mean_half_width(
     :math:`d\, \widehat{se}_{\rm end} / \widehat{se}_\psi`, the distance :math:`d` of the
     estimate's own one-sided limit carried to the end.
 
-    To first order both are :math:`z\, \widehat{se}_{\rm end}`, the limit of Theorem 4 of
-    Chernozhukov et al. (2026). With no bias term both are :math:`d`. On one split and with no
+    For a mean inside its range and an end whose variance does not vanish, both are
+    :math:`z\, \widehat{se}_{\rm end}` to first order, the limit of Theorem 4 of Chernozhukov et al.
+    (2026). On several splits this needs errors that agree to first order (see Notes). With no bias term both are :math:`d`. On one split and with no
     ``margin`` the limit moves outward with the level and with the strength. The distance of an
     outer limit from the estimate is convex in the strength, so the robustness value of the limit
     is one number.
@@ -151,7 +161,8 @@ def moved_mean_half_width(
     -----
     On several splits the standard errors come from the median rule, which obeys no triangle
     inequality, so the implied correlation can leave ``[-1, 1]``. A value that would shorten the
-    limit past the ellipse's own range is cut there. In the other direction the end's error
+    limit past the ellipse's own range is cut there, and the limit is then longer than the
+    first-order one. In the other direction the end's error
     exceeds the sum of the two parts', and the distance grows by that ratio.
     """
 
@@ -161,8 +172,11 @@ def moved_mean_half_width(
 
     own, df = distance(0.0)
     beyond = distance(margin)[0] - own if margin > 0.0 else 0.0
-    if not (bias > 0.0 and bias_std_error > 0.0):
+    if not bias > 0.0:
         return own + beyond
+    carried = own * end_std_error / std_error if std_error > 0.0 else 0.0
+    if not bias_std_error > 0.0:
+        return max(own, carried) + beyond
     z = one_sided_quantile(level, df)
     assert estimate.bounds is not None
     low, high = estimate.bounds
@@ -192,7 +206,4 @@ def moved_mean_half_width(
         pull = np.where(second >= 0.0, more if toward > 0 else less, -less)
         return width * shift + bias * pull
 
-    reach = excess * _farthest(moved)
-    if std_error > 0.0:
-        reach = max(reach, own * end_std_error / std_error)
-    return reach + beyond
+    return max(excess * _farthest(moved), carried) + beyond

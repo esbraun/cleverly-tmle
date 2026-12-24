@@ -69,14 +69,19 @@ def farthest_move(
 
     grid = np.linspace(-1.0, 1.0, 801)
     values = [loss(x) for x in grid]
-    at = int(np.argmin(values))
-    found = optimize.minimize_scalar(
-        loss,
-        bounds=(grid[max(at - 1, 0)], grid[min(at + 1, 800)]),
-        method="bounded",
-        options={"xatol": 1e-12},
-    )
-    far = -min(values[at], float(found.fun)) * max(1.0, whole / (own + unit))
+    # Each local minimum is refined: two of them can nearly tie.
+    padded = np.concatenate([[np.inf], values, [np.inf]])
+    lows = np.flatnonzero((padded[1:-1] <= padded[:-2]) & (padded[1:-1] <= padded[2:]))
+    found = [
+        optimize.minimize_scalar(
+            loss,
+            bounds=(grid[max(at - 1, 0)], grid[min(at + 1, 800)]),
+            method="bounded",
+            options={"xatol": 1e-12},
+        ).fun
+        for at in lows
+    ]
+    far = -min(*values, *map(float, found)) * max(1.0, whole / (own + unit))
     return max(far, mean(1.0) * whole / own) if carried else far
 
 

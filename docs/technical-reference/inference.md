@@ -185,7 +185,7 @@ The two bounds of an unclustered bounded mean read the logit scale at different 
 
 Let $z$ be the one-sided quantile of the estimate's reference. Move $\operatorname{logit}\hat\psi$ by $x$ and
 $\log\hat b$ by $y$ standard errors, over the ellipse
-$x^2 - 2\rho xy + y^2 \le z^2(1-\rho^2)$, where $\rho$ is the correlation of the two estimates:
+$x^2 - 2\rho xy + y^2 \le z^2(1-\rho^2)$ with $|x| \le z$, where $\rho$ is the correlation of the two estimates:
 
 $$
 \rho = \pm\frac{\widehat{se}_{\rm end}^2 - \widehat{se}_\psi^2 - \widehat{se}_b^2}
@@ -203,14 +203,16 @@ with two safeguards:
 Where $z\, \widehat{se}_b / \hat b$ exceeds 1, the data hardly determine the bias term. There the exponential of
 its log scale continues along its tangent, so an outlying $\widehat{se}_b$ cannot blow up the limit.
 
-To first order both distances are $z\, \widehat{se}_{\rm end}$, so the limit has the asymptotic coverage of the
+For a mean inside its range and an end whose variance does not vanish, both distances are
+$z\, \widehat{se}_{\rm end}$ to first order. So the limit has the asymptotic coverage of the
 [published one](validation-methods.md#standard-error-of-the-omitted-variable-bound). With no bias term
 it is the estimate's own limit. On one split without a stopping rule, a higher level or a stronger
 confounder always moves it outward. It moves without a jump as the end passes 0 or 1, and it can lie
 outside $[0, 1]$, as the bound can.
 
 The margin of a stopping rule is added to the half-width. [Repeated splits](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
-combine each part by the median rule. Those errors can imply a $\rho$ outside $[-1, 1]$: it is cut there, and
+combine each part by the median rule. Where the errors
+imply a $\rho$ outside $[-1, 1]$, it is cut there. At $-1$ that makes the limit longer than the first-order one, and
 where the end's error exceeds the sum of the other two, the distance grows by that ratio.
 
 @@SIM@@
