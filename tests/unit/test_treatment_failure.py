@@ -56,7 +56,9 @@ def test_worker_preserves_refusal_and_diagnostics(equation):
 @pytest.mark.parametrize("bootstrap", [False, True])
 @pytest.mark.parametrize("entry", [False, True])
 def test_second_required_draw_blocks_aggregation(monkeypatch, bootstrap, entry):
-    estimator = DRTMLE(**linear_drtmle(estimands=("ate",), n_folds=3, repeats=2, n_jobs=1))
+    estimator = DRTMLE(
+        **linear_drtmle(estimands=("ate",), n_folds=3, repeats=2, n_jobs=1, q_bounds=(0.0, 1.0))
+    )
     data = CausalData.from_arrays(
         np.tile([0.1, 0.6, 0.7, 0.4], 24),
         np.tile([0, 1], 48),
