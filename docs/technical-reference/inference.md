@@ -1999,6 +1999,18 @@ cells measured. Any other choice makes the band `experimental` and
 leaves the pointwise intervals as they are, because pointwise inference never reads the
 multiplier.
 
+For pooled cross-fitting on a binary treatment and outcome (row `T02.binary`), the
+[default band study](method-evidence/default-simultaneous-bands.md) measured
+`default_fit__simultaneous_band` with ten folds. The row requires a 95% band (`alpha=0.05`)
+with Mammen multipliers, at least 10,000 draws, `band_scale="logit"` and the normal reference.
+The band must contain exactly `ate`, `att`, `atc`, `ey1`, `ey0`, `rr` and `or` after exclusions.
+Reordering these estimates preserves the maximum in each draw. Adding, dropping or replacing
+an estimate can change the critical value, so the recomputed band reads `experimental`.
+
+For example, adding `ey_obs`, `par` and `paf` can leave ten `supported` pointwise intervals.
+The study measured that ten-member band in sample (`ordinary_binary`), so it gives no joint
+coverage evidence for the cross-fitted band.
+
 Every committed band cell of a fit's multiplier band measures the default band. (The curve bands of
 `targeting-curves` and the bootstrap band of `long-horizon-categorical-ltmle` are other objects.)
 The band-finite-sample rerun re-measured each cell the change moved on its committed fits

@@ -413,6 +413,7 @@ ONCE: frozenset[str] = frozenset(
 #: on every interpreter.
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
+        "binary_band_family",
         "fit_record",
         "missingness_tilt_targeted",
         "sensitivity_summaries",
