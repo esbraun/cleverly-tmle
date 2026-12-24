@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import cache
 from typing import Any
 
@@ -11,6 +12,7 @@ import pytest
 from scipy.optimize import brentq
 from sklearn.linear_model import LogisticRegression
 
+from cleverly import ATE, CausalStudy, PointTreatment
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError
 from cleverly.inference import interval_reference
@@ -29,6 +31,7 @@ def _fit(
     design: str = "iid",
     repeats: int = 1,
     stopping: bool = False,
+    targeting: str = "pooled",
     fold: bool = True,
     alpha: float = 0.05,
 ) -> Any:
@@ -42,7 +45,20 @@ def _fit(
         frame = frame.iloc[:-2]
     elif design == "strata":
         frame["S"] = j % 3
-        options["strata"] = ("S",)
+        plan = PointTreatment(outcome="Y", treatment="A", adjustment=("W", "S"), strata=("S",))
+        return (
+            CausalStudy(frame, design=plan)
+            .identify(ATE())
+            .estimate(
+                outcome_learner=LogisticRegression(),
+                treatment_learner=LogisticRegression(),
+                cross_fit=True,
+                n_folds=3,
+                cv_evaluation=True,
+                simultaneous=False,
+                random_state=0,
+            )
+        )
     elif design != "iid":
         options["id"] = "J"
         if design == "weighted":
@@ -59,6 +75,7 @@ def _fit(
             treatment_learner=LogisticRegression(),
             cross_fit=True,
             n_folds=3,
+            targeting_scheme=targeting,
             cv_evaluation=fold,
             estimands=(name,),
             simultaneous=False,
@@ -71,7 +88,7 @@ def _fit(
             frame,
             outcome="Y",
             treatment="A",
-            covariates=["W", "S"] if design == "strata" else ["W"],
+            covariates=["W"],
             **options,
         )
         .single()
@@ -100,7 +117,7 @@ def test_matching_one_sided_level_recovers_each_interval(
 ) -> None:
     result = _fit(stem, design=design, alpha=alpha)
     if design == "strata":
-        assert "ate" in result.estimates and "ate[S=0]" in result.estimates
+        assert "ate" in result.estimates and len(result.estimates) == 4
     for name, estimate in result.estimates.items():
         assert estimate.covariance_rule == "fold_evaluated"
         if design == "cluster":
@@ -222,10 +239,17 @@ def _reference(
         bias = side * k * draw.elements.psi_max_bias
         if mutation == "wrong sign":
             bias = -bias
+        if mutation == "one summand":
+            for rows in folds:
+                factor = data.n / (len(rows) * len(folds))
+                bias[rows] *= factor
+        base = draw.curve.copy()
         if mutation == "double scale":
             for rows in folds:
-                bias[rows] *= data.n / (len(rows) * len(folds))
-        curve = draw.curve + bias
+                factor = data.n / (len(rows) * len(folds))
+                base[rows] *= factor
+                bias[rows] *= factor
+        curve = base + bias
         variance = _variance(curve, folds, data.cluster, mass)
         if mutation == "orthogonal":
             variance = _variance(draw.curve, folds, data.cluster, mass) + _variance(
@@ -254,7 +278,7 @@ def _reference(
 @pytest.mark.parametrize(
     ("design", "name", "repeats", "mutations"),
     [
-        ("unequal", "ate", 1, ("double scale", "orthogonal", "wrong sign")),
+        ("unequal", "ate", 1, ("double scale", "one summand", "orthogonal", "wrong sign")),
         ("conditional", "att", 1, ("total", "pool")),
         ("conditional", "atc", 1, ("total", "pool")),
         ("weighted", "ate", 3, ("first", "pool")),
@@ -333,7 +357,7 @@ def test_admitted_widening_and_reference_curve(
     for v in (0, 0.05):
         calls.clear()
         bound = _bound(result, v)
-        assert bound.ci_lower < bound.lower < bound.upper < bound.ci_upper
+        assert bound.ci_lower < bound.lower <= bound.upper < bound.ci_upper
         if fold and v == 0:
             assert (bound.ci_lower, bound.ci_upper) == pytest.approx(estimate.ci, abs=1e-12)
         for side, call in zip((-1, 1), calls[:2], strict=True):
@@ -343,7 +367,10 @@ def test_admitted_widening_and_reference_curve(
                 k = v / np.sqrt(1 - v)
                 expected = d.curve + side * k * d.elements.psi_max_bias
                 np.testing.assert_allclose(call["influence_curve"], expected)
-                assert call["std_error"] == pytest.approx(np.linalg.norm(expected) / len(expected))
+                assert estimate.leverage.scales_variance
+                assert call["std_error"] == pytest.approx(
+                    np.sqrt(estimate.leverage.multiplier) * np.linalg.norm(expected) / len(expected)
+                )
             else:
                 assert call["influence_curve"] is None
 
@@ -376,12 +403,13 @@ def test_limit_readings_in_summaries_assessment_and_point_contour(stopping: bool
     assert value["rv"] == pytest.approx(bound.robustness_value)
     for obj in (bound, value):
         summary = obj.summary(detail="full")
-        rows = summary.table("Robustness value").rows
+        rows = summary.table("Robustness value" if obj is bound else "other").rows
         assert rows[0][1].value == pytest.approx(bound.robustness_value)
         if stopping:
             assert len(rows) == 1
-            assert "central score" in summary and "across draws" in summary
-            assert "one-sided limits" not in summary
+            assert bound.limit_refusal.text in " ".join(summary.section("Settings").lines)
+            assert "rv_limit" not in summary.note_codes
+            assert "declared stopping rule" in obj.summary().note("limits_withheld").text
             assert "plug-in limit" not in summary
         else:
             assert rows[1][1].value == pytest.approx(bound.robustness_value_ci)
@@ -393,7 +421,7 @@ def test_limit_readings_in_summaries_assessment_and_point_contour(stopping: bool
             assert (
                 not {
                     "rva",
-                    "rva_plugin_interval",
+                    "rv_plugin_interval",
                     "ci_lower",
                     "ci_upper",
                     "plugin_interval_lower",
@@ -420,3 +448,68 @@ def test_limit_readings_in_summaries_assessment_and_point_contour(stopping: bool
         assert not any("interval" in str(a.get_gid()) for a in ax.collections)
     finally:
         plt.close(figure)
+
+
+def test_stacked_headline_ignores_its_fold_diagnostic() -> None:
+    result = _fit(fold=False, targeting="fold")
+    estimate = result["ate"]
+    diagnostic = result.extra["cv_tmle"].fold_evaluated["ate"]
+    assert diagnostic.covariance_rule == "fold_evaluated"
+    assert estimate.covariance_rule != "fold_evaluated"
+    bound = _bound(result, 0)
+    assert (bound.ci_lower, bound.ci_upper) == pytest.approx(estimate.ci, abs=1e-12)
+    assert abs(bound.ci_lower - diagnostic.ci[0]) > 1e-7
+
+
+def test_reference_keeps_the_original_central_curve_after_reranking(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    result = _fit(repeats=3)
+    draws = ov._bound_draws(result, "ate", "auto")
+    assert np.argsort([d.psi for d in draws])[1] == 1
+    assert np.argsort([d.psi - d.elements.max_bias for d in draws])[1] == 0
+    # Isolate the curve-sensitive t rule from the binary arm leverage cap.
+    estimate = replace(result["ate"], curve_t_reference=True, leverage=None)
+    np.testing.assert_allclose(estimate.influence_curve, draws[1].curve)
+
+    def capture(headline: Any, **options: Any) -> Any:
+        assert headline is estimate and options["influence_curve"] is None
+        original = interval_reference(headline, **options)
+        reranked = interval_reference(headline, **{**options, "influence_curve": draws[0].curve})
+        assert abs(original.lower - reranked.lower) > 1e-8
+        return original
+
+    monkeypatch.setattr(ov, "bound_limits", capture)
+    assert ov._limit(draws, result, 1, -1, estimate, 0.975) < 0
+
+
+def test_equal_widened_residuals_and_previous_refusals() -> None:
+    result = _fit(stopping=True)
+    (draw,) = ov._bound_draws(result, "ate", "auto")
+    assert ov._has_limits(draw.elements)
+    assert (
+        ov._combined_elements((draw, draw), result["ate"]).limit_refusal.key
+        == "fold_median_stopping"
+    )
+    prior = ov._consistent_mechanism_limits("drtmle")
+    blocked = replace(draw, elements=replace(draw.elements, limit_refusal=prior, psi_max_bias=None))
+    assert ov._combined_elements((draw, blocked), result["ate"]).limit_refusal is prior
+    missing = replace(draw, elements=replace(draw.elements, psi_max_bias=None))
+    assert ov._combined_elements((draw, missing), result["ate"]).limit_refusal is None
+
+
+def test_score_offset_and_guarded_diagnostic() -> None:
+    result = _fit(stopping=True)
+    estimate = replace(result["ate"], score_offset=0.001)
+    assert abs(estimate.residual_margin - abs(estimate.influence_curve.mean())) > 1e-5
+    offset = replace(result, estimates={"ate": estimate})
+    bound = _bound(offset, 0)
+    assert (bound.ci_lower, bound.ci_upper) == pytest.approx(estimate.ci, abs=1e-12)
+    guarded = replace(
+        result, estimates={"ate": replace(estimate, inference="constant_arm_cell_plugin")}
+    )
+    diagnostic = _bound(guarded, 0.05)
+    with pytest.raises(CapabilityError):
+        _ = diagnostic.ci_lower
+    assert diagnostic.plugin_interval_lower < diagnostic.lower
+    assert diagnostic.plugin_interval_upper > diagnostic.upper
