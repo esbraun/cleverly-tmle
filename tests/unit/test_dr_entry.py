@@ -180,3 +180,99 @@ def test_infinite_primary_outcome_cannot_be_clipped_to_one(monkeypatch, guard, b
     assert err.value.detail["family"] == "Q"
     assert err.value.detail["component"] == "outcome"
     assert err.value.detail["raw"] == np.inf
+
+
+@pytest.mark.parametrize(
+    "route, family, divisor, multiplier",
+    [
+        ("complete_g", "gr1", "gr1", 1.0),
+        ("composite", "gr1", "gr1", 0.25),
+        ("randomized_missing", "gamma_a", "gamma_product", 0.5),
+        ("randomized_missing", "gamma_m", "gamma_m", 1.0),
+    ],
+)
+def test_held_retarget_checks_the_active_divisor(route, family, divisor, multiplier):
+    from cleverly.estimators._treatment_failure import TargetingSafetyError
+    from tests.unit.test_dr_safety_public import _fit, _frame
+
+    counts = (32, 32) if route == "complete_g" else (16, 16)
+    randomized = route == "randomized_missing"
+    result = _fit(
+        _frame((32, 32), counts, (0.5, 0.5)),
+        randomized=randomized,
+        guard=("Q", "g") if randomized else ("g",),
+    )
+    # A zero numerator divided by the tiny floor is finite even with a broken reciprocal.
+    reduced_fit = result.nuisance.reduced
+    getattr(reduced_fit, family)[:, 0] = 0.0
+    for name in ("r_a", "r_m") if randomized else ("gr2",):
+        getattr(reduced_fit, name)[:, 0] = 0.0
+
+    def replay(lower):
+        axis = {"nuisance_bound": lower} if family == "gamma_m" else {"g_bounds": (lower, 0.9)}
+        return result.estimator.retarget(
+            result.data, result.nuisance, estimands=("ey0", "ey1"), **axis
+        )
+
+    replay(1e-50)
+    with pytest.raises(TargetingSafetyError) as error:
+        replay(1e-310)
+    record = error.value.record
+    assert record.stage == "entry" and record.component == "outcome"
+    assert record.detail["route"] == route and record.detail["family"] == divisor
+    assert record.detail["raw"] == 0
+    assert record.detail["effective"] == 1e-310 * multiplier
+
+
+def test_active_refit_floor_checks_companions_and_training_separately():
+    data = _data()
+    nuisance = _primary(data, evaluation=data, guard=("g",))
+    slabs = nuisance.inner.reduced
+    evaluated = nuisance.companion.reduced
+
+    def check(lower):
+        return check_reductions(
+            data,
+            nuisance,
+            nuisance.reduced,
+            evaluated,
+            slabs,
+            route="complete_g",
+            guard=("g",),
+            stage="refit",
+            bounds=(lower, 0.9),
+            nuisance_bound=0.1,
+        )
+
+    evaluated[2].gr1[0, 1] = 0
+    assert check(1e-50) is None
+    detail = check(1e-310)
+    assert detail["fold"] == 2 and detail["population"] == "evaluation"
+    slabs[1].gr1[0, 0] = 0
+    with pytest.raises(TreatmentFailure) as error:
+        check(1e-310)
+    assert error.value.detail["population"] == "training"
+    assert error.value.detail["effective"] == 1e-310
+
+
+def test_bad_e_refit_names_the_shared_mechanism(monkeypatch):
+    from cleverly.estimators._treatment_failure import TargetingSafetyError
+    from tests.unit.test_dr_safety_public import _fit, _frame
+
+    result = _fit(_frame((32, 32), (16, 16), (0.5, 0.5)), randomized=True)
+    original = reduced._reduced_column
+
+    def inject(*args, **kwargs):
+        values, other = original(*args, **kwargs)
+        if kwargs["task"] == "regression" and kwargs["fit_mask"] is not None:
+            mask = kwargs["fit_mask"]
+            if mask.sum() == 16:
+                values[0] = np.inf
+        return values, other
+
+    monkeypatch.setattr(reduced, "_reduced_column", inject)
+    with pytest.raises(TargetingSafetyError) as error:
+        result.estimator.retarget(result.data, result.nuisance, estimands=("ey0", "ey1"))
+    record = error.value.record
+    assert record.stage == "refit" and record.detail["family"] == "e"
+    assert record.component == "shared mechanism" and record.equation == "five regressions"
