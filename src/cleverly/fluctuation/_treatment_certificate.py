@@ -77,3 +77,184 @@ def _exact(
     margin = min(y * (dx * r - u) for y, r, u in zip(signs, residual, correction, strict=True))
     passed = maximum * dt <= t * ds * dx and margin > 0
     return _Result(passed, "exact", maximum / (ds * dx), margin / (ds * dx))
+
+
+def _interval_available() -> bool:
+    """Check binary64 adjacency and gradual underflow (including subnormal inputs)."""
+    with np.errstate(all="ignore"):
+        tiny = np.array([2.0**-1022])
+        half = tiny * 0.5
+        return bool(
+            np.nextafter(np.float64(0), np.inf).view(np.uint64) == 1
+            and half.view(np.uint64)[0] == 1 << 51
+            and (half + half)[0] == tiny[0]
+            and np.nextafter(tiny, -np.inf).view(np.uint64)[0] == (1 << 52) - 1
+        )
+
+
+class _Bounds(NamedTuple):
+    lo: FloatArray
+    hi: FloatArray
+
+    def magnitude(self) -> FloatArray:
+        return np.maximum(-self.lo, self.hi)
+
+
+def _out(lo: FloatArray, hi: FloatArray) -> _Bounds:
+    return _Bounds(np.nextafter(lo, -np.inf), np.nextafter(hi, np.inf))
+
+
+def _product(a: FloatArray, b: _Bounds) -> _Bounds:
+    x, y = a * b.lo, a * b.hi
+    return _out(np.minimum(x, y), np.maximum(x, y))
+
+
+def _sum(values: FloatArray, direction: float) -> FloatArray:
+    """Pairwise reduction on axis zero with one outward step per addition."""
+    while len(values) > 1:
+        end = len(values) // 2 * 2
+        pairs = np.nextafter(values[:end:2] + values[1:end:2], direction)
+        values = pairs if end == len(values) else np.concatenate((pairs, values[-1:]))
+    return values[0]
+
+
+def _multiply(left: FloatArray, right: _Bounds) -> _Bounds:
+    """Matrix times interval matrix. Bound one output column at a time."""
+    columns = []
+    for lo, hi in zip(right.lo.T, right.hi.T, strict=True):
+        terms = _product(left.T, _Bounds(lo[:, None], hi[:, None]))
+        columns.append((_sum(terms.lo, -np.inf), _sum(terms.hi, np.inf)))
+    if not columns:
+        raise ValueError("empty treatment product")
+    lower, upper = zip(*columns, strict=True)
+    return _Bounds(np.column_stack(lower), np.column_stack(upper))
+
+
+class _Inverse(NamedTuple):
+    gram: _Bounds
+    proposal: FloatArray
+    gap: float
+
+
+def _inverse(c: FloatArray, w: FloatArray) -> _Inverse:
+    gram = _multiply(c.T, _product(w[:, None], _Bounds(c, c)))
+    proposal = np.linalg.inv(c.T @ (w[:, None] * c))
+    rg = _multiply(proposal, gram)
+    identity = np.eye(len(proposal))
+    error = _out(identity - rg.hi, identity - rg.lo)
+    rho = np.max(_sum(error.magnitude().T, np.inf))
+    gap = float(np.nextafter(1.0 - rho, -np.inf))
+    if not gap > 0:
+        raise ArithmeticError("unproved treatment inverse")
+    return _Inverse(gram, proposal, gap)
+
+
+def _projection(c: FloatArray, wd: _Bounds, inverse: _Inverse) -> _Bounds:
+    b = _multiply(c.T, wd)
+    gram, proposal, gap = inverse
+    # Any finite x suffices. Enclose R(b-Gx) and use the certified lower
+    # bound on 1-||I-RG||_inf to enclose G^-1 b in a box around x.
+    x = proposal @ (0.5 * b.lo + 0.5 * b.hi)
+    gx = _multiply(x.T, _Bounds(gram.lo.T, gram.hi.T))
+    error = _out(b.lo - gx.hi.T, b.hi - gx.lo.T)
+    eta = np.max(_multiply(proposal, error).magnitude())
+    radius = np.nextafter(eta / gap, np.inf)
+    return _multiply(c, _out(x - radius, x + radius))
+
+
+class TreatmentCertificate:
+    """Check endpoints after the design's exact span check, preserving the full n."""
+
+    def __init__(
+        self, h: FloatArray, c: FloatArray, a: FloatArray, w: FloatArray, n: int, tol: float
+    ) -> None:
+        self._h, self._c, self._a, self._w = (
+            np.array(value, dtype=float, copy=True) for value in (h, c, a, w)
+        )
+        self._n = int(n)
+        self._tol = float(tol)
+        self._inverse: _Inverse | None = None
+        self._result = _Result(False, "unchecked")
+
+    @property
+    def method(self) -> str:
+        return self._result.method
+
+    @property
+    def max_correction(self) -> float:
+        """Upper bound or rounded exact maximum, NaN if projection was skipped."""
+        return self._result.max_correction
+
+    @property
+    def min_margin(self) -> float:
+        """Lower bound or rounded exact minimum, NaN if projection was skipped."""
+        return self._result.min_margin
+
+    def check(self, s: FloatArray) -> bool:
+        """Authorize only a proved absolute score, correction and strict sign check."""
+        self._result = _Result(False, "uncertified")
+        h, c, a, w = self._h, self._c, self._a, self._w
+        s = np.asarray(s, dtype=float)
+        if not (
+            a.ndim == 1
+            and 0 < a.size <= self._n
+            and w.shape == s.shape == a.shape
+            and h.ndim == c.ndim == 2
+            and len(h) == len(c) == len(a)
+            and (c.shape[1] or not np.any(h.view(np.uint64) << 1))
+            and all(np.all(np.isfinite(v)) for v in (h, c, a, w, s))
+            and np.all((a == 0) | (a == 1))
+            and np.all(w > 0)
+            and math.isfinite(self._tol)
+            and self._tol >= 0
+        ):
+            return False
+        try:
+            with np.errstate(over="raise", invalid="raise", divide="raise", under="ignore"):
+                if self._n <= 2**53 and _interval_available():
+                    result = self._interval(s)
+                    if result is not None:
+                        self._result = result
+                        return result.passed
+        except (ArithmeticError, ValueError, np.linalg.LinAlgError):
+            pass
+        try:
+            self._result = _exact(h, c, a, w, self._n, self._tol, s)
+        except (ArithmeticError, ValueError):
+            return False
+        return self._result.passed
+
+    def _interval(self, s: FloatArray) -> _Result | None:
+        """Return None for an inconclusive comparison, including touching bounds."""
+        h, c, a, w = self._h, self._c, self._a, self._w
+        residual = (a - s)[:, None]
+        d = _out(residual, residual)
+        wd = _product(w[:, None], d)
+        score = _multiply(h.T, wd)
+        lower = np.minimum(_sum(w[:, None], -np.inf), self._n)
+        upper = np.minimum(_sum(w[:, None], np.inf), self._n)
+        threshold = _out(self._tol * lower, self._tol * upper)
+        if np.any(score.lo > threshold.hi) or np.any(-score.hi > threshold.hi):
+            return _Result(False, "interval")
+        if not np.all(score.magnitude() <= threshold.lo):
+            return None
+
+        if c.shape[1]:
+            if self._inverse is None:
+                self._inverse = _inverse(c, w)
+            u = _projection(c, wd, self._inverse)
+        else:
+            zero = np.zeros_like(residual)
+            u = _Bounds(zero, zero)
+        # W is strictly positive, so v and d-u have identical row signs.
+        adjusted = _out(d.lo - u.hi, d.hi - u.lo)
+        signed = _product(np.where(a[:, None] == 1, 1.0, -1.0), adjusted)
+        maximum = float(np.max(u.magnitude()))
+        margin = float(np.min(signed.lo))
+        if not (math.isfinite(maximum) and math.isfinite(margin)):
+            return None
+        if maximum <= self._tol and margin > 0:
+            return _Result(True, "interval", maximum, margin)
+        if np.any(np.maximum(u.lo, -u.hi) > self._tol) or np.any(signed.hi <= 0):
+            return _Result(False, "interval", maximum, margin)
+        return None
