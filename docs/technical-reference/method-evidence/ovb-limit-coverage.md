@@ -153,8 +153,10 @@ than the default, $n \ge 2000$, at most 0.001 adjustment columns per row, a smal
 cells' 0.274.
 
 The cells read each end plus or minus 1.96 standard errors, so each limit is a one-sided 97.5%
-limit and the rows cover that level only. The gate judged the two limits of an end together, not
-each side. The package default is a one-sided 95% limit, which this study did not measure.
+limit. The gate judged the two limits of an end together, not each side. The package default is a
+one-sided 95% limit, which this study did not measure. [Omitted-variable bound limits at the default
+level](ovb-limit-default-level.md) measured the package's own limits at both levels, one side at a
+time, and the rows cover both.
 
 The `intermediate` row does not cite the passing cells at `Z = 1`. The arm-count floor came after
 this run and marks the interval of that estimate experimental on nearly every draw of this law

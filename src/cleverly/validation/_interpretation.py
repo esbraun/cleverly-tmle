@@ -2796,8 +2796,8 @@ _SG_OVB_CELLS: Final[
         250,
         "a binary law, at level z = 0 of a binary intermediate Z (the other level was not "
         "measured above the arm floor)",
-        # The fits of cde_z1 fall below the arm floor that shipped after the run, so the package
-        # reports no interval for them, and the row does not cite that cell.
+        # The fits of cde_z1 fall below the arm floor that shipped after the run, so their
+        # interval reads experimental, and the row does not cite that cell.
         ("cde_z0",),
     ),
     "O3": (
@@ -2830,30 +2830,73 @@ _SG_OVB_CELLS: Final[
 }
 
 
-#: The bias multiplier of the calibration cells of both ``ovb_limit`` studies, cf_y 0.3, cf_d
-#: 0.2 and rho 1. A row covers it and every weaker one. The cells measured this multiplier, and
-#: at zero the limits are the estimate's own interval at the matching level. Strengths in between
-#: rest on the pointwise theory (Theorem 4 holds at every fixed strength) and were not measured;
-#: coverage need not be monotone in the strength.
+#: The bias multiplier of the strongest confounder that the ``ovb_limit`` cells measured, cf_y 0.3,
+#: cf_d 0.2 and rho 1. A row covers it and every weaker one. The cells measured this multiplier and
+#: that of the default strengths, 0.030. Another strength up to it rests on the pointwise theory
+#: (Theorem 4 holds at every fixed strength) and was not measured; coverage need not be monotone in
+#: the strength.
 _OVB_STRENGTH = float(np.sqrt(0.3 * 0.2 / (1.0 - 0.2)))
 
-#: The one-sided levels at which the cells of each ``ovb_limit`` rule measured its limits. Both
-#: studies read each end at 1.96 standard errors, which is one-sided 97.5%.
-_OVB_LEVELS: Final[dict[str, frozenset[float]]] = {
-    "response": frozenset({0.975}),
-    "intermediate": frozenset({0.975}),
-    "regime": frozenset({0.975}),
-    "msm": frozenset({0.975}),
-    "shift": frozenset({0.975}),
-    "learned_rule": frozenset({0.975}),
-    "learned_rule+stacked_report": frozenset({0.975}),
-    "learned_rule+split_mean": frozenset({0.975}),
-    "learned_rule+stratum+fold_evaluated_strata": frozenset({0.975}),
-    "learned_rule+fold_evaluated_strata": frozenset({0.975}),
-    "intermediate+learned_rule": frozenset({0.975}),
-    "learned_rule+rule_contrast": frozenset({0.975}),
-    "learned_rule+optimal_rule": frozenset({0.975}),
+#: The study that measured the ``ovb_limit`` rows one side at a time, at both levels and both
+#: strengths. The study behind each row read the two limits of an end together, as one interval.
+_OVB_LEVEL_STUDY = "ovb-limit-default-level"
+
+#: For each ``ovb_limit`` rule, the one-sided levels its cells measured, each with the lowest
+#: coverage of a cited cell of :data:`_OVB_LEVEL_STUDY` at that level.
+#: ``tests/unit/test_ovb_limit_default_level_registry.py`` recomputes them.
+_OVB_LOWEST: Final[dict[str, dict[float, float]]] = {
+    "response": {0.95: 0.942, 0.975: 0.969},
+    "intermediate": {0.95: 0.948, 0.975: 0.973},
+    "regime": {0.95: 0.948, 0.975: 0.973},
+    "msm": {0.95: 0.946, 0.975: 0.972},
+    "shift": {0.95: 0.947, 0.975: 0.971},
+    "learned_rule": {0.95: 0.946, 0.975: 0.972},
+    "learned_rule+stacked_report": {0.95: 0.945, 0.975: 0.971},
+    "learned_rule+split_mean": {0.95: 0.945, 0.975: 0.971},
+    "learned_rule+stratum+fold_evaluated_strata": {0.95: 0.950, 0.975: 0.974},
+    "learned_rule+fold_evaluated_strata": {0.95: 0.951, 0.975: 0.975},
+    "intermediate+learned_rule": {0.95: 0.938, 0.975: 0.968},
+    "learned_rule+rule_contrast": {0.95: 0.943, 0.975: 0.970},
+    "learned_rule+optimal_rule": {0.95: 0.934, 0.975: 0.964},
 }
+
+
+def _ovb_coverage(rule: str) -> str:
+    """What the cells of an ``ovb_limit`` rule measured, as the opening of its sentence."""
+    lowest = " and ".join(
+        f"{100 * coverage:.1f}% for a {100 * level:g}% limit"
+        for level, coverage in sorted(_OVB_LOWEST[rule].items())
+    )
+    return (
+        "The one-sided 95% and 97.5% limits of this bound passed the coverage bands of a "
+        f"simulation study. The lowest coverage it measured was {lowest}. It ran"
+    )
+
+
+def _ovb_level_cells(cells: tuple[str, ...]) -> StudyCells:
+    """The cells of :data:`_OVB_LEVEL_STUDY` for the bound parameters that a row cites.
+
+    Parameters
+    ----------
+    cells : tuple of str
+        The parameters, as ``<cell>_<parameter>``.
+
+    Returns
+    -------
+    StudyCells
+        Both ends of each, at both levels and both strengths.
+    """
+    return StudyCells(
+        _OVB_LEVEL_STUDY,
+        tuple(
+            f"{family}/{cell}_{end}__{strength}"
+            for family in ("default_level_coverage", "upper_level_coverage")
+            for cell in cells
+            for end in ("lower", "upper")
+            for strength in ("default", "measured")
+        ),
+    )
+
 
 #: The two-sided level of the risk-ratio intervals that ``evalue-limit-coverage`` measured.
 _EVALUE_LEVELS: Final[frozenset[float]] = frozenset({0.95})
@@ -2925,15 +2968,14 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
                     min_event_count_min=events,
                     **_SG_DESIGNS[cell],
                     strength_max=_OVB_STRENGTH,
-                    levels=_OVB_LEVELS[rule],
+                    levels=frozenset(_OVB_LOWEST[rule]),
                 ),
                 sentence=(
-                    "The one-sided 97.5% limits of this bound covered at the nominal level on "
-                    f"{law} at n = 2,000: unweighted in-sample TMLE, saturated logistic nuisances, "
-                    "cf_y 0.3, cf_d 0.2. The study read each end plus or minus 1.96 standard "
-                    "errors, which can differ from the printed limit by a small part of a standard "
-                    "error. A weaker confounder is licensed on the pointwise theory and was not "
-                    "measured; another level or a stronger confounder is not covered. Another "
+                    f"{_ovb_coverage(rule)} on {law} at n = 2,000: unweighted in-sample TMLE, "
+                    "saturated logistic nuisances, at cf_y 0.03, cf_d 0.03 and at cf_y 0.3, cf_d "
+                    "0.2. Another confounder no stronger than the second is licensed on the "
+                    "pointwise theory and was not measured; another level or a stronger confounder "
+                    "is not covered. Another "
                     "learner in the Donsker classes is covered under the rate "
                     "condition, which no cell measured; another law is not covered."
                 ),
@@ -2948,6 +2990,7 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
                             ),
                         ),
                     ),
+                    _ovb_level_cells(tuple(f"{cell}_{label}" for label in labels)),
                 ),
             )
         )
@@ -3266,15 +3309,14 @@ def _lr_rows() -> tuple[VerdictEvidence, ...]:
                     weighted=frozenset({False}),
                     targeting_schemes=frozenset({"pooled"}),
                     strength_max=_OVB_STRENGTH,
-                    levels=_OVB_LEVELS[rule],
+                    levels=frozenset(_OVB_LOWEST[rule]),
                 ),
                 sentence=(
-                    "The one-sided 97.5% limits of this bound covered at the nominal level on "
-                    f"{fit}, with logistic nuisances on a binary treatment at n = 2,000, cf_y 0.3, "
-                    "cf_d 0.2. A weaker confounder is licensed on the pointwise theory and was "
-                    "not measured; at zero strength the limits are the estimate's own interval "
-                    "at the matching level. Another nuisance learner is covered under the rate "
-                    "condition, which no cell measured."
+                    f"{_ovb_coverage(rule)} on {fit}, with logistic nuisances on a binary "
+                    "treatment at n = 2,000, at cf_y 0.03, cf_d 0.03 and at cf_y 0.3, cf_d 0.2. "
+                    "Another confounder no stronger than the second is licensed on the pointwise "
+                    "theory and was not measured. Another nuisance learner is covered under the "
+                    "rate condition, which no cell measured."
                     + (
                         " The value of the optimal rule also needs the rule to converge under a "
                         "margin condition."
@@ -3296,6 +3338,7 @@ def _lr_rows() -> tuple[VerdictEvidence, ...]:
                             ),
                         ),
                     ),
+                    _ovb_level_cells(cells),
                 ),
             )
         )

@@ -439,10 +439,11 @@ refuses the plug-in estimator and runs the default, doubly robust one.
 
 The example's limits need no note. A fit with missing outcomes, a learned rule, a shifted treatment or
 another added feature prints one when no study checked limits like yours. The studies checked
-one-sided 97.5% limits, so at the default 95% those fits call their limits descriptive, and
-`level=0.975` asks for the limits that were checked. The note also names a confounder stronger than
-the studies tried, and an outcome model with too many columns for the rows it was both fitted and
-evaluated on, which can make any fit's limits too narrow.
+one-sided limits at 95%, the default, and at 97.5%, so at any other `level=` those fits call their
+limits descriptive. Where a study did check them, `summary(detail="full")` says how often the
+simulated limits held at worst: a 95% limit held in 93.4% to 95.1% of samples, by the kind of fit.
+The note also names a confounder stronger than the studies tried, and an outcome model with too many
+columns for the rows it was both fitted and evaluated on, which can make any fit's limits too narrow.
 
 The bound withholds its limits when a cap on extreme weights binds or nearly binds, when its bias
 correction is unstable, or when the corrected term is not positive. More rows, or a cap on the

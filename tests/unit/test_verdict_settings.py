@@ -44,6 +44,10 @@ HAZARD_STUDIES = frozenset(
 )
 #: The instruments whose rows name coverage cells and no power cell.
 LIMITS = frozenset({"ovb_limit", "evalue_limit", MSM_BOUND_INSTRUMENT, TILT_INTERVAL_INSTRUMENT})
+#: The property families whose cells are named ``<scenario>_<parameter>``.
+COVERAGE_FAMILIES = frozenset(
+    {"interval_calibration", "default_level_coverage", "upper_level_coverage"}
+)
 #: The studies whose cells declared :data:`_DECLARED_BOUNDS`.
 BOUNDED = frozenset({"O1", "O2", "O3", "O4", "O5", "E3"})
 
@@ -57,7 +61,7 @@ def _cell(slug: str, name: str) -> tuple[str, str | None]:
         return name, None
     family, rest = name.split("/", 1)
     head = rest.split("__", 1)[0]
-    if family != "interval_calibration":
+    if family not in COVERAGE_FAMILIES:
         return head, None
     scenario, label = head.split("_", 1)
     if scenario == "E4":

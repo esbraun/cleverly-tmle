@@ -327,6 +327,32 @@ def test_each_gate_fails_on_its_own_fault(options: dict[str, Any], clause: str) 
     assert wrong.empty, wrong.to_string()
 
 
+def refusal_witness_rows() -> list[pd.DataFrame]:
+    """The rows that bind the refusal clause: S5 refusing none of its draws, then 13%.
+
+    ``clause-binding-reasons.csv`` names this function: no kind of the property differential
+    changes the ``refusal`` text, so only rows built for the clause make it decide.
+    """
+    return [_synthetic(refused=share) for share in (0.0, 0.13)]
+
+
+def test_the_refusal_clause_is_bound_by_its_witness_rows() -> None:
+    with pf.reduced(study.STUDY) as cheap:
+        frames = refusal_witness_rows()
+        family, clause = study.DEFAULT_FAMILY, "refusal rate"
+        assert pf.decides_both_ways(properties, cheap, frames, family, clause) == []
+        assert pf.decides_both_ways(properties, cheap, frames[:1], family, clause)
+
+
+@pytest.mark.parametrize("column", ["covered_975", "covered_850", "covered_995"])
+def test_a_missing_flag_stops_the_summary(column: str) -> None:
+    """A missing flag would count as a miss, which the low control asks for."""
+    rows = _synthetic(200)
+    rows.loc[rows["cell"] == "O1_ate_lower__measured", column] = math.nan
+    with pytest.raises(rules.HarnessMismatch, match=f"lacks a {column} flag"):
+        properties.summarize_properties(rows)
+
+
 def test_the_confused_levels_pass_the_band_alone() -> None:
     """Why the paired check is there: a 0.975 limit read as 0.95 stays inside the band."""
     rows = _synthetic(10_000, confused=True)

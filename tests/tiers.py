@@ -285,6 +285,7 @@ ONCE: frozenset[str] = frozenset(
         "option_stopping_point_design",
         "option_treatment_adjustment_design",
         "ovb_limit_default_level_design",
+        "ovb_limit_default_level_registry",
         "parametric_gformula_comparator",
         "parametric_gformula_design",
         "per_replicate_truth",

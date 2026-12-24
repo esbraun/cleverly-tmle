@@ -1997,7 +1997,9 @@ Each bound asks the evidence registry about its one-sided limits, with the instr
 The rule is the features of the fit, joined with `+`, for example `response+stratum`.
 [Omitted-variable bound limit coverage](method-evidence/ovb-limit-coverage.md) registers one L2 row
 for each single-feature rule in the table below. Each row covers only the configuration that the
-study measured.
+study measured. A second study, [omitted-variable bound limits at the default
+level](method-evidence/ovb-limit-default-level.md), read every limit of these rows and of the
+learned-rule rows below on its own side.
 
 | rule | covered configuration |
 | --- | --- |
@@ -2037,9 +2039,9 @@ influence-curve inference. `intermediate+learned_rule` also keys the intermediat
 every other row covers no intermediate. The covariates per row may not exceed the cell's (0.001,
 or 0.0015 on the strata law), and a binary outcome needs at least 390 outcomes of each kind in
 each arm, or 420 for `intermediate+learned_rule`. The bias multiplier may not exceed
-0.274 here either. Only that multiplier and zero, where the limits are the estimate's
-own interval at the matching level, carry evidence; strengths between them rest on the pointwise
-theory. The confidence-limit robustness value is read at its own multiplier
+0.274 here either. That multiplier and 0.030, that of the default strengths, were measured; other
+strengths up to 0.274 rest on the pointwise theory. The confidence-limit robustness value is read
+at its own multiplier
 $|\rho|\,\mathrm{RV}_a/\sqrt{1 - \mathrm{RV}_a}$, on the bound and in `robustness_value()` alike:
 `SensitivityBounds.rva_reading` holds that resolution, `rva_descriptive` is true when it is
 unlicensed, and `to_dict()` adds `rva_limit_licensed` and `rva_limit_sentence`.
@@ -2052,11 +2054,17 @@ covers `repeats=5` only. The law of the data and $n$ above 2,000 are not keyed;
 its cells, with a control for each keyed axis.
 A joined rule, such as `response+stratum`, has no row.
 
-**The level.** Every `ovb_limit` row covers one-sided 97.5% limits only, because the cells of both
-studies read each end at 1.96 standard errors. The default is a one-sided 95% limit, which no
-cell measured, so the default limits read descriptive and the summary names the measured level.
-`level=0.975` gives the limits that the cells measured. Coverage at one level does not settle it at
-another, because a skewed or biased estimate can cover at 97.5% and miss at 95%.
+**The level.** Every `ovb_limit` row covers one-sided 95% limits, the default, and one-sided 97.5%
+limits. Limits at another level read descriptive, and the summary names the measured levels.
+Coverage at one level does not settle it at another, because a skewed or biased estimate can cover
+at 97.5% and miss at 95%.
+
+**What a licensed limit covers.** The study's band for a 95% limit is 0.92 to 0.98, so a licensed
+limit can cover a little less than its level. Each row's sentence gives the lowest coverage its cells
+measured. That is 93.4% for the upper limit of the value of the optimal rule, 93.8% for that of a
+learned-rule value at a level of an intermediate variable, and at least 94.2% for every other rule.
+[The study's page](method-evidence/ovb-limit-default-level.md#result) names each end that falls short
+and says why.
 
 **The width.** An in-sample outcome model past its
 [width limit](inference.md#width-of-an-in-sample-outcome-model), or one in the Donsker classes whose

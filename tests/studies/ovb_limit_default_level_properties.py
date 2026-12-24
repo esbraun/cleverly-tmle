@@ -326,13 +326,22 @@ def _write_share(summary: pd.DataFrame, index: Any, name: str, hits: int, draws:
 
 
 def _family(base: pd.DataFrame, family: str, groups: dict[str, pd.DataFrame]) -> pd.DataFrame:
-    """The summary rows of a family that reads another flag of the same replication rows."""
+    """The summary rows of a family that reads another flag of the same replication rows.
+
+    Raises
+    ------
+    HarnessMismatch
+        When a row holds no reading of the family's level. A missing flag would count as a miss,
+        which is what the low control asks for.
+    """
     out = base.loc[base["cell"].isin(PROPERTY_CELLS[family])].copy()
     out["property"] = family
     if family in (LOW_FAMILY, HIGH_FAMILY):
         out["role"] = "control"
     for index in out.index:
         group = groups[str(out.loc[index, "cell"])]
+        if group[FLAGS[family]].isna().any():
+            raise rules.HarnessMismatch(f"{out.loc[index, 'cell']} lacks a {FLAGS[family]} flag")
         share, low, high = _share(_count(group[FLAGS[family]], len(group)), len(group))
         out.loc[index, ["coverage", "coverage_ci_lower", "coverage_ci_upper"]] = share, low, high
     return out

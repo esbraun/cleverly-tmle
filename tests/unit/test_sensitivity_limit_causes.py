@@ -56,6 +56,7 @@ from tests.studies import canonical_stratified_tmle as strata_study
 from tests.studies import evalue_limit_coverage as evalue_study
 from tests.studies import marginal_bound_coverage as marginal_study
 from tests.studies import ovb_limit_coverage as ovb_study
+from tests.studies import ovb_limit_default_level as level_study
 
 INSTRUMENTS = ("msm_bound_limit", "ovb_limit", "evalue_limit")
 #: The level each instrument's study measured, from the study's own multiplier.
@@ -227,26 +228,26 @@ def _edit_rows(monkeypatch: pytest.MonkeyPatch, instrument: str, **axes: Any) ->
 # --------------------------------------------------------------------------------- the level
 
 
-@pytest.mark.parametrize("level", [OVB_LEVEL, 0.975, 1.0 - 0.025])
-def test_the_bound_is_licensed_at_the_measured_level(level: float) -> None:
+@pytest.mark.parametrize("level", [0.95, 1.0 - 0.05, OVB_LEVEL, 0.975, 1.0 - 0.025])
+def test_the_bound_is_licensed_at_the_measured_levels(level: float) -> None:
     for fit in (_ovb_fit(), _rule_fit()):
         bounds = _bounds(fit, level)
         assert bounds.limit_reading.licensed and bounds.limit_reading.causes is None
         assert _codes(bounds) <= {"limits_descriptive_strength"}  # the robustness value's own
 
 
-@pytest.mark.parametrize("level", [0.8, 0.9, 0.95, 0.99])
+@pytest.mark.parametrize("level", [0.8, 0.9, 0.96, 0.99])
 def test_the_bound_is_descriptive_at_another_level(level: float) -> None:
     for fit in (_ovb_fit(), _rule_fit()):
         bounds = _bounds(fit, level)
         assert bounds.limit_descriptive and bounds.to_dict()["limit_licensed"] is False
-        assert bounds.limit_reading.causes == LimitCauses(levels=(0.975,))
+        assert bounds.limit_reading.causes == LimitCauses(levels=(0.95, 0.975))
         shown = f"{100 * level:g}%"
-        clause = f"measured one-sided 97.5% limits and not {shown}"
+        clause = f"measured one-sided 95% and 97.5% limits and not {shown}"
         assert all(clause in text for text in _sentence_everywhere(bounds))
         assert "limits_descriptive_level" in _codes(bounds)
         note = bounds.summary().note("limits_descriptive_level").text
-        assert "one-sided 97.5% limits only" in note and shown in note
+        assert "one-sided 95% and 97.5% limits only" in note and shown in note
         value = ov.robustness_value(*fit, level=level)
         assert value["limit_licensed"] is False and clause in value["limit_sentence"]
         assert "limits_descriptive_level" in _codes(value)
@@ -337,14 +338,15 @@ def test_control_a_reader_that_passes_the_measured_level_is_seen(
 
 
 def test_the_rows_name_the_levels_their_studies_measured() -> None:
-    """Read from the studies' own multipliers. An added level would have no cell behind it."""
-    expected = {"ovb_limit": 0.975, "evalue_limit": 0.95, "msm_bound_limit": 0.95}
+    """Read from the studies' own declarations. An added level would have no cell behind it."""
+    expected = {"ovb_limit": {0.95, 0.975}, "evalue_limit": {0.95}, "msm_bound_limit": {0.95}}
+    assert expected["ovb_limit"] == set(level_study.READS["default"])
     assert pytest.approx(0.975, abs=1e-4) == OVB_LEVEL
     assert pytest.approx(0.975, abs=1e-4) == rule_law.LIMIT_LEVEL
     assert pytest.approx(0.95, abs=1e-4) == MSM_LEVEL
     for row in VERDICT_EVIDENCE:
         if row.instrument in expected:
-            assert row.scope.levels == {expected[row.instrument]}, (row.instrument, row.rule)
+            assert row.scope.levels == expected[row.instrument], (row.instrument, row.rule)
 
 
 def test_each_rule_of_a_limit_has_one_row() -> None:
@@ -512,7 +514,7 @@ def test_control_rows_without_a_strength_license_a_strong_confounder(
 # ----------------------------------------------------------------------- causes side by side
 
 FAULTS = ("levels", "strength", "width")
-CLAUSES = {"levels": "and not 95%", "strength": "above 0.2739", "width": WIDE}
+CLAUSES = {"levels": "and not 90%", "strength": "above 0.2739", "width": WIDE}
 NOTE_CODES = {name: f"limits_descriptive_{name.removesuffix('s')}" for name in FAULTS}
 COMBINATIONS = [
     chosen for size in range(len(FAULTS) + 1) for chosen in itertools.combinations(FAULTS, size)
@@ -522,7 +524,7 @@ COMBINATIONS = [
 def _faulty_bounds(chosen: tuple[str, ...]) -> tuple[Any, Any]:
     """The bound and the robustness value of a fit with exactly the chosen faults."""
     fit = _width_fit("response", "wide" if "width" in chosen else "narrow")
-    level = 0.95 if "levels" in chosen else OVB_LEVEL
+    level = 0.9 if "levels" in chosen else OVB_LEVEL
     strength = STRONG if "strength" in chosen else MEASURED
     # The robustness value measures itself: a null at the estimate needs no strength at all.
     null = fit["ate"].psi - 2.5 * fit["ate"].std_error if "strength" not in chosen else -1.0
@@ -592,10 +594,10 @@ def test_an_experimental_estimate_is_a_cause_of_its_own() -> None:
 
     assert causes(0.975) == LimitCauses()
     assert causes(0.975, supported=False) == LimitCauses(estimate=True)
-    assert causes(0.95, supported=False) == LimitCauses(levels=(0.975,), estimate=True)
+    assert causes(0.9, supported=False) == LimitCauses(levels=(0.95, 0.975), estimate=True)
     assert causes(0.975, supported=False, width="wide") == LimitCauses(width="wide")
-    reading = read_limits("ovb_limit", "learned_rule", fit, 0.95, supported=False)
-    assert "and not 95%" in reading.sentence and "is experimental" in reading.sentence
+    reading = read_limits("ovb_limit", "learned_rule", fit, 0.9, supported=False)
+    assert "and not 90%" in reading.sentence and "is experimental" in reading.sentence
 
 
 def test_a_fit_no_study_covers_keeps_the_nearest_one_and_names_its_width() -> None:

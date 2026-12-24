@@ -25,8 +25,8 @@ S6    the value and two contrasts                                   6
 S7    the value of the optimal rule, known ``g``                     2
 ====  ============================================================  ===================
 
-The two ends of O2's CDE at ``Z = 1`` state no verdict: the package withholds that estimate's
-interval on almost every draw.
+The two ends of O2's CDE at ``Z = 1`` state no verdict: the package marks that estimate's
+interval experimental on almost every draw.
 
 The property phase is the gate (:mod:`tests.studies.ovb_limit_default_level_properties`). Each
 draw reads the package's own limit of each end, at each strength and level of :data:`READS`. The

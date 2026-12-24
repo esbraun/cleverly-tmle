@@ -710,9 +710,11 @@ read training residuals. No study measured those routes past the limit, so they 
 `experimental` there, without a stated direction. The intervals of the
 [targeted missingness tilt](validation-methods.md#targeted-missingness-tilt) read the same residuals,
 so on a fit past the limit they read descriptive at every nonzero $\gamma$, unless their own study ran
-that width. The limits of the
+that width.
+
+The limits of the
 [omitted-variable bounds](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
-read them too, and those of the [E-value](validation-methods.md#e-value) do when the interval behind
+read training residuals too, and those of the [E-value](validation-methods.md#e-value) do when the interval behind
 them does. On a fit past the limit both read descriptive and name the width. The limits of an
 in-sample learned rule are descriptive at any width, because no registry row covers them. The
 regressions of a longitudinal fit are read [separately](#width-of-a-longitudinal-regression).
