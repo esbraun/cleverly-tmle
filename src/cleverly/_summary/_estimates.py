@@ -21,6 +21,7 @@ from .._inference_status import (
     ARM_COUNT_UNAVAILABLE_REASON,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
+    RULE_FOLLOWERS,
     SPARSE_ARM_STATUS,
     is_labelled,
     status_record,
@@ -200,6 +201,8 @@ def plain_status_reason(estimate: ParameterEstimate) -> str:
             if estimate.leverage.scales_variance:
                 return vocabulary.SPARSE_ARM_WIDENED
             return vocabulary.SPARSE_ARM_OWN_VARIANCE
+        if RULE_FOLLOWERS in estimate.support.reason:
+            return vocabulary.SPARSE_RULE_UNCORRECTED
         if estimate.support != UNCLASSIFIED:
             return vocabulary.SPARSE_ARM_UNCORRECTED
     return status_record(estimate.inference).plain_reason

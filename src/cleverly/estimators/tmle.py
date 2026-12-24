@@ -103,6 +103,7 @@ from .._inference_status import (
     OUT_OF_RANGE_STATUS,
     PROPENSITY_CALIBRATION_MIN_TREATED,
     REPLICATE_DF_FLOOR,
+    RULE_FOLLOWERS,
     InferenceStatus,
     cluster_interval_floor,
     estimand_interval_floor,
@@ -675,15 +676,18 @@ def _regime_rows(
 _REGIME_VALUE_STEMS = ("ey_regime", "ey_known_regime", "ey_learned_rule", "ey_optimal_rule")
 
 
-def _own_regime(name: str, stratum: str | None, nuisance: NuisanceEstimates) -> int | None:
+def _own_regime(
+    name: str, stratum: str | None, nuisance: NuisanceEstimates, *, cross_fit: bool
+) -> int | None:
     """The column of the deterministic regime whose value ``name`` reports, else ``None``.
 
     The clever covariate of such a value is nonzero on the rows that follow that one regime, and
     is one weight there. A contrast, a stochastic regime's value and any other estimate of the
-    fit read no single regime's followers.
+    fit read no single regime's followers. An in-sample fit returns ``None``: its floor guards
+    against nuisances that overfit a sparse arm, which the count of one weight does not see.
     """
-    regimes = nuisance.regimes
-    if regimes is None or nuisance.policies is not None:
+    regimes = nuisance.regimes if cross_fit else None
+    if regimes is None:
         return None
     values = np.asarray(regimes.values, dtype=float)
     for code in regimes.codes:
@@ -5429,16 +5433,22 @@ class TMLE:
         Every estimate takes :data:`~cleverly._inference_status.SPARSE_ARM_STATUS` where the
         smallest row count among the arms its clever covariate divides by is under the floor
         (:func:`composition_count`; X151-F5 0.2.12 plan, section 2.1). A stratum estimate
-        divides by its stratum's rows, so its count reads those rows alone.
+        divides by its stratum's rows, so its count reads those rows alone. On a cross-fitted
+        fit the value of one deterministic regime, such as a learned rule, is counted on the rows
+        that follow it, as one block (:func:`_own_regime`).
         """
         first = nuisances[0]
         rows: BoolArray | None = None
         extra: FloatArray | None = None
         what = "an arm its clever covariate divides by, weighted by w / g"
+        followers = f"{RULE_FOLLOWERS}, weighted by w / g"
         if first.treatment_observation is not None:
             extra = np.asarray(first.treatment_observation, dtype=float)
             rows = data.treatment_recorded
             what = "rows with a recorded treatment in an arm, weighted by w / (g P(Delta_A = 1))"
+            followers = (
+                f"{RULE_FOLLOWERS} with a recorded treatment, weighted by w / (g P(Delta_A = 1))"
+            )
         if intermediate_value is not None and first.intermediate is not None:
             density = first.intermediate_density(intermediate_value, config.missingness_bound)
             if density is not None and data.intermediate is not None:
@@ -5446,6 +5456,9 @@ class TMLE:
                 level = np.asarray(data.intermediate, dtype=float) == float(intermediate_value)
                 rows = level if rows is None else rows & level
                 what = "rows in an arm at the intermediate level, weighted by w / (g P(Z = z))"
+                followers = (
+                    f"{RULE_FOLLOWERS} at the intermediate level, weighted by w / (g P(Z = z))"
+                )
         in_stratum: dict[str | None, list[str]] = {None: []}
         for name in estimates:
             in_stratum.setdefault(_stratum_of(name, estimates, data), []).append(name)
@@ -5453,7 +5466,8 @@ class TMLE:
         for stratum, scope in estimate_scopes(data):
             by_regime: dict[int | None, list[str]] = {}
             for name in in_stratum.get(stratum, []):
-                by_regime.setdefault(_own_regime(name, stratum, first), []).append(name)
+                own = _own_regime(name, stratum, first, cross_fit=config.cross_fit)
+                by_regime.setdefault(own, []).append(name)
             for regime, names in by_regime.items():
                 counts = []
                 for nuisance, variance in zip(nuisances, variances, strict=True):
@@ -5478,14 +5492,14 @@ class TMLE:
                     counts.append(0.0 if empty else count)
                 # A draw without a count (nan) makes the count unreadable; min() would drop it.
                 smallest = math.nan if any(math.isnan(c) for c in counts) else min(counts)
-                read_by = what if regime is None else f"{what}, among those that follow the rule"
+                counted = what if regime is None else followers
                 out = label_sparse_arms(
                     out,
                     names,
                     smallest,
                     sparse_arm_floor(config.cross_fit),
                     classification,
-                    what=read_by if stratum is None else f"{read_by}, on the rows of {stratum}",
+                    what=counted if stratum is None else f"{counted}, on the rows of {stratum}",
                 )
         return out
 
