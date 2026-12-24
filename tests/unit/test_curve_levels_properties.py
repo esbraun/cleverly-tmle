@@ -1,0 +1,158 @@
+"""Deterministic, fit-free checks for the Wave A property factory."""
+
+from dataclasses import replace
+from math import sqrt
+
+
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from tests.studies import curve_levels as curves
+from tests.studies import curve_levels_properties as properties
+from tests.studies.evidence import property_failures as pf
+from tests.studies.evidence import replication
+
+DESIGN = curves.WAVE_A[4]
+
+
+@pytest.mark.parametrize("design", curves.WAVE_A, ids=lambda d: d.slug)
+def test_every_target_has_the_full_instrument(design: curves.Design) -> None:
+    module = properties.CurveProperties(design, replicates=713)
+    cells = module.declared_cells()
+    assert len(cells) == 6 * len(design.levels)
+    assert module.FAILURE_BOUND == 0.01
+    assert module.STUDY.margins.bootstrap_replicates == 10000
+    assert properties.EFFICIENCY_RATIO_BAND == (0.90, 1.10)
+    assert {f for rule in module.PROPERTY_RULES for f in rule.families} == {
+        "curve_level_primary_bias",
+        "interval_calibration",
+        "curve_level_displaced_interval",
+    }
+    for level in design.levels:
+        label = f"{level.plan}_t{level.visit}"
+        assert module.EFFICIENCY_SD[label] == level.efficiency_sd
+        target = [c for c in cells if c.estimand == level.name]
+        assert all(c.n == design.n and c.dgp.truth()[c.estimand] == level.truth for c in target)
+        assert {(c.cell, c.role, c.replicates, c.seed) for c in target} == {
+            (f"{label}__{suffix}", role, count, curves.sample_seed(design, stage, 0))
+            for suffix, role, count, stage in (
+                ("primary", "positive", 1600, "primary"),
+                ("bias_control", "control", 1600, "primary"),
+                ("correctly_specified", "positive", 713, "interval_calibration"),
+                ("shrunken_se_control", "control", 713, "interval_calibration"),
+                ("noise_control", "control", 713, "interval_calibration"),
+                ("displaced_control", "control", 713, "interval_calibration"),
+            )
+        }
+
+
+def _vector(i: int) -> tuple[curves.Observation, ...]:
+    return tuple(
+        curves.Observation(v, v.truth + (i - 2) * 0.005, 0.01, v.truth - 0.014, v.truth + 0.023)
+        for v in DESIGN.levels
+    )
+
+
+def _primary() -> replication.PhaseResult:
+    rows = pd.DataFrame(
+        [
+            {
+                "scenario": DESIGN.scenario,
+                "implementation": "cleverly",
+                "replicate": i,
+                "estimand": o.level.name,
+                "truth": o.level.truth,
+                "estimate": o.estimate,
+                "n": DESIGN.n,
+                "std_error": o.std_error,
+                "ci_lower": o.lower,
+                "ci_upper": o.upper,
+                "covered": 1,
+            }
+            for i in (0, 1, 3, 4)
+            for o in _vector(i)
+        ]
+    )
+    failures = pd.DataFrame(
+        [
+            {
+                "scenario": DESIGN.scenario,
+                "implementation": "cleverly",
+                "replicates": "2",
+                "scenarios": DESIGN.scenario,
+                "group_id": "primary",
+                "class": "fitting_failure",
+                "call": "isolated",
+                "message": "lost",
+                "seed": str(curves.sample_seed(DESIGN, "primary", 2)),
+            }
+        ]
+    )
+    return replication.PhaseResult(rows, failures=failures)
+
+
+def test_paired_primary_and_calibration_ledgers_reject_corruption() -> None:
+    # Construct both arms entirely in memory. No worker, generator, estimator or
+    # checkpoint dispatch belongs in this test, even under a process-based backend.
+    module = properties.CurveProperties(DESIGN, replicates=6)
+    module.STUDY = replace(module.STUDY, replicates=5)
+    primary = _primary()
+    bias_rows = module._primary_rows(primary)
+    calibration = pd.DataFrame(
+        [
+            row
+            for i in (0, 2, 3, 4, 5)
+            for row in module._positive(i, _vector(i), properties.CALIBRATION)
+        ]
+    )
+    records = pd.DataFrame(
+        [
+            {
+                "group_id": family,
+                "scenarios": ";".join(module._names(family)),
+                "replicates": lost,
+            }
+            for family, lost in ((properties.BIAS, "2"), (properties.CALIBRATION, "1"))
+        ]
+    )
+    rows = pf.stamp(
+        pd.concat(
+            [calibration, bias_rows, module._derived(calibration, bias_rows)], ignore_index=True
+        ),
+        records,
+    )
+    assert len(rows) == (4 * 2 + 5 * 4) * 3
+    assert (rows.failed_replicates == 1).all()
+    for level in DESIGN.levels:
+        label = f"{level.plan}_t{level.visit}"
+
+        def arm(suffix: str, label: str = label) -> pd.DataFrame:
+            return rows.loc[rows.cell == f"{label}__{suffix}"].set_index("replicate")
+
+        bias = arm("primary")
+        calibrated = arm("correctly_specified")
+        assert list(bias.index) == [0, 1, 3, 4]
+        assert list(calibrated.index) == [0, 2, 3, 4, 5]
+        np.testing.assert_allclose(
+            arm("bias_control").estimate - bias.estimate, level.efficiency_sd / sqrt(DESIGN.n)
+        )
+        np.testing.assert_allclose(arm("shrunken_se_control").std_error, 0.007)
+        np.testing.assert_allclose(
+            arm("displaced_control").shifted_lower,
+            level.truth - 0.014 + 2 * level.efficiency_sd / sqrt(DESIGN.n),
+        )
+        assert not np.allclose(arm("noise_control").estimate, calibrated.estimate)
+    module.validate_artifact(rows.iloc[::-1], primary, records)
+    for suffix in ("primary", "bias_control", "noise_control", "shrunken_se_control"):
+        changed = rows.copy()
+        changed.loc[changed.cell.str.endswith(f"__{suffix}"), "estimate"] += 0.001
+        with pytest.raises(ValueError):
+            module.validate_artifact(changed, primary, records)
+    with pytest.raises(ValueError):
+        module.validate_artifact(rows.iloc[1:], primary, records)
+    with pytest.raises(ValueError):
+        module.validate_artifact(rows, replace(primary, rows=primary.rows.iloc[1:]), records)
+    with pytest.raises(ValueError):
+        module.validate_artifact(rows, replace(primary, failures=None), records)
