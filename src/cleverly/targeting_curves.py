@@ -1000,7 +1000,8 @@ class TargetingCurve:
     n_half_samples : int
         Half-sample draws.
     alpha : float
-        Intervals hold at ``1 - alpha``; the band jointly.
+        The nominal coverage is ``1 - alpha`` for each pointwise interval and for the
+        band jointly over the grid points below 1.
     status : {"supported", "experimental"}
         The worst status of the rows.
     status_reason : str
