@@ -360,6 +360,7 @@ def test_cross_fitting_splits_units_not_stacked_rows(monkeypatch: pytest.MonkeyP
         assert not set(units.tolist()) & set(np.asarray(test).tolist())
 
 
+@pytest.mark.usefixtures("first_order_projection")
 def test_a_working_model_over_mixed_plans_reproduces_the_separate_fits() -> None:
     """A saturated ``msm=`` over the joint-policy plans equals the per-plan fits."""
     from cleverly.msm import MSM

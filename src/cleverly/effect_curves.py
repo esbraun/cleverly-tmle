@@ -698,7 +698,10 @@ class ProjectionCurve:
         estimate = self.predict(frame)
         se = self.std_error(frame)
         margin = self.residual_margin(frame)
-        own = self.references(frame).df
+        read = self.references(frame)
+        # A withheld point has no degrees of freedom to read. Its standard error is ``nan``, so
+        # both of its limits are.
+        own = np.where(read.withheld, math.inf, read.df)
         if not self.skew_widened():
             design = math.inf if self.reference_df is None else self.reference_df
             dfs, back = np.unique(np.minimum(own, design), return_inverse=True)
@@ -885,7 +888,11 @@ class ProjectionCurve:
         refuse_inference(self.inference, operation="the curve's band")
         refusal = self.band_refusal(grid)
         if refusal is not None:
-            raise CapabilityError(refusal, reason=RefusalReason.INFERENCE_GAP)
+            raise CapabilityError(
+                refusal,
+                reason=RefusalReason.INFERENCE_GAP,
+                alternative="Read the pointwise intervals with predict(..., interval=True).",
+            )
         phi = self.design(grid)
         estimate = self.at_design(phi)
         se = self.std_error(grid)

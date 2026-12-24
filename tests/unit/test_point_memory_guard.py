@@ -338,6 +338,20 @@ def _bounds_hold() -> bool:
     )
 
 
+def test_a_projection_counts_its_curves_and_its_record() -> None:
+    """Three coefficients keep nine curves, and six doubles a row, twice on a clustered fit."""
+    counts = PointCounts(n=1_000, width=4, folds=1, keys=5, estimates=1)
+    base = _memory.vector_count(counts)
+    projection = dataclasses.replace(counts, coefficients=3, terms=3, repeats=2)
+    assert (
+        _memory.vector_count(projection)
+        - _memory.vector_count(dataclasses.replace(counts, repeats=2))
+        == 30
+    )
+    clustered = dataclasses.replace(counts, coefficients=3, terms=3, clustered=True)
+    assert _memory.vector_count(clustered) - base == 21
+
+
 def test_the_golden_predictions() -> None:
     for name, (counts, expected) in GOLDEN.items():
         assert abs(_memory.predict(counts).predicted - expected) <= 1, name

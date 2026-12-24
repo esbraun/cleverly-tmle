@@ -82,6 +82,7 @@ __all__ = [
     "PointMemoryError",
     "PointPrediction",
     "band_bytes",
+    "coefficient_vectors",
     "fold_jobs",
     "gather_bytes",
     "held_bytes",
@@ -160,6 +161,12 @@ class PointCounts:
         Predicted vectors per draw (:func:`vector_count`).
     estimates : int
         Reported estimates, every stratum's included.
+    coefficients : int
+        The coefficients of a projection or a working model, over the strata and the levels that
+        :attr:`estimates` counts, each with a corrected curve and a share of the record of the
+        rows that decide it (:func:`coefficient_vectors`); 0 without one.
+    terms : int
+        The coefficients of one such model, whose matrix a row the record holds.
     repeats : int
         Cross-fitting draws.
     held : bool
@@ -210,6 +217,8 @@ class PointCounts:
     keys: int
     estimates: int
     repeats: int = 1
+    coefficients: int = 0
+    terms: int = 0
     held: bool = False
     jobs: int = 1
     processes: bool = True
@@ -321,7 +330,9 @@ def training_rows(n: int, folds: int) -> float:
 
 
 def vector_count(counts: PointCounts) -> int:
-    """The ``n``-vectors a fit keeps: ``repeats (2 keys + 3 estimates) + VECTORS_BASE``.
+    """The ``n``-vectors a fit keeps: ``repeats (2 keys + 3 estimates + c) + VECTORS_BASE``.
+
+    ``c`` is :func:`coefficient_vectors`, 0 without a projection or a working model.
 
     A fold loop holds every fold's predictions of a key and then the key's whole vector, so a
     key counts twice; each estimate keeps its influence curve and the targeted fit's vectors
@@ -337,7 +348,32 @@ def vector_count(counts: PointCounts) -> int:
     int
         Vectors of ``n`` doubles.
     """
-    return counts.repeats * (2 * counts.keys + 3 * counts.estimates) + VECTORS_BASE
+    each = 2 * counts.keys + 3 * counts.estimates + coefficient_vectors(counts)
+    return counts.repeats * each + VECTORS_BASE
+
+
+def coefficient_vectors(counts: PointCounts) -> int:
+    """The ``n``-vectors one draw keeps for the coefficients of a projection or a working model.
+
+    Each coefficient keeps its design column, its first-order curve and its corrected one.  The
+    record of the rows that decide the coefficients holds the triangle of a ``p x p`` matrix a
+    row, and a second one a cluster on a clustered fit
+    (:class:`~cleverly.inference._projection_leverage.DecidingDesign`).
+
+    Parameters
+    ----------
+    counts : PointCounts
+        The fit's counts.
+
+    Returns
+    -------
+    int
+        Vectors of ``n`` doubles, 0 without such a model.
+    """
+    if not counts.coefficients:
+        return 0
+    triangle = (counts.terms + 1) * (2 if counts.clustered else 1)
+    return counts.coefficients * 3 + math.ceil(counts.coefficients * triangle / 2)
 
 
 def fold_jobs(counts: PointCounts) -> int:

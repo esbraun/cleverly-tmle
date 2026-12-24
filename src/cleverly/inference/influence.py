@@ -5020,6 +5020,8 @@ def median_estimates(
         score_offset = float(np.mean([parts[int(index)].score_offset for index in central]))
         variance = _median_adjusted_variance(points, [part.variance for part in parts])
         centring, terms = _central_mass([parts[int(index)] for index in central])
+        # Too few units in one split withhold the median, which then has no reference.
+        undecided = parts[0].inference == FEW_DECIDING_UNITS_STATUS
         out[name] = ParameterEstimate(
             name=name,
             psi=psi,
@@ -5035,11 +5037,13 @@ def median_estimates(
             covariance_rule=parts[0].covariance_rule,
             inference=parts[0].inference,
             transform=transform,
-            reference_df=minimum_reference_df(parts),
+            reference_df=None if undecided else minimum_reference_df(parts),
             deciding=tuple(record for part in parts for record in part.deciding)
             if all(part.deciding for part in parts)
             else (),
-            deciding_df=min(
+            deciding_df=None
+            if undecided
+            else min(
                 (part.deciding_df for part in parts if part.deciding_df is not None), default=None
             ),
             design_df=min(

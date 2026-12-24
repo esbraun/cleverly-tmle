@@ -787,6 +787,7 @@ def score_curves(assessment: Any, names: tuple[str, ...] = SCORE_NAMES) -> np.nd
 
 
 class TestTheScoreAssessment:
+    @pytest.mark.usefixtures("first_order_projection")
     @pytest.mark.parametrize("scale", ["difference", "log_ratio"])
     def test_the_point_is_the_functional_and_the_curve_its_derivative(self, scale: str) -> None:
         assessment = assess(scale)
@@ -798,6 +799,7 @@ class TestTheScoreAssessment:
             score_curves(assessment), law.gateaux_eif(functional), atol=1e-11, rtol=0
         )
 
+    @pytest.mark.usefixtures("first_order_projection")
     @pytest.mark.parametrize("scale", ["difference", "log_ratio"])
     def test_missing_outcomes_enter_through_the_observation_mechanism(self, scale: str) -> None:
         """The MAR law: the curve is the derivative only with ``1 / Pi`` in the residual term.

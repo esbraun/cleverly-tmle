@@ -891,7 +891,10 @@ class TestTheReadersAfterTheStamp:
         grid = pd.DataFrame({"W": [-1.0, 0.0, 1.0]})
         settings: dict[str, Any] = {"n_replicates": 500, "random_state": 3}
         shown = result.effect_curve(grid=grid, stratum="Sc=1", kind="rademacher", **settings)
-        projection = shown.model
+        # Few of the 60 clusters decide each point of the stratum, which refuses its band. The
+        # record is dropped here, so the band's own centring is what the check reads.
+        assert shown.band is None and shown.model.band_refusal(grid) is not None
+        projection = replace(shown.model, deciding=())
         inside = (FRAME["Sc"].to_numpy() == 1).astype(float)
         np.testing.assert_array_equal(projection.centring, inside)
         phi = projection.design(grid)

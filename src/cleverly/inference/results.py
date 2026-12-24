@@ -1332,6 +1332,23 @@ def as_reported(draw: ParameterEstimate, reported: ParameterEstimate) -> Paramet
     )
 
 
+def _with_fewest_rows_support(results: Sequence[ParameterEstimate]) -> list[ParameterEstimate]:
+    """Every draw's result with the support of the draw in which the fewest rows decide it.
+
+    The draws of one fit share their configuration, so their supports differ only in the count
+    of deciding rows, which a function of projection coefficients reads in each draw.  The
+    median reads the reference of the draw with the fewest units, and its label follows.
+    """
+    counted = [result for result in results if result.deciding and result.supplies_inference]
+    if not counted:
+        return list(results)
+    fewest = min(counted, key=lambda item: min(part.row_count for part in item.deciding))
+    return [
+        replace(result, support=fewest.support) if result.supplies_inference else result
+        for result in results
+    ]
+
+
 def median_derived(
     per_draw: Sequence[Mapping[str, ParameterEstimate]],
     function: Callable[[Mapping[str, ParameterEstimate]], ParameterEstimate] | None = None,
@@ -1417,6 +1434,7 @@ def median_derived(
                 ) from error
         results = mapped
     name = results[0].name
+    results = _with_fewest_rows_support(results)
     stamped = with_precedent_status([{name: result} for result in results])
     return median_estimates(stamped)[name]
 

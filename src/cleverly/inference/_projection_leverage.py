@@ -846,12 +846,14 @@ def _shape(piece: ScorePiece) -> tuple[int, int, int]:
 
 
 def _block_rows(residuals: int, terms: int, size: int) -> int:
-    """The rows whose per-row matrices fit in one tile (``node_arms.TILE_BYTES``).
+    """The rows whose per-row matrices fit in a quarter of a tile (``node_arms.TILE_BYTES``).
 
-    One cluster larger than a tile is a block of its own.
+    The pieces and the fit's curves are live beside a block, so a whole tile would set the peak
+    of a fit with fewer than about 100,000 rows.  One cluster larger than that is a block of its
+    own.
     """
     held = 5 * residuals * terms + 6 * terms**2 + residuals * size + size**2
-    return max(1, node_arms.TILE_BYTES // (8 * held))
+    return max(1, node_arms.TILE_BYTES // (4 * 8 * held))
 
 
 def _solve(

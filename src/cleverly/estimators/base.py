@@ -2311,15 +2311,14 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         designs = [self.estimates[name].design_df for name in names]
         # The records of the coefficients that enough rows decide hold what applies to the whole
         # fit, so a point that enough rows decide reads those alone.
-        supports = tuple(
-            dict.fromkeys(
-                self.estimates[name].support
-                for name in names
-                if self.estimates[name].supplies_inference
-                and deciding_reference(self.estimates[name].deciding) == (None, None)
-                and not any(part.sparse for part in self.estimates[name].deciding)
-            )
-        ) or tuple(dict.fromkeys(self.estimates[name].support for name in names))
+        dense = [
+            name
+            for name in names
+            if self.estimates[name].supplies_inference
+            and deciding_reference(self.estimates[name].deciding) == (None, None)
+            and not any(part.sparse for part in self.estimates[name].deciding)
+        ] or list(names)
+        supports = tuple(dict.fromkeys(self.estimates[name].support for name in dense))
         curve = ProjectionCurve(
             basis=spec.basis,
             modifiers=spec.modifiers,
@@ -2368,7 +2367,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             )
         )
         if band is not None:
-            band = replace(band, support=self._projection_band_support(names, band, draws))
+            band = replace(band, support=self._projection_band_support(dense, band, draws))
         lower, upper = self.nuisance.scaler.unscale_levels(np.array([0.0, 1.0]))
         support = combine_support(
             [
@@ -2422,6 +2421,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
     ) -> Support | None:
         """The support of a projection band: the coefficients' row read for kind ``band``.
 
+        ``names`` are the coefficients that the band's points can rest on. A band exists only
+        where enough rows decide every point, so a coefficient that few rows decide is not one.
         The fit is classified again from its estimator, which reads no learner, so the band
         meets the row its coefficients were labelled under.  The triple is the multiplier, the
         identity scale (a projection curve is not transformed) and the normal reference.
@@ -2452,9 +2453,11 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             self.nuisances if verify_grid else (self.nuisance,),
             self.config.estimands,
         )
+        carried = [str(self.estimates[name].inference) for name in names]
+        status = str(self.inference_status)
         return band_support(
             classification,
-            str(self.inference_status),
+            status if status in carried else carried[0],
             (self.estimates[name].support for name in names),
             options=(band.kind, "identity", "normal"),
             draws=int(band.n_replicates),

@@ -6028,6 +6028,11 @@ class TMLE:
             keys += 2 * arms * (1 + designs)
         strata = int(data.n_strata) + 1 if data.has_strata else 1
         estimates = max(1, len(estimands)) * strata * max(1, int(levels))
+        terms = 0
+        if self.msm is not None:
+            terms = len(self.msm.terms)
+        elif self.effect_modification is not None:
+            terms = EffectModificationSet.evaluate(self.effect_modification, data).n_terms
         jobs = max(1, int(effective_n_jobs(resolve_n_jobs(self.n_jobs))))
         bootstrap = int(self.n_bootstrap or 0)
         msm = 0
@@ -6063,6 +6068,8 @@ class TMLE:
             folds=n_folds,
             keys=keys,
             estimates=estimates,
+            coefficients=terms * strata * max(1, int(levels)),
+            terms=terms,
             repeats=len(draws),
             # A missing treatment's own mechanism reads the covariates alone, so it holds no
             # ``[A | W]`` design (traced: the margined prediction of an in-sample fit is 1.28
