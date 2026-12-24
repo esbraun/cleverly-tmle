@@ -131,6 +131,13 @@ def test_paired_primary_and_calibration_ledgers_reject_corruption() -> None:
                 "group_id": family,
                 "scenarios": ";".join(module._names(family)),
                 "replicates": lost,
+                "seed": str(
+                    curves.sample_seed(
+                        DESIGN,
+                        "primary" if family == properties.BIAS else "interval_calibration",
+                        int(lost),
+                    )
+                ),
             }
             for family, lost in ((properties.BIAS, "2"), (properties.CALIBRATION, "1"))
         ]
@@ -165,6 +172,26 @@ def test_paired_primary_and_calibration_ledgers_reject_corruption() -> None:
         )
         assert not np.allclose(arm("noise_control").estimate, calibrated.estimate)
     module.validate_artifact(rows.iloc[::-1], primary, records)
+    for index in records.index:
+        for seed in (None, "0", int(records.at[index, "seed"])):
+            changed = records.astype({"seed": object})
+            changed.at[index, "seed"] = seed
+            with pytest.raises(ValueError, match="property failure seed"):
+                module.validate_artifact(rows, primary, changed)
+        # Preserve every expanded cell and count while splitting the lost fit.
+        first, rest = records.at[index, "scenarios"].split(";", 1)
+        changed = pd.concat(
+            [
+                records.drop(index),
+                records.loc[[index]].assign(scenarios=first),
+                records.loc[[index]].assign(scenarios=rest, group_id="split"),
+            ],
+            ignore_index=True,
+        )
+        with pytest.raises(ValueError, match="full arm-risk vector"):
+            module.validate_artifact(rows, primary, changed)
+    with pytest.raises(ValueError, match="incomplete arm-risk failure ledger"):
+        module.validate_artifact(rows, primary, records.drop(columns="seed"))
     for suffix in ("primary", "bias_control", "noise_control", "shrunken_se_control"):
         changed = rows.copy()
         changed.loc[changed.cell.str.endswith(f"__{suffix}"), "estimate"] += 0.001

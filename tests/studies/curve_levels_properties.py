@@ -308,6 +308,38 @@ class CurveProperties:
         self.validate_artifact(pf.stamp(rows, records), primary, records)
         return rows
 
+    def _validate_losses(
+        self, primary: replication.PhaseResult, records: pd.DataFrame | None
+    ) -> None:
+        """Check whole fits before the shared reconciliation expands them into cells."""
+        primary_ids = (
+            set() if primary.failures is None else set(primary.failures["replicates"].astype(int))
+        )
+        names = {family: sorted(self._names(family)) for family in (BIAS, CALIBRATION)}
+        seen: dict[str, set[int]] = {BIAS: set(), CALIBRATION: set()}
+        if records is not None and not records.empty:
+            if not {"seed", "replicates", "scenarios", "group_id"} <= set(records.columns):
+                raise ValueError("incomplete arm-risk failure ledger")
+            if records["group_id"].duplicated().any():
+                raise ValueError("duplicate arm-risk failure group")
+            for record in records.itertuples(index=False):
+                cells = sorted(str(record.scenarios).split(";"))
+                family = BIAS if cells == names[BIAS] else CALIBRATION
+                if cells != names[family]:
+                    raise ValueError("failure must name exactly one full arm-risk vector")
+                raw = str(record.replicates)
+                if not raw.isdecimal() or raw != str(int(raw)) or int(raw) in seen[family]:
+                    raise ValueError("expected one distinct global ID per failure")
+                i = int(raw)
+                seen[family].add(i)
+                seed = curves.sample_seed(
+                    self.design, "primary" if family == BIAS else "interval_calibration", i
+                )
+                if not isinstance(record.seed, str) or record.seed != str(seed):
+                    raise ValueError("property failure seed differs from its paired draw")
+        if seen[BIAS] != primary_ids:
+            raise ValueError("bias losses differ from primary losses")
+
     def validate_artifact(
         self,
         rows: pd.DataFrame,
@@ -323,6 +355,7 @@ class CurveProperties:
             or not (rows["replicate"] == rows["replicate"].astype(int)).all()
         ):
             raise ValueError("wrong arm-risk roster, roles or counts")
+        self._validate_losses(primary, records)
         pf.reconcile(rows, records, derived=self.DERIVED_CELLS)
         displaced.validate_artifact(rows, self.design, records)
         positives = rows.loc[rows["role"] == "positive"]
