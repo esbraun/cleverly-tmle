@@ -1391,6 +1391,7 @@ class _EvaluationBatch:
     stage: str
     family: str | None = None
     failures: list[dict[str, object]] = field(default_factory=list)
+    stratum: int | None = None
 
     def record(self, fold: int, reason: str | None, *, propensity: bool = False) -> None:
         if reason is not None:
@@ -1400,6 +1401,7 @@ class _EvaluationBatch:
             self.failures.append(
                 {
                     "stage": self.stage,
+                    **({} if self.stratum is None else {"stratum": self.stratum}),
                     "population": "evaluation",
                     "fold": fold,
                     "reason": reason,
@@ -1427,6 +1429,22 @@ def isolated_evaluation(
     token = _evaluation_batch.set(batch)
     try:
         yield batch
+    finally:
+        _evaluation_batch.reset(token)
+
+
+@contextmanager
+def _evaluation_stratum(codes: IntArray | None, code: int) -> Iterator[None]:
+    """Restrict an optional prediction batch before stitching, sharing its failure log."""
+    batch = _evaluation_batch.get()
+    if batch is None or codes is None:
+        yield
+        return
+    # A foldwise design appends the training slab after the evaluation rows.
+    active = batch.active & (codes[: len(batch.active)] == code)
+    token = _evaluation_batch.set(replace(batch, active=active, stratum=code))
+    try:
+        yield
     finally:
         _evaluation_batch.reset(token)
 

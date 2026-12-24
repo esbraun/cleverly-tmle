@@ -89,13 +89,14 @@ from ._nuisance import (
     NuisanceEstimates,
     Propensity,
     _evaluation_batch,
+    _evaluation_stratum,
     cross_fit_companion,
     design_row_units,
     fit_on_rows,
     isolated_evaluation,
 )
 from ._strata import companion_stratum_codes
-from ._treatment_policy import EntryAudit, TreatmentPolicy
+from ._treatment_policy import EntryAudit, TreatmentPolicy, training_mask
 
 __all__ = [
     "REDUCED_CROSSFITS",
@@ -716,6 +717,12 @@ def fit_reduced(
     # ``(K, n)`` per role per arm: fold ``k``'s model at every row of slab ``k``.
     slab_columns: dict[str, list[FloatArray]] = {name: [] for name in names}
 
+    # All positive training rows need predictions even for an arm-specific qr fit.
+    slab_masks = (
+        None
+        if inner is None or treatment_policy is None
+        else [training_mask(data, nuisance.folds, k) for k in range(inner.n_folds)]
+    )
     treatment_bounds = g_bounds if treatment_policy is None else None
     for arm in arms:
         indicator = (np.asarray(data.treatment, dtype=float) == float(arm)).astype(float)
@@ -740,6 +747,7 @@ def fit_reduced(
                     reduction=reduction,
                     inner=inner,
                     fold=fold,
+                    required=None if slab_masks is None else slab_masks[fold],
                 )
                 for fold in range(inner.n_folds)
             ]
@@ -841,6 +849,7 @@ def fit_reduced(
                             ]
                         ),
                         companion=stacked,
+                        slab_masks=slab_masks,
                         fit_mask=fit_mask,
                         data=data,
                         nuisance=nuisance,
@@ -950,6 +959,7 @@ def _roles(
     reduction: str,
     inner: InnerDesigns | None = None,
     fold: int = 0,
+    required: BoolArray | None = None,
 ) -> dict[str, tuple[FloatArray, FloatArray]]:
     r"""The ``(design, target)`` of each reduced regression, off one pair of primary arrays.
 
@@ -981,7 +991,12 @@ def _roles(
             if g_bounds is None
             else mechanism_fit.bounded(g_bounds)[:, mechanism_fit.column_for(arm)]
         )
-        roles["gr2"] = (designs["gr2"], (indicator - g) / g)
+        if required is None:
+            residual = (indicator - g) / g
+        else:
+            residual = np.zeros_like(g)
+            residual[required] = (indicator[required] - g[required]) / g[required]
+        roles["gr2"] = (designs["gr2"], residual)
     return roles
 
 
@@ -1024,6 +1039,7 @@ def _reduced_column(
     target: FloatArray,
     training: list[tuple[FloatArray, FloatArray]] | None,
     companion: list[FloatArray] | None,
+    slab_masks: list[BoolArray] | None = None,
     fit_mask: BoolArray | None,
     data: CausalData,
     nuisance: NuisanceEstimates,
@@ -1078,6 +1094,7 @@ def _reduced_column(
             target=target,
             training=training,
             companion=companion,
+            slab_masks=slab_masks,
             fit_mask=fit_mask,
             data=data,
             nuisance=nuisance,
@@ -1095,6 +1112,7 @@ def _reduced_column(
         target=target,
         training=training,
         companion=companion,
+        slab_masks=slab_masks,
         fit_mask=fit_mask,
         data=data,
         nuisance=nuisance,
@@ -1114,6 +1132,7 @@ def _stratified_column(
     target: FloatArray,
     training: list[tuple[FloatArray, FloatArray]] | None,
     companion: list[FloatArray] | None,
+    slab_masks: list[BoolArray] | None = None,
     fit_mask: BoolArray | None,
     data: CausalData,
     nuisance: NuisanceEstimates,
@@ -1141,13 +1160,17 @@ def _stratified_column(
     for code in range(data.n_strata):
         inside = strata == code
         try:
-            with kept_as(stratum=str(data.stratum_label(code))):
+            with (
+                kept_as(stratum=str(data.stratum_label(code))),
+                _evaluation_stratum(companion_strata, code),
+            ):
                 values, at_companion = _pooled_column(
                     learner,
                     design=design,
                     target=target,
                     training=training,
                     companion=companion,
+                    slab_masks=(None if slab_masks is None else [m & inside for m in slab_masks]),
                     fit_mask=mask & inside,
                     data=data,
                     nuisance=nuisance,
@@ -1271,6 +1294,7 @@ def _pooled_column(
     target: FloatArray,
     training: list[tuple[FloatArray, FloatArray]] | None,
     companion: list[FloatArray] | None,
+    slab_masks: list[BoolArray] | None = None,
     fit_mask: BoolArray | None,
     data: CausalData,
     nuisance: NuisanceEstimates,
@@ -1304,6 +1328,7 @@ def _pooled_column(
             matrix=matrix,
             training=training,
             companion=elsewhere,
+            slab_masks=slab_masks,
             fit_mask=fit_mask,
             data=data,
             nuisance=nuisance,
@@ -1338,6 +1363,7 @@ def _slab_column(
     matrix: FloatArray,
     training: list[tuple[FloatArray, FloatArray]],
     companion: list[FloatArray] | None,
+    slab_masks: list[BoolArray] | None = None,
     fit_mask: BoolArray | None,
     data: CausalData,
     nuisance: NuisanceEstimates,
@@ -1377,7 +1403,9 @@ def _slab_column(
     def run_fold(
         index: int, train: IntArray, test: IntArray
     ) -> tuple[int, IntArray, FloatArray, FloatArray | None, Any, str | None]:
-        rows = train[mask[train]]
+        required = None if slab_masks is None else slab_masks[index]
+        fit_rows = mask if required is None else mask & required
+        rows = train[fit_rows[train]]
         if rows.size == 0:
             raise ValueError(
                 "a cross-fitting fold has no trainable rows for a reduced regression. "
@@ -1406,18 +1434,21 @@ def _slab_column(
         elsewhere = None
         if companion is not None:
             matrix_at_fold = companion[index]
-            if active is None:
+            if required is None:
                 elsewhere = clipped(
                     np.asarray(predict_mean(model, matrix_at_fold, task), dtype=float)
                 )
             else:
                 # The slab has the same prediction batch with or without evaluation.
-                split = len(active)
-                slab = clipped(
-                    np.asarray(predict_mean(model, matrix_at_fold[split:], task), dtype=float)
-                )
+                split = 0 if active is None else len(active)
+                slab = np.zeros(n, dtype=float)
+                if required.any():
+                    predicted = predict_mean(model, matrix_at_fold[split:][required], task)
+                    if predicted.shape != (int(required.sum()),):
+                        raise ValueError("invalid training slab prediction shape")
+                    slab[required] = clipped(predicted)
                 evaluation = np.zeros(split, dtype=float)
-                if not failed and active.any():
+                if active is not None and not failed and active.any():
                     try:
                         predicted = predict_mean(model, matrix_at_fold[:split][active], task)
                         if (
