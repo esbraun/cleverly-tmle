@@ -1,0 +1,258 @@
+"""A rejected inner return must stop the complete-data targeting transaction."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+import pandas as pd
+import pytest
+
+from cleverly.data import CausalData
+from cleverly.estimators import _treatment_dispatch as dispatch
+from cleverly.estimators import targeting
+from cleverly.estimators._nuisance import (
+    CompanionEstimates,
+    InnerDesigns,
+    NuisanceEstimates,
+    Propensity,
+)
+from cleverly.estimators._treatment_policy import TreatmentPolicy
+from cleverly.estimators.reduced import ReducedSet
+from cleverly.fluctuation._treatment_fit import TreatmentFailure
+from cleverly.fluctuation.iterative import InitialFit
+from cleverly.learners.crossfit import Folds
+from cleverly.utils.bounds import OutcomeScaler
+
+ARMS = (0.0, 1.0)
+BOUNDS = (0.01, 0.99)
+ORDERS = ("drtmle", "benkeser")
+
+
+def _alternate(order, *, evaluation=False, poison=None, refits=None):
+    # Each fold has the full W x A x Y table. Both outcome scores are exactly
+    # zero at .5. The only nonzero treatment column is constant and takes
+    # .375 to .5, so the closing equation is already solved.
+    w = np.repeat([0, 1, 0, 1], 4)
+    frame = pd.DataFrame({"W": w, "A": [0, 0, 1, 1] * 4, "Y": [0, 1] * 8})
+    data = CausalData.from_frame(frame, treatment="A", outcome="Y", covariates=["W"])
+    policy = TreatmentPolicy("complete", ("Q", "g"), "auto", "free", None, BOUNDS, BOUNDS, data.n)
+    folds = Folds(np.repeat([0, 1], 8), 2)
+    q = InitialFit(np.full(16, 0.5), {a: np.full(16, 0.5) for a in ARMS})
+    g = Propensity(np.tile([0.625, 0.375], (16, 1)), ARMS)
+    reduced = ReducedSet(
+        qr=np.tile([0.0, 0.125], (16, 1)),
+        gr1=np.full((16, 2), 0.5),
+        gr2=np.column_stack([w - 0.5, 0.5 - w]),
+        arms=ARMS,
+        g_bounds=BOUNDS,
+        treatment_policy=policy,
+    )
+
+    def copies(population):
+        # Fold 1 trains on the first eight rows. Magnify one design only
+        # there (or on an excluded row) without changing its incoming g.
+        qr = reduced.qr.copy()
+        if poison == population:
+            qr[0, 1] = 100.0
+        if population == "training" and poison == "excluded":
+            qr[8, 1] = 100.0
+        return reduced, replace(reduced, qr=qr)
+
+    inner = InnerDesigns((q, q), (g, g), copies("training"))
+    companion = None
+    if evaluation:
+        companion = CompanionEstimates(data, (q, q), (g, g), (8, 8), copies("evaluation"))
+    nuisance = NuisanceEstimates(
+        g, q, OutcomeScaler(0.0, 1.0), folds, reduced=reduced, inner=inner, companion=companion
+    )
+
+    def refit(current, families):
+        if refits is not None:
+            refits.append((families, current.companion is not None))
+        at_eval = () if current.companion is None else current.companion.reduced
+        return reduced, at_eval, current.inner.reduced
+
+    _, fit = targeting.solve_with_reduction(
+        data,
+        nuisance,
+        "mean",
+        targeting.TargetingSpec(),
+        reduction=targeting.ReductionSpec(refit=refit, order=order),
+        bounds=BOUNDS,
+        nuisance_bound=1e-8,
+        scaled=data.outcome,
+        weights=data.weights,
+        observed=data.observed,
+        warn=False,
+        max_outer=3,
+    )
+    return fit
+
+
+def _keep_score_open(monkeypatch):
+    """Force an unsolved restatement while leaving every inner solve intact."""
+    score = targeting._reduced_mechanism_score
+
+    def open_score(*args, **kwargs):
+        values, scale = score(*args, **kwargs)
+        return np.full_like(values, 0.125), scale
+
+    monkeypatch.setattr(targeting, "_reduced_mechanism_score", open_score)
+
+
+@pytest.mark.parametrize("order", ORDERS)
+@pytest.mark.parametrize(
+    ("step", "equation", "previous"),
+    [
+        ("prime", "(8)", "entry"),
+        ("outer:1", "(8)", "prime"),
+        ("outer:1", "(10)", "prime"),
+        ("outer:1", "(9)", "prime"),
+        ("outer:2", "(9)", "outer:1"),
+        ("closing:1", "(9)", "outer:1"),
+        ("closing:2", "(8) and (10)", "closing:1"),
+    ],
+)
+def test_failed_small_score_is_never_consumed(monkeypatch, order, step, equation, previous):
+    if step == "outer:2":
+        _keep_score_open(monkeypatch)
+    refits = []
+    outcome = targeting.solve_submodel
+    treatment = dispatch.solve_treatment
+    calls = {"outcome": 0, "treatment": 0}
+    component = "treatment" if equation == "(9)" else "outcome"
+    if component == "treatment":
+        index = 1 if step == "outer:1" else 2
+    elif step == "prime":
+        index = 1
+    elif step == "closing:2":
+        index = 4
+    else:
+        index = 2 if (order == "benkeser") == (equation == "(8)") else 3
+    rejected_at = []
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("targeting used a rejected endpoint")
+
+    def inject(kind, fit):
+        calls[kind] += 1
+        if kind != component or calls[kind] != index:
+            return fit
+        assert fit.converged and fit.failure is None
+        assert np.max(np.abs(fit.score)) <= targeting.TargetingSpec().tol
+        rejected_at.append(len(refits))
+        for name in (
+            "solve_submodel",
+            "_outcome_objective",
+            "_column_block",
+            "_reduced_mechanism_score",
+            "_restated_outcome_score",
+        ):
+            monkeypatch.setattr(targeting, name, forbidden)
+        monkeypatch.setattr(dispatch, "solve_treatment", forbidden)
+        monkeypatch.setattr(dispatch, "apply_treatment", forbidden)
+        monkeypatch.setattr(targeting._Companion, "take_outcome", forbidden)
+        monkeypatch.setattr(targeting._Companion, "take_mechanism", forbidden)
+        return replace(fit, converged=False, failure="max_iter_reached")
+
+    def solve_outcome(*args, **kwargs):
+        return inject("outcome", outcome(*args, **kwargs))
+
+    def solve_treatment(*args, **kwargs):
+        fit, diagnostics = treatment(*args, **kwargs)
+        return inject("treatment", fit), diagnostics
+
+    monkeypatch.setattr(targeting, "solve_submodel", solve_outcome)
+    monkeypatch.setattr(dispatch, "solve_treatment", solve_treatment)
+    with pytest.raises(TreatmentFailure, match="max_iter_reached") as raised:
+        _alternate(order, evaluation=True, refits=refits)
+    assert rejected_at == [len(refits)]
+    detail = raised.value.detail
+    assert (detail["step"], detail["equation"], detail["component"]) == (step, equation, component)
+    assert detail["stage"] == "solve" and not detail["converged"]
+    assert np.isfinite(detail["proposal"]).all()
+    assert max(map(abs, detail["score"])) <= targeting.TargetingSpec().tol
+    safe = detail["last_safe"]
+    assert safe["step"] == previous
+    assert ("fluctuation" in safe) == (previous != "entry")
+    if previous in ("outer:1", "closing:1"):
+        assert safe["rounds"] == 1
+        assert safe["vintage"] == dict.fromkeys(("qr", "gr1", "gr2"), "outer:1")
+        assert safe["last_trace"][0] == 1
+        assert safe["last_trace"][-1] == pytest.approx(-32 * np.log(2))
+        if previous == "closing:1":
+            assert safe["closing_step"] == 1
+        else:
+            assert safe["joint"] == safe["last_trace"][-1]
+    else:
+        assert safe["vintage"] == {} and "rounds" not in safe
+    assert all(row["step"] != step for row in detail["committed"])
+    rejected = detail["rejected"]
+    assert all(row["step"] == step for row in rejected)
+    if component == "treatment":
+        assert [row["population"] for row in rejected] == ["production"]
+    elif step == "outer:1" and order == "drtmle":
+        assert [row["population"] for row in rejected] == [
+            "production",
+            "training",
+            "training",
+            "evaluation",
+            "evaluation",
+        ]
+    else:
+        assert not rejected
+
+
+@pytest.mark.parametrize("order", ORDERS)
+def test_required_carry_aborts_but_optional_carry_disables_only_evaluation(order):
+    with pytest.raises(TreatmentFailure) as raised:
+        _alternate(order, evaluation=True, poison="training")
+    detail = raised.value.detail
+    assert (detail["population"], detail["fold"], detail["stage"]) == ("training", 1, "carry")
+    assert detail["last_safe"]["step"] == "prime"
+    assert [row["population"] for row in detail["rejected"]] == [
+        "production",
+        "training",
+        "training",
+    ]
+
+    plain = _alternate(order)
+    assert plain.reduction.exit_reason == "tolerance" and plain.reduction.converged
+    np.testing.assert_allclose(plain.mechanism.propensity, 0.5, atol=1e-9, rtol=0)
+    refits = []
+    failed = _alternate(order, evaluation=True, poison="evaluation", refits=refits)
+    record = failed.reduction
+    assert record.evaluation is None
+    failure = record.evaluation_failure
+    assert (failure["step"], failure["population"], failure["fold"]) == ("outer:1", "evaluation", 1)
+    assert failure["reason"] == detail["reason"]
+    assert [row["fold"] for row in failure["rejected"]] == [0, 1]
+    assert not any(
+        row["population"] == "evaluation" and row["step"] != "entry"
+        for row in record.treatment_audit
+    )
+    assert [present for _, present in refits] == [order == "benkeser"] * 2
+    excluded = _alternate(order, evaluation=True, poison="excluded")
+    assert excluded.reduction.evaluation_failure is None
+    assert excluded.reduction.evaluation is not None
+    for fit in (failed, excluded):
+        assert fit.reduction.trace == plain.reduction.trace
+        np.testing.assert_array_equal(fit.mechanism.propensity, plain.mechanism.propensity)
+        np.testing.assert_array_equal(fit.targeted.observed, plain.targeted.observed)
+
+
+@pytest.mark.parametrize("order", ORDERS)
+def test_ordinary_stall_and_closing_cap_survive_successful_inner_solves(monkeypatch, order):
+    _keep_score_open(monkeypatch)
+    close = targeting._close_at_frozen_reductions
+
+    def one_step(*args, **kwargs):
+        return close(*args, max_steps=1, **kwargs)
+
+    monkeypatch.setattr(targeting, "_close_at_frozen_reductions", one_step)
+    record = _alternate(order).reduction
+    assert record.exit_reason == "stall" and record.rounds == 2
+    assert record.closing_capped and record.closing == 2
+    assert not record.converged and record.failure == "max_iter_reached"
+    assert record.treatment_audit[-1]["step"] == "final"
