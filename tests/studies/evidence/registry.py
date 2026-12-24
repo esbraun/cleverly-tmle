@@ -680,6 +680,9 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.canonical_in_sample_design_width_events import (
         STUDY as IN_SAMPLE_DESIGN_WIDTH_EVENTS,
     )
+    from tests.studies.canonical_in_sample_design_width_longitudinal import (
+        STUDY as IN_SAMPLE_DESIGN_WIDTH_LONGITUDINAL,
+    )
     from tests.studies.canonical_incremental_interventions import (
         STUDY as CANONICAL_INCREMENTAL_INTERVENTIONS,
     )
@@ -1129,6 +1132,7 @@ def registered() -> tuple[StudyRecord, ...]:
         KNOWN_SCORE_ATT,
         IN_SAMPLE_DESIGN_WIDTH,
         IN_SAMPLE_DESIGN_WIDTH_EVENTS,
+        IN_SAMPLE_DESIGN_WIDTH_LONGITUDINAL,
         DRTMLE_ONE_WRONG,
         DRTMLE_FOLDWISE,
         DRTMLE_FOLDWISE_N1500,

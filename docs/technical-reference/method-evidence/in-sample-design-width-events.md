@@ -18,7 +18,7 @@ against an exact truth. A zero-row equivalence artifact records the absence of a
 | laws | independent standard normal covariates that enter the logit through their scaled sum. `uneven` designs: about 6% of rows have the event, and few rows hold most of the residual variance. `rare` designs: about 2% of rows have the event |
 | outcome regressions | correctly specified |
 | mechanism | the treated share, with treatment randomized to half the rows |
-| designs at the limit | 4, on 4,000 or 8,000 rows with 4 to 16 columns in a regression, R = 20,000 each |
+| designs at the limit | 4, on 4,000 or 8,000 rows with 5 to 16 columns in a regression, R = 20,000 each |
 | designs past the limit | 2 controls with 80 columns on 4,000 rows, which is exactly one column per 50 rows, R = 20,000 each |
 | truth | Gauss-Hermite quadrature |
 | primary budget | 2,800 replications of `uneven_4k` for the ATE and both arm means, on their own stream |
@@ -154,7 +154,7 @@ from the committed results and checked at the precision printed.
   outcomes are almost settled and a small group of rows holds the variance.
 - **Randomized treatment and a correct regression.** No cell pairs a rare outcome with confounding,
   with a wrong regression or with clusters.
-- **Unpenalized logistic regression.** A penalized regression loses less, and its columns are counted
+- **Unpenalized logistic regression.** A penalized regression should lose less, and its columns are counted
   in full.
 - **The ATE.** The arm means are reported. Ratios of rare risks take the same limit, unmeasured here.
 - **At most 8,000 rows.** The limit is a fixed ratio, and theory gives no guarantee at a fixed ratio

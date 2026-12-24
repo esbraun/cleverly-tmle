@@ -9,7 +9,7 @@ column per cluster when the followers' shares do not differ between clusters.
 
 A :class:`Design` is one law, size, width and method. :data:`AT_LIMIT` holds the designs at the
 widest width that keeps its label, :data:`PAST_LIMIT` the designs beyond it, and
-:data:`TWINS` the same laws at one or two columns.
+:data:`TWINS` the same laws at one to four columns.
 
 The covariates at the first visit are ``W ~ N(0, I_p)`` and those of a later visit are
 ``L_t ~ N(0, I_q)``, all independent. With ``S = sum(W) / sqrt(p)`` and
@@ -715,7 +715,7 @@ EARLY: Mapping[str, Design] = {
     ),
 }
 
-#: The designs at the limit whose ratio is read beside a twin of one or two columns.
+#: The designs at the limit whose ratio is read beside a twin of one to four columns.
 PAIRED: tuple[str, ...] = (
     "confounded_4k",
     "sdr_16k",

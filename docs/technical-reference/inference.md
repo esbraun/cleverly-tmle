@@ -664,7 +664,8 @@ candidate.
 
 A class that declares its own family states its width with a
 `cleverly_design_columns(self, inputs)` method, which is also called with the count of the inputs
-without the treatment columns. If it raises, the label reads experimental and names the error. Without one the package counts the input columns as
+without the treatment columns. If it raises, the label reads experimental and names the error.
+Without one the package counts the input columns as
 a lower bound, and it cannot see terms that the class adds itself. The mechanisms are not counted:
 a wide mechanism spreads the weights, which the standard error and the
 [sparse-arm floor](#arm-leverage-correction) already read.
@@ -676,7 +677,8 @@ same ratio. In the study below, the fits on 40 clusters treated whole read `T11.
 reference, and the same design on 80 clusters reads `T12`, with a normal reference.
 
 **What the study measured.** The [in-sample width study](method-evidence/in-sample-design-width.md)
-fitted 22 designs inside or at a limit, 19 of them at or near one, with 20,000 samples each. Every ATE interval covered between .945 and .957,
+fitted 22 designs inside or at a limit, 19 of them at or near one, with 20,000 samples each.
+Every ATE interval covered between .945 and .957,
 and the SE over the sampling SD lay between .976 and 1.010. Past the limit, 100 columns on 1,000
 rows covered .921 to .925, and 250 columns .817 to .856.
 
@@ -771,11 +773,24 @@ restricted mean that passed does not license the risks it averages, and a Wald i
 does not license a percentile interval or a band. The row's `limits` say where a design for an early
 or a shared regression rests on the calibration of a later estimate.
 
+**What the study measured.** The [longitudinal width
+study](method-evidence/in-sample-design-width-longitudinal.md) fitted 34 designs inside or at a limit,
+with 20,000 or 40,000 samples each. Their intervals covered between .944 and .951, and the SE over the
+sampling SD lay between .973 and 1.003. At .20 columns per person who follows the plan the ratio was
+.818 to .857, lowest with three visits, and at .40 it was .576.
+
+Ten of the designs were also fitted with 1 to 4 columns. Against those fits the estimated loss in the
+SE over the sampling SD was at most 2.1%, and the joint 99% intervals reach 3.7%. No design read past
+the loss declared for it before the run: 2% for eight designs, and 4% for the two whose residual
+variance sits in few rows. Bands, percentile intervals and restricted means take the same limits by
+the same argument, unmeasured.
+
 **What the count does not see.** The bound on $K_v$ assumes that the residual variance is spread over
-many rows. When a few uncertain rows hold most of it, the loss can be larger than the count says.
-Three designs at the edge of the rule show it: covariates that nearly determine a common outcome,
-heavy weights on a stratum of risk .6, and a state that most people keep from visit to visit.
-Cross-fit such an outcome.
+many rows. When a few uncertain rows hold most of it, theory puts the loss above what the count says.
+Three kinds of design do this: covariates that nearly determine a common outcome, heavy weights on a
+stratum of risk .6, and a state that most people keep from visit to visit. The study fitted one of
+each at the edge of the rule. Against their fits with few columns they read .981, .979 and .991, and
+no interval excludes the 2% that the count allows. Cross-fit such an outcome.
 
 ## Calibrated variance propensity
 

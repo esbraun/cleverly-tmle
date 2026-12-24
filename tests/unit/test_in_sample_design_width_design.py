@@ -160,15 +160,16 @@ def at_least(name: str) -> float:
     return law.DESIGNS[name].columns / DESIGN_WIDTH_LIMIT
 
 
-#: The unit of the governing ratio, where it is not the rows of the regression.
+#: The unit of the governing ratio, where it is not the rows of the regression. A registered cell
+#: answers for the clusters of ``whole_40`` and ``whole_80``, so their events are the closest limit.
 UNITS = {
     "by_arm_2k": "arm_rows",
     "quadratic_4k": "arm_rows",
     "products_4k": "arm_rows",
     "rare_products": "arm_rows",
     "whole_200": "clusters",
-    "whole_80": "clusters",
-    "whole_40": "clusters",
+    "whole_80": "events",
+    "whole_40": "events",
     "whole_60": "clusters",
     "by_row_100": "equal_clusters",
     "site_100": "equal_clusters",

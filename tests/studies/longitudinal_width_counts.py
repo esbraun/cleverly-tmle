@@ -548,7 +548,8 @@ def pruned(cells: Iterable[Draws]) -> list[Design]:
 
 
 #: Rows whose evidence is a cell that the fit of another row draws. The two linearized variances
-#: read one fit, and the two-visit dose policies of the variance study now have rows of their own.
+#: read one fit. The p4 tail and twin cells of the variance study fit the classifier ratio, whose fits
+#: read the ``G39`` rows, and the inventory scores them for the density rows.
 ALSO_SHOWS = {
     "G67.linearized_in_sample_brr": "G67.linearized_in_sample_jkn",
     "G39.ltmle.tau2": "G10.continuous",

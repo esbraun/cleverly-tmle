@@ -21,10 +21,10 @@ family                     cells
                            that a registered row covers
 ``names_width``            past the limit, the share of draws whose reason names it: every
                            completed fit
-``early_horizon``          one fit past the limit at its last visit: every completed fit keeps the
-                           first visit inside and names the width at the last
-``twin_ratio``             reported: ten designs at the limit are fitted again at one or two
-                           columns, and so is a law whose risk sits in one small stratum.  The
+``early_horizon``          one fit past the limit at its last visit: every completed fit names no
+                           width at the first visit and names the width at the last
+``twin_ratio``             reported: ten designs at the limit are fitted again at one to
+                           four columns, and so is the persistent state.  The
                            ratio of the two SE ratios is the loss that the width costs
 ``levels``                 reported: the mean under the plan of interest of every design at the
                            limit

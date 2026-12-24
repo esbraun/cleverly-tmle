@@ -2674,6 +2674,9 @@ REPEATED_REGIMENS: dict[str, str] = {
 
 #: The bracketed half of a longitudinal estimand key.
 REGIMENS: dict[str, str] = {
+    # ``in-sample-design-width-longitudinal`` (X237).
+    "treated": "treat at every visit",
+    "untreated": "treat at no visit",
     "arm0": "assign arm 0 at baseline and hold it",
     "arm1": "assign arm 1 at baseline and hold it",
     "arm2": "assign arm 2 at baseline and hold it",
@@ -9634,7 +9637,7 @@ _LW_TWINS = {
 }
 PROPERTIES.update(
     {
-        "early_horizon": "a fit too wide at its last visit keeps the label of its first",
+        "early_horizon": "a fit too wide at its last visit names no width at its first",
         "twin_ratio": "the same design at a few columns, whose SE ratio divides the wide one's",
         "levels": "the intervals of the mean under one plan at the width limits, reported",
     }
@@ -9681,8 +9684,8 @@ STUDY_CELLS.update(
         },
         (_LW_SLUG, "early_horizon", "early_horizon_4k"): (
             "survival by iterated means over four visits, one treatment held, 20 columns on 4,000 "
-            "people: the share of draws that keep the label of the first visit and name the width "
-            "at the last",
+            "people: the share of draws whose label names no width at the first visit and names the "
+            "width at the last",
             "every completed fit, and " + _DW_SHARE,
         ),
         **{

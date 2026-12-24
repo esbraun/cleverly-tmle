@@ -396,6 +396,8 @@ So check two counts for each plan at its last time point:
 The rows fall quickly. With 1,000 people and two treatment times that each go one way or the other
 for half of them, about 250 people follow "always treat" to the end, enough for 5 columns. A
 model over time usually has more, because it also adjusts for what was recorded at earlier visits.
+If the model of an earlier time point has more columns than the last one, check it too. A hazard
+model counts everyone still at risk, on any plan.
 
 An estimate past either count reads `experimental`. Its reason names the plan, the time point and
 both numbers:
