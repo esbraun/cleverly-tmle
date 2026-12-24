@@ -121,7 +121,10 @@ def configuration_reason(result: Any) -> str:
     thin, withheld = coefficients_by_count(curve)
     if thin or withheld or result.band_reason:
         if len(thin) + len(withheld) == len(curve.terms) or not curve.supports:
-            return ""
+            if reason_kind(reason) != "no_row":
+                return ""
+            # No study covers the fit, so more rows alone would not make it supported.
+            return vocabulary.EXPERIMENTAL_REASONS["no_row"].format(names="the curve")
         dense = combine_support(curve.supports)
         if dense.label != "experimental":
             return ""

@@ -7,6 +7,7 @@ share.
 from __future__ import annotations
 
 import importlib
+import re
 from dataclasses import replace
 from typing import Any
 
@@ -21,8 +22,10 @@ import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import CausalStudy, MSMProjection, PointTreatment, RegimeMean
-from cleverly._inference_status import status_record
-from cleverly._support import Classification, Support, experimental_for
+from cleverly._inference_status import DECIDING_ROWS_NOTE, status_record
+from cleverly._summary import vocabulary
+from cleverly._summary._effect_curve import coefficients_by_count
+from cleverly._support import Classification, Support, experimental_for, registered_rows
 from cleverly.bases import Linear, Modifiers
 from cleverly.effect_modification import EffectModification
 from cleverly.estimators import DRTMLE, TMLE
@@ -381,6 +384,50 @@ def test_a_supported_row_is_not_supported_with_a_withheld_coefficient() -> None:
     assert replace(result, estimates=estimates).effect_curve().status == "experimental"
 
 
+def _tails(seed: int) -> Any:
+    """The curve over one modifier with heavy tails, so that few rows decide both of its ends."""
+    frame = draw(rows=100)
+    frame["X"] = np.random.default_rng(seed).standard_t(1.5, 100)
+    return fit(frame, ("X",)).effect_curve()
+
+
+def test_the_plot_names_each_end_that_few_rows_decide() -> None:
+    curve = _tails(4)
+    said = " ".join(notes(curve.plot(modifier="X")))
+    for words, column in (("rows decide the curve at X", "few"), ("is drawn at X", "gone")):
+        found = re.search(rf"{words} from (\S+) to (\S+) and from (\S+) to (\S+)\. ", said)
+        assert found is not None, said
+        ends = [float(end) for end in found.groups()]
+        pad = 0.35 * (ends[2] - ends[1])  # wider than one step of the grid
+        read = curve.model.references({"X": np.linspace(ends[1] + pad, ends[2] - pad, 5)})
+        assert not (np.isfinite(read.df) if column == "few" else read.withheld).any()
+
+
+def test_the_plot_draws_the_interval_that_predict_returns() -> None:
+    """One coefficient is withheld and few rows decide the other, but not every point."""
+    curve = _tails(3)
+    assert curve.inference_status == "few_deciding_units_plugin"
+    assert curve.model.inference == "influence_curve"
+    assert np.isfinite(curve.predict({"X": [0.0]}, interval=True)["ci_lower"][0])
+    figure = curve.plot(modifier="X")
+    assert _drawn(figure, _core.GID_INTERVAL)
+    assert not any("No interval is drawn. " in line for line in notes(figure))
+
+
+def test_a_curve_that_few_rows_decide_keeps_the_reason_of_its_fit() -> None:
+    curve = fit(draw((3,), rows=36), ("X",), cross_fit=False).effect_curve()
+    assert coefficients_by_count(curve.model) == (["(intercept)", "X"], [])
+    printed = curve.summary()
+    assert "No validation study covers" in printed.note("curve_experimental").text
+    assert "holds more" not in printed.note("curve_few_units").text
+
+
+def test_the_note_on_the_t_reference_names_rows_or_clusters(thin: Any) -> None:
+    assert thin.summary().note("t_reference").text == DECIDING_ROWS_NOTE
+    clustered = fit(draw(), cluster="C").summary().note("t_reference").text
+    assert clustered == vocabulary.NOTE_TEXTS["t_reference"].format(threshold=40)
+
+
 def test_a_curve_names_its_thin_coefficient_and_not_the_fit(thin: Any) -> None:
     supported = Support("supported", "A study covers it.", ("study",), row="R")
     few = experimental_for(supported, sparse_rows_note(thin.estimates[V].deciding))
@@ -417,19 +464,21 @@ def test_an_unsolved_node_score_keeps_the_label_of_few_rows(
     scores = importlib.import_module("cleverly.validation.longitudinal")
     monkeypatch.setattr(scores, "_fitted_scores", lambda *args, **settings: None)
     monkeypatch.setattr(module, "longitudinal_score_reason", lambda check: "A score is unsolved.")
+    row = next(row for row in registered_rows() if row.id == "G01")
+    # About 31 rows decide this one: enough for no label, and it still reads a t reference.
+    some = replace(thin.estimates[ONE], deciding_df=30.0)
+    pair = replace(thin.estimates[X], components=(thin.estimates[V], some))
+    given = thin.estimates | {X: pair, ONE: some}
     _, _, stamped = module._with_score_verdict(
-        Classification(thin.config.support_key),
-        "tmle",
-        None,
-        None,
-        None,
-        (),
-        dict(thin.estimates),
-        policy=False,
+        Classification(row.key, row=row), "tmle", None, None, None, (), given, policy=False
     )
-    for name, estimate in stamped.items():
-        assert estimate.support.label == "experimental"
-        assert ("Few rows decide" in estimate.support.reason) == (name == V)
+    parts = dict(zip((V, ONE), stamped[X].components, strict=True))
+    for name, estimate in [*stamped.items(), *parts.items()]:
+        reason = estimate.support.reason
+        assert "A score is unsolved." in reason
+        assert ("Few rows decide" in reason) == (name == V)
+        assert ("Student t" in reason) == (name != X)
+        assert "inverse-propensity" not in reason
 
 
 def test_the_working_model_curve_draws_a_withheld_level_as_a_point() -> None:

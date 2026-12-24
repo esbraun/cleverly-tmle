@@ -6439,18 +6439,18 @@ def _with_score_verdict(
                 restamped(components[0], policy=policy),
                 restamped(components[1], policy=policy),
             )
-        return replace(
+        stamped = replace(
             estimate,
             support=_support_of(updated, estimate.inference, estimate.stamped_df, policy=policy),
             components=components,
         )
+        # The reason of a projection coefficient is its own few rows and not those of an arm.
+        return label_sparse_rows({estimate.name: stamped}, updated)[estimate.name]
 
     def stamp(
         items: Mapping[str, ParameterEstimate], *, policy: bool
     ) -> dict[str, ParameterEstimate]:
-        return label_sparse_rows(
-            {name: restamped(estimate, policy=policy) for name, estimate in items.items()}
-        )
+        return {name: restamped(estimate, policy=policy) for name, estimate in items.items()}
 
     repeats = tuple(
         replace(repeat, estimates=stamp(repeat.estimates, policy=policy)) for repeat in repeats

@@ -667,7 +667,9 @@ pooled second moment of the standardized residuals. A hazard walk takes the bino
 multinomial covariance of the event at each node. The working covariance sets the correction and
 the counts below. The reported variance is the robust variance of the corrected curve.
 
-On a clustered fit every row of a cluster takes the matrix of its cluster. The clustered variance
+On a clustered fit every row of a cluster takes the matrix of its cluster. Under `strata=` it takes
+the matrix of the part of its cluster in its stratum, because each stratum solves its own
+equations. The count $K$ below still reads whole clusters. The clustered variance
 already divides a cluster total by $1-s_c$ ([Clusters](#clusters)), so the corrected curve carries
 the factor $(1-s_c)\sqrt{J/(J-1)}$ in place of that division.
 
@@ -698,9 +700,11 @@ returns whichever applies, and `estimate.design_df` the value of the clusters of
 this rule. A contrast reads its own units and not the smallest count of its inputs, with one
 exception: coefficients of two blip nodes have no joint record, so their contrast reads the
 smaller count. A repeated fit takes the smallest count of its splits. There, on rows without
-clusters, the limits of a `contrast()` and of the same point of `effect_curve()` can differ by a few
-ten-thousandths of a standard error, because the two read the skewness of different summaries of
-the split curves. The standard error and the degrees of freedom agree.
+clusters, the limits of a `contrast()` and of the same point of `effect_curve()` can differ, because
+the two read the skewness of different summaries of the split curves. The gap grows with the
+skewness. It was 0.0007 of a standard error in a draw with normal noise, and up to 0.2 in 12 draws of
+400 rows with lognormal noise of log standard deviation 1.3. The standard error and the degrees of
+freedom agree.
 
 **The label.** An estimate takes [`sparse_arm_plugin`](#inference-status) when the rows that decide it, counted
 as rows on a clustered fit too, number below 24 on a cross-fitted fit (`ATT_ARM_FLOOR`) or round
@@ -756,9 +760,9 @@ $$
 | fewer than 40 effective clusters | `"Hotelling F"` at the fit's degrees of freedom, when its p-value is the larger of the two. More terms than degrees of freedom are refused |
 
 - **Draws.** The seed is fixed, so a test repeats to the bit. It draws 20,000 matrices when at most
-  250 units exceed the bound and 5,000 otherwise. That takes up to about two CPU-seconds with 8 terms
-  and up to 17 with 20 terms on 5,000 rows, times the splits of a repeated fit. The extra draws for a small
-  p-value, below, can raise the last figure to about 4.5 minutes.
+  250 units exceed the bound and 5,000 otherwise. That takes up to about two CPU-seconds with 8
+  terms and up to 17 with 20 terms on 5,000 rows, times the splits of a repeated fit. The extra draws
+  for a small p-value, below, can raise the last figure to about 4.5 minutes.
 - **Small p-values.** The draws resolve a p-value when its simulation error is at most 20% of it.
   Otherwise they double, up to four times. A value that stays unresolved is replaced by an upper
   bound that holds with probability 0.99 over the draws (the empirical Bernstein bound of

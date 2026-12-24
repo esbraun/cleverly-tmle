@@ -155,7 +155,7 @@ SPARSE_ARM_OWN_VARIANCE: Final = (
     "error, without a separate correction for the leverage of those rows."
 )
 SPARSE_ROWS: Final = (
-    "Few rows decide this coefficient, although the fit holds more. cleverly widens its interval "
+    "Few rows decide this coefficient. cleverly widens its interval "
     "for the leverage of those rows and marks it experimental: no validation study supports the "
     "widened interval there."
 )
@@ -5225,7 +5225,7 @@ EFFECT_CURVE_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "caution."
         ),
         "curve_few_units": (
-            "Fewer than {threshold} {units} decide {names}, although the fit holds more. "
+            "Fewer than {threshold} {units} decide {names}. "
             "cleverly widens the interval there for the leverage of those {units}, reads it on a "
             "Student t reference and marks it experimental: no validation study supports it "
             "there."

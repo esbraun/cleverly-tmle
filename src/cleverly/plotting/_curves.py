@@ -2418,6 +2418,19 @@ def _level_rows(result: Any, name: str, level: Any, reference: Any) -> np.ndarra
     return None if not match else np.asarray(columns[:, match[0]] == 1)
 
 
+def _runs(grid: np.ndarray, marked: np.ndarray) -> str:
+    """The runs of consecutive marked values of a grid, in words."""
+    cuts = np.flatnonzero(np.diff(marked.astype(int))) + 1
+    runs = [run for run in np.split(np.arange(grid.size), cuts) if marked[run[0]]]
+    words = [
+        f"from {grid[run[0]]:.3g} to {grid[run[-1]]:.3g}"
+        if run.size > 1
+        else f"at {grid[run[0]]:.3g}"
+        for run in runs
+    ]
+    return words[0] if len(words) == 1 else f"{', '.join(words[:-1])} and {words[-1]}"
+
+
 def _few_units_notes(
     result: Any,
     grid: np.ndarray,
@@ -2445,8 +2458,7 @@ def _few_units_notes(
         few = np.isfinite(found.df) & ~found.withheld & (curve.reference_df is None)
         for marked, places in ((few, thin), (found.withheld, gone)):
             if marked.any():
-                low, high = float(grid[marked].min()), float(grid[marked].max())
-                where = f"{modifier} from {low:.3g} to {high:.3g}"
+                where = f"{modifier} {_runs(grid, marked)}"
                 places.append(where if by is None else f"{by} = {level} and {where}")
     out = []
     if thin:
@@ -2541,7 +2553,8 @@ def _effect_curve(
     ratio = result.scale != "difference"
     transform = np.exp if ratio else (lambda v: v)
     projection = result.fitted_method != "ep"
-    drawn_interval = projection and supplies_inference(result.inference_status)
+    # The curve's own status: the status of the fit can be that of one withheld coefficient.
+    drawn_interval = projection and supplies_inference(result.model.inference)
     band = _point_band(result.band, band_choice)
     level_alpha = _curve_alpha(result) if alpha is None else float(alpha)
 
