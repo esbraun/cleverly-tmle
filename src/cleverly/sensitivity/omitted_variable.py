@@ -151,10 +151,11 @@ from .._inference_status import InferenceStatus, is_labelled
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
 from .._support import record_refusal_site
 from .._trial_family import refuse_augmented_trial
-from .._typing import FloatArray
+from .._typing import FloatArray, IntArray
 from .._warnings import suppressed
 from ..assessment import SENSITIVITY_ROUTES
 from ..data.known_mechanism import known_score_fit, known_score_reader_refusal
+from ..estimators.base import conditional_mass
 from ..estimators.composite import composite_state
 from ..estimators.ctmle import (
     CTMLEDerivativeFit,
@@ -1201,6 +1202,38 @@ class _Draw:
     curve: FloatArray | None
     elements: SensitivityElements
     widened: bool = False
+    covariance_rule: str = "centered"
+    tests: tuple[IntArray, ...] = ()
+    mass: FloatArray | None = None
+
+
+def _estimate_draw(
+    result: TMLEResult,
+    repeat: RepeatFit,
+    parameter: ArmParameter,
+    estimate: ParameterEstimate,
+    psi: float,
+    elements: SensitivityElements,
+) -> _Draw:
+    """Keep each retargeted estimate paired with its own validation folds and mass."""
+    tests: tuple[IntArray, ...] = ()
+    mass = estimate.centring
+    if estimate.covariance_rule == "fold_evaluated" and not _split_mean_fit(result):
+        tests = tuple(test for _, test in repeat.nuisance.folds)
+        if result.data.cluster is not None and mass is None:
+            # The fold builder can store only the cluster terms. Reconstruct its
+            # denominator once, before varying the strength in the limit solver.
+            arm = parameter.conditions_on
+            mass = result.data.weights if arm is None else conditional_mass(result.data, arm)
+    return _Draw(
+        psi,
+        estimate.influence_curve,
+        elements,
+        estimate.rule_widened,
+        estimate.covariance_rule,
+        tests,
+        mass,
+    )
 
 
 #: The fitted methods whose bound refusal ``assume_consistent_mechanism=True`` lifts.
@@ -1477,7 +1510,9 @@ def _bound_draws(
             else _elements_for(result, result.repeats[0], parameter, nu2_estimator)
         )
         return (
-            _Draw(float(estimate.psi), estimate.influence_curve, elements, estimate.rule_widened),
+            _estimate_draw(
+                result, result.repeats[0], parameter, estimate, float(estimate.psi), elements
+            ),
         )
     estimator = result.estimator
     if estimator is None:
@@ -1515,9 +1550,7 @@ def _bound_draws(
                 f"{stored!r}. This is a package defect; report it."
             )
         elements = _elements_for(result, repeat, parameter, nu2_estimator)
-        draws.append(
-            _Draw(float(stored), estimate.influence_curve, elements, estimate.rule_widened)
-        )
+        draws.append(_estimate_draw(result, repeat, parameter, estimate, float(stored), elements))
     return tuple(draws)
 
 
@@ -3730,42 +3763,29 @@ def _bound_std_error(
     psi_estimate: FloatArray,
     psi_bias: FloatArray,
     result: TMLEResult,
-    learned: bool,
+    draw: _Draw,
     centring: FloatArray | None,
 ) -> float:
-    """Standard error of a bias-adjusted bound, under the estimate's own variance rule.
+    """Apply the draw's variance rule to the estimate curve plus the signed bias curve.
 
-    A cross-fitted learned-rule estimate (``learned``, a parameter with the ``learned_rule``
-    feature) does not read the centred rule
-    (:func:`~cleverly.inference.cluster.influence_variance`, or the linearized replicate
-    variance of a replicate fit) that every other bound uses.  One
-    fold-evaluated split reads :func:`~cleverly.inference.cluster.cross_validated_variance` of
-    the fold curve, which the stored curve scales by ``n / (V n_v)``; several fold-evaluated
-    splits read the uncentred second moment of the mean curve.  So at zero strength the limits
-    are the estimate's own interval.  A known-regime value of the same fit keeps the
-    centred rule, so it reads its regime fit's bound exactly.
-
-    ``centring`` is the bounded estimate's stored centring mass, which a clustered variance
-    reads (:attr:`~cleverly.inference.ParameterEstimate.centring`; ``None`` for the weights),
-    so at zero strength the limits are the interval of an ATT or a stratum estimate too. A
-    fold-evaluated estimate without a learned rule is the exception: its limits read the
-    centred rule on the weights, not its fold-wise variance. At a
-    nonzero strength the curve adds the bias curve, which is zero outside the same stratum,
-    and the mass stays the estimate's: a convention.
+    Both curves represent full-sample means. Independent rows contribute their
+    uncentred squares under fold evaluation, including a learned rule's mean curve
+    over splits. For clusters undo the fold scaling on the sum and retain the target's
+    denominator shares within each fold at every strength. A known regime takes the
+    same rule as its standalone estimate. Stacked and in-sample reports retain the
+    headline centring mass and the fit's variance operator, including replicates.
     """
     combined = np.asarray(psi_estimate, dtype=float) + np.asarray(psi_bias, dtype=float)
-    cluster = result.data.cluster
-    record = getattr(result, "extra", {}).get("learned_rule")
-    if learned and getattr(record, "scheme", None) == "fold_evaluated":
+    if draw.covariance_rule == "fold_evaluated":
         n = combined.size
-        if result.n_repeats > 1:
+        cluster = result.data.cluster
+        if cluster is None:
             return float(np.sqrt(np.sum(combined**2) / n**2))
-        tests = [np.asarray(test) for _, test in result.repeats[0].nuisance.folds]
         fold_curve = np.empty(n)
-        for test in tests:
-            fold_curve[test] = combined[test] * len(tests) * test.size / n
-        mass = None if cluster is None else np.asarray(result.data.weights, dtype=float)
-        return float(np.sqrt(cross_validated_variance(fold_curve, tests, cluster, centring=mass)))
+        for test in draw.tests:
+            fold_curve[test] = combined[test] * len(draw.tests) * test.size / n
+        variance = cross_validated_variance(fold_curve, draw.tests, cluster, centring=draw.mass)
+        return float(np.sqrt(variance))
     return float(np.sqrt(variance_operator(result.data).variance(combined, centring=centring)))
 
 
@@ -3883,12 +3903,13 @@ def _clamped_limit(
         scale, psi_bias = _limit_scale(draw.elements, side)
         assert psi_bias is not None and draw.curve is not None
         points.append(draw.psi + signed_strength * scale)
-        learned = "learned_rule" in draw.elements.features
         error = _bound_std_error(
-            draw.curve, signed_strength * psi_bias, result, learned, estimate.centring
+            draw.curve, signed_strength * psi_bias, result, draw, estimate.centring
         )
         errors.append(error)
-        if draw.widened:
+        if draw.covariance_rule == "fold_evaluated":
+            margins.append(estimate.residual_margin)
+        elif draw.widened:
             margins.append(abs(float(np.mean(draw.curve))))
     center, error = _median_rule(np.array(points), np.array(errors))
     # The fit corrects the combined variance, including displacement between splits.
