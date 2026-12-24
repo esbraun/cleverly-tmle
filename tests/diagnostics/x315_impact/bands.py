@@ -10,6 +10,7 @@ import numpy as np
 
 from cleverly.study import IdentifiedEffect
 from tests.studies.evidence import replication as rep
+from tests.studies.evidence import simultaneous
 
 from .interface import Key
 from .ordinary import _estimate, _fingerprint, _state
@@ -123,7 +124,24 @@ def _bands(module, key, t):
     task = rep._Task(
         item, 0, key.replicate, module._cell_of(item), key.payload["sample_seed"] if t else None, ""
     )
-    with patch.object(module, field, capture):
+    rebuild = simultaneous.simultaneous_bands
+
+    def trace_band(*args, **kwargs):
+        rebuilt = rebuild(*args, **kwargs)
+        if kwargs.get("band_reference") == "t":
+            outcome["t_band"] = {
+                "support": rebuilt.support.label,
+                "critical": rebuilt.critical_value,
+                "critical_values": rebuilt.critical_values,
+                "reference_df": rebuilt.reference_df,
+                "limits": {name: list(bounds) for name, bounds in rebuilt.bands.items()},
+            }
+        return rebuilt
+
+    with (
+        patch.object(module, field, capture),
+        patch.object(simultaneous, "simultaneous_bands", trace_band),
+    ):
         value, failure = rep._fit(plan, task)
     if failure:
         return dict(outcome, failure=failure, rows=[])
@@ -131,6 +149,8 @@ def _bands(module, key, t):
         value, diagnostics = value
         diagnostics.pop("read_seconds")
         outcome["diagnostics"] = diagnostics
+        if outcome["band"] is not None:
+            outcome["t_band"]["shown"] = not bool(diagnostics["constant_cells"])
     return dict(outcome, failure=None, rows=value)
 
 
@@ -193,7 +213,11 @@ def _trial(module, key):
 
 
 def _members(side):
-    return {**side["fits"], "band": side["band"] or {}}
+    members = dict(side["fits"])
+    for name in ("band", "t_band"):
+        if side.get(name):
+            members[name] = side[name]
+    return members
 
 
 def transitions(pairs):
