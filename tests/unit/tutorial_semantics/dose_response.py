@@ -25,26 +25,26 @@ UNPRINTED_DECIMALS = {
     f"{_PROBE}/summary-jitter1.log",
     "0.940": f"pointwise coverage at dose 20, bandwidth 5, redrawn engine: "
     f"{_PROBE}/summary-jitter1.log",
-    "0.895": f"pointwise coverage at dose 5, bandwidth 5, redrawn engine "
-    f"({_PROBE}/summary-jitter1.log), and the band's coverage, earlier engine "
-    f"({_PROBE}/summary.log)",
+    "0.910": f"pointwise coverage at dose 5, bandwidth 5, redrawn engine: "
+    f"{_PROBE}/summary-jitter1.log",
     "0.8": "the earlier engine's jitter SD, a setting of the probe (sweep.py JITTER default)",
     "1.0": "the page's jitter SD, printed in the data cell's code, not its output",
-    "0.845": f"pointwise coverage at dose 5, bandwidth 2.5, earlier engine: {_PROBE}/summary.log",
-    "0.815": f"pointwise coverage at dose 5, bandwidth 5, earlier engine: {_PROBE}/summary.log",
+    "0.850": f"coverage at dose 5, bandwidth 2.5, earlier engine, on 200 draws "
+    f"({_PROBE}/summary.log) and on the paired seeds ({_PROBE}/cause-summary.log)",
+    "0.820": f"pointwise coverage at dose 5, bandwidth 5, earlier engine: {_PROBE}/summary.log",
+    "0.890": f"the band's coverage, earlier engine: {_PROBE}/summary.log",
     "0.75": f"SE ratio at dose 5, bandwidth 2.5, earlier engine: {_PROBE}/summary.log",
     "0.67": f"SE ratio at dose 5, bandwidth 5, earlier engine: {_PROBE}/summary.log",
-    "0.844": f"coverage at dose 5, the page's fit (bandwidth 2.5) and the true outcome model "
-    f"(bandwidth 5), paired seeds: {_PROBE}/cause-summary.log",
-    "0.800": f"coverage, the page's fit, dose 5, bandwidth 5, paired seeds: {_PROBE}/cause-summary.log",
-    "0.862": f"coverage, true outcome model, dose 5, bandwidth 2.5: {_PROBE}/cause-summary.log",
+    "0.806": f"coverage, the page's fit, dose 5, bandwidth 5, paired seeds: {_PROBE}/cause-summary.log",
+    "0.875": f"coverage, true outcome model, dose 5, bandwidth 2.5: {_PROBE}/cause-summary.log",
+    "0.844": f"coverage, true outcome model, dose 5, bandwidth 5: {_PROBE}/cause-summary.log",
     "0.831": f"coverage, finer discount model, dose 5, bandwidth 2.5: {_PROBE}/cause-summary.log",
     "0.788": f"coverage, finer discount model, dose 5, bandwidth 5: {_PROBE}/cause-summary.log",
-    "0.900": f"coverage, flexible discount model, dose 5, bandwidth 2.5: {_PROBE}/cause-summary.log",
-    "0.850": f"coverage, flexible discount model, dose 5, bandwidth 5: {_PROBE}/cause-summary.log",
-    "0.934": f"coverage with the true models, dose 5, bandwidth 2.5: {_PROBE}/oracle_onestep.log",
-    "0.932": f"coverage with the true models, dose 5, bandwidth 5: {_PROBE}/oracle_onestep.log",
-    "0.949": f"coverage with the true models, dose 5, bandwidth 5, redrawn engine: "
+    "0.919": f"coverage, flexible discount model, dose 5, bandwidth 2.5: {_PROBE}/cause-summary.log",
+    "0.862": f"coverage, flexible discount model, dose 5, bandwidth 5: {_PROBE}/cause-summary.log",
+    "0.946": f"coverage with the true models, dose 5, bandwidth 2.5: {_PROBE}/oracle_onestep.log",
+    "0.951": f"coverage with the true models, dose 5, bandwidth 5: {_PROBE}/oracle_onestep.log",
+    "0.960": f"coverage with the true models, dose 5, bandwidth 5, redrawn engine: "
     f"{_PROBE}/oracle_onestep-jitter1.log",
 }
 
@@ -70,12 +70,12 @@ def _check_probes() -> None:
     earlier = (ROOT / _PROBE / "summary.log").read_text(encoding="utf-8")
     cover = _per_pair(redrawn, "cover")
     assert f"{cover[(2.5, 20.0)]:.3f}" == "0.950" and f"{cover[(5.0, 20.0)]:.3f}" == "0.940"
-    assert f"{cover[(5.0, 5.0)]:.3f}" == "0.895"
+    assert f"{cover[(5.0, 5.0)]:.3f}" == "0.910"
     assert "draws: 200 " in redrawn and "draws: 200 " in earlier
     old_cover, old_ratio = _per_pair(earlier, "cover"), _per_pair(earlier, "se_ratio")
-    assert f"{old_cover[(2.5, 5.0)]:.3f}" == "0.845" and f"{old_cover[(5.0, 5.0)]:.3f}" == "0.815"
+    assert f"{old_cover[(2.5, 5.0)]:.3f}" == "0.850" and f"{old_cover[(5.0, 5.0)]:.3f}" == "0.820"
     assert f"{old_ratio[(2.5, 5.0)]:.2f}" == "0.75" and f"{old_ratio[(5.0, 5.0)]:.2f}" == "0.67"
-    assert "band covers all 12 pairs: 0.895 " in earlier
+    assert "band covers all 12 pairs: 0.890 " in earlier
     # "the effective counts at 5% stayed far above the floor"
     old_kish = _per_pair(earlier, "kish_median")
     assert min(old_kish[(2.5, 5.0)], old_kish[(5.0, 5.0)]) > 3 * 60.0
@@ -90,16 +90,18 @@ def _check_probes() -> None:
         return [lines[0][-1], lines[6][-1]]
 
     assert "paired seeds: 160" in arms
-    assert dose_5("page") == ["0.844", "0.800"]
-    assert dose_5("true_outcome") == ["0.862", "0.844"]
+    assert dose_5("page") == ["0.850", "0.806"]
+    assert dose_5("true_outcome") == ["0.875", "0.844"]
     assert dose_5("more_bins") == ["0.831", "0.788"]
-    assert dose_5("flexible_density") == ["0.900", "0.850"]
+    assert dose_5("flexible_density") == ["0.919", "0.862"]
     sweep = (ROOT / _PROBE / "sweep.py").read_text(encoding="utf-8")
     assert 'os.environ.get("JITTER", "0.8")' in sweep, "the earlier engine's jitter"
     redrawn_oracle = (ROOT / _PROBE / "oracle_onestep-jitter1.log").read_text(encoding="utf-8")
-    assert "h=5 dose=5: coverage 0.949," in redrawn_oracle
+    assert "h=5 dose=5: coverage 0.960," in redrawn_oracle
     oracle = (ROOT / _PROBE / "oracle_onestep.log").read_text(encoding="utf-8")
-    assert "h=2.5 dose=5: coverage 0.934," in oracle and "h=5 dose=5: coverage 0.932," in oracle
+    assert "h=2.5 dose=5: coverage 0.946," in oracle and "h=5 dose=5: coverage 0.951," in oracle
+    # "the standard errors were about a fifth too small"
+    assert "SD of estimates 0.812" in oracle and "SD of estimates 0.805" in oracle
 
 
 #: The refit cells the rule derives from this notebook today, in notebook order.  A change here is
@@ -211,6 +213,17 @@ def _check_support(namespace: dict[str, Any]) -> None:
     assert len(rest) == 10 and (rest["kish"] >= curve.support_floor).all()
     assert set(rest["status"]) == {"influence_curve"}
     assert set(rest["label"]) == {"supported"}
+    # "Both pairs at 25% off are such pairs", and the band holds every pair's own interval here.
+    few = {
+        pair
+        for pair, name in zip(curve.pairs, curve.names, strict=True)
+        if name in result.few_rows_pairs
+    }
+    assert few == {(2.5, 25.0), (5.0, 25.0)}
+    lean = rest["dose"] == 25.0
+    assert (rest.loc[lean, "effective_df"] < 35.0).all()
+    assert (rest.loc[~lean, "effective_df"] > 250.0).all()
+    assert result.band_shortfalls == ()
     assert result.quadrature_shift < 0.05, "below the level at which the fit warns"
     assert result.band.support.label == "experimental", "the band holds the flagged pairs"
     assert figure_title(namespace["figure"]) == "Smoothed dose-response curve"

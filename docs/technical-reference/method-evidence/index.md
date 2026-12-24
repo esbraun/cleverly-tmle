@@ -176,6 +176,7 @@ riesz-weak-overlap
 categorical-incremental
 continuous-modified-treatment-policies
 dose-response
+dose-response-near-floor
 dose-response-npcausal
 incremental-mediation-effects
 incremental-mediation-effects-slow-g
@@ -262,6 +263,7 @@ repeated-outcome-sdr
 replicate-weight-ltmle
 sequential-baselines
 sequentially-doubly-robust-estimation
+snmm-clustered-thin
 snmm-near-floor
 structural-nested-mean
 ```

@@ -334,7 +334,9 @@ each stratum estimate. `stamp_inference` turns that record into `reference_df`, 
 only when the fit's status supplies inference. A fit at `"no_cluster_variance_plugin"` therefore
 keeps `reference_df=None` on every estimate, and no stratum count below 3 reaches
 `cluster_reference_df`. A fit at `"few_cluster_plugin"` shows its interval, so each estimate
-takes the degrees of freedom of its own rows.
+takes the degrees of freedom of its own rows. A clustered `StructuralNestedMean` fit passes a record
+of the clusters that decide each estimate, and the stamp takes the smaller degrees of freedom or
+withholds that estimate (`ClusterReference.deciding_df`).
 
 The stamp also sets the clustered variance on the estimate's own centring mass, the $c_i$ of its
 curve $\phi_i-c_i\hat\psi$ ([unequal cluster sizes](technical-reference/inference.md#unequal-cluster-sizes)).
@@ -599,11 +601,24 @@ refuses by name.
 
 `run_all` sorts each included capability row into one of three execution classes.
 
-A `summarize` row reads stored state and always runs. A `refit` row refits nuisances and runs only
+A `summarize` row uses stored state and runs by default. A `refit` row refits nuisances and runs only
 under `include_refits`. A `retarget` row retargets cached nuisances and runs under
 `include_retargets`, unless its own row declares `cost` as `cheap`. A cheap retarget runs by
 default, which is how an eligible TMLE, C-TMLE or DR-TMLE fit reports its derived E-value without refitting a
 nuisance model.
+
+Point `TMLEResult.assess(include_redraws=False)` makes one exception when it combines reports.
+It defers an available `diagnostics.nuisance_models` row in both validation and diagnostics.
+That summary can simulate indicators, bootstrap samples or fit two-phase augmentation models.
+Deferral covers the whole row even on analytic references, preserving the shared test family.
+It blocks a validation pass and leaves unavailable and inapplicable rows unchanged.
+
+The partial call bypasses both aggregate caches and the model operation itself, keeping the
+ordinary operation caches for other checks. A full call can reuse earlier full reports.
+Direct validation and `run_all` retain their defaults. Retargets remain independent, but
+the partial call rejects `include_refits=True` because learner checks can invoke calibration.
+The [work preview](technical-reference/validation-methods.md#inverse-weight-calibration)
+inspects cache membership without changing eviction order or resolving a seed.
 
 The two flags stay separate because the two costs are disjoint. Refutation and benchmarking refit
 nuisances. Point-treatment truncation curves usually retarget cached nuisances. Longitudinal

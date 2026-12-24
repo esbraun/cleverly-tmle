@@ -2114,15 +2114,32 @@ def _dose_response(
             f"{len(low)} point(s) rest on few nearby rows; their intervals carry the "
             "low-support label."
         )
+    drawn = {c.name for c in result.pair_support if c.stratum == by}
+    few = [name for name in result.few_rows_pairs if name in drawn]
+    if few:
+        notes.append(
+            f"A few rows carry most of the uncertainty of the interval at {', '.join(few)}, so "
+            "its coverage can stay below its level."
+        )
     notes.append(
         "Each point is the curve averaged over a window of doses around it (a kernel of the "
         "named bandwidth), not the mean at that exact dose."
     )
     if draw_band:
-        notes.append(
-            "The simultaneous band is built to cover every declared pair at once, so read it, "
-            "and not a pointwise interval, at a bandwidth chosen after looking at this figure."
-        )
+        past = [name for name in result.band_shortfalls if name in drawn]
+        if past:
+            notes.append(
+                "The simultaneous band is built to cover every declared pair at once, so read it, "
+                "and not a pointwise interval alone, at a bandwidth chosen after looking at this "
+                "figure. It carries no small-sample correction, and the pointwise interval "
+                f"reaches past it on at least one side at {', '.join(past)}: there, take the "
+                "further limit on each side."
+            )
+        else:
+            notes.append(
+                "The simultaneous band is built to cover every declared pair at once, so read it, "
+                "and not a pointwise interval, at a bandwidth chosen after looking at this figure."
+            )
         notes += _band_note(result.band.support, "simultaneous band")
     else:
         label = result.band.support.label

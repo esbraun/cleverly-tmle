@@ -2659,7 +2659,7 @@ sizes only the cluster sum is the delta-method variance of the row mean
 - Fay & Graubard (2001), [*Small-Sample Adjustments for Wald-Type Tests Using Sandwich
   Estimators*](https://doi.org/10.1111/j.0006-341X.2001.01198.x), DOI
   10.1111/j.0006-341X.2001.01198.x. Appendix A's moment degrees of freedom is the
-  `small_sample_df` that the skew-widened t of a continuous outcome reads
+  `small_sample_df` that the skew-widened t of a continuous outcome and of a dose-response pair reads
   ([small-sample scale](technical-reference/inference.md#small-sample-scale)), and Appendix B's
   realised-term degrees of freedom is the Kish
   count of `band_reference="t"` ([the t reference](technical-reference/inference.md#the-t-reference)).

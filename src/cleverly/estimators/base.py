@@ -258,6 +258,10 @@ def _same_log_interval(
     )
 
 
+#: The two fold-level reports of a :class:`CVTargeting`.
+_FoldReport = Literal["fold_evaluated", "pooled"]
+
+
 @dataclass(frozen=True)
 class TMLEConfig:
     """A snapshot of the settings a fit actually used.
@@ -387,6 +391,50 @@ class TMLEConfig:
         )
 
 
+def _other_report(
+    estimates: dict[str, ParameterEstimate], report: _FoldReport, headline: _FoldReport
+) -> dict[str, ParameterEstimate]:
+    """A fold-level report, experimental when it is not the construction the result reports.
+
+    The fit's classification describes the result, so its row speaks for the report that the
+    result carries. The other report is a different estimator, and takes no label from it.
+
+    Parameters
+    ----------
+    estimates : dict of str to ParameterEstimate
+        The report, stamped with the fit's classification.
+    report, headline : {"fold_evaluated", "pooled"}
+        Which report this is, and which one the result carries.
+
+    Returns
+    -------
+    dict of str to ParameterEstimate
+        ``estimates`` when the two agree. Otherwise each supported record is experimental and
+        cites no study, and an experimental one keeps its own reason. No number changes.
+    """
+    if report == headline:
+        return estimates
+    reason = (
+        f"This is the {report.replace('_', '-')} report of a fit whose result is the "
+        f"{headline.replace('_', '-')} one. The studies behind the result's label did not score "
+        "this report."
+    )
+    return {
+        name: replace(
+            estimate,
+            support=replace(
+                estimate.support,
+                label="experimental",
+                reason=" ".join([reason, *kept_conditions(estimate.support)]),
+                evidence=(),
+            ),
+        )
+        if estimate.support.label == "supported"
+        else estimate
+        for name, estimate in estimates.items()
+    }
+
+
 @dataclass(frozen=True)
 class CVTargeting:
     """Fold-level detail from a cross-validated TMLE fit.
@@ -422,6 +470,12 @@ class CVTargeting:
     equal fold sizes.  Under ``targeting_scheme="fold"`` it is the stitched report of the
     fold-targeted predictions.
 
+    The evidence label belongs to the construction the result reports, which :attr:`headline`
+    names. The estimates of the other report therefore read ``experimental`` on every fit,
+    whatever label the result carries. The estimates of the named report have the points of the
+    result, without its correction for few rows in an arm, and none of them reads ``supported``
+    where the result's estimate is experimental.
+
     Under ``repeats=R`` the fields divide by what they are.  The three that are
     *estimates* -- :attr:`pooled`, :attr:`fold_evaluated` and :attr:`variance` -- follow every
     draw, exactly as the headline report does. The four that are indexed *by fold* --
@@ -455,6 +509,8 @@ class CVTargeting:
     fold_epsilon:
         Per-targeting-group tuple of fold-specific fluctuation coefficients, from the
         first draw. Empty for common pooled-validation targeting.
+    headline : {"fold_evaluated", "pooled"}
+        The report that ``result[name]`` carries, which ``TMLE(cv_evaluation=...)`` sets.
     pooled, fold_evaluated:
         The two reports, per estimand, combined over every draw by :attr:`aggregate`.
     repeats:
@@ -475,6 +531,7 @@ class CVTargeting:
     fold_estimates: dict[str, tuple[float, ...]]
     epsilon: dict[str, tuple[float, ...]]
     fold_epsilon: dict[str, tuple[tuple[float, ...], ...]]
+    headline: Literal["fold_evaluated", "pooled"]
     pooled: dict[str, ParameterEstimate] = field(default_factory=dict)
     fold_evaluated: dict[str, ParameterEstimate] = field(default_factory=dict)
     repeats: int = 1
@@ -538,7 +595,9 @@ class CVTargeting:
         """This report with both fold-level reports declaring ``status``.
 
         The one stamp for the fold-level reports. ``TMLE._retarget_detailed`` applies it
-        when it builds the report.
+        when it builds the report, and the fit's score check applies it again. The
+        classification describes the result, so only the report that :attr:`headline` names
+        takes its label. A supported estimate of the other report becomes experimental.
 
         Parameters
         ----------
@@ -557,7 +616,7 @@ class CVTargeting:
         CVTargeting
             A copy whose :attr:`pooled` and :attr:`fold_evaluated` estimates are stamped by
             :func:`~cleverly.inference.influence.stamp_inference`, with every number
-            unchanged.
+            unchanged and no supported estimate in the report that is not the result's.
         """
         fold_reference = (
             None
@@ -566,9 +625,15 @@ class CVTargeting:
         )
         return replace(
             self,
-            pooled=stamp_inference(self.pooled, status, reference, classification),
-            fold_evaluated=stamp_inference(
-                self.fold_evaluated, status, fold_reference, classification
+            pooled=_other_report(
+                stamp_inference(self.pooled, status, reference, classification),
+                "pooled",
+                self.headline,
+            ),
+            fold_evaluated=_other_report(
+                stamp_inference(self.fold_evaluated, status, fold_reference, classification),
+                "fold_evaluated",
+                self.headline,
             ),
         )
 
@@ -579,6 +644,8 @@ class CVTargeting:
         :func:`~cleverly.inference.influence.spread_name`. At a labelled status the frame
         also carries an ``inference`` column naming it. At a status that withholds its
         interval the columns read ``cv_plugin_std_err`` and ``pooled_plugin_std_err``.
+        ``fold_evaluated_support`` and ``pooled_support`` hold the evidence label of each
+        report's estimate.
         """
         names = list(self.variance)
         errors = self.plugin_std_error
@@ -599,6 +666,8 @@ class CVTargeting:
                 else float("nan")
                 for name in names
             ],
+            "fold_evaluated_support": [self.fold_evaluated[name].support.label for name in names],
+            "pooled_support": [self.pooled[name].support.label for name in names],
         }
         return emit_frame(payload, data, backend=self.backend)
 
@@ -1723,7 +1792,10 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         return DiagnosticsFacade(self)
 
     def validate(self) -> ValidationReport:
-        """Run the inexpensive method-appropriate checks without refitting.
+        """Run validation, including applicable inverse-weight calibration.
+
+        Calibration can simulate indicators or bootstrap replicates and, for
+        two-phase designs, fit augmentation models.
 
         Returns
         -------
@@ -1769,9 +1841,34 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             raise CapabilityError.from_refusal(OPERATION_REFUSALS["validate"])
         return validate_result(self)
 
+    def assessment_work(self) -> dict[str, Any]:
+        """Estimate inverse-weight simulation work before a default assessment.
+
+        This summarizes stored scores and forms groups without fitting models,
+        drawing random numbers or reading or changing cached reports. The estimate
+        also applies to explicit include_refits=False. It does not predict time.
+
+        Returns
+        -------
+        dict
+            A fresh mapping with sample size, adjustment width, operation availability,
+            omission reason, (name, grouped rows) pairs, joint family size, reference,
+            draws per member and cap rows. The unit for per_reading and
+            per_assessment_upper_bound is indicator draws or bootstrap replicates.
+            A finite cache budget allows two readings through eviction between
+            validation and diagnostics. Cache flags show current residency only.
+            Reuse is expected with the nuisance answer or both aggregate answers,
+            cold otherwise and uncertain under a budget. The mapping also flags
+            possible two-phase augmentation fits and gives the call to skip this row.
+        """
+        from ..assessment import _assessment_work
+
+        return _assessment_work(self)
+
     def assess(
         self,
         *,
+        include_redraws: bool = True,
         include_refits: bool = False,
         include_retargets: bool = False,
         arguments: Mapping[str, Mapping[str, Any]] | None = None,
@@ -1781,8 +1878,16 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
 
         Parameters
         ----------
+        include_redraws : bool
+            By default, include inverse-weight calibration even with refits off.
+            False defers the entire nuisance_models operation on both surfaces,
+            even for cached or analytic answers. This skips predictive performance,
+            split diagnostics and calibration slopes as well as inverse-weight
+            calibration, preserving the joint testing family on a later full call.
         include_refits : bool
-            Run requested operations that refit nuisance models.
+            Run requested operations that refit nuisance models. This requires
+            redraws enabled. Two-phase calibration can fit augmentation models
+            even when this flag is False.
         include_retargets : bool
             Include moderate retargets; cheap E-value retargets run by default.
         arguments : mapping or None
@@ -1797,6 +1902,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
 
         See Also
         --------
+        TMLEResult.assessment_work : Preview the default simulation cost.
         TMLEResult.validate : Run the stored-artifact validation checks.
         cleverly.assessment.DiagnosticsFacade.run_all : Run diagnostics alone.
 
@@ -1817,6 +1923,8 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         ...     cross_fit=False,
         ...     random_state=0,
         ... )
+        >>> result.assessment_work()["n"]
+        80
         >>> result.assess().validation.passed
         True
         """
@@ -1824,6 +1932,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
 
         return assess_result(
             self,
+            include_redraws=include_redraws,
             include_refits=include_refits,
             include_retargets=include_retargets,
             arguments=arguments,

@@ -9,11 +9,25 @@ from __future__ import annotations
 
 import numpy as np
 import pytest
+from sklearn.linear_model import LinearRegression, LogisticRegression
 
+from cleverly import ATE, CausalStudy, PointTreatment
 from cleverly._summary.vocabulary import NOTE_TEXTS
+from cleverly.assessment import _structural_sensitivity_rows
+from cleverly.datasets import make_linear_ate
 from cleverly.sensitivity import evalue_from_rr
 from cleverly.sensitivity.evalue import EValue, _evalue_for_limit
 from cleverly.sensitivity.omitted_variable import _confounding_strength
+
+
+def _report(
+    risk_ratio: float, interval: tuple[float, float], *, approximate: bool = False
+) -> EValue:
+    """An E-value built from a risk ratio and its interval, as ``evalue()`` builds one."""
+    above = risk_ratio >= 1.0
+    limit = _evalue_for_limit(interval[0] if above else interval[1], above_null=above)
+    point = evalue_from_rr(risk_ratio)
+    return EValue("rr", "risk ratio", risk_ratio, interval, point, limit, approximate)
 
 
 class TestEValue:
@@ -70,10 +84,61 @@ class TestEValue:
         assert summary.note("sensitivity_assumption").text == NOTE_TEXTS["assumption_evalue"]
         assert "taken as equal" in NOTE_TEXTS["assumption_evalue"]
         assert "Unequal strengths can trade off" in NOTE_TEXTS["assumption_evalue"]
-        assert summary.reading.startswith(
-            "An unmeasured confounder would need a risk ratio of 3.41"
+        assert summary.reading == (
+            "With equal links to the treatment and the outcome, an unmeasured confounder would "
+            "need a risk ratio of 3.41 with each, beyond the measured covariates, to explain "
+            "away the estimate, and 2.37 to move the interval to the null; a weaker link to one "
+            "needs a stronger link to the other, and sensitivity.evalue(...).plot() draws the "
+            "pairs."
         )
-        assert "at least 3.41 with both" not in summary
+
+    @pytest.mark.parametrize(
+        "risk_ratio,interval,trades",
+        [
+            (2.0, (1.5, 2.5), True),
+            (0.5, (0.4, 0.7), True),
+            # An E-value of 1 or infinity leaves no pair to trade, and its plot refuses.
+            (1.0, (0.8, 1.2), False),
+            (0.0, (0.0, 0.7), False),
+        ],
+    )
+    def test_the_reading_trades_only_where_a_pair_exists(
+        self, risk_ratio: float, interval: tuple[float, float], trades: bool
+    ) -> None:
+        reading = _report(risk_ratio, interval).summary().reading
+        assert ("a weaker link to one needs a stronger link to the other" in reading) is trades
+        assert (".plot() draws the pairs" in reading) is trades
+        assert reading.endswith(".") and "{" not in reading
+
+    @pytest.mark.parametrize("low,reached", [(1.5, True), (0.9, False)])
+    def test_the_reading_says_whether_the_interval_reaches_the_null(
+        self, low: float, reached: bool
+    ) -> None:
+        reading = _report(2.0, (low, 2.5)).summary().reading
+        assert ("and 2.37 to move the interval to the null;" in reading) is reached
+        assert ("and the interval already includes the null;" in reading) is not reached
+
+    @pytest.mark.parametrize("approximate", [True, False])
+    def test_the_reading_says_when_the_ratio_is_a_conversion(self, approximate: bool) -> None:
+        reading = _report(2.0, (1.5, 2.5), approximate=approximate).summary().reading
+        assert ("(approximate, because the effect was converted" in reading) is approximate
+
+    def test_both_capability_rows_name_equal_strengths(self) -> None:
+        frame, _ = make_linear_ate(n=300, seed=1)
+        fitted = CausalStudy(
+            frame,
+            design=PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3", "W4")),
+        ).estimate(
+            ATE(),
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(max_iter=1000),
+            cross_fit=False,
+            random_state=0,
+        )
+        (structural,) = [r for r in _structural_sensitivity_rows() if r.operation == "evalue"]
+        for row in (fitted.sensitivity.capability("evalue"), structural):
+            assert "equal-strength" in row.interpretation
+            assert "minimum" not in row.interpretation
 
 
 class TestConfoundingStrength:

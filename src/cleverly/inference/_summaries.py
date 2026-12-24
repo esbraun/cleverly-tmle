@@ -154,7 +154,13 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
     from .._summary._estimates import additional_support_reason, estimates_table
     from .influence import bootstrap_is_diagnostic
 
-    table, notes = estimates_table({estimate.name: estimate}, level=1.0 - estimate.alpha)
+    # A binary outcome takes the skew-widened t only when the estimate declares it, and its curve
+    # is then skewed by a large weight or an uncommon outcome as much as by an extreme one.
+    table, notes = estimates_table(
+        {estimate.name: estimate},
+        level=1.0 - estimate.alpha,
+        skew_cause=vocabulary.DOSE_SKEW_CAUSE if estimate.skew_interval else "a skewed outcome",
+    )
     header: list[tuple[str, str]] = [
         (vocabulary.ESTIMAND, estimate.name),
         (vocabulary.SCALE, _scale_text(estimate)),

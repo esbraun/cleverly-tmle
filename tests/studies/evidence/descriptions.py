@@ -19216,3 +19216,188 @@ def _ctt_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
 
 
 STUDY_CELLS.update(_ctt_cells())
+
+
+#: ``dose-response-near-floor`` (X290): the shipped interval of a dose-response pair just above the
+#: support floor.  The arms, pairs and gates are those of
+#: ``tests/studies/dose_response_near_floor.py``, restated here;
+#: ``tests/unit/test_method_evidence.py`` checks that every published cell has a description.
+_DNF_SLUG = "dose-response-near-floor"
+IMPLEMENTATIONS["cleverly-dose-response-near-floor"] = (
+    "`cleverly` DoseResponseTMLE, with the skew-widened t interval of each pair"
+)
+PROPERTIES["near_floor_binary"] = (
+    "a pair's interval keeps its coverage just above the support floor on a binary outcome, where "
+    "the normal Wald interval of the same fits does not"
+)
+PROPERTIES["near_floor_gaussian"] = (
+    "a pair's interval keeps its coverage just above the support floor on a Gaussian outcome"
+)
+PROPERTIES["near_floor_reported"] = (
+    "the interval's coverage with learned nuisances, in a stratum, and on a law with a heavy-tailed "
+    "inverse density, reported without a verdict"
+)
+_DNF_PAIRS = ((1.0, 0.1), (1.0, 4.9), (0.5, 0.25), (0.5, 4.75))
+_DNF_ARMS = {
+    "binary": (_DNF_PAIRS, "binary outcome, true nuisances, n = 2,000"),
+    "gaussian": (_DNF_PAIRS, "Gaussian outcome, true nuisances, n = 2,000"),
+    "sieve": (_DNF_PAIRS, "binary outcome, learned nuisances, n = 2,000"),
+    "strata": (((1.0, 0.25),), "binary outcome, stratum V = 1, learned nuisances, n = 8,000"),
+    "heavy": (
+        ((0.8, 3.8), (1.2, 3.8)),
+        "a law with a heavy-tailed inverse dose density, true nuisances, n = 2,000",
+    ),
+}
+STUDY_SCENARIOS[_DNF_SLUG, "binary"] = (
+    f"{_DOSE_LAW}, binary outcome, four (bandwidth, dose) pairs whose expected Kish size is 73 to 74 "
+    "against the floor of 60, true nuisances, n = 2,000"
+)
+STUDY_ESTIMANDS.update(
+    {
+        (_DNF_SLUG, f"dose_response[h={h:.10g},a={a0:.10g}]"): _dose_words(h, a0)
+        for h, a0 in _DNF_PAIRS
+    }
+)
+
+
+def _dnf_cells() -> dict[tuple[str, str, str], tuple[str, str]]:
+    out = {}
+    for arm, (pairs, words) in _DNF_ARMS.items():
+        gated = arm in ("binary", "gaussian")
+        family = f"near_floor_{arm}" if gated else "near_floor_reported"
+        for h, a0 in pairs:
+            cell = f"{arm}__h{h:g}_a{a0:g}".replace(".", "_")
+            where = f"bandwidth {h:g}, dose {a0:g}; {words}"
+            out[_DNF_SLUG, family, cell] = (
+                f"{where}: the shipped interval",
+                "coverage interval's lower limit at least 0.940" if gated else _DIAGNOSTIC_REQUIRED,
+            )
+            if gated:
+                out[_DNF_SLUG, family, f"{cell}__quarter_width_control"] = (
+                    f"{where}: the shipped interval at a quarter of its width",
+                    "control: coverage interval's upper limit below 0.945",
+                )
+            if arm == "binary" and h == 1.0:
+                out[_DNF_SLUG, family, f"{cell}__wald_control"] = (
+                    f"{where}: the normal Wald interval of the same fits",
+                    "control: coverage interval's upper limit below 0.945",
+                )
+    return out
+
+
+STUDY_CELLS.update(_dnf_cells())
+
+
+#: ``snmm-clustered-thin`` (X318): the clustered intervals of ``StructuralNestedMean`` where a few
+#: clusters decide an estimate. The laws, cells and gates are those of
+#: ``tests/studies/snmm_clustered_thin.py``, restated here; ``tests/unit/test_method_evidence.py``
+#: checks that every published cell has a description.
+_SCT_SLUG = "snmm-clustered-thin"
+PROPERTIES["clustered_thin_calibration"] = (
+    "the clustered intervals of the structural nested mean model stay calibrated where a few clusters "
+    "decide an estimate: narrow coverage and SE-ratio bands, the same fits at the reference of all the "
+    "clusters as the control, and dense estimates that the rule leaves as wide as before"
+)
+IMPLEMENTATIONS["cleverly-snmm-clustered-thin"] = (
+    "`cleverly` `StructuralNestedMean` with `id=`, `GLM` learners and one five-fold split"
+)
+_SCT_LAWS = {
+    "spread0": "250 clusters of 8, A2 = 0 on six or more scattered rows where A1 = 1, n = 2,000",
+    "spread1": "250 clusters of 8, A2 = 1 on six or more scattered rows where A1 = 1, n = 2,000",
+    "sizes": "50 clusters of 24 and 100 of 8, A2 = 0 on six or more scattered rows where A1 = 1, "
+    "n = 2,000",
+    "packed": "200 clusters of 10 with a strong shared outcome term, A2 = 0 where A1 = 1 on ten rows "
+    "in four clusters, n = 2,000",
+    "dense": "50 clusters of 24 and 100 of 8, A2 balanced everywhere, n = 2,000",
+    "dense40": "40 clusters of 50, A2 balanced everywhere, n = 2,000",
+}
+STUDY_SCENARIOS.update({(_SCT_SLUG, law): words for law, words in _SCT_LAWS.items()})
+_SCT_CELLS = {
+    **_SCT_LAWS,
+    "uneven": "200 clusters of 10 with a strong shared outcome term, A2 = 0 where A1 = 1 on 13 rows in "
+    "five clusters, six of them in one, n = 2,000",
+    "mid": "250 clusters of 8, A2 = 0 on 20 scattered rows where A1 = 1, n = 2,000",
+    "few": "30 clusters of 40, A2 = 0 on ten scattered rows where A1 = 1, n = 1,200",
+    "weighted": "`spread0` with lognormal weights",
+    "skewed": "`spread0` with centred exponential noise",
+}
+_SCT_ESTIMATES = {
+    "first": "the blip of A1",
+    "second": "the intercept of the blip of A2",
+    "modifier": "the coefficient of A1 in the blip of A2",
+    "contrast": "the always against never contrast",
+    "level_n": "the mean under never treat",
+    "level_a": "the mean under always treat",
+}
+_SCT_READINGS = {
+    "deciding": "the reported interval",
+    "fit_wide": "the same fits at the reference of all the fit's clusters",
+    "moment": "the same fits at a t with the moment-matched degrees of freedom of the cluster totals",
+}
+_SCT_TARGETS = ("first", "second", "modifier", "contrast")
+#: The gated estimates of each cell, and those whose width is gated.
+_SCT_GATED = {
+    "spread0": ("first", "modifier"),
+    "spread1": ("modifier", "contrast", "level_a"),
+    "sizes": ("first", "modifier"),
+    "packed": ("first", "modifier"),
+    "dense": _SCT_TARGETS,
+    "dense40": _SCT_TARGETS,
+}
+_SCT_WIDTHS = {
+    "spread0": ("second", "contrast"),
+    "spread1": ("first", "second"),
+    "sizes": ("second", "contrast"),
+    "packed": ("second", "contrast"),
+    "dense": _SCT_TARGETS,
+}
+_SCT_WIDTH = (
+    "the interval on average less than 0.5% wider than at the reference of all the clusters"
+)
+_SCT_CONTROL = (
+    "control: coverage fails the band 0.94 to 0.97 from below, its upper limit below 0.95 and its value "
+    "below that of the reported interval"
+)
+
+
+def _sct_required(cell: str, estimate: str, reading: str) -> str:
+    dense = cell.startswith("dense")
+    gated = estimate in _SCT_GATED.get(cell, ())
+    if reading != "deciding":
+        return _SCT_CONTROL if gated and not dense else _DIAGNOSTIC_REQUIRED
+    rules = []
+    if gated:
+        band = "0.935 to 0.965" if dense else "0.94 to 0.97"
+        rules += [
+            f"coverage inside {band}",
+            "the 99% interval of the root-mean-square SE ratio inside 0.93 to 1.07",
+            "at most 1% of the attempts withheld or refused for a reason the study does not name",
+        ]
+    if estimate in _SCT_WIDTHS.get(cell, ()):
+        rules.append(_SCT_WIDTH)
+    return "; ".join(rules) or _DIAGNOSTIC_REQUIRED
+
+
+def _sct_estimates(cell: str, reading: str) -> tuple[str, ...]:
+    if reading == "deciding":
+        return tuple(_SCT_ESTIMATES)
+    gated = _SCT_GATED.get(cell, ())
+    if reading == "fit_wide":
+        return tuple(name for name in _SCT_ESTIMATES if name in {*_SCT_TARGETS, *gated})
+    return gated if cell == "packed" else ()
+
+
+STUDY_CELLS.update(
+    {
+        (_SCT_SLUG, "clustered_thin_calibration", f"{cell}__{estimate}__{reading}"): (
+            f"{words}; {_SCT_ESTIMATES[estimate]}: {_SCT_READINGS[reading]}",
+            _sct_required(cell, estimate, reading),
+        )
+        for cell, words in _SCT_CELLS.items()
+        for reading in _SCT_READINGS
+        for estimate in _sct_estimates(cell, reading)
+    }
+)
+STUDY_ESTIMANDS[_SCT_SLUG, "ate_regimen[a vs n]"] = (
+    "difference in counterfactual means, treat at both nodes against treat at neither"
+)

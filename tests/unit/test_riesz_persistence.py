@@ -373,3 +373,338 @@ def test_a_shipped_result_is_not_read() -> None:
     _assert_same(
         shipped.estimates["ate"].influence_curve, _round_trip(shipped)["ate"].influence_curve
     )
+
+
+# Change detection is a property of the original training support, including after reload.
+
+
+@pytest.mark.parametrize("declared", [False, True])
+def test_support_round_trip_and_mutation(declared: bool) -> None:
+    import pickle
+
+    from cleverly.riesz import DirectRiesz
+
+    basis = direct.Linear(["W2"]) if declared else None
+    result = direct._fit(
+        direct._arm_law(300, 3)[0],
+        n_folds=2,
+        representer=DirectRiesz(dictionary=basis, penalty=1.25),
+    )
+    original = result.stacks[0][0].direct
+
+    def restored() -> Any:
+        loaded = _round_trip(result)
+        assert all(s.direct is loaded.stacks[0][0].direct for s in loaded.stacks[0])
+        return loaded.stacks[0][0].direct
+
+    def copied() -> Any:
+        return pickle.loads(pickle.dumps(original))
+
+    def check(rep: Any) -> None:
+        direct._check_compact(rep)
+        source = rep.dictionaries[0].knots.source
+        assert source.observed is rep.history.observed
+        assert sum(map(len, source.digests)) == 32 * 2
+        for d, rows in zip(rep.dictionaries, rep.train_rows, strict=True):
+            assert d.knots.source is source and d.knots.rows is rows
+            assert len(d.knots.digest) == 32 and not rows.flags.writeable
+            expected = np.sort(rep.history.observed[rows, 0])
+            d.knots[0][:] = 99
+            np.testing.assert_array_equal(d.knots[-2], expected)
+            np.testing.assert_array_equal(d.knots[:1][0], expected)
+        for member in original.members:
+            np.testing.assert_array_equal(rep.evaluate(member.level), member.alpha)
+            for state, target in member.at.items():
+                np.testing.assert_array_equal(rep.evaluate(member.level, state), target)
+        direct._check_compact(rep)
+
+    query = original.history.observed.copy()
+
+    def columns(d: Any) -> Any:
+        return d.low_columns(query) if declared else d.evaluate(query)
+
+    train = original.train_rows[0]
+    minimum = train[np.argmin(query[train, 0])]
+    baseline = columns(original.dictionaries[0])
+
+    def refused(rep: Any) -> None:
+        with pytest.raises(
+            ValueError, match=r"^Riesz dictionary training data changed after fitting\.$"
+        ):
+            columns(rep.dictionaries[0])
+
+    for reload in (copied, restored):
+        rep = reload()
+        check(rep)
+        rows = rep.train_rows[0]
+        with pytest.raises(ValueError):
+            rows[0] = 0
+        first = int(np.argmin(query[rows, 0]))
+        test = np.flatnonzero(rep.folds == 0)
+        other = test[np.argmax(query[test, 0])]
+        replacement = rows.copy()
+        replacement[first] = other
+        d = rep.dictionaries[0]
+        eager = dataclasses.replace(
+            d, knots=tuple(np.sort(query[replacement, c]) for c in range(2))
+        )
+        assert not np.array_equal(columns(eager), baseline)
+        try:
+            rows.flags.writeable = True
+        except ValueError:
+            assert not rows.flags.writeable
+        else:
+            rows[first] = other
+            refused(rep)
+
+        rep = reload()
+        state = next(iter(rep.history.states.values()))
+        assert np.shares_memory(state, rep.history.observed)
+        if state.flags.writeable:
+            state[minimum, 0] = 99
+            refused(rep)
+        else:
+            with pytest.raises(ValueError):
+                state[0, 0] = 99
+
+    check(original)
+    rows = original.train_rows[0]
+    altered = query.copy()
+    altered[minimum, 0] = 99
+    eager = dataclasses.replace(
+        original.dictionaries[0], knots=tuple(np.sort(altered[rows, c]) for c in range(2))
+    )
+    assert not np.array_equal(columns(eager), baseline)
+    original.history.observed[minimum, 0] = 99
+    for rep in (original, copied(), restored()):
+        refused(rep)
+
+
+# Replay the full numerical fit against pre-compaction, eager training transforms.
+
+
+_WEIGHTED_STARTS = {"policy-intercept": 1, "policy-prefix": 2}
+
+
+def _eager_case(case: str) -> tuple[Any, dict[str, Any]]:
+    from cleverly.riesz import DirectRiesz
+
+    options: dict[str, Any] = {
+        "n_folds": 2,
+        "random_state": 5,
+        "outcome_learner": direct.LogisticRegression(max_iter=1000),
+    }
+    if case == "regimen":
+        effect = longitudinal._panel_study(600, 4).identify(longitudinal.CONTRAST)
+        options.update(
+            longitudinal.PANEL_LEARNERS, simultaneous=False, representer=DirectRiesz(penalty=0.5)
+        )
+    elif case == "missing":
+        effect = mar._study().identify(ATE())
+        # Exclude the first continuous variable, even though it starts the appendix fit.
+        options["representer"] = DirectRiesz(
+            dictionary=direct.Sieve(
+                direct.Cosine(["W2"], 6, domains={"W2": (-5.0, 5.0)}), {1: 5, 500: 6}
+            ),
+            tuning="appendix",
+        )
+    elif case.startswith("policy"):
+        policies = [
+            direct.Shift(0.5, cap=None, name="up"),
+            direct.Shift(-0.2, cap=None, name="down"),
+        ]
+        weighted = case in _WEIGHTED_STARTS
+        design = direct.PointTreatment(
+            outcome="Y",
+            treatment="D",
+            weights="wt" if weighted else None,
+            adjustment=("W1", "W2"),
+            treatment_kind="continuous",
+            treatment_support=direct.DOSE_SUPPORT,
+        )
+        frame = direct._dose_law(1024 if weighted else 400, 15)
+        basis = None
+        if weighted:
+            frame["wt"] = 10.0 ** np.random.default_rng(23).uniform(-2, 2, len(frame))
+            basis = direct.Linear(["D"] if _WEIGHTED_STARTS[case] == 1 else ["W1", "W2", "D"])
+        effect = direct.CausalStudy(frame, design=design).identify(
+            direct.ModifiedTreatmentPolicy(policies)
+        )
+        options["representer"] = DirectRiesz(dictionary=basis, tuning="appendix", penalty=0.5)
+    else:
+        design = direct.PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2"))
+        effect = direct.CausalStudy(direct._arm_law(300, 3)[0], design=design).identify(ATE())
+    return effect, options
+
+
+@pytest.mark.parametrize("case", ["arm", "missing", "policy", "regimen", *_WEIGHTED_STARTS])
+def test_eager_training_support_reproduces_the_complete_fit(
+    case: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from collections import Counter
+    from functools import wraps
+
+    from cleverly.riesz import _moments, dictionary, min_distance
+    from cleverly.riesz import longitudinal as nodes
+
+    monkeypatch.setattr(_moments, "_NO_CACHE", case == "missing")
+    width = _WEIGHTED_STARTS.get(case)
+    monkeypatch.setattr(_moments, "_BLOCK_ROWS", 257 if width else 61)
+    moments = []
+    if width:
+        accumulate = _moments.FoldMoments.accumulate_members
+
+        def weighted_moments(cls: Any, blocks: Any, weights: Any, *, low: bool) -> Any:
+            assert low and np.max(weights) > 1000 * np.min(weights) > 0
+            assert blocks.source.history.policy
+            # Record the actual inner sums and their individual block contributions.
+            # Multiplication by the cell compacts the observed side. The policy
+            # intervention has no such multiplication, so its row stride matters.
+            low_columns = blocks.low_columns
+
+            def record(i: int) -> Any:
+                _, rows = blocks.parts[i]
+                assert len(rows) >= 128
+                wb = weights[rows]
+                starts = low_columns(i)
+                for observed, star in starts:
+                    assert star.shape == (len(rows), width)
+                    moments.append((wb @ star, (observed * wb[:, None]).T @ observed, star.strides))
+                return starts
+
+            with monkeypatch.context() as spy:
+                spy.setattr(blocks, "low_columns", record)
+                sums = accumulate(blocks, weights, low=low)
+            for member in sums:
+                moments.append((member.low_moment, member.low_gram))
+            return sums
+
+        monkeypatch.setattr(
+            _moments.FoldMoments, "accumulate_members", classmethod(weighted_moments)
+        )
+    stage_history = nodes._stage_history
+
+    def with_extremes(data: Any, masks: Any, time: int, label: str) -> Any:
+        history = stage_history(data, masks, time, label)
+        h = history.observed.copy()
+        h[~masks.at_risk(time), 0] = 1e4
+        return dataclasses.replace(history, observed=h, states={1.0: h})
+
+    monkeypatch.setattr(nodes, "_stage_history", with_extremes)
+
+    calls = []
+    gathers = Counter()
+    original_sort = dictionary._sorted_column
+
+    def sorted_column(h: Any, rows: Any, column: int) -> Any:
+        gathers[id(rows), column] += 1
+        return original_sort(h, rows, column)
+
+    monkeypatch.setattr(dictionary, "_sorted_column", sorted_column)
+
+    def count(target: Any, name: str) -> None:
+        method = getattr(target, name)
+
+        @wraps(method)
+        def counted(*args: Any, **kwargs: Any) -> Any:
+            calls.append(name)
+            return method(*args, **kwargs)
+
+        monkeypatch.setattr(target, name, counted)
+
+    count(longitudinal.LinearRegression if case == "regimen" else direct.LogisticRegression, "fit")
+    count(min_distance, "coordinate_descent")
+
+    def run() -> tuple[Any, Any]:
+        calls.clear()
+        gathers.clear()
+        effect, options = _eager_case(case)
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            plan = effect.planned_fits("riesz_tmle", **options)
+            assert not calls and not gathers
+            result = effect.estimate("riesz_tmle", **options)
+        assert "fit" in calls and "coordinate_descent" in calls
+        return result, (
+            plan.total_fits,
+            plan.min_fits,
+            [(r.role, r.fits, r.candidate_fits) for r in plan.rows],
+            tuple(calls),
+        )
+
+    def eager(dictionaries: Any, history: Any, trains: Any) -> Any:
+        return tuple(
+            dataclasses.replace(
+                d,
+                _metadata_only=False,
+                knots=tuple(
+                    np.sort(history.observed[rows, c])
+                    for c, flag in enumerate(d.continuous)
+                    if flag
+                ),
+            )
+            for d, rows in zip(dictionaries, trains, strict=True)
+        )
+
+    actual, counts = run()
+    actual_moments = moments.copy()
+    moments.clear()
+    expected = Counter()
+    for rep in {id(a.direct): a.direct for a in _stages(actual)}.values():
+        for d, train in zip(rep.dictionaries, rep.train_rows, strict=True):
+            if width:
+                if width == 2:
+                    expected[id(train), 0] = 1
+            elif case == "missing":
+                # Declared appendix CV retains just the first ECDF, across all inner solves.
+                expected[id(train), 0] = 1
+            else:
+                for column, continuous in enumerate(d.continuous):
+                    if continuous:
+                        expected[id(train), column] = 2 + len(rep.members)
+    assert expected == gathers
+    with monkeypatch.context() as patch:
+        for module in (direct.direct_module, nodes):
+            patch.setattr(module, "_bind_dictionaries", eager)
+        patch.setattr(dictionary.StageDictionary, "_working", lambda self, tuning=None: self)
+        reference, eager_counts = run()
+    if width:
+        assert actual_moments and moments
+        _assert_same(actual_moments, moments, "weighted appendix start")
+        # The full helper had four columns before slicing (intercept, W1, W2, D).
+        assert {entry[2] for entry in moments if len(entry) == 3} == {(4 * 8, 8)}
+    assert counts == eager_counts
+    excluded = False
+    for a, b in zip(_stages(actual), _stages(reference), strict=True):
+        rep = a.direct
+        h = rep.history.observed
+        materialized = []
+        for f, d in enumerate(rep.dictionaries):
+            rows = np.flatnonzero((a.folds != f) & a.moment_rows)
+            np.testing.assert_array_equal(rows, rep.train_rows[f])
+            assert d.knots.source.observed is h
+            materialized.append(dataclasses.replace(d, knots=tuple(d.knots)))
+            np.testing.assert_array_equal(d.evaluate(h), b.direct.dictionaries[f].evaluate(h))
+            np.testing.assert_array_equal(d.low_columns(h), b.direct.dictionaries[f].low_columns(h))
+            if case.startswith("policy"):
+                shifted = next(iter(rep.history.states.values()))
+                assert not np.array_equal(np.sort(shifted[rows, -1]), d.knots[-1])
+            if case == "regimen" and (~a.moment_rows).any():
+                excluded = True
+                assert h[:, 0].max() == 1e4 and d.knots[0].max() < 1e4
+            assert np.any(
+                d.low_columns(h)[:, 1]
+                != np.searchsorted(np.sort(h[:, 0]), h[:, 0], side="right") / len(h)
+            )
+        # This compares the entire stage, including every fit (scales, coefficients,
+        # grid, loss path and chosen level), all state predictions and diagnostics.
+        expanded = dataclasses.replace(rep, dictionaries=tuple(materialized))
+        _assert_same(dataclasses.replace(a, direct=expanded), b)
+    assert excluded == (case == "regimen")
+    assert actual.estimates.keys() == reference.estimates.keys()
+    for name, x in actual.estimates.items():
+        y = reference.estimates[name]
+        assert (x.psi, x.inference) == (y.psi, y.inference)
+        np.testing.assert_array_equal(x.influence_curve, y.influence_curve)
+        if x.inference == "influence_curve":
+            assert x.ci == y.ci

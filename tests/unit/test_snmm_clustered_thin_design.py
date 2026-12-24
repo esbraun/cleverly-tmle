@@ -23,6 +23,7 @@ from tests.canonical import property_differential
 from tests.studies import snmm_clustered_thin as study
 from tests.studies import snmm_clustered_thin_properties as properties
 from tests.studies import snmm_near_floor as near
+from tests.studies.evidence.manifest import read_rows
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.unit.test_snmm_near_floor_design import _pass_probability, _ratio_probability
 from tests.unit.test_study_provenance import _required_from
@@ -481,3 +482,33 @@ def test_the_primary_rows_have_the_schema_and_the_declared_estimands() -> None:
     assert all(study.CELLS[name].n == study.PRIMARY_N for name in study.PRIMARY_CELLS)
     with pytest.raises(ValueError, match="declared at n"):
         study.draw_from_seed("spread0", 500, 5)
+
+
+# ---- the committed run ---------------------------------------------------------------------------
+
+
+def _committed(columns: tuple[str, ...]) -> pd.DataFrame:
+    return read_rows(study.STUDY.artifact("property-replicates.parquet"), columns=list(columns))
+
+
+def test_every_committed_truth_is_the_laws_own() -> None:
+    rows = _committed(("cell", "truth"))
+    published = rows.groupby("cell")["truth"].agg(["min", "max"])
+    assert set(published.index) == set(study.PROPERTY_CELLS[study.FAMILY])
+    for name, row in published.iterrows():
+        _, estimate, _ = study.split_name(str(name))
+        assert row["min"] == row["max"] == study.TRUTHS[estimate], name
+
+
+def test_the_committed_run_kept_the_declared_fits_and_its_tables_recompute() -> None:
+    rows = _committed(("cell", "replicate", *properties.SIDE_COLUMNS))
+    counts = rows.groupby("cell")["replicate"].agg(["size", "nunique"])
+    for name, row in counts.iterrows():
+        cell, estimate, _ = study.split_name(str(name))
+        assert row["size"] == row["nunique"] == cell.replicates(estimate), name
+    for table, file in (
+        (study.attempt_table(rows), study.ATTEMPTS_FILE),
+        (study.reference_table(rows), study.REFERENCES_FILE),
+    ):
+        committed = pd.read_csv(study.STUDY.artifact(file))
+        pd.testing.assert_frame_equal(table, committed, check_dtype=False)

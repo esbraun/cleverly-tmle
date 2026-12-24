@@ -9,6 +9,7 @@ draws and a mutation of the fold that the consistency guard refuses.
 from __future__ import annotations
 
 import math
+import re
 from dataclasses import replace
 from typing import Any
 
@@ -22,12 +23,13 @@ import matplotlib.pyplot as plt
 
 from cleverly import ATE, CausalStudy, PointTreatment
 from cleverly._refusal import RefusalReason
+from cleverly._summary import number_text
 from cleverly.datasets import make_linear_ate
 from cleverly.exceptions import CapabilityError
 from cleverly.plotting import _evalue as module
 from cleverly.plotting import confounding, notes
 from cleverly.plotting._core import key_labels, subtitle_text
-from cleverly.sensitivity import EValue, evalue_from_rr
+from cleverly.sensitivity import EValue, _summaries, evalue_from_rr
 from tests.unit._direct_effect_support import binary_cde_frame, fit_cde
 from tests.unit._plotting_checks import assert_style, assert_text_inside
 from tests.unit.test_evalue_part_g import SKEWED_LAW
@@ -265,6 +267,94 @@ class TestNotes:
         flagged = replace(above, support=per_arm.support)
         text = next(n.text for n in flagged.summary().notes if n.code == "experimental")
         assert text in notes(confounding(flagged))
+
+
+def quickstart_fit() -> Any:
+    """The fit of the README and the quickstart."""
+    frame, _ = make_linear_ate(n=2_000, seed=7)
+    design = PointTreatment(outcome="Y", treatment="A", adjustment=("W1", "W2", "W3", "W4"))
+    return (
+        CausalStudy(frame, design=design)
+        .identify(ATE(reference=0))
+        .estimate(
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(C=np.inf, max_iter=1000),
+            cross_fit=False,
+            random_state=7,
+        )
+    )
+
+
+@pytest.fixture(scope="module")
+def quickstart() -> Any:
+    return quickstart_fit()
+
+
+def summary_row(summary: Any, name: str) -> str:
+    """One row of a printed table, its wrapped lines joined."""
+    lines = str(summary).splitlines()
+    (start,) = [i for i, line in enumerate(lines) if re.match(rf"{re.escape(name)}\s{{2,}}", line)]
+    end = start + 1
+    while end < len(lines) and lines[end].startswith("  "):
+        end += 1
+    return " ".join(" ".join(lines[start:end]).split())
+
+
+def printed(pattern: str, text: str) -> str:
+    (found,) = re.findall(pattern, text)
+    return str(found)
+
+
+class TestTheReadingAgreesWithTheCurve:
+    """The E-value is the equal-strength point of a curve, and every short text says so.
+
+    A battery row prints the reading up to its first full stop and none of its notes, so the
+    equal-strength condition, the conversion and the trade-off have to sit in one sentence.
+    """
+
+    QUALIFICATIONS = ("equal links", "approximate", "stronger link to the other")
+
+    def test_the_curve_admits_an_unequal_pair(self, quickstart: Any) -> None:
+        evalue = quickstart.sensitivity.evalue()
+        vertices = _curve(confounding(evalue, max_strength=8), module.GID_EVALUE_ESTIMATE)
+        assert np.interp(3.0, vertices[:, 0], vertices[:, 1]) == pytest.approx(4.3256, abs=1e-2)
+        nearest = vertices[np.argmin(np.abs(vertices[:, 0] - 3.0))]
+        assert tuple(nearest) == pytest.approx((3.002088, 4.320616), abs=1e-3)
+        assert factor(3.0, 3.0) < evalue.risk_ratio <= factor(3.0, 4.5)
+
+    def test_the_calculation_is_unchanged(self, quickstart: Any) -> None:
+        evalue = quickstart.sensitivity.evalue()
+        assert evalue.approximate
+        assert (evalue.point, evalue.limit, evalue.risk_ratio) == pytest.approx(
+            (3.5202, 3.3414, 2.0515), abs=1e-3
+        )
+
+    @pytest.mark.parametrize("battery", ["assess", "run_all"])
+    def test_a_battery_row_keeps_every_qualification(self, quickstart: Any, battery: str) -> None:
+        evalue = quickstart.sensitivity.evalue()
+        reading = evalue.summary().reading
+        assert printed(r"a risk ratio of ([\d.]+) with each", reading) == number_text(
+            evalue.point, 2
+        )
+        report = quickstart.assess() if battery == "assess" else quickstart.sensitivity.run_all()
+        row = summary_row(report.summary(), "E-value")
+        assert row.endswith(reading)
+        for phrase in self.QUALIFICATIONS:
+            assert phrase in row
+        # A bare call refuses on some fits, so the pointer marks where the arguments go.
+        assert "evalue().plot()" not in row
+
+    def test_a_second_sentence_would_drop_out_of_the_battery(
+        self, quickstart: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Mutation control: the trade-off in a sentence of its own never reaches the row."""
+        phrase = "stronger link to the other"
+        assert phrase in summary_row(quickstart.assess().summary(), "E-value")
+        split = _summaries.TEXTS["evalue_trade_off"].replace("; a weaker", ". A weaker")
+        assert split != _summaries.TEXTS["evalue_trade_off"]
+        monkeypatch.setattr(_summaries, "TEXTS", {**_summaries.TEXTS, "evalue_trade_off": split})
+        assert phrase in quickstart.sensitivity.evalue().summary().reading
+        assert phrase not in summary_row(quickstart.assess().summary(), "E-value")
 
 
 class TestConventions:

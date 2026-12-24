@@ -1428,8 +1428,14 @@ def measured(row: Any) -> str:
             f"SE ratio {render(float(row.se_ratio))}, "
             f"standardized bias {render(float(row.standardized_bias))}"
         )
-    if family == "near_floor_calibration":
-        # X231: the gated SE ratio is a root mean square and is in ``gates.csv``; this row prints
+    if family in {"near_floor_binary", "near_floor_gaussian", "near_floor_reported"}:
+        # ``dose-response-near-floor`` (X290): one pair's coverage, with its SE ratio beside it.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {render(float(row.se_ratio))}"
+        )
+    if family in ("near_floor_calibration", "clustered_thin_calibration"):
+        # X231, X318: the gated SE ratio is a root mean square and is in ``gates.csv``; this row prints
         # the coverage it gates and the mean-SE ratio every study publishes.
         return (
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "

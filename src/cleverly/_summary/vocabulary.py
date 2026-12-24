@@ -445,6 +445,8 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "mover": "note",
         "repeated_splits": "note",
         "simultaneous_bands": "note",
+        "dose_few_rows": "note",
+        "dose_past_band": "note",
         "bootstrap_diagnostic": "note",
         "bootstrap_experimental": "note",
         "score_unsolved": "warning",
@@ -784,12 +786,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         "skew_widened": (
             "The interval of {names} is built from a t distribution with the degrees of freedom "
             "in the df column, which widens it when a few rows carry most of the uncertainty, "
-            "and it is widened further on the side where a skewed outcome makes misses more "
+            "and it is widened further on the side where {cause} makes misses more "
             "likely, so it need not be centred on the estimate. The p-value is the level at "
             "which the interval would just reach the null value."
         ),
         "skew_widened_large_df": (
-            "The interval of {names} is widened on the side where a skewed outcome makes misses "
+            "The interval of {names} is widened on the side where {cause} makes misses "
             "more likely, so it need not be centred on the estimate. Its t distribution has "
             "{df_floor} or more degrees of freedom, so it is close to the normal one. The "
             "p-value is the level at which the interval would just reach the null value."
@@ -832,6 +834,18 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "targets. A fixed rule's value has the same target in every split. Its {spread} "
             "is computed from each observation's contribution to the estimate, averaged over "
             "the splits."
+        ),
+        "dose_few_rows": (
+            "A few rows carry most of the uncertainty of the interval of {names}, because of a "
+            "large dose weight or an uncommon or extreme outcome, so its coverage can stay "
+            "below its level. More rows near the dose help; a wider bandwidth can also help, but "
+            "it estimates a more smoothed mean."
+        ),
+        "dose_past_band": (
+            "At {names} the row's own interval reaches past the simultaneous band on at least "
+            "one side, because the band carries no small-sample correction. For a statement "
+            "about all rows, take the further limit on each side there. For one row chosen "
+            "before the fit, read its own interval."
         ),
         "simultaneous_bands": (
             "The bands cover all {count} rows at once with {level} probability; use them "
@@ -4341,6 +4355,7 @@ T1_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "split_spread": "note",
         "spread_missing": "note",
         "cv_two_reports": "note",
+        "cv_other_report": "note",
         "cv_first_split": "note",
         "left_out": "note",
         "search_stopped": "note",
@@ -4407,6 +4422,10 @@ T1_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "differ for ratios and for effects among the treated or untreated. Neither "
             "column here holds the correction for few effective rows in a treatment group, so "
             "the interval in the result's main table can be wider."
+        ),
+        "cv_other_report": (
+            "The result reports the {headline} estimate. Its evidence label does not cover the "
+            "{other} estimate, which is experimental in this report."
         ),
         "cv_first_split": (
             "Both estimates combine {repeats} splits by their median; the fold columns "
@@ -4674,18 +4693,30 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "adjustment left out have the outcome-side strength of its row (cf_y) and the "
             "treatment-side strength of its column (cf_d), at alignment {rho}."
         ),
+        # One sentence each: a battery row prints a reading up to its first full stop, and the
+        # equal-strength condition, the conversion and the trade-off all have to reach it.
         "verdict_evalue": (
-            "An unmeasured confounder would need a risk ratio of {point} with both the "
-            "treatment and the outcome, beyond the measured covariates, to explain away the "
-            "estimate; {limit_sentence}"
+            "With equal links to the treatment and the outcome, an unmeasured confounder would "
+            "need a risk ratio of {point} with each{conversion}, beyond the measured "
+            "covariates, to explain away the estimate, {limit}{trade_off}."
         ),
         "verdict_evalue_per_arm": (
-            "An unmeasured confounder would need a risk ratio of {point} in each of four "
-            "associations, with the treatment and with the outcome in each of the two arms, "
-            "beyond the measured covariates, to explain away the estimate; {limit_sentence}"
+            "With four equal links, an unmeasured confounder would need a risk ratio of {point} "
+            "in each of four associations{conversion}, with the treatment and with the outcome "
+            "in each of the two arms, beyond the measured covariates, to explain away the "
+            "estimate, {limit}{trade_off}."
         ),
-        "evalue_limit_reached": "{limit} to move the interval to the null.",
-        "evalue_limit_covers": "the interval already includes the null.",
+        "evalue_limit_reached": "and {limit} to move the interval to the null",
+        "evalue_limit_covers": "and the interval already includes the null",
+        "evalue_approximate": " (approximate, because the effect was converted to a risk ratio)",
+        "evalue_trade_off": (
+            "; a weaker link to one needs a stronger link to the other, and "
+            "sensitivity.evalue(...).plot() draws the pairs"
+        ),
+        "evalue_trade_off_per_arm": (
+            "; a weaker link needs a stronger one elsewhere, and "
+            "sensitivity.evalue(...).plot() draws the pairs that both arms can share"
+        ),
         "assumption_evalue": (
             "The E-value is the strength at which the confounder's associations with the "
             "treatment and with the outcome, taken as equal, could explain the estimate "
@@ -5958,6 +5989,8 @@ DOSE_KERNEL: Final = "Kernel"
 DOSE_COUNT: Final = "Doses"
 DOSE_BANDWIDTHS: Final = "Bandwidths"
 DOSE_FOLDS_WORD: Final = "{k} folds"
+#: What makes a dose pair's influence curve skewed, for the ``skew_widened`` note.
+DOSE_SKEW_CAUSE: Final = "a large dose weight or an uncommon or extreme outcome"
 DOSE_SETTINGS_DECLARATION: Final = (
     "Declared doses {doses}; bandwidths {bandwidths}; dose range [{low}, {high}]; kernel "
     "{kernel}. Each row is the curve averaged over doses within one bandwidth of its dose."

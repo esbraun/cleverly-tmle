@@ -294,7 +294,8 @@ def df_cell(estimate: ParameterEstimate) -> Cell:
     The t reference's degrees of freedom on a clustered estimate (capped by the leverage
     correction when the estimate carries one), the skew-widened or curve t's degrees of
     freedom to one decimal (``250+`` from 250 up) on an unclustered estimate of a continuous
-    outcome or under the leverage correction, and ``normal`` otherwise.
+    outcome, on one that declares ``skew_interval`` or under the leverage correction, and
+    ``normal`` otherwise.
 
     Parameters
     ----------
@@ -379,6 +380,7 @@ def estimates_table(
     *,
     level: float,
     without_split_spread: Mapping[str, float] | None = None,
+    skew_cause: str = "a skewed outcome",
 ) -> tuple[SummaryTable, list[Note]]:
     """The estimates table of a result and the notes its rows need.
 
@@ -393,6 +395,8 @@ def estimates_table(
         between splits (``TMLEResult.se_without_displacement``), printed in a column after
         the standard error.  Rows it does not name, and rows that supply no inference,
         print the missing mark there.
+    skew_cause : str, default="a skewed outcome"
+        What skews the estimates' influence curves, which the ``skew_widened`` note names.
 
     Returns
     -------
@@ -633,7 +637,7 @@ def estimates_table(
             note(
                 "skew_widened",
                 vocabulary.NOTE_TEXTS[text].format(
-                    names=_names(skewed), df_floor=f"{DF_SHOWN_BELOW:.0f}"
+                    names=_names(skewed), df_floor=f"{DF_SHOWN_BELOW:.0f}", cause=skew_cause
                 ),
             )
         )

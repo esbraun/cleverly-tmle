@@ -122,6 +122,20 @@ def test_the_own_reading_is_the_shipped_interval(rule: str) -> None:
     assert _asymmetry(read) > 1e-3 * read.std_error
 
 
+def test_an_opted_in_yes_no_estimate_reads_the_skew_rule() -> None:
+    """``skew_interval`` gives a binomial estimate the rule of a continuous one (X290)."""
+    estimate = make_estimate(
+        "pair", 0.4, SKEWED, n=8, rule_widened=False, outcome_family="binomial", skew_interval=True
+    )
+    assert estimate.interval_scale == "skew_t"
+    read = interval_reference(estimate)
+    assert (read.lower, read.upper) == pytest.approx(estimate.ci, rel=EXACT)
+    continuous = interval_reference(_skew_t())
+    assert read.lower_half_width == pytest.approx(continuous.lower_half_width, rel=EXACT)
+    assert read.upper_half_width == pytest.approx(continuous.upper_half_width, rel=EXACT)
+    assert _asymmetry(read) > 1e-3 * read.std_error
+
+
 @pytest.mark.parametrize("rule", sorted(RULES))
 def test_a_symmetric_reader_fails_the_shipped_interval(rule: str) -> None:
     estimate = RULES[rule]()

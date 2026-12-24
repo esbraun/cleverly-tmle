@@ -480,8 +480,8 @@ def test_dropping_the_range_check_splits_the_scale(monkeypatch: pytest.MonkeyPat
         monkeypatch,
         influence_module,
         influence_module.ParameterEstimate,
-        "_skew_reference",
-        [("or self._range_scale() is not None\n", "")],
+        "_takes_skew",
+        [("and self._range_scale() is None\n", "")],
     )
     broken = replace(estimate)
     assert broken.interval_scale == "range_logit"

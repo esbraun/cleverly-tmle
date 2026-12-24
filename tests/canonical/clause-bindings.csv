@@ -691,6 +691,10 @@ dose-response,interval_calibration,se ratio below band,se_high
 dose-response,interval_calibration,se ratio in calibration band,se/0.9
 dose-response,simultaneous_coverage,joint coverage below nominal,se_high
 dose-response,simultaneous_coverage,joint coverage in calibration band,se_low
+dose-response-near-floor,near_floor_binary,coverage ceiling,se_high
+dose-response-near-floor,near_floor_binary,coverage floor,se_low
+dose-response-near-floor,near_floor_gaussian,coverage ceiling,se_high
+dose-response-near-floor,near_floor_gaussian,coverage floor,se_low
 drtmle-foldwise,double_robustness,bias discriminated,pair_collapse
 drtmle-foldwise,double_robustness,bias equivalent,bias
 drtmle-foldwise,double_robustness,se ratio in union band,se/0.05
@@ -1856,6 +1860,7 @@ small-sample-wald,heldout_coverage,coverage lower leg,none
 small-sample-wald,heldout_coverage,"coverage upper leg, shown only",se_high
 small-sample-wald,non_h1,non-H1 control upper end,se_high
 small-sample-wald,non_h1,non-H1 lower end,se_low
+snmm-clustered-thin,clustered_thin_calibration,the declared gates of snmm-clustered-thin on the cell,none
 snmm-near-floor,near_floor_calibration,the declared gates of snmm-near-floor on the cell,none
 stacked-mar-arm-indexed-cvtmle,crossfit_overfitting,control se ratio under its ceiling,pair_collapse
 stacked-mar-arm-indexed-cvtmle,crossfit_overfitting,coverage gain,shift/3

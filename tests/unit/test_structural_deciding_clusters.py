@@ -20,6 +20,7 @@ import pytest
 from scipy import stats
 
 import cleverly
+from cleverly import _support
 from cleverly._inference_status import FEW_DECIDING_CLUSTERS_STATUS
 from cleverly.exceptions import CapabilityError
 from cleverly.inference.cluster import deciding_clusters_df
@@ -821,3 +822,35 @@ def test_the_thin_cell_warning_says_which_intervals_it_speaks_of() -> None:
     with pytest.warns(match=r"No interval is reported for blip\[A1:1:intercept\]\.") as caught:
         module._warn_thin_cell(limiting, estimates, clustered=True)
     assert "carry a small-sample correction" in str(caught[0].message)
+
+
+# ---------------------------------------------------------------------------- the support label
+
+
+def test_a_thin_and_a_dense_estimate_of_equal_clusters_are_both_supported() -> None:
+    result = _fit(_panel(EQUAL, 7))
+    thin, dense = result[FIRST], result[SECOND]
+    assert thin.reference_df is not None and dense.reference_df is None
+    row = next(row for row in _support.registered_rows() if row.id == "G42.clustered")
+    assert {"wald", "wald_t"} <= row.kinds
+    for estimate in (thin, dense):
+        assert estimate.support.label == "supported"
+        assert estimate.support.row == "G42.clustered"
+        assert "snmm-clustered-thin" in estimate.support.evidence
+
+
+def test_a_t_reads_experimental_without_its_licence(monkeypatch: pytest.MonkeyPatch) -> None:
+    rows = tuple(
+        replace(row, kinds=row.kinds - {"wald_t"}) if row.id == "G42.clustered" else row
+        for row in _support.registered_rows()
+    )
+    monkeypatch.setattr(_support, "registered_rows", lambda: rows)
+    result = _fit(_panel(EQUAL, 7))
+    assert result[FIRST].support.label == "experimental"
+    assert result[SECOND].support.label == "supported"
+
+
+def test_uneven_clusters_stay_experimental_whatever_the_reference() -> None:
+    result = _fit(_panel((24,) * 50 + (8,) * 100, 7))
+    assert result[FIRST].reference_df is not None and result[SECOND].reference_df is None
+    assert {result[FIRST].support.label, result[SECOND].support.label} == {"experimental"}
