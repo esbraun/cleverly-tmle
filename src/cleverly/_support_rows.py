@@ -10139,11 +10139,12 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "study licenses none and moves no label."
     ),
     "clustered-arm-reference": (
-        "It measures the clustered arm interval of point TMLE where few clusters hold the weight "
-        "of an arm, with the treatment assigned by cluster and by row, at 14 to 150 clusters. It "
-        "licenses no row and moves no label: its fits of an arm mean or the ATE rest on the rows "
-        "of clustered-few-cluster-tmle and clustered-unequal-cvtmle, and an ATT of a clustered "
-        "fit matches no row. Its one red cell, held by X313-one-cluster-arm, is such an ATT."
+        "It measures the clustered arm interval of point TMLE where few clusters hold the "
+        "weight of an arm, with the treatment assigned by cluster and by row, at 14 to 150 "
+        "clusters. It licenses no row and moves no label: most of its designs, such as a "
+        "treatment assigned by cluster, lie outside the rows of clustered-few-cluster-tmle and "
+        "clustered-unequal-cvtmle and read experimental, and an ATT of a clustered fit matches "
+        "no row. Its one red cell, held by X313-one-cluster-arm, is such an ATT."
     ),
     "clustered-site-composition": (
         "It measures the clustered interval of in-sample and stacked TMLE when a tenth, half or "

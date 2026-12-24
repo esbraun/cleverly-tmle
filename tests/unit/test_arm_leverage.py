@@ -128,7 +128,7 @@ def test_the_constants_are_the_d5_selection() -> None:
     assert sparse_arm_floor(True) == ARM_SUPPORT_FLOOR
     assert sparse_arm_floor(False) == ARM_SUPPORT_FLOOR_IN_SAMPLE
     # The 0.2.12 selection (X151-F5 0.2.12, step 5e; the corrected rule v3 of diagnosis-5c.md,
-    # results-v3.md): no clustered term, the weighted scope, the derived factor. The shape is
+    # results-v3.md): the weighted scope, the derived factor. The shape is
     # inert at kappa 0 and stays the bracket.
     assert ARM_DF_CAP_SCOPE == "weighted"
     assert ARM_LEVERAGE_EXACT is True

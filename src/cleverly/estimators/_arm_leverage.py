@@ -453,7 +453,11 @@ def arm_counts(
                         weights[mask],
                         None if codes is None else codes[mask],
                         None if own is None else own[mask],
-                        None if codes is None else _Averaged.over(averaged, codes, n_clusters),
+                        None
+                        if codes is None
+                        else _Averaged.over(
+                            averaged, codes, n_clusters, natural_course if stem == "paf" else None
+                        ),
                         span,
                         parts[arm][0][mask] if arm in parts else None,
                     ),
@@ -470,19 +474,33 @@ def arm_counts(
 
 
 class _Averaged(NamedTuple):
-    """The mass a residual part divides by: ``n`` over its total, and its shares by cluster."""
+    """The mass a residual part divides by: ``n`` over its total, and its shares by cluster.
+
+    ``risk`` holds each cluster's part of the mean of the outcome under that mass, for the arm of an
+    attributable fraction (:attr:`~cleverly.inference.cluster.ArmTotals.risk`).
+    """
 
     scale: float
     shares: FloatArray
+    risk: FloatArray | None = None
 
     @classmethod
-    def over(cls, mass: FloatArray, cluster: IntArray, n_clusters: int) -> _Averaged:
-        """The record of the ``(n,)`` ``mass``."""
+    def over(
+        cls,
+        mass: FloatArray,
+        cluster: IntArray,
+        n_clusters: int,
+        outcome: FloatArray | None = None,
+    ) -> _Averaged:
+        """The record of the ``(n,)`` ``mass``, with the mean of ``outcome`` where it is given."""
         total = np.bincount(cluster, weights=mass, minlength=n_clusters)
         whole = float(np.sum(total))
         if not whole > 0.0:
             return cls(math.nan, np.asarray(total, dtype=float))
-        return cls(mass.size / whole, np.asarray(total / whole, dtype=float))
+        risk = None
+        if outcome is not None:
+            risk = np.bincount(cluster, weights=mass * outcome, minlength=n_clusters) / whole
+        return cls(mass.size / whole, np.asarray(total / whole, dtype=float), risk)
 
 
 def _weighted_parts(
@@ -533,6 +551,7 @@ def _piece(
             share=shares(h * h),
             total=np.bincount(cluster, weights=fitted, minlength=n_clusters).astype(float),
             centring=averaged.shares,
+            risk=averaged.risk,
         ),
     )
 
@@ -942,8 +961,10 @@ def _record(
 
     The first-order record reads the smallest counts over the draws. The derived record reads
     the arms of the draw whose derived factor is largest, the smallest label count, and the
-    smallest Satterthwaite count as its cap inside the scope. On a clustered fit the derived record
-    is :func:`_clustered_record`, which reads each draw's estimate in ``draws``.
+    smallest Satterthwaite count as its cap inside the scope. The label reads the smallest
+    leverage count over the draws, also where a draw with a larger factor gives the arms. On a
+    clustered fit the derived record is :func:`_clustered_record`, which reads each draw's
+    estimate in ``draws``.
     """
     count = ArmCount(
         min(draw.factor_count for draw in per_draw),
@@ -985,6 +1006,9 @@ def _record(
             cap_count=cap,
             row_factor_count=count.row_factor_count,
             total_variance=total,
+            draw_leverage_count=min(
+                arm.leverage_count for counted in per_draw for arm in counted.arms
+            ),
         )
         if best is None or candidate.multiplier > best.multiplier:
             best = candidate
@@ -1074,12 +1098,10 @@ def with_arm_leverage(
                 f"{held} effective rows (floor {needed})."
             )
             corrected = _labelled(corrected, classification, note, completed=completed)
-        elif record.concentrated:
-            # 1 / (2A - B), the count at unit weights: under 2 exactly where 1 - 2A + B < 1/2.
-            smallest = min(
-                1.0 / max(2.0 * arm.leverage - arm.leverage_square, 1e-300) for arm in record.arms
+        elif record.exact and record.leverage_count < ARM_LEVERAGE_COUNT_FLOOR:
+            held, needed = distinct_texts(
+                record.leverage_count, ARM_LEVERAGE_COUNT_FLOOR, spec=".2f"
             )
-            held, needed = distinct_texts(smallest, ARM_LEVERAGE_COUNT_FLOOR, spec=".2f")
             note = CONCENTRATED_LEVERAGE_NOTE.format(count=held, floor=f"{float(needed):g}")
             corrected = _labelled(corrected, classification, note, completed=completed)
         elif completed:

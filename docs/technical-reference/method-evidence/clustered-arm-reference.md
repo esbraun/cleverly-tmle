@@ -39,7 +39,7 @@ as a miss in the lower coverage gate. Every fit uses `GLM` learners, and five fo
 | SE ratio | the 99% bootstrap interval of the root-mean-square SE over the SD of the estimate lies inside [0.93, 1.07] |
 | both sides of the floor, by-cluster cells | coverage at cluster counts under 2, and at counts from 2 to 3, starts at 0.935 or more |
 | no jump, by-cluster cells | the median width over the uncorrected one at counts 1.7 to 2 is at most 1.3 times that at 2 to 2.3 |
-| label | the `sparse_arm_plugin` label is there exactly when the declared rule says so, in every fit |
+| label | the `sparse_arm_plugin` status, or its note where another status comes first, is there exactly when the declared rule says so, in every fit |
 | lost | at most 1.5% of the samples are lost |
 | controls | on the same fits, the replaced rule, no factor, fewer constraints on the degrees of freedom and more of them each fail their gate on the declared side |
 
@@ -190,23 +190,32 @@ shortfall sits at counts under 1.3, where one cluster holds nearly the whole ref
 | 1.3 to 2 | 13,022 | 0.9671 (0.9629 to 0.9710) |
 | 2 to 3 | 13,904 | 0.9692 (0.9652 to 0.9729) |
 
-The ATE and the arm means pass on the same fits. Each of these ATT fits carries the
-`sparse_arm_plugin` label. [`X313-one-cluster-arm`](../../roadmap.md#red-cell-owners) owns the cell.
+The ATE and the arm means pass on the same fits. Each of these ATT fits is `experimental`, and its
+reason names the cluster that holds the arm. The status itself is often `few_cluster_estimand_plugin`,
+which comes first. [`X313-one-cluster-arm`](../../roadmap.md#red-cell-owners) owns the cell.
 
-**Average coverage hides a short ATT interval.** On `site` and `siteu` the ATT covers 0.948 and
-0.946 over all the fits. It covers more where the count is low and less where it is high, and no gate
-reads the second part. The study declared this before the run.
+`siteu`, with 80 clusters, has the same shortfall. At counts under 1.3 its ATT covers 0.924 (0.917 to
+0.930) on 11,360 fits. Its gate passes, because the gate reads all the counts under 2 together.
 
-| ATT, cluster count | `site` coverage | `siteu` coverage |
-| --- | --- | --- |
-| under 2 | 0.975 | 0.951 |
-| 2 to 3 | 0.970 | 0.966 |
-| 3 to 5 | 0.939 | 0.941 |
-| 5 to 8 | 0.921 | 0.924 |
-| 8 or more | 0.922 | 0.938 |
+**Average coverage hides short intervals at high counts.** On `site` and `siteu` the ATT covers 0.948
+and 0.946 over all the fits, and the arm means more. By count, both intervals are short where the count
+is high, and no gate reads that part. The study declared this before the run. The replaced rule on
+the same fits is in brackets.
 
-At counts of 3 or more the ATT covers 0.929 on `site` and 0.935 on `siteu`. The rule that this one
-replaced covers 0.925 and 0.942 on the same fits, so most of the shortfall is older than the change. [F44](../../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) part (d) holds it.
+| cluster count | `site` ATT | `siteu` ATT | `site` arm means | `siteu` arm means |
+| --- | --- | --- | --- | --- |
+| under 1.3 | 0.968 (1.000) | 0.924 (1.000) | 0.990 to 0.991 (1.000) | 0.990 (1.000) |
+| 1.3 to 2 | 0.981 (1.000) | 0.971 (1.000) | 0.996 (1.000) | 0.995 to 0.996 (1.000) |
+| 3 to 5 | 0.939 (0.930) | 0.941 (0.945) | 0.966 to 0.967 (0.963 to 0.965) | 0.966 to 0.967 (0.957 to 0.960) |
+| 5 to 8 | 0.921 (0.920) | 0.924 (0.935) | 0.944 to 0.947 (0.945 to 0.949) | 0.945 (0.946 to 0.947) |
+| 8 or more | 0.922 (0.926) | 0.938 (0.950) | 0.936 to 0.937 (0.942) | 0.938 to 0.940 (0.945 to 0.949) |
+
+At counts of 3 or more the ATT covers 0.929 on `site` and 0.935 on `siteu`. The replaced rule covers
+0.925 and 0.942 there. So on `site` the shortfall is older than the change, and on `siteu` about half
+of it is new. At counts of 8 or more the arm means cover 0.936 to 0.940, 0.5 to 0.9 points less than
+under the replaced rule. No label warns at these counts.
+[F44](../../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) part (d) holds
+both.
 
 **The label is common on these laws.** It sits on 25% to 36% of the ATE and ATT fits of the three
 by-cluster laws, and on 14% to 21% of their arm means. In every fit it is there exactly when the
@@ -289,8 +298,9 @@ the committed results and checked at the precision printed.
 
 | limit | what it means for use |
 | --- | --- |
-| one cluster holds nearly the whole reference arm | an ATT interval covers about 0.91 there. The fit is labelled |
+| one cluster holds nearly the whole reference arm | an ATT interval covers 0.911 there at 24 clusters and 0.924 at 80 unequal ones. The estimate is `experimental`, and its reason names the cluster |
 | ATT with the treatment assigned by cluster, at counts of 3 or more | the interval covers about 0.92 to 0.94 on two of the three laws. No label warns of it |
+| arm means with the treatment assigned by cluster, at counts of 8 or more | the interval covers 0.936 to 0.940 on two of the three laws. No label warns of it |
 | over-coverage at low counts | at counts under 3, by-cluster intervals of the ATE and the arm means cover 0.972 to 0.994, so they are wider than they need to be |
 | treatment model | a `GLM`, correct for its law. No other learner is measured |
 | outcomes | binary, without missing values |

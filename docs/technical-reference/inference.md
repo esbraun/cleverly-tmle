@@ -603,7 +603,12 @@ $$
 
 with $\ell$ and $q$ the clusters' totals of the shares above. On a fold-evaluated estimate $C_a$ is
 multiplied on both sides by the diagonal matrix of the clusters' fold weights, $1/V$ over the share
-of the averaging mass in the cluster's fold. The arm's level is
+of the mass that the arm's residual part divides by in the cluster's fold. The attributable
+fraction $1-\mu_0/E[Y]$ averages the folds' own fractions, so its slope $-1/E_v[Y]$ differs by fold. The
+weight of fold $v$ then carries that slope over the mean of the slopes, in the totals and in $C_a$
+alike.
+
+The arm's level is
 $E_a = \operatorname{tr}(H C_a H^\top)$: the expectation of its part of the variance over the
 truth. Its factor is $m_a = \min(\max(1/E_a, 1), 2)$, which never narrows an interval. The
 corrected variance is
@@ -627,10 +632,10 @@ The interval reads a Student $t$ at the smallest of four counts, held at 1 or mo
   when $V$ itself is a sum over many.
 
 At equal clusters with every cluster in the arm, $d_1$ is $K - 1$. A fitted estimate and the same
-contrast built from its arm means take the same value. A cluster jackknife and a refitted replicate
+contrast built from its arm means take the same $d_1$ and $d_2$. A cluster jackknife and a replicate
 variance take these degrees of freedom at $m_a = 1$ and keep their variance. After repeated splits
 the estimate takes the largest multiplier and the smallest degrees of freedom over the draws, once,
-on the median. `tests/unit/test_cluster_form.py` and `tests/unit/test_clustered_leverage.py` check
+on the median, and the label of any draw. `tests/unit/test_cluster_form.py` and `tests/unit/test_clustered_leverage.py` check
 the rule against a dense calculation for each estimand, with weights, strata and fold evaluation.
 
 [`clustered-arm-reference`](method-evidence/clustered-arm-reference.md) measures the rule on eight laws
@@ -645,10 +650,17 @@ Limits of the rule:
   not repair its standard error.
 - Where one cluster holds nearly all of an ATT's reference arm (a cluster count under about 1.3),
   that cluster's own residual total is close to 0 by construction. No factor recovers it, and the
-  interval can be short: it covers 0.911 in the study at 24 clusters. The estimate is labelled there.
+  interval can be short: it covers 0.911 in the study at 24 clusters and 0.924 at 80 unequal ones.
+  The estimate is experimental there, with a reason that names the cluster.
 - Where the treatment is assigned by cluster, an ATT at a cluster count of 3 or more covers 0.929 and
   0.935 on two of the study's laws, while its average over all counts is close to 0.95. A clustered ATT
-  is experimental at every count.
+  is experimental at every count. At counts of 8 or more the arm means cover 0.936 to 0.940 on those
+  laws, 0.5 to 0.9 points less than under the rule of 0.2.12, and no label warns of it.
+- $d_1$ matches the moments of the form before the bound $\max_a m_a V_0$ applies, and it reads the
+  arms as independent. Two arms of a contrast that share rows, such as an ATT and an ATE, are not.
+- The covariance $C_a$ is exact for a linear fluctuation of independent rows at one residual variance.
+  A logistic fluctuation has leverage weights with $Q(1-Q)$, and a curve can read a calibrated
+  propensity that the fluctuation did not use. For both it is an approximation.
 - One row in each cluster is not the unclustered rule. The base variance is the same up to
   rounding, but the factor of independent rows carries the allowance $1 + b$ for the variance
   estimate's correlation with the error, which the clustered rule leaves to the degrees of freedom.

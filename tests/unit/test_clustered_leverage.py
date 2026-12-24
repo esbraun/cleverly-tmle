@@ -78,7 +78,7 @@ def _fit(
         roles["strata"] = ["s"]
         covariates = ["x", "s"]
     if kind == "folds":
-        names = ("ate", "ey1", "ey0")
+        names = ("ate", "ey1", "ey0", "par", "paf", "ey_obs")
         options = {"cross_fit": True, "n_folds": 4, "cv_evaluation": True}
         roles["weights"] = "even"
     if kind == "jackknife":
@@ -188,6 +188,8 @@ class Rows:
         for index in blocks_of:
             weigh[index] = self.n / (len(blocks_of) * divided[index].sum())
         self.scale, self.weigh = scale, weigh
+        # The fold weights of the residual part, 1 without folds.
+        self.relative = weigh * divided.sum() / self.n
 
         def mean(values: np.ndarray) -> np.ndarray:
             out = np.zeros(self.n)
@@ -204,7 +206,7 @@ class Rows:
             "att": [1.0, -1.0],
             "atc": [1.0, -1.0],
             "par": [-1.0],
-            "paf": [-1.0 / ey[0]],
+            "paf": [-1.0 / ey],
             "rr": [1.0 / mu[1.0][0], -1.0 / mu[0.0][0]],
             "or": [1.0 / (m[0] * (1.0 - m[0])) * s for m, s in ((mu[1.0], 1.0), (mu[0.0], -1.0))],
         }[stem]
@@ -280,17 +282,22 @@ def dense(inputs: list[tuple[float, Rows]], corrected: bool = True) -> dict[str,
     for g, rows in inputs:
         for slope, mask, clever in rows.arms:
             key = (rows.w * clever * mask * rows.scale).tobytes()
-            merged.setdefault(key, [0.0, rows, mask, clever])[0] += g * slope
+            merged.setdefault(key, [0.0, rows, mask, clever])[0] += g * np.ones(n) * slope
     base = float(np.sum(terms**2))
     plug, decided = np.array(terms), np.zeros(j)
     factors, parts, blocks, levels = [], [], [], []
     indicator = np.equal.outer(np.arange(j), first.cluster).astype(float)
-    for slope, rows, mask, clever in merged.values():
+    for by_row, rows, mask, clever in merged.values():
+        # A fold-evaluated estimate is the mean of the folds', so the arm's pooled fit moves it by
+        # the mean slope. A fold's own slope then scales the rows of that fold.
+        blocks_of = [np.arange(n)] if rows.folds is None else rows.folds
+        slope = float(np.mean([by_row[index][0] for index in blocks_of]))
         if abs(slope) < 1e-12:
             continue
+        of_fold = by_row / slope
         y = np.asarray(rows.fit.data.outcome, dtype=float)
         wh = rows.w * clever * mask
-        relative = rows.scale * rows.mass.sum() / n
+        relative = of_fold * rows.relative
         fit = np.diag(wh) - np.outer(wh * clever, wh) / (wh @ clever)
         square = float(np.sum(wh**2))
         totals = indicator @ (relative[:, None] * fit)
@@ -300,7 +307,7 @@ def dense(inputs: list[tuple[float, Rows]], corrected: bool = True) -> dict[str,
         observed = np.asarray(
             rows.fit.repeats[0].nuisance.scaler.unscale_levels(fluctuation.targeted.observed)
         )
-        total = rows.by_cluster(rows.weigh * wh * (y - observed))
+        total = rows.by_cluster(of_fold * rows.weigh * wh * (y - observed))
         q = rows.by_cluster((relative * wh) ** 2) / square
         level = float(np.trace(rows.h @ covariance @ rows.h.T))
         variance = float(total @ total) / max(float(np.trace(covariance)), 0.5 * float(q.sum()))
@@ -328,6 +335,14 @@ def dense(inputs: list[tuple[float, Rows]], corrected: bool = True) -> dict[str,
         for index in first.folds:
             held = np.unique(first.cluster[index])
             scale[held] = 1.0 / (len(first.folds) * share[held].sum())
+    # Every part of a fraction's curve carries its fold's 1 / E[Y], so the plug-in part does.
+    varied = [np.ones(j) for _ in inputs]
+    for k, (_, rows) in enumerate(inputs):
+        if rows.name.startswith("paf") and rows.folds is not None:
+            by_row = np.ones(n) * rows.arms[0][0]
+            by_row = by_row / np.mean([by_row[index][0] for index in rows.folds])
+            varied[k] = rows.by_cluster(by_row) / np.bincount(rows.cluster)
+    scale = scale * (weight @ np.stack(varied)) / weight.sum()
     rest = stand_in.h @ np.diag((scale * share) ** 2) @ stand_in.h.T
     v_p = float(plug @ plug) / float(np.trace(rest))
     blocks.append(v_p * rest)
@@ -365,7 +380,7 @@ CASES = [
     *[("plain", "continuous", name) for name in ("ate", "ey1", "att", "atc", "par")],
     *[("weighted", "binary", name) for name in NAMES],
     *[("strata", "binary", name) for name in ("ate[s=0]", "ey1[s=1]", "ate")],
-    *[("folds", "binary", name) for name in ("ate", "ey1", "ey0")],
+    *[("folds", "binary", name) for name in ("ate", "ey1", "ey0", "par", "paf")],
     *[("known", "binary", name) for name in ("att", "atc")],
 ]
 
@@ -429,6 +444,8 @@ def test_a_fold_evaluated_known_score_effect_weighs_folds_by_the_arm() -> None:
         np.testing.assert_allclose(arm.gradient * arm.clusters.total, exact, atol=1e-8 * size)
         wrong = exact * rows.by_cluster(rows.scale / rows.weigh) / np.bincount(rows.cluster)
         assert np.max(np.abs(wrong - exact)) > 1e-3 * size
+    # The covariance of the totals reads the same fold weights as the totals do.
+    _agrees(rows.estimate.leverage, dense([(1.0, rows)]))
 
 
 def test_the_scale_of_each_arm_is_needed() -> None:
@@ -475,6 +492,8 @@ def test_the_scale_of_each_arm_is_needed() -> None:
         ("strata", ("ate[s=0]", "ate[s=1]"), (1.0, -1.0)),
         ("strata", ("ate[s=0]", "ate"), (1.0, -1.0)),
         ("folds", ("ate", "ey0"), (1.0, 2.0)),
+        ("folds", ("paf", "par"), (1.0, -1.0)),
+        ("folds", ("paf", "ey0"), (1.0, 3.0)),
     ],
 )
 def test_a_contrast_reads_each_input_at_its_own_centring(
@@ -601,10 +620,123 @@ def test_the_count_floor_labels_and_does_not_hold(monkeypatch: pytest.MonkeyPatc
     assert one.leverage.df == max(one.leverage.cluster_df, 1.0)
     assert one.leverage.df > 1.0
     # The mutation: where no share counts as concentrated the label goes, and the interval stays.
-    monkeypatch.setattr(influence, "ARM_LEVERAGE_COUNT_FLOOR", 1e9)
+    monkeypatch.setattr(_arm_leverage, "ARM_LEVERAGE_COUNT_FLOOR", 0.0)
     bare = fit()["ey1"]
     assert note not in (bare.support.reason or "")
     assert bare.ci == one.ci
+
+
+def test_a_concentrated_draw_labels_a_repeated_estimate() -> None:
+    """The arms of the draw with the largest multiplier give the record. A draw in which one
+    cluster holds an arm labels the estimate also where its multiplier is not the largest."""
+    fit = _fit("crossfit", repeats=3)
+    counts = fit.estimator._correction_counts(fit)
+    reference = fit.estimator._leverage_reference(fit.data, fit.estimates)
+    draws = [draw.estimates for draw in fit.repeats]
+    bare = {"ate": influence.without_leverage(fit["ate"])[0]}
+    records = [
+        _arm_leverage._record(draw["ate"], [count["ate"]], None, reference)[0]
+        for draw, count in zip(draws, counts, strict=True)
+    ]
+    loser = int(np.argmin([record.multiplier for record in records]))
+
+    def corrected(counted: Any) -> Any:
+        return _arm_leverage.with_arm_leverage(
+            bare,
+            counted,
+            cross_fit=True,
+            classification=None,
+            draws=draws,
+            reference=reference,
+        )["ate"]
+
+    plain = corrected(counts)
+    assert plain.inference == "influence_curve"
+    held = counts[loser]["ate"]
+    arm = influence.replace(held.arms[0], leverage=0.9, leverage_square=0.9)
+    changed = [dict(count) for count in counts]
+    changed[loser]["ate"] = held._replace(arms=(arm, *held.arms[1:]))
+    labelled = corrected(changed)
+    assert labelled.inference == "sparse_arm_plugin"
+    assert not labelled.leverage.concentrated
+    assert labelled.ci == plain.ci
+
+
+def test_an_arm_that_cancels_under_a_numerical_gradient_is_dropped() -> None:
+    """``ate - ey1`` is ``-ey0``. A gradient taken numerically leaves the treated arm a slope of
+    about 1e-10, whose factor would then loosen the bound of the variance."""
+    bound = 0
+    for seed in range(12):
+        fit = (
+            TMLE(
+                outcome_learner=LogisticRegression(max_iter=1000),
+                treatment_learner=LogisticRegression(max_iter=1000),
+                cross_fit=False,
+                simultaneous=False,
+                estimands=("ate", "ey1", "ey0"),
+            )
+            .fit(_frame("binary", True, seed), outcome="y", treatment="a", covariates=["x"], id="g")
+            .single()
+        )
+        built = fit.contrast(lambda p: p[1] - p[0], ["ate", "ey1"]).leverage
+        assert len(built.arms) == 1
+        assert built.multiplier == pytest.approx(fit["ey0"].leverage.multiplier, rel=1e-6)
+        factors = [arm.factor(0.0) for arm in fit["ate"].leverage.arms]
+        bound += factors[0] > factors[1] and built.multiplier > factors[1] * (1.0 - 1e-6)
+    assert bound > 0, "no draw binds the bound at the smaller factor"
+
+
+def test_a_contrast_with_a_stored_natural_course_is_the_fitted_effect() -> None:
+    """A fold-evaluated ``ey_obs`` stores its variance terms and no centring mass."""
+    fit = _fit("folds")
+    built = fit.contrast(lambda p: p[0] - p[1], ["ey_obs", "ey0"]).leverage
+    fitted = fit["par"].leverage
+    assert built.multiplier == pytest.approx(fitted.multiplier, rel=1e-6)
+    assert built.cluster_df == pytest.approx(fitted.cluster_df, rel=1e-6)
+
+
+def test_a_regime_that_treats_everyone_reads_the_treated_arm() -> None:
+    """The pieces of a static regime are those of its arm, with weights, strata and a continuous
+    outcome."""
+    frame = _frame("continuous")
+    options: dict[str, Any] = {
+        "outcome_learner": LinearRegression(),
+        "treatment_learner": LogisticRegression(max_iter=1000),
+        "cross_fit": False,
+        "simultaneous": False,
+        "random_state": 0,
+    }
+    roles: dict[str, Any] = {"covariates": ["x", "s"], "strata": ["s"], "weights": "w", "id": "g"}
+    arms = TMLE(estimands=("ey1", "ey0", "ate"), **options)
+    static = TMLE(interventions=[Static(1, name="one"), Static(0, name="zero")], **options)
+    arm_fit = arms.fit(frame, outcome="y", treatment="a", **roles).single()
+    regime_fit = static.fit(frame, outcome="y", treatment="a", **roles).single()
+    by_arm = _arm_leverage.arm_counts(
+        arm_fit.repeats[0].nuisance, arm_fit.data, arm_fit.config, 0.0
+    )
+    counted = _arm_leverage.regime_counts(
+        regime_fit.repeats[0].nuisance, regime_fit.data, regime_fit.config
+    )
+    assert by_arm is not None and counted is not None
+    for regime, arm in (("ey_regime[one]", "ey1"), ("ate_regime[one vs zero]", "ate")):
+        for stratum in ("", "[s=0]", "[s=1]"):
+            name = regime if not stratum else f"{regime[:-1]}, s={stratum[3]}]"
+            name = name if name in counted[0] else f"{regime}{stratum}"
+            pieces, exact = counted[0][name].arms, by_arm[f"{arm}{stratum}"].arms
+            for piece, held in zip(pieces, exact, strict=True):
+                assert piece.gradient == held.gradient
+                for part in ("mass", "share", "total", "centring"):
+                    np.testing.assert_allclose(
+                        getattr(piece.clusters, part), getattr(held.clusters, part), rtol=1e-8
+                    )
+
+
+def test_a_record_follows_its_curve_and_its_clusters() -> None:
+    record = _fit()["ate"].leverage
+    mapped = influence.scaled_leverage(record, -3.0, 9.0 * record.total_variance)
+    assert [arm.gradient for arm in mapped.arms] == [-3.0 * arm.gradient for arm in record.arms]
+    assert record.reference_floor == 1.0
+    assert influence.replace(record, cluster_df=None).reference_floor == 5.0
 
 
 def test_a_jackknife_variance_keeps_its_value_and_takes_the_degrees_of_freedom() -> None:
@@ -883,6 +1015,8 @@ def test_totals_that_were_not_read_give_a_contrast_the_factor_of_the_fit() -> No
     assert fitted.multiplier == max(arm.factor(0.0) for arm in fitted.arms) > 1.0
     assert built.multiplier == pytest.approx(fitted.multiplier, rel=1e-10)
     assert built.df == pytest.approx(fitted.df, rel=1e-10)
+    fewest = min(deciding_clusters_df(arm.clusters.share) for arm in fitted.arms)
+    assert fitted.cluster_df == pytest.approx(fewest, rel=1e-10)
 
 
 def test_each_term_of_the_degrees_of_freedom_binds_somewhere() -> None:

@@ -115,8 +115,10 @@ from .cluster import (
     fold_evaluated_reference_df,
     fold_evaluated_variance,
     fold_scales,
+    fold_slopes,
     influence_variance,
     level_factor,
+    residual_scales,
     rounded_clusters,
     sampled_clusters,
     stacked_second_moment_variance,
@@ -1684,7 +1686,7 @@ def arm_leverage(
     Returns
     -------
     ArmLeverage
-        The pieces, with gradient 1 and no clustered term. An empty arm, or one whose weight is
+        The pieces, with gradient 1. An empty arm, or one whose weight is
         0 everywhere, reads ``A = B = 0`` and an infinite count.
 
     Examples
@@ -1786,6 +1788,11 @@ class ArmLeverage:
             1.0 - 2.0 * self.leverage + self.leverage_square < 1.0 / ARM_LEVERAGE_COUNT_FLOOR
         )
 
+    @property
+    def leverage_count(self) -> float:
+        """``1 / (2A - B)``, the count at unit weights: under 2 where :attr:`concentrated`."""
+        return 1.0 / max(2.0 * self.leverage - self.leverage_square, 1e-300)
+
     def factor(self, allowance: float) -> float:
         """``(1 + (1 + b) B) / (1 - 2A + B)`` at the allowance ``b``.
 
@@ -1851,6 +1858,9 @@ class LeverageCorrection:
         On a clustered fit, the smaller of the Bell-McCaffrey degrees of freedom of the reported
         variance and those of the clusters that decide the estimate
         (:attr:`~cleverly.inference.cluster.ClusterForm.reference_df` and ``deciding_df``).
+    draw_leverage_count : float, default=inf
+        The smallest :attr:`ArmLeverage.leverage_count` over the cross-fitting draws of a repeated
+        fit. :attr:`arms` holds one draw's arms, and the label reads every draw.
 
     Attributes
     ----------
@@ -1881,6 +1891,7 @@ class LeverageCorrection:
     total_variance: float = math.nan
     cluster_multiplier: float | None = None
     cluster_df: float | None = None
+    draw_leverage_count: float = math.inf
 
     def _arms(self) -> tuple[ArmLeverage, ...]:
         """:attr:`arms`, or one arm of unit weights at ``factor_count``."""
@@ -1920,6 +1931,11 @@ class LeverageCorrection:
         held there. On a clustered fit both are continuous through the floor.
         """
         return self.exact and any(arm.concentrated for arm in self._arms())
+
+    @property
+    def leverage_count(self) -> float:
+        """The smallest leverage count of an arm in any draw. The estimate is labelled under 2."""
+        return min(self.draw_leverage_count, *(arm.leverage_count for arm in self._arms()))
 
     @property
     def multiplier(self) -> float:
@@ -3600,7 +3616,8 @@ def combined_leverage(records: Sequence[LeverageCorrection]) -> LeverageCorrecti
     """The one correction of a median over draws, from each draw's own.
 
     The rule a fitted estimate of a repeated fit takes: the smallest counts and the smallest cap
-    over the draws, with the arms of the draw whose multiplier is largest.
+    over the draws, with the arms of the draw whose multiplier is largest. The smallest leverage
+    count goes with it, because the label reads every draw.
 
     Parameters
     ----------
@@ -3622,6 +3639,7 @@ def combined_leverage(records: Sequence[LeverageCorrection]) -> LeverageCorrecti
         cap_count=min(caps) if caps else None,
         cluster_df=min(clustered) if clustered else None,
         total_variance=math.nan,
+        draw_leverage_count=min(record.leverage_count for record in records),
     )
 
 
@@ -3672,10 +3690,28 @@ def clustered_leverage(
         # Before it is placed an arm holds the mass its residual part divides by, whose fold
         # shares set the fold weights of that part. The curve can centre on another mass (the
         # known propensity's, for an ATT of a declared mechanism).
+        # The working covariance of the totals reads the same scale.
         scale = fold_scales(arm.clusters.centring, folds)
-        placed = replace(arm.clusters, total=arm.clusters.total * scale, centring=shares, read=read)
-        arms.append(replace(arm, clusters=placed))
-    fitted = ClusterInput(1.0, shares, read, totals=cluster_sums(curve, cluster))
+        mean, slope = fold_slopes(arm.clusters, folds)
+        if slope is not None:
+            scale = scale * slope
+        placed = replace(
+            arm.clusters,
+            total=arm.clusters.total * scale,
+            centring=shares,
+            read=read,
+            slope=slope,
+            scale=None if folds is None else scale,
+        )
+        arms.append(replace(arm, gradient=arm.gradient * mean, clusters=placed))
+    slopes = [arm.clusters.slope for arm in arms if arm.clusters is not None]
+    fitted = ClusterInput(
+        1.0,
+        shares,
+        read,
+        totals=cluster_sums(curve, cluster),
+        slope=slopes[0] if len(slopes) == 1 else None,
+    )
     corrected = estimate.jackknife is None and estimate.replicate is None
     return _formed(record, [fitted], arms, folds, corrected)
 
@@ -3708,9 +3744,7 @@ def _formed(
     else:
         multiplier = max(form.factors)
         df = min(
-            deciding_clusters_df(fold_scales(item.centring, folds) ** 2 * item.share)
-            for item in held
-            if item.centring is not None
+            deciding_clusters_df(residual_scales(item, folds) ** 2 * item.share) for item in held
         )
     return replace(
         record,
@@ -3752,6 +3786,7 @@ def _shared_clustered(
     )
     inputs = []
     merged: dict[tuple[Any, ...], ArmLeverage] = {}
+    sizes: dict[tuple[Any, ...], float] = {}
     for index, (estimate, item, slope) in enumerate(zip(estimates, records, gradient, strict=True)):
         curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
         own = item.arms if item is not None else ()
@@ -3770,6 +3805,12 @@ def _shared_clustered(
             # A plug-in input that stores its terms alone averages over the mass the others do.
             others = [arm.clusters for arm in held if arm.clusters is not None]
             shares = np.asarray(np.mean([_placed(entry)[0] for entry in others], axis=0))
+        varied = [arm.clusters.slope for arm in own if arm.clusters is not None]
+        slopes = None
+        if any(item is not None for item in varied):
+            each = [np.ones(shares.size) if item is None else item for item in varied]
+            weight = [abs(arm.gradient) for arm in own]
+            slopes = np.asarray(np.average(each, axis=0, weights=weight))
         stored = None if estimate.cluster_terms is None else estimate.cluster_terms.variance
         inputs.append(
             ClusterInput(
@@ -3778,16 +3819,48 @@ def _shared_clustered(
                 read,
                 totals=cluster_sums(curve, cluster),
                 terms=stored,
+                slope=slopes,
             )
         )
         for position, arm in enumerate(own):
             key = (arm.key,) if arm.key else ("", index, position)
             known = merged.get(key)
-            weight = float(slope) * arm.gradient + (0.0 if known is None else known.gradient)
-            merged[key] = replace(arm, gradient=weight)
-    arms = [arm for arm in merged.values() if arm.gradient != 0.0]
+            added = replace(arm, gradient=float(slope) * arm.gradient)
+            merged[key] = added if known is None else _merged_arm(known, added, folds)
+            sizes[key] = sizes.get(key, 0.0) + abs(added.gradient)
+    # A numerical gradient leaves a cancelled arm a slope of about 1e-10 of the parts that cancel.
+    arms = [arm for key, arm in merged.items() if abs(arm.gradient) > 1e-8 * sizes[key]]
     corrected = all(item is None or item.scales_variance for item in records)
     return _formed(record, inputs, arms, folds, corrected)
+
+
+def _merged_arm(first: ArmLeverage, second: ArmLeverage, folds: IntArray | None) -> ArmLeverage:
+    """One arm that two inputs share, at the sum of their gradients.
+
+    Inputs with one slope in every fold hold the same totals. An attributable fraction gives each
+    fold its own slope, and the totals and scales then add at their gradients.
+    """
+    gradient = first.gradient + second.gradient
+    one, two = first.clusters, second.clusters
+    assert one is not None and two is not None
+    if (one.slope is None and two.slope is None) or gradient == 0.0:
+        return replace(second, gradient=gradient)
+
+    def summed(left: FloatArray, right: FloatArray) -> FloatArray:
+        return np.asarray((first.gradient * left + second.gradient * right) / gradient, dtype=float)
+
+    ones = np.ones(one.total.size)
+    slopes = [ones if item.slope is None else item.slope for item in (one, two)]
+    return replace(
+        second,
+        gradient=gradient,
+        clusters=replace(
+            two,
+            total=summed(one.total, two.total),
+            slope=summed(*slopes),
+            scale=summed(residual_scales(one, folds), residual_scales(two, folds)),
+        ),
+    )
 
 
 def _placed(arm: ArmTotals) -> tuple[FloatArray, BoolArray]:

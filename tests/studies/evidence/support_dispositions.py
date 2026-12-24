@@ -1590,8 +1590,8 @@ _X238: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] 
 )
 
 #: The one red cell of ``clustered-arm-reference`` (X313): the ATT of cross-fitted fits at 24 clusters
-#: treated as wholes. No row licenses the ATT of a clustered fit, so it is experimental already, and
-#: the row named is the one that licenses the arm means and the ATE of the same fits.
+#: treated as wholes. No row licenses such a fit, so it is experimental already. The row named is the
+#: one that covers a clustered stacked fit at a design a registered study measured.
 _X313: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
     (
         "clustered-arm-reference",

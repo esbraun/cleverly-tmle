@@ -825,6 +825,16 @@ class ArmTotals:
     read : ndarray of bool or None, default=None
         ``(J,)`` the clusters the estimate's variance reads. A control cluster of an ATT has a
         centring share of 0 and is read.
+    risk : ndarray or None, default=None
+        ``(J,)`` the cluster's part of the natural-course mean :math:`E[Y]`, on the arm of an
+        attributable fraction, whose slope is ``-1 / E[Y]`` in each fold.
+    slope : ndarray or None, default=None
+        ``(J,)`` the arm's slope in the cluster's fold over the mean of its slopes, on an estimate
+        that averages the folds of a ratio. ``None`` where every fold has the same slope.
+    scale : ndarray or None, default=None
+        ``(J,)`` the scale of the arm's residual part in the estimate: the fold weight of the mass
+        that part divides by, times :attr:`slope`. ``None`` reads the fold weight of
+        :attr:`centring`.
     """
 
     mass: FloatArray
@@ -832,6 +842,9 @@ class ArmTotals:
     total: FloatArray
     centring: FloatArray | None = None
     read: BoolArray | None = None
+    risk: FloatArray | None = None
+    slope: FloatArray | None = None
+    scale: FloatArray | None = None
 
     @property
     def readable(self) -> bool:
@@ -936,6 +949,45 @@ def fold_scales(centring: FloatArray, folds: IntArray | None) -> FloatArray:
     with np.errstate(divide="ignore"):
         scale = np.where(mass > 0.0, 1.0 / (mass.size * mass), 0.0)
     return np.asarray(scale[folds], dtype=float)
+
+
+def residual_scales(arm: ArmTotals, folds: IntArray | None) -> FloatArray:
+    """The ``(J,)`` scale of a placed arm's residual part (:attr:`ArmTotals.scale`)."""
+    if arm.scale is not None:
+        return arm.scale
+    assert arm.centring is not None
+    return fold_scales(arm.centring, folds)
+
+
+def fold_slopes(arm: ArmTotals, folds: IntArray | None) -> tuple[float, FloatArray | None]:
+    r"""The mean slope of an attributable fraction's arm over the folds, and each fold's own.
+
+    The fraction :math:`1 - \mu / E[Y]` has slope :math:`-1 / E[Y]` in the arm mean. A
+    fold-evaluated estimate averages the folds' fractions, so fold :math:`v` has slope
+    :math:`-1 / E_v[Y]` and the pooled fit of the arm moves the estimate by the mean slope.
+
+    Parameters
+    ----------
+    arm : ArmTotals
+        The arm before it is placed, with :attr:`ArmTotals.risk` on a fraction.
+    folds : ndarray of int or None
+        ``(J,)`` fold numbers (:func:`fold_codes`), or ``None``.
+
+    Returns
+    -------
+    tuple of float and ndarray or None
+        The mean slope over the slope at the pooled ``E[Y]``, and each cluster's
+        :attr:`ArmTotals.slope`. ``(1.0, None)`` for an arm without a risk or without folds.
+    """
+    if arm.risk is None or folds is None:
+        return 1.0, None
+    assert arm.centring is not None
+    mass = np.bincount(folds, weights=arm.centring)
+    risk = np.bincount(folds, weights=arm.risk)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        slopes = mass / risk
+    mean = float(np.mean(slopes))
+    return mean * float(np.sum(arm.risk)), np.asarray(slopes / mean, dtype=float)[folds]
 
 
 class _Centred:
@@ -1055,6 +1107,8 @@ class ClusterInput:
     terms : ndarray or None, default=None
         ``(J,)`` its variance terms (:attr:`ClusterTerms.variance`), given in place of ``totals``
         for an estimate that carries them.
+    slope : ndarray or None, default=None
+        ``(J,)`` its slope in each cluster's fold over the mean slope (:attr:`ArmTotals.slope`).
     """
 
     gradient: float
@@ -1062,6 +1116,7 @@ class ClusterInput:
     read: BoolArray
     totals: FloatArray | None = None
     terms: FloatArray | None = None
+    slope: FloatArray | None = None
 
 
 class ClusterForm:
@@ -1131,7 +1186,7 @@ class ClusterForm:
         decided = np.zeros(terms.size, dtype=float)
         for gradient, arm in arms:
             assert arm.centring is not None and arm.read is not None
-            scale = fold_scales(arm.centring, folds)
+            scale = residual_scales(arm, folds)
             covariance = _WorkingCovariance(
                 _Centred(arm.centring, arm.read, folds),
                 scale**2 * arm.share,
@@ -1162,7 +1217,11 @@ class ClusterForm:
         shares = np.stack([item.centring for item in inputs])
         centring = np.asarray(size @ shares / size.sum(), dtype=float)
         read = np.any([item.read for item in inputs], axis=0)
-        squared = fold_scales(centring, folds) ** 2 * centring**2
+        placed = fold_scales(centring, folds) * centring
+        if any(item.slope is not None for item in inputs):
+            slopes = [np.ones(terms.size) if i.slope is None else i.slope for i in inputs]
+            placed = placed * (size @ np.stack(slopes) / size.sum())
+        squared = placed**2
         zero = np.zeros(terms.size, dtype=float)
         rest = _WorkingCovariance(_Centred(centring, read, folds), squared, zero, zero)
         spread = rest.trace
