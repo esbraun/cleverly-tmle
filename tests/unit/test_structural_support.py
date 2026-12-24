@@ -171,8 +171,19 @@ class TestMeasuredRegimens:
     def test_three_nodes_cover_only_two_differences(self) -> None:
         frame = _simulated().assign(A3=np.random.default_rng(1).binomial(1, 0.5, 600))
         plans = {"zero": [0, 0, 0], "full": [1, 1, 1], "gap": [1, 0, 1], "other": [1, 1, 0]}
-        columns = SIM | {"treatment": ["A1", "A2", "A3"], "time_varying": [["S1"], ["S2"], []]}
-        result = snmm(frame, regimens=plans, n_folds=5, **GLMS, **columns)
+        result = snmm(
+            frame,
+            regimens=plans,
+            outcome="Y",
+            treatment=["A1", "A2", "A3"],
+            baseline=["W"],
+            time_varying=[["S1"], ["S2"], []],
+            outcome_learner=GLM(family="gaussian"),
+            treatment_learner=GLM(family="binomial"),
+            random_state=0,
+            simultaneous=False,
+            n_folds=5,
+        )
         _assert_labels(
             result,
             "G42.three_nodes",
