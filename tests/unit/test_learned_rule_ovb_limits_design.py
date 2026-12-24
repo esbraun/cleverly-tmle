@@ -10,6 +10,7 @@ harness; the declared seeds are only computed, never drawn from.
 
 from __future__ import annotations
 
+import math
 import pickle
 from dataclasses import dataclass, replace
 from types import SimpleNamespace
@@ -36,6 +37,7 @@ from tests.studies.evidence import property_verdicts
 from tests.studies.evidence.properties import ratio_intervals
 from tests.studies.evidence.replication import invalid_rows
 from tests.studies.evidence.seeds import replicate_seed, stream_seed
+from tests.unit._moved_mean_support import moved_mean_sides
 
 pytestmark = pytest.mark.xdist_group("learned_rule_ovb_limits_design")
 
@@ -347,6 +349,38 @@ def test_the_gate_rebuilds_the_clamp_and_records_it(s1_fit: tuple[Any, law.Param
     assert law.clamp(1.0, 0.5, 1.0, True) == 1.0
     assert law.clamp(1.0, 0.5, 1.0, False) == 0.5
     assert law.clamp(-1.0, -0.5, -1.0, True) == -1.0
+
+
+@pytest.mark.parametrize("end", ["lower", "upper"])
+def test_a_moved_mean_reads_both_sides_and_its_inflated_control(
+    s1_fit: tuple[Any, law.Parameter, Any], end: str
+) -> None:
+    """The package reports an end's outer limit alone, so the gate cannot see the inner side.
+
+    Both distances are the rule written apart, and the control's are 1.5 times them.
+    """
+    _, item, result = s1_fit
+    elements = ov.sensitivity_elements(result, item.name)
+    side = law.ENDS[end]
+    estimate = result[item.name]
+    assert estimate.interval_scale == "range_logit"
+    bounds = law.bounds_at(result, item.name, law.CALIBRATION_STRENGTH)
+    read = law.end_reading("S1", result, item, elements, bounds, end)
+    assert not read.clamped
+    scale, bias_curve, _, _ = law._end_scales(elements, side)
+    own = np.asarray(estimate.influence_curve)
+    moved = side * bounds.confounding_strength * np.asarray(bias_curve)
+    errors = tuple(
+        math.sqrt(law.end_variance("S1", result, curve)) for curve in (own, moved, own + moved)
+    )
+    below, above = moved_mean_sides(
+        estimate, bounds.confounding_strength * scale, errors, side, bounds.level
+    )
+    assert abs(below - above) > 1e-4
+    distances = (read.center - read.interval[0], read.interval[1] - read.center)
+    assert distances == pytest.approx((below, above), rel=1e-9)
+    inflated = (read.center - read.inflated[0], read.inflated[1] - read.center)
+    assert inflated == pytest.approx((1.5 * below, 1.5 * above), rel=1e-9)
 
 
 def bounds_view(bounds: Any) -> SimpleNamespace:

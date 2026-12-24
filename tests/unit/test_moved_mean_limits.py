@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 import warnings
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -24,6 +25,7 @@ from scipy import stats
 from scipy.special import expit, logit
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
+import cleverly.sensitivity._limits as limits_module
 import cleverly.sensitivity.omitted_variable as ov
 from cleverly.estimators import TMLE
 from cleverly.inference import make_estimate
@@ -213,20 +215,40 @@ class TestTheClosedForm:
             )
         assert half == (own.lower_half_width if side < 0 else own.upper_half_width)
 
-    def test_a_relative_error_past_the_float_range_states_no_limit(self) -> None:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error")
-            half = moved_mean_half_width(
-                _estimate(0.4),
-                level=LEVEL,
-                std_error=OWN,
-                bias=1e-6,
-                bias_std_error=0.01,
-                end_std_error=0.02,
-                end=-1.0,
-                side=-1.0,
-            )
-        assert half == math.inf
+    @pytest.mark.parametrize("relative", [0.3, 0.6, 0.62, 3.6, 300.0, 1e6])
+    @pytest.mark.parametrize("bias", [1e-3, 0.02])
+    def test_a_poorly_estimated_bias_term_does_not_blow_up_the_limit(
+        self, relative: float, bias: float
+    ) -> None:
+        """Past ``z`` relative errors of 1 the log-scale distance goes on along its tangent.
+
+        Its exponential does not depend on the strength, so a bias scale near zero with a large
+        error put a limit of a mean near .35 at -9.4 at the default strengths.
+        """
+        z, error = stats.norm.ppf(LEVEL), relative * bias
+        half = moved_mean_half_width(
+            _estimate(0.4),
+            level=LEVEL,
+            std_error=OWN,
+            bias=bias,
+            bias_std_error=error,
+            end_std_error=math.hypot(OWN, error),
+            end=-1.0,
+            side=-1.0,
+        )
+        d = bound_limits(_estimate(0.4), level=LEVEL, sided="one", std_error=OWN).lower_half_width
+        scaled = z * relative
+        q = bias * (math.expm1(scaled) if scaled <= 1.0 else math.e * scaled - 1.0)
+        assert half == pytest.approx(math.hypot(d, q), rel=1e-12)
+        assert half <= math.hypot(d, math.e * z * error)
+
+    def test_the_tangent_meets_the_exponential(self) -> None:
+        below, at, above = (
+            limits_module._log_scale_distance(x) for x in (1.0 - 1e-6, 1.0, 1.0 + 1e-6)
+        )
+        assert at == math.expm1(1.0)
+        assert (at - below) / 1e-6 == pytest.approx(math.e, rel=1e-5)
+        assert (above - at) / 1e-6 == pytest.approx(math.e, rel=1e-5)
 
     def test_the_t_reference_of_a_curve_reaches_both_parts(self) -> None:
         # A skewed curve: its t has few degrees of freedom.
@@ -573,6 +595,26 @@ class TestSeveralSplits:
 
 
 class TestTheOtherLimitsKeepTheirRule:
+    @pytest.mark.parametrize("status", ["constant_arm_cell_plugin", "out_of_range_plugin"])
+    def test_a_withheld_interval_keeps_its_diagnostic_limits(
+        self, fits: dict[float, Any], status: str
+    ) -> None:
+        """An estimate that withholds its interval has none to join: identity limits stay."""
+        result, strength = fits[0.0], 0.4
+        estimate = replace(result["ey1"], inference=status)
+        draws = ov._bound_draws(result, "ey1", "auto", consistent=False, mechanism_learner=None)
+        elements = draws[0].elements
+        for side, joined in zip((-1.0, 1.0), _limits(result, "ey1", strength), strict=True):
+            moved = side * strength * np.asarray(elements.psi_max_bias)
+            variance = influence_variance(np.asarray(estimate.influence_curve) + moved, None)
+            error = math.sqrt(variance * estimate.leverage.multiplier)
+            end = estimate.psi + side * strength * elements.max_bias
+            limit = ov._limit(draws, result, strength, side, estimate, LEVEL)
+            assert limit == pytest.approx(end + side * stats.norm.ppf(LEVEL) * error, abs=2e-4)
+            read = bound_limits(estimate, level=LEVEL, sided="one", psi=end, std_error=error)
+            assert limit == pytest.approx(read.lower if side < 0 else read.upper, rel=1e-12)
+            assert limit != joined
+
     @pytest.mark.parametrize("name", ["ate", "att", "atc", "ey1", "ey0"])
     def test_a_continuous_outcome_reads_its_rule_at_the_end(
         self, continuous: Any, name: str

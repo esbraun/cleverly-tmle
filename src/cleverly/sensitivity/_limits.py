@@ -11,6 +11,7 @@ moves the mean by a bias term, and its end is not itself a mean, so it reads no 
 
 from __future__ import annotations
 
+import math
 from dataclasses import replace
 from typing import Any
 
@@ -52,6 +53,17 @@ def bound_limits(estimate: ParameterEstimate, **options: Any) -> IntervalReferen
     return read
 
 
+def _log_scale_distance(scaled: float) -> float:
+    """The distance of a log-scale limit of a positive quantity from it, relative to it.
+
+    ``scaled`` is the relative standard error times the quantile, signed outward. The distance is
+    ``exp(scaled) - 1`` up to ``scaled = 1`` and its tangent there, ``e * scaled - 1``, past it. A
+    larger relative error means that the data hardly determine the quantity, and there the
+    exponential would grow without bound at any strength of the confounder.
+    """
+    return math.e * scaled - 1.0 if scaled > 1.0 else math.expm1(scaled)
+
+
 def moved_mean_half_width(
     estimate: ParameterEstimate,
     *,
@@ -80,7 +92,9 @@ def moved_mean_half_width(
     on the inner side. The half-width is :math:`\sqrt{d^2 + q^2 - 2 r d q}`, with :math:`r` the
     correlation that the three standard errors imply. To first order it is
     :math:`z\, \widehat{se}` of the end, the limit of Theorem 4 of Chernozhukov et al. (2026).
-    With no bias term it is :math:`d`.
+    With no bias term it is :math:`d`. Where the relative error
+    :math:`z S \widehat{se}_b / \hat b` passes 1, the exponential continues along its tangent, so
+    :math:`q` stays below :math:`e` times the symmetric distance :math:`z S \widehat{se}_b`.
 
     Parameters
     ----------
@@ -126,8 +140,7 @@ def moved_mean_half_width(
         return own + beyond
     z = float(stats.norm.ppf(level) if df is None else stats.t.ppf(level, df))
     outward = 1.0 if side * end > 0.0 else -1.0
-    with np.errstate(over="ignore"):
-        moved = outward * bias * float(np.expm1(outward * z * bias_std_error / bias))
+    moved = outward * bias * _log_scale_distance(outward * z * bias_std_error / bias)
     correlation = 0.0
     if std_error > 0.0:
         shared = (std_error**2 + bias_std_error**2 - end_std_error**2) / 2.0

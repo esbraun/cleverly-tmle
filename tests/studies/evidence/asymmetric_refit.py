@@ -245,12 +245,15 @@ def _bound_entry(read: Any) -> dict[str, Any]:
     }
 
 
-def _moved_entry(half_width: Any, estimate: Any, alpha: float, options: Any) -> dict[str, Any]:
+def _moved_entry(
+    half_width: Any, reader: Any, estimate: Any, alpha: float, options: Any
+) -> dict[str, Any]:
     """The log entry of the limits about a moved bounded mean at two-sided ``alpha``.
 
     :func:`~cleverly.sensitivity._limits.moved_mean_half_width` returns a distance, so the end is
     rebuilt as the estimate moved by the bias term. That is the package's end on one split,
-    which every bound-end study fits.
+    which every bound-end study fits. ``reader`` is the unwrapped
+    :func:`~cleverly.sensitivity._limits.bound_limits`, which gives the reference's df.
     """
     psi = float(estimate.psi) + float(options["end"]) * float(options["bias"])
     se = float(options["end_std_error"])
@@ -258,13 +261,14 @@ def _moved_entry(half_width: Any, estimate: Any, alpha: float, options: Any) -> 
     below = float(half_width(estimate, **{**shared, "side": -1.0}))
     above = float(half_width(estimate, **{**shared, "side": 1.0}))
     half = _z(alpha) * se + float(options.get("margin", 0.0))
+    own = reader(estimate, level=shared["level"], sided="one", std_error=options["std_error"])
     return {
         "source": "bound",
         "psi": psi,
         "std_error": se,
         "plugin_se": se,
         "scale": str(estimate.interval_scale),
-        "effective_df": _float(None),
+        "effective_df": _float(own.df),
         "acceleration": _float(None),
         "alpha": alpha,
         "shipped_lower": psi - below,
@@ -356,9 +360,9 @@ def install() -> None:
         _GUARD[0] = True
         try:
             read = 2.0 * (1.0 - float(options["level"]))
-            _LOG.append(_moved_entry(moved, estimate, read, options))
+            _LOG.append(_moved_entry(moved, bound, estimate, read, options))
             if abs(read - _ROW[0]) > 1e-12:
-                _LOG.append(_moved_entry(moved, estimate, _ROW[0], options))
+                _LOG.append(_moved_entry(moved, bound, estimate, _ROW[0], options))
         except Exception:  # the recorder never changes a fit
             pass
         finally:
