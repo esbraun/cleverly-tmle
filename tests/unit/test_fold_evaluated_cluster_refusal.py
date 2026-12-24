@@ -1,12 +1,12 @@
-"""``cv_evaluation=True`` refuses clusters whose fold denominators are random.
+"""``cv_evaluation=True`` refuses clusters of unequal denominator mass.
 
 The fold-evaluated report averages the validation-fold estimates with equal weight. Each fold
 estimate divides by the mass of its clusters that the estimand reads: the total weight (the row
 count when unweighted) for the means and the ATE, the treated arm's mass for the ATT, and the
 reference arm's mass for the ATC. The arm mass uses observed assignments under arm_mean
-and declared probabilities under known_score, each times the observation weights. When that mass differs across clusters, each fold estimate
-carries a ratio bias and the equal average multiplies it by about the fold count
-(``test_fold_evaluated_ratio_bias.py`` rebuilds that from the law alone). The fit refuses before
+and declared probabilities under known_score, each times the observation weights.
+Equal fold weights can amplify ratio bias when the mean or effect varies with this mass
+(``test_fold_evaluated_ratio_bias.py`` illustrates this on two laws). The fit refuses before
 any learner and redirects to the stacked report, which estimates the same parameter.
 
 Each branch of the mass has a nonzero witness: a frame where only that branch differs refuses,
@@ -40,44 +40,44 @@ tmle_module = importlib.import_module("cleverly.estimators.tmle")
 
 FIT = {"outcome": "Y", "treatment": "A", "covariates": ["W1", "W2"], "id": "cluster"}
 
-#: The redirect every refusal ends with (Eric's wording, 2026-11-12).
+#: The redirect common to every refusal.
 ALTERNATIVE = (
     "Use the default, cv_evaluation=False (CrossFitting(fold_evaluation=False) on a method). "
-    "It estimates the same effect from all folds at once, avoids this bias, and its interval "
-    "still accounts for the clustering."
+    "It estimates the same effect from all folds at once, avoids this amplification, and its "
+    "interval still accounts for the clustering."
 )
 SIZES = (
     "cv_evaluation=True cannot be used with these clusters: their sizes differ (from 10 to 20 "
-    "rows across 40 clusters). With clusters of different sizes, giving every fold the same "
-    "weight can bias the estimate, and the bias is largest when bigger clusters have different "
-    f"outcomes. {ALTERNATIVE}"
+    "rows across 40 clusters). "
+    "Equal fold weights can amplify ratio bias when the mean or effect varies "
+    f"with cluster size. {ALTERNATIVE}"
 )
 WEIGHT = (
     "cv_evaluation=True cannot be used with these clusters: their total weight differs (from 10 "
-    "to 30 across 40 clusters). With clusters of different total weight, giving every fold the "
-    "same weight can bias the estimate, and the bias is largest when heavier clusters have "
-    f"different outcomes. {ALTERNATIVE}"
+    "to 30 across 40 clusters). "
+    "Equal fold weights can amplify ratio bias when the mean or effect varies "
+    f"with total cluster weight. {ALTERNATIVE}"
 )
 TREATED = (
     "cv_evaluation=True cannot be used with these clusters for att: the number of treated rows "
-    "per cluster differs (from 3 to 7 across 40 clusters). With clusters that differ in their "
-    "number of treated rows, giving every fold the same weight can bias the estimate, and the "
-    "bias is largest when clusters with more treated rows have different outcomes. "
-    f'{ALTERNATIVE} Or leave out att: estimands=("ate", "ey1", "ey0") can use '
+    "per cluster differs (from 3 to 7 across 40 clusters). "
+    "Equal fold weights can amplify ratio bias when the mean or effect varies "
+    f"with the number of treated rows per cluster. {ALTERNATIVE} "
+    'Or leave out att: estimands=("ate", "ey1", "ey0") can use '
     "cv_evaluation=True with these clusters."
 )
 CONTROL = (
     "cv_evaluation=True cannot be used with these clusters for atc: the number of control rows "
-    "per cluster differs (from 5 to 9 across 40 clusters). With clusters that differ in their "
-    "number of control rows, giving every fold the same weight can bias the estimate, and the "
-    f"bias is largest when clusters with more control rows have different outcomes. {ALTERNATIVE}"
+    "per cluster differs (from 5 to 9 across 40 clusters). "
+    "Equal fold weights can amplify ratio bias when the mean or effect varies "
+    f"with the number of control rows per cluster. {ALTERNATIVE}"
 )
 ARM_TWO = (
     "cv_evaluation=True cannot be used with these clusters for att[c vs a]: the number of rows "
-    "in arm c per cluster differs (from 2 to 6 across 40 clusters). With clusters that differ in "
-    "their number of rows in arm c, giving every fold the same weight can bias the estimate, and "
-    "the bias is largest when clusters with more rows in arm c have different outcomes. "
-    f'{ALTERNATIVE} Or leave out att: estimands=("ate", "ey") can use cv_evaluation=True with '
+    "in arm c per cluster differs (from 2 to 6 across 40 clusters). "
+    "Equal fold weights can amplify ratio bias when the mean or effect varies "
+    f"with the number of rows in arm c per cluster. {ALTERNATIVE} "
+    'Or leave out att: estimands=("ate", "ey") can use cv_evaluation=True with '
     "these clusters."
 )
 
@@ -315,9 +315,8 @@ def check_declared_error(
     assert str(error) == (
         f"cv_evaluation=True cannot be used with these clusters for {target}: the {noun} of "
         f"the declared {arm} per cluster differs ({span} across 30 clusters). "
-        "With clusters that differ in this sum, giving every fold the same weight can bias "
-        "the estimate, and the bias is largest when clusters with larger sums have different "
-        f"outcomes. {ALTERNATIVE}"
+        "Equal fold weights can amplify ratio bias when the mean or effect varies "
+        f"with this sum. {ALTERNATIVE}"
     )
 
 
@@ -526,7 +525,7 @@ class TestEveryRoute:
         assert estimates["ate"].psi == pytest.approx(result["ate"].psi, rel=1e-12)
 
     def test_a_learned_rule_fit_keeps_its_experimental_label(self) -> None:
-        """Every learned-rule target carries the ratio term at unequal sizes and is admitted
+        """At unequal sizes every learned-rule target can incur ratio bias and is admitted
         experimental, the known-regime value and the contrast as well as the learned value."""
         frame = learned.law_frame(600, 3)
         sizes = np.tile([10, 20], 20)

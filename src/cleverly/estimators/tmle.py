@@ -1202,8 +1202,8 @@ def _default_treatment_kind(policies: Sequence[object]) -> Literal["discrete", "
 #: The alternative of :func:`fold_evaluated_cluster_refusal`.
 _CLUSTER_FOLD_ALTERNATIVE: Final[str] = (
     "Use the default, cv_evaluation=False (CrossFitting(fold_evaluation=False) on a method). "
-    "It estimates the same effect from all folds at once, avoids this bias, and its interval "
-    "still accounts for the clustering."
+    "It estimates the same effect from all folds at once, avoids this amplification, and its "
+    "interval still accounts for the clustering."
 )
 
 
@@ -1222,7 +1222,7 @@ def fold_evaluated_cluster_refusal(
     estimands: Sequence[str],
     reference: float,
 ) -> CapabilityError | None:
-    r"""The refusal of a fold-evaluated clustered fit whose fold denominators are random.
+    r"""The refusal of a fold-evaluated clustered fit with unequal cluster masses.
 
     ``cv_evaluation=True`` averages the validation-fold estimates with equal weight
     :math:`1/V`. Each fold estimate is a ratio :math:`A_v/M_v` of two sums over the fold's
@@ -1230,29 +1230,25 @@ def fold_evaluated_cluster_refusal(
     total weight for the arm means, the ATE and every other admitted stem; the mass of each
     non-reference arm for ``att``; and the reference arm's mass for ``atc``. Arm mass sums
     observation weights times the observed arm indicator under ``arm_mean`` or the declared
-    arm probability under ``known_score``. A declaration alone keeps the indicator. When mass
-    differs across the clusters with positive total weight, :math:`M_v` is random and each
-    fold estimate carries a ratio bias of order :math:`1/J_v`, so the equal average carries
-    about :math:`V` times the bias of the pooled ratio. Relative to the standard error that
-    shrinks only as :math:`V/\sqrt{J}`. The bias vanishes to first order when the cluster
-    effect is unrelated to the mass, which few clusters per fold cannot confirm. The only
-    fold aggregation without it is the ratio of the pooled sums, the stacked report, which
-    estimates the same parameter. So the fit refuses and redirects there, before any learner,
-    for the first requested estimand in report order whose mass differs.
+    arm probability under ``known_score``. A declaration alone keeps the indicator.
+
+    With iid clusters and random folds of about :math:`J/V` clusters each, a nonzero
+    leading ratio bias of order :math:`1/J` in the pooled estimate can be amplified by
+    about :math:`V` in the equal average. Unequal cluster masses alone imply neither
+    unequal fold totals nor nonzero bias. The guard checks the masses of clusters with
+    positive total weight before any learner. It redirects the first failing target in
+    report order to the stacked estimate of the same parameter.
 
     Weighted masses print on the scale of the weights as supplied (``data.weight_spec.scale``
     times the stored mean-one weights).
 
-    A learned-rule fit is not refused, although every fold estimate it reports carries the
-    same ratio term at unequal masses: the learned-rule value averages the values of ``V``
-    different fold rules with equal weight, and the pooled ratio would weight those rules by
-    fold mass, a different target, so no fold aggregation avoids the term. The known-regime
+    A learned-rule fit is exempt. Pooling would weight its different rules by fold
+    mass and could change the target, which weights the rules equally. The known-regime
     value (``ey_known_regime``) is reported on the same folds so that the contrast
     (``ate_learned_rule``) differences two estimates of one fold set. All three stay
     experimental at unequal sizes (the ``unequal_clusters`` support qualifier), and a regime
     fit without ``learned_rule=`` and with ``cv_evaluation=False`` estimates the known-regime
-    value without the term. An unclustered fit keeps the equal average, whose ratio term is
-    :math:`O(V/\sqrt{n})` over :math:`n/V` independent rows per fold.
+    value using a pooled ratio. An unclustered fit keeps the equal average.
 
     Parameters
     ----------
@@ -1313,10 +1309,10 @@ def fold_evaluated_cluster_refusal(
         target = ""
         if weighted:
             differs = f"their total weight differs ({span} across {clusters} clusters)"
-            kind, larger = "clusters of different total weight", "heavier clusters"
+            quantity = "total cluster weight"
         else:
             differs = f"their sizes differ ({span} rows across {clusters} clusters)"
-            kind, larger = "clusters of different sizes", "bigger clusters"
+            quantity = "cluster size"
     else:
         rows = (
             ("treated rows" if stem == "att" else "control rows")
@@ -1338,16 +1334,11 @@ def fold_evaluated_cluster_refusal(
                 f"the {noun} of the declared {probabilities} per cluster differs "
                 f"({span} across {clusters} clusters)"
             )
-            kind, larger = "clusters that differ in this sum", "clusters with larger sums"
+            quantity = "this sum"
         else:
             noun = f"total weight of {rows}" if weighted else f"number of {rows}"
             differs = f"the {noun} per cluster differs ({span} across {clusters} clusters)"
-            kind = f"clusters that differ in their {noun}"
-            larger = (
-                f"clusters with more {rows}"
-                if not weighted
-                else f"clusters with more weight in {rows}"
-            )
+            quantity = f"the {noun} per cluster"
     alternative = _CLUSTER_FOLD_ALTERNATIVE
     if not declared and unequal_positive_cluster_mass(data.cluster, total, total) is None:
         # Only att or atc triggered: name every one of them, so the hint does not lead to a
@@ -1362,8 +1353,8 @@ def fold_evaluated_cluster_refusal(
         Refusal(
             RefusalReason.API_REDIRECTION,
             f"cv_evaluation=True cannot be used with these clusters{target}: {differs}. "
-            f"With {kind}, giving every fold the same weight can bias the estimate, and the "
-            f"bias is largest when {larger} have different outcomes.",
+            "Equal fold weights can amplify ratio bias when the mean or effect varies "
+            f"with {quantity}.",
             alternative=alternative,
         )
     )
@@ -1575,9 +1566,9 @@ class TMLE:
         when unweighted) for the means and the ATE, the treated arm's mass for ``att`` and
         the reference arm's for ``atc``. Arm mass counts observed assignments under
         ``arm_mean`` and sums declared probabilities under ``known_score``, in both cases
-        applying observation weights. Each fold estimate is then a ratio of sums over
-        a few clusters, and the equal average carries a ratio bias; the stacked report
-        estimates the same parameter without it (:func:`fold_evaluated_cluster_refusal`).
+        applying observation weights. Equal fold weights can amplify ratio bias
+        when the mean or effect varies with cluster mass. The stacked report avoids
+        this amplification (:func:`fold_evaluated_cluster_refusal`).
         ``estimands="all"`` drops such an ``att`` or ``atc`` unless this would leave
         ``known_score`` without a conditional target, in which case the fit refuses.
 
@@ -12097,7 +12088,7 @@ def _average_over_folds(
     (:func:`~cleverly.inference.cluster.fold_cluster_terms`), so the joint covariance and a
     contrast read the same mass.
 
-    A clustered fit without a learned rule whose fold denominators are random never reaches
+    A clustered fit without a learned rule with unequal cluster masses never reaches
     this average: its request refuses first (:func:`fold_evaluated_cluster_refusal`). The
     ``cv_targeting`` diagnostic of a fold-targeted fit with ``cv_evaluation=False`` still
     averages here.
