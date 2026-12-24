@@ -162,7 +162,9 @@ _DIFFERENCE_CELL = re.compile(r"(^|_)(ate|att|atc)(_|$|\[)")
 _LEVEL_CELL = re.compile(r"(^|_)(ey\d*|ey_[a-z_]+|risk|cif|survival)(_|$|\[)")
 
 #: Studies the screen does not recompute, and why: their committed rows already hold the
-#: shipped interval, or hold a candidate rule as the record of what a study measured.
+#: shipped interval, or hold a candidate rule as the record of what a study measured.  Shipped
+#: speaks of MOVER, the logit interval and the skew-widened t; ``tests/canonical/recorded-before.md``
+#: dates each later change.
 CURRENT: dict[str, str] = {
     "asymmetric-wald": "its rows carry the shipped rules: MOVER, the logit interval and the "
     "skew-widened t",
@@ -226,9 +228,10 @@ CURRENT: dict[str, str] = {
     "mediation-incremental": "run under the shipped intervals (X5 PR 2 declared run at 84741ebc)",
     "mediation-incremental-slow-g": "run under the shipped intervals (X5 PR 2 declared run at "
     "84741ebc)",
-    "learned-rule-ovb-limits": "run under the shipped intervals (X11 (n2) declared run at "
-    "80da1a41)",
-    "ovb-limit-default-level": "run under the shipped intervals (X321 declared run at 3c19a0c6)",
+    "learned-rule-ovb-limits": "run under the intervals shipped at 80da1a41 (X11 (n2) declared run)"
+    "; the limits of a binary mean changed in #1310, see recorded-before.md",
+    "ovb-limit-default-level": "run under the intervals shipped at 3c19a0c6 (X321 declared run)"
+    "; the limits of a binary mean changed in #1310, see recorded-before.md",
     "few-cluster-point-estimands": "run under the shipped intervals (X54 (l) S-l1 declared runs: "
     "the primary at fda49c30c reads each estimate's shipped interval; the property cells read "
     "the study's own reference intervals from the moments)",
@@ -284,7 +287,8 @@ SCREEN_REASONS: dict[str, str] = {
 }
 
 #: The studies whose rows are ends of a sensitivity bound, read through
-#: :func:`~cleverly.sensitivity._limits.bound_limits`.  Refit records of these studies count
+#: :func:`~cleverly.sensitivity._limits.bound_limits` or
+#: :func:`~cleverly.sensitivity._limits.moved_mean_half_width`.  Refit records of these studies count
 #: only when a recorder at :data:`~asymmetric_refit.BOUND_RECORDER` or later wrote them, as an
 #: older recorder never saw those reads and matched every row ``own``.
 #: ``tests/unit/test_asymmetric_audit.py`` ties this set to the studies that call the bounds.

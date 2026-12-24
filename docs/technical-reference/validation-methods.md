@@ -1507,7 +1507,7 @@ reports a mean over splits and uses one bound for that mean.
 | --- | --- |
 | each bound | the median of $\psi_r \mp S B_r$, with $S$ the confounding strength |
 | `max_bias` | the median of $B_r$ |
-| each available one-sided limit | the median edge $\tilde t$ of the draws, extended by the estimate's interval rule at the standard error $\sqrt{\operatorname{median}_r\{\hat\sigma_r^2 + (t_r - \tilde t)^2\}}$ |
+| each available one-sided limit | the median edge $\tilde t$ of the draws, extended by the estimate's interval rule at the standard error $\sqrt{\operatorname{median}_r\{\hat\sigma_r^2 + (t_r - \tilde t)^2\}}$. The rule of an unclustered binary mean also reads the standard errors of the estimate and of the bias term, each combined the same way |
 | `rv` | the strength at which the median bound reaches the null |
 | the confidence-limit robustness value, where available | the strength at which the combined limit reaches the null |
 | each `contour` cell | the median bound at that cell |
@@ -1667,7 +1667,7 @@ inside its point bound. Each limit is therefore clamped at its point end: the lo
 and the upper limit at least, the end of the point bound on its side. The clamp only moves a limit
 outward, so each limit stays at least as conservative for its target. It binds only when the point
 scale's lead over the limit scale exceeds the limit's sampling margin ($z\,\widehat{\rm se}$ on the
-identity scale, its transformed counterpart under the range-logit and MOVER readings). So it is
+identity scale, its transformed counterpart for a bounded mean or difference). So it is
 conservative rather than exact only where the two population scales are equal. `max_bias_limit` and
 its curve stay the pair the unclamped limit reads, and `limit_clamped` records which limit was moved.
 
@@ -2199,12 +2199,19 @@ omitted-variable bound for those two targets.
 
 Stacked and in-sample fits retain their centred variance or replicate variance.
 One draw, including a learned split mean, supplies $D$ to `cleverly.inference.interval_reference`
-for the curve-dependent degrees of freedom and skew. The reference applies the estimate's
-interval rule to the bound and its standard error, including the cluster $t$, range logit
-for a bounded mean, skew-widened $t$ or the bounded difference's side-specific MOVER
-multiples where applicable. At zero strength on one draw the two available limits at
-level $1-\alpha/2$ recover the estimate's `ci`. The median rule in
+for the curve-dependent degrees of freedom and skew, except for an unclustered binary mean,
+which reads the reference of the estimate's own curve. The reference applies the estimate's
+interval rule to the bound and its standard error, including the cluster $t$, skew-widened
+$t$ or the bounded difference's side-specific MOVER multiples where applicable. At zero strength
+on one draw the two available limits at level $1-\alpha/2$ recover the estimate's `ci`. The median rule in
 *The bound after repeated cross-fitting* combines repeated draws separately.
+
+The end of the bound of a binary mean is no longer a mean. So the limit of an unclustered one
+moves the mean on the logit scale and the bias term on the log scale
+([small-sample scale](inference.md#small-sample-scale)). The standard errors of the estimate, of
+the bias term and of the end all come from the variance above.
+`tests/unit/test_moved_mean_limits.py` checks the limit against the rule written apart, with a
+control for each part.
 
 The interval shape is a finite-sample choice. Under Theorem 4's conditions, when the
 critical values converge to the normal quantile, it leaves asymptotic one-sided coverage

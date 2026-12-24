@@ -149,7 +149,7 @@ import numpy as np
 from scipy import optimize
 
 from .._continuous_survival_family import refuse_continuous_survival
-from .._inference_status import InferenceStatus, is_labelled
+from .._inference_status import UNREPORTED_INTERVAL_STATUSES, InferenceStatus, is_labelled
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
 from .._support import record_refusal_site
 from .._trial_family import refuse_augmented_trial
@@ -191,7 +191,7 @@ from ..targets import parameter_stem
 from ..targets.builtin import LEARNED_RULE_CODE
 from ..utils.bounds import g_bounds_for
 from ..utils.random import resolve_assessment_seed
-from ._limits import bound_limits
+from ._limits import bound_limits, moved_mean_half_width
 from ._mechanism_stack import (
     MechanismRefusal,
     configuration_refusal,
@@ -3160,6 +3160,7 @@ class SensitivityBounds:
         (``truncation_active``, ``correction_unstable``, ``corrected_nonpositive``).
     ci_upper : float
         Upper one-sided confidence limit of the adjusted bound. It follows ``ci_lower``.
+        Either limit of a probability can lie outside ``[0, 1]``, as the bound itself can.
     level : float
         Coverage level of those limits.
     robustness_value : float or None
@@ -3698,7 +3699,9 @@ def omitted_variable_bounds(
     Returns
     -------
     SensitivityBounds
-        Adjusted bounds, their confidence limits, and the robustness values. Under
+        Adjusted bounds, their confidence limits, and the robustness values. The limits follow
+        the interval rule of the estimate. A bound of a binary mean can lie outside ``[0, 1]``,
+        and so can its limit, which reads the mean and the bias term each on its own scale. Under
         ``nu2_estimator="plugin"`` the bounds, ``max_bias`` and the point robustness value
         are reported, and the one-sided limits and the confidence-limit robustness value
         refuse when read, unless the mechanism is declared known or is a qualifying
@@ -3930,12 +3933,17 @@ def _limit(
 
     The limit reads the interval rule of the bounded estimate
     (:func:`~cleverly.inference.interval_reference`) about the bound and its standard error:
-    its t reference, the range-logit scale of a bounded mean, the skew-widened t of a
-    continuous outcome, and the MOVER multiples of a bounded difference.  At zero strength
-    on one draw the two limits are the one-sided limits of the estimate's own interval, so
-    at ``level = 1 - alpha / 2`` they are its :attr:`~cleverly.inference.ParameterEstimate.ci`.
+    its t reference, the skew-widened t of a continuous outcome, and the MOVER multiples of a
+    bounded difference.  The end of the bound of an unclustered bounded mean is not itself a
+    mean, so its limit does not read the range-logit scale there.  It moves the estimate on
+    its own range-logit scale and the bias term on the log scale
+    (:func:`~cleverly.sensitivity._limits.moved_mean_half_width`), and it can lie outside
+    ``[0, 1]``, as the bound can.  At zero strength on one draw the two limits are the one-sided
+    limits of the estimate's own interval, so at ``level = 1 - alpha / 2`` they are its
+    :attr:`~cleverly.inference.ParameterEstimate.ci`.
 
-    One draw supplies its signed curve for the reference. On ordinary repeats the
+    One draw supplies its signed curve for the reference, except for an unclustered bounded
+    mean, which reads the reference of its own curve. On ordinary repeats the
     original central curve and design degrees of freedom stay fixed while the bound and
     its median-rule variance change. A fold-evaluated draw uses the estimate's
     :attr:`~cleverly.inference.ParameterEstimate.residual_margin`, including score offsets.
@@ -3952,7 +3960,7 @@ def _limit(
     :math:`\theta \pm S\sigma\bar\nu`, and it keeps every limit outside its point bound.
     It binds only when the point scale's lead over the limit scale exceeds the limit's
     sampling margin (:math:`z\,\widehat{\rm se}` on the identity scale, its transformed
-    counterpart under the range-logit and MOVER readings), which has a small probability
+    counterpart for a bounded mean or difference), which has a small probability
     where the two population scales are equal and a vanishing one where the limit scale is
     larger.  It is conservative, not exact, at that boundary.
     :attr:`SensitivityBounds.limit_clamped` records which limits it moved.
@@ -3974,38 +3982,69 @@ def _clamped_limit(
     # take the same multiplier: at zero strength they are the estimate's own interval.
     leverage = estimate.leverage
     inflation = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
+    # A bounded mean moved by the bias term is no longer a mean, so its limit moves the
+    # estimate and the bias term each on its own scale, from the standard error of each part.
+    moved_mean = (
+        estimate.interval_scale == "range_logit"
+        and estimate.inference not in UNREPORTED_INTERVAL_STATUSES
+    )
     points, errors = [], []
+    own_errors, biases, bias_errors = [], [], []
     margin = estimate.residual_margin if estimate.covariance_rule == "fold_evaluated" else 0.0
     for draw in draws:
         scale, psi_bias = _limit_scale(draw.elements, side)
         assert psi_bias is not None and draw.curve is not None
         points.append(draw.psi + signed_strength * scale)
-        error = _bound_std_error(
-            draw.curve, signed_strength * psi_bias, result, draw, estimate.centring
-        )
-        errors.append(error)
+        bias_curve = signed_strength * np.asarray(psi_bias, dtype=float)
+        still = np.zeros_like(bias_curve)
+
+        def spread(own: FloatArray, bias: FloatArray, draw: _Draw = draw) -> float:
+            return _bound_std_error(own, bias, result, draw, estimate.centring)
+
+        errors.append(spread(draw.curve, bias_curve))
+        if moved_mean:
+            own_errors.append(spread(draw.curve, still))
+            biases.append(strength * scale)
+            bias_errors.append(spread(still, bias_curve))
         if draw.widened and draw.covariance_rule != "fold_evaluated":
             margin = max(margin, abs(float(np.mean(draw.curve))))
-    center, error = _median_rule(np.array(points), np.array(errors))
     # The fit corrects the combined variance, including displacement between splits.
-    error *= float(np.sqrt(inflation))
-    curve = None
-    if len(draws) == 1:
-        psi_bias = _limit_scale(draws[0].elements, side)[1]
-        assert psi_bias is not None and draws[0].curve is not None
-        curve = np.asarray(draws[0].curve, dtype=float) + signed_strength * np.asarray(
-            psi_bias, dtype=float
+    factor = float(np.sqrt(inflation))
+    center, error = _median_rule(np.array(points), np.array(errors))
+    error *= factor
+    if moved_mean:
+        own_points = np.array([draw.psi for draw in draws])
+        own_error = _median_rule(own_points, np.array(own_errors))[1] * factor
+        bias, bias_error = _median_rule(np.array(biases), np.array(bias_errors))
+        limit = center + side * moved_mean_half_width(
+            estimate,
+            level=level,
+            std_error=own_error,
+            bias=bias,
+            bias_std_error=bias_error * factor,
+            end_std_error=error,
+            end=side,
+            side=side,
+            margin=margin,
         )
-    read = bound_limits(
-        estimate,
-        level=level,
-        sided="one",
-        psi=center,
-        std_error=error,
-        influence_curve=curve,
-        margin=margin,
-    )
-    limit = read.lower if side < 0 else read.upper
+    else:
+        curve = None
+        if len(draws) == 1:
+            psi_bias = _limit_scale(draws[0].elements, side)[1]
+            assert psi_bias is not None and draws[0].curve is not None
+            curve = np.asarray(draws[0].curve, dtype=float) + signed_strength * np.asarray(
+                psi_bias, dtype=float
+            )
+        read = bound_limits(
+            estimate,
+            level=level,
+            sided="one",
+            psi=center,
+            std_error=error,
+            influence_curve=curve,
+            margin=margin,
+        )
+        limit = read.lower if side < 0 else read.upper
     if any(_reads_limit_scale(draw.elements, side) for draw in draws):
         point_end = _edge(draws, signed_strength)
         if side * (point_end - limit) > 0.0:
