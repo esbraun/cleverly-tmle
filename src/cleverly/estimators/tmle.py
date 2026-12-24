@@ -388,7 +388,7 @@ from ..learners.crossfit import (
 )
 from ..learners.library import _validate_learner
 from ..learners.parametric import parametric_outcomes
-from ..learners.super_learner import SuperLearner, resolve_learner
+from ..learners.super_learner import SuperLearner, resolve_learner, validate_weighted_fit
 from ..msm import (
     MSM,
     QUADRATURE_SHIFT_LIMIT,
@@ -445,6 +445,7 @@ from ._nuisance import (
     RepeatFit,
     _refuse_by_arm_dose,
     classifier_branches,
+    design_row_units,
     fit_nuisances,
     plan_nuisances,
     screened_learner,
@@ -3109,7 +3110,7 @@ class TMLE:
                 self._plan_single(data, builder, state, level, memory_note=index == 0)
             return builder.build(state, shape=point_shapes(data), threads=fit_threads(self))
         scaler = self._scaler(data)
-        draws = self._repeat_draws(data, estimands)
+        draws = self._repeat_draws(data, estimands, force_treatment=True)
         self._plan_memory_note(data, estimands, draws, builder)
         self._plan_multipliers(data, draws, builder)
         shared = self._config(data, estimands, scaler, draws[0][0])
@@ -3975,7 +3976,7 @@ class TMLE:
         is shared across both.
         """
         scaler = self._scaler(data)
-        realized = self._repeat_draws(data, estimands)
+        realized = self._repeat_draws(data, estimands, force_treatment=True, warn_unweighted=True)
         if point_memory.take_outer_check():
             self._check_point_memory(data, estimands, realized, levels=len(levels))
         draws = []
@@ -4948,7 +4949,7 @@ class TMLE:
             ]
             config = self._config(data, estimands, scaler, fold_draws[0])
         else:
-            scaler, draws, config = self._draw_preflight(data, estimands)
+            scaler, draws, config = self._draw_preflight(data, estimands, warn_unweighted=True)
             if check_memory:
                 # The last step before the first learner, after every refusal and the draw.
                 self._check_point_memory(data, estimands, draws)
@@ -5884,7 +5885,7 @@ class TMLE:
         return preflight
 
     def _draw_preflight(
-        self, data: CausalData, estimands: tuple[str, ...]
+        self, data: CausalData, estimands: tuple[str, ...], *, warn_unweighted: bool = False
     ) -> tuple[OutcomeScaler, tuple[tuple[Folds, int], ...], TMLEConfig]:
         """The scaler, every realized and checked outer draw, and the config of a fit.
 
@@ -5893,7 +5894,7 @@ class TMLE:
         refusals.
         """
         scaler = self._scaler(data)
-        draws = self._repeat_draws(data, estimands)
+        draws = self._repeat_draws(data, estimands, warn_unweighted=warn_unweighted)
         # The realised fold count can differ between draws when a cap fires on one and
         # not another, so the config -- like every read-through attribute on the result
         # -- describes the first draw.  It is then the *same* config for every draw,
@@ -7948,8 +7949,33 @@ class TMLE:
             random_state=plan.random_state if seed is None else seed,
         )
 
+    def _validate_treatment_route(
+        self, data: CausalData, estimands: tuple[str, ...], *, force_treatment: bool
+    ) -> str | None:
+        """Check the discrete classifier on the whole design before drawing any seeds."""
+        if data.treatment_kind in ("continuous", "vector"):
+            return None
+        if not force_treatment and not self._plan_flags(data, estimands).get("fit_treatment", True):
+            return None
+        known = data.known_treatment is not None
+        if known and divides_by_declaration(data):
+            return None
+        learner = self._resolve_learner(self.treatment_learner, task="classification")
+        return validate_weighted_fit(
+            screened_learner(learner, data, self.screen_treatment, self.min_retain),
+            task="classification",
+            groups=data.cluster is not None,
+            units=design_row_units(data) is not None,
+            required="tilt" if known else "ordinary" if np.ptp(data.weights) > 0 else None,
+        )
+
     def _repeat_draws(
-        self, data: CausalData, estimands: tuple[str, ...]
+        self,
+        data: CausalData,
+        estimands: tuple[str, ...],
+        *,
+        force_treatment: bool = False,
+        warn_unweighted: bool = False,
     ) -> tuple[tuple[Folds, int], ...]:
         """Realize and validate all outer draws before fitting any nuisance model.
 
@@ -7978,6 +8004,15 @@ class TMLE:
         the C-TMLE selection folds, and :attr:`RepeatFit.seed` records it on the result.
         A caller-declared seed passes through unchanged.
         """
+        missing = self._validate_treatment_route(data, estimands, force_treatment=force_treatment)
+        if warn_unweighted and missing is not None:
+            _warn(
+                f"{missing} does not accept sample_weight; fitting it unweighted. "
+                "Observation weights will still be applied in the targeting step, but the "
+                "nuisance fit ignores them.",
+                UserWarning,
+                stacklevel=3,
+            )
         seeds = tuple(
             _fresh_seed() if seed is None else seed for seed in self.crossfit_plan(data).seeds()
         )
