@@ -17,13 +17,16 @@ from .primary_summary import _switch
 from .property_reader import PropertyReader
 
 CONFIG = "in_sample"
+FOLDED = "cross_fitted"
 LIMIT = 200
 SCENARIOS = tuple(vi.scenario_name(law, CONFIG) for law in vi.GATED_LAWS)
 
 
-def _moving(law):
+def _moving(law, configuration=CONFIG):
     cells = [
-        (family, cell) for family, cell, role in vi.law_cells(law, CONFIG) if role != vi.DIAGNOSTIC
+        (family, cell)
+        for family, cell, role in vi.law_cells(law, configuration)
+        if role != vi.DIAGNOSTIC
     ]
     return cells + [
         tuple(control.split("/"))
@@ -36,6 +39,7 @@ def build(registration):
     if (
         registration != "variable_importance"
         or vi.STUDY.artifacts.name != registration
+        or vi.CONFIGURATIONS != (CONFIG, FOLDED)
         or vi.SEED != 2026112601
         or vi.N != 4000
         or vi.PRIMARY_REPLICATES != 1600
@@ -65,9 +69,11 @@ def _property_key(law, i):
     )
 
 
-def _payload(key):
+def _payload(key, configurations=(CONFIG,)):
     p = key.payload
-    return ((p["law"], key.replicate, p["requested"], p["sample_seed"], p["witness"], (CONFIG,)),)
+    return (
+        (p["law"], key.replicate, p["requested"], p["sample_seed"], p["witness"], configurations),
+    )
 
 
 def _property_fit(key, frame):
@@ -90,6 +96,9 @@ def _property_fit(key, frame):
     if failure is not None:
         return {
             "failure": failure,
+            # The registered key shares losses across both configurations,
+            # including diagnostic witnesses and derived calibration controls.
+            "registered_failure_unit": vp._cells_of(_payload(key, vi.CONFIGURATIONS)),
             "rows": [
                 {"property": family, "cell": cell, "replicate": key.replicate, "failure": True}
                 for family, cell in _moving(key.payload["law"])
@@ -163,14 +172,25 @@ class Variable:
             for row in self.reader.frame.itertuples()
             if CONFIG in row.cell and row.role != vi.DIAGNOSTIC
         }
+        folded = {key for law in vi.GATED_LAWS for key in _moving(law, FOLDED)}
+        if folded != {
+            (r.property, r.cell)
+            for r in self.reader.frame.itertuples()
+            if FOLDED in r.cell and r.role != vi.DIAGNOSTIC
+        }:
+            raise ValueError("changed folded failure unit")
         if active != self.reader.cells or any(
-            properties["cells"]["/".join(k)]["requested"] != vi.DECLARED_REPLICATES for k in active
+            properties["cells"]["/".join(k)]["requested"] != vi.DECLARED_REPLICATES
+            for k in active | folded
         ):
             raise ValueError("changed joint family membership or registered size")
         return {
             "primary": primary,
             "properties": properties,
             "by_stream": {law: ["/".join(key) for key in _moving(law)] for law in vi.GATED_LAWS},
+            "folded_by_stream": {
+                law: ["/".join(key) for key in _moving(law, FOLDED)] for law in vi.GATED_LAWS
+            },
             "multiplier_seed": 0,
             "multiplier_draws": 10000,
         }
@@ -251,6 +271,7 @@ class Variable:
             raise ValueError("incomplete ranking round")
         frames = ([], [])
         transitions = {}
+        lost = {}
         for j, key in enumerate(next(self.rounds())):
             stream = pairs[j::width]
             for i, pair in enumerate(stream):
@@ -265,6 +286,10 @@ class Variable:
             transitions[key.route] = _transitions(stream)
             if j < len(SCENARIOS):
                 continue
+            lost[key.payload["law"]] = {
+                side: [p.key.replicate for p in stream if "failure" in getattr(p, side)]
+                for side in ("before", "head")
+            }
             for side, rows in zip(("before", "head"), frames, strict=True):
                 prefix = rep.SYSTEMATIC_PREFIX
                 if len(stream) >= prefix and all(
@@ -276,11 +301,51 @@ class Variable:
                         row for row in getattr(p, side)["rows"] if row.get("role") != vi.DIAGNOSTIC
                     )
         primary = tuple(p for p in pairs if p.key.route.startswith("primary/"))
+        properties = self.reader.summarize(*(pd.DataFrame(rows) for rows in frames))
+        folded = _folded_losses(lost, properties)
         return {
             "primary": self.primary.summarize(primary),
-            "properties": self.reader.summarize(*(pd.DataFrame(rows) for rows in frames)),
+            "properties": properties,
+            "folded": folded,
+            "review_required": [law for law, entry in folded.items() if not entry["carry"]],
             "support": transitions,
         }
+
+
+def _folded_losses(lost, properties):
+    """Carry fixed fits only on unchanged loss sets, never on equal counts alone.
+
+    The full registered key includes both fits. Each gated member has the
+    same requested R, zero historical losses and the same bound (anchors).
+    The in-sample loss projection therefore applies to its folded partners.
+    Changed membership requires review of the folded endpoints even when
+    the projected number lost remains within the allowance.
+    """
+    result = {}
+    for law, ids in lost.items():
+        source = "/".join(_moving(law)[0])
+        cells = ["/".join(k) for k in _moving(law, FOLDED)]
+        carry = ids["before"] == ids["head"]
+        bound = properties["cells"][source]["loss_bound_passed"]
+        result[law] = {
+            "lost_ids": ids,
+            "carry": carry,
+            "cells": cells,
+            "loss": properties["switches"][source]["loss"],
+            "loss_bound_passed": bound,
+            "review": None
+            if carry
+            else "Changed joint failure unit. Review folded survivor and endpoint changes before retaining this registration.",
+        }
+        if not carry:
+            field = "projected_failures" if bound is False else "unresolved"
+            properties[field].extend(
+                f"{name}/{leg}" for name in cells for leg in ("passed", "property_passed")
+            )
+            properties["status"] = (
+                "projected failure" if properties["projected_failures"] else "inconclusive"
+            )
+    return result
 
 
 def _transitions(stream):

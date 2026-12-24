@@ -110,6 +110,7 @@ def test_loss_keeps_whole_draw_and_derived_controls(monkeypatch):
     assert all(r["failure"] and r["replicate"] == 13 for r in lost["rows"])
     assert len(lost["rows"]) == len(_moving(vi.WITNESS_LAW)) == 13
     assert "interval_calibration/X5_in_sample__noise_control" in lost["failure"]["scenarios"]
+    assert "interval_calibration/X5_cross_fitted__noise_control" in lost["registered_failure_unit"]
 
 
 def test_fixed_family_and_support(monkeypatch):
@@ -169,6 +170,8 @@ def test_fixed_family_and_support(monkeypatch):
     result = decode(encode(adapter.summarize(tuple(pairs))))
     assert result["properties"]["status"] == "inconclusive"
     assert len(result["properties"]["switches"]) == 37
+    assert not result["review_required"]
+    assert all(entry["carry"] for entry in result["folded"].values())
     assert result["support"]["property/independent_null"]["family"]["supported"]["before"] == 1
     for pair in (pairs[0], pairs[-1]):
         for label in ("family", "Z:1"):
@@ -213,3 +216,43 @@ def test_all_moving_cells_recover_original_decisions_at_zero_shift(monkeypatch):
     for name, report in out["cells"].items():
         assert report["decision"] == anchors[name]["decision"]
         assert report["corrected_projection"]["property_passed"]
+
+
+@pytest.mark.parametrize("old,new", [([], [1]), ([1], [1]), ([0], [1])])
+def test_joint_loss_projection_without_smooth_reading(old, new):
+    from tests.diagnostics.x315_impact.variable import _folded_losses, _moving
+
+    law = "independent_null"
+    key = _moving(law)[0]
+    reader = PropertyReader(vp, [key])
+    frame = pd.DataFrame(
+        [
+            vp._row(
+                *key,
+                "positive",
+                replicate=i,
+                requested=12000,
+                truth=0.05,
+                estimate=(i + 1) / 10,
+                rejected=False,
+            )
+            for i in range(2)
+        ]
+    )
+    out = reader.summarize(
+        frame.assign(failure=frame.replicate.isin(old)),
+        frame.assign(failure=frame.replicate.isin(new)),
+    )
+    folded = _folded_losses({law: {"before": old, "head": new}}, out)[law]
+    assert folded["carry"] == (old == new)
+    assert bool(folded["review"]) == (old != new)
+    member = folded["cells"][0] + "/passed"
+    if not old:
+        (case,) = folded["loss"]["adjacent"]
+        assert (case["lost"], case["slack"]) == (6000, -5880)
+        assert folded["loss_bound_passed"] is False
+        assert "/".join(key) + "/passed" in out["projected_failures"]
+        assert member in out["projected_failures"]
+    else:
+        assert (member in out["unresolved"]) == (old != new)
+        assert not out["projected_failures"]
