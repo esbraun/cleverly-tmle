@@ -416,8 +416,8 @@ $G = 4$, 10 for $G = 6$, 35 for $G = 7$ and 8, and 126 for $G = 10$. So:
   own fold, so its eleven splits are one partition; eleven frozen copies of one five-fold split
   are one partition too. The [support key](#support-label) treats each case as a single split.
   In the deterministic `GLM` test on `G42.two_nodes`, the eleven copies reproduce each
-  estimate, standard error and label. Always versus never reads `supported` while the mean
-  under never reads `experimental`. Freezing the outer folds still allows different learner
+  estimate, standard error and label. Always versus never reads `supported` while the plan
+  `01` versus never reads `experimental`. Freezing the outer folds still allows different learner
   seeds across draws, so randomized learners can give different predictions, estimates and
   standard errors.
 
@@ -503,16 +503,18 @@ at every decision, in either direction. Plan names do not affect the match.
 
 | row | static means | differences from the all-zero plan |
 | --- | --- | --- |
-| `G42.two_nodes`, `G42.repeated` | `11`, `10`, `01` | `11`, `10` |
-| `G42.three_nodes` | none | `111`, `101` |
-| `G42.categorical` | `12` | `12`, `21` |
-| `G42.dose` | `(0.5, 0.25)` | `(0.5, 0.25)`, `(1, -0.5)` |
-| `G42.weighted`, `G42.clustered` | `11` | `11` |
+| `G42.two_nodes`, `G42.repeated` | `11`, `10`, `01`, `00` | `11`, `10` |
+| `G42.three_nodes` | `000` | `111`, `101` |
+| `G42.categorical` | `12`, `00` | `12`, `21` |
+| `G42.dose` | `(0.5, 0.25)`, `(0, 0)` | `(0.5, 0.25)`, `(1, -0.5)` |
+| `G42.weighted`, `G42.clustered` | `11`, `00` | `11` |
 
 An unlisted mean or difference keeps its estimate and inference and reads `experimental`.
-For example, the three-node study checked always versus never. Neither mean alone qualifies,
-even though the mean under never equals `ey_reference`. Both covariate-feature rows omit
-regimens altogether.
+For example, the three-node study checked always versus never but not the mean under always.
+The mean under the all-zero plan is `ey_reference`: the coding of level or dose zero is the zero
+vector, so every blip term of the level and of its curve vanishes on any fit. The checks of
+`ey_reference` therefore score it. On `G42.clustered` those checks read the normal interval, and
+the Student $t$ of this mean rests on the thin cells of the other estimates. Both covariate-feature rows omit regimens altogether.
 
 A fit outside these rows reads `experimental`. Examples are an in-sample fit, estimated weights,
 fewer than 200 clusters and a repeated fit on any other key or shape. The splitting of a fit of
@@ -906,9 +908,9 @@ clusters do, and the tests below give the exact-law evidence.
 | W9 | `check_model` reports the closed-form gap between the structural and the nonparametric contrasts on law L, and its covariance, degrees of freedom and p-value follow from the curves, at the cluster level | `test_check_model_statistic_on_exact_law_l`, `test_check_model_covariance_degrees_of_freedom_and_clusters` |
 | W10 | the share of rows with an extreme class probability equals the mass of the extreme cell | `test_the_extreme_share_is_the_mass_of_the_cells_near_zero_or_one` |
 | W11 | on `G42.two_nodes`, measured means and differences read `supported`. Other means and differences and the band read `experimental`. A fit that no row covers and the model check read `experimental`. The key covers a fit when a row names it, and the shown and withheld statuses keep their intervals | `tests/unit/test_structural_support.py` |
-| W12 | with multiple partitions the key adds `split_source`, `outer_folds`, `repeats` and `units`. On `G42.repeated` the measured targets in drawn two-fold fits with 11 or 13 splits at n = 500 read `supported`. `ey_regimen[never]` stays `experimental`. The row excludes 12 splits, 499 units, 3, 4, 5 and 10 folds, frozen folds, three levels, weights and clusters. A cluster-capped fit with one partition keys a single split | `TestARepeatedFitKeysItsSplits` and `TestTheSplitOptionsCompare` in `tests/unit/test_structural_support.py` |
+| W12 | with multiple partitions the key adds `split_source`, `outer_folds`, `repeats` and `units`. On `G42.repeated` the measured targets in drawn two-fold fits with 11 or 13 splits at n = 500 read `supported`. The difference of `01` from never, which no study scored, stays `experimental`. The row excludes 12 splits, 499 units, 3, 4, 5 and 10 folds, frozen folds, three levels, weights and clusters. A cluster-capped fit with one partition keys a single split | `TestARepeatedFitKeysItsSplits` and `TestTheSplitOptionsCompare` in `tests/unit/test_structural_support.py` |
 | W12 | at two to four folds each split needs a distinct partition. Swapping fold labels keeps the same partition. Seven clusters allow 11 distinct two-fold splits after redraws counted in `fold_redraws`. The tests cover two and four clusters, a spent pool, frozen copies, swapped labels, distinct seeds giving one partition and learner redraws. Repeated frozen seeds alone fail even at five folds | the distinct-split tests of `tests/unit/test_structural_repeats.py` |
-| W12 | eleven frozen copies of one five-fold partition keep its `G42.two_nodes` key. In this deterministic `GLM` test, the copies reproduce each estimate, standard error and label. In particular, `ey_regimen[never]` stays `experimental` | `test_frozen_copies_of_one_five_fold_split_are_that_split` in `tests/unit/test_structural_support.py` |
+| W12 | eleven frozen copies of one five-fold partition keep its `G42.two_nodes` key. In this deterministic `GLM` test, the copies reproduce each estimate, standard error and label. In particular, the difference of `01` from never stays `experimental` | `test_frozen_copies_of_one_five_fold_split_are_that_split` in `tests/unit/test_structural_support.py` |
 | W13 | the leverage correction equals its definition with an independent matrix root. Over exact expectations, the corrected sum of squares is unbiased on a thin cell, by row and by cluster, and equals HC2 for one binary node. A weighted, unequally clustered fit equals a closed form that reads the weight shares. The controls drop the later node's leverage, transpose the share, use the row's share for the cluster's, keep the centring divisor, or read row shares on the weighted fit, and each fails | `tests/unit/test_structural_leverage.py` |
 | W14 | the closed form of $d$ equals the two moments of the quadratic form, from explicit matrices. The count of every estimate equals a loop over the rows. The controls drop the cross-node covariance, the own term, the weights or the clusters, and each moves the count. A thin and a dense estimate of one fit read a $t$ and the unchanged normal interval, and `contrast()` equals the regimen contrast | `tests/unit/test_structural_deciding_clusters.py` |
 | M1 | dropping the adjustment for later blips fails W1 on S3 | `test_m1_dropping_the_later_blip_adjustment_misses_the_truth_by_its_limit` |

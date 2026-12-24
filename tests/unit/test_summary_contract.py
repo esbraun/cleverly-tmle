@@ -240,27 +240,13 @@ def test_a_summary_has_a_heading_a_table_and_fits_the_width(key: str, detail: st
     # A summary may pass the width only where its unbreakable cells force it, and only on a
     # declared fixture, so a new table that cannot fit is noticed rather than allowed.
     assert (narrowest > WIDTH) == ((key, detail) in WIDER_THAN_WIDTH), (key, detail, narrowest)
-    if key == "longitudinal_records:snmm":
-        # The unmeasured zero plan adds a support column to a 71-column estimates table.
-        estimates, *others = summary.tables
-        assert estimates.columns[-2:] == (vocabulary.DF, vocabulary.SUPPORT)
-        assert [row[0].text for row in estimates.rows if row[-1].text] == ["ey_regimen[never]"]
-        assert _narrowest(estimates) == 85
-        without_support = replace(
-            estimates,
-            columns=estimates.columns[:-1],
-            rows=tuple(row[:-1] for row in estimates.rows),
-        )
-        assert _narrowest(without_support) == 71
-        assert all(_narrowest(table) <= WIDTH for table in others)
     width = max(WIDTH, narrowest)
     long = [line for line in str(summary).splitlines() if len(line) > width]
     assert not long, long
 
 
-#: The fixtures whose unbreakable cells pass :data:`WIDTH`: the mixed cross-fitted and
-#: all-experimental in-sample SNMM tables, whose long coefficient names, df and support
-#: columns cannot print narrower than 85, the
+#: The fixtures whose unbreakable cells pass :data:`WIDTH`: the all-experimental in-sample
+#: SNMM table, whose long coefficient names and df column cannot print narrower than 85, the
 #: all-experimental blip projection table, whose coefficient names and negative interval bound
 #: cannot print narrower than 79, the exposure rankings fitted in sample by a tree (X129,
 #: B2), whose support column joins the df and adjusted p-value columns and cannot print narrower
@@ -270,8 +256,6 @@ def test_a_summary_has_a_heading_a_table_and_fits_the_width(key: str, detail: st
 #: cannot print narrower than 83.
 WIDER_THAN_WIDTH: frozenset[tuple[str, str]] = frozenset(
     {
-        ("longitudinal_records:snmm", "short"),
-        ("longitudinal_records:snmm", "full"),
         ("longitudinal_records:snmm_in_sample", "short"),
         ("longitudinal_records:snmm_in_sample", "full"),
         ("longitudinal_records:blip_projection", "short"),

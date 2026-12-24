@@ -173,17 +173,17 @@ def test_the_check_reads_its_test_and_an_untested_check_says_why() -> None:
     assert len(summary.tables) == 1
 
 
-def test_a_cross_fitted_snmm_names_only_the_unmeasured_mean() -> None:
-    from tests.unit.test_structural_support import fit
+def test_a_cross_fitted_snmm_names_only_the_unmeasured_difference() -> None:
+    from tests.unit.test_structural_support import LATE, WITH_LATE, fit
 
-    mixed = fixtures.snmm()
+    mixed = fit(regimens=WITH_LATE)
     text = mixed.summary().note("experimental").text
-    assert "marks ey_regimen[never] experimental" in text
+    assert f"marks {LATE} experimental" in text
     assert "every row" not in text
-    assert all(name not in text for name in mixed.estimates if name != "ey_regimen[never]")
+    assert all(name not in text for name in mixed.estimates if name != LATE)
 
-    measured = fit(regimens={"always": [1, 1]})
-    assert "ey_regimen[always]" in measured.estimates
+    measured = fixtures.snmm()
+    assert "ey_regimen[never]" in measured.estimates
     assert all(row.support.label == "supported" for row in measured.estimates.values())
     assert "experimental" not in measured.summary().note_codes
 
