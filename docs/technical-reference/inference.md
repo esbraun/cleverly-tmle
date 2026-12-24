@@ -211,7 +211,7 @@ coverage of a 95% limit was:
 | ---: | ---: | ---: | ---: |
 | 2,000 | 375 | 0.942 | 0.917 |
 | 2,000 | 37 | 0.943 | 0.848 |
-| 1,000 | 38 | 0.938 | 0.917 |
+| 1,000 | 38 | 0.939 | 0.917 |
 | 1,000 | 6 | 0.905 | 0.900 |
 
 With about 6 outcomes in an arm a 95% limit can therefore cover near 90%.
