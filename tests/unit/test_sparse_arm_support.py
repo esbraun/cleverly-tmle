@@ -591,6 +591,11 @@ def test_the_carried_gap_and_a_moved_field(tmp_path: Path, monkeypatch: pytest.M
     assert [r["cell"] for r in sas.load_carry(tmp_path / "good", here["head"])] == ["W"]
     with pytest.raises(DataError, match="no proof"):
         sas.load_carry(tmp_path / "good", "b" * 40)
+    # an infinite difference survives the file: the field is NaN on one side alone
+    lost = prove("lost", stored | {"df": np.full_like(stored["df"], np.nan)})
+    assert (lost["max_diff"], lost["pass"]) == (math.inf, False)
+    (row,) = sas.load_carry(tmp_path / "lost", here["head"])
+    assert (row["max_diff"], row["pass"]) == (math.inf, False)
     file = tmp_path / "good" / sas.key_of(here["head"], False) / "W.json"
     for change in ({"head": "a" * 12 + "b" * 28}, {"dirty": True}, {"pins": sas.CARRIED_PINS}):
         file.write_text(json.dumps(good | {"provenance": here | change}), encoding="utf-8")
@@ -703,6 +708,10 @@ def test_smoke_cells_run_and_checkpoints_load(tmp_path: Path) -> None:
         assert np.nanmax(np.abs(raw["parity"])) == 0.0, name
     report = sas.summarize(data)
     assert report["gates"]["implementation"]
+    # a clustered fit without a recomputed label fails the label check
+    data["L0.02_id"]["expected"][:] = np.nan
+    checks = {r["check"]: r for r in sas.summarize(data)["implementation"]}
+    assert (checks["label"]["mismatches"], checks["label"]["pass"]) == (0, False)
 
     with pytest.raises(DataError, match="1 replicates, declared 10400"):
         sas.load(tmp_path, None, allow_partial=False, smoke=True)

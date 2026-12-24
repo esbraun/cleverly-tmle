@@ -65,7 +65,7 @@ place of 2,000, for its SE ratio. ``R`` is a multiple of 400 and of the cell's c
 - **implementation**: every unit ran at its pins; parity, the shipped interval equals the replay at
   the shipped constants in every replicate; safety, a fit is labelled exactly when its ``c_lab`` is
   under its floor or its count is under the count floor (:func:`safety`); label, on the clustered
-  cells the label equals the recomputed one in every fit (:func:`label_exact`); carry, above. A fit
+  cells the label equals the recomputed one in every fit, and none lacks it (:func:`label_exact`); carry, above. A fit
   whose status outranks ``sparse_arm_plugin`` counts as labelled in the safety check, which reports
   how many did, and is left out of the label check.
 - **calibration** (:data:`CALIBRATION`): the supported coverage's 99% Clopper-Pearson lower end is
@@ -1725,7 +1725,9 @@ def carry_cell(task: tuple[str, str, str, str]) -> dict[str, Any]:
     got["runtime_differs"] = sorted(k for k in RUNTIME if here[k] != runtime[k])
     got["pass"] = reps >= min(CARRY_REPS, cell.R) and largest <= CARRY_TOLERANCE
     done.parent.mkdir(parents=True, exist_ok=True)
-    done.write_text(json.dumps(_jsonable(got), indent=1) + "\n", encoding="utf-8")
+    tmp = done.with_suffix(f".tmp{os.getpid()}")
+    tmp.write_text(json.dumps(_jsonable(got), indent=1) + "\n", encoding="utf-8")
+    os.replace(tmp, done)
     return got
 
 
@@ -1740,6 +1742,8 @@ def load_carry(root: Path, head: str) -> list[dict[str, Any]]:
         at = row["provenance"]
         if at["head"] != head or at["dirty"] or at["pins"] != PINS:
             raise DataError(f"the proof of {row['cell']} ran at {at}, not at a clean {head}")
+        if row["max_diff"] is None:  # an infinite difference, which JSON does not hold
+            row["max_diff"] = math.inf
     return proof
 
 
@@ -1996,7 +2000,7 @@ def summarize(
     rep["att_rule1"] = []
     rep["att_reported"] = []
     worst_parity, mismatches, checked, outranked = 0.0, 0, 0, 0
-    label_fits = label_wrong = 0
+    label_fits = label_wrong = label_due = 0
     for cell in CELLS:
         if cell.name not in data:
             continue
@@ -2017,6 +2021,8 @@ def summarize(
             exact = label_exact(z)
             label_fits += exact["fits"]
             label_wrong += exact["mismatches"]
+            if cell.clustered:
+                label_due += int(np.sum((z["raw_ic"] == 1) & (z["outranked"] == 0)))
             sup = supported(z)
             row: dict[str, Any] = {"cell": cell.name, "est": est, "errors": n_err, "R": sup.size}
             row |= {"supported": float(sup.mean()) if sup.size else math.nan}
@@ -2049,8 +2055,9 @@ def summarize(
         {
             "check": "label",
             "fits": label_fits,
+            "due": label_due,
             "mismatches": label_wrong,
-            "pass": label_wrong == 0,
+            "pass": label_wrong == 0 and label_fits == label_due,
         },
     ]
     if carry is not None:
