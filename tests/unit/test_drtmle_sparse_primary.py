@@ -10,6 +10,7 @@ import pytest
 from tests.canonical import regenerate
 from tests.studies import drtmle_sparse_support as study
 from tests.studies import drtmle_sparse_support_laws as laws
+from tests.studies import drtmle_sparse_support_metrics as metrics
 from tests.studies.evidence.replication import PhaseResult
 from tests.studies.evidence.seeds import replicate_seed
 from tests.unit.test_drtmle_sparse_design import _row
@@ -26,13 +27,14 @@ def test_primary_keeps_the_ordinary_gates_and_the_pilot_seed_owner():
     assert record.margins.standardized_bias == 0.25
     assert record.margins.coverage_floor == 0.90
     assert record.margins.se_ratio_sanity == (0.80, 1.20)
-    assert record.extra_artifacts == (study.PRIMARY_AUDIT_FILE,)
+    assert record.extra_artifacts == (study.PRIMARY_AUDIT_FILE, study.PRIMARY_READINGS_FILE)
     assert all("Dprimary" not in cell for cell in study.PROPERTY_CELLS[study.FAMILY])
     for i, job in enumerate(study._primary_jobs(record.replicates)):
         assert job.phase == "registered"
         assert job.draw_seed == replicate_seed(record, "Dprimary", i)
-    with pytest.raises(ValueError, match="budget"):
-        study._primary_jobs(3)
+    for size in (1, 3):
+        with pytest.raises(ValueError, match="budget"):
+            study._primary_jobs(size)
 
 
 def _audit(job):
@@ -69,11 +71,26 @@ def test_preserves_level_standard_errors_and_the_actual_asymmetric_limits(monkey
     )
 
 
-def test_audit_replays_each_pair_in_draw_order_and_refuses_moved_rows():
+def test_audit_replays_each_pair_in_draw_order_and_refuses_moved_rows(monkeypatch):
+    monkeypatch.setattr(metrics, "BOOTSTRAPS", 100)
     jobs = study._primary_jobs(2)
     rows = pd.DataFrame([r for job in jobs for r in study.primary_rows(job, _audit(job))])
-    artifact = study.extra_artifacts(rows.iloc[::-1])[study.PRIMARY_AUDIT_FILE]
-    assert [json.loads(value) for value in artifact["audit"]] == [_audit(job) for job in jobs]
+    artifacts = study.extra_artifacts(rows.iloc[::-1])
+    records = [json.loads(value) for value in artifacts[study.PRIMARY_AUDIT_FILE]["audit"]]
+    assert records == [_audit(job) for job in jobs]
+    reading = artifacts[study.PRIMARY_READINGS_FILE].iloc[0]
+    assert (reading.setting, reading.phase) == ("Dprimary", "smoke")
+    report = json.loads(reading.readings)
+    assert report == metrics.summarize(
+        "Dprimary", records, phase="smoke", bootstrap_seed=study.phase_jobs("smoke")[1]["Dprimary"]
+    )
+    assert report["exits"] == {"limit": 1, "ok": 1}
+    assert report["converged"]["fraction"] == 0.5
+    for target in study.PRIMARY_ESTIMANDS:
+        assert report[target]["groups"]["all"]["share"]["count"] == 2
+        assert metrics.gates("Dprimary", target, report[target]) == {}
+    mean = report["EY1"]["groups"]["all"]
+    assert mean["inference"]["median"] != mean["original"]["median"]
     for bad in (rows.iloc[:-1], pd.concat([rows, rows.iloc[:1]]), rows.assign(ci_lower=-0.5)):
         with pytest.raises(AssertionError):
             study.extra_artifacts(bad)
@@ -85,6 +102,7 @@ def test_audit_replays_each_pair_in_draw_order_and_refuses_moved_rows():
 
 
 def test_primary_phase_cache_round_trips_the_exact_report(tmp_path, monkeypatch):
+    monkeypatch.setattr(metrics, "BOOTSTRAPS", 100)
     jobs = study._primary_jobs(2)
     records = []
     for job in jobs:

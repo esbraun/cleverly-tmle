@@ -324,13 +324,6 @@ def gates(setting: str, target: str, report: Record) -> dict[str, bool]:
             )
     if setting == "L" and target == "ATE":
         checks["bias_direction"] = all_rows["inference"].get("bias_ci", [None, math.inf])[1] < -0.25
-    if setting == "Dprimary":
-        inference = all_rows["inference"]
-        checks["bias"] = max(map(abs, inference.get("bias_ci", [math.inf]))) <= 0.25
-        checks["coverage"] = all_rows["coverage"]["ci"][0] >= 0.90
-        checks["sanity"] = inference["resolved"] and all(
-            0.80 <= end <= 1.20 for end in inference["bootstrap"]["mean"]["ci"]
-        )
     return checks
 
 
@@ -417,7 +410,9 @@ def summarize(setting: str, rows: list[Record], *, phase: str, bootstrap_seed: i
             report["median_below_band"] = (
                 report["groups"]["all"]["original"].get("median", math.inf) < 0.93
             )
-        if phase == "registered":
+        # The shared performance table alone gates Dprimary on the level scale.
+        # The matched logit analysis of EY1 is descriptive in this stream.
+        if phase == "registered" and setting != "Dprimary":
             report["gates"] = gates(setting, target, report)
         result[target] = report
     return result

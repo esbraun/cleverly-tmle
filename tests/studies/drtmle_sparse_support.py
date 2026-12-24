@@ -40,6 +40,7 @@ from tests.studies.evidence.seeds import draw_replicate, replicate_seed, stream_
 PRIMARY_SCENARIO = "Dprimary"
 PRIMARY_ESTIMANDS = ("EY1", "ATE")
 PRIMARY_AUDIT_FILE = "primary-audit.csv.gz"
+PRIMARY_READINGS_FILE = "primary-readings.csv"
 # (sample size, provisional registered R)
 CELLS = {
     "Dprimary": (8000, 1200),
@@ -112,7 +113,7 @@ STUDY = PRIMARY = StudyRecord(
     runner_module="tests.studies.drtmle_sparse_support",
     properties_module="tests.studies.drtmle_sparse_support_properties",
     property_cells=PROPERTY_CELLS,
-    extra_artifacts=(PRIMARY_AUDIT_FILE,),
+    extra_artifacts=(PRIMARY_AUDIT_FILE, PRIMARY_READINGS_FILE),
     property_artifacts=("sparse-support-readings.csv",),
     publication_policy="gated",
 )
@@ -364,10 +365,10 @@ def _primary_fit(
 def _primary_jobs(replicates: int) -> list[Job]:
     if replicates == PRIMARY_REPLICATES:
         phase = "registered"
-    elif 0 < replicates <= DEVELOPMENT["smoke"]:
+    elif replicates == DEVELOPMENT["smoke"]:
         phase = "smoke"
     else:
-        raise ValueError("expected the full primary budget or a dedicated smoke prefix")
+        raise ValueError("expected the full primary budget or the two-draw smoke")
     jobs, _ = phase_jobs(phase)
     return [jobs[PRIMARY_SCENARIO, i] for i in range(replicates)]
 
@@ -392,12 +393,17 @@ def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replic
 
 def extra_artifacts(rows: pd.DataFrame) -> dict[str, pd.DataFrame]:
     """Replay both rows from each complete paired audit, including restored checkpoints."""
+    from tests.studies.drtmle_sparse_support_metrics import summarize
+
     jobs = _primary_jobs(rows["replicate"].nunique())
     expected = []
     audits = []
+    records = []
     for job, (_, pair) in zip(jobs, rows.groupby("replicate", sort=True), strict=True):
         encoded = pair["audit"].iloc[0]
-        expected.extend(primary_rows(job, json.loads(encoded)))
+        record = json.loads(encoded)
+        expected.extend(primary_rows(job, record))
+        records.append(record)
         audits.append({"scenario": job.cell, "replicate": job.draw, "audit": encoded})
     keys = ["replicate", "estimand"]
     pd.testing.assert_frame_equal(
@@ -407,7 +413,20 @@ def extra_artifacts(rows: pd.DataFrame) -> dict[str, pd.DataFrame]:
         check_dtype=False,
         check_like=True,
     )
-    return {PRIMARY_AUDIT_FILE: pd.DataFrame(audits)}
+    phase = jobs[0].phase
+    _, seeds = phase_jobs(phase)
+    report = summarize(
+        PRIMARY_SCENARIO, records, phase=phase, bootstrap_seed=seeds[PRIMARY_SCENARIO]
+    )
+    reading = {
+        "setting": PRIMARY_SCENARIO,
+        "phase": phase,
+        "readings": _encode(report).decode().rstrip(),
+    }
+    return {
+        PRIMARY_AUDIT_FILE: pd.DataFrame(audits),
+        PRIMARY_READINGS_FILE: pd.DataFrame([reading]),
+    }
 
 
 def _restore(directory: Path, jobs: list[Job], run: str) -> list[Job]:
