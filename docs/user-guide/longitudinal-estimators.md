@@ -251,12 +251,18 @@ mean model with the declared blip features. Every row of the summary and of `to_
 that label. A blip that depends on an undeclared earlier treatment or covariate makes the
 coefficients answer a different question.
 
-The summary's `support` column reads `supported` when your fit matches a
+The summary's `support` column describes each estimate separately. For the blip coefficients
+and `ey_reference`, `supported` means your fit matches a
 [support row](../technical-reference/structural-dynamic-effects.md#support-label).
-Other fits, including fits in sample, read `experimental`. Check whether people with similar
-histories received different treatments in your data. You also choose and
+For a plan mean or a built-in difference, the study must also have checked that mean or
+difference for those plans. For example, with three binary decisions the gain from always
+treating versus never treating can read `supported` while both plan means read `experimental`.
+Fits outside the rows, including fits in sample, read `experimental`.
+
+Check whether people with similar histories received different treatments in your data.
+You also choose and
 [validate the learners](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners).
-The label cannot answer either question for you.
+The label certifies neither treatment overlap nor your learners.
 
 A small group can decide an answer. Suppose almost everyone who was treated at the first visit was
 treated at the second, and 7 people were not. The effect of the first treatment then rests on
@@ -319,10 +325,11 @@ repeated = StructuralNestedMean(
 print(repeated.repeat_spread())
 ```
 
-For a repeated fit to read `supported`, the fit must draw an odd number of at least 11
-two-fold splits on at least 500 independent, unweighted rows. The rest of the fit must
-also match a [support row](../technical-reference/structural-dynamic-effects.md#support-label).
-For example, a matching fit with 13 splits on 600 rows reads `supported` by theory.
+For an estimate from a repeated fit to read `supported`, the fit must draw an odd number of
+at least 11 two-fold splits on at least 500 independent, unweighted rows. The fit and estimate
+must also match a [support row](../technical-reference/structural-dynamic-effects.md#support-label).
+For example, theory extends support for a measured difference to 13 splits on 600 rows
+when the other conditions hold.
 
 The [repeated two-fold study](../technical-reference/method-evidence/structural-nested-mean-repeated.md)
 used 11 splits and `GLM` models. It tested all five scenarios at 2,000 rows and three of them
