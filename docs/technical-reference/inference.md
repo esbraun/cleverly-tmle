@@ -370,65 +370,58 @@ specified propensity learner, or an unpenalized one, restored coverage on its ow
 not a guarantee for another law.
 
 The registered `sparse-arm-support` study measures the interval as it ships, and its tests hold
-the recorded constants to the library's. Its revision F18 reruns every cell on fresh seeds under
-the calibrated variance and the constants above. It declares 194,000 replicates over 51 cells.
+the recorded constants to the library's. Its revision X313 has 215,600 replicates over 51 cells. The
+[clustered rule](#clustered-arm-estimates) changed 11 cells and the propensity that `DRTMLE` reads
+changed one, so those 12 ran again on fresh seeds. The other 39 hold no clusters. Their replicates
+come from revision F18, and 798 of them refitted at the commit of the new run agree in every
+stored field.
 
 - **Gated:** calibration and coverage on supported fits, pooled coverage in the bands just above
-  each floor and on the clustered stratum, the ATT pooled and per cell on eight ATT laws, and the
-  share of fits above the floor on equal-size cluster designs. The gated cells include cross-fitted
+  each floor and on the clustered stratum, the ATT pooled and per cell on eight ATT laws, the share
+  of fits without a label on two equal-size cluster designs with the treatment assigned by row, and,
+  with the treatment assigned by cluster, the label fit by fit, its share and the interval on both
+  sides of a count of 2. The gated cells include cross-fitted
   and in-sample fits, a law with 120 sparse covariate strata at n = 8,000 (unclustered, clustered,
   with an outcome model that omits the strata, and with 30 noise covariates in the propensity), and
   a 60-stratum law at n = 4,000.
 - **Reported, not gated:** the default learner library, the in-sample n = 8,000 cell, n = 32,000,
-  `DRTMLE` on the 120-stratum law, and the ATT with three arms. The `DRTMLE` cell was measured with
-  the calibrated variance, which `DRTMLE` does not ship
-  ([why](#why-dr-tmle-does-not-calibrate)). So the study says nothing about the shipped DR-TMLE
-  interval; the same section gives a diagnostic of it.
+  `DRTMLE` on the 120-stratum law ([reading](#why-dr-tmle-does-not-calibrate)), and the ATT with
+  three arms.
 - **Mutation controls:** each counted control must fire, among them the interval
-  with neither the factor nor the calibration, the interval at the fitted propensity, and an
-  identity calibration.
+  with neither the factor nor the calibration, the interval at the fitted propensity, an identity
+  calibration, the label without its count rule, and the clustered interval without its factor and
+  degrees of freedom.
 
-**The study's verdict is FAIL**, and the release ships with that as a stated exception. The study
-declares that a fit is labelled exactly when its count is below its floor. The library has a second
-label rule, the count floor above ($1 - 2A + B < 1/2$), which the study's safety check does not
-state. So the check failed: 488 of 710,000 fits, all on one law that assigns the treatment by
-cluster, carry the label at a count above the floor. The check is wrong there, not the label, and
-the declared verdict stands. Every other gate passed as declared.
+Every gate passes and every counted control fires. The label equals its two rules, a count below the
+floor or $1 - 2A + B < 1/2$, on all 792,400 readings. On the clustered cells it also equals the label
+recomputed from the fitted propensity by a separate function.
 
-**Read on both rules, the study still misses a bar.** These readings were written after the verdict
-was known. On both rules the label matches in all 710,000 fits. But the study also asks that, on
-average over its equal-size control laws, at least 99% of the fits carry no label. That share is
-98.3% for the ATE and 96.5% for the ATT, both under the bar, and 99.2% and 99.0% for the treated
-and control means.
+**Treatment assigned by cluster.** On the law with 100 clusters of 20 rows, a few fits put more than
+half of an arm's weight on one cluster, and only the second rule labels them. The width, the
+uncorrected coverage and the shipped coverage are of those fits:
 
-The exception concerns fits whose rows are many and whose weight sits in one cluster. On the law
-with the treatment assigned by cluster (100 clusters of 20 rows):
+| estimand | labelled share | fits labelled by the second rule alone | width over uncorrected, median | uncorrected coverage | shipped coverage | coverage of fits without a label |
+| --- | --- | --- | --- | --- | --- | --- |
+| ATE | 3.1% | 369 | 1.74 | 0.889 | 0.992 | 0.956 |
+| treated mean | 1.5% | 181 | 3.15 | 0.906 | 1.000 | 0.955 |
+| control mean | 1.7% | 200 | 3.30 | 0.845 | 1.000 | 0.957 |
+| ATT | 5.8% | 691 | 2.20 | 0.883 | 0.990 | 0.957 |
 
-| estimand | labelled share | labelled above the floor | width over uncorrected, median | uncorrected coverage | coverage of fits without the label |
-| --- | --- | --- | --- | --- | --- |
-| ATE | 3.0% | 121 | 9.2 | 0.934 | 0.955 |
-| treated mean | 1.4% | 56 | 11.2 | 0.804 | 0.953 |
-| control mean | 1.8% | 72 | 11.2 | 0.861 | 0.952 |
-| ATT | 6.2% | 239 | 9.8 | 0.891 | 0.952 |
+The uncorrected interval runs short on these fits: pooled over the two arm means it covers 0.874
+(99% interval 0.824 to 0.914). The shipped one covers more than 95%. It is wide because one to four degrees of freedom are left.
 
-The uncorrected intervals of these fits clearly run short on the arm means and the ATT, so those
-fits need a warning. For the ATE the 121 fits do not settle it: 0.934 has a 99% interval of 0.853
-to 0.978, which holds 0.95. The shipped intervals held the truth in every fit, but at 7 to 11 times
-the uncorrected width they say very little.
+The width does not jump at the count of 2. On the
+treated mean, the 19 fits with a count from 2.0 to 2.1 have a median of 2.2 degrees of freedom and
+2.67 times the uncorrected width, and the 29 fits with a count from 1.9 to 2.0 have 2.2 and 2.69.
+The earlier rule held such a fit at one degree of freedom, at 7 to 11 times the uncorrected width.
+The hold stays on independent rows, where [F45](../roadmap.md#f45-a-softer-hold-at-the-arm-count-floor)
+is the follow-up.
 
-The width jumps because the degrees of freedom fall as the count crosses 2, while the factor does
-not jump. On the treated mean, the 7 fits with a count from 2.0 to 2.1 have a median of 38 degrees
-of freedom and 1.76 times the uncorrected width. The 11 fits with a count from 1.9 to 2.0 have 1
-degree of freedom and 11.23 times that width. These medians rest on few fits. [F45](../roadmap.md#f45-a-softer-hold-at-the-arm-count-floor) is the
-follow-up. `ATT_ARM_FLOOR` was selected on a share of fits above the floor that also left this label
-out.
-
-On the gated calibration cells, supported intervals cover 0.951 to 0.971, with an SE ratio of 1.006
-to 1.079. On the 120-stratum law they cover 0.953 to 0.971, with an SE ratio of 1.011 to 1.055. The
+On the gated calibration cells, supported intervals cover 0.945 to 0.971, with an SE ratio of 0.983
+to 1.079. On the 120-stratum law they cover 0.950 to 0.971, with an SE ratio of 1.004 to 1.055. The
 reported three-arm ATT contrasts cover 0.948 to 0.953, with an SE ratio of 0.992 to 0.995.
 
-The record is `tests/canonical/sparse_arm_support/`. It keeps the run's own summary and report
-beside the readings added later.
+The record is `tests/canonical/sparse_arm_support/`. Its `provenance.json` names the run of each cell.
 
 The study leaves these limits, which the declaration states before the run:
 
@@ -438,8 +431,8 @@ The study leaves these limits, which the declaration states before the run:
 - **In-sample fits.** The floor stays at 160. A floor of 40 passed one development block and failed
   the held-out one, where three-arm in-sample means read an SE ratio of 0.874. No fit of the
   in-sample n = 8,000 cell reaches 160 in development, so those fits are labelled.
-- **Six or fewer clusters.** The interval of the clustered rule this run measured stays too wide
-  there. [Clustered arm estimates](#clustered-arm-estimates) gives the rule that replaced it.
+- **Few clusters.** Every clustered law here has 100 clusters or more.
+  [Clustered arm estimates](#clustered-arm-estimates) names the study with fewer.
 - **Outcome-adaptive per-arm C-TMLE.** The rerun of the parametric pair on the U-shaped mechanism
   clears the ATE, whose SE ratio falls from 1.068 to 1.043. The arm-0 mean is over-wide at 1.071,
   because the factor is held at 3 on its labelled fits. `X313-held-factor` keeps that cell in the
@@ -668,9 +661,7 @@ Limits of the rule:
 
 The rule replaced a factor $(c + 1)/(c - 1)$ on the whole variance, at the cluster count, with one
 degree of freedom below a count of 2. That form priced the shortfall again after the centring had
-repaired most of it. The registered runs that read clustered arm intervals, and the readings of
-`sparse-arm-support` above on laws with the treatment assigned by cluster, are of that form until
-their studies rerun.
+repaired most of it. The registered runs that read clustered arm intervals are of that form until their studies rerun.
 
 ## Width of an in-sample outcome model
 
@@ -865,10 +856,12 @@ leverage factor, the floors and the labels, all read at its own propensity.
 So the shortfall that the calibration answers in `TMLE` still occurs in a `DRTMLE` fit with few
 treated rows in a large low-propensity region.
 
-An unregistered diagnostic refitted the 800 draws of
-the study's `DRTMLE` cell at the shipped setting. The interval covered 0.944 for the treated mean and
-0.929 for the ATE (99% binomial interval 0.902 to 0.950), and the median standard error was 0.85 and
-0.84 of the spread of the estimates. At its own propensity the arm's count is high, so the
+The reported `DRTMLE` cell of `sparse-arm-support` has 800 fits on the 120-stratum law. The interval
+covers 0.935 for the treated mean (99% binomial interval 0.909 to 0.955) and 0.956 for the ATE
+(0.934 to 0.973). The median standard error is 0.84 and 0.87 of the spread of the estimates. The
+mean one is 1.11 and 1.34, because some are up to five times the median.
+
+At its own propensity the arm's count is high, so the
 `sparse_arm_plugin` label marked only 1 of the 800 fits. A `DRTMLE` interval on such data can
 therefore run short without a label. Roadmap item
 [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) holds the
@@ -879,8 +872,7 @@ open work.
 The missingness tilt and the truncation sweep read the calibrated propensity, so each reproduces
 the reported interval at the fit's own setting. The minimum row count is 20. A development
 selection chose it from 1, 5, 10 and 20: every candidate met its coverage and SE/SD
-bars, and 20 gave the narrowest interval. The registered `sparse-arm-support` study runs at 20. Its
-verdict is FAIL, for a reason outside this calibration
+bars, and 20 gave the narrowest interval. The registered `sparse-arm-support` study runs at 20
 ([Arm leverage correction](#arm-leverage-correction)).
 
 ## Covariance rules

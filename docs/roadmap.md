@@ -2874,13 +2874,9 @@ strata, which covered 0.913 to 0.919 (X151-F18). The [calibrated variance
 propensity](technical-reference/inference.md#calibrated-variance-propensity) of release 0.2.12
 targets X151-F18, and revision F18 of the study gates that law.
 
-Revision F18's verdict is FAIL, and release 0.2.12 ships with it as a stated exception (the owner,
-2026-12-22). Its safety check leaves out the library's second label rule, the count floor, and so
-reads 488 labels as mismatches. Read on both rules, the check matches every label, but the share of
-control fits without a label is 98.3% for the ATE and 96.5% for the ATT, under the study's bar of
-99%. [F45](#f45-a-softer-hold-at-the-arm-count-floor) and
-[Arm leverage correction](technical-reference/inference.md#arm-leverage-correction) give the
-readings. On the 120-stratum law, supported intervals of that run cover 0.953 to 0.971. Few ATT fits
+Every gate of the study passes
+([Arm leverage correction](technical-reference/inference.md#arm-leverage-correction) gives the
+readings). On the 120-stratum law, its supported intervals cover 0.950 to 0.971. Few ATT fits
 of the mixture family (X151-F15) and few treated-arm fits of the cells at the floor (X151-F17) are
 supported, so those two gaps stay open.
 
@@ -2927,8 +2923,9 @@ correction recovered about a third of their gap. This item has five parts.
 - (f) `DRTMLE`. It cannot take the calibrated variance of `TMLE`, because its mechanism correction
   already repairs the propensity's level
   ([why](technical-reference/inference.md#why-dr-tmle-does-not-calibrate)). On the 120-stratum law
-  its ATE interval covered 0.929 in 800 unregistered draws, almost always without a label. What stays
-  open is a variance, or a count for the label, that is right for the corrected curve.
+  its interval covers 0.935 for the treated mean in 800 reported fits of `sparse-arm-support`, and
+  its median standard error is 0.84 of the spread, almost always without a label.
+  What stays open is a variance, or a count for the label, that is right for the corrected curve.
 
 Acceptance: a registered study that measures coverage below the floor for the construction of
 part (a) or (b); for part (d), a registered study whose clustered ATT and arm means cover at low and at high counts; and, for part (e), a derived

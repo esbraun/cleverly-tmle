@@ -1087,9 +1087,14 @@ def variants(probe: Probe) -> dict[str, dict[str, Any]]:
 
 def without_count_floor(probe: Probe) -> dict[str, Any]:
     """The recorded call with the library's count floor lifted: the label that it adds is gone."""
+    from cleverly.estimators import _arm_leverage
     from cleverly.inference import influence
 
-    with constants(influence, ARM_LEVERAGE_COUNT_FLOOR=math.inf):
+    # The factor and the hold read 1 / floor in influence; the label compares a count with the floor.
+    with (
+        constants(influence, ARM_LEVERAGE_COUNT_FLOOR=math.inf),
+        constants(_arm_leverage, ARM_LEVERAGE_COUNT_FLOOR=0.0),
+    ):
         return probe.replay()
 
 

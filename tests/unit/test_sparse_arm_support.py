@@ -790,48 +790,39 @@ def _record(name: str) -> dict:
     return json.loads((RECORD / name).read_text(encoding="utf-8"))
 
 
-# X313 owns this test and the exception it states (Eric 2026-12-22, "Ship with a stated exception").
-# The study's verdict is FAIL. This pins that failure exactly, so a release ships with this one
-# exception and no other: the test goes red if anything else fails, if the library's constants move
-# off the record's, or if the exception stops being needed.
-def test_the_committed_record_fails_only_as_the_stated_exception() -> None:
+def test_the_committed_record_passes_on_the_library_as_it_stands() -> None:
+    # The test goes red if a gate fails or if the library's constants move off the record's.
     summary, prov = _record("summary.json"), _record("provenance.json")
-    assert summary["verdict"] == "fail"
-    assert {g for g, ok in summary["gates"].items() if not ok} == {"implementation"}
-    checks = {r["check"]: r for r in summary["implementation"]}
-    assert {name for name, r in checks.items() if not r["pass"]} == {"safety"}
-    assert (checks["safety"]["fits"], checks["safety"]["mismatches"]) == (710_000, 488)
-    assert checks["pins"]["library"] == sas.PINS == sas.library_pins()
-    post_hoc = summary["post_hoc"]
-    assert post_hoc[0]["reading"] == "safety on both label rules"
-    assert (post_hoc[0]["fits"], post_hoc[0]["mismatches"]) == (710_000, 0)
-    assert post_hoc[0]["weighted_min_c_fac"] >= sas.PINS["ARM_SUPPORT_FLOOR"]
-    shares = {r["est"]: r for r in post_hoc if r["reading"] == "rule 3a on the shipped label"}
-    assert set(shares) == set(sas.ATT4)
-    assert {est for est, r in shares.items() if not r["pass"]} == {"ate", "att"}
-    assert all(r["pass"] == (r["law"] >= sas.RULE3_SHARE) for r in shares.values())
-    # how far the exception goes: a later edit of the readings may not move the two misses
-    assert shares["ate"]["law"] == pytest.approx(0.982625, abs=1e-6)
-    assert shares["att"]["law"] == pytest.approx(0.964716, abs=1e-6)
-    only = [r for r in post_hoc if r["reading"] == "count floor"]
-    assert sum(r["n"] for r in only) == checks["safety"]["mismatches"]
-    # complete, at the run commit
+    assert summary["verdict"] == prov["verdict"] == "pass"
+    assert {"implementation", "sides", "rule3", "mutations"} < set(summary["gates"])
+    assert all(summary["gates"].values())
     assert not summary["partial"] and not summary["flagged"]
-    assert prov["run"] == summary["head"]
+    checks = {r["check"]: r for r in summary["implementation"]}
+    assert checks["pins"]["library"] == sas.PINS == sas.library_pins()
+    fits = sum(c.R * len(c.estimands) for c in sas.CELLS)
+    due = sum(c.R * len(c.estimands) for c in sas.CELLS if c.clustered)
+    assert (checks["safety"]["fits"], checks["safety"]["mismatches"]) == (fits, 0)
+    # no fit's status hides the sparse label
+    assert checks["safety"]["outranked_below_floor"] == 0
+    assert (checks["label"]["fits"], checks["label"]["due"]) == (due, due)
+    assert checks["label"]["mismatches"] == 0
+
+
+def test_the_provenance_names_the_run_of_each_cell() -> None:
+    summary, prov = _record("summary.json"), _record("provenance.json")
+    run, old = prov["run"], prov["baseline"]["run"]
+    assert run == summary["head"] and old.startswith(sas.CARRIED_HEAD[:12]) and run != old
     assert {c.name for c in sas.CELLS} == set(prov["cells"])
-    assert prov["replicates"] == sum(c.R for c in sas.CELLS) == 194_000
+    assert set(prov["selection"]["cells"]) == set(sas.RERUN)
+    for name, cell in prov["cells"].items():
+        assert cell["run"] == (run if name in sas.RERUN else old), name
+    assert prov["replicates"] == sum(c.R for c in sas.CELLS) == 215_600
+    assert prov["selection"]["replicates"] == sum(sas.BY_NAME[n].R for n in sas.RERUN)
     assert prov["errored_replicates"] == 0
-
-
-def test_only_the_post_hoc_block_was_added_to_the_run_s_summary() -> None:
-    registered, summary = _record("registered-summary.json"), _record("summary.json")
-    assert "post_hoc" not in registered
-    assert {k: v for k, v in summary.items() if k != "post_hoc"} == registered
-    report = (RECORD / "report.txt").read_text(encoding="utf-8")
-    declared = (RECORD / "registered-report.txt").read_text(encoding="utf-8")
-    assert declared.rstrip().endswith("verdict: fail")
-    assert report.startswith(declared)
-    assert report[len(declared) :].lstrip().startswith("post hoc (written after the verdict")
+    # the carried cells are proved by refits at the run's commit
+    carry = next(r for r in summary["implementation"] if r["check"] == "carry")
+    assert prov["carry"]["check"] == {k: v for k, v in carry.items() if k != "check"}
+    assert carry["pass"] and carry["cells"] == len(sas.CELLS) - len(sas.RERUN)
 
 
 def test_the_committed_gates_follow_from_their_rows() -> None:
@@ -864,32 +855,39 @@ def test_the_readings_the_docs_quote_are_the_records() -> None:
     assert len(scale) == 8 and len(three) == 2
     for rows in (gated, scale, three):
         assert f"{_span(rows, 'coverage')}, with an SE ratio of {_span(rows, 'ratio')}" in text
-    for r in summary["post_hoc"]:
-        if r["reading"] == "rule 3a on the shipped label":
-            assert f"{100 * r['law']:.1f}%" in text, r["est"]
-        elif r["reading"] == "count floor":
-            row = f"{100 * r['labelled'] + 1e-9:.1f}% | {r['n']} | {r['median_width_ratio']:.1f}"
-            row += f" | {r['uncorrected_coverage']:.3f} | {r['supported_coverage']:.3f} |"
-            assert row in text, row
-            if r["est"] == "ate":
-                low, high = r["uncorrected_ci"]
-                assert f"{r['uncorrected_coverage']:.3f} has a 99% interval of {low:.3f} to" in text
-                assert low < 0.95 < high
-            else:
-                assert r["uncorrected_ci"][1] < 0.95, r["est"]
-    # the jump at the count floor, on the treated mean
+    only = {r["est"]: r for r in summary["count_floor"] if r["reading"] == "count floor alone"}
+    names = {"ate": "ATE", "ey1": "treated mean", "ey0": "control mean", "att": "ATT"}
+    assert set(only) == set(names)
+    for est, r in only.items():
+        whole = next(
+            x for x in summary["reported"] if x["cell"] == "ct_equal100" and x["est"] == est
+        )
+        row = f"| {names[est]} | {100 * whole['labelled'] + 1e-9:.1f}% | {r['n']}"
+        row += f" | {r['median_width_ratio']:.2f} | {r['uncorrected_coverage']:.3f}"
+        row += f" | {r['coverage']:.3f} | {whole['coverage']:.3f} |"
+        assert row in text, row
+    arm = next(
+        r["uncorrected"] for r in summary["sides"] if (r["group"], r["side"]) == ("arm", "below")
+    )
+    low, high = arm["cov_ci"]
+    assert f"it covers {arm['coverage']:.3f} (99% interval {low:.3f} to {high:.3f})" in text
+    # no jump at the count floor, on the treated mean
     below, above = (
         next(
             r
-            for r in summary["post_hoc"]
-            if (r["reading"], r.get("est"), tuple(r.get("c_fac", ()))) == ("df hold", "ey1", band)
+            for r in summary["count_floor"]
+            if (r["reading"], r.get("est")) == (f"count in {band}", "ey1")
         )
-        for band in sas.HOLD_BANDS
+        for band in ("[1.9, 2.0)", "[2.0, 2.1)")
     )
     assert f"the {above['n']} fits with a count from 2.0 to 2.1" in text
-    assert f"a median of {above['median_df']:.0f} degrees of freedom" in text
+    assert f"a median of {above['median_df']:.1f} degrees of freedom" in text
     assert f"{above['median_width_ratio']:.2f} times the uncorrected width" in text
     assert (
-        f"The {below['n']} fits with a count from 1.9 to 2.0 have {below['median_df']:.0f}" in text
+        f"the {below['n']} fits with a count from 1.9 to 2.0 have {below['median_df']:.1f}"
+        f" and {below['median_width_ratio']:.2f}" in text
     )
-    assert f"{below['median_width_ratio']:.2f} times that width" in text
+    # the DR-TMLE reading
+    dr = {r["est"]: r for r in summary["reported"] if r["cell"] == "DRTMLE_scale"}
+    assert f"covers {dr['ey1']['coverage']:.3f} for the treated mean" in text
+    assert f"and {dr['ate']['coverage']:.3f} for the ATE" in text

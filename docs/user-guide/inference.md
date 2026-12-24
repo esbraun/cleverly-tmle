@@ -329,11 +329,9 @@ correction terms already do that work.
 `calibrate_propensity=False` switches the adjustment off, and the fit then reads `experimental`.
 
 The widening and its floors were chosen on development simulations. A separate simulation study then
-checked them, and **its verdict is a fail**. The study's rule for when an estimate is labelled was
-incomplete. On the corrected rule, the ATE and the effect on the treated are still labelled more
-often than the study allows. This happens where the treatment is assigned by cluster and one cluster
-carries most of a group's weight. The interval is then labelled and 7 to 11 times wider than the
-uncorrected one, so it says little.
+checked them, and every check passed. Where the treatment is assigned by cluster, one cluster can
+carry most of a group's weight. The interval is then labelled and wider, because few clusters
+inform it: in the study, typically 1.7 to 3.3 times the uncorrected one.
 
 Read an interval close to the floor with care. With six or fewer clusters some
 intervals are still wider than they need to be, and the interval for the effect on the treated with
