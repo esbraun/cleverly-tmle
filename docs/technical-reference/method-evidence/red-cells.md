@@ -912,6 +912,7 @@ row. A move to `gated` is a separate registry decision.
 <!-- generated: reporting-without-red -->
 | study | verdicts it publishes | red rows |
 | --- | --- | --- |
+| [stacked point-treatment CV-TMLE at five folds](five-fold-cvtmle.md) | 33 | 0 |
 | [clustered in-sample TMLE on the normal reference at 40 to 100 clusters](clustered-in-sample-tmle.md) | 93 | 0 |
 | [clustered cross-fitted end-of-study longitudinal TMLE](clustered-cross-fitted-longitudinal-tmle.md) | 25 | 0 |
 | [cross-fitted clustered longitudinal TMLE on a t reference at few clusters](few-cluster-cross-fitted-longitudinal-tmle.md) | 13 | 0 |

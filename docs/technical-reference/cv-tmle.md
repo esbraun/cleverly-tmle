@@ -811,8 +811,9 @@ The realized count can be below `n_folds`. The number of units, the number of cl
 of the smallest design stratum each cap it. The key reads the capped count, a frozen refit reads the
 count of its frozen folds, and `TMLE._realized_n_folds` gives it before the draw.
 
-Many of the shipped studies ran 10 folds, the default, so a five-fold fit of the same configuration
-reads `experimental`. The reason names both counts: "The fit's split has 5 folds; the nearest row's
+The default point-treatment fit covers five folds or more, from the
+[five-fold study](method-evidence/five-fold-cvtmle.md). Many other shipped studies ran 10 folds, the
+default, so a five-fold fit of their configuration reads `experimental`. The reason names both counts: "The fit's split has 5 folds; the nearest row's
 study measured no fewer than 10." The label says that no registered cell measured the fit's fold
 count. It does not say that the interval under-covers.
 
@@ -980,6 +981,7 @@ missing-outcome CV-TMLE can share a limit while differing in finite samples. Eac
 | where to read the evidence | what is there |
 | --- | --- |
 | [stacked point-treatment CV-TMLE](method-evidence/stacked-point-treatment-cv-tmle.md) | comparator-backed, paired against R `tmle3` CV-TMLE on **identical realized folds**, plus flexible-learner cross-fit versus in-sample controls |
+| [stacked point-treatment CV-TMLE at five folds](method-evidence/five-fold-cvtmle.md) | no comparator. Repeats the row above at one five-fold split against known truth, with the default simultaneous band; every gate passes |
 | [clustered point-treatment CV-TMLE](method-evidence/clustered-point-treatment-cv-tmle.md) | comparator-backed, paired against pinned R `lmtp` and `ife` on identical grouped folds, with cluster-calibration evidence and an IID variance control |
 | [fold-evaluated point-treatment CV-TMLE](method-evidence/fold-evaluated-point-treatment-cv-tmle.md) | no comparator pairs a pooled update with fold evaluation, so the study records a zero-row equivalence artifact and rests on accuracy against known truth and on the theory properties |
 | [fold-targeted point-treatment CV-TMLE](method-evidence/fold-targeted-point-treatment-cv-tmle.md) | comparator-backed, paired against Python `zEpid` on identical equal two-fold assignments, where `cleverly`'s equal $1/V$ aggregation equals zEpid's size weighting; all property cells pass, and the report discloses zEpid's `ddof=1` fold variance. It scored the ATE alone, at two folds, so the arm means of such a fit read `experimental` |

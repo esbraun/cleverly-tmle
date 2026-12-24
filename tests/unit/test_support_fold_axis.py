@@ -156,13 +156,25 @@ class TestOneSplitWithPooledTargeting:
     """A row covers its fold count and every larger one."""
 
     @pytest.mark.parametrize(
-        ("folds", "row"), [(2, None), (3, None), (4, None), (5, None), (10, "T02.binary")]
+        ("folds", "row"),
+        [(2, None), (3, None), (4, None), (5, "T02.binary"), (10, "T02.binary")],
     )
-    def test_against_a_row_measured_at_ten(
+    def test_the_default_fit_against_its_row_measured_at_five(
         self, binary: CausalData, folds: int, row: str | None
     ) -> None:
         assert ROWS["T02.binary"].key.splitting == ("stacked",)
         assert row_id(tmle(n_folds=folds), binary) == row
+
+    @pytest.mark.parametrize(("folds", "covered"), [(5, False), (9, False), (10, True), (20, True)])
+    def test_against_a_row_measured_at_ten(
+        self, binary: CausalData, folds: int, covered: bool
+    ) -> None:
+        # The default row as its ten-fold study alone would have measured it.
+        row = ROWS["T02.binary"]
+        options = tuple((k, 10 if k == "single_split_folds" else v) for k, v in row.key.options)
+        ten = replace(row, key=replace(row.key, options=options))
+        key, learners = point_key(tmle(n_folds=folds), binary, ARMS)
+        assert (classify_key(key, learners, rows=[ten]).row is ten) is covered
 
     @pytest.mark.parametrize(
         ("folds", "row"),
@@ -213,7 +225,7 @@ class TestOneSplitWithPooledTargeting:
 
     def test_the_reason_names_the_shortfall_in_one_sentence(self, binary: CausalData) -> None:
         support = support_for(classified(tmle(n_folds=2), binary, ARMS), "influence_curve")
-        sentence = "The fit's split has 2 folds; the nearest row's study measured no fewer than 10."
+        sentence = "The fit's split has 2 folds; the nearest row's study measured no fewer than 5."
         assert support.label == "experimental"
         assert "Nearest row: T02.binary" in support.reason
         assert "differing on options (single_split_folds)." in support.reason
@@ -504,8 +516,8 @@ class TestTheRealizedCount:
         assert key.splitting == ("stacked",)
         assert fold_options(key) == {"single_split_folds": 5}
         support = again.estimates["ate"].support
-        assert (support.label, support.row) == ("experimental", None)
-        assert "Nearest row: T02.binary" in support.reason
+        # The row of one five-fold split covers it: the copies are not repeats.
+        assert (support.label, support.row) == ("supported", "T02.binary")
         assert again.estimates["ate"].std_error == pytest.approx(single.estimates["ate"].std_error)
 
     def test_distinct_frozen_splits_key_their_number(self, binary: CausalData) -> None:

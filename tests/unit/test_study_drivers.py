@@ -260,6 +260,7 @@ def test_the_double_robustness_bound_envelope_covers_every_consumer_of_the_law()
     assert set(consumers) == {
         "canonical-tmle",
         "canonical-cvtmle",
+        "five-fold-cvtmle",
         "fold-evaluated-cvtmle",
         "fold-targeted-cvtmle",
         "repeated-crossfit-tmle",

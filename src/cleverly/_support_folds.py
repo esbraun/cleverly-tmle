@@ -41,8 +41,8 @@ __all__ = [
 #: Row id to the realized fold count of its study's splits.
 MEASURED_FOLDS: Final[Mapping[str, int]] = MappingProxyType(
     {
-        "T02.binary": 10,
-        "T02.continuous": 10,
+        "T02.binary": 5,
+        "T02.continuous": 5,
         # Exact. The two-fold fits of fold-targeted-cvtmle also target by fold, so T04 holds them.
         "T03.binary": 10,
         "T03.continuous": 10,

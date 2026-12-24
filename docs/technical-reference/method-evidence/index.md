@@ -81,6 +81,7 @@ weighted-point-treatment-tmle
 :caption: Cross-fitting and CV-TMLE
 :maxdepth: 1
 
+five-fold-cvtmle
 fold-evaluated-point-treatment-cv-tmle
 fold-evaluated-strata
 fold-targeted-point-treatment-cv-tmle

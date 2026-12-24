@@ -2013,7 +2013,8 @@ multiplier.
 
 For pooled cross-fitting on a binary treatment and outcome (row `T02.binary`), the
 [default band study](method-evidence/default-simultaneous-bands.md) measured
-`default_fit__simultaneous_band` with ten folds. The row requires a 95% band (`alpha=0.05`)
+`default_fit__simultaneous_band` with ten folds, and the
+[five-fold study](method-evidence/five-fold-cvtmle.md) measured the same band with five. The row requires a 95% band (`alpha=0.05`)
 with Mammen multipliers, at least 10,000 draws, `band_scale="logit"` and the normal reference.
 The band must contain exactly `ate`, `att`, `atc`, `ey1`, `ey0`, `rr` and `or` after exclusions.
 Reordering these estimates preserves the maximum in each draw. Adding, dropping or replacing

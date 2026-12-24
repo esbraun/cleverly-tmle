@@ -95,7 +95,7 @@ def _supported(ratio: Any, row: str, study: str) -> None:
 def test_native_ratios_keep_only_their_own_evidence(ordinary: Any, stacked: Any, kind: str) -> None:
     for fit, row, study, other in (
         (ordinary, "T01.binary", "canonical-tmle", "full-refit-bootstrap-and-derived-contrasts"),
-        (stacked, "T02.binary", "canonical-cvtmle", "default-simultaneous-bands"),
+        (stacked, "T02.binary", "five-fold-cvtmle", "default-simultaneous-bands"),
     ):
         inputs = [fit[k].support for k in (*PAIR, "ate")]
         assert all(s.label == "supported" and s.row == row and other in s.evidence for s in inputs)
@@ -293,7 +293,7 @@ def test_both_multiarm_comparisons() -> None:
 
 def test_fitted_targets_and_alpha_are_required(ordinary: Any) -> None:
     fit = _fit(True, estimands=("ey", "ey_obs"))
-    _supported(fit.ratio("ey[1]", "ey[0]"), "T02.binary", "canonical-cvtmle")
+    _supported(fit.ratio("ey[1]", "ey[0]"), "T02.binary", "five-fold-cvtmle")
     assert fit.ratio("ey[1]", "ey_obs", name="rr").support.label == "experimental"
     altered = replace(ordinary, config=replace(ordinary.config, estimands=("ate",)))
     assert altered.ratio(*PAIR).support.label == "experimental"
@@ -474,7 +474,7 @@ def test_only_positive_clustered_role_licenses_the_plugin(monkeypatch: pytest.Mo
 # binary or three-arm cell below scored RR and OR unless listed in RR_ONLY.
 STUDIES = {
     "T01.binary": "canonical-tmle",
-    "T02.binary": "canonical-cvtmle",
+    "T02.binary": "five-fold-cvtmle",
     "T05.binary": "repeated-crossfit-tmle",
     "T06": "weighted-tmle",
     "T08": "canonical-multi-arm-tmle",

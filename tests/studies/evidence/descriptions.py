@@ -2316,6 +2316,7 @@ IMPLEMENTATIONS: dict[str, str] = {
     "cleverly-multi-arm-mar-drtmle": "`cleverly` randomized multi-arm missing-outcome DR-TMLE",
     "cleverly-multi-arm-tmle": "`cleverly` ordinary multi-arm TMLE",
     "cleverly-stacked-cvtmle": "`cleverly` stacked CV-TMLE",
+    "cleverly-five-fold-cvtmle": "`cleverly` stacked CV-TMLE at five folds",
     "cleverly-stacked-mar-arm-indexed-cvtmle": (
         "`cleverly` stacked arm-indexed missing-outcome CV-TMLE"
     ),

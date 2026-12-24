@@ -93,9 +93,9 @@ def _check_ranking(namespace: dict[str, Any]) -> None:
     adjusted = list(frame["p_value_adjusted"])
     assert adjusted == sorted(adjusted)
     assert list(frame["candidate"][:2]) == ["followup_booked", "medication_review"]
-    # "Every row still reads `experimental`": the page's five folds are fewer than the row's ten.
-    assert set(frame["support"]) == {"experimental"}
-    assert all("has 5 folds" in entry.estimate.support.reason for entry in ranking)
+    # "Every estimate ... read `supported`": the row's study measured the page's five folds.
+    assert set(frame["support"]) == {"supported"}
+    assert {entry.estimate.support.row for entry in ranking} == {"T02.binary"}
     for entry in ranking:
         assert covers(entry.estimate, truth[f"adjusted[{entry.candidate}]"]), entry.candidate
     assert bool(table["covers truth"].all())
@@ -154,12 +154,11 @@ def _check_assessment(namespace: dict[str, Any]) -> None:
 
 def _check_multiplicity(namespace: dict[str, Any]) -> None:
     # The default adjustment is the step-down max-T.  The run is the configuration the
-    # `variable-importance` study measures, and only the rows' own marks hold its claim back.
+    # `variable-importance` study measures, and every row is supported, so its claim is too.
     ranking = namespace["ranking"]
     assert (ranking.method, ranking.error_rate) == ("step-down max-T", "fwer")
     support = ranking.adjustment_support
-    assert support.label == "experimental"
-    assert support.reason == "A candidate's own estimate is experimental."
+    assert support.label == "supported"
 
 
 def check(namespace: dict[str, Any]) -> None:

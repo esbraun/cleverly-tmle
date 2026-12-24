@@ -204,8 +204,8 @@ def check_stored() -> None:
     assert "cluster=" not in code["identify"] and "ATT(reference=0)" in code["identify"]
     assert 'outcome="birth_weight_g"' in code["identify"]
     assert "Targeting(q_bounds=NCHS_RANGE)" in code["att-fit"]
-    assert "CrossFitting(n_folds=3, learner_folds=3)" in code["att-fit"]
-    assert re.search(r"Out-of-fold predictions:\s+3 folds", fit_text)
+    assert "CrossFitting(n_folds=5, learner_folds=3)" in code["att-fit"]
+    assert re.search(r"Out-of-fold predictions:\s+5 folds", fit_text)
     # The ATT reads the fixed limits, not the sample-size rule.
     assert re.search(r"Probability limits:\s+\[0\.025, 0\.975\]", fit_text)
     assert "Clusters:" not in fit_text

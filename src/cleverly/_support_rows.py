@@ -449,7 +449,7 @@ class RatioCell:
 # bands or refits, none of which should appear on the post-fit ratio.
 POINT_RATIOS: Final[dict[str, RatioCell]] = {
     "T01.binary": RatioCell("canonical-tmle", "binary"),
-    "T02.binary": RatioCell("canonical-cvtmle", "binary", stacked=True),
+    "T02.binary": RatioCell("five-fold-cvtmle", "binary", stacked=True),
     "T05.binary": RatioCell("repeated-crossfit-tmle", "binary", stacked=True, repeats=3, folds=5),
     "T06": RatioCell("weighted-tmle", "binary_biased_sample"),
     "T08": RatioCell("canonical-multi-arm-tmle", "multi_arm_binary", arms=3),
@@ -647,7 +647,7 @@ def _t_rows() -> tuple[SupportRow, ...]:
     rows += rows_over(
         point_row(
             "T02",
-            ["canonical-cvtmle"],
+            ["canonical-cvtmle", "five-fold-cvtmle"],
             families=_ALL_ARM,
             splitting=("stacked",),
             cells=["binary", "continuous"],
@@ -10759,8 +10759,11 @@ FAMILY_THEORY: Final[Mapping[str, TheoryAnchor]] = {
 #: row that licenses ``band``, and a positive band cell of a cited study behind each entry.
 BAND_CELLS: Final[Mapping[str, tuple[str, ...]]] = {
     # default_bands._default_fit: the shipped TMLE() default, inherited through the study
-    # default-simultaneous-bands.
-    "T02.binary": (_band("default_bands", "default_fit"),),
+    # default-simultaneous-bands. five_fold_cvtmle_properties fits it at five folds.
+    "T02.binary": (
+        _band("default_bands", "default_fit"),
+        _band("five_fold_cvtmle", "default_fit"),
+    ),
     # mar_attributable_properties.BAND_SCENARIOS: each label refits its scenario with
     # canonical_mar_attributable.fit_cleverly, in sample unless the scenario is a CV-TMLE one.
     "T25": (_band("tmle_mar_attributable", "attributable_binary"),),

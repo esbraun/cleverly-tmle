@@ -15,10 +15,18 @@ from tests.studies.evidence.registry import ROOT
 #: Shared machinery a study may import without naming it in its manifest. ``tests/ci_timings.py``,
 #: ``tests/tiers.py`` and ``tests/memory_budget.py`` reach a study only through
 #: ``tests/conftest.py``: they schedule CI shards, choose a tier and watch each test's memory, and
-#: compute nothing a study publishes.
+#: compute nothing a study publishes. ``tests/few_folds.py`` and ``tests/studies/fold_floor.py``
+#: only lift the refusal of a split of two to four folds: a fit that runs returns the same numbers.
 FRAMEWORK_PREFIXES = ("tests/studies/evidence/",)
 FRAMEWORK_FILES = frozenset(
-    {"tests/parallel.py", "tests/ci_timings.py", "tests/tiers.py", "tests/memory_budget.py"}
+    {
+        "tests/parallel.py",
+        "tests/ci_timings.py",
+        "tests/tiers.py",
+        "tests/memory_budget.py",
+        "tests/few_folds.py",
+        "tests/studies/fold_floor.py",
+    }
 )
 
 

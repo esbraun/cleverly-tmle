@@ -561,15 +561,17 @@ class TestTheProjectionBandMapping:
         assert unmapped_rows(BAND_CELLS, T_BAND_CELLS, mutated) == {"T50"}
 
 
-def test_cross_fitted_binary_band_uses_only_the_default_fit():
-    from tests.studies import canonical_tmle, default_bands
+def test_cross_fitted_binary_band_uses_only_the_default_fits():
+    from tests.studies import canonical_tmle, default_bands, five_fold_cvtmle_properties
 
     row = ROWS["T02.binary"]
     assert row.key.splitting == ("stacked",)
     assert BAND_CELLS[row.id] == (
         "default_bands:simultaneous_coverage/default_fit__simultaneous_band",
+        "five_fold_cvtmle:simultaneous_coverage/default_fit__simultaneous_band",
     )
     assert row.band_requirement == (frozenset(default_bands.ESTIMANDS), 0.05)
+    assert set(five_fold_cvtmle_properties.BAND_ESTIMANDS) == set(default_bands.ESTIMANDS)
     assert row.band_option_draws == ((("mammen", "logit", "normal"), 10000),)
     assert ROWS["T01.binary"].key.splitting == ("in_sample",)
     ordinary = "default_bands:simultaneous_coverage/ordinary_binary__simultaneous_band"

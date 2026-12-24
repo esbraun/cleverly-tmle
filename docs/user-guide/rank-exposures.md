@@ -136,8 +136,8 @@ times the level in every design
 
 The label reads *supported* only for runs like the study's own, which the
 [method reference](../technical-reference/validation-methods.md#exposure-ranking) lists. It
-also needs every candidate's own estimate to read *supported*, and today that leaves only runs with
-`cross_fit=False`. One
+also needs every candidate's own estimate to read *supported*. A cross-fitted run meets both
+only with five folds (`n_folds=5`), the number the study used. One
 of the conditions matters for this example: a run with fewer than 4,000 rows reads
 *experimental*, because at 2,000 rows the per-candidate tests rejected a little too often in the
 study's design probe. The summary states the reason.

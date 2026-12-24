@@ -574,6 +574,17 @@ def _t_cases() -> tuple[RowCase, ...]:
         )
         add(
             _case(
+                f"T02.{cell}",
+                "five-fold-cvtmle",
+                cell,
+                _ST + "five_fold_cvtmle.py:146",
+                _tmle(cross_fit=True, n_folds=5, **q),
+                {"y": outcome},
+                estimands,
+            )
+        )
+        add(
+            _case(
                 f"T03.{cell}",
                 "fold-evaluated-cvtmle",
                 cell,
