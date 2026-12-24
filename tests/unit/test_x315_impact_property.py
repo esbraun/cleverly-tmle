@@ -283,3 +283,44 @@ def test_missing_member_only_blocks_joint_verdict():
         "passed": True,
         "property_passed": None,
     }
+
+
+def test_short_ladder_keeps_reported_rate_and_other_failures(monkeypatch):
+    import numpy as np
+    import pandas as pd
+
+    from tests.studies import canonical_properties
+    from tests.studies.evidence import properties as prop
+
+    def fixed_rates(values, truth, statistic, *, replicates, seed):
+        logs = np.full(replicates, prop.rate_observed(values, truth, statistic))
+        if statistic == "spread" and len(values) == 2:
+            # Identical estimates in a fixed subset of the smallest rung
+            # resamples give log(0) and an undefined upper slope limit.
+            logs[: replicates // 10] = -np.inf
+        return logs
+
+    def fixed_ratios(groups, **kwargs):
+        return [{"se_ratio": np.ones(3)} for _ in groups]
+
+    monkeypatch.setattr(prop, "rate_draws", fixed_rates)
+    monkeypatch.setattr(prop, "ratio_draws_each", fixed_ratios)
+    cells = [(LADDER, "n_" + str(n)) for n in (500, 2000, 8000)]
+    reader = PropertyReader(canonical_properties, [*cells, ("type_i_error", "sharp_null")])
+    _, frame = _null()
+    rungs = [
+        frame.iloc[: 2 if i == 0 else 3].assign(property=f, cell=c, n=reader.rows.loc[(f, c), "n"])
+        for i, (f, c) in enumerate(cells)
+    ]
+    before = pd.concat([frame, *rungs], ignore_index=True)
+    head = before.copy()
+    head.loc[head.property == "type_i_error", "rejected"] = 1
+    out = reader.summarize(before, head)
+    json.dumps(out, allow_nan=False)
+    empirical = "root_n_rate/empirical_sd"
+    reported = "root_n_rate/reported_se"
+    assert empirical + "/passed" in out["unresolved"]
+    assert "slope_ci_lower" in out["cells"][empirical]["projected"]
+    assert "slope_ci_upper" not in out["cells"][empirical]["projected"]
+    assert out["cells"][reported]["corrected_projection"]["passed"] is True
+    assert "type_i_error/sharp_null/passed" in out["projected_failures"]

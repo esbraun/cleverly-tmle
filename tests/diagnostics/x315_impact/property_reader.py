@@ -59,6 +59,13 @@ def _values(row):
     }
 
 
+def _bootstrap_limit(family, field):
+    """Identical resampled estimates can make a ratio or log spread undefined."""
+    return (family == K and field.startswith("se_ratio_ci_")) or (
+        family == RATE and field.startswith("slope_ci_")
+    )
+
+
 def _boundaries(module, row, *, partial=False):
     """Expose both ends even when a registered clause stores only its minimum slack."""
     margins = module.STUDY.margins
@@ -68,7 +75,7 @@ def _boundaries(module, row, *, partial=False):
     def add(name, op, bound, either=None):
         value = float(row[name])
         if not math.isfinite(value) or not math.isfinite(bound):
-            if partial and family == K and name.startswith("se_ratio_ci_"):
+            if partial and math.isfinite(bound) and _bootstrap_limit(family, name):
                 tests.append(
                     {
                         "endpoint": name,
@@ -214,18 +221,18 @@ def _read(module, summary, *, partial=False):
         boundaries = _boundaries(module, row, partial=partial)
         tests = [t for t in boundaries if "target" not in t]
         groups = {t["or_group"] for t in tests if t["or_group"]}
-        passed = all(t["passed"] for t in tests if not t["or_group"]) and all(
-            any(t["passed"] for t in tests if t["or_group"] == g) for g in groups
-        )
+        # An undefined slope limit can leave one arm of the exclusion
+        # unresolved. A false arm alone never disproves the disjunction.
+        checks = [t["passed"] for t in tests if not t["or_group"]]
+        for group in groups:
+            arms = [t["passed"] for t in tests if t["or_group"] == group]
+            checks.append(True if True in arms else None if None in arms else False)
+        passed = _conjoin(checks)
         if any(t["passed"] is None for t in tests):
-            # Short prefixes can give an unbounded bootstrap ratio. Retain
-            # finite inequalities and any definitive failure among them.
             decision = result[key]
-            decision["passed"] = decision["property_passed"] = _conjoin(
-                [t["passed"] for t in tests]
-            )
+            decision["passed"] = decision["property_passed"] = passed
             for clause, value in decision["clauses"].items():
-                if "se ratio" in clause:
+                if row.property == RATE or "se ratio" in clause:
                     value.update(slack=None, passed=None)
             decision["boundaries"] = boundaries
             continue
@@ -597,7 +604,7 @@ class PropertyReader:
             fields = _values(self.rows.loc[key])
             for field in fields:
                 if field not in a or field not in b:
-                    if key[0] == K and field.startswith("se_ratio_ci_"):
+                    if _bootstrap_limit(key[0], field):
                         projected.loc[key, field] = np.nan
                         continue
                     raise ValueError(f"undefined paired endpoint {key}/{field}")
