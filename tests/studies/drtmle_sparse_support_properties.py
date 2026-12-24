@@ -159,7 +159,10 @@ def _fit(keys: list[Key], n_jobs: int) -> pd.DataFrame:
         seed_of=_seed_of,
         n_jobs=n_jobs,
     )
-    return pd.DataFrame.from_records(row for pair in outcomes for row in pair)
+    # Keep each cell contiguous if the shared Parquet writer has to split the file.
+    return pd.DataFrame.from_records(
+        pair[i] for i in range(len(metrics.TARGETS)) for pair in outcomes
+    )
 
 
 def generate_property_rows(*, n_jobs: int = STUDY_JOBS, budget: int | None = None) -> pd.DataFrame:

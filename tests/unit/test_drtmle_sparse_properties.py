@@ -11,6 +11,7 @@ from scipy.special import logit
 from tests.studies import drtmle_sparse_support as study
 from tests.studies import drtmle_sparse_support_metrics as metrics
 from tests.studies import drtmle_sparse_support_properties as props
+from tests.studies.evidence import manifest
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import replication
 from tests.unit.test_drtmle_sparse_design import _row
@@ -72,6 +73,11 @@ def test_shards_resume_without_redrawing_and_replay_in_draw_order(pair, tmp_path
         rows, artifacts = props.generate_property_artifacts(n_jobs=1, budget=2)
     assert props.audit_records(pd.concat(shards), "D", "smoke") == pair
     assert rows["pair_digest"].nunique() == 2
+    assert rows["cell"].tolist() == ["D__EY1", "D__EY1", "D__ATE", "D__ATE"]
+    path = tmp_path / "property-replicates.parquet"
+    manifest.write_spooled_rows(manifest.spool_rows(rows, tmp_path), path)
+    rows = manifest.read_rows(path)
+    pd.testing.assert_frame_equal(props.readings_table(rows), artifacts[props.READINGS_ARTIFACT])
     assert props.audit_records(rows, "D", "smoke") == pair
     report = json.loads(artifacts[props.READINGS_ARTIFACT].iloc[0]["readings"])
     assert report["converged"]["count"] == 1
