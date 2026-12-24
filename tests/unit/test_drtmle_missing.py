@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import replace
+from typing import Any
 
 import numpy as np
 import pandas as pd
@@ -10,6 +11,7 @@ import pytest
 import sklearn.linear_model
 from sklearn.base import BaseEstimator
 
+import cleverly.estimators.targeting as targeting
 from cleverly import AssessmentStatus, CapabilityError, DataError, PositivityWarning, load
 from cleverly._summary import vocabulary
 from cleverly.estimators import DRTMLE
@@ -161,6 +163,74 @@ def test_randomized_missing_outcomes_solve_the_reported_equations(randomized_fit
     assert check.passed
     assert {row.equation for row in check.rows} == {"D*_A", "D*_M", "D*_Y"}
     assert len(check.rows) == 6
+
+
+@ARMS
+def test_randomized_trace_prices_each_returned_round(monkeypatch, arms: int) -> None:
+    """Only Q excludes missing outcomes. Observation scores every assigned row."""
+
+    def capture(name: str) -> list[Any]:
+        solve = getattr(targeting, name)
+        fits = []
+
+        def record(*args, **kwargs):
+            fit = solve(*args, **kwargs)
+            fits.append(fit)
+            return fit
+
+        monkeypatch.setattr(targeting, name, record)
+        return fits
+
+    outcomes = capture("_solve_reduction_outcome")
+    treatments = capture("_solve_missing_treatment_mechanism")
+    observations = capture("_solve_missing_observation_mechanism")
+    frame = _with_arms(_trial(), arms)
+    frame["weight"] = np.where(frame["W1"] > 0, 1.5, 0.75)
+    tol = 1e-10
+    result = (
+        _estimator(estimands=("ate",), max_outer=3, tol=tol)
+        .fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["W1", "W2"],
+            delta="Delta",
+            weights="weight",
+        )
+        .single()
+    )
+    data = result.data
+    fit = result.repeats[0].fluctuations["mean"]
+    record = fit.reduction
+    assert record.rounds == len(record.trace) == 3
+    assert record.closing == 0 and record.exit_reason == "cap"
+    assert all(max(row[1:4]) > tol for row in record.trace)
+    observed = data.observed
+    y = result.nuisance.scaler.scale(data.outcome)[observed]
+    assigned = data.treatment[:, None] == np.asarray(data.arm_codes)
+    assert np.all(np.any(assigned[~observed], axis=0))
+    w = data.weights
+    for row, outcome, treatment, observation in zip(
+        record.trace, outcomes, treatments, observations, strict=True
+    ):
+        q = np.clip(outcome.targeted.observed[observed], 1e-15, 1 - 1e-15)
+        q_term = w[observed] @ (y * np.log(q) + (1 - y) * np.log(1 - q))
+        g = treatment.propensity
+        response = assigned[:, 1:] if arms == 2 else assigned
+        g = g.reshape(len(w), -1)
+        g_term = w @ np.log(np.where(response, g, 1 - g)).sum(axis=1)
+        m = observation.propensity[assigned]
+        m_term = w @ np.log(np.where(observed, m, 1 - m))
+        assert outcome.loglik == pytest.approx(q_term, rel=1e-12)
+        assert treatment.loglik == pytest.approx(g_term, rel=1e-12)
+        assert observation.loglik == pytest.approx(m_term, rel=1e-12)
+        assert row[-1] == pytest.approx(q_term + g_term + m_term, rel=1e-12)
+    np.testing.assert_array_equal(fit.targeted.observed, outcomes[-1].targeted.observed)
+    np.testing.assert_array_equal(fit.mechanism.propensity, treatments[-1].propensity)
+    np.testing.assert_array_equal(record.observation.propensity, observations[-1].propensity)
+    assert fit.loglik == outcomes[-1].loglik
+    assert fit.mechanism.loglik == treatments[-1].loglik
+    assert record.observation.loglik == observations[-1].loglik
 
 
 def test_randomized_missing_outcome_fit_refuses_simulated_confounding_before_work(
