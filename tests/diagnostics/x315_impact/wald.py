@@ -14,7 +14,7 @@ import pandas as pd
 from cleverly._inference_status import supplies_inference
 from tests.studies import asymmetric_wald_properties as asym
 from tests.studies import small_sample_wald_properties as small
-from tests.studies.evidence import replication
+from tests.studies.evidence import property_failures, replication
 
 from .interface import Key, Pair
 from .wald_reader import (
@@ -78,6 +78,10 @@ class Wald:
             if not name.startswith("reported/")
         }
 
+    def source_size(self, cell):
+        source = OWNER if cell == SWAP else cell.split("__", 1)[0]
+        return self.reader.study.GROUP_OF_CELL[source].n
+
     def anchors(self):
         p = self.reader
         raw = artifact(self.registration, "manifest.json")
@@ -118,7 +122,8 @@ class Wald:
             if (
                 len(block) != self.size
                 or sorted(block.replicate.tolist()) != list(self.ids)
-                or not (block.n == 2000).all()
+                or not (block.n == self.source_size(cell)).all()
+                or summary.loc[cell, "n"] != self.source_size(cell)
                 or not (block.requested_replicates == self.size).all()
                 or int(summary.loc[cell, "failed_replicates"]) != 0
             ):
@@ -169,7 +174,7 @@ class Wald:
             "stream": "property_sample",
             "groups": list(self.groups),
             "fit_seed": 0,
-            "n": 2000,
+            "source_sizes": {cell: self.source_size(cell) for cell in sources},
             "requested": self.size,
             "offsets": list(self.offsets),
             "phase_counts": self.registered,
@@ -246,42 +251,50 @@ class Wald:
                 estimate = result[target]
                 support[target] = {
                     "status": str(estimate.inference),
-                    "supported": bool(supplies_inference(estimate.inference)),
+                    "inference_available": bool(supplies_inference(estimate.inference)),
+                    "label": str(estimate.support.label),
                     "point": float(estimate.psi),
                 }
             return fits
 
-        with (
-            patch.object(p.study, "fit_group", observe),
-            replication.recording(
-                "cleverly-" + p.study.SLUG, witness=p.PROPERTY_WITNESS
-            ) as recording,
-        ):
-            fits = p.fit_properties(
-                [(label, i)],
-                p.splat_drawn(p._replicate),
-                draw=lambda _: frame,
-                cells_of=p._cells_of,
-                cell_of=p._cell_of,
-                replicate_of=p._replicate_of,
-                n_jobs=1,
-                rows_at=None,
-                seed_of=lambda _: key.payload["sample_seed"],
-                checkpoint=None,
-            )
-        if recording.failures is not None:
-            return {"failure": json_row(recording.failures.iloc[0].to_dict()), "support": support}
-        if len(fits) != 1 or len(support) != 3:
+        # Classify a single attempt as in ordinary._fit. The batch driver's
+        # all-lost veto belongs to the reconstructed stream, never a singleton.
+        payload = (label, i)
+        cell = p._cell_of(payload)
+        implementation = p.STUDY.implementation
+        plan = replication._Plan(
+            replication._PropertyFit(p.splat_drawn(p._replicate), None, p._cells_of, frozenset()),
+            lambda _: frame,
+            None,
+            replication._PropertyRowCheck(None, None),
+            "properties",
+            implementation,
+            None,
+            replication._Scenarios(p._cells_of, {}),
+        )
+        task = replication._Task(
+            payload,
+            0,
+            i,
+            cell,
+            key.payload["sample_seed"],
+            replication._ident(implementation, "properties", cell, i),
+        )
+        with patch.object(p.study, "fit_group", observe):
+            rows, failure = replication._fit(plan, task)
+        if failure is not None:
+            return {"failure": json_row(failure), "support": support}
+        if len(support) != 3:
             raise ValueError("unaccounted Wald fit")
         states = {}
-        for row in fits[0]:
+        for row in rows:
             cell = row["cell"]
             if cell in self.cells:
                 block = pd.DataFrame([row])
                 states[cell] = outcomes(p, block)[i]
                 if p is asym and cell == OWNER:
                     states[SWAP] = outcomes(p, block, True)[i]
-        return {"rows": [json_row(r) for r in fits[0]], "support": support, "states": states}
+        return {"rows": [json_row(r) for r in rows], "support": support, "states": states}
 
     def check(self, pair: Pair):
         a, b = pair.before, pair.head
@@ -289,7 +302,11 @@ class Wald:
             raise ValueError("changed Wald fit failure")
         for key, old in a["support"].items():
             new = b["support"][key]
-            if old["point"] != new["point"] or (new["supported"] and not old["supported"]):
+            if (
+                old["point"] != new["point"]
+                or (new["label"] == "supported" and old["label"] != "supported")
+                or (new["inference_available"] and not old["inference_available"])
+            ):
                 raise ValueError("changed Wald point or support promotion")
         for key, state in a.get("states", {}).items():
             if state.startswith("withheld") and not b["states"][key].startswith("withheld"):
@@ -298,6 +315,23 @@ class Wald:
     def vector(self, cell, indices, overrides):
         cells = ["d1_ate", "d2_ate"] if cell == POOL else [cell]
         return [overrides.get((c, i), self.history[c][i]) for c in cells for i in indices]
+
+    def loss_counts(self, pairs, completed):
+        # The census restores every forced-zero success. Prefix checks use
+        # original group order, not the interleaved order of measured fits.
+        counts = {}
+        attempted = completed * len(self.offsets)
+        bound = property_failures.allowed(self.reader.FAILURE_BOUND, attempted)
+        for group in self.groups:
+            lost = {
+                p.key.replicate for p in pairs if p.key.route == group and "failure" in p.before
+            }
+            if set(range(replication.SYSTEMATIC_PREFIX)) <= lost:
+                raise replication.SystematicFailure(f"systematic Wald failure in {group}")
+            if len(lost) > bound:
+                raise ValueError(f"{group} Wald failures exceed {bound} of {attempted}")
+            counts[group] = {"lost": len(lost), "allowed": bound, "attempted": attempted}
+        return counts
 
     def summarize(self, pairs):
         eligible_counts = {g: sum(map(eligible, v)) for g, v in self.treated.items()}
@@ -326,7 +360,15 @@ class Wald:
             self.check(pair)
             for key, old in pair.before["support"].items():
                 support[
-                    key + "/" + old["status"] + " to " + pair.head["support"][key]["status"]
+                    key
+                    + "/"
+                    + old["label"]
+                    + "/"
+                    + old["status"]
+                    + " to "
+                    + pair.head["support"][key]["label"]
+                    + "/"
+                    + pair.head["support"][key]["status"]
                 ] += 1
             for side, values in zip(sides, (pair.before, pair.head), strict=True):
                 for cell, g in self.cells.items():
@@ -336,6 +378,7 @@ class Wald:
                         side[name, pair.key.replicate] = (
                             LOST if "failure" in values else values["states"][name]
                         )
+        report["losses"] = self.loss_counts(pairs, completed)
         results = {}
         for cell, registered in self.registered.items():
             vectors = [

@@ -118,8 +118,62 @@ def test_forced_zeros_reenter_denominator_without_claiming_full_exclusion():
 def test_promotion_and_changed_fit_loss_stop():
     probe = build("small_sample_wald")
     k = Key(H1, 0, {})
-    old = {"support": {"ate": {"point": 1.0, "supported": False}}}
+
+    def result(label, available):
+        return {
+            "support": {
+                "ate": {
+                    "point": 1.0,
+                    "label": label,
+                    "status": "same",
+                    "inference_available": available,
+                }
+            }
+        }
+
+    old = result("experimental", True)
+    new = result("supported", True)
     with pytest.raises(ValueError, match="promotion"):
-        probe.check(Pair(k, old, {"support": {"ate": {"point": 1.0, "supported": True}}}))
+        probe.check(Pair(k, old, new))
+    probe.check(Pair(k, new, old))
+    with pytest.raises(ValueError, match="promotion"):
+        probe.check(Pair(k, result("experimental", False), old))
     with pytest.raises(ValueError, match="failure"):
         probe.check(Pair(k, old, {"failure": {"reason": "bad fit"}}))
+
+
+def test_source_sizes_include_fixed_d1_and_mutation():
+    probe = build("asymmetric_wald")
+    assert probe.source_size("d1_ate") == 3000
+    assert probe.source_size("d2_ate__logit_t_control") == probe.source_size(SWAP) == 2000
+
+
+def test_single_recordable_loss_reaches_phase_and_bound(monkeypatch):
+    import pandas as pd
+
+    from tests.studies.evidence import replication
+
+    probe = build("small_sample_wald")
+    counts = census(probe)
+    counts["treated"][H1][3] = 160
+    probe.configure(counts)
+    ((key,),) = probe.rounds()
+    monkeypatch.setattr(small, "_draw", lambda *_: pd.DataFrame({"A": [1] * 160 + [0] * 1840}))
+
+    def fail(*args):
+        raise FloatingPointError("synthetic loss")
+
+    monkeypatch.setattr(small, "_replicate", fail)
+    value = probe.evaluate(key)
+    assert value["failure"]["replicates"] == "3"
+    probe.history = {cell: dict.fromkeys(range(240), "hit+") for cell in probe.cells}
+    probe.registered = {cell: [Counter({"hit+": 1900, "below-": 100})] for cell in probe.cells}
+    probe.decisions = dict.fromkeys(probe.cells, True)
+    pair = Pair(key, value, value)
+    report = probe.summarize((pair,))
+    assert report["losses"][H1] == {"lost": 1, "attempted": 240, "allowed": 2}
+    assert report["cells"][OWNER]["phases"][0]["head"]["lost"] == 1
+    with pytest.raises(ValueError, match="exceed"):
+        probe.loss_counts((pair,), 99)
+    with pytest.raises(replication.SystematicFailure):
+        probe.loss_counts(tuple(Pair(Key(H1, i, {}), value, value) for i in range(20)), 240)
