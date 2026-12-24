@@ -215,3 +215,19 @@ def test_median_invalid_domain_still_names_the_draw() -> None:
         median_derived(
             [d], lambda draw: replace(draw["a"], psi=-1.0), transform=Transform.log(), cluster=CODES
         )
+
+
+def test_missing_codes_precede_user_functions_but_not_callback_validation() -> None:
+    d = _pair(CODES)
+
+    def unexpected(_: Any) -> Any:
+        pytest.fail("a user callback ran without the fit's cluster codes")
+
+    with pytest.raises(ValueError, match="a records 2 clusters"):
+        smooth_contrast(d, unexpected, NAMES, n=4)
+    with pytest.raises(ValueError, match="a records 2 clusters"):
+        transform_estimate(d["a"], Transform("sentinel", unexpected, unexpected, unexpected))
+    with pytest.raises(TypeError, match="exactly one"):
+        median_derived([d], unexpected, indexed=lambda i, draw: draw["a"])
+    with pytest.raises(TypeError, match="exactly one"):
+        median_derived([d])
