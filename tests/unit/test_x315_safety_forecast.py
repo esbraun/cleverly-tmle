@@ -112,3 +112,37 @@ def test_center_precision_and_bootstrap_bracket():
 
         ref = quad(integrand, -6, -1)[0]
         assert lo[i] < ref < hi[i] < lo[i] + 3e-6
+
+
+def test_factorized_search_and_recovery():
+    import json
+
+    from tests.diagnostics.x315_safety import forecast_search as fs
+
+    def row(law, size, p):
+        model = dict.fromkeys(fs.CHECKS, p) if law < 21 else {fs.REFERENCE: p}
+        return {
+            **fs.charge(law, size),
+            "seconds": size,
+            "model": model,
+            "floor": {},
+            "plugin": p,
+            "observed": p,
+            "with_stops": 0.0,
+        }
+
+    grid = {law: {2000: row(law, 2000, 1.0)} for law in fs.LAWS}
+    grid[11][2000]["model"]["finite"] = 0.94  # whole may pass despite calibration failure
+    grid[11][2400] = row(11, 2400, 0.99)
+    grid[21][2000] = row(21, 2000, 0.9)
+    grid[21][2400] = row(21, 2400, 0.96)
+    grid[22][2400] = row(22, 2400, 1.0)  # dominated after charging execution
+    result = fs.solve(grid, save=True)
+    assert result["winner"][2] == (2400, 2000, 2000, 2000, 2000, 2000, 2000, 2400, 2000)
+    assert len(result["remaining_front"]) == 2
+    report = fs.vector_report(json.loads(json.dumps(grid)), result["winner"][2])
+    assert report["p_max"] > fs.P
+    assert report["risk"][str(fs.P)] == result["winner"][3:]
+    assert fs.vector_report(grid, [2000] * 9)["p_max"] is None
+    grid[11][2400]["floor"]["ratio"] = 0.8999
+    assert fs.solve(grid)["winner"] is None
