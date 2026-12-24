@@ -517,7 +517,7 @@ class TestEachSharedRefusalRemedyRunsAsWritten:
                 ("Enable cross-fitting", {"cross_fit": True}),
                 ("repeats=1", "cross_fit=False"),
             ),
-            ({"n_folds": 1}, ("Set n_folds to at least 2", {"n_folds": 2}), ("cross_fit=False",)),
+            ({"n_folds": 1}, ("Set n_folds to at least 5", {"n_folds": 2}), ("cross_fit=False",)),
         ],
         ids=["in_sample_with_repeats", "one_fold"],
     )

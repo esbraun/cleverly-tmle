@@ -296,7 +296,7 @@ at each value. Such a fit is marked supported when each fold is scored on its ow
 rule from the outcome model, and experimental otherwise.
 
 Every one of these fits needs, among other things, a treatment with distinct options rather than
-a continuous dose and complete outcomes, and a cross-fitted fit needs at least two folds. A fit
+a continuous dose and complete outcomes, and a cross-fitted fit needs at least five folds. A fit
 that lacks one of them refuses before any model is fitted. The refusal table under
 [Learned rules](../technical-reference/point-treatment-tmle.md#learned-rules) lists the rest.
 

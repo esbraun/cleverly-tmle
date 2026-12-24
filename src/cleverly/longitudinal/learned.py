@@ -132,7 +132,7 @@ _B2 = "X11 (b2)"
 
 #: The working call every refusal of a learned-regimen setting can offer.
 _LONE_FIT = (
-    "Fit LTMLE(regimens=LearnedRegimen(...), n_folds=V) with V of at least 2, repeats=1, "
+    "Fit LTMLE(regimens=LearnedRegimen(...), n_folds=V) with V of at least 5, repeats=1, "
     "n_bootstrap=0, an end-of-study outcome and two or more binary treatment nodes."
 )
 

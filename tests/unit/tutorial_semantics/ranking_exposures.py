@@ -94,7 +94,7 @@ def _check_ranking(namespace: dict[str, Any]) -> None:
     assert adjusted == sorted(adjusted)
     assert list(frame["candidate"][:2]) == ["followup_booked", "medication_review"]
     # "Every estimate ... read `supported`": the row's study measured the page's five folds.
-    assert set(frame["support"]) == {"supported"}
+    assert {entry.estimate.support.label for entry in ranking} == {"supported"}
     assert {entry.estimate.support.row for entry in ranking} == {"T02.binary"}
     for entry in ranking:
         assert covers(entry.estimate, truth[f"adjusted[{entry.candidate}]"]), entry.candidate

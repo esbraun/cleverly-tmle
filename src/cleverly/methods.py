@@ -675,7 +675,8 @@ class CrossFitting:
     enabled : bool, default=True
         Whether to estimate nuisances out of fold.
     n_folds : int, default=10
-        Number of outer folds.
+        Number of outer folds. One split needs at least five realized folds for ``TMLE``,
+        ``LTMLE``, ``SDR`` and ``IPSI``.
     learner_folds : int, default=5
         Folds of the model selection inside each training set: the default Super Learner's
         scoring of its candidates, and the penalty or library selection of the adaptive,

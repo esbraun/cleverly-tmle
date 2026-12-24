@@ -135,7 +135,7 @@ LEARNED_RULE_IN_SAMPLE = (
 _LEARNED_RULE_METHOD_CLAUSE = (
     "For LearnedRuleValue, CrossFitting(enabled=False) fits the value of the full-sample rule, "
     "a different target from the cross-fitted learned-rule value, which needs "
-    "CrossFitting(enabled=True) with n_folds of at least 2; CrossFitting(fold_evaluation=True) "
+    "CrossFitting(enabled=True) with n_folds of at least 5; CrossFitting(fold_evaluation=True) "
     "gives the fold-evaluated report that the registered studies cover"
 )
 
@@ -362,7 +362,7 @@ def _cross_fit_policy_refusal(
             invalid,
             f"{option_name}=True with n_folds={n_folds} leaves one fold, so every nuisance "
             "is fitted on the rows it predicts while the fit reports the cross-fitted "
-            "estimator's name and variance rule. Set n_folds to at least 2"
+            "estimator's name and variance rule. Set n_folds to at least 5"
             + _in_sample_offer(
                 ", or fit in sample with CrossFitting(enabled=False)",
                 learned_rule,
@@ -1617,6 +1617,7 @@ def refuse_few_folds(splits: Sequence[Folds], *, estimator: str, in_sample: str)
             f"Pass n_folds >= {MIN_SINGLE_SPLIT_FOLDS} (the default is 10) with at least "
             f"{MIN_SINGLE_SPLIT_FOLDS} clusters, or {in_sample}."
         ),
+        reason=RefusalReason.INVALID_DECLARATION,
     )
 
 

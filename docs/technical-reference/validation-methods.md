@@ -5496,7 +5496,8 @@ history is `W`, the earlier treatments, `L_1` to `L_{t+1}`, and each earlier rep
 test fits a point-treatment TMLE of `C` on `A_{t+1}`, adjusted for `H_{t+1}`, on the units at risk at
 node `t + 1`. `future_treatment_node=t` selects the node, and the default is 1.
 
-The test uses the outcome and treatment learners and the fold count of the fit. The bounds rule
+The test uses the outcome and treatment learners and the fold count of the fit, raised to five
+where a cross-fitted fit used fewer. The bounds rule
 and the learner rule of the negative-control outcome apply to the control. Its p-value is the
 control fit's own Wald test of 0, as for the negative-control outcome.
 

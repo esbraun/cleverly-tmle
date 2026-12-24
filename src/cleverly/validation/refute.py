@@ -5735,6 +5735,7 @@ def _future_treatment_fit(
     """
     from ..data import CausalData
     from ..estimators.tmle import TMLE
+    from ..learners.crossfit import MIN_SINGLE_SPLIT_FOLDS
 
     data = result.data
     rows = data.node_present(node)
@@ -5753,6 +5754,10 @@ def _future_treatment_fit(
     )
     template = result.estimator
     folds = max(1, int(getattr(template, "n_folds", 1) or 1))
+    if folds > 1:
+        # The control reads the test of one split, and TMLE refuses one split of fewer folds. A
+        # repeated or collaborative fit can have fewer.
+        folds = max(folds, MIN_SINGLE_SPLIT_FOLDS)
     binary = bool(np.isin(values, (0.0, 1.0)).all())
     cross_fit = folds > 1
     # A continuous control on a cross-fitted fit takes its observed range as its bounds.
@@ -5815,7 +5820,8 @@ def _future_treatment_test(
     The fit is a point-treatment TMLE of the control on the binary treatment at ``node``,
     adjusted for the history the longitudinal fit declares for that treatment, on the units
     at risk at ``node``. It reuses the fit's outcome and treatment learners and its fold
-    count. The reference is 0 (X82 plan 5.7.2), and the reading is descriptive.
+    count, raised to five where a cross-fitted fit used fewer. The reference is 0
+    (X82 plan 5.7.2), and the reading is descriptive.
     """
     fitter, point, rows, names, bounds, folds, swapped = _future_treatment_fit(
         result, control=control, node=node, seed=seed

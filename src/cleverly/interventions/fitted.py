@@ -164,7 +164,7 @@ def fitted_target_refusal(name: str) -> CapabilityError:
 #: R-e4 for a fitted policy: the fold-average target on one fold.
 FITTED_ONE_FOLD = (
     "a FittedPolicy fits each fold's policy on that fold's training rows and estimates its "
-    "mean on the held-out rows, so it needs a cross-fitted fit with n_folds of at least 2"
+    "mean on the held-out rows, so it needs a cross-fitted fit with n_folds of at least 5"
 )
 
 #: R75-6: the fixed known policies a fit may return.

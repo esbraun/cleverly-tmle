@@ -917,7 +917,7 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         # The longitudinal, structural and support summaries (X89 T2).
         "in_sample_flexible_longitudinal": (
             "The models were fitted and evaluated on the same rows. With flexible learners "
-            "this can make the interval too narrow; cross-fitting (n_folds of two or more, or "
+            "this can make the interval too narrow; cross-fitting (n_folds of five or more, or "
             "cross_fitting=CrossFitting() on a study) gives out-of-fold predictions."
         ),
         "weights_capped_cumulative": (

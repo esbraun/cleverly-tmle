@@ -630,7 +630,7 @@ def test_t_e6_r_e3_a_point_tuner_does_not_read_the_outcome(frame: Any) -> None:
 
 
 def test_t_e6_r_e4_the_point_fold_average_needs_two_folds(frame: Any) -> None:
-    with pytest.raises(CapabilityError, match="needs n_folds of at least 2"):
+    with pytest.raises(CapabilityError, match="needs n_folds of at least 5"):
         _fit(_policies("fold_average"), frame, n_folds=1, **_raising())
 
 

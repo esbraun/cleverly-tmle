@@ -2181,7 +2181,7 @@ three nodes beside an estimated consent model.
 
 `LTMLE(regimens=LearnedRegimen())` estimates the value of a sequence of treatment rules learned
 from the data, one rule at each of $K \ge 2$ decision nodes. It needs a binary treatment at each
-node, an end-of-study outcome and at least two folds. The target is the stacked value of
+node, an end-of-study outcome and at least five folds. The target is the stacked value of
 [part (e) of the learned-rule contract](point-treatment-tmle.md#learned-rules),
 
 $$

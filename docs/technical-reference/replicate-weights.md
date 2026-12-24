@@ -90,6 +90,10 @@ Karim's leave-one-PSU-per-stratum split. A stratum with fewer than two positive-
 such as a certainty stratum declared with `id=`, cannot be split that way and refuses as an
 invalid declaration.
 
+`TMLE` runs on the few folds that the strata allow. `LTMLE`, `SDR` and `IPSI` refuse one split of two
+to four folds, so under a design with fewer than five PSUs in a stratum they fit in sample or combine
+splits with `repeats=` ([what is refused](cv-tmle.md#one-split-of-two-folds)).
+
 Two cases miss the balance clause. A stratified type (BRR, Fay, JKn) declared without `strata=`
 gets whole-PSU folds that ignore the strata. A declared split plan may hold more folds than the
 smallest stratum's groups, or spread a stratum's groups unevenly. Whole-PSU folds still keep each

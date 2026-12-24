@@ -346,7 +346,6 @@ from ..learners._keeping import (
 from ..learners._keeping import draw as keeping_draw
 from ..learners._threads import carries_threads, check_threads_per_fit
 from ..learners.crossfit import (
-    MIN_SINGLE_SPLIT_FOLDS,
     CrossFitPlan,
     FitSplits,
     Folds,
@@ -1637,7 +1636,7 @@ def _validate_joint_learner(
                 RefusalReason.INVALID_DECLARATION,
                 '`joint_initial="stack"` chooses between candidates on their out-of-fold '
                 "predictions, and a one-fold fit has none: both candidates would be scored in "
-                'sample. Use n_folds >= 2, or joint_initial="network".',
+                'sample. Use n_folds >= 5, or joint_initial="network".',
             )
         )
     check_joint_hooks(joint_learner)
@@ -12023,14 +12022,11 @@ class _SequentialEstimator:
     def _draws(self, data: LongitudinalData) -> list[tuple[Folds, int | None]]:
         """Every draw of the outer split and its seed, or the refusal of a few-fold split.
 
-        One split of two to four folds is refused (X310), unless the strata of a replicate
-        design cap a declaration of at least
-        :data:`~cleverly.learners.crossfit.MIN_SINGLE_SPLIT_FOLDS` folds.
+        One split of two to four folds is refused (X310), also where the strata of a replicate
+        design cap the count: no study measured a longitudinal fit there.
         """
         draws = self._drawn(data)
-        design = data.replicates is not None and data.replicates.strata is not None
-        capped = design and self.n_folds >= MIN_SINGLE_SPLIT_FOLDS
-        if not (self._exempt_fold_floor or capped):
+        if not self._exempt_fold_floor:
             refuse_few_folds(
                 [folds for folds, _ in draws],
                 estimator=type(self).__name__,
@@ -12219,6 +12215,7 @@ class LTMLE(_SequentialEstimator):
         fluctuation per node then targets those predictions over every follower, with the
         out-of-fold mechanism in its loss weight, so every node's score equation is solved
         as on a single-fold fit.  The fit divides by the out-of-fold mechanism alone.
+        One split needs at least five realized folds; two to four are refused.
         With ``msm=``, the fold recursions run for every regimen and horizon cell, and the
         pooled fluctuation at each node is one stacked solve over every live cell.
     learner_folds : int
@@ -12748,7 +12745,8 @@ class SDR(_SequentialEstimator):
         Outer cross-fitting folds.  Above one fold, each fold fits the mechanism and the
         backward recursion on its training rows alone, with its own mechanism in every
         training row's transform.  Its held-out rows take the first-node transform from
-        that fold's models, and the estimate pools every row.
+        that fold's models, and the estimate pools every row.  One split needs at least five
+        realized folds; two to four are refused.
     learner_folds : int
         The inner folds of a default :class:`~cleverly.learners.SuperLearner`.
     g_bounds : "auto", float or tuple of float, default="auto"
@@ -13090,7 +13088,8 @@ class IPSI(_SequentialEstimator):
     n_folds : int
         Outer cross-fitting folds.  Above one fold, each fold fits every nuisance on its
         training rows alone, and its held-out rows take the influence function from that
-        fold's models (Kennedy 2019, Algorithm 1).  One fold is Kennedy's Algorithm 2, which
+        fold's models (Kennedy 2019, Algorithm 1).  One split needs at least five realized
+        folds; two to four are refused.  One fold is Kennedy's Algorithm 2, which
         needs Donsker-type conditions.
     learner_folds : int
         The inner folds of a default :class:`~cleverly.learners.SuperLearner`.

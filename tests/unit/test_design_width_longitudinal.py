@@ -776,7 +776,7 @@ class TestTheLabel:
             in reason
         )
         assert "reads 1 other regression past the limit too" in reason
-        assert "Cross-fit (n_folds of two or more" in reason
+        assert "Cross-fit (n_folds of five or more" in reason
 
     def test_a_restricted_mean_reads_the_risks_it_sums(self, curve: LongitudinalResult) -> None:
         """At visit 5 it sums the risks of visits 1 to 4, and at visit 4 those of 1 to 3."""
@@ -1007,7 +1007,7 @@ class TestTheUnits:
         assert not any(item.past for item in kept.ratios)
         reason = moved.result.estimates["ey_regimen[always]"].support.reason
         assert "effective rows in its smallest class" in reason
-        assert "fit LTMLE with n_folds of two or more" in reason
+        assert "fit LTMLE with n_folds of five or more" in reason
 
 
 class TestKindsAndRoutes:
@@ -1125,7 +1125,7 @@ class TestSurfaces:
         assert summary.note_codes.count("wide_design") == 1
         text = summary.note("wide_design").text
         assert all(name in text for name in past_names(wide))
-        assert "Cross-fit (n_folds of two or more" in text
+        assert "Cross-fit (n_folds of five or more" in text
 
     def test_exported_rows_the_assessment_and_the_curve_carry_it(
         self, wide: LongitudinalResult

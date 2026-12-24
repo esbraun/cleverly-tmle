@@ -25,7 +25,14 @@ NARRATION_SOURCES: dict[str, dict[str, str]] = {
 REFIT_CELLS = ("benchmarks", "simulated-confounding", "bootstrap", "zipper")
 
 #: Decimals the prose writes that no output prints, each with how it follows from one.
-UNPRINTED_DECIMALS: dict[str, str] = {}
+UNPRINTED_DECIMALS: dict[str, str] = {
+    "0.404": "the size of the largest printed move, -0.404 standard errors (visit-caps)",
+}
+
+
+#: Decimals a reading derives from a printed number: by "cell: literal", the code cell, the
+#: printed text, and the derivation (tests.unit.tutorial_semantics.derived_mismatches).
+DERIVED_DECIMALS = {"visit-caps-reading: 0.404": ("visit-caps", "-0.404", "magnitude")}
 
 
 def _check_estimate(namespace: dict[str, Any]) -> None:

@@ -76,9 +76,9 @@ UNPRINTED_DECIMALS = {
     "0.94": f"median propensity calibration slope, shallow booster (0.939): {_BINARY}",
     "3.3": "a section number of Kennedy (2019), docs/references.md#incremental-interventions",
     "4.5": "the capacity of 5 minus the raise of 0.5, the threshold the cap acts on",
-    "6.1": "the size of the screen's printed movement of -6.1 standard errors (sensitivity)",
-    "6.4": "the size of the nudge's printed movement of -6.4 standard errors (sensitivity-other)",
-    "2.664e-06": (
+    "6.5": "the size of the screen's printed movement of -6.5 standard errors (sensitivity)",
+    "6.7": "the size of the nudge's printed movement of -6.7 standard errors (sensitivity-other)",
+    "2.798e-06": (
         "the fitted model's smallest offer probability, which the regime support "
         "report holds (min_support_propensity of offer to all); check() asserts it"
     ),
@@ -89,8 +89,7 @@ UNPRINTED_DECIMALS = {
 #: printed text, and the derivation (tests.unit.tutorial_semantics.derived_mismatches).
 DERIVED_DECIMALS = {
     "sensitivity-other-reading: 1.1": ("sensitivity-other", "-1.1", "magnitude"),
-    "sensitivity-reading: 0.2": ("sensitivity", "-0.2", "magnitude"),
-    "sensitivity-other-reading: 7.8": ("sensitivity-other", "-7.8", "magnitude"),
+    "sensitivity-other-reading: 8.1": ("sensitivity-other", "-8.1", "magnitude"),
     "sensitivity-other-reading: 4.1": ("sensitivity-other", "-4.1", "magnitude"),
 }
 
@@ -266,12 +265,11 @@ def check(namespace: dict[str, Any]) -> None:
         > current.loc["not flagged", "share offered now"]
     )
 
-    # "Each interval contains its population value on this draw", the screen by a narrow
-    # margin: its lower end lies within 0.001 below the population value.
+    # "The screen's interval just misses its own, 0.105, by less than 0.0001": its lower end lies
+    # above the population value. The other two intervals contain theirs.
     regimes = namespace["regime_result"]
     assert covers(regimes[OFFER_ALL], offer_all)
-    assert covers(regimes[SCREEN], screen)
-    assert 0.0 < screen - regimes[SCREEN].ci[0] < 0.001
+    assert 0.0 < regimes[SCREEN].ci[0] - screen < 0.0001
     # "offer to all minus screen: 0.056 (0.047, 0.065) ... population value 0.057": the gap
     # comes from the joint influence curve, so its interval is narrower than either contrast's.
     given_up = namespace["given_up"]
@@ -279,16 +277,16 @@ def check(namespace: dict[str, Any]) -> None:
     assert covers(given_up, offer_all - screen)
     assert given_up.std_error < min(regimes[OFFER_ALL].std_error, regimes[SCREEN].std_error)
 
-    # "One check needs attention, the models": the outcome slope "0.954, with an interval of 0.93
-    # to 0.98 that excludes 1" on the regime fit.
+    # "One check needs attention, the models": the outcome slope "0.959, with an interval of 0.93
+    # to 0.99 that excludes 1" on the regime fit.
     regime_assessment = namespace["regime_assessment"]
     assert tuple(item.name for item in regime_assessment.attention) == ("nuisance_models",)
     nuisance = regime_assessment.report("nuisance_models")
     outcome = nuisance["outcome"].metrics
     half = _critical_value(nuisance._family_size) * outcome["calibration_slope_se"]
-    assert round(outcome["calibration_slope"], 3) == 0.954
+    assert round(outcome["calibration_slope"], 3) == 0.959
     assert round(outcome["calibration_slope"] - half, 2) == 0.93
-    assert round(outcome["calibration_slope"] + half, 2) == 0.98
+    assert round(outcome["calibration_slope"] + half, 2) == 0.99
     assert round(outcome["calibration_slope_se"], 3) == 0.011
     rows = namespace["regime_support"].regimes
     # Offer to all has the smallest ratio effective n and the largest ratio.
@@ -309,18 +307,18 @@ def check(namespace: dict[str, Any]) -> None:
     # off-plan: every on-plan ratio is at most max_ratio, so every on-plan g is at least
     # 1 / max_ratio, which is far above the smallest fitted g.
     smallest = rows["offer to all"].min_support_propensity
-    assert f"{smallest:.3e}" == "2.664e-06"  # the Details of the overlap reading
+    assert f"{smallest:.3e}" == "2.798e-06"  # the Details of the overlap reading
     assert smallest < TRUNCATION < 0.05
     assert smallest < 0.01 / rows["offer to all"].max_ratio
     # The model checks, the overlap figure, and the truncation curve of the Details.
     stored = stored_output(NOTEBOOK, "regime-support")
-    assert "treatment model calibration slope: 0.935 (standard error 0.054)" in stored
-    assert "outcome model calibration slope:   0.954 (standard error 0.011)" in stored
-    assert "not offered  below 0.05: 2.6%" in stored and "offered      below 0.05: 0.2%" in stored
+    assert "treatment model calibration slope: 0.941 (standard error 0.055)" in stored
+    assert "outcome model calibration slope:   0.959 (standard error 0.011)" in stored
+    assert "not offered  below 0.05: 2.7%" in stored and "offered      below 0.05: 0.2%" in stored
     assert namespace["overlap_fig"].axes
-    assert "truncation curve, screen: largest move 0.18 standard errors" in stored
-    assert "truncation curve, offer to all: largest move 0.29 standard errors" in stored
-    assert "limits tried: 0.001 to 0.2; rows capped at 0.2: 10.9%" in stored
+    assert "truncation curve, screen: largest move 0.13 standard errors" in stored
+    assert "truncation curve, offer to all: largest move 0.19 standard errors" in stored
+    assert "limits tried: 0.001 to 0.2; rows capped at 0.2: 10.7%" in stored
     # A nonzero witness: the curve's widest limit does move the estimate.
     curve = namespace["curve"]
     assert curve["delta_from_fitted"].abs().max() > 0.0
@@ -397,10 +395,10 @@ def check(namespace: dict[str, Any]) -> None:
     # "below the standard error of each estimate": the correlation is load-bearing.
     assert gap.std_error < min(shift_result[CAPPED].std_error, shift_result[UNCAPPED].std_error)
 
-    # The incremental interval contains its population value on this draw, 0.9 SE away.
+    # The incremental interval contains its population value on this draw, 1.0 SE away.
     tilt = namespace["incremental_result"][IPSI]
     assert covers(tilt, double_odds)
-    assert 0.85 <= (tilt.psi - double_odds) / tilt.std_error < 0.95
+    assert 0.95 <= (tilt.psi - double_odds) / tilt.std_error < 1.05
     incremental = namespace["incremental_assessment"]
     # "The models need attention for the same outcome model slope as the plans' fit."
     assert tuple(item.name for item in incremental.attention) == ("nuisance_models",)
@@ -411,8 +409,8 @@ def check(namespace: dict[str, Any]) -> None:
     )
     stored = stored_output(NOTEBOOK, "incremental-fit")
     assert "checks that need attention: ('nuisance_models',)" in stored
-    # "The slope, 0.94 (standard error 0.05), is close to 1".
-    assert "treatment model calibration slope: 0.94 (standard error 0.05)" in stored
+    # "The slope, 0.94 (standard error 0.06), is close to 1".
+    assert "treatment model calibration slope: 0.94 (standard error 0.06)" in stored
     # "The check marks both rows as solved, with each score below 0.01 of its threshold."
     score_rows = incremental.report("score_equations").rows
     assert {row.name for row in score_rows} >= {"ipsi", "ipsi (mechanism)"}
@@ -638,8 +636,8 @@ def _check_bound_and_surfaces(namespace: dict[str, Any]) -> None:
     """Step 16: the regime bound, its refusals, and the stress surfaces of the other two."""
     regimes = namespace["regime_result"]
     text = stored_output(NOTEBOOK, "bound")
-    assert "robustness value, screen: 0.394 (0.364 at the 95% limit)" in text
-    assert "robustness value, offer to all: 0.405 (0.376 at the 95% limit)" in text
+    assert "robustness value, screen: 0.404 (0.365 at the 95% limit)" in text
+    assert "robustness value, offer to all: 0.419 (0.387 at the 95% limit)" in text
     assert "every shift above assumes rho = 1" in text
     assert "pulls the screen's lower limit to zero at cf_y = 1: 0.17" in text
     for call, reason in (
@@ -668,8 +666,8 @@ def _check_bound_and_surfaces(namespace: dict[str, Any]) -> None:
     # The nudge and raise surfaces: the flip moves each estimate down, by the stored amounts.
     stored = stored_output(NOTEBOOK, "sensitivity-other")
     for line in (
-        "0.10             0.0      -6.4              0.023",
-        "0.10             0.3      -7.8             -0.211",
+        "0.10             0.0      -6.7              0.023",
+        "0.10             0.3      -8.1             -0.211",
         "0.10             0.0      -1.1              0.000",
         "0.10             0.6      -4.1             -0.205",
     ):

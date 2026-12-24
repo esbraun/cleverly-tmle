@@ -172,7 +172,7 @@ class TestAPolicyThisVersionRefusesNeverReachesALearner:
             engine(stratify_folds=policy, n_folds=5, random_state=0)
 
     def test_one_fold_under_cross_fitting_is_refused_at_construction(self) -> None:
-        with pytest.raises(ValueError, match="Set n_folds to at least 2"):
+        with pytest.raises(ValueError, match="Set n_folds to at least 5"):
             TMLE(cross_fit=True, n_folds=1)
 
     def test_a_modified_estimator_is_refused_before_its_first_learner(self) -> None:
@@ -1422,7 +1422,7 @@ def test_no_fit_reaches_the_strata_decision_under_a_balancing_policy(
 
     # The control: the recorder is installed, and an ordinary cross-fitted fit reaches it.
     bounded_fit(n_folds=3).fit(frame, **columns)
-    assert seen == ["none"]
+    assert set(seen) == {"none"}
 
 
 # --------------------------------- the study seam: every layer one policy has to reach

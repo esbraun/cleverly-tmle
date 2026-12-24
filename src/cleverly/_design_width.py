@@ -1353,12 +1353,12 @@ def longitudinal_advice(estimator: str, *, needs_bounds: bool) -> str:
     if estimator in ("gcomp", "parametric_gformula"):
         return (
             "Adjust for fewer covariates chosen before looking at the outcomes, or fit LTMLE with "
-            "n_folds of two or more."
+            "n_folds of five or more."
         )
     if needs_bounds:
         return in_sample_advice(needs_bounds=True)
     return (
-        "Cross-fit (n_folds of two or more, or cross_fitting=CrossFitting() on a study), or "
+        "Cross-fit (n_folds of five or more, or cross_fitting=CrossFitting() on a study), or "
         "adjust for fewer covariates chosen before looking at the outcomes."
     )
 

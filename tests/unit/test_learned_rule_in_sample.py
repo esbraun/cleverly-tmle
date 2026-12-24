@@ -612,7 +612,7 @@ class TestTheLabel:
         assert message.startswith(WARNING)
         # Both spellings of the remedy: the engine's and the method's.
         assert (
-            "Cross-fitting (cross_fit=True with n_folds of at least 2; "
+            "Cross-fitting (cross_fit=True with n_folds of at least 5; "
             "CrossFitting(enabled=True) on the method) removes"
         ) in message
         assert "a different target" in message

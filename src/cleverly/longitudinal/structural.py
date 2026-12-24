@@ -5087,7 +5087,9 @@ class StructuralNestedMeanResult:
             random_state=settings.random_state,
             n_jobs=settings.n_jobs,
         )
-        # The split is the structural fit's own, so both estimators hold out the same rows.
+        # The split is the structural fit's own, so both estimators hold out the same rows. The
+        # structural fit passed its fold rule, and the check adds the spread between its splits.
+        nonparametric_fit._exempt_fold_floor = True
         nonparametric_fit._folds = lambda _data, _seed=None: folds  # type: ignore[assignment]
         with _suppressed():
             return nonparametric_fit.fit(self.data)

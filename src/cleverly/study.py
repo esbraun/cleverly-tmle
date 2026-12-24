@@ -3236,7 +3236,7 @@ class LearnedRuleValue:
     Appendix B, define it and its cross-validated TMLE.  The interval can under-cover when
     the effect is zero or near zero for a share of units, where no limiting rule exists.
 
-    The fit needs cross-fitting with at least two folds.  The fold-evaluated report,
+    The fit needs cross-fitting with at least five folds.  The fold-evaluated report,
     ``CrossFitting(fold_evaluation=True)``, weights each fold by ``1/V``.  The default
     ``CrossFitting()`` gives the stacked report, which weights each fold by its share of
     the rows (of the weight mass under weights).  The ``learned-rule-stacked`` study registers

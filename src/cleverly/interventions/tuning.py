@@ -1322,7 +1322,7 @@ def outcome_refusal(policy_name: str) -> Refusal:
 #: R-e4: the fold-average target with one fold.
 FOLD_AVERAGE_ONE_FOLD = (
     "target='fold_average' builds each fold's map on that fold's training rows and estimates "
-    "its mean on the held-out rows, so it needs n_folds of at least 2. For an in-sample fit, "
+    "its mean on the held-out rows, so it needs n_folds of at least 5. For an in-sample fit, "
     "tune the map with a finite-dimensional tuner and declare target='population'"
 )
 

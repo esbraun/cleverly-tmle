@@ -3096,7 +3096,7 @@ def in_sample_learner_condition(estimator: Any, data: CausalData) -> Refusal | N
         "C5a; van der Laan and Luedtke 2015, Theorem 5), which an adaptive learner fitted on "
         "every row need not do, and then the interval can be too narrow",
         alternative=(
-            "Cross-fitting (cross_fit=True with n_folds of at least 2; CrossFitting(enabled=True) "
+            "Cross-fitting (cross_fit=True with n_folds of at least 5; CrossFitting(enabled=True) "
             "on the method) removes condition C5a, and it estimates the cross-fitted "
             "learned-rule value, a different target. In "
             "sample, a learner from a Donsker class meets C5a: a fixed-dimension GLM such as "

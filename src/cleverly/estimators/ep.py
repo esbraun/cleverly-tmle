@@ -1722,10 +1722,20 @@ class EPEstimator:
                     f"({design.shape[1]} terms, rank {np.linalg.matrix_rank(design)})"
                 )
 
-    def _nuisances(self, data: CausalData, **changes: Any) -> Any:
+    def _nuisance_engine(self, **changes: Any) -> Any:
+        """The TMLE whose nuisances the EP step reads, at any fold count.
+
+        The refusal of one split of two to four folds covers the TMLE's own estimates. The EP
+        curve has its own correction, and its support label states its own fold count.
+        """
         from .tmle import TMLE
 
-        return TMLE(**self._nuisance_kwargs(**changes)).fit(data).single()
+        engine = TMLE(**self._nuisance_kwargs(**changes))
+        engine._exempt_fold_floor = True
+        return engine
+
+    def _nuisances(self, data: CausalData, **changes: Any) -> Any:
+        return self._nuisance_engine(**changes).fit(data).single()
 
     def _designs(self, frame: Any, *, shared: bool) -> SieveDesigns:
         """The sieve designs at the rows of ``frame``: the family shared across sizes when
@@ -1890,10 +1900,9 @@ class EPEstimator:
         """
         from .._planned_fits import Count, PlanBuilder, count_learner, point_shapes
         from .._summary._learners import learner_name
-        from .tmle import TMLE
 
         self.check(data)
-        engine = TMLE(**self._nuisance_kwargs())
+        engine = self._nuisance_engine()
         outer = engine._planned_refit(data, nominal=True) if nominal else engine._planned_fits(data)
         why = (
             "drawn-data refits are counted at the final learner's nominal counts"
@@ -1935,12 +1944,10 @@ class EPEstimator:
             base = self.tmle_kwargs.get("random_state")
             for fold in np.unique(assignment):
                 train = np.flatnonzero(assignment != fold)
-                inner_engine = TMLE(
-                    **self._nuisance_kwargs(
-                        n_folds=INNER_FOLDS,
-                        random_state=refit_seed(base, int(fold)),
-                        split_plan=None,
-                    )
+                inner_engine = self._nuisance_engine(
+                    n_folds=INNER_FOLDS,
+                    random_state=refit_seed(base, int(fold)),
+                    split_plan=None,
                 )
                 rows = data.subset(train)
                 inner = (

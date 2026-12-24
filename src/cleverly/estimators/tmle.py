@@ -1498,7 +1498,7 @@ class TMLE:
         With missing outcomes (``delta=``), a cross-fitted fit of the arm-indexed means
         and contrasts (``ey``, ``ey0``, ``ey1``, ``ate``, ``rr``, ``or``) follows one
         audited stacked CV-TMLE contract: ``stratify_folds="none"``, ``n_folds`` of at
-        least 2, ``repeats=1``, ``targeting_scheme="pooled"``,
+        least 5, ``repeats=1``, ``targeting_scheme="pooled"``,
         ``cv_evaluation=False``, the logistic iterative fluctuation without
         ``target_weights``, a binary outcome or a continuous one with a fixed
         ``q_bounds``, unweighted iid rows without baseline strata, and no bootstrap.
@@ -1581,7 +1581,7 @@ class TMLE:
         A :class:`~cleverly.interventions.LearnedRule` to estimate the value of the rules
         learned inside each outer training fold (``ey_learned_rule``).  The learned-rule
         contract of ``docs/technical-reference/point-treatment-tmle.md`` states it.  The fit needs
-        ``n_bootstrap=0``, and a cross-fitted fit needs at least two folds.  ``cross_fit=False``
+        ``n_bootstrap=0``, and a cross-fitted fit needs at least five folds.  ``cross_fit=False``
         learns one rule on every row and reports the value of that full-sample rule, a
         different target, whose interval needs a Donsker class (condition C5a of the
         learned-rule contract; experimental).  ``cv_evaluation=True`` reports the
@@ -1639,7 +1639,9 @@ class TMLE:
         treatment compose.
     n_folds, learner_folds:
         Outer cross-fitting folds, and the inner folds a Super Learner uses to score
-        its candidates.
+        its candidates. One split needs at least five realized outer folds: a fit on two to
+        four is refused, unless it combines fold targeting with ``cv_evaluation=True`` or the
+        strata of replicate weights cap the count.
     split_plan:
         Reusable outer-fold assignments in repeat-major order. This controls only the
         outer folds, so ``random_state`` still controls learner and C-TMLE selection folds.
@@ -8140,14 +8142,15 @@ class TMLE:
         return tuple(zip(folds, seeds, strict=True))
 
     def _refuse_few_folds(self, data: CausalData, folds: Sequence[Folds]) -> None:
-        """Refuse one split of two to four folds under pooled targeting (X310).
+        """Refuse one split of two to four folds, unless a study measured the construction (X310).
 
-        ``cv_evaluation=True`` was measured at two folds and passes
+        Fold targeting with fold evaluation was measured at two folds and passes
         (``fold-targeted-cvtmle``).  So does a count that the strata of a replicate design cap,
         when at least :data:`~cleverly.learners.crossfit.MIN_SINGLE_SPLIT_FOLDS` folds were
         declared: ``replicate-weight-tmle`` measured it.
         """
-        if self._exempt_fold_floor or self.cv_evaluation:
+        fold_targeted = self.cv_evaluation and self.targeting_scheme == "fold"
+        if self._exempt_fold_floor or fold_targeted:
             return
         design = data.replicates is not None and data.replicates.strata is not None
         if design and self.split_plan is None and self.n_folds >= MIN_SINGLE_SPLIT_FOLDS:

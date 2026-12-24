@@ -23,14 +23,17 @@ def modules() -> frozenset[str]:
     return frozenset(line for line in lines if line and not line.startswith("#"))
 
 
-def _imports(source: str) -> set[str]:
-    """The last names of the modules that a source file imports, and of the names it takes."""
+def _imports(path: Path) -> set[str]:
+    """The dotted path of every module that a source file imports, and of every name it takes."""
+    package = path.relative_to(ROOT).parts[:-1]
     names: set[str] = set()
-    for node in ast.walk(ast.parse(source)):
+    for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
         if isinstance(node, ast.ImportFrom):
-            names |= {(node.module or "").rpartition(".")[2], *(a.name for a in node.names)}
+            base = package[: len(package) - node.level + 1] if node.level else ()
+            module = ".".join((*base, *([node.module] if node.module else [])))
+            names |= {module, *(f"{module}.{alias.name}" for alias in node.names)}
         elif isinstance(node, ast.Import):
-            names |= {alias.name.rpartition(".")[2] for alias in node.names}
+            names |= {alias.name for alias in node.names}
     return names
 
 
@@ -39,4 +42,4 @@ def allowed(path: Path) -> bool:
     listed = modules()
     if path.relative_to(ROOT).as_posix() in listed:
         return True
-    return bool(_imports(path.read_text(encoding="utf-8")) & {Path(name).stem for name in listed})
+    return bool(_imports(path) & {name.removesuffix(".py").replace("/", ".") for name in listed})
