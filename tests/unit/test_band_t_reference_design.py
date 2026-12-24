@@ -333,10 +333,8 @@ def test_a_package_c_j_off_the_study_c_j_is_refused(monkeypatch: pytest.MonkeyPa
     result, truth, _ = _between("strata_n1000")
     original = multiplier.t_critical_values
 
-    def one_replaced(
-        critical: float, curves: Any, cluster: Any = None, centring: Any = None
-    ) -> Any:
-        nus, values = original(critical, curves, cluster, centring)
+    def one_replaced(critical: float, curves: Any, *settings: Any) -> Any:
+        nus, values = original(critical, curves, *settings)
         values = np.array(values, dtype=float)
         values[0] = critical
         return nus, values
@@ -354,8 +352,8 @@ def test_a_t_band_that_widens_nothing_fails_the_deterministic_witness(
     result, truth, _ = _between("strata_n1000")
     original = multiplier.t_critical_values
 
-    def collapsed(critical: float, curves: Any, cluster: Any = None, centring: Any = None) -> Any:
-        nus, values = original(critical, curves, cluster, centring)
+    def collapsed(critical: float, curves: Any, *settings: Any) -> Any:
+        nus, values = original(critical, curves, *settings)
         return nus, np.full(len(values), critical)
 
     monkeypatch.setattr(multiplier, "t_critical_values", collapsed)

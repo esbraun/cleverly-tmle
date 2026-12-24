@@ -3,7 +3,8 @@
 The form of ``tests/canonical/adaptive_iptw_repeats/regenerate.py``, for any study whose
 property module declares ``shard_payloads``, ``generate_shard_rows`` and ``shard_checkpoints``
 and whose runner declares ``draw_and_fit``, ``PRIMARY_REPLICATES``, ``PRIMARY_N`` and
-``PRIMARY_SCENARIO``.  ``blip-projection`` and its ladder use it.
+``PRIMARY_SCENARIO``, or ``PRIMARY_SCENARIOS`` for a primary of several scenarios.
+``blip-projection``, its ladder and ``ovb-limit-default-level`` use it.
 
 ``--shard i/k`` fits shard ``i`` of ``k`` (the property module says which keys); the last shard
 also fits the primary.  A shard keeps the declared guards (a clean pushed tree, every thread
@@ -117,6 +118,12 @@ class ShardedRun:
     def record(self) -> StudyRecord:
         return self.study.STUDY
 
+    @property
+    def primary_scenarios(self) -> tuple[str, ...]:
+        """The scenarios of the primary loop: the study's list, or its one scenario."""
+        several = getattr(self.study, "PRIMARY_SCENARIOS", None)
+        return (self.study.PRIMARY_SCENARIO,) if several is None else tuple(several)
+
     def run_record(self, replicates: int) -> StudyRecord:
         """The record a run at ``replicates`` declares, as the shared driver builds it."""
         base = self.record
@@ -147,9 +154,8 @@ class ShardedRun:
         ]
         if shard is None or shard[0] == shard[1]:
             files += [
-                replication.checkpoint_file(
-                    implementation, PRIMARY_LABEL, self.study.PRIMARY_SCENARIO, replicate
-                )
+                replication.checkpoint_file(implementation, PRIMARY_LABEL, scenario, replicate)
+                for scenario in self.primary_scenarios
                 for replicate in range(replicates)
             ]
         return files

@@ -221,6 +221,7 @@ def test_an_inflated_standard_error_control_must_rise_above_the_band() -> None:
         "atom_term_dropped_control": "below",
         "atom_normalisation_control": "below",
         "continuity_form_control": "above",
+        "untargeted_control": "above",
     }
     with pytest.raises(ValueError, match="unknown side"):
         se_ratio_leaves_band(Interval(1.0, 1.1), (0.93, 1.07), "beside")  # type: ignore[arg-type]

@@ -79,6 +79,8 @@ def counting(base: type, label: str) -> type:
     if key not in _CLASSES:
         parent: Any = base
 
+        # Preserve the learner signature used for weight and group dispatch.
+        @functools.wraps(parent.fit)
         def fit(self: Any, X: Any, y: Any, *args: Any, **kwargs: Any) -> Any:
             COUNTS[label] += 1
             # Looked up at call time, so the class-wide patch of ``base.fit`` sees it.
@@ -153,6 +155,7 @@ def class_wide() -> Iterator[None]:
     depth = [0]
 
     def wrap(base: type, original: Callable[..., Any]) -> Callable[..., Any]:
+        @functools.wraps(original)
         def fit(self: Any, *args: Any, **kwargs: Any) -> Any:
             if depth[0] == 0:
                 CLASS_WIDE[base.__name__] += 1

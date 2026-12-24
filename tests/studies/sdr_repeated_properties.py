@@ -258,6 +258,7 @@ from tests.studies.ltmle_repeated_properties import (
     CONTINUOUS_TRUTH,
     HISTORY_FREE_LIMIT,
     HISTORY_LABELS,
+    REPEATED_CELLS,
     REVERSED,
     REVERSED_TRUTH,
     RULE_LABELS,
@@ -402,7 +403,7 @@ def _learners(configuration: str) -> tuple[Any, Any, Any, Any]:
         q = CellMeansOn("markov", CellMeansBackoff())
         pseudo = CellMeansOn("markov", CellMeansBackoff())
     else:
-        q, pseudo = CellMeansBackoff(), CellMeansBackoff()
+        q, pseudo = CellMeansBackoff(REPEATED_CELLS), CellMeansBackoff(REPEATED_CELLS)
     if configuration in INTERCEPT_G:
         g, c = DummyClassifier(strategy="prior"), DummyClassifier(strategy="prior")
     elif configuration == "outcome_correct":

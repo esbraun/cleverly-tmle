@@ -36,6 +36,8 @@ from cleverly.estimators.dose_response import (
     DOSE_RESPONSE_BAND_SCENARIO,
     DOSE_RESPONSE_KERNEL,
     DOSE_RESPONSE_MEASURED,
+    DOSE_RESPONSE_NEAR_FLOOR_STUDY,
+    DOSE_RESPONSE_SCENARIO_SIZES,
     DOSE_RESPONSE_STUDY,
     DoseResponseTMLE,
     dose_response_support,
@@ -334,8 +336,9 @@ def test_every_pair_solves_its_score_and_reports_a_band(fitted) -> None:  # type
     for name, score in fitted.scores.items():
         assert abs(score) <= 1e-5 * fitted[name].std_error
     for name, estimate in fitted.estimates.items():
+        # The band can be the narrower one (X290): test_dose_response_intervals.py.
         lower, upper = fitted.band.bands[name]
-        assert lower <= estimate.ci[0] <= estimate.psi <= estimate.ci[1] <= upper
+        assert lower < estimate.psi < upper and estimate.ci[0] < estimate.psi < estimate.ci[1]
     assert fitted.quadrature_shift < 0.05
     frame = fitted.to_frame()
     assert list(frame["bandwidth"]) == [h for h, _ in FIT_CURVE.pairs]
@@ -370,7 +373,7 @@ def test_node_kish_below_floor_while_sample_kish_above(fitted) -> None:  # type:
             assert estimate.inference == "low_dose_support_plugin"
             continue
         assert estimate.support.label == "supported"
-        assert estimate.support.evidence == (DOSE_RESPONSE_STUDY,)
+        assert estimate.support.evidence == (DOSE_RESPONSE_STUDY, DOSE_RESPONSE_NEAR_FLOOR_STUDY)
     # A band that covers a pair below the floor is experimental for the same reason.
     assert fitted.band.support.label == "experimental"
     assert "below the declared floor" in fitted.band.support.reason
@@ -470,9 +473,8 @@ def test_the_band_evidence_is_the_joint_cell_alone(fitted) -> None:  # type: ign
     )
     assert f"scenario {DOSE_RESPONSE_BAND_SCENARIO}, n = 4,000, 15 " in band.reason
     assert "tail" not in band.reason
-    # The pointwise citation keeps both scenarios and the range of sizes.
-    assert "binary, tail" in pairs.reason
-    assert "Sample sizes 1,000 to 8,000." in pairs.limits
+    # The pointwise citation names both scenarios, each with its own pairs and size.
+    assert "15 pairs at n = 4,000 and 1 pair at n = 1,000 (scenario binary, tail)" in pairs.reason
     # Every fit's band states the one size and family, whatever its own size, and also where a
     # pair below the floor joins its reasons (``fitted``) or the fit is in-sample.
     interior = dataclasses.replace(FIT_CURVE, doses=(2.0, 2.5, 3.0))
@@ -480,7 +482,10 @@ def test_the_band_evidence_is_the_joint_cell_alone(fitted) -> None:  # type: ign
     assert small.band.support.label == "supported"
     in_sample = _fit(_sample(600, 4), interior, cross_fit=False)
     for result in (fitted, small, in_sample):
-        assert result.band.support.limits == band.limits
+        # A pair whose own interval passes the band adds one sentence of its own (X290).
+        fixed = result.band.support.limits[: len(band.limits)]
+        assert fixed == band.limits
+        assert len(result.band.support.limits) == len(fixed) + bool(result.band_shortfalls)
     # Every branch that labels a band states the same limits, whatever makes it experimental.
     measured = {"outcome": "binary", "fluctuation": "logistic", "strata": False}
     for change in (
@@ -495,7 +500,7 @@ def test_the_band_evidence_is_the_joint_cell_alone(fitted) -> None:  # type: ign
         assert (other.label, other.limits) == ("experimental", band.limits), change
     stated = " ".join(band.limits)
     assert "n = 4,000 for one family of 15" in stated and "extrapolates" in stated
-    assert "1,000 to 8,000" not in stated
+    assert "The band carries no small-sample correction." in band.limits
 
 
 def test_an_in_sample_fit_reads_experimental() -> None:
@@ -590,6 +595,15 @@ def test_the_measuring_study_is_registered_and_exempt_from_support_rows() -> Non
 
     assert DOSE_RESPONSE_STUDY in {record.slug for record in registered()} & set(EXEMPT_STUDIES)
     assert DOSE_RESPONSE_BAND_MEASURED in DOSE_RESPONSE_MEASURED
+
+
+def test_the_stated_cells_are_the_studys_declaration() -> None:
+    from tests.studies import dose_response as study
+
+    declared = {name: (len(spec.estimands), spec.n) for name, spec in study.SCENARIOS.items()}
+    assert declared == DOSE_RESPONSE_SCENARIO_SIZES
+    named = {name for text in DOSE_RESPONSE_MEASURED.values() for name in text.split(", ")}
+    assert named == set(DOSE_RESPONSE_SCENARIO_SIZES)
 
 
 def test_low_support_pairs_carry_the_label() -> None:

@@ -226,8 +226,9 @@ def _check_bootstrap(namespace: dict[str, Any]) -> None:
 def check_refits(namespace: dict[str, Any]) -> None:
     _check_bootstrap(namespace)
     frame = namespace["refutation"].to_frame().set_index("test")
-    assert frame.loc["placebo", "verdict"] == "passed"
-    assert frame.loc["subset", "verdict"] == "failed"
+    # "no pass or fail": the study's fits had three target times and no restricted mean.
+    assert frame.loc["placebo", "verdict"] == "descriptive"
+    assert frame.loc["subset", "verdict"] == "descriptive"
     # "the refits spread less than the standard error predicts".
     assert frame.loc["subset", "statistic"] < 1.0
     # "the noise column barely moves the estimate", with no pass or fail.

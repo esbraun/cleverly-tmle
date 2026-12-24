@@ -65,7 +65,9 @@ validates the estimators and their own parts.
 
 A learner read in the support code is allowed only in three forms. It may be a condition of the
 estimator's theorem: a Donsker class for an in-sample fit, read from the learner's class or a
-declared marker, or a parametric score that a stacked variance needs. It may mark a regime that no
+declared marker, with its dimension, read from the class, its fixed basis or a declared width, and
+compared with the rows and events of each regression that an estimate reads, or
+a parametric score that a stacked variance needs. It may mark a regime that no
 theorem covers, as the few-cluster tier does. Or it may read a part of the estimator itself, such
 as the binned density and its bins, the classifier ratio or a joint learner path, or an estimator
 that takes only fixed nuisances.
@@ -333,7 +335,17 @@ each stratum estimate. `stamp_inference` turns that record into `reference_df`, 
 only when the fit's status supplies inference. A fit at `"no_cluster_variance_plugin"` therefore
 keeps `reference_df=None` on every estimate, and no stratum count below 3 reaches
 `cluster_reference_df`. A fit at `"few_cluster_plugin"` shows its interval, so each estimate
-takes the degrees of freedom of its own rows.
+takes the degrees of freedom of its own rows. A clustered `StructuralNestedMean` fit passes a record
+of the clusters that decide each estimate, and the stamp takes the smaller degrees of freedom or
+withholds that estimate (`ClusterReference.deciding_df`).
+
+The stamp also sets the clustered variance on the estimate's own centring mass, the $c_i$ of its
+curve $\phi_i-c_i\hat\psi$ ([unequal cluster sizes](technical-reference/inference.md#unequal-cluster-sizes)).
+Code that computes a clustered variance, covariance or band after the stamp must read
+`ParameterEstimate.centring`, or `ParameterEstimate.cluster_terms` for a derived or fold-evaluated
+estimate. `tests/unit/test_cluster_centring.py` scans the package for calls of the functions in its
+`READERS` table, and of a variance operator, that pass neither. Its list of exceptions gives a reason
+for each. It does not see a variance written out by hand or a record rebuilt with `replace`.
 
 A derived estimate takes the smallest `reference_df` of its inputs at its own `make_estimate`
 call. Every interval, p-value and sensitivity limit reads the reference
@@ -590,11 +602,24 @@ refuses by name.
 
 `run_all` sorts each included capability row into one of three execution classes.
 
-A `summarize` row reads stored state and always runs. A `refit` row refits nuisances and runs only
+A `summarize` row uses stored state and runs by default. A `refit` row refits nuisances and runs only
 under `include_refits`. A `retarget` row retargets cached nuisances and runs under
 `include_retargets`, unless its own row declares `cost` as `cheap`. A cheap retarget runs by
 default, which is how an eligible TMLE, C-TMLE or DR-TMLE fit reports its derived E-value without refitting a
 nuisance model.
+
+Point `TMLEResult.assess(include_redraws=False)` makes one exception when it combines reports.
+It defers an available `diagnostics.nuisance_models` row in both validation and diagnostics.
+That summary can simulate indicators, bootstrap samples or fit two-phase augmentation models.
+Deferral covers the whole row even on analytic references, preserving the shared test family.
+It blocks a validation pass and leaves unavailable and inapplicable rows unchanged.
+
+The partial call bypasses both aggregate caches and the model operation itself, keeping the
+ordinary operation caches for other checks. A full call can reuse earlier full reports.
+Direct validation and `run_all` retain their defaults. Retargets remain independent, but
+the partial call rejects `include_refits=True` because learner checks can invoke calibration.
+The [work preview](technical-reference/validation-methods.md#inverse-weight-calibration)
+inspects cache membership without changing eviction order or resolving a seed.
 
 The two flags stay separate because the two costs are disjoint. Refutation and benchmarking refit
 nuisances. Point-treatment truncation curves usually retarget cached nuisances. Longitudinal

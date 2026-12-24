@@ -28,6 +28,7 @@ import inspect
 import os
 import pathlib
 import threading
+import time
 from collections.abc import Iterator
 from typing import Any
 
@@ -111,12 +112,23 @@ class _Logged:
 class SpyRegressor(_Logged, RegressorMixin, BaseEstimator):
     """A linear regression that logs its thread count; ``shift`` per thread moves its output."""
 
-    def __init__(self, log: str = "", shift: float = 0.0) -> None:
+    def __init__(
+        self, log: str = "", shift: float = 0.0, workers: pathlib.Path | None = None
+    ) -> None:
+        self.workers = workers
         self.log = log
         self.shift = shift
 
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> SpyRegressor:
         self._note("fit")
+        if self.workers is not None:
+            # One fast worker can otherwise finish all three folds while its peer starts.
+            (self.workers / f"{os.getpid()}-{threading.get_ident()}").touch()
+            deadline = time.monotonic() + 30
+            while len(list(self.workers.iterdir())) < 2:
+                if time.monotonic() >= deadline:
+                    raise AssertionError("No second worker reached the outcome fit within 30s")
+                time.sleep(0.01)
         self.model_ = LinearRegression().fit(X, y, sample_weight=sample_weight)
         self.threads_ = _openmp() or 0
         return self
@@ -265,8 +277,13 @@ def test_an_estimators_count_reaches_every_fit(
 ) -> None:
     log = tmp_path / "threads.log"
     set_thread_limit(1)
+    estimator = _tmle(log, threads_per_fit=_count(), n_jobs=jobs)
+    if jobs > 1:
+        workers = tmp_path / "workers"
+        workers.mkdir()
+        estimator.outcome_learner.set_params(workers=workers)
     with _backend(backend):
-        _fit(_tmle(log, threads_per_fit=_count(), n_jobs=jobs))
+        _fit(estimator)
     assert _counts(log) == {_count()}
     if jobs > 1:
         assert len({(pid, tid) for pid, tid, *_ in _seen(log)}) > 1, "nothing ran in parallel"

@@ -57,7 +57,11 @@ sampling variability of a tilted estimate, and can understate it badly.  On an o
 ``TMLE`` fit the arm means, contrasts, ``att``, ``atc``, ``rr``, ``or``, ``ey_obs``,
 ``par`` and ``paf`` are re-targeted at each :math:`\gamma`
 (:mod:`cleverly.sensitivity._tilt_targeting`), and each row carries the estimate,
-standard error and interval of that targeted tilt.  A regime mean, an MSM coefficient,
+standard error and interval of that targeted tilt.  A registered study measured those
+intervals at 95% and :math:`\gamma` = -1, 1 and 2, so a row outside that range, at another
+level, or beside an in-sample outcome model past the width limit and wider than
+the study ran reads descriptive
+(:func:`missingness_tilt`).  A regime mean, an MSM coefficient,
 and every parameter of a fit the targeted tilt excludes keep the plug-in point, and
 report the MAR standard error on its inference scale, centred on the tilted point, under
 the ``plugin_`` names: a diagnostic and not a confidence interval.  The row at
@@ -121,7 +125,12 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..data import CausalData
     from ..estimators._nuisance import RepeatFit
     from ..estimators.base import TMLEResult
-    from ..validation._interpretation import Resolution
+    from ..validation._interpretation import (
+        FitConfiguration,
+        Resolution,
+        StudiedTilts,
+        TiltCauses,
+    )
 
 __all__ = ["DEFAULT_TILT_GRID", "missingness_tilt", "tipping_gamma"]
 
@@ -521,13 +530,26 @@ def missingness_tilt(
     ==================== =====================================================
 
     At ``gamma = 0`` every curve passes through the reported estimate, and the row
-    carries the fit's standard error and interval.  At ``gamma != 0`` every parameter
-    reports its spread under ``plugin_std_err``, ``plugin_interval_lower`` and
-    ``plugin_interval_upper``: the reported standard error on the estimate's inference
-    scale, centred on the tilted point.  It is a diagnostic and not a confidence
-    interval, because the tilted parameter has its own sampling variance, which the MAR
-    standard error does not measure.  A frame that sweeps both kinds of row carries both
-    sets of columns, with NaN where a row has no value.
+    carries the fit's standard error and interval.  At ``gamma != 0`` the arm means, their
+    contrasts, ``rr``, ``or``, ``ey_obs``, ``par`` and ``paf`` of an ordinary ``TMLE`` fit are
+    targeted again, and the row carries that estimate's own ``std_err``, ``ci_lower`` and
+    ``ci_upper``.  A regime mean, an MSM coefficient and every parameter of a fit the
+    targeted tilt excludes report ``plugin_std_err``, ``plugin_interval_lower`` and
+    ``plugin_interval_upper`` there instead: the reported standard error on the estimate's
+    inference scale, centred on the tilted point.  That spread is a diagnostic and not a
+    confidence interval, because the tilted parameter has its own sampling variance, which
+    the MAR standard error does not measure.  A frame that holds both kinds of spread
+    carries both sets of columns, with NaN where a row has no value.
+
+    The registered study measured the targeted intervals at 95% and ``gamma`` -1, 1 and 2.
+    On a fit it covers, those three intervals are licensed.  Another nonzero ``gamma``
+    between -1 and 2 is licensed when the estimate itself is supported.  Every other
+    ``gamma``, so -2 and -1.5 of the default grid, any other level and any ``arm_gamma``
+    keeps its numbers and reads descriptive.  So does every nonzero ``gamma`` of an in-sample
+    fit whose support label says that the outcome model has too many columns, or that they
+    could not be counted, because the tilt's standard error reads the same residuals.
+    :attr:`~cleverly.sensitivity.MissingnessTilt.descriptive` lists those rows, and the
+    summary and the figure say why.
 
     A fit whose inference status supplies no inference, such as a selector-path
     ``CTMLE`` fit, receives ``plugin_std_err``,
@@ -570,6 +592,18 @@ def missingness_tilt(
     inferential_names = {
         target.name for target in _interval_targets(result, [targets[name] for name in names])
     }
+    level = 1.0 - float(result.config.alpha_sig)
+    evidence = {
+        name: _tilt_evidence(result, targets[name], directed=arm_gamma is not None)
+        for name in names
+        if name in inferential_names
+    }
+    # One reading per interval off zero, in row order; a repeated gamma keeps one.
+    readings = {
+        (name, float(value)): None
+        for value, name in zip(payload["gamma"], payload["estimand"], strict=True)
+        if name in evidence and value != 0.0
+    }
     declared = (
         None
         if arm_gamma is None
@@ -585,7 +619,7 @@ def missingness_tilt(
         n_missing=int(np.sum(~np.asarray(data.observed, dtype=bool))),
         n=int(data.n),
         arm_gamma=declared,
-        level=1.0 - float(result.config.alpha_sig),
+        level=level,
         statuses=tuple((name, str(result[name].inference)) for name in names),
         scales=tuple((name, str(result[name].scale)) for name in names),
         ratios=tuple(
@@ -594,9 +628,12 @@ def missingness_tilt(
             if name in names and target.kind == "ratio"
         ),
         readings=tuple(
-            (name, _tilt_reading(result, targets[name], declared is not None))
-            for name in names
-            if name in inferential_names
+            (name, value, evidence[name].reading(value, level)) for name, value in readings
+        ),
+        studied=tuple(
+            (name, found)
+            for name, item in evidence.items()
+            if (found := item.studied()) is not None
         ),
     )
 
@@ -634,8 +671,41 @@ def _interval_targets(
 TILT_INTERVAL_INSTRUMENT = "missingness_tilt_interval"
 
 
-def _tilt_reading(result: TMLEResult, target: _TiltTarget, directed: bool) -> Resolution:
-    """What the registry licenses for the targeted tilt's interval of one target.
+@dataclass(frozen=True)
+class _TiltEvidence:
+    """What the registry reads for the targeted tilt's intervals of one target.
+
+    Parameters
+    ----------
+    rule : str
+        The registry rule, as :func:`_tilt_evidence` composes it.
+    fit : FitConfiguration or None
+        The fit's configuration, without a tilt or a level, or ``None`` when unreadable.
+    support : Support or None
+        The support label of the fit's own estimate, or ``None`` when unreadable.
+    """
+
+    rule: str
+    fit: FitConfiguration | None
+    support: Any
+
+    def reading(self, gamma: float, level: float) -> Resolution:
+        """What the registry licenses for the interval at a nonzero ``gamma`` and ``level``."""
+        from ..validation._interpretation import cap_tilt, resolve
+
+        fit = None if self.fit is None else replace(self.fit, tilt=gamma, level=level)
+        reading = resolve(TILT_INTERVAL_INSTRUMENT, self.rule, fit)
+        return cap_tilt(reading, self.support, gamma)
+
+    def studied(self) -> StudiedTilts | None:
+        """The gammas and levels the study of this kind of fit measured, if there is one."""
+        from ..validation._interpretation import studied_tilts
+
+        return studied_tilts(TILT_INTERVAL_INSTRUMENT, self.rule, self.fit, self.support)
+
+
+def _tilt_evidence(result: TMLEResult, target: _TiltTarget, *, directed: bool) -> _TiltEvidence:
+    """Compose the registry question of the targeted tilt's intervals of one target.
 
     The rule is the target's kind, ``level``, ``contrast``, ``conditional`` (``att`` and
     ``atc``), ``ratio``, ``natural_course``, ``par`` or ``paf``, followed by one feature per
@@ -644,10 +714,11 @@ def _tilt_reading(result: TMLEResult, target: _TiltTarget, directed: bool) -> Re
     ``+clustered``, ``+stratified``, ``+targeting_variant`` (any update rule other than the
     default iterative logistic one) and ``+arm_direction``.  A rule no registered study
     covers reads descriptive.  Sample size, cross-fitting and a declared treatment mechanism
-    are axes of the registered row's scope, which :func:`resolve` reads from the fit; no axis
-    pins a learner, and an in-sample fit needs learners in the Donsker classes.
+    are axes of the registered row's scope, read from the fit; no axis pins a learner, and an
+    in-sample fit needs learners in the Donsker classes.  The interval's ``gamma`` and level
+    are axes too, which :meth:`_TiltEvidence.reading` adds for each interval.
     """
-    from ..validation._interpretation import fit_configuration, resolve
+    from ..validation._interpretation import fit_configuration
 
     data = result.data
     config = result.config
@@ -671,7 +742,8 @@ def _tilt_reading(result: TMLEResult, target: _TiltTarget, directed: bool) -> Re
         features.append("cv_evaluation" if config.cv_evaluation else "cross_fit")
     if len(result.repeats) > 1:
         features.append("repeats")
-    if data.weights_name is not None:
+    # Constant weights fit the unweighted estimator.
+    if data.is_weighted:
         features.append("weighted")
     if data.declares_estimated_weights:
         features.append("estimated_weights")
@@ -697,7 +769,11 @@ def _tilt_reading(result: TMLEResult, target: _TiltTarget, directed: bool) -> Re
     except (AttributeError, KeyError, TypeError, ValueError):
         # An unreadable fit lies outside every restricted scope, so it reads descriptive.
         fit = None
-    return resolve(TILT_INTERVAL_INSTRUMENT, "+".join(features), fit)
+    try:
+        support = result[target.name].support
+    except (AttributeError, KeyError, TypeError):
+        support = None
+    return _TiltEvidence("+".join(features), fit, support)
 
 
 def _tilt_payload(
@@ -1174,14 +1250,47 @@ def _tilted(targeted: FloatArray, observed_probability: FloatArray, gamma: float
 _TIPPING_INTERVAL_OPERATION = "tipping_gamma(use_ci=True)"
 
 
-def tipping_interval_reading(
-    result: Any, estimand: str | None, *, directed: bool = False
-) -> Resolution | None:
-    """What the registry licenses for the confidence limit ``tipping_gamma(use_ci=True)`` follows.
+@dataclass(frozen=True)
+class TippingClaim:
+    """What ``tipping_gamma(use_ci=True)`` claims about the confidence limits it read.
 
-    The interval search follows the targeted tilt's limit for ``estimand``, so it carries the
-    same reading as :attr:`~cleverly.sensitivity.MissingnessTilt.descriptive`: a returned
-    tipping value is descriptive wherever no validation study covers that limit.
+    Parameters
+    ----------
+    span : tuple of float
+        The lowest and highest gamma whose limits the returned value speaks for.
+    level : float
+        The confidence level of the limits.
+    reading : Resolution
+        The first unlicensed reading in the span, or a licensed one when there is none.
+    studied : StudiedTilts or None
+        What the study of this kind of fit measured, or ``None`` when no study covers it.
+    causes : TiltCauses or None
+        Why a covered fit's span is not licensed, or ``None`` when no study covers the fit.
+    """
+
+    span: tuple[float, float]
+    level: float
+    reading: Resolution
+    studied: StudiedTilts | None
+    causes: TiltCauses | None
+
+
+def tipping_claim(
+    result: Any,
+    estimand: str | None,
+    tipping: float | None,
+    search: tuple[float, float],
+    *,
+    directed: bool = False,
+) -> TippingClaim | None:
+    """The span of limits a returned tipping value speaks for, and what the registry licenses.
+
+    ``tipping_gamma`` returns the crossing nearest zero on either side, so a crossing ``g`` also
+    claims that no limit between ``-|g|`` and ``|g|`` inside the search crosses. No crossing
+    claims that of the whole search. The covered gammas form a range and
+    :func:`~cleverly.validation._interpretation.cap_tilt` treats every unmeasured gamma in it
+    alike, and withdraws all of them or none for the outcome model's width, so the ends of the
+    span and one unmeasured gamma inside it decide for the whole span.
 
     Parameters
     ----------
@@ -1190,14 +1299,21 @@ def tipping_interval_reading(
     estimand : str or None
         The searched name; ``None`` reads the one estimand the tilt re-mixes, else ``ate``,
         as the assessment facade substitutes.
+    tipping : float or None
+        The value the search returned.
+    search : tuple of float
+        The lower and upper tilt it searched.
     directed : bool
         Whether the call passed ``arm_gamma``.
 
     Returns
     -------
-    Resolution or None
-        The reading, or ``None`` for a name the tilt does not re-mix.
+    TippingClaim or None
+        The claim. ``None`` for a returned zero, which reads the fit's own interval and no
+        tilted limit, and for a name the tilt does not re-mix.
     """
+    if tipping == 0.0:
+        return None
     targets = _tilt_targets(result)
     if estimand is None:
         names = [name for name in result.estimates if name in targets]
@@ -1205,7 +1321,57 @@ def tipping_interval_reading(
     target = targets.get(estimand)
     if target is None:
         return None
-    return _tilt_reading(result, target, directed)
+    lower, upper = (float(bound) for bound in search)
+    if tipping is not None:
+        reach = abs(float(tipping))
+        lower, upper = max(lower, -reach), min(upper, reach)
+    level = 1.0 - float(result.config.alpha_sig)
+    evidence = _tilt_evidence(result, target, directed=directed)
+    studied = evidence.studied()
+    probes = [value for value in (lower, upper) if value != 0.0]
+    inside = None if studied is None else studied.unmeasured_between(lower, upper)
+    if inside is not None:
+        probes.append(inside)
+    readings = [evidence.reading(value, level) for value in probes]
+    return TippingClaim(
+        span=(lower, upper),
+        level=level,
+        reading=next((item for item in readings if not item.licensed), readings[0]),
+        studied=studied,
+        causes=None if studied is None else studied.causes(probes, level),
+    )
+
+
+def tipping_interval_reading(
+    result: Any,
+    estimand: str | None,
+    tipping: float | None,
+    search: tuple[float, float],
+    *,
+    directed: bool = False,
+) -> Resolution | None:
+    """What the registry licenses for the limits ``tipping_gamma(use_ci=True)`` read.
+
+    Parameters
+    ----------
+    result : Any
+        A fitted result the interval search admits.
+    estimand : str or None
+        The searched name, as :func:`tipping_claim` resolves it.
+    tipping : float or None
+        The value the search returned.
+    search : tuple of float
+        The lower and upper tilt it searched.
+    directed : bool
+        Whether the call passed ``arm_gamma``.
+
+    Returns
+    -------
+    Resolution or None
+        The reading of the span :func:`tipping_claim` states, or ``None`` where it has none.
+    """
+    claim = tipping_claim(result, estimand, tipping, search, directed=directed)
+    return None if claim is None else claim.reading
 
 
 def tipping_interval_refusal(result: Any, estimand: str | None) -> Refusal | None:
@@ -1772,9 +1938,11 @@ def tipping_gamma(
         Whether to tip when the confidence limit reaches the null rather than the
         point estimate. Follows the targeted tilt's limit, and refused for a parameter
         whose spread off ``gamma = 0`` is a diagnostic and not a confidence limit.
-        Where no validation study covers that limit, as
-        :attr:`~cleverly.sensitivity.MissingnessTilt.descriptive` lists, the tipping value
-        is descriptive, and the combined assessment row says so.
+        The value also claims that no limit nearer zero, on either side, crosses, and
+        ``None`` claims it of the whole ``search``. The registered study covers those limits
+        only at 95% and ``gamma`` from -1 to 2, on a fit it measured whose estimate is
+        supported. Otherwise the tipping value is descriptive, and the combined assessment
+        row says so. A returned 0 reads the fit's own interval alone.
     arm_gamma : mapping of level to float, or None
         One multiplier per arm, as :func:`missingness_tilt` accepts.
 

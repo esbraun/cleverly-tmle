@@ -191,7 +191,7 @@ def zipper(
     >>> plt.close(fig)
     """
     from .._summary._estimates import additional_support_reason
-    from .._support import outcome_conditions
+    from .._support import support_conditions
 
     limit = _core.display_limit(max_intervals, "max_intervals", 2)
     names = (
@@ -272,7 +272,7 @@ def zipper(
         reasons: dict[str, None] = {}
         qualifications: dict[str, None] = {}
         for record in records:
-            qualifications.update(dict.fromkeys(outcome_conditions(record.support_reason)))
+            qualifications.update(dict.fromkeys(support_conditions(record.support_reason)))
             if record.support == "experimental" and (
                 reason := additional_support_reason(record.support_reason)
             ):

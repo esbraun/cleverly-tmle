@@ -292,19 +292,16 @@ class TestTheStatistic:
     def test_a_fold_with_zero_weight_keeps_the_active_slope_and_full_sandwich(
         self, clustered: bool, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """An inactive fold adds no intercept, but its rows and clusters keep their count."""
+        """An inactive fold adds no intercept. Its rows keep their count, and its clusters do not:
+        a clustered variance counts the clusters that carry weight."""
         monkeypatch.setattr(cluster_module, "_equal_shares", lambda shares: True)  # as in W3
         sample = _sample()
         weights = sample["weights"] * (sample["folds"] != 2)
         cluster = sample["folds"] * 10 + np.arange(len(weights)) // 60 if clustered else None
-        slope, se = _reference(
+        slope, every_unit_se = _reference(
             sample["predicted"], sample["actual"], weights, sample["folds"], cluster
         )
         report = _report(sample, weights=weights, cluster=cluster)
-
-        assert report.calibration_omission is None
-        assert report.metrics["calibration_slope"] == pytest.approx(slope, rel=1e-10)
-        assert report.metrics["calibration_slope_se"] == pytest.approx(se, rel=1e-10)
         active = weights > 0.0
         _, subset_se = _reference(
             sample["predicted"][active],
@@ -313,7 +310,11 @@ class TestTheStatistic:
             sample["folds"][active],
             None if cluster is None else cluster[active],
         )
-        assert abs(se - subset_se) > 1e-5
+        read, other = (subset_se, every_unit_se) if clustered else (every_unit_se, subset_se)
+        assert report.calibration_omission is None
+        assert report.metrics["calibration_slope"] == pytest.approx(slope, rel=1e-10)
+        assert report.metrics["calibration_slope_se"] == pytest.approx(read, rel=1e-10)
+        assert abs(read - other) > 1e-5
 
     def test_a_zero_weight_fold_preserves_the_public_calibration_finding(self) -> None:
         frame = _law(600, 2, (1.0, -0.5), seed=0)

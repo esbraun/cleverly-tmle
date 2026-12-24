@@ -878,6 +878,11 @@ def test_a_banded_placebo_says_how_its_dose_reads_the_covariates(
         assert DEPENDS in texts[name], name
         assert mechanism in texts[name], name
     assert "placebo doses that keep to their declared bands" in texts["short"]
+    if estimand != REGIMEN_CONTRAST:
+        # Neither point contrast here is the up versus natural course contrast of PJ1.
+        assert not report["placebo"].withheld
+        for text in (*texts.values(), report["placebo"].evidence):
+            assert "classifier density ratio" not in text and "ratio method" not in text
 
 
 def test_an_unbanded_placebo_keeps_its_sentence() -> None:
@@ -903,8 +908,8 @@ def test_the_nearest_donor_line_names_only_the_nodes_it_is_true_of() -> None:
 # ------------------------------------------------------------------ structural fits
 
 
-def _snmm_fit() -> Any:
-    """A structural nested mean fit whose static regimen sits at the observed top of ``A_1``."""
+def _snmm_fit(*, interior: bool = False) -> Any:
+    """A static regimen inside the band or at the observed top of ``A_1``."""
     rng = np.random.default_rng(0)
     n = 400
     w = rng.uniform(-0.5, 0.5, n)
@@ -917,7 +922,10 @@ def _snmm_fit() -> Any:
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return StructuralNestedMean(
-            {"edge": (float(a1.max()), 0.0), "zero": (0.0, 0.0)},
+            {
+                "inside" if interior else "edge": (0.25 if interior else float(a1.max()), 0.0),
+                "zero": (0.0, 0.0),
+            },
             reference="zero",
             outcome_learner=GLM(family="gaussian"),
             treatment_learner=LinearRegression(),
@@ -930,6 +938,15 @@ def _snmm_fit() -> Any:
             time_varying=[[], ["L2"]],
             continuous_treatment={"A1": band, "A2": band},
         )
+
+
+def test_a_structural_band_placebo_does_not_require_a_classifier() -> None:
+    report = _placebo_report(_snmm_fit(interior=True), "ate_regimen[inside vs zero]")
+    test = report["placebo"]
+    assert test.perturbation == "band_position" and len(test.values) == 3
+    assert test.rung == "L0" and test.passed is None and not test.withheld
+    for text in (*_texts(report).values(), test.evidence):
+        assert "classifier" not in text and "ratio method" not in text
 
 
 def test_a_structural_fit_preflights_each_placebo_panel_before_any_refit(

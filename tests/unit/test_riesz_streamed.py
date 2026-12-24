@@ -5,7 +5,8 @@ dense solver is kept in :mod:`tests.unit._riesz_dense`, itself pinned to records
 The checks:
 
 - the dense baseline still gives main's records (discrete fields exactly, numbers to 1e-10 of
-  each field's largest entry);
+  each field's largest entry), checking policy-theorem sweeps exactly against the first
+  eligible stop on the live inputs because rounding can change a duplicate's sign;
 - a dictionary block equals those rows of a whole evaluation bit for bit;
 - the streamed moments equal the dense ones within their rounding bound at any block size, and
   each row's representer, each held-out loss and each loading within theirs;
@@ -23,6 +24,7 @@ The checks:
 
 from __future__ import annotations
 
+import math
 import tracemalloc
 from collections.abc import Iterator
 from dataclasses import replace
@@ -41,6 +43,7 @@ from cleverly.riesz.diagnostics import direct_diagnostics, held_out_balance, hel
 from cleverly.riesz.dictionary import StageDictionary, fit_dictionary
 from cleverly.riesz.direct import PointHistory, stage_source
 from cleverly.riesz.min_distance import fit_direct
+from tests.unit import _riesz_dense as baseline
 from tests.unit import test_riesz_direct as direct
 from tests.unit._riesz_dense import (
     column_scales,
@@ -97,10 +100,140 @@ def _alpha(fixture: Fixture, fit: Any) -> tuple[np.ndarray, np.ndarray]:
 # ------------------------------------------------------------------ the dense baseline
 
 
-def test_the_dense_baseline_gives_main_s_records() -> None:
-    """Bit for bit when the records were written; here to 1e-10, as library versions float."""
+def _first_stop(g: np.ndarray, m: np.ndarray, r: np.ndarray, start: np.ndarray) -> int:
+    """Freeze the sweep arithmetic and both stopping rules independently of the live solver."""
+    rho = start.copy()
+    gradient = g @ rho - m
+    pattern = np.sign(rho)
+    for sweep in range(1, md.MAX_SWEEPS + 1):
+        largest = 0.0
+        for j, diagonal in enumerate(np.diag(g)):
+            if diagonal <= 0:
+                if rho[j] != 0:
+                    gradient -= g[:, j] * rho[j]
+                    rho[j] = 0.0
+                continue
+            z = diagonal * rho[j] - gradient[j]
+            value = math.copysign(max(abs(z) - r[j], 0.0), z) / diagonal
+            delta = value - rho[j]
+            if delta != 0:
+                gradient += g[:, j] * delta
+                rho[j] = value
+                largest = max(largest, abs(delta))
+        if largest <= md.SOLVER_TOL * (1.0 + float(np.max(np.abs(rho)))):
+            return sweep
+
+        signs = np.sign(rho)
+        stable = np.array_equal(pattern, signs)
+        pattern = signs
+        active = signs != 0
+        if not stable or not active.any():
+            continue
+        # A rejected candidate must leave the running gradient and raw iterate intact.
+        block = g[np.ix_(active, active)]
+        target = m[active] - r[active] * signs[active]
+        values = np.linalg.lstsq(block, target, rcond=None)[0]
+        if not np.isfinite(values).all() or not np.array_equal(np.sign(values), signs[active]):
+            continue
+        if np.max(abs(block @ values - target)) > md.SOLVER_TOL * (1 + np.max(abs(target))):
+            continue
+        candidate = np.zeros_like(m)
+        candidate[active] = values
+        rest = ~active & (np.diag(g) > 0)
+        slack = md.SOLVER_TOL * (1 + r[rest] + abs(m[rest]))
+        if np.all(abs((g @ candidate - m)[rest]) <= r[rest] + slack):
+            return sweep
+    pytest.fail("No eligible stop on the full policy path at the chosen penalty")
+
+
+def test_active_finish_waits_for_stable_signs() -> None:
+    """The second sign flips on sweep two and first stays negative on sweep three."""
+    g = np.array([[1, 0.5, 0], [0.5, 1, 0.5], [0, 0.5, 1]])
+    m = np.array([0.5, 0.5, 2])
+    r = np.full(3, 0.25)
+    for cap, state in [(1, [1 / 4, 1 / 8, 27 / 16]), (2, [3 / 16, -3 / 16, 59 / 32])]:
+        raw = md.coordinate_descent(g, m, r, max_sweeps=cap)
+        assert raw.sweeps == cap and not raw.converged
+        np.testing.assert_array_equal(raw.rho, state)
+    for solve in (md.coordinate_descent(g, m, r, max_sweeps=3), md.coordinate_descent(g, m, r)):
+        assert solve.converged and solve.sweeps == 3
+        np.testing.assert_allclose(solve.rho, [0.5, -0.5, 2], atol=md.SOLVER_TOL, rtol=0)
+
+
+def _check_policy_stop(solve: md.Solve, inputs: tuple[np.ndarray, ...]) -> None:
+    g, m, r, start = inputs
+    k = solve.sweeps
+    assert 1 <= k <= md.MAX_SWEEPS
+    replay = md.coordinate_descent(*inputs, max_sweeps=k)
+    assert replay.converged and replay.sweeps == k
+    np.testing.assert_array_equal(replay.rho, solve.rho)
+    before = md.coordinate_descent(*inputs, max_sweeps=k - 1)
+    assert not before.converged and before.sweeps == k - 1
+    if k == 1:
+        np.testing.assert_array_equal(before.rho, start)
+    assert _first_stop(g, m, r, start) == k
+
+    gradient = g @ solve.rho - m
+    active = solve.rho != 0
+    signed = r[active] * np.sign(solve.rho[active])
+    scale = 1 + np.max(abs(m[active] - signed), initial=0.0)
+    assert np.all(abs(gradient[active] + signed) <= md.SOLVER_TOL * scale)
+    rest = ~active & (np.diag(g) > 0)
+    slack = md.SOLVER_TOL * (1 + r[rest] + abs(m[rest]))
+    assert np.all(abs(gradient[rest]) <= r[rest] + slack)
+
+
+def test_the_dense_baseline_gives_main_s_records(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Check predictions to 1e-10 and the duplicate-sensitive policy count at its first stop."""
+    path = baseline._path
+    solver = baseline.coordinate_descent
+    paths = []
+    calls = []
+
+    def capture_solve(*args: np.ndarray) -> md.Solve:
+        inputs = tuple(a.copy(order="K") for a in args)
+        solve = solver(*args)
+        calls.append((solve, inputs))
+        return solve
+
+    def capture_path(
+        observed: np.ndarray, intervened: np.ndarray, *args: Any, **kwargs: Any
+    ) -> Any:
+        if len(observed) != 1000 or kwargs["tuning"] != "theorem":
+            return path(observed, intervened, *args, **kwargs)
+        np.testing.assert_array_equal(observed[:, 0], observed[:, 1])
+        np.testing.assert_array_equal(intervened[:, 0], intervened[:, 1])
+        with monkeypatch.context() as patch:
+            patch.setattr(baseline, "coordinate_descent", capture_solve)
+            scales, fits = path(observed, intervened, *args, **kwargs)
+        paths.append(fits)
+        return scales, fits
+
+    def capture_fit(observed: np.ndarray, *args: Any, **kwargs: Any) -> md.DirectFit:
+        if len(observed) == 1000 and kwargs["tuning"] == "theorem":
+            with monkeypatch.context() as patch:
+                patch.setattr(baseline, "_path", capture_path)
+                return fit_direct_dense(observed, *args, **kwargs)
+        return fit_direct_dense(observed, *args, **kwargs)
+
     golden = np.load(GOLDEN)
-    dense = record(fit_direct_dense)
+    dense = record(capture_fit)
+    counter = "policy-theorem/sweeps"
+    assert counter in golden.files
+    archived = golden[counter]
+    assert archived.shape == () and archived.dtype.kind in "iu" and archived.item() == 3
+    (fits,) = paths
+    selected, _, level = fits[dense["policy-theorem/c1"].item()]
+    assert level == dense["policy-theorem/level"].item()
+    (inputs,) = [args for solve, args in calls if solve is selected]
+    assert inputs[2][0] == inputs[2][1] == level
+    assert selected.converged and dense["policy-theorem/converged"].item()
+    np.testing.assert_array_equal(selected.rho, dense["policy-theorem/rho"])
+    assert dense[counter].shape == () and dense[counter].dtype.kind in "iu"
+    assert np.asarray(selected.sweeps).dtype.kind in "iu"
+    assert selected.sweeps == dense[counter].item()
+    _check_policy_stop(selected, inputs)
+
     assert set(golden.files) == set(dense)
     for key in golden.files:
         field = key.split("/")[1]
@@ -110,6 +243,8 @@ def test_the_dense_baseline_gives_main_s_records() -> None:
             # moves by 1e-14. The representer, recorded as ``alpha`` and ``alpha_star``, is
             # what is compared.
             continue
+        if key == counter:
+            continue  # Checked exactly above on this host's actual warm start.
         if field in DISCRETE:
             np.testing.assert_array_equal(dense[key], golden[key], err_msg=key)
         else:

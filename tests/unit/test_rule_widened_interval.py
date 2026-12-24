@@ -395,8 +395,10 @@ class TestTheSmallSampleReference:
         margin = estimate.residual_margin
         assert wald_ci(*args, df=float("inf"), margin=margin) == wald_ci(*args, margin=margin)
 
-    def test_a_gaussian_widened_estimate_adds_the_margin_to_the_skew_widened_t(self) -> None:
-        estimate = replace(ruled()["ate"], outcome_family="gaussian", components=None)
+    @pytest.mark.parametrize("declared", [False, True], ids=["gaussian", "skew_interval"])
+    def test_a_skew_widened_estimate_adds_the_margin_to_each_side(self, declared: bool) -> None:
+        how = {"skew_interval": True} if declared else {"outcome_family": "gaussian"}
+        estimate = replace(ruled()["ate"], components=None, **how)
         assert estimate.rule_widened
         assert estimate.interval_scale == "skew_t"
         assert estimate.reference_df is None
@@ -1040,7 +1042,9 @@ def ovb_pair(fit: Any) -> tuple[Any, Any]:
     with pytest.MonkeyPatch.context() as patch:
         # Each draw built without its flag: the same bounds from an unwidened estimate.
         patch.setattr(
-            omitted_module, "_Draw", lambda psi, curve, elements, _: draw(psi, curve, elements)
+            omitted_module,
+            "_Draw",
+            lambda *args, **kwargs: replace(draw(*args, **kwargs), widened=False),
         )
         plain_bounds = omitted_variable_bounds(fit, "ate", cf_y=0.02, cf_d=0.02)
     return widened, plain_bounds
@@ -1165,7 +1169,12 @@ class TestWidenedConsumers:
             omitted_module,
             # The margin is applied where each limit is read and clamped; _limit wraps it.
             "_clamped_limit",
-            [("margin=max(margins),", "margin=0.0,")],
+            [
+                (
+                    "influence_curve=curve,\n            margin=margin,",
+                    "influence_curve=curve,\n            margin=0.0,",
+                )
+            ],
         )
         with pytest.raises(AssertionError):
             assert_limits_widened(ruled())

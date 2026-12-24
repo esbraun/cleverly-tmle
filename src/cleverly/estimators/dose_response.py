@@ -4,8 +4,9 @@ r"""CV-TMLE of the kernel-smoothed dose-response curve for a continuous treatmen
 once, out of fold, predicts the regression at every quadrature dose of the declaration's
 composite rule, and then targets each declared ``(bandwidth, dose)`` pair with its own pooled
 one-dimensional fluctuation (:func:`cleverly.dose_response.target_pair`).  The pairs' influence
-curves are stacked, so the result carries a pointwise interval for each pair and a simultaneous
-band over the whole declared set.
+curves are stacked, so the result carries a pointwise interval for each pair, the skew-widened t
+of the pair's own influence curve, and a simultaneous band over the whole declared set.  The band
+carries no small-sample correction, so a pair's own interval can reach past it.
 
 The band covers every declared pair at once.  It therefore also covers the smoothed curve at a
 bandwidth chosen from the declared set after looking at the results; a pointwise interval read
@@ -30,6 +31,7 @@ from .._cost_check import cost_checked, fit_threads
 from .._inference_status import STATUS_RECORDS
 from .._planned_fits import PlanBuilder, PlannedFits, point_shapes
 from .._summary import Detail, Summary, check_detail
+from .._summary._estimates import DF_SHOWN_BELOW
 from .._summary._learners import learner_name
 from .._support import Support, combine_support
 from .._typing import FloatArray, IntArray, Learner
@@ -560,6 +562,28 @@ class DoseResponseResult(Mapping[str, ParameterEstimate]):
         """The content an assessment cache key reads when this result is an argument."""
         return result_cache_token(self, alpha=self.alpha, n_nodes=self.n_nodes)
 
+    @property
+    def few_rows_pairs(self) -> tuple[str, ...]:
+        """The supported pairs whose interval rests on few rows, in report order.
+
+        A pair is listed when its ``effective_df`` is below 250, the value under which the
+        summary prints a df. A few rows then carry most of the interval's uncertainty, and its
+        coverage can stay below the nominal level. It is a display rule, not a support floor.
+        """
+        return tuple(
+            cell.name for cell in self.pair_support if _few_rows(self.estimates[cell.name])
+        )
+
+    @property
+    def band_shortfalls(self) -> tuple[str, ...]:
+        """The pairs whose own interval reaches past the band on at least one side.
+
+        In report order, pairs below the support floor included. The pairs' intervals carry a
+        small-sample correction and the band carries none, so a band can be the narrower one.
+        For a statement about all pairs, take the further limit on each side at these pairs.
+        """
+        return _past_band(self.estimates, self.band, [cell.name for cell in self.pair_support])
+
     # ------------------------------------------------------------- assessment
 
     @property
@@ -690,7 +714,9 @@ class DoseResponseResult(Mapping[str, ParameterEstimate]):
             columns of :meth:`ParameterEstimate.to_dict <cleverly.ParameterEstimate.to_dict>`
             (``estimand``, ``psi``, ``support``, ``std_err``, ``ci_lower``, ``ci_upper``,
             ``p_value``, the scale, interval-scale, inference-status and support reason
-            columns), then the band's columns, ``rows``, ``kish`` and ``low_support``. The
+            columns), then the band's columns, ``past_band``, ``rows``, ``kish`` and
+            ``low_support``. ``past_band`` marks a pair whose own interval reaches past the band
+            on at least one side (:attr:`band_shortfalls`). The
             band's columns are ``band_lower`` and ``band_upper``, its limits, and
             ``band_support``, ``band_support_reason``, ``band_support_evidence`` and
             ``band_support_limits``, the label of the band as a whole
@@ -708,6 +734,8 @@ class DoseResponseResult(Mapping[str, ParameterEstimate]):
             columns["stratum"] = [support.stratum for support in self.pair_support]
         columns.update({key: [row.get(key) for row in rows] for key in keys})
         columns.update(band_columns(self.band, [s.name for s in self.pair_support], "band"))
+        past = set(self.band_shortfalls)
+        columns["past_band"] = [support.name in past for support in self.pair_support]
         columns["rows"] = [support.rows for support in self.pair_support]
         columns["kish"] = [support.kish for support in self.pair_support]
         columns["low_support"] = [support.below_floor for support in self.pair_support]
@@ -774,6 +802,9 @@ class DoseResponseSupportReport:
     quadrature_shift : float
         The largest change of an estimate, in standard errors, when the quadrature nodes are
         doubled.
+    effective_df : tuple of float or None
+        The degrees of freedom each pair's interval reads, in the order of ``pairs``: small when
+        a few rows carry most of its uncertainty.
     backend : str or None
         The dataframe library :meth:`to_frame` returns by default.
     """
@@ -781,6 +812,7 @@ class DoseResponseSupportReport:
     pairs: tuple[PairSupport, ...]
     support_floor: float
     quadrature_shift: float
+    effective_df: tuple[float | None, ...]
     backend: str | None = None
 
     @property
@@ -811,7 +843,7 @@ class DoseResponseSupportReport:
         DataFrame
             Columns ``name``, ``bandwidth``, ``dose``, ``stratum``, ``rows``, ``kish`` (the node
             Kish the label reads), ``sample_kish``, ``min_density``, ``max_covariate``,
-            ``capped_rows`` and ``below_floor``.
+            ``capped_rows``, ``below_floor`` and ``effective_df``.
         """
         names = (
             "name",
@@ -827,7 +859,10 @@ class DoseResponseSupportReport:
             "below_floor",
         )
         return frame_from_dict(
-            {name: [getattr(pair, name) for pair in self.pairs] for name in names},
+            {
+                **{name: [getattr(pair, name) for pair in self.pairs] for name in names},
+                "effective_df": list(self.effective_df),
+            },
             backend=backend or self.backend,
         )
 
@@ -929,12 +964,15 @@ def dose_support_report(result: DoseResponseResult) -> DoseResponseSupportReport
     Returns
     -------
     DoseResponseSupportReport
-        The pairs' records, the floor and the quadrature shift.
+        The pairs' records and degrees of freedom, the floor and the quadrature shift.
     """
     return DoseResponseSupportReport(
         pairs=result.pair_support,
         support_floor=float(result.curve.support_floor),
         quadrature_shift=float(result.quadrature_shift),
+        effective_df=tuple(
+            result.estimates[pair.name].effective_df for pair in result.pair_support
+        ),
         backend=result.backend,
     )
 
@@ -1161,6 +1199,42 @@ DOSE_RESPONSE_MEASURED: Final[Mapping[tuple[str, str, bool], str]] = {
     ("continuous", "linear", False): "gaussian",
 }
 
+#: The pairs and the sample size of each of those scenarios.
+DOSE_RESPONSE_SCENARIO_SIZES: Final[Mapping[str, tuple[int, int]]] = {
+    "binary": (15, 4_000),
+    "tail": (1, 1_000),
+    "strata": (6, 8_000),
+    "gaussian": (5, 4_000),
+}
+
+#: The registered study that measures the pairs' current interval, the skew-widened t, near the
+#: support floor: these pairs, written ``(bandwidth, dose)``, at this size, in these
+#: configurations.  It is never the evidence of the band or of a stratified pair, whose limits quote
+#: the one stratified cell that it reports without a gate.
+DOSE_RESPONSE_NEAR_FLOOR_STUDY: Final[str] = "dose-response-near-floor"
+DOSE_RESPONSE_NEAR_FLOOR_PAIRS: Final[tuple[tuple[float, float], ...]] = (
+    (1.0, 0.1),
+    (1.0, 4.9),
+    (0.5, 0.25),
+    (0.5, 4.75),
+)
+DOSE_RESPONSE_NEAR_FLOOR_ROWS: Final[int] = 2_000
+#: The lowest and highest coverage of the shipped interval over those pairs, by outcome, as the
+#: labels quote it.  ``tests/unit/test_dose_response_near_floor_design.py`` holds each to the run.
+DOSE_RESPONSE_NEAR_FLOOR_COVERAGE: Final[dict[str, tuple[float, float]]] = {
+    "binary": (0.946, 0.952),
+    "continuous": (0.957, 0.962),
+}
+#: The coverage of the one stratified pair the study reports, at n = 8,000 with learned nuisances.
+DOSE_RESPONSE_NEAR_FLOOR_STRATUM_COVERAGE: Final[tuple[float, float, float]] = (
+    0.940,
+    0.930,
+    0.949,
+)
+DOSE_RESPONSE_NEAR_FLOOR_MEASURED: Final[frozenset[tuple[str, str, bool]]] = frozenset(
+    {("binary", "logistic", False), ("continuous", "linear", False)}
+)
+
 #: The one configuration whose simultaneous band the study measures (the band cell, on 15
 #: pairs of the binary declaration).  A band of any other configuration reads experimental.
 DOSE_RESPONSE_BAND_MEASURED: Final[tuple[str, str, bool]] = ("binary", "logistic", False)
@@ -1184,6 +1258,108 @@ DOSE_RESPONSE_BAND_DRAWS: Final[int] = DEFAULT_N_REPLICATES
 #: ``dose-response-npcausal`` comparator fits the triweight kernel, but on a law whose curve is a
 #: line, where kernel bias is zero by construction, so it measures nothing kernel-specific.
 DOSE_RESPONSE_KERNEL: Final[str] = "epanechnikov"
+
+
+def _few_rows(estimate: ParameterEstimate) -> bool:
+    """Whether a supported pair's df is below the value under which the summary prints it."""
+    df = estimate.effective_df
+    return estimate.support.label == "supported" and df is not None and df < DF_SHOWN_BELOW
+
+
+def _few_rows_limit(estimate: ParameterEstimate) -> str:
+    """The limit a supported pair carries when a few rows set its interval's width."""
+    assert estimate.effective_df is not None
+    return (
+        "A few rows carry most of this interval's uncertainty (df "
+        f"{distinct_texts(estimate.effective_df, DF_SHOWN_BELOW, spec='.1f')[0]}), because of a "
+        "large dose weight or an uncommon or extreme outcome. Coverage can then stay below the "
+        "nominal level, and when the curve is skewed the misses fall mostly on one side. More "
+        "rows near this dose help. A wider bandwidth can also help, but it estimates a more "
+        "smoothed mean."
+    )
+
+
+def _past_band(
+    estimates: Mapping[str, ParameterEstimate], band: SimultaneousBands, names: Sequence[str]
+) -> tuple[str, ...]:
+    """The ``names`` whose own interval reaches past the band's on at least one side."""
+    past = []
+    for name in names:
+        low, high = estimates[name].ci
+        band_low, band_high = band.bands[name]
+        if low < band_low or high > band_high:
+            past.append(name)
+    return tuple(past)
+
+
+def _shortfall_limit(names: Sequence[str]) -> str:
+    """The limit a band carries when the pairs ``names`` have intervals that pass it."""
+    return (
+        f"At {', '.join(names)} the pair's own interval reaches past this band on at least one "
+        "side. For a statement about all pairs, take the further limit on each side there. For "
+        "one pair chosen before the fit, read its own interval."
+    )
+
+
+def _pair_limits(configuration: tuple[str, str, bool]) -> tuple[str, ...]:
+    """What the registered cells of one configuration measured, a sentence for each study."""
+    general = "One law family on a declared interval. The default learner library is not measured."
+    if configuration not in DOSE_RESPONSE_MEASURED:
+        return (general,)
+    before = (
+        "declared sieve learners, under the normal Wald interval, which the current interval "
+        "contains"
+    )
+    if configuration[2]:
+        pairs, n = DOSE_RESPONSE_SCENARIO_SIZES["strata"]
+        coverage, low, high = DOSE_RESPONSE_NEAR_FLOOR_STRATUM_COVERAGE
+        cells = [
+            f"Measured at n = {n:,} over {pairs // 2} doses at one bandwidth in each of two "
+            f"strata, with {before}.",
+            "At bandwidth 1 and dose 0.25 in one stratum, at n = 8,000 with declared sieve "
+            f"learners, the current interval covered {coverage:.3f} (99% interval {low:.3f} to "
+            f"{high:.3f}), below the nominal 0.95 ({DOSE_RESPONSE_NEAR_FLOOR_STUDY}, reported "
+            "without a gate).",
+        ]
+    elif configuration[0] == "binary":
+        pairs, n = DOSE_RESPONSE_SCENARIO_SIZES["binary"]
+        _, small = DOSE_RESPONSE_SCENARIO_SIZES["tail"]
+        cells = [
+            f"Measured over {pairs} (bandwidth, dose) pairs at n = {n:,} and at one pair near "
+            f"the support floor at n = {small:,}, with {before}."
+        ]
+    else:
+        pairs, n = DOSE_RESPONSE_SCENARIO_SIZES["gaussian"]
+        cells = [f"Measured over {pairs} doses at one bandwidth at n = {n:,}, with {before}."]
+    if configuration in DOSE_RESPONSE_NEAR_FLOOR_MEASURED:
+        low, high = DOSE_RESPONSE_NEAR_FLOOR_COVERAGE[configuration[0]]
+        cells.append(
+            f"Measured near the support floor at {len(DOSE_RESPONSE_NEAR_FLOOR_PAIRS)} "
+            f"(bandwidth, dose) pairs at n = {DOSE_RESPONSE_NEAR_FLOOR_ROWS:,}, with the true "
+            "outcome regression and a near-exact dose density: the current interval covered "
+            f"{low:.3f} to {high:.3f}."
+        )
+    return (general, *cells, "Another size or pair extrapolates from those cells.")
+
+
+def _measured_reason(configuration: tuple[str, str, bool]) -> str:
+    """Why a measured configuration's pairs read supported: its cells, by study."""
+    scenario = DOSE_RESPONSE_MEASURED[configuration]
+    sizes = [DOSE_RESPONSE_SCENARIO_SIZES[name] for name in scenario.split(", ")]
+    cells = " and ".join(
+        f"{pairs} {'pair' if pairs == 1 else 'pairs'} at n = {n:,}" for pairs, n in sizes
+    )
+    text = (
+        f"The registered {DOSE_RESPONSE_STUDY} study measures this configuration at {cells} "
+        f"(scenario {scenario})"
+    )
+    if configuration not in DOSE_RESPONSE_NEAR_FLOOR_MEASURED:
+        return f"{text}."
+    return (
+        f"{text}, and the registered {DOSE_RESPONSE_NEAR_FLOOR_STUDY} study at "
+        f"{len(DOSE_RESPONSE_NEAR_FLOOR_PAIRS)} pairs near the support floor at "
+        f"n = {DOSE_RESPONSE_NEAR_FLOOR_ROWS:,}."
+    )
 
 
 def dose_response_support(
@@ -1291,13 +1467,14 @@ def dose_response_support(
         "One law family on a declared interval, with declared sieve learners. The default "
         "learner library is not measured."
     )
-    limits = (learners, "Sample sizes 1,000 to 8,000.")
+    limits = _pair_limits(configuration)
     band_limits = (
         learners,
         f"Joint coverage was measured at n = {DOSE_RESPONSE_BAND_ROWS:,} for one family of "
         f"{DOSE_RESPONSE_BAND_PAIRS} (bandwidth, dose) pairs only. A band at another sample size "
         "or over other pairs extrapolates from that cell.",
         "The band is built on the identity scale, so its limits can leave the outcome's range.",
+        "The band carries no small-sample correction.",
     )
     if reasons:
         text = " ".join(reasons)
@@ -1305,12 +1482,12 @@ def dose_response_support(
             Support("experimental", text, limits=limits),
             Support("experimental", text, limits=band_limits),
         )
-    scenario = DOSE_RESPONSE_MEASURED[configuration]
     pairs = Support(
         "supported",
-        f"The registered {DOSE_RESPONSE_STUDY} study measures this configuration "
-        f"(scenario {scenario}).",
-        (DOSE_RESPONSE_STUDY,),
+        _measured_reason(configuration),
+        (DOSE_RESPONSE_STUDY, DOSE_RESPONSE_NEAR_FLOOR_STUDY)
+        if configuration in DOSE_RESPONSE_NEAR_FLOOR_MEASURED
+        else (DOSE_RESPONSE_STUDY,),
         limits=limits,
     )
     if configuration == DOSE_RESPONSE_BAND_MEASURED:
@@ -1791,7 +1968,7 @@ class DoseResponseTMLE:
         )
         # simultaneous_bands() leaves the band unclassified.  With every pair supported, the band
         # reads its own measured configuration; otherwise it joins the pairs' reasons.  The
-        # limits stay the band's own: the pairs' size range describes pointwise intervals.
+        # limits stay the band's own: the pairs' cells describe pointwise intervals.
         pair_support = combine_support(estimate.support for estimate in estimates.values())
         band = replace(
             band,
@@ -1804,6 +1981,28 @@ class DoseResponseTMLE:
                 )
             ),
         )
+        past = _past_band(estimates, band, [cell.name for cell in supports])
+        if past:
+            assert band.support is not None
+            band = replace(
+                band,
+                support=replace(
+                    band.support, limits=(*band.support.limits, _shortfall_limit(past))
+                ),
+            )
+        # After the band's label: combine_support() reads records with different limits as two
+        # support rows, so these limits would turn a measured band experimental.
+        estimates = {
+            name: replace(
+                estimate,
+                support=replace(
+                    estimate.support, limits=(*estimate.support.limits, _few_rows_limit(estimate))
+                ),
+            )
+            if _few_rows(estimate)
+            else estimate
+            for name, estimate in estimates.items()
+        }
         notes: list[str] = []
         if shift > QUADRATURE_TOLERANCE:
             notes.append(
@@ -2068,6 +2267,9 @@ class DoseResponseTMLE:
                     support=_pair_support(configured, below),
                     # Each pair's fluctuation solves its score or the fit refuses (above).
                     rule_widened=False,
+                    # A boundary pair's kernel weight is signed, so its target has no (0, 1)
+                    # range for a logit; the skew-widened t needs none (X290).
+                    skew_interval=True,
                 )
             out.append((estimates, tuple(supports), scores))
         return out

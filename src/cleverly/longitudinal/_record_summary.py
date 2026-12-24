@@ -108,6 +108,48 @@ def msm_fit_repr(fit: MSMRegimenFit) -> str:
     return short_repr(type(fit).__name__, facts)
 
 
+def _rows_text(information: float) -> str:
+    """Rows' worth of information, to one decimal below 100."""
+    if np.isnan(information):
+        return vocabulary.MISSING
+    return f"{information:,.1f}" if information < 100 else f"{information:,.0f}"
+
+
+def _few_rows_table(diagnostics: StructuralDiagnostics) -> SummaryTable:
+    """The least-informed cell and the largest share of one row or cluster at each time."""
+    rows = []
+    for index, unit in enumerate(diagnostics.largest_share):
+        cell = diagnostics.limiting_cell[index] if diagnostics.limiting_cell else None
+        if cell is None:
+            shown = [Cell(None, vocabulary.MISSING)] * 3
+        else:
+            level = vocabulary.DIAGNOSTICS_LEVEL.format(level=cell.level, reference=cell.reference)
+            shown = [
+                Cell(cell.cell, f"{cell.cell}, {level}" if cell.cell else level),
+                Cell(cell.rows, count_text(cell.rows)),
+                Cell(cell.information, _rows_text(cell.information)),
+            ]
+        rows.append(
+            (
+                Cell(index + 1, vocabulary.DIAGNOSTICS_TIME.format(time=index + 1)),
+                *shown,
+                Cell(unit, f"{unit:.1%}"),
+            )
+        )
+    return SummaryTable(
+        (
+            vocabulary.DIAGNOSTICS_NODE,
+            vocabulary.DIAGNOSTICS_CELL,
+            vocabulary.DIAGNOSTICS_CELL_ROWS,
+            vocabulary.DIAGNOSTICS_CELL_WORTH,
+            vocabulary.DIAGNOSTICS_UNIT,
+        ),
+        tuple(rows),
+        title=vocabulary.DIAGNOSTICS_CELL_TABLE,
+        kind="other",
+    )
+
+
 def structural_diagnostics_summary(diagnostics: StructuralDiagnostics, detail: Detail) -> Summary:
     """Build the summary of what an SNMM fit measured about positivity.
 
@@ -160,11 +202,14 @@ def structural_diagnostics_summary(diagnostics: StructuralDiagnostics, detail: D
     header = [
         (vocabulary.DIAGNOSTICS_CONSTANT, count_text(diagnostics.n_constant_fits)),
     ]
+    tables = [table]
+    if diagnostics.largest_share:
+        tables.append(_few_rows_table(diagnostics))
     return Summary.build(
         title=vocabulary.DIAGNOSTICS_TITLE,
         header=header,
         header_split=len(header),
-        tables=[table],
+        tables=tables,
         sections=(
             [SummarySection(vocabulary.SECTION_HOW_TO_READ, (vocabulary.DIAGNOSTICS_READING,))]
             if detail == "full"

@@ -176,6 +176,10 @@ class ColumnQuasiBinomial(BaseEstimator):
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The columns kept."""
+        return columns - int(self.drop_last)
+
     def __init__(self, drop_last: bool = False) -> None:
         self.drop_last = drop_last
 

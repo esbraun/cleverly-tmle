@@ -51,6 +51,16 @@ def fit(**settings: Any) -> Any:
         )
 
 
+#: The Wald interval the study gates by BCa instead, so the row leaves it experimental.
+BCA_ONLY = "ey_regimen[high]"
+
+
+def wald_labels(frame: Any) -> set[str]:
+    """The labels of the estimates whose Wald interval the row's study measured."""
+    assert BCA_ONLY in set(frame["estimand"])
+    return set(frame.loc[frame["estimand"] != BCA_ONLY, "support"])
+
+
 @pytest.fixture(scope="module")
 def default() -> Any:
     return fit()
@@ -64,7 +74,7 @@ def bounded() -> Any:
 def test_a_converged_fit_keeps_its_label(default: Any) -> None:
     frame = default.to_frame()
     assert default.diagnostics.score_equations().passed
-    assert (frame["support"] == "supported").all()
+    assert wald_labels(frame) == {"supported"}
     reasons = frame.get("support_reason")
     assert reasons is None or not reasons.fillna("").str.contains(SCORE_OPENING).any()
 
@@ -96,7 +106,7 @@ def test_the_verdict_is_what_labels_the_fit(monkeypatch: pytest.MonkeyPatch) -> 
     # so the condition, not the key, is what reads the walk.
     monkeypatch.setattr(estimator_module, "longitudinal_score_reason", lambda check: None)
     frame = fit(step_bound=BOUND).to_frame()
-    assert (frame["support"] == "supported").all()
+    assert wald_labels(frame) == {"supported"}
 
 
 def test_the_bootstrap_reads_the_same_label() -> None:

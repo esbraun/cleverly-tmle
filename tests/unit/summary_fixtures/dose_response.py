@@ -92,7 +92,15 @@ def study() -> Any:
         )
 
 
+def rare_outcome() -> Any:
+    """An interior fit whose rare outcome rests each interval on few rows, past its band."""
+    from tests.unit.test_dose_response_intervals import _interior
+
+    return _interior(True, doses=(2.4, 2.6))
+
+
 FIXTURES: dict[str, Any] = {
     "direct": Case(direct, names=_NAMES, fidelity=read_dose_response),
+    "rare_outcome": Case(rare_outcome, names=_NAMES, fidelity=read_dose_response),
     "study": Case(study, names=_NAMES, fidelity=read_dose_response),
 }

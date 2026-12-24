@@ -1074,12 +1074,34 @@ def test_collaborative_submodel_alpha_is_specific_to_the_strategy(
         alternatives = (0.995,)
     else:
         assert measured == 0.995
-        assert row.kinds == (
-            {"point", "wald", "derived"} if case.row == "C10.multi_arm" else {"point", "wald"}
-        )
+        from tests.studies.ctmle_derivative_properties import cells
+
+        declared = {
+            "C10.in_sample": "in_sample",
+            "C10.stacked": "cross_fitted",
+            "C10.multi_arm": "multi_arm",
+            "C10.missing_outcome": "missing_outcome",
+            "C10.clustered": "cluster_robust",
+        }
+        assert case.cell == declared[case.row]
+        family = "clustered_inference" if case.row == "C10.clustered" else "interval_calibration"
+        (cell,) = (c for c in cells() if (c.family, c.cell) == (family, case.cell))
+        assert cell.estimand == ("ate[1.0 vs 0.0]" if case.row == "C10.multi_arm" else "ate")
+        assert row.kinds == {"point", "wald"}
+        (name,) = result.derivative_estimands
+        assert name == cell.estimand or (cell.law.k == 3 and name == "ate[1 vs 0]")
+        point = support_for(result, "working_mechanism_plugin", kind="point", estimand=name)
+        assert point.label == "supported" and case.slug in point.evidence
         for kind in row.kinds:
-            record = support_for(result, "influence_curve", kind=kind)
-            assert record.label == "supported" and case.slug in record.evidence
+            for target in (None, "ey0", "rr", "or", "ate[2.0 vs 0.0]"):
+                record = support_for(result, "working_mechanism_plugin", kind=kind, estimand=target)
+                assert record.label == "experimental" and case.slug not in record.evidence
+                assert "checked only" in record.reason
+            provisional = support_for(result, "influence_curve", kind=kind, estimand=name)
+            assert provisional.label == "experimental" and case.slug not in provisional.evidence
+            assert "interval procedure" in provisional.reason
+        bare = replace(result, derivative_estimands=frozenset())
+        assert support_for(bare, "working_mechanism_plugin", estimand=name).label == "experimental"
         if case.row == "C10.in_sample":
             assert "ctmle-derivative-coverage-draws" in " ".join(row.limits)
         if case.row == "C10.clustered":

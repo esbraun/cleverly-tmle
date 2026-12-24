@@ -395,6 +395,36 @@ by name is refused when you build the configuration. For the same reason, leave 
 `cat_features` unset: your categories arrive already as 0/1 columns
 ([what a learner receives](../technical-reference/nuisance-learners.md#what-a-learner-must-provide)).
 
+For a binary treatment with unequal sampling weights, give TMLE a classifier whose `fit`
+names `sample_weight`. If you use a pipeline, the weights reach its final classifier even
+when you nest pipelines or ask the package to select covariates with `screen_treatment=True`.
+
+Scikit-learn's metadata routing lets each step ask for the extra arguments it needs. With
+routing on, tell the classifier to use weights and decide whether the scaler should use them
+too. For an `effect` with a binary outcome and treatment, this example selects covariates
+on each training fold, standardizes them without weights and fits a weighted classifier.
+
+```python
+from sklearn import config_context
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+
+with config_context(enable_metadata_routing=True):
+    scale = StandardScaler().set_fit_request(sample_weight=False)
+    model = LogisticRegression().set_fit_request(sample_weight=True)
+    treatment = Pipeline([("scale", scale), ("classifier", Pipeline([("lr", model)]))])
+    result = effect.estimate(
+        outcome_learner=LogisticRegression(),
+        treatment_learner=treatment,
+        screen_treatment=True,
+        min_retain=1,
+    )
+```
+
+With routing off, omit both `set_fit_request` calls and the `config_context` block.
+The scaler still uses unweighted means and variances.
+
 When learners are omitted, cleverly constructs a task-appropriate `SuperLearner` over three
 concrete sklearn candidates: histogram gradient boosting, a random forest, and lasso (`LassoCV`
 for a mean regression or L1 logistic cross-validation for a probability). When the method
@@ -485,11 +515,8 @@ included; that page says which checks the package runs on them.
 
 ## Choosing and checking learners
 
-Three rules divide the work between you and the package. You bring the learners: any
-scikit-learn-compatible model fits any slot ([learner choices](#learner-choices)), and the default
-library is only a starting point. You own their validation: whether your learners fit your data
-well enough depends on your data, so no study the package ran can settle it. The package gives you
-the tools to check them, listed below.
+Choose [learners](#learner-choices) that can use your data and weights, then check how well
+they fit your data. The default library is a starting point.
 
 The package validates the method. Its simulation studies show that an estimator's interval covers
 the truth when the outcome and treatment models are good enough. So a `supported` label says the
@@ -513,6 +540,24 @@ family, which a forest or a boosted tree does not. With cross-fitting each row's
 from models that never saw it. With `cross_fit=False` and a flexible learner the estimate reads
 `experimental`, its interval is still shown, and the reason says to cross-fit; a cross-fitted
 continuous outcome then needs `q_bounds`.
+
+A linear or logistic regression is simple enough only while it is narrow. In a fit without
+cross-fitting, an outcome model with more than one column for every 50 rows also reads
+`experimental`, because its interval can be too narrow. A model of a yes-or-no outcome also needs at
+least 12.5 events for every column, or non-events if they are rarer: 200 events allow at most 16
+columns, even with many thousands of rows. When the outcome is almost settled for most people and
+uncertain for a few, cross-fit even inside both limits.
+
+Columns count the treatment, dummy variables, product terms and spline
+terms, also those a penalty shrinks to zero. Clusters and small treatment groups lower the number allowed
+([in-sample width](../technical-reference/inference.md#width-of-an-in-sample-outcome-model)).
+For a treatment decided more than once, both limits apply at each time point to the rows that still
+follow the plan and are still observed ([how to count them](longitudinal-plans.md#count-the-rows-behind-each-plan)).
+
+Past the limit, cross-fit, or choose fewer covariates before you look at the outcomes. A class of your own
+that builds its own terms should state how many: define `cleverly_design_columns(self, inputs)`,
+which returns the number of fitted columns for a given number of input columns. `cleverly` also asks it
+about the inputs without the treatment columns, so it must answer for smaller numbers too.
 
 Before you report, check your learners on your data with these tools:
 
@@ -545,16 +590,16 @@ ran the subsample ladder and the drift check on data sets of 1,000 rows from one
 pipelines whose behaviour was known
 ([the study](../technical-reference/method-evidence/learner-assessment-point.md)). It confirms
 that both compute what they claim, and it measured how often each one fires on each pipeline.
-**Rerun pending** for the learner readings.
 
-The subsample ladder at 70% rejected the standard error on 44% and 45% of the data sets of two
-pipelines that work. It rejected on every data set of a pipeline that fits and scores its outcome
+The subsample ladder at 70% rejected the standard error on 42% and 32% of the data sets of two
+pipelines that work. It rejected on 199 of 200 data sets of a pipeline that fits and scores its outcome
 model (a random forest) on the same rows, where the refits spread about 1.8 times as widely as the
 standard error predicts. So a rejection alone does not show that a learner fails, while a
 rejection at both shares with a spread near 1.8 times the predicted one is a much stronger sign that
-the standard error is too small. The drift check found the move at half the training rows beyond 0.1 standard
-errors on 64% of the data sets of a nearest-neighbour learner that is still learning, and on 18%
-for a working pipeline. It found none for main-terms regressions that miss part of the true shape,
+the standard error is too small.
+
+The drift check found the move at half the training rows beyond 0.1 standard errors on 56% of the
+data sets of a nearest-neighbour learner that is still learning, and on 20% for a working pipeline. It found none for main-terms regressions that miss part of the true shape,
 because a learner that settles on the wrong answer does not drift.
 
 `result.diagnostics.learners()` reads your learners through their effect on the estimate. It
@@ -877,11 +922,10 @@ Elsewhere it prints its readings and says no calibration covers the fit.
 
 `refute(tests=("reassignment",))` runs the same test directly, and `ReassignmentLaw` changes the
 treatment models it chooses from. In
-[that study](../technical-reference/method-evidence/learner-assessment-reassignment.md), the check failed none of the 80 to 120 samples
-of each working pipeline it was checked on, and failed a pipeline with a wrong outcome model in 27
-to 30 of 30 samples
+[that study](../technical-reference/method-evidence/learner-assessment-reassignment.md), the check
+failed none of the 80 to 120 samples of each working pipeline it was checked on, and failed a
+pipeline with a wrong outcome model in 27 to 30 of 30 samples
 ([refutation operations](../technical-reference/validation-methods.md#refutation-operations), "The reassignment plasmode").
-**Rerun pending** for the reassignment readings.
 
 ## One network for every time point
 
@@ -1188,7 +1232,9 @@ no fold's correction reads another fold's rows. `fold_evaluation=True` (keyword
 averaged over the folds, with a variance computed the same way. A learned-rule value can be
 scored this way too ([learned treatment rules](estimands.md)). Both are point-treatment settings. Under
 `fold_evaluation=True` the risk ratio, odds ratio and MSM coefficients are refused;
-[variations](../technical-reference/cv-tmle.md) gives the estimators and their refusals.
+[variations](../technical-reference/cv-tmle.md) gives the estimators and their refusals. With both
+settings together, the validation study measured the average treatment effect alone, so the average
+outcome under each treatment is marked `experimental`.
 
 ## Reuse an outer split
 

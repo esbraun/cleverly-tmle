@@ -85,6 +85,10 @@ class MarkovCellMeans(end_law.CellMeans):
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The cells of the two binary columns the outcome design is read on, less one."""
+        return 2 ** min(columns, 2) - 1
+
     def __init__(self, role: str = "outcome") -> None:
         self.role = role
 

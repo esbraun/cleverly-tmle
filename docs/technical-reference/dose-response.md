@@ -6,8 +6,8 @@ For a continuous treatment $A$, the dose-response curve $\theta(a) = E\{\bar Q(a
 $\bar Q(a, W) = E(Y \mid A = a, W)$, is not pathwise differentiable at a fixed dose in a
 nonparametric model, so no root-$n$ interval exists for it. `DoseResponseTMLE` estimates its
 kernel-smoothed version at declared bandwidths and doses, which is pathwise differentiable. It
-reports a Wald interval per declared pair and one simultaneous band over every declared pair. The
-band also covers the smoothed curve at a bandwidth chosen after the fit, provided the choice is one
+reports a skew-widened $t$ interval per declared pair and one simultaneous band over every declared
+pair. The band also covers the smoothed curve at a bandwidth chosen after the fit, provided the choice is one
 of the declared bandwidths.
 
 | claim | status |
@@ -159,10 +159,12 @@ inputs are the canonical gradient and the second-order remainder above.
    of step 2. The submodel is one function of $(a, W)$ read at the nodes, so the score equation
    $P_n D(\hat P^*) = 0$ holds once the fluctuation is solved. `result.scores` records each pair's
    score at its solution.
-5. Form each pair's Wald interval from its cross-fitted influence curve
+5. Form each pair's interval from its cross-fitted influence curve
    $H\{Y - \bar Q(A, W)\} + \int_D w_{h,a_0}\bar Q^*(\cdot, W) - \hat\theta_h(a_0)$, whose residual is
-   the initial out-of-fold regression's, and the band from the stacked curves by the studentized
-   max-$t$ multiplier bootstrap (`simultaneous_bands`).
+   the initial out-of-fold regression's. The interval is the skew-widened $t$ of
+   [Small-sample scale](inference.md#small-sample-scale), for a binary and a continuous outcome
+   alike. Form the band from the stacked curves by the studentized max-$t$ multiplier bootstrap
+   (`simultaneous_bands`).
 
 **Why the submodel moves along $w$.** In earlier releases the fluctuation moved along $H$ itself. A small
 fitted density then made $\varepsilon H$ reach hundreds on the logit scale at some nodes, the
@@ -318,23 +320,26 @@ columns.
 
 A pair below the floor keeps its interval and its place in the band, and its estimate carries the
 inference status `low_dose_support_plugin`, and the fit warns with `DataWarning`. The label says
-that the normal approximation behind the interval rests on few effective rows.
+that the approximation behind the interval rests on few effective rows.
 
 The node Kish size is the population Kish size $n (E\lvert H \rvert)^2 / E H^2$ written as
 integrals over the dose interval, so it reads the fitted density at the quadrature nodes. The
 sample Kish size of $H$ runs high under a heavy-tailed $H$, because a sample rarely holds the rows
 that set $E H^2$; the coverage pilots found tail pairs whose sample Kish sat far above the floor while their
 intervals under-covered. The node Kish reads only the fitted density, which can promise rows the
-sample lacks, so a pair whose window loads fewer rows than the floor is below it too. The default floor of 60 is the smallest floor a
+sample lacks, so a pair whose window loads fewer rows than the floor is below it too.
+
+The default floor of 60 is the smallest floor a
 band rule on the coverage pilots did not reject, and an acceptance study on fresh seeds accepted it:
 in nine simulated configurations and 60,000 fits, no node-Kish band at or above 60 covered less
-than 0.93 beyond its Bonferroni margin, and the fits in [60, 120) pooled covered 0.936. Just above the floor, on
-heavy-tailed laws at node Kish 60 to 80, the interval covers about 0.925 to 0.94, with the misses
-in the lower tail: the Wald interval is symmetric and the estimate's
-distribution is skewed there.
+than 0.93 beyond its Bonferroni margin, and the fits in [60, 120) pooled covered 0.936. That study scored
+the Wald interval that a pair took then. Just above the floor, on
+heavy-tailed laws at node Kish 60 to 80, it covered about 0.925 to 0.94, with the misses in the
+lower tail: the Wald interval is symmetric and the estimate's distribution is skewed there.
+[Intervals near the floor](#intervals-near-the-floor) describes the interval that replaced it.
 
 At the pairs read here, neither Kish size separated the intervals that under-cover from the others.
-Each of three runs used the label of its time:
+Each of three runs scored the Wald interval and used the label of its time:
 
 - The [dose-response pilot](method-evidence/dose-response.md#sizing) labelled by the sample Kish
   size. An unlabelled stratified pair with a mean Kish size of 69 covered 0.908 at n = 4,000. At
@@ -351,6 +356,41 @@ The `tail` scenario measures one pair near the floor, so its passing verdict doe
 floor at other doses, bandwidths or laws.
 [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) records what would remove
 the label.
+
+### Intervals near the floor
+
+A pair can clear the floor while a few rows still set the width of its interval. The interval's
+width reads a variance estimated from those rows, and their loaded residuals are skewed. The Wald
+interval accounts for neither. The registered
+[`dose-response-near-floor` study](method-evidence/dose-response-near-floor.md) measures both
+intervals on the same fits, at four pairs whose expected Kish size is 73 to 74, at $n$ = 2,000 with
+the true nuisances:
+
+| outcome | Wald | skew-widened $t$ |
+| --- | --- | --- |
+| binary | 0.934 to 0.939 | 0.946 to 0.952 |
+| continuous | 0.944 to 0.950 | 0.957 to 0.962 |
+
+The skew-widened $t$ widens both sides for the noise of the variance, through the moment degrees of
+freedom $\nu$, and the side the curve's skewness points to by $\lvert a \rvert K\,\widehat{se}$. It
+contains the Wald interval on every sample, so no pair loses coverage. Two limits remain:
+
+- $K = 2z^2 + 1$ is the polynomial of a studentized mean. A targeted pair is not a mean: the
+  standard error's own expansion differs, so the correction is approximate here.
+- $\nu$ and $a$ are read from the same few rows. Under a heavy-tailed $1/\hat g$ a sample often
+  lacks the rows that would show the skew, and the interval can still under-cover: at two pairs of
+  such a law it covered 0.945 and 0.942, and 0.944 and 0.939 among the fits above the floor.
+
+| what the fit reports | when | where |
+| --- | --- | --- |
+| a limit on the support label that says few rows carry the interval, with the df | a supported pair with `effective_df` below 250 | `support.limits`, `summary()`, `result.few_rows_pairs`, the curve plot |
+| `past_band` | the pair's own interval reaches past the simultaneous band on at least one side | `to_frame()`, `result.band_shortfalls`, `summary()`, the curve plot |
+
+The band has no small-sample correction, so near the floor it can be narrower than a pair's own
+interval. For a statement about all pairs, take the further of the two limits on each side at those
+pairs. That envelope contains the band, so its joint coverage is at least the band's.
+[X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) part (f) owns a calibrated
+correction.
 
 ## Compositions
 
@@ -376,7 +416,11 @@ Each pair's estimate carries `support.label`, and the band carries `result.band.
 label reads `supported` when the [registered study](method-evidence/dose-response.md) measured the
 fit's configuration, which
 `cleverly.estimators.dose_response.DOSE_RESPONSE_MEASURED` lists. Every measured configuration is
-cross-fitted, on iid unweighted rows with complete outcomes.
+cross-fitted, on iid unweighted rows with complete outcomes. The label of an unstratified pair in a
+measured configuration also cites the
+[near-floor study](method-evidence/dose-response-near-floor.md), which measures the shipped interval at
+four pairs just above the floor at $n$ = 2,000. No stratified pair and no band lists it as
+evidence. The `limits` of a stratified pair quote the one stratified cell that it reports without a gate.
 
 | outcome | fluctuation | strata | pointwise intervals | band | scenarios of the pointwise intervals |
 | --- | --- | --- | --- | --- | --- |
@@ -403,9 +447,12 @@ evidence for a band. The band reads `supported` in the configuration of that cel
 The pairs' estimates carry no range, so the
 band stays on the identity scale and a limit can leave [0, 1]. A pair below the support floor reads `experimental` with
 [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) as its evidence, and a
-band over such a pair reads `experimental` too. The label does not read the learners, the sample
+band over such a pair reads `experimental` too.
+
+The label does not read the learners, the sample
 size, the number or spacing of the pairs, or the law. The study measured declared sieve learners,
-one law family and sizes from 1,000 to 8,000, and the `limits` of each interval's label repeat that.
+one law family and sizes from 1,000 to 8,000, and scored the Wald interval, which the shipped
+interval contains. The `limits` of each interval's label name the cells and their sizes.
 The `limits` of the band's label state the one size and the one family of pairs that its cell
 measured. A band at another size or over other pairs extrapolates from that cell.
 
@@ -424,8 +471,8 @@ sentence of the label's reason. `DoseResponseTMLE` refuses a `multiplier_kind`, 
 `result.assess()` read its rows. Every supported row restates numbers the fit stores. No row
 refits, so a saved fit answers them too.
 
-- `support()` returns a `DoseResponseSupportReport`: the `pair_support` records, the floor, the
-  number of pairs below it and the quadrature shift. Its row reads `completed`, or `warning`
+- `support()` returns a `DoseResponseSupportReport`: the `pair_support` records, each pair's
+  `effective_df`, the floor, the number of pairs below it and the quadrature shift. Its row reads `completed`, or `warning`
   when some pair is below the floor, naming the pairs that carry the experimental
   `low_dose_support_plugin` interval. It never reads `passed`, because the floor bounds a label measured on
   simulated laws, not a positivity test of the sample
@@ -468,6 +515,8 @@ checks each row, the score scale and the out-of-fold source of the outcome recor
 | dropping $1/g$, leaving the plug-in untargeted, or reading the regression at the wrong node each miss the truth at every pair | `::test_each_targeting_mutation_misses_the_truth` |
 | every pair solves its score, including a 200-pair declaration; round trip; strata; support report; refusals before any learner fits | the fit tests in the same file |
 | a pair whose fluctuation does not solve its score raises `DataError`, which a repeated-sampling study records as one lost replicate | `::test_an_unsolved_fluctuation_is_a_data_error_a_study_records` |
+| the shipped interval equals a hand computation from the stored curve on three audited samples, where the estimates and standard errors did not move, and it contains the Wald interval; the band is unchanged | `tests/unit/test_dose_response_intervals.py::test_the_audited_pairs_keep_their_estimates_and_gain_the_interval_and_limit`, `::test_only_the_interval_moved` |
+| the wider side follows the skew: the fit of $1 - Y$ reflects both limits | `::test_the_wider_side_follows_the_skew` |
 | the study route equals the direct fit bit for bit, in five configurations | `tests/unit/test_dose_response_study.py::test_the_route_equals_the_direct_fit` |
 | each read method field reaches the engine and moves the fit away from the default; each unread field is refused before any learner | `::test_each_read_field_reaches_the_engine`, `::test_an_unread_field_is_refused_before_any_learner` |
 | a treatment-mechanism subset reads `experimental`, and the full set and no declaration read `supported` | `::test_a_treatment_mechanism_subset_reads_experimental` |

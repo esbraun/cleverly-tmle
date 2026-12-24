@@ -99,6 +99,7 @@ from .direct import (
     DirectRepresenter,
     MemberRepresenter,
     PointHistory,
+    _bind_dictionaries,
     _evaluate,
     stage_source,
 )
@@ -124,7 +125,7 @@ __all__ = [
 #: The inference status of a fit whose stage score equation was left unsolved.
 UNSOLVED: Literal["riesz_score_unsolved"] = "riesz_score_unsolved"
 
-#: The inference status of a direct fit on a dictionary that is not dense (plan 2.7).
+#: The inference status of a direct fit with a dictionary classified as fixed (plan 2.7).
 FIXED_DICTIONARY: Literal["riesz_fixed_dictionary_plugin"] = "riesz_fixed_dictionary_plugin"
 
 
@@ -261,6 +262,8 @@ def _stage_dictionaries(
     strategy: DirectRiesz,
     stage: StageName,
     label: str,
+    *,
+    metadata_only: bool = False,
 ) -> tuple[StageDictionary, ...]:
     """Each outer fold's dictionary on its training moment rows, refusing an oversized one."""
     trains = [np.isin(np.arange(len(moment_rows)), train) & moment_rows for train, _ in folds]
@@ -277,6 +280,7 @@ def _stage_dictionaries(
             names=history.names,
             declared_continuous=continuous,
             n_max=n_max,
+            metadata_only=metadata_only,
         )
         refusal = dictionary_size_refusal(
             stage.text(label), fitted.n_columns, default=fitted.default
@@ -308,18 +312,16 @@ def _fit_stage(
     c3 = 0.1 if strategy.c3 is None else float(strategy.c3)
     max_iter = 10 if strategy.max_iter is None else int(strategy.max_iter)
     fits: list[DirectFit] = []
-    trains: list[IntArray] = []
-    for fold, (train, _) in enumerate(folds):
-        rows = np.zeros(n, dtype=bool)
-        rows[train] = True
-        rows &= moment_rows
-        trains.append(np.flatnonzero(rows).astype(np.int64))
-        dictionary = dictionaries[fold]
+    trains = [np.asarray(train[moment_rows[train]], dtype=np.int64) for train, _ in folds]
+    dictionaries = _bind_dictionaries(dictionaries, history, trains)
+
+    def solve_fold(fold: int, indices: IntArray) -> None:
+        dictionary = dictionaries[fold]._working(strategy.tuning)
         fits.append(
             fit_streamed(
-                stage_source(dictionary, history, (level,), trains[-1]),
-                weights[rows],
-                units[rows],
+                stage_source(dictionary, history, (level,), indices),
+                weights[indices],
+                units[indices],
                 penalty=strategy.penalty,
                 tuning=strategy.tuning,
                 c2=float(strategy.c2),
@@ -332,6 +334,9 @@ def _fit_stage(
                 where=f"{stage.text(label)}, outer fold {fold}",
             )
         )
+
+    for fold, indices in enumerate(trains):
+        solve_fold(fold, indices)
     unsolved = [fold for fold, fit in enumerate(fits) if not fit.converged]
     if unsolved:
         _warn(
@@ -350,8 +355,8 @@ def _fit_stage(
             f"the penalty search of the direct representer of {stage.text(label)} reached "
             f"{MAX_SWEEPS:,} coordinate-descent sweeps on an inner fold of outer fold(s) "
             f"{searching}, so a held-out loss of the search reads an unfinished solve. "
-            "The chosen penalty's representer is solved on the whole fold, and the "
-            "interval stands.",
+            "The chosen penalty's representer is solved on the whole fold. "
+            "This warning alone does not withhold inference.",
             ConvergenceWarning,
             stacklevel=2,
         )
@@ -379,6 +384,7 @@ def plan_regimen_dictionaries(
     strategy: DirectRiesz,
     *,
     horizon: int,
+    metadata_only: bool = False,
 ) -> dict[int, tuple[PointHistory, tuple[StageDictionary, ...]]]:
     """Every node's history and fold dictionaries, before any learner (R-D4 refuses here).
 
@@ -394,6 +400,8 @@ def plan_regimen_dictionaries(
         The declared direct representer.
     horizon : int
         The last node.
+    metadata_only : bool
+        Skip continuous support until binding to the fitted history.
 
     Returns
     -------
@@ -413,7 +421,15 @@ def plan_regimen_dictionaries(
         history = _stage_history(data, masks, time, plan.label)
         out[time] = (
             history,
-            _stage_dictionaries(history, masks.at_risk(time), folds, strategy, stage, plan.label),
+            _stage_dictionaries(
+                history,
+                masks.at_risk(time),
+                folds,
+                strategy,
+                stage,
+                plan.label,
+                metadata_only=metadata_only,
+            ),
         )
     return out
 
@@ -451,7 +467,9 @@ def direct_regimen_representer(
         node the stored fits that reproduce each factor.
     """
     masks = plan.masks(data)
-    planned = plan_regimen_dictionaries(data, plan, folds, strategy, horizon=horizon)
+    planned = plan_regimen_dictionaries(
+        data, plan, folds, strategy, horizon=horizon, metadata_only=True
+    )
     stages = []
     fitted: dict[int, DirectRepresenter] = {}
     for time in range(horizon, 0, -1):
@@ -850,24 +868,30 @@ class RieszLTMLE(LTMLE):
         return None
 
     def _riesz_memory_check(
-        self, prepared: LongitudinalData, planned: Sequence[StageDictionary], horizon: int
+        self,
+        prepared: LongitudinalData,
+        planned: Sequence[tuple[int, int, int]],
+        horizon: int,
+        digests: int,
     ) -> _memory_guard.Prediction:
         """The guard's check with the direct representer's widest node fit (X141 part 2).
 
         The node fits run one at a time inside the recursion, beside the kept draws, so the
-        phase is the draws plus :func:`~cleverly.riesz._memory.phase_bytes` of the widest node
-        and fold, with its own :data:`~cleverly.riesz._memory.MARGIN`. The block cache's
+        phase is the draws plus :func:`~cleverly.riesz._memory.largest_phase` across all nodes
+        and folds, with its own :data:`~cleverly.riesz._memory.MARGIN`. The block cache's
         threshold is ``min(budget / 4, 2 GiB)``.
 
         Parameters
         ----------
         prepared : LongitudinalData
             The prepared panel.
-        planned : sequence of StageDictionary
-            Every regimen's, node's and fold's dictionary.
+        planned : sequence of tuples
+            Columns, training rows and sorted bytes per regimen, node and fold.
         horizon : int
             The last node a regimen's representer is composed to: its node histories, all
             built before its first node fit, are counted exactly.
+        digests : int
+            Digest bytes across draws, plans and all included nodes of each horizon.
 
         Returns
         -------
@@ -892,8 +916,8 @@ class RieszLTMLE(LTMLE):
         assert isinstance(strategy, DirectRiesz)
         stage = riesz_memory.StageCounts(
             n=int(prepared.n),
-            p=max(int(d.n_columns) for d in planned),
-            n_train=max(int(d.n_train) for d in planned),
+            p=max(p for p, _, _ in planned),
+            n_train=max(rows for _, rows, _ in planned),
             members=1,
             inner_folds=int(strategy.inner_folds) if strategy.penalty == "cv" else 0,
             tuning=strategy.tuning,
@@ -905,10 +929,9 @@ class RieszLTMLE(LTMLE):
             * prepared.n
             * sum(len(prepared.history_names(t)) + 1 for t in range(1, horizon + 1)),
             clustered=prepared.cluster is not None,
+            digests=digests,
         )
-        phase = riesz_memory.largest_phase(
-            stage, [(int(d.n_columns), int(d.n_train)) for d in planned]
-        )
+        phase = riesz_memory.largest_phase(stage, planned)
         # The kept draws and the learners' residents are live while a node's representer fits.
         riesz = base.counts.repeats * base.draw + base.learner + phase
         predicted = int(np.ceil(riesz_memory.MARGIN * riesz))
@@ -941,13 +964,13 @@ class RieszLTMLE(LTMLE):
     def support_options(self, data: LongitudinalData) -> dict[str, Any]:
         """The arguments of :func:`cleverly._support.riesz_options` for this fit's key.
 
-        As on a point fit: the representer and the submodel, and on a direct fit the
-        dictionary's kind and the tuning. Each node classifies its dictionary on its own
-        covariate history, read on every row before any learner, and the key holds the one
-        kind every node shares, else the first non-default kind in
-        :data:`cleverly._support.RIESZ_OPTION_VALUES` order, so a fit with any node off the
-        default sieve is never covered by a row of the default dictionary. A declared sieve and
-        a changed theorem tuning key apart from the studied defaults, as on a point fit.
+        A direct fit records the dictionary declaration and tuning. A scheduled user
+        sieve keys as ``"declared_sieve"`` even though its fitted kind is ``"fixed"``.
+        Each node uses its own history before fitting learners. When nodes differ,
+        the key takes the first declaration in :data:`cleverly._support.RIESZ_OPTION_VALUES`
+        order among the nodes.
+        Only the default keys as ``"sieve"``. See
+        :meth:`~cleverly.riesz.DirectRiesz.support_dictionary`.
 
         Parameters
         ----------
@@ -1112,18 +1135,25 @@ class RieszLTMLE(LTMLE):
             # R-D4 before any learner, on fits and plans alike: every regimen's dictionaries
             # at every node of every draw. A node's history and at-risk rows do not depend on
             # the horizon, so the last horizon covers every node.
-            horizon = max(int(h) for h in state.horizons)
-            planned = [
-                dictionary
-                for folds, _ in state.draws
-                for plan in state.plans
-                for _, dictionaries in plan_regimen_dictionaries(
-                    prepared, plan, folds, strategy, horizon=horizon
-                ).values()
-                for dictionary in dictionaries
-            ]
+            horizons = tuple(int(h) for h in state.horizons)
+            horizon = max(horizons)
+            planned: list[tuple[int, int, int]] = []
+            digests = 0
+            for folds, _ in state.draws:
+                for plan in state.plans:
+                    for time, (_, dictionaries) in plan_regimen_dictionaries(
+                        prepared, plan, folds, strategy, horizon=horizon, metadata_only=True
+                    ).items():
+                        digests += riesz_memory.digest_bytes(
+                            dictionaries, time=time, horizons=horizons
+                        )
+                        planned.extend(
+                            riesz_memory.fold_size(d, strategy.tuning) for d in dictionaries
+                        )
             if self._deferred_memory is not None:
-                state = state._replace(memory=self._riesz_memory_check(prepared, planned, horizon))
+                state = state._replace(
+                    memory=self._riesz_memory_check(prepared, planned, horizon, digests)
+                )
         if self._deferred_memory is not None:
             # No dictionary to size: the shipped check alone.
             counts, self._deferred_memory = self._deferred_memory, None
@@ -1250,8 +1280,9 @@ class RieszLTMLE(LTMLE):
         (:func:`~cleverly.riesz.diagnostics.warn_extreme_tails`).
 
         A node whose score equation was left unsolved, or a direct solve that stopped at its
-        sweep limit, withholds the interval (``riesz_score_unsolved``); a direct dictionary that
-        is not dense withholds it too (``riesz_fixed_dictionary_plugin``, plan 2.7).
+        sweep limit, withholds the interval (``riesz_score_unsolved``). A direct dictionary
+        of kind ``fixed`` also withholds it because approximation is unverified
+        (``riesz_fixed_dictionary_plugin``, plan 2.7).
         """
         with (
             cache_limit(self._riesz_cache_threshold),

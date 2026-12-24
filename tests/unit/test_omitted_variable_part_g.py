@@ -50,7 +50,7 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 import cleverly.sensitivity.omitted_variable as ov
 from cleverly import ATE, ATT, CausalStudy, PointTreatment
 from cleverly._summary.vocabulary import NOTE_TEXTS
-from cleverly.datasets import make_missing_outcome
+from cleverly.datasets import make_cde, make_missing_outcome
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError
 from cleverly.sensitivity._parameters import ArmParameter
@@ -87,11 +87,12 @@ def outcome_risk(a: int, z: int, w: int) -> float:
     return float(expit(-0.5 + 0.8 * a + 0.6 * z + 0.4 * w - 0.3 * a * w))
 
 
-def exact_frame(*, intermediate: bool = False) -> pd.DataFrame:
+def exact_frame(*, intermediate: bool = False, copies: int = 1) -> pd.DataFrame:
     """One row per support point, weighted by its probability.
 
     The weighted empirical law *is* the law, so every weighted mean below is an
-    expectation under it.  ``V`` marks ``W = 2`` and serves as a baseline stratum.
+    expectation under it.  ``V`` marks ``W = 2`` and serves as a baseline stratum. ``copies``
+    repeats every row, which leaves the law as it is and gives the fit more observations.
     """
     rows = []
     levels = range(2) if intermediate else range(1)
@@ -116,7 +117,7 @@ def exact_frame(*, intermediate: bool = False) -> pd.DataFrame:
                 "weight": p,
             }
         )
-    frame = pd.DataFrame(rows)
+    frame = pd.DataFrame(rows * copies)
     return frame if intermediate else frame.drop(columns="Z")
 
 
@@ -176,12 +177,12 @@ def learners() -> dict[str, Any]:
     }
 
 
-def response_fit(*, oracle: bool = False) -> Any:
+def response_fit(*, oracle: bool = False, copies: int = 1) -> Any:
     settings = oracle_learners() if oracle else learners()
     return (
         TMLE(estimands=("ey1", "ey0", "ate", "att", "atc"), **settings)
         .fit(
-            exact_frame(),
+            exact_frame(copies=copies),
             outcome="Y",
             treatment="A",
             covariates=["W"],
@@ -192,10 +193,10 @@ def response_fit(*, oracle: bool = False) -> Any:
     )
 
 
-def intermediate_fits(*, oracle: bool = False) -> Any:
+def intermediate_fits(*, oracle: bool = False, copies: int = 1) -> Any:
     settings = oracle_learners() if oracle else learners()
     return TMLE(estimands=("ey1", "ey0", "ate", "att", "atc"), **settings).fit(
-        exact_frame(intermediate=True),
+        exact_frame(intermediate=True, copies=copies),
         outcome="Y",
         treatment="A",
         covariates=["W"],
@@ -205,7 +206,7 @@ def intermediate_fits(*, oracle: bool = False) -> Any:
     )
 
 
-def composite_fit(*, oracle: bool = False) -> Any:
+def composite_fit(*, oracle: bool = False, copies: int = 1) -> Any:
     law = composite_law.TWO
     tables = law.law()
     return (
@@ -223,7 +224,7 @@ def composite_fit(*, oracle: bool = False) -> Any:
             random_state=0,
         )
         .fit(
-            law.frame(),
+            pd.concat([law.frame()] * copies, ignore_index=True),
             outcome="Y",
             treatment="A",
             covariates=["W"],
@@ -234,8 +235,8 @@ def composite_fit(*, oracle: bool = False) -> Any:
     )
 
 
-def stratum_fit(target: Any, *, missing: bool = True, oracle: bool = False) -> Any:
-    frame = exact_frame()
+def stratum_fit(target: Any, *, missing: bool = True, oracle: bool = False, copies: int = 1) -> Any:
+    frame = exact_frame(copies=copies)
     if not missing:
         frame = frame[frame["D"] == 1.0].drop(columns="D")
     design = PointTreatment(
@@ -694,11 +695,14 @@ class TestTheJointStrengthSentence:
 
 
 def every_configuration(
-    response: Any, composite: Any, intermediate: Any, stratified: dict[str, Any]
+    response: Any,
+    composite: Any,
+    intermediate: Any,
+    stratified: dict[str, Any],
+    cde: Any,
+    complete_stratum: Any,
 ) -> dict[str, Any]:
-    """One call per ``ovb_limit`` rule this sub-PR adds, keyed by the rule."""
-    cde = fit_cde(cde_frame(), ("ate",))[0.0]
-    complete_stratum = stratum_fit(ATE(), missing=False)
+    """One call per part G ``ovb_limit`` rule, keyed by the rule."""
     stratum_name = stratum_names(stratified["ate"], "ate")[0]
     complete_name = stratum_names(complete_stratum, "ate")[0]
     return {
@@ -733,7 +737,32 @@ class TestTheLimitReading:
     ) -> dict[str, Any]:
         with warnings.catch_warnings():
             warnings.simplefilter("ignore")
-            return every_configuration(response, composite, intermediate, stratified)
+            return every_configuration(
+                response,
+                composite,
+                intermediate,
+                stratified,
+                fit_cde(cde_frame(), ("ate",))[0.0],
+                stratum_fit(ATE(), missing=False),
+            )
+
+    @pytest.fixture(scope="class")
+    def narrow_calls(self) -> dict[str, Any]:
+        """The same configurations with enough observations for the width of their models.
+
+        An in-sample outcome model past the width limit withdraws a licence whatever the
+        registry says, and the exact laws' few rows leave every one of them past it.
+        """
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return every_configuration(
+                response_fit(copies=200),
+                composite_fit(copies=20),
+                intermediate_fits(copies=200),
+                {"ate": stratum_fit(ATE(), copies=200)},
+                fit_cde(make_cde(n=4_000, seed=3)[0], ("ate",))[0.0],
+                stratum_fit(ATE(), missing=False, copies=200),
+            )
 
     def test_every_test_fit_is_descriptive_on_the_shipped_registry(
         self, calls: dict[str, Any]
@@ -753,9 +782,10 @@ class TestTheLimitReading:
             assert _evidence(summary).startswith(DESCRIPTIVE_SENTENCE), rule
 
     def test_a_registered_row_licenses_exactly_its_configuration(
-        self, calls: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+        self, narrow_calls: dict[str, Any], monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Mutation control: each row flips its own rule and leaves the others descriptive."""
+        calls = narrow_calls
         for rule in calls:
             monkeypatch.setattr(interpretation, "VERDICT_EVIDENCE", (covering_row(rule),))
             readings = {name: call() for name, call in calls.items()}

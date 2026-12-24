@@ -239,7 +239,7 @@ def test_the_first_note_states_the_sizes_at_which_the_study_gates_each_interval(
         sentences = note.split(". ")
         assert {int(n.replace(",", "")) for n in pattern.findall(sentences[1])} == wald, row.id
         assert {int(n.replace(",", "")) for n in pattern.findall(sentences[2])} == bca, row.id
-        assert "neither n nor the quantity" in note, row.id
+        assert "The row grain does not check n" in note, row.id
     # Every row with a Wald or a BCa gate states its sizes.
     gated = {
         row.id

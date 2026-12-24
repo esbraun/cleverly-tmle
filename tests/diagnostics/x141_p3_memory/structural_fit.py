@@ -6,7 +6,8 @@ and fits :data:`cleverly.longitudinal._structural_memory.DRAW` and ``BAND``.
 
 Each phase has its own linear program over its traced readings. A reading is the phase's peak
 above the fit's entry: a draw's (``fit_draw``, with the draws before it kept) and the band's
-(``bands``). The program keeps every reading at or under its prediction before the margin and
+(``bands``, where the fit built its band: a fit whose intervals are withheld returns from the
+phase without a buffer, which :data:`BUILT` tells). The program keeps every reading at or under its prediction before the margin and
 minimizes the largest ratio of a prediction to its reading over the readings of at least
 :data:`SETTING` bytes; at that ratio, a second program minimizes the sum of ratios. ``MARGIN``
 is then the least multiple of 0.05, at least :data:`FLOOR`, that lifts every resident-set
@@ -38,6 +39,11 @@ FLOOR = 1.35
 #: The least reading that sets the worst ratio and ``FACTOR``.
 SETTING = 16 * 2**20
 
+#: The least share of its buffer term a band phase allocates when it builds the band. The term is
+#: twice the buffer, so a built band allocates at least half of it, and a phase that returns
+#: without one allocates next to nothing.
+BUILT = 0.25
+
 
 def records(source: Path) -> list[dict[str, Any]]:
     """The records of a directory of ``*.json`` or of one ``.jsonl`` file."""
@@ -67,6 +73,8 @@ def readings(rows: list[dict[str, Any]], phase: str) -> list[tuple[str, dict[str
             for p in record["phases"]:
                 if p["phase"] == "bands":
                     terms = guard.band_terms(counts(record))
+                    if p["above"] < BUILT * terms["band"]:
+                        continue
                     peak = p["entry"] - record["entry"] + p["above"]
                     out.append((f"{record['cell']}#band", terms, float(peak)))
     return out

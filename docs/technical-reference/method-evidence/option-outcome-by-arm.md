@@ -178,12 +178,13 @@ from the committed results and checked at the precision printed.
   under the correct mechanism here; the study claims the interval of the per-arm fit, not an
   advantage over the pooled one.
 - **Which intervals the study supports.** The `T53` rows cover the ATE on binary outcomes in
-  sample and stacked, and on bounded outcomes stacked. Only the in-sample binary fit also
-  supports arm means. Stacked means read `experimental`, as do continuous in-sample intervals
-  without [declared bounds](../inference.md#rare-outcomes-in-point-tmle). Requesting either a
-  risk ratio or an odds ratio makes every interval in the request experimental, including any
-  ATE. A ratio or contrast computed after fitting also reads `experimental`, even with supported
-  arm means. For the measured difference, request `ate` directly.
+  sample and stacked, and on bounded outcomes stacked. Only the in-sample binary fit also supports
+  arm means. Stacked means read `experimental`, with or without an interval, as do continuous
+  in-sample intervals without [declared bounds](../inference.md#rare-outcomes-in-point-tmle).
+  Requesting either a risk ratio or an odds ratio makes every interval in the request
+  experimental, including any ATE. A ratio or contrast computed after fitting also reads
+  `experimental`, even with supported arm means. For the measured difference, request `ate`
+  directly.
 
   The study does not cover the ATT, ATC, population attributable quantities, DR-TMLE, C-TMLE,
   more than two arms or weighted fits.

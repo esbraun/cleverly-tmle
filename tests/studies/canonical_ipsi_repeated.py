@@ -71,7 +71,7 @@ from tests.studies.evidence import replication
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.seeds import draw_replicate
 from tests.studies.fractional_glm import QuasiBinomialGLM
-from tests.studies.ltmle_repeated_properties import CellMeansBackoff
+from tests.studies.ltmle_repeated_properties import REPEATED_CELLS, CellMeansBackoff
 
 #: ``"placeholder"`` while the sizes below are the rules applied to declared uniform planning
 #: values, and ``"recorded"`` once pilots P4, P5 and P6 are pinned in the properties module.  The
@@ -330,8 +330,8 @@ def fit_cleverly(frame: pd.DataFrame, *, folds: int, simultaneous: bool = False)
     return IPSI(
         plans(),
         reference=REFERENCE,
-        outcome_learner=CellMeansBackoff(),
-        pseudo_learner=CellMeansBackoff(),
+        outcome_learner=CellMeansBackoff(REPEATED_CELLS),
+        pseudo_learner=CellMeansBackoff(REPEATED_CELLS),
         treatment_learner=QuasiBinomialGLM(),
         censoring_learner=QuasiBinomialGLM(),
         n_folds=folds,

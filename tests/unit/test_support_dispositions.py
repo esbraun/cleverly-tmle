@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import replace
 from pathlib import Path
 
+import pandas as pd
 import pytest
 
 from cleverly._support import registered_rows
@@ -128,6 +129,16 @@ class TestKinds:
             ("learned-rule-compositions", "interval_calibration/weighted__declared", ("wald",)),
             ("longitudinal-sdr", "clustered_calibration/clusters_20__known_ratio", ("wald_t",)),
             ("longitudinal-sdr", "clustered_calibration/clusters_200__known_ratio", ("wald",)),
+            (
+                "snmm-clustered-thin",
+                "clustered_thin_calibration/dense__first__deciding",
+                ("wald",),
+            ),
+            (
+                "snmm-clustered-thin",
+                "clustered_thin_calibration/spread0__contrast__deciding",
+                ("wald",),
+            ),
         ],
     )
     def test_a_t_reference_cell_reads_as_wald_t(
@@ -136,6 +147,32 @@ class TestKinds:
         # The cells of the rows that license ``wald_t`` read it; a normal-reference cell of the
         # same study stays ``wald``.
         assert sd.kinds_of(positive(slug, "property", key)) == expected
+
+    def test_the_clustered_structural_row_reads_each_of_its_cells_by_its_reference(self) -> None:
+        """The row licenses both kinds, so the two sweeps below pass over it."""
+        row = next(row for row in registered_rows() if row.id == "G42.clustered")
+        assert {"wald", "wald_t"} <= row.kinds
+        thin = [cell for cell in row.cells if cell.startswith("clustered_thin_calibration/")]
+        assert len(thin) == 7
+        for cell in thin:
+            assert sd.kinds_of(positive("snmm-clustered-thin", "property", cell)) == ("wald_t",)
+        dense = [cell for cell in row.cells if cell.startswith("interval_calibration/")]
+        assert len(dense) == 4
+        for cell in dense:
+            kinds = sd.kinds_of(positive("structural-nested-mean", "property", cell))
+            assert kinds == ("wald",), cell
+
+    def test_the_thin_cells_that_read_a_t_are_those_of_the_committed_run(self) -> None:
+        from tests.studies import snmm_clustered_thin as study
+
+        table = pd.read_csv(study.STUDY.artifact(study.REFERENCES_FILE))
+        read = table.loc[table["share_t_reference"] > 0.5]
+        gated = {
+            f"{study.FAMILY}/{study.property_cell(row.cell, row.estimate)}"
+            for row in read.itertuples()
+            if row.estimate in study.CELLS[row.cell].gated
+        }
+        assert gated == sd.T_REFERENCE_CELLS["snmm-clustered-thin"]
 
     def test_each_t_only_row_reads_its_cited_calibration_cells_as_wald_t(self) -> None:
         # A row that licenses ``wald_t`` and not ``wald`` must have each positive Wald
@@ -437,7 +474,7 @@ def problems(
         if entry.disposition == "withheld (status)":
             if row.key.engine[0] != "collaborative_tmle":
                 found.append(f"{key}: row {entry.row} does not hold the withheld engine")
-        elif sd.ROW_STUDY.get(key.slug, key.slug) not in row.evidence:
+        elif not set(sd.ROW_STUDY.get(key.slug, (key.slug,))) & set(row.evidence):
             found.append(f"{key}: row {entry.row} does not list the study")
         if entry.disposition == "supported with a stated limit":
             if not set(entry.kinds) <= row.kinds:

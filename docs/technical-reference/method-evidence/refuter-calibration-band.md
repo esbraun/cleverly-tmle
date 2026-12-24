@@ -78,11 +78,12 @@ The cell name gives the configuration, then the reading.
 
 All four property cells pass. The size cells reject in 10 (PJ1) and 12 (LJ1) of 200 trials, below
 the limit of 20. The power cells detect the defect in 50 (PJ1) and 49 (LJ1) of 50 trials, above the
-floor of 38. The registry `VERDICT_EVIDENCE` therefore holds one placebo row for each cell. Each
-row's scope is the configuration that its cells recorded in `cells.csv`.
+floor of 38. The registry `VERDICT_EVIDENCE` therefore holds one placebo row for PJ1 and one for LJ1.
 
 `tests/unit/test_refuter_calibration_band_registry.py` checks each scope against the passing cells
-of the committed run.
+of the committed run. It combines the configuration in `cells.csv` with the classifier ratio
+that `tests/studies/refuter_calibration_band.py` specifies for both designs. The committed table
+has no ratio column and records no individual refit's ratio method.
 
 The primary truth row passes at 1,000 replications. The phase was raised from 200 before the run.
 The bias interval, -0.0018 to 0.0027 in outcome units, lies inside the margin of 0.0068. Coverage
@@ -147,11 +148,15 @@ from the committed results and checked at the precision printed.
 | There is no cross-implementation evidence | No maintained implementation computes this rule |
 | Gross miscalibration only | A rule with true size 0.10 passes a size cell with probability 0.559. The check does not certify the size to two decimals |
 | One law and one size per cell | Each row covers $n \ge 2000$ at the cell's covariates per row. A smaller fit prints no verdict |
-| The study estimand and node count only | The PJ1 row covers the recorded parameter `ate_policy[up vs natural course]`, as the SG policy rows do. A policy with another name prints no verdict. The LJ1 row covers the recorded stem `ate_regimen`, because a longitudinal fit records the stem. It therefore covers any regimen contrast at three nodes. A fit with another fold count or node count prints no verdict |
+| The study policies and node count only | The PJ1 row covers `ate_policy[up vs natural course]`, where `up` is a shift of 0.5 capped at the declared band. The LJ1 row covers a shift of 0.25 capped at each node's band, at all three nodes, against the natural course. Both rows read what the policy does. The PJ1 row also reads its name, so the same policy under another name prints no verdict. A longitudinal fit records the stem `ate_regimen`, so LJ1's policy can have any name. Another shift, another cap, a comparison of two shifts, or a fit with another fold count or node count prints no verdict |
+| The settings that the cells ran | A weighted fit, a declared `g_bounds=` or targeting looser than the default prints no verdict |
 | One classifier only was measured | Both cells ran `QuadraticLogistic`, a learner class of the study module in `tests/studies`: a logistic regression on terms of degree one and two and on the policy's breaks. The scope does not name the classifier, so a fit inside it that uses another one also gets a verdict. That extension holds under the product-rate condition, which no cell measured |
-| The classifier ratio only | `ratio="density"` ran in no cell, so that reading stays descriptive |
+| The classifier ratio only | A verdict requires a verified classifier ratio in the original fit and every placebo refit. With `ratio=None`, setting `density_bins` selects the same method as `ratio="density"`. If even one fit used conditional densities or its method is unknown, the reading stays descriptive |
 | The stale-row power is approximate | The probe sizes the population shift of the placebo. The shift of one trial varies about it. LJ1's stale-row cell detected 49 of 50 |
 | The primary SE ratio is under-resolved | Its 99% interval, 0.976 to 1.099, contains 1 but leaves the band [0.93, 1.07]. The primary phase is a sanity check, and no rule row reads it |
+
+You [choose and check your learners](../../user-guide/methods-learners.md#choosing-and-checking-learners).
+A placebo verdict does not establish that they fit your data well.
 
 ## Reproduction
 

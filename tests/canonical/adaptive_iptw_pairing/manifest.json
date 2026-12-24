@@ -5,13 +5,13 @@
   "generated_with": {
     "subject": {
       "implementation": "adaptive_iptw",
-      "cleverly_version": "0.2.10",
-      "cleverly_commit": "9029c60edcc18b29f7da62a8c22462064330eaaa",
+      "cleverly_version": "0.2.11",
+      "cleverly_commit": "4940e26bc9fcdb626c9f03544899c95fdf31a680",
       "cleverly_worktree_clean": true,
       "python": "3.13.18",
-      "numpy": "2.5.5",
+      "numpy": "2.5.4",
       "scipy": "1.18.1",
-      "pandas": "3.1.2",
+      "pandas": "3.1.1",
       "scikit_learn": "1.9.1",
       "joblib": "1.6.0",
       "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
@@ -445,7 +445,7 @@
     }
   },
   "study_module_sha256": {
-    "tests/studies/canonical_adaptive_iptw_pairing.py": "3ec8490096b4af02b7711a0f4d0a370ef20a045ea6dd970b588ff28f81854c67",
+    "tests/studies/canonical_adaptive_iptw_pairing.py": "c0fc28fb96925b199ed8527029932b92cfe76bf25e1516b6dec372dcd274ecac",
     "tests/studies/adaptive_iptw_pairing_properties.py": "7e0847a5444057cc15815e7839b6c5f46138f497f9b707a8100960384616ba4b",
     "tests/studies/canonical_adaptive_iptw.py": "b25f701534dc722f399a572986303ca6fa5aad2d45a6ba288b2eb2219ba5fd0f",
     "tests/studies/adaptive_iptw_laws.py": "0fb82dfa40a517a49beb37be4c6a34843448363178d77833b8b5f966930861e2",
@@ -457,16 +457,16 @@
     "tests/discrete_law_composite.py": "54a8bfbe377526937e71e3f4a7899247e0dc872b41be72c7c4dd20c1d2368f73",
     "tests/discrete_law_mar.py": "1f09bb866e1c4c4c6975e9e58632d7acb05fff5d4abf7dc95e1081dab413b2d3",
     "tests/discrete_law_multi.py": "a2dee951fa1ec9f55dfdc9f6975778c64b45c59e05e9b80f7591f64e8d594a8e",
-    "src/cleverly/estimators/iptw.py": "aeef77c38ea7cb530ec0f7b45ba1d5722b1083a19222ee32e8fbf034b89da242",
+    "src/cleverly/estimators/iptw.py": "46115dbee6280f9795ff7a786412098ee6748102dc9198d20a30f6f963d1d0b0",
     "src/cleverly/estimators/reduced.py": "562cd6d3755331ed40872f0a364d9187576ce6dfc04499f9aaa717611eb5cc5b",
     "src/cleverly/fluctuation/mechanism.py": "72829cce87c33cb651b2aa21c0a2a364531e51470fd0271a67f6178afc9f4d42",
-    "src/cleverly/fluctuation/_score.py": "0c68af9db8d0b39b2e649c6cacf3cc09a3e402aaf8e15ceed082d6c8e5e568f6",
+    "src/cleverly/fluctuation/_score.py": "35dc358a4b0875b4b8e56ae73e9f087fe3edfa9e2e4adee09f2400564654bba7",
     "tests/studies/point_study_helpers.py": "ba46bee27be392a61ff1d224df1988b18e7b3f976a47cf0322c4aad99d426f87",
     "tests/studies/evidence/failures.py": "f8fb95f6ed18fc60e7b41ef77bf1abd49287eff0b1d997bd71e3b80939fe01e8",
     "tests/studies/evidence/comparison.py": "30a584e78e19060d23638ff27704a969acb3f7799eca5b522dc4cfa0ec06a056",
     "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
     "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
-    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/schema.py": "f2b33975a3d2ddcad70259b6a1176e959d3dbf7f935283aced3f2172eb2c259c",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5",
     "tests/canonical/drtmle/Dockerfile": "470471189bf2b407411d6a89a533e073fd4f2dffb971a9480702658d5da88fe2",
     "tests/canonical/adaptive_iptw_pairing/run_study.R": "67747b002f4753cb6b00510077de0d08ea1615ddec7a84168ddf797ab3b6af5f",
@@ -478,14 +478,14 @@
     "tests/canonical/study_harness.R": "ef78795459f0d41a7e112435bee900b1a982b39044a6d44b66be0fb599664b51"
   },
   "sha256": {
-    "replicates.parquet": "004427dca1d9be70753514470895c5ced6aa94abbd43070baac2d067c9f89592",
-    "summary.csv": "803821a0e507ae1d85ce920582a48de8667c9a9e2286146fe5c6660f1c0aa555",
-    "equivalence.csv": "b8416472496bf9b38b9cbaacbb8cb70760e2f49243f0fb201df70c68cd75cfad",
-    "performance-tests.csv": "f575ec12dd28af0234ee2c394388c7ab71152b15b6f5e3e876cb3f1636c8b8b9",
+    "replicates.parquet": "5b1cb03eb46370cdd5972bc74ae33f8f9b5338158ba367fac0e383d403b9539b",
+    "summary.csv": "31e08cf7a518eb56c9e55b7d5f63d03d9f6dc322033b0f033497d8d94993b64e",
+    "equivalence.csv": "9974e466f093ada56e9dadb95cb3beb386f2739fe68b75f4c0ccec63f4caf72b",
+    "performance-tests.csv": "60e25eefceb24494422d36fec76451672b07f91ac5c39084f047cd29820bb6f9",
     "property-replicates.parquet": "dd8a47681fd2920201f8b0d2016db74dbd4c45f019231350e31532ea17bde3d8",
     "properties.csv": "f9941c012c9d4382c92fe56bb4f353058b90d77dd321c10ee9db895b180b293a",
-    "agreement.csv": "f1dbfe8fca4a40af0d08015a8495beb6efe46231437fb844dca3b483e3fd31eb",
+    "agreement.csv": "50788656158a75ff1afa68d8c555a9b46617c1a047ca11050cf2b89ae66d347f",
     "failures.csv": "0b69a69ba499161561d886780297bd478250ac8faf5d09f3269e91b4999000ce",
-    "failure-accounting.csv": "01ffd431ed865af2fa4dfc4affdd0b7e1ad85bbb832299197b2cbb6c929b55fb"
+    "failure-accounting.csv": "e838e2552b1a68e24799f0f8f8daa0afc49aad07e784eaf1a4de6ac14eecd3e4"
   }
 }

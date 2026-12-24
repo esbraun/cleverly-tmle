@@ -701,10 +701,10 @@ def check_refits(namespace: dict[str, Any]) -> None:
         assert test.passed is None and test.rung == "L0"
         assert len(test.values) == 20 and test.original == pytest.approx(original)
     assert refutation.passed is None
-    # The only longitudinal calibration covers a survival fit, and the full summary says this fit
-    # differs on its outcome family.
+    # The nearest calibrated fit has a binary outcome too, but a continuous treatment (LJ1), and
+    # the full summary says this fit differs on its treatment.
     compared = refutation.summary(detail="full").section(vocabulary.SECTION_COMPARED).lines
-    assert any("another kind of outcome (binary)" in line for line in compared)
+    assert any("another kind of treatment (discrete)" in line for line in compared)
     # The placebo reading: "-0.0023826 ... spread 0.01815 ... t -0.5872 (p = 0.564) ... 1.15".
     placebo = tests["placebo"]
     values = np.asarray(placebo.values)

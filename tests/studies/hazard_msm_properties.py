@@ -251,6 +251,11 @@ class W1QuasiBinomial(QuasiBinomialGLM):
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """``W1``."""
+        del columns
+        return 1
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> W1QuasiBinomial:
         super().fit(np.asarray(X, dtype=float)[:, :1], y, sample_weight=sample_weight)
         return self

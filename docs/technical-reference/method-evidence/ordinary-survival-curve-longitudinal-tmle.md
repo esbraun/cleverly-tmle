@@ -187,9 +187,21 @@ The band rows are those of the band-finite-sample rerun, which re-measured both 
 committed fits when the default band moved from the Rademacher multiplier on the identity scale
 at 2,000 draws (`tests/canonical/band-rerun-decision.json`). Under the former band the
 `all_reported` cell was red at 0.9214, with a 99% interval from 0.9140 to 0.9283 that crossed the
-0.92 edge. On the same fits the default band covers 0.9308, with a 99% interval from 0.9239 to
-0.9373, and the cell passes. The family still inherits the horizon-two shortfall of the
-pointwise intervals above, so its coverage sits below the nominal 0.95.
+0.92 edge. This comparison with the former band reuses the same fits.
+
+On the 9,600 `all_reported` calibration fits at $n = 2{,}000$, both procedures covered every
+truth on 6,940 fits, the default band alone on 1,996, the pointwise intervals alone on 0 and
+neither on 664. Joint coverage was 8,936/9,600 (0.93083) for the band and 6,940/9,600 (0.72292)
+for the pointwise intervals. The observed difference of 0.20792 is descriptive. Zero
+pointwise-only cases do not imply nesting.
+
+The band's exact 99% interval [0.92389, 0.93734] lies inside the calibration range [0.92, 0.98].
+Coverage was 1.92 percentage points below nominal and even the upper endpoint fell below 0.95.
+The pointwise control also passed because its exact 99% interval [0.71099, 0.73462] ended
+below 0.95. These checks do not test a difference in coverage or isolate the effect of the
+critical value. Each procedure uses its own scales, and the maximum standardized deviations
+differed on all 9,600 pairs. Measuring the effect of changing only the cutoff would require
+holding the transformations and all other choices fixed.
 
 The one-step fit of [hazard-based survival targeting](../longitudinal-tmle.md#hazard-based-survival-targeting) is a different
 construction that supplies a band over the whole curve.

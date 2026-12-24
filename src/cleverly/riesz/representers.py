@@ -85,10 +85,14 @@ class DirectRiesz:
         The dictionary the representer is a linear combination of. ``None`` is the default
         sieve: the full tensor product of cosine bases of the ECDF-transformed continuous
         history columns, crossed with the joint categorical cells and the intervention cell.
-        Any other dictionary that is not dense withholds the interval. A sieve declares an
-        integer size or a schedule; a size chosen by cross-validation is refused. A dictionary
-        of more than 4,096 columns at any stage, default or declared, is refused before any
-        learner (R-D4).
+        Bare indicators crossed over all categorical history columns with declared levels
+        can supply inference. Other user dictionaries withhold ordinary inference.
+        A declared sieve stops at its basis limits, even when its size schedule grows.
+        An integer fixes the requested size. A mapping uses the last key at or below
+        the training count. A callable must return a deterministic nonnegative integer
+        at every required count and may be called repeatedly. Zero selects the constant.
+        The fit refuses a cross-validated size and dictionaries exceeding 4,096 columns
+        at any stage before any learner (R-D4).
     penalty : "cv" or float, default "cv"
         The penalty scale ``c1``. ``"cv"`` chooses it by cross-validation inside each outer
         training fold. A positive number fixes it.
@@ -214,9 +218,9 @@ class DirectRiesz:
     def support_dictionary(self, kind: str) -> str:
         """The dictionary a support key names, given its :func:`dictionary_kind` ``kind``.
 
-        A user :class:`~cleverly.bases.Sieve` of kind ``"sieve"`` meets the same theorem
-        conditions as the default, but no registered study ran one, so it keys as
-        ``"declared_sieve"`` and no row of the default dictionary covers it (X155-F4).
+        A callable or mapping schedule keys as ``"declared_sieve"``. This records how
+        the user specified the dictionary and makes no density claim. An integer size
+        keys as ``"fixed"``. Only the default can match a study of ``"sieve"`` (X155-F4).
 
         Parameters
         ----------
@@ -228,7 +232,11 @@ class DirectRiesz:
         str
             The kind the support key names.
         """
-        if kind == "sieve" and self.dictionary is not None:
+        from ..bases import Sieve
+
+        if isinstance(self.dictionary, Sieve) and (
+            callable(self.dictionary.size) or isinstance(self.dictionary.size, tuple)
+        ):
             return "declared_sieve"
         return kind
 

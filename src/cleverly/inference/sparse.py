@@ -38,8 +38,8 @@ it is a disclosed post-reading choice and not a pre-registered one.
 With clusters the unit is the cluster. Every measure reads the cluster sums of the curve, the
 same unit as the cluster variance and the cluster bootstrap.
 
-The warning keeps its threshold. On an unclustered estimate of a continuous outcome the
-interval it warns about is the skew-widened t
+The warning keeps its threshold. On an unclustered estimate of a continuous outcome, or one
+that declares ``skew_interval``, the interval it warns about is the skew-widened t
 (:attr:`~cleverly.inference.ParameterEstimate.interval_scale` ``"skew_t"``), which already
 reads a t at ``max(satterthwaite_df, 5)`` and widens the heavy side by the curve's
 acceleration; the warning says so. A binary-outcome coefficient keeps the normal reference,

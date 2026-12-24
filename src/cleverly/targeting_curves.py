@@ -45,6 +45,7 @@ import numpy as np
 from scipy.special import digamma
 
 from ._pooled_targeting import TARGETING_SPAN_RTOL, solve_pooled, span_basis
+from ._support import CLUSTER_POPULATION, Support
 from ._typing import FloatArray, IntArray
 from .data.known_mechanism import divides_by_declaration
 from .exceptions import CapabilityError, DataError, Refusal, RefusalReason
@@ -171,7 +172,10 @@ REASONS: Final[Mapping[str, str]] = {
         "outcome with an estimated mechanism only"
     ),
     "weights": "observation weights: the weighted rank positions follow grf's code, with no study",
-    "clusters": "clustered rows: the half-samples draw whole clusters, with no study",
+    "clusters": (
+        "clustered rows: the half-samples draw whole clusters, with no study. "
+        + CLUSTER_POPULATION.removesuffix(".")
+    ),
     "missing": "missing outcomes: the scores divide by the response mechanism, with no study",
     "multi_arm": "a pair of arms of a multi-arm treatment, with no study",
     "not_cross_fitted": "the ATE fit is not cross-fitted, which no study measures",
@@ -952,6 +956,10 @@ COLUMNS: Final[tuple[str, ...]] = (
     "mean_score",
     "status",
     "status_reason",
+    "band_support",
+    "band_support_reason",
+    "band_support_evidence",
+    "band_support_limits",
 )
 
 
@@ -978,16 +986,22 @@ class TargetingCurve:
         One entry per column of :data:`COLUMNS`, one row per estimate: the TOC and the gain at
         each grid point, the group effects, the AUTOC and the Qini, for each score and, with a
         comparison, their differences under the name ``"<score> - <compare>"``.
+        On each score's TOC rows below 1 with a band, ``band_support`` and
+        ``band_support_reason`` describe joint coverage for that whole grid.
+        ``band_support_evidence`` and ``band_support_limits`` list studies and limits
+        separated by semicolons. All four are null elsewhere. Only the primary score
+        in a two-score fit has joint coverage evidence.
     ate : float
         The average effect, read from the fluctuation's own constant column, so that each TOC
         equals its top-fraction mean minus this value exactly.
     critical_value : float
-        The sup-t critical value of the band over the grid points below 1, or ``nan`` when the
-        band is withheld.
+        The primary score's sup-t critical value over the grid points below 1, or ``nan``
+        when the band is withheld.
     n_half_samples : int
         Half-sample draws.
     alpha : float
-        Intervals hold at ``1 - alpha``; the band jointly.
+        The nominal coverage is ``1 - alpha`` for each pointwise interval and for the
+        band jointly over the grid points below 1.
     status : {"supported", "experimental"}
         The worst status of the rows.
     status_reason : str
@@ -1462,6 +1476,9 @@ def targeting_fit(
             arrays[name],
             layout,
             mass,
+            configuration=_configuration(route, outcome, known_mechanism),
+            primary=name == names[0],
+            compared=len(names) == 2,
         )
         if name == names[0]:
             critical = critical_name
@@ -1651,6 +1668,10 @@ class _TargetingRows:
             "mean_score": float(mean_score),
             "status": status,
             "status_reason": "; ".join(dict.fromkeys(texts)),
+            "band_support": None,
+            "band_support_reason": None,
+            "band_support_evidence": None,
+            "band_support_limits": None,
         }
         for column in COLUMNS:
             self.columns[column].append(values[column])
@@ -1665,6 +1686,80 @@ class _TargetingRows:
             self.reasons.append(withheld)
         return status, withheld is not None
 
+    def _band_support(
+        self,
+        members: Sequence[int],
+        configuration: tuple[str, str, str],
+        primary: bool,
+        compared: bool,
+        draws: int,
+    ) -> Support:
+        """Cell H checked one maximum over the primary score's whole grid."""
+        limits = (
+            "Cell H used two external scores, a continuous outcome and an estimated treatment "
+            "mechanism on 2,000 complete, independent, unweighted rows with binary treatment "
+            "and cross-fitted nuisances.",
+            "Joint coverage concerns only the nine grid points from 10% through 90%.",
+        )
+        reasons = []
+        if configuration != ("external", "continuous", "estimated"):
+            route, outcome, mechanism = configuration
+            reasons.append(
+                "The joint coverage study used external scores, a continuous outcome and an "
+                f"estimated treatment mechanism. This fit used the {route} route, a {outcome} "
+                f"outcome and {mechanism} treatment probabilities."
+            )
+        for code in self.config_codes:
+            if code != "unmeasured":  # The configuration above already identifies this case.
+                text = _reason_text(code)
+                reasons.append(f"{text[0].upper()}{text[1:]}.")
+        if not compared:
+            reasons.append(
+                "The study checked joint coverage in a two-score fit. This fit used one score."
+            )
+        if not primary:
+            reasons.append("The study checked joint coverage only for the primary score.")
+        if tuple(self.columns["q"][i] for i in members) != DEFAULT_GRID[:-1]:
+            reasons.append(
+                "The study checked joint coverage only at 10% through 90% in steps of 10%."
+            )
+        if self.alpha != 0.05:
+            reasons.append(
+                f"The study checked joint coverage at alpha 0.05. This fit used {self.alpha}."
+            )
+        if draws != 2000:
+            reasons.append(
+                f"The study checked joint coverage with 2,000 half-samples. "
+                f"This fit used {draws:,}."
+            )
+        for i in members:
+            if self.columns["status"][i] == "supported":
+                continue
+            percent = np.format_float_positional(100 * float(self.columns["q"][i]), trim="-")
+            if self.columns["rows_in_top"][i] < TARGETING_MEASURED_TOP_ROWS:
+                reasons.append(
+                    f"The top {percent}% has fewer than {TARGETING_MEASURED_TOP_ROWS} rows."
+                )
+            elif not self.columns["tied_cut"][i] and not self.config_codes:
+                reasons.append(f"The top {percent}% is experimental.")
+            if self.columns["tied_cut"][i]:
+                location = (
+                    "inside a tied block"
+                    if math.isfinite(self.columns["tie_share"][i])
+                    else "at or within one row of the edge of a tied block"
+                )
+                reasons.append(f"The cut for the top {percent}% falls {location}.")
+        if reasons:
+            return Support("experimental", " ".join(reasons), limits=limits)
+        return Support(
+            "supported",
+            "The targeting-curves study checked joint coverage of the nominal 95% band over "
+            "the nine fractions from 10% through 90% for the primary external score "
+            "in a two-score fit.",
+            evidence=("targeting-curves",),
+            limits=limits,
+        )
+
     def score_rows(
         self,
         name: str,
@@ -1677,6 +1772,10 @@ class _TargetingRows:
         score: FloatArray,
         layout: _Layout,
         mass: FloatArray,
+        *,
+        configuration: tuple[str, str, str],
+        primary: bool,
+        compared: bool,
     ) -> float:
         point_state: dict[float, tuple[str, bool, tuple[str, ...]]] = {}
         below = [q for q in grid if q < 1.0]
@@ -1709,10 +1808,12 @@ class _TargetingRows:
             critical, _ = studentized_critical_value(
                 estimates, matrix, np.broadcast_to(se, matrix.shape), self.alpha
             )
+        members = []
         for q in grid:
             fact = facts[q]
             _, withheld_flag, codes = point_state[q]
             if q < 1.0:
+                members.append(len(self.columns["q"]))
                 withheld = (
                     WITHHELD["top_rows"].format(guard=TARGETING_MIN_TOP_ROWS)
                     if withheld_flag
@@ -1748,6 +1849,15 @@ class _TargetingRows:
                     rows_in_top=fact.rows_in_top,
                     tied=False,
                 )
+        if math.isfinite(critical):
+            support = self._band_support(
+                members, configuration, primary, compared, len(draws[("toc", below[0])])
+            )
+            for index in members:
+                self.columns["band_support"][index] = support.label
+                self.columns["band_support_reason"][index] = support.reason
+                self.columns["band_support_evidence"][index] = ";".join(support.evidence)
+                self.columns["band_support_limits"][index] = ";".join(support.limits)
         for q in grid:
             fact = facts[q]
             _, withheld_flag, codes = point_state[q]

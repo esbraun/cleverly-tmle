@@ -173,9 +173,10 @@ JACKKNIFE_FAMILY_REFUSALS: Final[Mapping[str, tuple[str, str]]] = MappingProxyTy
 )
 
 #: The fewest positive-mass clusters from which a stacked cross-fitted ``TMLE`` takes
-#: ``cluster_variance="jackknife"``: ``few-cluster-floor-stacked`` finds the jackknife admissible
-#: from 10 clusters on every stacked configuration, its five-covariate one included (X54 part
-#: (j)), and measures no count below.
+#: ``cluster_variance="jackknife"``: the first run of ``few-cluster-floor-stacked`` found the
+#: jackknife admissible from 10 clusters on every stacked configuration, its five-covariate one
+#: included (X54 part (j)), and it measures no count below. In the rerun at 0.2.12 the jackknife
+#: covers 0.939 to 0.957 there and falls short of a default interval that covers above nominal.
 STACKED_JACKKNIFE_CLUSTERS: Final[int] = 10
 
 #: The refusal of a stacked ``TMLE`` jackknife below :data:`STACKED_JACKKNIFE_CLUSTERS`.
@@ -183,7 +184,7 @@ STACKED_JACKKNIFE_CLUSTERS: Final[int] = 10
 STACKED_JACKKNIFE_REFUSAL: Final[str] = (
     "cluster_variance='jackknife' on a stacked cross-fitted TMLE is measured from "
     f"{STACKED_JACKKNIFE_CLUSTERS} positive-mass clusters: the registered "
-    "few-cluster-floor-stacked study finds it admissible there and measures no smaller count. "
+    "few-cluster-floor-stacked study measures it there and at no smaller count. "
     "The data hold {clusters}."
 )
 
@@ -655,7 +656,7 @@ def jackknife_estimates(
     estimates: Mapping[str, Any],
     refits: Sequence[tuple[int, Mapping[str, Any] | None, str]],
     *,
-    support_of: Callable[[str], Any] | None = None,
+    support_of: Callable[[str, str], Any] | None = None,
 ) -> dict[str, Any]:
     """Each reported estimate with its jackknife variance, or withheld where a refit failed.
 
@@ -667,7 +668,7 @@ def jackknife_estimates(
         One ``(code, estimates, what)`` per left-out cluster: the refit's estimates, or
         ``None`` with ``what`` naming the error when the refit raised.
     support_of : callable or None
-        The support record of the fit at a status, for an estimate that takes the withheld
+        The support record of a named estimate at a status, for an estimate that takes the withheld
         refit status. ``None`` keeps each estimate's record.
 
     Returns
@@ -733,7 +734,7 @@ def jackknife_estimates(
 
 
 def with_jackknife(
-    estimate: Any, record: JackknifeVariance, *, support_of: Callable[[str], Any] | None = None
+    estimate: Any, record: JackknifeVariance, *, support_of: Callable[[str, str], Any] | None = None
 ) -> Any:
     """``estimate`` carrying ``record``: its variance, or the withheld refit status.
 
@@ -744,8 +745,8 @@ def with_jackknife(
     record : JackknifeVariance
         Its jackknife record.
     support_of : callable or None
-        The support record of the fit at a status, read when the estimate takes the withheld
-        refit status.
+        The support record of a named estimate at a status, read when the estimate takes the
+        withheld refit status.
 
     Returns
     -------
@@ -762,7 +763,7 @@ def with_jackknife(
             jackknife=record,
             inference=status,
             reference_df=estimate.reference_df if supplies_inference(status) else None,
-            support=estimate.support if support_of is None else support_of(status),
+            support=estimate.support if support_of is None else support_of(estimate.name, status),
         )
     variance = record.jackknife_variance
     if estimate.node is not None:

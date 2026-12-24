@@ -934,6 +934,8 @@ def test_support_follows_the_precedent_status(monkeypatch: pytest.MonkeyPatch) -
     reads its inputs under the reported status and record.
     """
     row = next(row for row in registered_rows() if row.id == "G39.ltmle.tau5")
+    # The fit is not the row's own, so the row checks no target: the status alone sets the label.
+    row = replace(row, targets=None)
     classify = estimator_module.classify_longitudinal_fit
 
     def on_the_row(*args: Any, **kwargs: Any) -> Any:
@@ -970,9 +972,11 @@ def test_support_follows_the_precedent_status(monkeypatch: pytest.MonkeyPatch) -
         assert result[name].inference == "constant_node_plugin"
         assert result[name].support == draws[1 if name == LEVEL_B else 2]
     contrast = result.contrast(lambda v: v[0] - v[1], [LEVEL_B, REF])
-    expected = combine_support((result[LEVEL_B].support, result[REF].support), kind="derived")
+    expected = combine_support(
+        (result[LEVEL_B].support, result[REF].support), kind="derived", interval="wald"
+    )
     # The record of the second draw's own inputs, which a precedent copy would report.
-    assert expected != combine_support((level[1], ref[1]), kind="derived")
+    assert expected != combine_support((level[1], ref[1]), kind="derived", interval="wald")
     assert contrast.support == expected
     assert result.ratio(LEVEL_B, REF).support == expected
     assert np.all(np.isfinite(result.covariance([LEVEL_B, REF])))

@@ -1,7 +1,11 @@
 # The clustered interval floors of the other point estimates
 
 **Rerun pending.** Its over-wide cells rest on a larger sparse-arm leverage correction than the
-package now applies.
+package now applies. Its `stratum_*` cells also centred each stratum's variance on every row and
+counted the clusters outside the stratum. The package now reads the stratum's own rows and clusters
+([unequal cluster sizes](../inference.md#unequal-cluster-sizes)). In a paired probe of the in-sample
+fits this raised the mean standard error by 1% to 4% where strata hold whole clusters, and left it
+within 0.1% where strata divide clusters.
 The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
 identifies the recorded run.
 
@@ -19,7 +23,7 @@ No other implementation computes these intervals at these counts, so the study h
 The publication policy is `reporting`. The floors it ships are the entries of
 `POINT_ESTIMAND_FLOORS`, raised to the family's ATE floor where a kind measured lower, and the
 ATE floors of `CLUSTER_INTERVAL_FLOORS`. They are the pre-X151 record's measurement (commit
-`fda49c30`), kept under `X151-F5` after the X151 regeneration, whose own floor table reads
+`fda49c30`), kept under `X313-few-cluster-width` after the X151 regeneration, whose own floor table reads
 differently ([the X151 regeneration](#the-x151-regeneration)):
 
 | kind | in-sample `TMLE` | stacked `TMLE` | fold-evaluated `TMLE` | `DRTMLE`, declared mechanism |
@@ -115,8 +119,8 @@ failure, so at those counts the floor rests on the positives alone: the control 
 uninformative there, not passed.
 
 The intervals are wider than they need to be, not too narrow, so
-the package keeps the floors above. The over-width and the raised keys are owned by `X151-F5`, to
-be re-declared with the 0.2.12 few-cluster study of the leverage correction. Fifteen keys read
+the package keeps the floors above. The over-width and the raised keys are owned by
+`X313-few-cluster-width`. Fifteen keys read
 lower floors than the pre-X151 record, for example in-sample `known_regime_mean` (15 to 6) and
 stacked `msm_log` (20 to 15). Their wider intervals pass sooner, so they are not lowered either,
 pending the same study. The primary's 10-cluster ATT over-covers the same way (0.981, SE ratio
@@ -354,7 +358,7 @@ The study is registered under `reporting`. The red-cell readings and the route w
 before the run. The [red-cell ledger](red-cells.md) holds the study by key: each key with a red
 cell, with its count. A key whose recorded floor is at or below its package entry is owned by
 `X54-estimand-floor`; the 62 keys the X151 regeneration raises above it, and the primary's
-over-wide ATT, are owned by `X151-F5`.
+over-wide ATT, are owned by `X313-few-cluster-width`.
 
 ## Measured values
 
@@ -409,5 +413,5 @@ from the committed results and checked at the precision printed.
 - **No comparator.** No other implementation computes these intervals at these counts.
 - **Over-width.** Under the arm leverage correction many intervals below 40 clusters are wider
   than the cluster SE needs, so they over-cover. The record's own floor table reads higher floors
-  from that over-width alone; the package keeps the floors above until `X151-F5` re-declares them
+  from that over-width alone; the package keeps the floors above, and `X313-few-cluster-width` owns the width
   ([the X151 regeneration](#the-x151-regeneration)).

@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import math
 from collections.abc import Sequence
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from . import _core
@@ -70,6 +71,17 @@ def _warnings(obj: Any) -> list[str]:
     if summary is None:
         return []
     return [note.text for note in summary().notes if note.kind == "warning"]
+
+
+def _tilt_of(tilt: Any, estimand: str) -> Any:
+    """The tilt with one estimand's rows and evidence, so its notes are about that estimand."""
+    keep = [index for index, name in enumerate(tilt.column("estimand")) if str(name) == estimand]
+    return replace(
+        tilt,
+        rows=tuple((name, tuple(values[index] for index in keep)) for name, values in tilt.rows),
+        readings=tuple(item for item in tilt.readings if item[0] == estimand),
+        studied=tuple(item for item in tilt.studied if item[0] == estimand),
+    )
 
 
 def _points(
@@ -269,9 +281,9 @@ def truncation(
 
         found.append(f"{chosen}: experimental. {plain_support_reason(experimental[0])}")
     else:
-        from .._support import outcome_conditions
+        from .._support import support_conditions
 
-        for text in outcome_conditions(str(reasons[0])):
+        for text in support_conditions(str(reasons[0])):
             found.append(f"{chosen}: {text}")
     if not has_ci:
         found.append(
@@ -497,7 +509,9 @@ def missingness(
             )
     if tilt.arm_gamma is not None:
         found.append(vocabulary.NOTE_TEXTS["tilt_direction_arms"])
-    _core.add_notes(axis, [*found, *_warnings(tilt), _others(estimands, chosen) or ""])
+    _core.add_notes(
+        axis, [*found, *_warnings(_tilt_of(tilt, chosen)), _others(estimands, chosen) or ""]
+    )
     return fig
 
 

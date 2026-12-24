@@ -438,8 +438,10 @@ class TestTheFewClusterPilot:
 
         The predictive SD adds the pilot difference's SE and the spread of the run's own
         difference over 4,000 draws. The threshold is the 99% Clopper-Pearson rule: 3,649 of
-        4,000 covered, 0.91225. Equal sizes predict 0.9392 and pass with probability about 1;
-        informative sizes predict 0.931 and pass with probability about 0.96.
+        4,000 covered, 0.91225. The rerun at release 0.2.12 widened the committed TMLE interval,
+        so equal sizes predict 0.9620 and informative sizes 0.9640, and both pass with
+        probability about 1. The run the pilot sized predicted 0.9392 and 0.931. The rerun's
+        DR-TMLE cells cover 0.9668 and 0.9643, within the predictive spread.
         """
         sizes, clusters = cell
         replicates = few_study.PROPERTY_REPLICATES
@@ -454,6 +456,9 @@ class TestTheFewClusterPilot:
         predicted = committed + difference
         probability = float(norm.cdf((predicted - threshold / replicates) / spread))
         assert probability >= PILOT_FLOOR
-        expected = {("equal10", 10): (0.9392, 0.9999), ("unequal_informative", 10): (0.931, 0.96)}
+        expected = {("equal10", 10): (0.96195, 1.0), ("unequal_informative", 10): (0.964, 1.0)}
+        observed = few_study.cell_name("drtmle_crossfit", sizes, clusters, "t_reference")
+        covered = float(rows.loc[rows["cell"] == observed, "covered"].mean())
+        assert abs(covered - predicted) < 3 * spread
         assert predicted == pytest.approx(expected[cell][0], abs=1e-4)
         assert probability == pytest.approx(expected[cell][1], abs=0.01)

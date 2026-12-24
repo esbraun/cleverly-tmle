@@ -71,7 +71,7 @@ __all__ = ["RieszTMLE", "stage_records"]
 #: The inference status of a fit whose stage score equation was left unsolved.
 UNSOLVED: Literal["riesz_score_unsolved"] = "riesz_score_unsolved"
 
-#: The inference status of a direct fit on a dictionary that is not dense (plan 2.7).
+#: The inference status of a direct fit with a dictionary classified as fixed (plan 2.7).
 FIXED_DICTIONARY: Literal["riesz_fixed_dictionary_plugin"] = "riesz_fixed_dictionary_plugin"
 
 
@@ -263,11 +263,12 @@ class RieszTMLE(TMLE):
     def support_options(self, data: CausalData) -> dict[str, Any]:
         """The arguments of :func:`cleverly._support.riesz_options` for this fit's key.
 
-        A direct fit names its dictionary's kind, read on the whole sample before any
-        learner, and its tuning; a direct policy fit adds its ``policy_form`` (plan 6.4). A
-        declared sieve and a changed theorem tuning key apart from the studied defaults
-        (:attr:`~cleverly.riesz.DirectRiesz.support_tuning`,
-        :meth:`~cleverly.riesz.DirectRiesz.support_dictionary`).
+        A direct fit records the dictionary declaration and tuning. A scheduled user
+        sieve keys as ``"declared_sieve"`` even though its fitted kind is ``"fixed"``.
+        The key uses the whole sample before fitting learners and adds ``policy_form``
+        for direct policy fits.
+        Only the default keys as ``"sieve"``. See
+        :meth:`~cleverly.riesz.DirectRiesz.support_dictionary`.
 
         Parameters
         ----------
@@ -341,7 +342,9 @@ class RieszTMLE(TMLE):
             return super()._nuisances(data, folds, scaler, config, intermediate_value, seed=seed)
         policy = bool(self.policies)
         names, observed, declared = history_columns(data, policy=policy)
-        dictionaries = plan_dictionaries(names, observed, declared, folds, strategy)
+        dictionaries = plan_dictionaries(
+            names, observed, declared, folds, strategy, metadata_only=True
+        )
         nuisance = self._fit_nuisances(
             data,
             folds,
@@ -384,7 +387,7 @@ class RieszTMLE(TMLE):
 
         The representer is learned after the outcome regression, one outer fold at a time,
         beside the fit's per-row vectors: the phase is those vectors plus
-        :func:`~cleverly.riesz._memory.phase_bytes` of the widest fold, with its own
+        :func:`~cleverly.riesz._memory.largest_phase` across the folds, with its own
         :data:`~cleverly.riesz._memory.MARGIN`. The dictionaries are sized by
         :func:`~cleverly.riesz.direct.plan_dictionaries` on every draw's folds, which refuses an
         oversized one (R-D4) before any memory figure. The analytic route keeps the point
@@ -410,11 +413,20 @@ class RieszTMLE(TMLE):
         if strategy is None:
             return super()._point_memory_prediction(data, estimands, draws, levels)
         names, observed, declared = history_columns(data, policy=bool(self.policies))
-        planned = [
-            dictionary
-            for folds, _ in draws
-            for dictionary in plan_dictionaries(names, observed, declared, folds, strategy)
-        ]
+        planned: list[tuple[int, int, int] | tuple[int, int, int, int]] = []
+        digests = 0
+        for folds, _ in draws:
+            dictionaries = plan_dictionaries(
+                names, observed, declared, folds, strategy, metadata_only=True
+            )
+            digests += riesz_memory.digest_bytes(dictionaries)
+            for dictionary in dictionaries:
+                size = riesz_memory.fold_size(dictionary, strategy.tuning)
+                if self.policies and strategy.tuning == "appendix":
+                    backing = riesz_memory.policy_start_bytes(dictionary, len(self.policies))
+                    planned.append((*size, backing))
+                else:
+                    planned.append(size)
         base = super()._point_memory_prediction(data, estimands, draws, levels)
         if base is None:
             return None
@@ -429,8 +441,8 @@ class RieszTMLE(TMLE):
             history += 8.0 * n * observed.shape[1] * (2 + members)
         counts = riesz_memory.StageCounts(
             n=int(data.n),
-            p=max(int(d.n_columns) for d in planned),
-            n_train=max(int(d.n_train) for d in planned),
+            p=max(fold[0] for fold in planned),
+            n_train=max(fold[1] for fold in planned),
             members=members,
             inner_folds=int(strategy.inner_folds) if strategy.penalty == "cv" else 0,
             tuning=strategy.tuning,
@@ -439,11 +451,10 @@ class RieszTMLE(TMLE):
             cache_threshold=cache_threshold(self._riesz_budget()),
             shared=policy,
             history=history,
+            digests=digests,
             clustered=data.cluster is not None,
         )
-        phase = riesz_memory.largest_phase(
-            counts, [(int(d.n_columns), int(d.n_train)) for d in planned]
-        )
+        phase = riesz_memory.largest_phase(counts, planned)
         riesz = 8.0 * n * point_memory.vector_count(base.counts) + phase
         self._riesz_phase = riesz
         margined = int(np.ceil(riesz_memory.MARGIN * riesz))
@@ -599,7 +610,7 @@ class RieszTMLE(TMLE):
             return []
         # R-D4 refuses the plan as it refuses the fit, before any learner.
         names, observed, declared = history_columns(data, policy=bool(self.policies))
-        plan_dictionaries(names, observed, declared, folds, strategy)
+        plan_dictionaries(names, observed, declared, folds, strategy, metadata_only=True)
         grid = APPENDIX_GRID if strategy.tuning == "appendix" else GRID
         searched = len(grid) if strategy.penalty == "cv" else 1
         inner = int(strategy.inner_folds) * searched if strategy.penalty == "cv" else 0
@@ -698,9 +709,9 @@ class RieszTMLE(TMLE):
         so the point estimate is not the solution of the targeted estimating equation and
         the curve's spread does not describe it (``riesz_score_unsolved``). A direct
         representer whose minimum-distance solve reached its sweep limit is not the minimizer
-        its rate theorem reads, and takes the same status. A direct
-        representer on a dictionary that is not dense leaves a remainder term linear in the
-        regression's error (``riesz_fixed_dictionary_plugin``, plan 2.7).
+        its rate theorem reads, and takes the same status. For a direct dictionary of kind
+        ``fixed``, approximation is unverified. Projection error can leave a remainder term
+        linear in the regression error (``riesz_fixed_dictionary_plugin``, plan 2.7).
         """
         estimates, fluctuations, detail = super()._retarget_detailed(data, nuisance, **kwargs)
         applied: list[str] = []

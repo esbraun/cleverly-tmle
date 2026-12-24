@@ -18,6 +18,12 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from .._design_width import (
+    design_width_passage,
+    in_sample_advice,
+    states_unread_width,
+    states_wide_design,
+)
 from .._inference_status import (
     BOUNDARY_NODE_BAND_NOTE,
     DEFAULT_POINT_INTERVAL_CLUSTERS,
@@ -47,7 +53,12 @@ from .._summary import (
     share_text,
     vocabulary,
 )
-from .._summary._estimates import additional_support_reason, estimates_table, without_roadmap
+from .._summary._estimates import (
+    additional_support_reason,
+    band_coverage_note,
+    estimates_table,
+    without_roadmap,
+)
 from .._summary._learners import is_parametric, learner_name
 from ..data.treatment_covariates import treatment_mechanism_restriction
 from ..inference.cluster import (
@@ -487,7 +498,13 @@ def _decimals_of(table: SummaryTable) -> int:
     return len(text.split(".")[1]) if "." in text else 0
 
 
-def _bands(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTable, Note] | None:
+def _bands(
+    result: TMLEResult,
+    decimals: int,
+    level: str,
+    *,
+    point_notes: Sequence[Note] | None = None,
+) -> tuple[SummaryTable, Note] | None:
     bands = result.simultaneous
     if bands is None or not bands.bands:
         return None
@@ -502,11 +519,29 @@ def _bands(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTable,
         for name, (low, high) in bands.bands.items()
     )
     table = SummaryTable(("", vocabulary.BAND), rows, title=f"Simultaneous {level} bands")
-    sentences = [
-        vocabulary.NOTE_TEXTS["simultaneous_bands"].format(count=len(bands.bands), level=level)
-    ]
-    if bands.support.label == vocabulary.EXPERIMENTAL:
-        sentences.append(vocabulary.NOTE_TEXTS["bands_experimental"])
+    if point_notes is not None:
+        support = bands.support
+        if support.label == vocabulary.EXPERIMENTAL and any(
+            item.code == "wide_design" for item in point_notes
+        ):
+            # The fit note gives the advice and full settings give the numbers.
+            # Remove only the exact member passage, keeping joint and other member gaps.
+            reason = support.reason
+            for name in bands.bands:
+                member = result.estimates[name]
+                if member.supplies_inference and (
+                    passage := design_width_passage(member.support.reason)
+                ):
+                    reason = reason.replace(passage, "")
+            support = replace(support, reason=reason.strip())
+        sentences = [band_coverage_note(support, len(bands.bands), level).rstrip()]
+    else:
+        # Longitudinal reports use this table too and keep their own coverage note.
+        sentences = [
+            vocabulary.NOTE_TEXTS["simultaneous_bands"].format(count=len(bands.bands), level=level)
+        ]
+        if bands.support.label == vocabulary.EXPERIMENTAL:
+            sentences.append(vocabulary.NOTE_TEXTS["bands_experimental"])
     outside = [name for name in result.estimates if name not in bands.bands]
     # An estimate with the boundary-node supplement has an interval, and the band leaves it
     # out for another reason (X54 part (i)).
@@ -559,7 +594,7 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
                 floor = summary.cluster_floor or floor
             diagnostic.setdefault(reason, []).append(name)
         if summary.support.label == vocabulary.EXPERIMENTAL:
-            reason = additional_support_reason(summary.support.reason)
+            reason = additional_support_reason(summary.support.reason, estimate.support.reason)
             experimental.setdefault(reason, []).append(name)
         counts.append(summary.n_replicates)
         rows.append(
@@ -806,6 +841,21 @@ def _fit_notes(
             learners.append(specs["missingness"])
         if data.intermediate is not None:
             learners.append(specs["intermediate"])
+        advice = in_sample_advice(needs_bounds=_lacks_outcome_support(result))
+        for text, states in (
+            ("wide_design", states_wide_design),
+            ("unread_design", states_unread_width),
+        ):
+            named = [
+                name
+                for name, estimate in result.estimates.items()
+                if estimate.supplies_inference and states(estimate.support.reason)
+            ]
+            if named:
+                words = vocabulary.NOTE_TEXTS[text].format(names=_listed(named), advice=advice)
+                notes.append(note("wide_design", words))
+                # The width's own advice covers the outcome model, the first learner, alone.
+                learners = learners[1:]
         if any(not is_parametric(learner) for learner in learners):
             text = vocabulary.NOTE_TEXTS["in_sample_flexible"]
             if not iptw and _lacks_outcome_support(result):
@@ -1317,7 +1367,9 @@ def point_summary(result: TMLEResult, facts: SummaryFacts, detail: Detail) -> Su
     if key is not None:
         tables.append(key)
     decimals = _decimals_of(table)
-    bands = _bands(result, decimals, level)
+    # The spread column's label names a diagnostic when no row has an interval.
+    fit_notes = _fit_notes(result, facts, clipping, table.columns[2])
+    bands = _bands(result, decimals, level, point_notes=fit_notes)
     if bands is not None:
         tables.append(bands[0])
         notes.append(bands[1])
@@ -1326,8 +1378,7 @@ def point_summary(result: TMLEResult, facts: SummaryFacts, detail: Detail) -> Su
         if boot_table.rows:
             tables.append(boot_table)
             notes.extend(boot_notes)
-    # The spread column's label, which names a diagnostic when no row has an interval.
-    notes.extend(_fit_notes(result, facts, clipping, table.columns[2]))
+    notes.extend(fit_notes)
     sections: list[SummarySection] = []
     if detail == "full":
         sections.append(_assumptions(result))

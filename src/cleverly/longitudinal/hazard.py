@@ -137,6 +137,7 @@ from ..learners._keeping import kept_as
 from ..learners.crossfit import Folds
 from ..msm import ProjectionFit, solve_projection
 from ._fit_cache import frozen
+from ._node_widths import width_log
 from .data import LongitudinalData, PlanRows
 from .msm import MSMRegimenFit, RegimenMSM
 from .pooled_hazards import refuse_pooled_designs, stacked_design
@@ -1695,6 +1696,16 @@ def fit_hazards(
                 rho = np.zeros((data.n, len(level_keys)))
                 predictions = None
             else:
+                log = width_log()
+                if log is not None and folds.is_single and fit_rows is None:
+                    log.hazard(
+                        (data.cause_labels or (None,))[cause],
+                        time,
+                        learner=learner,
+                        columns=design.shape[1],
+                        rows=rows,
+                        target=target,
+                    )
                 constant: list[int] = []
                 with kept_as(
                     nuisance="hazard",
@@ -1927,6 +1938,16 @@ def _fit_pooled_hazards(
             by_cause[cause] = ()
             rho = np.zeros((n, n_times, len(levels)))
         else:
+            log = width_log()
+            if log is not None and folds.is_single:
+                log.hazard(
+                    (data.cause_labels or (None,))[cause],
+                    None,
+                    learner=learner,
+                    columns=designs[observed_key].shape[1],
+                    rows=rows,
+                    target=target,
+                )
             # Node-major stacking, as stacked_design orders its blocks.
             with kept_as(
                 nuisance="hazard",

@@ -564,12 +564,6 @@ def direct_conditions(
         The group-A conditions of the fit.
     """
     texts: list[str] = []
-    if kind == "sieve_unbounded":
-        texts.append(
-            "the dictionary is a dense sieve whose columns are not bounded uniformly after "
-            "scaling, so Chernozhukov, Newey and Singh's Assumption 4 fails as it grows and the "
-            "rate theorems read do not cover it."
-        )
     if kind == "saturated":
         texts.append("no registered study covers a direct fit on a saturated dictionary.")
     if tuning == "appendix":

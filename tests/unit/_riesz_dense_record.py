@@ -6,7 +6,8 @@ Run once with cleverly-tmle main ``f1be1d38`` on the path, before the streamed s
 
 It fits every fixture of :mod:`tests.unit._riesz_stream_fixtures` with main's
 ``fit_direct`` and writes ``_riesz_dense_golden.npz`` beside this file.
-``test_riesz_streamed.py`` checks :mod:`tests.unit._riesz_dense` against it bit for bit.
+``test_riesz_streamed.py`` checks :mod:`tests.unit._riesz_dense` against it with rounding
+bounds and checks the policy-theorem sweep count against the live first eligible stop.
 """
 
 from __future__ import annotations

@@ -16,26 +16,19 @@ from __future__ import annotations
 import warnings
 from typing import Any
 
+import numpy as np
 import pytest
-from sklearn.linear_model import LinearRegression, LogisticRegression
+from sklearn.linear_model import LinearRegression
 
 import cleverly._support as support
-from cleverly.datasets import make_shift_dose
+from cleverly.datasets import make_shift_dose, shift_dgp
 from cleverly.estimators import TMLE
 from cleverly.interventions import DoseQuantile, Shift
+from cleverly.learners.density import bin_edges
+from tests.studies.canonical_shift_policies import OracleShiftDensity
 
 DECLARED = Shift(0.5, cap=3.0)
 TUNED = Shift(0.5, cap=DoseQuantile(0.9), target="population")
-
-
-class _KnownDensity(LogisticRegression):
-    """A density that declares itself known, as T21's study oracle does (X121).
-
-    T21 covers a known density only, so the declared-cap witness declares one; the tuned cap
-    is the one difference between the two fits.
-    """
-
-    cleverly_density = "known"
 
 
 def _fit(policy: Any, keys: list[Any]) -> Any:
@@ -56,7 +49,10 @@ def _fit(policy: Any, keys: list[Any]) -> Any:
             cross_fit=False,
             ratio="density",
             outcome_learner=LinearRegression(),
-            treatment_learner=_KnownDensity(max_iter=1000),
+            density_bins=320,
+            treatment_learner=OracleShiftDensity(
+                shift_dgp(), tuple(bin_edges(np.asarray(frame["A"]), 320))
+            ),
         ).fit(
             frame,
             outcome="Y",

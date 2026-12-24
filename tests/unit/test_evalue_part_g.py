@@ -214,6 +214,11 @@ REQUESTS = (
 )
 
 
+#: The branches that reach a risk ratio through an approximation, and what the reading says.
+CONVERTING_BRANCHES = {"reported_or", "fixed_baseline_ate", "gaussian_difference"}
+CONVERTED = "(approximate, because the effect was converted to a risk ratio)"
+
+
 def ids(case: Request) -> str:
     return case.name
 
@@ -272,6 +277,10 @@ class TestAControlledDirectEffect:
         assert summary.reading.startswith(
             NOTE_TEXTS["verdict_evalue_per_arm"].split("{point}")[0] + point + " in each of four"
         )
+        assert summary.reading.startswith("With four equal links, ")
+        assert "draws the pairs that both arms can share" in summary.reading
+        assert "a weaker link to one" not in summary.reading
+        assert (CONVERTED in summary.reading) is (case.branch in CONVERTING_BRANCHES)
         assert assumptions[0].startswith("E-value = sqrt(RR) + ")
 
     def test_the_limit_keeps_its_side_of_the_null(self, cde_fits: dict[str, Any]) -> None:
@@ -327,6 +336,10 @@ class TestAControlledDirectEffect:
         assert report.point == pytest.approx(evalue_from_rr(report.risk_ratio), rel=1e-12)
         assert report.limit_reading is None
         assert not report.limit_descriptive
+        reading = report.summary().reading
+        assert reading.startswith("With equal links to the treatment and the outcome, ")
+        assert "four" not in reading and "both arms" not in reading
+        assert (CONVERTED in reading) is (case.branch in CONVERTING_BRANCHES)
 
     @pytest.mark.parametrize("edit", [level_only, column_only], ids=["level", "column"])
     def test_one_half_of_an_intermediate_refuses(

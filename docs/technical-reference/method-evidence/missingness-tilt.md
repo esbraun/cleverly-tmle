@@ -13,7 +13,7 @@ $\psi_\gamma(a) = E_W[\pi_a \bar{Q}_a + (1 - \pi_a)\operatorname{expit}(\operato
 from the fit's own nuisances. It reads the interval from the tilted influence curve, which
 [targeted missingness tilt](../validation-methods.md#targeted-missingness-tilt) derives. Each
 interval resolves through the evidence registry with the instrument `missingness_tilt_interval`
-and the rule that `_tilt_reading` computes for the fit. A passing cell adds the registry row of
+and the rule that `_tilt_evidence` computes for the fit. A passing cell adds the registry row of
 the rule it measured, so the 17 rules of `_tilt_rows()` in
 [`validation/_interpretation.py`](https://github.com/esbraun/cleverly-tmle/blob/main/src/cleverly/validation/_interpretation.py)
 cite this study.
@@ -187,6 +187,12 @@ arms, influence-curve inference, no declared treatment mechanism, $n \ge 1000$, 
 the Donsker classes when the fit is in sample. Another learner is covered under the product-rate
 condition, which no cell measured. No row covers `atc`, `or` or `paf`, so their intervals read descriptive.
 
+Every row covers 95% intervals at $\gamma$ from $-1$ to 2. The three measured values are licensed
+by their own cells. The values between them were not measured. They rest on the pointwise theory,
+and are licensed only when the estimate itself reads `supported`.
+[Targeted missingness tilt](../validation-methods.md#targeted-missingness-tilt) gives the argument.
+A $\gamma$ below $-1$ or above 2, and any other confidence level, reads descriptive.
+
 ## Measured values
 
 Names beginning `margin:` are thresholds declared before the run. Everything else is measured
@@ -244,11 +250,15 @@ from the committed results and checked at the precision printed.
 | There is no cross-implementation evidence | No published implementation reports the targeted tilt. The row rests on the truth tests and the property cells |
 | Correctly specified GLM learners only | The tilted parameter is not doubly robust in $\bar{Q}$, so a flexible or misspecified outcome regression moves the target even with a correct $g$ and $\pi$. A row covers another learner under the product-rate condition, which needs a consistent $\bar{Q}$, and no cell measured it |
 | One law, $n \ge 1000$ | A smaller fit reads descriptive. The law has two covariates and a rare binary outcome |
+| Three values of $\gamma$ | The cells are at $-1$, 1 and 2. A value between them rests on interpolation and needs a supported estimate. The default grid's $-2$ and $-1.5$ read descriptive |
+| Outcome models inside the width limit | An in-sample fit whose outcome model has too many columns, or a number that could not be read, reads descriptive at every nonzero $\gamma$, by the [width limit](../inference.md#width-of-an-in-sample-outcome-model) of its estimate |
+| 95% intervals only | Coverage at 95% does not determine coverage at another level, so an 80% or 99% interval reads descriptive |
 | Binary outcomes only | Every row's scope names the outcome family `binomial`. The tilt interval of a continuous outcome (`+continuous`) reads descriptive |
 | Binary treatment only | A multi-arm fit (`+multi_arm`) is covered by no row |
 | One cross-fitting draw at the default 10 folds | A fit with `repeats` above 1 reads `+repeats`, which no row covers. The cross-fitted rows were measured at 10 folds only |
 | No clusters, strata, estimated weights, `arm_gamma` or targeting variant | `+clustered`, `+stratified`, `+estimated_weights`, `+arm_direction` and `+targeting_variant` are covered by no row |
 | `atc`, `or` and `paf` | The study measured `att` and `rr` only, and each row's scope names the estimand it measured. These three read descriptive |
+| The settings that the cells ran | A declared `g_bounds=` or `nuisance_bound=`, one-step targeting or targeting looser than the default reads descriptive. A weighted fit is covered by the four `+weighted` rows only, in sample |
 | Regime means and MSM coefficients | They keep the plug-in diagnostic under the `plugin_` names and have no interval off $\gamma = 0$ |
 | `DRTMLE` and `CTMLE` | The targeted tilt excludes them, so they keep the diagnostic |
 | The weighted cells cover the least | The eight lowest primary coverages are weighted cells, and `min_coverage` is one of them. Each still passed the declared floor |

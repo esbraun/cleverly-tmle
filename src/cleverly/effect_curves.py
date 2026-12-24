@@ -39,10 +39,12 @@ from ._support import (
     fit_imbalance,
     option_covered,
     truncation_reason,
+    with_cluster_condition,
 )
 from ._typing import FloatArray, IntArray
 from .bases import Modifiers
 from .data.known_mechanism import divides_by_declaration
+from .estimators.base import treatment_arms
 from .estimators.targeting import _STALL_FACTOR, _UNSOLVED, DEFAULT_MAX_OUTER
 from .exceptions import CapabilityError, DataError, RefusalReason, refuse_inference
 from .fluctuation._score import StopContext, rule_ratio_at
@@ -354,11 +356,14 @@ class ProjectionDraw:
         ``(p, p)`` the draw's joint covariance of the coefficients.
     influence : ndarray
         ``(n, p)`` the draw's influence curves of the coefficients.
+    centring : ndarray or None, default=None
+        As :attr:`ProjectionCurve.centring`, for the draw.
     """
 
     beta: FloatArray
     covariance: FloatArray
     influence: FloatArray
+    centring: FloatArray | None = None
 
 
 @dataclass(frozen=True)
@@ -412,6 +417,10 @@ class ProjectionCurve:
         The inference status of the coefficients: a status that withholds inference in the
         reported coefficients or in any draw.  :meth:`std_error` and :meth:`band` refuse
         under a status that supplies no inference, and the curve's points stay available.
+    centring : ndarray or None, default=None
+        ``(n,)`` the centring mass of a clustered fit's coefficients, which all share it: the
+        weights, on the stratum's rows for a stratum's curve. A band draws its cluster terms at
+        this mass, as :attr:`covariance` does. ``None`` reads one per row.
     """
 
     basis: Any
@@ -429,6 +438,7 @@ class ProjectionCurve:
     covariance_rule: str = "centered"
     draws: tuple[ProjectionDraw, ...] = ()
     inference: str = "influence_curve"
+    centring: FloatArray | None = None
 
     def skew_widened(self) -> bool:
         """Whether :meth:`interval` is the skew-widened t at each row."""
@@ -647,7 +657,10 @@ class ProjectionCurve:
             raise DataError("a grid point has a zero standard error; drop it from the grid")
 
         def critical_value(
-            influence: FloatArray, covariance: FloatArray, se_at: FloatArray
+            influence: FloatArray,
+            covariance: FloatArray,
+            se_at: FloatArray,
+            centring: FloatArray | None,
         ) -> float:
             curves = influence @ phi.T
             if self.replicate:
@@ -670,6 +683,7 @@ class ProjectionCurve:
                     n_replicates=n_replicates,
                     kind=kind,
                     random_state=random_state,
+                    centring=centring,
                 )
             )
 
@@ -683,13 +697,14 @@ class ProjectionCurve:
                             draw.influence,
                             draw.covariance,
                             np.sqrt(np.einsum("ip,pq,iq->i", phi, draw.covariance, phi)),
+                            draw.centring,
                         )
                         for draw in self.draws
                     ]
                 )
             )
         else:
-            critical = critical_value(self.influence, self.covariance, se)
+            critical = critical_value(self.influence, self.covariance, se, self.centring)
         if self.replicate and self.reference_df is not None:
             critical = _t_quantile(critical, float(self.reference_df))
         values = self.modifiers.values(grid, self.basis.columns)
@@ -2187,6 +2202,10 @@ def score_assessment(
     single_codes, paired_codes = score_assessment_codes(**configuration)
     single_support, paired_support = score_assessment_support(**configuration)
     inference, reference_df = _cluster_inference(data.cluster, raw)
+    # The score's effect reads a pair of arms, which only a two-arm fit leaves in no doubt.
+    observed = np.asarray(data.observed, dtype=bool)
+    two_arms = len(tuple(fit.nuisance.arms)) == 2
+    arms = tuple(arm & observed for arm in treatment_arms(data)) if two_arms else ()
 
     def estimate(name: str, psi: float, curve: FloatArray, support: Support) -> ParameterEstimate:
         return make_estimate(
@@ -2217,8 +2236,21 @@ def score_assessment(
             estimates[extra[0]] = estimate(*extra, paired_support)
         if data.cluster is not None and data.replicates is None:
             estimates = restamp_cluster_reference(
-                estimates, ClusterReference(np.asarray(data.cluster), weights=raw)
+                estimates,
+                ClusterReference(
+                    np.asarray(data.cluster),
+                    weights=raw,
+                    reads=dict.fromkeys(estimates, ("smallest_arm", arms)) if arms else {},
+                ),
             )
+            # These records are built outside ``support_for``, so each interval takes the
+            # condition here, once its own cluster count has settled whether it is shown.
+            estimates = {
+                label: replace(item, support=with_cluster_condition(item.support))
+                if item.supplies_inference
+                else item
+                for label, item in estimates.items()
+            }
         if data.replicates is not None:
             # A replicate design replaces the clustered variance of every centred curve.
             estimates = replicate_estimates(estimates, data.replicates)

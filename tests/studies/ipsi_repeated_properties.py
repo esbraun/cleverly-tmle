@@ -184,7 +184,7 @@ from tests.studies.evidence.simultaneous import (
     joint_property_cells,
 )
 from tests.studies.fractional_glm import QuasiBinomialGLM
-from tests.studies.ltmle_repeated_properties import CellMeansBackoff, booster
+from tests.studies.ltmle_repeated_properties import REPEATED_CELLS, CellMeansBackoff, booster
 
 MARGINS = STUDY.margins
 N = 2_000
@@ -318,7 +318,7 @@ def _learners(configuration: str) -> tuple[Any, Any, Any, Any]:
     elif configuration in BASELINE_CONFIGURATIONS:
         q, pseudo = BaselineAndArm(CellMeans()), BaselineAndArm(CellMeans())
     else:
-        q, pseudo = CellMeansBackoff(), CellMeansBackoff()
+        q, pseudo = CellMeansBackoff(REPEATED_CELLS), CellMeansBackoff(REPEATED_CELLS)
     return q, pseudo, QuasiBinomialGLM(), QuasiBinomialGLM()
 
 
@@ -392,8 +392,8 @@ def history_free_fit(frame: pd.DataFrame, horizon: int = 3) -> Any:
     """
     return IPSI(
         [plan for plan in plans() if plan.delta != REFERENCE_DELTA],
-        outcome_learner=CellMeans(),
-        pseudo_learner=CellMeans(),
+        outcome_learner=CellMeans(REPEATED_CELLS),
+        pseudo_learner=CellMeans(REPEATED_CELLS),
         treatment_learner=CellMeans(),
         censoring_learner=CellMeans(),
         n_folds=1,

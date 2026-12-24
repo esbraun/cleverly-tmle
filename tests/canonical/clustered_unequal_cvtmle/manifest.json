@@ -5,13 +5,13 @@
   "generated_with": {
     "subject": {
       "implementation": "cleverly-clustered-unequal-cvtmle",
-      "cleverly_version": "0.2.10",
-      "cleverly_commit": "d5b375d9352e41257dfbfa86849c89cd6b29301b",
+      "cleverly_version": "0.2.11",
+      "cleverly_commit": "4940e26bc9fcdb626c9f03544899c95fdf31a680",
       "cleverly_worktree_clean": true,
       "python": "3.13.14",
-      "numpy": "2.5.5",
+      "numpy": "2.5.4",
       "scipy": "1.18.1",
-      "pandas": "3.1.2",
+      "pandas": "3.1.1",
       "scikit_learn": "1.9.1",
       "joblib": "1.6.0",
       "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
@@ -100,21 +100,21 @@
     "tests/studies/canonical_cvtmle.py": "1967aa13254ebc671e7ec655dfcb9040a69e931de85c525d4723cc9a80b10330",
     "tests/studies/canonical_drtmle.py": "fde32c3244ee3866a063359a9568ce5a485a231784b2461f1be3cb88428a7f41",
     "tests/studies/point_study_helpers.py": "ba46bee27be392a61ff1d224df1988b18e7b3f976a47cf0322c4aad99d426f87",
-    "tests/conftest.py": "ff221421ec039b56d77085200cfd09b8727774beb8ebf7c6a410c6201f6312fe",
+    "tests/conftest.py": "ac92daf49e0591441c3cef4fcddae18529176d2cf1f0fdaba96d669fab458aa8",
     "tests/studies/evidence/inference.py": "4e98e6fc307165912f8eedbb14b9204e2d50a6e6e9c197c9c0d1e20445400e1f",
     "tests/studies/evidence/performance.py": "b8c1e0227432ee7abe471e6a4d690b43a06c07cc5b7ba50d9f5070f930346e1b",
-    "tests/studies/evidence/properties.py": "6c4f58258d6741b733cbfab29567aeb099d762a75a16ae12624332b617c025cd",
-    "tests/studies/evidence/property_verdicts.py": "b9d424ec87046a4664d94dae4386d790e1d20bb1372d5145e1937e2c03caec8a",
-    "tests/studies/evidence/schema.py": "049a0a2288b9c94fd38353b07d74bc108f5eb4e728e04ff6ab2dbdd11d886fd6",
+    "tests/studies/evidence/properties.py": "fbc56215897f64cc87c2d8de94bbc158d533020515e65bea4f9adc9fe7219ee6",
+    "tests/studies/evidence/property_verdicts.py": "130a9bf804b15a7101fc2987ec7d9b4abf25112c8b8f6168c51e61b814855e0e",
+    "tests/studies/evidence/schema.py": "f2b33975a3d2ddcad70259b6a1176e959d3dbf7f935283aced3f2172eb2c259c",
     "tests/studies/evidence/seeds.py": "6295ed70b1f7247afda8551e2042bda311a025ce1c75c1a4154c0d1876fc1cd5"
   },
   "reference_sha256": {},
   "sha256": {
-    "replicates.parquet": "db35210234a70f86efd52f2ad652c1d5ef95e6c01523db7e8a94a78c39948ec5",
-    "summary.csv": "d1f8812e657c63d8f0227f9a3a6ff4247e9d3892fda7f30d65993e7d5555e8b3",
+    "replicates.parquet": "edd79f063ee0afa751fd61f3d61a1a9c5ae75ed0ca0c25d6fbb5485e48296455",
+    "summary.csv": "a586d5d853dd3adf4efa62243ab6507384d9ae530adcd2328a5742e26c98ae7f",
     "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
-    "performance-tests.csv": "983dff3f4267139360b15ad1835305189ce39898d31ec54650cf9b2fd7dd23eb",
-    "property-replicates.parquet": "e3750ec1fb82b18f8bd69bd36cf09ef2ed212ba2e9a9335571bfb693e8153269",
-    "properties.csv": "fecaccd26bfd3f762efd35b2ff7e45f6a1187af3a43db5f9ebe352b6ba172f2d"
+    "performance-tests.csv": "4b709f0354b41df917ae3b790dcee3048a23d5af0121ed4488c72cef169cee02",
+    "property-replicates.parquet": "07962d9482550ffd22be75b61db65c89cce64bdacf16d3479300ff8791f1a766",
+    "properties.csv": "056bf691b1afddcc41e042cd36fa4f098432ed1b43f609be49c360db01829c2e"
   }
 }

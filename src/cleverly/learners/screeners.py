@@ -34,6 +34,7 @@ from sklearn.feature_selection import SelectorMixin
 from sklearn.linear_model import LassoCV, lasso_path
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import SplineTransformer
+from sklearn.utils.metadata_routing import get_routing_for_object
 
 from .._typing import BoolArray, FloatArray, IntArray
 from ..exceptions import DataError
@@ -601,6 +602,28 @@ class _ScreenPipeline(Pipeline):
     it carries a fitted attribute (a name ending in ``_``), the rule
     :func:`sklearn.utils.validation.check_is_fitted` applies to an untagged estimator.
     """
+
+    def get_metadata_routing(self) -> Any:
+        """Preserve a bare model's direct fit arguments inside the internal screen."""
+        from ._fitting import _fit_requests, accepts_groups, accepts_units, supports_sample_weight
+
+        router = super().get_metadata_routing()
+        name, model = self.steps[-1]
+        if isinstance(model, Pipeline):
+            return router
+        # Work on a detached copy, leaving the learner and explicit refusals alone.
+        route = get_routing_for_object(model)
+        fit = _fit_requests(route)
+        if fit is not None:
+            for key, accepts in (
+                ("sample_weight", supports_sample_weight),
+                ("groups", accepts_groups),
+                ("units", accepts_units),
+            ):
+                if accepts(model) and fit.requests.get(key) is None:
+                    fit.add_request(param=key, alias=True)
+            router.add(method_mapping=dict(router)[name].mapping, **{name: route})
+        return router
 
     def __sklearn_is_fitted__(self) -> bool:
         try:

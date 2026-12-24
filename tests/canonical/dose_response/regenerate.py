@@ -22,7 +22,8 @@ experimental.  No cell is re-sized, re-drawn or downgraded after a verdict is se
   at a boundary pair (dose 0.25 or 4.75) whose bias is equivalent (``bias_equivalent``) and
   whose SE-ratio interval (``se_ratio_ci_upper``) lies below 1 reads as the finite-sample
   variance limit of a boundary weight at n = 4,000.  With no defect found it takes the
-  route above, and the boundary pairs' Wald claim stays experimental with the measured coverage.
+  route above, and the boundary pairs' interval claim stays experimental with the measured
+  coverage.
   Any other red row is a defect suspect.
 * A red ``tail`` row is a finding about the support diagnostic, not a defect suspect and not a
   reason to raise the floor.  The pilot read coverage 0.938 below the floor and 0.934 above it,

@@ -50,9 +50,10 @@ records ``"per_arm_product"``.
 
 **Readings without coverage evidence.**  A confidence-limit E-value reads an interval, so it
 is calibrated only where that interval's coverage is.  The branches this module shipped
-before X82 part G read intervals with registered coverage evidence.  Each configuration
-part G adds resolves its limit through the registry of
-:mod:`cleverly.validation._interpretation`, instrument :data:`EVALUE_LIMIT_INSTRUMENT`.
+before X82 part G have no registry row, so their limit gets a reading only when the
+in-sample outcome model is past its width limit.  Each configuration part G adds resolves
+its limit through the registry of :mod:`cleverly.validation._interpretation`, instrument
+:data:`EVALUE_LIMIT_INSTRUMENT`.
 The ``evalue-limit-coverage`` study registers rows for ``stratum`` and ``time_to_event``
 on its measured configurations.  Every other configuration prints with the registry's
 descriptive sentence.
@@ -73,8 +74,8 @@ from .._support import (
     UNCLASSIFIED,
     Support,
     combine_support,
-    outcome_conditions,
     record_refusal_site,
+    support_conditions,
 )
 from .._trial_family import refuse_augmented_trial
 from ..assessment import AssessmentStatus
@@ -306,8 +307,9 @@ class EValue:
         E-values invert the square root of the risk ratio and its limit.
     limit_reading : Resolution or None
         What the registry licenses for the confidence-limit E-value of a configuration that
-        X82 part G added. ``None`` on the branches whose intervals carry registered
-        coverage evidence.
+        X82 part G added, at :attr:`level`. ``None`` means "not assessed": every other branch
+        has no registry row, and gets a reading only when an in-sample outcome model is too
+        wide for its rows or could not be checked.
     level : float
         The coverage level of :attr:`risk_ratio_ci`, which the summary names.
     note_parts : tuple of tuple of str
@@ -341,7 +343,8 @@ class EValue:
         -------
         bool
             ``True`` when :attr:`limit_reading` holds a resolution the registry does not
-            license.
+            license. ``False`` when it is ``None``, which means "not assessed" and not
+            "licensed".
         """
         return self.limit_reading is not None and not self.limit_reading.licensed
 
@@ -372,7 +375,7 @@ class EValue:
             "support": self.support.label,
             **(
                 {"support_reason": self.support.reason}
-                if outcome_conditions(self.support.reason)
+                if support_conditions(self.support.reason)
                 else {}
             ),
             "bias_factor": self.bias_factor,
@@ -1095,8 +1098,8 @@ def evalue(result: TMLEResult, estimand: str | tuple[str, str] | None = None) ->
     A contrast within a baseline stratum reads that stratum's rows. A controlled direct
     effect inverts a product of one bounding factor per arm. A ``TimeToEvent`` fit takes
     two reported risks at one horizon, and the E-value reads their risk ratio. These
-    configurations print their confidence-limit E-value as descriptive until a coverage
-    study registers them (``EValue.limit_reading``).
+    configurations print their confidence-limit E-value as descriptive wherever no
+    coverage study covers the fit (``EValue.limit_reading``).
 
     Parameters
     ----------
@@ -1110,7 +1113,7 @@ def evalue(result: TMLEResult, estimand: str | tuple[str, str] | None = None) ->
     Returns
     -------
     EValue
-        The association needed to explain the estimate and the interval away.
+        The equal-strength associations needed to explain the estimate and the interval away.
 
     Raises
     ------
@@ -1236,7 +1239,9 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
             )
         rr, ci, approximate, scale = derived.psi, derived.ci, False, "risk ratio"
         reported_estimand = derived.name
-        support = combine_support([estimate.support, derived.support], kind="derived")
+        support = combine_support(
+            [estimate.support, derived.support], kind="derived", interval="wald"
+        )
         from .positivity import refits_reduced_regressions
 
         if not refits_reduced_regressions(result):
@@ -1271,6 +1276,7 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
         truncated_bound = raw[0] if raw[0] < 0.0 else None
         ci = (0.0, raw[1]) if truncated_bound is not None else raw
         approximate, scale = True, "risk difference"
+        support = combine_support([estimate.support, baseline.support])
         parts = [
             (
                 "conversion_rd",
@@ -1333,7 +1339,7 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
         raise AssertionError(selection.branch)
     if selection.branch in ("reported_or", "fixed_baseline_ate", "gaussian_difference"):
         # A converted effect is a derived estimate, so the row must list the derived kind.
-        support = combine_support([support], kind="derived")
+        support = combine_support([support], kind="derived", interval="wald")
 
     above_null = rr >= 1.0
     limit = ci[0] if above_null else ci[1]
@@ -1349,6 +1355,10 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
     else:
         point = _evalue_of_ratio(rr)
         limit_value = _evalue_for_limit(limit, above_null=above_null)
+    # A continuous-time result keeps no method configuration; its estimates carry alpha.
+    level = 1.0 - float(
+        estimate.alpha if selection.branch == "continuous_rr" else result.config.alpha_sig
+    )
     return EValue(
         estimand=reported_estimand,
         scale=scale,
@@ -1363,32 +1373,41 @@ def _evalue_from_selection(result: TMLEResult, selection: _EValueSelection) -> E
         truncated_bound=truncated_bound,
         support=support,
         bias_factor="per_arm_product" if per_arm else "single",
-        limit_reading=_limit_reading(result, selection),
-        # A continuous-time result keeps no method configuration; its estimates carry alpha.
-        level=1.0
-        - float(estimate.alpha if selection.branch == "continuous_rr" else result.config.alpha_sig),
+        limit_reading=_limit_reading(result, selection, support, level),
+        level=level,
     )
 
 
-def _limit_reading(result: TMLEResult, selection: _EValueSelection) -> Resolution | None:
-    """Ask the registry what a part G confidence-limit E-value may print.
+def _limit_reading(
+    result: TMLEResult, selection: _EValueSelection, support: Support, level: float
+) -> Resolution | None:
+    """Ask the registry what a confidence-limit E-value may print.
 
-    A shipped configuration reads an interval with registered coverage evidence, and
-    returns ``None`` without asking.  Every other configuration resolves its ``+``-joined
-    features as one rule, so a registered coverage cell switches on exactly the
-    configuration it measured.  The import is local because
+    A shipped configuration has no registry row, so it returns ``None``, except when
+    ``support``, the label the report carries, states an in-sample outcome model past its width
+    limit or one that could not be checked. Every other configuration resolves its ``+``-joined
+    features as one rule at the two-sided ``level`` of its interval, so a registered coverage
+    cell switches on exactly the configuration it measured.  The import is local because
     :mod:`cleverly.validation` imports this package.
     """
-    if not selection.features:
-        return None
-    from ..validation._interpretation import fit_configuration, resolve
+    from ..validation._interpretation import (
+        fit_configuration,
+        read_limits,
+        read_plain_limits,
+        width_fault,
+    )
 
+    width = width_fault(support)
+    if not selection.features:
+        return read_plain_limits(width)
     try:
         fit = fit_configuration(result, selection.source)
     except (AttributeError, KeyError, TypeError, ValueError):
         # An unreadable configuration licenses only through an unrestricted, exact row.
         fit = None
-    reading = resolve(EVALUE_LIMIT_INSTRUMENT, "+".join(selection.features), fit)
+    reading = read_limits(
+        EVALUE_LIMIT_INSTRUMENT, "+".join(selection.features), fit, level, width=width
+    )
     if (
         not reading.licensed
         and getattr(result, "fitted_method", None) == "drtmle"

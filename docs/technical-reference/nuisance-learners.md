@@ -13,12 +13,28 @@ A nuisance slot takes a scikit-learn estimator object with `fit` and either `pre
 `predict_proba`. A string such as `"glm"` is refused at configuration time, so the configuration
 always names the model that is fitted (`_validate_learner` in
 `src/cleverly/learners/library.py`; `tests/unit/test_learner_object_contract.py` checks every slot
-of `ModelSpec`, `TMLE`, `LTMLE` and `DRTMLE`, and a string library). A learner whose `fit` names
-`sample_weight` or takes `**kwargs` receives the fit's observation weights. A learner that takes
-neither is fitted unweighted: with a `UserWarning` when the estimator fits it, and silently inside
-a Super Learner's cross-validation. The cluster codes reach only a `fit` that names `groups`
-(`fit_learner`, `supports_sample_weight` and `accepts_groups` in
-`src/cleverly/learners/_fitting.py`).
+of `ModelSpec`, `TMLE`, `LTMLE` and `DRTMLE`, and a string library).
+
+For optional weights, `fit_learner` passes observation weights to a learner whose `fit` names
+`sample_weight` or accepts `**kwargs`. A learner that accepts neither can fit unweighted.
+A discrete point-treatment TMLE with unequal design weights requires every treatment classifier,
+including each Super Learner candidate, to name `sample_weight` in `fit`. The estimator checks
+the whole design before drawing folds, even if the weights happen to be constant within a fold.
+With unit weights it warns once if the classifier cannot take weights. Cluster codes and unit
+codes go only to a `fit` that names `groups` and `units`, respectively.
+
+For a scikit-learn `Pipeline`, these checks follow the final step through every nested pipeline.
+With metadata routing off, the fit prefixes each argument with the complete step path, for
+example `model__classifier__lr__sample_weight` after screening. With routing on, the final
+learner in a user pipeline must request each supplied argument under its own name. Other steps
+that can consume it must explicitly request or decline it. A transformer can request weights
+alongside the classifier. A `transform_input` setting that would transform weights or codes on
+the way to a consumer raises an error before fitting.
+
+Screening alone preserves direct calls to a bare learner by configuring the internal copy for
+unset requests. It respects explicit refusals. Threads and worker processes use the caller's
+routing setting for each parallel fit. `tests/unit/test_treatment_pipeline_routing.py` checks
+the vectors and predictions against direct fits on each training split.
 
 Learners receive an unnamed float matrix. On a point-treatment fit it holds the numeric
 covariates first, in their declared order, then each categorical covariate one-hot encoded with
@@ -138,8 +154,9 @@ On each call to `fit` it:
    the penalty choice of the default library's lasso, receives no cluster codes;
 2. fits each candidate on each inner training set and predicts the held-out rows, after
    clipping to `clip` when one is set;
-3. drops, with a `UserWarning`, a candidate that raised on any fold, and raises `DataError` when
-   every candidate raised;
+3. drops a candidate with a `UserWarning` for an ordinary fold failure, such as a numerical
+   error, and raises `DataError` if all candidates fail. Metadata routing errors abort the
+   ensemble fit, as do memory errors and failures to retain fitted learners;
 4. scores each remaining candidate by its weighted cross-validated risk: squared error for a
    regression task, and the negative log-likelihood for a classification task, with predictions
    clipped to $[10^{-9}, 1 - 10^{-9}]$ before the log;
@@ -205,6 +222,11 @@ parameter from the data, by their own internal cross-validation.
 Both boosting models use 200 iterations, learning rate 0.05, 15 leaves, at least 20 rows per leaf
 and no early stopping. Both forests use 300 trees with at least 10 rows per leaf. Every candidate
 that takes a `random_state` receives the ensemble's seed.
+
+Both default lasso pipelines standardize without weights and fit the model with weights.
+The classifier also weights each validation fold's log loss when choosing the penalty. The
+factory sets these requests on its own steps and scorer, leaving user pipelines and scorers
+unchanged (`tests/unit/test_treatment_route_validation.py`).
 
 The cost model in `src/cleverly/learners/_cost.py` was designed to estimate CPU time from
 training rows, covariate types and the learner's task. Its holdout check failed. In 0.2.11
@@ -469,7 +491,7 @@ show. None returns a verdict that a learner is adequate.
 
 The registered [learner-assessment study](method-evidence/learner-assessment-point.md) confirms,
 on one law at $n = 1000$, that the drift and the subsample ladder compute what they claim. The
-ladder rejected at the 0.7 rung on 44% and 45% of data sets from two pipelines known to work, so
+ladder rejected at the 0.7 rung on 42% and 32% of data sets from two pipelines known to work, so
 its rejection is not a test at its nominal size, and no check gives a verdict on a learner. The
 registered [learner-assessment study on a dose](method-evidence/learner-assessment-dose.md)
 confirms, at $n = 1000$, that the `density` and `ratio_balance` tests hold their level on the
@@ -482,7 +504,6 @@ hold their level on the true mechanisms, densities and ratios, that each detects
 fitted without a variable it depends on and the regression slopes an overfitted regression, and
 that the ladder separates an in-sample `LTMLE` pipeline from a cross-fitted one. The valid
 pipelines' ladders rejected upward often there too (71 of 200 `LTMLE` fits at the 0.7 rung).
-**Rerun pending** for the learner readings.
 
 The registered [learner-assessment study on the remaining families](method-evidence/learner-assessment-families.md)
 measures the history test at three laws: static mediation at $n = 2000$ with three covariates
@@ -565,7 +586,6 @@ pipeline from valid ones for both outcome types (`tests/canonical/reassignment_p
 valid pipeline's gated arm and detected the misspecified one in 27 to 30 of 30 samples. Its arms
 license a verdict for the ATE of a cross-fitted TMLE fit only; any other fit gets readings, so
 `flagged` is `None`.
-**Rerun pending** for the reassignment readings.
 
 On a continuous-time survival fit, besides `learners()`, the analyst checks the hazard and
 censoring learners through `result.diagnostics.nuisance_models().calibration`: the censored PIT
@@ -611,7 +631,8 @@ learners](../architecture-invariants.md#support-labels-do-not-track-nuisance-lea
 
 A learner read in the support code takes one of three forms, none of them a certificate. It is a
 condition of the estimator's theorem (the Donsker class of an in-sample fit, read from the class or
-a declared marker; the parametric score a stacked variance needs, as on the `G29` parametric
+a declared marker, with the [columns it offers](inference.md#width-of-a-longitudinal-regression)
+against the rows and the events of each regression; the parametric score a stacked variance needs, as on the `G29` parametric
 g-formula rows), a regime that no rate theorem covers (the few-cluster tier), or a part of the
 estimator itself (the binned density and its bins, the classifier ratio, a joint learner path). The
 paragraphs below state each one.
@@ -631,8 +652,10 @@ condition, though it still needs $L_2$ consistency. It is the default for `TMLE`
 not for every estimator: the C-TMLE selection uses its own folds, and the sequential baselines fit
 in sample.
 
-The package reads one property of a learner, whether its class is Donsker
-(`nuisance_class` in `src/cleverly/_support.py`). It returns one of four values:
+The package reads two properties of a learner. An in-sample fit also reads how many columns the
+outcome model fits, because a linear class is Donsker only at a fixed dimension
+([in-sample width](inference.md#width-of-an-in-sample-outcome-model)). Every fit reads whether the
+class is Donsker (`nuisance_class` in `src/cleverly/_support.py`), as one of four values:
 
 | value | the learner |
 | --- | --- |
@@ -714,13 +737,32 @@ swaps the density on each kind of row to check that the fit leaves it.
 Out of fold, the point and longitudinal keys read the density learner as `known` or `learned`
 (`density_learner_kind`; the default treatment learner reads `learned`) and the bin setting
 (`density_bins_reading`: the declared count, or `rule` when it is unset). The cross-fitted
-exact-density rows keep the 320 bins their studies fit at n = 2,000. For the in-sample
-known-density row T21, 320 bins describe the primary study. Other counts can match.
+exact-density rows keep the 320 bins their studies fit at n = 2,000.
+For the in-sample known-density row [T21](method-evidence/continuous-modified-treatment-policies.md#limits),
+the fitted grid determines which estimates qualify, provided the outcome model is inside its
+[width limit](inference.md#width-of-an-in-sample-outcome-model). With `density_bins=None`, the rule uses
+$\max(20, \lceil 2 n^{1/3} \rceil)$ for the $n$ doses used to fit the density. At $n=2{,}000$
+that gives 26 core bins, so the default fit is experimental even at the study sample size.
+A rule that gives 320 or 20 has the same scope as that explicit setting.
+
+`DensityDiagnostics.core_bins` records the requested count or the count the default rule
+chose. `realized_core_bins` counts the bins left after dropping duplicate quantiles, and
+`n_bins` counts all bins after refinement in the tails and gaps. With explicit `edges=`,
+both core counts are `None`. Only the standard grid builder records `realized_core_bins`
+because the final edges alone cannot identify which bins came from refinement.
+
+T21 requires the two core counts to agree. If ties eliminate any core bins, the fit is
+experimental even if the surviving count or the final total equals a studied count.
+An unknown core grid also leaves the fit experimental.
 
 The [learned-density study](method-evidence/point-shift-learned-density.md) used a regularized
 `HistGradientBoostingClassifier` with three folds. Its row requires stacked cross-fitting and
-40 core bins. The fold count and learner settings can differ. Both point shift rows also check
-the [shift, cap and reference comparisons](point-treatment-tmle.md#modified-treatment-policies).
+an explicit `density_bins=40`. The fit must report `core_bins=40`, even on replay.
+The default rule cannot qualify even when it yields 40. Of these two rows, only T21 checks for
+core bins lost to ties.
+
+The fold count and learner settings can differ from the learned-density study's.
+Both point shift rows check the [shift, cap and reference comparisons](point-treatment-tmle.md#modified-treatment-policies).
 
 The analyst chooses and [checks the density and outcome learners](#checks-of-one-fits-learners).
 A default booster can match the learned row even though its mean SE in

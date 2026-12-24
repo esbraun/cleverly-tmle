@@ -108,6 +108,14 @@ HEAVY: dict[str, int] = {
     "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
     "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
     "[few-cluster-arm-means-cross-fitted-ltmle]": 1551,
+    # The 3.4 million property rows of the study, read whole to recompute its verdicts.
+    "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
+    "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
+    "[snmm-clustered-thin]": 1857,
+    # The 1.8 million property rows of the study, read whole to recompute its verdicts.
+    "tests/unit/test_method_evidence.py::TestPublishedVerdicts::"
+    "test_paper_property_verdicts_are_recomputed_from_the_replication_rows"
+    "[ovb-limit-default-level]": 1840,
     # The longitudinal inverse-weight calibration study's rows, read whole and rewritten to check
     # the writer: +1512 MiB on main 21e74e26, +1537 and +1538 on #1010 and #1011, and 1,566 and
     # 1,570 MiB on two later CI runs.

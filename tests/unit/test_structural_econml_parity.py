@@ -5,11 +5,14 @@ cross-fitting folds, and EconML 0.17.0's coefficients and covariance.  This modu
 case with ``StructuralNestedMean`` on the same folds and the same nuisance models.  It never
 imports EconML.
 
+EconML ships the uncorrected sandwich.  The reported standard errors carry a leverage
+correction on top (``tests/unit/test_structural_leverage.py``), so the variance claims here
+read the first-order curves ``psi_curve`` and ``pure_curves`` and not the reported ones.
+
 The fixture supports four claims.
 
 * The coefficients agree for every node type, with and without baseline features.
-* The covariance agrees where every node is scalar, after the factor ``n / (n - 1)``.  EconML
-  divides the score variance by ``n``, and ``cleverly`` uses the sample variance of the curve.
+* The first-order covariance agrees where every node is scalar.
 * On a categorical node, EconML fills the off-diagonal Jacobian blocks in the transposed order.
   ``StructuralNestedMean`` matches the correct sandwich, and it matches EconML when the same
   transposition is applied to its source.
@@ -107,9 +110,20 @@ def _psi(result: Any) -> np.ndarray:
 
 
 def _covariance(result: Any, n: int) -> np.ndarray:
-    """The coefficient covariance on EconML's variance scale, ``1 / n`` times the curve variance."""
-    names = [name for name in result if name.startswith("blip[")]
-    return np.asarray(result.covariance(names)) * (n - 1) / n
+    """The covariance of the first-order curves on EconML's scale and in EconML's order."""
+    order: list[int] = []
+    for node in (1, 2):
+        width, coding = np.asarray(result.blip(node)).shape
+        columns = len(order) + np.arange(width * coding).reshape(width, coding)
+        order.extend(columns.T.ravel().tolist())
+    curve = np.asarray(result.psi_curve)[:, order]
+    return np.asarray(np.cov(curve, rowvar=False, ddof=0)) / n
+
+
+def _contrast_error(result: Any, n: int) -> float:
+    """The first-order standard error of the contrast on EconML's scale."""
+    curve = result.repeats[0].pure_curves["ate_regimen[hi vs lo]"]
+    return float(np.std(curve) / np.sqrt(n))
 
 
 def _econml(name: str) -> dict[str, Any]:
@@ -168,9 +182,8 @@ def test_w2_contrast_equals_econml_ate_inference_with_constant_blips(
     result = _fit(name, monkeypatch)
     ate = _econml(name)["ate"]
     contrast = result["ate_regimen[hi vs lo]"]
-    scale = np.sqrt((_n(name) - 1) / _n(name))
     assert abs(contrast.psi - ate["point"]) < POINT
-    assert abs(contrast.std_error * scale - ate["stderr"]) < 1e-9
+    assert abs(_contrast_error(result, _n(name)) - ate["stderr"]) < 1e-9
 
 
 @pytest.mark.parametrize("name", CATEGORICAL_CASES)
@@ -197,8 +210,7 @@ def test_w2_the_categorical_contrast_error_follows_the_correct_sandwich(
     name = "categorical"
     result = _fit(name, monkeypatch)
     record = _econml(name)
-    scale = np.sqrt((_n(name) - 1) / _n(name))
-    ours = result["ate_regimen[hi vs lo]"].std_error * scale
+    ours = _contrast_error(result, _n(name))
     assert abs(result["ate_regimen[hi vs lo]"].psi - record["ate"]["point"]) < POINT
     boot = record["bootstrap_contrast_se"]
     assert abs(ours / boot - 1.0) < 0.02, "the fixed-residual bootstrap agrees with cleverly"

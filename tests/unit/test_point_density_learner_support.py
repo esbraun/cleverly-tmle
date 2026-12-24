@@ -11,14 +11,17 @@ from __future__ import annotations
 import warnings
 from typing import Any
 
+import numpy as np
 import pytest
 from sklearn.ensemble import HistGradientBoostingClassifier
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly._support import density_learner_family
-from cleverly.datasets import make_shift_dose
+from cleverly.datasets import make_shift_dose, shift_dgp
 from cleverly.estimators import TMLE
 from cleverly.interventions import Shift
+from cleverly.learners.density import bin_edges
+from tests.studies.canonical_shift_policies import OracleShiftDensity
 
 
 class _KnownDensity(LogisticRegression):
@@ -33,15 +36,19 @@ class _OtherMarker(LogisticRegression):
     cleverly_density = "approximate"
 
 
-def _fit(treatment_learner: Any) -> Any:
+def _fit(treatment_learner: Any = None, bins: int = 5) -> Any:
     frame, _ = make_shift_dose(n=400, seed=0)
+    if treatment_learner is None:
+        treatment_learner = OracleShiftDensity(
+            shift_dgp(), tuple(bin_edges(np.asarray(frame["A"]), bins))
+        )
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
         return TMLE(
             policies=[Shift(0.0, cap=None), Shift(0.25, cap=None)],
             cross_fit=False,
             ratio="density",
-            density_bins=5,
+            density_bins=bins,
             outcome_learner=LinearRegression(),
             treatment_learner=treatment_learner,
         ).fit(
@@ -70,8 +77,16 @@ def test_the_density_family_reads_the_marker_then_the_learner_family(
 
 
 def test_a_known_density_reads_supported() -> None:
-    frame = _fit(_KnownDensity(max_iter=1000)).to_frame()
+    frame = _fit(bins=320).to_frame()
     assert set(frame["support"]) == {"supported"}
+
+
+def test_a_coarse_known_density_stays_on_t21() -> None:
+    result = _fit(bins=5).single()
+    for estimate in result.estimates.values():
+        assert estimate.support.row == "T21"
+        assert estimate.support.label == "experimental"
+        assert "5 core bins" in estimate.support.reason
 
 
 @pytest.mark.parametrize(

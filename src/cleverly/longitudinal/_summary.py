@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from .._design_width import longitudinal_advice, states_unread_width, states_wide_design
 from .._inference_status import (
     NO_CONSTANT_ARM_BANDS,
     NO_JACKKNIFE_BANDS,
@@ -41,7 +42,7 @@ from .._summary import (
     short_repr,
     vocabulary,
 )
-from .._summary._estimates import estimates_table, plain_support_reason
+from .._summary._estimates import additional_support_reason, estimates_table
 from .._summary._learners import is_parametric, learner_name
 from .._summary._render import decimals_for
 from ..estimators._point_summary import (
@@ -67,6 +68,9 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
 #: The most covariate names the Adjusted for fact lists before it counts the rest.
 _MOST_COVARIATES = 8
 _SHOWN_COVARIATES = 6
+#: The most estimate names a width note lists before it counts the rest.
+_MOST_NAMES = 6
+_SHOWN_NAMES = 4
 #: The smallest stopping-rule remainder a note prints as a number.
 _SMALLEST_REMAINDER = 0.001
 #: The baselines whose interval rests on every model the estimate reads being right.
@@ -732,8 +736,42 @@ def _inferential(result: LongitudinalResult) -> bool:
     return any(estimate.supplies_inference for estimate in result.estimates.values())
 
 
-def _in_sample_note(result: LongitudinalResult) -> Note | None:
+def _width_notes(result: LongitudinalResult) -> list[Note]:
+    """The notes of the regressions past the width limit, read from the support reasons.
+
+    A saved reason holds the sentence, so a loaded result prints the note of the fit.
+    """
+    notes = []
+    advice = longitudinal_advice(
+        result.config.estimator,
+        needs_bounds=not _bounded_outcome(result.estimator, result.data),
+    )
+    for text, states in (
+        ("wide_design_longitudinal", states_wide_design),
+        ("unread_design_longitudinal", states_unread_width),
+    ):
+        named = [
+            name
+            for name, estimate in result.estimates.items()
+            if estimate.supplies_inference and states(estimate.support.reason)
+        ]
+        if not named:
+            continue
+        names = (
+            f"{', '.join(named[:_SHOWN_NAMES])} and {len(named) - _SHOWN_NAMES} more"
+            if len(named) > _MOST_NAMES
+            else _listed(named)
+        )
+        words = vocabulary.NOTE_TEXTS[text].format(names=names, advice=advice)
+        notes.append(note("wide_design", words))
+    return notes
+
+
+def _in_sample_note(result: LongitudinalResult, *, wide: bool = False) -> Note | None:
     """The in-sample note of an LTMLE, SDR or IPSI fit that used a flexible learner.
+
+    ``wide`` says that a width note is printed. Its advice covers the outcome models, so the
+    note then answers for the mechanisms alone.
 
     The baselines' intervals need parametric models, so the note never applies to them. A
     loaded or hand-built result with no estimator record gets no note: the summary cannot
@@ -747,11 +785,21 @@ def _in_sample_note(result: LongitudinalResult) -> Note | None:
     if learners is None:
         return None
     flexible = any(
-        learner is not None and not is_parametric(learner) for learner in learners.values()
+        learner is not None and not is_parametric(learner)
+        for role, learner in learners.items()
+        if not (wide and role in ("outcome", "pseudo"))
     )
     if not flexible:
         return None
     return in_sample_flexible_note(result.estimator, result.data)
+
+
+def _bounded_outcome(estimator: Any, data: LongitudinalData) -> bool:
+    """Whether the outcome is binary or its ``q_bounds`` were declared."""
+    return data.family == "binomial" or (
+        getattr(estimator, "q_bounds", None) is not None
+        and not getattr(estimator, "_q_bounds_observed", False)
+    )
 
 
 def in_sample_flexible_note(estimator: Any, data: LongitudinalData) -> Note:
@@ -774,10 +822,7 @@ def in_sample_flexible_note(estimator: Any, data: LongitudinalData) -> Note:
         The note.
     """
     text = vocabulary.NOTE_TEXTS["in_sample_flexible_longitudinal"]
-    declared = getattr(estimator, "q_bounds", None) is not None and not getattr(
-        estimator, "_q_bounds_observed", False
-    )
-    if data.family != "binomial" and not declared:
+    if not _bounded_outcome(estimator, data):
         text = f"{text} {vocabulary.NOTE_TEXTS['in_sample_flexible_bounds']}"
     return note("in_sample_flexible", text)
 
@@ -1002,7 +1047,9 @@ def _fit_notes(result: LongitudinalResult, spread: str) -> list[Note]:
                 ),
             )
         )
-    flexible = _in_sample_note(result)
+    widths = _width_notes(result)
+    notes.extend(widths)
+    flexible = _in_sample_note(result, wide=bool(widths))
     if flexible is not None:
         notes.append(flexible)
     capped = _capped_note(result)
@@ -1227,7 +1274,7 @@ def _settings(result: LongitudinalResult) -> SummarySection:
     reasons: dict[str, list[str]] = {}
     for name, estimate in estimates.items():
         if estimate.support.label == vocabulary.EXPERIMENTAL and estimate.support.reason:
-            reasons.setdefault(plain_support_reason(estimate.support.reason), []).append(name)
+            reasons.setdefault(additional_support_reason(estimate.support.reason), []).append(name)
     for reason, names in reasons.items():
         lines.append(
             f"Why {', '.join(names)} {'is' if len(names) == 1 else 'are'} experimental: {reason}"

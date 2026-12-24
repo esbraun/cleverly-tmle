@@ -448,6 +448,22 @@ def _after(
     return np.asarray(start - np.log1p(-raw) / np.exp(eta), dtype=float)
 
 
+def _tie_cdf(weights: np.ndarray[Any, Any]) -> np.ndarray[Any, Any]:
+    """Compute the same cause intervals for conditioning and replay."""
+    if not np.isfinite(weights).all() or (weights < 0).any():
+        raise ValueError("tie weights must be finite and nonnegative")
+    with np.errstate(over="ignore"):
+        cumulative = np.cumsum(weights, axis=0)
+    overflow = np.isinf(cumulative[-1])
+    if overflow.any():
+        large = weights[:, overflow]
+        large = large / large.max(axis=0)
+        cumulative[:, overflow] = np.cumsum(large, axis=0)
+    if (cumulative[-1] == 0).any():
+        raise ValueError("a cause tie needs positive total weight")
+    return np.asarray(cumulative / cumulative[-1])
+
+
 def _tie_choice(
     weights: np.ndarray[Any, Any], position: np.ndarray[Any, Any]
 ) -> np.ndarray[Any, Any]:
@@ -456,10 +472,86 @@ def _tie_choice(
     ``weights`` is ``(J, m)``, zero outside each unit's tied set; ``position`` is ``(m,)`` in
     ``[0, 1)``.
     """
-    cumulative = np.cumsum(weights, axis=0)
-    target = position * cumulative[-1]
-    index = (cumulative <= target[None, :]).sum(axis=0)
-    return np.minimum(index, weights.shape[0] - 1)
+    if not ((position >= 0) & (position < 1)).all():
+        raise ValueError("tie positions must lie in [0, 1)")
+    return np.asarray((_tie_cdf(weights) <= position[None, :]).sum(axis=0))
+
+
+def _condition_tie(
+    weights: np.ndarray[Any, Any], k: int, raw: np.ndarray[Any, Any]
+) -> np.ndarray[Any, Any]:
+    """Map to the winner's half-open interval, repairing rounding at its upper end."""
+    cumulative = _tie_cdf(weights)
+    low = cumulative[k - 1] if k else np.zeros_like(raw)
+    high = cumulative[k]
+    if (high <= low).any():
+        raise ValueError("no representable tie position selects the observed winner")
+    position = np.minimum(low + (high - low) * raw, np.nextafter(high, low))
+    if (_tie_choice(weights, position) != k).any():
+        raise ValueError("conditioned tie position did not select the observed winner")
+    return position
+
+
+def _tie_groups(
+    column: np.ndarray[Any, Any], k: int
+) -> tuple[np.ndarray[Any, Any], np.ndarray[Any, Any], float]:
+    """Return ordered competitors, proposal probabilities (empty first) and log mass.
+
+    Partition by the first included competitor in decreasing jump order. Each group's
+    mass is the probability of its absent prefix and first jump times the winner's
+    share with that jump alone, an upper bound on its share for every suffix.
+    """
+    active = np.flatnonzero(column > 0)
+    active = active[active != k]
+    order = active[np.argsort(-column[active], kind="stable")]
+    jumps = column[order]
+    # An overflowing prefix gives log mass -inf for later groups. The first nonempty
+    # group always has finite log mass, even for a very small winner.
+    with np.errstate(over="ignore"):
+        prefix = np.cumsum(jumps)
+    log_winner = np.log(column[k])
+    log_share = log_winner - np.logaddexp(log_winner, np.log(jumps))
+    log_mass = np.empty(order.size + 1)
+    log_mass[0] = -prefix[-1]
+    log_mass[1:] = np.log(-np.expm1(-jumps)) + log_share
+    log_mass[2:] -= prefix[:-1]
+    peak = log_mass.max()
+    scaled = np.exp(log_mass - peak)
+    total = scaled.sum()
+    return order, scaled / total, float(peak + np.log(total))
+
+
+def _tie_trial(
+    column: np.ndarray[Any, Any],
+    k: int,
+    order: np.ndarray[Any, Any],
+    probs: np.ndarray[Any, Any],
+    group_u: float,
+    suffix_exp: np.ndarray[Any, Any],
+    accept_u: float,
+) -> tuple[np.ndarray[Any, Any], float, bool]:
+    """Propose competing indices and return their acceptance probability and decision."""
+    cumulative = np.cumsum(probs)
+    target = min(group_u * cumulative[-1], np.nextafter(cumulative[-1], 0.0))
+    group = int(np.searchsorted(cumulative, target, side="right"))
+    if group == 0:
+        return order[:0], 1.0, True
+    candidates = order[group - 1 :]
+    include = suffix_exp[group - 1 :] < column[candidates]
+    include[0] = True
+    selected = candidates[include]
+    # Divide out the group's envelope. Each selected jump is at most the first,
+    # so acceptance is at least 1 / len(order), regardless of the winner's size.
+    scale = max(column[k], column[selected[0]])
+    pair = column[k] / scale + column[selected[0]] / scale
+    probability = float(pair / (pair + (column[selected[1:]] / scale).sum()))
+    return selected, probability, bool(accept_u < probability)
+
+
+def _tie_rng(position: float) -> np.random.Generator:
+    """Use the set uniform's 53 bits once, to seed retries local to this unit."""
+    bits = int(position * (1 << 53))
+    return np.random.default_rng([0x544945, bits & 0xFFFFFFFF, bits >> 32])
 
 
 def _tied_sets(
@@ -489,27 +581,34 @@ def _tied_sets(
         ``(J, m)`` boolean, true for ``k`` and for each cause drawn into the set.
     """
     J, m = h.shape
-    others = [i for i in range(J) if i != k]
-    p = {i: -np.expm1(-h[i]) for i in others}
-    masks = range(1 << len(others))
-    weights = np.zeros((len(masks), m))
-    for mask in masks:
-        members = [others[b] for b in range(len(others)) if mask >> b & 1]
-        weight = np.ones(m)
-        for i in others:
-            weight = weight * (p[i] if i in members else 1.0 - p[i])
-        total = h[k] + sum((h[i] for i in members), np.zeros(m))
-        # Off an atom every jump is zero and the set is {k}: its share is one.
-        share = np.divide(h[k], total, out=np.ones(m), where=total > 0.0)
-        weights[mask] = weight * share
-    cumulative = np.cumsum(weights, axis=0)
-    chosen = np.minimum(
-        (cumulative <= (position * cumulative[-1])[None, :]).sum(axis=0), len(masks) - 1
-    )
+    if not np.isfinite(h).all() or (h < 0).any():
+        raise ValueError("cause jumps must be finite and nonnegative")
     tied = np.zeros((J, m), dtype=bool)
-    for b, i in enumerate(others):
-        tied[i] = (chosen >> b & 1).astype(bool)
     tied[k] = True
+    counts = np.count_nonzero(h, axis=0)
+    if ((counts > 0) & (h[k] == 0)).any():
+        raise ValueError("the observed winner has zero jump at a competing atom")
+    # All-zero continuous rows and atoms with only the winner need no set draw.
+    for j in np.flatnonzero(counts > 1):
+        column = h[:, j]
+        order, probs, _ = _tie_groups(column, k)
+        if order.size == 1:
+            tied[order[0], j] = position[j] >= probs[0]
+            continue
+        rng = _tie_rng(position[j])
+        while True:
+            selected, _, accepted = _tie_trial(
+                column,
+                k,
+                order,
+                probs,
+                rng.random(),
+                rng.exponential(size=order.size),
+                rng.random(),
+            )
+            if accepted:
+                tied[selected, j] = True
+                break
     return tied
 
 
@@ -578,29 +677,11 @@ def observed_levels(
                 out[~on] = _after(model, t[~on], eta[i, rows][~on], r_cause[i, rows][~on])
             levels[i, rows] = out
         # The tie uniform, conditioned on the sub-interval that assigns k among the tied set.
-        set_weights = np.where(tied[:, rows], h[:, rows], 0.0)
         many = tied[:, rows].sum(axis=0) > 1
         if many.any():
-            sub = set_weights[:, many]
-            total = sub.sum(axis=0)
-            low = sub[:k].sum(axis=0) / total
-            high = low + sub[k] / total
-            position = low + (high - low) * r_tie[rows][many]
-            # Rounding can put the position on a boundary; move it inside until the rule
-            # read with the same arithmetic picks k.
-            for _ in range(8):
-                wrong = _tie_choice(sub, position) != k
-                if not wrong.any():
-                    break
-                pick = _tie_choice(sub, position)
-                position[wrong] = np.where(
-                    pick[wrong] > k,
-                    np.nextafter(position[wrong], -np.inf),
-                    np.nextafter(position[wrong], np.inf),
-                )
-            values = r_tie[rows]
-            values[many] = position
-            r_tie[rows] = values
+            joint = rows[many]
+            weights = np.where(tied[:, joint], h[:, joint], 0.0)
+            r_tie[joint] = _condition_tie(weights, k, r_tie[joint])
     censoring = eta_c = None
     if models.censoring is not None:
         model = models.censoring
@@ -1120,6 +1201,36 @@ def _outcome_law(request: ContinuousRequest, labels: Sequence[str]) -> str:
     )
 
 
+def _preparation_bytes(n: int, J: int, q: int) -> int:
+    """Predict extra numerical storage through the zero replay, before calibration or refits.
+
+    Count indices and masks as eight-byte slots. The envelope adds allowances even
+    across phases that reuse storage. It excludes data already held, Python objects
+    and opaque solver workspace, so it cannot bound process memory.
+    """
+    n, processes, q = int(n), int(J) + 1, int(q)
+    slots = (
+        # Five rectangles (uniforms, eta, levels, jumps, membership), three for
+        # stack sources or indexed copies and eight for weights, cumulative sums,
+        # scaling and verification. Zero replay instead uses latent times, masks,
+        # stacked weight sources and the same cumulative scratch.
+        16 * n * processes
+        # Standardized baseline, designs including changed treatment, Cox scaling,
+        # sorted rows, weighted and cumulative blocks and matrix-product inputs.
+        + 16 * n * q
+        # Previous and current information, gain, penalty and Newton solve copies.
+        + 10 * q * q
+        # Coefficients and scaling vectors across fits, plus active Newton vectors.
+        + 12 * processes * q
+        # Sorted indices, risk vectors, row selections, extra streams, censoring and
+        # atom arrays (at most n observed events across all fitted processes).
+        + 64 * n
+        # One unit's sorted support, log masses, trial variates and selected indices.
+        + 32 * processes
+    )
+    return 8 * slots
+
+
 def continuous_surface(
     result: Any,
     estimand: str,
@@ -1152,6 +1263,7 @@ def continuous_surface(
         One cell per treatment strength and outcome strength.
     """
     from ..data.weighting import WeightSpec, describe_weights
+    from ..utils.memory import check_memory_budget
     from ..utils.random import resolve_assessment_seed
     from ..validation.simulation import ReplicationFailure
     from ._simulated_confounding_survival import coupling_seed
@@ -1168,6 +1280,18 @@ def continuous_surface(
     estimator = result.estimator
     root_seed = resolve_assessment_seed(result, random_state)
     coded, codes, labels, (level0, level1), cause_index = _observed_arrays(result)
+    predicted = _preparation_bytes(data.n, len(codes), 1 + data.baseline.shape[1])
+    check_memory_budget(
+        predicted,
+        max_memory_bytes=estimator.max_memory_bytes,
+        what=f"continuous simulated-confounding replay preparation (n={data.n}, J={len(codes)})",
+        factor=1.0,
+        excess="The prediction conservatively counts scratch arrays from separate phases together",
+        alternative=(
+            f"If physical memory permits, refit with max_memory_bytes of at least {predicted:,} "
+            "bytes for replay preparation."
+        ),
+    )
     seed = coupling_seed(root_seed)
     if _replay_models is None:
         state = _state(result, coded, codes, labels, cause_index, seed)

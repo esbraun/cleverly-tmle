@@ -1,16 +1,10 @@
 # The case-control TMLE with a known prevalence at 500 cases
 
-**Rerun pending.** Its over-wide rows rest on a larger sparse-arm leverage correction than the
-package now applies.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
-This record publishes the primary reading of the [gated study](case-control-known-prevalence.md)
-at 500 cases per sample: the same population, the same three designs and the same verdicts, on its
-own seeds. It publishes under the `reporting` policy, so a red verdict would gate nothing, and it
-declares no property cell. A study with no property cells is not a validation row, as
-[adding a method row](../../development/method-benchmarking.md#adding-a-method-row) states, so the
-[validation grid](validation-grid.md) does not list it, and it adds no support row.
+This record repeats the primary checks of the [2,000-case study](case-control-known-prevalence.md)
+at 500 cases per sample, with the same population and three sampling settings but
+its own seeds. It uses the `reporting` policy and declares no property cells. It adds no
+support row and has no entry in the [validation grid](validation-grid.md), as explained in
+[adding a method row](../../development/method-benchmarking.md#adding-a-method-row).
 
 **No canonical implementation is compared.** No package fits this estimator with this variance. A
 zero-row equivalence artifact records the absence of a comparator.
@@ -19,8 +13,8 @@ zero-row equivalence artifact records the absence of a comparator.
 
 | setting | declaration |
 | --- | --- |
-| population, designs, nuisances and truths | as in the [gated study](case-control-known-prevalence.md#what-was-tested) |
-| primary | 1,200 samples per design at 500 cases: the primary arm's `ey1`, `ey0`, `ate` and `rr`, under the gated study's primary verdicts |
+| population, designs, nuisances and truths | as in the [2,000-case study](case-control-known-prevalence.md#what-was-tested) |
+| primary | 1,200 samples per setting at 500 cases, testing both arm means, ATE and log risk ratio under the same primary criteria |
 | seeds | `seed=20271731` and `resampling_seed=20271732` |
 | policy | `reporting` |
 
@@ -29,31 +23,30 @@ zero-row equivalence artifact records the absence of a comparator.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design I: independent samples of cases and of one control per case, 500 cases | `case_control: ate` | average treatment effect; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | -0.000819 to 0.000921 | 0.9517 | 1.0079 | pass |
-| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design I: independent samples of cases and of one control per case, 500 cases | `case_control: ey0` | mean outcome under no treatment; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | 0.000387 to 0.0013 | 0.9475 | 0.9862 | pass |
-| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design I: independent samples of cases and of one control per case, 500 cases | `case_control: ey1` | mean outcome under treatment; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | 0.000454 to 0.0014 | 0.9517 | 1.0193 | pass |
-| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design I: independent samples of cases and of one control per case, 500 cases | `case_control: rr` | risk ratio, on the log scale; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | -0.0153 to 0.0080 | 0.9533 | 1.0067 | pass |
-| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design I: independent samples of cases and of three controls per case, 500 cases | `case_control: ate` | average treatment effect; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | -0.000208 to 0.0011 | 0.9542 | 1.0126 | pass |
-| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design I: independent samples of cases and of three controls per case, 500 cases | `case_control: ey0` | mean outcome under no treatment; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | -0.000397 to 0.000325 | 0.9483 | 1.0052 | pass |
-| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design I: independent samples of cases and of three controls per case, 500 cases | `case_control: ey1` | mean outcome under treatment; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | 0.000080 to 0.000696 | 0.9617 | 1.0212 | pass |
-| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design I: independent samples of cases and of three controls per case, 500 cases | `case_control: rr` | risk ratio, on the log scale; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | -0.0014 to 0.0164 | 0.9525 | 1.0100 | pass |
-| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design II: two controls matched to each case on M, a band of W1, 500 cases | `case_control: ate` | average treatment effect; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | -0.000377 to 0.0011 | 0.9808 | 1.1254 | pass |
-| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design II: two controls matched to each case on M, a band of W1, 500 cases | `case_control: ey0` | mean outcome under no treatment; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | -0.000082 to 0.000732 | 0.9742 | 1.0839 | pass |
-| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design II: two controls matched to each case on M, a band of W1, 500 cases | `case_control: ey1` | mean outcome under treatment; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | 0.000019 to 0.0013 | 0.9758 | 1.0996 | pass |
-| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design II: two controls matched to each case on M, a band of W1, 500 cases | `case_control: rr` | risk ratio, on the log scale; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | -0.0065 to 0.0109 | 0.9867 | 1.1523 | **fail** |
+| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design I: independent samples of cases and of one control per case, 500 cases | `case_control: ate` | average treatment effect; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | -0.000819 to 0.000921 | 0.9583 | 1.0415 | pass |
+| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design I: independent samples of cases and of one control per case, 500 cases | `case_control: ey0` | mean outcome under no treatment; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | 0.000387 to 0.0013 | 0.9692 | 1.0878 | pass |
+| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design I: independent samples of cases and of one control per case, 500 cases | `case_control: ey1` | mean outcome under treatment; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | 0.000454 to 0.0014 | 0.9500 | 1.0083 | pass |
+| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design I: independent samples of cases and of one control per case, 500 cases | `case_control: rr` | risk ratio, on the log scale; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | -0.0153 to 0.0080 | 0.9617 | 1.0675 | pass |
+| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design I: independent samples of cases and of three controls per case, 500 cases | `case_control: ate` | average treatment effect; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | -0.000208 to 0.0011 | 0.9550 | 1.0345 | pass |
+| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design I: independent samples of cases and of three controls per case, 500 cases | `case_control: ey0` | mean outcome under no treatment; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | -0.000397 to 0.000325 | 0.9625 | 1.0611 | pass |
+| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design I: independent samples of cases and of three controls per case, 500 cases | `case_control: ey1` | mean outcome under treatment; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | 0.000080 to 0.000696 | 0.9617 | 1.0190 | pass |
+| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design I: independent samples of cases and of three controls per case, 500 cases | `case_control: rr` | risk ratio, on the log scale; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | -0.0014 to 0.0164 | 0.9567 | 1.0470 | pass |
+| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design II: two controls matched to each case on M, a band of W1, 500 cases | `case_control: ate` | average treatment effect; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | -0.000377 to 0.0011 | 0.9767 | 1.0210 | pass |
+| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design II: two controls matched to each case on M, a band of W1, 500 cases | `case_control: ey0` | mean outcome under no treatment; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | -0.000082 to 0.000732 | 0.9692 | 1.0470 | pass |
+| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design II: two controls matched to each case on M, a band of W1, 500 cases | `case_control: ey1` | mean outcome under treatment; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | 0.000019 to 0.0013 | 0.9692 | 1.0116 | pass |
+| a logistic population with prevalence 0.10, a binary treatment, two covariates and M, a three-level band of W1; design II: two controls matched to each case on M, a band of W1, 500 cases | `case_control: rr` | risk ratio, on the log scale; the case-control TMLE at the known prevalence | `cleverly` TMLE with `CaseControl` sampling at a declared prevalence: logistic outcome and treatment models on W1, W2 and the band's indicators | -0.0065 to 0.0109 | 0.9808 | 1.0371 | pass |
 <!-- /generated -->
 
 ## Result
 
-Every primary verdict passed (12 of 12), and no fit failed. Coverage runs from 0.9433 to 0.9617
-and the SE ratio from 0.9645 to 1.0277. The largest standardized bias is 0.1490, on design I's
+Every primary verdict passed (12 of 12), and no fit failed. Coverage runs from 0.9500 to 0.9808
+and the SE ratio from 1.0083 to 1.0878. The largest standardized bias is 0.1490, on design I's
 `ey1` at one control per case, inside the 0.25 margin.
 
-The readings do not show the items in this list.
+The committed run is a rerun at release 0.2.12, on the same draws. Every point estimate is
+unchanged, and the matched design's risk ratio, which the previous run read as too wide, passes.
 
-- Interval calibration at this size. The record has no property cell, so only the primary screens
-  read it.
-- A support row. The rows of the gated study hold no sample size, and this record adds none.
+This reporting record adds no support row and has no separate interval calibration checks.
 
 ## Measured values
 
@@ -65,20 +58,21 @@ from the committed results and checked at the precision printed.
 | `replicates` | 1200 | primary samples per design |
 | `n` | 500 | cases per sample |
 | `independent_tests_total` | 12 | primary tests against the known truth |
-| `independent_tests_passed` | 11 | of those, passing |
+| `independent_tests_passed` | 12 | of those, passing |
 | `paired_tests_total` | 0 | external comparisons declared |
 | `paired_tests_passed` | 0 | external comparisons passing |
 | `property_cells_total` | 0 | repeated-sampling property cells, none declared |
 | `property_cells_passed` | 0 | of those, passing |
 | `subject_failures` | 0 | failed primary fits |
 | `max_standardized_bias` | 0.1490 | largest absolute primary bias in error SDs |
-| `min_coverage` | 0.9475 | lowest measured primary coverage |
-| `min_coverage_ci_lower` | 0.9286 | lowest exact 99% primary coverage endpoint, against 0.90 |
-| `min_se_ratio_ci_lower` | 0.9328 | lowest bootstrap primary SE-ratio endpoint |
-| `max_se_ratio_ci_upper` | 1.2149 | highest bootstrap primary SE-ratio endpoint |
-| `performance[cleverly-case-control/design_ii_j2/case_control: ey1]:se_ratio` | 1.0996 | the lowest primary SE ratio |
-| `performance[cleverly-case-control/design_ii_j2/case_control: ey0]:se_ratio` | 1.0839 | the highest primary SE ratio |
-| `performance[cleverly-case-control/design_i_j3/case_control: ey1]:coverage` | 0.9617 | the highest primary coverage |
+| `min_coverage` | 0.9500 | lowest measured primary coverage |
+| `min_coverage_ci_lower` | 0.9315 | lowest exact 99% primary coverage endpoint, against 0.90 |
+| `min_se_ratio_ci_lower` | 0.9573 | lowest bootstrap primary SE-ratio endpoint |
+| `max_se_ratio_ci_upper` | 1.1534 | highest bootstrap primary SE-ratio endpoint |
+| `performance[cleverly-case-control/design_i_j1/case_control: ey1]:coverage` | 0.9500 | the lowest primary coverage |
+| `performance[cleverly-case-control/design_i_j1/case_control: ey1]:se_ratio` | 1.0083 | the lowest primary SE ratio |
+| `performance[cleverly-case-control/design_i_j1/case_control: ey0]:se_ratio` | 1.0878 | the highest primary SE ratio |
+| `performance[cleverly-case-control/design_ii_j2/case_control: rr]:coverage` | 0.9808 | the highest primary coverage |
 | `performance[cleverly-case-control/design_i_j1/case_control: ey1]:standardized_bias` | 0.1490 | the largest standardized bias |
 | `margin:confidence_level` | 0.9900 | confidence level of every Monte Carlo interval |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals |
@@ -110,9 +104,10 @@ from the committed results and checked at the precision printed.
 
 | limitation | what it means for use |
 | --- | --- |
-| Reporting only | A red verdict here would have gated nothing. The [gated study](case-control-known-prevalence.md) is the evidence of the support rows |
-| No property cell | The record reads the primary screens only, with no calibration band or control |
-| The prevalence is declared exactly | As for the gated study |
+| Reporting only | Only the [2,000-case study](case-control-known-prevalence.md#limitations) provides evidence for the case-control support rows. The matched row requires at least 2,000 sets |
+| Learners | The study used the same logistic models as the 2,000-case study. You [choose and validate the outcome and treatment learners](../../user-guide/methods-learners.md#choosing-and-checking-learners) for your population |
+| Targets | Neither design measured the odds ratio interval |
+| The prevalence is declared exactly | The record does not assess uncertainty in the prevalence |
 
 ## Reproduction
 

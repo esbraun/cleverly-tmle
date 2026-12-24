@@ -357,7 +357,7 @@ def check(namespace: dict[str, Any]) -> None:
     moved = curve[curve["gamma"] != 0.0]
     assert moved["std_err"].notna().all() and moved["ci_lower"].notna().all()
     assert "plugin_std_err" not in curve.columns
-    assert curve.descriptive == ("ate",)
+    assert curve.descriptive == tuple(("ate", gamma) for gamma in moved["gamma"])
     assert curve["psi"].is_monotonic_decreasing
     assert (curve["psi"] > 0.0).all()
     # The printed mean drop is the move of the estimate over the mean non-response probability,

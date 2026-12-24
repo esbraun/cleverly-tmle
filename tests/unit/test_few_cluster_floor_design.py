@@ -946,9 +946,10 @@ def test_an_anchor_control_red_compares_its_paired_ratio():
     """B3: a control reads its paired IID/cluster ratio against the committed one. The pilot's
     fold-evaluated J10 control (0.804, 99% interval 0.775 to 0.836) disagrees with the committed
     ``tmle_cv_evaluation`` cell (0.758, 0.749 to 0.767)."""
-    committed = floor.anchor_counterparts()[
-        "tmle_fold_evaluated_known__equal10__j10__iid_t_control"
-    ]
+    # The committed cell as it read when the pilot ran, before the 0.2.12 rerun moved it.
+    committed = floor.Counterpart(
+        "clustered-few-cluster-tmle", ratio=0.758, ratio_low=0.749, ratio_high=0.767
+    )
     pilot_row = {
         "paired_se_ratio": 0.804,
         "paired_se_ratio_ci_lower": 0.775,
@@ -1160,7 +1161,8 @@ def test_a_control_that_failed_its_failure_accounting_reads_red(tmp_path):
 @pytest.mark.parametrize(("study", "properties"), STUDIES)
 def test_the_recomputed_control_verdict_is_the_committed_one(study, properties):
     """Every committed control row's verdict, recomputed from its published clauses with clause
-    1 on every law, is the row's ``passed``: the clause split reads the registered rule.
+    1 on every law and its failure accounting, is the row's ``passed``: the clause split reads
+    the registered rule.
     Clause 2's ceiling is the study's SE screen."""
     del properties
     assert floor.CLAUSE_TWO_CEILING == study.STUDY.margins.se_ratio_sanity[1] == 1.20
@@ -1170,8 +1172,9 @@ def test_the_recomputed_control_verdict_is_the_committed_one(study, properties):
     summary = pd.read_csv(path, keep_default_na=False, na_values=[""])
     controls = summary.loc[(summary["property"] == floor.FAMILY) & (summary["role"] == "control")]
     assert len(controls) > 0
+    lost = floor.accounting_failures(study.STUDY.artifacts)
     verdicts = [
-        floor.control_verdict(row, floor.parse(str(row["cell"]))[1], None)
+        floor.control_verdict(row, floor.parse(str(row["cell"]))[1], None, lost)
         for _, row in controls.iterrows()
     ]
     assert verdicts == controls["passed"].astype(bool).tolist()
@@ -1409,28 +1412,24 @@ def test_a_transfer_key_never_lowers_its_shipped_floor(red, shipped, expected, r
         assert floor.kind_floor(cells, **{**settings, "anchor": shipped}).floor == 6
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "X151-F5: the regenerated arm-mean rows give a boundary SE-ratio SD of 0.18, not the "
-        "0.22 the X54 (l) S-l1 sizing (sizing_rev5.txt) declared; S-l1 is re-sized on the "
-        "0.2.12 F5 records before S-l2/S-l3 run (X54 queued after 0.2.11)"
-    ),
-)
-def test_the_boundary_sizing_matches_the_declared_plan_figures():
-    """X54 (l) 5.0, ``sizing_rev5.txt``: the boundary SDs are the committed arm-mean rows', and
-    at R = 8,000 the largest S-l1 key (1,800 cells) reaches the per-key target over 740 keys,
-    which 6,000 does not."""
+def test_the_boundary_sizing_matches_the_declared_plan_figures(monkeypatch):
+    """X54 (l) 5.0, ``sizing_rev5.txt``: at R = 8,000 the largest S-l1 key (1,800 cells) reaches
+    the per-key target over 740 keys, which 6,000 does not. The plan read its boundary SDs, 0.22
+    and 0.84, off the arm-mean record of its day. The 0.2.12 rerun of that record reads 0.19 and
+    1.08, and the same two decisions."""
     from tests.studies.few_cluster_arm_means import STUDY
 
     rows = pd.read_csv(STUDY.artifacts / "properties.csv")
     ratio_sd, se_sd = floor.boundary_sds(rows)
-    assert round(ratio_sd, 2) == floor.BOUNDARY_RATIO_SD
-    assert round(se_sd, 2) == floor.BOUNDARY_SE_RATIO_SD
+    assert (round(ratio_sd, 2), round(se_sd, 2)) == (0.19, 1.08)
     target = floor.key_target(740)
     assert target == pytest.approx(0.99932, abs=1e-5)
-    assert floor.boundary_pass_probability(floor.STUDY_REPLICATES) ** 1800 >= target
-    assert floor.boundary_pass_probability(6_000) ** 1800 < target
+    for ratio, se in ((floor.BOUNDARY_RATIO_SD, floor.BOUNDARY_SE_RATIO_SD), (ratio_sd, se_sd)):
+        with monkeypatch.context() as patch:
+            patch.setattr(floor, "BOUNDARY_RATIO_SD", ratio)
+            patch.setattr(floor, "BOUNDARY_SE_RATIO_SD", se)
+            assert floor.boundary_pass_probability(floor.STUDY_REPLICATES) ** 1800 >= target
+            assert floor.boundary_pass_probability(6_000) ** 1800 < target
     assert floor.worst_case_chance_raises({"a": 1800, "b": 1800}, 8_000) == pytest.approx(
         2 * (1 - floor.boundary_pass_probability(8_000) ** 1800)
     )
@@ -1739,6 +1738,20 @@ def test_the_sizing_reads_the_shown_se_ratio():
     assert pilot.control_power(mutated, 6_000) > pilot.CONTROL_POWER
 
 
+def _lost_a() -> frozenset[str]:
+    """The cells of S-a whose failure accounting failed (:func:`floor.accounting_failures`)."""
+    return floor.accounting_failures(study_a.STUDY.artifacts)
+
+
+def _routes_a(summary: pd.DataFrame) -> list[floor.Route]:
+    """S-a's routes, the reported five-covariate one last, read with its failure accounting."""
+    lost = _lost_a()
+    return [
+        *properties_a.routes(summary, lost).values(),
+        properties_a.reported_route(summary, lost),
+    ]
+
+
 def declared_outcome(
     summary_a: pd.DataFrame,
     rows_a: pd.DataFrame,
@@ -1752,14 +1765,14 @@ def declared_outcome(
     other study.
     """
     routes = {
-        **properties_a.routes(summary_a),
+        **properties_a.routes(summary_a, _lost_a()),
         "ltmle_cross_fitted": properties_b.route(summary_b),
     }
     # A d5 red at or above the anchor has no committed counterpart: it sends tmle_stacked, whose
     # configurations the d5 fits are, to a redeclaration with its floor at the anchor, and
     # few-cluster-floor-stacked redeclares the family (X54 plan rev 2.4, 3.2): the stacked
     # route names that study, whose own post-run test compares the shipped floor.
-    reported = properties_a.reported_route(summary_a)
+    reported = properties_a.reported_route(summary_a, _lost_a())
     if reported.route.startswith(floor.REDECLARATION):
         stacked = routes["tmle_stacked"]
         routes["tmle_stacked"] = dataclasses.replace(
@@ -1768,7 +1781,7 @@ def declared_outcome(
             route=f"{floor.REDECLARED}: {floor.STACKED_REDECLARATION}",
         )
     decisions = {
-        **properties_a.decisions(summary_a, rows_a),
+        **properties_a.decisions(summary_a, rows_a, _lost_a()),
         "ltmle_cross_fitted": properties_b.decision(summary_b, rows_b),
     }
     return floor.outcomes(routes, decisions)
@@ -1804,11 +1817,11 @@ def committed_outcomes():
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "X151-F5: the F1/F5 regeneration widens (A) past the clause-2 SE-ratio ceiling of 1.2 "
-        "and past nominal coverage, so the 5.8 rule reads the in-sample, fold-evaluated and "
-        "DR-TMLE floors at the anchor of 10 on IID-control reds alone, and the stacked (C) "
-        "status as refused against an over-covering (A); few-cluster over-width owned by "
-        "X151-F5, re-declared with the 0.2.12 few-cluster F5 study (Eric 12-13 15:53Z). "
+        "X313-few-cluster-width: the leverage factor read on few clusters widens (A). In the 0.2.12 rerun the "
+        "in-sample, fold-evaluated and LTMLE floors read as shipped, but the 5.8 rule still reads "
+        "the DR-TMLE floor at the anchor of 10, on IID controls of positives whose SE-ratio upper "
+        "end is 1.21 to 1.27 against 1.2, and the stacked (C) as refused against an "
+        "(A) that covers above nominal. "
         "test_every_departure_from_the_shipped_floors_is_over_width pins it"
     ),
 )
@@ -1839,11 +1852,9 @@ def test_the_committed_runs_reproduce_the_shipped_floors(committed_outcomes):
     assert not any(outcome.wang_adopted for outcome in outcomes.values())
 
 
-#: The floor families whose declared outcome departs from what ships since the X151 F1+F5
-#: regeneration, and in what (X151-F5, module docstring of the pin below).
+#: The floor families whose declared outcome departs from what ships in the 0.2.12 rerun, and in
+#: what (X313-few-cluster-width, module docstring of the pin below).
 OVER_WIDTH_DEPARTURES = {
-    "tmle_in_sample": "floor",
-    "tmle_fold_evaluated": "floor",
     "drtmle_known": "floor",
     "tmle_stacked": "jackknife",
 }
@@ -1871,11 +1882,11 @@ def _refused_cells(reason: str) -> set[str]:
 
 
 def test_every_departure_from_the_shipped_floors_is_over_width(committed_outcomes):
-    """The pin of the strict xfail above (X151-F5).
+    """The pin of the strict xfail above (X313-few-cluster-width).
 
-    The X151 F1+F5 regeneration widens (A). Its IID controls then fail clause 2 on positives
+    The leverage factor widens (A) at few clusters. Its IID controls then fail clause 2 on positives
     whose SE-ratio interval lies wholly above 1, and (C) falls short of an (A) that covers above
-    nominal. Read by the 5.8 rule, three floors rise to the anchor and stacked (C) reads refused
+    nominal. Read by the 5.8 rule, the DR-TMLE floor rises to the anchor and stacked (C) reads refused
     (:data:`OVER_WIDTH_DEPARTURES`, pinned so the over-width cannot spread silently). Every
     ``few_cluster_reference`` red of S-a at or above its family's shipped floor is
     :func:`over_width` (:func:`over_width_owners`), and so is every row a departing (C) refusal
@@ -1913,7 +1924,7 @@ def test_every_departure_from_the_shipped_floors_is_over_width(committed_outcome
     assert floor.JACKKNIFE_DEPARTURES == {}
 
     summary = _summary_of(study_a)
-    routes = [*properties_a.routes(summary).values(), properties_a.reported_route(summary)]
+    routes = _routes_a(summary)
     names = {name for route in routes for name in route.owners} | set(
         floor.candidate_owners(summary)
     )
@@ -1934,7 +1945,7 @@ def test_every_departure_from_the_shipped_floors_is_over_width(committed_outcome
     assert controls.any()
     neutral.loc[controls, "paired_positive_se_ratio_ci_upper"] = floor.CLAUSE_TWO_CEILING
     neutral.loc[controls, "passed"] = True
-    for family, route in properties_a.routes(neutral).items():
+    for family, route in properties_a.routes(neutral, _lost_a()).items():
         assert route.route == floor.LOWERED, family
         assert route.floor <= CLUSTER_INTERVAL_FLOORS[floor.PACKAGE_FAMILIES[family]], family
 
@@ -1946,13 +1957,13 @@ def test_every_departure_from_the_shipped_floors_is_over_width(committed_outcome
     assert not over_width(control, reached)
     with pytest.raises(ValueError, match="not over-width"):
         over_width_owners(reached.reset_index(), names)
+    # The stacked refusal rests on pooled rows alone, so the red pair is the in-sample family's.
     candidate = min(
         name
-        for family, outcome in outcomes.items()
-        if departures.get(family) == "jackknife"
-        for name in _refused_cells(outcome.jackknife)
+        for name in _refused_cells(outcomes["tmle_in_sample"].jackknife)
         if name.startswith(f"{floor.CANDIDATE_FAMILY}/")
     )
+    assert over_width(candidate, rows)
     copy = candidate.replace(
         f"__{floor.JACKKNIFE_ARM}", f"__{floor.reference_for(floor.JACKKNIFE_ARM)}"
     )
@@ -2005,7 +2016,7 @@ def test_every_departure_from_the_shipped_floors_is_over_width(committed_outcome
     red.loc[
         red["property"].eq(floor.FAMILY) & red["cell"].eq(positive.split("/", 1)[1]), "passed"
     ] = False
-    red_routes = [*properties_a.routes(red).values(), properties_a.reported_route(red)]
+    red_routes = _routes_a(red)
     red_names = {name for route in red_routes for name in route.owners} | set(
         floor.candidate_owners(red)
     )
@@ -2165,11 +2176,10 @@ def test_a_primary_red_at_or_above_its_estimand_floor_stays_unowned(estimand, cl
             }
 
 
-#: The owner Eric gave the over-wide reds of the X151 F1+F5 regeneration (2026-12-13 15:53Z: ship
-#: 0.2.11 with the sparse-arm leverage widening as it is, re-declare in 0.2.12).
-OVER_WIDTH_OWNER = "X151-F5"
+#: The owner of the over-wide reds at few clusters.
+OVER_WIDTH_OWNER = "X313-few-cluster-width"
 #: The reading of an S-a red at or above its family's shipped floor that the widening explains.
-OVER_WIDTH_READING = "over-width (X151-F5)"
+OVER_WIDTH_READING = "over-width (X313-few-cluster-width)"
 #: The coverage a candidate's copy of (A) must exceed, and the candidate must reach within its
 #: interval (the ledger's ``test_the_over_width_owner_holds_no_undercovering_row`` bound), for a
 #: red candidate row to read as (A) over-covering rather than the candidate under-covering.
@@ -2183,7 +2193,7 @@ def shipped_floor_of(fit: str) -> int:
 
 
 def over_width(name: str, rows: pd.DataFrame, lost=frozenset()) -> bool:
-    """Whether an S-a red reads over-width: the X151 widening of (A), not a miss (X151-F5).
+    """Whether an S-a red reads over-width: the leverage factor's widening of (A), not a miss.
 
     ``rows`` is the summary indexed by ``(property, cell)``, ``lost`` the cells whose failure
     accounting failed (:func:`floor.accounting_failures`). A red IID control shows two draws
@@ -2278,7 +2288,7 @@ def over_width_owners(summary: pd.DataFrame, names) -> dict[str, tuple[str, str]
     Raises
     ------
     ValueError
-        When such a red is not :func:`over_width`: the X151 widening does not explain it.
+        When such a red is not :func:`over_width`: the widening does not explain it.
     """
     rows = summary.set_index(["property", "cell"]).sort_index()
     lost = floor.accounting_failures(study_a.STUDY.artifacts)
@@ -2300,13 +2310,12 @@ def over_width_owners(summary: pd.DataFrame, names) -> dict[str, tuple[str, str]
 def committed_owners(summaries):
     """Each committed study's red rows and owners, through :func:`floor.red_owners`.
 
-    S-a's reds at or above their family's shipped floor are over-width since the X151 F1+F5
-    regeneration and held by :data:`OVER_WIDTH_OWNER` (:func:`over_width_owners`); the floors
+    S-a's reds at or above their family's shipped floor are over-width and held by :data:`OVER_WIDTH_OWNER` (:func:`over_width_owners`); the floors
     stay as shipped (``test_every_departure_from_the_shipped_floors_is_over_width``)."""
     out = {}
     if study_a.STUDY.slug in summaries:
         summary = summaries[study_a.STUDY.slug]
-        routes = [*properties_a.routes(summary).values(), properties_a.reported_route(summary)]
+        routes = _routes_a(summary)
         candidates = floor.candidate_owners(summary)
         names = {name for route in routes for name in route.owners} | set(candidates)
         held = over_width_owners(summary, names)
@@ -2354,13 +2363,13 @@ def test_a_d5_redeclaration_sends_the_stacked_family_to_a_redeclaration(monkeypa
     monkeypatch.setattr(
         properties_a,
         "routes",
-        lambda summary: {
+        lambda summary, lost: {
             family: route for family, route in lowered.items() if family in study_a.ANCHORS
         },
     )
-    monkeypatch.setattr(properties_a, "reported_route", lambda summary: reported)
+    monkeypatch.setattr(properties_a, "reported_route", lambda summary, lost: reported)
     monkeypatch.setattr(properties_b, "route", lambda summary: lowered[study_b.FIT])
-    monkeypatch.setattr(properties_a, "decisions", lambda summary, rows: {})
+    monkeypatch.setattr(properties_a, "decisions", lambda summary, rows, lost: {})
     refused = types.SimpleNamespace(
         winner=floor.REFERENCE_ARM, admissible={floor.JACKKNIFE_ARM: None}, reasons={}
     )
@@ -2412,9 +2421,9 @@ def committed_redeclared_owners():
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "X151-F5: the regenerated S-j record's route reads a stacked ATE floor of 10 against "
-        "the shipped 9; the shipped floor stays 9 until the 0.2.12 few-cluster F5 study "
-        "re-declares it, and the moved cells are red cells owned by X151-F5"
+        "X313-few-cluster-width: the regenerated S-j record's route reads a stacked ATE floor of 10 against "
+        "the shipped 9, and the arm-mean record's reads 6 for in-sample LTMLE against 12; the "
+        "package keeps its floors, and the moved stacked cells are owned by X313-few-cluster-width"
     ),
 )
 def test_the_redeclared_runs_reproduce_the_shipped_floors_and_owners():
@@ -2446,6 +2455,44 @@ def test_the_redeclared_runs_reproduce_the_shipped_floors_and_owners():
     assert claimed == {
         (slug, name): owner for slug, rows in owners.items() for name, (owner, _) in rows.items()
     }
+
+
+#: The arm-mean routes that read lower than the shipped floor, as ``(read, shipped)``. Part (l)
+#: raised the in-sample ``TMLE`` entry to 15 on its own laws; the ``LTMLE`` entry is the pre-X151
+#: record's.
+ARM_MEAN_LOWER_READINGS = {"tmle_in_sample": (10, 15), "ltmle_in_sample": (6, 12)}
+
+
+def test_the_arm_mean_reruns_hold_every_red_below_a_shipped_floor():
+    """The part of the strict xfail above that holds after the 0.2.12 rerun of the arm-mean
+    studies: ``red_cells.CLAIMS`` lists exactly the map their declared routes give, and no route
+    reads a floor above the package's. Two routes read lower (:data:`ARM_MEAN_LOWER_READINGS`),
+    and the package keeps its higher floors, so they err on the side of the label. A key under any other owner,
+    or a route that rises past its shipped floor, fails here."""
+    owners, floors = committed_redeclared_owners()
+    slugs = ("few-cluster-arm-means", "few-cluster-arm-means-cross-fitted-ltmle")
+    read = {family: value for slug in slugs for family, value in floors[slug].items()}
+    shipped = {
+        family: floor.estimand_floor(family, _ARM_OF[family], "")
+        if family.startswith("ltmle")
+        else _inference_status.POINT_ESTIMAND_FLOORS[(family, "arm_mean")]
+        for family in read
+    }
+    lower = {
+        family: (read[family], shipped[family])
+        for family in read
+        if read[family] != shipped[family]
+    }
+    assert lower == ARM_MEAN_LOWER_READINGS
+    assert all(value < kept for value, kept in lower.values())
+    for slug in slugs:
+        assert None not in owners[slug].values(), slug
+        assert {
+            (key.key, owner)
+            for owner, keys in red_cells.CLAIMS.items()
+            for key in keys
+            if key.slug == slug
+        } == {(name, owner) for name, (owner, _) in owners[slug].items()}, slug
 
 
 def test_the_arm_mean_route_needs_the_failure_accounting():

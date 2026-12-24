@@ -62,10 +62,9 @@ def _fit(*, known: bool, cv_evaluation: bool = True) -> Any:
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "X151-F5: the regenerated few-cluster-fold-variance record reads 'unlicensed' because the "
-        "F5 sparse-arm variance term widens the deflated controls past the positive rule, so the "
-        "shipped floors keep the pre-F5 route; the over-width is owned by X151-F5 and the route "
-        "is re-declared in 0.2.12 (docs/roadmap.md, red-cell owner X151-F5)"
+        "X313-few-cluster-width: the regenerated few-cluster-fold-variance record reads 'unlicensed' because the "
+        "arm leverage factor widens the deflated controls past the positive rule, so the shipped "
+        "floors keep the first run's route (docs/roadmap.md, red-cell owner X313-few-cluster-width)"
     ),
 )
 def test_the_shipped_floors_are_the_declared_route_of_the_committed_run() -> None:

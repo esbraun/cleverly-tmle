@@ -220,6 +220,11 @@ class InterceptOnly(BaseEstimator):
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """None: the design is ignored."""
+        del columns
+        return 0
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> InterceptOnly:
         target = np.asarray(y, dtype=float).reshape(-1)
         weights = np.ones_like(target) if sample_weight is None else np.asarray(sample_weight)

@@ -28,6 +28,7 @@ from cleverly.validation._interpretation import (
     CalibrationCell,
     CalibrationScope,
     FitConfiguration,
+    StudyCells,
     VerdictEvidence,
     check_scope_containment,
     learner_fingerprint,
@@ -62,6 +63,10 @@ def _fit_configuration(**overrides: Any) -> FitConfiguration:
         "arms": 2,
         "replicates": 5,
         "placebo_draw": "permute",
+        "weighted": False,
+        "target": None,
+        "procedure": None,
+        "targeting": "pooled",
     }
     base.update(overrides)
     return FitConfiguration(**base)
@@ -87,7 +92,7 @@ def _covering_row(instrument: str, rule: str) -> VerdictEvidence:
             n_min=1,
         ),
         sentence="covered by the test row",
-        study=("test-study", "size", "power"),
+        studies=(StudyCells("test-study", ("size", "power")),),
     )
 
 
@@ -255,7 +260,7 @@ class TestEquivalenceBands:
 class TestRegistry:
     def test_every_non_exact_row_names_a_study(self) -> None:
         for row in interpretation.VERDICT_EVIDENCE:
-            assert row.exact or row.study, row
+            assert row.exact or row.studies, row
 
     def test_a_row_without_study_or_exact_reference_cannot_claim_l2(self) -> None:
         with pytest.raises(ValueError, match="without a registered study"):
@@ -288,7 +293,7 @@ class TestRegistry:
         assert "TMLE" in other.sentence
 
     def test_an_outside_fit_names_the_nearest_row_not_the_first(self) -> None:
-        """The sentence reads the row that differs on the fewest axes."""
+        """The nearest row differs least on method, outcome and treatment, then on all axes."""
         far = replace(
             _covering_row("placebo", "t"),
             scope=CalibrationScope(
@@ -415,9 +420,13 @@ class TestScopeContainment:
                 placebo_draws=frozenset({"permute"}),
                 n_min=fit.n,
                 covariates_per_row_max=fit.covariates_per_row,
+                weighted=frozenset({fit.weighted}),
+                targets=frozenset({fit.target}),
+                procedures=frozenset({fit.procedure}),
+                targeting_schemes=frozenset({fit.targeting}),
             ),
             "s",
-            study=("study", "s1", "p1"),
+            studies=(StudyCells("study", ("s1", "p1")),),
         )
 
     def test_a_row_inside_its_cells_has_no_finding(self) -> None:
@@ -465,7 +474,7 @@ class TestScopeContainment:
                 "power", True, replace(base, method="CTMLE", outcome_family="binomial")
             ),
         }
-        crossed = replace(crossed, study=("study", "s1", "s2", "p1", "p2"))
+        crossed = replace(crossed, studies=(StudyCells("study", ("s1", "s2", "p1", "p2")),))
         findings = check_scope_containment(crossed, cells)
         assert any("TMLE" in item and "binomial" in item for item in findings)
         assert any("CTMLE" in item and "gaussian" in item for item in findings)

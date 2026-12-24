@@ -392,6 +392,8 @@ def _scope(family: str, n_min: int, n_max: int, covariates: float) -> Calibratio
         replicates=frozenset({DRAWS}),
         nodes=frozenset({None}),
         weighted=frozenset({False}),
+        targets=frozenset({None}),
+        procedures=frozenset({None}),
         targeting_schemes=frozenset({"pooled"}),
         n_min=n_min,
         n_max=n_max,
@@ -454,6 +456,9 @@ def cell_configuration(arm_name: str, min_event_count: int | None = None) -> Fit
         replicates=DRAWS,
         nodes=None,
         targeting="pooled",
+        weighted=False,
+        target=None,
+        procedure=None,
         in_sample_adaptive=in_sample,
     )
 

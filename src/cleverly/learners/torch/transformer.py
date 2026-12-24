@@ -2092,7 +2092,9 @@ def _row_independence(
         shuffled = flat(
             module_heads(module, TokenBatch(mixed, type_index, node_index, attention[order]))
         )
-        permuted = torch.empty_like(together)
+        # A unit outside ``keep`` holds its own output, so its gap is zero. Unset memory could
+        # hold a NaN there, which ``argmax`` picks and no tolerance exceeds.
+        permuted = together.clone()
         permuted[order[keep]] = shuffled[keep]
         marked = torch.zeros(size, dtype=torch.bool)
         marked[order[keep]] = True

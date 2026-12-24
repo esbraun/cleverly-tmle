@@ -270,6 +270,19 @@ def _fixed_draws(
     )
 
 
+def without_targets(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Row ``G01`` as one that does not declare what its cells scored, so no target is checked."""
+    from dataclasses import replace
+
+    from cleverly import _support_rows
+
+    rows = tuple(
+        replace(row, targets=None) if row.id == "G01" else row
+        for row in _support_rows.LONGITUDINAL_ROWS
+    )
+    monkeypatch.setattr(_support_rows, "LONGITUDINAL_ROWS", rows)
+
+
 def canonical_boot(n_bootstrap: int = 200) -> Any:
     """The registered ``canonical-ltmle`` fit (row G01) with a bootstrap, at 400 units."""
     frame, _ = canonical_ltmle.draw_scenario(canonical_ltmle.SCENARIO, 400, 0)
@@ -313,10 +326,12 @@ class TestReporting:
         assert "bootstrap_experimental" in result.summary().note_codes
 
     def test_a_registered_fit_has_a_supported_bootstrap(self) -> None:
+        """The study scored the percentile interval of one level and one difference."""
         result = canonical_boot()
-        for estimate in result.estimates.values():
+        measured = {"ey_regimen[always]", "ate_regimen[always vs never]"}
+        for name, estimate in result.estimates.items():
             support = estimate.bootstrap.support
-            assert support.label == "supported"
+            assert support.label == ("supported" if name in measured else "experimental"), name
             assert support.row == "G01"
             assert estimate.bootstrap.diagnostic is False
 
@@ -339,7 +354,8 @@ class TestReporting:
         assert {"bootstrap_std_err", "bootstrap_ci_lower", "bootstrap_ci_upper"} <= set(row)
         assert row["bootstrap_support"] == "experimental"
 
-    def test_a_supported_bootstrap_prints_no_marker(self) -> None:
+    def test_a_supported_bootstrap_prints_no_marker(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        without_targets(monkeypatch)
         result = canonical_boot()
         summary = result.summary()
         assert "percentile 95% CI" in _bootstrap_table(summary).columns
@@ -521,24 +537,30 @@ class TestDerivedBootstrap:
         )
 
     def test_the_support_is_inherited(self, bootstrapped: Any) -> None:
+        from cleverly._support import without_width
+
         derived = bootstrapped.rmst("always", 3)
         parent = bootstrapped["risk_regimen[always @ t=1]"].bootstrap
         assert derived.bootstrap.diagnostic is False
         # The parent's reason is kept, and the derived kind adds its own when the row lacks it.
         assert derived.bootstrap.support.label == parent.support.label == "experimental"
-        assert parent.support.reason in derived.bootstrap.support.reason
+        assert without_width(parent.support).reason in derived.bootstrap.support.reason
         assert "licenses no derived estimate" in derived.bootstrap.support.reason
         assert "bootstrap_ci_lower" in derived.to_dict()
 
-    def test_a_contrast_of_supported_draws_is_supported_and_a_mix_is_experimental(self) -> None:
+    def test_a_contrast_of_supported_draws_is_supported_and_a_mix_is_experimental(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        without_targets(monkeypatch)
         from dataclasses import replace
 
-        from cleverly._support import Support
+        from cleverly._support import Support, without_width
 
         result = canonical_boot()
         names = list(result.estimates)[:2]
         derived = result.contrast(lambda p: p[0] - p[1], names)
-        assert derived.bootstrap.support.label == "supported"
+        # No study ran this width for a derived percentile interval, so it is read beneath it.
+        assert without_width(derived.bootstrap.support).label == "supported"
         # The control: one experimental parent makes the derived bootstrap experimental.
         experimental = Support("experimental", "No row.", ("X1",))
         mixed = dict(result.estimates)
@@ -546,9 +568,8 @@ class TestDerivedBootstrap:
             mixed[names[1]], bootstrap=replace(mixed[names[1]].bootstrap, support=experimental)
         )
         probe = replace(result, estimates=mixed)
-        assert probe.contrast(lambda p: p[0] - p[1], names).bootstrap.support.label == (
-            "experimental"
-        )
+        moved = probe.contrast(lambda p: p[0] - p[1], names).bootstrap.support
+        assert without_width(moved).label == "experimental"
 
     def test_a_fit_without_a_bootstrap_attaches_none(self, plain: Any) -> None:
         assert plain.rmst("always", 3).bootstrap is None

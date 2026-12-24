@@ -51,6 +51,7 @@ from tests.studies import structural_nested_mean_laws as laws
 from tests.studies import structural_nested_mean_properties as properties
 from tests.studies.canonical_full_refit_bootstrap import calibration_pass_probability
 from tests.studies.evidence import descriptions
+from tests.studies.evidence.manifest import read_rows
 from tests.studies.evidence.property_verdicts import MINIMUM_POWER, power_cell_pass_probability
 from tests.studies.evidence.registry import Margins, registered
 
@@ -698,6 +699,33 @@ def test_each_negative_control_is_detected_with_chance_at_least_the_floor() -> N
         assert control_detection_probability(label) >= POWER_FLOOR, label
 
 
+def test_the_clustered_cells_keep_their_committed_numbers() -> None:
+    """The count of the clusters that decide an estimate does not reach the ``S2c`` cells (X318).
+
+    Every count is far above the switch at 40, so each interval keeps the normal reference and the
+    study stands.  The committed standard errors predate the leverage correction and differ from
+    today's by up to 4e-5, so the estimates and the coverage are compared, not the errors.
+    """
+    estimands = laws.setup("S2C").estimands
+    cells = {f"{properties.label_of('S2C', name)}__correctly_specified": name for name in estimands}
+    rows = read_rows(
+        study.STUDY.artifact("property-replicates.parquet"),
+        columns=["cell", "replicate", "truth", "estimate", "std_error", "covered"],
+    )
+    rows = rows[rows["cell"].isin(cells) & (rows["replicate"] < 20)]
+    assert len(rows) == 20 * len(cells)
+    for replicate, group in rows.groupby("replicate"):
+        result = study.fit("S2C", properties.draw("calibration_s2c", int(replicate)))
+        record = result.repeats[0].reference_design
+        for row in group.itertuples():
+            estimate = result[cells[row.cell]]
+            assert estimate.reference_df is None
+            assert record.deciding_df({cells[row.cell]: 1.0}) > 100
+            assert estimate.psi == pytest.approx(row.estimate, rel=1e-8)
+            assert estimate.std_error == pytest.approx(row.std_error, abs=1e-4)
+            assert (estimate.ci[0] <= row.truth <= estimate.ci[1]) == bool(row.covered)
+
+
 def test_no_row_is_declared_red() -> None:
     """(g) The controls pass by detection and the sparse-cell size cells are positive cells."""
     assert study.EXPECTED_RED == ()
@@ -1150,7 +1178,7 @@ def _exact_difference_moments(name: str) -> tuple[np.ndarray, np.ndarray]:
         )
         check = result.check_model(q_bounds=laws.outcome_support(name))
     curves = np.column_stack(
-        [result[n].influence_curve - check.ltmle[n].influence_curve for n in check.names]
+        [result.repeats[0].pure_curves[n] - check.ltmle[n].influence_curve for n in check.names]
     )
     rows, probability = len(table), table["p"].to_numpy()
     covariance = (curves.T / (rows**2 * probability)) @ curves

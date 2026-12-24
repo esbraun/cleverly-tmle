@@ -168,6 +168,20 @@ def test_the_omitted_variable_stride_reaches_every_scenario_parameter_bound_and_
     assert len(axes(cell for _, cell in ten)["kind"]) == 1
 
 
+def test_the_longitudinal_width_stride_reaches_every_family() -> None:
+    """Of the committed cells, all read green, the stride alone reaches each family."""
+    (study,) = [
+        record
+        for record in registry.registered()
+        if record.slug == "in-sample-design-width-longitudinal"
+    ]
+    published = pd.read_csv(study.artifact("properties.csv")).assign(
+        passed=True, property_passed=True
+    )
+    kept = verification.select(published, {}, verification.VERIFICATION_BUDGETS[study.slug])
+    assert {family for family, _ in kept} == set(published["property"])
+
+
 def _rows() -> pa.Table:
     return pa.table(
         {

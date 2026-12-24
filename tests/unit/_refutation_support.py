@@ -10,6 +10,8 @@ from __future__ import annotations
 from types import SimpleNamespace
 from typing import Any
 
+from cleverly.estimators.targeting import TargetingSpec
+
 
 def stub_estimate(psi: float, standard_error: float) -> SimpleNamespace:
     """A stand-in for :class:`~cleverly.inference.ParameterEstimate`.
@@ -44,7 +46,22 @@ class RefitResult:
 
 
 class StubResult(SimpleNamespace):
-    """A fitted-result stand-in that answers ``result[name]`` from ``estimates``."""
+    """A fitted-result stand-in that answers ``result[name]`` from ``estimates``.
+
+    It holds the records that the configuration reader takes from every point-treatment result:
+    one split and the settings of a default fit.
+    """
+
+    def __init__(self, **values: Any) -> None:
+        config = SimpleNamespace(
+            targeting_spec=TargetingSpec(),
+            parameter_axis="arm",
+            bounded_mechanisms=(),
+            screen_treatment=False,
+            cv_evaluation=False,
+            outcome_by_arm=False,
+        )
+        super().__init__(**{"config": config, "repeats": (), **values})
 
     def __getitem__(self, name: str) -> Any:
         return self.estimates[name]

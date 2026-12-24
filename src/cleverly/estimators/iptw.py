@@ -100,6 +100,7 @@ from ..learners.super_learner import SuperLearnerDiagnostics
 from ..targets import TARGETS, TargetContext, _off_axis_reason, parameter_stem, targets_for
 from ..targets.base import READS_SINK, stratum_alias
 from ..utils.bounds import OutcomeScaler, resolve_g_bounds
+from ._estimand_kinds import point_arms_read
 from ._nuisance import NuisanceEstimates, UnfittedOutcome, fit_fold_mechanisms
 from ._option_support import point_option_conditions
 from ._strata import (
@@ -1811,9 +1812,9 @@ class AdaptiveIPTW(TMLE):
 
         requested = self._apply_range_rule(data, requested, solved, regimes)
         estimates, stratum_of = self._assemble(data, nuisance, solved, requested, level, reference)
-        record = self._record(data, nuisance, solved, route)
-        group = "regime" if regimes is not None else "mean"
         status = self._inference_status(data, requested)
+        record = self._record(data, nuisance, solved, route, status)
+        group = "regime" if regimes is not None else "mean"
         cluster_reference = (
             None
             if data.cluster is None
@@ -1823,6 +1824,7 @@ class AdaptiveIPTW(TMLE):
                 strata=data.strata,
                 stratum_of=stratum_of,
                 arms=treatment_arms(data),
+                reads=point_arms_read(estimates, data, self),
             )
         )
         ordered = stamp_inference(
@@ -2040,6 +2042,7 @@ class AdaptiveIPTW(TMLE):
                         log_psi=estimate.log_psi,
                         covariance_rule=estimate.covariance_rule,
                         outcome_family=estimate.outcome_family,
+                        skew_interval=estimate.skew_interval,
                         rule_widened=estimate.rule_widened,
                     )
                     stratum_of[name] = code
@@ -2051,9 +2054,13 @@ class AdaptiveIPTW(TMLE):
         nuisance: NuisanceEstimates,
         solved: Sequence[_Solved],
         route: str,
+        status: InferenceStatus,
     ) -> AdaptiveIPTWFit:
         """The :class:`AdaptiveIPTWFit` of the targeted solutions."""
         weights = np.asarray(data.weights, dtype=float)
+        # The mass the report's clustered variance reads: the stamp gives an estimate that
+        # shows its interval the weights, and leaves a withheld one's diagnostic at one per row.
+        centring = data.weights if data.is_weighted and supplies_inference(status) else None
         labels = {item.spec.owner: item.spec.owner_name for item in solved}
         untargeted = {
             NATURAL_COURSE_KEY if owner is None else labels[owner]: psi
@@ -2072,6 +2079,7 @@ class AdaptiveIPTW(TMLE):
                     cluster=data.cluster,
                     outcome_family=family_of(data),
                     rule_widened=False,
+                    centring=centring,
                 )
                 out[name] = (psi, float(estimate.plugin_std_error))
             return out

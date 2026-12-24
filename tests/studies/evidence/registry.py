@@ -642,6 +642,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.canonical_cde_tmle import STUDY as CANONICAL_CDE_TMLE
     from tests.studies.canonical_clustered_tmle import STUDY as CANONICAL_CLUSTERED_TMLE
     from tests.studies.canonical_composite_drtmle import STUDY as CANONICAL_COMPOSITE_DRTMLE
+    from tests.studies.canonical_composite_tmle_targets import STUDY as COMPOSITE_TMLE_TARGETS
     from tests.studies.canonical_crossfit_longitudinal_msm import (
         STUDY as CROSSFIT_LONGITUDINAL_MSM,
     )
@@ -674,6 +675,13 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.canonical_hazard_time_varying import STUDY as HAZARD_TIME_VARYING
     from tests.studies.canonical_hazard_time_varying_multinode import (
         STUDY as HAZARD_TIME_VARYING_MULTINODE,
+    )
+    from tests.studies.canonical_in_sample_design_width import STUDY as IN_SAMPLE_DESIGN_WIDTH
+    from tests.studies.canonical_in_sample_design_width_events import (
+        STUDY as IN_SAMPLE_DESIGN_WIDTH_EVENTS,
+    )
+    from tests.studies.canonical_in_sample_design_width_longitudinal import (
+        STUDY as IN_SAMPLE_DESIGN_WIDTH_LONGITUDINAL,
     )
     from tests.studies.canonical_incremental_interventions import (
         STUDY as CANONICAL_INCREMENTAL_INTERVENTIONS,
@@ -799,6 +807,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.clustered_crossfit_ltmle import STUDY as CLUSTERED_CROSSFIT_LTMLE
     from tests.studies.clustered_few_cluster_tmle import STUDY as CLUSTERED_FEW_CLUSTER_TMLE
     from tests.studies.clustered_in_sample_tmle import STUDY as CLUSTERED_IN_SAMPLE_TMLE
+    from tests.studies.clustered_site_composition import STUDY as CLUSTERED_SITE_COMPOSITION
     from tests.studies.clustered_unequal_cvtmle import STUDY as CLUSTERED_UNEQUAL_CVTMLE
     from tests.studies.conditional_projection import STUDY as CONDITIONAL_PROJECTION
     from tests.studies.continuous_survival import STUDY as CONTINUOUS_SURVIVAL
@@ -819,6 +828,7 @@ def registered() -> tuple[StudyRecord, ...]:
     from tests.studies.deep_ltmle_stack import STUDY as DEEP_LTMLE_STACK
     from tests.studies.default_bands import STUDY as DEFAULT_SIMULTANEOUS_BANDS
     from tests.studies.dose_response import STUDY as DOSE_RESPONSE
+    from tests.studies.dose_response_near_floor import STUDY as DOSE_RESPONSE_NEAR_FLOOR
     from tests.studies.dose_response_npcausal import STUDY as DOSE_RESPONSE_NPCAUSAL
     from tests.studies.drtmle_foldwise import STUDY as DRTMLE_FOLDWISE
     from tests.studies.drtmle_foldwise_n1500 import STUDY as DRTMLE_FOLDWISE_N1500
@@ -899,6 +909,7 @@ def registered() -> tuple[StudyRecord, ...]:
         STUDY as OMITTED_VARIABLE_BOUND_PLUGIN_SE,
     )
     from tests.studies.ovb_limit_coverage import STUDY as OVB_LIMIT_COVERAGE
+    from tests.studies.ovb_limit_default_level import STUDY as OVB_LIMIT_DEFAULT_LEVEL
     from tests.studies.point_shift_learned_density import STUDY as POINT_SHIFT_LEARNED_DENSITY
     from tests.studies.projection_compositions import STUDY as PROJECTION_COMPOSITIONS
     from tests.studies.projection_evidence import STUDY as PROJECTION_EVIDENCE
@@ -925,6 +936,8 @@ def registered() -> tuple[StudyRecord, ...]:
     )
     from tests.studies.separable_effects import STUDY as SEPARABLE_EFFECTS
     from tests.studies.small_sample_wald import STUDY as SMALL_SAMPLE_WALD
+    from tests.studies.snmm_clustered_thin import STUDY as SNMM_CLUSTERED_THIN
+    from tests.studies.snmm_near_floor import STUDY as SNMM_NEAR_FLOOR
     from tests.studies.stratified_drtmle_foldwise import STUDY as STRATIFIED_DRTMLE_FOLDWISE
     from tests.studies.structural_nested_mean_repeated import (
         STUDY as STRUCTURAL_NESTED_MEAN_REPEATED,
@@ -954,6 +967,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CLUSTERED_UNEQUAL_CVTMLE,
         CLUSTERED_FEW_CLUSTER_TMLE,
         CLUSTERED_IN_SAMPLE_TMLE,
+        CLUSTERED_SITE_COMPOSITION,
         CLUSTERED_CROSSFIT_LTMLE,
         FEW_CLUSTER_CROSSFIT_LTMLE,
         FOLD_EVALUATED_CVTMLE,
@@ -981,6 +995,7 @@ def registered() -> tuple[StudyRecord, ...]:
         CANONICAL_MAR_DRTMLE,
         CANONICAL_MULTI_ARM_MAR_DRTMLE,
         CANONICAL_COMPOSITE_DRTMLE,
+        COMPOSITE_TMLE_TARGETS,
         CANONICAL_POINT_MSM,
         CANONICAL_DETERMINISTIC_REGIMES,
         LEARNED_RULE_CVTMLE,
@@ -1044,6 +1059,7 @@ def registered() -> tuple[StudyRecord, ...]:
         ASYMMETRIC_WALD,
         DOSE_RESPONSE,
         MISSINGNESS_TILT_INFERENCE,
+        DOSE_RESPONSE_NEAR_FLOOR,
         DOSE_RESPONSE_NPCAUSAL,
         CANONICAL_STOCHASTIC_REGIMES,
         CANONICAL_SHIFT_POLICIES,
@@ -1116,6 +1132,9 @@ def registered() -> tuple[StudyRecord, ...]:
         KNOWN_MECHANISM,
         KNOWN_MECHANISM_DRTMLE,
         KNOWN_SCORE_ATT,
+        IN_SAMPLE_DESIGN_WIDTH,
+        IN_SAMPLE_DESIGN_WIDTH_EVENTS,
+        IN_SAMPLE_DESIGN_WIDTH_LONGITUDINAL,
         DRTMLE_ONE_WRONG,
         DRTMLE_FOLDWISE,
         DRTMLE_FOLDWISE_N1500,
@@ -1125,6 +1144,8 @@ def registered() -> tuple[StudyRecord, ...]:
         KNOWN_SAMPLE_WEIGHTS,
         SEQUENTIAL_BASELINES,
         STRUCTURAL_NESTED_MEAN,
+        SNMM_NEAR_FLOOR,
+        SNMM_CLUSTERED_THIN,
         BLIP_PROJECTION,
         BLIP_PROJECTION_LADDER,
         PARAMETRIC_GFORMULA,
@@ -1137,6 +1158,7 @@ def registered() -> tuple[StudyRecord, ...]:
         OMITTED_VARIABLE_BOUND_SE,
         OMITTED_VARIABLE_BOUND_PLUGIN_SE,
         OVB_LIMIT_COVERAGE,
+        OVB_LIMIT_DEFAULT_LEVEL,
         EVALUE_LIMIT_COVERAGE,
         MARGINAL_BOUND_LIMIT_COVERAGE,
         LEARNED_RULE_OVB_LIMITS,

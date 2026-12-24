@@ -312,8 +312,13 @@ def _functionals(
             curves[f"psi[{index}]"] = solution.psi_curve[:, index]
         values["mu0"] = solution.mu0
         curves["mu0"] = solution.mu0_curve
-        levels = {label: module._level_curve(solution, inputs[label]) for label in regimens}
-        for label, (value, curve) in levels.items():
+        levels = {
+            label: module._level_curve(
+                solution, inputs[label], solution.psi_curve, solution.mu0_curve
+            )
+            for label in regimens
+        }
+        for label, (value, curve, _) in levels.items():
             values[f"level[{label}]"] = value
             curves[f"level[{label}]"] = curve
             if label != reference:
@@ -755,9 +760,13 @@ def test_weights_and_clusters() -> None:
         **SIM,
     )
     plain = snmm(_simulated(400), regimens=REGIMENS, n_folds=1, **GLMS, **SIM)
-    assert unit["ey_regimen[always]"].std_error == pytest.approx(
-        plain["ey_regimen[always]"].std_error, rel=1e-9
-    )
+    assert np.array_equal(unit.psi_curve, plain.psi_curve)
+    # One row per cluster has the row's leverage.  The clustered correction replaces the factor
+    # J / (J - 1) of the variance and the unclustered one keeps n / (n - 1), so the blips
+    # differ by exactly that factor.
+    for name in ("blip[A1:1:intercept]", "blip[A2:1:intercept]"):
+        ratio = unit[name].variance / plain[name].variance
+        assert ratio == pytest.approx(399 / 400, rel=1e-9), name
 
 
 def _clustered(n_clusters: int = 40, size: int = 10, seed: int = 3) -> pd.DataFrame:
@@ -791,7 +800,8 @@ def _cluster_standard_error(curve: np.ndarray, cluster: np.ndarray) -> float:
 
 
 def _clustered_fits() -> tuple[StructuralNestedMeanResult, StructuralNestedMeanResult]:
-    frame = _clustered()
+    # At 60 clusters every estimate rests on more than 40, so the fit keeps its normal band.
+    frame = _clustered(n_clusters=60)
     settings = {
         **GLMS,
         "n_folds": 1,
@@ -808,16 +818,18 @@ def _clustered_fits() -> tuple[StructuralNestedMeanResult, StructuralNestedMeanR
 def test_w8_the_variance_sums_the_curve_within_a_cluster() -> None:
     """W8: every standard error is the cluster-summed variance of its own curve.
 
-    The curve is the same with and without ``id=``.  Only the variance differs, and only a
-    design with a shared cluster effect separates the two.  A fit with one unit per cluster
-    equals the unclustered fit whether or not the code sums within a cluster.
+    The first-order curve is the same with and without ``id=``.  The variance differs, and only
+    a design with a shared cluster effect separates the two.  The reported curve carries the
+    leverage of its cluster, so it differs too.
     """
     clustered, plain = _clustered_fits()
     labels = clustered.data.cluster
+    assert np.array_equal(clustered.psi_curve, plain.psi_curve)
+    for name, curve in clustered.repeats[0].pure_curves.items():
+        assert np.array_equal(curve, plain.repeats[0].pure_curves[name]), name
     assert clustered.inference_status == "influence_curve"
     for name in clustered:
         curve = clustered[name].influence_curve
-        assert np.array_equal(curve, plain[name].influence_curve), name
         assert clustered[name].std_error == pytest.approx(
             _cluster_standard_error(curve, labels), rel=1e-9
         ), name
@@ -1294,11 +1306,15 @@ FOUR_REGIMENS = {
 
 
 def _check_pieces(check: Any, result: StructuralNestedMeanResult, cluster: Any) -> dict[str, Any]:
-    """The difference curve, covariance and statistic of a check, rebuilt from the curves."""
+    """The difference curve, covariance and statistic of a check, rebuilt from the curves.
+
+    The structural side is the first-order curve, without the leverage correction.
+    """
+    pure = result.repeats[0].pure_curves
     difference = np.column_stack(
-        [result[name].influence_curve - check.ltmle[name].influence_curve for name in check.names]
+        [pure[name] - check.ltmle[name].influence_curve for name in check.names]
     )
-    structural_only = np.column_stack([result[name].influence_curve for name in check.names])
+    structural_only = np.column_stack([pure[name] for name in check.names])
     gap = check.structural - check.nonparametric
     covariance = influence_covariance(difference, cluster)
     # One split: the Satterthwaite value reads the empirical variance of the squared unit sums.

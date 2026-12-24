@@ -16,8 +16,10 @@ from collections.abc import Iterator, Sequence
 from typing import Any, Literal
 
 import numpy as np
+from sklearn import get_config
 from sklearn.base import clone
 from sklearn.pipeline import Pipeline
+from sklearn.utils.metadata_routing import MetadataRequest, process_routing
 
 from .._typing import FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
@@ -294,41 +296,172 @@ def seed_unset(learner: Learner, seed: int | None) -> Learner:
     return type(learner)(**{**get_params(deep=False), "random_state": seed})
 
 
+class FitRoutingError(MethodConfigurationError):
+    """A pipeline cannot deliver the requested metadata to a learner."""
+
+
+_WARN_UNWEIGHTED: contextvars.ContextVar[bool] = contextvars.ContextVar(
+    "cleverly_warn_unweighted", default=True
+)
+
+
 def _final_estimator(estimator: Learner) -> tuple[Learner, str | None]:
-    """The estimator that actually consumes ``sample_weight``, and its step name."""
-    if isinstance(estimator, Pipeline):
-        name, step = estimator.steps[-1]
-        return step, name
-    return estimator, None
+    """Return the terminal learner and the full path to its fit keywords."""
+    from .screeners import ScreenedLearner
+
+    names = []
+    if isinstance(estimator, ScreenedLearner):
+        names.append("model")
+        estimator = estimator.learner
+    seen = set()
+    while isinstance(estimator, Pipeline):
+        if id(estimator) in seen or not estimator.steps:
+            raise FitRoutingError("A learner pipeline needs a nonrecursive final step.")
+        seen.add(id(estimator))
+        try:
+            name, estimator = estimator.steps[-1]
+        except (TypeError, ValueError) as exc:
+            raise FitRoutingError("Expected a named final learner step.") from exc
+        if not isinstance(name, str):
+            raise FitRoutingError("Expected a named final learner step.")
+        names.append(name)
+    return estimator, "__".join(names) if names else None
 
 
-def _qualified(param: str, step_name: str | None) -> str:
-    """The name a fit parameter must take to reach a pipeline's final step.
+def _names_keyword(estimator: Learner, key: str, *, variadic: bool = False) -> bool:
+    target, _ = _final_estimator(estimator)
+    try:
+        fit = getattr(target, "fit", None)
+        if not callable(fit):
+            return False
+        params = inspect.signature(fit).parameters
+    except (TypeError, ValueError):
+        return False
+    if key in params:
+        return params[key].kind in (
+            inspect.Parameter.POSITIONAL_OR_KEYWORD,
+            inspect.Parameter.KEYWORD_ONLY,
+        ) or (variadic and params[key].kind is inspect.Parameter.VAR_KEYWORD)
+    return variadic and any(
+        param.kind is inspect.Parameter.VAR_KEYWORD for param in params.values()
+    )
 
-    Screening wraps a learner in a :class:`~sklearn.pipeline.Pipeline`
-    (:func:`cleverly.learners.screeners.learner_for_rows`), and a bare ``groups=`` handed to
-    a pipeline is not an error -- it is silently ignored.  Every fit parameter therefore
-    goes through here rather than being spelled out at the call site, so a wrapped
-    learner cannot quietly stop receiving one.
-    """
-    return param if step_name is None else f"{step_name}__{param}"
+
+def _fit_requests(router: Any) -> Any:
+    """A consumer's own requests, excluding those of its scorer or splitter."""
+    if isinstance(router, MetadataRequest):
+        return router.fit
+    own = dict(router).get("$self_request")
+    return None if own is None else own.router.fit
+
+
+def _check_pipeline(
+    pipeline: Pipeline,
+    method: str,
+    params: dict[str, Any],
+    path: str,
+    key: str,
+    terminal: bool,
+) -> None:
+    # Trace one source at a time. Routed names may differ after alias resolution.
+    routed = process_routing(pipeline, method, **params)
+    preceding = False
+    for index, (name, step) in enumerate(pipeline.steps):
+        if step is None or step == "passthrough":
+            continue
+        final = terminal and index == len(pipeline.steps) - 1
+        calls = routed[name]
+        if final:
+            if key not in calls.fit:
+                raise ValueError(f"Step {name} does not receive {key}.")
+            if not isinstance(step, Pipeline):
+                requests = _fit_requests(dict(pipeline.get_metadata_routing())[name].router)
+                if requests is None or requests.requests.get(key) is not True:
+                    raise ValueError(f"Step {name} does not request {key} for its own fit.")
+        for callee, arguments in calls.items():
+            if not arguments:
+                continue
+            if (
+                preceding
+                and pipeline.transform_input
+                and any(arg in pipeline.transform_input for arg in arguments)
+            ):
+                raise FitRoutingError(
+                    f"Pipeline {path or '<root>'} would transform {key} before step {name}. "
+                    "Remove it from transform_input."
+                )
+            if isinstance(step, Pipeline):
+                _check_pipeline(
+                    step,
+                    callee,
+                    arguments,
+                    f"{path}__{name}" if path else name,
+                    key,
+                    final and callee == "fit",
+                )
+        preceding = True
+
+
+# Pipeline.fit permits its own default without routing. When the default names
+# validation data, it also permits an empty collection to disable transformation.
+_DEFAULT_TRANSFORM_INPUT = Pipeline([]).transform_input
+
+
+def _check_transform_input(pipeline: Pipeline) -> None:
+    """Mirror Pipeline.fit's routing-off check before fitting any earlier step."""
+    configured = pipeline.transform_input
+    if (
+        configured is not None
+        and configured != _DEFAULT_TRANSFORM_INPUT
+        and (configured or _DEFAULT_TRANSFORM_INPUT is None)
+    ):
+        raise FitRoutingError(
+            "The `transform_input` parameter can only be set if metadata routing is enabled."
+        )
+    for _, step in pipeline.steps:
+        if isinstance(step, Pipeline):
+            _check_transform_input(step)
+
+
+def validate_fit_route(
+    estimator: Learner, *, sample_weight: bool, groups: bool, units: bool = False
+) -> None:
+    """Check the fit arguments a learner would receive without fitting or screening."""
+    from .screeners import ScreenedLearner, _ScreenPipeline
+
+    if isinstance(estimator, ScreenedLearner):
+        # The mask has no metadata requests and its support is fold-dependent.
+        estimator = _ScreenPipeline([("model", estimator.learner)])
+    if not isinstance(estimator, Pipeline):
+        return
+    leaf, path = _final_estimator(estimator)
+    if not callable(getattr(leaf, "fit", None)):
+        raise FitRoutingError(f"Pipeline final step {path} must be a learner with fit.")
+    if not get_config()["enable_metadata_routing"]:
+        _check_transform_input(estimator)
+        return
+    for key, offered in (
+        ("sample_weight", sample_weight and supports_sample_weight(leaf)),
+        ("groups", groups and accepts_groups(leaf)),
+        ("units", units and accepts_units(leaf)),
+    ):
+        if not offered:
+            continue
+        try:
+            _check_pipeline(estimator, "fit", {key: object()}, "", key, True)
+        except FitRoutingError:
+            raise
+        except (TypeError, ValueError, AttributeError, KeyError) as exc:
+            raise FitRoutingError(
+                f"Cannot route {key} to the final fit at {path}. Request {key}=True on "
+                "the final learner and explicitly accept or decline it on other consumers. "
+                f"{exc}"
+            ) from exc
 
 
 def supports_sample_weight(estimator: Learner) -> bool:
     """Whether ``estimator.fit`` (or its pipeline's final step) takes weights."""
-    target, _ = _final_estimator(estimator)
-    fit = getattr(target, "fit", None)
-    if fit is None:
-        return False
-    try:
-        signature = inspect.signature(fit)
-    except (TypeError, ValueError):  # pragma: no cover - exotic callables
-        return False
-    if "sample_weight" in signature.parameters:
-        return True
-    return any(
-        param.kind is inspect.Parameter.VAR_KEYWORD for param in signature.parameters.values()
-    )
+    return _names_keyword(estimator, "sample_weight", variadic=True)
 
 
 def names_sample_weight(estimator: Learner) -> bool:
@@ -337,15 +470,7 @@ def names_sample_weight(estimator: Learner) -> bool:
     Stricter than :func:`supports_sample_weight`: a ``fit(**kwargs)`` may drop the weights,
     which is harmless where they only buy efficiency and wrong where they carry the targets.
     """
-    target, _ = _final_estimator(estimator)
-    fit = getattr(target, "fit", None)
-    if fit is None:
-        return False
-    try:
-        signature = inspect.signature(fit)
-    except (TypeError, ValueError):  # pragma: no cover - exotic callables
-        return False
-    return "sample_weight" in signature.parameters
+    return _names_keyword(estimator, "sample_weight")
 
 
 def accepts_groups(estimator: Learner) -> bool:
@@ -359,15 +484,7 @@ def accepts_groups(estimator: Learner) -> bool:
     failure this routing exists to prevent.  So ``groups`` travels only to a learner
     that names it.
     """
-    target, _ = _final_estimator(estimator)
-    fit = getattr(target, "fit", None)
-    if fit is None:
-        return False
-    try:
-        signature = inspect.signature(fit)
-    except (TypeError, ValueError):  # pragma: no cover - exotic callables
-        return False
-    return "groups" in signature.parameters
+    return _names_keyword(estimator, "groups")
 
 
 def accepts_units(estimator: Learner) -> bool:
@@ -379,15 +496,7 @@ def accepts_units(estimator: Learner) -> bool:
     of the learner checks, which draws whole units. As for ``groups``, a ``**kwargs`` fit does
     not count.
     """
-    target, _ = _final_estimator(estimator)
-    fit = getattr(target, "fit", None)
-    if fit is None:
-        return False
-    try:
-        signature = inspect.signature(fit)
-    except (TypeError, ValueError):  # pragma: no cover - exotic callables
-        return False
-    return "units" in signature.parameters
+    return _names_keyword(estimator, "units")
 
 
 #: The rows above which a ``HistGradientBoosting*`` learner with ``early_stopping="auto"``
@@ -684,18 +793,24 @@ def fit_learner(
             "cleverly's SuperLearner, whose folds take the groups."
         )
     model = clone_learner(estimator) if copy else estimator
+    validate_fit_route(
+        model,
+        sample_weight=sample_weight is not None,
+        groups=groups is not None,
+        units=units is not None,
+    )
     _, step_name = _final_estimator(model)
     params: dict[str, Any] = {}
 
     if groups is not None and accepts_groups(model):
-        params[_qualified("groups", step_name)] = np.asarray(groups)
+        params["groups"] = np.asarray(groups)
     if units is not None and accepts_units(model):
-        params[_qualified("units", step_name)] = np.asarray(units)
+        params["units"] = np.asarray(units)
 
     if sample_weight is not None:
         if supports_sample_weight(model):
             weights = np.asarray(sample_weight, dtype=float)
-            params[_qualified("sample_weight", step_name)] = weights
+            params["sample_weight"] = weights
         elif warn_unweighted:
             _warn(
                 f"{type(model).__name__} does not accept sample_weight; fitting it unweighted. "
@@ -705,8 +820,14 @@ def fit_learner(
                 stacklevel=2,
             )
 
+    if step_name is not None and not get_config()["enable_metadata_routing"]:
+        params = {f"{step_name}__{key}": value for key, value in params.items()}
     with thread_limit(), inside_learner(), _following(model, follow_threads):
-        model.fit(owned(x), y, **params)
+        token = _WARN_UNWEIGHTED.set(warn_unweighted)
+        try:
+            model.fit(owned(x), y, **params)
+        finally:
+            _WARN_UNWEIGHTED.reset(token)
     file_fit(model)
     # A wrapper can hold a Super Learner the walk cannot see (an attribute set outside its
     # constructor) and hide the groups from it: the fitted ensemble records that.

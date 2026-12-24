@@ -711,6 +711,12 @@ def targeted_tilt_estimates(
                 observed_mean.append(natural_course_curve(cut(out), y, d, a, w, tilt))
             return observed_mean[0]
 
+        def mass(reported: Any) -> FloatArray | None:
+            # The centring mass the reported estimate's clustered variance reads, which its two
+            # arm means share. A fold's rows keep their part of it.
+            own = reported.centring
+            return own if own is None or rows is None else np.asarray(own, dtype=float)[rows]
+
         def finish(
             target: Any,
             psi: float,
@@ -751,10 +757,12 @@ def targeted_tilt_estimates(
                 reference_df=reported.reference_df,
                 # The tilted refit solves its own score to tolerance (``solve_tilt``).
                 rule_widened=False,
+                centring=mass(reported),
                 # The fit's bounds and outcome family choose the shipped interval scale
                 # (range-logit, MOVER or skew-widened t), as on the reported estimate.
                 bounds=reported.bounds,
                 outcome_family=reported.outcome_family,
+                skew_interval=reported.skew_interval,
             )
             if arms is None or reported.bounds != (-1.0, 1.0):
                 return estimate
@@ -771,8 +779,10 @@ def targeted_tilt_estimates(
                     inference=reported.inference,
                     reference_df=reported.reference_df,
                     rule_widened=False,
+                    centring=mass(reported),
                     bounds=(0.0, 1.0),
                     outcome_family=reported.outcome_family,
+                    skew_interval=reported.skew_interval,
                 )
                 for side, (arm_psi, arm_curve) in zip(("arm", "versus"), arms, strict=True)
             )
@@ -874,13 +884,23 @@ def targeted_tilt_estimates(
 
     if folds is None:
         return report(None), converged
-    from ..estimators.tmle import _average_over_folds
+    from ..estimators.tmle import _average_over_folds, _fold_centring
 
     # The fold-evaluated construction: the equal 1/V average of the fold plug-ins, with the
     # cross-validated variance, assembled exactly as the fit assembles its own report.
     per_fold = [report(rows) for rows in folds]
     names = [target.name for target in targets]
-    averaged = _average_over_folds(per_fold, names, folds, n=n, cluster=data.cluster, alpha=alpha)
+    averaged = _average_over_folds(
+        per_fold,
+        names,
+        folds,
+        n=n,
+        cluster=data.cluster,
+        alpha=alpha,
+        centring=_fold_centring(
+            result.estimator, data, names, result.estimator._reference_arm(data)
+        ),
+    )
     if point_only:
         return {name: TiltPoint(float(averaged[name].psi)) for name in averaged}, converged
     return averaged, converged

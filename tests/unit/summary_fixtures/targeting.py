@@ -16,6 +16,7 @@ import pandas as pd
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import CausalStudy, ConditionalContrast, PointTreatment
+from cleverly import targeting_curves as tc
 from cleverly.bases import Linear, Modifiers
 
 from . import Case
@@ -47,6 +48,45 @@ def _effect(n: int, linear: bool = False) -> Any:
     return study.identify(
         ConditionalContrast(Modifiers(["W1"]), model=Linear(["W1"]) if linear else None)
     )
+
+
+def band_curve(monkeypatch: Any, *, constant_primary: bool = False, **options: Any) -> Any:
+    """Use fixed spreads to test reporting on the study grid without resampling."""
+
+    def fixed(evaluation: Any, *, n_half_samples: int, **kwargs: Any) -> Any:
+        x = np.linspace(-1, 1, n_half_samples)
+        out = {}
+        for name, score in evaluation.scores.items():
+            keys = tc._point_values(
+                tc._layout(score),
+                evaluation.targeted,
+                evaluation.mass,
+                evaluation.grid,
+                evaluation.edges,
+            )
+            out[name] = {
+                key: (
+                    x * 0
+                    if constant_primary and name == "risk" and key == ("toc", 0.6)
+                    else x ** (1 if name == "risk" else 3)
+                )
+                for key in keys
+            }
+        return out
+
+    monkeypatch.setattr(tc, "half_sample_draws", fixed)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return _effect(2000).targeting_curve(
+            "risk",
+            computed_from=["W1", "W2"],
+            score_kind="external",
+            compare="age",
+            compare_computed_from=["W2"],
+            random_state=0,
+            **options,
+            **_LEARNERS,
+        )
 
 
 def compared() -> Any:

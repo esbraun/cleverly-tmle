@@ -438,9 +438,15 @@ class TestMediationDerived:
         licensed = replace(rowless, derives=("risk ratio",))
         for record in (rowless, unknown):
             assert combine_support([record, record]) == record
-            assert combine_support([record], kind="derived").reason == NO_ROW_DERIVED_REASON
-        assert combine_support([licensed], kind="derived", quantity="risk ratio") == licensed
-        assert combine_support([licensed], kind="derived").label == "experimental"
+            assert (
+                combine_support([record], kind="derived", interval="wald").reason
+                == NO_ROW_DERIVED_REASON
+            )
+        assert (
+            combine_support([licensed], kind="derived", quantity="risk ratio", interval="wald")
+            == licensed
+        )
+        assert combine_support([licensed], kind="derived", interval="wald").label == "experimental"
         row = next(
             row
             for row in _support.registered_rows()
@@ -449,7 +455,7 @@ class TestMediationDerived:
             and _support._outcome_condition(row.key) is None
         )
         covered = Support("supported", "Covered.", row.evidence, row=row.id)
-        assert combine_support([covered, covered], kind="derived") == covered
+        assert combine_support([covered, covered], kind="derived", interval="wald") == covered
 
 
 # --------------------------------------------------------------------------- X233
@@ -459,20 +465,29 @@ class TestStructuralLearners:
     @staticmethod
     @functools.cache
     def _fit(wrapped: bool) -> Any:
-        from tests.unit.test_structural_support import fit
+        from tests.unit.test_structural_support import WITH_LATE, fit
 
         if not wrapped:
-            return fit()
+            return fit(regimens=WITH_LATE)
         return fit(
+            regimens=WITH_LATE,
             outcome_learner=SuperLearner([LinearRegression()], n_folds=2),
             treatment_learner=SuperLearner([LogisticRegression()], n_folds=2),
         )
 
     @pytest.mark.parametrize("wrapped", [False, True])
     def test_the_advice_matches_what_the_fit_holds(self, wrapped: bool) -> None:
+        from tests.unit.test_structural_support import LATE
+
         result = self._fit(wrapped)
-        for estimate in result.estimates.values():
-            assert estimate.support.label == "supported"
+        assert LATE in result.estimates
+        for name, estimate in result.estimates.items():
+            if name == LATE:
+                assert estimate.support.label == "experimental"
+                assert estimate.support.reason.startswith("Row G42.two_nodes measured only ")
+                assert estimate.support.row_record == result.estimates["ey_reference"].support
+            else:
+                assert estimate.support.label == "supported"
             assert estimate.support.reason.endswith(STRUCTURAL_RATE_CONDITION_SENTENCE)
             assert "result.assess()" not in estimate.support.reason
         report = result.assess().validation["nuisance_models"]
@@ -489,7 +504,8 @@ class TestStructuralLearners:
         assert combine_support([point, interval]) == interval
 
     def test_a_method_with_a_held_out_report_keeps_the_prompt(self) -> None:
-        result = sweep.fit_ltmle()
+        # Enough followers of the rarer plan for the width of its last regression.
+        result = sweep.fit_ltmle(2_000)
         estimate = next(e for e in result.estimates.values() if e.support.label == "supported")
         assert estimate.support.reason.endswith(RATE_CONDITION_SENTENCE)
         assert "result.assess()" in estimate.support.reason

@@ -1,5 +1,13 @@
 # Longitudinal blip projection
 
+**Recorded before** the [leverage
+correction](../structural-dynamic-effects.md#the-leverage-correction) of the structural nested mean
+standard errors. It moves only the comparison fits of `StructuralNestedMean`, which gate nothing, by
+well under 1%. No `BlipProjection` fit reads it, so the result stands.
+The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `BlipProjection`, the two-stage TMLE of the weighted projection of each
 node's blip onto declared features of the history. The page
 [Blip projections](../blip-projections.md) states the estimand, the estimator, its influence curve

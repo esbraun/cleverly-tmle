@@ -236,10 +236,10 @@ for the outcome, the treatment or the censoring model leaves every row.
 
 | row | configuration | licensed |
 | --- | --- | --- |
-| `G29.g1` | end-of-study binary outcome with censoring, two arms at three nodes, static, rule and odds-tilt regimens (tilt ratio up to 2) | point, Wald, with a stated limit: the treat-all calibration cell reads an SE ratio of 0.9259 to 1.0000 against a lower bound of 0.93 (owner `X45-finite-sample`) |
-| `G29.g2_g5` | end-of-study Gaussian outcome with complete data, two arms at three nodes, static, rule, known stochastic and odds-tilt regimens (tilt ratio up to 2) | point, Wald |
+| `G29.g1` | end-of-study binary outcome with censoring, two arms at three nodes, static, rule and odds-tilt regimens (tilt ratio up to 2) | point, Wald, for the mean of each regimen studied and the difference always against never ([targets](longitudinal-tmle.md#which-estimates-a-support-row-covers)), with a stated limit: the treat-all calibration cell reads an SE ratio of 0.9259 to 1.0000 against a lower bound of 0.93 (owner `X45-finite-sample`) |
+| `G29.g2_g5` | end-of-study Gaussian outcome with complete data, two arms at three nodes, static, rule, known stochastic and odds-tilt regimens (tilt ratio up to 2) | point, Wald, for the mean of each regimen studied and the difference always against never ([targets](longitudinal-tmle.md#which-estimates-a-support-row-covers)) |
 | `G29.g3` | competing-risk cumulative incidence with censoring, two arms at four nodes, static regimens | point, Wald, for the always risk of the first cause at visits 2 to 4 and of the second at visit 4, and the first cause's difference at visit 4 ([targets](longitudinal-tmle.md#which-estimates-a-support-row-covers)) |
-| `G29.g4` | end-of-study Gaussian outcome with complete data, continuous dose at three nodes, shift, fixed-dose and rule-set-dose regimens | point, Wald |
+| `G29.g4` | end-of-study Gaussian outcome with complete data, continuous dose at three nodes, shift, fixed-dose and rule-set-dose regimens | point, Wald, for the means under the shift, the fixed dose and the dose rule, and the difference of the shift from the natural course ([targets](longitudinal-tmle.md#which-estimates-a-support-row-covers)) |
 
 A known rule is a regimen of its own here, not a static plan. The fit evaluates the rule on
 simulated covariates, so each covariate model reaches the estimate through the treatment the rule
@@ -255,6 +255,11 @@ The policies of `G29.g4` are the additive shifts `Shift(0.0)` and `Shift(0.5)`. 
 a policy node through the branch code of its map, so a fit there with a `Scale`, `Piecewise` or
 declared `ModifiedPolicy` keeps its row and reads `experimental`, while a `Shift` with any cap
 keeps the label.
+
+A row's label also needs each model whose score enters the curve to be narrow for the rows that
+fitted it, and for a binary or categorical response for its rarest class
+([width of a longitudinal regression](inference.md#width-of-a-longitudinal-regression)). A rare
+covariate can therefore move the label of a common outcome.
 
 The study fits no survival outcome, no cluster, no weight, no declared mechanism and no
 `n_draws` above `10` for these rows. The rows are in `cleverly._support_rows`, and each has a case

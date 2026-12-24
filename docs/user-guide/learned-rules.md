@@ -128,7 +128,15 @@ them pass. Trees, boosting, forests, networks and the default library make the f
 `InSampleLearnerWarning`. A class of your own can declare that it passes with
 `cleverly_learner_family = "donsker"`, a statement cleverly does not test.
 
-The pipeline above passes as it is:
+The label also stops at the size that was studied: an outcome model of at most 6 columns on at
+least 2,000 rows, counting product terms and the treatment. A yes-or-no outcome also needs 12.5
+events per column, or non-events if they are rarer. A wider model chooses the rule partly
+from noise in the rows that then score it, so the reported value comes out too high: with 39 columns
+on 2,000 rows, by more than one standard error. Such a fit reads `experimental` and says why. If the
+model is your own class, state its column count with `cleverly_design_columns`.
+
+The pipeline above passes the learner check. With two covariates it has exactly 6 columns; with the
+three covariates and 200 rows of the study on this page it has 10, so this fit reads `experimental`:
 
 ```python
 from sklearn.linear_model import LogisticRegression
@@ -152,7 +160,7 @@ full_sample = study.estimate(LearnedRuleValue(), method=in_sample, random_state=
 ```
 
 The fit gives no warning. The result is marked supported when both models pass,
-the rule comes from the outcome model as above, the outcome and the treatment are binary, and the
+the outcome model is within the size above, the rule comes from the outcome model as above, the outcome and the treatment are binary, and the
 fit has no weights, clusters or strata. An
 [in-sample study](../technical-reference/method-evidence/learned-rule-in-sample.md) measures
 this fit at n = 2,000. Over 14,400 samples of each of two settings, its 95% interval covered the
@@ -201,10 +209,14 @@ Two checks of hidden confounding run on this fit. The omitted-variable bound, th
 estimate could move to under left-out common causes of a stated strength, reads that strength as
 holding for every rule. Its range reaches further above the estimate than below it, because hidden
 causes could also make another rule the best one. Its one-sided confidence limits add to each
-end of the range the sampling uncertainty of the estimate and of that shift. A simulation study
-covers them when the treatment probabilities are known, as in a randomized trial, and the fit
-matches the one it measured, and otherwise the output labels them descriptive. The bound runs
-with every setting the fit takes, including a comparison with a fixed policy.
+end of the range the sampling uncertainty of the estimate and of that shift.
+
+A [simulation study](../technical-reference/method-evidence/ovb-limit-default-level.md) covers them
+at the default `level=0.95` and at 0.975, when the treatment probabilities are known, as in a
+randomized trial, and the fit matches the one it measured. The upper limit held a little less often
+than it says there: in 93.4% of samples at 95%. In any other case the output labels the limits
+descriptive. The bound runs with every setting the fit takes, including a comparison with a fixed
+policy.
 
 When the treatment probabilities are estimated, `benchmark()` runs on this fit too. It reports the
 largest strength that leaving out the named covariates shows over every rule of the remaining
@@ -298,10 +310,12 @@ groups, more than two treatments, an intermediate held at a value, and a compari
 a fixed policy or with current practice. It gives its one-sided limits too, which add the
 sampling uncertainty of the estimate and of the shift to each end of the range. Under
 cross-fitting the shift they read scores each fold's rule only on the rows it was not learned
-from. A simulation study covers them only for fits set up like the ones it measured: ten folds
-(five with groups), at least 2,000 rows, the default rule, no weights, and a hidden confounder no stronger than it tried
-([learned-rule omitted-variable bound limits](../technical-reference/method-evidence/learned-rule-ovb-limits.md)).
-Other fits print them as descriptive. The study does not check that your data follow its
+from. Simulation studies cover them at the default `level=0.95` and at 0.975, and only for
+fits set up like the ones they measured: ten folds (five with groups), at least 2,000 rows, the
+default rule, no weights, and a hidden confounder no stronger than they tried
+([learned-rule omitted-variable bound limits](../technical-reference/method-evidence/learned-rule-ovb-limits.md),
+[limits at the default level](../technical-reference/method-evidence/ovb-limit-default-level.md)).
+Other fits print them as descriptive. No study checks that your data follow its
 simulated laws.
 
 A benchmark refits without a covariate you did measure and reports how much its absence moves

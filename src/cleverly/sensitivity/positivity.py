@@ -47,7 +47,7 @@ import numpy as np
 from .._continuous_survival_family import is_continuous_survival, refuse_continuous_survival
 from .._refusal import Refusal, RefusalReason
 from .._summary import Detail, Summary, check_detail
-from .._support import outcome_conditions
+from .._support import support_conditions
 from .._trial_family import refuse_augmented_trial
 from .._typing import BoolArray, FloatArray
 from .._warnings import suppressed
@@ -1789,6 +1789,7 @@ def truncation_curve(
             g_bounds_conditional=None if mechanism else pair,
             nuisance_bound=lower if mechanism else None,
             fluctuations=[draw[1] for draw in retargeted],
+            requested_stems=names,
         )
         # A retarget of `ey` answers every arm, and a fit narrowed to one arm asked for
         # one row. Dropping the extra names is the ordinary case; missing a requested one
@@ -1845,7 +1846,7 @@ def truncation_curve(
                     **(
                         {"support_reason": estimate.support.reason}
                         if estimate.support.label == "experimental"
-                        or outcome_conditions(estimate.support.reason)
+                        or support_conditions(estimate.support.reason)
                         else {}
                     ),
                 }

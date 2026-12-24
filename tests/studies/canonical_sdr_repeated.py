@@ -356,8 +356,15 @@ class CellMeansOnOutcomes(CellMeansOn):
         The learner fitted on the selected columns.
     """
 
+    #: Cell means on a discrete design (X129).
+    cleverly_learner_family = "donsker"
+
     def __init__(self, learner: Any) -> None:
         super().__init__("outcomes", learner)
+
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The cells of the earlier binary outcomes, less the one the intercept holds."""
+        return 2 ** len(self.columns(self.kind, columns)) - 1
 
     @staticmethod
     def columns(kind: str, width: int) -> list[int]:

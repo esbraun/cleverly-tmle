@@ -214,7 +214,7 @@ from .targets.population_intervention import (
     NATURAL_COURSE_TARGET,
     POPULATION_INTERVENTION_TARGETS,
 )
-from .utils.frames import as_frame, is_dataframe
+from .utils.frames import as_frame, is_dataframe, numeric_column
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .assessment import AssessmentReport
@@ -4429,7 +4429,12 @@ def _narrow_bands(
         )
     # No study measures a band over a narrowed family, so the band is experimental whatever its
     # row licenses for the engine's own band.
-    return replace(narrowed, support=combine_support([bands.support, _NARROWED_BAND]))
+    return replace(
+        narrowed,
+        support=combine_support(
+            [bands.support, _NARROWED_BAND], interval="wald", width_kind="band"
+        ),
+    )
 
 
 #: The support of a band narrowed to the parameters an effect reports.
@@ -4483,7 +4488,12 @@ def _narrow_bootstrap_band(result: Any, retained: Mapping[str, Any]) -> Any:
         {name: estimate.plugin_std_error for name, estimate in family.items()},
         alpha=band.alpha,
     )
-    return replace(narrowed, support=combine_support([band.support, _NARROWED_BAND]))
+    return replace(
+        narrowed,
+        support=combine_support(
+            [band.support, _NARROWED_BAND], interval="wald", width_kind="bootstrap_band"
+        ),
+    )
 
 
 @dataclass(frozen=True)
@@ -7509,7 +7519,7 @@ class IdentifiedEffect:  # numpydoc ignore=PR01
         assert isinstance(data, CausalData)
         source = None if self._study._source is None else as_frame(self._study._source)
         if source is not None and column in source.columns:
-            score = source[column].to_numpy().astype(float)
+            score = numeric_column(source, column, "score")
         else:
             score = _design_score(self._study.design, data, column)
         if score.shape[0] != data.n or not np.all(np.isfinite(score)):

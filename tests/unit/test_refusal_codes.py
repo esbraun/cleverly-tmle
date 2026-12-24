@@ -517,6 +517,10 @@ BUILTIN_ALLOWED: dict[tuple[str, str], str] = {
     ("src/cleverly/inference/cluster.py", "Only an estimate whose status shows an interval"): (
         _INTERNAL
     ),
+    (
+        "src/cleverly/inference/influence.py",
+        "Only an estimate whose status shows an interval",
+    ): _INTERNAL,
     ("src/cleverly/inference/influence.py", "ratio estimands are only defined"): _INTERNAL,
     (
         "src/cleverly/inference/influence.py",

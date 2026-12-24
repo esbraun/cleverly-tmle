@@ -188,8 +188,9 @@ class MarginalSensitivityRow:
         The upper side of that rule about ``upper``.
     limit_licensed : bool
         Whether a validation study licenses the interval ``[lower_limit, upper_limit]`` at this
-        :math:`\\Gamma`. Study SH licenses it on the fits it covers for :math:`\\Gamma` up to
-        the value it measured; a larger :math:`\\Gamma` reads descriptive.
+        :math:`\\Gamma` and this level. Study SH licenses it on the fits it covers for
+        :math:`\\Gamma` up to the value it measured, at the level it measured; a larger
+        :math:`\\Gamma` or another level reads descriptive.
     limit_reading : Resolution or None
         The registry's reading of the limits at this :math:`\\Gamma`.
     """
@@ -249,9 +250,9 @@ class MarginalSensitivityBounds:
         The degrees of freedom of the Student t reference of the limits, the fit's own rule
         over the rows the bounded parameter reads; ``None`` for the normal reference.
     studied_gamma : float or None
-        The largest :math:`\\Gamma` that a validation study measured on this kind of fit. Limits
-        above it are descriptive. ``None`` when no study covers the fit, or when the covering
-        study sets no largest value.
+        The largest :math:`\\Gamma` that a validation study measured on this kind of fit,
+        whatever the level of these limits. Limits above it are descriptive. ``None`` when no
+        study covers the fit, or when the covering study sets no largest value.
 
     Attributes
     ----------
@@ -1524,6 +1525,28 @@ def _log_end(end: _End, odds: bool) -> _End:
     return _End(float(transformed), end.curve / scale)
 
 
+def _end_centring(data: Any, target: _Target) -> FloatArray | None:
+    """The centring mass of the target's ends on a clustered fit, ``None`` for the weights.
+
+    The denominator :func:`_target_ends` divides by: the weights on the target's stratum, and
+    for ``att`` and ``atc`` on the arm conditioned on
+    (:func:`~cleverly.estimators.base.conditional_mass`, which the fit's own ATT reads). It is
+    built from the target because the bounds take one the fit did not report.
+    """
+    from ..estimators.base import conditional_mass
+
+    if data.cluster is None:
+        return None
+    if target.stem in ("att", "atc"):
+        arm = target.arm if target.stem == "att" else target.versus
+        assert arm is not None
+        return conditional_mass(data, arm, stratum=target.stratum)
+    if target.stratum is None:
+        return None
+    inside = np.asarray(data.strata) == target.stratum
+    return np.asarray(np.asarray(data.weights, dtype=float) * inside, dtype=float)
+
+
 def _target_ends(
     result: TMLEResult, target: _Target, sides: dict[tuple[float, bool], _Side]
 ) -> tuple[_End, _End]:
@@ -1622,16 +1645,18 @@ def _median_rule(values: FloatArray, variances: FloatArray) -> tuple[float, floa
 
 
 def _limit_readings(
-    result: TMLEResult, outcome_kind: str, target: _Target, grid: Sequence[float]
+    result: TMLEResult, outcome_kind: str, target: _Target, grid: Sequence[float], level: float
 ) -> tuple[tuple[Resolution, ...], float | None]:
     """The registry's reading of the limits at each grid value, and the largest one studied.
 
     Every value shares the fit's rule and configuration; the configuration carries the
-    value as its ``strength``, which the SH rows bound by the ``Gamma`` they measured. The
-    second item is the largest such bound of a row that covers the fit at that bound, so it is
-    ``None`` on a fit that lies outside every row for another reason.
+    value as its ``strength``, which the SH rows bound by the ``Gamma`` they measured, and the
+    two-sided ``level`` of the interval. The second item is the largest such bound of a row that
+    covers the fit at that bound and at a level the row measured, whatever ``level`` is, so it is
+    ``None`` on a fit that lies outside every row for another reason. The rows cover
+    cross-fitted fits only, whose support label states no width.
     """
-    from ..validation._interpretation import VERDICT_EVIDENCE, fit_configuration, resolve
+    from ..validation._interpretation import VERDICT_EVIDENCE, fit_configuration, read_limits
 
     # Study SH covers the marginal ATE of an
     # unweighted, fully observed two-arm fit with one draw. Each other feature names a rule
@@ -1646,7 +1671,8 @@ def _limit_readings(
         features.append("ratio")
     if target.stratum is not None:
         features.append("stratum")
-    if data.weights_name is not None:
+    # Constant weights fit the unweighted estimator.
+    if data.is_weighted:
         features.append("weighted")
     if data.has_missing_outcome:
         features.append("missing_outcome")
@@ -1663,7 +1689,9 @@ def _limit_readings(
     except (AttributeError, KeyError, TypeError, ValueError):
         fit = None
     readings = tuple(
-        resolve(MSM_BOUND_INSTRUMENT, rule, None if fit is None else replace(fit, strength=value))
+        read_limits(
+            MSM_BOUND_INSTRUMENT, rule, None if fit is None else replace(fit, strength=value), level
+        )
         for value in grid
     )
     studied = [
@@ -1671,7 +1699,11 @@ def _limit_readings(
         for row in VERDICT_EVIDENCE
         if row.instrument == MSM_BOUND_INSTRUMENT and row.rule == rule and row.rung in ("L2", "L3")
         for limit in (row.scope.strength_max,)
-        if limit is not None and fit is not None and row.scope.covers(replace(fit, strength=limit))
+        if limit is not None
+        and fit is not None
+        and row.scope.covers(
+            replace(fit, strength=limit, level=min(row.scope.levels or (float(level),)))
+        )
     ]
     return readings, max(studied, default=None)
 
@@ -1778,12 +1810,13 @@ def marginal_sensitivity_bounds(
     if withheld is not None:
         raise CapabilityError.from_refusal(withheld)
     operator = variance_operator(result.data)
+    centring = _end_centring(result.data, target)
     reported = result.estimates.get(target.name)
     leverage = None if reported is None else reported.leverage
     df = _leveraged_df(_reference_df(result, target), leverage, result.data.cluster is not None)
     multiplier = 1.0 if leverage is None or not leverage.scales_variance else leverage.multiplier
     outcome_kind = "binary" if result.data.family == "binomial" else "continuous"
-    readings, studied_gamma = _limit_readings(result, outcome_kind, target, grid)
+    readings, studied_gamma = _limit_readings(result, outcome_kind, target, grid, level)
     rows: list[MarginalSensitivityRow] = []
     quantile_names: set[str] = set()
     pseudo_names: set[str] = set()
@@ -1817,8 +1850,8 @@ def marginal_sensitivity_bounds(
                 ) from error
             lowers.append(low.value)
             uppers.append(up.value)
-            lower_vars.append(operator.variance(low.curve))
-            upper_vars.append(operator.variance(up.curve))
+            lower_vars.append(operator.variance(low.curve, centring=centring))
+            upper_vars.append(operator.variance(up.curve, centring=centring))
             lower_curves.append(low.curve)
             upper_curves.append(up.curve)
         lower, lower_var = _median_rule(np.asarray(lowers), np.asarray(lower_vars))

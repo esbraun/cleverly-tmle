@@ -2,7 +2,8 @@
 
 For each draw the estimate is the mean of int_D w(a) Q(a, W) da + w(A) {Y - Q(A, W)} / g(A | W),
 with the true outcome regression Q and the true density g of the engine (see oracle.py), and its
-SE is the SD of those terms over sqrt(n). No model is fitted, so a shortfall here is the sample
+SE is the SD of those terms over sqrt(n). The interval is the one a pair ships, the skew-widened t
+of the same terms. No model is fitted, so a shortfall here is the sample
 size meeting a heavy-tailed influence curve, not a fitted model. 2,000 draws, seeds 40000-41999.
 
 Run: python reviews/notebook-review/probes/dose-response/oracle_onestep.py > oracle_onestep.log
@@ -15,6 +16,7 @@ import numpy as np
 import pandas as pd
 from scipy import stats
 
+from cleverly.inference import make_estimate
 from sweep import CURVE, JITTER, renewal_chance
 
 HERE = Path(__file__).parent
@@ -43,7 +45,11 @@ for seed in range(40000, 42000):
         )
         terms = integral + CURVE.weight(h, a0, dose) * (y - q_obs) / density
         estimate, se = terms.mean(), terms.std(ddof=1) / np.sqrt(4_000)
-        covers[(h, a0)].append(abs(estimate - truth[(h, a0)]) <= 1.959964 * se)
+        shipped = make_estimate(
+            "pair", estimate, terms - estimate, n=4_000, rule_widened=False, skew_interval=True
+        )
+        low, high = shipped.ci
+        covers[(h, a0)].append(low <= truth[(h, a0)] <= high)
         ratios[(h, a0)][0].append(se)
         ratios[(h, a0)][1].append(estimate)
 print(f"jitter SD {JITTER:g}; draws 2000")

@@ -1,8 +1,9 @@
 # DR-TMLE with baseline strata
 
-**Rerun pending.** Its red standard error comparison in stratum 2 rests on a larger sparse-arm
-leverage correction than the package now applies.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
+**Recorded before** X151's F5, the smaller sparse-arm leverage correction. Refitted draws move the
+red standard error comparison in stratum 2 by 0.5 percent. Rescaling all 800 committed rows leaves
+it red (0.056 against 0.05), so a rerun would not fix it, and no passing verdict turns red.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
 This study validates `DRTMLE(guard=("Q", "g"))` with baseline strata, `strata=["V"]`. The fit
@@ -132,10 +133,14 @@ bias is 0.56 of its spread at n = 2,000 (99% interval 0.43 to 0.69), and 0.43 at
 to 0.61). The two intervals overlap, so the diagnostic does not establish that the bias contracts
 faster than the spread.
 
-The other three reds sit in stratum 2, which holds about 400 of the 2,000 rows. The two truth rows
-of `ey[1][V=2]` cover 0.900 and 0.8925 in the two implementations on the same draws. The
-`v2_ate__correctly_specified` cell has an SE-ratio interval that ends at 0.9294 against a floor of
-0.93. The owner `X8-drtmle-small-stratum` records the reading. The study was declared under
+The other three reds sit in stratum 2, which holds about 400 of the 2,000 rows. The R truth
+row of `ey[1][V=2]` covers 0.8925, where the package covers 0.940 on the same draws and passes. The
+`v2_ate__correctly_specified` cell fails its efficiency leg, whose interval ends at 1.124 against
+1.10. The paired calibration leg of `ate[V=2]` is underpowered, with a bound of 0.062 against 0.05.
+There the package's interval is the wider one, because its variance carries the arm leverage factor
+and R's does not.
+
+The owner `X8-drtmle-small-stratum` records these readings. The study was declared under
 `reporting`.
 
 ## Measured values and declared margins

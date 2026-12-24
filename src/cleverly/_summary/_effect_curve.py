@@ -6,8 +6,9 @@ from typing import Any
 
 import numpy as np
 
+from .._support import CLUSTER_POPULATION
 from . import Cell, Summary, SummarySection, SummaryTable, check_detail, note, vocabulary
-from ._estimates import reason_kind
+from ._estimates import cluster_population_note, reason_kind
 from ._render import count_text, decimals_for, number_text, share_text
 
 __all__ = ["effect_curve_summary", "score_assessment_summary"]
@@ -113,6 +114,8 @@ def effect_curve_summary(result: Any, *, detail: str = "short") -> Summary:
             vocabulary.NOTE_TEXTS["projection_target"].format(target=result.target_sentence),
         )
     ]
+    if CLUSTER_POPULATION in result.status_reason:
+        notes.append(note("cluster_population", CLUSTER_POPULATION))
     if result.status == "experimental":
         notes.append(
             note(
@@ -366,6 +369,12 @@ def score_assessment_summary(result: Any, *, detail: str = "short") -> Summary:
                 vocabulary.NOTE_TEXTS["score_withheld"].format(mark=vocabulary.NO_INFERENCE_MARK),
             )
         )
+    # The two scores share the names of their parameters, so the rows are keyed by score too.
+    population = cluster_population_note(
+        {name if result.compare is None else f"{score} {name}": e for score, name, e in rows_of}
+    )
+    if population is not None:
+        notes.append(population)
     if result.status == "experimental":
         reason = " ".join(
             part[:1].upper() + part[1:] + "." for part in result.status_reason.split("; ") if part

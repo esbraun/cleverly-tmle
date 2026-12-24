@@ -37,6 +37,10 @@ the declared calibration bands. The SE-ratio bootstrap uses the study's resampli
     OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 \
         python -m tests.diagnostics.x26_red_cells.rerun --jobs 4
 
+``--scenario binary_unbalanced`` reruns the ATC of the in-sample unbalanced law, whose two bounds
+turned red when the X151 re-run read the calibrated propensity.  Its files take the prefix
+``binary_unbalanced-``.
+
 A **smoke run** passes ``--replicates`` below the declared count and an ``--output`` and a
 ``--checkpoints`` outside the repository.  It writes nothing into this directory.
 """
@@ -67,6 +71,8 @@ ROOT = Path(__file__).resolve().parents[3]
 SCENARIO = "multinomial_logistic_crossfit"
 #: The parameters of the two red cells.
 TOKENS = ("ate_2v0", "att_2v0")
+#: The parameters rerun in each scenario that holds a red cell.
+SCENARIO_TOKENS = {SCENARIO: TOKENS, "binary_unbalanced": ("atc",)}
 N = 4_000
 REPLICATES = 5_000
 LABEL = "x26-rule3-rerun"
@@ -78,17 +84,17 @@ READING_FILE = "rerun-reading.csv"
 DEFAULT_CHECKPOINTS = Path.home() / ".cache" / "cleverly" / "diagnostics" / "x26-red-cells-rerun"
 
 
-def sample_seed(n: int, replicate: int) -> int:
+def sample_seed(n: int, replicate: int, scenario: str = SCENARIO) -> int:
     """The seed of replicate ``replicate`` at sample size ``n``."""
-    return stream_seed(study.STUDY, LABEL, SCENARIO, n, replicate)
+    return stream_seed(study.STUDY, LABEL, scenario, n, replicate)
 
 
-def configuration(n: int) -> dict[str, Any]:
+def configuration(n: int, scenario: str = SCENARIO) -> dict[str, Any]:
     """What a checkpoint directory must agree with before a run reuses it."""
     return {
         "label": LABEL,
-        "scenario": SCENARIO,
-        "tokens": list(TOKENS),
+        "scenario": scenario,
+        "tokens": list(SCENARIO_TOKENS[scenario]),
         "n": n,
         "cleverly_version": cleverly.__version__,
     }
@@ -98,7 +104,7 @@ def checkpoint_path(directory: Path, replicate: int) -> Path:
     return directory / f"rep-{replicate:05d}.json"
 
 
-def fit_replicate(n: int, replicate: int) -> dict[str, Any]:
+def fit_replicate(n: int, replicate: int, scenario: str = SCENARIO) -> dict[str, Any]:
     """Draw and fit one replicate, and read each parameter's two bounds.
 
     Returns
@@ -107,12 +113,12 @@ def fit_replicate(n: int, replicate: int) -> dict[str, Any]:
         ``replicate`` and, for each parameter, either ``refusal`` (the key of the package) or
         the ``lower`` and ``upper`` estimate and reported standard error.
     """
-    frame, truth = study.draw_from_seed(SCENARIO, n, sample_seed(n, replicate))
-    result = study.fit(frame, SCENARIO)
+    frame, truth = study.draw_from_seed(scenario, n, sample_seed(n, replicate, scenario))
+    result = study.fit(frame, scenario)
     out: dict[str, Any] = {"replicate": replicate, "n": n, "parameters": {}}
-    for token in TOKENS:
+    for token in SCENARIO_TOKENS[scenario]:
         try:
-            values = study.parameter_rows(result, SCENARIO, token)
+            values = study.parameter_rows(result, scenario, token)
         except DataError as error:
             out["parameters"][token] = {"refusal": study.refusal_key(str(error))}
             continue
@@ -127,20 +133,20 @@ def fit_replicate(n: int, replicate: int) -> dict[str, Any]:
     return out
 
 
-def run_replicate(n: int, replicate: int, directory: Path) -> None:
+def run_replicate(n: int, replicate: int, directory: Path, scenario: str = SCENARIO) -> None:
     """Fit replicate ``replicate`` unless a checkpoint holds it, and write its checkpoint."""
     path = checkpoint_path(directory, replicate)
     if path.exists():
         return
-    record = fit_replicate(n, replicate)
+    record = fit_replicate(n, replicate, scenario)
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(record), encoding="utf-8")
     os.replace(temporary, path)
 
 
-def prepare(directory: Path, n: int, *, fresh: bool) -> None:
+def prepare(directory: Path, n: int, *, fresh: bool, scenario: str = SCENARIO) -> None:
     """Create the checkpoint directory, or refuse one that another configuration wrote."""
-    wanted = configuration(n)
+    wanted = configuration(n, scenario)
     if fresh and directory.exists():
         shutil.rmtree(directory)
     directory.mkdir(parents=True, exist_ok=True)
@@ -156,7 +162,7 @@ def prepare(directory: Path, n: int, *, fresh: bool) -> None:
         marker.write_text(json.dumps(wanted, sort_keys=True), encoding="utf-8")
 
 
-def collect(directory: Path, replicates: int, n: int) -> pd.DataFrame:
+def collect(directory: Path, replicates: int, n: int, scenario: str = SCENARIO) -> pd.DataFrame:
     """The property rows of every surviving replicate in the checkpoints.
 
     Parameters
@@ -167,6 +173,8 @@ def collect(directory: Path, replicates: int, n: int) -> pd.DataFrame:
         The requested replicates.  Every one must have a checkpoint.
     n : int
         The sample size the checkpoints were fitted at.
+    scenario : str
+        The scenario the checkpoints were fitted on.
 
     Returns
     -------
@@ -188,7 +196,7 @@ def collect(directory: Path, replicates: int, n: int) -> pd.DataFrame:
                 rows.append(
                     {
                         "property": "interval_calibration",
-                        "cell": f"{study.cell_label(SCENARIO, token, row)}__correctly_specified",
+                        "cell": f"{study.cell_label(scenario, token, row)}__correctly_specified",
                         "role": "positive",
                         "replicate": replicate,
                         "n": n,
@@ -241,10 +249,13 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--jobs", type=int, default=1)
     parser.add_argument("--replicates", type=int, default=REPLICATES)
     parser.add_argument("--n", type=int, default=N)
+    parser.add_argument("--scenario", choices=tuple(SCENARIO_TOKENS), default=SCENARIO)
     parser.add_argument("--checkpoints", type=Path, default=None)
     parser.add_argument("--output", type=Path, default=HERE)
     parser.add_argument("--fresh", action="store_true")
     arguments = parser.parse_args(argv)
+    scenario = arguments.scenario
+    prefix = "" if scenario == SCENARIO else f"{scenario}-"
     declared = arguments.replicates == REPLICATES and arguments.n == N
     output = arguments.output.resolve()
     if not declared and output.is_relative_to(ROOT):
@@ -252,25 +263,29 @@ def main(argv: list[str] | None = None) -> None:
             f"refused: a smoke run (--replicates {arguments.replicates}, --n {arguments.n}) "
             f"writes outside the repository, not {output}"
         )
-    directory = arguments.checkpoints or DEFAULT_CHECKPOINTS / f"n{arguments.n}"
+    directory = arguments.checkpoints or DEFAULT_CHECKPOINTS / f"{scenario}-n{arguments.n}"
     if not declared and Path(directory).resolve().is_relative_to(ROOT):
         raise SystemExit("refused: a smoke run keeps its checkpoints outside the repository")
-    prepare(directory, arguments.n, fresh=arguments.fresh)
+    prepare(directory, arguments.n, fresh=arguments.fresh, scenario=scenario)
     done = sum(checkpoint_path(directory, k).exists() for k in range(arguments.replicates))
     print(
         f"{done} of {arguments.replicates} replicates are checkpointed in {directory}", flush=True
     )
     pending = [
-        (arguments.n, k, directory)
+        (arguments.n, k, directory, scenario)
         for k in range(arguments.replicates)
         if not checkpoint_path(directory, k).exists()
     ]
     map_parallel(run_replicate, pending, n_jobs=arguments.jobs)
-    rows = collect(directory, arguments.replicates, arguments.n)
+    rows = collect(directory, arguments.replicates, arguments.n, scenario)
     output.mkdir(parents=True, exist_ok=True)
-    rows.to_csv(output / ROWS_FILE, index=False, float_format="%.17g", lineterminator="\n")
+    rows.to_csv(
+        output / f"{prefix}{ROWS_FILE}", index=False, float_format="%.17g", lineterminator="\n"
+    )
     summary = reading(rows)
-    summary.to_csv(output / READING_FILE, index=False, float_format="%.6g", lineterminator="\n")
+    summary.to_csv(
+        output / f"{prefix}{READING_FILE}", index=False, float_format="%.6g", lineterminator="\n"
+    )
     shown = [
         "cell",
         "replicates",

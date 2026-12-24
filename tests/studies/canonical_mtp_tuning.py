@@ -204,6 +204,11 @@ class SplineFirst(BaseEstimator):
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The columns of :meth:`_basis`: four for each spline, and the product."""
+        del columns
+        return 9
+
     def _basis(self, X: Any, fit: bool) -> np.ndarray:
         x = np.asarray(X, dtype=float)
         if fit:

@@ -91,8 +91,9 @@ def _warning_frame() -> pd.DataFrame:
 
 def _one_candidate_warns() -> pd.DataFrame:
     # X2 depends strongly on W, so only X2's fit has its treatment probabilities limited and
-    # warns; X1 before it and X3 after it do not.
-    frame = _frame(seed=11)
+    # warns; X1 before it and X3 after it do not. 400 rows keep each outcome model inside the
+    # width limit of an in-sample fit, whose warning every candidate would share.
+    frame = _frame(n=400, seed=11)
     frame["X2"] = np.random.default_rng(111).binomial(1, 1 / (1 + np.exp(-5.0 * frame["W"])))
     return frame
 

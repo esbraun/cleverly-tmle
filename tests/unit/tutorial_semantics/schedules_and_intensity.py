@@ -148,8 +148,17 @@ def _check_tilt_fit(namespace: dict[str, Any]) -> None:
         assert covers(point, truth[key]), key
         # "the weights behind each answer sit on few effective rows of one schedule".
         assert (point.support.label, point.inference) == ("experimental", "sparse_arm_plugin"), key
-    summary = stored_output(NOTEBOOK, "estimate")
-    assert "cleverly marks them experimental" in summary
+    summary = " ".join(stored_output(NOTEBOOK, "estimate").split())
+    assert "These experimental bands target 95% joint coverage across 2 rows." in summary
+    assert "The bands cover all" not in summary
+    assert "The validation study licenses no simultaneous band for this estimate." in summary
+    warning = (
+        "The inverse-propensity weights of an arm this estimate reads sit on few "
+        "effective rows, or mostly on one row or cluster, where no validation study "
+        "supports the interval."
+    )
+    assert summary.count(warning) == 1
+    assert "The arm leverage correction is not derived for this estimand" in summary
     assessment = namespace["tilt_assessment"]
     assert tuple(assessment.attention) == ()
     for name, row in assessment.report("support").items():

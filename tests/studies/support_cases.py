@@ -28,7 +28,7 @@ import importlib
 import pathlib
 import warnings
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 from unittest import mock
 
@@ -36,6 +36,7 @@ import numpy as np
 import pandas as pd
 from sklearn.linear_model import LogisticRegression
 
+from cleverly._design_width import DesignWidth, design_width
 from cleverly._support import (
     Classification,
     SupportKey,
@@ -55,6 +56,7 @@ from cleverly.targets import resolve_estimands
 
 __all__ = [
     "CASES",
+    "PLAN_CASES",
     "Observed",
     "RowCase",
     "capture",
@@ -78,10 +80,13 @@ class Observed:
         The key of the fit.
     learners : mapping of str to type or None
         The learner class per nuisance role.
+    width : DesignWidth or None
+        The width of an in-sample point fit's outcome regression, read on the drawn sample.
     """
 
     key: SupportKey
     learners: Mapping[str, type | None]
+    width: DesignWidth | None = None
 
 
 @dataclass(frozen=True)
@@ -125,7 +130,7 @@ def classification(case: RowCase) -> Classification:
     """
     built = case.build()
     if isinstance(built, Observed):
-        return classify_key(built.key, built.learners)
+        return replace(classify_key(built.key, built.learners), design_width=built.width)
     estimator, data, estimands = built
     return classify(estimator, data, estimands)
 
@@ -198,7 +203,10 @@ def capture(run: Callable[[], Any]) -> Observed:
     def at_point(
         estimator: Any, data: Any, estimands: Any, *, source: str = "", conditions: Any = ()
     ) -> None:
-        raise _Reached(Observed(*point_key(estimator, data, tuple(estimands))))
+        key, learners = point_key(estimator, data, tuple(estimands))
+        row = classify_key(key, learners).row
+        width = design_width(estimator, data, estimands, row=None if row is None else row.id)
+        raise _Reached(Observed(key, learners, width))
 
     with warnings.catch_warnings():
         warnings.simplefilter("ignore")
@@ -823,7 +831,7 @@ def _t_cases() -> tuple[RowCase, ...]:
             _tmle(
                 cross_fit=False,
                 policies=(Shift(0.0, cap=None), Shift(0.25, cap=None)),
-                density_bins=5,
+                density_bins=320,
                 treatment_learner=_KnownDensity(max_iter=1000),
             ),
             {"y": "continuous", "dose": True},
@@ -1516,10 +1524,11 @@ def _c_cases() -> tuple[RowCase, ...]:
     parametric = "canonical_ctmle_oat_per_arm_parametric"
     where = _ST + "canonical_ctmle_oat_per_arm_parametric.py:689"
     for row, cell, data in (
-        ("C11.binary", "binary_active__ate__corrected", {}),
-        ("C11.bounded", "bounded_outcome__ate__corrected", {"y": "bounded"}),
+        # The studies' 1,500 rows: these in-sample cases are read for their width as well.
+        ("C11.binary", "binary_active__ate__corrected", {"n": 1500}),
+        ("C11.bounded", "bounded_outcome__ate__corrected", {"n": 1500, "y": "bounded"}),
     ):
-        options = {} if not data else {"q_bounds": (0.0, 1.0)}
+        options = {"q_bounds": (0.0, 1.0)} if "y" in data else {}
         add(
             _case(
                 row,
@@ -1561,14 +1570,14 @@ def _c_cases() -> tuple[RowCase, ...]:
             "C11.binary",
             "binary_population__par__corrected",
             {"estimands": ("ey0", "ey1", "ate", "ey_obs", "par", "paf"), "simultaneous": True},
-            {},
+            {"n": 1500},
             ("ey0", "ey1", "ate", "ey_obs", "par", "paf"),
         ),
         (
             "C11.k_arms",
             "three_arm__ey_0__corrected",
             {"estimands": ("ey", "ate", "rr", "or", "ey_obs", "par", "paf"), "k": 3},
-            {"arms": 3},
+            {"n": 1500, "arms": 3},
             ("ey", "ate", "rr", "or", "ey_obs", "par", "paf"),
         ),
         (
@@ -1578,7 +1587,7 @@ def _c_cases() -> tuple[RowCase, ...]:
                 "estimands": ("ey0", "ey1", "ate", "rr", "or", "ey_obs", "par", "paf"),
                 "weighted": True,
             },
-            {"weights": True},
+            {"n": 1500, "weights": True},
             ("ey0", "ey1", "ate", "rr", "or", "ey_obs", "par", "paf"),
         ),
         (
@@ -1995,6 +2004,18 @@ def _long_cases() -> tuple[RowCase, ...]:
             scenario,
             2000,
             lambda study, frame, scenario=scenario: study.fit(study.SETUP_OF[scenario], frame),
+        )
+
+    # The gated thin cells of the few-deciding-clusters study (X318) with equal clusters.
+    for scenario in ("spread0", "spread1", "packed"):
+        seeded(
+            "G42.clustered",
+            "snmm-clustered-thin",
+            scenario,
+            "snmm_clustered_thin.py:384",
+            scenario,
+            2000,
+            lambda study, frame: study.fit(frame, 0),
         )
 
     # The repeated two-fold structural fits (X165-F10b): 2 x 11 at the rows' floor of 500 units.
@@ -3930,6 +3951,32 @@ def _x76_by_arm_cases() -> tuple[RowCase, ...]:
     )
 
 
+def _x239_composite_cases() -> tuple[RowCase, ...]:
+    """The cases of ``composite-tmle-targets`` (X239): three ``D10`` rows.
+
+    Each runs the study's own fit of one setting on a draw of its law.
+    """
+    module = "_composite_targets_law"
+
+    def case(row: str, scenario: str, setting: str, cell: str) -> RowCase:
+        return _observed(
+            row,
+            "composite-tmle-targets",
+            cell,
+            f"{module}.py:196",
+            module,
+            lambda law: law.draw(scenario, 600, 0),
+            lambda law, frame: law.fit(frame, law.LAWS[scenario], setting),
+        )
+
+    two, three = "binary_mar_outcome_and_treatment", "three_arm_mar_outcome_and_treatment"
+    return (
+        case("D10.tmle_outcome_treatment", two, "tables", two),
+        case("D10.tmle_three_arm", three, "tables", three),
+        case("D10.three_arm", three, "guarded", "guarded__three_arm"),
+    )
+
+
 def _x76_patience_cases() -> tuple[RowCase, ...]:
     """The case of ``option-patience`` (X76 part (c)): ``C12.greedy``.
 
@@ -3989,7 +4036,8 @@ def _two_phase_cases() -> tuple[RowCase, ...]:
             f"augmented_{arm}_{family}",
             f"{module}.py:466",
             module,
-            lambda law: law.draw(family, 400, 0),
+            # 400 rows weigh as about 100, too few for four columns of an in-sample regression.
+            lambda law: law.draw(family, 2_000, 0),
             lambda law, frame: law.fit(f"augmented_{arm}", family, frame, 0),
         )
 
@@ -4375,6 +4423,7 @@ CASES: tuple[RowCase, ...] = (
     *_long_horizon_cases(),
     *_x76_stopping_point_cases(),
     *_x76_by_arm_cases(),
+    *_x239_composite_cases(),
     *_x76_patience_cases(),
     *_x76_adjustment_cases(),
     *_x35_known_score_cases(),
@@ -4389,3 +4438,89 @@ CASES: tuple[RowCase, ...] = (
     *_deep_ltmle_stack_cases(),
     *_clustered_in_sample_cases(),
 )
+
+
+def _plan_cases() -> tuple[RowCase, ...]:
+    """The study fits that hold a plan no case of :data:`CASES` holds."""
+    folds = "population_quantile_ltmle"
+    return (
+        _observed(
+            "G33.cross_fitted",
+            "longitudinal-incremental",
+            "per_node",
+            "longitudinal_incremental_properties.py:215",
+            "longitudinal_incremental_properties",
+            lambda module: module._draw_fit_set(
+                ("interval_calibration", "law_a_mixed", "calibration", 0, 2000, 1, "law_a_mixed")
+            ),
+            lambda module, frame: module._fit(frame, module.law.LAW_A, module.MIXED_PLANS),
+        ),
+        *(
+            _observed(
+                "G29.g2_g5",
+                "parametric-gformula",
+                f"nice_{law.lower()}_rule",
+                "canonical_parametric_gformula.py:352",
+                "canonical_parametric_gformula",
+                lambda study, law=law: study.law_of(law).sample(400, 0),
+                lambda study, frame, law=law: study.fit("nice", law, frame, rule_fit=True),
+            )
+            for law in ("G2", "G5")
+        ),
+        _observed(
+            "G23.cross_fitted",
+            "longitudinal-sdr",
+            "dynamic__correctly_specified",
+            "longitudinal_sdr_properties.py:427",
+            "longitudinal_sdr_properties",
+            lambda module: module._calibration_frame("discrete", 2000, 0)[0],
+            lambda module, frame: module.discrete_fit(frame),
+        ),
+        _observed(
+            "G36.classifier",
+            "vector-mtp",
+            "longitudinal_vector_ordered_classifier__correctly_specified",
+            "vector_mtp_properties.py:317",
+            "vector_mtp_properties",
+            lambda module: module.study.draw_from_seed(
+                "longitudinal_vector_ordered_classifier", 400, 0
+            )[0],
+            lambda module, frame: module.calibration_fit(
+                "longitudinal_vector_ordered_classifier", frame
+            ),
+        ),
+        *(
+            _observed(
+                "G41.ltmle_cross_fitted",
+                "mtp-tuning",
+                f"{label}__correctly_specified",
+                "mtp_tuning_properties.py:133",
+                "mtp_tuning_properties",
+                lambda module: _study("canonical_mtp_tuning").draw_from_seed(folds, 2000, 0)[0],
+                lambda module, frame, label=label: module.calibration_fit(label, frame),
+            )
+            for label in (
+                "fold_average_dose_quantile_tau2",
+                "fold_average_quantile_regression_tau2",
+            )
+        ),
+        *(
+            _long_horizon_cell_case(row, study, f"{cell}__known_mechanism")
+            for row, study, cell in (
+                ("G46.tmle.binary_k3", "S1", "policy_vs_policylast__k3"),
+                ("G46.tmle.binary_k4", "S1", "policy_vs_policylast__k4"),
+                ("G46.sdr.sdr_binary_k3", "S3", "binary_policy_vs_policylast__k3"),
+                ("G46.sdr.sdr_binary_k4", "S3", "binary_policy_vs_policylast__k4"),
+                ("G46.sdr.sdr_binary_k5", "S3", "binary_policy_vs_policylast__k5"),
+                ("G46.sdr.sdr_categorical_k3", "S3", "categorical_policy_vs_policylast__k3"),
+                ("G46.sdr.sdr_categorical_k3", "S3", "categorical_static_contrast__k3"),
+                ("G46.sdr.sdr_categorical_k4", "S3", "categorical_policy_vs_policylast__k4"),
+                ("G46.sdr.sdr_categorical_k4", "S3", "categorical_static_contrast__k4"),
+            )
+        ),
+    )
+
+
+#: Fits of rows that :data:`CASES` covers already, for :func:`resolved_plans` alone: each holds a
+#: plan of a scored cell that no case above holds.
+PLAN_CASES: tuple[RowCase, ...] = _plan_cases()

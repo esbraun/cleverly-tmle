@@ -1,0 +1,17 @@
+cell,declared,passed,coverage,lowest_predicted,rms_se_ratio,rms_se_ratio_ci_upper,coverage_fewer,coverage_rest,split,se_not_short,as_predicted,control,bias_small,se_corrected,other_laws,reading
+in_sample-ate__rare_equal__j26__reported_interval,not predictable,True,0.9193,0.902,1.045291853759881,1.0647437905845605,0.8490826593016374,0.9914824579192861,True,True,True,True,True,True,True,green
+in_sample-ey1__rare_equal__j26__reported_interval,red,True,0.9088,0.886,1.0486330449007204,1.0681593915901952,0.8263957388044979,0.9935104441289799,True,True,True,True,True,True,True,green
+in_sample-ate__rare_unequal__j26__reported_interval,red,False,0.8977,0.886,1.0655775381701658,1.085205709218495,0.796812749003984,0.9993975903614458,True,True,True,True,True,True,True,predicted shortfall
+in_sample-ey1__rare_unequal__j26__reported_interval,red,False,0.8756,0.866,1.064971403229741,1.084865547490957,0.7523904382470119,0.9997991967871486,True,True,True,True,True,True,True,predicted shortfall
+in_sample-ate__rare_equal__j52__reported_interval,green,True,0.9339,0.915,1.0222617355050023,1.0411511548427577,0.8974493361285815,0.9826941066417212,True,True,True,True,True,True,True,green
+in_sample-ey1__rare_equal__j52__reported_interval,green,True,0.9226,0.907,1.0226094306574662,1.041254557259538,0.8775331935709294,0.9829279700654817,True,True,True,True,True,True,True,green
+in_sample-ate__rare_unequal__j52__reported_interval,red,True,0.9165,0.877,1.0533779270903554,1.072868528043512,0.8547023599859105,0.997686256362795,True,True,True,True,True,True,True,green
+in_sample-ey1__rare_unequal__j52__reported_interval,red,False,0.9065,0.869,1.052602665590481,1.0720079345132756,0.8367382881296231,0.998149005090236,True,True,True,True,True,True,True,predicted shortfall
+in_sample-ate__rare_equal__j104__reported_interval,green,True,0.9389,0.933,1.001899487891439,1.0149310667902198,0.9096385542168675,0.972056313993174,True,True,True,True,True,True,True,green
+in_sample-ey1__rare_equal__j104__reported_interval,green,True,0.93415,0.925,0.9991972558838235,1.0122587800246703,0.8985316265060241,0.974509385665529,True,True,True,True,True,True,True,green
+in_sample-ate__rare_unequal__j104__reported_interval,green,True,0.9212,0.913,1.0287840142076405,1.0483328200122184,0.8615528531337698,0.98968850698174,True,True,True,True,True,True,True,green
+in_sample-ey1__rare_unequal__j104__reported_interval,not predictable,True,0.9158,0.902,1.028915290361215,1.048465515998023,0.8497661365762395,0.9916219119226638,True,True,True,True,True,True,True,green
+stacked-ate__rare_equal__j26__reported_interval,not predictable,True,0.9178,0.89,1.0567242778757635,1.0765030837476306,0.8459882583170254,0.9928425357873211,True,True,True,True,True,True,True,green
+stacked-ey1__rare_equal__j26__reported_interval,red,True,0.9104,0.876,1.0598701474953263,1.0793333466965827,0.8285714285714286,0.9959100204498977,True,True,True,True,True,True,True,green
+stacked-ate__rare_unequal__j26__reported_interval,red,False,0.9038,0.864,1.079807582959133,1.100297673670167,0.8103448275862069,0.9989907145740815,True,True,True,True,True,True,True,predicted shortfall
+stacked-ey1__rare_unequal__j26__reported_interval,red,False,0.884,0.844,1.0828045900927863,1.1036791192476112,0.7703131193024177,0.9997981429148163,True,True,True,True,True,True,True,predicted shortfall

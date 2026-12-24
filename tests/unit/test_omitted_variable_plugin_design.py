@@ -903,8 +903,8 @@ def test_the_reported_variance_is_the_plain_influence_variance() -> None:
         def __getattr__(self, name: str) -> Any:
             return getattr(self.operator, name)
 
-        def variance(self, curve: Any) -> float:
-            return 0.99 * float(self.operator.variance(curve))
+        def variance(self, curve: Any, **settings: Any) -> float:
+            return 0.99 * float(self.operator.variance(curve, **settings))
 
     with pytest.MonkeyPatch.context() as patch:
         patch.setattr(omitted_variable_module, "variance_operator", Corrected)

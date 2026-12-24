@@ -582,5 +582,5 @@ def test_the_primary_passes_with_probability_near_one() -> None:
     assert round(primary_pass(1_000), 3) == PRIMARY_AT_1000
 
 
-#: The primary's plug-in pass probability on the regenerated J=39 rows (0.912 at design).
-PRIMARY_AT_1000 = 0.949
+#: The primary's plug-in pass probability on the J=39 rows of the 0.2.12 rerun (0.912 at design).
+PRIMARY_AT_1000 = 0.999

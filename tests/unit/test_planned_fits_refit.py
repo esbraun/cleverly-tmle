@@ -22,6 +22,7 @@ import warnings
 from collections import Counter
 from collections.abc import Callable, Iterator
 from dataclasses import replace
+from functools import wraps
 from pathlib import Path
 from typing import Any
 
@@ -110,6 +111,8 @@ def _class_wide(counts: Counter[str]) -> Iterator[None]:
     depth = [0]
 
     def wrap(cls: type, original: Callable[..., Any]) -> Callable[..., Any]:
+        # Weighted refits inspect the classifier's fit signature for sample_weight.
+        @wraps(original)
         def fit(self: Any, *args: Any, **kwargs: Any) -> Any:
             if depth[0] == 0:
                 counts[cls.__name__] += 1

@@ -1378,57 +1378,57 @@ class Counterpart:
 COMMITTED_CELLS: Final[dict[str, Counterpart]] = {
     "drtmle_crossfit__equal10__j10__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.7659136930500346,
-        ratio_low=0.7585610279452084,
-        ratio_high=0.7735280361774681,
+        ratio=0.6764362518359047,
+        ratio_low=0.6699436473599037,
+        ratio_high=0.6831474334081273,
     ),
     "drtmle_crossfit__equal10__j10__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3791, draws=4000
+        "clustered-few-cluster-tmle", hits=3867, draws=4000
     ),
     "drtmle_crossfit__equal10__j20__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.7338898342816227,
-        ratio_low=0.7298065056276075,
-        ratio_high=0.7379010837958329,
+        ratio=0.6891035936497453,
+        ratio_low=0.6852448555292188,
+        ratio_high=0.692877366338278,
     ),
     "drtmle_crossfit__equal10__j20__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3810, draws=4000
+        "clustered-few-cluster-tmle", hits=3854, draws=4000
     ),
     "drtmle_crossfit__equal10__j30__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.7277934116762391,
-        ratio_low=0.7248025319161029,
-        ratio_high=0.7307729986303725,
+        ratio=0.6976733144918361,
+        ratio_low=0.6947805427872299,
+        ratio_high=0.7005200002463874,
     ),
     "drtmle_crossfit__equal10__j30__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3814, draws=4000
+        "clustered-few-cluster-tmle", hits=3836, draws=4000
     ),
     "drtmle_crossfit__unequal_informative__j10__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.6837715997986044,
-        ratio_low=0.6749718925869178,
-        ratio_high=0.6928792757092729,
+        ratio=0.5655246128005733,
+        ratio_low=0.5577672086622442,
+        ratio_high=0.5734919112224987,
     ),
     "drtmle_crossfit__unequal_informative__j10__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3732, draws=4000
+        "clustered-few-cluster-tmle", hits=3857, draws=4000
     ),
     "drtmle_crossfit__unequal_informative__j20__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.6229619023260806,
-        ratio_low=0.6188893618001229,
-        ratio_high=0.6269583930655988,
+        ratio=0.5676112014897915,
+        ratio_low=0.5638218281721763,
+        ratio_high=0.5713647066962816,
     ),
     "drtmle_crossfit__unequal_informative__j20__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3788, draws=4000
+        "clustered-few-cluster-tmle", hits=3862, draws=4000
     ),
     "drtmle_crossfit__unequal_informative__j30__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.6088131653225648,
-        ratio_low=0.6058321923239623,
-        ratio_high=0.6117560276688337,
+        ratio=0.5723444871012937,
+        ratio_low=0.5694910857314344,
+        ratio_high=0.5751769731263883,
     ),
     "drtmle_crossfit__unequal_informative__j30__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3784, draws=4000
+        "clustered-few-cluster-tmle", hits=3853, draws=4000
     ),
     "ltmle_in_sample__equal10__j20__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
@@ -1450,156 +1450,156 @@ COMMITTED_CELLS: Final[dict[str, Counterpart]] = {
     ),
     "ltmle_in_sample__unequal_informative__j20__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.5894088568271826,
-        ratio_low=0.5862444657530322,
-        ratio_high=0.5925897684794095,
+        ratio=0.5785913215276861,
+        ratio_low=0.5754275079107734,
+        ratio_high=0.5817927526553346,
     ),
     "ltmle_in_sample__unequal_informative__j20__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3772, draws=4000
+        "clustered-few-cluster-tmle", hits=3796, draws=4000
     ),
     "ltmle_in_sample__unequal_informative__j30__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.5886622544223854,
-        ratio_low=0.5862071894827089,
-        ratio_high=0.5911276920115287,
+        ratio=0.5818482741420175,
+        ratio_low=0.5793607265448033,
+        ratio_high=0.5843510369408867,
     ),
     "ltmle_in_sample__unequal_informative__j30__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3779, draws=4000
+        "clustered-few-cluster-tmle", hits=3803, draws=4000
     ),
     "tmle_crossfit__equal10__j10__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.7340648295289189,
-        ratio_low=0.728161204722442,
-        ratio_high=0.7401980927257343,
+        ratio=0.652783702702953,
+        ratio_low=0.6480520879503919,
+        ratio_high=0.6574911504491701,
     ),
     "tmle_crossfit__equal10__j10__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3740, draws=4000
+        "clustered-few-cluster-tmle", hits=3831, draws=4000
     ),
     "tmle_crossfit__equal10__j20__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.7226555263996368,
-        ratio_low=0.7188286710436261,
-        ratio_high=0.7265402481174634,
+        ratio=0.6811806563196572,
+        ratio_low=0.6779371734603651,
+        ratio_high=0.6844997515317581,
     ),
     "tmle_crossfit__equal10__j20__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3770, draws=4000
+        "clustered-few-cluster-tmle", hits=3819, draws=4000
     ),
     "tmle_crossfit__equal10__j30__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.7204743247026979,
-        ratio_low=0.717436205334585,
-        ratio_high=0.72348308684362,
+        ratio=0.696954427651665,
+        ratio_low=0.6942611429946504,
+        ratio_high=0.6995445025781946,
     ),
     "tmle_crossfit__equal10__j30__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3807, draws=4000
+        "clustered-few-cluster-tmle", hits=3839, draws=4000
     ),
     "tmle_crossfit__unequal_informative__j10__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.6112508725800283,
-        ratio_low=0.6061957183926808,
-        ratio_high=0.6163240771484058,
+        ratio=0.5057729283720835,
+        ratio_low=0.5010123575552119,
+        ratio_high=0.5103915216522373,
     ),
     "tmle_crossfit__unequal_informative__j10__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3724, draws=4000
+        "clustered-few-cluster-tmle", hits=3856, draws=4000
     ),
     "tmle_crossfit__unequal_informative__j20__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.5932922794766998,
-        ratio_low=0.59019248779312,
-        ratio_high=0.5965418249533712,
+        ratio=0.5415234042542622,
+        ratio_low=0.5386489181515266,
+        ratio_high=0.5445825953862469,
     ),
     "tmle_crossfit__unequal_informative__j20__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3781, draws=4000
+        "clustered-few-cluster-tmle", hits=3859, draws=4000
     ),
     "tmle_crossfit__unequal_informative__j30__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.5909727783147798,
-        ratio_low=0.5885117587603365,
-        ratio_high=0.5934964190047076,
+        ratio=0.5611096769673035,
+        ratio_low=0.5586784890427022,
+        ratio_high=0.5635832318698477,
     ),
     "tmle_crossfit__unequal_informative__j30__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3788, draws=4000
+        "clustered-few-cluster-tmle", hits=3851, draws=4000
     ),
     "tmle_cv_evaluation__equal10__j10__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.7583734079833067,
-        ratio_low=0.7492299473764898,
-        ratio_high=0.7674192252617587,
+        ratio=0.6738803173796544,
+        ratio_low=0.6660747409643346,
+        ratio_high=0.6815141401402458,
     ),
     "tmle_cv_evaluation__equal10__j10__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3762, draws=4000
+        "clustered-few-cluster-tmle", hits=3839, draws=4000
     ),
     "tmle_cv_evaluation__equal10__j20__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.7339316805564021,
-        ratio_low=0.7292848016182738,
-        ratio_high=0.7386259064011245,
+        ratio=0.6917724736266943,
+        ratio_low=0.6877041601423354,
+        ratio_high=0.6959888876599187,
     ),
     "tmle_cv_evaluation__equal10__j20__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3780, draws=4000
+        "clustered-few-cluster-tmle", hits=3820, draws=4000
     ),
     "tmle_cv_evaluation__equal10__j30__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.7273102443207347,
-        ratio_low=0.7238037634039721,
-        ratio_high=0.7307511904428045,
+        ratio=0.7034210392405996,
+        ratio_low=0.7003389079779827,
+        ratio_high=0.7066257868811524,
     ),
     "tmle_cv_evaluation__equal10__j30__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3804, draws=4000
+        "clustered-few-cluster-tmle", hits=3842, draws=4000
     ),
     "tmle_in_sample__equal10__j10__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.7169291865059745,
-        ratio_low=0.7110246049114152,
-        ratio_high=0.7226718058978878,
+        ratio=0.6371043670182303,
+        ratio_low=0.632517182128678,
+        ratio_high=0.6415955251941988,
     ),
     "tmle_in_sample__equal10__j10__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3721, draws=4000
+        "clustered-few-cluster-tmle", hits=3825, draws=4000
     ),
     "tmle_in_sample__equal10__j20__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.7143718977123157,
-        ratio_low=0.7106475665053341,
-        ratio_high=0.7181875018684405,
+        ratio=0.6732814757520817,
+        ratio_low=0.6701216676560381,
+        ratio_high=0.676628706425013,
     ),
     "tmle_in_sample__equal10__j20__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3760, draws=4000
+        "clustered-few-cluster-tmle", hits=3816, draws=4000
     ),
     "tmle_in_sample__equal10__j30__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.715267251083649,
-        ratio_low=0.7122405786644733,
-        ratio_high=0.7182689815536448,
+        ratio=0.6919885114283872,
+        ratio_low=0.689372998617111,
+        ratio_high=0.6945966177737468,
     ),
     "tmle_in_sample__equal10__j30__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3800, draws=4000
+        "clustered-few-cluster-tmle", hits=3833, draws=4000
     ),
     "tmle_in_sample__unequal_informative__j10__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.6019345817235324,
-        ratio_low=0.596836410834067,
-        ratio_high=0.6068673380455044,
+        ratio=0.49780505043546386,
+        ratio_low=0.49316260169831994,
+        ratio_high=0.5022700751245651,
     ),
     "tmle_in_sample__unequal_informative__j10__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3696, draws=4000
+        "clustered-few-cluster-tmle", hits=3843, draws=4000
     ),
     "tmle_in_sample__unequal_informative__j20__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.5893439345791245,
-        ratio_low=0.5861630933142585,
-        ratio_high=0.5925473180513177,
+        ratio=0.5378724182444666,
+        ratio_low=0.5347749398817601,
+        ratio_high=0.5409020235935509,
     ),
     "tmle_in_sample__unequal_informative__j20__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3773, draws=4000
+        "clustered-few-cluster-tmle", hits=3850, draws=4000
     ),
     "tmle_in_sample__unequal_informative__j30__iid_t_control": Counterpart(
         "clustered-few-cluster-tmle",
-        ratio=0.5885852260666844,
-        ratio_low=0.5861149297807821,
-        ratio_high=0.5909999574876917,
+        ratio=0.5587135714806166,
+        ratio_low=0.5562797719391662,
+        ratio_high=0.5610645565519381,
     ),
     "tmle_in_sample__unequal_informative__j30__t_reference": Counterpart(
-        "clustered-few-cluster-tmle", hits=3779, draws=4000
+        "clustered-few-cluster-tmle", hits=3843, draws=4000
     ),
     "ltmle_crossfit__equal40__j20__iid_t_control": Counterpart(
         "few-cluster-cross-fitted-ltmle",

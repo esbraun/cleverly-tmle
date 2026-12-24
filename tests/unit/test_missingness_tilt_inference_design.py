@@ -343,7 +343,7 @@ RULES = {
 
 @pytest.mark.parametrize("scenario", list(RULES))
 def test_each_scenario_reads_the_rule_it_licenses(scenario: str) -> None:
-    """The rule ``_tilt_reading`` hands the instrument for each target of the scenario's fit."""
+    """The rule ``_tilt_evidence`` hands the instrument for each target of the scenario's fit."""
     frame, _ = study.draw_from_seed(
         scenario, 400, stream_seed(study.STUDY, "design", "rules", scenario)
     )
@@ -358,7 +358,7 @@ def test_each_scenario_reads_the_rule_it_licenses(scenario: str) -> None:
     targets = study.SCENARIOS[scenario].targets
     with mock.patch.object(_interpretation, "resolve", capture):
         tilt = study.tilt(result, targets, (1.0,))
-    assert [name for name, _ in tilt.readings] == list(targets)
+    assert [(name, gamma) for name, gamma, _ in tilt.readings] == [(t, 1.0) for t in targets]
     assert {instrument for instrument, _ in seen} == {"missingness_tilt_interval"}
     rules = dict(zip(targets, (rule for _, rule in seen), strict=True))
     for target, rule in RULES[scenario].items():

@@ -107,7 +107,12 @@ def dose_response_summary(result: DoseResponseResult, detail: Detail) -> Summary
     """
     header, split = _header(result)
     level = 1.0 - result.alpha
-    table, notes = estimates_table(result.estimates, level=level)
+    table, notes = estimates_table(
+        result.estimates, level=level, skew_cause=vocabulary.DOSE_SKEW_CAUSE
+    )
+    if result.few_rows_pairs:
+        text = vocabulary.NOTE_TEXTS["dose_few_rows"].format(names=", ".join(result.few_rows_pairs))
+        notes.append(note("dose_few_rows", text))
     if len(result.estimates) > 1:
         text = vocabulary.NOTE_TEXTS["simultaneous_bands"].format(
             count=count_text(len(result.estimates)), level=f"{level:.0%}"
@@ -119,6 +124,11 @@ def dose_response_summary(result: DoseResponseResult, detail: Detail) -> Summary
             reason = support.reason.split(". ")[0].rstrip(".")
             text += f" The band is {support.label}: {reason}."
         notes.append(note("simultaneous_bands", text))
+        if result.band_shortfalls:
+            text = vocabulary.NOTE_TEXTS["dose_past_band"].format(
+                names=", ".join(result.band_shortfalls)
+            )
+            notes.append(note("dose_past_band", text))
     # The low-support note above restates the fit's Kish warning; every other recorded
     # warning, such as a quadrature shift, prints as its note.
     kept = [record for record in result.fit_warnings if "Kish effective size" not in record.message]

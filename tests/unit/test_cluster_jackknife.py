@@ -599,6 +599,15 @@ class TestDerivedEstimates:
         derived = result.contrast(lambda x: x[0] - x[1], ["ey1", "ey0"])
         assert derived.variance_source == "jackknife"
         assert derived.variance == pytest.approx(lam @ arms @ lam, abs=1e-12)
+        direct = cluster_jackknife_contrast(result.estimates, cluster=result.data.cluster)
+        assert direct.n_clusters == 12
+        assert direct.variance == derived.variance
+        assert direct.jackknife.covariance is record
+        assert direct.jackknife.influence_variance == pytest.approx(
+            result.estimates["ate"].jackknife.influence_variance, rel=1e-10
+        )
+        with pytest.raises(ValueError, match="ey1 records 12 clusters"):
+            cluster_jackknife_contrast(result.estimates)
 
     def test_the_covariance_is_the_jackknife_covariance(self) -> None:
         result = fit_point(point_frame(12), **glm_learners(cluster_variance="jackknife"))
@@ -661,7 +670,7 @@ class TestBandsAndSupport:
         plain = fit_point(point_frame(12), **glm_learners())
         mixed = {"ey1": jack.estimates["ey1"], "ey0": plain.estimates["ey0"]}
         with pytest.raises(CapabilityError, match="mix a cluster jackknife variance"):
-            cluster_jackknife_contrast(mixed)
+            cluster_jackknife_contrast(mixed, cluster=jack.data.cluster)
 
 
 class TestTheMeasuredRefusal:
@@ -730,10 +739,12 @@ class TestTheMeasuredRefusal:
         assert result.estimates["ate"].jackknife is not None
 
 
-def cluster_jackknife_contrast(estimates: Any) -> Any:
+def cluster_jackknife_contrast(estimates: Any, *, cluster: Any = None) -> Any:
     from cleverly.inference.results import smooth_contrast
 
-    return smooth_contrast(estimates, lambda x: x[0] - x[1], ["ey1", "ey0"], n=12 * SIZE)
+    return smooth_contrast(
+        estimates, lambda x: x[0] - x[1], ["ey1", "ey0"], n=12 * SIZE, cluster=cluster
+    )
 
 
 def test_the_module_lists_every_public_name() -> None:

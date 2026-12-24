@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import copy
 import functools
+import re
 import warnings
 from collections.abc import Callable
 from dataclasses import replace
@@ -23,7 +24,7 @@ import numpy as np
 import pytest
 
 import cleverly
-from cleverly import _support
+from cleverly import _support, _support_rows
 from cleverly._support import MeasuredTarget, Support, Target, qualify_target
 from cleverly._support_rows import LONGITUDINAL_ROWS
 from cleverly.inference import results as results_module
@@ -34,11 +35,15 @@ from cleverly.longitudinal import estimator as estimator_module
 from cleverly.longitudinal._target_descriptors import UNRECOGNIZED, plan_descriptors
 from cleverly.longitudinal.regimen import resolve_plans
 from cleverly.sensitivity.evalue import evalue
-from tests.studies.support_cases import CASES, study_fit
+from tests import end_of_study_targets as end
+from tests.studies import canonical_mtp_tuning as tuning_study
+from tests.studies import canonical_mtp_tuning_extensions as tuning_extensions
+from tests.studies import mtp_tuning_properties as tuning_properties
+from tests.studies.support_cases import CASES, resolved_plans, study_fit
 
 # The shared fits run once per worker, so one worker takes the module.
 pytestmark = [
-    pytest.mark.usefixtures("module_without_sparse_arm_label"),
+    pytest.mark.usefixtures("module_without_sparse_arm_label", "module_without_longitudinal_width"),
     pytest.mark.xdist_group("measured_targets"),
 ]
 
@@ -47,7 +52,11 @@ Change = Callable[[Any], Any]
 
 @functools.cache
 def _declared(row: str) -> tuple[Any, Any, dict[str, Any]]:
-    return study_fit(next(case for case in CASES if case.row == row))
+    """The study's fit of ``row``, or of ``row/cell`` for a row whose first case is another one."""
+    name, _, cell = row.partition("/")
+    return study_fit(
+        next(case for case in CASES if case.row == name and case.cell.startswith(cell))
+    )
 
 
 def _fit(row: str, *, rows: int | None = None, **changes: Any) -> Any:
@@ -140,16 +149,56 @@ CONTROLS = {
 }
 
 
+def _level(*labels: str) -> set[str]:
+    return {f"ey_regimen[{label}]" for label in labels}
+
+
+def _versus(reference: str, *labels: str) -> set[str]:
+    return {f"ate_regimen[{label} vs {reference}]" for label in labels}
+
+
+#: The same for the rows of an outcome measured once.
+END_OF_STUDY: dict[str, set[str]] = {
+    "G08.cross_fitted/crossfit": _level("low") | _versus("low", "mix"),
+    "G24.policy.cross_fitted": _versus("low", "mix"),
+    "G25": _versus("never", "always"),
+    "G29.g1": _level("treat_all", "treat_none", "rule", "odds x2")
+    | _versus("treat_none", "treat_all"),
+    "G29.g4": _level("shift_half", "dose_half", "rule_dose")
+    | _versus("natural course", "shift_half"),
+    "G34.weighted": _versus("natural course", "odds x0.5"),
+}
+
+#: The end-of-study fits whose every estimate stays supported, with the number they report.
+END_OF_STUDY_CONTROLS = {
+    "G01": 5,
+    "G10.continuous": 7,
+    "G10.rr_tilt": 3,
+    "G23.in_sample": 5,
+    "G33.cross_fitted": 5,
+    "G39.ltmle.tau2": 5,
+    "G41.ltmle": 1,
+    "G41.ltmle_cross_fitted_classifier": 1,
+    "G44.law_c": 3,
+    "G47": 1,
+    "G56.ltmle.in_sample": 1,
+}
+SUPPORTED |= END_OF_STUDY
+CONTROLS |= END_OF_STUDY_CONTROLS
+
+
 class TestStudyFits:
     @pytest.mark.parametrize("row", sorted(SUPPORTED))
     def test_only_the_measured_targets_read_supported(self, row: str) -> None:
         result = _study(row)
         assert SUPPORTED[row] <= set(result.estimates)
         assert _supported(result) == SUPPORTED[row]
+        name_of_row = row.partition("/")[0]
         for name in set(result.estimates) - SUPPORTED[row]:
             support = result[name].support
-            assert (support.label, support.row, support.evidence) == ("experimental", row, ())
-            assert support.reason.startswith(f"Row {row} "), support.reason
+            found = (support.label, support.row, support.evidence)
+            assert found == ("experimental", name_of_row, ())
+            assert support.reason.startswith(f"Row {name_of_row} "), support.reason
             assert support.row_record is not None and support.row_record.label == "supported"
 
     @pytest.mark.parametrize("row", sorted(CONTROLS))
@@ -197,6 +246,152 @@ class TestStudyFits:
             assert np.array_equal(estimate.influence_curve, other.influence_curve)
             assert estimate.inference == other.inference
         assert checked.simultaneous.bands == plain.simultaneous.bands
+
+
+class TestEndOfStudyIntervals:
+    """The interval of an estimate is a part of its target."""
+
+    def test_a_row_without_an_interval_supports_the_scored_point(self) -> None:
+        """One percentile cell of the row passed and one failed, so it licenses points alone."""
+        result = _fit("G05.in_sample", n_bootstrap=0)
+        assert result.estimates and _supported(result) == set()
+        support = Support("supported", "", evidence=("x",), row="G05.in_sample")
+        labels = {
+            regimens: qualify_target(support, Target(statistic, regimens, 2), "point").label
+            for statistic, regimens in (
+                ("level", ("1",)),
+                ("level", ("0",)),
+                ("difference", ("1", "0")),
+            )
+        }
+        assert labels == {
+            ("1",): "supported",
+            ("0",): "experimental",
+            ("1", "0"): "experimental",
+        }
+
+    @pytest.mark.parametrize("engine", ["tmle", "sdr"])
+    def test_a_row_whose_one_cell_is_a_control_supports_nothing(self, engine: str) -> None:
+        stem = "categorical_k5_learned"
+        row = f"G46.{engine}.{'sdr_' if engine == 'sdr' else ''}{stem}"
+        assert next(item for item in LONGITUDINAL_ROWS if item.id == row).targets == ()
+        result = _fit(row, rows=1000)
+        assert result.estimates and _supported(result) == set()
+        # A withheld interval would leave the point, which no cell of the row measured either.
+        support = Support("supported", "", evidence=("x",), row=row)
+        checked = qualify_target(support, Target("level", ("stochastic",), 5), "point")
+        assert checked.label == "experimental"
+        assert checked.reason.startswith(f"Row {row} did not measure this estimate.")
+
+    def test_the_policy_weighted_interval_is_supported_where_a_cell_scored_it(self) -> None:
+        plain = _study("G10.continuous")
+        weighted = _fit("G10.continuous", variance="policy_weighted")
+        assert _supported(plain) == set(plain.estimates)
+        # Both cells scored a policy that shifts at the two nodes, so one that starts at the
+        # second node, whose first node is the natural course, has no cell.
+        later = {name for name in weighted.estimates if "scale at 2" in name}
+        assert len(later) == 2 and _supported(weighted) == set(weighted.estimates) - later
+        assert "policy-weighted interval of" in weighted["ey_regimen[scale at 2]"].support.reason
+        assert weighted["ey_regimen[natural]"].support.label == "supported"
+
+    def test_a_ratio_is_supported_where_a_cell_scored_it(self) -> None:
+        names = ("ey_regimen[always]", "ey_regimen[never]")
+        assert _study("G01").ratio(*names).support.label == "supported"
+        assert _study("G01").ratio(*names, kind="or").support.label == "supported"
+        assert _study("G02").ratio(*names).support.label == "experimental"
+
+
+class TestMeasuredBands:
+    """A band whose own cell passed keeps its support where a member has no cell."""
+
+    ROW = "G23.cross_fitted/six_regimens"
+
+    @pytest.mark.parametrize(
+        ("row", "cell"),
+        [
+            ("G23.cross_fitted", "six_regimens"),
+            ("G46.tmle.binary_k5", "k5__simultaneous_band"),
+            ("G46.tmle.categorical_k5", "k5__simultaneous_band"),
+        ],
+    )
+    def test_a_measured_set_is_the_studys_own(self, row: str, cell: str) -> None:
+        """The set holds each level of the band fit and each difference from its reference."""
+        case = next(item for item in CASES if (item.row, item.cell) == (row, cell))
+        estimator, _, _ = study_fit(case)
+        data, plans = resolved_plans(case)
+        found = {plan.label: plan_descriptors(plan, data)[-1] for plan in plans}
+        reference = found.pop(estimator.reference or plans[0].label)
+        visit = data.n_times
+        members = {Target("level", (reference,), visit)}
+        for plan in found.values():
+            members |= {
+                Target("level", (plan,), visit),
+                Target("difference", (plan, reference), visit),
+            }
+        declared = next(item for item in LONGITUDINAL_ROWS if item.id == row).measured_bands
+        assert declared == (frozenset(members),)
+
+    def test_every_measured_set_is_checked(self) -> None:
+        rows = {row.id for row in LONGITUDINAL_ROWS if row.measured_bands}
+        assert rows == {"G23.cross_fitted", "G46.tmle.binary_k5", "G46.tmle.categorical_k5"}
+
+    def test_the_exemption_reads_the_whole_set_and_no_member(self) -> None:
+        result = _study(self.ROW)
+        assert result.simultaneous.support.label == "supported"
+        assert set(result.estimates) - _supported(result) == _level("early") | _versus(
+            "never", "early"
+        )
+        fewer = _fit(self.ROW, regimens=_early())
+        assert fewer.simultaneous.support.label == "experimental"
+
+
+def _early() -> dict[str, Any]:
+    """Two plans of the measured band, whose set no cell scored."""
+    estimator, _, _ = _declared(TestMeasuredBands.ROW)
+    return {name: estimator.regimens[name] for name in ("never", "early")}
+
+
+class TestTuners:
+    def test_the_studied_tuners_are_those_of_the_rows_cells(self) -> None:
+        """Every scored cell of a tuned row, by the study's own configuration of it."""
+        words = {
+            "dose_quantile": "quantile",
+            "law_q": "quantile",
+            "quantile": "quantile",
+            "quantile_regression": "regression",
+            "regression": "regression",
+        }
+        cells = {label: item[:2] for label, item in tuning_properties.CELLS.items()} | {
+            label: (item.node2, item.target)
+            for label, item in tuning_extensions.CELLS.items()
+            if item.node2 != "fitted"
+        }
+        found: dict[str, set[tuple[str, str]]] = {"G41.sdr": {("population", "quantile")}}
+        for label, (kind, target) in cells.items():
+            name = f"interval_calibration/{label}__correctly_specified"
+            placed = [
+                row for row, entries in end.CELLS.items() for _, cell, *_ in entries if cell == name
+            ] + [row for _, pattern, row, _ in end.REPEATED if re.fullmatch(pattern, name)]
+            assert len(placed) == 1, label
+            found.setdefault(placed[0], set()).add((target, words[kind]))
+        assert found == {row: set(pairs) for row, pairs in _support_rows.STUDIED_TUNERS.items()}
+
+    def test_the_target_check_alone_tells_the_fold_average_apart(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _every_tuner(monkeypatch)
+        result = _fit(
+            "G41.ltmle_cross_fitted_classifier", **_tuned("dose_quantile", "fold_average")
+        )
+        support = result["ey_regimen[tuned_cap, fold average]"].support
+        assert support.label == "experimental" and "tuned cap" in support.reason
+
+    def test_an_unstudied_tuner_is_named_in_the_reason(self) -> None:
+        result = _fit("G41.sdr", **_tuned("quantile_regression", "population"))
+        reason = result["ey_regimen[tuned_cap]"].support.reason
+        assert "tunes its cap with a quantile regression for the population target" in reason
+        kept = _fit("G41.ltmle", **_tuned("quantile_regression", "population"))
+        assert kept["ey_regimen[tuned_cap]"].support.label == "supported"
 
 
 def _constant_rule(label: str, code: int) -> DynamicRegimen:
@@ -267,18 +462,53 @@ class TestPlans:
         assert set(plan.values[~at_risk, 1]) != {1.0}
         assert plan_descriptors(plan, data) == ("1", "1")
 
-    def test_a_tuned_or_risk_ratio_tilted_node_matches_no_declaration(self) -> None:
+    def test_a_tuned_or_risk_ratio_tilted_node_matches_no_curve_declaration(self) -> None:
         """The support key or a refusal stops these fits first; the descriptor does not rely on it."""
         data = _study("G11").data
         plain = DynamicRegimen("plain", (1, 1), rule_kind="known")
         tilted = DynamicRegimen("tilted", (1, RiskRatioTilt(0.5)))
         kept, tilt = resolve_plans((plain, tilted), data)
         assert plan_descriptors(kept, data) == ("1", "1")
-        assert plan_descriptors(tilt, data) == ("1", ("1", UNRECOGNIZED))
-        tuned = replace(kept, tuning=(SimpleNamespace(time=2),))
-        assert plan_descriptors(tuned, data) == ("1", ("1", UNRECOGNIZED))
-        for target in (Target("level", (("1", UNRECOGNIZED),), 2), Target("level", ("mtp",), 2)):
+        assert plan_descriptors(tilt, data) == ("1", ("1", "rr0.5"))
+        tuned = replace(kept, tuning=(SimpleNamespace(time=2, component=None),))
+        assert plan_descriptors(tuned, data) == ("1", ("1", "tuned"))
+        component = replace(kept, tuning=(SimpleNamespace(time=2, component="dose"),))
+        assert plan_descriptors(component, data) == ("1", ("1", UNRECOGNIZED))
+        for plan in ("rr0.5", "tuned", UNRECOGNIZED, "mtp"):
+            target = Target("level", (("1", plan),), 2)
             assert not any(item.covers(target, "wald") for item in _row_targets("G11"))
+
+    def test_a_dose_that_changes_by_node_is_no_studied_dose(self) -> None:
+        plans = {"held": (1.0,) * 3, "raised": (0.5, 0.5, 1.0)}
+        result = _fit("G29.g4", regimens=plans, reference="held")
+        targets = result._targets()
+        assert targets["ey_regimen[held]"].regimens == ("dose",)
+        assert targets["ey_regimen[raised]"].regimens == (("dose", "dose", "dose"),)
+        assert _supported(result) == _level("held")
+
+    def test_a_loaded_simulated_fit_keeps_its_rule(self, tmp_path: Any) -> None:
+        result = _study("G29.g1")
+        result.save(tmp_path / "fit.pkl")
+        loaded = cleverly.load(tmp_path / "fit.pkl")
+        assert loaded._targets()["ey_regimen[rule]"] == Target("level", ("rule",), 3)
+        assert _supported(loaded) == _supported(result)
+
+    @pytest.mark.parametrize(
+        ("regimen", "words"),
+        [
+            ("learned", "the fit's own learned regimen"),
+            ("tuned", "the policy with a tuned cap"),
+            ("tuned_fold_average", "the fold average of the policy with a tuned cap"),
+            ("fitted_fold_average", "the fold average of the fitted policy"),
+            ("dose", "the studied fixed dose"),
+            ("dose_rule", "the studied dose rule"),
+            ("rr0.25", "the risk-ratio tilt 0.25"),
+            (("1", "2"), "the plan (arm 1, then arm 2)"),
+            (("0", "stochastic"), "the plan (arm 0, then the studied stochastic policy)"),
+        ],
+    )
+    def test_a_reason_names_each_kind_of_plan(self, regimen: Any, words: str) -> None:
+        assert _support._regimen_text(regimen) == words
 
     def test_a_held_node_is_never_read(self) -> None:
         result = _study("G15")
@@ -357,6 +587,15 @@ class TestDerivedEstimates:
         assert label("G11.nodes4") == label("G11.nodes4", view="survival") == "supported"
         assert label("G11.nodes4", kind="or") == label("G11.nodes4", 3) == "experimental"
         assert label("G12.nodes4") == "experimental"
+        # The reversed ratio flips the sign of the log ratio and of its curve: the same evidence.
+        never, always = (f"risk_regimen[{arm} @ t=4]" for arm in ("never", "always"))
+        for settings, expected in (
+            ({}, "supported"),
+            ({"view": "survival"}, "supported"),
+            ({"kind": "or"}, "experimental"),
+        ):
+            backwards = _study("G11.nodes4").ratio(never, always, **settings)
+            assert backwards.support.label == expected
         across = _study("G11.nodes4").ratio(
             "risk_regimen[always @ t=4]", "risk_regimen[never @ t=3]"
         )
@@ -399,6 +638,17 @@ class TestDerivedEstimates:
         names = ["risk_regimen[always @ t=2]", "risk_regimen[always @ t=4]"]
         change = _bootstrapped().contrast(lambda x: x[1] - x[0], names)
         assert change.bootstrap.support.label == "experimental"
+
+    def test_a_direct_bootstrap_summary_of_measured_risks_is_experimental(self) -> None:
+        """:func:`derived_bootstrap` cannot name what the function of its inputs estimates."""
+        result = _bootstrapped()
+        names = ["risk_regimen[always @ t=2]", "risk_regimen[always @ t=4]"]
+        assert {result[name].bootstrap.support.label for name in names} == {"supported"}
+        summary = results_module.derived_bootstrap(
+            result.estimates, result.bootstrap, names, lambda x: x[1] - x[0], alpha=0.05
+        )
+        assert summary is not None
+        assert summary.support.label == "experimental"
 
 
 def _truncated(row: str, bound: float) -> dict[str, Any]:
@@ -488,8 +738,6 @@ class TestLaterReaders:
 
 def _only_one_target(patch: pytest.MonkeyPatch, row: str, target: MeasuredTarget) -> None:
     """Replace the declaration of one registered row."""
-    from cleverly import _support_rows
-
     rows = tuple(
         replace(item, targets=(target,)) if item.id == row else item
         for item in _support_rows.LONGITUDINAL_ROWS
@@ -523,9 +771,9 @@ def _by_kind(patch: pytest.MonkeyPatch) -> None:
     """Describe a plan by how it was declared, not by what it assigns."""
     exact = descriptors_module.plan_descriptors
 
-    def by_kind(plan: Any, data: Any) -> Any:
+    def by_kind(plan: Any, data: Any, **settings: Any) -> Any:
         rule = any(callable(node) for node in getattr(plan.regimen, "plan", ()))
-        return ("rule",) * data.n_times if rule else exact(plan, data)
+        return ("rule",) * data.n_times if rule else exact(plan, data, **settings)
 
     patch.setattr(descriptors_module, "plan_descriptors", by_kind)
 
@@ -536,7 +784,7 @@ def _whole_plan(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(
         descriptors_module,
         "plan_descriptors",
-        lambda plan, data: (exact(plan, data)[-1],) * data.n_times,
+        lambda plan, data, **settings: (exact(plan, data, **settings)[-1],) * data.n_times,
     )
 
 
@@ -589,6 +837,90 @@ def _without_components(patch: pytest.MonkeyPatch) -> None:
     )
 
 
+def _renamed(find: str, word: str) -> Callable[[pytest.MonkeyPatch], None]:
+    """Read every node descriptor that starts with ``find`` as ``word``."""
+    exact = descriptors_module._node_descriptor
+
+    def renamed(*args: Any, **settings: Any) -> str:
+        found = exact(*args, **settings)
+        return word if found.startswith(find) else found
+
+    return lambda patch: patch.setattr(descriptors_module, "_node_descriptor", renamed)
+
+
+def _codes_of_simulated_rules(patch: pytest.MonkeyPatch) -> None:
+    """Read a rule of the g-formula by the codes it gives the observed rows."""
+    exact = descriptors_module.plan_descriptors
+    patch.setattr(
+        descriptors_module,
+        "plan_descriptors",
+        lambda plan, data, **_: exact(plan, data),
+    )
+
+
+def _unrecognized_learned(patch: pytest.MonkeyPatch) -> None:
+    exact = descriptors_module.plan_descriptors
+
+    def unrecognized(plan: Any, data: Any, **settings: Any) -> Any:
+        found = exact(plan, data, **settings)
+        return tuple(UNRECOGNIZED if item == "learned" else item for item in found)
+
+    patch.setattr(descriptors_module, "plan_descriptors", unrecognized)
+
+
+def _interval_as(kind: str, other: str) -> Callable[[pytest.MonkeyPatch], None]:
+    """Read an interval of ``kind`` as one of ``other``."""
+    exact = estimator_module.qualify_target
+    return lambda patch: patch.setattr(
+        estimator_module,
+        "qualify_target",
+        lambda record, target, interval: exact(
+            record, target, other if interval == kind else interval
+        ),
+    )
+
+
+def _any_band_exempt(patch: pytest.MonkeyPatch) -> None:
+    """Read the members of every band from before the target check."""
+    exact = estimator_module.band_support
+
+    def exempt(classification: Any, status: Any, supports: Any, **settings: Any) -> Any:
+        unchecked = [_support.before_target_check(item) for item in supports]
+        return exact(classification, status, unchecked, **settings)
+
+    patch.setattr(estimator_module, "band_support", exempt)
+
+
+def _band_members_exempt(patch: pytest.MonkeyPatch) -> None:
+    """Read a member of a measured band as measured alone."""
+    exact = estimator_module.qualify_target
+
+    def exempt(record: Support, target: Any, interval: Any) -> Support:
+        row = _support._row_of(record)
+        bands = () if row is None else row.measured_bands
+        return record if any(target in band for band in bands) else exact(record, target, interval)
+
+    patch.setattr(estimator_module, "qualify_target", exempt)
+
+
+def _every_tuner(patch: pytest.MonkeyPatch) -> None:
+    patch.setattr(_support_rows, "STUDIED_TUNERS", {})
+
+
+def _fold_average_as_population(patch: pytest.MonkeyPatch) -> None:
+    """Drop both readers of a tuned policy's target: the tuner check and the descriptor."""
+    _every_tuner(patch)
+    _renamed("tuned_fold_average", "tuned")(patch)
+
+
+def _narrow_band() -> str:
+    return str(_fit(TestMeasuredBands.ROW, regimens=_early()).simultaneous.support.label)
+
+
+def _tuned(kind: str, target: str) -> dict[str, Any]:
+    return {"regimens": [tuning_study.regimen(kind, target)]}
+
+
 def _label(row: str, name: str, **changes: Any) -> Callable[[], str]:
     return lambda: str(_fit(row, **changes)[name].support.label)
 
@@ -615,8 +947,40 @@ _STOP: dict[str, Any] = {"regimens": {"never": 0, "stop": (1, 0)}}
 _SWAPPED: dict[str, Any] = {"regimens": {"arm0": 1, "arm1": 0}}
 _CONSTANT: dict[str, Any] = {"regimens": {"arm0": 0, "rule": _constant_rule("rule", 1)}}
 _RULE = "treat then continue if l2 positive"
+_CONSTANT_SIMULATED: dict[str, Any] = {
+    "regimens": {
+        "none": 0,
+        "rule": DynamicRegimen(
+            "rule", (lambda h: np.ones(len(h), dtype=int),) * 3, rule_kind="known"
+        ),
+    },
+    "reference": "none",
+}
+_HALF: dict[str, Any] = {
+    "regimens": {"natural": (RiskRatioTilt(1.0),) * 2, "half": (RiskRatioTilt(0.5),) * 2}
+}
+_HIGH_K5 = "G46.tmle.categorical_k5/categorical_k5_high"
+
 
 #: ``id -> (mutation, probe, the label without the mutation)``.
+def _bootstrap_band() -> str:
+    """The bootstrap band of the study's fit, with five refits in place of the study's count."""
+    row = "G46.tmle.categorical_k5/k5__simultaneous_band"
+    result = _fit(row, n_bootstrap=5, bootstrap_interval="bca", simultaneous=True)
+    return str(result.bootstrap_band.support.label)
+
+
+def _bootstrap_band_without_targets(patch: pytest.MonkeyPatch) -> None:
+    """The estimator does not tell the bootstrap band which targets it holds."""
+    exact = estimator_module.band_support
+
+    def support(*args: Any, kind: str = "band", targets: Any = (), **settings: Any) -> Any:
+        kept = () if kind == "bootstrap_band" else targets
+        return exact(*args, kind=kind, targets=kept, **settings)
+
+    patch.setattr(estimator_module, "band_support", support)
+
+
 MUTATIONS: dict[str, tuple[Callable[[pytest.MonkeyPatch], None], Callable[[], str], str]] = {
     "statistic": (_loose("statistic"), _label("G15", "risk_regimen[arm1 @ t=5]"), "experimental"),
     "regimens": (
@@ -672,6 +1036,56 @@ MUTATIONS: dict[str, tuple[Callable[[pytest.MonkeyPatch], None], Callable[[], st
         "experimental",
     ),
     "components_unchecked": (_without_components, _component, "experimental"),
+    "fold_average_as_population": (
+        _fold_average_as_population,
+        _label(
+            "G41.ltmle_cross_fitted_classifier",
+            "ey_regimen[tuned_cap, fold average]",
+            **_tuned("dose_quantile", "fold_average"),
+        ),
+        "experimental",
+    ),
+    "every_tuner": (
+        _every_tuner,
+        _label("G41.sdr", "ey_regimen[tuned_cap]", **_tuned("quantile_regression", "population")),
+        "experimental",
+    ),
+    "simulated_rule_as_its_code": (
+        _codes_of_simulated_rules,
+        _label("G29.g1", "ate_regimen[rule vs none]", **_CONSTANT_SIMULATED),
+        "experimental",
+    ),
+    "risk_ratio_tilt_without_its_number": (
+        _renamed("rr", "rr0.25"),
+        _label("G10.rr_tilt", "ey_regimen[half]", **_HALF),
+        "experimental",
+    ),
+    "learned_unrecognized": (
+        _unrecognized_learned,
+        _label("G47", "ey_regimen[learned regimen]"),
+        "supported",
+    ),
+    "policy_interval_as_wald": (
+        _interval_as("policy", "wald"),
+        _label("G10.continuous", "ey_regimen[scale at 2]", variance="policy_weighted"),
+        "experimental",
+    ),
+    "wald_interval_as_bca": (
+        _interval_as("wald", "bca"),
+        _label(f"{_HIGH_K5}", "ey_regimen[high]", n_bootstrap=0),
+        "experimental",
+    ),
+    "bootstrap_band_without_its_targets": (
+        _bootstrap_band_without_targets,
+        _bootstrap_band,
+        "supported",
+    ),
+    "any_band_exempt": (_any_band_exempt, _narrow_band, "experimental"),
+    "band_members_exempt": (
+        _band_members_exempt,
+        lambda: str(_fit(TestMeasuredBands.ROW)["ey_regimen[early]"].support.label),
+        "experimental",
+    ),
 }
 
 
@@ -680,7 +1094,7 @@ def _labels_as_descriptors(patch: pytest.MonkeyPatch) -> None:
     patch.setattr(
         descriptors_module,
         "plan_descriptors",
-        lambda plan, data: (plan.label.removeprefix("arm"),) * data.n_times,
+        lambda plan, data, **_: (plan.label.removeprefix("arm"),) * data.n_times,
     )
 
 

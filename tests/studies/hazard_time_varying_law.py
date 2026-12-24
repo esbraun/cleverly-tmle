@@ -706,10 +706,22 @@ class LastL(_Columns):
     ----------
     base : estimator
         The learner fitted on the kept columns.
+    counts : dict of int to int or None, default None
+        The columns fitted at each number of offered ones, which the support label reads. The
+        number of ``L`` columns among them is not visible to the count. ``None`` counts every
+        offered column.
     """
 
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
+
+    def __init__(self, base: Any, counts: dict[int, int] | None = None) -> None:
+        super().__init__(base)
+        self.counts = counts
+
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The columns of ``base`` at this width (:attr:`counts`)."""
+        return (self.counts or {}).get(columns, columns)
 
     def _kept(self, matrix: np.ndarray) -> np.ndarray:
         dropped = _l_columns(matrix)[:-1]
@@ -784,14 +796,26 @@ class CellMeans(BaseEstimator, RegressorMixin):
         return np.column_stack([1.0 - p, p])
 
 
-def hazard_learner(correct: bool) -> _Columns:
-    """Logistic on ``(W, A, L_k)`` when correct; on ``(W, A)`` when not."""
-    return LastL(Logistic()) if correct else NoL(Logistic())
+#: The cells of the continuation of the last node but one, less one, by the columns offered: the
+#: strata of ``W`` by ``L_k``, and by the three doses on the plan that shifts them. That node has
+#: one later visit and the fewest events, so its count is the one a studied design may license.
+#: An earlier node has up to four later visits and more cells.
+CONTINUATION_CELLS: dict[int, int] = {1: 1, 2: 3, 3: 7, 4: 7, 5: 7, 6: 7, 7: 23}
+
+
+def hazard_learner(correct: bool, arms: int = 1) -> _Columns:
+    """Logistic on ``(W, A, L_k)`` when correct; on ``(W, A)`` when not.
+
+    ``arms`` is the number of columns that hold ``A``.
+    """
+    if not correct:
+        return NoL(Logistic())
+    return LastL(Logistic(), {width: min(width, 3 + arms) for width in range(1, 10)})
 
 
 def continuation_learner(correct: bool) -> _Columns:
     """The cell mean over ``(W, A, L_k, s)`` when correct; over ``(W, A, s)`` when not."""
-    return LastL(CellMeans()) if correct else NoL(CellMeans())
+    return LastL(CellMeans(), CONTINUATION_CELLS) if correct else NoL(CellMeans())
 
 
 def censoring_learner(correct: bool) -> _Columns:

@@ -189,11 +189,11 @@ from the committed results and checked at the precision printed.
   in-sample Wald interval `experimental`. This condition does not apply to stacked fitting
   or to point estimates alone.
 - **Targets and methods.** For binary outcomes, `T54.in_sample` supports the ATE and both arm
-  means. On `T54.stacked` the ATE interval remains supported alongside experimental arm mean
-  intervals. Requesting a risk ratio or an odds ratio makes every estimate in the fit
-  `experimental`, including any ATE. Ratios and contrasts computed after fitting also read
-  `experimental`, even a difference of supported arm means. Request `ate` directly for that
-  difference.
+  means. On `T54.stacked` the ATE interval remains supported and the arm means read
+  `experimental`, with or without an interval. Requesting a risk ratio or an odds ratio makes every
+  estimate in the fit `experimental`, including any ATE. Ratios and contrasts computed after
+  fitting also read `experimental`, even a difference of supported arm means. Request `ate`
+  directly for that difference.
 
   Continuous outcomes, the ATT, ATC, population attributable quantities, DR-TMLE, C-TMLE and
   adaptive IPTW with this restriction fall outside T54 and read `experimental`.

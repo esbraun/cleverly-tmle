@@ -248,6 +248,33 @@ def test_default_arguments_and_default_learners_key_exactly() -> None:
         exact_key(SuperLearner(library, task=task))
 
 
+def test_generated_scorer_keys_follow_the_metric_and_weight_request() -> None:
+    from sklearn import config_context
+    from sklearn.base import clone
+    from sklearn.metrics import get_scorer
+
+    from cleverly.learners.library import default_library
+
+    def lasso() -> Any:
+        return dict(default_library("classification", random_state=0))["lasso"]
+
+    learner = lasso()
+    key = exact_key(learner)
+    assert key == exact_key(lasso()) == exact_key(clone(learner))
+    with config_context(enable_metadata_routing=True):
+        changed = clone(learner)
+        changed[-1].scoring.set_score_request(sample_weight=False)
+        assert exact_key(changed) != key
+    changed = clone(learner)
+    changed[-1].scoring._kwargs["normalize"] = False
+    assert exact_key(changed) != key
+    changed[-1].scoring._kwargs["unknown"] = lambda: None
+    with pytest.raises(NoExactKey):
+        exact_key(changed)
+    with pytest.raises(NoExactKey):
+        exact_key(learner.set_params(model__scoring=get_scorer("neg_log_loss")))
+
+
 def test_an_edited_report_leaves_the_filed_answer_alone(frame: pd.DataFrame) -> None:
     """X178-F7 (p14): an edit to a returned report reached the next call and ``validate()``."""
     expected = _quiet(_fit(frame).validate)["support"].detail

@@ -49,7 +49,7 @@ from .._inference_status import (
 )
 from .._saved_version import warn_on_version_mismatch
 from .._summary import Detail, Summary
-from .._support import outcome_conditions
+from .._support import support_conditions
 from .._typing import FloatArray
 from .._version import __version__
 from .._warnings import suppressed as _suppressed
@@ -999,7 +999,7 @@ class CoverageStudy:
                         support_reason=(
                             str(estimate.support.reason)
                             if estimate.support.label == "experimental"
-                            else " ".join(outcome_conditions(estimate.support.reason))
+                            else " ".join(support_conditions(estimate.support.reason))
                         ),
                     )
                 )

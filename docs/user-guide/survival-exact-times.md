@@ -143,8 +143,9 @@ Two refits keep the example fast. The default runs the three tests 20 times each
 takes minutes at 1,000 people; `exact_risks.diagnostics.planned_refits(estimand=...)` gives the
 count before you start. A [refutation study](../technical-reference/method-evidence/refuter-calibration-continuous-survival.md)
 set pass and fail rules for the placebo and subset tests on a risk difference, from a fit like the
-one it ran: two kinds of event, at least 1,000 people, the default models and settings, the
-default 20 refits, and a time by which 43% to 79% of the events have happened. Even there, the
+one it ran: two kinds of event, at least 1,000 people, unweighted, the default models and
+settings, exactly three target times and no `restricted_horizons`, the default 20 refits, and a
+time by which 43% to 79% of the events have happened. Even there, the
 subset test fails about one fit in twelve with nothing wrong. Every other reading prints its
 numbers with no pass or fail, as this two-refit example does.
 

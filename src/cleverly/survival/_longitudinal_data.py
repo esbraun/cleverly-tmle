@@ -248,8 +248,9 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
         causes : mapping of int to str, or None
             The label of each nonzero event code.
         decision : str or None
-            A boolean column marking the visits where the treatment may change.  ``None``
-            makes every visit a decision visit.
+            A boolean (or 0/1) column marking the visits where the treatment may change.  A
+            unit's first row is always one, so its mark may be missing.  ``None`` makes every
+            visit a decision visit.
         resolution : float or None
             Coarsen the times to the grid of this width after validation (:meth:`coarsen`);
             ``None`` keeps them as recorded.
@@ -262,7 +263,8 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
         ContinuousLongitudinalData
             The container.
         """
-        from ..utils.frames import as_frame, backend_of, is_dataframe, refuse_non_numeric
+        from ..utils.frames import as_frame, backend_of, is_dataframe, numeric_column
+        from .data import refuse_event_codes
 
         if not is_dataframe(data):
             raise DataError("ContinuousLongitudinalData expects a pandas or polars DataFrame")
@@ -282,36 +284,46 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
                 "ContinuousLongitudinalTMLE names at least one time-varying covariate; with "
                 "none, ContinuousSurvivalTMLE fits a baseline treatment."
             )
-        refuse_non_numeric(frame, [*baseline, *time_varying], "ContinuousLongitudinalTMLE")
         ids_raw = frame[names[0]].to_numpy()
-        starts = frame[names[1]].to_numpy().astype(float)
-        stops = frame[names[2]].to_numpy().astype(float)
-        codes = frame[names[3]].to_numpy().astype(float)
+        starts = numeric_column(frame, names[1], "start")
+        stops = numeric_column(frame, names[2], "stop")
+        codes = numeric_column(frame, names[3], "event")
         levels = frame[names[4]].to_numpy()
-        W = np.column_stack([frame[b].to_numpy().astype(float) for b in baseline])
-        L = np.column_stack([frame[c].to_numpy().astype(float) for c in time_varying])
-        marks = (
-            np.ones(starts.size, dtype=bool)
-            if decision is None
-            else frame[str(decision)].to_numpy().astype(bool)
+        W = np.column_stack([numeric_column(frame, b, "baseline covariate") for b in baseline])
+        L = np.column_stack(
+            [numeric_column(frame, c, "time-varying covariate") for c in time_varying]
         )
-        for what, values in (
-            ("start", starts),
-            ("stop", stops),
-            ("event", codes),
-            ("baseline covariate", W),
-            ("time-varying covariate", L),
+        declared = (
+            np.ones(starts.size)
+            if decision is None
+            else numeric_column(frame, str(decision), "decision")
+        )
+        if not np.all(np.isin(declared, (0.0, 1.0)) | np.isnan(declared)):
+            raise DataError(
+                f"the decision column {str(decision)!r} marks each visit True or False (1 or 0), "
+                "and holds another value"
+            )
+        for what, named, values in (
+            ("start", names[1:2], starts[:, None]),
+            ("stop", names[2:3], stops[:, None]),
+            ("event", names[3:4], codes[:, None]),
+            ("baseline covariate", baseline, W),
+            ("time-varying covariate", time_varying, L),
         ):
-            if not np.all(np.isfinite(values)):
-                raise DataError(f"every {what} value is a finite number")
+            finite = np.isfinite(values).all(axis=0)
+            bad = [name for name, good in zip(named, finite, strict=True) if not good]
+            if bad:
+                raise DataError(
+                    f"every {what} value is a finite number, and {bad} hold missing or "
+                    "non-finite values"
+                )
         try:
             numeric = np.asarray(levels, dtype=float)
         except (TypeError, ValueError):
             numeric = None
         if numeric is not None and not np.all(np.isfinite(numeric)):
             raise DataError("every treatment value is a finite number")
-        if np.any(codes < 0) or np.any(codes % 1):
-            raise DataError("every event code is a non-negative integer, 0 for censored")
+        refuse_event_codes(codes, names[3])
         if np.any(stops < starts):
             raise DataError("every row ends at or after its start")
         # Units in order of first appearance, rows of a unit in time order.
@@ -322,7 +334,8 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
         unit_of_row = rank[inverse]
         order = np.lexsort((starts, unit_of_row))
         unit_of_row, starts, stops = unit_of_row[order], starts[order], stops[order]
-        codes, levels, W, L, marks = codes[order], levels[order], W[order], L[order], marks[order]
+        codes, levels, W, L = codes[order], levels[order], W[order], L[order]
+        declared = declared[order]
         ids_sorted = np.asarray(ids_raw)[order]
         boundaries = np.flatnonzero(np.diff(unit_of_row)) + 1
         heads = np.concatenate([[0], boundaries])
@@ -331,6 +344,16 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
         last[tails] = True
         head = np.zeros(unit_of_row.size, dtype=bool)
         head[heads] = True
+        # A visit and a death at one time: death first, the visit dropped (below).
+        dropped = last & (stops == starts) & (codes != 0) & ~head
+        # A unit's first row is always a decision visit and a dropped row is none, so either
+        # mark may be missing, as a first one computed from the previous row is.
+        if np.any(np.isnan(declared) & ~head & ~dropped):
+            raise DataError(
+                f"the decision column {str(decision)!r} is missing on a row after a unit's first, "
+                "where it says whether the treatment may change"
+            )
+        marks = declared != 0.0
         if np.any(starts[heads] != 0):
             raise DataError("every unit's first row starts at 0, its baseline visit")
         following = ~head
@@ -367,8 +390,6 @@ class ContinuousLongitudinalData:  # numpydoc ignore=PR01
                 "not a decision visit; at such a visit it is carried forward"
             )
         marks = marks | head
-        # A visit and a death at one time: death first, the visit dropped.
-        dropped = last & (stops == starts) & (codes != 0) & ~head
         count = int(dropped.sum())
         if count:
             previous = np.flatnonzero(dropped) - 1

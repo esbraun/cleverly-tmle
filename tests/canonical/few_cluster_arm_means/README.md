@@ -14,8 +14,9 @@ This study measures the two arm means, $E[Y^1]$ and $E[Y^0]$, of every point flo
 
 Registered. The declared run (artifacts committed in `de20af20a`) took 16 hours on 4 cores. It
 sets the arm-mean entries of `POINT_ESTIMAND_FLOORS` and `LONGITUDINAL_ESTIMAND_FLOORS` for fold-evaluated `TMLE` (8), declared-mechanism `DRTMLE` (15)
-and in-sample `LTMLE` (12); in-sample and stacked `TMLE` keep the default 10. Its 191 red cells are
-owned by `X54-estimand-floor` in `docs/roadmap.md`. The row file is split into six whole-cell
+and in-sample `LTMLE` (12); in-sample and stacked `TMLE` kept 10 in that run and now ship 15 from `few-cluster-point-estimands`. The
+0.2.12 rerun reads no floor above the shipped one, and its 246 red cells are owned by
+`X54-estimand-floor` in `docs/roadmap.md`. The row file is split into six whole-cell
 parts. The pilot's tables stay here as the declaration's record. `pilot-source-cells.csv` copies
 the `few-cluster-floor-tmle` cells the pilot's transfer checks read, from that study's record
 before its X151 F1+F5 regeneration, so the design test reads the declared forecast as it was made.

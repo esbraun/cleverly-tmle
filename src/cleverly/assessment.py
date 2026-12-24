@@ -31,6 +31,8 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
         SensitivityElements,
         SimulatedConfoundingResult,
     )
+    from .sensitivity.missingness import TippingClaim
+    from .validation._interpretation import LimitCauses
 
 from ._assessment_cache import (
     _EVICTION_RULE,
@@ -65,7 +67,7 @@ from ._continuous_survival_family import (
 from ._declarations import declarations_pass
 from ._inference_status import is_labelled, precedent_status, status_record, supplies_inference
 from ._summary import Detail, Summary, check_detail
-from ._support import outcome_conditions
+from ._support import stated_support
 from ._trial_family import (
     AUGMENTED_TRIAL_FAMILY,
     augmented_trial_refusal,
@@ -683,17 +685,23 @@ ASSESSMENT_CAPABILITIES: tuple[AssessmentCapability, ...] = (
     _capability(
         "support",
         "structural",
-        artifacts=("standardized Jacobian eigenvalues", "extreme class-probability shares"),
+        artifacts=(
+            "standardized Jacobian eigenvalues",
+            "extreme class-probability shares",
+            "the least-informed cell of each node",
+        ),
         available=False,
         status=AssessmentStatus.UNAVAILABLE,
         refusal=Refusal(
             RefusalReason.API_REDIRECTION,
             "a structural fit records its positivity in its own diagnostics: the smallest "
             "standardized eigenvalue of each diagonal Jacobian block, below which the fit "
-            "refuses, and the share of extreme class probabilities at each node.",
+            "refuses, the share of extreme class probabilities at each node, and the cell of "
+            "each node with the least information on its blip.",
             alternative=(
-                "Read result.structural_diagnostics.smallest_eigenvalue and "
-                "result.structural_diagnostics.extreme_share."
+                "Read result.structural_diagnostics.smallest_eigenvalue, "
+                "result.structural_diagnostics.extreme_share and "
+                "result.structural_diagnostics.limiting_cell."
             ),
         ),
         interpretation="whether each node's treatment varies given the history",
@@ -3554,6 +3562,25 @@ class _CapabilityFacade:
         """
         return _bound_arguments(self._bind_arguments(operation, arguments, partial=True))
 
+    # Only a fresh diagnostics facade for a single point assessment can defer this row.
+    _defer_nuisance = False
+
+    def _deferred_nuisance(self, capability: AssessmentCapability) -> AssessmentItem | None:
+        if not (
+            self._defer_nuisance
+            and capability.available
+            and capability.operation == "nuisance_models"
+        ):
+            return None
+        step = "Run result.assess() for the full checks."
+        return AssessmentItem(
+            capability.operation,
+            AssessmentStatus.DEFERRED,
+            "Nuisance checks deferred, including model performance, split diagnostics, "
+            f"calibration slopes and inverse-weight calibration. {step}",
+            next_steps=(step,),
+        )
+
     def _run_all(
         self,
         *,
@@ -3578,6 +3605,8 @@ class _CapabilityFacade:
                 random_state=random_state,
             )
 
+        if self._defer_nuisance:
+            return compute()
         return _cached(
             self._result,
             f"{self._attribute}.run_all",
@@ -3619,7 +3648,7 @@ class _CapabilityFacade:
                 # caller replaying it from ``item.arguments`` reproduced a different
                 # draw from the one the report would have taken.
                 operation_arguments["random_state"] = random_state
-            skipped = self._skipped(
+            skipped = self._deferred_nuisance(capability) or self._skipped(
                 capability,
                 operation_arguments,
                 include_refits=include_refits,
@@ -4881,6 +4910,10 @@ class DiagnosticsFacade(_CapabilityFacade):
             if not capability.available:
                 items.append(_item_from_capability(capability))
                 continue
+            deferred = self._deferred_nuisance(capability)
+            if deferred is not None:
+                items.append(deferred)
+                continue
             report = getattr(self, name)()
             items.append(
                 replace(
@@ -5416,16 +5449,17 @@ def _experimental_note(result: Any) -> str:
     estimates = getattr(result, "estimates", None)
     if not estimates:
         return ""
+    conditions: list[str] = []
     reasons: list[str] = []
     for estimate in estimates.values():
         support = getattr(estimate, "support", None)
         if support is None:
             continue
+        stated, reason = stated_support(support)
+        conditions.extend(stated)
         if support.label == "experimental":
-            reasons.append(f"experimental: {support.reason}")
-        else:
-            reasons.extend(outcome_conditions(support.reason))
-    return "".join(f"; {reason}" for reason in dict.fromkeys(reasons))
+            reasons.append(f"experimental: {reason}")
+    return "".join(f"; {reason}" for reason in dict.fromkeys([*reasons, *conditions]))
 
 
 def _nuisance_item(
@@ -5762,6 +5796,16 @@ def _omitted_item(
     )
 
 
+def _limit_reason(causes: LimitCauses | None, instrument: str, level: float) -> str:
+    """Why a sensitivity limit is descriptive, as one clause that names every cause."""
+    from .validation._interpretation import limit_cause_clauses
+
+    clauses = [] if causes is None else limit_cause_clauses(causes, instrument, level)
+    if causes is None or causes.configuration or not clauses:
+        clauses.insert(0, "no coverage evidence covers this configuration")
+    return "; ".join(clauses)
+
+
 def _robustness_item(
     report: Any, _result: Any, _arguments: Mapping[str, Any] = _NO_ARGUMENTS
 ) -> AssessmentItem:
@@ -5787,11 +5831,14 @@ def _robustness_item(
     limit_detail = (
         f"unavailable: {_UNREACHABLE_RV}" if limit_value is None else f"{limit_value:.4g}"
     )
-    return AssessmentItem(
-        "robustness_value",
-        AssessmentStatus.COMPLETED,
-        f"{point}; {spread_name('confidence-limit value', status)} {limit_detail}",
-    )
+    noun = spread_name("confidence-limit value", status)
+    detail = f"{point}; {noun} {limit_detail}"
+    if report.get("limit_licensed") is False:
+        detail += (
+            f"; the {noun} is descriptive: "
+            f"{_limit_reason(report.causes, 'ovb_limit', report.level)}"
+        )
+    return AssessmentItem("robustness_value", AssessmentStatus.COMPLETED, detail)
 
 
 def _elements_item(
@@ -5956,7 +6003,9 @@ def _evalue_item(
     if getattr(report, "bias_factor", "single") == "per_arm_product":
         detail += "; a bounding factor per arm, so both E-values invert sqrt(RR)"
     if getattr(report, "limit_descriptive", False):
-        detail += "; the limit is descriptive: no coverage evidence covers this configuration"
+        reading = report.limit_reading
+        reason = _limit_reason(reading.causes, "evalue_limit", report.level)
+        detail += f"; the limit is descriptive: {reason}"
     truncated = getattr(report, "truncated_bound", None)
     if truncated is not None:
         # The reported lower bound is the boundary of the parameter space, not a converted
@@ -6021,6 +6070,45 @@ def _missingness_item(
     return AssessmentItem("missingness", AssessmentStatus.COMPLETED, "; ".join(facts))
 
 
+def _tipping_qualification(claim: TippingClaim, *, crossed: bool) -> str:
+    """Why the limits an interval tipping search read are descriptive, as one clause."""
+    if claim.studied is None or claim.causes is None:
+        follows = (
+            "the confidence limit it follows is"
+            if crossed
+            else "the confidence limits the search read are"
+        )
+        return f"; {follows} descriptive: no coverage evidence covers this configuration"
+    from ._summary import distinct_texts
+    from .validation._interpretation import TILT_NARROW, WIDTH_CLAUSES, level_texts
+
+    studied, causes = claim.studied, claim.causes
+    gammas = studied.gammas or ()
+    levels = studied.levels or ()
+    texts = distinct_texts((*claim.span, *gammas))
+    measured = ", ".join(texts[value] for value in gammas)
+    reasons = []
+    if causes.level:
+        reasons.append(
+            f"it measured {level_texts(levels)} limits and not "
+            f"{level_texts([claim.level], beside=levels)}"
+        )
+    if causes.width is not None:
+        reasons.append(WIDTH_CLAUSES[causes.width].format(narrow=TILT_NARROW))
+    if causes.outside:
+        reasons.append(f"it covers no gamma outside {texts[gammas[0]]} to {texts[gammas[-1]]}")
+    if causes.between:
+        reasons.append(
+            f"it measured gamma {measured} only, and a gamma between them is covered only when "
+            "the estimate itself is supported"
+        )
+    low, high = claim.span
+    return (
+        f"; this reads the confidence limits at gamma {texts[low]} to {texts[high]}, which are "
+        f"descriptive because the study does not cover all of them: {'; '.join(reasons)}"
+    )
+
+
 def _tipping_item(
     report: Any, _result: Any, _arguments: Mapping[str, Any] = _NO_ARGUMENTS
 ) -> AssessmentItem:
@@ -6030,25 +6118,25 @@ def _tipping_item(
     # a different one.
     null = tipping_null(_result, _arguments.get("estimand"), _arguments.get("null_hypothesis"))
     shown = "the null" if null is None else f"{null:g}"
-    lower, upper = _arguments.get("search", (-8.0, 8.0))
+    search = _arguments.get("search", (-8.0, 8.0))
+    lower, upper = search
     detail = (
         f"no crossing of {shown} in [{float(lower):g}, {float(upper):g}]"
         if report is None
         else f"tipping gamma {float(report):.4g} (null {shown})"
     )
-    if _arguments.get("use_ci") and report is not None:
-        from .sensitivity.missingness import tipping_interval_reading
+    if _arguments.get("use_ci"):
+        from .sensitivity.missingness import tipping_claim
 
-        reading = tipping_interval_reading(
+        claim = tipping_claim(
             _result,
             _arguments.get("estimand"),
+            None if report is None else float(report),
+            search,
             directed=_arguments.get("arm_gamma") is not None,
         )
-        if reading is not None and not reading.licensed:
-            detail += (
-                "; the confidence limit it follows is descriptive: no coverage evidence "
-                "covers this configuration"
-            )
+        if claim is not None and not claim.reading.licensed:
+            detail += _tipping_qualification(claim, crossed=report is not None)
     return AssessmentItem("tipping_gamma", AssessmentStatus.COMPLETED, detail)
 
 
@@ -6534,19 +6622,82 @@ def _support_warning(report: Any) -> str | None:
     return None
 
 
+def _assessment_work(result: Any) -> dict[str, Any]:
+    """Project default point calibration and inspect keys without retrieving answers."""
+    from .validation.nuisance import _nuisance_diagnostics
+
+    capability = result.diagnostics.capability("nuisance_models")
+    work: dict[str, Any] = {
+        "n": result.n,
+        "adjustment_width": result.data.covariates.shape[1],
+        "operation": "diagnostics.nuisance_models",
+        "available": capability.available,
+        "reason": capability.reason,
+        "members": (),
+        "family_size": 0,
+        "reference": None,
+        "draws_per_member": 0,
+        "work_rows": 0,
+        "unit": "indicator_draws",
+        "per_reading": 0,
+        "may_fit_augmentation": False,
+        "skip_call": "result.assess(include_redraws=False)",
+    }
+    if capability.available:
+        report = _nuisance_diagnostics(result, weight_reading=False, preview=work)
+        if report.weight_calibration is None:
+            work.update(
+                reason=report.weight_calibration_omission,
+                family_size=len(report._calibration_tested),
+            )
+
+    cache = result.assessment_cache
+    validation = _cache_key("validate", (), {}) in cache
+    diagnostics = (
+        _cache_key(
+            "diagnostics.run_all",
+            (),
+            {
+                "include_refits": False,
+                "include_retargets": False,
+                "arguments": {},
+                "random_state": None,
+            },
+        )
+        in cache
+    )
+    nuisance = _cache_key(work["operation"], (), {}) in cache
+    # With a byte budget even the answer just produced by validation may be gone
+    # before diagnostics asks for it. Residency only predicts reuse at this instant.
+    resident = nuisance or (validation and diagnostics)
+    budget = cache.max_bytes
+    work.update(
+        validation_cached=validation,
+        diagnostics_cached=diagnostics,
+        nuisance_cached=nuisance,
+        cache_budget_bytes=budget,
+        reuse="uncertain" if budget is not None else "expected" if resident else "cold",
+        per_assessment_upper_bound=work["per_reading"] * (1 if budget is None else 2),
+    )
+    return work
+
+
 def validate_result(result: Any, diagnostics: DiagnosticsFacade | None = None) -> ValidationReport:
-    """Run only cheap, cache-only checks appropriate to this fitted method."""
+    """Run the validation checks appropriate to this fitted method."""
 
     def compute() -> ValidationReport:
         facade = result.diagnostics if diagnostics is None else diagnostics
         return ValidationReport(facade._validation_items(), _result_backend(result))
 
+    if diagnostics is not None and diagnostics._defer_nuisance:
+        return compute()
     return _cached(result, "validate", (), {}, compute)
 
 
 def assess_result(
     result: Any,
     *,
+    include_redraws: bool = True,
     include_refits: bool = False,
     include_retargets: bool = False,
     arguments: Mapping[str, Mapping[str, Any]] | None = None,
@@ -6555,7 +6706,21 @@ def assess_result(
     """Compose a battery from one pair of operation facades."""
     _require_argument_mapping(arguments)
     supplied = {} if arguments is None else dict(arguments)
-    diagnostics, sensitivity = result.diagnostics, result.sensitivity
+    if not isinstance(include_redraws, bool):
+        raise TypeError("include_redraws must be a bool.")
+    if not include_redraws and include_refits:
+        raise ValueError(
+            "include_redraws=False cannot be combined with include_refits=True because "
+            "learner checks can request calibration. Run result.assess() with redraws "
+            "enabled or request individual refits directly."
+        )
+    if include_redraws:
+        diagnostics = result.diagnostics
+    else:
+        # Never change the result's shared facade or consult its full aggregate answers.
+        diagnostics = DiagnosticsFacade(result)
+        diagnostics._defer_nuisance = True
+    sensitivity = result.sensitivity
     diagnostic_names = set(diagnostics._capability_map)
     sensitivity_names = set(sensitivity._capability_map)
     unknown = sorted(set(supplied) - diagnostic_names - sensitivity_names)
@@ -6783,7 +6948,9 @@ def _structural_sensitivity_rows() -> tuple[AssessmentCapability, ...]:
             "evalue",
             _STRUCTURAL_EVALUE_REFUSAL,
             artifacts=("structured arm contrast", "ratio or derivation artifacts"),
-            interpretation="minimum risk-ratio association needed to explain away an effect",
+            interpretation=(
+                "equal-strength risk-ratio associations needed to explain away an effect"
+            ),
         ),
         refused(
             "missingness",
@@ -7738,7 +7905,9 @@ class SensitivityFacade(_CapabilityFacade):
             "evalue",
             _family(self._result),
             artifacts=("structured arm contrast", "ratio or derivation artifacts"),
-            interpretation="minimum risk-ratio association needed to explain away an effect",
+            interpretation=(
+                "equal-strength risk-ratio associations needed to explain away an effect"
+            ),
             methods=POINT_METHODS_WITH_IPTW if _family(self._result) == "point" else None,
             available=available,
             status=status,
@@ -8214,7 +8383,9 @@ class SensitivityFacade(_CapabilityFacade):
         Returns
         -------
         EValue
-            The minimum risk-ratio association that would explain the effect away.
+            The risk ratio that a confounder's associations with the treatment and with the
+            outcome would each need, if equal, to explain the effect away. Unequal
+            associations can trade off.
 
         See Also
         --------

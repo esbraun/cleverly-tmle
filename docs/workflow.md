@@ -216,13 +216,20 @@ TMLE](user-guide/methods-learners.md#collaborative-tmle) says when to switch.
 
 ## Check the fit and its sensitivity
 
-`result.assess()` runs the default checks in one call: overlap, the outcome and treatment models,
-whether TMLE's adjustment did its job, and the sensitivity analyses that refit nothing. The
+`result.assess()` checks overlap, the outcome and treatment models, and whether TMLE's
+adjustment did its job. It also runs sensitivity analyses that need no refit. The
 adjustment should make the outcome model's errors, weighted using the treatment model, average to
-zero, and the interval relies on that; the Checks table reports it as the `equations solved` row.
+zero. The interval relies on that, so look for `equations solved` in the Checks table.
+
 A sensitivity analysis asks how strong a missing confounder would have to be to change the answer.
-It gives the confounder two strengths, each from 0 (none) to 1 (all): how much of the outcome it
-would explain beyond the covariates, and how much it would add to predicting who got the offer.
+It gives the confounder two strengths, each from 0 (none) to 1 (all). One measures how much
+of the outcome it would explain beyond the covariates. The other measures how much it would
+add to predicting who got the offer.
+
+For a large single-time treatment fit, [budget for the model checks](user-guide/assessment.md#budget-for-the-model-checks)
+with `result.assessment_work()` first. Checking the weights can simulate millions of assignments
+without refitting. If you need a partial report now, `result.assess(include_redraws=False)`
+skips the entire model report. Run the default call later to check the models.
 
 ```python
 print(result.assess().summary())

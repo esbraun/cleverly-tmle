@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import importlib
 import itertools
+import re
 import warnings
 from typing import Any
 
@@ -248,7 +249,7 @@ def test_structural_rows_redirect_to_the_fit_diagnostics(structural_result) -> N
     for operation in ("support", "nuisance_models"):
         alternative = rows[operation].refusal.alternative
         assert rows[operation].refusal.reason is RefusalReason.API_REDIRECTION
-        for attribute in alternative.removeprefix("Read ").rstrip(".").split(" and "):
+        for attribute in re.split(r", | and ", alternative.removeprefix("Read ").rstrip(".")):
             assert attribute.startswith("result.structural_diagnostics."), attribute
             name = attribute.removeprefix("result.structural_diagnostics.")
             assert hasattr(structural_result.structural_diagnostics, name), name

@@ -77,11 +77,13 @@ a dose with such a cluster, and on 12 of 20 samples of 2,000. It never fired on 
 reported. `cleverly.learners.isolated_dose_clusters` runs the same check on any column of doses.
 
 With `ratio="density"` the fit estimates the density on a grid of dose intervals instead.
-`density_bins` sets their number, and setting it also selects this route. The fit adds narrower
-intervals where the doses thin out, then draws a smooth curve through the interval probabilities,
-so even a small shift changes the ratio. The estimate is only as good as the treatment learner
-behind it, so pass a flexible one, such as gradient boosting. A simple parametric learner can fit
-the narrow outer intervals poorly. Both `ratio=` and `density_bins=` are settings of `ModelSpec`,
+Setting `density_bins` selects this route and requests that many starting intervals.
+Repeated doses can give two boundaries the same value, leaving fewer intervals. The fit
+adds narrower intervals where doses thin out, then draws a smooth curve through the
+interval probabilities so even a small shift can change the ratio.
+
+A simple parametric learner can fit the narrow outer intervals poorly. Choose a flexible
+treatment learner, such as gradient boosting. Both `ratio=` and `density_bins=` are settings of `ModelSpec`,
 which `estimate` also takes as keywords ([settings reference](settings.md)). On many rows and
 columns the learner's table of rows and intervals can pass the memory you have.
 `treatment_learner=PooledHazardLogistic()` fits the same logistic model without that table, and
@@ -345,6 +347,12 @@ table = dose_fit.to_frame()
 Each row of `table` is one dose and bandwidth. `psi` is the estimate, and `ci_lower` and
 `ci_upper` are the interval for that row alone. `band_lower` and `band_upper` hold for every row
 together, so read the band when you compare bandwidths or pick one after seeing the results.
+
+The row's interval need not be centred on the estimate: it is widened where few rows or skewed data
+make a miss more likely. The band has no such correction, so a row's own interval can reach past it.
+`past_band` marks those rows. When you make a statement about all rows, use the further of the two
+limits on each side there.
+
 `band_support` says whether a simulation study measured a band for this kind of fit with these band
 settings, and it can read `experimental` where the row's own `support` reads `supported`. The study
 checked the band at one sample size and one set of doses, which `band_support_limits` states. A
@@ -356,9 +364,17 @@ conditions the answer rests on.
 
 The intervals need both models to be good: the outcome model, and the model of which dose each
 customer received given their characteristics. The dose range must lie inside the doses you
-observed, with a margin: the fit refuses a range that reaches past them. A row whose dose has few
+observed, with a margin: the fit refuses a range that reaches past them.
+
+A row whose dose has few
 nearby observations is flagged in the `low_support` column, and its estimate's `inference` reads
-`low_dose_support_plugin`: its interval rests on few effective rows. Each estimate's
+`low_dose_support_plugin`: its interval rests on few effective rows. A row above that threshold can
+still lean on a few heavily weighted customers. Its label then says so and gives the degrees of
+freedom, and the interval can miss the true value more often than 1 time in 20. More rows near that
+dose help. A wider bandwidth can help too, but it answers a more smoothed question: each row is an
+average over nearby doses, not the response at that exact dose.
+
+Each estimate's
 `support.label` says whether a registered simulation study covers the fit's setup;
 [the support-label table](../technical-reference/dose-response.md#support-label) lists the setups
 that read `supported`. A continuous outcome also needs `q_bounds=`, its known range.

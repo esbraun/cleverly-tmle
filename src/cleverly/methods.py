@@ -2520,7 +2520,9 @@ class DRTMLEMethod(TMLEMethod):
         Stable method name.
     guard : tuple of {"Q", "g"}, default=("Q", "g")
         The extra score equations to solve, named by the nuisance whose misspecification each
-        one corrects: ``"Q"`` adds equation (9) and ``"g"`` adds equation (10).
+        one corrects: ``"Q"`` adds equation (9) and ``"g"`` adds equation (10).  A survival
+        outcome over time takes both or none: ``()`` runs hazard ``LTMLE``
+        (:class:`~cleverly.longitudinal.SurvivalDRTMLE`).
     reduction : {"univariate", "bivariate"}, default="univariate"
         Reduced-regression family.
     reduced_outcome_learner : estimator or None, default=None

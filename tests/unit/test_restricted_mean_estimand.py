@@ -37,6 +37,8 @@ from tests import discrete_law_longitudinal as end_law
 from tests.studies import canonical_point_survival as point_study
 from tests.studies import survival_grid_law as grid_law
 
+pytestmark = pytest.mark.usefixtures("module_without_longitudinal_width")
+
 UNEVEN = (1.0, 2.5, 4.0, 7.0)
 UNEVEN_FIVE = (1.0, 2.5, 4.0, 7.0, 9.0)
 PLANS = {"one": 1, "zero": 0}

@@ -44,6 +44,7 @@ from ..learners.crossfit import Folds, _fresh_seed
 from ..learners.super_learner import resolve_learner
 from ..provenance import Provenance, data_fingerprint, record
 from ..utils.bounds import resolve_g_bounds
+from ..utils.frames import columns_of
 from .atmle import (
     SOURCE_FLOOR,
     AdaptiveTMLEFit,
@@ -762,10 +763,7 @@ class AdaptiveTMLEResult(Mapping[str, ParameterEstimate]):
             The columns of a point-treatment report, plus ``population`` and ``form``.
         """
         rows = [estimate.to_dict() for estimate in self.estimates.values()]
-        keys = list(dict.fromkeys(key for row in rows for key in row))
-        payload: dict[str, list[Any]] = {
-            key: [row.get(key, np.nan) for row in rows] for key in keys
-        }
+        payload = columns_of(rows)
         payload["population"] = [self.fit.population for _ in rows]
         payload["form"] = [self.fit.form for _ in rows]
         return self.data.frame_like(payload)
@@ -1074,6 +1072,7 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
         prefix.seed,
         controls_only,
         inner,
+        missing=prefix.checked.seen is not None,
     )
     jobs = _resolved_jobs(kwargs.get("n_jobs", 1))
     route = _parallel_route(
@@ -1096,7 +1095,8 @@ def plan_trial_effect(effect: IdentifiedEffect, method: AdaptiveTMLEMethod) -> P
     if route[1] > 1:
         builder.note(
             f"n_jobs runs the {route[0]} in {route[1]} worker processes, as many as the memory "
-            "budget allows now; peak_bytes counts them."
+            "budget allows now. The peak_bytes estimate includes workers and the nuisance "
+            "map arrays the parent keeps. It excludes memory used to train the learners."
         )
     # Every learner reads the covariates, plus the treatment and trial indicators at most.
     from .._cost_check import fit_threads

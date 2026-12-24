@@ -329,7 +329,7 @@ def _streamed_balance(
     Each pass evaluates a history once per block: an arm's two states read the same one.
     """
     fit = representer.member(level).fits[fold]
-    dictionary, history = representer.dictionaries[fold], representer.history
+    dictionary, history = representer.dictionaries[fold]._working(), representer.history
     size = block_rows(dictionary.n_columns)
 
     def terms() -> Iterator[tuple[IntArray, FloatArray]]:
@@ -366,7 +366,7 @@ class DirectDiagnostics:
         The held-out Riesz loss and its baselines.
     balance : float
         The largest standardized held-out moment imbalance over every fold and column.
-    kind : {"sieve", "sieve_unbounded", "saturated", "fixed"}
+    kind : {"sieve", "saturated", "fixed"}
         The dictionary's kind.
     terms : tuple of int or None
         ``J`` of each fold's default dictionary, or ``None`` for a user dictionary.

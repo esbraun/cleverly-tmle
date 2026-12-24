@@ -465,9 +465,9 @@ The registered [adaptive IPTW study](method-evidence/adaptive-iptw.md) is the va
 `AdaptiveIPTW` in the [implementation validation grid](method-evidence/validation-grid.md). Its own
 record is Python property evidence, with comparator runs pending. The separate
 [pairing study](method-evidence/adaptive-iptw-pairing.md) runs the comparison against `drtmle`
-replicate by replicate, and 77 of 82 keys pass the agreement check. The gate study publishes
+replicate by replicate, and all 82 judged keys pass the agreement check. The gate study publishes
 3 red cells, those of a gradient-boosting mechanism, under the `reporting` policy. Each one has an
-owner in the [red-cell ledger](method-evidence/red-cells.md). **Rerun pending** for the adaptive IPTW comparison.
+owner in the [red-cell ledger](method-evidence/red-cells.md).
 
 The [cross-fitted regime study](method-evidence/adaptive-iptw-regime-missing-crossfit.md) is the
 validation row of a cross-fitted regime with missing data. It reads the point estimates of the

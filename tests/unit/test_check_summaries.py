@@ -12,6 +12,7 @@ import dataclasses
 import functools
 import inspect
 import warnings
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -244,14 +245,21 @@ AXIS_WORDS = (
     ("treatment kind ", "another kind of treatment"),
     ("cross-fitting ", "out-of-fold"),
     ("inference status ", "interval"),
-    ("known mechanism ", "treatment model"),
+    ("known mechanism ", "declared treatment or censoring model"),
     ("arm count ", "treatment levels"),
     ("replicate count ", "repeats"),
     ("node count ", "time points"),
+    ("treatment decision count ", "treatment decision"),
+    ("horizon ", "time"),
+    ("survival model ", "survival model"),
+    ("regimen kinds ", "treatment plan"),
+    ("procedure ", "setting"),
+    ("declared target ", "policy, plan or working model"),
     ("placebo draw ", "shuffled treatment"),
+    ("density ratio method ", "density"),
     ("rule learner ", "rule"),
     ("weighted ", "weighted"),
-    ("targeting scheme ", "targeting scheme"),
+    ("targeting scheme ", "targeting"),
     ("in-sample learner ", "Donsker"),
     ("n = ", "rows"),
     ("covariates per row ", "covariates"),
@@ -263,6 +271,9 @@ AXIS_WORDS = (
     # The censored PIT rows (X131) restrict the run's observed share.
     ("observed share ", "observed events, censorings or visits"),
     ("strength ", "strength"),
+    # The missingness tilt rows (X286) restrict the interval's gamma and level.
+    ("tilt ", "gamma"),
+    ("confidence level ", "interval level"),
 )
 
 
@@ -305,12 +316,29 @@ def _scopes() -> list[CalibrationScope]:
             "treatment_kind": "dose",
         },
         {"replicates": 7, "nodes": 3, "placebo_draw": "markov", "min_event_count": 2},
+        {"ratio_route": "classifier"},
+        {"ratio_route": "density"},
         {"covariates_per_row": 0.9},
         # A fit with no variance rule is not named on that axis, so one case sets a rule.
         {"variance": "influence_curve", "causes": 1, "event_share": 0.1},
         # The axes of the learned-rule ovb_limit rows (X11 (n2)).
         {"rule_learner": "blip:LinearRegression()"},
         {"weighted": True, "targeting": "fold", "strength": 0.9},
+        # The axes of the missingness tilt rows (X286), below, above and inside their range.
+        {"tilt": -2.0, "level": 0.8},
+        {"tilt": 5.0, "level": 0.95},
+        {"tilt": 1.0, "level": 0.99},
+        # The design axes of the longitudinal rows (X320); the first case leaves each unset.
+        {
+            "cross_fitting": "folds=5,repeats=3",
+            "decisions": 1,
+            "horizon": 1,
+            "survival_model": "hazard",
+            "regimens": "dynamic and static",
+            "procedure": "pooled hazards",
+        },
+        {"target": "shift +1"},
+        {"target": "unnamed", "regimens": "unnamed"},
     ],
 )
 def test_plain_mismatches_name_the_same_axes_as_mismatches(changes: dict[str, Any]) -> None:
@@ -339,6 +367,127 @@ def test_every_axis_reaches_the_plain_phrase_check() -> None:
     assert reached == {prefix for prefix, _ in AXIS_WORDS}, {
         prefix for prefix, _ in AXIS_WORDS
     } - reached
+
+
+#: Each design axis of a longitudinal row: its scope field, the phrase of a value outside the
+#: scope, and the phrase of a fit that records none.
+DESIGN_PHRASES: list[tuple[str, str, Any, Any, str, str]] = [
+    ("decisions", "decisions", 2, 1, "1 treatment decision", "no treatment decisions"),
+    ("decisions", "decisions", 1, 3, "3 treatment decisions", "no treatment decisions"),
+    (
+        "horizon",
+        "horizons",
+        2,
+        1,
+        "an estimate at another time (time point 1)",
+        "an estimate with no single time",
+    ),
+    (
+        "survival_model",
+        "survival_models",
+        "hazard",
+        "iterated_mean",
+        "another survival model (iterated mean)",
+        "no survival model",
+    ),
+    (
+        "regimens",
+        "regimens",
+        "static",
+        "dynamic and static",
+        "other treatment plans (dynamic and static)",
+        "an estimate of no single treatment plan",
+    ),
+    (
+        "regimens",
+        "regimens",
+        "static and static",
+        "unnamed",
+        "treatment plans cleverly cannot name",
+        "an estimate of no single treatment plan",
+    ),
+    (
+        "procedure",
+        "procedures",
+        "hajek",
+        "pooled hazards",
+        "another setting (pooled hazards)",
+        "no such setting",
+    ),
+    (
+        "target",
+        "targets",
+        "shift +1",
+        "shift +2",
+        "another policy, plan or working model (shift +2)",
+        "no declared policy, plan or working model",
+    ),
+    (
+        "target",
+        "targets",
+        "shift +1",
+        "unnamed",
+        "a policy, plan or working model cleverly cannot describe",
+        "no declared policy, plan or working model",
+    ),
+    (
+        "targeting",
+        "targeting_schemes",
+        "iterative",
+        "one_step",
+        "another targeting scheme (one_step)",
+        "no hazard targeting",
+    ),
+]
+
+
+@pytest.mark.parametrize(("field", "scoped", "covered", "other", "phrase", "none"), DESIGN_PHRASES)
+def test_a_design_axis_prints_plainly(
+    field: str, scoped: str, covered: Any, other: Any, phrase: str, none: str
+) -> None:
+    scope = CalibrationScope(**{scoped: frozenset({covered})})
+    assert _interpretation.plain_mismatches(scope, _fit(**{field: covered})) == []
+    assert _interpretation.plain_mismatches(scope, _fit(**{field: other})) == [phrase]
+    assert _interpretation.plain_mismatches(scope, _fit()) == [none]
+    # The studied fits name the axis too, so a reader sees what the fit is compared with.
+    # The targeting scheme prints for the longitudinal rows alone, which name their decisions.
+    base = CalibrationScope(decisions=frozenset({2}) if field == "targeting" else None)
+    named = replace(base, **{scoped: frozenset({covered})})
+    assert _interpretation.plain_scope(named) != _interpretation.plain_scope(base)
+    assert named.describe() != base.describe()
+    # A scope that covers only fits with no value says nothing about them.
+    empty = CalibrationScope(**{scoped: frozenset({None})})
+    assert _interpretation.plain_scope(empty) == "every kind of fit"
+    assert empty.describe() == "every configuration"
+
+
+def test_a_declared_mechanism_and_a_repeated_split_print_plainly() -> None:
+    for declared, phrase in (
+        (True, "a declared treatment or censoring model"),
+        (False, "no declared treatment or censoring model"),
+    ):
+        scope = CalibrationScope(known_mechanism=frozenset({not declared}))
+        assert _interpretation.plain_mismatches(scope, _fit(known_mechanism=declared)) == [phrase]
+    scope = CalibrationScope(cross_fitting=frozenset({"folds=5"}))
+    assert _interpretation.plain_mismatches(scope, _fit(cross_fitting="folds=5,repeats=3")) == [
+        "out-of-fold predictions in 5 folds, repeated 3 times"
+    ]
+
+
+def test_the_classifier_scope_distinguishes_density_from_an_unknown_method() -> None:
+    scope = CalibrationScope(ratio_routes=frozenset({"classifier"}))
+    assert "a classifier density ratio" in _interpretation.plain_scope(scope)
+    classifier = _fit(ratio_route="classifier")
+    assert scope.mismatches(classifier) == []
+    assert _interpretation.plain_mismatches(scope, classifier) == []
+    for route, phrase in (
+        ("density", "conditional density estimation"),
+        (None, "an unverified density ratio method"),
+        ("unknown", "an unverified density ratio method"),
+    ):
+        fit = _fit(ratio_route=route)
+        assert scope.mismatches(fit) == [f"density ratio method {route!r}"]
+        assert _interpretation.plain_mismatches(scope, fit) == [phrase]
 
 
 def test_an_interval_from_a_plugin_status_is_not_called_no_interval() -> None:

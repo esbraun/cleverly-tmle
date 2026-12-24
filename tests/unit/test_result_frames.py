@@ -8,11 +8,14 @@ those columns, and an estimate whose inference is not its influence curve names 
 
 from __future__ import annotations
 
+import math
 import warnings
 from collections.abc import Callable
 from typing import Any
 
 import pytest
+
+from cleverly.utils.frames import columns_of, frame_from_dict
 
 SHARED = ("estimand", "psi", "support")
 WITH_INFERENCE = ("std_err", "ci_lower", "ci_upper", "p_value")
@@ -91,3 +94,14 @@ def test_the_dose_frame_keeps_its_curve_columns() -> None:
     estimate = result.estimates[first.name]
     assert frame["psi"].iloc[0] == estimate.psi
     assert frame["band_lower"].iloc[0] == result.band.bands[first.name][0]
+
+
+def test_a_column_of_text_is_null_where_a_row_has_none() -> None:
+    """Polars refuses a list of text and ``nan``, so only a numeric column takes ``nan``."""
+    rows = [{"support": "supported", "psi": 0.1}, {"support": "experimental", "reason": "wide"}]
+    columns = columns_of(rows)
+    assert list(columns) == ["support", "psi", "reason"]
+    assert columns["reason"] == [None, "wide"]
+    assert columns["psi"][0] == 0.1 and math.isnan(columns["psi"][1])
+    frame = frame_from_dict(columns, backend="polars")
+    assert frame["reason"].null_count() == 1

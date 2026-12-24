@@ -567,6 +567,56 @@ def test_a_replay_takes_the_sparse_history_label_of_its_own_bound(repeats) -> No
         assert len(curve) == 2 * len(fitted.estimates)
 
 
+@pytest.mark.parametrize("repeats", [1, 2])
+def test_a_replayed_restricted_mean_drops_the_sparse_reason_of_the_fit(  # type: ignore[no-untyped-def]
+    repeats, monkeypatch
+) -> None:
+    """A restricted mean of a draw starts its replay from the draw's own records too."""
+    # Three nodes, because a supported row covers the repeated cross-fitted survival fit there.
+    rng = np.random.default_rng(3)
+    columns = {name: rng.normal(size=600) for name in ("W1", "W2")}
+    alive = observed = np.ones(600, dtype=bool)
+    for time in (1, 2, 3):
+        arm = np.where(alive & observed, rng.binomial(1, 0.5, 600), np.nan)
+        observed = observed & (rng.random(600) < 0.97)
+        event = rng.random(600) < 1 / (1 + np.exp(1.8 + 0.4 * np.nan_to_num(arm)))
+        columns[f"A{time}"] = arm
+        columns[f"C{time}"] = np.where(np.isnan(arm), np.nan, observed)
+        outcome = np.where(alive, np.where(observed, event, np.nan), 1.0)
+        columns[f"Y{time}"] = outcome
+        alive = alive & ~(observed & event)
+    frame = pd.DataFrame(columns)
+    roles = {
+        "outcome": ("Y1", "Y2", "Y3"),
+        "treatment": ("A1", "A2", "A3"),
+        "baseline": ("W1", "W2"),
+        "censoring": ("C1", "C2", "C3"),
+    }
+    settings = {**SETTINGS, "outcome_learner": LogisticRegression(max_iter=1000)}
+    code = STATUS_RECORDS[SPARSE_ARM_STATUS].reopened_by
+    shown = STATUS_RECORDS[SPARSE_ARM_STATUS].shown_reason
+
+    def fit():  # type: ignore[no-untyped-def]
+        estimator = LTMLE({"always": 1, "never": 0}, **settings, repeats=repeats)
+        estimator.restricted_horizons = (3,)
+        return estimator.fit(frame, **roles)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 1e6)
+        sparse = fit()
+    names = [name for name in sparse.estimates if name.startswith("rmst")]
+    assert names
+    for draw in sparse.repeats:
+        # Under the shipped floor every count is large, so the replay carries no sparse label.
+        replay = longitudinal_estimator._refit_bound(sparse, draw, sparse.config.g_bounds)
+        for name in names:
+            assert sparse.estimates[name].inference == SPARSE_ARM_STATUS
+            assert shown in draw.estimates[name].support.reason
+            support = replay.estimates[name].support
+            assert replay.estimates[name].inference != SPARSE_ARM_STATUS
+            assert shown not in support.reason and code not in support.evidence
+
+
 def test_end_of_study_crossfit_active_replay_solves_every_node_and_stitched_score(result) -> None:  # type: ignore[no-untyped-def]
     """The score witness for the end-of-study target, on the only cross-fitted fixture."""
 

@@ -320,6 +320,9 @@ AREAS: tuple[Area, ...] = (
         (
             S + "_support.py",
             S + "_support_rows.py",
+            S + "_design_width.py",
+            S + "longitudinal/_node_widths.py",
+            S + "_studied_widths.py",
             S + "_adaptive_evidence.py",
             S + "_reruns_pending.py",
             S + "longitudinal/_target_descriptors.py",
@@ -599,6 +602,7 @@ AREAS: tuple[Area, ...] = (
         "structural nested mean model",
         (
             S + "longitudinal/structural.py",
+            S + "longitudinal/_structural_leverage.py",
             S + "longitudinal/_structural_memory.py",
             S + "longitudinal/_structural_summary.py",
             S + "longitudinal/_blip_features.py",
@@ -678,6 +682,7 @@ AREAS: tuple[Area, ...] = (
             S + "validation/_readings.py",
             S + "validation/_level_placebo.py",
             S + "validation/_interpretation.py",
+            S + "validation/_fit_record.py",
             S + "validation/outcome_processes.py",
             S + "validation/_point_generated.py",
             S + "validation/_longitudinal_plasmode.py",
@@ -878,7 +883,9 @@ AREAS: tuple[Area, ...] = (
         (
             ".github/workflows/cancel-closed-pr-runs.yml",
             ".github/workflows/docs-impact.yml",
+            ".github/workflows/row-hold.yml",
             ".github/pull_request_template.md",
+            "scripts/check_row_hold.py",
             "tests/docs_impact.py",
         ),
         (DEV + "pull-requests.md",),

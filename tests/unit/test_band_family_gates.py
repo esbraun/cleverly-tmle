@@ -92,8 +92,8 @@ def _structural(monkeypatch: pytest.MonkeyPatch, name: str, status: str, **setti
     original = structural_module.StructuralNestedMean._estimates
 
     def stamped(self: Any, *args: Any, **kwargs: Any) -> Any:
-        estimates, kinds = original(self, *args, **kwargs)
-        return _stamp(dict(estimates), name, status), kinds
+        estimates, *rest = original(self, *args, **kwargs)
+        return (_stamp(dict(estimates), name, status), *rest)
 
     monkeypatch.setattr(structural_module.StructuralNestedMean, "_estimates", stamped)
     configured = {

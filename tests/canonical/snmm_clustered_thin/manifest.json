@@ -1,0 +1,256 @@
+{
+  "schema_version": 2,
+  "study": "structural nested mean model with few deciding clusters",
+  "slug": "snmm-clustered-thin",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-snmm-clustered-thin",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "b19edeba0a148320f9668ca875c38f24ce3ebf23",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 2000,
+    "n": 2000,
+    "seed": 2026122331,
+    "resampling_seed": 2026122332,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-snmm-clustered-thin": 0.0
+    },
+    "scenarios": {
+      "spread0": [
+        "blip[A1:1:intercept]",
+        "blip[A2:1:intercept]",
+        "blip[A2:1:A1]",
+        "ate_regimen[a vs n]"
+      ],
+      "spread1": [
+        "blip[A1:1:intercept]",
+        "blip[A2:1:intercept]",
+        "blip[A2:1:A1]",
+        "ate_regimen[a vs n]"
+      ],
+      "sizes": [
+        "blip[A1:1:intercept]",
+        "blip[A2:1:intercept]",
+        "blip[A2:1:A1]",
+        "ate_regimen[a vs n]"
+      ],
+      "packed": [
+        "blip[A1:1:intercept]",
+        "blip[A2:1:intercept]",
+        "blip[A2:1:A1]",
+        "ate_regimen[a vs n]"
+      ],
+      "dense": [
+        "blip[A1:1:intercept]",
+        "blip[A2:1:intercept]",
+        "blip[A2:1:A1]",
+        "ate_regimen[a vs n]"
+      ],
+      "dense40": [
+        "blip[A1:1:intercept]",
+        "blip[A2:1:intercept]",
+        "blip[A2:1:A1]",
+        "ate_regimen[a vs n]"
+      ]
+    },
+    "fit": "StructuralNestedMean, id=, n_folds=5, one split, gaussian outcome, simultaneous=False",
+    "learners": "GLM outcome and treatment",
+    "kept_fit": "the first attempt of the replicate's stream that returns with every interval",
+    "control": "the same fit at the reference of the whole fit's clusters",
+    "moment": "the same fit at the moment df of its cluster totals, at least 5",
+    "cells": {
+      "spread0": {
+        "clusters": 250,
+        "n": 2000,
+        "kept": 60000,
+        "gated": [
+          "first",
+          "modifier"
+        ],
+        "widths": [
+          "second",
+          "contrast"
+        ]
+      },
+      "spread1": {
+        "clusters": 250,
+        "n": 2000,
+        "kept": 60000,
+        "gated": [
+          "modifier",
+          "contrast",
+          "level_a"
+        ],
+        "widths": [
+          "first",
+          "second"
+        ]
+      },
+      "sizes": {
+        "clusters": 150,
+        "n": 2000,
+        "kept": 60000,
+        "gated": [
+          "first",
+          "modifier"
+        ],
+        "widths": [
+          "second",
+          "contrast"
+        ]
+      },
+      "packed": {
+        "clusters": 200,
+        "n": 2000,
+        "kept": 60000,
+        "gated": [
+          "first",
+          "modifier"
+        ],
+        "widths": [
+          "second",
+          "contrast"
+        ]
+      },
+      "dense": {
+        "clusters": 150,
+        "n": 2000,
+        "kept": 20000,
+        "gated": [
+          "first",
+          "second",
+          "modifier",
+          "contrast"
+        ],
+        "widths": [
+          "first",
+          "second",
+          "modifier",
+          "contrast"
+        ]
+      },
+      "dense40": {
+        "clusters": 40,
+        "n": 2000,
+        "kept": 160000,
+        "gated": [
+          "first",
+          "second",
+          "modifier",
+          "contrast"
+        ],
+        "widths": []
+      },
+      "uneven": {
+        "clusters": 200,
+        "n": 2000,
+        "kept": 10000,
+        "gated": [],
+        "widths": []
+      },
+      "mid": {
+        "clusters": 250,
+        "n": 2000,
+        "kept": 10000,
+        "gated": [],
+        "widths": []
+      },
+      "few": {
+        "clusters": 30,
+        "n": 1200,
+        "kept": 10000,
+        "gated": [],
+        "widths": []
+      },
+      "weighted": {
+        "clusters": 250,
+        "n": 2000,
+        "kept": 10000,
+        "gated": [],
+        "widths": []
+      },
+      "skewed": {
+        "clusters": 250,
+        "n": 2000,
+        "kept": 10000,
+        "gated": [],
+        "widths": []
+      }
+    },
+    "coverage_bands": {
+      "thin": [
+        0.94,
+        0.97
+      ],
+      "dense": [
+        0.935,
+        0.965
+      ]
+    },
+    "se_ratio_band": [
+      0.93,
+      1.07
+    ],
+    "width_limit": 1.005,
+    "withheld_limit": 0.01,
+    "property_failure_bound": 0.0,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/snmm_clustered_thin.py": "311806135a38c8813fb96719da7893ae85f89ce779714524e9b2c1b4f38b52da",
+    "tests/studies/snmm_clustered_thin_properties.py": "750ad806fe74c0049b4111a477e2b8471ba1a4138347dbc4fbb32948de656d62",
+    "tests/studies/snmm_near_floor.py": "09357b9a0e1eb07b280478348d38be5b495cadcc5143fad4d0bba15820d979a5",
+    "tests/studies/snmm_cell_floor.py": "b7d91f9ef70d9805aee6867d46bf8045fbc941b8b06c5de32074c130649522e0",
+    "tests/studies/known_sample_weights_law.py": "4dedb9f45adb685646572b82eb58403c37034fd807bd1cd6b2cd7ed7642650be",
+    "tests/studies/known_sample_weights_pilot.py": "3c520a9f7dcc6861daf1ca30579108f4192a59df998522e2707e21377db432b8",
+    "tests/studies/repeated_sizing.py": "7589bdf14fb2137839f55293105a05256cfcaa0aa9af1600bcc19a8bbb44e8e5"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "50441bac499056fe1be627daf4de84a14b2473b09003992c3308424e52f7380b",
+    "summary.csv": "161bf71364e34fa7872108f75123d73ea50ef2006abd373ca0060e48a833a1df",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "bf707b24ee73495bad298d0438728b18351e82905da5b9b7fe5ae188e845186f",
+    "property-replicates.parquet": "2caf2fe47876d664909e048733246b72100c405cf4fff29b87189effe42dd4bc",
+    "properties.csv": "ed09b9b44b552630ecb61f3b446636f1a8e46eeee59653d06e775a61d25d0850",
+    "gates.csv": "eb57400507de3060bc74f6fd5f5c258a871e909f6616be1852a698e91ae2de70",
+    "attempts.csv": "cbcfe3cc0f9d5f7dd8180e0bcbd35c72f96a97bf7e6846dad44a402c8a8c08ca",
+    "references.csv": "b81506968d361c858be1c7418301e6f7b0b972dd385139fc0174ea3947f7bbb4"
+  }
+}

@@ -153,6 +153,10 @@ class PooledHazardGLM(BaseEstimator, ClassifierMixin):
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The main terms, ``A W1`` and ``A W2``, and the time."""
+        return columns + 2
+
     def __init__(self, *, max_iter: int = 1000) -> None:
         self.max_iter = max_iter
 

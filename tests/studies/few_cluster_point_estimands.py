@@ -1335,7 +1335,7 @@ def combine(output: Any) -> dict[str, pd.DataFrame]:
 PROPERTY_TIMING: Final[str] = "property-timing.csv"
 #: Each key's floor, route and red count (test 15).
 POINT_FLOORS: Final[str] = "point-floors.csv"
-#: The floors the package registered, kept under X151-F5 (:func:`registered_floors`).
+#: The floors the package registered, kept under X313-few-cluster-width (:func:`registered_floors`).
 REGISTERED_POINT_FLOORS: Final[str] = "point-floors-registered.csv"
 
 
@@ -1521,8 +1521,8 @@ def registered_floors() -> dict[tuple[str, str], int]:
 
     These are the pre-X151 record's floors (``fda49c30``), committed as
     :data:`REGISTERED_POINT_FLOORS`. The X151 regeneration's own table (:func:`recorded_floors`)
-    reads higher floors from over-wide intervals alone; X151-F5 owns that and keeps these
-    floors until the 0.2.12 leverage study re-declares them."""
+    reads higher floors from over-wide intervals alone; X313-few-cluster-width owns that, and the
+    package keeps these floors."""
 
     table = pd.read_csv(STUDY.artifacts / REGISTERED_POINT_FLOORS)
     return {(str(row.package_family), str(row.kind)): int(row.floor) for row in table.itertuples()}

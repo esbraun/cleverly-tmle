@@ -487,10 +487,16 @@ Qini, Proposition 8 for the AUTOC). The rest rests on four natural extensions
 - D2, the sup-t band over the grid points below 1: simultaneous coverage at the grid points,
   not over continuous $q$, with the critical value of `studentized_critical_value`. It is
   withheld when any point's SE is 0 or withheld.
-- D3, ties: a cut strictly inside an atom is the delta method on five sample means, and a cut
-  at an atom's edge has a non-normal limit. A cut inside a sample tied block, or exactly on the
-  boundary next to one (`tie_share` is then NaN), sets `tied_cut` and reads `experimental`; an
-  atom edge the sample does not show cannot be detected. Areas on a score with finitely many values are smooth functions of block
+- D3, ties. A cut strictly inside a population atom admits the delta method on five sample
+  means. A cut at the atom's edge has a non-normal limit. Sample ties alone cannot determine
+  which limit applies.
+
+  The fit sets `tied_cut` and marks the row `experimental` when the cut
+  falls inside a tied block, on its boundary or partway through an adjacent single row.
+  Adjacency skips blocks of zero mass. Only a cut inside the tied block has a finite
+  `tie_share`.
+
+  Areas on a score with finitely many values are smooth functions of block
   masses and sums. Areas on a continuous score with atoms (a block holding at least 1% of the
   rows, and more than $n/10$ distinct values) rest on the source's unproved statement and read `experimental`.
 - D4, bootstrapping $\Gamma^*$: the targeting update is a fixed-dimension nuisance. With an
@@ -551,13 +557,12 @@ size guard of its own.
 ran 6,000 replicates per cell at $n = 2{,}000$ (800 at $n = 1{,}000$ for the band's power), the
 count its declaration fixed from the oracle and pilot ratios. Every gated cell passed, and no
 fit failed. The 33 gated calibration rows have SE-ratio intervals inside 0.93 to 1.07 and
-coverage intervals inside 0.92 to 0.98. The band covers the grid jointly in 0.956 of the
-replications, with size 0.041 and 0.042 on the two null laws and power 0.874 at its declared
-slope. The one red cell is the reporting row, the paired TOC(0.1) difference: SE ratio 1.060
+coverage intervals inside 0.92 to 0.98. The one red cell is the reporting row,
+the paired TOC(0.1) difference with SE ratio 1.060
 (99% interval 1.035 to 1.086) and coverage 0.963 (0.956 to 0.969). It is conservative, as the
 oracle computation predicted, and both lower ends clear its one-sided gate.
 
-A curve reads `supported` when its configuration is one a cell measured, with a binary
+Row status starts with the configurations the study measured. These require a binary
 treatment, iid unweighted rows, complete outcomes, one split and cross-fitted nuisances
 (`TARGETING_MEASURED` in `cleverly.targeting_curves`):
 
@@ -569,15 +574,51 @@ treatment, iid unweighted rows, complete outcomes, one split and cross-fitted nu
 | a declared split, a continuous outcome, an estimated mechanism | `S` |
 
 A paired difference reads `supported` in the first configuration only. Any other configuration,
-a grid point with fewer than 200 top rows, a cut in a tied block and an area on a continuous
-score with atoms read `experimental`. No comparator is registered; the `grf` comparison is
-pending, and a missing comparator does not block the row.
+a grid point with fewer than 200 top rows, a flagged cut (`tied_cut`) and an area on a continuous
+score with atoms read `experimental`. These are Python property results. The `grf`
+comparison is pending.
+
+### Simultaneous coverage of the TOC
+
+The [targeting-curves study](method-evidence/targeting-curves.md) checked joint coverage under
+law H, with treatment effect $1 + W_1$ and $n = 2{,}000$. The pooled fluctuation used both
+external scores, $S = W_1 + 0.5 W_3$ and $S_B = W_1 + 1.5 W_3$. The study checked the band for
+$S$ alone. Its nominal 95% band covered all nine true TOCs in 95.55% of 6,000 replications
+(99% interval 94.82% to 96.21%). The pointwise 95% intervals covered all nine together in
+76.17%.
+
+Laws N and U measured rejection under the all-zero TOC (4.23% and 4.07%), and P
+measured power (87.38%). These checks leave joint calibration under varying effects open
+for those settings.
+
+A computed band reads `supported` in `band_support` when all three conditions hold.
+
+- It belongs to the primary score in a pooled fit of two external scores with a continuous
+  outcome, binary treatment and estimated treatment probabilities. The fit uses one split,
+  complete iid unweighted evaluation rows and cross-fitted nuisance estimates.
+- The fractions below 1 are exactly $0.1, 0.2, \ldots, 0.9$ in order, with `alpha=0.05`
+  and `n_half_samples=2000`. Including 1 leaves the band unchanged.
+- All nine TOC rows for that score read `supported`. Each top group must contain at least
+  200 rows and pass the sample tie check in D3 (`tied_cut` is false).
+
+Every other computed band reads `experimental`. Omitting the comparison score can change the
+span available to the pooled fit, and H did not check the comparison score's own band.
+The label records the scope of the evidence. It does not check the data law, learners, fold
+count or exact sample size against H.
+
+The maximum over the grid determines one critical value, so one experimental TOC makes
+the entire band experimental. Other quantities and the other score's row labels do not
+enter this check. Each member repeats `band_support`, `band_support_reason`,
+`band_support_evidence` and `band_support_limits`. All four are null on rows without band
+limits, including TOC(1).
 
 ## Weights, clusters and missing outcomes
 
 Weights define the weighted law, as for every point target. With `PointTreatment(cluster=...)` the cluster is the unit:
 the variance sums the influence curve within clusters, with the $G/(G - 1)$ factor of the shipped
-cluster-robust variance, and folds are grouped by cluster. With missing outcomes the clever
+cluster-robust variance at equal clusters ([unequal cluster sizes](inference.md#unequal-cluster-sizes)),
+and folds are grouped by cluster. $G$ counts the clusters the estimate reads, those of the stratum for
+a stratum coefficient. With missing outcomes the clever
 covariate carries $\Delta/\Pi$, and a cross-fitted fit meets the
 [arm-indexed contract](scope-and-refusals.md#missing-outcome-arm-indexed-contract).
 
@@ -681,10 +722,11 @@ shown, as for every in-sample point bootstrap (roadmap
 
 ## Assessing a curve
 
-`result.diagnostics.learners()` on a projection curve, a controlled direct effect curve
-included, reads the fit that produced it (`curve.fit`), and on an EP curve its `nuisance_fit`
-([learner checks on the remaining families](validation-methods.md#refutation-operations)). Exact unit tests check the routing, and no
-rate is measured.
+You choose and [validate the nuisance learners](nuisance-learners.md#checks-of-one-fits-learners).
+No support label certifies them. On a projection curve, including a controlled direct effect
+curve, `result.diagnostics.learners()` reads the producing fit (`curve.fit`). On an EP curve it
+reads `nuisance_fit`. Unit tests check the routing of these
+[learner checks](validation-methods.md#refutation-operations) without measuring convergence rates.
 
 `EffectCurveResult.diagnostics` reads the producing fit for `support()`, `nuisance_models()`
 and `score_equations()`, and refits the producing estimator for four point readings with no

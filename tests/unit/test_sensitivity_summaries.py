@@ -48,6 +48,12 @@ T4_CODES = {
     "no_inference_sensitivity",
     "limits_withheld",
     "limits_descriptive",
+    "limits_descriptive_level",
+    "limits_descriptive_strength",
+    "limits_descriptive_width",
+    "tilt_descriptive_gamma",
+    "tilt_descriptive_between",
+    "tilt_descriptive_width",
     "rv_limit",
     "alignment_stated",
     "joint_strength",
@@ -348,6 +354,203 @@ def test_the_tilt_claims_an_interval_only_where_it_retargets() -> None:
     # Mutation: a withheld fit names its status instead, and no diagnostic note repeats it.
     withheld = built("tilt_withheld").summary().note("sensitivity_assumption").text
     assert withheld.endswith(TEXTS["tilt_direction"])
+
+
+@functools.cache
+def _study_fit(estimands: tuple[str, ...], level: float) -> Any:
+    """The tilt study's in-sample fit; one estimand reads supported, several experimental."""
+    from tests.studies import missingness_tilt_inference as study
+
+    frame, _ = study.draw_scenario(study.IN_SAMPLE, 1000, 0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = study.fit(frame, study.IN_SAMPLE, estimands=estimands, alpha_sig=1.0 - level)
+    label = "supported" if len(estimands) == 1 else "experimental"
+    assert {estimate.support.label for estimate in result.estimates.values()} == {label}
+    return result
+
+
+ONE, SEVERAL = ("ate",), ("ey1", "ey0", "ate", "rr")
+LEVEL, OUTSIDE, BETWEEN = (
+    "limits_descriptive_level",
+    "tilt_descriptive_gamma",
+    "tilt_descriptive_between",
+)
+
+
+@pytest.mark.parametrize(
+    ("estimands", "level", "gamma", "codes"),
+    [
+        (ONE, 0.95, 1.0, ()),
+        (ONE, 0.95, 0.5, ()),
+        (ONE, 0.95, 5.0, (OUTSIDE,)),
+        (ONE, 0.8, 1.0, (LEVEL,)),
+        (ONE, 0.8, 0.5, (LEVEL,)),
+        (ONE, 0.8, 5.0, (LEVEL, OUTSIDE)),
+        (SEVERAL, 0.95, 1.0, ()),
+        (SEVERAL, 0.95, 0.5, (BETWEEN,)),
+        (SEVERAL, 0.8, 0.5, (LEVEL, BETWEEN)),
+    ],
+)
+def test_the_tilt_names_every_cause_of_a_descriptive_interval(
+    estimands: tuple[str, ...], level: float, gamma: float, codes: tuple[str, ...]
+) -> None:
+    """X286: fixing one named cause must not leave another that the summary kept silent."""
+    from cleverly.sensitivity.missingness import missingness_tilt
+
+    tilt = missingness_tilt(_study_fit(estimands, level), [0.0, gamma])
+    summary = tilt.summary()
+    warned = [item for item in summary.notes if item.kind == "warning"]
+    assert tuple(item.code for item in warned) == codes
+    assert bool(tilt.descriptive) is bool(codes)
+    names = ", ".join(tilt.estimands)
+    expected = {
+        LEVEL: TEXTS[LEVEL].format(
+            what=f"interval off a gamma of zero for {names}", level="80%", measured="95% intervals"
+        ),
+        **{
+            code: TEXTS[code].format(names=names, gammas=f"{gamma:g}", measured="-1, 1, 2")
+            for code in (OUTSIDE, BETWEEN)
+        },
+    }
+    assert [item.text for item in warned] == [expected[code] for code in codes]
+
+
+def test_a_wide_outcome_model_is_named_once_for_the_whole_tilt() -> None:
+    """The width stands in for the cause between the cells, and beside the other causes."""
+    import matplotlib.pyplot as plt
+
+    from cleverly import plotting
+    from cleverly.sensitivity.missingness import missingness_tilt
+    from cleverly.validation._interpretation import TILT_NARROW, WIDTH_CLAUSES
+    from tests.unit.summary_fixtures.sensitivity import _missing_wide
+
+    tilt = built("tilt_wide")
+    assert tilt.descriptive == (("ate", 0.5), ("ate", 1.0))
+    warned = [item for item in tilt.summary().notes if item.kind == "warning"]
+    text = TEXTS["tilt_descriptive_width"].format(
+        names="ate", cause=WIDTH_CLAUSES["wide"].format(narrow=TILT_NARROW)
+    )
+    assert [(item.code, item.text) for item in warned] == [("tilt_descriptive_width", text)]
+    full = " ".join(tilt.summary(detail="full").as_text().split())
+    assert "Evidence for the interval of ate at gamma 0.5, 1: The outcome model has too" in full
+    figure = tilt.plot(estimand="ate")
+    assert text in plotting.notes(figure)
+    plt.close(figure)
+    # A gamma outside the range keeps its own note.
+    far = missingness_tilt(_missing_wide(), [5.0]).summary()
+    assert [item.code for item in far.notes if item.kind == "warning"] == [
+        "tilt_descriptive_width",
+        OUTSIDE,
+    ]
+
+
+def test_a_fit_outside_the_tilt_study_names_only_that() -> None:
+    """A continuous outcome has no row, so neither its level nor its gamma is a cause."""
+    from tests.unit.summary_fixtures.sensitivity import _missing
+
+    tilt = _missing().sensitivity.missingness(gamma=(0.5, 5.0))
+    assert tilt.studied == () and tilt.descriptive
+    warned = [item for item in tilt.summary().notes if item.kind == "warning"]
+    assert [item.code for item in warned] == ["limits_descriptive"]
+    assert warned[0].text == TEXTS["limits_descriptive"].format(
+        what=f"interval off a gamma of zero for {', '.join(tilt.estimands)}"
+    )
+    eighty = dataclasses.replace(tilt, level=0.8)
+    assert eighty.summary().note_codes == tilt.summary().note_codes
+
+
+def test_two_estimands_of_different_causes_get_their_own_notes() -> None:
+    """The figure of a covered estimand carries no note about an uncovered one beside it."""
+    import matplotlib.pyplot as plt
+
+    from cleverly import plotting
+    from cleverly.sensitivity.missingness import missingness_tilt
+    from tests.studies import missingness_tilt_inference as study
+
+    frame, _ = study.draw_scenario(study.IN_SAMPLE, 1000, 0)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        result = study.fit(frame, study.IN_SAMPLE, estimands=("ate", "atc"))
+    tilt = missingness_tilt(result, [1.0, 5.0])
+    assert tilt.descriptive == (("atc", 1.0), ("ate", 5.0), ("atc", 5.0))
+    warned = {i.code: i.text for i in tilt.summary().notes if i.kind == "warning"}
+    assert set(warned) == {"limits_descriptive", OUTSIDE}
+    assert "for atc for" in warned["limits_descriptive"]
+    assert "for ate at gamma 5:" in warned[OUTSIDE]
+
+    def shown(gammas: list[float], name: str) -> str:
+        figure = missingness_tilt(result, gammas).plot(estimand=name)
+        text = " ".join(plotting.notes(figure))
+        plt.close(figure)
+        return text
+
+    assert "No validation study" not in shown([1.0], "ate")
+    assert "for atc for" in shown([1.0], "atc")
+
+
+@pytest.mark.parametrize(
+    ("estimands", "level", "gammas", "words"),
+    [
+        (ONE, 0.95, (-1.0, 0.5, 1.0, 2.0), ()),
+        (ONE, 0.95, (1.0, 5.0), ("at gamma 5:",)),
+        (ONE, 0.8, (1.0,), ("at the 80% level",)),
+        (SEVERAL, 0.95, (0.5, 1.0), ("at gamma 0.5:",)),
+    ],
+    ids=["covered", "gamma", "level", "between"],
+)
+def test_the_tilt_figure_carries_the_causes_of_its_estimand(
+    estimands: tuple[str, ...], level: float, gammas: tuple[float, ...], words: tuple[str, ...]
+) -> None:
+    import matplotlib.pyplot as plt
+
+    from cleverly import plotting
+    from cleverly.sensitivity.missingness import missingness_tilt
+
+    figure = missingness_tilt(_study_fit(estimands, level), gammas).plot(estimand="ate")
+    found = [text for text in plotting.notes(figure) if "No validation study" in text]
+    plt.close(figure)
+    assert len(found) == len(words)
+    for text, word in zip(found, words, strict=True):
+        assert word in text and "ey1" not in text
+
+
+def test_the_full_tilt_prints_each_evidence_sentence_once() -> None:
+    from cleverly.sensitivity.missingness import missingness_tilt
+
+    tilt = missingness_tilt(_study_fit(ONE, 0.95), [-2.0, 0.0, 0.5, 1.0, 5.0])
+    settings = [
+        line
+        for section in tilt.summary(detail="full").sections
+        for line in section.lines
+        if line.startswith("Evidence for the interval of ate")
+    ]
+    assert [line.split(":")[0] for line in settings] == [
+        "Evidence for the interval of ate at gamma -2",
+        "Evidence for the interval of ate at gamma 0.5, 1",
+        "Evidence for the interval of ate at gamma 5",
+    ]
+    assert "This fit differs on tilt -2 (below -1)" in settings[0]
+    assert "This fit differs on tilt 5 (above 2)" in settings[2]
+
+
+def test_a_gamma_just_outside_the_studied_range_prints_apart_from_its_end() -> None:
+    from cleverly.sensitivity.missingness import missingness_tilt
+
+    tilt = missingness_tilt(_study_fit(ONE, 0.95), [2.0000001])
+    summary = tilt.summary()
+    assert "gamma 2.0000001:" in summary.note(OUTSIDE).text
+    assert summary.tables[0].rows[0][0].text == "2.0000001"
+    # Control: a value that misses the end by rounding is the end, in its text and its licence.
+    rounded = missingness_tilt(_study_fit(ONE, 0.95), [2.0 + 4.5e-16])
+    assert rounded.descriptive == () and rounded.summary().tables[0].rows[0][0].text == "2"
+
+
+def test_a_level_just_off_the_studied_one_prints_apart_from_it() -> None:
+    from cleverly.sensitivity.missingness import missingness_tilt
+
+    text = missingness_tilt(_study_fit(ONE, 0.95 - 1e-8), [1.0]).summary().note(LEVEL).text
+    assert "at the 94.999999% level" in text and "measured 95% intervals only" in text
 
 
 def test_an_arm_factor_turns_the_tilt_direction() -> None:

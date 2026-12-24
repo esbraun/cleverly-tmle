@@ -1,10 +1,5 @@
 # Outcome-adaptive per-arm C-TMLE with a parametric outcome
 
-**Rerun pending.** Its one over-wide cell rests on a larger sparse-arm leverage correction than
-the package now applies.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study measures the interval of `CTMLE(strategy="oat", oat_design="per_arm", cross_fit=False)`
 with `ParametricOutcome` and `ParametricMechanism`. The fit is a stacked Z-estimator. Its outcome
 GLM, each arm's mechanism, each arm's fluctuation and each arm's mean solve one system. The section
@@ -22,11 +17,15 @@ the empty equivalence artifact records the absence of a comparator. The evidence
 truth of each law, the declared calibration bands, and two negative controls that must read red.
 
 The study publishes under the `gated` policy. Every gated row passes except
-`interval_calibration/kappa_cubic__ate__corrected`, which reads over-wide: coverage 0.961, inside
-its band, and SE ratio 1.068, whose 99% interval of 1.054 to 1.082 crosses the band's 1.07, with
-the bias equivalent. The sparse-arm leverage correction widens that interval, and the
-[red-cell ledger](red-cells.md) lists the cell under `X151-F5`. Both negative controls read red as
-declared.
+`interval_calibration/kappa_cubic__ey0__corrected`, which reads over-wide: coverage 0.961, inside
+its band, and SE ratio 1.071, whose 99% interval of 1.057 to 1.086 crosses the band's 1.07, with
+the bias equivalent. Most of its fits are not affected. In the others the variance of
+arm 0 sits on so few rows that the package holds the sparse-arm leverage factor at 3 and labels the
+estimate. The [red-cell ledger](red-cells.md) lists the cell under `X313-held-factor`, and a
+named exception admits this cell and no other. Both negative controls read red as declared.
+
+The study was rerun at release 0.2.12, which replaced the sparse-arm leverage factor. The ATE of
+the same law, red in the earlier run at an SE ratio of 1.068, now passes at 1.043.
 
 ## What was tested
 
@@ -86,11 +85,11 @@ endpoint clears 0.80 is 0.957.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `ate` | average treatment effect | `cleverly` per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0025 to 0.0028 | 0.9475 | 1.0021 | pass |
+| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `ate` | average treatment effect | `cleverly` per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0025 to 0.0028 | 0.9475 | 1.0020 | pass |
 | two arms, an arm-specific outcome index, an instrument, correct outcome regression | `ey0` | counterfactual mean under no treatment | `cleverly` per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0019 to 0.0018 | 0.9450 | 0.9939 | pass |
-| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `ey1` | counterfactual mean under treatment | `cleverly` per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0018 to 0.0020 | 0.9450 | 0.9720 | pass |
-| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `or` | marginal odds ratio, reported on the log scale | `cleverly` per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0094 to 0.0121 | 0.9475 | 1.0023 | pass |
-| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `rr` | marginal risk ratio, reported on the log scale | `cleverly` per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0048 to 0.0060 | 0.9487 | 1.0025 | pass |
+| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `ey1` | counterfactual mean under treatment | `cleverly` per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0018 to 0.0020 | 0.9450 | 0.9721 | pass |
+| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `or` | marginal odds ratio, reported on the log scale | `cleverly` per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0094 to 0.0121 | 0.9475 | 1.0022 | pass |
+| two arms, an arm-specific outcome index, an instrument, correct outcome regression | `rr` | marginal risk ratio, reported on the log scale | `cleverly` per-arm outcome-adaptive C-TMLE with a parametric outcome and mechanism | -0.0048 to 0.0060 | 0.9487 | 1.0024 | pass |
 <!-- /generated -->
 
 ## Theory properties
@@ -98,46 +97,46 @@ endpoint clears 0.80 is 0.957.
 <!-- generated: properties -->
 | property | cell | role | what was tested | what must hold | measured | result |
 | --- | --- | --- | --- | --- | --- | --- |
-| `generated_design` | `binary_active__estimated` | positive | two-arm law with an arm-specific outcome index and an instrument: the same design is estimated from the data, as a real fit does | SE ratio and coverage intervals both inside their calibration bands; the paired deficit is reported only | coverage 0.9420 to 0.9540, SE ratio 0.9795 to 1.0176 | pass |
+| `generated_design` | `binary_active__estimated` | positive | two-arm law with an arm-specific outcome index and an instrument: the same design is estimated from the data, as a real fit does | SE ratio and coverage intervals both inside their calibration bands; the paired deficit is reported only | coverage 0.9417 to 0.9537, SE ratio 0.9794 to 1.0175 | pass |
 | `generated_design` | `binary_active__oracle_design` | positive | two-arm law with an arm-specific outcome index and an instrument: the outcome-adaptive design is supplied rather than estimated | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9414 to 0.9535, SE ratio 0.9742 to 1.0111 | pass |
-| `interval_calibration` | `auto_bounds__ate__corrected` | positive | the stacked curve with the default g_bounds of "auto": ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9449 to 0.9566, SE ratio 0.9847 to 1.0228 | pass |
+| `interval_calibration` | `auto_bounds__ate__corrected` | positive | the stacked curve with the default g_bounds of "auto": ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9449 to 0.9566, SE ratio 0.9846 to 1.0227 | pass |
 | `interval_calibration` | `auto_bounds__ey0__corrected` | positive | the stacked curve with the default g_bounds of "auto": arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9486 to 0.9599, SE ratio 0.9861 to 1.0242 | pass |
-| `interval_calibration` | `auto_bounds__ey1__corrected` | positive | the stacked curve with the default g_bounds of "auto": arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9432 to 0.9551, SE ratio 0.9801 to 1.0179 | pass |
-| `interval_calibration` | `binary_active__ate__corrected` | positive | two-arm law with an arm-specific outcome index and an instrument: the stacked curve at n = 1,500: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9467 to 0.9552, SE ratio 0.9900 to 1.0181 | pass |
-| `interval_calibration` | `binary_active__ate__noise_control` | control | two-arm law with an arm-specific outcome index and an instrument: a declared scale of independent noise is added to each ATE estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8259 to 0.8406, SE ratio 0.6987 to 0.7183 | pass |
+| `interval_calibration` | `auto_bounds__ey1__corrected` | positive | the stacked curve with the default g_bounds of "auto": arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9432 to 0.9551, SE ratio 0.9802 to 1.0179 | pass |
+| `interval_calibration` | `binary_active__ate__corrected` | positive | two-arm law with an arm-specific outcome index and an instrument: the stacked curve at n = 1,500: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9467 to 0.9552, SE ratio 0.9898 to 1.0179 | pass |
+| `interval_calibration` | `binary_active__ate__noise_control` | control | two-arm law with an arm-specific outcome index and an instrument: a declared scale of independent noise is added to each ATE estimate | the SE-ratio interval must fall below the calibration band | coverage 0.8259 to 0.8406, SE ratio 0.6986 to 0.7182 | pass |
 | `interval_calibration` | `binary_active__ate__shipped_curve__shrunken_se_control` | control | two-arm law with an arm-specific outcome index and an instrument: the ATE standard errors come from the shipped adaptive-propensity curve of the same fits, which omits the generated-design term | the SE-ratio interval must fall below the calibration band | coverage 0.8944 to 0.9063, SE ratio 0.8358 to 0.8595 | pass |
-| `interval_calibration` | `binary_active__ate__shrunken_se_control` | control | two-arm law with an arm-specific outcome index and an instrument: the ATE standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8213 to 0.8362, SE ratio 0.6932 to 0.7127 | pass |
+| `interval_calibration` | `binary_active__ate__shrunken_se_control` | control | two-arm law with an arm-specific outcome index and an instrument: the ATE standard errors are multiplied by a declared factor below one | the SE-ratio interval must fall below the calibration band | coverage 0.8213 to 0.8362, SE ratio 0.6931 to 0.7126 | pass |
 | `interval_calibration` | `binary_active__ey0__corrected` | positive | two-arm law with an arm-specific outcome index and an instrument: the stacked curve at n = 1,500: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9450 to 0.9537, SE ratio 0.9896 to 1.0174 | pass |
 | `interval_calibration` | `binary_active__ey1__corrected` | positive | two-arm law with an arm-specific outcome index and an instrument: the stacked curve at n = 1,500: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9430 to 0.9518, SE ratio 0.9848 to 1.0128 | pass |
-| `interval_calibration` | `bounded_outcome__ate__corrected` | positive | the stacked curve for an outcome bounded in 2 to 10, fitted with q_bounds on the scaled outcome: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9444 to 0.9533, SE ratio 0.9815 to 1.0098 | pass |
-| `interval_calibration` | `bounded_outcome__ey0__corrected` | positive | the stacked curve for an outcome bounded in 2 to 10, fitted with q_bounds on the scaled outcome: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9430 to 0.9521, SE ratio 0.9774 to 1.0054 | pass |
+| `interval_calibration` | `bounded_outcome__ate__corrected` | positive | the stacked curve for an outcome bounded in 2 to 10, fitted with q_bounds on the scaled outcome: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9444 to 0.9533, SE ratio 0.9815 to 1.0097 | pass |
+| `interval_calibration` | `bounded_outcome__ey0__corrected` | positive | the stacked curve for an outcome bounded in 2 to 10, fitted with q_bounds on the scaled outcome: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9430 to 0.9521, SE ratio 0.9774 to 1.0055 | pass |
 | `interval_calibration` | `bounded_outcome__ey1__corrected` | positive | the stacked curve for an outcome bounded in 2 to 10, fitted with q_bounds on the scaled outcome: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9460 to 0.9548, SE ratio 0.9850 to 1.0131 | pass |
-| `interval_calibration` | `bounds_active__ate__corrected` | positive | the stacked curve with g_bounds of (0.05, 0.95), which clip a share of the rows at the limit: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9459 to 0.9560, SE ratio 0.9973 to 1.0302 | pass |
-| `interval_calibration` | `bounds_active__ey0__corrected` | positive | the stacked curve with g_bounds of (0.05, 0.95), which clip a share of the rows at the limit: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9468 to 0.9567, SE ratio 1.0028 to 1.0354 | pass |
-| `interval_calibration` | `bounds_active__ey1__corrected` | positive | the stacked curve with g_bounds of (0.05, 0.95), which clip a share of the rows at the limit: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9434 to 0.9537, SE ratio 0.9916 to 1.0248 | pass |
-| `interval_calibration` | `kappa_cubic__ate__corrected` | positive | the stacked curve on a U-shaped mechanism, with the cubic basis in logit q: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9575 to 0.9647, SE ratio 1.0541 to 1.0819 | **fail** |
-| `interval_calibration` | `kappa_cubic__ey0__corrected` | positive | the stacked curve on a U-shaped mechanism, with the cubic basis in logit q: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9555 to 0.9628, SE ratio 1.0307 to 1.0583 | pass |
+| `interval_calibration` | `bounds_active__ate__corrected` | positive | the stacked curve with g_bounds of (0.05, 0.95), which clip a share of the rows at the limit: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9452 to 0.9553, SE ratio 0.9957 to 1.0285 | pass |
+| `interval_calibration` | `bounds_active__ey0__corrected` | positive | the stacked curve with g_bounds of (0.05, 0.95), which clip a share of the rows at the limit: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9470 to 0.9570, SE ratio 1.0034 to 1.0360 | pass |
+| `interval_calibration` | `bounds_active__ey1__corrected` | positive | the stacked curve with g_bounds of (0.05, 0.95), which clip a share of the rows at the limit: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9436 to 0.9539, SE ratio 0.9922 to 1.0254 | pass |
+| `interval_calibration` | `kappa_cubic__ate__corrected` | positive | the stacked curve on a U-shaped mechanism, with the cubic basis in logit q: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9538 to 0.9613, SE ratio 1.0295 to 1.0564 | pass |
+| `interval_calibration` | `kappa_cubic__ey0__corrected` | positive | the stacked curve on a U-shaped mechanism, with the cubic basis in logit q: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9569 to 0.9642, SE ratio 1.0572 to 1.0862 | **fail** |
 | `interval_calibration` | `kappa_cubic__ey1__corrected` | positive | the stacked curve on a U-shaped mechanism, with the cubic basis in logit q: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9436 to 0.9518, SE ratio 0.9895 to 1.0152 | pass |
-| `interval_calibration` | `kappa_linear__ate__corrected` | positive | the stacked curve on a U-shaped mechanism, with the linear basis in logit q: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9440 to 0.9522, SE ratio 0.9838 to 1.0098 | pass |
+| `interval_calibration` | `kappa_linear__ate__corrected` | positive | the stacked curve on a U-shaped mechanism, with the linear basis in logit q: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9439 to 0.9522, SE ratio 0.9837 to 1.0097 | pass |
 | `interval_calibration` | `kappa_linear__ey0__corrected` | positive | the stacked curve on a U-shaped mechanism, with the linear basis in logit q: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9442 to 0.9524, SE ratio 0.9817 to 1.0077 | pass |
 | `interval_calibration` | `kappa_linear__ey1__corrected` | positive | the stacked curve on a U-shaped mechanism, with the linear basis in logit q: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9450 to 0.9531, SE ratio 0.9828 to 1.0083 | pass |
-| `interval_calibration` | `n_2000__ate__corrected` | positive | the stacked curve at n = 2,000: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9457 to 0.9578, SE ratio 0.9950 to 1.0350 | pass |
+| `interval_calibration` | `n_2000__ate__corrected` | positive | the stacked curve at n = 2,000: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9457 to 0.9578, SE ratio 0.9950 to 1.0349 | pass |
 | `interval_calibration` | `n_2000__ey0__corrected` | positive | the stacked curve at n = 2,000: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9425 to 0.9550, SE ratio 0.9773 to 1.0172 | pass |
 | `interval_calibration` | `n_2000__ey1__corrected` | positive | the stacked curve at n = 2,000: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9454 to 0.9576, SE ratio 0.9957 to 1.0370 | pass |
-| `interval_calibration` | `n_500__ate__corrected` | positive | the stacked curve at n = 500: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9457 to 0.9502, SE ratio 0.9959 to 1.0104 | pass |
-| `interval_calibration` | `n_500__ey0__corrected` | positive | the stacked curve at n = 500: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9434 to 0.9480, SE ratio 0.9880 to 1.0023 | pass |
-| `interval_calibration` | `n_500__ey1__corrected` | positive | the stacked curve at n = 500: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9431 to 0.9477, SE ratio 0.9923 to 1.0067 | pass |
+| `interval_calibration` | `n_500__ate__corrected` | positive | the stacked curve at n = 500: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9455 to 0.9500, SE ratio 0.9950 to 1.0095 | pass |
+| `interval_calibration` | `n_500__ey0__corrected` | positive | the stacked curve at n = 500: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9434 to 0.9481, SE ratio 0.9881 to 1.0024 | pass |
+| `interval_calibration` | `n_500__ey1__corrected` | positive | the stacked curve at n = 500: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9431 to 0.9478, SE ratio 0.9924 to 1.0069 | pass |
 | `interval_calibration` | `n_8000__ate__corrected` | positive | the stacked curve at n = 8,000: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9478 to 0.9592, SE ratio 0.9937 to 1.0314 | pass |
 | `interval_calibration` | `n_8000__ey0__corrected` | positive | the stacked curve at n = 8,000: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9457 to 0.9573, SE ratio 0.9890 to 1.0276 | pass |
 | `interval_calibration` | `n_8000__ey1__corrected` | positive | the stacked curve at n = 8,000: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9473 to 0.9587, SE ratio 0.9929 to 1.0315 | pass |
-| `interval_calibration` | `pseudo_true__ate__corrected` | positive | the stacked curve with W1 dropped from the outcome features, so the interval covers the limit psi*: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9414 to 0.9546, SE ratio 0.9782 to 1.0200 | pass |
+| `interval_calibration` | `pseudo_true__ate__corrected` | positive | the stacked curve with W1 dropped from the outcome features, so the interval covers the limit psi*: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9414 to 0.9546, SE ratio 0.9781 to 1.0199 | pass |
 | `interval_calibration` | `pseudo_true__ey0__corrected` | positive | the stacked curve with W1 dropped from the outcome features, so the interval covers the limit psi*: arm-0 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9417 to 0.9549, SE ratio 0.9787 to 1.0212 | pass |
 | `interval_calibration` | `pseudo_true__ey1__corrected` | positive | the stacked curve with W1 dropped from the outcome features, so the interval covers the limit psi*: arm-1 mean | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9432 to 0.9562, SE ratio 0.9751 to 1.0171 | pass |
-| `interval_calibration` | `shared_prognosis__ate__corrected` | positive | the stacked curve on a law whose two arm means share W1 and W2 in their outcome index: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9431 to 0.9545, SE ratio 0.9747 to 1.0103 | pass |
+| `interval_calibration` | `shared_prognosis__ate__corrected` | positive | the stacked curve on a law whose two arm means share W1 and W2 in their outcome index: ATE | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9431 to 0.9545, SE ratio 0.9746 to 1.0102 | pass |
 | `interval_calibration` | `shared_prognosis__ate__cross_term_dropped__inflated_se_control` | control | the ATE standard errors are built from the two arm variances without the cross-arm covariance, on a law whose arm estimates correlate | the SE-ratio interval must fall above the calibration band | coverage 0.9815 to 0.9879, SE ratio 1.1978 to 1.2417 | pass |
-| `interval_calibration` | `shared_prognosis__log_or__corrected` | positive | the stacked curve on a law whose two arm means share W1 and W2 in their outcome index: log odds ratio | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9434 to 0.9548, SE ratio 0.9757 to 1.0113 | pass |
-| `interval_calibration` | `shared_prognosis__log_rr__corrected` | positive | the stacked curve on a law whose two arm means share W1 and W2 in their outcome index: log risk ratio | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9430 to 0.9544, SE ratio 0.9743 to 1.0106 | pass |
-| `power` | `alternative` | positive | the same test applied to a law with a real effect | rejection lower bound clears the minimum power | rejection 0.8417, 0.8128 to 0.8678 | pass |
+| `interval_calibration` | `shared_prognosis__log_or__corrected` | positive | the stacked curve on a law whose two arm means share W1 and W2 in their outcome index: log odds ratio | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9433 to 0.9547, SE ratio 0.9755 to 1.0112 | pass |
+| `interval_calibration` | `shared_prognosis__log_rr__corrected` | positive | the stacked curve on a law whose two arm means share W1 and W2 in their outcome index: log risk ratio | SE ratio and coverage intervals both inside their calibration bands | coverage 0.9430 to 0.9544, SE ratio 0.9741 to 1.0105 | pass |
+| `power` | `alternative` | positive | the same test applied to a law with a real effect | rejection lower bound clears the minimum power | rejection 0.8425, 0.8136 to 0.8686 | pass |
 | `type_i_error` | `sharp_null` | positive | a confounded law whose true contrast is exactly zero | one-sided rejection bound stays under the declared type-I ceiling | rejection 0.0537, 0.0353 to 0.0777 | pass |
 <!-- /generated -->
 
@@ -263,7 +262,7 @@ the committed results and checked at the precision printed.
 | `min_coverage` | 0.9450 | lowest measured primary-study coverage |
 | `min_coverage_ci_lower` | 0.9208 | lowest exact 99% primary coverage endpoint |
 | `min_se_ratio_ci_lower` | 0.9171 | lowest bootstrap primary SE-ratio endpoint |
-| `max_se_ratio_ci_upper` | 1.0728 | highest bootstrap primary SE-ratio endpoint |
+| `max_se_ratio_ci_upper` | 1.0726 | highest bootstrap primary SE-ratio endpoint |
 | `subject_failures` | 0 | primary fits lost |
 | `margin:alpha` | 0.0500 | nominal size of the reported intervals |
 | `margin:bootstrap_replicates` | 10000 | resamples behind every bootstrap interval |
@@ -304,16 +303,16 @@ the committed results and checked at the precision printed.
 | `properties[interval_calibration/shared_prognosis__ate__corrected]:covariance_ratio_ci_upper` | 1.0956 | its 99% upper endpoint |
 | `properties[interval_calibration/n_500__ate__corrected]:quadrature_sd` | 1.1234 | asymptotic $\sqrt{n}$ SD of the ATE curve |
 | `properties[interval_calibration/n_500__ate__corrected]:sqrt_n_empirical_sd` | 1.1240 | empirical $\sqrt{n}$ SD, $n = 500$ |
-| `properties[interval_calibration/n_500__ate__corrected]:sqrt_n_reported_se` | 1.1277 | reported $\sqrt{n}$ SE, $n = 500$ |
+| `properties[interval_calibration/n_500__ate__corrected]:sqrt_n_reported_se` | 1.1266 | reported $\sqrt{n}$ SE, $n = 500$ |
 | `properties[interval_calibration/n_2000__ate__corrected]:sqrt_n_empirical_sd` | 1.1076 | empirical $\sqrt{n}$ SD, $n = 2000$ |
-| `properties[interval_calibration/n_2000__ate__corrected]:sqrt_n_reported_se` | 1.1240 | reported $\sqrt{n}$ SE, $n = 2000$ |
+| `properties[interval_calibration/n_2000__ate__corrected]:sqrt_n_reported_se` | 1.1239 | reported $\sqrt{n}$ SE, $n = 2000$ |
 | `properties[interval_calibration/n_8000__ate__corrected]:sqrt_n_empirical_sd` | 1.1097 | empirical $\sqrt{n}$ SD, $n = 8000$ |
 | `properties[interval_calibration/n_8000__ate__corrected]:sqrt_n_reported_se` | 1.1234 | reported $\sqrt{n}$ SE, $n = 8000$ |
 | `properties[interval_calibration/bounds_active__ate__corrected]:clipped_share` | 0.1440 | share of rows at a `g_bounds` limit, steep law |
 | `properties[type_i_error/sharp_null]:rejection_rate` | 0.0537 | rejection rate at the sharp null |
 | `properties[type_i_error/sharp_null]:rejection_ci_upper` | 0.0777 | its 99% upper endpoint |
-| `properties[power/alternative]:rejection_rate` | 0.8417 | rejection rate at the alternative |
-| `properties[power/alternative]:rejection_ci_lower` | 0.8128 | its 99% lower endpoint |
+| `properties[power/alternative]:rejection_rate` | 0.8425 | rejection rate at the alternative |
+| `properties[power/alternative]:rejection_ci_lower` | 0.8136 | its 99% lower endpoint |
 
 ## Limits
 

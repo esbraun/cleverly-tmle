@@ -92,7 +92,7 @@ import enum
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from functools import partial
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final, Literal, TypeVar
 
 import numpy as np
 
@@ -576,9 +576,8 @@ class RefutationTest:
         What sets this test's pass or fail, or how this fit differs from the fits a study
         covers, in plain words.
     withheld : str
-        Why a test that a study covers for this kind of fit gives no pass or fail on this
-        report, as a clause in plain words. Empty when it gives one, or when no study
-        covers it.
+        A specific reason the report gives no pass or fail, if available. Empty when
+        it gives one.
     fail_only : bool
         Whether the test reports a confident fail and never a pass (``reassignment``, X130
         plan A3 section 2.4). Its :attr:`passed` is ``False`` or ``None``, and ``None``
@@ -5002,6 +5001,30 @@ def _plugin_reference_clause(status: InferenceStatus) -> str:
     )
 
 
+def _band_ratio(
+    fit: FitConfiguration | None, routes: Sequence[str | None]
+) -> tuple[FitConfiguration | None, str]:
+    """Require the study's method on the parent and each contributing band draw."""
+    original = fit.ratio_route if fit is not None else None
+    gaps = []
+    if original == "density":
+        gaps.append("The original fit used conditional density estimation.")
+    elif original != "classifier":
+        gaps.append("The ratio method could not be verified for the original fit.")
+    if "density" in routes:
+        gaps.append("A placebo refit used conditional density estimation.")
+    if not routes or any(route not in ("density", "classifier") for route in routes):
+        gaps.append("The ratio method could not be verified for a placebo refit.")
+    if not gaps:
+        return fit, ""
+    effective = "density" if original == "density" or "density" in routes else None
+    return (
+        replace(fit, ratio_route=effective) if fit is not None else None,
+        "This placebo decision requires a classifier density ratio in the original fit "
+        "and every placebo refit. " + " ".join(gaps),
+    )
+
+
 def _placebo_conditions(sentence: str, clauses: str) -> tuple[str, ...]:
     """The conditions a placebo reading carries: its sentence, then the clauses its detail
     appends for this fit's design, as one sentence-ended string."""
@@ -5101,6 +5124,7 @@ def _placebo_record(
     status: InferenceStatus,
     level_reference: float | None = None,
     mechanism: str | None = None,
+    route_gap: str = "",
 ) -> RefutationTest:
     """The placebo record every family's loop builds from its refits and reading.
 
@@ -5115,6 +5139,12 @@ def _placebo_record(
     passed: bool | None = None
     if reading is not None and resolution.licensed:
         passed = not reading.rejects
+    conditions = _placebo_conditions(sentence, detail[plain_length:])
+    if route_gap:
+        withheld = f"{withheld.capitalize()}. {route_gap}" if withheld else route_gap
+        conditions += (withheld,)
+    elif not resolution.licensed:
+        withheld = ""
     return RefutationTest(
         name="placebo",
         estimand=estimand,
@@ -5133,9 +5163,9 @@ def _placebo_record(
         mean_kind=mean_kind,
         rung=resolution.rung,
         scope_sentence=f"{sentence} {resolution.sentence}",
-        conditions=_placebo_conditions(sentence, detail[plain_length:]),
+        conditions=conditions,
         evidence=resolution.plain,
-        withheld=withheld if resolution.licensed else "",
+        withheld=withheld,
         statistic=None if reading is None else reading.t,
         statistic_name="t",
         statistic_pvalue=None if reading is None or level_reference is not None else reading.pvalue,
@@ -5906,9 +5936,10 @@ def _on_draw(error: CleverlyError, label: str) -> CleverlyError:
     return type(error)(refusal=refusal)
 
 
-def _named_refit(
-    call: Callable[[], tuple[float, float]], label: str, *, named: bool
-) -> tuple[float, float]:
+_Refit = TypeVar("_Refit")
+
+
+def _named_refit(call: Callable[[], _Refit], label: str, *, named: bool) -> _Refit:
     """Run one refit; with ``named``, a refusal it raises names the refit by ``label``.
 
     A structural fit refuses data its cells cannot identify, and a refit of a perturbed copy
@@ -7122,7 +7153,7 @@ def _refute_fit(
             frozen_rules.append(_frozen_rule(result))
         return frozen_rules[0]
 
-    def refit(
+    def refit_result(
         replacement: Any,
         *,
         seed: int = seed,
@@ -7130,7 +7161,7 @@ def _refute_fit(
         frozen_seeds: Sequence[int] | None = None,
         rule_rows: np.ndarray | None = None,
         hold_rule: bool = False,
-    ) -> tuple[float, float]:
+    ) -> Any:
         """Refit ``replacement``; ``hold_rule`` holds a learned-rule fit's realized rules.
 
         ``rule_rows`` gives the original row of each row of ``replacement`` on a subset.
@@ -7142,14 +7173,23 @@ def _refute_fit(
             options["frozen_seeds"] = frozen_seeds
         held = frozen_rule() if hold_rule else None
         fitter = estimator if held is None else frozen_rule_replay(estimator, held, rule_rows)
-        refitted = fitter.refit(
+        return fitter.refit(
             replacement,
             **_intermediate_option(result),
             random_state=seed,
             **options,
         )
+
+    def pair(refitted: Any) -> tuple[float, float]:
         estimate = refitted[estimand]
         return float(estimate.psi), float(estimate.plugin_std_error)
+
+    def refit(replacement: Any, **options: Any) -> tuple[float, float]:
+        return pair(refit_result(replacement, **options))
+
+    def band_fit(label: str, draw: Any) -> tuple[float, float, str | None]:
+        refitted = _named_refit(partial(refit_result, draw), label, named=structural)
+        return (*pair(refitted), _interpretation._ratio_route(refitted))
 
     def on_scale(value: float) -> float:
         return float(np.log(value)) if is_ratio else float(value)
@@ -7207,20 +7247,29 @@ def _refute_fit(
                 if banded_states is not None and bands is not None
                 else replicate_count
             )
-            fits = (
-                [
-                    stored_fit(
-                        name,
+            placebo_fit_config = fit
+            route_gap = ""
+            if banded_states is not None and bands is not None:
+                draws = [
+                    stored_fit.band(
                         index,
                         count,
-                        partial(placebo_fit, f"on placebo draw {index + 1} of {count}"),
+                        partial(band_fit, f"on placebo draw {index + 1} of {count}"),
                         partial(_band_placebo_draw, data, bands, replay(state), placebo_mode),
                         key=state_key(state),
                     )
                     for index, state in enumerate(banded_states)
                 ]
-                if banded_states is not None and bands is not None
-                else [
+                fits = [(psi, se) for psi, se, _ in draws]
+                if any(
+                    _interpretation._band_design(row, fit, placebo_draw)
+                    for row in _interpretation.VERDICT_EVIDENCE
+                ):
+                    placebo_fit_config, route_gap = _band_ratio(
+                        fit, [route for _, _, route in draws]
+                    )
+            else:
+                fits = [
                     stored_fit(
                         name,
                         index,
@@ -7230,7 +7279,6 @@ def _refute_fit(
                     )
                     for index in range(count)
                 ]
-            )
             values = tuple(psi for psi, _ in fits)
             learned = _is_learned_rule_fit(result)
             # A learned-rule level and an MSM coefficient read on their reported scale; only
@@ -7251,7 +7299,13 @@ def _refute_fit(
                     plugin_std_errors=[se for _, se in fits],
                     scale=original,
                 )
-            resolution = _resolve("placebo", "t", fit, replicate_count, placebo_draw)
+            resolution = _resolve("placebo", "t", placebo_fit_config, replicate_count, placebo_draw)
+            if route_gap:
+                resolution = replace(
+                    resolution,
+                    sentence=f"{resolution.sentence} {route_gap}",
+                    plain=f"{resolution.plain} {route_gap}",
+                )
             placebo_withheld = ""
             if computed:
                 placebo_withheld = (
@@ -7359,6 +7413,7 @@ def _refute_fit(
                     detail=detail,
                     plain_length=plain_length,
                     withheld=placebo_withheld,
+                    route_gap=route_gap,
                     status=status,
                     level_reference=level_reference,
                     mechanism=None if bands is None else bands.mechanism(placebo_mode),

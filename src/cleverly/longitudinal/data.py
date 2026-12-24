@@ -4238,19 +4238,36 @@ class LongitudinalData:
             block.shape[1] for block in self.time_varying[start - 1 : time]
         )
         last = time if include_current else time - 1
-        for t in range(self.window_arm_start(time), last + 1):
-            if self.is_held_node(t):
-                continue
-            if self.node_kind(t) == "mixed":
-                atoms = self.component_atoms(t)
-                names = self.component_names(t)
-                for index, levels in enumerate(self.component_levels[t - 1]):
-                    width += len(levels) - 1 if levels else 1 + len(atoms.get(names[index], ()))
-            elif self.is_continuous_node(t):
-                width += 1 + len(self.node_atoms(t))
-            else:
-                width += len(self.treatment_levels[t - 1]) - 1
-        return width
+        return width + sum(
+            self.treatment_block_width(t) for t in range(self.window_arm_start(time), last + 1)
+        )
+
+    def treatment_block_width(self, time: int) -> int:
+        """The columns of node ``time``'s treatment block in a nuisance design.
+
+        Parameters
+        ----------
+        time : int
+            The treatment node, counted from one.
+
+        Returns
+        -------
+        int
+            ``K - 1`` for a ``K``-level node, ``1 + a`` for a dose with ``a`` declared atoms, the
+            sum over its components for a mixed node, and zero for a held one.
+        """
+        if self.is_held_node(time):
+            return 0
+        if self.node_kind(time) == "mixed":
+            atoms = self.component_atoms(time)
+            names = self.component_names(time)
+            return sum(
+                len(levels) - 1 if levels else 1 + len(atoms.get(names[index], ()))
+                for index, levels in enumerate(self.component_levels[time - 1])
+            )
+        if self.is_continuous_node(time):
+            return 1 + len(self.node_atoms(time))
+        return len(self.treatment_levels[time - 1]) - 1
 
     def column_shapes(self) -> tuple[Shape, tuple[Shape, ...]]:
         """The ``(binary, coded, mid, dense)`` column counts of the baseline and of each

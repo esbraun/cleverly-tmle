@@ -363,8 +363,7 @@ def test_a_study_the_ledger_does_not_date_reproduces_in_full(validations: dict[s
 @pytest.mark.xfail(
     any(is_dated(name) for name in RE_READ),
     reason="the committed standard errors predate the smaller sparse-arm leverage correction "
-    "(tests/canonical/recorded-before.md); X151-F5 owns this, and the studies' next "
-    "regeneration ends it",
+    "(tests/canonical/recorded-before.md); the studies' next regeneration ends it",
     raises=AssertionError,
     strict=False,
 )

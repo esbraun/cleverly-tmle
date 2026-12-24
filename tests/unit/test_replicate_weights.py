@@ -63,7 +63,12 @@ from cleverly.inference.replicate import (
     replicate_variance,
     uncentred_estimates,
 )
-from cleverly.inference.results import leverage_scaled, median_covariance
+from cleverly.inference.results import (
+    estimate_covariance,
+    leverage_scaled,
+    linear_functional,
+    median_covariance,
+)
 from cleverly.learners.crossfit import psu_balanced_folds
 
 MUTATION_FLOOR = 1e-6
@@ -1052,6 +1057,42 @@ def test_t10_jk1_replicates_reproduce_the_cluster_fit(jk1_fits: tuple[Any, Any])
     assert replicate["ate"].interval_scale == "identity"
 
 
+@pytest.mark.parametrize("fixture", ["jk1_fits", "jk1_refit"])
+def test_replicate_derivation_needs_the_groups(
+    request: pytest.FixtureRequest, fixture: str
+) -> None:
+    result, _ = request.getfixturevalue(fixture)
+    ate = result["ate"]
+    codes = result.data.cluster
+    doubled = linear_functional(
+        result.estimates, {"ate": 2.0}, n=ate.n, cluster=codes, name="double", scale="difference"
+    )
+    assert doubled.n_clusters == ate.n_clusters < ate.n
+    assert doubled.variance == pytest.approx(4 * ate.variance)
+    assert doubled.replicate.route == ate.replicate.route
+    assert doubled.replicate.design is ate.replicate.design
+    assert doubled.replicate.influence_variance == pytest.approx(
+        4 * ate.replicate.influence_variance
+    )
+    with pytest.raises(ValueError, match="ate records"):
+        estimate_covariance(result.estimates, ["ate"])
+    with pytest.raises(ValueError, match="ate records"):
+        linear_functional(
+            result.estimates, {"ate": 2.0}, n=ate.n, name="double", scale="difference"
+        )
+
+
+def test_singleton_replicate_groups_need_no_codes() -> None:
+    groups = np.arange(12)
+    rw = _resolve(_jk1(groups), "JK1")
+    curve = groups - 5.5
+    est = make_estimate("x", 0.5, curve, n=12, rule_widened=False, replicates=rw)
+    assert est.n_clusters == est.n
+    assert estimate_covariance({"x": est}, ["x"])[0, 0] == pytest.approx(
+        replicate_variance(curve, rw)
+    )
+
+
 def test_t10_mutation_stamp_another_curve(jk1_fits: tuple[Any, Any]) -> None:
     replicate, clustered = jk1_fits
     rw = replicate.data.replicates
@@ -1122,9 +1163,9 @@ class _Spy:
         spy = self
 
         class _Recording:
-            def variance(self, curve: Any) -> float:
+            def variance(self, curve: Any, centring: Any = None) -> float:
                 spy.curves.append(np.asarray(curve, dtype=float))
-                return float(operator.variance(curve))
+                return float(operator.variance(curve, centring=centring))
 
             def __getattr__(self, name: str) -> Any:
                 return getattr(operator, name)
@@ -1630,7 +1671,11 @@ def test_t17_the_median_rule_keeps_the_replicate_record() -> None:
     draws = [repeat.estimates for repeat in result.repeats]
     np.testing.assert_allclose(
         result.covariance(["ey1", "ey0"]),
-        leverage_scaled(median_covariance(draws, ["ey1", "ey0"]), result.estimates, ["ey1", "ey0"]),
+        leverage_scaled(
+            median_covariance(draws, ["ey1", "ey0"], cluster=result.data.cluster),
+            result.estimates,
+            ["ey1", "ey0"],
+        ),
         rtol=1e-12,
     )
     assert result.covariance(["ey1"])[0, 0] == result["ey1"].variance

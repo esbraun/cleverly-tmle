@@ -277,15 +277,13 @@ def test_a_label_or_code_match_picks_the_wrong_arm(monkeypatch: pytest.MonkeyPat
 
 
 def test_a_mask_read_from_the_label_moves_the_interval(monkeypatch: pytest.MonkeyPatch) -> None:
-    shipped = tmle_module._conditional_centring
+    shipped = tmle_module.conditional_mass
     for estimand in (cl.ATT, cl.ATC):
         assert _agrees((10, 20), estimand, 0)
     monkeypatch.setattr(
         tmle_module,
-        "_conditional_centring",
-        lambda data, estimates, reference: shipped(
-            data, estimates, float(data.arm_label(reference))
-        ),
+        "conditional_mass",
+        lambda data, arm, **options: shipped(data, float(data.arm_label(arm)), **options),
     )
     for estimand in (cl.ATT, cl.ATC):
         assert not _agrees((10, 20), estimand, 0)
@@ -298,9 +296,7 @@ def test_a_vector_without_its_centring_mass_moves_the_interval(
     monkeypatch.setattr(
         tmle_module,
         "_conditional_centring",
-        lambda data, estimates, reference: (
-            {} if data.is_vector_treatment else shipped(data, estimates, reference)
-        ),
+        lambda data, *args: {} if data.is_vector_treatment else shipped(data, *args),
     )
     assert not _agrees(((0, 0), (1, 1)), cl.ATT, 0)
 

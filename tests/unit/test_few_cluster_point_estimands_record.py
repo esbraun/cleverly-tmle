@@ -28,12 +28,12 @@ cluster-randomized law). Every exception lies below its key's floor and reads th
 verdict both ways. The test holds each exception to those conditions and pins their count, so a
 new one fails.
 
-**Over-width (X151-F5).** The X151 F1 and F5 regeneration (property shards at ``9029c60e``, the
-combine and primary at ``08a5e5ac``) widens many positive intervals past the clause-2 sanity
+**Over-width (X313-few-cluster-width).** The X151 F1 and F5 regeneration (property shards at
+``9029c60e``, the combine and primary at ``08a5e5ac``) widens many positive intervals past the clause-2 sanity
 ceiling of 1.2 on the SE ratio. Under the registered rule those IID controls read red, and the
 floor table raises 62 keys above the package tables, up to 30 to 40 clusters. No positive reads
-red at or above its package entry. Few-cluster over-width is owned by X151-F5 and re-declared with
-the 0.2.12 few-cluster F5 study (Eric 12-13 15:53Z), so the package keeps its tables:
+red at or above its package entry. Few-cluster over-width is owned by
+X313-few-cluster-width, and this study is not yet rerun at 0.2.12, so the package keeps its tables:
 ``test_the_package_tables_are_the_floor_table`` is a strict xfail, and
 ``test_every_raise_over_the_package_tables_is_over_width`` pins the reason.
 """
@@ -150,10 +150,10 @@ def test_the_floor_table_recomputes_and_every_red_is_owned(summary: pd.DataFrame
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "X151-F5: the F1/F5 regeneration widens positives past the clause-2 SE-ratio ceiling of "
-        "1.2, so the floor table raises 62 keys (up to 30-40 clusters) on IID-control reds alone; "
-        "few-cluster over-width owned by X151-F5, re-declared with the 0.2.12 few-cluster F5 "
-        "study (Eric 12-13 15:53Z). test_every_raise_over_the_package_tables_is_over_width pins it"
+        "X313-few-cluster-width: the F1/F5 regeneration widens positives past the clause-2 "
+        "SE-ratio ceiling of 1.2, so the floor table raises 62 keys (up to 30-40 "
+        "clusters) on IID-control reds alone; this study is not yet rerun at 0.2.12. "
+        "test_every_raise_over_the_package_tables_is_over_width pins it"
     ),
 )
 def test_the_package_tables_are_the_floor_table() -> None:
@@ -172,7 +172,7 @@ def test_the_package_tables_are_the_floor_table() -> None:
 
 
 def test_the_package_tables_are_the_registered_floors() -> None:
-    """Test 15 on the registered floors (X151-F5): the package tables are the pre-X151 record's
+    """Test 15 on the registered floors (X313-few-cluster-width): the package tables are the pre-X151 record's
     floor table (``point-floors-registered.csv``), read by the same rule, and that table holds
     the record's keys."""
     registered = study.registered_floors()
@@ -198,7 +198,7 @@ def test_the_magnitude_bounds_are_the_pilots() -> None:
 
 
 def test_every_raise_over_the_package_tables_is_over_width(summary: pd.DataFrame) -> None:
-    """The pin of the strict xfail above (X151-F5). Every key whose recomputed floor exceeds its
+    """The pin of the strict xfail above (X313-few-cluster-width). Every key whose recomputed floor exceeds its
     package entry is raised by IID-control reds alone, and each raised key holds at least one.
     At every count from the package entry up, each red is a control whose positive passes, and
     the control either fails clause 2 on an over-wide positive (its SE-ratio interval wholly

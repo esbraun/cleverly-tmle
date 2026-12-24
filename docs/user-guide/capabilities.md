@@ -169,6 +169,12 @@ basis or the analytic weights. Learned weights with `penalty`, `c2` or `inner_fo
 from their defaults, or with your own `Sieve` basis, read experimental, because no study ran
 those settings.
 
+With your own `Sieve`, choose a fixed size or a size rule. The fit refuses the
+default `size="cv"`. An accepted fit gives a point estimate. Even if your size rule keeps growing,
+the basis stops at the limits you set and may miss patterns in the weights. The fit therefore
+withholds the standard error, confidence interval and p-value. Use `plugin_std_error` and
+`plugin_interval` only as [diagnostics](../technical-reference/inference.md#inference-status).
+
 On a point effect the numbers of `representer=AnalyticRepresenter()` equal those of
 `method="tmle"` only when its targeting step solves. For a yes/no outcome with one value in a
 whole arm, `riesz_tmle` stops with an error, while `method="tmle"` reports the point estimate

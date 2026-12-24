@@ -44,6 +44,10 @@ STUDIES: dict[str, tuple[str | None, str | None]] = {
     "hazard-mtp": ("canonical_hazard_mtp", "hazard_mtp_properties"),
     "refuter-calibration-band": ("refuter_calibration_band", "refuter_calibration_band_properties"),
     "dose-response": ("dose_response", "dose_response_properties"),
+    "dose-response-near-floor": (
+        "dose_response_near_floor",
+        "dose_response_near_floor_properties",
+    ),
     "dose-response-npcausal": ("dose_response_npcausal", None),
 }
 
@@ -55,7 +59,7 @@ FITS = {("mtp-boundaries", "properties"): 2}
 
 #: The studies that fit no policy ratio, so no fit of theirs resolves a route and nothing
 #: stops their fits: their primary draws are read at a small size.
-UNROUTED = frozenset({"dose-response", "dose-response-npcausal"})
+UNROUTED = frozenset({"dose-response", "dose-response-near-floor", "dose-response-npcausal"})
 UNROUTED_N = 300
 
 CASES = [

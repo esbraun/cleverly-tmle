@@ -1,0 +1,15 @@
+setting,target,draws,mean,min,max
+design_i_j1,ey1,40,0.9941,0.9875,1.0081
+design_i_j1,ey0,40,1.0633,0.8854,1.2051
+design_i_j1,ate,40,1.0197,0.951,1.0772
+design_i_j1,rr,40,1.0379,0.918,1.1332
+design_i_j3,ey1,40,0.9989,0.9932,1.0027
+design_i_j3,ey0,40,1.0345,0.9723,1.1665
+design_i_j3,ate,40,1.0129,0.9867,1.0632
+design_i_j3,rr,40,1.0225,0.9795,1.1093
+design_ii_j2,ey1,40,1.0021,0.9947,1.0524
+design_ii_j2,ey0,40,1.0098,0.9055,1.1125
+design_ii_j2,ate,40,1.0037,0.9601,1.0336
+design_ii_j2,rr,40,1.0085,0.9163,1.0909
+cluster_covariate,ey1,40,1.0007,0.9963,1.0065
+case_cohort,ate,40,1.0137,0.9908,1.092

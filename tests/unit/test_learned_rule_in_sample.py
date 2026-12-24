@@ -81,6 +81,10 @@ class InteractionLogistic(ClassifierMixin, BaseEstimator):
 
     cleverly_learner_family: ClassVar[str] = "parametric"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The inputs and their pairwise products."""
+        return columns * (columns + 1) // 2
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> InteractionLogistic:
         options = {} if sample_weight is None else {"fit__sample_weight": sample_weight}
         self.model_ = support.outcome_learner().fit(np.asarray(X, dtype=float), y, **options)
@@ -624,10 +628,9 @@ class TestTheLabel:
     def test_parametric_learners_key_donsker_and_do_not_warn(self) -> None:
         with warnings.catch_warnings():
             warnings.simplefilter("error", UserWarning)
-            # 1,200 rows hold the rule's arm count over the in-sample floor of 160; at 400 it
-            # reads about 75 and takes the sparse-arm label (X151-F5 0.2.12).
+            # The label goes no further down than the 2,000 rows its study ran.
             result = support.fit(
-                support.law_frame(1200, 0), outcome_learner=InteractionLogistic(), **IN_SAMPLE
+                support.law_frame(2000, 0), outcome_learner=InteractionLogistic(), **IN_SAMPLE
             )
         options = dict(result.config.support_key.options)
         assert options["outcome_learner_family"] == "donsker"

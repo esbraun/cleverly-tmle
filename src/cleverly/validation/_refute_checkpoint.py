@@ -59,12 +59,15 @@ class SharedDraw:
     after : dict or None
         The generator's state after the draw, which a resume restores; ``None`` for a draw
         that does not move the generator.
+    ratio_route : str or None
+        Resolved density ratio method for a band placebo refit, if recorded.
     """
 
     key: str
     psi: float
     std_error: float
     after: dict[str, Any] | None
+    ratio_route: str | None = None
 
 
 def state_key(state: Mapping[str, Any]) -> str:
@@ -268,6 +271,8 @@ def _to_json(test: str, outcome: Any) -> dict[str, Any]:
         for field in dataclasses.fields(outcome)
         for value in (getattr(outcome, field.name),)
     }
+    if isinstance(outcome, SharedDraw) and outcome.ratio_route is None:
+        fields.pop("ratio_route")
     kind = (
         "record"
         if isinstance(outcome, EmpiricalRefitRecord)
@@ -885,9 +890,37 @@ class SharedDraws:
         tuple of float
             The estimate and the standard error.
         """
+        psi, se, _ = self._run(test, replicate, requested, fit, draw, key)
+        return psi, se
+
+    def band(
+        self,
+        replicate: int,
+        requested: int,
+        fit: Callable[[Any], tuple[float, float, str | None]],
+        draw: Callable[[], Any],
+        *,
+        key: str,
+    ) -> tuple[float, float, str | None]:
+        """Return the estimate, standard error and resolved method of one band placebo."""
+        return self._run("placebo", replicate, requested, fit, draw, key)
+
+    def _run(
+        self,
+        test: str,
+        replicate: int,
+        requested: int,
+        fit: Callable[..., tuple[float, float] | tuple[float, float, str | None]],
+        draw: Callable[[], Any] | None,
+        key: str | None,
+    ) -> tuple[float, float, str | None]:
+        def fresh() -> tuple[float, float, str | None]:
+            values = fit() if draw is None else fit(draw())
+            return values if len(values) == 3 else (*values, None)
+
         session = self.session
         if session is None:
-            return fit() if draw is None else fit(draw())
+            return fresh()
         live = key is None
         draw_key = state_key(generator_state(self.rng)) if key is None else key
         loaded = session.load_shared(test, replicate, draw_key)
@@ -898,11 +931,11 @@ class SharedDraws:
             note_learner_fit()
             if live and loaded.after is not None:
                 self.rng.bit_generator.state = loaded.after
-            fitted = (float(loaded.psi), float(loaded.std_error))
+            fitted = (float(loaded.psi), float(loaded.std_error), loaded.ratio_route)
             tally[1] += 1
         else:
-            psi, std_error = fit() if draw is None else fit(draw())
-            fitted = (float(psi), float(std_error))
+            psi, std_error, route = fresh()
+            fitted = (float(psi), float(std_error), route)
             session.save(
                 test,
                 replicate,
@@ -910,6 +943,7 @@ class SharedDraws:
                     key=draw_key,
                     psi=fitted[0],
                     std_error=fitted[1],
+                    ratio_route=route,
                     after=generator_state(self.rng) if live else None,
                 ),
             )

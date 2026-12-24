@@ -1429,9 +1429,14 @@ def _rebuilt(
         support=estimate.support,
         bounds=estimate.bounds,
         outcome_family=estimate.outcome_family,
+        skew_interval=estimate.skew_interval,
         range_interval=estimate.range_interval,
     )
-    return replace(rebuilt, propensity_calibration=estimate.propensity_calibration)
+    return replace(
+        rebuilt,
+        propensity_calibration=estimate.propensity_calibration,
+        sampled_clusters=estimate.sampled_clusters,
+    )
 
 
 def _mapped(

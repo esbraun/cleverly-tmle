@@ -1,26 +1,26 @@
 === few-cluster-floor-tmle declared run
-command: /home/user/cleverly-tmle/.venv/bin/python /tmp/claude-0/x151-regen-few_cluster_floor_tmle/tests/canonical/few_cluster_floor_tmle/regenerate.py --output /tmp/claude-0/x151-regen-few_cluster_floor_tmle-out --jobs 4
-commit: 08a5e5acfd881c0c0b6c08a80c859da3f2d8a831; upstream 08a5e5acfd881c0c0b6c08a80c859da3f2d8a831
+command: /tmp/claude-0/x151-rerun/venv/bin/python /tmp/claude-0/x151-rerun/few_cluster_floor_tmle/tmle/tests/canonical/few_cluster_floor_tmle/regenerate.py --output /tmp/claude-0/x151-rerun/few_cluster_floor_tmle/out --jobs 4
+commit: 4940e26bc9fcdb626c9f03544899c95fdf31a680; upstream 4940e26bc9fcdb626c9f03544899c95fdf31a680
 clean tree: True
-cleverly 0.2.11 from /tmp/claude-0/x151-regen-few_cluster_floor_tmle/src/cleverly/__init__.py
-python 3.13.14; numpy 2.5.5; scipy 1.18.1; pandas 3.1.2; scikit-learn 1.9.1; joblib 1.6.0
-installed distributions: 121, sha256 a5f41e97797a6921e3e6022cc4672270a2579d25a484611678af2c0e911d8441
+cleverly 0.2.11 from /tmp/claude-0/x151-rerun/few_cluster_floor_tmle/tmle/src/cleverly/__init__.py
+python 3.13.14; numpy 2.5.4; scipy 1.18.1; pandas 3.1.1; scikit-learn 1.9.1; joblib 1.6.0
+installed distributions: 117, sha256 0be3ad67115246ffbc7038350f6970eca23f16a1994a6f2ea92b749bf2f0e4f8
 threads: OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1 VECLIB_MAXIMUM_THREADS=1 NUMEXPR_NUM_THREADS=1
 cores: 4
-started: 2026-12-18T09:23:54+00:00
-note: resumed from /root/.cache/cleverly/runs/few-cluster-floor-tmle/816e657125c5, reused the Python phase
-finished: 2026-12-18T10:26:03+00:00
-wall seconds: 3729.1
+started: 2026-12-23T03:13:17+00:00
+note: resumed from /root/.cache/cleverly/runs/few-cluster-floor-tmle/751ab14913d7, reused the Python phase
+finished: 2026-12-23T10:28:50+00:00
+wall seconds: 26132.9
 exit code: 0
 sha256 equivalence.csv: 83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67
-sha256 manifest.json: 91e5b413b7d785623b26ec7507dbbea2325c62b595258f03b616241b1f2e1ff1
+sha256 manifest.json: 761f492af15ad0cae9299801b75934025aa956f1fcf5293f56d077c83555f6ad
 sha256 performance-tests.csv: 259a43b213701d7a10800b240652f755c66d3bed25bfc211b540295dabe326e3
-sha256 properties.csv: 5a51779538a4e311c14b81271e98a3cce4bc084198d4055de8cd04e0a27ad38d
-sha256 property-failure-accounting.csv: e7d8e3620f80b3ac8bbf3c004182c83b3cc4682b5734fe6ba263379d5833352f
+sha256 properties.csv: 1cee1c8a13a7772f71c6981c5010afc5f7a8e787e8611c80a89fb71516fa376c
+sha256 property-failure-accounting.csv: 270082acdcecb9341491f5b8ec2f30abc5e2ddf9243ab5b977576e226b119d87
 sha256 property-failure-witnesses.parquet: f15c3c8f253e08e70c7ba932396bff7baec204879d014cbf464520edf4191a33
 sha256 property-failures.csv: a7d2abcbf2b7dfce05923011626a86c2d738e70391ce6a40685bdfc1a03d0a98
-sha256 property-replicates.part-001.parquet: 77681e6a422ee2f33687443ffe61047d52c69586f69c3482c03d057f3b7e0678
-sha256 property-replicates.part-002.parquet: a9bae5904ed597050c9b5fe8c33e94a2530140185302b056fc616461aecdaf02
+sha256 property-replicates.part-001.parquet: e70afd91051fdeeaf962df5c2723a46a7552324e1b1f0b960cac17254c8b8697
+sha256 property-replicates.part-002.parquet: 75aad6b98a7137fb8535afad0c44dd4fc98d6ee2f163f7f409ed722320083be9
 sha256 replicates.parquet: d78a19a32d7ed7f076594438295d4742995d36d9c6a3349fbd1e06bd74b75789
 sha256 summary.csv: e212aa0ebdc199a3c01f75a9a78e403ba7985927ab62b59e0ade0a72e6678d8c
 

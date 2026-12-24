@@ -4340,6 +4340,45 @@ def discrete_ratio(induced: FloatArray, probabilities: FloatArray, at: IntArray)
 # ------------------------------------------------------------- the evaluated set
 
 
+class _PolicyMap(NamedTuple):
+    """One arm of a density fit, read before replacing any fitted or tuned map."""
+
+    name: str
+    source: str
+    kind: str
+    role: str
+    pair: tuple[float, float | None] | None
+
+
+def _policy_records(policies: Sequence[object]) -> tuple[_PolicyMap, ...]:
+    """Capture fixed shifts exactly, including identity shifts with a declared cap."""
+    from .._support import policy_map_kind
+    from .fitted import FittedPolicy
+
+    records = []
+    for policy in policies:
+        name = str(getattr(policy, "name", ""))
+        source = (
+            "fitted"
+            if isinstance(policy, FittedPolicy)
+            else "tuned"
+            if tuned_maps(policy)
+            else "fixed"
+        )
+        kind = policy_map_kind(policy)
+        role = "unmeasured"
+        pair = None
+        if source == "fixed" and kind == "shift":
+            # X216 also recognizes deterministic identities that are not Shift objects.
+            role = "natural"
+            if isinstance(policy, Shift):
+                pair = (policy.delta, cast(float | None, policy.cap))
+                if policy.delta != 0:
+                    role = "active"
+        records.append(_PolicyMap(name, source, kind, role, pair))
+    return tuple(records)
+
+
 @dataclass(frozen=True)
 class PolicySet:
     """Every declared policy, evaluated on the data and on the estimated mechanism.
@@ -4418,6 +4457,11 @@ class PolicySet:
         ``None`` for a fixed policy, the in-sample map of a population-target tuned policy,
         and the tuple of fold maps, in fold order, of a fold-average tuned policy or a
         :class:`~cleverly.interventions.FittedPolicy`.
+    _map_records : tuple
+        The original density policy declarations in arm order for support checks on replay.
+    _density_route : tuple or None
+        Known or learned density, splitting and bin setting at fit time. The rule stays
+        distinct from an explicit count even when they give the same grid.
 
     Attributes
     ----------
@@ -4449,6 +4493,8 @@ class PolicySet:
     curve_terms: FloatArray | None = None
     tuning: tuple[Any, ...] = ()
     fold_policies: tuple[Any, ...] = ()
+    _map_records: tuple[_PolicyMap, ...] = ()
+    _density_route: tuple[str, tuple[str, ...], int | str] | None = None
 
     def __post_init__(self) -> None:
         s = len(self.names)

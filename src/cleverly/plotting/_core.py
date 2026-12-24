@@ -1822,17 +1822,16 @@ def estimate_interval(estimate: Any, name: str | None = None) -> Interval:
     """
     from .._inference_status import status_record
     from .._summary._estimates import plain_support_reason
-    from .._support import outcome_conditions
+    from .._support import stated_support
 
     label = name or str(estimate.name)
     level = 1.0 - float(estimate.alpha)
     spread = float(estimate.plugin_std_error)
-    found: list[str] = []
-    experimental = getattr(estimate.support, "label", "supported") == "experimental"
+    conditions, reason = stated_support(estimate.support)
+    found = [f"{label}: {text}" for text in conditions]
+    experimental = estimate.support.label == "experimental"
     if experimental:
-        found.append(f"{label}: experimental. {plain_support_reason(estimate.support.reason)}")
-    else:
-        found.extend(f"{label}: {text}" for text in outcome_conditions(estimate.support.reason))
+        found.append(f"{label}: experimental. {plain_support_reason(reason)}")
     if not estimate.supplies_inference:
         record = status_record(str(estimate.inference))
         found.append(f"{label}: no interval is drawn. {record.plain_reason}")

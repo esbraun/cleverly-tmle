@@ -99,10 +99,14 @@ published under `reporting` with the owner `X121-learned-density-finite-sample`.
 
 All seven cross-fitted primary checks passed for the four means and three contrasts.
 Separate interval calibration checks passed for the three contrasts, and all six controls
-detected the intended failures. Row `T-point-shift-learned-density` requires stacked
-cross-fitting with a learned density on 40 core bins. The study declared outcome bounds
-from the law and used three folds. A continuous outcome needs declared bounds, while
-the fold count can differ.
+detected the intended failures.
+
+Row `T-point-shift-learned-density` requires stacked
+cross-fitting with a learned density and explicit `density_bins=40`. Retargeting checks
+that setting on both the original fit and the receiving estimator. Setting it only on
+replay cannot qualify a fit that used the default rule or another count.
+The study declared outcome bounds from the law and used three folds. A continuous
+outcome needs declared bounds, while the fold count can differ.
 
 The eligible means are the natural course, +0.5 and +1 uncapped, and +0.5 with cap 5.
 Each reported difference must pair one of these shifts with the natural course in either
@@ -263,7 +267,7 @@ module, which the design test recomputes.
 | --- | --- |
 | There is no cross-implementation evidence | No external package fits this estimator with this density learner. The row rests on accuracy against the known truth and on the calibration cells |
 | One law and one sample size | The study fits `shift_dgp()` at n = 3,000 only. Neither the law nor the sample size enters the row check |
-| One booster and one bin count | The study used a regularized `HistGradientBoostingClassifier`. Other learned densities on 40 bins can match the row. In a separate [probe](../point-treatment-tmle.md#modified-treatment-policies), the default booster with a `HistGradientBoostingRegressor` outcome learner gave a mean SE 3.91 times the empirical SD |
+| One booster and one bin count | The study used a regularized `HistGradientBoostingClassifier`. Other learned densities with explicit `density_bins=40` can match the row. In a separate [probe](../point-treatment-tmle.md#modified-treatment-policies), the default booster with a `HistGradientBoostingRegressor` outcome learner gave a mean SE 3.91 times the empirical SD |
 | One outcome learner | The degree-2 least-squares outcome model is correct for the law. The row does not check the outcome learner's class or settings |
 | The outcome range was declared from the law | A cross-fitted fit of a continuous outcome needs `q_bounds`. On real data the range is the analyst's declaration, and an outcome outside it refuses the fit |
 | An in-sample learned density is not covered | Its interval is narrow on every contrast and covers 0.8967 for the `+1.0` shift. Such a fit reads `experimental`, and the red cell stays published under `reporting` |

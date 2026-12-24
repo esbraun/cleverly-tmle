@@ -14,6 +14,7 @@ from collections.abc import Callable, Iterable
 from typing import Any, TypeVar
 
 from joblib import Parallel, delayed
+from sklearn import config_context, get_config
 
 from .._warnings import carry_mute, merge, run_recorded
 from ..exceptions import MethodConfigurationError
@@ -133,6 +134,12 @@ def resolve_n_jobs(n_jobs: int | None) -> int:
     return int(n_jobs)
 
 
+def _with_routing(enabled: bool, func: Callable[..., T], *args: Any) -> T:
+    """Preserve the caller's routing mode just for this task in a reused worker."""
+    with config_context(enable_metadata_routing=enabled):
+        return func(*args)
+
+
 def map_parallel(
     func: Callable[..., T],
     payloads: Iterable[Any],
@@ -178,6 +185,8 @@ def map_parallel(
 
         # The worker does not see the caller's muted block either. Its records travel back.
         func = carry_mute(carry_mark(func))
+    # Metadata routing is thread-local even when thread budgets are handled elsewhere.
+    func = functools.partial(_with_routing, get_config()["enable_metadata_routing"], func)
     frame = handover()
     if frame is not None:
         return _map_in_frame(frame, func, items, jobs, prefer, require, memmap)

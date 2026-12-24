@@ -310,7 +310,8 @@ def read_msm_fit(fit: Any, text: str) -> None:
 
 
 def read_structural_diagnostics(diagnostics: Any, text: str) -> None:
-    """The positivity record: the eigenvalue, extreme share and smallest ratio at each time."""
+    """The positivity record: the eigenvalue, extreme share, smallest ratio, thinnest cell and
+    largest unit share at each time."""
     rows = []
     for index, eigenvalue in enumerate(diagnostics.smallest_eigenvalue):
         share = diagnostics.extreme_share[index]
@@ -321,7 +322,19 @@ def read_structural_diagnostics(diagnostics: Any, text: str) -> None:
                 (eigenvalue, None if np.isnan(share) else f"{share:.1%}", ratio),
             )
         )
-    check_rows(text, [rows])
+    few = []
+    for index, unit in enumerate(diagnostics.largest_share):
+        cell = diagnostics.limiting_cell[index]
+        shown: tuple[Any, ...] = (None, None, None)
+        if cell is not None:
+            level = f"{cell.level} vs {cell.reference}"
+            shown = (
+                f"{cell.cell}, {level}" if cell.cell else level,
+                f"{cell.rows:,}",
+                f"{cell.information:,.{1 if cell.information < 100 else 0}f}",
+            )
+        few.append((f"time {index + 1}", (*shown, f"{unit:.1%}")))
+    check_rows(text, [rows, few])
     assert _fact(text, "Fits with a one-class fold") == f"{diagnostics.n_constant_fits:,}"
 
 

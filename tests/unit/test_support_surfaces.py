@@ -13,6 +13,7 @@ import pickle
 import warnings
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 
 import cloudpickle
@@ -21,15 +22,24 @@ import pytest
 
 from cleverly import _support, rank_exposures
 from cleverly import load as cleverly_load
-from cleverly._summary import vocabulary
-from cleverly._summary._estimates import plain_support_reason
-from cleverly._support import Support, combine_support
+from cleverly._summary._estimates import additional_support_reason, plain_support_reason
+from cleverly._support import (
+    CLUSTER_POPULATION,
+    UNDECLARED_BOUNDS,
+    Support,
+    combine_support,
+    stated_support,
+    without_cluster_condition,
+)
+from cleverly.assessment import _experimental_note
 from cleverly.datasets import make_binary_outcome, make_clustered
 from cleverly.estimators import CTMLE, DRTMLE, TMLE
 from cleverly.estimators.serialize import dumps, loads
 from cleverly.inference import influence as influence_module
 from cleverly.inference import results as results_module
 from cleverly.learners import ParametricMechanism, ParametricOutcome
+from cleverly.plotting._curves import _band_note
+from cleverly.plotting._diagnostics import _from_summary
 from cleverly.sensitivity._derived import _derived_risk_ratio
 from cleverly.sensitivity.evalue import evalue
 from cleverly.sensitivity.positivity import truncation_curve
@@ -102,8 +112,9 @@ class TestEValue:
         assert summary.note("experimental").kind == "note"
         assert summary.note("experimental").text == plain_support_reason(row.support.reason)
         full = row.summary(detail="full")
-        assert " ".join(full.as_text().split()).count(BINARY) == 1
-        detail = plain_support_reason(row.support.reason.replace(BINARY, "").strip())
+        printed = " ".join(full.as_text().split())
+        assert printed.count(BINARY) == printed.count(CLUSTER_POPULATION) == 1
+        detail = additional_support_reason(row.support.reason)
         assert detail and f"Why experimental: {detail}" in full.section("Settings").lines
 
     def test_an_experimental_fit_marks_its_e_value(self, clustered: Any) -> None:
@@ -149,7 +160,38 @@ class TestAssessmentItem:
     def test_the_nuisance_item_names_the_experimental_reason(self, clustered: Any) -> None:
         item = nuisance_item(clustered)
         reason = clustered["ate"].support.reason
-        assert f"experimental: {reason}" in item.detail
+        assert f"experimental: {without_cluster_condition(reason)}" in item.detail
+        assert item.detail.count(CLUSTER_POPULATION) == 1
+
+    def test_an_outcome_condition_stays_the_reason_when_it_is_the_only_one(self) -> None:
+        # A continuous outcome with no declared bounds is experimental for that alone.
+        fit = SimpleNamespace(
+            estimates={"ate": SimpleNamespace(support=Support("experimental", UNDECLARED_BOUNDS))}
+        )
+        assert _experimental_note(fit) == f"; experimental: {UNDECLARED_BOUNDS}"
+        assert stated_support(
+            Support("experimental", f"{UNDECLARED_BOUNDS} {CLUSTER_POPULATION}")
+        ) == (
+            (CLUSTER_POPULATION,),
+            UNDECLARED_BOUNDS,
+        )
+        assert _band_note(Support("experimental", UNDECLARED_BOUNDS), "band") == [
+            f"The band is experimental. {UNDECLARED_BOUNDS}"
+        ]
+
+    def test_the_replicate_plot_gives_that_reason_too(self) -> None:
+        frame, _ = make_binary_outcome(n=300, seed=2)
+        frame["Y"] = frame["Y"] + np.random.default_rng(0).normal(size=len(frame))
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result = (
+                TMLE(**linear_in_sample(estimands=("ate",), n_bootstrap=20))
+                .fit(frame, outcome="Y", treatment="A")
+                .single()
+            )
+        found = _from_summary("ate", result["ate"]).notes
+        assert sum(UNDECLARED_BOUNDS in text for text in found) == 1
+        assert not any(text.endswith("experimental.") for text in found)
 
     @pytest.mark.usefixtures("without_sparse_arm_label")
     def test_a_supported_fit_adds_no_clause(self) -> None:
@@ -233,7 +275,20 @@ class TestBootstrapAndBand:
         assert result.simultaneous.support.label == "experimental"
         summary = result.summary()
         bands = summary.note("simultaneous_bands").text
-        assert vocabulary.NOTE_TEXTS["bands_experimental"] in bands
+        assert "experimental bands target" in bands and "cover all" not in bands
+        opening = (
+            "No validation study covers this kind of fit. The nearest validated kind of fit "
+            "differs in observation weights. The interval conditions on the weights, and no "
+            "result gives the contribution of the weight estimate to the curve."
+        )
+        reason = plain_support_reason(result.simultaneous.support.reason)
+        assert reason.startswith(f"{opening} {opening} ")
+        # Only the first copy goes. Both distinct leverage details and the opening
+        # that introduces the second member must survive verbatim.
+        expected = reason.removeprefix(f"{opening} ")
+        first, separator, second = expected.removeprefix(f"{opening} ").partition(f" {opening} ")
+        assert separator and first and second and first != second
+        assert bands.partition("rows. ")[2] == expected
         assert "bootstrap_experimental" in summary.note_codes
 
     def test_a_band_at_a_shown_status_is_experimental_and_marked(self) -> None:
@@ -305,7 +360,7 @@ class TestCTMLEOutcomeAdaptive:
                     random_state=0,
                     estimands=("ate",),
                 )
-                .fit(binary_frame(300, 21), outcome="Y", treatment="A")
+                .fit(binary_frame(600, 21), outcome="Y", treatment="A")
                 .single()
             )
 

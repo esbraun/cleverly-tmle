@@ -836,6 +836,11 @@ _MARKS = {
     "learners/torch/transformer.py",
 }
 
+_TIE_DRAW = (
+    "sensitivity/_simulated_confounding_continuous.py",
+    "return np.random.default_rng([0x544945, bits & 0xFFFFFFFF, bits >> 32])",
+)
+
 #: Sites whose argument is never ``None`` there, or whose state is replaced before use.
 _SAFE = {
     ("_curve_assessment.py", "default_rng(seed)"): "seed from _seed(), an int",
@@ -856,6 +861,7 @@ _SAFE = {
     ("sensitivity/_simulated_confounding_survival.py", "SeedSequence([root_seed"): "list seed",
     ("sensitivity/_simulated_confounding_survival.py", "default_rng(seed)"): "spawned int",
     ("sensitivity/_simulated_confounding_continuous.py", "default_rng(seed)"): "coupling int",
+    _TIE_DRAW: "fixed tag and the 53 bits of the unit's seeded coupling uniform for the tied set",
     ("sensitivity/simulated_confounding.py", "SeedSequence([root_seed"): "list seed",
     ("sensitivity/simulated_confounding.py", "default_rng(latent_seed)"): "spawned int",
     ("learners/crossfit.py", "RandomState(seed)"): "seed validated as an integer",
@@ -974,7 +980,9 @@ def _draw_sites() -> list[tuple[str, int, str]]:
 
 def test_every_generator_seeding_site_is_classified() -> None:
     unclassified = []
-    for relative, number, text in _draw_sites():
+    sites = _draw_sites()
+    assert [(path, line) for path, _, line in sites].count(_TIE_DRAW) == 1
+    for relative, number, text in sites:
         if any(relative == file and fragment in text for (file, fragment) in _SAFE):
             continue
         if relative in _MARKS:
@@ -1066,6 +1074,10 @@ def test_every_operation_is_classified() -> None:
 #: call changes a count and must be classified here (design review finding 26).
 _DIRECT_FITS = {
     "_curve_assessment.py": (1, "effect-modification refit rows; the curve cache is unused"),
+    "_design_width.py": (
+        2,
+        "fit time: a clone of a fixed basis on a small synthetic matrix, to count its columns",
+    ),
     "survival/_pit.py": (
         2,
         "local_calibration's split regressor and the per-step regressor of the path readings, "

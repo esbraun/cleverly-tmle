@@ -121,6 +121,10 @@ class InteractionLogistic(_Wrapped):
 
     cleverly_learner_family: ClassVar[str] = "parametric"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The inputs and their pairwise products: 6 columns for ``(A, W1, W2)``."""
+        return columns * (columns + 1) // 2
+
     def _pipeline(self) -> Any:
         return base.outcome_learner()
 

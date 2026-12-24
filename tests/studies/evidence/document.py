@@ -28,6 +28,7 @@ from tests.studies.evidence import descriptions, property_verdicts
 from tests.studies.evidence.checkout import refuse_partial
 from tests.studies.evidence.claims import citation, load
 from tests.studies.evidence.comparison import DESCRIPTIVE_CONCLUSION
+from tests.studies.evidence.inference import clopper_pearson
 from tests.studies.evidence.manifest import write_lines
 from tests.studies.evidence.registry import StudyRecord, registered
 
@@ -406,6 +407,31 @@ _ISOTONIC_SHARE_PREFIXES = (
 )
 
 
+#: The families of ``ovb-limit-default-level``: one limit read at four levels.
+_LEVEL_FAMILIES = frozenset(
+    {"default_level_coverage", "upper_level_coverage", "level_control", "wide_level_control"}
+)
+
+
+def _level_measured(row: Any) -> str:
+    """The one-sided coverage of a limit, with the share and coverage of the draws in scope.
+
+    The default family alone publishes the refusal rate and the in-scope share. The interval of
+    the in-scope coverage is the exact 99% interval over the draws of that share.
+    """
+    measured = f"one-sided coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
+    share = getattr(row, "in_scope_share", None)
+    if share is None or pd.isna(share):
+        return measured
+    draws = round(float(share) * float(row.in_scope_share_draws))
+    covered = round(float(row.in_scope_coverage) * draws)
+    inside = clopper_pearson(covered, draws, confidence_level=0.99)
+    return (
+        f"{measured}, in scope on {render(float(share))} of draws and "
+        f"{_interval(inside.low, inside.high)} there, refused {render(float(row.refusal_rate))}"
+    )
+
+
 def _isotonic_measured(row: Any) -> str:
     """An ``isotonic-binding`` row: a share, a stalled-fit count, or a level's interval.
 
@@ -577,6 +603,20 @@ def measured(row: Any) -> str:
         return measured
     if family in {"non_h1", "witness"}:
         return f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
+    if family in {"label_supported", "inside_limit", "names_width", "early_horizon"}:
+        # The two studies of in-sample width: the row's ``covered`` column holds an event of the label.
+        return f"share {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
+    if family in {"arm_means", "levels"}:
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {render(float(row.se_ratio))}"
+        )
+    if family in {"narrow_past_limit", "penalty_contrast", "twin_ratio"}:
+        # The same studies: a control or a reading of the interval's width.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {_interval(row.se_ratio_ci_lower, row.se_ratio_ci_upper)}"
+        )
     if family in {"exact_endpoint_coverage", "fold_norm_gap"}:
         # ``learned-rule-ovb-limits`` (X11 (n2)): the reported limit's one-sided coverage of the
         # row's target, reported with no verdict; the gap rows add the fold-norm gap.
@@ -584,6 +624,8 @@ def measured(row: Any) -> str:
         if family == "fold_norm_gap":
             measured += f", gap {render(float(row.mean_fold_norm_gap))}"
         return measured
+    if family in _LEVEL_FAMILIES:
+        return _level_measured(row)
     if family in {"root_n_rate", "instrument_slow_outcome_rate"}:
         return f"slope {_interval(row.slope_ci_lower, row.slope_ci_upper)}"
     if family in _ISOTONIC_FAMILIES and pd.isna(getattr(row, "exceeds_share", None)):
@@ -647,8 +689,15 @@ def measured(row: Any) -> str:
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
             f"SE ratio {render(float(row.se_ratio))}"
         )
-    if family in {"adaptive_learners", "positivity_reporting"}:
-        # Reported with no verdict: the bias interval and the coverage of a plug-in diagnostic.
+    if family == "target_bias":
+        # X239: the bias of the calibration cells, whose SE ratio the calibration family reads.
+        return (
+            f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
+            f"margin {render(float(row.bias_margin))}"
+        )
+    if family in {"adaptive_learners", "positivity_reporting", "common_error"}:
+        # Reported with no verdict: the bias interval and the coverage of a plug-in diagnostic,
+        # or of a common error added to two arm means (X239).
         return (
             f"bias {_interval(row.bias_ci_lower, row.bias_ci_upper)}, "
             f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
@@ -1407,6 +1456,19 @@ def measured(row: Any) -> str:
             f"SE ratio {render(float(row.se_ratio))}, "
             f"standardized bias {render(float(row.standardized_bias))}"
         )
+    if family in {"near_floor_binary", "near_floor_gaussian", "near_floor_reported"}:
+        # ``dose-response-near-floor`` (X290): one pair's coverage, with its SE ratio beside it.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"SE ratio {render(float(row.se_ratio))}"
+        )
+    if family in ("near_floor_calibration", "clustered_thin_calibration"):
+        # X231, X318: the gated SE ratio is a root mean square and is in ``gates.csv``; this row prints
+        # the coverage it gates and the mean-SE ratio every study publishes.
+        return (
+            f"coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}, "
+            f"mean-SE ratio {render(float(row.se_ratio))}"
+        )
     if family == "slow_g_coverage":
         # X5 (IPSI): a slow-g rung, gated on its coverage's lower end or read; its bias is
         # published beside it against the rung's limit.
@@ -1554,6 +1616,8 @@ _BIAS_GATED = frozenset(
     {
         # ``learned-rule-ovb-limits`` (X11 (n2)): each limit end against its scale defect.
         "rule_bound_necessity",
+        # ``in-sample-design-width`` (X237): a rule scored on its own rows, from 39 columns.
+        "learned_rule_bias",
         "reporting_necessity",
         "categorical_probability_necessity",
         "cde_robustness",

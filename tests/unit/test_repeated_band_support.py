@@ -27,6 +27,8 @@ from cleverly._support_rows import LONGITUDINAL_ROWS
 from cleverly.datasets import make_weekly_orders
 from cleverly.longitudinal import LTMLE
 
+pytestmark = pytest.mark.usefixtures("module_without_longitudinal_width")
+
 WEEKS = (1, 2, 3)
 
 

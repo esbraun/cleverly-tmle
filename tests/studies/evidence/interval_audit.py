@@ -532,6 +532,25 @@ SCREEN_REASONS: dict[str, str] = {
 #: them as bounded means; it skips them instead, and a neutral row names the reason. A family
 #: whose rows publish no finite ``std_error`` needs no entry: the screen skips such rows already.
 NOT_INTERVALS: dict[tuple[str, str], str] = {
+    ("in-sample-design-width", "inside_limit"): (
+        "inside_limit rows repeat the ATE's estimate and std_error, but covered records whether "
+        "the label names no width, not an interval, so the screen skips them"
+    ),
+    ("in-sample-design-width", "label_supported"): (
+        "label_supported rows repeat the ATE's estimate and std_error, but covered records whether "
+        "the label reads supported, not an interval, so the screen skips them"
+    ),
+    ("in-sample-design-width", "names_width"): (
+        "names_width rows repeat the ATE's estimate and std_error, but covered records whether "
+        "the label names the width, not an interval, so the screen skips them"
+    ),
+    **{
+        ("in-sample-design-width-longitudinal", family): (
+            f"{family} rows repeat the effect's estimate and std_error, but covered records an "
+            "event of the label, not an interval, so the screen skips them"
+        )
+        for family in ("inside_limit", "label_supported", "names_width", "early_horizon")
+    },
     ("survival-calibration-continuous", "censored_pit"): (
         "censored_pit rows hold a p-value in estimate and a placeholder std_error of 1; covered "
         "and rejected record the test's rejection, not an interval, so the screen skips them"

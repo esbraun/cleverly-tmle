@@ -7,6 +7,7 @@ import os
 import pathlib
 import tempfile
 import time
+from dataclasses import fields, replace
 from typing import Any
 
 import numpy as np
@@ -21,6 +22,7 @@ from cleverly._warnings import warn as cleverly_warn
 from cleverly.estimators import atmle
 from cleverly.estimators.atmle import SelectionBudget, fit_adaptive_tmle
 from cleverly.learners._threads import thread_limit
+from cleverly.learners.crossfit import Folds
 
 BOUNDS = (0.01, 0.99)
 GIB = 1024**3
@@ -124,12 +126,74 @@ def test_wide_fold_paths_in_workers_are_the_serial_fit_bit_for_bit(
     assert serial_warnings == parallel_warnings
 
 
+@pytest.fixture
+def measured_map(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """Measure task indices, returned arrays and the separate stacks of outer results."""
+    totals: list[int] = []
+    original = atmle.map_parallel
+
+    def measure(func: Any, tasks: Any, **kwargs: Any) -> Any:
+        results = original(func, tasks, **kwargs)
+        if func is atmle._nuisance_task:
+            total = 0
+            for task, result in zip(tasks, results, strict=True):
+                train, held, labels = task[2], task[3], task[-1]
+                total += train.nbytes + held.nbytes
+                for record in result:
+                    for field in fields(record):
+                        array = getattr(record, field.name)
+                        if array is not None:
+                            total += array.nbytes * (2 if len(labels) == 1 else 1)
+            totals.append(total)
+        return results
+
+    monkeypatch.setattr(atmle, "map_parallel", measure)
+    return totals
+
+
+@pytest.mark.parametrize(("form", "folds"), [("cv", 3), ("pooled", 3), ("pooled", 1)])
+@pytest.mark.parametrize("missing", [False, True])
+def test_parallel_routes_count_retained_map_once(
+    measured_map: list[int], form: atmle.Form, folds: int, missing: bool
+) -> None:
+    data = _draw(11, 301, missing=missing)
+    fit, _ = _fit(data, 1, form=form, folds=Folds(np.arange(301) % folds, folds))
+    (retained,) = measured_map
+    w = data["covariates"]
+    budget = atmle.selection_budget(w, fit.folds, form, None, 0, False, 5, missing=missing)
+    isolated = replace(budget, retained_bytes=0)
+    assert atmle._route_peak(budget, ("serial", 1), w, 5) == budget.peak_bytes
+    for workers in (2, 3):
+        for kind in ("fold paths", "selections") if form == "cv" else ("fold paths",):
+            route = (kind, workers)
+            standalone = atmle._route_peak(isolated, route, w, 5)
+            assert atmle._route_peak(budget, route, w, 5) == standalone + retained
+        dominant = replace(budget, peak_bytes=8 * GIB)
+        assert atmle._route_peak(dominant, ("fold paths", workers), w, 5) == 8 * GIB + retained
+
+
+def test_two_selections_fit_at_the_retained_memory_boundary(measured_map: list[int]) -> None:
+    data = _draw(11, 301)
+    fit, _ = _fit(data, 1)
+    (retained,) = measured_map
+    w = data["covariates"]
+    budget = atmle.selection_budget(w, fit.folds, "cv", None, 0, False, 5, missing=False)
+    payload = 8 * max(rows.size for rows in budget.rows) * (w.shape[1] + 12)
+    peak = (len(budget.rows) + 4) * payload + 2 * (
+        budget.peak_bytes + payload + atmle._WORKER_BYTES
+    )
+    limit = int(1.5 * (peak + retained))
+    assert atmle._parallel_route(budget, 2, w, 5, limit) == ("selections", 2)
+    assert atmle._parallel_route(budget, 2, w, 5, limit - 1) == ("serial", 1)
+
+
 def _budget(rows: int, q_e: int, peak: int, count: int = 5) -> SelectionBudget:
     return SelectionBudget(
         tuple(np.arange(rows) for _ in range(count)),
         tuple(None for _ in range(count)),
         tuple((q_e, 2 * q_e) for _ in range(count)),
         peak,
+        retained_bytes=0,
     )
 
 
@@ -304,11 +368,13 @@ def _peak_of(pid: int | str) -> int:
     return _status(pid, "VmHWM:")
 
 
-def _measured(ends: list[tuple[int, int]], start: int, peaks: dict[int, int]) -> int:
-    """The larger of the two phases' bounds (:func:`_selection_end`)."""
+def _phase_totals(
+    ends: list[tuple[int, int]], start: int, peaks: dict[int, int]
+) -> tuple[int, int]:
+    """The two phases' bounds (:func:`_selection_end`)."""
     assert len(ends) == 1
     parent, held = ends[0]
-    return max(parent - start + sum(peaks.values()), _peak_of("self") - start + held)
+    return parent - start + sum(peaks.values()), _peak_of("self") - start + held
 
 
 def _selection_end(monkeypatch: pytest.MonkeyPatch, pool: list[int]) -> list[tuple[int, int]]:
@@ -353,7 +419,7 @@ def test_the_fold_path_term_covers_a_two_worker_solve() -> None:
             atmle.select_working_model(columns, multiplier, response, 1, inner, workers=2)
         peaks = _worker_peaks(startup, resting)
     measured = _peak_of("self") - start + sum(peaks.values())
-    budget = SelectionBudget((np.arange(n),), (None,), ((q, q),), 0)
+    budget = SelectionBudget((np.arange(n),), (None,), ((q, q),), 0, retained_bytes=0)
     predicted = atmle._route_peak(budget, ("fold paths", 2), np.zeros((1, 0)), 5)
     # The prediction's held rows count W; the problem here holds its columns instead.
     predicted += 8 * n * q
@@ -373,14 +439,14 @@ def test_the_selection_term_covers_a_two_worker_fit(monkeypatch: pytest.MonkeyPa
         fit, _ = _fit(data, 2)
         peaks = _worker_peaks(startup, resting)
     assert fit.parallel == ("selections", 2)
-    measured = _measured(ends, start, peaks)
+    selection, later = _phase_totals(ends, start, peaks)
     split = fit.folds
     controls_only = not np.any((data["source"] == 0) & (data["treatment"] == 1))
     budget = atmle.selection_budget(
-        data["covariates"], split, "cv", None, 0, bool(controls_only), 5
+        data["covariates"], split, "cv", None, 0, bool(controls_only), 5, missing=False
     )
     predicted = atmle._route_peak(budget, ("selections", 2), data["covariates"], 5)
-    assert measured <= predicted, (measured, predicted)
+    assert max(selection, later) <= predicted, f"{selection=}, {later=}, {predicted=}"
 
 
 def test_the_route_moves_from_selections_to_fold_paths_as_the_budget_shrinks() -> None:
@@ -393,12 +459,16 @@ def test_the_route_moves_from_selections_to_fold_paths_as_the_budget_shrinks() -
         tuple(None for _ in range(5)),
         tuple((600, 1_200) for _ in range(5)),
         atmle._lasso_bytes(1_200, rows, p, 1_200, 5),
+        # Five equal training sets of 400,000 imply 500,000 rows in all.
+        retained_bytes=300_000_000,
     )
     routes = [atmle._parallel_route(budget, 4, w, 5, size * GIB) for size in (16, 4, 3, 1)]
     assert routes[0] == ("selections", 4)
     assert routes[1][0] == "selections"
     assert routes[2] == ("fold paths", 4)
     assert routes[3] == ("serial", 1)
+    masked = replace(budget, retained_bytes=372_000_000)
+    assert atmle._parallel_route(masked, 4, w, 5, 3 * GIB) == ("fold paths", 3)
     # A basis that cannot be pickled leaves only the fold paths.
     assert atmle._parallel_route(budget, 4, w, 5, 16 * GIB, shippable=False) == ("fold paths", 4)
 
@@ -510,10 +580,10 @@ def test_the_selection_term_covers_a_two_worker_fit_on_many_rows(
         fit, _ = _fit(data, 2, basis=basis)
         peaks = _worker_peaks(startup, resting)
     assert fit.parallel == ("selections", 2)
-    measured = _measured(ends, start, peaks)
+    selection, later = _phase_totals(ends, start, peaks)
     controls_only = not np.any((data["source"] == 0) & (data["treatment"] == 1))
     budget = atmle.selection_budget(
-        data["covariates"], fit.folds, "cv", basis, 0, bool(controls_only), 5
+        data["covariates"], fit.folds, "cv", basis, 0, bool(controls_only), 5, missing=False
     )
     predicted = atmle._route_peak(budget, ("selections", 2), data["covariates"], 5)
-    assert measured <= predicted, (measured, predicted)
+    assert max(selection, later) <= predicted, f"{selection=}, {later=}, {predicted=}"

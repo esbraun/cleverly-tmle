@@ -41,6 +41,10 @@ continuous fit states its assumption without this warning. Read `estimate.suppor
 for the condition even if warnings were suppressed. See
 [rare outcomes](../user-guide/inference.md#when-rare-outcomes-are-missing).
 
+A clustered interval's condition on [the population of
+clusters](../user-guide/inference.md#kinds-of-clusters-the-sample-can-miss) raises no warning. It is
+in `estimate.support.reason` and in the summary's `cluster_population` note.
+
 ## Package version
 
 The installed version is available as `cleverly.__version__`.

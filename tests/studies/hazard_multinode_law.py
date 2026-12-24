@@ -610,6 +610,10 @@ class HistoryLogistic(BaseEstimator, ClassifierMixin):
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """Every column of the history."""
+        return columns
+
     def _features(self, X: Any) -> np.ndarray:
         return np.asarray(X, dtype=float)
 
@@ -632,6 +636,11 @@ class LastArmLogistic(HistoryLogistic):
 
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
+
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The node's own arm."""
+        del columns
+        return 1
 
     def _features(self, X: Any) -> np.ndarray:
         return np.asarray(X, dtype=float)[:, -1:]

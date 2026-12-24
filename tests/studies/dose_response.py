@@ -91,7 +91,7 @@ The red-cell readings are declared in ``tests/canonical/dose_response/regenerate
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
 from unittest import mock
@@ -414,7 +414,14 @@ def fit_with_initials(
     the first calls, which is the untargeted value the fluctuation starts from
     (``_untargeted_observer``, which changes nothing in the fit).
     """
-    spec = SCENARIOS[scenario]
+    bounds = Q_BOUNDS if SCENARIOS[scenario].gaussian else (0.0, 1.0)
+    return with_initials(lambda: fit(frame, scenario, **overrides), bounds)
+
+
+def with_initials(
+    fitted: Callable[[], Any], bounds: tuple[float, float]
+) -> tuple[Any, dict[str, float]]:
+    """The result of ``fitted()``, and each estimate's untargeted plug-in mapped to ``bounds``."""
     seen: list[float] = []
 
     def observed(untargeted: np.ndarray, row_weights: np.ndarray) -> None:
@@ -422,11 +429,11 @@ def fit_with_initials(
         seen.append(float(np.sum(omega * untargeted) / np.sum(omega)))
 
     with mock.patch.object(dose_engine, "_untargeted_observer", observed):
-        result = fit(frame, scenario, **overrides)
+        result = fitted()
     names = list(result.estimates)
     if len(seen) != 2 * len(names):
         raise AssertionError(f"expected {2 * len(names)} fluctuations, observed {len(seen)}")
-    lower, upper = Q_BOUNDS if spec.gaussian else (0.0, 1.0)
+    lower, upper = bounds
     return result, {
         name: lower + (upper - lower) * value for name, value in zip(names, seen, strict=False)
     }

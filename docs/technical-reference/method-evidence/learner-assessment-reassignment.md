@@ -1,10 +1,5 @@
 # Reassignment plasmode readings
 
-**Rerun pending.** Its red cell rests on a larger sparse-arm leverage correction than the package
-now applies.
-The [rerun ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/reruns-pending.md)
-identifies the recorded run.
-
 This study validates the fail-only verdict of the `reassignment` refutation
 (`refute(tests=("reassignment",))`, and the `"reassignment"` check of
 `result.diagnostics.learners()`), not the learners it reads. On each sample the test keeps the
@@ -51,8 +46,8 @@ stated its expected readings before it ran.
 <!-- generated: accuracy -->
 | law | estimand | what was tested | implementation | bias (99% interval) | coverage | SE ratio | result |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| law L1: four normal covariates and two fair coins, a propensity with a W3 B2 interaction, a nonlinear heteroscedastic continuous outcome, n = 1,000 | `ate` | the average treatment effect, exactly 1.25 under L1 and a Gauss-Hermite sum under L2 | `cleverly` cross-fitted `TMLE` of the reassignment study's centre pipeline (P-ok2 on L1: a Super Learner outcome of a degree-2 GLM and extremely randomized trees, a depth-2 gradient boosting propensity; P-ok3 on L2: the same library with L1's outcome basis added), the primary phase of the reassignment study: a sanity row on the law | 0.0026 to 0.0191 | 0.9860 | 1.1351 | **fail** |
-| law L2: L1's covariates and propensity with a binary outcome whose logit is 0.5 times L1's outcome mean plus the intercept that sets P(Y = 1) = 0.4, n = 4,000 | `ate` | the average treatment effect, exactly 1.25 under L1 and a Gauss-Hermite sum under L2 | `cleverly` cross-fitted `TMLE` of the reassignment study's centre pipeline (P-ok2 on L1: a Super Learner outcome of a degree-2 GLM and extremely randomized trees, a depth-2 gradient boosting propensity; P-ok3 on L2: the same library with L1's outcome basis added), the primary phase of the reassignment study: a sanity row on the law | -0.0013 to 0.0021 | 0.9500 | 0.9789 | pass |
+| law L1: four normal covariates and two fair coins, a propensity with a W3 B2 interaction, a nonlinear heteroscedastic continuous outcome, n = 1,000 | `ate` | the average treatment effect, exactly 1.25 under L1 and a Gauss-Hermite sum under L2 | `cleverly` cross-fitted `TMLE` of the reassignment study's centre pipeline (P-ok2 on L1: a Super Learner outcome of a degree-2 GLM and extremely randomized trees, a depth-2 gradient boosting propensity; P-ok3 on L2: the same library with L1's outcome basis added), the primary phase of the reassignment study: a sanity row on the law | 0.0026 to 0.0191 | 0.9720 | 1.0282 | pass |
+| law L2: L1's covariates and propensity with a binary outcome whose logit is 0.5 times L1's outcome mean plus the intercept that sets P(Y = 1) = 0.4, n = 4,000 | `ate` | the average treatment effect, exactly 1.25 under L1 and a Gauss-Hermite sum under L2 | `cleverly` cross-fitted `TMLE` of the reassignment study's centre pipeline (P-ok2 on L1: a Super Learner outcome of a degree-2 GLM and extremely randomized trees, a depth-2 gradient boosting propensity; P-ok3 on L2: the same library with L1's outcome basis added), the primary phase of the reassignment study: a sanity row on the law | -0.0013 to 0.0021 | 0.9660 | 1.0735 | pass |
 <!-- /generated -->
 
 ## Theory properties
@@ -186,10 +181,14 @@ $n = 4000$, and 27 of 30 on L2 at $n = 4000$. P-ins's standard-error ratio lay b
 samples, above the cap of 7: the withheld variance is what keeps the valid pipelines' readings
 inside their bands.
 
-Both primary rows held their margins. P-ok2 on L1 at $n = 1000$ covered 0.9580 with an SE ratio
-of 1.0408. P-ok3 on L2 at $n = 4000$ covered 0.9340 with an SE ratio of 0.9399. The record had
-declared before the run that the L2 coverage row could be red, as the measured standard-error
-shortfall of the fixed-capacity booster propensity; it was not.
+Both primary rows hold their margins, in the rerun at release 0.2.12 on the same draws. P-ok2 on L1
+at $n = 1000$ covers 0.972 with an SE ratio of 1.028. P-ok3 on L2 at $n = 4000$ covers 0.966 with an SE
+ratio of 1.073. The release before it read L1 too wide, at 1.135.
+
+The record had declared before the
+first run that the L2 coverage row could be red, as the measured standard-error shortfall of the
+fixed-capacity booster propensity; it was not. The rerun repeated the primary phase only. The rows of
+the declared run, which the property table maps, are the earlier ones.
 
 ## Measured values
 
@@ -201,17 +200,17 @@ from the committed results and checked at the precision printed.
 | `replicates` | 1000 | primary replications |
 | `n` | 1000 | observations per primary replication |
 | `independent_tests_total` | 2 | primary tests against truth |
-| `independent_tests_passed` | 1 | of those, passing |
+| `independent_tests_passed` | 2 | of those, passing |
 | `paired_tests_total` | 0 | external comparisons declared |
 | `paired_tests_passed` | 0 | external comparisons passing |
 | `property_cells_total` | 21 | repeated-sampling property cells |
 | `property_cells_passed` | 21 | cells whose own and family verdicts pass |
 | `max_standardized_bias` | 0.1076 | largest absolute primary bias in empirical standard deviations |
-| `min_coverage` | 0.9500 | lowest measured primary-study coverage |
-| `summary[cleverly-learner-assessment-reassignment/L1/ate]:coverage` | 0.9860 | P-ok2's primary coverage on L1 at n = 1,000 |
-| `summary[cleverly-learner-assessment-reassignment/L1/ate]:se_ratio` | 1.1351 | P-ok2's primary SE ratio on L1 at n = 1,000 |
-| `summary[cleverly-learner-assessment-reassignment/L2/ate]:coverage` | 0.9500 | P-ok3's primary coverage on L2 at n = 4,000 |
-| `summary[cleverly-learner-assessment-reassignment/L2/ate]:se_ratio` | 0.9789 | P-ok3's primary SE ratio on L2 at n = 4,000 |
+| `min_coverage` | 0.9660 | lowest measured primary-study coverage |
+| `summary[cleverly-learner-assessment-reassignment/L1/ate]:coverage` | 0.9720 | P-ok2's primary coverage on L1 at n = 1,000 |
+| `summary[cleverly-learner-assessment-reassignment/L1/ate]:se_ratio` | 1.0282 | P-ok2's primary SE ratio on L1 at n = 1,000 |
+| `summary[cleverly-learner-assessment-reassignment/L2/ate]:coverage` | 0.9660 | P-ok3's primary coverage on L2 at n = 4,000 |
+| `summary[cleverly-learner-assessment-reassignment/L2/ate]:se_ratio` | 1.0735 | P-ok3's primary SE ratio on L2 at n = 4,000 |
 | `properties[reassignment_rules/L1-1000-P-mis__detect]:rejection_rate` | 0.9000 | P-mis's detection rate on L1 at n = 1,000 (G1) |
 | `properties[reassignment_rules/L1-4000-P-mis__detect]:rejection_rate` | 1 | P-mis's detection rate on L1 at n = 4,000 (G1) |
 | `properties[reassignment_rules/L2-4000-P-mis__detect]:rejection_rate` | 0.9000 | P-mis's detection rate on L2 at n = 4,000 (B1) |
@@ -253,6 +252,7 @@ from the committed results and checked at the precision printed.
 | The row publishes under the reporting policy, not gated | The fast tier recomputes each verdict and does not fail on a red one |
 | There is no cross-implementation evidence | No maintained package computes these readings |
 | Two laws, point binary treatments and the ATE | A verdict reaches only the ATE of a cross-fitted `TMLE` fit inside the registered scope; every other fit gets readings. The law for a dose, an observation process and a cluster is not built |
+| Unweighted rows and the default settings | A weighted fit, a declared `g_bounds=`, one-step targeting or targeting looser than the default gets readings only |
 | The sizes the arms ran | A continuous outcome is covered from 1,000 to 4,000 rows and a binary one at 4,000, with no more covariates at a size than the arms of that size ran. A valid pipeline's product of nuisance errors can grow with $n$, so the false-alarm rate at a larger $n$ is unmeasured |
 | Binary detection at $n = 1000$ was not measured | A binary fit at $n = 1000$ gets readings only, although none of P-qg's 120 samples there gave a false alarm |
 | No reading states a pass | A sample with no confident fail is not evidence that the pipeline is valid |

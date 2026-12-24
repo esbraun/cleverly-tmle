@@ -88,8 +88,9 @@ STUDY = StudyRecord(
     seed=SEED,
     nuisance_count=3,
     resampling_seed=20261302,
-    # Two interval_calibration cells read SE-ratio upper ends of 1.071 and 1.074 under the
-    # X151-F5 leverage widening; Eric, 2026-12-13, accepted them as red cells owned by X151-F5.
+    # Reporting since two interval_calibration cells read SE-ratio upper ends of 1.071 and 1.074
+    # under the X151-F5 leverage widening. Both pass in the 0.2.12 rerun, which ran under this
+    # policy, and the manifest records it, so a return to gated waits for a later run.
     publication_policy="reporting",
     margins=Margins(),
     implementation="cleverly-stacked-mar-arm-indexed-cvtmle",

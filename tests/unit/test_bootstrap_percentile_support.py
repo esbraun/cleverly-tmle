@@ -18,6 +18,7 @@ from cleverly._support import (
 from cleverly.inference.bootstrap import BootstrapResult
 from cleverly.inference.results import _PERCENTILE_SETTINGS, attach_bootstrap
 from tests.studies.support_cases import CASES, classification
+from tests.unit.test_bootstrap_intervals import _binary_ate
 from tests.unit.test_ltmle_bootstrap import canonical_boot
 
 
@@ -29,10 +30,14 @@ def fitted() -> Any:
 def _binary(estimands: tuple[str, ...] = ("ate",), known: bool = False) -> Classification:
     cell = "ate__known_g__q_wrong__percentile" if known else "boot_ate_point_tmle"
     case = next(c for c in CASES if c.cell == cell)
-    estimator, data, _ = case.build()
+    estimator, data, measured = case.build()
+    assert tuple(measured) == ("ate",)
     estimator.outcome_learner = LogisticRegression()
     estimator.treatment_learner = LogisticRegression()
-    return classification(replace(case, build=lambda: (estimator, data, estimands)))
+    found = classification(replace(case, build=lambda: (estimator, data, estimands)))
+    assert found.row is not None and found.row.id == case.row
+    assert cell in found.row.cells and case.slug in found.row.evidence
+    return found
 
 
 @pytest.fixture(
@@ -50,16 +55,29 @@ def eligible(request: pytest.FixtureRequest) -> Classification:
     return found
 
 
+@pytest.fixture(scope="module")
+def setting_fit(eligible: Classification, fitted: Any) -> Any:
+    assert eligible.row is not None
+    if eligible.row.id in ("T01.binary", "T31"):
+        return _binary_ate(0, known=eligible.row.id == "T31")
+    return fitted
+
+
 def _attach(
-    fitted: Any, found: Classification, n: int = 200, alpha: float = 0.05, usable: int | None = None
+    fitted: Any,
+    found: Classification,
+    n: int = 200,
+    alpha: float = 0.05,
+    usable: int | None = None,
+    failed: int = 0,
 ) -> Any:
     # Reuse a scalar estimate as the carrier. Classification and level are
     # independent inputs to the same attachment used by both estimators.
     name = next(iter(fitted.estimates))
-    values = np.linspace(0.1, 0.8, n)
+    values = np.linspace(0.1, 0.8, n - failed)
     if usable is not None:
         values[usable:] = np.nan
-    raw = BootstrapResult({name: values}, n, 0, "iid", {name: np.full(n, np.nan)})
+    raw = BootstrapResult({name: values}, n, failed, "iid", {name: np.full_like(values, np.nan)})
     result = replace(
         fitted, config=replace(fitted.config, alpha_sig=alpha), estimates={name: fitted[name]}
     )
@@ -71,9 +89,9 @@ def _attach(
 )
 @pytest.mark.parametrize("alpha", [0.1, 0.05, 0.01, 0.05 + 1e-12, 1 - 0.95])
 def test_only_complete_measured_intervals_retain_support(
-    fitted: Any, eligible: Classification, n: int, usable: int, alpha: float
+    setting_fit: Any, eligible: Classification, n: int, usable: int, alpha: float
 ) -> None:
-    summary = _attach(fitted, eligible, n, alpha, usable)
+    summary = _attach(setting_fit, eligible, n, alpha, usable)
     assert (summary.n_requested, summary.n_replicates, summary.n_failed_refits) == (n, usable, 0)
     assert summary.level == 1 - alpha
     assert not summary.diagnostic
@@ -103,25 +121,52 @@ def test_only_complete_measured_intervals_retain_support(
 
 
 def test_a_missing_setting_fails_closed(
-    fitted: Any, eligible: Classification, monkeypatch: pytest.MonkeyPatch
+    setting_fit: Any, eligible: Classification, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     assert eligible.row is not None
     monkeypatch.delitem(_PERCENTILE_SETTINGS, eligible.row.id)
-    assert _attach(fitted, eligible).support.label == "experimental"
+    assert _attach(setting_fit, eligible).support.label == "experimental"
 
 
 @pytest.mark.parametrize("estimands", [("rr",), ("ate", "rr")])
-def test_a_ratio_cannot_inherit_the_ate_license(fitted: Any, estimands: tuple[str, ...]) -> None:
+def test_a_ratio_cannot_inherit_the_ate_license(estimands: tuple[str, ...]) -> None:
     found = _binary(estimands)
-    record = _attach(fitted, found).support
+    record = _attach(_binary_ate(0, estimands=estimands), found).support
     assert record.label == "experimental" and "P1 only" in record.reason
 
 
 def test_a_missing_row_cannot_license_the_measured_setting(
-    fitted: Any, eligible: Classification
+    setting_fit: Any, eligible: Classification
 ) -> None:
-    missing = _attach(fitted, replace(eligible, row=None)).support
+    missing = _attach(setting_fit, replace(eligible, row=None)).support
     assert missing.label == "experimental" and "No registered study" in missing.reason
+
+
+@pytest.mark.parametrize("known", [False, True])
+@pytest.mark.parametrize("name", ["ey0", "ey1"])
+def test_level_reason_survives_other_settings_and_incomplete_draws(known: bool, name: str) -> None:
+    fit = _binary_ate(0, estimands=(name,), known=known)
+    found = _binary((name,), known)
+    for n, alpha, usable, failed in (
+        (199, 0.05, 199, 0),
+        (200, 0.1, 200, 0),
+        (200, 0.05, 199, 1),
+        (200, 0.05, 199, 0),
+    ):
+        summary = _attach(fit, found, n, alpha, usable, failed)
+        assert (summary.n_requested, summary.n_replicates, summary.n_failed_refits) == (
+            n,
+            usable,
+            failed,
+        )
+        record = summary.support
+        assert record.label == "experimental" and not record.evidence
+        assert f"percentile interval for {name}." in record.reason
+        assert "The study checked" not in record.reason and "study 200" not in repr(summary)
+        if usable < n:
+            assert f"{name} has 199 usable refits out of 200 requested" in record.reason
+            assert f"{failed} failed refit" in record.reason
+            assert "may select the refits" in record.reason
 
 
 def _reattach(fitted: Any, values: dict[str, np.ndarray]) -> Any:

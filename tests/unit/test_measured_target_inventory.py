@@ -8,6 +8,10 @@ target through the plans that the study's own fit function resolves. A declarati
 a gated check of the row scored both ends of its visit range, and every scored primary must be
 declared, so the two lists agree in both directions.
 
+A point row that declares targets is checked the same way, against :data:`POINT_SCORED`: its
+declarations are exactly the arm functionals its studies scored with every gated cell passing,
+and one red cell whose shortfall the row states.
+
 A plan reads as what it assigns through each visit. A rule that treats everyone first is the
 always plan at visit 1, and ``stay`` of ``hazard-multinode``, which draws its first treatment,
 is a stochastic policy there.
@@ -16,6 +20,7 @@ is a stochastic policy there.
 from __future__ import annotations
 
 import functools
+import math
 import re
 from dataclasses import replace
 
@@ -33,13 +38,14 @@ from cleverly._support import (
 )
 from cleverly._support_rows import LONGITUDINAL_ROWS, STUDIED_PLANS
 from cleverly.longitudinal._target_descriptors import plan_descriptors
+from tests import end_of_study_targets as end
+from tests import structural_targets as snmm
 from tests.documents import ROOT
 from tests.studies.evidence.registry import registered
-from tests.studies.support_cases import CASES, resolved_plans
+from tests.studies.support_cases import CASES, PLAN_CASES, resolved_plans
 
 ROWS = {row.id: row for row in LONGITUDINAL_ROWS}
 DECLARED = {row.id: row for row in LONGITUDINAL_ROWS if row.targets is not None}
-CURVES = frozenset({"survival", "competing", "repeated"})
 
 #: The primary scenarios whose cleverly fits reach each row: ``row -> (study, scenario)``.
 PRIMARIES: dict[str, tuple[tuple[str, str], ...]] = {
@@ -470,12 +476,6 @@ REPEATED: tuple[tuple[str, str, str, str], ...] = (
 ELSEWHERE: tuple[tuple[str, str, str], ...] = (
     (
         _BOOT,
-        r"primary/end_of_study_ratio|.*/(boot_(ate|ey)_(clustered|crossfit|end_of_study)"
-        r"|boot_ate_point_tmle|(or|rr)_end_of_study)__correctly_specified",
-        "end-of-study and point rows",
-    ),
-    (
-        _BOOT,
         r".*/(boot_rmst_survival|rmst_(contrast_)?(survival|crossfit))__correctly_specified",
         "restricted means, which have their own calibration table",
     ),
@@ -495,44 +495,10 @@ ELSEWHERE: tuple[tuple[str, str, str], ...] = (
         "working-model coefficients",
     ),
     (
-        "longitudinal-incremental-dropout",
-        r"primary/dropout_folds_[15]|.*/mean_x2__cluster_robust"
-        r"|.*/(dropout_contrast_x2(_in_sample)?|msm_log_delta|weighted_contrast_x0_5)"
-        "__correctly_specified",
-        "end-of-study rows",
-    ),
-    (
-        "longitudinal-repeated-crossfit",
-        r"primary/law_(c|d_ltmle|d_sdr|m)"
-        r"|.*/(c_static|d_(ltmle|sdr)_(static|dynamic)|i_contrast_x(0_5|2)|m_duration)"
-        "__correctly_specified",
-        "end-of-study rows",
-    ),
-    (
         "longitudinal-repeated-outcome",
         r".*/(always|never|rule|(always|rule)_vs_never)_t3"
         "__(continuous_gaussian|crossfit_glm|crossfit_boosted)",
         "fits that match no support row",
-    ),
-    (
-        "longitudinal-sdr",
-        r"primary/sdr_(end_of_study(_crossfit)?|mtp|policy)"
-        r"|.*/(static|dynamic|msm_identity|msm_logit|mtp_up|policy_mix)__correctly_specified"
-        r"|clustered_calibration/clusters_20(0)?__known_ratio"
-        r"|weighted_calibration/selection_weighted(_n2400)?__correctly_specified",
-        "end-of-study rows",
-    ),
-    (
-        "option-stopping-ltmle",
-        "primary/L3|.*/l3_s[sv]_newton__widened",
-        "end-of-study rows",
-    ),
-    (
-        "parametric-gformula",
-        r"primary/g[1245]_nice"
-        r"|.*/nice_g[1245]_(contrast|dose|odds_x2|policy_b|rule|rule_dose|shift|treat_all"
-        "|treat_none)__correctly_specified",
-        "end-of-study rows",
     ),
 )
 
@@ -583,43 +549,24 @@ NAMED_PLANS: dict[str, tuple[str, ...]] = {
         "a known policy that reads L_k and the previous arm",
     ),
     "G63.multinode.cross_fitted": ("a known policy that reads L_k and the previous arm",),
+    **{
+        f"G39.{engine}.tau3_cross_fitted_censored": ("a 12% multiplicative increase",)
+        for engine in ("ltmle", "sdr")
+    },
+    **dict.fromkeys(("RZ04", "RZ05"), ("a known dynamic rule",)),
     **dict.fromkeys(
         (row for row in CELLS if row.startswith("G65.")),
         ("a known policy that treats with probability 0.7",),
     ),
 }
 
-#: The end-of-study regimen rows that do not declare their targets yet, so nothing checks the
-#: target of their estimates. A new row of that kind declares its targets instead of joining.
-_UNDECLARED = """
-    G01 G02 G03 G04 G05.cross_fitted G05.in_sample G06 G07 G08.in_sample G08.cross_fitted
-    G10.continuous G10.continuous_cross_fitted G10.categorical G10.rr_tilt
-    G10.continuous_atoms G21 G23.in_sample G23.cross_fitted G24.mtp.in_sample
-    G24.mtp.in_sample_atoms G24.mtp.cross_fitted G24.policy.in_sample
-    G24.policy.cross_fitted G25 G26.clusters_200 G26.clusters_20 G33.cross_fitted
-    G33.in_sample G33.known G33.two_nodes G34.in_sample G34.cross_fitted G34.weighted
-    G34.clustered G28.d2.gcomp G28.d2.ipw.hajek G28.d2.ipw.horvitz_thompson G28.g.gcomp
-    G28.g.ipw.hajek G28.g.ipw.horvitz_thompson G29.g1 G29.g2_g5 G29.g4 G42.two_nodes
-    G42.three_nodes G42.categorical G42.dose G42.weighted G42.clustered G42.repeated
-    G35.density G35.classifier G36.density G36.classifier G39.ltmle.tau2 G39.sdr.tau2
-    G39.ltmle.tau3 G39.sdr.tau3 G39.ltmle.tau3_cross_fitted G39.sdr.tau3_cross_fitted
-    G39.ltmle.tau3_revenue G39.ltmle.tau5 G39.sdr.tau5 G39.ltmle.tau3_cross_fitted_censored
-    G39.sdr.tau3_cross_fitted_censored G40.tau2 G40.tau3 G40.tau5 G41.ltmle G41.sdr
-    G41.ltmle_cross_fitted G41.ltmle_cross_fitted_classifier G41.ltmle_atoms
-    G41.ltmle_cross_fitted_atoms G41.ltmle_cross_fitted_fitted
-    G41.ltmle_cross_fitted_stopping G41.ltmle_repeated_classifier G44.law_d.tmle
-    G44.law_d.sdr G44.law_c G44.law_i G43.cross_fitted G43.complete G46.tmle.binary_k3
-    G46.tmle.binary_k4 G46.tmle.binary_k5 G46.tmle.categorical_k3 G46.tmle.categorical_k4
-    G46.tmle.categorical_k5 G46.tmle.categorical_k5_crossfit G46.sdr.sdr_binary_k3
-    G46.sdr.sdr_binary_k4 G46.sdr.sdr_binary_k5 G46.sdr.sdr_categorical_k5
-    G46.sdr.sdr_categorical_k5_crossfit G46.sdr.sdr_categorical_k3
-    G46.sdr.sdr_categorical_k4 G46.tmle.categorical_k5_learned
-    G46.sdr.sdr_categorical_k5_learned G47 G47.three_node G64 G67.linearized_in_sample_brr
-    G67.linearized_in_sample_jkn G67.refit_in_sample_brr G67.refit_in_sample_jkn
-    G55.scaled_var.end_of_study G55.sample_size.end_of_study G56.ltmle.in_sample
-    G56.ltmle.cross_fitted G56.sdr.in_sample G56.sdr.cross_fitted G57 RZ04 RZ05
-"""
-UNDECLARED = frozenset(_UNDECLARED.split())
+# The end-of-study rows add their tables to those of the curves.
+PRIMARIES |= end.PRIMARIES
+CELLS |= end.CELLS
+REPEATED += end.REPEATED
+ELSEWHERE += end.ELSEWHERE
+RED |= end.RED
+POINT_ROWS |= end.POINT_ROWS
 
 _STATISTICS: dict[str, TargetStatistic] = {
     "ate": "difference",
@@ -631,6 +578,13 @@ _NAME = re.compile(
     r"(?P<kind>\w+)_regimen\[(?P<label>.+?)(?: vs (?P<reference>.+?))?"
     r"(?:, (?P<cause>\w+))?(?: @ t=(?P<visit>\d+))?\]"
 )
+#: The estimands of ``riesz-regimen``, which names them after its plans.
+_RIESZ_NAMES = {
+    "s11": "ey_regimen[s11]",
+    "s00": "ey_regimen[s00]",
+    "d": "ey_regimen[d]",
+    "contrast": "ate_regimen[s11 vs s00]",
+}
 #: The separable arms of the study, whose plans no :class:`Plan` holds: relapse then death.
 _SEPARABLE = {"sep10": "separable(1,0;first=1)", "sep01": "separable(0,1;first=1)"}
 
@@ -643,10 +597,15 @@ def _artifact(slug: str, name: str) -> pd.DataFrame:
 
 @functools.cache
 def _plans(row: str) -> tuple[dict[str, tuple[Descriptor, ...]], tuple[str, ...], int]:
-    """The descriptors by label, the causes and the visits of the study fit of a row."""
-    case = next(case for case in CASES if case.row == row)
-    data, plans = resolved_plans(case)
-    found = {plan.label: plan_descriptors(plan, data) for plan in plans}
+    """The descriptors by label, the causes and the visits of the study fits of a row."""
+    cases = [case for case in (*CASES, *PLAN_CASES) if case.row == row]
+    found: dict[str, tuple[Descriptor, ...]] = {}
+    for case in cases:
+        data, plans = resolved_plans(case)
+        for plan in plans:
+            read = plan_descriptors(plan, data, simulated_rules=row.startswith("G29."))
+            # Two studies that give one name to two plans would score one target as the other.
+            assert found.setdefault(plan.label, read) == read, (row, case.cell, plan.label)
     if row.startswith("G49."):
         found |= {label: (name,) * data.n_times for label, name in _SEPARABLE.items()}
     return found, tuple(data.cause_labels), data.n_times
@@ -681,6 +640,10 @@ def _calibration_cells(slug: str) -> dict[str, tuple[float, bool]]:
     }
 
 
+def _full(pattern: str, name: str) -> bool:
+    return re.fullmatch(pattern, name) is not None
+
+
 def _repeated(slug: str, name: str) -> list[tuple[str, str]]:
     """The row and estimand of a cell that :data:`REPEATED` places."""
     return [
@@ -708,8 +671,42 @@ def _studies() -> set[str]:
 
 
 @functools.cache
+def _structural_scores() -> dict[str, list[tuple[Target, TargetInterval, str, bool]]]:
+    return snmm.scored(ROWS, _artifact)
+
+
+def test_structural_study_plans_resolve_to_the_expected_codes_and_references() -> None:
+    snmm.check_resolution()
+
+
+def _check_structural_targets(row: SupportRow) -> None:
+    assert row.targets is not None
+    expected = {
+        MeasuredTarget(
+            target.statistic,
+            target.regimens,
+            (target.visit, target.visit),
+            (target.cause,),
+            interval,
+        )
+        for target, interval, _, _ in _structural_scores()[row.id]
+        if target.visit is not None
+    }
+    assert set(row.targets) == expected, ("structural targets", row.id)
+    assert len(row.targets) == len(expected)
+
+
+def test_structural_targets_match_the_gated_records_in_both_directions() -> None:
+    assert set(_structural_scores()) == {row for row in DECLARED if row.startswith("G42.")}
+    for row in _structural_scores():
+        _check_structural_targets(DECLARED[row])
+
+
+@functools.cache
 def _scored(row: str) -> list[tuple[Target, TargetInterval, str, bool]]:
     """Every check of a row: its target, its interval, its name and whether it passed."""
+    if row.startswith("G42."):
+        return _structural_scores()[row]
     found: list[tuple[Target, TargetInterval, str, bool]] = []
     primary: TargetInterval = "point" if row in POINT_ROWS else "wald"
     for slug, scenario in PRIMARIES.get(row, ()):
@@ -718,8 +715,14 @@ def _scored(row: str) -> list[tuple[Target, TargetInterval, str, bool]]:
             (table["scenario"] == scenario) & table["implementation"].str.startswith("cleverly")
         ]
         assert len(table), (slug, scenario)
+        gates = end.LONG_HORIZON_GATES.get((slug, scenario))
         for estimand, passed in zip(table["estimand"], table["passed"], strict=True):
-            found.append((_target(row, estimand), primary, estimand, bool(passed)))
+            if gates is not None and estimand not in gates:
+                continue
+            stem = estimand.removesuffix("__bca")
+            interval: TargetInterval = "bca" if stem != estimand else primary
+            target = _target(row, _RIESZ_NAMES.get(stem, stem))
+            found.append((target, interval, estimand, bool(passed)))
     for slug, name, estimand, interval in CELLS.get(row, ()):
         table = _artifact(slug, "properties.csv")
         family, cell = name.split("/")
@@ -740,12 +743,13 @@ def _unscored(row: SupportRow) -> list[MeasuredTarget]:
     """The declared targets with an end visit, a cause or an interval no check scored."""
     assert row.targets is not None
     scored = {(target, interval) for target, interval, _, _ in _scored(row.id)}
+    assert all(item.visits is not None for item in row.targets)
     return [
         item
         for item in row.targets
         if not all(
             (Target(item.statistic, item.regimens, visit, cause), item.interval) in scored
-            for visit in item.visits
+            for visit in item.visits or ()
             for cause in item.causes
         )
     ]
@@ -801,26 +805,34 @@ def test_a_primary_is_mapped_to_the_row_that_cites_it(row: str) -> None:
 def test_a_repeated_cell_scores_the_estimand_it_is_placed_on() -> None:
     """The true value of the cell is the primary's, so a wrong pattern cannot name its estimand.
 
-    Sibling rows share true values, so this does not check the row.
-
-    The canonical survival studies calibrate on another law than their primary, so their true
-    values differ and are not compared.
+    Sibling rows share true values, so this does not check the row. A ratio cell states the log
+    of its ratio. The cells of :data:`~tests.end_of_study_targets.OTHER_TRUTH` have no primary
+    with their true value and are not compared.
     """
-    compared = 0
+    aliases = {estimand: name for name, estimand in _RIESZ_NAMES.items()}
+    compared, skipped = 0, set()
     for slug in sorted(_studies()):
-        if slug.startswith("canonical-ltmle-survival"):
-            continue
         for name, (truth, _) in _calibration_cells(slug).items():
             for row, estimand in _repeated(slug, name):
+                exempt = [
+                    entry for entry in end.OTHER_TRUTH if entry[0] == slug and _full(entry[1], name)
+                ]
+                if exempt:
+                    skipped.update(exempt)
+                    continue
                 table = _artifact(slug, "summary.csv")
                 scenarios = [scenario for study, scenario in PRIMARIES[row] if study == slug]
-                table = table[(table["estimand"] == estimand)]
+                named = aliases.get(estimand, estimand) if slug == "riesz-regimen" else estimand
+                table = table[table["estimand"] == named]
                 if "untruncated" not in name:
                     table = table[table["scenario"].isin(scenarios)]
                 assert len(table), (slug, name)
-                assert any(abs(value - truth) < 1e-8 for value in table["truth"]), (slug, name)
+                ratio = estimand.startswith(("rr_", "or_", "survival_rr_"))
+                truths = [math.log(value) if ratio else value for value in table["truth"]]
+                assert any(abs(value - truth) < 1e-8 for value in truths), (slug, name)
                 compared += 1
-    assert compared > 100
+    assert compared > 150
+    assert skipped == set(end.OTHER_TRUTH)
 
 
 def test_a_repeated_cell_is_placed_on_the_row_that_cites_it() -> None:
@@ -857,16 +869,24 @@ def test_a_red_check_supports_a_target_only_where_the_row_states_its_shortfall()
         assert words in stated, row
 
 
-def test_every_curve_row_declares_its_targets_and_the_others_are_pinned() -> None:
-    regimens = {row.id: row for row in LONGITUDINAL_ROWS if "regimens" in row.key.family}
-    curves = {name for name, row in regimens.items() if CURVES & row.key.family}
-    assert set(DECLARED) == curves | {"G14.end_of_study"}
-    assert set(regimens) - set(DECLARED) == UNDECLARED
-    assert all(row.targets is None for row in registered_rows() if row.id not in DECLARED)
+def test_every_regimen_row_declares_its_targets_and_the_others_are_pinned() -> None:
+    regimens = {row.id for row in LONGITUDINAL_ROWS if "regimens" in row.key.family}
+    assert regimens == set(DECLARED)
+    elsewhere = {row.id for row in registered_rows() if row.targets is not None} - set(DECLARED)
+    assert elsewhere == set(POINT_SCORED)
 
 
 def test_a_row_that_measured_a_class_of_plans_names_the_member_studied() -> None:
-    classes = {"rule", "stochastic", "mtp"}
+    classes = {
+        "rule",
+        "stochastic",
+        "mtp",
+        "tuned",
+        "tuned_fold_average",
+        "fitted_fold_average",
+        "dose",
+        "dose_rule",
+    }
     needing = {
         row.id
         for row in DECLARED.values()
@@ -881,6 +901,78 @@ def test_a_row_that_measured_a_class_of_plans_names_the_member_studied() -> None
     for name, phrases in NAMED_PLANS.items():
         stated = " ".join(ROWS[name].limits)
         assert [phrase for phrase in phrases if phrase not in stated] == [], name
+
+
+def test_structural_inventory_rejects_wrong_and_missing_targets() -> None:
+    def rejected(row: SupportRow, targets: tuple[MeasuredTarget, ...]) -> None:
+        with pytest.raises(AssertionError, match="structural targets"):
+            _check_structural_targets(replace(row, targets=targets))
+
+    three = DECLARED["G42.three_nodes"]
+    assert three.targets is not None
+    rejected(three, (*three.targets, MeasuredTarget("level", ("1",), (3, 3))))
+    rejected(three, tuple(t for t in three.targets if t.statistic != "level"))
+    rejected(three, tuple(t for t in three.targets if t.regimens[0] != ("1", "0", "1")))
+    for row_id, path in (
+        ("G42.categorical", ("2", "1")),
+        ("G42.dose", ("dose=0.5", "dose=0.25000000000000006")),
+    ):
+        row = DECLARED[row_id]
+        assert row.targets is not None
+        level = next(t for t in row.targets if t.statistic == "level")
+        for wrong in (
+            replace(level, regimens=(path,)),
+            replace(level, visits=(3, 3)),
+            replace(level, causes=(1,)),
+            replace(level, interval="point"),
+        ):
+            rejected(row, tuple(wrong if t == level else t for t in row.targets))
+
+
+def test_structural_inventory_rejects_a_five_fold_cell_on_the_repeated_row() -> None:
+    single, repeated = ROWS["G42.two_nodes"], ROWS["G42.repeated"]
+    cell = f"{snmm.REPEATED}:interval_calibration/s2_ate_r11_k5__correctly_specified"
+    changed = {
+        **ROWS,
+        single.id: replace(single, cells=tuple(c for c in single.cells if c != cell)),
+        repeated.id: replace(repeated, cells=(*repeated.cells, cell)),
+    }
+    with pytest.raises(AssertionError, match="calibration citations"):
+        snmm.scored(changed, _artifact)
+
+
+@pytest.mark.parametrize("substitute", ["spread0__contrast", "spread1__level_n"])
+def test_structural_inventory_rejects_width_and_diagnostic_citations(substitute: str) -> None:
+    row = ROWS["G42.clustered"]
+    cells = tuple(c.replace("spread1__contrast", substitute) for c in row.cells)
+    with pytest.raises(AssertionError, match="calibration citations"):
+        snmm.scored({**ROWS, row.id: replace(row, cells=cells)}, _artifact)
+
+
+@pytest.mark.parametrize(
+    ("column", "error"),
+    [
+        ("passed", "calibration failed"),
+        ("duplicate", "calibration multiplicity"),
+        ("truth", "s2_ate_r11_k5"),
+    ],
+)
+def test_structural_inventory_checks_each_record_even_when_targets_repeat(
+    column: str, error: str
+) -> None:
+    def mutated(slug: str, name: str) -> pd.DataFrame:
+        table = _artifact(slug, name)
+        if slug != snmm.REPEATED or name != "properties.csv":
+            return table
+        selected = table["cell"] == "s2_ate_r11_k5__correctly_specified"
+        if column == "duplicate":
+            return pd.concat([table, table[selected]], ignore_index=True)
+        changed = table.copy()
+        changed.loc[selected, column] = False if column == "passed" else 0.0
+        return changed
+
+    with pytest.raises(AssertionError, match=error):
+        snmm.scored(ROWS, mutated)
 
 
 def test_the_inventory_fails_on_a_declaration_no_check_scored() -> None:
@@ -900,12 +992,51 @@ def test_the_inventory_fails_on_a_declaration_no_check_scored() -> None:
     assert _unscored(replace(DECLARED["G31.competing"], targets=(first_cause,))) == [first_cause]
 
 
+@pytest.mark.parametrize(
+    ("row", "wrong"),
+    [
+        # One difference was scored, and neither level.
+        ("G25", MeasuredTarget("level", ("1",), (2, 2))),
+        # The policy-weighted cells scored a policy at both nodes, and never a Wald twin of it.
+        ("G10.continuous", MeasuredTarget("level", (("natural", "mtp"),), (2, 2), (0,), "policy")),
+        # A BCa row and no Wald row gates the level of the top arm.
+        ("G46.tmle.categorical_k5", MeasuredTarget("level", ("2",), (5, 5))),
+        (
+            "G41.ltmle_cross_fitted_classifier",
+            MeasuredTarget("level", ("tuned_fold_average",), (2, 2)),
+        ),
+        ("G10.rr_tilt", MeasuredTarget("level", ("rr0.5",), (2, 2))),
+        ("G47", MeasuredTarget("level", ("rule",), (2, 2))),
+    ],
+)
+def test_a_wrong_end_of_study_declaration_is_unscored(row: str, wrong: MeasuredTarget) -> None:
+    declared = DECLARED[row]
+    assert declared.targets is not None
+    assert _unscored(replace(declared, targets=(*declared.targets, wrong))) == [wrong]
+
+
+def test_a_reporting_row_of_a_long_horizon_study_scores_no_target(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Read as gated, a row that only reports would ask for a target the row does not declare."""
+    row = "G46.tmle.categorical_k5"
+    declared = DECLARED[row].targets
+    assert declared is not None
+    monkeypatch.setattr(end, "LONG_HORIZON_GATES", {})
+    assert [
+        name
+        for target, interval, name, _ in _scored.__wrapped__(row)
+        if not any(item.covers(target, interval) for item in declared)
+    ]
+
+
 def test_the_reference_table_places_every_declaring_row_once() -> None:
     """``longitudinal-tmle.md`` groups the declaring rows; a bare id stands for its variants."""
     page = (ROOT / "docs/technical-reference/longitudinal-tmle.md").read_text(encoding="utf-8")
     section = page.split("## Which estimates a support row covers\n")[1].split("\n## ")[0]
-    table = section.split("| what the study scored | rows |\n")[1].split("\n\n")[0]
-    named = re.findall(r"`(G[\w.]+)`", table)
+    tables = section.split("| what the study scored | rows |\n")[1:]
+    lines = [line for table in tables for line in table.split("\n\n")[0].splitlines()]
+    named = [name for line in lines for name in re.findall(r"`((?:G|RZ)[\w.]+)`", line)]
     placed = [
         row
         for name in named
@@ -913,3 +1044,263 @@ def test_the_reference_table_places_every_declaring_row_once() -> None:
         if row == name or (name not in DECLARED and row.startswith(f"{name}."))
     ]
     assert sorted(placed) == sorted(DECLARED)
+
+
+# ------------------------------------------------------------------------ point rows
+
+_COMPOSITE = "composite-missing-drtmle"
+_TARGETS = "composite-tmle-targets"
+_TWO_ARM = ("ey0", "ey1", "ate", "rr", "or")
+_THREE_ARM = (
+    *(f"ey[{arm}]" for arm in ("high", "low", "mid")),
+    *(f"{stem}[{arm} vs high]" for stem in ("ate", "rr", "or") for arm in ("low", "mid")),
+)
+_ROBUST = ("both_correct", "outcome_drift", "mechanism_drift")
+
+
+def _corrected(prefix: str, estimand: str) -> tuple[tuple[str, str], ...]:
+    return tuple((f"corrected_mar_inference/{prefix}__{cell}", estimand) for cell in _ROBUST)
+
+
+#: The pair of the three-arm law that ``composite-missing-drtmle`` did not score.
+_LOW_MID = tuple(f"{stem}[low vs mid]" for stem in ("ate", "rr", "or"))
+
+
+def _token(estimand: str) -> str:
+    """An estimand's name inside a cell of ``composite-tmle-targets``."""
+    return estimand.replace("[", "_").replace("]", "").replace(" ", "_")
+
+
+def _ordinary(
+    scenario: str, label: str, names: tuple[str, ...]
+) -> tuple[tuple[str, str, str], ...]:
+    """The checks of ``composite-tmle-targets`` on each functional of the composite TMLE."""
+    settings = (
+        ("tables", "correctly_specified"),
+        ("drift", "outcome_drift"),
+        ("saturated", "correctly_specified"),
+    )
+    return tuple(
+        (_TARGETS, check, name)
+        for name in names
+        for check in (
+            f"primary/{scenario}/{name}",
+            *(
+                f"{family}/{setting}__{label}__{_token(name)}__{suffix}"
+                for family in ("interval_calibration", "target_bias")
+                for setting, suffix in settings
+            ),
+        )
+    )
+
+
+def _guarded_pair() -> tuple[tuple[str, str, str], ...]:
+    """Its checks on the pair ``low`` and ``mid`` of the guarded fit."""
+    stem = "guarded__three_arm__"
+    return tuple(
+        (_TARGETS, check, name)
+        for name in _LOW_MID
+        for check in (
+            f"primary/three_arm_mar_outcome_and_treatment/guarded_{_token(name)}",
+            f"interval_calibration/{stem}{_token(name)}__correctly_specified",
+            f"target_bias/{stem}{_token(name)}__correctly_specified",
+            f"corrected_mar_inference/{stem}{_token(name)}__outcome_drift",
+            f"corrected_mar_inference/{stem}{_token(name)}__mechanism_drift",
+        )
+    )
+
+
+#: The gated checks that score an arm functional of each declaring point row:
+#: ``row -> (study, check, estimand)``. A check is ``primary/<scenario>/<published name>`` or
+#: ``<family>/<cell>``.
+POINT_SCORED: dict[str, tuple[tuple[str, str, str], ...]] = {
+    "D10.outcome": tuple(
+        (_COMPOSITE, check, estimand)
+        for check, estimand in (
+            *((f"primary/binary_observational_mar/{name}", name) for name in _TWO_ARM),
+            *_corrected("composite_observational_ate", "ate"),
+        )
+    ),
+    "D10.outcome_treatment": tuple(
+        (_COMPOSITE, check, estimand)
+        for check, estimand in (
+            *((f"primary/binary_mar_outcome_and_treatment/{name}", name) for name in _TWO_ARM),
+            *_corrected("composite_binary_ate", "ate"),
+            ("interval_calibration/ate__correctly_specified", "ate"),
+        )
+    ),
+    "D10.three_arm": (
+        *(
+            (_COMPOSITE, check, estimand)
+            for check, estimand in (
+                *(
+                    (f"primary/three_arm_mar_outcome_and_treatment/{name}", name)
+                    for name in _THREE_ARM
+                ),
+                *_corrected("composite_three_arm_ate_low", "ate[low vs high]"),
+                *_corrected("composite_three_arm_ate_mid", "ate[mid vs high]"),
+            )
+        ),
+        *_guarded_pair(),
+    ),
+    "D10.tmle_outcome_treatment": (
+        (_COMPOSITE, "primary/binary_mar_outcome_and_treatment/tmle_ate", "ate"),
+        (_COMPOSITE, "ordinary_targeting/binary", "ate"),
+        *_ordinary("binary_mar_outcome_and_treatment", "binary", _TWO_ARM),
+    ),
+    "D10.tmle_three_arm": (
+        (
+            _COMPOSITE,
+            "primary/three_arm_mar_outcome_and_treatment/tmle_ate_mid",
+            "ate[mid vs high]",
+        ),
+        (_COMPOSITE, "ordinary_targeting/three_arm", "ate[mid vs high]"),
+        *_ordinary("three_arm_mar_outcome_and_treatment", "three_arm", (*_THREE_ARM, *_LOW_MID)),
+    ),
+    "T04": tuple(
+        ("fold-targeted-cvtmle", check, "ate")
+        for check in ("primary/binary/ate", "interval_calibration/correctly_specified")
+    ),
+    **{
+        f"T53.stacked.{outcome}": (
+            (
+                "option-outcome-by-arm",
+                f"interval_calibration/stacked_{outcome}__correctly_specified",
+                "ate",
+            ),
+        )
+        for outcome in ("binary", "bounded")
+    },
+    "T54.stacked": (
+        (
+            "option-treatment-adjustment",
+            "interval_calibration/stacked__correctly_specified",
+            "ate",
+        ),
+    ),
+}
+#: The red checks of a declared target, and the words of the limit that states the shortfall.
+POINT_RED = {
+    ("D10.three_arm", "primary/three_arm_mar_outcome_and_treatment/ey[high]"): "high-arm truth row"
+}
+#: The arm codes of the composite three-arm law, whose labels sort in this order.
+_CODES = {"high": "0", "low": "1", "mid": "2"}
+_STEMS: dict[str, TargetStatistic] = {
+    "ey": "level",
+    "ate": "difference",
+    "rr": "risk_ratio",
+    "or": "odds_ratio",
+}
+
+
+def _arm_target(estimand: str) -> Target:
+    """The target of an arm functional's published name, a contrast against ``high`` or arm 0."""
+    match = re.fullmatch(r"(ey|ate|rr|or)(\d?)(?:\[(\w+)(?: vs (\w+))?\])?", estimand)
+    assert match is not None, estimand
+    stem, code, first, second = match.groups()
+    if first is not None:
+        arms = tuple(_CODES[arm] for arm in (first, second) if arm)
+    else:
+        arms = (code,) if code else ("1", "0")
+    return Target(_STEMS[stem], arms, None)
+
+
+def _point_passes(slug: str, check: str) -> bool:
+    """Whether a gated check of a point study passed in the committed artifacts."""
+    family, _, cell = check.partition("/")
+    if family == "primary":
+        scenario, _, estimand = cell.partition("/")
+        table = _artifact(slug, "performance-tests.csv")
+        table = table[
+            table["implementation"].str.startswith("cleverly")
+            & (table["scenario"] == scenario)
+            & (table["estimand"] == estimand)
+        ]
+    else:
+        table = _artifact(slug, "properties.csv")
+        table = table[(table["property"] == family) & (table["cell"] == cell)]
+        assert table["role"].tolist() == ["positive"], (slug, check)
+    assert len(table) == 1, (slug, check)
+    return bool(table["passed"].item())
+
+
+def _measured_arms(row: str) -> set[Target]:
+    """The functionals of a point row whose every check passed or states its shortfall."""
+    passed: dict[Target, bool] = {}
+    for slug, check, estimand in POINT_SCORED[row]:
+        target = _arm_target(estimand)
+        fine = _point_passes(slug, check) or (row, check) in POINT_RED
+        passed[target] = passed.get(target, True) and fine
+    return {target for target, fine in passed.items() if fine}
+
+
+def _undirected(target: Target) -> tuple[str, frozenset[Descriptor]]:
+    return target.statistic, frozenset(target.regimens)
+
+
+@pytest.mark.parametrize("row", sorted(POINT_SCORED))
+def test_a_point_row_declares_exactly_what_its_studies_scored(row: str) -> None:
+    declared = next(item for item in registered_rows() if item.id == row)
+    assert declared.targets is not None
+    assert {slug for slug, _, _ in POINT_SCORED[row]} == set(declared.evidence)
+    assert all((item.visits, item.interval) == (None, "wald") for item in declared.targets)
+    found = [_undirected(Target(item.statistic, item.regimens, None)) for item in declared.targets]
+    assert len(found) == len(set(found))
+    assert set(found) == {_undirected(target) for target in _measured_arms(row)}
+
+
+def test_every_control_of_the_targets_study_passed() -> None:
+    """The study declares no target of a law while one of the law's controls is red."""
+    table = _artifact(_TARGETS, "properties.csv")
+    controls = table[table["role"] == "control"]
+    assert len(controls) == 45
+    assert controls["passed"].all()
+
+
+def test_a_red_point_check_is_pinned_and_stated() -> None:
+    red = {
+        (row, check)
+        for row, checks in POINT_SCORED.items()
+        for slug, check, _ in checks
+        if not _point_passes(slug, check)
+    }
+    assert red == set(POINT_RED)
+    limits = {row.id: " ".join(row.limits) for row in registered_rows()}
+    for (row, _), words in POINT_RED.items():
+        assert words in limits[row], row
+
+
+@pytest.mark.parametrize("study", [_COMPOSITE, _TARGETS])
+def test_every_primary_of_a_composite_study_is_placed_on_a_point_row(study: str) -> None:
+    table = _artifact(study, "performance-tests.csv")
+    table = table[table["implementation"].str.startswith("cleverly")]
+    published = {
+        f"primary/{scenario}/{estimand}"
+        for scenario, estimand in zip(table["scenario"], table["estimand"], strict=True)
+    }
+    placed = [
+        check
+        for checks in POINT_SCORED.values()
+        for slug, check, _ in checks
+        if slug == study and check.startswith("primary/")
+    ]
+    assert sorted(placed) == sorted(published)
+
+
+def test_every_gated_positive_of_the_targets_study_is_placed_on_a_point_row() -> None:
+    table = _artifact(_TARGETS, "properties.csv")
+    positive = table[table["role"] == "positive"]
+    published = set(positive["property"] + "/" + positive["cell"])
+    placed = {check for checks in POINT_SCORED.values() for slug, check, _ in checks}
+    assert published <= placed
+
+
+def test_the_published_names_read_as_the_targets_a_fit_maps() -> None:
+    """The names above and the library's own map agree on every functional of both laws."""
+    from cleverly._support import arm_targets
+    from tests.studies import _composite_targets_law as law
+
+    for scenario, names in ((law.BINARY, _TWO_ARM), (law.THREE_ARM, _THREE_ARM)):
+        result = law.fit(law.draw(scenario, 600, 1), law.LAWS[scenario], "tables")
+        mapped = arm_targets(result.data, result.config.reference_arm).targets
+        assert {name: _arm_target(name) for name in names} == {name: mapped[name] for name in names}

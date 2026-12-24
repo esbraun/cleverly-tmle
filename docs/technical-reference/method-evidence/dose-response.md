@@ -1,10 +1,17 @@
 # Kernel-smoothed dose-response CV-TMLE
 
+**Recorded before** the skew-widened $t$ interval of every dose-response pair. This run scored the
+Wald interval. The shipped interval contains it on every sample, so each coverage floor that passed
+still holds, and the estimates, the standard errors and the band did not change, so the result
+stands. The [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `DoseResponseTMLE` with a `DoseResponse` declaration in
 `cleverly.estimators`. The target at each declared bandwidth $h$ and dose $a_0$ is the smoothed
 curve $\theta_h(a_0) = \int_D w_{h,a_0}(a)\,\theta(a)\,da$, with $w_{h,a_0}$ the local-linear
 equivalent kernel on the declared interval $D$. Each pair's estimate is a cross-validated TMLE
-with one pooled fluctuation, each interval is a Wald interval, and the band is the multiplier
+with one pooled fluctuation, each interval this run scored is a Wald interval, and the band is the multiplier
 max-$t$ band over every declared pair.
 [Smoothed dose-response curve](../dose-response.md) gives the estimand, the estimator and its
 conditions.

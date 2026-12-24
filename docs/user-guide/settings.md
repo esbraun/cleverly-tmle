@@ -51,7 +51,7 @@ on your data, even when you use the defaults.
 | `competing_learner` | `competing_learner` | `None` | over time | the model of the competing event that `eliminate=` prevents. `None` uses the censoring learner |
 | `sampling_learner` | `sampling_learner` | `None` | point | the model of who entered the measured subsample of a two-phase cohort, from the columns recorded on everyone, fitted when no `sampling_probability=` is declared ([two-phase and case-control samples](data-design.md#two-phase-and-case-control-samples)) |
 | `phase_one_learner` | `phase_one_learner` | `None` | point | the model that predicts each unit's contribution to the estimate from the columns recorded on everyone, in a two-phase cohort |
-| `density_bins` | `density_bins` | `None` | point, over time, dose curve | the number of core bins of a continuous-dose density. `None` grows with the sample |
+| `density_bins` | `density_bins` | `None` | point, over time, dose curve | the requested number of starting intervals for a continuous dose. `None` grows with the sample. [Ties and refinement](policies.md) can change the final count |
 | `ratio` | `ratio` | `None` | point, over time | how a dose policy's density ratio is estimated: `"density"` or `"classifier"`. `None` chooses per fit |
 | `screen_treatment` | `screen_treatment` | `False` | point | keep in the treatment model only the covariates that predict the outcome with the treatment held fixed |
 | `min_retain` | `min_retain` | `None` | point | the fewest covariates screening keeps. `None` is a twentieth of the effective sample size, rounded up and capped at the number of covariates |

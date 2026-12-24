@@ -1068,6 +1068,14 @@ def test_planned_fits_reports_the_guards_prediction(monkeypatch: pytest.MonkeyPa
     notes = " ".join(plan.notes)
     assert "effect and" in notes and "penalty paths" in notes
 
+    parallel = method.with_overrides(n_jobs=2, threads_per_fit=1, max_memory_bytes=8 * 1024**3)
+    plan = effect.planned_fits(method=parallel)
+    fit = effect.estimate(method=parallel).fit
+    assert fit.parallel == ("selections", 2)
+    w = data["covariates"]
+    budget = atmle.selection_budget(w, fit.folds, "cv", None, 0, False, 3, missing=False)
+    assert plan.peak_bytes == atmle._route_peak(budget, fit.parallel, w, 3)
+
 
 def test_each_selection_has_its_own_width() -> None:
     rng = np.random.default_rng(5)
@@ -1077,7 +1085,7 @@ def test_each_selection_has_its_own_width() -> None:
     held = np.asarray(split.assignment) == 0
     # The ninth level appears only on fold 0's rows, so the selection without them sees 8.
     w[~held & (w[:, 0] == 8.0), 0] = 7.0
-    budget = atmle.selection_budget(w, split, "cv", None, 0, False, 5)
+    budget = atmle.selection_budget(w, split, "cv", None, 0, False, 5, missing=False)
     widths = [q_e for q_e, _ in budget.widths]
     assert len(set(widths)) > 1
 

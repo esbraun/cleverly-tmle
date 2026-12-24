@@ -1,11 +1,14 @@
 # The case-control TMLE with a known prevalence
 
-This directory holds the gated study `case-control-known-prevalence` (X7 study S2). It is
-registered: the declared run is committed here, every primary row and property cell passes, and
-the study backs the support rows `T-case-control`;
-`docs/technical-reference/method-evidence/case-control-known-prevalence.md` publishes it. The
-design, the sizing rule and the reading declared in
-advance are in `tests/studies/case_control_known_prevalence.py`; the law and the exact-law
+The registered study `case-control-known-prevalence` (X7 study S2) uses the `reporting`
+policy. In the 0.2.12 rerun all 12 primary checks and 49 of 52 gated property cells passed. Eight diagnostics
+have no verdict. In design I the untreated mean at one and three controls per case and
+the log risk ratio at one failed calibration on the high side (`X315-calibrated-variance`).
+Neither design measured the odds ratio interval.
+
+The [study report](../../../docs/technical-reference/method-evidence/case-control-known-prevalence.md)
+describes the recorded results and support limits. The design, sizing rule and original
+decision rule are in `tests/studies/case_control_known_prevalence.py`. The law and exact-law
 constants are in `tests/studies/_case_control_known_prevalence_law.py`.
 
 | part | declaration |

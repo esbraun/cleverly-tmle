@@ -525,8 +525,8 @@ def bin_edges(values: FloatArray, n_bins: int, *, name: str | None = None) -> Fl
     - the other pieces are merged from the outer end inward until each bin holds at least
       ``min(TAIL_ROWS, m)`` of the ``m`` observations of its stretch.
 
-    Core edges are never removed, so the grid has at least ``n_bins`` bins, and a core bin
-    that is not split keeps its share of the rows.  ``name`` is the column the values belong
+    Core edges are never removed, so without ties the grid has at least ``n_bins`` bins.
+    An unsplit core bin keeps its share of the rows.  ``name`` is the column the values belong
     to, which a refusal names; a vector node fits one density per continuous component.
 
     Parameters
@@ -548,8 +548,17 @@ def bin_edges(values: FloatArray, n_bins: int, *, name: str | None = None) -> Fl
     DataError
         If fewer than two core bins survive the ties, or ``n_bins`` is below two.
     """
+    return _refined_grid(values, n_bins, name)[0]
+
+
+_STANDARD_BIN_EDGES = bin_edges
+
+
+def _refined_grid(values: FloatArray, n_bins: int, name: str | None) -> tuple[FloatArray, int]:
+    """Return the refined edges and the core count after dropping tied quantiles."""
     a = np.asarray(values, dtype=float).reshape(-1)
-    return _refine(a, _equal_mass_edges(a, n_bins, name))
+    core = _equal_mass_edges(a, n_bins, name)
+    return _refine(a, core), int(core.size - 1)
 
 
 @dataclass(frozen=True)
@@ -1041,6 +1050,9 @@ class DensityDiagnostics:
     core_bins : int or None
         The core count ``K`` of a grid the fit built (``density_bins``), before the outer
         refinement; ``None`` for explicit ``edges=``.
+    realized_core_bins : int or None
+        The number of core bins after dropping tied quantiles and before refinement.
+        The count is unknown for explicit edges or a replacement edge builder.
     """
 
     n_bins: int
@@ -1051,6 +1063,7 @@ class DensityDiagnostics:
     density_reading_passes: int = 0
     density_reading_capped_rows: int = 0
     core_bins: int | None = None
+    realized_core_bins: int | None = None
 
 
 @dataclass(frozen=True)
@@ -1750,6 +1763,7 @@ class _Grid:
     occupied: BoolArray
     core: int | None = None
     values: FloatArray | None = None
+    realized_core: int | None = None
 
 
 def _grid(
@@ -1769,10 +1783,15 @@ def _grid(
     grid_values = treatment if mask is None else treatment[mask]
     if occupied is not None and edges is None:
         raise TypeError("occupied= travels with edges=; pass both or neither")
-    core = None
+    core = realized_core = None
     if edges is None:
         core = default_density_bins(grid_values.size) if n_bins is None else n_bins
-        grid = bin_edges(grid_values, core, name=name)
+        builder = bin_edges
+        if builder is _STANDARD_BIN_EDGES:
+            grid, realized_core = _refined_grid(grid_values, core, name)
+        else:
+            # The final edges alone cannot distinguish core bins from refinements.
+            grid = builder(grid_values, core, name=name)
     else:
         grid = np.asarray(edges, dtype=float)
     if grid.ndim != 1 or grid.size < 3 or np.any(np.diff(grid) <= 0.0):
@@ -1786,7 +1805,7 @@ def _grid(
     )
     if mask_bins.shape != (n_total,):
         raise ValueError(f"occupied= needs one entry per bin ({n_total}); got {mask_bins.shape}")
-    return _Grid(grid, bins, n_total, n_total - 1, mask_bins, core, grid_values)
+    return _Grid(grid, bins, n_total, n_total - 1, mask_bins, core, grid_values, realized_core)
 
 
 def _table_at(
@@ -2458,6 +2477,7 @@ def fit_conditional_density(
         density_reading_passes=density.knot_passes[0],
         density_reading_capped_rows=density.knot_passes[1],
         core_bins=grid.core,
+        realized_core_bins=grid.realized_core,
     )
     if predict_designs is None:
         return density, report

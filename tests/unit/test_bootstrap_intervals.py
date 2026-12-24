@@ -21,6 +21,7 @@ from scipy.stats import norm
 from sklearn.linear_model import LinearRegression
 
 from cleverly import ATE, CausalStudy, PointTreatment, _support, load
+from cleverly._studied_widths import CONCENTRATED_LIMIT
 from cleverly.estimators import TMLE
 from cleverly.inference.bootstrap import (
     REFIT_CONTRACT,
@@ -37,7 +38,7 @@ from cleverly.learners import GLM
 from cleverly.longitudinal import LTMLE, SDR
 from tests import discrete_law_longitudinal_horizon as law_
 from tests import longitudinal_horizon_plans as plans_
-from tests.discrete_law import PROBS, SUPPORT
+from tests.discrete_law import PROBS, SUPPORT, G
 from tests.discrete_law_longitudinal import CellMeans
 from tests.studies import canonical_ltmle
 from tests.unit.test_ltmle_bootstrap import _end_columns
@@ -45,7 +46,13 @@ from tests.unit.test_ltmle_bootstrap import _end_columns
 ALPHA = 0.05
 
 
-def _binary_ate(requested: int, *, study: bool) -> Any:
+def _binary_ate(
+    requested: int,
+    *,
+    study: bool = False,
+    estimands: tuple[str, ...] = ("ate",),
+    known: bool = False,
+) -> Any:
     index = np.random.default_rng(18633).choice(len(SUPPORT), 1000, p=PROBS.ravel())
     frame = pd.DataFrame(np.asarray(SUPPORT, float)[index], columns=["W", "A", "Y"])
     settings: dict[str, Any] = {
@@ -61,8 +68,14 @@ def _binary_ate(requested: int, *, study: bool) -> Any:
         design = PointTreatment(outcome="Y", treatment="A", adjustment=("W",))
         return CausalStudy(frame, design=design).identify(ATE()).estimate(**settings)
     return (
-        TMLE(estimands=("ate",), **settings)
-        .fit(frame, outcome="Y", treatment="A", covariates=["W"])
+        TMLE(estimands=estimands, **settings)
+        .fit(
+            frame,
+            outcome="Y",
+            treatment="A",
+            covariates=["W"],
+            treatment_probabilities=G[frame["W"].to_numpy(dtype=int)] if known else None,
+        )
         .single()
     )
 
@@ -104,7 +117,7 @@ def test_binary_ate_percentile_support_depends_on_refits(study: bool, tmp_path: 
         assert raw.level == summary.level == pytest.approx(0.95)
         assert summary.support.row == "T01.binary"
         assert summary.support.label == label
-        assert summary.support.limits == ()
+        assert summary.support.limits == (CONCENTRATED_LIMIT,)
         assert "Binary inference" in summary.support.reason
         if requested == 3:
             assert not summary.support.evidence
@@ -153,6 +166,88 @@ def test_binary_ate_percentile_support_depends_on_refits(study: bool, tmp_path: 
                 assert "95%" in text and "200" in text
             else:
                 assert "experimental" not in text
+
+
+@pytest.mark.parametrize(
+    "estimands",
+    [
+        ("ey0",),
+        ("ey1",),
+        ("ate",),
+        ("rr",),
+        ("ey0", "ey1", "ate"),
+        ("ate", "ey1", "ey0"),
+        ("ey", "ate"),
+        ("ate", "rr"),
+    ],
+)
+@pytest.mark.parametrize("known", [False, True], ids=["estimated", "known"])
+def test_point_percentile_support_by_target(estimands: tuple[str, ...], known: bool) -> None:
+    plain = _binary_ate(0, estimands=estimands, known=known)
+    fit = _binary_ate(200, estimands=estimands, known=known)
+    table = fit.to_frame().set_index("estimand")
+    expected = {"ey[0]", "ey[1]", "ate"} if "ey" in estimands else set(estimands)
+    assert set(fit.estimates) == set(fit.bootstrap.draws) == expected
+    excluded = not known and "rr" in estimands
+    for name in expected:
+        estimate = fit[name]
+        baseline = plain[name]
+        assert baseline.support.label == "supported" and estimate.support == baseline.support
+        assert estimate.psi == pytest.approx(baseline.psi)
+        assert estimate.std_error == pytest.approx(baseline.std_error)
+        assert estimate.ci == pytest.approx(baseline.ci)
+        summary = estimate.bootstrap
+        draws = fit.bootstrap.draws[name]
+        raw = fit.bootstrap.interval(name, ALPHA)
+        assert raw.support == _support.UNCLASSIFIED
+        np.testing.assert_array_equal(summary.draws, draws)
+        np.testing.assert_array_equal(raw.draws, draws)
+        assert summary.std_error == pytest.approx(np.std(draws, ddof=1))
+        assert summary.std_error == pytest.approx(raw.std_error)
+        assert summary.ci == pytest.approx(raw.ci)
+        assert summary.ci == pytest.approx(np.quantile(draws, [0.025, 0.975]))
+        assert summary.n_requested == summary.n_replicates == 200
+        assert summary.n_failed == 0 and np.isfinite(summary.draws).all()
+        assert summary.level == pytest.approx(0.95)
+        record = summary.support
+        assert record.row == ("T31" if known else "T01.binary")
+        assert record.limits == baseline.support.limits
+        assert _support.outcome_conditions(record.reason) == _support.outcome_conditions(
+            baseline.support.reason
+        )
+        if not excluded:
+            assert _support.RATE_CONDITION_SENTENCE in record.reason
+        for row in (estimate.to_dict(), table.loc[name]):
+            assert row["support"] == "supported"
+            assert row["bootstrap_support"] == record.label
+            assert row["bootstrap_support_reason"] == record.reason
+            assert row["bootstrap_std_err"] == pytest.approx(raw.std_error)
+            assert row["bootstrap_ci_lower"] == pytest.approx(raw.ci[0])
+            assert row["bootstrap_ci_upper"] == pytest.approx(raw.ci[1])
+            assert row["bootstrap_n_requested"] == row["bootstrap_n_usable"] == 200
+            assert row["bootstrap_n_failed"] == 0
+            assert row["bootstrap_level"] == pytest.approx(0.95)
+        if name == "ate" and not excluded:
+            assert record.evidence == baseline.support.evidence
+            assert "experimental" not in repr(summary)
+            assert record.label == "supported" and record.evidence
+        else:
+            assert record.label == "experimental" and not record.evidence
+            assert "experimental" in repr(summary) and "study 200" not in repr(summary)
+            if excluded:
+                assert "P1 only" in record.reason
+            else:
+                assert "measured the ATE only" in record.reason
+                reason = f"percentile interval for {name}."
+                assert reason in record.reason
+                for report in (fit.summary(), estimate.summary(), summary.summary()):
+                    assert reason in " ".join(str(report).split())
+
+    if {"ey0", "ey1"} <= expected:
+        derived = fit.contrast(lambda p: p[0] - p[1], ["ey1", "ey0"], name="ate")
+        assert derived.bootstrap.support.label == "experimental"
+        for name in ("ey0", "ey1"):
+            assert f"percentile interval for {name}." in derived.bootstrap.support.reason
 
 
 # ------------------------------------------------------------------ T2: the BCa interval
@@ -397,11 +492,11 @@ def _canonical(**settings: Any) -> Any:
 
 
 def _g01_lists(monkeypatch: pytest.MonkeyPatch, kind: str) -> None:
-    """The mutation: row ``G01`` also lists ``kind``."""
+    """The mutation: row ``G01`` also lists ``kind``, and does not say which targets it scored."""
     from dataclasses import replace
 
     rows = tuple(
-        replace(row, kinds=row.kinds | {kind}) if row.id == "G01" else row
+        replace(row, kinds=row.kinds | {kind}, targets=None) if row.id == "G01" else row
         for row in _support.registered_rows()
     )
     monkeypatch.setattr(_support, "registered_rows", lambda: rows)
@@ -433,10 +528,14 @@ class TestSupport:
         monkeypatch.setattr("cleverly.longitudinal.estimator.run_bootstrap", collect)
         percentile = _canonical(n_bootstrap=200)
         bca = _canonical(n_bootstrap=200, bootstrap_interval="bca")
+        # The study scored the percentile interval of one level and one difference.
+        measured = {"ey_regimen[always]", "ate_regimen[always vs never]"}
+        assert measured < set(bca.estimates)
         for name, estimate in bca.estimates.items():
             # The same fit and row: only the interval's kind differs.
             assert percentile[name].bootstrap.n_replicates == estimate.bootstrap.n_replicates == 200
-            assert percentile.estimates[name].bootstrap.support.label == "supported"
+            expected = "supported" if name in measured else "experimental"
+            assert percentile.estimates[name].bootstrap.support.label == expected, name
             assert estimate.bootstrap.interval == "bca"
             assert estimate.bootstrap.support.label == "experimental"
             assert estimate.bootstrap.support.row == "G01"
@@ -444,13 +543,18 @@ class TestSupport:
         summary = bca.summary()
         assert "BCa 95% CI" in _bootstrap_table(summary).columns
         assert "bootstrap_experimental" in summary.note_codes
-        assert "bootstrap_experimental" not in percentile.summary().note_codes
 
     def test_a_row_that_lists_bca_supports_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        """The mutation control: the label follows the row, not a constant."""
+        """The mutation control: the label follows the row, not a constant.
+
+        No study ran this width for a BCa interval, so the label is read beneath it.
+        """
         _g01_lists(monkeypatch, "bootstrap_bca")
         result = _canonical(n_bootstrap=3, bootstrap_interval="bca")
-        assert all(e.bootstrap.support.label == "supported" for e in result.estimates.values())
+        records = [
+            _support.without_width(item.bootstrap.support) for item in result.estimates.values()
+        ]
+        assert {record.label for record in records} == {"supported"}
 
     @pytest.mark.parametrize("cls", [LTMLE, SDR])
     def test_a_rule_and_policy_bca_fit_is_experimental(self, cls: Any) -> None:
@@ -502,7 +606,7 @@ class TestTheBootstrapBand:
         """The mutation control: the band's label follows the ``bootstrap_band`` kind."""
         _g01_lists(monkeypatch, "bootstrap_band")
         band = _canonical(n_bootstrap=3, simultaneous=True).bootstrap_band
-        assert band is not None and band.support.label == "supported"
+        assert band is not None and _support.without_width(band.support).label == "supported"
 
     def test_no_band_without_simultaneous(self) -> None:
         assert _fit(n_bootstrap=3, simultaneous=False).bootstrap_band is None

@@ -1082,6 +1082,16 @@ def cv_summary(report: CVTargeting, detail: Detail) -> Summary:
         header.append((vocabulary.SPLITS, count_text(report.repeats)))
     words = vocabulary.CV_SPREAD_WORDS["inference" if inferential else "withheld"]
     notes = [note("cv_two_reports", vocabulary.NOTE_TEXTS["cv_two_reports"].format(spread=words))]
+    # Read from the field and not from the labels, which agree on a fit with no row.
+    fold_averaged = report.headline == "fold_evaluated"
+    kinds = ("fold-averaged", "whole-sample")
+    reported, other = kinds if fold_averaged else kinds[::-1]
+    notes.append(
+        note(
+            "cv_other_report",
+            vocabulary.NOTE_TEXTS["cv_other_report"].format(headline=reported, other=other),
+        )
+    )
     if report.repeats > 1:
         notes.append(
             note(
@@ -1091,9 +1101,10 @@ def cv_summary(report: CVTargeting, detail: Detail) -> Summary:
                 ].format(repeats=count_text(report.repeats)),
             )
         )
-    if report.fold_evaluated:
-        level = 1.0 - next(iter(report.fold_evaluated.values())).alpha
-        _, status_notes = estimates_table(report.fold_evaluated, level=level)
+    headline = report.fold_evaluated if fold_averaged else report.pooled
+    if headline:
+        level = 1.0 - next(iter(headline.values())).alpha
+        _, status_notes = estimates_table(headline, level=level)
         notes.extend(status_notes)
     sections: list[SummarySection] = []
     if detail == "full":

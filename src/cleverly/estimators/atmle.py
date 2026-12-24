@@ -3616,7 +3616,16 @@ def _fit_kept(
     if working_models is None:
         # The selection rows are fixed by the outer split, so the dictionaries' widths and
         # the selection's memory are known before any learner runs (X141, X154-F1).
-        budget = selection_budget(w, split, form, basis, random_state, controls_only, inner_folds)
+        budget = selection_budget(
+            w,
+            split,
+            form,
+            basis,
+            random_state,
+            controls_only,
+            inner_folds,
+            missing=checked.seen is not None,
+        )
         check_selection_budget(
             budget,
             w,
@@ -3627,6 +3636,7 @@ def _fit_kept(
             controls_only,
             inner_folds,
             max_memory_bytes,
+            missing=checked.seen is not None,
         )
     jobs = _resolved_jobs(n_jobs)
     route: tuple[str, int] = ("serial", 1)
@@ -3859,7 +3869,8 @@ def _route_peak(
     budget: SelectionBudget, route: tuple[str, int], covariates: FloatArray, inner_folds: int
 ) -> int:
     """The predicted peak in bytes of the selections run by ``route`` (:func:`_parallel_route`),
-    worker processes included.
+    worker processes included. Both parallel routes count the parent's retained nuisance
+    arrays once. The serial route predicts only the selection's own additional memory.
 
     Every array goes to a worker by pickle (no memory map, :func:`_in_order`). For
     ``selections`` the parent builds every selection's payload (its rows of the data and its
@@ -3875,12 +3886,16 @@ def _route_peak(
     payload = _row_bytes(rows, covariates.shape[1])
     if kind == "selections":
         count = len(budget.rows)
-        return (count + 2 * w) * payload + w * (budget.peak_bytes + payload + _WORKER_BYTES)
+        return (
+            budget.retained_bytes
+            + (count + 2 * w) * payload
+            + w * (budget.peak_bytes + payload + _WORKER_BYTES)
+        )
     if kind == "fold paths":
         q = _path_width(budget)
         held = 4 * inner_folds * q * q + payload
         peak = held + int(8 * q * q * (2 * w + 3.5)) + w * (8 * 5 * q * q + _WORKER_BYTES)
-        return max(budget.peak_bytes, peak)
+        return budget.retained_bytes + max(budget.peak_bytes, peak)
     return budget.peak_bytes
 
 
@@ -4026,12 +4041,32 @@ class SelectionBudget:
     peak_bytes : int
         The predicted peak in bytes above the arrays already held, the largest over the
         selections of the dictionary and the lasso phases.
+    retained_bytes : int
+        Bytes the parent retains from the nuisance map during parallel selection.
     """
 
     rows: tuple[IntArray, ...]
     bases: tuple[Any, ...]
     widths: tuple[tuple[int, int], ...]
     peak_bytes: int
+    retained_bytes: int
+
+
+def _retained_bytes(split: Folds, form: Form, *, missing: bool) -> int:
+    """Task indices, nuisance map results and separate outer stacks in :func:`_fit_kept`."""
+    folds = split.n_folds
+    # Each outer or pair task partitions the rows. A single fold holds every row twice,
+    # once in flatnonzero's held indices and once in the int64 training vector.
+    tasks = folds * (folds + 1) // 2 if form == "cv" else folds
+    indices = tasks * np.dtype(np.intp).itemsize
+    if folds == 1:
+        indices += np.dtype(np.int64).itemsize
+    # Each row occurs in one outer result and, for CV, one pair result per other fold.
+    # Six nuisance and four raw values include both source columns. The observed mask
+    # adds q, g_delta and raw g_delta. The outer stacks hold one more copy per row.
+    copies = folds + 1 if form == "cv" else 2
+    columns = 13 if missing else 10
+    return split.n * (indices + copies * columns * 8)
 
 
 def _selection_rows(split: Folds, form: Form) -> list[IntArray]:
@@ -4048,6 +4083,8 @@ def selection_budget(
     random_state: int,
     controls_only: bool,
     inner_folds: int,
+    *,
+    missing: bool,
 ) -> SelectionBudget:
     """Fit the working basis on each selection's rows and predict the selection's memory.
 
@@ -4072,11 +4109,13 @@ def selection_budget(
         Whether the external data hold controls only.
     inner_folds : int
         The inner folds of each selection's cross-validated lasso.
+    missing : bool
+        Whether the fit uses an observed outcome mask.
 
     Returns
     -------
     SelectionBudget
-        The fitted bases, widths and predicted peak.
+        The fitted bases, widths, selection peak and bytes retained from the nuisance map.
     """
     from ._working_basis import _with_constant
 
@@ -4097,7 +4136,13 @@ def selection_budget(
             _lasso_bytes(min(q_b, n), n, p, q_b, inner_folds),
             _lasso_bytes(min(q_e, n), n, p, q_e, inner_folds),
         )
-    return SelectionBudget(tuple(rows), tuple(bases), tuple(widths), int(peak))
+    return SelectionBudget(
+        tuple(rows),
+        tuple(bases),
+        tuple(widths),
+        int(peak),
+        _retained_bytes(split, form, missing=missing),
+    )
 
 
 def _size(count: int) -> str:
@@ -4114,6 +4159,8 @@ def check_selection_budget(
     controls_only: bool,
     inner_folds: int,
     max_memory_bytes: int | None,
+    *,
+    missing: bool,
 ) -> None:
     """Refuse a working-model selection predicted not to fit, before any learner runs.
 
@@ -4164,7 +4211,14 @@ def check_selection_budget(
             else clone(basis).set_params(interactions=False)
         )
         cheaper = selection_budget(
-            covariates, split, form, additive, random_state, controls_only, inner_folds
+            covariates,
+            split,
+            form,
+            additive,
+            random_state,
+            controls_only,
+            inner_folds,
+            missing=missing,
         )
         alternative = (
             f"Pass working_basis=cleverly.{additive!r} (basis= to fit_adaptive_tmle), which has "

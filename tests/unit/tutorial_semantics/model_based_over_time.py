@@ -180,9 +180,21 @@ def _check_blips(namespace: dict[str, Any]) -> None:
     assert [index for index, value in held.items() if not value] == [("offer_day10", 1)]
     assert [round(effects.loc[("offer_day10", 1), c], 2) for c in ("ci_low", "ci_high")] == [
         3.00,
-        4.68,
+        4.69,
     ]
-    assert _support(blips.estimates.values()) == {("supported", "G42.three_nodes")}
+    supported = {
+        "blip[offer_discharge:1.0:intercept]",
+        "blip[offer_discharge:1.0:lives_alone]",
+        "blip[offer_day10:1.0:intercept]",
+        "blip[offer_day10:1.0:lives_alone]",
+        "blip[offer_day20:1.0:intercept]",
+        "ey_reference",
+        LEVELS[0],
+        CONTRAST,
+    }
+    assert set(blips.estimates) == supported | {LEVELS[1]}
+    assert _support(blips[name] for name in supported) == {("supported", "G42.three_nodes")}
+    assert _support([blips[LEVELS[1]]]) == {("experimental", "G42.three_nodes")}
     # The blip model's gain is the patients' mean of the summed effects, so the interpret cell's
     # "more than half of the gain comes from the discharge offer, most of that among patients who
     # live alone" reads these rows weighted by the share who live alone.
@@ -194,8 +206,8 @@ def _check_blips(namespace: dict[str, Any]) -> None:
     gain = blips[CONTRAST].psi
     assert sum(part.values()) == pytest.approx(gain, abs=1e-6)
     discharge = part[("offer_discharge", 0)] + part[("offer_discharge", 1)]
-    # "The discharge offer carries 5.98 of the 10.82 points, 4.69 of them from patients who live
-    # alone, though they are only 0.350 of the patients."
+    # "The discharge offer contributes 5.98 of the 10.82 points, 4.69 from patients who live
+    # alone, just 0.350 of the group."
     assert round(discharge, 2) == 5.98
     assert round(part[("offer_discharge", 1)], 2) == 4.69
     assert round(share, 3) == 0.350
@@ -255,9 +267,9 @@ def _check_assessment(namespace: dict[str, Any]) -> None:
 def _check_sensitivity(namespace: dict[str, Any]) -> None:
     moves = pd.DataFrame(namespace["move_rows"]).set_index("dropped").round(2)
     risk, flags = moves.loc["without discharge risk"], moves.loc["without symptom flags"]
-    # "by -6.26 and -6.57 standard errors without the discharge risk, and by -7.36 and -10.83".
-    assert risk.tolist() == [-6.26, -6.57]
-    assert flags.tolist() == [-7.36, -10.83]
+    # "by -6.26 and -6.56 standard errors without the discharge risk, and by -7.36 and -10.82".
+    assert risk.tolist() == [-6.26, -6.56]
+    assert flags.tolist() == [-7.36, -10.82]
     assert (moves < 0).all().all()
 
 
@@ -280,8 +292,8 @@ def _check_targeted(namespace: dict[str, Any]) -> None:
     assert table["covers"].all()
     assert round(float(table.loc[("g-formula", "gain over never"), "truth"]), 2) == 6.08
     fits = namespace["targeted_fits"]
-    # "The g-formula's fits read `supported`": the Gaussian row holds rule cells (G2 and G5).
-    assert fits["g-formula"][TARGETED].support.label == "supported"
+    # "Both gains read `experimental`": the Gaussian row's rule cells (G2 and G5) scored the level.
+    assert fits["g-formula"][TARGETED].support.label == "experimental"
     assert fits["g-formula"][TARGETED].support.row == "G29.g2_g5"
     # "LTMLE's read `experimental`": no LTMLE study has a continuous score.
     assert fits["LTMLE"][TARGETED].support.label == "experimental"
@@ -296,6 +308,9 @@ def _check_blip_overlap(namespace: dict[str, Any]) -> None:
     positivity = namespace["blips"].structural_diagnostics
     assert [round(value, 4) for value in positivity.smallest_eigenvalue[:2]] == [0.2758, 0.4277]
     assert all(share == 0.0 for share in positivity.extreme_share)
+    # "The thinnest rests on 344 patients and holds the information of about 298".
+    thinnest = min(positivity.limiting_cell, key=lambda cell: cell.information)
+    assert (thinnest.rows, round(thinnest.information)) == (344, 298)
     quantiles = namespace["quantiles"]
     # "the smallest is 0.075, at the discharge offer": the figure's values, printed beside it.
     assert round(float(quantiles["min"].min()), 3) == 0.075

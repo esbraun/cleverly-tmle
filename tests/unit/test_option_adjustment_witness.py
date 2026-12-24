@@ -35,6 +35,7 @@ import pytest
 from scipy.special import expit, logit
 
 import cleverly._support as support_module
+from cleverly._support import MeasuredTarget
 from cleverly.data import CausalData
 from cleverly.estimators import TMLE
 from tests.studies import _option_adjustment_laws as laws
@@ -326,7 +327,8 @@ class TestTheStudyFits:
         assert "treatment_adjustment" in declared.reason
 
 
-ATE_ONLY = "This study checked only the ATE interval for this fitting mode."
+#: The sentence of the stacked row for an estimate it did not measure, without the row id.
+ATE_ONLY = 'measured only the difference between arms "1" and "0", not this estimate.'
 MODES = ("in_sample", "stacked")
 
 
@@ -485,7 +487,8 @@ class TestIntervalEvidence:
             assert row.key.splitting == (mode,)
             assert dict(row.key.options)["treatment_adjustment"] is True
             assert row.kinds == {"point", "wald"}
-            assert row.wald_estimands == ({"ate"} if mode == "stacked" else None)
+            ate = MeasuredTarget("difference", ("1", "0"), None)
+            assert row.targets == ((ate,) if mode == "stacked" else None)
             cells = [f"interval_calibration/{mode}__correctly_specified"]
             if mode == "in_sample":
                 cells.extend(["double_robustness/treatment_correct", "ey1", "ey0"])

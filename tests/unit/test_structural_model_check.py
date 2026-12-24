@@ -119,8 +119,8 @@ def _run(
     shipped = module._split_covariance
     calls: list[dict[str, Any]] = []
 
-    def record(differences: Any, curves: Sequence[Any], cluster: Any) -> Any:
-        covariance = shipped(differences, curves, cluster)
+    def record(differences: Any, curves: Sequence[Any], cluster: Any, centring: Any = None) -> Any:
+        covariance = shipped(differences, curves, cluster, centring)
         calls.append({"differences": differences, "curves": list(curves), "cluster": cluster})
         return covariance
 

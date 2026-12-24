@@ -952,6 +952,7 @@ LEFT_NONE = {
 }
 #: Builders that carry the family of their inputs.
 DERIVED = {
+    ("src/cleverly/estimators/base.py", "_unreported_ratio"),
     ("src/cleverly/inference/influence.py", "make_estimate"),
     ("src/cleverly/inference/influence.py", "median_estimates"),
     ("src/cleverly/inference/results.py", "smooth_contrast"),

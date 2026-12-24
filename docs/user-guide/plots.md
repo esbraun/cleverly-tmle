@@ -38,6 +38,9 @@ The last column names the method that draws the same figure from the object itse
 | How much does treating by a score first gain over treating at random? | `targeting` | a curve that ranks units by a score (`TargetingCurve`) | `.plot()` on that curve |
 | Do a simulation study's intervals cover the true value, and how do they miss? | `zipper` | a finished coverage study, which refits on simulated data with a known truth (`StudyResult`) | `study.plot()` |
 
+You [choose and validate the learners](methods-learners.md#choosing-and-checking-learners)
+for your analysis. No support label certifies them.
+
 The [plotting reference](../api/plotting.md) lists which result types each shortcut belongs to, and
 how the plots draw fits over time, fits with outside data and fits with exact event times. A
 [mediation fit](mediation.md) draws its six estimates with `forest`, its treatment model with
@@ -83,9 +86,14 @@ such as why an interval is missing or which numbers only describe the data. They
 estimate or its band is *experimental*: no simulation study covers a fit like it, the study of such
 a fit did not measure this estimate, or a condition such as too few clusters applies. Include the
 [outcome assumption](inference.md#when-rare-outcomes-are-missing) with a point TMLE estimate when
-the notes give one, even for a supported interval. The figure itself does not mark this, so read
-`notes(fig)` or the result's `summary()` before you share a figure, as [read the support
-label](reading-output.md#read-the-support-label) explains.
+the notes give one, even for a supported interval. With clusters, include the note on [the kinds of
+clusters the sample can miss](inference.md#kinds-of-clusters-the-sample-can-miss) too.
+
+Before sharing a figure, read its [support labels](reading-output.md#read-the-support-label)
+in `notes(fig)`. When a [targeting curve](conditional-effects.md#check-how-well-a-score-ranks-who-to-treat-first)
+shows brackets for the TOC band, the notes give the band's label and reason for the score
+you plotted. If you plotted the comparison score, the band note in `summary()` still describes
+the primary score.
 
 ## Large data
 

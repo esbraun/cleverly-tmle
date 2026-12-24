@@ -432,7 +432,9 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "no_inference": "warning",
         "experimental": "note",
         "outcome_assumption": "note",
+        "cluster_population": "note",
         "in_sample_flexible": "warning",
+        "wide_design": "warning",
         "weights_capped": "note",
         "weighted_population": "note",
         "t_reference": "note",
@@ -443,6 +445,8 @@ NOTE_CODES: Mapping[str, NoteKind] = MappingProxyType(
         "mover": "note",
         "repeated_splits": "note",
         "simultaneous_bands": "note",
+        "dose_few_rows": "note",
+        "dose_past_band": "note",
         "bootstrap_diagnostic": "note",
         "bootstrap_experimental": "note",
         "score_unsolved": "warning",
@@ -558,7 +562,8 @@ SUPPORT_QUALIFIERS: Final[Mapping[str, str]] = MappingProxyType(
 )
 
 #: Plain words for the qualifiers of a longitudinal fit, which name each treatment and
-#: censoring factor the data declares known by role and node (``known_treatment@1``).
+#: censoring factor the data declares known by role and node (``known_treatment@1``), and the
+#: censoring factors estimated beside declared ones (``estimated_censoring@1``).
 SUPPORT_KNOWN_FACTORS: Final = "which treatment and censoring mechanisms are declared known"
 
 #: Fit-time warnings a note already states, by that note's code: when the note prints, a
@@ -665,6 +670,31 @@ WEIGHTED_POPULATION_DESIGN: Final[Mapping[str, str]] = MappingProxyType(
 #: Appended to a quoted warning the fit raised more than once.
 REPEATS: Final = " ({count} times)"
 
+#: The samples that miss a kind of cluster with the share the cluster note prints
+#: (:func:`~cleverly.inference.cluster.absent_cluster_share` at its default level).
+ABSENT_SAMPLES: Final = "1 in 20"
+#: The rare cells of the study clustered-site-composition: the share of clusters that respond,
+#: the interval's level, its lowest coverage and the design that coverage was read at.
+RARE_CLUSTER_READING: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "rare": "10%",
+        "level": "95%",
+        "coverage": "87.6%",
+        "design": "26 clusters of unequal size",
+    }
+)
+#: The clusters an estimate's interval reads, by ``SampledClusters.group``.
+SAMPLED_CLUSTERS: Final[Mapping[str, str]] = MappingProxyType(
+    {
+        "all": "{count} sampled ones with observed outcomes",
+        "arm": "{count} sampled clusters with observed outcomes in that treatment group",
+        "smallest_arm": (
+            "{count} sampled clusters with observed outcomes in the group that has the fewest"
+        ),
+        "regimen": "{count} sampled clusters with observed outcomes under the regimen",
+    }
+)
+
 NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
     {
         "no_inference": (
@@ -684,10 +714,41 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "The numbers are computed as for a validated fit; read {what} with more caution. "
             "The full summary gives the reason."
         ),
+        "cluster_population": (
+            "{names}: this interval describes a population of clusters from {clusters}. A kind "
+            "of cluster that makes up {share} of the clusters in the population is absent from "
+            "{absent} such samples."
+        ),
+        "cluster_population_limit": (
+            "This is not a safe limit. A more common kind can be drawn too few times, and the "
+            "interval can still miss too often: in simulations where {rare} of clusters responded, "
+            "{level} intervals covered as little as {coverage} ({design}). "
+            "More rows in the same clusters do not help."
+        ),
         "in_sample_flexible": (
             "The models were fitted and evaluated on the same rows. With flexible learners "
             "this can make the interval too narrow; cross-fitting (cross_fit=True, or "
             "CrossFitting() in a study method) gives out-of-fold predictions."
+        ),
+        "wide_design": (
+            "The outcome model has too many columns for the rows, clusters or events it was both "
+            "fitted and evaluated on, so the support label does not extend to the interval of "
+            "{names}. {advice}"
+        ),
+        "unread_design": (
+            "cleverly could not count the columns of the outcome model, which was fitted and "
+            "evaluated on the same rows, so the support label does not extend to the interval of "
+            "{names}. {advice}"
+        ),
+        "wide_design_longitudinal": (
+            "An outcome or hazard model has too many columns for the rows, clusters or events it "
+            "was both fitted and evaluated on, so the support label does not extend to the "
+            "interval of {names}. {advice}"
+        ),
+        "unread_design_longitudinal": (
+            "cleverly could not count the columns of the outcome or hazard models, which were "
+            "fitted and evaluated on the same rows, so the support label does not extend to the "
+            "interval of {names}. {advice}"
         ),
         "in_sample_flexible_bounds": (
             "Cross-fitting a continuous outcome also needs the lowest and highest values it can "
@@ -714,7 +775,8 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         ),
         "t_reference": (
             "A row based on fewer than {threshold} effective clusters, in the fit or in its "
-            "stratum, or averaged over cross-fitting folds, takes its interval and p-value "
+            "stratum, or decided by fewer than that in a structural nested mean model, or "
+            "averaged over cross-fitting folds, takes its interval and p-value "
             "from a t distribution with the degrees of freedom in the df column, which widens "
             "them. The effective count is the number of clusters with positive weight mass "
             "when their masses are equal, and fewer when the mass is concentrated in some of "
@@ -734,12 +796,12 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         "skew_widened": (
             "The interval of {names} is built from a t distribution with the degrees of freedom "
             "in the df column, which widens it when a few rows carry most of the uncertainty, "
-            "and it is widened further on the side where a skewed outcome makes misses more "
+            "and it is widened further on the side where {cause} makes misses more "
             "likely, so it need not be centred on the estimate. The p-value is the level at "
             "which the interval would just reach the null value."
         ),
         "skew_widened_large_df": (
-            "The interval of {names} is widened on the side where a skewed outcome makes misses "
+            "The interval of {names} is widened on the side where {cause} makes misses "
             "more likely, so it need not be centred on the estimate. Its t distribution has "
             "{df_floor} or more degrees of freedom, so it is close to the normal one. The "
             "p-value is the level at which the interval would just reach the null value."
@@ -777,6 +839,18 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
             "is computed from each observation's contribution to the estimate, averaged over "
             "the splits."
         ),
+        "dose_few_rows": (
+            "A few rows carry most of the uncertainty of the interval of {names}, because of a "
+            "large dose weight or an uncommon or extreme outcome, so its coverage can stay "
+            "below its level. More rows near the dose help; a wider bandwidth can also help, but "
+            "it estimates a more smoothed mean."
+        ),
+        "dose_past_band": (
+            "At {names} the row's own interval reaches past the simultaneous band on at least "
+            "one side, because the band carries no small-sample correction. For a statement "
+            "about all rows, take the further limit on each side there. For one row chosen "
+            "before the fit, read its own interval."
+        ),
         "simultaneous_bands": (
             "The bands cover all {count} rows at once with {level} probability; use them "
             "when you read several rows together."
@@ -803,6 +877,9 @@ NOTE_TEXTS: Mapping[str, str] = MappingProxyType(
         "bootstrap_experimental": (
             "No validation study covers the bootstrap interval of {names} for this kind of "
             "fit, so cleverly marks it experimental."
+        ),
+        "experimental_joint_coverage": (
+            "These experimental bands target {level} joint coverage across {count} rows. {reason}"
         ),
         "bands_experimental": (
             "No validation study covers the bands for this kind of fit, so cleverly marks "
@@ -3490,6 +3567,10 @@ STRUCTURAL_EXTREME: Final = (
     "Largest share of rows with an estimated treatment probability within {margin} of 0 or 1, "
     "over the time points: {share}."
 )
+STRUCTURAL_THIN_CELL: Final = (
+    "Thinnest cell: at time {time}, level {level} against level {reference}{where} rests on "
+    "{rows} row(s), about {information} rows' worth of information."
+)
 STRUCTURAL_RESTRICTION: Final = (
     "the effect of each treatment time, with later treatments at their reference, is linear "
     "in the declared blip features"
@@ -3686,6 +3767,13 @@ DIAGNOSTICS_TIME: Final = "time {time}"
 DIAGNOSTICS_EIGENVALUE: Final = "smallest eigenvalue"
 DIAGNOSTICS_EXTREME: Final = "near 0 or 1"
 DIAGNOSTICS_RATIO: Final = "identification ratio"
+DIAGNOSTICS_CELL_TABLE: Final = "Where the fewest rows decide the coefficients"
+DIAGNOSTICS_CELL: Final = "thinnest cell"
+DIAGNOSTICS_LEVEL: Final = "{level} vs {reference}"
+DIAGNOSTICS_CELL_ROWS: Final = "rows"
+DIAGNOSTICS_CELL_WORTH: Final = "rows' worth"
+DIAGNOSTICS_UNIT: Final = "largest unit share"
+DIAGNOSTICS_CELL_WHERE: Final = " where {cell}"
 DIAGNOSTICS_CONSTANT: Final = "Fits with a one-class fold"
 DIAGNOSTICS_READING: Final = (
     "smallest eigenvalue is the smallest standardized eigenvalue of the estimating "
@@ -3696,7 +3784,12 @@ DIAGNOSTICS_READING: Final = (
     "second moment times the treatment's own variance: near zero, the history nearly "
     "determines the treatment where a blip feature is nonzero. near 0 or 1 is the share of "
     "rows whose estimated treatment probability lies within the positivity margin of 0 or "
-    "1; a dose has none."
+    "1; a dose has none. thinnest cell is the pattern of the blip features, and the "
+    "comparison of two treatment levels there, that the data say least about. rows counts the "
+    "rows that decide it, and rows' worth is the information behind it: a fit "
+    "refuses below 5 and warns below 10. largest unit share is the most that one row, or "
+    "one cluster, contributes to any direction of that time's coefficients: near 100%, that "
+    "one decides a coefficient."
 )
 
 #: What one row of a longitudinal table estimates, keyed by the name's prefix and the
@@ -4269,6 +4362,7 @@ T1_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "split_spread": "note",
         "spread_missing": "note",
         "cv_two_reports": "note",
+        "cv_other_report": "note",
         "cv_first_split": "note",
         "left_out": "note",
         "search_stopped": "note",
@@ -4335,6 +4429,10 @@ T1_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "differ for ratios and for effects among the treated or untreated. Neither "
             "column here holds the correction for few effective rows in a treatment group, so "
             "the interval in the result's main table can be wider."
+        ),
+        "cv_other_report": (
+            "The result reports the {headline} estimate. Its evidence label does not cover the "
+            "{other} estimate, which is experimental in this report."
         ),
         "cv_first_split": (
             "Both estimates combine {repeats} splits by their median; the fold columns "
@@ -4499,6 +4597,12 @@ T4_NOTE_CODES: Final[Mapping[str, NoteKind]] = MappingProxyType(
         "limits_withheld": "warning",
         "limits_descriptive": "warning",
         "limits_descriptive_gamma": "warning",
+        "limits_descriptive_level": "warning",
+        "limits_descriptive_width": "warning",
+        "limits_descriptive_strength": "warning",
+        "tilt_descriptive_gamma": "warning",
+        "tilt_descriptive_between": "warning",
+        "tilt_descriptive_width": "warning",
         "rv_limit": "note",
         "alignment_stated": "note",
         "joint_strength": "note",
@@ -4598,18 +4702,30 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "adjustment left out have the outcome-side strength of its row (cf_y) and the "
             "treatment-side strength of its column (cf_d), at alignment {rho}."
         ),
+        # One sentence each: a battery row prints a reading up to its first full stop, and the
+        # equal-strength condition, the conversion and the trade-off all have to reach it.
         "verdict_evalue": (
-            "An unmeasured confounder would need a risk ratio of {point} with both the "
-            "treatment and the outcome, beyond the measured covariates, to explain away the "
-            "estimate; {limit_sentence}"
+            "With equal links to the treatment and the outcome, an unmeasured confounder would "
+            "need a risk ratio of {point} with each{conversion}, beyond the measured "
+            "covariates, to explain away the estimate, {limit}{trade_off}."
         ),
         "verdict_evalue_per_arm": (
-            "An unmeasured confounder would need a risk ratio of {point} in each of four "
-            "associations, with the treatment and with the outcome in each of the two arms, "
-            "beyond the measured covariates, to explain away the estimate; {limit_sentence}"
+            "With four equal links, an unmeasured confounder would need a risk ratio of {point} "
+            "in each of four associations{conversion}, with the treatment and with the outcome "
+            "in each of the two arms, beyond the measured covariates, to explain away the "
+            "estimate, {limit}{trade_off}."
         ),
-        "evalue_limit_reached": "{limit} to move the interval to the null.",
-        "evalue_limit_covers": "the interval already includes the null.",
+        "evalue_limit_reached": "and {limit} to move the interval to the null",
+        "evalue_limit_covers": "and the interval already includes the null",
+        "evalue_approximate": " (approximate, because the effect was converted to a risk ratio)",
+        "evalue_trade_off": (
+            "; a weaker link to one needs a stronger link to the other, and "
+            "sensitivity.evalue(...).plot() draws the pairs"
+        ),
+        "evalue_trade_off_per_arm": (
+            "; a weaker link needs a stronger one elsewhere, and "
+            "sensitivity.evalue(...).plot() draws the pairs that both arms can share"
+        ),
         "assumption_evalue": (
             "The E-value is the strength at which the confounder's associations with the "
             "treatment and with the outcome, taken as equal, could explain the estimate "
@@ -4827,6 +4943,12 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "assume_consistent_mechanism=True the bound is a point bound, and no cited "
             "source gives its standard error. {alternative}"
         ),
+        "limits_withheld_fold_median_stopping": (
+            "No one-sided limits or limit robustness value at any strength. Under the "
+            "declared stopping rule, the central score widens the median estimate's "
+            "interval. A different split can determine the median as confounding strength "
+            "changes, so that margin may be too small. {alternative}"
+        ),
         "limits_withheld_fold_norm": (
             "No one-sided limits or limit robustness value: in at least one fold too few "
             "held-out rows carry the bias scale the learned-rule limits read (the rows where "
@@ -4868,6 +4990,38 @@ T4_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
         "limits_descriptive_gamma": (
             "No validation study licenses the {what} at gamma {gammas}: the study of this "
             "kind of fit measured {measured} only, so read those rows as descriptive."
+        ),
+        "limits_descriptive_level": (
+            "No validation study licenses the {what} at the {level} level: the study of this "
+            "kind of fit measured {measured} only, so read it as descriptive."
+        ),
+        "limits_descriptive_width": (
+            "No validation study licenses the {what}: {cause}, so read it as descriptive."
+        ),
+        "limits_descriptive_strength": (
+            "No validation study licenses the {what}: the study of this kind of fit measured "
+            "no bias multiplier, which combines rho, cf_y and cf_d, above {measured}, so read "
+            "it as descriptive."
+        ),
+        "limits_descriptive_estimate": (
+            "No validation study licenses the {what}: the estimate behind it is experimental, "
+            "and a limit cannot read better than the estimate it adjusts, so read it as "
+            "descriptive."
+        ),
+        "tilt_descriptive_gamma": (
+            "No validation study licenses the interval for {names} at gamma {gammas}: the "
+            "study of this kind of fit measured gamma {measured} only, and no gamma outside "
+            "that range is covered, so read those rows as descriptive."
+        ),
+        "tilt_descriptive_between": (
+            "No validation study licenses the interval for {names} at gamma {gammas}: the "
+            "study of this kind of fit measured gamma {measured} only, and a gamma between "
+            "them is covered only when the estimate itself is supported, which it is not here, "
+            "so read those rows as descriptive."
+        ),
+        "tilt_descriptive_width": (
+            "No validation study licenses the interval off a gamma of zero for {names}: {cause}, "
+            "so read those rows as descriptive."
         ),
         "uniform_benchmark": (
             "The value of the best rule has a bound that holds for every rule, so this "
@@ -5180,7 +5334,8 @@ TARGETING_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "other {n_eval}. The result describes that refit, not the curve fitted on every row."
         ),
         "targeting_band": (
-            "The band holds jointly at {level} over the {points} grid points below the whole "
+            "The band for {score} is {support}. {reason} "
+            "The band targets {level} joint coverage over the {points} grid points below the whole "
             "population, with critical value {critical}. It says nothing between grid points."
         ),
         "targeting_withheld": (
@@ -5863,6 +6018,8 @@ DOSE_KERNEL: Final = "Kernel"
 DOSE_COUNT: Final = "Doses"
 DOSE_BANDWIDTHS: Final = "Bandwidths"
 DOSE_FOLDS_WORD: Final = "{k} folds"
+#: What makes a dose pair's influence curve skewed, for the ``skew_widened`` note.
+DOSE_SKEW_CAUSE: Final = "a large dose weight or an uncommon or extreme outcome"
 DOSE_SETTINGS_DECLARATION: Final = (
     "Declared doses {doses}; bandwidths {bandwidths}; dose range [{low}, {high}]; kernel "
     "{kernel}. Each row is the curve averaged over doses within one bandwidth of its dose."

@@ -44,20 +44,31 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 from scipy import optimize
+from sklearn import get_config
 from sklearn.base import BaseEstimator
+from sklearn.exceptions import UnsetMetadataPassedError
+from sklearn.utils.metadata_routing import MetadataRouter, get_routing_for_object, process_routing
 
 from .._typing import BoolArray, FloatArray, IntArray, Learner
 from .._warnings import warn as _warn
 from ..exceptions import DataError, MethodConfigurationError
 from ..utils.parallel import map_parallel
 from ._fitting import (
+    _WARN_UNWEIGHTED,
+    FitRoutingError,
     Task,
+    _final_estimator,
+    accepts_groups,
+    accepts_units,
     as_target,
     clone_learner,
     fit_learner,
     infer_task,
+    names_sample_weight,
     predict_mean,
     seed_unset,
+    supports_sample_weight,
+    validate_fit_route,
 )
 from ._keeping import KeepingError
 from .crossfit import Folds, make_folds
@@ -367,15 +378,18 @@ class SuperLearner(BaseEstimator):
             else np.asarray(sample_weight, dtype=float)
         )
 
-        levels = np.unique(target)
-        if resolved_task == "classification" and levels.size > 2:
-            return self._fit_one_vs_rest(x, target, weights, levels, groups)
-
         library = _resolve_library(
             self.library,
             resolved_task,
             random_state=self.random_state,
         )
+        for _, candidate in library:
+            validate_weighted_fit(candidate, task=resolved_task, groups=groups is not None)
+
+        levels = np.unique(target)
+        if resolved_task == "classification" and levels.size > 2:
+            return self._fit_one_vs_rest(x, target, weights, levels, groups)
+
         names = [name for name, _ in library]
 
         folds = make_folds(
@@ -444,7 +458,7 @@ class SuperLearner(BaseEstimator):
                 as_target(target, resolved_task),
                 weights,
                 groups=groups,
-                warn_unweighted=sample_weight is not None,
+                warn_unweighted=sample_weight is not None and _WARN_UNWEIGHTED.get(),
                 check_groups=False,
                 follow_threads=self._follows_threads(),
             )
@@ -550,9 +564,9 @@ class SuperLearner(BaseEstimator):
         """Out-of-fold predictions, one column per candidate, and why a candidate failed.
 
         A candidate whose ``fit`` names ``groups`` receives its training rows' cluster codes,
-        so its own inner folds can keep a cluster together. A candidate that raises on a fold
-        gets a column of NaN and, by its index, the first error's type, first line and fold. A
-        ``MemoryError`` is raised, never read as a failed candidate.
+        so its own inner folds can keep a cluster together. An ordinary candidate failure
+        gets a column of NaN and, by its index, the first error's type, first line and fold.
+        Metadata routing errors, retention defects and memory errors abort the fit.
         """
         jobs = [
             (fold, index, train, test, estimator)
@@ -575,8 +589,11 @@ class SuperLearner(BaseEstimator):
                     follow_threads=self._follows_threads(),
                 )
                 return index, test, self._clip(predict_mean(model, x[test], task))
-            except (KeepingError, MemoryError):
-                raise  # a defect in cleverly, or the machine's limit: never a failed candidate
+            except UnsetMetadataPassedError as error:
+                # A candidate can construct a new router during fit.
+                raise FitRoutingError(str(error)) from error
+            except (KeepingError, MemoryError, FitRoutingError):
+                raise
             except Exception as error:  # a candidate that cannot fit this fold is dropped
                 first = (str(error).strip().splitlines() or [""])[0][:200]
                 text = f"{type(error).__name__}: {first}" if first else type(error).__name__
@@ -949,3 +966,86 @@ def resolve_learner(
         # with no predict_proba. A 0/1 target infers classification anyway.
         spec = clone_learner(spec).set_params(task=task)
     return seed_unset(spec, random_state)
+
+
+def validate_weighted_fit(
+    learner: Learner,
+    *,
+    task: Task,
+    groups: bool,
+    units: bool = False,
+    required: Literal["ordinary", "tilt"] | None = None,
+) -> str | None:
+    """Check each weighted fit before splitting. Return the first optional weight omission."""
+    from ._training_share import _TrainingShare
+
+    leaf, _ = _final_estimator(learner)
+    if not names_sample_weight(leaf):
+        if required == "tilt":
+            from .._refusal import Refusal, RefusalReason
+            from ..data.known_mechanism import unweighted_tilt_refusal
+
+            if not supports_sample_weight(leaf):
+                raise MethodConfigurationError.from_refusal(
+                    unweighted_tilt_refusal(f"{type(leaf).__name__}.fit")
+                )
+            raise MethodConfigurationError.from_refusal(
+                Refusal(
+                    RefusalReason.INVALID_DECLARATION,
+                    "The treatment classifier must name sample_weight in fit to estimate the "
+                    "weight-tilted mechanism. Pass a classifier such as LogisticRegression.",
+                )
+            )
+        if required == "ordinary":
+            raise MethodConfigurationError(
+                "The weighted treatment fit requires a classifier whose fit names "
+                "sample_weight. Pass a classifier such as LogisticRegression."
+            )
+
+    validate_fit_route(learner, sample_weight=True, groups=groups, units=units)
+    if isinstance(leaf, _TrainingShare):
+        # The share thins by unit but only forwards weights and groups.
+        return validate_weighted_fit(leaf.learner, task=task, groups=groups, required=required)
+    if isinstance(leaf, SuperLearner):
+        resolved = leaf.task or task
+        first = None
+        for _, candidate in _resolve_library(
+            leaf.library, resolved, random_state=leaf.random_state
+        ):
+            missing = validate_weighted_fit(
+                candidate, task=resolved, groups=groups, required=required
+            )
+            first = first or missing
+        return first
+
+    if get_config()["enable_metadata_routing"]:
+        # A final learner can itself route fit arguments to a scorer or splitter.
+        # Bare learners receive the same arguments as pipeline leaves.
+        params = {}
+        if supports_sample_weight(leaf):
+            params["sample_weight"] = object()
+        if groups and accepts_groups(leaf):
+            params["groups"] = object()
+        if units and accepts_units(leaf):
+            params["units"] = object()
+        try:
+            router = get_routing_for_object(leaf) if params else None
+            if isinstance(router, MetadataRouter):
+                routed = process_routing(router, "fit", **params)
+                scorer = getattr(leaf, "scoring", None)
+                if (
+                    getattr(scorer, "_cleverly_weighted_validation", False) is True
+                    and routed["scorer"]["score"].get("sample_weight")
+                    is not params["sample_weight"]
+                ):
+                    raise FitRoutingError(
+                        "The generated classifier needs sample_weight for validation log loss. "
+                        "Request sample_weight=True on its scorer."
+                    )
+        except FitRoutingError:
+            raise
+        except (TypeError, ValueError, AttributeError, KeyError) as exc:
+            raise FitRoutingError(
+                f"Cannot route fit metadata in {type(leaf).__name__}. {exc}"
+            ) from exc
+    return None if supports_sample_weight(leaf) else type(leaf).__name__

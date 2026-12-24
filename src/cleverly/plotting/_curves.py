@@ -142,14 +142,18 @@ def _spread(values: Sequence[float], gap: float) -> list[float]:
 
 
 def _support_notes(estimates: Sequence[Any], what: str) -> list[str]:
-    """One note per distinct reason the fit's estimates are labelled experimental (rule 3)."""
+    """The standing conditions of the intervals drawn, then each reason they are experimental."""
     from .._summary._estimates import plain_support_reason
+    from .._support import stated_support
 
+    conditions: dict[str, None] = {}
     reasons: dict[str, None] = {}
     for estimate in estimates:
-        if getattr(estimate.support, "label", "supported") == "experimental":
-            reasons[plain_support_reason(estimate.support.reason)] = None
-    return [f"The {what} is experimental. {reason}" for reason in reasons]
+        stated, reason = stated_support(estimate.support)
+        conditions.update(dict.fromkeys(stated))
+        if estimate.support.label == "experimental":
+            reasons[plain_support_reason(reason)] = None
+    return [*conditions, *(f"The {what} is experimental. {reason}" for reason in reasons)]
 
 
 def _withheld_notes(estimates: Sequence[Any]) -> list[str]:
@@ -164,12 +168,14 @@ def _withheld_notes(estimates: Sequence[Any]) -> list[str]:
 
 
 def _band_note(support: Any, what: str) -> list[str]:
+    """The standing conditions of a drawn band, then why it is experimental."""
     from .._summary._estimates import plain_support_reason
+    from .._support import stated_support
 
     if getattr(support, "label", "supported") != "experimental":
         return []
-    reason = plain_support_reason(support.reason) if getattr(support, "reason", "") else ""
-    return [f"The {what} is experimental. {reason}".strip()]
+    conditions, reason = stated_support(support)
+    return [*conditions, f"The {what} is experimental. {plain_support_reason(reason)}".strip()]
 
 
 # ----------------------------------------------------------------------- dispatch
@@ -2108,15 +2114,32 @@ def _dose_response(
             f"{len(low)} point(s) rest on few nearby rows; their intervals carry the "
             "low-support label."
         )
+    drawn = {c.name for c in result.pair_support if c.stratum == by}
+    few = [name for name in result.few_rows_pairs if name in drawn]
+    if few:
+        notes.append(
+            f"A few rows carry most of the uncertainty of the interval at {', '.join(few)}, so "
+            "its coverage can stay below its level."
+        )
     notes.append(
         "Each point is the curve averaged over a window of doses around it (a kernel of the "
         "named bandwidth), not the mean at that exact dose."
     )
     if draw_band:
-        notes.append(
-            "The simultaneous band is built to cover every declared pair at once, so read it, "
-            "and not a pointwise interval, at a bandwidth chosen after looking at this figure."
-        )
+        past = [name for name in result.band_shortfalls if name in drawn]
+        if past:
+            notes.append(
+                "The simultaneous band is built to cover every declared pair at once, so read it, "
+                "and not a pointwise interval alone, at a bandwidth chosen after looking at this "
+                "figure. It carries no small-sample correction, and the pointwise interval "
+                f"reaches past it on at least one side at {', '.join(past)}: there, take the "
+                "further limit on each side."
+            )
+        else:
+            notes.append(
+                "The simultaneous band is built to cover every declared pair at once, so read it, "
+                "and not a pointwise interval, at a bandwidth chosen after looking at this figure."
+            )
         notes += _band_note(result.band.support, "simultaneous band")
     else:
         label = result.band.support.label

@@ -694,14 +694,21 @@ def _g42_clustered() -> Realised:
     """G42.clustered: ``structural-nested-mean`` ``interval_calibration/s2c_*``.
 
     The ``calibration_s2c`` draws, 8,000 replicates at n = 2,000 of setup ``S2C``, 200 equal
-    clusters of 10 (read at replicate 0).
+    clusters of 10 (read at replicate 0). ``snmm-clustered-thin``: the ``spread0``, ``spread1`` and
+    ``packed`` samples, 250 equal clusters of 8 and 200 of 10 (each read at its first attempt).
     """
+    from tests.studies import snmm_clustered_thin as thin
     from tests.studies import structural_nested_mean_laws as laws
     from tests.studies import structural_nested_mean_properties as properties
 
     frame = properties.draw("calibration_s2c", 0)
     n = properties.FIT_SETS["calibration_s2c"].n
-    return _equal(frame["id"], n // laws.CLUSTER_SIZE, laws.CLUSTER_SIZE)
+    parts = [_equal(frame["id"], n // laws.CLUSTER_SIZE, laws.CLUSTER_SIZE)]
+    for name in ("spread0", "spread1", "packed"):
+        sizes = thin.CELLS[name].sizes
+        drawn = thin.draw(thin.CELLS[name], thin.sample_rng(name, 0, 0))
+        parts.append(_equal(drawn["id"], len(sizes), sizes[0]))
+    return _largest(parts)
 
 
 def _g44_law_c() -> Realised:

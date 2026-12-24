@@ -86,8 +86,9 @@ each rule.
 | `binary` | the `ate` bound of a binary fit with `LogisticRegression(C=1e6)` nuisances, and at least 875 events and non-events in each arm |
 
 Both rows also require `TMLE`, five-fold cross-fitting, influence-curve inference, no declared
-mechanism, two arms, one cross-fitting draw, $n \ge 8000$, and at most 0.0025 adjustment columns
-per row. The 875 floor lies between the minimum (827) and the 5th percentile (884) of the SH2
+mechanism, two arms, unweighted rows, the default targeting and bounds, one cross-fitting draw,
+$n \ge 8000$, at most 0.0025 adjustment columns per row, and the two-sided 95% level at which the
+cells read each end. The 875 floor lies between the minimum (827) and the 5th percentile (884) of the SH2
 primary draws.
 
 The set interval `[lower - z se, upper + z se]` covered the population set in 96.8% of the SH1 primary
@@ -149,6 +150,7 @@ from the committed results and checked at the precision printed.
 | The `ate` only | The arm means, `att`, `atc`, the ratios and every composition rule stay descriptive |
 | The default quantile and tail learners were the only ones run | A caller's quantile, tail or pseudo-outcome learner is covered under the product-rate condition, which no cell measured |
 | One cross-fitting draw | A fit with `repeats` above 1 reads `+repeats`, which no row covers |
+| Unweighted rows and the default settings | A weighted fit, a declared `g_bounds=`, one-step targeting or targeting looser than the default stays descriptive |
 | No sharpness claim for the ATE set | The arm-mean ends are sharp. The ATE set is their difference, and the page claims coverage of that set only |
 
 ## Reproduction

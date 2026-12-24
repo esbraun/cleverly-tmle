@@ -27,7 +27,8 @@ covered configuration in one line.
 
 from __future__ import annotations
 
-from collections.abc import Iterable, Mapping
+import inspect
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field, replace
 from itertools import product
 from typing import TYPE_CHECKING, Any, Final, Literal
@@ -35,13 +36,28 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 import numpy as np
 
 from .._continuous_survival_family import is_continuous_survival
+from .._design_width import states_unread_width, states_wide_design, wide_arm_events
 from .._inference_status import supplies_inference
 from .._reruns_pending import pending_limits
 from .._summary import distinct_texts
 from .._support import _in_sample_learners, donsker
 from .._survival_time import time_token
 from .._trial_family import refuse_augmented_trial
-from ..data.known_mechanism import divided_treatment_at, divides_by_declaration
+from ..data.known_mechanism import (
+    divided_censoring_at,
+    divided_treatment_at,
+    divides_by_declaration,
+)
+from ._fit_record import (
+    UNNAMED,
+    _defaults,
+    continuous_survival_settings,
+    declared_target,
+    looser_than,
+    point_settings,
+    propensity_bounds,
+    regimen_kinds,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from ..estimators.base import TMLEResult
@@ -91,7 +107,6 @@ _RECORDED_DEFAULTS: Final[Mapping[str, Mapping[str, Any]]] = {
 
 def _is_signature_default(cls: type, key: str, value: Any) -> bool:
     """Whether ``value`` is the installed default of ``cls``'s keyword ``key``."""
-    import inspect
 
     try:
         parameter = inspect.signature(cls).parameters[key]
@@ -199,12 +214,13 @@ class FitConfiguration:
         One :func:`learner_fingerprint` per nuisance learner. A record of the fit, not a
         scope axis: no row pins the learners (X129 PR 4).
     cross_fitting : str
-        ``"off"``, ``"folds=<k>"``, or ``"folds=<k>,repeats=<R>"`` for a structural fit that
-        combines ``R`` splits.
+        ``"off"``, ``"folds=<k>"``, or ``"folds=<k>,repeats=<R>"`` for a longitudinal or
+        structural fit that combines ``R`` splits.
     inference : str
         The inference status of the estimate.
     known_mechanism : bool
-        Whether the treatment mechanism is declared known.
+        Whether the treatment mechanism is declared known. On a longitudinal fit, also whether
+        the censoring mechanism of some node is.
     n : int
         Number of rows.
     covariates_per_row : float
@@ -221,7 +237,43 @@ class FitConfiguration:
         a replicate count. :func:`~cleverly.validation.refute.refute` sets it per test.
     nodes : int or None
         The number of treatment nodes ``T`` of a longitudinal fit, and ``None`` on a
-        point-treatment fit.
+        point-treatment fit. A treatment held from baseline still counts every node.
+    decisions : int or None
+        The number of treatment decisions of a longitudinal fit: one when a baseline treatment
+        is held over the nodes, and ``nodes`` otherwise. ``None`` on every other fit.
+    horizon : int or None
+        The node whose outcome the estimand of a longitudinal fit reads. ``None`` where no
+        single node is read, such as a working-model coefficient, and on every other fit.
+    survival_model : str or None
+        How a longitudinal fit models a survival or competing-risk outcome,
+        ``"iterated_mean"`` or ``"hazard"``. ``None`` on every other outcome and fit.
+    regimens : str or None
+        The kinds of the regimens the estimand of a longitudinal fit reads, as
+        :func:`~cleverly.validation._fit_record.regimen_kinds` names them. ``None`` when the
+        estimand reads no regimen, and ``"unnamed"`` when its label does not name one.
+    procedure : str or None
+        The settings of a fit that no other axis holds, joined by ``", "``. ``None`` where none
+        applies. Every family records declared ``"propensity bounds (0.01, 0.99)"`` and
+        ``"looser targeting"`` than the default (``tol=``, ``max_iter=``, ``stopping=``, or a
+        walk that did not converge).
+        :func:`~cleverly.validation._fit_record.point_settings` lists those of a
+        point-treatment fit, such as ``"one-step targeting"``, ``"cv evaluation"``,
+        ``"intermediate held"`` and the guard and the reduced regressions of a ``DRTMLE``.
+        :func:`~cleverly.validation._fit_record.continuous_survival_settings` lists those of a
+        continuous-time survival fit, which always hold its number of target times.
+        A longitudinal fit records
+        the IPW normalization (``"hajek"``), the simulation draws
+        (``"draws=10"``) and any declared ``"derivative draws=2"``, ``"hazards by node"`` or
+        ``"pooled hazards"``, ``"intercept blips"`` or ``"feature blips"``, a ``"joint
+        network"``, a ``"markov order 1"``, an ``"eliminated event"``, ``"isotonic"``,
+        narrowed ``"node bounds"``, and ``"prediction bounds"`` other than the default
+        (``alpha=``).
+    target : str or None
+        What the declared policy, regime, treatment plan or working model behind the estimand
+        does, as :func:`~cleverly.validation._fit_record.declared_target` describes it, for
+        example ``"band-capped shift +0.5 and natural course"``. The estimand kind holds its
+        name, which is the user's text. ``None`` when the estimand reads none, and
+        ``"unnamed"`` when cleverly cannot describe it.
     placebo_draw : str or None
         The draw of the placebo test that asks: ``"permute"``, ``"draw"``, ``"markov"``, or
         the band-rank form of one of them, ``"band_permute"``, ``"band_draw"`` or
@@ -247,13 +299,20 @@ class FitConfiguration:
     weighted : bool
         Whether the rows carry weights that are not all one.
     targeting : str or None
-        The targeting scheme of a point-treatment TMLE fit (``targeting_scheme=``), and
-        ``None`` where the method has none.
+        The targeting scheme of a point-treatment TMLE fit (``targeting_scheme=``), or the
+        hazard targeting of a longitudinal fit with ``survival_model="hazard"``
+        (``targeting=``). ``None`` where the method has none.
     strength : float or None
         The sensitivity parameter of the bound whose limits ask: the bias multiplier
         ``|rho| sqrt(cf_y cf_d / (1 - cf_d))`` of an omitted-variable bound, the odds-ratio
         bound ``Gamma`` of a marginal sensitivity model bound. ``None`` where the question is
         not about a bound.
+    tilt : float or None
+        The nonzero ``gamma`` of the missingness tilt whose interval asks. ``None`` where the
+        question is not about a tilt.
+    level : float or None
+        The confidence level of the interval that asks, for an instrument whose rows restrict
+        it. ``None`` where the question names no level.
     in_sample_adaptive : bool
         Whether the fit is in sample and a learner it uses is outside the Donsker classes
         (:func:`cleverly._support.donsker`), read from the learners its support label reads.
@@ -269,6 +328,8 @@ class FitConfiguration:
         occurrences over ``n``: the events of any cause at or before the grid's end in the
         survival run, the censorings before the fit's last time in the censoring run. ``None``
         on every other reading.
+    ratio_route : str or None
+        Resolved density ratio method, or None if unavailable.
     """
 
     method: str
@@ -286,6 +347,12 @@ class FitConfiguration:
     arms: int
     replicates: int | None = None
     nodes: int | None = None
+    decisions: int | None = None
+    horizon: int | None = None
+    survival_model: str | None = None
+    regimens: str | None = None
+    procedure: str | None = None
+    target: str | None = None
     placebo_draw: str | None = None
     event_share: float | None = None
     causes: int | None = None
@@ -295,9 +362,12 @@ class FitConfiguration:
     weighted: bool = False
     targeting: str | None = None
     strength: float | None = None
+    tilt: float | None = None
+    level: float | None = None
     in_sample_adaptive: bool = False
     coarsened: bool = False
     observed_share: float | None = None
+    ratio_route: str | None = None
 
 
 def event_count(data: Any) -> int | None:
@@ -359,6 +429,13 @@ def method_axis(estimator: Any) -> str:
     return name
 
 
+def _ratio_route(result: Any) -> str | None:
+    """Read the resolved method, never the request or the learner's name."""
+    config = getattr(result, "config", None)
+    route = getattr(getattr(config, "ratio_route", None), "route", None)
+    return route if isinstance(route, str) and route in ("classifier", "density") else None
+
+
 def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
     """Read the configuration of ``result`` for one estimand.
 
@@ -407,10 +484,11 @@ def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
             fitted[0] = reduced
     learners = tuple(learner_fingerprint(learner, n) for learner in fitted)
     in_sample = not getattr(estimator, "cross_fit", True)
-    if getattr(estimator, "cross_fit", True):
-        cross_fitting = f"folds={int(getattr(estimator, 'n_folds', 0))}"
-    else:
+    if in_sample:
         cross_fitting = "off"
+    else:
+        folds = int(getattr(estimator, "n_folds", 0))
+        cross_fitting = _cross_fitting_axis(folds, len(result.repeats))
     arm_codes = tuple(getattr(data, "arm_codes", ()) or ())
     family = str(data.family)
     min_events = event_count(data)
@@ -436,6 +514,7 @@ def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
         outcome_family=family,
         treatment_kind=str(data.treatment_kind),
         learners=learners,
+        ratio_route=_ratio_route(result),
         in_sample_adaptive=in_sample
         and not all(donsker(item) for item in _in_sample_learners(estimator, data)),
         coarsened=not bool(np.all(data.observed))
@@ -452,6 +531,8 @@ def fit_configuration(result: TMLEResult, estimand: str) -> FitConfiguration:
         intermediate_learner=intermediate_learner,
         weighted=bool(getattr(data, "is_weighted", False)),
         targeting=None if scheme is None else str(scheme),
+        procedure=", ".join(point_settings(result)) or None,
+        target=declared_target(result, estimand),
     )
 
 
@@ -538,6 +619,97 @@ def _longitudinal_learners(estimator: Any, data: Any) -> tuple[Any, ...]:
     return (*regressions, *mechanisms)
 
 
+def _longitudinal_procedure(result: Any) -> list[str]:
+    """The method settings behind the initial fits, for :attr:`FitConfiguration.procedure`."""
+    estimator = result.estimator
+    data = result.data
+    method = type(estimator).__name__
+    settings: list[str] = []
+    if method == "SequentialIPW":
+        settings.append(str(result.config.normalization))
+    elif method == "ParametricGFormula":
+        settings.append(f"draws={int(estimator.n_draws)}")
+        if int(estimator.n_derivative_draws) != max(int(estimator.n_draws), 10):
+            settings.append(f"derivative draws={int(estimator.n_derivative_draws)}")
+    elif _survival_model(result) == "hazard":
+        pooled = getattr(estimator, "hazard_pooling", "node") == "pooled"
+        settings.append("pooled hazards" if pooled else "hazards by node")
+    if getattr(estimator, "joint_learner", None) is not None:
+        # One network fits every sequential mean in place of the backward regressions, so this
+        # is another algorithm and not another learner.
+        settings.append("joint network")
+    if data.markov_order is not None:
+        settings.append(f"markov order {int(data.markov_order)}")
+    if data.eliminated:
+        settings.append("eliminated event")
+    return settings
+
+
+def _named_class(estimator: Any) -> type:
+    """The class a longitudinal fit is named after on the method axis.
+
+    ``SurvivalDRTMLE(guard=())`` runs hazard ``LTMLE`` and reads the same numbers, so it takes
+    that name on every axis, and its settings are compared with that class's defaults.
+    """
+    from ..longitudinal import LTMLE, SurvivalDRTMLE
+
+    if isinstance(estimator, SurvivalDRTMLE) and not estimator.guard:
+        return LTMLE
+    return type(estimator)
+
+
+def _targeting_settings(result: Any) -> list[str]:
+    """The settings that change the targeted fit and not the initial one."""
+    config = result.config
+    estimator = result.estimator
+    settings = []
+    # Recorded here and not with the initial fit, because the path readings take the hazards
+    # before any targeting, where no bound applies.
+    if config.g_bounds_spec != "auto":
+        settings.append(propensity_bounds(config.g_bounds))
+    if config.isotonic:
+        settings.append("isotonic")
+    # Bounds at the full range do nothing.
+    if any((lower, upper) != (0.0, 1.0) for _, _, lower, upper in config.node_bounds):
+        settings.append("node bounds")
+    defaults = _defaults(_named_class(estimator))
+    if getattr(estimator, "alpha", None) != defaults.get("alpha"):
+        settings.append("prediction bounds")
+    # The studies ran the default settings whether or not a walk of theirs converged, so an
+    # unconverged walk counts only where a bounded step can be the cause.
+    unsolved = getattr(estimator, "step_bound", None) is not None and not result.converged
+    if "tol" in defaults and looser_than(estimator, defaults, converged=not unsolved):
+        settings.append("looser targeting")
+    return settings
+
+
+def _survival_model(result: Any) -> str | None:
+    """The survival model of a survival or competing-risk outcome, and ``None`` otherwise."""
+    if str(result.config.outcome_kind) not in ("survival", "competing"):
+        return None
+    return str(result.config.survival_model)
+
+
+def _declared_censoring(data: Any) -> bool:
+    """Whether the fit divides by a declared censoring factor.
+
+    A declaration read in the sample beside weights is estimated, so it is not one. Neither is
+    a declared retention of one at a node that censors no row at risk, where an undeclared fit
+    also divides by one.
+    """
+    if not data.has_censoring:
+        return False
+    for time in range(1, data.n_times + 1):
+        values = divided_censoring_at(data, time)
+        if values is None:
+            continue
+        at_risk = data.uncensored_through(time - 1) & data.event_free_through(time - 1)
+        censors = bool(np.any(at_risk & ~data.censoring_target[:, time - 1]))
+        if censors or bool(np.any(values[np.isfinite(values)] != 1.0)):
+            return True
+    return False
+
+
 def _longitudinal_configuration(result: Any, estimand: str) -> FitConfiguration:
     """Read the scope axes of a longitudinal fit for one estimand.
 
@@ -547,17 +719,29 @@ def _longitudinal_configuration(result: Any, estimand: str) -> FitConfiguration:
     """
     from ..targets.base import parameter_stem
 
+    axes = _longitudinal_axes(result)
+    config = result.config
+    # A working-model coefficient has no entry: it reads no one regimen or node.
+    label, _, horizon = (result.parameter_index or {}).get(estimand, (None, None, None))
+    # The path readings, which share ``axes``, read the initial hazards and not these settings.
+    settings = [*_longitudinal_procedure(result), *_targeting_settings(result)]
     return replace(
-        _longitudinal_axes(result),
+        axes,
         estimand_kind=parameter_stem(estimand),
         inference=str(result[estimand].inference),
+        known_mechanism=axes.known_mechanism or _declared_censoring(result.data),
+        horizon=None if horizon is None else int(horizon),
+        regimens=None if label is None else regimen_kinds(config.regimens, label) or UNNAMED,
+        procedure=", ".join(settings) or None,
+        target=declared_target(result, estimand),
     )
 
 
 def _longitudinal_axes(result: Any) -> FitConfiguration:
     """The scope axes of a longitudinal fit that do not depend on an estimand.
 
-    The estimand kind and the inference tag are left empty for the caller to set.
+    The estimand kind and the inference tag are left empty for the caller to set, and so are
+    the horizon and the regimens.
     """
     data = result.data
     estimator = result.estimator
@@ -565,6 +749,8 @@ def _longitudinal_axes(result: Any) -> FitConfiguration:
     used = _longitudinal_learners(estimator, data)
     learners = tuple(learner_fingerprint(learner, n) for learner in used)
     folds = int(getattr(estimator, "n_folds", 1))
+    repeats = int(result.config.repeats)
+    survival_model = _survival_model(result)
     kind = str(result.config.outcome_kind)
     if data.has_continuous_node:
         treatment_kind = "continuous"
@@ -575,14 +761,15 @@ def _longitudinal_axes(result: Any) -> FitConfiguration:
     width = data.baseline.shape[1] + sum(block.shape[1] for block in data.time_varying)
     arms = max((len(levels) for levels in data.treatment_levels), default=1)
     return FitConfiguration(
-        method=type(estimator).__name__,
+        method=_named_class(estimator).__name__,
         estimand_kind="",
         outcome_family=kind if kind != "end_of_study" else str(data.family),
         treatment_kind=treatment_kind,
         learners=learners,
+        ratio_route=_ratio_route(result),
         in_sample_adaptive=folds <= 1 and not all(donsker(item) for item in used),
         coarsened=bool(data.has_censoring),
-        cross_fitting=f"folds={folds}" if folds > 1 else "off",
+        cross_fitting=_cross_fitting_axis(folds, repeats),
         inference="",
         known_mechanism=any(
             divided_treatment_at(data, time) is not None
@@ -595,7 +782,28 @@ def _longitudinal_axes(result: Any) -> FitConfiguration:
         clusters=None if data.cluster is None else int(np.unique(data.cluster).size),
         arms=max(1, arms),
         nodes=int(data.n_times),
+        decisions=int(data.n_decisions),
+        survival_model=survival_model,
+        procedure=", ".join(_longitudinal_procedure(result)) or None,
+        weighted=bool(data.is_weighted),
+        # Every other fit records a value of ``targeting`` that it does not use.
+        targeting=str(result.config.targeting) if survival_model == "hazard" else None,
     )
+
+
+def _hazard_targeting(scope: CalibrationScope) -> frozenset[str | None] | None:
+    """The targeting schemes a scope prints: those of a longitudinal hazard fit.
+
+    A point row's scheme prints only where a fit differs on it.
+    """
+    return None if scope.decisions is None else scope.targeting_schemes
+
+
+def _cross_fitting_axis(folds: int, repeats: int) -> str:
+    """The cross-fitting axis of a fit of ``folds`` folds that combines ``repeats`` splits."""
+    if folds <= 1:
+        return "off"
+    return f"folds={folds},repeats={repeats}" if repeats > 1 else f"folds={folds}"
 
 
 def continuous_survival_learners(estimator: Any, n: int) -> tuple[str, str, str]:
@@ -697,6 +905,7 @@ def continuous_survival_configuration(result: Any, estimand: str) -> FitConfigur
         event_share=float(np.mean(observed <= time)),
         causes=len(result.causes),
         variance=str(estimator.variance),
+        procedure=", ".join(continuous_survival_settings(result)),
     )
 
 
@@ -811,7 +1020,8 @@ def path_method(result: Any) -> str:
 
     A ``LTMLE`` with ``survival_model="hazard"`` and TMLE targeting is ``"LTMLE"``. Any other
     form of the class carries its form after a colon (``"LTMLE:iterated_mean"``,
-    ``"LTMLE:sdr"``), so that a row of one form never covers another.
+    ``"LTMLE:sdr"``), so that a row of one form never covers another. A ``SurvivalDRTMLE`` with
+    ``guard=()`` runs hazard ``LTMLE`` and takes its name.
 
     Parameters
     ----------
@@ -830,7 +1040,7 @@ def path_method(result: Any) -> str:
         return f"{name}:{method}"
     if name == "LTMLE" and getattr(estimator, "survival_model", None) != "hazard":
         return f"{name}:{getattr(estimator, 'survival_model', None)}"
-    return name
+    return _named_class(estimator).__name__
 
 
 def path_calibration_configuration(result: Any, clock: Any, *, step: bool) -> FitConfiguration:
@@ -905,14 +1115,16 @@ def path_calibration_configuration(result: Any, clock: Any, *, step: bool) -> Fi
         getattr(mechanism, "known_censoring_nodes", ()) or ()
     )
     axes = _longitudinal_axes(result)
+    # The path readings take the first split's initial hazards, before any targeting.
     return replace(
         axes,
         method=path_method(result),
+        cross_fitting=axes.cross_fitting.split(",", 1)[0],
+        targeting=None,
         estimand_kind=kind,
         inference=instrument,
         known_mechanism=axes.known_mechanism or declared,
         min_event_count=None,
-        weighted=bool(result.data.is_weighted),
         observed_share=share,
     )
 
@@ -942,6 +1154,28 @@ def exceeds_studied(strength: float, limit: float) -> bool:
         ``False`` also for a strength that differs from ``limit`` by rounding only.
     """
     return strength > limit * (1.0 + 1e-9)
+
+
+#: Two tilts, or two confidence levels, that differ by no more than this are one value: a
+#: ``linspace`` end and ``1 - 0.05`` miss the value they stand for by rounding only.
+_SAME_VALUE: Final[float] = 1e-9
+
+
+def _measured(value: float, studied: Iterable[float]) -> bool:
+    """Whether ``value`` is one of the ``studied`` values, up to rounding."""
+    return any(abs(value - item) <= _SAME_VALUE for item in studied)
+
+
+def _outside(value: float, studied: Iterable[float]) -> bool:
+    """Whether ``value`` lies outside the closed, signed range of the ``studied`` values."""
+    values = tuple(studied)
+    return value < min(values) - _SAME_VALUE or value > max(values) + _SAME_VALUE
+
+
+def _listed(values: Iterable[float]) -> str:
+    """The values in increasing order, such as ``"-1, 1 and 2"``."""
+    texts = distinct_texts(values)
+    return _joined([texts[value] for value in sorted(texts)])
 
 
 @dataclass(frozen=True)
@@ -980,6 +1214,20 @@ class CalibrationScope:
         The covered treatment node counts ``T``. ``None`` inside the set stands for a
         point-treatment fit, which has no node count, so a point row holds
         ``frozenset({None})``.
+    decisions : frozenset of int or None, or None
+        The covered treatment decision counts (:attr:`FitConfiguration.decisions`). In this
+        and the next four axes, ``None`` inside the set stands for a fit that records none.
+    horizons : frozenset of int or None, or None
+        The covered nodes whose outcome the estimand reads (:attr:`FitConfiguration.horizon`).
+    survival_models : frozenset of str or None, or None
+        The covered survival models (:attr:`FitConfiguration.survival_model`).
+    regimens : frozenset of str or None, or None
+        The covered kinds of regimen (:attr:`FitConfiguration.regimens`).
+    procedures : frozenset of str or None, or None
+        The covered method settings (:attr:`FitConfiguration.procedure`).
+    targets : frozenset of str or None, or None
+        The covered declared targets (:attr:`FitConfiguration.target`). ``"unnamed"`` stands
+        for many different declarations, so no row may hold it.
     n_min : int
         The smallest covered ``n``.
     n_max : int or None
@@ -1007,15 +1255,30 @@ class CalibrationScope:
         The covered rule learners (:attr:`FitConfiguration.rule_learner`).
     weighted : frozenset of bool or None
         The covered values of :attr:`FitConfiguration.weighted`.
-    targeting_schemes : frozenset of str or None
-        The covered targeting schemes (:attr:`FitConfiguration.targeting`).
+    targeting_schemes : frozenset of str or None, or None
+        The covered targeting schemes (:attr:`FitConfiguration.targeting`). ``None`` inside
+        the set stands for a fit that records none.
     strength_max : float or None
         The largest covered sensitivity strength (:attr:`FitConfiguration.strength`): a bias
         multiplier or a ``Gamma``. A fit that records no strength lies outside a restricted
         bound.
+    tilts : frozenset of float or None
+        The measured missingness tilts (:attr:`FitConfiguration.tilt`). The scope covers the
+        closed, signed range from the smallest to the largest of them, and
+        :func:`cap_tilt` adds the conditions that the estimate's support label sets. A fit that
+        records no tilt lies outside a restricted range.
+    levels : frozenset of float or None
+        The covered confidence levels (:attr:`FitConfiguration.level`), which are the levels the
+        cells ran. An empty set raises ``ValueError``. The level is the number that the user
+        passed, and each instrument gives it one meaning: the coverage of each one-sided limit
+        for ``ovb_limit``, and of a two-sided interval for ``msm_bound_limit``,
+        ``evalue_limit`` and the missingness tilt. A fit that records no level lies outside a
+        restricted set, and coverage at one level says nothing certain about another.
     observed_share_range : tuple of float or None
         The covered range ``(low, high)`` of :attr:`FitConfiguration.observed_share`, both
         ends included. A fit that records no observed share lies outside a restricted range.
+    ratio_routes : frozenset of str or None
+        Density ratio methods covered for the original fit and every placebo refit.
     """
 
     methods: frozenset[str] | None = None
@@ -1030,6 +1293,12 @@ class CalibrationScope:
     arms: frozenset[int] | None = None
     replicates: frozenset[int | None] | None = None
     nodes: frozenset[int | None] | None = None
+    decisions: frozenset[int | None] | None = None
+    horizons: frozenset[int | None] | None = None
+    survival_models: frozenset[str | None] | None = None
+    regimens: frozenset[str | None] | None = None
+    procedures: frozenset[str | None] | None = None
+    targets: frozenset[str | None] | None = None
     n_min: int = 0
     n_max: int | None = None
     covariates_per_row_max: float | None = None
@@ -1041,9 +1310,12 @@ class CalibrationScope:
     variances: frozenset[str | None] | None = None
     rule_learners: frozenset[str] | None = None
     weighted: frozenset[bool] | None = None
-    targeting_schemes: frozenset[str] | None = None
+    targeting_schemes: frozenset[str | None] | None = None
     strength_max: float | None = None
+    tilts: frozenset[float] | None = None
+    levels: frozenset[float] | None = None
     observed_share_range: tuple[float, float] | None = None
+    ratio_routes: frozenset[str] | None = None
 
     def __post_init__(self) -> None:
         for name in (
@@ -1057,14 +1329,25 @@ class CalibrationScope:
             "arms",
             "replicates",
             "nodes",
+            "decisions",
+            "horizons",
+            "survival_models",
+            "regimens",
+            "procedures",
+            "targets",
             "placebo_draws",
+            "ratio_routes",
             "causes",
             "variances",
             "rule_learners",
             "weighted",
             "targeting_schemes",
+            "tilts",
+            "levels",
         ):
             object.__setattr__(self, name, _frozen(getattr(self, name)))
+        if self.levels is not None and not self.levels:
+            raise ValueError("a scope with no confidence level covers no fit; drop its row")
 
     @classmethod
     def unrestricted(cls) -> CalibrationScope:
@@ -1105,7 +1388,14 @@ class CalibrationScope:
             ("arm count", self.arms, fit.arms),
             ("replicate count", self.replicates, fit.replicates),
             ("node count", self.nodes, fit.nodes),
+            ("treatment decision count", self.decisions, fit.decisions),
+            ("horizon", self.horizons, fit.horizon),
+            ("survival model", self.survival_models, fit.survival_model),
+            ("regimen kinds", self.regimens, fit.regimens),
+            ("procedure", self.procedures, fit.procedure),
+            ("declared target", self.targets, fit.target),
             ("placebo draw", self.placebo_draws, fit.placebo_draw),
+            ("density ratio method", self.ratio_routes, fit.ratio_route),
             ("rule learner", self.rule_learners, fit.rule_learner),
             ("weighted", self.weighted, fit.weighted),
             ("targeting scheme", self.targeting_schemes, fit.targeting),
@@ -1159,6 +1449,23 @@ class CalibrationScope:
             elif exceeds_studied(fit.strength, self.strength_max):
                 texts = distinct_texts((fit.strength, self.strength_max), digits=4)
                 found.append(f"strength {texts[fit.strength]} (above {texts[self.strength_max]})")
+        if self.tilts is not None:
+            if fit.tilt is None:
+                found.append("tilt None (no single tilt)")
+            elif _outside(fit.tilt, self.tilts):
+                below = fit.tilt < min(self.tilts)
+                end = min(self.tilts) if below else max(self.tilts)
+                texts = distinct_texts((fit.tilt, end))
+                found.append(
+                    f"tilt {texts[fit.tilt]} ({'below' if below else 'above'} {texts[end]})"
+                )
+        if self.levels is not None:
+            if fit.level is None:
+                found.append("confidence level None (no single level)")
+            elif not _measured(fit.level, self.levels):
+                texts = distinct_texts((fit.level, *self.levels))
+                covered_levels = ", ".join(texts[value] for value in sorted(self.levels))
+                found.append(f"confidence level {texts[fit.level]} (not {covered_levels})")
         return found
 
     def mismatch(self, fit: FitConfiguration | None) -> str | None:
@@ -1209,9 +1516,24 @@ class CalibrationScope:
             ("treatment kinds", self.treatment_kinds),
             ("cross-fitting", self.cross_fitting),
             ("inference", self.inference),
+            ("density ratio methods", self.ratio_routes),
         ):
             if values is not None:
                 parts.append(f"{label} {sorted(map(str, values))}")
+        for label, recorded in (
+            ("node counts", self.nodes),
+            ("treatment decision counts", self.decisions),
+            ("horizons", self.horizons),
+            ("survival models", self.survival_models),
+            ("regimen kinds", self.regimens),
+            ("procedures", self.procedures),
+            ("declared targets", self.targets),
+            ("weighted", self.weighted),
+            ("targeting schemes", _hazard_targeting(self)),
+        ):
+            # An axis that covers only fits that record no value says nothing about them.
+            if recorded is not None and recorded != {None}:
+                parts.append(f"{label} {sorted(map(str, recorded))}")
         if not self.in_sample_adaptive:
             parts.append("in-sample learners in the Donsker classes")
         if not self.coarsened and not _censored_family(self):
@@ -1230,7 +1552,28 @@ class CalibrationScope:
         ):
             if bounds is not None:
                 parts.append(f"{label} {bounds[0]:.4g} to {bounds[1]:.4g}")
+        if self.tilts is not None:
+            texts = distinct_texts(self.tilts)
+            parts.append(f"tilt {texts[min(self.tilts)]} to {texts[max(self.tilts)]}")
+        if self.levels is not None:
+            parts.append(f"confidence level {_listed(self.levels)}")
         return "; ".join(parts) if parts else "every configuration"
+
+
+@dataclass(frozen=True)
+class StudyCells:
+    """The cells of one registered study that a row cites.
+
+    Parameters
+    ----------
+    study : str
+        The registered study id.
+    cells : tuple of str
+        The ids of its size, power or coverage cells.
+    """
+
+    study: str
+    cells: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -1251,9 +1594,9 @@ class VerdictEvidence:
         The configurations the evidence covers.
     sentence : str
         The only interpretation text the test may print when the row covers the fit.
-    study : tuple of str
-        The registered study id, then the size and power cell ids. Required for ``"L2"`` and
-        ``"L3"`` unless ``exact`` is true.
+    studies : tuple of StudyCells
+        The registered studies that measured the row, each with the cells it cites. Required for
+        ``"L2"`` and ``"L3"`` unless ``exact`` is true.
     exact : bool
         Whether the reference follows from the construction, so no study is needed.
     """
@@ -1264,13 +1607,13 @@ class VerdictEvidence:
     theory: str
     scope: CalibrationScope
     sentence: str
-    study: tuple[str, ...] = ()
+    studies: tuple[StudyCells, ...] = ()
     exact: bool = False
 
     def __post_init__(self) -> None:
         if self.rung not in RUNGS:
             raise ValueError(f"unknown rung {self.rung!r}; choose from {list(RUNGS)}")
-        if self.rung in ("L2", "L3") and not (self.exact or self.study):
+        if self.rung in ("L2", "L3") and not (self.exact or self.studies):
             raise ValueError(
                 f"{self.instrument}/{self.rule} claims {self.rung} without a registered study "
                 "and without an exact reference"
@@ -1280,6 +1623,18 @@ class VerdictEvidence:
                 f"{self.instrument}/{self.rule} declares an unrestricted scope without an "
                 "exact reference"
             )
+        if len(set(self.study_ids)) < len(self.studies):
+            raise ValueError(f"{self.instrument}/{self.rule} cites one study in two records")
+
+    @property
+    def study_ids(self) -> tuple[str, ...]:
+        """The ids of the cited studies, in order."""
+        return tuple(record.study for record in self.studies)
+
+    @property
+    def cells(self) -> tuple[str, ...]:
+        """The cited cells of every study, in order."""
+        return tuple(cell for record in self.studies for cell in record.cells)
 
 
 @dataclass(frozen=True)
@@ -1299,6 +1654,10 @@ class Resolution:
     plain : str
         What sets the reading's pass or fail, or what the nearest studied fits were and
         how this fit differs, in plain words for a printed summary.
+    causes : LimitCauses or None
+        Why the confidence limits of a sensitivity analysis are descriptive
+        (:func:`read_limits`). ``None`` on a licensed reading, on every other instrument, and
+        where no cause has a name of its own.
     """
 
     rung: Rung
@@ -1306,12 +1665,42 @@ class Resolution:
     sentence: str
     evidence: VerdictEvidence | None = None
     plain: str = ""
+    causes: LimitCauses | None = None
 
 
 DESCRIPTIVE_SENTENCE = (
     "No calibration covers this configuration, so the numbers are descriptive and the "
     "report states no verdict."
 )
+
+#: The setting text of a fit whose curve reads the raw propensity (``calibrate_propensity``).
+#: The cells of the studies that ``tests/canonical/recorded-before.md`` lists for X151-F18 ran
+#: it, and the ledger carries their result to today's calibrated default, so their rows cover
+#: both. Only a fit that would calibrate records it.
+_RAW_CURVE: Final[str] = "raw propensity curve"
+
+#: The bounds that the omitted-variable and stratum E-value cells declared. On those cells the
+#: pair and ``"auto"`` give the same estimates and standard errors, so their rows cover both.
+_DECLARED_BOUNDS: Final[str] = "propensity bounds (0.01, 0.99)"
+
+
+def _settings(*held: str, bounds: bool = False, raw: bool = False) -> frozenset[str | None]:
+    """The setting texts of a row whose cells ran ``held``.
+
+    ``bounds`` and ``raw`` add the two settings that a row covers with and without:
+    :data:`_DECLARED_BOUNDS` and :data:`_RAW_CURVE`. The order is that of
+    :func:`~cleverly.validation._fit_record.point_settings`.
+    """
+    return frozenset(
+        ", ".join((*before, *held, *after)) or None
+        for before in (((), (_DECLARED_BOUNDS,)) if bounds else ((),))
+        for after in (((), (_RAW_CURVE,)) if raw else ((),))
+    )
+
+
+#: The declared target of the study cells that contrast the static plans ``always`` and
+#: ``never`` of a two-level treatment.
+_OPPOSITE_PLANS: Final[str] = "static plans that differ at every decision"
 
 #: The registered study that calibrated the longitudinal refutation rules (X82 SL).
 _LONGITUDINAL_STUDY = "refuter-calibration-longitudinal"
@@ -1332,7 +1721,7 @@ _LONGITUDINAL_CELLS: Final[dict[str, tuple[str, str, str, tuple[str, ...], str, 
         "survival",
         "folds=5",
         ("GLM()",),
-        "the registered censored survival law, risk contrast at t = 2",
+        "the registered censored survival law, iterated-mean risk contrast at t = 2",
         122,
     ),
     "S1": (
@@ -1364,7 +1753,7 @@ _LONGITUDINAL_CELLS: Final[dict[str, tuple[str, str, str, tuple[str, ...], str, 
         "gaussian",
         "off",
         ("GLM()",),
-        "the study's end-of-study law E",
+        "the study's end-of-study law E, Hajek weights",
         None,
     ),
     "B3": (
@@ -1384,6 +1773,23 @@ _LONGITUDINAL_CELLS: Final[dict[str, tuple[str, str, str, tuple[str, ...], str, 
         "the study's end-of-study law E, intercept-only blips",
         None,
     ),
+}
+
+#: The regimen kinds, the method settings and the declared target each cell of the study
+#: fitted, on the axes of :attr:`FitConfiguration.regimens`, :attr:`FitConfiguration.procedure`
+#: and :attr:`FitConfiguration.target`. The registry test reads them off one fresh fit per cell.
+_LONGITUDINAL_DESIGNS: Final[dict[str, tuple[str, str | None, str]]] = {
+    "L1": ("static and static", None, _OPPOSITE_PLANS),
+    "S1": ("static and static", None, _OPPOSITE_PLANS),
+    "I1": (
+        "incremental x1 and incremental x2",
+        None,
+        "incremental x1 and incremental x2",
+    ),
+    "B1": ("static and static", None, _OPPOSITE_PLANS),
+    "B2": ("static and static", "hajek", _OPPOSITE_PLANS),
+    "B3": ("static and static", "draws=10", _OPPOSITE_PLANS),
+    "SN1": ("static and static", "intercept blips", _OPPOSITE_PLANS),
 }
 
 #: The readings each instrument calibrates: rule, size reading, power readings, refit count,
@@ -1421,6 +1827,7 @@ def _longitudinal_rows() -> tuple[VerdictEvidence, ...]:
             # A negative-control reading is scoped by the control's own outcome family and
             # event count, and the control of law E is Gaussian.
             fitting = "five-fold cross-fitting" if folds == "folds=5" else "no cross-fitting"
+            regimens, procedure, target = _LONGITUDINAL_DESIGNS[cell]
             rows.append(
                 VerdictEvidence(
                     instrument=instrument,
@@ -1443,6 +1850,16 @@ def _longitudinal_rows() -> tuple[VerdictEvidence, ...]:
                         arms=frozenset({2}),
                         replicates=frozenset({refits}),
                         nodes=frozenset({2}),
+                        decisions=frozenset({2}),
+                        horizons=frozenset({2}),
+                        survival_models=frozenset(
+                            {"iterated_mean" if family == "survival" else None}
+                        ),
+                        regimens=frozenset({regimens}),
+                        procedures=frozenset({procedure}),
+                        targets=frozenset({target}),
+                        weighted=frozenset({False}),
+                        targeting_schemes=frozenset({None}),
                         placebo_draws=(frozenset({"markov"}) if instrument == "placebo" else None),
                         n_min=1000,
                         covariates_per_row_max=0.003,
@@ -1450,13 +1867,17 @@ def _longitudinal_rows() -> tuple[VerdictEvidence, ...]:
                     ),
                     sentence=(
                         f"Calibrated against gross miscalibration on {law} at n = 1,000 with "
-                        f"two treatment nodes: {method}, GLM nuisances, {fitting}. A rule "
+                        f"two treatment decisions: {method}, GLM nuisances, {fitting}. A rule "
                         "with true size 0.15 fails this check with probability above 0.99."
                     ),
-                    study=(
-                        _LONGITUDINAL_STUDY,
-                        f"refuter_size/{cell}__{size}",
-                        *(f"refuter_power/{cell}__{power}" for power in powers),
+                    studies=(
+                        StudyCells(
+                            _LONGITUDINAL_STUDY,
+                            (
+                                f"refuter_size/{cell}__{size}",
+                                *(f"refuter_power/{cell}__{power}" for power in powers),
+                            ),
+                        ),
                     ),
                 )
             )
@@ -1532,7 +1953,8 @@ _POINT_CELLS: Final[
         (_LOGISTIC,),
         "influence_curve",
         True,
-        "DR-TMLE with a declared treatment mechanism, a logistic GLM outcome",
+        "DR-TMLE with a declared treatment mechanism, a logistic GLM outcome, pooled reduced "
+        "regressions",
         54,
         78,
     ),
@@ -1542,10 +1964,21 @@ _POINT_CELLS: Final[
         (_LOGISTIC,),
         "influence_curve",
         False,
-        "DR-TMLE, logistic GLM nuisances",
+        "DR-TMLE, logistic GLM nuisances, pooled reduced regressions",
         51,
         None,
     ),
+}
+
+#: The setting texts each SP cell ran. ``T3`` has none of its own: its cells back ``T2``'s row.
+#: The two ``DRTMLE`` cells ran pooled reduced regressions, so the default
+#: ``reduced_crossfit="foldwise"`` is outside their rows.
+_POINT_SETTINGS: Final[dict[str, frozenset[str | None]]] = {
+    "T1": _settings(raw=True),
+    "T2": _settings(raw=True),
+    "C1": _settings(),
+    "D1": _settings("guard Q and g, univariate reduction, pooled reduced regressions"),
+    "D2": _settings("guard Q and g, univariate reduction, pooled reduced regressions"),
 }
 
 #: The readings of each SP cell that license a verdict. The study also registered ``subset``
@@ -1635,6 +2068,10 @@ def _point_rows() -> tuple[VerdictEvidence, ...]:
                         arms=frozenset({2}),
                         replicates=frozenset({refits}),
                         nodes=frozenset({None}),
+                        procedures=_POINT_SETTINGS[cell],
+                        targets=frozenset({None}),
+                        weighted=frozenset({False}),
+                        targeting_schemes=frozenset({"pooled"}),
                         placebo_draws=(frozenset({"permute"}) if instrument == "placebo" else None),
                         n_min=2000,
                         covariates_per_row_max=0.01,
@@ -1642,19 +2079,24 @@ def _point_rows() -> tuple[VerdictEvidence, ...]:
                     ),
                     sentence=(
                         f"Calibrated against gross miscalibration on the study's point law "
-                        f"with a {family} outcome at n = 2,000 with 20 covariates: {fit}, "
+                        f"with a {family} outcome at n = 2,000 with 20 covariates: "
+                        f"unweighted {fit}, "
                         "five-fold cross-fitting. A rule with true size 0.15 fails this check "
                         "with probability above 0.99." + shared_clause + _UNMEASURED_LEARNER_SIZE
                     ),
-                    study=(
-                        _POINT_STUDY,
-                        *(
-                            name
-                            for source in (cell, *shared_cells)
-                            for name in (
-                                f"refuter_size/{source}__{size}",
-                                *(f"refuter_power/{source}__{power}" for power in powers),
-                            )
+                    studies=(
+                        StudyCells(
+                            _POINT_STUDY,
+                            (
+                                *(
+                                    name
+                                    for source in (cell, *shared_cells)
+                                    for name in (
+                                        f"refuter_size/{source}__{size}",
+                                        *(f"refuter_power/{source}__{power}" for power in powers),
+                                    )
+                                ),
+                            ),
                         ),
                     ),
                 )
@@ -1678,7 +2120,8 @@ _BAND_MISCALIBRATION = (
 #: The calibrated cells of the SJ study: method, estimand kind, outcome family, learner
 #: fingerprints, node count, placebo draw, covariates per row, the smallest event count of the
 #: size cell, and the fit the sentence names. The estimand kind is the recorded parameter name,
-#: as for the SG policy rows, so the PJ1 row covers a policy named ``up``.
+#: as for the SG policy rows, so the PJ1 row covers a policy named ``up``. The name is the user's
+#: text; :data:`_BAND_DESIGNS` holds what the policy does.
 _BAND_CELLS: Final[
     dict[str, tuple[str, str, str, tuple[str, ...], int | None, str, float, int | None, str]]
 ] = {
@@ -1691,7 +2134,8 @@ _BAND_CELLS: Final[
         "band_permute",
         0.001,
         None,
-        "TMLE of a capped +0.5 dose shift against the natural course on the study's law P, "
+        "unweighted TMLE of a +0.5 dose shift, held at the upper end of its band, against the "
+        "natural course on the study's law P, "
         "an OLS outcome and a classifier density ratio from a quadratic logistic regression",
     ),
     "LJ1": (
@@ -1703,10 +2147,28 @@ _BAND_CELLS: Final[
         "band_markov",
         0.002,
         688,
-        "LTMLE of a +0.25 dose shift at each of three nodes on the study's pricing-shaped law "
-        "L, logistic GLM nuisances and a classifier density ratio from a quadratic logistic "
+        "unweighted LTMLE of a +0.25 dose shift, held at the upper end of its band, at each of "
+        "three nodes on the study's pricing-shaped law L, "
+        "logistic GLM nuisances and a classifier density ratio from a quadratic logistic "
         "regression",
     ),
+}
+
+
+#: What each SJ cell declared, and the axes that only a longitudinal fit records.
+_BAND_DESIGNS: Final[dict[str, dict[str, Any]]] = {
+    "PJ1": {
+        "targets": frozenset({"band-capped shift +0.5 and natural course"}),
+        "targeting_schemes": frozenset({"pooled"}),
+    },
+    "LJ1": {
+        "targets": frozenset({"band-capped shift +0.25 at every node and natural course"}),
+        "targeting_schemes": frozenset({None}),
+        "decisions": frozenset({3}),
+        "horizons": frozenset({3}),
+        "survival_models": frozenset({None}),
+        "regimens": frozenset({"policy and policy"}),
+    },
 }
 
 
@@ -1734,10 +2196,14 @@ def _band_rows() -> tuple[VerdictEvidence, ...]:
                     arms=frozenset({1}),
                     replicates=frozenset({20}),
                     nodes=frozenset({nodes}),
+                    procedures=frozenset({None}),
+                    weighted=frozenset({False}),
+                    ratio_routes=frozenset({"classifier"}),
                     placebo_draws=frozenset({draw}),
                     n_min=2000,
                     covariates_per_row_max=covariates,
                     min_event_count_min=events,
+                    **_BAND_DESIGNS[cell],
                 ),
                 sentence=(
                     f"Calibrated against gross miscalibration at n = 2,000 with a band-rank "
@@ -1745,10 +2211,14 @@ def _band_rows() -> tuple[VerdictEvidence, ...]:
                     "under the product-rate condition, which no cell measured. A rule with true "
                     "size 0.15 fails this check with probability above 0.97."
                 ),
-                study=(
-                    _BAND_STUDY,
-                    f"refuter_size/{cell}__placebo",
-                    f"refuter_power/{cell}__placebo_stale_rows",
+                studies=(
+                    StudyCells(
+                        _BAND_STUDY,
+                        (
+                            f"refuter_size/{cell}__placebo",
+                            f"refuter_power/{cell}__placebo_stale_rows",
+                        ),
+                    ),
                 ),
             )
         )
@@ -1839,21 +2309,28 @@ def _continuous_survival_rows() -> tuple[VerdictEvidence, ...]:
                     causes=frozenset({2}),
                     event_share_range=(0.4336, 0.7946),
                     variances=frozenset({"switched"}),
+                    procedures=frozenset({"3 target times"}),
+                    targets=frozenset({None}),
+                    weighted=frozenset({False}),
                 ),
                 sentence=(
                     "Calibrated against gross miscalibration on the registered two-cause "
                     "continuous-time survival law at n = 1,000: the default "
                     "ContinuousSurvivalTMLE with its switched variance, ten-fold "
-                    f"cross-fitting, risk differences at target times holding 43% to 79% of "
-                    f"the observed events. {measured}"
+                    "cross-fitting, three target times, risk differences at times holding 43% to "
+                    f"79% of the observed events. {measured}"
                 ),
-                study=(
-                    _CONTINUOUS_SURVIVAL_STUDY,
-                    *(f"refuter_size/{e}__{size}" for e in _CONTINUOUS_SURVIVAL_ESTIMANDS),
-                    *(
-                        f"refuter_power/{e}__{power}"
-                        for e in _CONTINUOUS_SURVIVAL_ESTIMANDS
-                        for power in powers
+                studies=(
+                    StudyCells(
+                        _CONTINUOUS_SURVIVAL_STUDY,
+                        (
+                            *(f"refuter_size/{e}__{size}" for e in _CONTINUOUS_SURVIVAL_ESTIMANDS),
+                            *(
+                                f"refuter_power/{e}__{power}"
+                                for e in _CONTINUOUS_SURVIVAL_ESTIMANDS
+                                for power in powers
+                            ),
+                        ),
                     ),
                 ),
             )
@@ -1939,9 +2416,13 @@ def _censored_pit_rows() -> tuple[VerdictEvidence, ...]:
                     causes=frozenset({1, 2}),
                     observed_share_range=shares,
                     variances=frozenset({None}),
+                    targets=frozenset({None}),
+                    weighted=frozenset({False}),
                 ),
                 sentence=sentence,
-                study=(_CENSORED_PIT_STUDY, *(f"{cell}/{curve}" for cell in cells)),
+                studies=(
+                    StudyCells(_CENSORED_PIT_STUDY, tuple(f"{cell}/{curve}" for cell in cells)),
+                ),
             )
         )
     return tuple(rows)
@@ -2029,9 +2510,15 @@ def _censored_pit_local_rows() -> tuple[VerdictEvidence, ...]:
                     causes=frozenset({1, 2}),
                     observed_share_range=shares,
                     variances=frozenset({None}),
+                    targets=frozenset({None}),
+                    weighted=frozenset({False}),
                 ),
                 sentence=sentence,
-                study=(_CENSORED_PIT_LOCAL_STUDY, *(f"{cell}/{curve}" for cell in cells)),
+                studies=(
+                    StudyCells(
+                        _CENSORED_PIT_LOCAL_STUDY, tuple(f"{cell}/{curve}" for cell in cells)
+                    ),
+                ),
             )
         )
     return tuple(rows)
@@ -2241,16 +2728,26 @@ def _path_calibration_rows() -> tuple[VerdictEvidence, ...]:
                     arms=frozenset({2}),
                     replicates=frozenset({None}),
                     nodes=_PATH_NODES_CT if continuous else _PATH_NODES_LD,
+                    # The readings have no estimand and read the hazards before targeting.
+                    decisions=None if continuous else frozenset({1}),
+                    horizons=None if continuous else frozenset({None}),
+                    survival_models=None if continuous else frozenset({"hazard"}),
+                    regimens=None if continuous else frozenset({None}),
+                    procedures=None if continuous else frozenset({"hazards by node"}),
+                    targeting_schemes=None if continuous else frozenset({None}),
                     n_min=n_min,
                     # The law's columns (W1, W2 and L; W, L1 and L2 to L6) over the
                     # smallest n of a passing cell of each kind.
                     covariates_per_row_max=(3 if continuous else 7) / n_min,
                     causes=frozenset({2}) if continuous else None,
                     observed_share_range=shares,
+                    targets=frozenset({None}),
                     weighted=frozenset({False}),
                 ),
                 sentence=sentence,
-                study=(_PATH_STUDY, *(f"{cell}/{rule}_{reading}" for cell in cells)),
+                studies=(
+                    StudyCells(_PATH_STUDY, (*(f"{cell}/{rule}_{reading}" for cell in cells),)),
+                ),
             )
         )
     return tuple(rows)
@@ -2297,8 +2794,12 @@ _SG_OVB_CELLS: Final[
         "discrete",
         2,
         250,
-        "a binary law with a binary intermediate Z",
-        ("cde_z0", "cde_z1"),
+        "a binary law, at level z = 0 of a binary intermediate Z (at z = 1 few of its fits had "
+        "enough rows in each arm, and their limits covered less often under the stronger "
+        "confounder)",
+        # The fits of cde_z1 fall below the arm floor that shipped after the run, so their
+        # interval reads experimental, and the row does not cite that cell.
+        ("cde_z0",),
     ),
     "O3": (
         "regime",
@@ -2330,8 +2831,112 @@ _SG_OVB_CELLS: Final[
 }
 
 
+#: The bias multiplier of the strongest confounder that the ``ovb_limit`` cells measured, cf_y 0.3,
+#: cf_d 0.2 and rho 1. A row covers it and every weaker one. The cells measured this multiplier and
+#: that of the default strengths, 0.030. Another strength up to it rests on the pointwise theory
+#: (Theorem 4 holds at every fixed strength) and was not measured; coverage need not be monotone in
+#: the strength.
+_OVB_STRENGTH = float(np.sqrt(0.3 * 0.2 / (1.0 - 0.2)))
+
+#: The study that measured the ``ovb_limit`` rows one side at a time, at both levels and both
+#: strengths. The study behind each row read the two limits of an end together, as one interval.
+_OVB_LEVEL_STUDY = "ovb-limit-default-level"
+
+#: For each ``ovb_limit`` rule, the one-sided levels its cells measured, each with the lowest
+#: coverage of a cited cell of :data:`_OVB_LEVEL_STUDY` at that level.
+#: ``tests/unit/test_ovb_limit_default_level_registry.py`` recomputes them.
+_OVB_LOWEST: Final[dict[str, dict[float, float]]] = {
+    "response": {0.95: 0.942, 0.975: 0.969},
+    "intermediate": {0.95: 0.948, 0.975: 0.973},
+    "regime": {0.95: 0.948, 0.975: 0.973},
+    "msm": {0.95: 0.946, 0.975: 0.972},
+    "shift": {0.95: 0.947, 0.975: 0.971},
+    "learned_rule": {0.95: 0.946, 0.975: 0.972},
+    "learned_rule+stacked_report": {0.95: 0.945, 0.975: 0.971},
+    "learned_rule+split_mean": {0.95: 0.945, 0.975: 0.971},
+    "learned_rule+stratum+fold_evaluated_strata": {0.95: 0.950, 0.975: 0.974},
+    "learned_rule+fold_evaluated_strata": {0.95: 0.951, 0.975: 0.975},
+    "intermediate+learned_rule": {0.95: 0.938, 0.975: 0.968},
+    "learned_rule+rule_contrast": {0.95: 0.943, 0.975: 0.970},
+    "learned_rule+optimal_rule": {0.95: 0.934, 0.975: 0.964},
+}
+
+
+def _ovb_coverage(rule: str) -> str:
+    """What the cells of an ``ovb_limit`` rule measured, as the opening of its sentence."""
+    lowest = " and ".join(
+        f"{100 * coverage:.1f}% for a {100 * level:g}% limit"
+        for level, coverage in sorted(_OVB_LOWEST[rule].items())
+    )
+    return (
+        "The one-sided 95% and 97.5% limits of this bound passed the coverage bands of a "
+        f"simulation study. The lowest coverage it measured was {lowest}. It ran"
+    )
+
+
+def _ovb_level_cells(cells: tuple[str, ...]) -> StudyCells:
+    """The cells of :data:`_OVB_LEVEL_STUDY` for the bound parameters that a row cites.
+
+    Parameters
+    ----------
+    cells : tuple of str
+        The parameters, as ``<cell>_<parameter>``.
+
+    Returns
+    -------
+    StudyCells
+        Both ends of each, at both levels and both strengths.
+    """
+    return StudyCells(
+        _OVB_LEVEL_STUDY,
+        tuple(
+            f"{family}/{cell}_{end}__{strength}"
+            for family in ("default_level_coverage", "upper_level_coverage")
+            for cell in cells
+            for end in ("lower", "upper")
+            for strength in ("default", "measured")
+        ),
+    )
+
+
+#: The two-sided level of the risk-ratio intervals that ``evalue-limit-coverage`` measured.
+_EVALUE_LEVELS: Final[frozenset[float]] = frozenset({0.95})
+
+
+#: What each cell declared: the setting texts and the declared targets of its rows, and the
+#: density ratio method of the one with a policy.
+_SG_DESIGNS: Final[dict[str, dict[str, Any]]] = {
+    "O1": {
+        "procedures": _settings(bounds=True, raw=True),
+        "targets": frozenset({None}),
+    },
+    "O2": {
+        "procedures": _settings("intermediate held", bounds=True),
+        "targets": frozenset({None}),
+    },
+    "O3": {
+        "procedures": _settings(bounds=True),
+        "targets": frozenset({"density (0.3, 0.7)", "density (0, 1) and density (0.3, 0.7)"}),
+    },
+    "O4": {
+        "procedures": _settings(bounds=True),
+        "targets": frozenset(
+            {
+                "linear model, 1 modifier, interactions, identity link, no projection weights",
+            }
+        ),
+    },
+    "O5": {
+        "procedures": _settings(bounds=True),
+        "targets": frozenset({"shift +1 capped at 3", "natural course and shift +1 capped at 3"}),
+        "ratio_routes": frozenset({"density"}),
+    },
+}
+
+
 def _sg_scope(**axes: Any) -> CalibrationScope:
     return CalibrationScope(
+        weighted=frozenset({False}),
         cross_fitting=frozenset({"off"}),
         inference=frozenset({"influence_curve"}),
         known_mechanism=frozenset({False}),
@@ -2360,21 +2965,33 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
                     coarsened=cell == "O1",
                     arms=frozenset({arms}),
                     nodes=frozenset({None}),
+                    targeting_schemes=frozenset({"pooled"}),
                     min_event_count_min=events,
+                    **_SG_DESIGNS[cell],
+                    strength_max=_OVB_STRENGTH,
+                    levels=frozenset(_OVB_LOWEST[rule]),
                 ),
                 sentence=(
-                    f"The 95% limits of this bound covered at the nominal level on {law} at "
-                    "n = 2,000: in-sample TMLE, saturated logistic nuisances, cf_y 0.3, cf_d "
-                    "0.2. Another learner in the Donsker classes is covered under the rate "
+                    f"{_ovb_coverage(rule)} on {law} at n = 2,000: unweighted in-sample TMLE, "
+                    "saturated logistic nuisances, at cf_y 0.03, cf_d 0.03 and at cf_y 0.3, cf_d "
+                    "0.2. Another confounder no stronger than the second is licensed on the "
+                    "pointwise theory and was not measured; another level or a stronger confounder "
+                    "is not covered. Another "
+                    "learner in the Donsker classes is covered under the rate "
                     "condition, which no cell measured; another law is not covered."
                 ),
-                study=(
-                    "ovb-limit-coverage",
-                    *(
-                        f"interval_calibration/{cell}_{label}_{end}__correctly_specified"
-                        for label in labels
-                        for end in ("lower", "upper")
+                studies=(
+                    StudyCells(
+                        "ovb-limit-coverage",
+                        (
+                            *(
+                                f"interval_calibration/{cell}_{label}_{end}__correctly_specified"
+                                for label in labels
+                                for end in ("lower", "upper")
+                            ),
+                        ),
                     ),
+                    _ovb_level_cells(tuple(f"{cell}_{label}" for label in labels)),
                 ),
             )
         )
@@ -2386,26 +3003,36 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
             theory=_SG_THEORY,
             scope=_sg_scope(
                 methods=frozenset({"TMLE"}),
-                estimand_kinds=frozenset({"rr[V=0]", "rr[V=1]", "rr[V=2]"}),
+                # The fits of rr[V=2] fall below the arm floor that shipped after the run.
+                estimand_kinds=frozenset({"rr[V=0]", "rr[V=1]"}),
                 outcome_families=frozenset({"binomial"}),
                 treatment_kinds=frozenset({"discrete"}),
                 in_sample_adaptive=False,
                 coarsened=False,
                 arms=frozenset({2}),
                 nodes=frozenset({None}),
+                procedures=_settings("baseline strata", bounds=True, raw=True),
+                targets=frozenset({None}),
+                targeting_schemes=frozenset({"pooled"}),
                 min_event_count_min=200,
+                levels=_EVALUE_LEVELS,
             ),
             sentence=(
-                "The risk-ratio interval behind this limit covered at the nominal level in "
-                "each of three strata of a binary law at n = 2,000: in-sample TMLE, logistic "
-                "nuisances. Another learner in the Donsker classes is covered under the rate "
-                "condition, which no cell measured; another law is not covered."
+                "The two-sided 95% risk-ratio interval behind this limit covered at the nominal "
+                "level in two strata of a binary law at n = 2,000: unweighted in-sample TMLE, "
+                "logistic nuisances. Another level is not covered. Another learner in the Donsker "
+                "classes is covered under the rate condition, which no cell measured; another law "
+                "is not covered."
             ),
-            study=(
-                "evalue-limit-coverage",
-                *(
-                    f"interval_calibration/E3_rr[V={stratum}]__correctly_specified"
-                    for stratum in (0, 1, 2)
+            studies=(
+                StudyCells(
+                    "evalue-limit-coverage",
+                    (
+                        *(
+                            f"interval_calibration/E3_rr[V={stratum}]__correctly_specified"
+                            for stratum in (0, 1)
+                        ),
+                    ),
                 ),
             ),
         )
@@ -2426,16 +3053,29 @@ def _sg_rows() -> tuple[VerdictEvidence, ...]:
                 coarsened=True,
                 arms=frozenset({2}),
                 nodes=frozenset({5}),
+                decisions=frozenset({1}),
+                horizons=frozenset({5}),
+                survival_models=frozenset({"hazard"}),
+                regimens=frozenset({"static"}),
+                procedures=frozenset({"hazards by node"}),
+                targets=frozenset({"one static plan"}),
+                targeting_schemes=frozenset({"iterative"}),
                 min_event_count_min=100,
+                levels=_EVALUE_LEVELS,
             ),
             sentence=(
-                "The risk-ratio interval behind this limit covered at the nominal level for "
-                "two static regimens at t = 5 on the registered point-treatment survival law "
-                "at n = 2,000: in-sample hazard LTMLE, unpenalized logistic hazards. Another "
+                "The two-sided 95% risk-ratio interval behind this limit covered at the nominal "
+                "level for two static regimens at t = 5 on the registered point-treatment "
+                "survival law at n = 2,000: in-sample hazard LTMLE, unpenalized logistic "
+                "hazards. Another level is not covered. Another "
                 "learner in the Donsker classes is covered under the rate condition, which no "
                 "cell measured; another law is not covered."
             ),
-            study=("evalue-limit-coverage", "interval_calibration/E4_rr_t5__correctly_specified"),
+            studies=(
+                StudyCells(
+                    "evalue-limit-coverage", ("interval_calibration/E4_rr_t5__correctly_specified",)
+                ),
+            ),
         )
     )
     return tuple(rows)
@@ -2458,6 +3098,9 @@ _SH_THEORY = (
 #: level ``Gamma / (1 + Gamma)`` into the tail, where no cell measured the quantile and tail
 #: regressions, so it stays descriptive.
 _SH_GAMMA = 1.5
+
+#: The two-sided level of the interval about each end that the same cells measured.
+_SH_LEVELS: Final[frozenset[float]] = frozenset({0.95})
 
 #: The GLM fingerprint of ``marginal-bound-limit-coverage``.
 _SH_LOGISTIC = "LogisticRegression(C=1000000.0,max_iter=2000)"
@@ -2500,12 +3143,6 @@ _LR_STRATA_OUTCOME = (
 )
 #: The treatment learner of every cell, which S5 also fits as the intermediate's mechanism.
 _LR_TREATMENT = "LogisticRegression(C=1000000.0,max_iter=1000)"
-#: The bias multiplier of the calibration cells, cf_y 0.3, cf_d 0.2 and rho 1. A row covers it
-#: and every weaker one. The cells measured this multiplier, and at zero the limits are the
-#: estimate's own interval at the matching level, which the estimate cap licenses. Strengths in
-#: between rest on the pointwise theory (Theorem 4 holds at every fixed strength) and were not
-#: measured; coverage need not be monotone in the strength.
-_LR_STRENGTH = float(np.sqrt(0.3 * 0.2 / (1.0 - 0.2)))
 
 #: The theory line of every ``learned-rule-ovb-limits`` row.
 _LR_THEORY = (
@@ -2553,12 +3190,10 @@ _LR_OVB_CELLS: Final[
         ("ey_learned_rule[learned rule]",),
         "binomial",
         _LR_OUTCOME,
-        "folds=10",
+        "folds=10,repeats=5",
         False,
         390,
-        "the mean over several splits of a rule learned in each of 10 folds (the study ran "
-        "five; another repeat count reads licensed on the linearity argument and was not "
-        "measured)",
+        "the mean over five splits of a rule learned in each of 10 folds",
         ("S3_value",),
     ),
     "learned_rule+stratum+fold_evaluated_strata": (
@@ -2622,6 +3257,26 @@ _LR_OVB_CELLS: Final[
 }
 
 
+#: The setting text and the declared targets of each ``learned-rule-ovb-limits`` row. A learned
+#: rule has no fixed density, so the value names no target and a contrast names its comparator.
+_LR_DESIGNS: Final[dict[str, tuple[str | None, frozenset[str | None]]]] = {
+    "learned_rule": ("cv evaluation", frozenset({None})),
+    "learned_rule+stacked_report": (None, frozenset({None})),
+    "learned_rule+split_mean": ("cv evaluation", frozenset({None})),
+    "learned_rule+stratum+fold_evaluated_strata": (
+        "baseline strata, cv evaluation",
+        frozenset({None}),
+    ),
+    "learned_rule+fold_evaluated_strata": ("baseline strata, cv evaluation", frozenset({None})),
+    "intermediate+learned_rule": ("intermediate held, cv evaluation", frozenset({None})),
+    "learned_rule+rule_contrast": (
+        "cv evaluation",
+        frozenset({"density (1, 0)", "natural course"}),
+    ),
+    "learned_rule+optimal_rule": ("cv evaluation", frozenset({None})),
+}
+
+
 def _lr_rows() -> tuple[VerdictEvidence, ...]:
     """The rows that the gated cells of ``learned-rule-ovb-limits`` license (X11 (n2))."""
     rows: list[VerdictEvidence] = []
@@ -2650,17 +3305,19 @@ def _lr_rows() -> tuple[VerdictEvidence, ...]:
                     min_event_count_min=events,
                     # Each cell ran the plug-in rule, unweighted, under pooled targeting.
                     rule_learners=frozenset({"plug_in"}),
+                    procedures=frozenset({_LR_DESIGNS[rule][0]}),
+                    targets=_LR_DESIGNS[rule][1],
                     weighted=frozenset({False}),
                     targeting_schemes=frozenset({"pooled"}),
-                    strength_max=_LR_STRENGTH,
+                    strength_max=_OVB_STRENGTH,
+                    levels=frozenset(_OVB_LOWEST[rule]),
                 ),
                 sentence=(
-                    f"The 95% limits of this bound covered at the nominal level on {fit}, "
-                    "with logistic nuisances on a binary treatment at n = 2,000, cf_y 0.3, "
-                    "cf_d 0.2. A weaker confounder is licensed on the pointwise theory and was "
-                    "not measured; at zero strength the limits are the estimate's own interval "
-                    "at the matching level. Another nuisance learner is covered under the rate "
-                    "condition, which no cell measured."
+                    f"{_ovb_coverage(rule)} on {fit}, with logistic nuisances on a binary "
+                    "treatment at n = 2,000, at cf_y 0.03, cf_d 0.03 and at cf_y 0.3, cf_d 0.2. "
+                    "Another confounder no stronger than the second is licensed on the pointwise "
+                    "theory and was not measured. Another nuisance learner is covered under the "
+                    "rate condition, which no cell measured."
                     + (
                         " The value of the optimal rule also needs the rule to converge under a "
                         "margin condition."
@@ -2668,16 +3325,21 @@ def _lr_rows() -> tuple[VerdictEvidence, ...]:
                         else ""
                     )
                     + " Another rule learner, fold count, "
-                    "weighting, targeting scheme or a stronger confounder is not covered, and "
-                    "the law of the data is not checked."
+                    "weighting, targeting scheme, level or a stronger confounder is not covered, "
+                    "and the law of the data is not checked."
                 ),
-                study=(
-                    "learned-rule-ovb-limits",
-                    *(
-                        f"interval_calibration/{cell}_{end}__declared"
-                        for cell in cells
-                        for end in ("lower", "upper")
+                studies=(
+                    StudyCells(
+                        "learned-rule-ovb-limits",
+                        (
+                            *(
+                                f"interval_calibration/{cell}_{end}__declared"
+                                for cell in cells
+                                for end in ("lower", "upper")
+                            ),
+                        ),
                     ),
+                    _ovb_level_cells(cells),
                 ),
             )
         )
@@ -2706,24 +3368,35 @@ def _sh_rows() -> tuple[VerdictEvidence, ...]:
                 nodes=frozenset({None}),
                 n_min=8000,
                 covariates_per_row_max=0.0025,
+                procedures=_settings(raw=True),
+                targets=frozenset({None}),
+                weighted=frozenset({False}),
+                targeting_schemes=frozenset({"pooled"}),
                 min_event_count_min=events,
                 strength_max=_SH_GAMMA,
+                levels=_SH_LEVELS,
             ),
             sentence=(
-                f"The 95% limits of each end of the ATE bound covered at the nominal level on "
-                f"{law} at Gamma = {_SH_GAMMA:g} and n = 8,000: five-fold cross-fitted TMLE, "
-                "correctly specified GLM nuisances, the default quantile and tail learners. "
+                "The two-sided 95% limits of each end of the ATE bound covered at the nominal "
+                f"level on {law} at Gamma = {_SH_GAMMA:g} and n = 8,000: unweighted "
+                "five-fold cross-fitted TMLE, correctly specified GLM nuisances, the default "
+                "quantile and tail learners. "
                 f"The row covers Gamma up to {_SH_GAMMA:g}: at Gamma = 1 the limits are the "
                 "fit's own interval, and the values in between rest on the pointwise theory "
-                "with those two anchors, not on a measurement. A larger Gamma is not covered. "
+                "with those two anchors, not on a measurement. A larger Gamma or another level is "
+                "not covered. "
                 "Another learner is covered under the rate condition, which no cell measured; "
                 "another law is not covered."
             ),
-            study=(
-                "marginal-bound-limit-coverage",
-                *(
-                    f"interval_calibration/{cell}_ate_{end}__correctly_specified"
-                    for end in ("lower", "upper")
+            studies=(
+                StudyCells(
+                    "marginal-bound-limit-coverage",
+                    (
+                        *(
+                            f"interval_calibration/{cell}_ate_{end}__correctly_specified"
+                            for end in ("lower", "upper")
+                        ),
+                    ),
                 ),
             ),
         )
@@ -2738,7 +3411,8 @@ _TILT_THEORY = (
     "its residual block. Measured, not proved: 8,400 replications per cell at n = 1,000 (and "
     "4,000 on the in-sample ladder), at gamma = -1, 1 and 2, each row's coverage, SE ratio and "
     "standardized bias inside the shared margins, with 4,000 calibration draws at gamma = 2 "
-    "and a targeting-necessity control."
+    "and a targeting-necessity control. Every cell read 95% intervals. Between the three "
+    "gammas the interval rests on the pointwise theory and was not measured."
 )
 
 #: The declared GLM fingerprints of ``missingness-tilt-inference``: the outcome regression's
@@ -2773,6 +3447,8 @@ _TILT_SCENARIOS: Final[dict[str, tuple[str, str, tuple[str, ...]]]] = {
 
 #: The gammas every primary cell of ``missingness-tilt-inference`` reports.
 _TILT_GAMMAS = (-1, 1, 2)
+#: The confidence level of every interval the study read.
+_TILT_LEVEL = 0.95
 
 
 def _tilt_rows() -> tuple[VerdictEvidence, ...]:
@@ -2809,22 +3485,39 @@ def _tilt_rows() -> tuple[VerdictEvidence, ...]:
                 known_mechanism=frozenset({False}),
                 arms=frozenset({2}),
                 nodes=frozenset({None}),
+                procedures=(
+                    _settings("cv evaluation", raw=True)
+                    if rule.endswith("+cv_evaluation")
+                    else _settings(raw=True)
+                ),
+                targets=frozenset({None}),
+                weighted=frozenset({rule.endswith("+weighted")}),
+                targeting_schemes=frozenset({"pooled"}),
                 n_min=1000,
+                tilts=frozenset(map(float, _TILT_GAMMAS)),
+                levels=frozenset({_TILT_LEVEL}),
             ),
             sentence=(
                 "The 95% interval of the targeted tilt covered the tilted parameter at the "
                 "nominal level at gamma = -1, 1 and 2 and n = 1,000 on a binary outcome missing "
                 "at random given treatment and two covariates, with correctly specified GLM "
-                "nuisances. Another learner"
+                "nuisances. The values between them rest on the pointwise theory, were not "
+                "measured, and are covered only when the estimate itself is supported. A gamma "
+                "below -1 or above 2, or another confidence level, is not covered. Another "
+                "learner"
                 + (" in the Donsker classes" if folds[rule] == "off" else "")
                 + " is covered under the rate condition, which no cell "
                 "measured. Another law or composition is not covered, and the tilted parameter "
                 "is not doubly robust in the outcome regression."
             ),
-            study=(
-                "missingness-tilt-inference",
-                *cells[rule],
-                "interval_calibration/ate_gamma2__correctly_specified",
+            studies=(
+                StudyCells(
+                    "missingness-tilt-inference",
+                    (
+                        *cells[rule],
+                        "interval_calibration/ate_gamma2__correctly_specified",
+                    ),
+                ),
             ),
         )
         for rule in cells
@@ -2934,6 +3627,8 @@ def _reassignment_rows() -> tuple[VerdictEvidence, ...]:
                         n_max=measured["n_max"],
                         covariates_per_row_max=measured["covariates_per_row_max"],
                         min_event_count_min=measured["min_event_count_min"],
+                        procedures=frozenset({None}),
+                        targets=frozenset({None}),
                         weighted=frozenset({False}),
                         targeting_schemes=frozenset({"pooled"}),
                     ),
@@ -2941,7 +3636,7 @@ def _reassignment_rows() -> tuple[VerdictEvidence, ...]:
                         f"On the reassignment law named here, a {label} wholly outside its band "
                         "is a confident fail; a reading inside or near it states nothing."
                     ),
-                    study=("learner-assessment-reassignment", *cells),
+                    studies=(StudyCells("learner-assessment-reassignment", (*cells,)),),
                 )
             )
     return tuple(rows)
@@ -3056,6 +3751,36 @@ VERDICT_EVIDENCE: tuple[VerdictEvidence, ...] = (
 )
 
 
+def _design_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> int:
+    """How many of method, outcome family and treatment kind put ``fit`` outside ``scope``.
+
+    A longitudinal row restricts more axes than a point row, and two methods' rows can differ
+    from a fit on as many axes, so the count of all mismatches alone would name the row of an
+    unrelated method as the nearest.
+    """
+    if fit is None:
+        return 0
+    return sum(
+        covered is not None and value not in covered
+        for covered, value in (
+            (scope.methods, fit.method),
+            (scope.outcome_families, fit.outcome_family),
+            (scope.treatment_kinds, fit.treatment_kind),
+        )
+    )
+
+
+def _band_design(row: VerdictEvidence, fit: FitConfiguration | None, draw: str | None) -> bool:
+    """Does this reading concern the method, estimand and draw of PJ1 or LJ1?"""
+    return (
+        _BAND_STUDY in row.study_ids
+        and fit is not None
+        and fit.method in (row.scope.methods or ())
+        and fit.estimand_kind in (row.scope.estimand_kinds or ())
+        and draw in (row.scope.placebo_draws or ())
+    )
+
+
 def resolve(
     instrument: str,
     rule: str,
@@ -3093,7 +3818,7 @@ def resolve(
                 return Resolution(
                     rung=row.rung,
                     licensed=True,
-                    sentence=" ".join((row.sentence, *pending_limits(row.study[:1]))),
+                    sentence=" ".join((row.sentence, *pending_limits(row.study_ids))),
                     evidence=row,
                     plain=PLAIN_LICENSED,
                 )
@@ -3107,77 +3832,589 @@ def resolve(
             plain=PLAIN_UNMEASURED,
         )
     if candidates:
-        # The nearest row differs on the fewest axes; a tie keeps registry order.
-        row = min(candidates, key=lambda candidate: len(candidate.scope.mismatches(fit)))
-        found = row.scope.mismatches(fit)
+        # Prefer the study's own design even when several other conditions fail.
+        # For other designs preserve the nearest-row comparison without attributing
+        # a ratio procedure to them. This affects only the explanation, after licensing.
+        # The nearest scope differs least on method, outcome family and treatment kind, then on
+        # the fewest axes; a tie keeps registry order.
+        draw = fit.placebo_draw if fit is not None else None
+        scopes = [row.scope for row in candidates if _band_design(row, fit, draw)]
+        if not scopes:
+            scopes = [
+                replace(row.scope, ratio_routes=None) if _BAND_STUDY in row.study_ids else row.scope
+                for row in candidates
+            ]
+        scope = min(
+            scopes,
+            key=lambda candidate: (
+                _design_mismatches(candidate, fit),
+                len(candidate.mismatches(fit)),
+            ),
+        )
+        found = scope.mismatches(fit)
         mismatch = found[0] if len(found) == 1 else ", ".join(found[:-1]) + " and " + found[-1]
         return Resolution(
             rung="L0",
             licensed=False,
             sentence=(
-                f"{DESCRIPTIVE_SENTENCE} Covered: {row.scope.describe()}. "
+                f"{DESCRIPTIVE_SENTENCE} Covered: {scope.describe()}. "
                 f"This fit differs on {mismatch}."
             ),
             plain=(
-                f"The nearest fits studied: {plain_scope(row.scope)}. "
+                f"The nearest fits studied: {plain_scope(scope)}. "
                 f"Where this fit differs, it has "
-                f"{_joined(plain_mismatches(row.scope, fit))}."
+                f"{_joined(plain_mismatches(scope, fit))}."
             ),
         )
     return Resolution(rung="L0", licensed=False, sentence=DESCRIPTIVE_SENTENCE, plain=PLAIN_NONE)
 
 
-#: What a learned-rule or optimal-value limit prints when the estimate it adjusts is not
-#: supported (X11 (n2)).
-ESTIMATE_CAP_SENTENCE = (
-    "The estimate these limits adjust reads experimental, and a limit cannot read better "
-    "than the estimate it adjusts, so these limits are descriptive."
+#: What a missingness tilt's interval prints at a gamma between two measured ones when the
+#: estimate itself is not supported (X286).
+BETWEEN_CELLS_SENTENCE = (
+    "The study measured the interval at gamma = {measured} only. At a gamma between them the "
+    "tilted interval approaches the estimate's own as gamma nears zero, so it is covered only "
+    "when the estimate itself reads supported. This estimate does not, so this interval is "
+    "descriptive."
 )
 #: The same, in plain words for a printed summary.
-PLAIN_ESTIMATE_CAP = (
-    "The estimate these limits adjust is experimental, so the limits are descriptive too."
+PLAIN_BETWEEN_CELLS = (
+    "The study measured gamma {measured} only, and a gamma between them is covered only when "
+    "the estimate itself is supported, which this one is not."
+)
+#: How the outcome model of the fit's own estimate stands against the width limit, when that
+#: withdraws every interval that reads its training residuals.
+WidthFault = Literal["wide", "unread"]
+#: The same, as the clause that a sentence, a summary note and an assessment row print. The slot
+#: names what the width makes too narrow.
+WIDTH_CLAUSES: Final[Mapping[WidthFault, str]] = {
+    "wide": (
+        "the outcome model has too many columns for the rows, clusters or events it was both "
+        "fitted and evaluated on, which can make {narrow}"
+    ),
+    "unread": (
+        "the number of columns in the outcome model, which was fitted and evaluated on the same "
+        "rows, could not be checked, and too many can make {narrow}"
+    ),
+}
+#: What the width makes too narrow on a missingness tilt, and on the limits of a bound.
+TILT_NARROW: Final = "a tilted interval too narrow at every gamma"
+LIMIT_NARROW: Final = (
+    "these limits too narrow when their standard error reads that model's residuals"
 )
 
-#: The readings :func:`cap_by_estimate` acts on: the limits of a learned-rule bound and of the
-#: bound of the value of the optimal rule.
-_CAPPED_FEATURES = frozenset({"learned_rule", "optimal_rule"})
+
+def _reads_supported(support: Any) -> bool:
+    """Whether a support label reads ``supported``; an unreadable one does not."""
+    return getattr(support, "label", None) == "supported"
 
 
-def cap_by_estimate(reading: Resolution, support: Any, features: tuple[str, ...]) -> Resolution:
-    """Withdraw a learned-rule limit's license when the estimate it adjusts is not supported.
+def width_fault(support: Any) -> WidthFault | None:
+    """How a support label states an outcome model past the width limit, if it does.
 
-    At zero strength the limits are the estimate's own interval, so a licensed limit on an
-    experimental estimate would print a supported interval that the estimate's label denies.
-    A limit row here licenses only the bias adjustment, given an estimate whose interval
-    already reads supported.  Only readings whose features include ``learned_rule`` or
-    ``optimal_rule`` are capped; every other reading is returned unchanged, because the shipped
-    ``ovb_limit`` rows measured the coverage of their own limits.
+    Only the label of an in-sample fit states a width. A label that could not be read leaves the
+    width unchecked.
+
+    Parameters
+    ----------
+    support : Support or None
+        The support label of the estimate behind the interval.
+
+    Returns
+    -------
+    {"wide", "unread"} or None
+        ``"wide"`` past the limit, ``"unread"`` when no limit was checked.
+    """
+    reason = getattr(support, "reason", None)
+    if not isinstance(reason, str) or states_unread_width(reason):
+        return "unread"
+    return "wide" if states_wide_design(reason) else None
+
+
+#: The design past the limit on events that ``missingness-tilt-inference`` ran and passed at every
+#: measured gamma: the columns of the outcome model within an arm, and the fewest effective events,
+#: or non-events, of an arm. At least 99.5% of its 8,400 unweighted draws of 1,000 rows hold as
+#: many. A weighted fit takes the same floor. No other ratio of the study's model is past a limit,
+#: so a fit with a second one is not answered.
+_TILT_STUDIED_EVENTS: Final[tuple[int, float]] = (3, 34.0)
+
+
+def _tilt_width(support: Any) -> WidthFault | None:
+    """The width fault of a tilted interval: :func:`width_fault`, less what its study ran."""
+    fault = width_fault(support)
+    if fault != "wide":
+        return fault
+    most, fewest = _TILT_STUDIED_EVENTS
+    ran = wide_arm_events(support.reason)
+    if ran is not None and all(columns <= most and events >= fewest for columns, events in ran):
+        return None
+    return fault
+
+
+def cap_tilt(reading: Resolution, support: Any, gamma: float) -> Resolution:
+    """Withdraw a tilted interval's license where the estimate's support label rules it out.
+
+    The label acts in two ways.
+
+    *Width.* An in-sample outcome model with too many columns leaves training residuals that
+    are too small, and the tilted influence curve reads them at every gamma as the estimate's
+    own curve does.  A width past its limit, or one that could not be checked, therefore
+    withdraws the license at every gamma, measured ones too, unless the study of the tilt ran
+    that width (:data:`_TILT_STUDIED_EVENTS`).
+
+    *Between the cells.* As gamma tends to zero the tilted interval tends to the estimate's own,
+    for which the study of the tilt has no cell, so near zero the evidence is the estimate's
+    support label. No cell says how far from zero that stops mattering, so the rule covers every
+    gamma that the row's study did not measure. A measured gamma rests on its own cells,
+    whatever else the label says.
 
     Parameters
     ----------
     reading : Resolution
-        What :func:`resolve` returned.
-    support : Support
-        The bounded estimate's support label.
-    features : tuple of str
-        The bound's features.
+        What :func:`resolve` returned at ``gamma``.
+    support : Support or None
+        The support label of the estimate that the tilt moves. ``None``, a label that could
+        not be read, counts as not supported.
+    gamma : float
+        The nonzero tilt.
 
     Returns
     -------
     Resolution
         ``reading``, or an unlicensed ``L0`` reading that keeps its evidence row.
     """
-    if not _CAPPED_FEATURES.intersection(features) or not reading.licensed:
+    row = reading.evidence
+    if not reading.licensed or row is None or row.scope.tilts is None:
         return reading
-    if getattr(support, "label", None) == "supported":
+    width = _tilt_width(support)
+    if width is not None:
+        clause = WIDTH_CLAUSES[width].format(narrow=TILT_NARROW)
+        text = f"{clause[0].upper()}{clause[1:]}, so this interval is descriptive."
+        return Resolution(rung="L0", licensed=False, sentence=text, evidence=row, plain=text)
+    if _measured(gamma, row.scope.tilts) or _reads_supported(support):
         return reading
+    measured = _listed(row.scope.tilts)
     return Resolution(
         rung="L0",
         licensed=False,
-        sentence=ESTIMATE_CAP_SENTENCE,
-        evidence=reading.evidence,
-        plain=PLAIN_ESTIMATE_CAP,
+        sentence=BETWEEN_CELLS_SENTENCE.format(measured=measured),
+        evidence=row,
+        plain=PLAIN_BETWEEN_CELLS.format(measured=measured),
     )
+
+
+@dataclass(frozen=True)
+class TiltCauses:
+    """Why a covered fit's tilted intervals are not licensed.
+
+    Parameters
+    ----------
+    level : bool
+        Whether the study measured no interval at the requested confidence level.
+    outside : tuple of float
+        The gammas outside the range the study measured.
+    between : tuple of float
+        The unmeasured gammas inside that range, when the estimate is not supported. Empty
+        beside a ``width``, which already covers them.
+    width : {"wide", "unread"} or None
+        Why the fit's outcome model withdraws every interval: ``"wide"`` for one past the
+        width limit and ``"unread"`` for one that could not be checked.
+    """
+
+    level: bool = False
+    outside: tuple[float, ...] = ()
+    between: tuple[float, ...] = ()
+    width: WidthFault | None = None
+
+
+@dataclass(frozen=True)
+class StudiedTilts:
+    """What the study of one kind of fit measured of the missingness tilt's intervals.
+
+    Parameters
+    ----------
+    gammas : tuple of float or None
+        The measured gammas in increasing order, or ``None`` where the row restricts none.
+    levels : tuple of float or None
+        The measured confidence levels, or ``None`` where the row restricts none.
+    supported : bool
+        Whether the estimate that the tilt moves reads ``supported``.
+    width : {"wide", "unread"} or None
+        How the estimate's support label states an in-sample outcome model that is past the
+        width limit or could not be checked, or ``None`` when it states neither.
+    """
+
+    gammas: tuple[float, ...] | None
+    levels: tuple[float, ...] | None
+    supported: bool
+    width: WidthFault | None = None
+
+    def causes(self, gammas: Iterable[float], level: float) -> TiltCauses:
+        """Every reason why the intervals at ``gammas`` and ``level`` are not licensed.
+
+        Parameters
+        ----------
+        gammas : iterable of float
+            The nonzero tilts.
+        level : float
+            The confidence level.
+
+        Returns
+        -------
+        TiltCauses
+            The causes, all of them empty exactly when every interval is licensed.
+        """
+        studied = self.gammas
+        outside: tuple[float, ...] = ()
+        between: tuple[float, ...] = ()
+        if studied is not None:
+            values = tuple(gammas)
+            outside = tuple(value for value in values if _outside(value, studied))
+            if not self.supported and self.width is None:
+                between = tuple(
+                    value
+                    for value in values
+                    if not _outside(value, studied) and not _measured(value, studied)
+                )
+        return TiltCauses(
+            level=self.levels is not None and not _measured(level, self.levels),
+            outside=outside,
+            between=between,
+            width=self.width,
+        )
+
+    def unmeasured_between(self, lower: float, upper: float) -> float | None:
+        """A nonzero gamma that no cell measured, inside both a span and the studied range.
+
+        Parameters
+        ----------
+        lower, upper : float
+            The ends of the span.
+
+        Returns
+        -------
+        float or None
+            The gamma, or ``None`` where the two ranges share no interval.
+        """
+        if self.gammas is None:
+            return None
+        low, high = max(lower, self.gammas[0]), min(upper, self.gammas[-1])
+        if high <= low:
+            return None
+        # One candidate more than the values to avoid, so one of them is left.
+        candidates = (low + (high - low) / k for k in range(2, len(self.gammas) + 4))
+        return next(
+            (value for value in candidates if value != 0.0 and not _measured(value, self.gammas)),
+            None,
+        )
+
+
+def studied_tilts(
+    instrument: str, rule: str, fit: FitConfiguration | None, support: Any
+) -> StudiedTilts | None:
+    """What the row that covers ``fit`` apart from its tilt and level measured of the two.
+
+    Parameters
+    ----------
+    instrument, rule : str
+        The reading, as :func:`resolve` takes them.
+    fit : FitConfiguration or None
+        The configuration, or ``None`` when it cannot be read.
+    support : Support or None
+        The support label of the estimate that the tilt moves.
+
+    Returns
+    -------
+    StudiedTilts or None
+        The measured tilts and levels of the first such row, or ``None`` when every row
+        differs on another axis too.
+    """
+    if fit is None:
+        return None
+    for row in VERDICT_EVIDENCE:
+        if row.instrument != instrument or row.rule != rule or row.rung not in ("L2", "L3"):
+            continue
+        tilts, levels = row.scope.tilts, row.scope.levels
+        covered = replace(
+            fit,
+            tilt=fit.tilt if tilts is None else min(tilts),
+            level=fit.level if levels is None else min(levels),
+        )
+        if row.scope.covers(covered):
+            return StudiedTilts(
+                gammas=None if tilts is None else tuple(sorted(tilts)),
+                levels=None if levels is None else tuple(sorted(levels)),
+                supported=_reads_supported(support),
+                width=_tilt_width(support),
+            )
+    return None
+
+
+#: The rule parts whose limit rows license only the bias adjustment, given an estimate whose own
+#: interval reads supported: the bounds of a learned rule and of the value of the optimal rule. At
+#: zero strength those limits are the estimate's own interval, so a licensed limit on an
+#: experimental estimate would print an interval that the estimate's label denies. Every other
+#: ``ovb_limit`` row measured the coverage of its own limits.
+_CAPPED_FEATURES = frozenset({"learned_rule", "optimal_rule"})
+
+#: How each sensitivity instrument names its limits at given levels.
+_LIMIT_KINDS: Final[Mapping[str, str]] = {
+    "ovb_limit": "one-sided {levels} limits",
+    "evalue_limit": "{levels} intervals",
+    "msm_bound_limit": "{levels} intervals",
+}
+
+
+@dataclass(frozen=True)
+class LimitCauses:
+    """Every reason why the confidence limits of a sensitivity analysis are descriptive.
+
+    Parameters
+    ----------
+    levels : tuple of float or None
+        The confidence levels the study of this kind of fit measured, when the requested one is
+        not among them.
+    strength : float or None
+        The largest sensitivity strength that study measured, when the limits are read at a
+        stronger one or at no single strength.
+    width : {"wide", "unread"} or None
+        Why the outcome model of an in-sample fit withdraws the limits: ``"wide"`` for one past
+        the width limit and ``"unread"`` for one that could not be checked.
+    estimate : bool
+        Whether the limits read the license of an estimate that is not supported. ``False``
+        beside a ``width``, which is why that estimate is not supported.
+    configuration : bool
+        Whether no study covers this kind of fit, whatever its level and strength.
+    """
+
+    levels: tuple[float, ...] | None = None
+    strength: float | None = None
+    width: WidthFault | None = None
+    estimate: bool = False
+    configuration: bool = False
+
+
+def limit_kind_text(instrument: str, levels: Iterable[float], beside: Iterable[float] = ()) -> str:
+    """The limits of an instrument at some levels, such as ``"one-sided 97.5% limits"``.
+
+    Parameters
+    ----------
+    instrument : str
+        The sensitivity instrument.
+    levels : iterable of float
+        The confidence levels, as proportions.
+    beside : iterable of float
+        Levels printed elsewhere in the same sentence, from which the texts must differ.
+
+    Returns
+    -------
+    str
+        The levels in increasing order, in the words of the instrument.
+    """
+    return _LIMIT_KINDS[instrument].format(levels=level_texts(levels, beside=beside))
+
+
+def limit_cause_clauses(causes: LimitCauses, instrument: str, level: float) -> list[str]:
+    """One clause per named cause, for the reading's sentence and an assessment row.
+
+    Parameters
+    ----------
+    causes : LimitCauses
+        The causes.
+    instrument : str
+        The sensitivity instrument.
+    level : float
+        The confidence level of the limits.
+
+    Returns
+    -------
+    list of str
+        The clauses, without the ``configuration`` cause, which has no clause of its own.
+    """
+    clauses = []
+    if causes.levels is not None:
+        clauses.append(
+            "the study of this kind of fit measured "
+            f"{limit_kind_text(instrument, causes.levels, beside=[level])} and not "
+            f"{level_texts([level], beside=causes.levels)}"
+        )
+    if causes.strength is not None:
+        if instrument == "msm_bound_limit":
+            clauses.append(
+                f"the study of this kind of fit measured no gamma above {causes.strength:g}"
+            )
+        else:
+            clauses.append(
+                "the study of this kind of fit measured no combined confounding strength, "
+                f"|rho| sqrt(cf_y cf_d / (1 - cf_d)), above {causes.strength:.4g}"
+            )
+    if causes.width is not None:
+        clauses.append(WIDTH_CLAUSES[causes.width].format(narrow=LIMIT_NARROW))
+    if causes.estimate:
+        clauses.append(
+            "the estimate that these limits adjust is experimental, and a limit cannot read "
+            "better than the estimate it adjusts"
+        )
+    return clauses
+
+
+def limit_causes(
+    instrument: str,
+    rule: str,
+    fit: FitConfiguration | None,
+    *,
+    width: WidthFault | None = None,
+    supported: bool = True,
+) -> LimitCauses:
+    """Every reason why the limits of ``fit`` are not licensed.
+
+    The level and the strength are judged against the row that covers the fit on every other
+    axis. Each rule of these instruments has one row
+    (``tests/unit/test_sensitivity_limit_causes.py`` holds that).
+
+    Parameters
+    ----------
+    instrument, rule : str
+        The reading, as :func:`resolve` takes them.
+    fit : FitConfiguration or None
+        The configuration at its strength and level, or ``None`` when it cannot be read.
+    width : {"wide", "unread"} or None
+        The width fault of the estimate behind the limits (:func:`width_fault`).
+    supported : bool
+        Whether that estimate reads ``supported``, which only the rows of a learned rule and of
+        the optimal rule read.
+
+    Returns
+    -------
+    LimitCauses
+        The causes, all of them empty exactly when the limits are licensed.
+    """
+    for row in VERDICT_EVIDENCE:
+        if row.instrument != instrument or row.rule != rule or row.rung not in ("L2", "L3"):
+            continue
+        levels, strongest = row.scope.levels, row.scope.strength_max
+        covered = fit
+        if fit is not None:
+            covered = replace(
+                fit,
+                level=fit.level if levels is None else min(levels),
+                strength=fit.strength if strongest is None else strongest,
+            )
+        if not row.scope.covers(covered):
+            continue
+        return LimitCauses(
+            levels=(
+                tuple(sorted(levels))
+                if levels is not None
+                and (fit is None or fit.level is None or not _measured(fit.level, levels))
+                else None
+            ),
+            strength=(
+                strongest
+                if strongest is not None
+                and (
+                    fit is None or fit.strength is None or exceeds_studied(fit.strength, strongest)
+                )
+                else None
+            ),
+            width=width,
+            estimate=(
+                not supported and width is None and not _CAPPED_FEATURES.isdisjoint(rule.split("+"))
+            ),
+        )
+    return LimitCauses(width=width, configuration=True)
+
+
+def read_limits(
+    instrument: str,
+    rule: str,
+    fit: FitConfiguration | None,
+    level: float,
+    *,
+    width: WidthFault | None = None,
+    supported: bool = True,
+) -> Resolution:
+    """What the registry licenses for the confidence limits of a sensitivity analysis.
+
+    :func:`resolve` reads the fit's configuration. The support label of the estimate behind the
+    limits can then withdraw the license in two ways. An in-sample outcome model past its width
+    limit, or one that could not be checked, leaves training residuals that are too small, and
+    the limits read them where the estimate's own interval does; no cell measured such a fit. And a
+    limit of a learned rule or of the optimal rule never reads better than the estimate it
+    adjusts.
+
+    Parameters
+    ----------
+    instrument, rule : str
+        The reading, as :func:`resolve` takes them.
+    fit : FitConfiguration or None
+        The configuration at its strength, or ``None`` when it cannot be read.
+    level : float
+        The confidence level of the limits, one-sided or two-sided as the instrument reports
+        them.
+    width : {"wide", "unread"} or None
+        The width fault of the estimate behind the limits (:func:`width_fault`).
+    supported : bool
+        Whether that estimate reads ``supported``.
+
+    Returns
+    -------
+    Resolution
+        A licensed reading, or a descriptive one whose sentence names every cause.
+    """
+    if fit is not None:
+        fit = replace(fit, level=float(level))
+    reading = resolve(instrument, rule, fit)
+    causes = limit_causes(instrument, rule, fit, width=width, supported=supported)
+    if causes == LimitCauses():
+        return reading
+    clauses = limit_cause_clauses(causes, instrument, level)
+    if not clauses:
+        return replace(reading, causes=causes)
+    if causes.configuration:
+        text = _limits_sentence(clauses)
+        return replace(
+            reading,
+            sentence=f"{reading.sentence} {text}",
+            plain=f"{reading.plain} {text}",
+            causes=causes,
+        )
+    return _descriptive_limits(causes, clauses, reading.evidence)
+
+
+def _limits_sentence(clauses: list[str]) -> str:
+    return f"These limits are descriptive: {'; '.join(clauses)}."
+
+
+def _descriptive_limits(
+    causes: LimitCauses, clauses: list[str], evidence: VerdictEvidence | None
+) -> Resolution:
+    text = _limits_sentence(clauses)
+    return Resolution(
+        rung="L0", licensed=False, sentence=text, evidence=evidence, plain=text, causes=causes
+    )
+
+
+def read_plain_limits(width: WidthFault | None) -> Resolution | None:
+    """The reading of limits that no registry row speaks to, such as those of a plain ATE.
+
+    Those limits carry no reading of their level. A width fault of the estimate behind them is
+    still named.
+
+    Parameters
+    ----------
+    width : {"wide", "unread"} or None
+        The width fault of that estimate (:func:`width_fault`).
+
+    Returns
+    -------
+    Resolution or None
+        A descriptive reading that names the width, or ``None`` without a fault.
+    """
+    if width is None:
+        return None
+    causes = LimitCauses(width=width)
+    return _descriptive_limits(causes, [WIDTH_CLAUSES[width].format(narrow=LIMIT_NARROW)], None)
 
 
 #: What sets a licensed reading's pass or fail, in plain words.
@@ -3213,7 +4450,9 @@ def _plain_cross_fitting(value: str) -> str:
     if value == "off":
         return "no out-of-fold predictions"
     if value.startswith("folds="):
-        return f"out-of-fold predictions in {value.split('=', 1)[1]} folds"
+        folds, _, repeats = value.removeprefix("folds=").partition(",repeats=")
+        repeated = f", repeated {repeats} times" if repeats else ""
+        return f"out-of-fold predictions in {folds} folds{repeated}"
     return f"cross-fitting {value}"
 
 
@@ -3246,6 +4485,54 @@ def _either(values: Iterable[str]) -> str:
     return items[0] if len(items) == 1 else ", ".join(items[:-1]) + " or " + items[-1]
 
 
+def level_texts(levels: Iterable[float], beside: Iterable[float] = ()) -> str:
+    """Confidence levels as percentages, such as ``"95%"`` or ``"90% and 95%"``.
+
+    Parameters
+    ----------
+    levels : iterable of float
+        The levels to print, as proportions.
+    beside : iterable of float
+        Levels printed elsewhere in the same sentence, from which the texts must differ.
+
+    Returns
+    -------
+    str
+        The levels in increasing order.
+    """
+    # Rounded to the tolerance that makes two levels one, so ``1 - 0.05`` prints as 95%.
+    shown = sorted({round(100.0 * value, 7) for value in levels})
+    texts = distinct_texts((*shown, *(round(100.0 * value, 7) for value in beside)))
+    return _joined([f"{texts[value]}%" for value in shown])
+
+
+def _count(value: int, noun: str) -> str:
+    return f"{value} {noun}" if value == 1 else f"{value} {noun}s"
+
+
+def _plain_recorded(scope: CalibrationScope) -> list[str]:
+    """The design axes of a scope in plain words, without those that record no value."""
+    phrases: tuple[tuple[frozenset[Any] | None, Callable[[Any], str]], ...] = (
+        (scope.nodes, lambda value: _count(value, "time point")),
+        (scope.decisions, lambda value: _count(value, "treatment decision")),
+        (scope.horizons, lambda value: f"an estimate at time point {value}"),
+        (scope.survival_models, lambda value: f"survival model {value.replace('_', ' ')}"),
+        (scope.regimens, lambda value: f"treatment plans {value}"),
+        (scope.procedures, lambda value: f"setting {value}"),
+        (scope.targets, lambda value: f"declared target {value}"),
+        (scope.weighted, lambda value: "weighted rows" if value else "unweighted rows"),
+        (_hazard_targeting(scope), lambda value: f"targeting scheme {value}"),
+    )
+    parts = []
+    for covered, phrase in phrases:
+        if covered is None or covered == {None}:
+            continue
+        text = _either(phrase(value) for value in covered if value is not None)
+        # A row that also covers the default must not read as if it required the setting.
+        parts.append(f"no special setting or {text}" if None in covered else text)
+    return parts
+
+
 def plain_scope(scope: CalibrationScope) -> str:
     """The covered configuration of a scope in plain words, for a printed summary.
 
@@ -3267,8 +4554,11 @@ def plain_scope(scope: CalibrationScope) -> str:
     if scope.outcome_families is not None:
         families = {_PLAIN_FAMILIES.get(value, value) for value in scope.outcome_families}
         parts.append(f"a {_either(families)} outcome")
+    if scope.ratio_routes is not None:
+        parts.append(f"a {_either(scope.ratio_routes)} density ratio")
     if scope.treatment_kinds is not None:
         parts.append(f"a {_either(scope.treatment_kinds)} treatment")
+    parts.extend(_plain_recorded(scope))
     if not scope.in_sample_adaptive:
         parts.append("learners in the Donsker classes when fitted in sample")
     if not scope.coarsened and not _censored_family(scope):
@@ -3281,6 +4571,11 @@ def plain_scope(scope: CalibrationScope) -> str:
         parts.append(f"{scope.n_min:,} rows or more")
     if scope.n_max is not None:
         parts.append(f"{scope.n_max:,} rows or fewer")
+    if scope.tilts is not None:
+        texts = distinct_texts(scope.tilts)
+        parts.append(f"a gamma from {texts[min(scope.tilts)]} to {texts[max(scope.tilts)]}")
+    if scope.levels is not None:
+        parts.append(f"{level_texts(scope.levels)} intervals")
     return ", ".join(parts) if parts else "every kind of fit"
 
 
@@ -3319,7 +4614,7 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
         found.append(_plain_inference(fit.inference))
     if scope.known_mechanism is not None and fit.known_mechanism not in scope.known_mechanism:
         found.append(
-            "a declared treatment model" if fit.known_mechanism else "an estimated treatment model"
+            f"{'a' if fit.known_mechanism else 'no'} declared treatment or censoring model"
         )
     if scope.arms is not None and fit.arms not in scope.arms:
         found.append(f"{fit.arms} treatment levels")
@@ -3327,17 +4622,64 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
         found.append("no repeats" if fit.replicates is None else f"{fit.replicates} repeats")
     if scope.nodes is not None and fit.nodes not in scope.nodes:
         found.append("no time points" if fit.nodes is None else f"{fit.nodes} time points")
+    if scope.decisions is not None and fit.decisions not in scope.decisions:
+        found.append(
+            "no treatment decisions"
+            if fit.decisions is None
+            else _count(fit.decisions, "treatment decision")
+        )
+    if scope.horizons is not None and fit.horizon not in scope.horizons:
+        found.append(
+            "an estimate with no single time"
+            if fit.horizon is None
+            else f"an estimate at another time (time point {fit.horizon})"
+        )
+    if scope.survival_models is not None and fit.survival_model not in scope.survival_models:
+        found.append(
+            "no survival model"
+            if fit.survival_model is None
+            else f"another survival model ({fit.survival_model.replace('_', ' ')})"
+        )
+    if scope.regimens is not None and fit.regimens not in scope.regimens:
+        if fit.regimens is None:
+            found.append("an estimate of no single treatment plan")
+        elif fit.regimens == UNNAMED:
+            found.append("treatment plans cleverly cannot name")
+        else:
+            found.append(f"other treatment plans ({fit.regimens})")
+    if scope.procedures is not None and fit.procedure not in scope.procedures:
+        found.append(
+            "no such setting" if fit.procedure is None else f"another setting ({fit.procedure})"
+        )
+    if scope.targets is not None and fit.target not in scope.targets:
+        if fit.target is None:
+            found.append("no declared policy, plan or working model")
+        elif fit.target == UNNAMED:
+            found.append("a policy, plan or working model cleverly cannot describe")
+        else:
+            found.append(f"another policy, plan or working model ({fit.target})")
     if scope.placebo_draws is not None and fit.placebo_draw not in scope.placebo_draws:
         found.append(
             "another way of drawing the shuffled treatment"
             + ("" if fit.placebo_draw is None else f" ({fit.placebo_draw})")
+        )
+    if scope.ratio_routes is not None and fit.ratio_route not in scope.ratio_routes:
+        found.append(
+            {
+                "density": "conditional density estimation",
+                "classifier": "a classifier density ratio",
+            }.get(str(fit.ratio_route), "an unverified density ratio method")
         )
     if scope.rule_learners is not None and fit.rule_learner not in scope.rule_learners:
         found.append("another way of learning the rule")
     if scope.weighted is not None and fit.weighted not in scope.weighted:
         found.append("weighted rows" if fit.weighted else "unweighted rows")
     if scope.targeting_schemes is not None and fit.targeting not in scope.targeting_schemes:
-        found.append(f"another targeting scheme ({fit.targeting})")
+        found.append(
+            "no hazard targeting"
+            if fit.targeting is None
+            else f"another targeting scheme ({fit.targeting})"
+        )
     if fit.in_sample_adaptive and not scope.in_sample_adaptive:
         found.append("a learner outside the Donsker classes, fitted in sample")
     if fit.coarsened and not scope.coarsened:
@@ -3383,6 +4725,17 @@ def plain_mismatches(scope: CalibrationScope, fit: FitConfiguration | None) -> l
             if fit.strength is None
             else "a sensitivity strength above the studied one"
         )
+    if scope.tilts is not None:
+        if fit.tilt is None:
+            found.append("no single gamma")
+        elif _outside(fit.tilt, scope.tilts):
+            text = distinct_texts((fit.tilt, min(scope.tilts), max(scope.tilts)))[fit.tilt]
+            found.append(f"a gamma of {text}, outside the studied range")
+    if scope.levels is not None:
+        if fit.level is None:
+            found.append("no single interval level")
+        elif not _measured(fit.level, scope.levels):
+            found.append(f"an interval level of {level_texts([fit.level], beside=scope.levels)}")
     return found
 
 
@@ -3424,6 +4777,26 @@ EVENT_SHARE_STEP: Final[float] = 1e-4
 _SHARE_METHODS: Final[frozenset[str]] = frozenset({"ContinuousSurvivalTMLE"})
 
 
+#: The continuous-time methods, whose configurations record no targeting scheme.
+_CONTINUOUS_TIME_METHODS: Final[frozenset[str]] = frozenset(
+    {"ContinuousSurvivalTMLE", "ContinuousLongitudinalTMLE"}
+)
+
+
+def _reads_before_targeting(scope: CalibrationScope) -> bool:
+    """Whether a row reads the hazards of a continuous-time fit from before its targeting.
+
+    No targeting setting reaches the censored PIT and the path readings of these two classes,
+    so their rows leave ``procedures`` unset. The path rows of ``LTMLE`` are not among them:
+    they name ``"hazards by node"``, which changes the hazards they read.
+    """
+    return bool(
+        scope.methods
+        and scope.methods <= _CONTINUOUS_TIME_METHODS
+        and scope.estimand_kinds in _CENSORED_PIT_KINDS
+    )
+
+
 def check_scope_containment(
     row: VerdictEvidence,
     cells: Mapping[str, CalibrationCell] | Iterable[tuple[str, CalibrationCell]],
@@ -3436,7 +4809,8 @@ def check_scope_containment(
         The row to check.
     cells : mapping of str to cell
         The recorded cells, by id. Each holds the cell kind, whether it passed, and the
-        configuration the fit recorded.
+        configuration the fit recorded. An iterable of pairs may name one id more than once,
+        for a cell whose result a change ledger carries to a second configuration.
 
     Returns
     -------
@@ -3446,8 +4820,8 @@ def check_scope_containment(
     """
     if row.exact:
         return []
-    table = dict(cells)
-    named = [table[cell_id] for cell_id in row.study[1:] if cell_id in table]
+    pairs = list(cells.items() if isinstance(cells, Mapping) else cells)
+    named = [cell for cell_id in row.cells for name, cell in pairs if name == cell_id]
     problems: list[str] = []
     for kind in ("size", "power"):
         passing = [cell for cell in named if cell.kind == kind and cell.passed]
@@ -3466,7 +4840,34 @@ def check_scope_containment(
             ("arms", scope.arms, lambda c: c.arms),
             ("replicates", scope.replicates, lambda c: c.replicates),
             ("nodes", scope.nodes, lambda c: c.nodes),
+            # A size or a coverage depends on the spread of the influence curve, which the
+            # weights, the declared target and the settings of the fit all change.
+            ("weighted", scope.weighted, lambda c: c.weighted),
+            ("targets", scope.targets, lambda c: c.target),
         )
+        if not _reads_before_targeting(scope):
+            axes = (*axes, ("procedures", scope.procedures, lambda c: c.procedure))
+        if UNNAMED in (scope.targets or ()):
+            problems.append(
+                f"{row.instrument}/{row.rule}: axis targets holds {UNNAMED!r}, which stands for "
+                "any declaration cleverly cannot describe"
+            )
+        if any(value is not None for value in scope.nodes or ()):
+            # A longitudinal row names the design and the algorithm its cells ran, because a
+            # rate measured for one does not carry to another.
+            axes = (
+                *axes,
+                ("decisions", scope.decisions, lambda c: c.decisions),
+                ("horizons", scope.horizons, lambda c: c.horizon),
+                ("survival_models", scope.survival_models, lambda c: c.survival_model),
+                ("regimens", scope.regimens, lambda c: c.regimens),
+                ("targeting_schemes", scope.targeting_schemes, lambda c: c.targeting),
+            )
+        elif not (scope.methods or frozenset()) & _CONTINUOUS_TIME_METHODS:
+            axes = (
+                *axes,
+                ("targeting_schemes", scope.targeting_schemes, lambda c: c.targeting),
+            )
         if row.instrument == "placebo":
             # The placebo draw moves the reading's size, so a placebo row names the draws
             # its cells ran (X82 part J, section 5).
@@ -3476,6 +4877,8 @@ def check_scope_containment(
                 f"{row.instrument}/{row.rule}: axis placebo_draws restricts a test that draws "
                 "no placebo"
             )
+        if "continuous" in (scope.treatment_kinds or ()):
+            axes = (*axes, ("ratio_routes", scope.ratio_routes, lambda c: c.ratio_route))
         unrestricted = False
         for axis, covered, _read in axes:
             if covered is None:

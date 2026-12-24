@@ -356,27 +356,27 @@ def test_a_licensed_verdict_from_a_listed_study_states_the_pending_rerun(
     # No verdict row may cite a listed study at a given moment (the Fix-21 reruns cleared the
     # last one), so the check also lists the first verdict row's study for its own duration: the
     # wiring from the list to the licensed sentence is read whether or not a row is pending.
-    cited = [row for row in _interpretation.VERDICT_EVIDENCE if row.study]
+    cited = [row for row in _interpretation.VERDICT_EVIDENCE if row.studies]
     assert cited, "no verdict row names a study, so this test reads nothing"
-    if not any(row.study[0] in RERUNS_PENDING for row in cited):
+    if not any(row.study_ids[0] in RERUNS_PENDING for row in cited):
         monkeypatch.setattr(
             reruns_pending_module,
             "RERUNS_PENDING",
-            {**RERUNS_PENDING, cited[0].study[0]: "a witness change"},
+            {**RERUNS_PENDING, cited[0].study_ids[0]: "a witness change"},
         )
     listed = reruns_pending_module.RERUNS_PENDING
-    rows = [row for row in cited if row.study[0] in listed]
+    rows = [row for row in cited if row.study_ids[0] in listed]
     assert rows
     for row in rows:
-        assert pending_limits(row.study[:1])
+        assert pending_limits(row.study_ids)
         reading = _interpretation.resolve(row.instrument, row.rule, None, evidence=[_always(row)])
         assert reading.licensed
         assert reading.sentence.startswith(row.sentence)
-        assert pending_limits(row.study[:1])[0] in reading.sentence
+        assert pending_limits(row.study_ids)[0] in reading.sentence
     other = next(
         row
         for row in _interpretation.VERDICT_EVIDENCE
-        if row.study and row.study[0] not in listed and row.rung in ("L2", "L3")
+        if row.studies and set(listed).isdisjoint(row.study_ids) and row.rung in ("L2", "L3")
     )
     assert (
         _interpretation.resolve(

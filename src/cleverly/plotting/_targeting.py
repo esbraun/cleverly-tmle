@@ -213,8 +213,9 @@ def targeting(
     interval has no checked coverage because no registered study covers it or a stated
     condition applies, such as too few clusters: read :func:`~cleverly.plotting.notes` on
     the figure before you publish it. For this plot the notes mark the experimental top
-    fractions, say that each interval is for the gap to the random line, and say where the
-    band holds.
+    fractions and describe intervals for the gap to the random line. When the plot shows
+    brackets, the notes give the selected score's ``band_support`` and
+    ``band_support_reason`` for joint coverage at the grid points only.
 
     Examples
     --------
@@ -322,7 +323,12 @@ def targeting(
                     label=_core.band_label(level),
                     band=True,
                 )
-                lines.append("The band holds jointly at the grid points only.")
+                member = next(row for row in rows if row["band_support"] is not None)
+                lines.append(
+                    f"The band for {said} is {member['band_support']}. "
+                    f"{member['band_support_reason']} "
+                    "The band targets joint coverage at the grid points only."
+                )
             axis.set_ylabel(f"{effect} in the top fraction minus the average")
         else:
             axis.set_ylabel(f"TOC by {first} minus TOC by {second}")

@@ -18,7 +18,7 @@ intervention map ``m(W, b) = b(X*)`` and no mechanism learner runs.
 from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 
 import numpy as np
@@ -28,6 +28,7 @@ from .._warnings import warn as _warn
 from ..data.causal_data import CausalData
 from ..exceptions import CapabilityError, ConvergenceWarning
 from ..learners.crossfit import Folds
+from . import dictionary as support
 from ._moments import block_rows, row_blocks
 from ._refusals import dictionary_size_refusal
 from .dictionary import DictionaryKind, StageDictionary, fit_dictionary, history_kinds
@@ -192,6 +193,8 @@ def plan_dictionaries(
     declared: tuple[bool, ...],
     folds: Folds,
     strategy: DirectRiesz,
+    *,
+    metadata_only: bool = False,
 ) -> tuple[StageDictionary, ...]:
     """Each outer fold's stage dictionary, refusing an oversized one (R-D4).
 
@@ -209,6 +212,8 @@ def plan_dictionaries(
         The outer folds.
     strategy : DirectRiesz
         The declared direct representer.
+    metadata_only : bool
+        Skip continuous support until binding to the fitted history.
 
     Returns
     -------
@@ -240,6 +245,7 @@ def plan_dictionaries(
             names=names,
             declared_continuous=continuous,
             n_max=n_max,
+            metadata_only=metadata_only,
         )
         refusal = dictionary_size_refusal(
             "0 (paper stage 1)", fitted.n_columns, default=fitted.default
@@ -398,6 +404,33 @@ def _columns(
     return q if cell is None else q * cell
 
 
+def _bind_dictionaries(
+    dictionaries: tuple[StageDictionary, ...], history: PointHistory, trains: list[IntArray]
+) -> tuple[StageDictionary, ...]:
+    """Share one observed history across folds and each private index with its representer."""
+    observed = history.observed
+    positions = tuple(c for c, flag in enumerate(dictionaries[0].continuous) if flag)
+    source = support._Support(
+        observed,
+        observed.shape,
+        observed.dtype.str,
+        positions,
+        tuple(support._column_digest(observed, c) for c in positions),
+    )
+    bound = []
+    for fold, (dictionary, rows) in enumerate(zip(dictionaries, trains, strict=True)):
+        if rows.base is not None:
+            rows = trains[fold] = rows.copy()
+        rows.flags.writeable = False
+        knots = (
+            support._Knots(source, rows, dictionary.n_train, support._rows_digest(rows))
+            if positions
+            else ()
+        )
+        bound.append(replace(dictionary, knots=knots, _metadata_only=False))
+    return tuple(bound)
+
+
 def _evaluate(
     dictionaries: tuple[StageDictionary, ...],
     fits: Mapping[float, tuple[DirectFit, ...]],
@@ -412,13 +445,18 @@ def _evaluate(
     partition depends on ``p`` alone, so one request alone gives the same numbers bit for bit.
     """
     out = {request: np.zeros(history.observed.shape[0]) for request in requests}
-    for fold, dictionary in enumerate(dictionaries):
+
+    def evaluate_fold(fold: int) -> None:
+        dictionary = dictionaries[fold]._working()
         test = np.flatnonzero(folds == fold)
         for block in row_blocks(test, block_rows(dictionary.n_columns)):
             evaluated: dict[int, FloatArray] = {}
             for member, state in requests:
                 columns = _columns(dictionary, history, member, state, block, evaluated)
                 out[member, state][block] = fits[member][fold].predict(columns)
+
+    for fold in range(len(dictionaries)):
+        evaluate_fold(fold)
     return out
 
 
@@ -472,11 +510,30 @@ class _StageSource:
         """Each member's appendix start ``b^low`` at both states (D13)."""
         rows = self.rows[local]
         history = self.history
+        # Policy starts enter the weighted reduction without a cell multiplication.
+        # Keep the row stride of the full helper's slice so the reduction order is
+        # unchanged, even for an intercept alone. Only evaluate the retained terms.
+        width = (
+            self.dictionary.low_width
+            if history.policy and self.dictionary._low_limit is not None
+            else 0
+        )
+        intercept = None
+        if self.keep == 1 and width > 1:
+            ones = np.ones((len(rows), width))
+            ones.flags.writeable = False
+            intercept = ones[:, :1]
         out = []
         for level in self.levels:
             observed = self.dictionary.low_columns(history.observed[rows])[:, : self.keep]
             observed = observed * history.cells[level][rows][:, None]
-            star = self.dictionary.low_columns(history.states[level][rows])[:, : self.keep]
+            if intercept is not None:
+                star = intercept
+            elif self.keep < width:
+                star = np.zeros((len(rows), width))[:, : self.keep]
+                star[:] = self.dictionary.low_columns(history.states[level][rows])
+            else:
+                star = self.dictionary.low_columns(history.states[level][rows])[:, : self.keep]
             cell = history.cell_at(level, level)
             out.append((observed, star if cell is None else star * cell))
         return out
@@ -560,25 +617,23 @@ def fit_point(
     ConvergenceWarning
         When a member's solve at the chosen penalty reaches
         :data:`~cleverly.riesz.min_distance.MAX_SWEEPS`, and the engine then withholds the
-        interval (``riesz_score_unsolved``); or when only a penalty-search solve does, and the
-        interval stands.
+        interval (``riesz_score_unsolved``). If only a penalty-search solve reaches the
+        limit, the warning alone does not withhold inference.
     """
-    n = data.n
     weights = np.asarray(data.weights, dtype=float)
-    units = np.arange(n) if data.cluster is None else np.asarray(data.cluster, dtype=np.int64)
+    units = np.arange(data.n) if data.cluster is None else np.asarray(data.cluster, dtype=np.int64)
     assignment = np.asarray(folds.assignment, dtype=int)
     fits: dict[float, list[DirectFit]] = {level: [] for level in history.levels}
-    trains: list[IntArray] = []
+    trains = [np.asarray(train, dtype=np.int64) for train, _ in folds]
+    dictionaries = _bind_dictionaries(dictionaries, history, trains)
     stage = StageName(0, 1)
     c3 = 0.1 if strategy.c3 is None else float(strategy.c3)
     max_iter = 10 if strategy.max_iter is None else int(strategy.max_iter)
-    for fold, (train, _) in enumerate(folds):
-        rows = np.zeros(n, dtype=bool)
-        rows[train] = True
-        trains.append(np.asarray(train, dtype=np.int64))
-        dictionary = dictionaries[fold]
+
+    def solve_fold(fold: int, rows: IntArray) -> None:
+        dictionary = dictionaries[fold]._working(strategy.tuning)
         fitted = fit_members(
-            stage_source(dictionary, history, history.levels, np.flatnonzero(rows)),
+            stage_source(dictionary, history, history.levels, rows),
             weights[rows],
             units[rows],
             penalty=strategy.penalty,
@@ -592,6 +647,9 @@ def fit_point(
         )
         for level, fit in zip(history.levels, fitted, strict=True):
             fits[level].append(fit)
+
+    for fold, rows in enumerate(trains):
+        solve_fold(fold, rows)
     for level, label in zip(history.levels, history.labels, strict=True):
         unsolved = [fold for fold, fit in enumerate(fits[level]) if not fit.converged]
         if unsolved:
@@ -613,8 +671,8 @@ def fit_point(
                 f"the penalty search of the direct representer of {stage.text(label)} reached "
                 f"{MAX_SWEEPS:,} coordinate-descent sweeps on an inner fold of outer fold(s) "
                 f"{searching}, so a held-out loss of the search reads an unfinished solve. "
-                "The chosen penalty's representer is solved on the whole fold, and the "
-                "interval stands.",
+                "The chosen penalty's representer is solved on the whole fold. "
+                "This warning alone does not withhold inference.",
                 ConvergenceWarning,
                 stacklevel=2,
             )

@@ -11,6 +11,7 @@ is removed or inverted.
 from __future__ import annotations
 
 import gzip
+import json
 import math
 from pathlib import Path
 from types import SimpleNamespace
@@ -1139,6 +1140,12 @@ def test_the_score_audit_pairs_around_a_recorded_reference_failure(tmp_path: Pat
         audit["score_audited_fits"]({claims.FIT_DIAGNOSTICS: diagnostics})
 
 
+#: Studies whose declared run applied a primary bound of 0, stricter than the usual 0.01, and lost
+#: no replicate. Raising the record now would loosen a bound after its run, and would not match the
+#: manifest. A rerun declares 0.01 and drops its entry.
+ZERO_BOUND_STUDIES: frozenset[str] = frozenset({"snmm-clustered-thin", "snmm-near-floor"})
+
+
 class TestPrimaryBound:
     """RM39b2: each side's primary bound is 0.01, declared for the study's next run."""
 
@@ -1148,7 +1155,20 @@ class TestPrimaryBound:
         # A pending comparator's bound is declared before its first run, as every other side's.
         for study in registered():
             sides = [*study.implementations, *filter(None, (study.pending_reference,))]
-            assert dict(study.failure_bound) == dict.fromkeys(sides, 0.01), study.slug
+            bound = 0.0 if study.slug in ZERO_BOUND_STUDIES else 0.01
+            assert dict(study.failure_bound) == dict.fromkeys(sides, bound), study.slug
+
+    @pytest.mark.parametrize("slug", sorted(ZERO_BOUND_STUDIES))
+    def test_a_zero_bound_study_ran_under_it_and_lost_nothing(self, slug: str) -> None:
+        """The exception holds only while the committed run is the one that declared 0."""
+        from tests.studies.evidence.interval_audit import record_for
+
+        study = record_for(slug)
+        manifest = json.loads(study.artifact("manifest.json").read_text())
+        assert manifest["configuration"]["failure_bound"] == {study.implementation: 0.0}
+        rows = pd.read_parquet(study.artifact("replicates.parquet"))
+        kept = rows.groupby(["scenario", "estimand"])["replicate"].nunique()
+        assert (kept == study.replicates).all()
 
     def test_one_failure_reaches_the_legs_at_0_01_and_exceeds_the_bound_at_0(self) -> None:
         """A failed replicate inside the allowance is judged by its worst case."""

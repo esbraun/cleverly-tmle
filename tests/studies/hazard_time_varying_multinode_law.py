@@ -616,6 +616,12 @@ class Window(BaseEstimator):
     #: A fixed finite-dimensional fit, or cell means on a discrete design (X129).
     cleverly_learner_family = "donsker"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """The columns kept of the design at a node, which holds as many arms as visits."""
+        node = (columns - self.baseline + 1) // 2
+        kept = self.baseline + min(node, self.arms) + (node > 1 and not self.drop_l)
+        return min(columns, kept)
+
     def __init__(self, base: Any, arms: int = 2, drop_l: bool = False, baseline: int = 2) -> None:
         self.base = base
         self.arms = arms
@@ -679,7 +685,9 @@ def hazard_learner(correct: bool) -> Window:
 
 def continuation_learner(correct: bool) -> BaseEstimator:
     """The cell mean over every continuation column but the earlier ``L``; without ``L``."""
-    return LastL(CellMeans()) if correct else NoL(CellMeans())
+    # Every column is binary, and at most one ``L`` column is offered.
+    cells = {width: 2**width - 1 for width in range(1, 10)}
+    return LastL(CellMeans(), cells) if correct else NoL(CellMeans())
 
 
 def treatment_learner(correct: bool) -> Window:

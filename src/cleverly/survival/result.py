@@ -1332,6 +1332,7 @@ class _TargetedRisks:
             outcome_family=derived.outcome_family,
             range_interval=derived.range_interval,
             curve_t_reference=derived.curve_t_reference,
+            skew_interval=derived.skew_interval,
             predictable_variance=covariance.quadratic(gradient),
         )
         return replace(rebuilt, transform=derived.transform)
@@ -2064,6 +2065,7 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
             covariance_rule=stored.covariance_rule,
             partition=stored.partition,
             curve_t_reference=stored.curve_t_reference,
+            skew_interval=stored.skew_interval,
             predictable_variance=None if record is None else record.predictable_variance,
         )
 

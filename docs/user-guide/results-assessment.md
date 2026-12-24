@@ -53,10 +53,17 @@ print(point.psi, point.std_error, point.ci, point.pvalue)
 the summary table. `result.covariance(names)` gives how the estimates vary together.
 
 Keep `support_reason` with the interval when exporting the table. It can record a population
-assumption even for a supported estimate. If you keep `simultaneous_lower` and
+assumption even for a supported estimate, about the [outcome](inference.md#when-rare-outcomes-are-missing)
+or, with clusters, about the
+[clusters you sampled](inference.md#kinds-of-clusters-the-sample-can-miss). If you keep `simultaneous_lower` and
 `simultaneous_upper`, the limits of the band over all the rows, keep `simultaneous_support` too:
 the band has its own label. After loading a saved fit, read the same condition
 in `point.support.reason` ([read the support label](reading-output.md#read-the-support-label)).
+
+When you export percentile bootstrap limits, keep `bootstrap_support` and
+`bootstrap_support_reason` with each row. In the same fit, the percentile interval for the
+average treatment effect can be supported while the intervals for the two arm means are
+experimental.
 
 A fit that withholds its interval, such as a collaborative fit with the default `"greedy"` strategy,
 keeps its point estimate and refuses `std_error`, `ci` and `pvalue` with `CapabilityError`. The
@@ -171,9 +178,9 @@ the row order and the scikit-learn version.
 
 ### Limit the memory of saved answers
 
-A result keeps every check answer it has computed in its assessment cache, so a repeated call
-returns at once. Each call returns its own copy of the report's values, so editing a returned report
-does not change later answers. The fitted models a report holds are the fit's own and are shared.
+A result can reuse earlier checks from its assessment cache. Each call returns its own copy
+of the report's values, so editing a returned report does not change later answers. The fitted
+models a report holds are the fit's own and are shared.
 
 The cache keeps an answer under a key built from the content of every argument, so a pandas
 Series or an array keys by all of its values. An argument with no such key, such as a lambda or a
@@ -199,6 +206,17 @@ and `result.assessment_cache.evict()` drops every answer it may drop now.
 There is no cap by default. A cap trades memory for the time to recompute, and `save()` writes only
 the answers that survive it. `result.assessment_cache.clear()` removes every answer, including the
 refits; a repeated unseeded refit then draws a new seed, as it would after any removal.
+
+On a single-time treatment fit (`TMLEResult`), inspect `result.assessment_work()["reuse"]`
+before [budgeting for the model checks](assessment.md#budget-for-the-model-checks). With no
+cap, `expected` means the cache holds the model report or both the validation and diagnostics
+reports for the default call. Otherwise you see `cold`. With a cap you see `uncertain`, since
+the cache can drop the model report between validation and diagnostics, making both run the
+same simulation.
+
+`result.assess(include_redraws=False)` skips the model checks even when the cache holds
+their answers. The partial report leaves the full checks available through `result.assess()`
+and never replaces a cached model report with a skipped check.
 
 ### Save a fit over time
 
