@@ -31,7 +31,7 @@ def _quiet(build: Any) -> Any:
 
 @_quiet
 def snmm() -> Any:
-    """A cross-fitted SNMM with only the never-treated regimen mean experimental."""
+    """A cross-fitted SNMM with two static plans, inside its validation row."""
     from tests.unit.test_structural_support import fit
 
     return fit()

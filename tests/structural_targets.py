@@ -121,11 +121,15 @@ def _ordinary(slug: str) -> list[Check]:
         setup = laws.setup(study.SETUP_OF[scenario])
         other = (*_BLIPS[scenario], "ey_reference")
         assert set(other) <= set(setup.estimands)
+        # The reference mean is the level of the all-zero plan, so its checks score that level.
+        # Each setup with regimens fits that plan, as its reference.
+        assert not any(setup.regimens.get(setup.reference, ()))
         for name in setup.estimands:
+            level = f"ey_regimen[{setup.reference}]" if name == "ey_reference" else name
             target = (
-                None
-                if name in other
-                else _target(name, setup.regimens, setup.reference, scenario == "c")
+                _target(level, setup.regimens, setup.reference, scenario == "c")
+                if setup.regimens and name not in _BLIPS[scenario]
+                else None
             )
             truth = laws.truth(setup.name, name)
             checks.append(Check(scenario, name, row, truth, target))

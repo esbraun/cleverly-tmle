@@ -256,7 +256,8 @@ and `ey_reference`, `supported` means your fit matches a
 [support row](../technical-reference/structural-dynamic-effects.md#support-label).
 For a plan mean or a built-in difference, the study must also have checked that mean or
 difference for those plans. For example, with three binary decisions the gain from always
-treating versus never treating can read `supported` while both plan means read `experimental`.
+treating versus never treating can read `supported` while the mean under always treating reads
+`experimental`. The mean under never treating is `ey_reference` itself, so the two share a label.
 Fits outside the rows, including fits in sample, read `experimental`.
 
 Check whether people with similar histories received different treatments in your data.
@@ -355,8 +356,8 @@ differs from the nearest [support row](../technical-reference/structural-dynamic
 At five folds or more, one split can stand alone. If you supply 11 copies of one valid
 five-fold split, the method checks each estimate against the single-split support row.
 A learner that uses randomness can still make different predictions across copies. With
-two binary decisions, always versus never can read `supported` while the mean under never
-reads `experimental`.
+two binary decisions, always versus never can read `supported` while treating only at the
+second decision versus never reads `experimental`.
 
 When a fold's training rows cannot identify a blip, or a model fitted inside the estimate (such
 as a logistic regression at separation) fails on a fold's training rows, the fit draws that split

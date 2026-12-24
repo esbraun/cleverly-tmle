@@ -910,7 +910,8 @@ def test_structural_inventory_rejects_wrong_and_missing_targets() -> None:
 
     three = DECLARED["G42.three_nodes"]
     assert three.targets is not None
-    rejected(three, (*three.targets, MeasuredTarget("level", ("0",), (3, 3))))
+    rejected(three, (*three.targets, MeasuredTarget("level", ("1",), (3, 3))))
+    rejected(three, tuple(t for t in three.targets if t.statistic != "level"))
     rejected(three, tuple(t for t in three.targets if t.regimens[0] != ("1", "0", "1")))
     for row_id, path in (
         ("G42.categorical", ("2", "1")),
@@ -918,7 +919,7 @@ def test_structural_inventory_rejects_wrong_and_missing_targets() -> None:
     ):
         row = DECLARED[row_id]
         assert row.targets is not None
-        (level,) = (t for t in row.targets if t.statistic == "level")
+        level = next(t for t in row.targets if t.statistic == "level")
         for wrong in (
             replace(level, regimens=(path,)),
             replace(level, visits=(3, 3)),

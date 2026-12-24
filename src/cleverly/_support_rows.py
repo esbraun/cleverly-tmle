@@ -7363,9 +7363,10 @@ def _structural_rows() -> list[SupportRow]:
     model = (
         "The intervals are valid under the linear structural nested mean model with the "
         "declared blip features. The study laws satisfy that model. A G42 match covers "
-        "the blips and reference mean. Regimen means and differences each need their own study "
-        "check. Check treatment overlap in your sample and validate your "
-        "learners separately. Even a fit without a positivity warning can lack overlap.",
+        "the blips and reference mean, which is also the mean under the all-zero plan. Other "
+        "regimen means and differences each need their own study check. Check treatment "
+        "overlap in your sample and validate your learners separately. Even a fit "
+        "without a positivity warning can lack overlap.",
     )
     limits = (
         *model,
@@ -7468,8 +7469,10 @@ def _structural_rows() -> list[SupportRow]:
             targets=targets,
         )
 
+    # The level of the all-zero plan is ``ey_reference`` on every fit, because each coding of
+    # level or dose zero is the zero vector. The checks of ``ey_reference`` therefore score it.
     two = (2, 2)
-    always = (*_levels("1", visits=two), *_differences("1", reference="0", visits=two))
+    always = (*_levels("1", "0", visits=two), *_differences("1", reference="0", visits=two))
     binary = (
         *always,
         *_levels(("1", "0"), ("0", "1"), visits=two),
@@ -7496,14 +7499,17 @@ def _structural_rows() -> list[SupportRow]:
             "G42.three_nodes",
             _structural_cells("s3"),
             treatment=("2", "2", "2"),
-            targets=_differences("1", ("1", "0", "1"), reference="0", visits=(3, 3)),
+            targets=(
+                *_levels("0", visits=(3, 3)),
+                *_differences("1", ("1", "0", "1"), reference="0", visits=(3, 3)),
+            ),
         ),
         row(
             "G42.categorical",
             _structural_cells("k"),
             treatment=("3", "3"),
             targets=(
-                *_levels(("1", "2"), visits=two),
+                *_levels(("1", "2"), "0", visits=two),
                 *_differences(("1", "2"), ("2", "1"), reference="0", visits=two),
             ),
         ),
@@ -7512,7 +7518,7 @@ def _structural_rows() -> list[SupportRow]:
             _structural_cells("c"),
             treatment=("continuous", "continuous"),
             targets=(
-                *_levels(mid, visits=two),
+                *_levels(mid, "dose=0.0", visits=two),
                 *_differences(mid, high, reference="dose=0.0", visits=two),
             ),
         ),
@@ -7547,7 +7553,8 @@ def _structural_rows() -> list[SupportRow]:
                 "clusters, and the least count was 3.3. An estimate with a count from 3 to 3.8 "
                 "shows an interval that was not measured on its own. At about 21 deciding clusters "
                 "coverage was 0.950 to 0.952, reported and not gated. Treatment assigned by "
-                "cluster was not measured.",
+                "cluster was not measured. The gated checks of the reference mean read the normal "
+                "interval. Its Student t rests on the cells of the other estimates.",
                 "The same study reports coverage of 0.933 and 0.935 with centred exponential "
                 "noise. Where one cluster held about half of the rows that decide an estimate, the "
                 "root-mean-square standard error was about 9% below the SD of the estimate, with "
