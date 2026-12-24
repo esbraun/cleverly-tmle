@@ -1,0 +1,303 @@
+"""Registered ordinary and option property readers for the X315 impact ledger."""
+
+import hashlib
+import itertools
+import json
+import math
+import operator
+from dataclasses import asdict
+
+import numpy as np
+import pandas as pd
+
+from tests.studies.evidence import properties as prop
+from tests.studies.evidence import property_failures as pf
+from tests.studies.evidence import property_verdicts as pv
+from tests.studies.evidence.seeds import stream_seed
+
+K = "interval_calibration"
+D = "double_robustness"
+LADDER = "root_n_and_efficiency"
+RATE = "root_n_rate"
+INDEX = ["property", "cell"]
+VALUES = (
+    "bias",
+    "bias_ci_lower",
+    "bias_ci_upper",
+    "bias_margin",
+    "se_ratio",
+    "se_ratio_ci_lower",
+    "se_ratio_ci_upper",
+    "efficiency_empirical_ratio",
+    "efficiency_empirical_ci_lower",
+    "efficiency_empirical_ci_upper",
+    "efficiency_reported_ratio",
+    "efficiency_reported_ci_lower",
+    "efficiency_reported_ci_upper",
+    "coverage",
+    "coverage_ci_lower",
+    "coverage_ci_upper",
+    "rejection_rate",
+    "rejection_ci_lower",
+    "rejection_ci_upper",
+    "slope",
+    "slope_ci_lower",
+    "slope_ci_upper",
+)
+
+
+def _values(row):
+    return {key: float(row[key]) for key in VALUES if pd.notna(row.get(key))}
+
+
+def _boundaries(module, row):
+    """Expose both ends even when a registered clause stores only its minimum slack."""
+    margins = module.STUDY.margins
+    family, role = row["property"], row["role"]
+    tests = []
+
+    def add(name, op, bound, either=None):
+        value = float(row[name])
+        if not math.isfinite(value) or not math.isfinite(bound):
+            raise ValueError(f"undefined property endpoint {name}")
+        tests.append(
+            {
+                "endpoint": name,
+                "op": op,
+                "boundary": float(bound),
+                "value": value,
+                "slack": float(value - bound if op.startswith(">") else bound - value),
+                "passed": bool(
+                    {">": operator.gt, "<": operator.lt, ">=": operator.ge, "<=": operator.le}[op](
+                        value, bound
+                    )
+                ),
+                "or_group": either,
+            }
+        )
+
+    def band(name, bounds):
+        add(name + "_ci_lower", ">=", bounds[0])
+        add(name + "_ci_upper", "<=", bounds[1])
+
+    if role == pv.DIAGNOSTIC_ROLE:
+        return []
+    if (
+        family in (D, "instrument_slow_outcome")
+        or (family == LADDER and role == "positive")
+        or (family == K and hasattr(module, "SHARE_FLOOR"))
+    ):
+        margin = row["bias_margin"]
+        if role == "positive":
+            band("bias", (-margin, margin))
+        else:
+            add("bias_ci_lower", ">", margin, "discrimination")
+            add("bias_ci_upper", "<", -margin, "discrimination")
+    if family == D or (family == LADDER and role == "positive"):
+        low, high = pv.UNION_MODEL_SE_BAND if family == D else margins.se_ratio_sanity
+        add("se_ratio", ">=", low)
+        add("se_ratio", "<=", high)
+    if family == K:
+        efficiency = getattr(module, "EFFICIENCY_RATIO_BAND", None)
+        kind = pv._calibration_kind(row)
+        if kind == "positive":
+            band("se_ratio", margins.calibration_se_ratio)
+            band("coverage", margins.calibration_coverage)
+            if efficiency is not None:
+                band("efficiency_empirical", efficiency)
+                band("efficiency_reported", efficiency)
+        elif kind == "noise_control" and efficiency is not None:
+            add("efficiency_empirical_ci_lower", ">", efficiency[1])
+        elif kind == "noise_control" or pv.SE_CONTROL_SIDES[kind] == "below":
+            add("se_ratio_ci_upper", "<", margins.calibration_se_ratio[0])
+        else:
+            add("se_ratio_ci_lower", ">", margins.calibration_se_ratio[1])
+    if family == RATE:
+        band(
+            "slope",
+            (pv.ROOT_N_SLOPE - pv.ROOT_N_SLOPE_MARGIN, pv.ROOT_N_SLOPE + pv.ROOT_N_SLOPE_MARGIN),
+        )
+        add("slope_ci_upper", "<", pv.EXCLUDED_SLOPE, "exclusion")
+        add("slope_ci_lower", ">", pv.EXCLUDED_SLOPE, "exclusion")
+    if family in (LADDER, "type_i_error"):
+        if role == "control":
+            add("coverage_ci_upper", "<", 1 - margins.alpha, "resolution")
+            add("coverage_ci_lower", ">=", margins.coverage_floor, "resolution")
+        else:
+            add("coverage_ci_lower", ">=", margins.coverage_floor)
+    if family == "type_i_error":
+        add("rejection_ci_upper", "<=", margins.alpha + margins.type_i_margin)
+    if family == "power":
+        add("rejection_ci_lower", ">=", pv.MINIMUM_POWER)
+    if family in ("inside_limit", "label_supported"):
+        add("coverage_ci_lower", ">=", module.SHARE_FLOOR)
+    if family == "residual_witness":
+        add("coverage_ci_lower", ">=", module.study.WITNESS_SHARE)
+    if family == "residual_necessity":
+        if role == "positive":
+            add("coverage_ci_lower", ">=", module.study.NECESSITY_FLOOR)
+        else:
+            add("coverage_ci_upper", "<", module.study.NECESSITY_CEILING)
+    if not tests:
+        raise ValueError(f"unmapped property family {family}")
+    return tests
+
+
+def _read(module, summary):
+    """Use the original registered clause trees and family grouping."""
+    ctx = pf.module_context(module.STUDY, pd.DataFrame(), summary, {}, module)
+    result = {}
+    for family in summary.property.unique():
+        rule = pf.rule_for(family, module)
+        if rule is None:
+            continue
+        judged = pf._judged(rule, family, summary, ctx)
+        for _, cell, own, joint in pf._combined(rule, family, judged, summary, ctx):
+            result[family, cell] = {
+                "passed": bool(own),
+                "property_passed": bool(joint),
+                "clauses": {
+                    c.name: {"slack": float(v.slack), "passed": bool(v.passed)}
+                    for c, v in judged[cell]
+                },
+            }
+    for _, row in summary.iterrows():
+        if row.role == pv.DIAGNOSTIC_ROLE:
+            continue
+        key = row.property, row.cell
+        tests = _boundaries(module, row)
+        groups = {t["or_group"] for t in tests if t["or_group"]}
+        passed = all(t["passed"] for t in tests if not t["or_group"]) and all(
+            any(t["passed"] for t in tests if t["or_group"] == g) for g in groups
+        )
+        if key not in result or result[key]["passed"] != passed:
+            raise ValueError(f"unmatched registered clauses for {key}")
+        result[key]["boundaries"] = tests
+    return result
+
+
+def _exact(k, n, level):
+    return {
+        "hits": int(k),
+        "trials": int(n),
+        "interval": asdict(prop.clopper_pearson(int(k), int(n), confidence_level=level))
+        if n
+        else None,
+    }
+
+
+def _adjacent(totals, changes, n, requested):
+    """Round one joint category table, preserving its registered total."""
+    choices = []
+    for count, delta in zip(totals, changes, strict=True):
+        low, remainder = divmod(int(delta) * requested, n)
+        choices.append(range(count + low, count + low + 1 + bool(remainder)))
+    return [
+        case for case in itertools.product(*choices) if min(case) >= 0 and sum(case) == requested
+    ]
+
+
+def _switches(left, right, anchor, bound, level):
+    requested = int(anchor.replicates)
+    n = len(left)
+    out = {}
+    for column, endpoint in (("covered", "coverage"), ("rejected", "rejection_rate")):
+        a, b = (np.where(x.failure, -1, x[column]).astype(int) for x in (left, right))
+        hits = round(float(anchor[endpoint]) * requested)
+        changes = [int((b == i).sum() - (a == i).sum()) for i in (-1, 0, 1)]
+        cases = _adjacent([0, requested - hits, hits], changes, n, requested)
+        out[column] = {
+            "transitions": {
+                f"{i}->{j}": _exact(((a == i) & (b == j)).sum(), n, level)
+                for i in (-1, 0, 1)
+                for j in (-1, 0, 1)
+            },
+            "lost_code": -1,
+            "overlap": int(((a >= 0) & (b >= 0)).sum()),
+            "adjacent": [
+                {
+                    "lost": lost,
+                    "allowed": pf.allowed(bound, requested),
+                    "within_bound": lost <= pf.allowed(bound, requested),
+                    "shown": _exact(hit, hit + miss, level),
+                    "filled_low": _exact(hit, requested, level),
+                    "filled_high": _exact(hit + lost, requested, level),
+                }
+                for lost, miss, hit in cases
+            ],
+        }
+    return out
+
+
+class PropertyReader:
+    """Read a declared subset, carrying fixed members of the original joint rules.
+
+    Pass both sides as canonical property frames, one row per attempted key.
+    Stamp a lost attempt with property, cell, replicate and failure=True.
+    """
+
+    def __init__(self, module, cells):
+        self.module = module
+        self.record = module.STUDY
+        self.margins = module.STUDY.margins
+        self.cells = set(cells)
+        if not self.cells:
+            raise ValueError("empty property selection")
+        families = {f for f, _ in self.cells}
+        if LADDER in families:
+            families.add(RATE)
+        frame = pd.read_csv(self.record.artifact("properties.csv"), float_precision="round_trip")
+        self.frame = frame.loc[frame.property.isin(families)].reset_index(drop=True)
+        self.rows = self.frame.set_index(INDEX, verify_integrity=True)
+        if not self.cells.issubset(self.rows.index) or self.frame.failed_replicates.any():
+            raise ValueError("unregistered cell or unexpected historical property losses")
+        self.active = self.cells | {k for k in self.rows.index if k[0] == RATE}
+        if any(k[0] == LADDER and k not in self.cells for k in self.rows.index):
+            raise ValueError("incomplete registered ladder")
+        self.bound = module.FAILURE_BOUND
+
+    def anchors(self):
+        raw = self.record.artifact("manifest.json").read_bytes()
+        config = json.loads(raw)["configuration"]
+        m = self.margins
+        checks = {
+            "bootstrap_replicates": m.bootstrap_replicates,
+            "confidence_level": m.confidence_level,
+            "alpha": m.alpha,
+            "standardized_bias_margin": m.standardized_bias,
+            "coverage_floor": m.coverage_floor,
+            "se_ratio_sanity_band": list(m.se_ratio_sanity),
+            "calibration_se_ratio_band": list(m.calibration_se_ratio),
+            "calibration_coverage_band": list(m.calibration_coverage),
+            "type_i_margin": m.type_i_margin,
+        }
+        if (
+            config["seed"] != self.record.seed
+            or config["property_failure_bound"] != self.bound
+            or any(config["margins"][key] != value for key, value in checks.items())
+        ):
+            raise ValueError("registered property configuration changed")
+        result = {}
+        decisions = _read(self.module, self.frame)
+        for key, row in self.rows.iterrows():
+            decision = decisions.get(key)
+            if decision and any(decision[k] != row[k] for k in ("passed", "property_passed")):
+                raise ValueError(f"registered property verdict changed for {key}")
+            result["/".join(key)] = {
+                "decision": decision,
+                "values": _values(row),
+                "role": row.role,
+                "requested": int(row.replicates),
+                "allowed": pf.allowed(self.bound, int(row.replicates)) if key[0] != RATE else None,
+                "n": int(row.n),
+                "moving": key in self.active,
+                "truth": float(row.truth) if pd.notna(row.truth) else None,
+                "seed": stream_seed(self.record, *key) if key[0] in (RATE, K) else None,
+            }
+        return {
+            "manifest_sha256": hashlib.sha256(raw).hexdigest(),
+            "margins": checks,
+            "seed": self.record.seed,
+            "failure_bound": self.bound,
+            "cells": result,
+        }
