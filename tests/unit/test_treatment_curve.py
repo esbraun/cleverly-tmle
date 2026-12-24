@@ -28,7 +28,8 @@ def _objective(y, q):
 @pytest.mark.parametrize("order", ["drtmle", "benkeser"])
 @pytest.mark.parametrize("guard", [("Q",), ("Q", "g")])
 @pytest.mark.parametrize("kind", ["univariate", "bivariate"])
-@pytest.mark.parametrize("known,crossfit", [(False, "foldwise"), (True, "pooled")])
+@pytest.mark.parametrize("known", [False, True], ids=["estimated", "declared"])
+@pytest.mark.parametrize("crossfit", ["foldwise", "pooled"])
 def test_refits_and_closing_curve(monkeypatch, order, guard, kind, known, crossfit):
     # Three distinct treatment rates. The first estimated probability remains
     # below the old automatic floor, including on rows with observed treatment.
