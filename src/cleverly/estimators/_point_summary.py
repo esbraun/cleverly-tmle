@@ -1373,7 +1373,9 @@ def point_summary(result: TMLEResult, facts: SummaryFacts, detail: Detail) -> Su
     if bands is not None:
         tables.append(bands[0])
         notes.append(bands[1])
-    if result.bootstrap is not None:
+    if result.bootstrap is not None and result.bootstrap.targeting_failures:
+        notes.append(note("bootstrap_failed", result.bootstrap._safety_message()))
+    elif result.bootstrap is not None:
         boot_table, boot_notes = _bootstrap(result, decimals, level)
         if boot_table.rows:
             tables.append(boot_table)

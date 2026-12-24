@@ -483,7 +483,9 @@ def bootstrap_result_summary(bootstrap: BootstrapResult, detail: Detail) -> Summ
         (vocabulary.FAILED, count_text(bootstrap.n_failed)),
     ]
     notes = [note("bootstrap_describes", vocabulary.NOTE_TEXTS["bootstrap_describes"])]
-    if bootstrap.n_failed:
+    if bootstrap.targeting_failures:
+        notes = [note("bootstrap_failed", bootstrap._safety_message())]
+    elif bootstrap.n_failed:
         notes.append(_failed_note(bootstrap.n_failed, bootstrap.n_requested))
     sections: list[SummarySection] = []
     if detail == "full":
@@ -499,7 +501,9 @@ def bootstrap_result_summary(bootstrap: BootstrapResult, detail: Detail) -> Summ
     return Summary.build(
         title=vocabulary.BOOTSTRAP_TITLE,
         header=header,
-        tables=[_replicate_table(list(bootstrap.draws.items()))],
+        tables=[]
+        if bootstrap.targeting_failures
+        else [_replicate_table(list(bootstrap.draws.items()))],
         notes=notes,
         sections=sections,
     )

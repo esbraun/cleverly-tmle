@@ -2446,6 +2446,9 @@ def attach_bootstrap(
     TMLEResult or LongitudinalResult
         A copy whose estimates carry their bootstrap summaries.
     """
+    if bootstrap.targeting_failures:
+        # Do not pad missing names or attach even diagnostic percentile limits.
+        return replace(result, bootstrap=bootstrap)  # type: ignore[type-var]
     alpha = result.config.alpha_sig
     if interval == "percentile":
         absent = [name for name in result.estimates if name not in bootstrap.draws]

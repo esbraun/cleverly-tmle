@@ -18,8 +18,10 @@ dependence structure the cluster variance exists to account for. Each sampled
 occurrence receives a distinct cluster code, including repeated draws of one source
 cluster.
 
-A replicate that cannot run is dropped rather than redrawn, and :attr:`BootstrapResult.n_failed`
-counts the drops.  A cross-fitted replicate draws its own split and puts it through the same
+A DR-TMLE targeting safety failure withholds the entire bootstrap distribution. Its
+replicate index, seed and targeting record remain available on the safe parent fit.
+Other failed replicates are dropped without redrawing. :attr:`BootstrapResult.n_failed`
+counts all failures.  A cross-fitted replicate draws its own split and puts it through the same
 preflight an ordinary fit does, so a resample that leaves a treatment arm or an outcome class
 out of some training complement is refused there, before any learner.  Redrawing until a
 replicate succeeded would select the resamples by the values the split must not read, so the
@@ -48,6 +50,7 @@ import numpy as np
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
+    from ..estimators._treatment_failure import TargetingFailureRecord
 
 from .._support import UNCLASSIFIED, Support
 from .._typing import FloatArray, IntArray
@@ -145,6 +148,15 @@ class _BootstrapDesign:
 
 
 @dataclass(frozen=True)
+class _UnsafeBootstrapDraw:
+    """The resample and the failed targeting draw within that resample."""
+
+    replicate: int
+    seed: int
+    record: TargetingFailureRecord
+
+
+@dataclass(frozen=True)
 class BootstrapResult:
     """Bootstrap draws for every estimand, plus how many replicates failed.
 
@@ -155,7 +167,7 @@ class BootstrapResult:
     n_requested : int
         Replicates asked for.
     n_failed : int
-        Replicates that raised and were dropped. Weak overlap can leave a resample
+        Refits that raised, including targeting failures. Weak overlap can leave a resample
         with an empty treatment arm in some stratum, and a cross-fitted replicate is
         also refused by the fold preflight when its own draw leaves an arm or an
         outcome class out of a training complement. Either way the interval below is
@@ -171,6 +183,9 @@ class BootstrapResult:
         Empty for draws derived after the fit, whose replicates carry no curve.
     _first_success : frozenset of str or None, default=None
         Original band candidates before padding missing percentile targets.
+    targeting_failures : tuple, default=()
+        Unsafe refits, each with its zero-based replicate, resampling seed and targeting
+        record. These count toward n_failed and withhold all draws and standard errors.
     """
 
     draws: dict[str, FloatArray]
@@ -179,6 +194,15 @@ class BootstrapResult:
     resampling: str
     std_errors: dict[str, FloatArray] = field(default_factory=dict)
     _first_success: frozenset[str] | None = None
+    targeting_failures: tuple[_UnsafeBootstrapDraw, ...] = ()
+
+    def _safety_message(self) -> str:
+        reasons = dict.fromkeys(item.record.message for item in self.targeting_failures)
+        return "Bootstrap distribution withheld. " + " ".join(reasons)
+
+    def _require_safe_draws(self) -> None:
+        if self.targeting_failures:
+            raise ValueError(self._safety_message())
 
     def to_frame(self, backend: str | None = None) -> Any:
         """One row per estimand: the usable replicates and their mean, SD and range.
@@ -336,6 +360,7 @@ class BootstrapResult:
             raise ValueError(f"interval must be 'percentile' or 'bca'; got {interval!r}")
         if interval == "bca" and (estimate is None or acceleration is None):
             raise ValueError("a BCa interval needs the full-sample estimate and acceleration")
+        self._require_safe_draws()
         draws = self.draws[name]
         finite = draws[np.isfinite(draws)]
         nan = float("nan")
@@ -640,6 +665,7 @@ def bootstrap_band(
     BootstrapBand
         One joint interval per alias.
     """
+    bootstrap._require_safe_draws()
     names = list(estimates)
     draws = np.column_stack([bootstrap.draws[name] for name in names])
     scale = np.column_stack([bootstrap.std_errors[name] for name in names])
@@ -895,11 +921,14 @@ def _run_draws(
     n_jobs: int,
     targets: tuple[str, ...] | None,
 ) -> BootstrapResult:
-    """Run one refit per draw, drop the replicates that raise, and collect the rest."""
+    """Keep safety failures separate from ordinary unavailable refits."""
+    from ..estimators._treatment_failure import TargetingSafetyError
 
-    def replicate(draw: _BootstrapDraw) -> Mapping[str, Any] | None:
+    def replicate(draw: _BootstrapDraw) -> Mapping[str, Any] | _UnsafeBootstrapDraw | None:
         try:
             return call(draw)
+        except TargetingSafetyError as error:
+            return _UnsafeBootstrapDraw(draw.replicate, draw.seed, error.record)
         except KeepingError:
             raise  # a defect in cleverly, never a failed replicate
         except Exception:
@@ -914,9 +943,24 @@ def _run_draws(
     # Outside the guard above: a refit that breaks the contract is a programming error, and
     # counting it as a failed replicate would report an interval from no replicates.
     successes = [
-        {name: _pair(value) for name, value in row.items()} for row in outcomes if row is not None
+        {name: _pair(value) for name, value in row.items()}
+        for row in outcomes
+        if row is not None and not isinstance(row, _UnsafeBootstrapDraw)
     ]
     n_failed = len(outcomes) - len(successes)
+    unsafe = tuple(row for row in outcomes if isinstance(row, _UnsafeBootstrapDraw))
+    if unsafe:
+        # No estimand in the failed transaction has a valid draw. Even when
+        # every refit failed, preserve the original fit and all failure records.
+        withheld = BootstrapResult(
+            draws={},
+            n_requested=n_replicates,
+            n_failed=n_failed,
+            resampling=design.resampling,
+            targeting_failures=unsafe,
+        )
+        _warn(withheld._safety_message(), UserWarning, stacklevel=3)
+        return withheld
     if not successes:
         raise RuntimeError(
             f"all {n_replicates} bootstrap replicates failed; the fit is too unstable to "

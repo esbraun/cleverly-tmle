@@ -1564,6 +1564,8 @@ def bootstrap(
         raise TypeError(
             f"bootstrap() takes a fitted result or its BootstrapResult; got {type(source).__name__}"
         )
+    if getattr(replicates, "targeting_failures", ()):
+        replicates._require_safe_draws()
     held = list(replicates.draws)
     if name is None:
         ordered = [alias for alias in (result.estimates if result else ()) if alias in held]
