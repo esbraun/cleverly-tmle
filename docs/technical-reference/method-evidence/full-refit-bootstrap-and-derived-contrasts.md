@@ -14,6 +14,11 @@ has no source for this estimator. The study measures its percentile interval wit
 specified nuisances at $n = 1000$. No result covers a data-adaptive nuisance, and Cai and van der
 Laan (2020) is the warning for that case.
 
+The study could specify the regressions correctly because it knew the laws that generated
+the data. In an application you choose and validate the nuisance learners on your data.
+Use [`result.diagnostics.learners()`](../nuisance-learners.md#checks-of-one-fits-learners)
+to check them. A `supported` percentile interval does not establish correct specification.
+
 ## What was tested
 
 | setting | declaration |
@@ -97,19 +102,34 @@ The policy was declared before the run, in `RED_CELL_POLICY` of
 
 ## Result
 
-Every ratio and RMST cell passed, and every shrunken control fell below the band. On their
-strength the support rows `G11.nodes4` (in sample, cells `rmst_survival` and
-`rmst_contrast_survival`) and `G12.nodes4` (cross-fitted, cells `rmst_crossfit` and
-`rmst_contrast_crossfit`) list the `restricted_mean` and `restricted_mean_difference` kinds, which
-license the Wald interval of an RMST level and difference, computed or stored by
-`restricted_horizons=` on the estimand. The bootstrap interval of a restricted mean keeps the
-`derived` kind.
+The study scored no risk level or risk difference of the four-decision fits with a Wald interval, so
+those estimates read `experimental` on `G11.nodes4` and `G12.nodes4`, while the ratios at visit 4 and
+the restricted means below read `supported`
+([targets](../longitudinal-tmle.md#which-estimates-a-support-row-covers)).
+
+Every ratio and RMST cell passed, and every shrunken control fell below the band. On the unit
+grid the restriction is 5, one step after the fourth binary decision. The study measured Wald
+intervals for the RMST under always 1 (`restricted_mean`) and for always 1 minus always 0
+(`restricted_mean_difference`). The respective cells are `rmst_survival` and
+`rmst_contrast_survival` for `G11.nodes4` (in sample), and `rmst_crossfit` and
+`rmst_contrast_crossfit` for `G12.nodes4` (cross-fitted). Neither row covers the always-0 level,
+a plan that switches treatment or another cut-off.
+
+For percentile intervals, `boot_rmst_survival` measured only the always-1 RMST on `G11.nodes4`.
+The bootstrap keeps the `derived` kind. These limits on support apply equally to computed and
+stored means. Reversing a difference or taking time lost with one event type reflects the
+interval and preserves coverage.
 
 The in-sample end-of-study, in-sample survival and point-treatment bootstrap cells passed. So
-the support rows `G01`, `G11.nodes4` and `T01.binary` list the `bootstrap` kind. The point cell is an
-in-sample `TMLE` fit, so the row covers the in-sample point `TMLE` fit only. A cross-fitted point
-bootstrap, a clustered bootstrap and every `DRTMLE` bootstrap keep the interval names and carry the
-label `experimental`. `CTMLE` prints every bootstrap as a diagnostic. `tests/unit/test_ltmle_bootstrap.py`
+the support rows `G01`, `G11.nodes4` and `T01.binary` list the `bootstrap` kind. For `T01.binary`,
+`boot_ate_point_tmle` measured percentile coverage only for the ATE from an in-sample `TMLE`
+fit. An error common to both arm means cancels in their difference, so coverage for the ATE
+cannot establish coverage for either arm mean. The ATE qualifies only when the request
+contains no targets outside family P1 and uses the [measured settings](../inference.md#bootstrap).
+
+A cross-fitted point bootstrap, a clustered bootstrap and every `DRTMLE` bootstrap keep the
+interval names and carry the label `experimental`. `CTMLE` prints every bootstrap as a diagnostic.
+`tests/unit/test_ltmle_bootstrap.py`
 checks each setting. This study measured only correctly specified nuisances, and roadmap F2
 holds the data-adaptive case.
 

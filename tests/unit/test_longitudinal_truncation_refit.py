@@ -26,12 +26,14 @@ from cleverly import (
     LongitudinalTreatment,
     RegimeContrast,
 )
+from cleverly._inference_status import SPARSE_ARM_STATUS, STATUS_RECORDS
 from cleverly.assessment import TruncationCurve, _truncation_item, replayability
 from cleverly.datasets import (
     make_longitudinal,
     make_longitudinal_competing,
     make_longitudinal_survival,
 )
+from cleverly.estimators import _arm_leverage
 from cleverly.learners import SuperLearner
 from cleverly.longitudinal import LTMLE, DynamicRegimen, LongitudinalResult
 from cleverly.longitudinal import estimator as longitudinal_estimator
@@ -46,6 +48,7 @@ from cleverly.longitudinal.estimator import (
     _replay_random_state_omissions,
     _replay_recipe,
     _score_cell_truncation_counts,
+    longitudinal_truncation_curve,
 )
 from cleverly.longitudinal.regimen import Plan, resolve_regimens
 from cleverly.longitudinal.sequential import Mechanism
@@ -514,6 +517,104 @@ def test_active_replay_exactly_matches_an_independent_top_level_fit(result) -> N
         fresh.estimates[name].psi for name in fresh.estimates
     ]
     assert len(fresh.estimates) == 3
+
+
+@pytest.mark.parametrize("repeats", [1, 2])
+def test_a_replay_takes_the_sparse_history_label_of_its_own_bound(repeats) -> None:  # type: ignore[no-untyped-def]
+    """The label of a curve point reads the row counts at that bound, not the fit's label.
+
+    The never-treated history holds about 27 effective rows at the bound (0.25, 1) and about 19
+    at the default bound, on the two sides of the floor of 20.
+    """
+
+    frame, _ = make_longitudinal(n=140, seed=17)
+    narrow = (0.25, 1.0)
+
+    def fit(**bounds):  # type: ignore[no-untyped-def]
+        return LTMLE({"always": 1, "never": 0}, **SETTINGS, repeats=repeats, **bounds).fit(
+            frame, **COLUMNS
+        )
+
+    wide_fit, narrow_fit = fit(), fit(g_bounds=narrow)
+    name = "ey_regimen[never]"
+    code = STATUS_RECORDS[SPARSE_ARM_STATUS].reopened_by
+
+    def point(fitted, bounds):  # type: ignore[no-untyped-def]
+        replays = [
+            longitudinal_estimator._refit_bound(fitted, draw, bounds) for draw in fitted.repeats
+        ]
+        count = min(fit.effective_n for replay in replays for fit in replay.contributors[name])
+        return longitudinal_estimator._curve_estimates(fitted, replays)[name], count
+
+    # From above the floor to below it: the point takes the label the fit does not have.
+    assert narrow_fit.estimates[name].inference != SPARSE_ARM_STATUS
+    sparse, count = point(narrow_fit, wide_fit.config.g_bounds)
+    assert count < _arm_leverage.ARM_SUPPORT_FLOOR
+    assert sparse.inference == wide_fit.estimates[name].inference == SPARSE_ARM_STATUS
+    assert sparse.support.label == "experimental"
+    assert code in sparse.support.evidence
+    # From below it to above it: the point drops the label the fit has.
+    enough, count = point(wide_fit, narrow)
+    assert count > _arm_leverage.ARM_SUPPORT_FLOOR
+    assert enough.inference == narrow_fit.estimates[name].inference
+    assert code not in enough.support.evidence
+    if repeats == 1:
+        assert sparse.support.evidence == wide_fit.estimates[name].support.evidence
+        assert enough.support == narrow_fit.estimates[name].support
+    # The public curve of each fit runs, which first proves that the replay equals the fit.
+    for fitted in (wide_fit, narrow_fit):
+        curve = longitudinal_truncation_curve(fitted, [wide_fit.config.g_bounds, narrow])
+        assert len(curve) == 2 * len(fitted.estimates)
+
+
+@pytest.mark.parametrize("repeats", [1, 2])
+def test_a_replayed_restricted_mean_drops_the_sparse_reason_of_the_fit(  # type: ignore[no-untyped-def]
+    repeats, monkeypatch
+) -> None:
+    """A restricted mean of a draw starts its replay from the draw's own records too."""
+    # Three nodes, because a supported row covers the repeated cross-fitted survival fit there.
+    rng = np.random.default_rng(3)
+    columns = {name: rng.normal(size=600) for name in ("W1", "W2")}
+    alive = observed = np.ones(600, dtype=bool)
+    for time in (1, 2, 3):
+        arm = np.where(alive & observed, rng.binomial(1, 0.5, 600), np.nan)
+        observed = observed & (rng.random(600) < 0.97)
+        event = rng.random(600) < 1 / (1 + np.exp(1.8 + 0.4 * np.nan_to_num(arm)))
+        columns[f"A{time}"] = arm
+        columns[f"C{time}"] = np.where(np.isnan(arm), np.nan, observed)
+        outcome = np.where(alive, np.where(observed, event, np.nan), 1.0)
+        columns[f"Y{time}"] = outcome
+        alive = alive & ~(observed & event)
+    frame = pd.DataFrame(columns)
+    roles = {
+        "outcome": ("Y1", "Y2", "Y3"),
+        "treatment": ("A1", "A2", "A3"),
+        "baseline": ("W1", "W2"),
+        "censoring": ("C1", "C2", "C3"),
+    }
+    settings = {**SETTINGS, "outcome_learner": LogisticRegression(max_iter=1000)}
+    code = STATUS_RECORDS[SPARSE_ARM_STATUS].reopened_by
+    shown = STATUS_RECORDS[SPARSE_ARM_STATUS].shown_reason
+
+    def fit():  # type: ignore[no-untyped-def]
+        estimator = LTMLE({"always": 1, "never": 0}, **settings, repeats=repeats)
+        estimator.restricted_horizons = (3,)
+        return estimator.fit(frame, **roles)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(_arm_leverage, "ARM_SUPPORT_FLOOR", 1e6)
+        sparse = fit()
+    names = [name for name in sparse.estimates if name.startswith("rmst")]
+    assert names
+    for draw in sparse.repeats:
+        # Under the shipped floor every count is large, so the replay carries no sparse label.
+        replay = longitudinal_estimator._refit_bound(sparse, draw, sparse.config.g_bounds)
+        for name in names:
+            assert sparse.estimates[name].inference == SPARSE_ARM_STATUS
+            assert shown in draw.estimates[name].support.reason
+            support = replay.estimates[name].support
+            assert replay.estimates[name].inference != SPARSE_ARM_STATUS
+            assert shown not in support.reason and code not in support.evidence
 
 
 def test_end_of_study_crossfit_active_replay_solves_every_node_and_stitched_score(result) -> None:  # type: ignore[no-untyped-def]

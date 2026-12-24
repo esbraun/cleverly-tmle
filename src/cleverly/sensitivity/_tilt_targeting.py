@@ -61,6 +61,7 @@ from ..inference.influence import (
     unscale,
     with_components,
 )
+from ..targets.base import aligned_within
 from ..utils.bounds import expit, g_bounds_for, logit
 
 #: Predictions are kept this far inside ``(0, 1)`` while the fluctuation moves them, the
@@ -538,6 +539,28 @@ class TiltInputs:
             )
         return self._propensities[group]
 
+    def variance_propensity(self, group: str) -> FloatArray | None:
+        """The calibrated propensity ``group``'s curve reads (X151-F18), ``(n, K)``, or ``None``.
+
+        The fit's own curve reads it in place of :meth:`propensity`, and the update never
+        does, so the tilt reads it for the curve only and its estimate at ``gamma = 0`` is the
+        fit's. ``None`` when the fit's curve read the fitted mechanism.
+        """
+        fluctuation = self.repeat.fluctuations.get(group)
+        variance = None if fluctuation is None else fluctuation.variance_mechanism
+        if variance is None:
+            return None
+        conditional = group in ("att", "atc")
+        return np.asarray(variance.conditional if conditional else variance.mean, dtype=float)
+
+    def align_groups(self, group: str, rows: IntArray | None) -> tuple[IntArray, ...] | None:
+        """The row groups the fit shifted ``group``'s calibrated curve in, among ``rows``."""
+        from ..estimators.tmle import _align_groups, _alignment_groups
+
+        data = self.result.data
+        groups = _alignment_groups(self.repeat.fluctuations[group], data)
+        return _align_groups(groups, rows, data.n if rows is None else rows.size)
+
     def columns(self, key: Any, build: Callable[[], FloatArray]) -> FloatArray:
         """The arm weights stored under ``key``, built by ``build()`` on first use."""
         if key not in self._columns:
@@ -629,6 +652,7 @@ def targeted_tilt_estimates(
 
     regression = inputs.regression
     propensity = inputs.propensity
+    variance_propensity = inputs.variance_propensity
 
     # The fold-evaluated report is assembled from fold estimates, so it needs them whole.
     points = point_only and folds is None
@@ -661,7 +685,19 @@ def targeted_tilt_estimates(
                 g = propensity(group)
                 columns = inputs.columns(("arm", group), lambda: arm_columns(received, g))
                 out = solve(("arm", group), columns, regression(group))
-                means[group] = arm_mean_curves(cut(out), y, d, a, w, g[at], tilt)
+                psi, curves = arm_mean_curves(cut(out), y, d, a, w, g[at], tilt)
+                calibrated = variance_propensity(group)
+                if calibrated is not None:
+                    # As the fit reads it: the curve at the calibrated propensity, shifted to
+                    # the mean of the curve at the fitted one within each stratum
+                    # (cleverly.targets.base.aligned_within).
+                    curves = aligned_within(
+                        arm_mean_curves(cut(out), y, d, a, w, calibrated[at], tilt)[1],
+                        curves,
+                        w,
+                        inputs.align_groups(group, rows),
+                    )
+                means[group] = (psi, curves)
             return means[group]
 
         observed_mean: list[tuple[float, FloatArray]] = []
@@ -674,6 +710,12 @@ def targeted_tilt_estimates(
                 out = solve("natural_course", columns, regression("natural_course"))
                 observed_mean.append(natural_course_curve(cut(out), y, d, a, w, tilt))
             return observed_mean[0]
+
+        def mass(reported: Any) -> FloatArray | None:
+            # The centring mass the reported estimate's clustered variance reads, which its two
+            # arm means share. A fold's rows keep their part of it.
+            own = reported.centring
+            return own if own is None or rows is None else np.asarray(own, dtype=float)[rows]
 
         def finish(
             target: Any,
@@ -715,10 +757,12 @@ def targeted_tilt_estimates(
                 reference_df=reported.reference_df,
                 # The tilted refit solves its own score to tolerance (``solve_tilt``).
                 rule_widened=False,
+                centring=mass(reported),
                 # The fit's bounds and outcome family choose the shipped interval scale
                 # (range-logit, MOVER or skew-widened t), as on the reported estimate.
                 bounds=reported.bounds,
                 outcome_family=reported.outcome_family,
+                skew_interval=reported.skew_interval,
             )
             if arms is None or reported.bounds != (-1.0, 1.0):
                 return estimate
@@ -735,8 +779,10 @@ def targeted_tilt_estimates(
                     inference=reported.inference,
                     reference_df=reported.reference_df,
                     rule_widened=False,
+                    centring=mass(reported),
                     bounds=(0.0, 1.0),
                     outcome_family=reported.outcome_family,
+                    skew_interval=reported.skew_interval,
                 )
                 for side, (arm_psi, arm_curve) in zip(("arm", "versus"), arms, strict=True)
             )
@@ -789,6 +835,14 @@ def targeted_tilt_estimates(
                 columns = inputs.columns(key, build)
                 fitted = solve(key, columns, regression(parameter.group))
                 psi_c, curve_c = contrast_curves(cut(fitted), y, d, a, w, g[at], tilt, pair)
+                calibrated = variance_propensity(parameter.group)
+                if calibrated is not None:
+                    curve_c = aligned_within(
+                        contrast_curves(cut(fitted), y, d, a, w, calibrated[at], tilt, pair)[1],
+                        curve_c,
+                        w,
+                        inputs.align_groups(parameter.group, rows),
+                    )
                 out[target.name] = finish(target, float(psi_c[0]), curve_c[:, 0], "difference")
             elif kind == "natural_course":
                 psi_o, curve_o = natural_course()
@@ -830,13 +884,23 @@ def targeted_tilt_estimates(
 
     if folds is None:
         return report(None), converged
-    from ..estimators.tmle import _average_over_folds
+    from ..estimators.tmle import _average_over_folds, _fold_centring
 
     # The fold-evaluated construction: the equal 1/V average of the fold plug-ins, with the
     # cross-validated variance, assembled exactly as the fit assembles its own report.
     per_fold = [report(rows) for rows in folds]
     names = [target.name for target in targets]
-    averaged = _average_over_folds(per_fold, names, folds, n=n, cluster=data.cluster, alpha=alpha)
+    averaged = _average_over_folds(
+        per_fold,
+        names,
+        folds,
+        n=n,
+        cluster=data.cluster,
+        alpha=alpha,
+        centring=_fold_centring(
+            result.estimator, data, names, result.estimator._reference_arm(data)
+        ),
+    )
     if point_only:
         return {name: TiltPoint(float(averaged[name].psi)) for name in averaged}, converged
     return averaged, converged

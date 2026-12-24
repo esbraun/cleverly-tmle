@@ -180,7 +180,7 @@ def _check_blips(namespace: dict[str, Any]) -> None:
     assert [index for index, value in held.items() if not value] == [("offer_day10", 1)]
     assert [round(effects.loc[("offer_day10", 1), c], 2) for c in ("ci_low", "ci_high")] == [
         3.00,
-        4.68,
+        4.69,
     ]
     # "The effects read `experimental`": the row's study used ten folds and the page uses five.
     assert _support(blips.estimates.values()) == {("experimental", None)}
@@ -258,9 +258,9 @@ def _check_assessment(namespace: dict[str, Any]) -> None:
 def _check_sensitivity(namespace: dict[str, Any]) -> None:
     moves = pd.DataFrame(namespace["move_rows"]).set_index("dropped").round(2)
     risk, flags = moves.loc["without discharge risk"], moves.loc["without symptom flags"]
-    # "by -6.26 and -6.57 standard errors without the discharge risk, and by -7.36 and -10.83".
-    assert risk.tolist() == [-6.26, -6.57]
-    assert flags.tolist() == [-7.36, -10.83]
+    # "by -6.26 and -6.56 standard errors without the discharge risk, and by -7.36 and -10.82".
+    assert risk.tolist() == [-6.26, -6.56]
+    assert flags.tolist() == [-7.36, -10.82]
     assert (moves < 0).all().all()
 
 
@@ -283,8 +283,8 @@ def _check_targeted(namespace: dict[str, Any]) -> None:
     assert table["covers"].all()
     assert round(float(table.loc[("g-formula", "gain over never"), "truth"]), 2) == 6.08
     fits = namespace["targeted_fits"]
-    # "The g-formula's fits read `supported`": the Gaussian row holds rule cells (G2 and G5).
-    assert fits["g-formula"][TARGETED].support.label == "supported"
+    # "Both gains read `experimental`": the Gaussian row's rule cells (G2 and G5) scored the level.
+    assert fits["g-formula"][TARGETED].support.label == "experimental"
     assert fits["g-formula"][TARGETED].support.row == "G29.g2_g5"
     # "LTMLE's read `experimental`": no LTMLE study has a continuous score.
     assert fits["LTMLE"][TARGETED].support.label == "experimental"
@@ -299,6 +299,9 @@ def _check_blip_overlap(namespace: dict[str, Any]) -> None:
     positivity = namespace["blips"].structural_diagnostics
     assert [round(value, 4) for value in positivity.smallest_eigenvalue[:2]] == [0.2758, 0.4277]
     assert all(share == 0.0 for share in positivity.extreme_share)
+    # "The thinnest rests on 344 patients and holds the information of about 298".
+    thinnest = min(positivity.limiting_cell, key=lambda cell: cell.information)
+    assert (thinnest.rows, round(thinnest.information)) == (344, 298)
     quantiles = namespace["quantiles"]
     # "the smallest is 0.075, at the discharge offer": the figure's values, printed beside it.
     assert round(float(quantiles["min"].min()), 3) == 0.075

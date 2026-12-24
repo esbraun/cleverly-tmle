@@ -934,6 +934,8 @@ def test_support_follows_the_precedent_status(monkeypatch: pytest.MonkeyPatch) -
     reads its inputs under the reported status and record.
     """
     row = next(row for row in registered_rows() if row.id == "G39.ltmle.tau5")
+    # The fit is not the row's own, so the row checks no target: the status alone sets the label.
+    row = replace(row, targets=None)
     classify = estimator_module.classify_longitudinal_fit
 
     def on_the_row(*args: Any, **kwargs: Any) -> Any:
@@ -970,9 +972,11 @@ def test_support_follows_the_precedent_status(monkeypatch: pytest.MonkeyPatch) -
         assert result[name].inference == "constant_node_plugin"
         assert result[name].support == draws[1 if name == LEVEL_B else 2]
     contrast = result.contrast(lambda v: v[0] - v[1], [LEVEL_B, REF])
-    expected = combine_support((result[LEVEL_B].support, result[REF].support), kind="derived")
+    expected = combine_support(
+        (result[LEVEL_B].support, result[REF].support), kind="derived", interval="wald"
+    )
     # The record of the second draw's own inputs, which a precedent copy would report.
-    assert expected != combine_support((level[1], ref[1]), kind="derived")
+    assert expected != combine_support((level[1], ref[1]), kind="derived", interval="wald")
     assert contrast.support == expected
     assert result.ratio(LEVEL_B, REF).support == expected
     assert np.all(np.isfinite(result.covariance([LEVEL_B, REF])))
@@ -1283,6 +1287,50 @@ def test_repeats_enter_the_support_key_so_a_single_draw_row_never_covers_them() 
     assert {e.support.label for e in repeated.estimates.values()} == {"supported"}
     assert {e.support.row for e in repeated.estimates.values()} == {"G44.law_d.tmle"}
     assert all(e.support.row != "G44.law_d.tmle" for e in single.estimates.values())
+
+
+@pytest.mark.parametrize("reference", ["normal", "t"])
+def test_a_direct_median_band_states_no_joint_support(reference: Any) -> None:
+    """Pointwise support is not joint evidence (EFA-046).
+
+    The five estimates are supported on G44.law_d.tmle, whose study measured the default band
+    only. The helper cannot see the row, so it claims nothing under either reference. The fit
+    can, and keeps its own label: supported for the measured band, experimental for the t band.
+    """
+    fit = support.ltmle(
+        support.frame(n=2000, seed=4601),
+        repeats=3,
+        random_state=11,
+        simultaneous=True,
+        multiplier_kind="mammen",
+        band_scale="logit",
+        band_reference=reference,
+        n_multiplier=10_000,
+    )
+    band = fit.simultaneous
+    family = {name: fit.estimates[name] for name in band.bands}
+    assert len(family) == 5
+    assert {(e.support.row, e.support.label) for e in family.values()} == {
+        ("G44.law_d.tmle", "supported")
+    }
+    rebuilt = median_bands(
+        [draw.estimates for draw in fit.repeats],
+        family,
+        alpha=band.alpha,
+        n_replicates=band.n_replicates,
+        kind=band.kind,
+        random_state=fit.config.multiplier_seed,
+        cluster=fit.data.cluster,
+        band_scale=band.band_scale,
+        band_reference=band.reference,
+    )
+    assert replace(rebuilt, support=band.support) == band
+    assert rebuilt.support == UNCLASSIFIED
+    if reference == "t":
+        assert band.support.label == "experimental"
+        assert "No band-t-reference cell measures a repeated t band." in band.support.reason
+    else:
+        assert (band.support.row, band.support.label) == ("G44.law_d.tmle", "supported")
 
 
 @pytest.mark.parametrize("cls", [LTMLE, SDR, IPSI])

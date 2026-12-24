@@ -60,9 +60,13 @@ works backward in time, regressing each step's predictions on what was known one
 and `pseudo_learner` is that regression model, with a continuous target. `treatment_learner`
 predicts who got the treatment. `censoring_learner`, left out here, predicts who stays in
 follow-up; when you leave it out, `cleverly` picks a default model, and the summary names it.
-Plain models keep the example fast; on real data use flexible learners, such as gradient
-boosting, or leave the learners out to use the slower built-in library, and
-keep the default `cross_fit=True`, which fits each prediction on rows other than its own.
+Simple models keep this example fast. On your data, keep the default `cross_fit=True` so each
+prediction comes from a model fitted on other rows.
+
+You choose the models and validate their predictions on your data, even if you use the defaults.
+The `supported` label gives no guarantee of prediction quality. With `cross_fit=True`, use
+[`curve.diagnostics.learners(checks=("calibration",))`](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners)
+to check whether the models exaggerate or understate differences in risk between people.
 
 An event counts at the first grid time at or after it, so a readmission on day 45 counts by day
 60. A censoring time must sit on a grid time or after the last one. The fit refuses a censoring
@@ -156,10 +160,13 @@ below the one from exact event times, and exceeds it by less than the longest ga
 times, counting from time 0. The name keeps the cut-off's position on the grid, as for a risk,
 and the `time` column of `to_frame()` gives `tau` itself. Its interval is the plain symmetric
 interval of a sum of risks, unlike the exact-time one below, which stays inside 0 to `tau`.
-This example's interval reads `experimental`, because no simulation study checked four check
-times fitted in sample. The RMST difference reads `supported` on the five-time design that the
-[point-treatment survival](../technical-reference/method-evidence/point-treatment-survival.md)
-study checked, and [the support label](reading-output.md#read-the-support-label) explains the labels.
+
+The interval for the difference up to visit 4 reads `experimental`. The cut-off matters even
+when you fit the same data once. In the [point-treatment survival study](../technical-reference/method-evidence/point-treatment-survival.md),
+the grid had five visits one time unit apart. The study compared treating everyone at baseline
+with treating no one. On that fit the difference up to visit 5 reads `supported`, but stopping
+at visit 4 drops the contribution of the last time unit. That shorter sum still
+[reads `experimental`](reading-output.md#read-the-support-label).
 
 A fit with every grid time in `horizons=` also gives ratios, and computes the RMST of any cut-off
 from its risks without declaring it. Neither call refits anything.

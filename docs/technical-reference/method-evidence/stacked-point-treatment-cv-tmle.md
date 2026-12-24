@@ -1,5 +1,12 @@
 # Stacked point-treatment CV-TMLE
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of 20 draws of both versions moves the standard
+errors by factors of 0.988 to 1.022, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `cleverly`'s default cross-validated point-treatment construction, described
 by Levy (2018). Nuisance predictions are out of fold, one targeting regression is fitted over the
 stacked validation rows, and the updated regression is evaluated over the whole sample. Zheng and

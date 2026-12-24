@@ -54,8 +54,11 @@ red-cells
 canonical-point-treatment-tmle
 case-control-known-prevalence
 case-control-known-prevalence-small
+composite-tmle-targets
 controlled-direct-effect-tmle
 deterministic-point-treatment-regimes
+in-sample-design-width
+in-sample-design-width-events
 known-mechanism-sample-weights
 known-score-att
 known-treatment-mechanism
@@ -97,6 +100,7 @@ clustered-cross-fitted-longitudinal-tmle
 clustered-few-cluster-tmle
 clustered-in-sample-tmle
 clustered-point-treatment-cv-tmle
+clustered-site-composition
 clustered-unequal-cv-tmle
 few-cluster-adaptive-learners
 few-cluster-arm-means
@@ -173,6 +177,7 @@ riesz-weak-overlap
 categorical-incremental
 continuous-modified-treatment-policies
 dose-response
+dose-response-near-floor
 dose-response-npcausal
 incremental-mediation-effects
 incremental-mediation-effects-slow-g
@@ -245,6 +250,7 @@ cross-fitted-end-of-study-longitudinal-tmle
 cross-fitted-longitudinal-msm-projection
 cross-fitted-weighted-end-of-study-longitudinal-tmle
 cumulative-bound-rate
+in-sample-design-width-longitudinal
 known-node-mechanisms-ltmle
 long-horizon-categorical-longitudinal-tmle
 long-horizon-longitudinal-tmle
@@ -259,6 +265,8 @@ repeated-outcome-sdr
 replicate-weight-ltmle
 sequential-baselines
 sequentially-doubly-robust-estimation
+snmm-clustered-thin
+snmm-near-floor
 structural-nested-mean
 ```
 
@@ -346,6 +354,7 @@ missingness-tilt
 omitted-variable-bound-plugin-standard-error
 omitted-variable-bound-standard-error
 ovb-limit-coverage
+ovb-limit-default-level
 refuter-calibration-band
 refuter-calibration-continuous-survival
 refuter-calibration-longitudinal

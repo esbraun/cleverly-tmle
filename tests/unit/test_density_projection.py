@@ -14,12 +14,16 @@ a blocked Householder TSQR of a design built block by block. These tests hold it
 
 from __future__ import annotations
 
+import time
 import tracemalloc
+import weakref
 from fractions import Fraction
+from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pytest
+from threadpoolctl import threadpool_limits
 
 from cleverly.validation import _density_checks as dc
 from cleverly.validation import _learner_longitudinal as ll
@@ -485,34 +489,138 @@ def test_a_user_basis_is_read_on_every_row() -> None:
     assert width == 5 and widths == [800] and seconds is not None and seconds >= 0
 
 
+@pytest.mark.parametrize(
+    ("draw_ticks", "project_ticks", "sequence"),
+    [
+        (1, 1, "dp" * 8),
+        (2, 2, "dp" * 5),  # four reach the window, five meet the minimum
+        (1, 4, "dp" * 2 + "d" * 6 + "p" * 2),
+        (17, 1, "dp" + "p" * 7),
+        (1, 19, "dp" + "d" * 7),
+    ],
+)
+def test_history_rates(
+    monkeypatch: pytest.MonkeyPatch, draw_ticks: int, project_ticks: int, sequence: str
+) -> None:
+    """One tick is 1/32 second. A slow block counts in full even past the ceiling."""
+    b, m, c = dc.BLOCK_ROWS, dc.HISTORY_CHUNK, 33
+    ticks = 0
+    events = []
+    samples: list[weakref.ReferenceType[np.ndarray]] = []
+    residuals: list[weakref.ReferenceType[np.ndarray]] = []
+    standalone: list[np.ndarray] = []
+
+    def draw(
+        cumulative: np.ndarray, rng: np.random.Generator, count: int, start: int, stop: int
+    ) -> np.ndarray:
+        nonlocal ticks
+        assert cumulative.shape == (2 * b, 2) and count == m
+        block = start // b
+        assert (start, stop) == (block * b, (block + 1) * b)
+        assert block == len(samples) % 2
+        if samples:
+            assert (samples[-1]() is not None) == bool(block)
+        if residuals:
+            assert (residuals[-1]() is not None) == bool(block and len(samples) == len(residuals))
+        sample = np.full((b, m), block, dtype=np.int64)
+        samples.append(weakref.ref(sample))
+        events.append("d")
+        ticks += draw_ticks
+        return sample
+
+    def project(self: dc.Projection, block: int, values: np.ndarray) -> np.ndarray:
+        nonlocal ticks
+        assert self.q.shape == (2 * b, c) and self.q.flags.c_contiguous
+        assert self.weights[block].shape == (c, c) and np.all(self.weights[block])
+        assert values.shape == (b, m)
+        if samples[-1]() is not None:
+            assert block == len(residuals) % 2
+            assert np.all(values == block - 0.5)
+            residuals.append(weakref.ref(values))
+        else:
+            assert block == len(standalone) % 2
+            if len(standalone) >= 2:
+                assert values is standalone[-2]
+            elif standalone:
+                assert not np.shares_memory(values, standalone[0])
+            standalone.append(values)
+        events.append("p")
+        ticks += project_ticks
+        return np.ones((c, m))
+
+    monkeypatch.setattr(ll, "_RATE", {})
+    monkeypatch.setattr(ll, "_time", SimpleNamespace(perf_counter=lambda: ticks / 32))
+    monkeypatch.setattr(ll, "_sustained", lambda *args: pytest.fail("isolated probe"))
+    monkeypatch.setattr(dc, "_redraw_rows", draw)
+    monkeypatch.setattr(dc.Projection, "block_coefficients", project)
+    assert ll.redraw_rate() == pytest.approx((b * c + c**2) * m * 32 / project_ticks)
+    assert ll.draw_rate() == pytest.approx(b * m * 32 / draw_ticks)
+    assert "".join(events) == sequence
+    assert all(ref() is None for ref in samples + residuals)
+    assert all(isinstance(value, float) for value in ll._RATE.values())
+
+
+def test_history_cost_scales_with_node_and_redraw_dimensions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(ll, "qr_rate", lambda: 1e9)
+    monkeypatch.setattr(ll, "draw_rate", lambda: 1e6)
+    monkeypatch.setattr(ll, "redraw_rate", lambda: 1e8)
+    n, c, m, k = dc.BLOCK_ROWS + 100, 11, dc.HISTORY_CHUNK + 1, 3
+    factor = (2 * n * c**2 + 14 * c**3) / 1e9
+    redraw = k * m * (n / 1e6 + (n * c + 2 * c**2) / 1e8)
+    expected = 1.25 * (0.1 + factor + redraw + 2 * 3 * k * 0.001)
+    assert ll.history_seconds(n, c, m, k, basis_seconds=0.1) == pytest.approx(expected)
+
+
+def _bound_and_call(
+    monkeypatch: pytest.MonkeyPatch, n: int, p: int, form: str, *, priced: int, run: int
+) -> list[tuple[float, float]]:
+    """The bound of ``priced`` redraws beside the CPU time of a call that runs ``run`` of them.
+
+    Both sides read the process's CPU time with the BLAS held to one thread. Wall time also counts
+    the waits for a core that other test workers hold, and a threaded BLAS multiplies them: its
+    threads wait for each other, so on a busy machine one call takes many times its idle wall time,
+    and more CPU time too, because waiting threads spin. Neither says whether the bound prices the
+    call's work.
+
+    This does not check threaded speed-up or CPU-quota throttling, which only wall time shows.
+
+    Each attempt measures the rates afresh beside its own call, up to the first that covers it.
+    """
+    labels, probability, x, flags = _history_inputs(n, p)
+    width, _, found = ll._basis_width(x, flags, None)
+    assert found == form
+    monkeypatch.setattr(ll, "_time", SimpleNamespace(perf_counter=time.process_time))
+    pairs = []
+    with threadpool_limits(limits=1):
+        for _ in range(3):
+            monkeypatch.setattr(ll, "_RATE", {})
+            bound = ll.history_seconds(n, width, priced, form=form, features=p)
+            start = time.process_time()
+            test = dc.history_test(
+                labels, probability, x, flags, np.random.default_rng(1), draws=run, sequential=False
+            )
+            pairs.append((bound, time.process_time() - start))
+            assert test.draws == run
+            if bound >= pairs[-1][1]:
+                break
+    return pairs
+
+
 @pytest.mark.parametrize(("n", "p", "form"), [(40_000, 10, "spline"), (4000, 1500, "pc")])
 def test_the_bound_covers_a_call_run_to_m(
     n: int, p: int, form: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The rates are measured here, under the load the call then runs under.
-
-    Each attempt measures the rates afresh and then runs the call, so the bound and the call
-    see the same load.  A shared runner's load changes between the two, which only ever
-    makes one attempt look worse; the bound holds when it covers the call in some attempt.
-    """
-    import time
-
-    labels, probability, x, flags = _history_inputs(n, p)
-    width, _, found = ll._basis_width(x, flags, None)
-    assert found == form
-    pairs = []
-    for _ in range(3):
-        monkeypatch.setattr(ll, "_RATE", {})
-        bound = ll.history_seconds(n, width, 512, form=form, features=p)
-        start = time.perf_counter()
-        test = dc.history_test(
-            labels, probability, x, flags, np.random.default_rng(1), draws=512, sequential=False
-        )
-        pairs.append((bound, time.perf_counter() - start))
-        assert test.draws == 512
-        if bound >= pairs[-1][1]:
-            break
+    """In one-thread CPU time, the bound at the rates measured here covers the call in some attempt."""
+    pairs = _bound_and_call(monkeypatch, n, p, form, priced=512, run=512)
     assert any(bound >= elapsed for bound, elapsed in pairs), pairs
+
+
+def test_a_call_over_the_bound_is_caught(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The control: a call of four times the priced redraws, about twice the bound, never passes."""
+    pairs = _bound_and_call(monkeypatch, 40_000, 10, "spline", priced=512, run=2048)
+    assert all(bound < elapsed for bound, elapsed in pairs), pairs
 
 
 def test_the_warning_reads_the_whole_call_once(monkeypatch: pytest.MonkeyPatch) -> None:

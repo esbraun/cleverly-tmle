@@ -204,7 +204,7 @@ def test_every_record_summary_is_a_summary_with_a_short_repr() -> None:
 def test_the_positivity_record_marks_a_dose_without_an_extreme_share() -> None:
     record = fixtures.structural_diagnostics()
     dose = dataclasses.replace(record, extreme_share=(float("nan"), *record.extreme_share[1:]))
-    (table,) = dose.summary().tables
+    table = dose.summary().tables[0]
     assert table.rows[0][2].text == vocabulary.MISSING
     assert np.isnan(table.rows[0][2].value)
 

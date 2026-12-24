@@ -215,7 +215,8 @@ blip would set.
   factor, and the sub-panel keeps the declared censoring as `retained`. The eliminated causes
   add their own exchangeability and positivity conditions to [Identification](#identification).
 
-`result.blip(t)` and `result.to_frame()` add the cause and horizon columns. The influence curve
+`result.blip(t)` and `result.to_frame()` add the cause and horizon columns. The frame also carries
+the simultaneous band and its label ([the band's columns](inference.md#simultaneous-bands)). The influence curve
 of the next section holds slot by slot, with the indicator $1\{\text{at risk at } t\}$ inside
 $w_t$ and $F$, and the slots of a node share $M_t$.
 

@@ -28,6 +28,7 @@ from cleverly.validation._interpretation import (
 )
 from tests.studies import refuter_calibration_point as study
 from tests.studies import refuter_calibration_point_properties as properties
+from tests.unit import _verdict_record_support as record
 
 ARTIFACTS = study.STUDY.artifacts
 
@@ -43,7 +44,7 @@ INSTRUMENTS = {
 
 
 def _rows() -> list[VerdictEvidence]:
-    return [row for row in VERDICT_EVIDENCE if row.study[:1] == (study.STUDY.slug,)]
+    return [row for row in VERDICT_EVIDENCE if study.STUDY.slug in row.study_ids]
 
 
 @functools.cache
@@ -76,12 +77,16 @@ def _method(name: str, recorded: str) -> str:
     return recorded
 
 
-def _cells() -> dict[str, CalibrationCell]:
+def _recorded_table() -> pd.DataFrame:
+    return pd.read_csv(ARTIFACTS / "cells.csv", keep_default_na=False)
+
+
+def _cells(table: pd.DataFrame | None = None) -> dict[str, CalibrationCell]:
     """Every property cell of the run, keyed ``family/cell``, with its recorded configuration."""
-    configurations = pd.read_csv(ARTIFACTS / "cells.csv", keep_default_na=False).set_index("cell")
-    table = pd.read_csv(ARTIFACTS / "properties.csv")
+    configurations = (_recorded_table() if table is None else table).set_index("cell")
+    properties_table = pd.read_csv(ARTIFACTS / "properties.csv")
     cells: dict[str, CalibrationCell] = {}
-    for row in table.itertuples():
+    for row in properties_table.itertuples():
         name, reading = str(row.cell).split("__", 1)
         recorded = configurations.loc[name]
         instrument = next(key for key in REFITS if reading.startswith(key))
@@ -111,12 +116,24 @@ def _cells() -> dict[str, CalibrationCell]:
             replicates=REFITS[instrument],
             nodes=None,
             placebo_draw=study.PLACEBO_DRAW if instrument == "placebo" else None,
+            **record.new_axes(
+                record.recorded(study.STUDY.slug, name),
+                weighted=str(recorded["weighted"]) == "True",
+            ),
         )
         kind: Literal["size", "power"] = "size" if row.property == "refuter_size" else "power"
         cells[f"{row.property}/{row.cell}"] = CalibrationCell(
             kind=kind, passed=bool(row.property_passed), configuration=configuration
         )
     return cells
+
+
+def _problems(row: VerdictEvidence, cells: dict[str, CalibrationCell]) -> list[str]:
+    """The containment check, with the raw curve of the committed run and today's default."""
+    pairs = record.carried(
+        study.STUDY.slug, cells, lambda key: key.split("/", 1)[1].split("__", 1)[0]
+    )
+    return check_scope_containment(row, pairs)
 
 
 #: Readings the study registered whose rows were withdrawn: a pilot on another law inside the
@@ -135,7 +152,7 @@ def test_the_study_registers_one_row_per_size_reading() -> None:
         # license the same fits (X129 PR 4).
         and (name, reading) != ("T3", "placebo")
     }
-    found = {(row.instrument, row.study[1].split("/")[1].split("__")[0]) for row in _rows()}
+    found = {(row.instrument, row.cells[0].split("/")[1].split("__")[0]) for row in _rows()}
     assert found == expected
     assert len(_rows()) == 8
 
@@ -150,37 +167,35 @@ def test_the_negative_control_floors_are_the_recomputed_counts() -> None:
             assert values[-1] == max(size, power)
 
 
-@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.study[1]}")
+@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.cells[0]}")
 def test_each_row_lies_inside_its_passing_cells(row: VerdictEvidence) -> None:
-    assert check_scope_containment(row, _cells()) == []
+    assert _problems(row, _cells()) == []
 
 
-@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.study[1]}")
+@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.instrument}-{row.cells[0]}")
 def test_each_row_names_cells_the_run_recorded(row: VerdictEvidence) -> None:
     cells = _cells()
-    assert all(cell in cells for cell in row.study[1:])
-    assert {cells[cell].kind for cell in row.study[1:]} == {"size", "power"}
+    assert all(cell in cells for cell in row.cells)
+    assert {cells[cell].kind for cell in row.cells} == {"size", "power"}
 
 
 def test_a_failed_size_cell_would_withdraw_the_row() -> None:
     # Deliberate-mutation control: the containment check reads the recorded verdicts.
     row = _rows()[0]
     cells = _cells()
-    size = row.study[1]
+    size = row.cells[0]
     cells[size] = replace(cells[size], passed=False)
-    assert check_scope_containment(row, cells) == [
-        f"{row.instrument}/{row.rule}: no passing size cell"
-    ]
+    assert _problems(row, cells) == [f"{row.instrument}/{row.rule}: no passing size cell"]
 
 
 def test_a_wider_row_fails_containment() -> None:
     # A row that claimed n = 1,000, another C-TMLE strategy or a lower event floor would
     # reach fits no cell ran.
     row = _rows()[0]
-    assert check_scope_containment(replace(row, scope=replace(row.scope, n_min=1000)), _cells())
+    assert _problems(replace(row, scope=replace(row.scope, n_min=1000)), _cells())
     greedy = next(row for row in _rows() if row.scope.methods == frozenset({"CTMLE[greedy]"}))
     oat = replace(greedy, scope=replace(greedy.scope, methods=frozenset({"CTMLE[oat:shared]"})))
-    assert check_scope_containment(oat, _cells())
+    assert _problems(oat, _cells())
     control = next(
         row
         for row in _rows()
@@ -191,7 +206,39 @@ def test_a_wider_row_fails_containment() -> None:
         control,
         scope=replace(control.scope, min_event_count_min=control.scope.min_event_count_min - 1),
     )
-    assert check_scope_containment(lower, _cells())
+    assert _problems(lower, _cells())
+
+
+@pytest.mark.parametrize("axis", ["weighted", "targets", "procedures", "targeting_schemes"])
+def test_a_row_dropped_or_widened_on_an_axis_of_the_fit_fails_containment(axis: str) -> None:
+    for row in _rows():
+        dropped = replace(row, scope=replace(row.scope, **{axis: None}))
+        assert any(f"axis {axis} is unrestricted" in text for text in _problems(dropped, _cells()))
+        other = True if axis == "weighted" else "another"
+        wider = replace(row, scope=replace(row.scope, **{axis: getattr(row.scope, axis) | {other}}))
+        assert any("has no passing size cell" in text for text in _problems(wider, _cells()))
+
+
+def test_the_cells_hold_what_the_study_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Mutation controls on the record and not on the built cell: a builder that left a field at
+    # its default would pass these rows.
+    weighted = _recorded_table().assign(weighted="True")
+    assert all(_problems(row, _cells(weighted)) for row in _rows())
+    actual = record.recorded
+    for axis in ("target", "procedure"):
+        with monkeypatch.context() as patch:
+            patch.setattr(
+                record,
+                "recorded",
+                lambda *key, axis=axis: replace(actual(*key), **{axis: "another"}),
+            )
+            assert all(_problems(row, _cells()) for row in _rows())
+
+
+def test_a_row_may_not_name_a_target_without_a_text() -> None:
+    row = _rows()[0]
+    unnamed = replace(row, scope=replace(row.scope, targets=frozenset({None, "unnamed"})))
+    assert any("holds 'unnamed'" in text for text in _problems(unnamed, _cells()))
 
 
 def test_a_placebo_row_widened_to_the_band_draw_fails_containment() -> None:
@@ -199,16 +246,16 @@ def test_a_placebo_row_widened_to_the_band_draw_fails_containment() -> None:
     # band-rank draw, so a placebo row that claimed it would reach fits no cell ran.
     placebo = next(row for row in _rows() if row.instrument == "placebo")
     assert placebo.scope.placebo_draws == frozenset({"permute"})
-    assert check_scope_containment(placebo, _cells()) == []
+    assert _problems(placebo, _cells()) == []
     widened = replace(
         placebo,
         scope=replace(placebo.scope, placebo_draws=frozenset({"permute", "band_permute"})),
     )
-    assert check_scope_containment(widened, _cells())
+    assert _problems(widened, _cells())
     control = next(row for row in _rows() if row.instrument == "negative_control_outcome")
     assert control.scope.placebo_draws is None
     marked = replace(control, scope=replace(control.scope, placebo_draws=frozenset({"permute"})))
-    assert check_scope_containment(marked, _cells())
+    assert _problems(marked, _cells())
 
 
 def _t2_placebo(n: int) -> bool | None:

@@ -12,6 +12,7 @@ witness and, where a sign, a mask, or a square root can be wrong, a mutation tha
 *   :class:`TestTheMissingAtRandomScale` checks the plug-in standard deviation of an outcome
     that is missing at random.
 *   :class:`TestATimeToEventRiskRatio` checks the risk ratio of two static regimens.
+*   :class:`TestTheRiskPairsOfASurvivalFit` checks which pairs of risks a fit offers.
 *   :class:`TestTheLimitReading` checks that every part G confidence limit asks the registry,
     and prints as descriptive until a registered row covers it.
 """
@@ -30,7 +31,14 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
-from cleverly import CausalStudy, PointTreatment, RegimeMean, RiskRatio, TimeToEvent
+from cleverly import (
+    CausalStudy,
+    PointTreatment,
+    RegimeContrast,
+    RegimeMean,
+    RiskRatio,
+    TimeToEvent,
+)
 from cleverly._summary import number_text
 from cleverly._summary.vocabulary import NOTE_TEXTS
 from cleverly.assessment import AssessmentStatus
@@ -40,6 +48,7 @@ from cleverly.estimators.direct_effect import LEVELS, declares_intermediate
 from cleverly.exceptions import CapabilityError, PositivityWarning
 from cleverly.interventions import Shift
 from cleverly.learners import ParametricMechanism, ParametricOutcome
+from cleverly.longitudinal import DynamicRegimen, Separable
 from cleverly.sensitivity._outcome_moments import missing_at_random_sd
 from cleverly.sensitivity.evalue import (
     _INCOMPLETE_INTERMEDIATE_REFUSAL,
@@ -205,6 +214,11 @@ REQUESTS = (
 )
 
 
+#: The branches that reach a risk ratio through an approximation, and what the reading says.
+CONVERTING_BRANCHES = {"reported_or", "fixed_baseline_ate", "gaussian_difference"}
+CONVERTED = "(approximate, because the effect was converted to a risk ratio)"
+
+
 def ids(case: Request) -> str:
     return case.name
 
@@ -263,6 +277,10 @@ class TestAControlledDirectEffect:
         assert summary.reading.startswith(
             NOTE_TEXTS["verdict_evalue_per_arm"].split("{point}")[0] + point + " in each of four"
         )
+        assert summary.reading.startswith("With four equal links, ")
+        assert "draws the pairs that both arms can share" in summary.reading
+        assert "a weaker link to one" not in summary.reading
+        assert (CONVERTED in summary.reading) is (case.branch in CONVERTING_BRANCHES)
         assert assumptions[0].startswith("E-value = sqrt(RR) + ")
 
     def test_the_limit_keeps_its_side_of_the_null(self, cde_fits: dict[str, Any]) -> None:
@@ -318,6 +336,10 @@ class TestAControlledDirectEffect:
         assert report.point == pytest.approx(evalue_from_rr(report.risk_ratio), rel=1e-12)
         assert report.limit_reading is None
         assert not report.limit_descriptive
+        reading = report.summary().reading
+        assert reading.startswith("With equal links to the treatment and the outcome, ")
+        assert "four" not in reading and "both arms" not in reading
+        assert (CONVERTED in reading) is (case.branch in CONVERTING_BRANCHES)
 
     @pytest.mark.parametrize("edit", [level_only, column_only], ids=["level", "column"])
     def test_one_half_of_an_intermediate_refuses(
@@ -719,6 +741,184 @@ class TestATimeToEventRiskRatio:
         with pytest.raises(_EValueRefusal) as caught:
             evalue_module._select_evalue(edited, (NUMERATOR, DENOMINATOR))
         assert caught.value.refusal.roadmap == "F34"
+
+
+def _competing_study(n: int = 500) -> CausalStudy:
+    """A held binary treatment with two competing causes on a grid of four times."""
+    rng = np.random.default_rng(11)
+    x = rng.normal(size=n)
+    a = rng.binomial(1, 0.5, n)
+    time = rng.geometric(0.25 - 0.1 * a)
+    cause = np.where(time > 4, 0, 1 + (rng.random(n) < 0.4))
+    frame = pd.DataFrame({"a": a, "x": x, "t": np.minimum(time, 4), "j": cause})
+    design = TimeToEvent(
+        time="t",
+        event="j",
+        treatment="a",
+        baseline=("x",),
+        grid=(1, 2, 3, 4),
+        causes={1: "relapse", 2: "death"},
+    )
+    return CausalStudy(frame, design=design)
+
+
+SEQUENTIAL = {"outcome_learner": LinearRegression(), "pseudo_learner": LinearRegression()}
+
+
+def _competing_fit(target: Any, *, method: str = "tmle", **options: Any) -> Any:
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        return _competing_study().estimate(
+            target,
+            method=method,
+            treatment_learner=LogisticRegression(),
+            censoring_learner=LogisticRegression(),
+            random_state=11,
+            cross_fit=False,
+            **(options or SEQUENTIAL),
+        )
+
+
+ARMS = {"treated": 1, "control": 0}
+#: The treatment follows the sign of ``x``.
+BY_X = DynamicRegimen(
+    "by x", (lambda h: (np.asarray(h["x"], dtype=float) > 0).astype(int),), rule_kind="known"
+)
+
+
+class TestTheRiskPairsOfASurvivalFit:
+    """X195: a survival E-value names the pairs that its own fit can answer."""
+
+    @pytest.fixture(scope="class")
+    def means(self) -> Any:
+        return _competing_fit(RegimeMean(ARMS, horizons=(2, 4)))
+
+    @staticmethod
+    def _refused(result: Any, estimand: Any = None) -> _EValueRefusal:
+        with pytest.raises(_EValueRefusal) as caught:
+            evalue_module._select_evalue(result, estimand)
+        return caught.value
+
+    @staticmethod
+    def _pairs(result: Any) -> list[tuple[str, str]]:
+        return evalue_module._answerable_pairs(result, evalue_module._survival_risks(result))[0]
+
+    def test_every_offered_pair_runs_at_one_cause_and_one_horizon(self, means: Any) -> None:
+        pairs = self._pairs(means)
+        assert len(pairs) == 4
+        prompt = self._refused(means)
+        assert prompt.status is AssessmentStatus.DEFERRED
+        for numerator, denominator in pairs:
+            assert repr((numerator, denominator)) in str(prompt)
+            assert means.parameter_index[numerator][1:] == means.parameter_index[denominator][1:]
+            assert means.parameter_index[denominator][0] == means.config.reference
+            report = evalue_module.evalue(means, (numerator, denominator))
+            assert report.risk_ratio == means.ratio(numerator, denominator).psi
+
+    def test_the_prompt_counts_the_pairs_it_does_not_name(self) -> None:
+        result = _competing_fit(RegimeMean(ARMS, horizons=(1, 2, 4)))
+        assert len(self._pairs(result)) == 6
+        assert " and 2 more. " in str(self._refused(result))
+
+    @pytest.mark.parametrize(
+        "other", ["cif_regimen[control, death @ t=2]", "cif_regimen[control, relapse @ t=4]"]
+    )
+    def test_another_cause_or_horizon_is_refused(self, means: Any, other: str) -> None:
+        refused = self._refused(means, ("cif_regimen[treated, relapse @ t=2]", other))
+        assert refused.status is AssessmentStatus.UNAVAILABLE
+        assert "are not the risks of two regimens at one cause and one horizon" in str(refused)
+        assert repr(self._pairs(means)[0]) in str(refused)
+
+    def test_a_contrast_only_fit_asks_for_the_risks(self) -> None:
+        result = _competing_fit(RegimeContrast(ARMS, reference="control", horizons=(2, 4)))
+        row = result.sensitivity.capability("evalue")
+        assert row.status is AssessmentStatus.UNAVAILABLE
+        assert row.requires_arguments == ()
+        assert "RegimeMean(regimens, horizons=(2, 4))" in row.reason
+        # No contrast is offered as if it were a risk.
+        assert "ate_regimen[" not in row.reason
+        # A pair of contrasts at one horizon is told what it is, not that an arm is dynamic.
+        pair = tuple(name for name in result.estimates if name.endswith("@ t=4]"))
+        refused = self._refused(result, pair)
+        assert "are contrasts of two regimens, not the risk of one" in str(refused)
+        assert refused.refusal.roadmap is None
+
+    def test_one_regimen_at_two_horizons_has_no_pair(self) -> None:
+        refused = self._refused(_competing_fit(RegimeMean({"treated": 1}, horizons=(2, 4))))
+        assert refused.status is AssessmentStatus.UNAVAILABLE
+        assert "reports no two such risks" in str(refused)
+
+    @pytest.mark.parametrize("contrast", [False, True])
+    def test_a_fit_without_two_static_regimens_names_f34(self, contrast: bool) -> None:
+        plans = {"treated": 1, "by x": BY_X}
+        target = (
+            RegimeContrast(plans, reference="treated", horizons=(2,))
+            if contrast
+            else RegimeMean(plans, horizons=(2,))
+        )
+        refused = self._refused(_competing_fit(target))
+        assert refused.status is AssessmentStatus.UNAVAILABLE
+        assert refused.refusal.roadmap == "F34"
+        assert "RegimeMean" not in str(refused)
+
+    def test_a_dynamic_regimen_is_not_offered_beside_two_static_ones(self) -> None:
+        result = _competing_fit(RegimeMean({**ARMS, "by x": BY_X}, horizons=(2,)))
+        assert len(self._pairs(result)) == 2
+        assert "by x" not in str(self._refused(result))
+        dynamic = ("cif_regimen[by x, death @ t=2]", "cif_regimen[control, death @ t=2]")
+        assert self._refused(result, dynamic).refusal.roadmap == "F34"
+
+    def test_a_separable_plan_is_a_reported_risk_but_no_static_arm(self) -> None:
+        """The fit declares a separable plan apart from its regimens, and reports its risks."""
+        parts = Separable(arms={"relapse": 1, "death": 0}, first="death")
+        result = _competing_fit(
+            RegimeMean({**ARMS, "parts": parts}, horizons=(2,)),
+            outcome_learner=LogisticRegression(),
+            survival_model="hazard",
+            targeting="one_step",
+        )
+        assert len(self._pairs(result)) == 2
+        assert "parts" not in str(self._refused(result))
+        pair = ("cif_regimen[parts, relapse @ t=2]", "cif_regimen[control, relapse @ t=2]")
+        assert set(pair) <= set(result.estimates)
+        refused = self._refused(result, pair)
+        assert "regimens ['parts'] are not static arms" in str(refused)
+        assert refused.refusal.roadmap == "F34"
+
+    @pytest.mark.parametrize("method", ["sdr", "tmle"])
+    def test_a_pair_whose_ratio_refuses_is_not_offered(self, method: str) -> None:
+        """A one-step level can fall below 0, and a level of 0 has no ratio on any fit."""
+        result = _competing_fit(RegimeMean(ARMS, horizons=(2, 4)), method=method)
+        low = "cif_regimen[treated, death @ t=2]"
+        pair = ("cif_regimen[control, death @ t=2]", low)
+        psi = -0.01 if method == "sdr" else 0.0
+        estimates = {**result.estimates, low: replace(result.estimates[low], psi=psi)}
+        edited = replace(result, estimates=estimates)
+        assert len(self._pairs(result)) == 4
+        assert len(self._pairs(edited)) == 3
+        assert low not in str(self._refused(edited))
+        assert low in str(self._refused(edited, pair))
+        # With no pair left, the call and the capability row both carry the ratio's refusal.
+        only = replace(
+            edited,
+            parameter_index={name: edited.parameter_index[name] for name in pair},
+        )
+        refused = self._refused(only)
+        assert refused.status is AssessmentStatus.UNAVAILABLE
+        row = only.sensitivity.capability("evalue")
+        assert row.status is AssessmentStatus.UNAVAILABLE
+        assert row.refusal == refused.refusal
+        assert low in row.reason
+
+    def test_a_fit_without_inference_names_the_status(self, means: Any) -> None:
+        estimates = {
+            name: replace(estimate, inference="constant_node_plugin")
+            for name, estimate in means.estimates.items()
+        }
+        edited = replace(means, estimates=estimates)
+        assert not next(iter(estimates.values())).supplies_inference
+        refused = self._refused(edited)
+        assert evalue_module._EVALUE_NEEDS_INFERENCE.strip() in str(refused)
 
 
 def every_part_g_configuration(cde_fits: dict[str, Any], survival_fit: Any) -> dict[str, Any]:

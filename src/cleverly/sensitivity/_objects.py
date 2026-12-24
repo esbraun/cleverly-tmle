@@ -19,7 +19,7 @@ from ..utils.frames import emit_frame
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
-    from ..validation._interpretation import Resolution
+    from ..validation._interpretation import LimitCauses, Resolution, StudiedTilts
     from ._mechanism_stack import MechanismRefusal
 
 __all__ = ["MissingnessTilt", "RobustnessValue", "SensitivityContour"]
@@ -60,6 +60,9 @@ class RobustnessValue(dict[str, Any]):
         The value the strengths are measured against.
     refusal : MechanismRefusal or None
         Why the limit value is withheld, when an estimator rule withholds it.
+    causes : LimitCauses or None
+        Why the limit value is descriptive, as the summary and the assessment name it. ``None``
+        when it is licensed, withheld or not assessed.
     """
 
     estimand: str
@@ -68,6 +71,7 @@ class RobustnessValue(dict[str, Any]):
     level: float
     null_hypothesis: float
     refusal: MechanismRefusal | None
+    causes: LimitCauses | None
 
     def __init__(
         self,
@@ -79,6 +83,7 @@ class RobustnessValue(dict[str, Any]):
         level: float,
         null_hypothesis: float,
         refusal: MechanismRefusal | None = None,
+        causes: LimitCauses | None = None,
     ) -> None:
         super().__init__(values)
         self.estimand = estimand
@@ -87,6 +92,7 @@ class RobustnessValue(dict[str, Any]):
         self.level = float(level)
         self.null_hypothesis = float(null_hypothesis)
         self.refusal = refusal
+        self.causes = causes
 
     def __reduce__(self) -> tuple[Any, ...]:
         context = {
@@ -96,6 +102,7 @@ class RobustnessValue(dict[str, Any]):
             "level": self.level,
             "null_hypothesis": self.null_hypothesis,
             "refusal": self.refusal,
+            "causes": self.causes,
         }
         return (_rebuild_robustness, (dict(self), context))
 
@@ -433,12 +440,17 @@ class MissingnessTilt(_Rows):
         Each estimand's scale (``"difference"``, ``"ratio"``, ``"level"`` or
         ``"fraction"``), as ``(estimand, scale)`` pairs, which sets its no-effect value.
     readings : tuple of tuple
-        For each estimand whose interval off ``gamma = 0`` comes from the targeted tilt, the
-        registry's reading of that interval, as ``(estimand, Resolution)`` pairs.
+        For each interval off ``gamma = 0`` that comes from the targeted tilt, the registry's
+        reading of it, as ``(estimand, gamma, Resolution)`` triples in row order.
+    studied : tuple of tuple
+        For each estimand of a fit that a registered study covers, the gammas and levels the
+        study measured, whether the estimate is supported and whether its outcome model is past
+        the width limit, as ``(estimand, StudiedTilts)`` pairs. An estimand outside every study
+        has no entry.
 
     Attributes
     ----------
-    descriptive : tuple of str
+    descriptive : tuple of tuple
     """
 
     outcome: str = ""
@@ -449,7 +461,8 @@ class MissingnessTilt(_Rows):
     statuses: tuple[tuple[str, str], ...] = field(default=())
     ratios: tuple[str, ...] = ()
     scales: tuple[tuple[str, str], ...] = ()
-    readings: tuple[tuple[str, Resolution], ...] = field(default=(), compare=False)
+    readings: tuple[tuple[str, float, Resolution], ...] = field(default=(), compare=False)
+    studied: tuple[tuple[str, StudiedTilts], ...] = field(default=(), compare=False)
 
     @classmethod
     def build(
@@ -465,7 +478,8 @@ class MissingnessTilt(_Rows):
         statuses: tuple[tuple[str, str], ...],
         ratios: tuple[str, ...] = (),
         scales: tuple[tuple[str, str], ...] = (),
-        readings: tuple[tuple[str, Resolution], ...] = (),
+        readings: tuple[tuple[str, float, Resolution], ...] = (),
+        studied: tuple[tuple[str, StudiedTilts], ...] = (),
     ) -> MissingnessTilt:
         """Build the tilt from its columns and the fit facts its summary prints.
 
@@ -493,6 +507,8 @@ class MissingnessTilt(_Rows):
             Each estimand's scale, as ``(estimand, scale)`` pairs.
         readings : tuple of tuple
             The registry's reading of each targeted interval off ``gamma = 0``.
+        studied : tuple of tuple
+            What the study of each covered estimand measured.
 
         Returns
         -------
@@ -511,6 +527,7 @@ class MissingnessTilt(_Rows):
             ratios,
             scales,
             readings,
+            studied,
         )
 
     @property
@@ -519,9 +536,15 @@ class MissingnessTilt(_Rows):
         return tuple(dict.fromkeys(self.column("estimand")))
 
     @property
-    def descriptive(self) -> tuple[str, ...]:
-        """The estimands whose interval off ``gamma = 0`` no validation study licenses."""
-        return tuple(name for name, reading in self.readings if not reading.licensed)
+    def descriptive(self) -> tuple[tuple[str, float], ...]:
+        """The ``(estimand, gamma)`` pairs whose interval no validation study licenses.
+
+        In row order, and empty exactly when every tilted interval is licensed. The row at
+        ``gamma = 0`` is the fit's own estimate, which its support label describes.
+        """
+        return tuple(
+            (name, gamma) for name, gamma, reading in self.readings if not reading.licensed
+        )
 
     def plot(self, **kwargs: Any) -> Any:
         """Plot one estimate against the tilt γ, with its interval where one is reported.

@@ -9,10 +9,12 @@ sorted levels, the first dropped, one 0/1 indicator per other level, a null ``na
 from __future__ import annotations
 
 import warnings
+from decimal import Decimal
 from typing import Any
 
 import numpy as np
 import pandas as pd
+import polars as pl
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
@@ -298,6 +300,128 @@ def test_continuous_time_containers_refuse_a_text_covariate() -> None:
     )
     with pytest.raises(DataError, match="covariate 'W'"):
         ContinuousSurvivalData.from_frame(frame, time="T", event="D", treatment="A", baseline=["W"])
+
+
+def _survival_frame() -> pd.DataFrame:
+    rng = np.random.default_rng(3)
+    n = 200
+    x1, a = rng.normal(size=n), rng.integers(2, size=n)
+    t = rng.exponential(np.exp(-0.3 * x1), n) + 0.01
+    event = (rng.random(n) < 0.7).astype(int)
+    return pd.DataFrame({"time": t, "event": event, "A": a, "x1": x1})
+
+
+_SURVIVAL_ROLES: dict[str, Any] = {"time": "time", "event": "event", "treatment": "A"}
+
+
+def _survival_routes(frame: Any, baseline: list[str]) -> dict[str, Any]:
+    """The direct fit, its plan and the study route, each as a call."""
+    from cleverly import TimeToEvent
+    from cleverly.survival import ContinuousSurvivalTMLE, CoxHazard
+
+    estimator = ContinuousSurvivalTMLE(
+        (0.5,),
+        cross_fit=False,
+        random_state=0,
+        hazard_library=[CoxHazard("main")],
+        censoring_library=[CoxHazard("main")],
+    )
+    call = {**_SURVIVAL_ROLES, "baseline": baseline}
+    return {
+        "fit": lambda: estimator.fit(frame, **call),
+        "plan": lambda: estimator._planned_fits(frame, **call),
+        "study": lambda: CausalStudy(frame, design=TimeToEvent(**call, grid="continuous")),
+    }
+
+
+@pytest.mark.parametrize("route", ["fit", "plan", "study"])
+@pytest.mark.parametrize(
+    "kind", ["text", "numeric-text", "category", "polars-text", "date", "complex", "huge", "signal"]
+)
+def test_every_continuous_time_route_names_a_text_baseline(route: str, kind: str) -> None:
+    frame = _survival_frame()
+    high = frame["x1"] > 0
+    column: Any = {
+        "text": np.where(high, "hi", "lo").astype(object),
+        "numeric-text": np.where(high, "2", "1").astype(object),
+        "category": pd.Categorical(np.where(high, 2, 1)),
+        "polars-text": np.where(high, "hi", "lo").astype(object),
+        "signal": np.array([Decimal("sNaN")] * 200, dtype=object),
+        "huge": np.array([10**400] * 200, dtype=object),
+        "complex": np.array([complex(i, 1) for i in range(200)], dtype=object),
+        "date": pd.Timestamp("2020-01-01") + pd.to_timedelta(np.arange(200), unit="D"),
+    }[kind]
+    frame["x3"] = column
+    native: Any = pl.from_pandas(frame) if kind == "polars-text" else frame
+    with pytest.raises(DataError, match=r"covariate 'x3' is .*0/1 indicator columns"):
+        _survival_routes(native, ["x1", "x3"])[route]()
+
+
+def test_an_arrow_decimal256_baseline_is_read_as_numbers() -> None:
+    from cleverly.survival import ContinuousSurvivalTMLE
+
+    pa = pytest.importorskip("pyarrow")
+    table = pa.Table.from_pandas(_survival_frame())
+    values = [Decimal(i) / 8 for i in range(200)]
+    table = table.append_column("x3", pa.array(values, type=pa.decimal256(50, 3)))
+    data = ContinuousSurvivalTMLE._container(table, **_SURVIVAL_ROLES, baseline=["x1", "x3"])
+    np.testing.assert_array_equal(data.baseline[:, 1], np.arange(200) / 8)
+
+
+def test_the_indicator_remedy_fits_in_continuous_time() -> None:
+    frame = _survival_frame().assign(x3=lambda f: (f["x1"] > 0).astype(int))
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        for call in _survival_routes(frame, ["x1", "x3"]).values():
+            assert call() is not None
+
+
+def _numeric_baselines() -> dict[str, Any]:
+    x = np.random.default_rng(0).normal(size=200)
+    return {
+        "float": x,
+        "float32": x.astype(np.float32),
+        "integer": np.arange(200),
+        "boolean": x > 0,
+        "object-float": x.astype(object),
+        "object-boolean": (x > 0).astype(object),
+        "sparse-float": pd.arrays.SparseArray(np.where(x > 0, x, 0.0), fill_value=0.0),
+        "sparse-boolean": pd.arrays.SparseArray(x > 0, fill_value=False),
+        "sparse-object": pd.arrays.SparseArray(x.astype(object)),
+        "decimal": np.array([Decimal(i) / 8 for i in range(200)], dtype=object),
+    }
+
+
+@pytest.mark.parametrize("kind", list(_numeric_baselines()))
+def test_numeric_baselines_keep_their_values(kind: str) -> None:
+    from cleverly.survival import ContinuousSurvivalTMLE
+    from cleverly.survival.data import ContinuousSurvivalData
+
+    values = _numeric_baselines()[kind]
+    expected = np.asarray(values).astype(float)
+    frame = _survival_frame().assign(x3=values)
+    natives: list[Any] = [frame]
+    if kind in ("object-float", "object-boolean"):
+        object_column = pl.Series("x3", list(values), dtype=pl.Object)
+        natives.append(pl.from_pandas(frame.drop(columns="x3")).with_columns(object_column))
+    roles = {**_SURVIVAL_ROLES, "baseline": ["x1", "x3"]}
+    for native in natives:
+        for build in (ContinuousSurvivalTMLE._container, ContinuousSurvivalData.from_frame):
+            np.testing.assert_array_equal(build(native, **roles).baseline[:, 1], expected)
+
+
+@pytest.mark.parametrize("dtype", ["float64", "Float64", "Int64", "boolean", "object"])
+def test_a_missing_baseline_is_named_in_continuous_time(dtype: str) -> None:
+    from cleverly.survival import ContinuousSurvivalTMLE
+    from cleverly.survival.data import ContinuousSurvivalData
+
+    values = pd.Series([1, 0] * 100, dtype=dtype)
+    values[3] = np.nan if dtype == "float64" else pd.NA
+    frame = _survival_frame().assign(x3=values)
+    roles = {**_SURVIVAL_ROLES, "baseline": ["x1", "x3"]}
+    for build in (ContinuousSurvivalTMLE._container, ContinuousSurvivalData.from_frame):
+        with pytest.raises(DataError, match=r"finite numbers, and \['x3'\] hold missing"):
+            build(frame, **roles)
 
 
 def _three_level_long(n: int = 600, seed: int = 1) -> pd.DataFrame:

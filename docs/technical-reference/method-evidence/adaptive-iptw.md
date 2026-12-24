@@ -1,5 +1,12 @@
 # Adaptive-propensity IPTW
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.991 to 1.000, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates `AdaptiveIPTW`, the Horvitz-Thompson mean whose propensity is targeted along
 $H = Q_r / g$. The reduced regression $Q_r$ is the regression of the outcome on the propensity.
 The [contract page](../adaptive-iptw.md) states the estimator, its conditions, and the
@@ -15,7 +22,7 @@ standardized-bias margin. A bias row records the plug-in standard error and inte
 This study's record declares R [`drtmle`](https://github.com/benkeser/drtmle) 1.1.2, function
 `adaptive_iptw`, as its pending comparator, and the study runs no R process. The comparison ran
 in the separate [pairing study](adaptive-iptw-pairing.md), on its own scenarios and seeds, and
-77 of 82 keys pass the agreement check.
+all 82 judged keys pass the agreement check.
 
 ## What was compared
 
@@ -62,7 +69,7 @@ No replication raised an error, so no cell lost a replicate.
 
 Python property evidence, with comparator runs pending. The label reads this study's record, which
 keeps `drtmle` as its declared comparator; the comparison ran in the
-[pairing study](adaptive-iptw-pairing.md), where 77 of 82 keys pass the agreement check. This
+[pairing study](adaptive-iptw-pairing.md), where all 82 judged keys pass the agreement check. This
 study publishes no paired verdict, and its `equivalence.csv` has no rows. The [pairing study](adaptive-iptw-pairing.md) pins the `drtmle`
 image and publishes the paired verdicts, the per-replicate agreement and the nuisance gate.
 

@@ -10,14 +10,17 @@ declared seeds are only computed, never drawn from.
 from __future__ import annotations
 
 import json
+import warnings
 from typing import Any
 
 import numpy as np
 import pandas as pd
 import pytest
 from scipy.stats import norm
+from sklearn.linear_model import LogisticRegression
 
 from cleverly import CaseControl
+from cleverly._design_width import _WIDE_OPENING
 from cleverly._support import point_key
 from cleverly.exceptions import DataError
 from tests.studies import _case_control_known_prevalence_law as law
@@ -242,6 +245,282 @@ def test_an_estimated_prevalence_reads_experimental_and_a_declared_one_supported
     assert all(e.support.label == "experimental" for e in estimated.estimates.values())
 
 
+MEASURED = frozenset({"ey1", "ey0", "ate", "rr"})
+OR_REASON = (
+    "The case-control study measured intervals for the arm means, ATE and risk ratio only. "
+    "It did not measure the odds ratio interval."
+)
+
+
+def _reported(frame: pd.DataFrame, design: str, *targets: str, **options: Any) -> Any:
+    estimator = law.estimator(7)
+    estimator.estimands = targets
+    roles = {**law.arguments("case_control", design), **options}
+    return estimator.fit(frame, **roles).single()
+
+
+def _check_or(record: Any, row: Any) -> None:
+    assert record.label == "experimental"
+    assert OR_REASON in record.reason
+    assert record.row == row.id
+    assert record.limits == row.limits
+    assert study.SLUG not in record.evidence
+
+
+@pytest.mark.parametrize("design", study.DESIGN_I)
+def test_design_i_support_by_reported_target(design: str) -> None:
+    from cleverly._support import classify_key
+    from cleverly.estimators.serialize import dumps, loads
+
+    frame = law.draw(design, 2000, 14)
+    mixed = _reported(frame, design, *law.TARGETS, "or")
+    row = classify_key(*point_key(mixed.estimator, mixed.data, tuple(mixed.estimates))).row
+    assert row is not None and row.id == "T-case-control.design-i"
+    assert any(
+        "X315-calibrated-variance" in limit
+        and "conservative" in limit
+        and "mean under no treatment and the risk ratio" in limit
+        for limit in row.limits
+    )
+    restored = loads(dumps(mixed))
+    for name, estimate in mixed.estimates.items():
+        record = estimate.support
+        assert restored.estimates[name].support == record
+        if name in MEASURED:
+            assert record.label == "supported"
+            assert record.row == row.id and record.limits == row.limits
+            assert record.evidence == row.evidence
+            assert row.id in record.reason
+    for name in ("rr", "or"):
+        direct = _reported(frame, design, name).estimates[name]
+        joint = mixed.estimates[name]
+        assert direct.support == joint.support
+        numbers = (direct.psi, direct.std_error, *direct.ci)
+        assert np.isfinite(numbers).all()
+        assert numbers == pytest.approx((joint.psi, joint.std_error, *joint.ci))
+    _check_or(mixed.estimates["or"].support, row)
+    summary = mixed.summary(detail="full")
+    assert "experimental" in summary.note_codes
+    expected = {**dict.fromkeys(MEASURED, "supported"), "or": "experimental"}
+    rows = summary.table("estimates").rows
+    assert {cells[0].value: cells[-1].value for cells in rows} == expected
+    table = mixed.to_frame().set_index("estimand")
+    assert table["support"].to_dict() == expected
+    assert OR_REASON in table.loc["or", "support_reason"]
+
+
+def test_a_wide_outcome_model_is_named_beside_the_unmeasured_target() -> None:
+    """X237 and X240 both label this fit, and neither reason hides the other."""
+    design = study.DESIGN_I[0]
+    frame = law.draw(design, 2000, 14).reset_index(drop=True)
+    noise = np.random.default_rng(1).normal(size=(len(frame), 150))
+    names = [f"x{i}" for i in range(noise.shape[1])]
+    frame = pd.concat([frame, pd.DataFrame(noise, columns=names)], axis=1)
+    estimator = law.estimator(7)
+    estimator.estimands = ("ey1", "ey0", "rr", "or")
+    estimator.outcome_learner = LogisticRegression(max_iter=300)
+    estimator.treatment_learner = LogisticRegression(max_iter=300)
+    roles = law.arguments("case_control", design)
+    roles["covariates"] = [*roles["covariates"], *names]
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore")
+        fit = estimator.fit(frame, **roles).single()
+    for name in ("ey1", "ey0", "rr", "or"):
+        support = fit[name].support
+        assert support.label == "experimental"
+        assert _WIDE_OPENING in support.reason
+        assert (OR_REASON in support.reason) == (name == "or")
+    assert fit.ratio("ey1", "ey0").support.label == "experimental"
+
+
+@pytest.mark.parametrize("design", study.DESIGN_I)
+def test_case_control_derived_target_ignores_display_name(design: str) -> None:
+    from cleverly._support import classify_key
+
+    frame = law.draw(design, 2000, 14)
+    fit = _reported(frame, design, "ey1", "ey0")
+    row = classify_key(*point_key(fit.estimator, fit.data, tuple(fit.estimates))).row
+    assert row is not None
+    forward = fit.ratio("ey1", "ey0", name="or")
+    reverse = fit.ratio("ey0", "ey1", name="rr")
+    for ratio in (forward, reverse):
+        assert ratio.support.label == "supported"
+        assert ratio.support.row == row.id and ratio.support.limits == row.limits
+        assert ratio.support.evidence == (study.SLUG,)
+    assert reverse.psi == pytest.approx(1 / forward.psi)
+    assert reverse.variance == pytest.approx(forward.variance)
+    np.testing.assert_allclose(reverse.influence_curve, -forward.influence_curve)
+    assert reverse.ci == pytest.approx(tuple(1 / x for x in forward.ci[::-1]))
+    for alias in (None, "rr"):
+        odds = fit.ratio("ey1", "ey0", kind="or", name=alias)
+        _check_or(odds.support, row)
+    _check_or(fit.ratio("ey0", "ey1", kind="or", name="rr").support, row)
+    product = fit.contrast(lambda p: float(p[0] * p[1]), ("ey1", "ey0"), name="rr")
+    assert product.support.label == "experimental"
+    assert product.support.row is None and not product.support.evidence
+    assert product.support.limits == row.limits
+    assert "A custom function cannot establish a match" in product.support.reason
+    assert "It did not measure this contrast." in product.support.reason
+    assert f"Input rows are {row.id}." in product.support.reason
+
+
+def test_matched_target_gate_independent_of_sparse_arms() -> None:
+    from cleverly._support import (
+        BINARY_ASSUMPTION,
+        CLUSTER_POPULATION,
+        classify_key,
+        combine_support,
+        support_for,
+    )
+    from cleverly.estimators.base import fit_effective_clusters
+
+    design = "design_ii_j2"
+    fit = _reported(law.draw(design, 2000, 14), design, "rr", "or")
+    classification = classify_key(*point_key(fit.estimator, fit.data, tuple(fit.estimates)))
+    effective = fit_effective_clusters(fit.data)
+    assert effective.count == 2000 and effective.rounded >= 40
+    assert classification.key.dependence == "clustered"
+    row = classification.row
+    assert row is not None and row.id == "T-case-control.design-ii"
+    # The rerun cleared the matched limitation. The new warning belongs to Design I.
+    for limit in row.limits:
+        assert "X151-F5" not in limit
+        assert "X315-calibrated-variance" not in limit
+    # Classify the arm means on this same matched design before deriving the two ratios.
+    names = ("ey1", "ey0")
+    arms = classify_key(*point_key(fit.estimator, fit.data, names))
+    assert arms.row == row
+    parents = [support_for(arms, "influence_curve", estimand=name) for name in names]
+    assert all(parent.label == "supported" for parent in parents)
+    odds = combine_support(parents, kind="derived", interval="wald", arm_ratio="or")
+    _check_or(odds, row)
+    assert odds.reason.count(OR_REASON) == 1
+    ratio = combine_support(
+        parents, kind="derived", interval="wald", quantity="risk ratio", arm_ratio="rr"
+    )
+    assert ratio == parents[0]
+    for record in (odds, ratio):
+        assert record.reason.count(CLUSTER_POPULATION) == 1
+        assert record.reason.count(BINARY_ASSUMPTION) == 1
+    for status in ("influence_curve", "no_cluster_variance_plugin"):
+        risk = support_for(classification, status, estimand="rr")
+        assert risk.label == "supported" and risk.evidence == row.evidence
+        assert risk.row == row.id and risk.limits == row.limits
+        _check_or(support_for(classification, status, estimand="or"), row)
+        for unknown in (None, "unmeasured"):
+            assert support_for(classification, status, estimand=unknown).label == "experimental"
+    for estimate in fit.estimates.values():
+        assert estimate.support.row == row.id and estimate.support.limits == row.limits
+        sparse = estimate.leverage.label_count < 160
+        assert estimate.inference == ("sparse_arm_plugin" if sparse else "influence_curve")
+        if estimate.name == "rr":
+            assert estimate.support.label == ("experimental" if sparse else "supported")
+        else:
+            _check_or(estimate.support, row)
+
+
+def test_matched_ratios_below_the_cluster_floor() -> None:
+    from cleverly._support import CLUSTER_COUNT, classify_key
+    from cleverly.estimators.base import fit_effective_clusters
+
+    design = "design_ii_j2"
+    fit = _reported(law.draw(design, 300, 14), design, "rr", "or")
+    classification = classify_key(*point_key(fit.estimator, fit.data, tuple(fit.estimates)))
+    assert dict(classification.key.options)[CLUSTER_COUNT] == 300
+    assert fit_effective_clusters(fit.data).rounded < 40
+    assert classification.key.dependence == "t"
+    assert classification.row is None
+    for estimate in fit.estimates.values():
+        assert estimate.support.row is None and estimate.support.label == "experimental"
+
+
+def test_ratios_with_estimated_prevalence_and_without_case_control() -> None:
+    design = "design_i_j1"
+    frame = law.draw(design, 2000, 14)
+    declaration = CaseControl(prevalence=law.PREVALENCE, prevalence_se=0.01)
+    estimated = _reported(frame, design, "rr", "or", case_control=declaration)
+    ordinary = _reported(frame, design, "ey1", "ey0", "rr", "or", case_control=None)
+    for name in ("rr", "or"):
+        record = estimated.estimates[name].support
+        assert record.label == "experimental" and record.row is None
+        assert "No registered study" in record.reason
+        assert ordinary.estimates[name].support.label == "supported"
+        assert ordinary.ratio("ey1", "ey0", kind=name).support.label == "supported"
+
+
+def test_sparse_arm_restamp_keeps_both_reasons() -> None:
+    from cleverly._inference_status import STATUS_RECORDS
+    from cleverly._support import classify_key
+
+    design = "design_i_j1"
+    fit = _reported(law.draw(design, 100, 14), design, "rr", "or")
+    row = classify_key(*point_key(fit.estimator, fit.data, tuple(fit.estimates))).row
+    assert row is not None
+    sparse = STATUS_RECORDS["sparse_arm_plugin"]
+    assert sparse.shown_reason is not None and sparse.reopened_by is not None
+    for estimate in fit.estimates.values():
+        assert estimate.inference == "sparse_arm_plugin"
+        assert estimate.support.label == "experimental"
+        assert sparse.shown_reason in estimate.support.reason
+        assert sparse.reopened_by in estimate.support.evidence
+    _check_or(fit.estimates["or"].support, row)
+    assert OR_REASON not in fit.estimates["rr"].support.reason
+
+
+def test_labelled_arms_keep_their_target_through_derived_bootstrap() -> None:
+    from cleverly._support import BINARY_ASSUMPTION, classify
+    from cleverly.inference.bootstrap import BootstrapResult
+    from cleverly.inference.results import attach_bootstrap
+
+    design = "design_i_j1"
+    frame = law.draw(design, 2000, 14)
+    frame["A"] = frame["A"].map({0.0: "control", 1.0: "treated"})
+    fit = _reported(frame, design, "ey")
+    top, bottom = "ey[treated]", "ey[control]"
+    assert set(fit.estimates) == {top, bottom}
+    assert all(e.support.label == "supported" for e in fit.estimates.values())
+    # fit_case_control classifies the resolved "ey" request before expanding its arm labels.
+    classification = classify(
+        fit.estimator, fit.data, fit.config.estimands, conditions=fit.config.support_conditions
+    )
+    row = classification.row
+    assert row is not None and row.id == "T-case-control.design-i"
+    assert fit.ratio(top, bottom).support.label == "supported"
+    _check_or(fit.ratio(top, bottom, kind="or", name="rr").support, row)
+    # The design refuses bootstrap fitting. Attach synthetic draws only to exercise
+    # the separate record built when a derived result already has parent summaries.
+    draws = BootstrapResult(
+        draws={top: np.linspace(0.11, 0.16, 200), bottom: np.linspace(0.07, 0.04, 200)},
+        n_requested=200,
+        n_failed=0,
+        resampling="iid",
+    )
+    fitted = attach_bootstrap(fit, draws, classification=classification)
+    odds = fitted.ratio(top, bottom, kind="or", name="rr")
+    assert OR_REASON in odds.bootstrap.support.reason
+    risk = fitted.ratio(top, bottom)
+    assert risk.support.label == "supported"
+    for derived in (odds, risk):
+        record = derived.bootstrap.support
+        assert record.label == "experimental"
+        assert record.row is None and not record.evidence
+        assert record.limits == row.limits
+        assert "bootstrap interval construction" in record.reason
+        assert f"Input rows are {row.id}." in record.reason
+    assert OR_REASON not in risk.bootstrap.support.reason
+    # The combined reason keeps one binary qualification after all target restrictions.
+    prohibition = f"Row {row.id} licenses no bootstrap interval for this estimate."
+    for name, estimate in fitted.estimates.items():
+        parent = estimate.bootstrap.support
+        assert parent.label == "experimental"
+        assert parent.reason == f"{prohibition} {BINARY_ASSUMPTION}"
+        counts = f"{name} has 200 usable refits out of 200 requested at 95% confidence."
+        for derived in (odds, risk):
+            reason = derived.bootstrap.support.reason
+            assert f"{counts} {prohibition}" in reason
+            assert reason.count(BINARY_ASSUMPTION) == 1
+
+
 def test_the_registered_rows_are_the_declared_rows() -> None:
     """``cleverly._support_rows`` holds the rows the study declared before its run, unchanged.
 
@@ -258,6 +537,13 @@ def test_the_registered_rows_are_the_declared_rows() -> None:
     declared = {row.id: row for row in study.support_rows()}
     assert set(held) == set(declared)
     for row_id, row in declared.items():
+        assert held[row_id].wald_estimands == MEASURED
+        designs = study.DESIGN_I if row_id.endswith("design-i") else study.DESIGN_II
+        for design in designs:
+            assert set(study.SCENARIOS[design]) == {study.label(t) for t in MEASURED}
+            assert {c for c in study.CALIBRATION_LABELS if design in c} == {
+                study.cell_label(study.PRIMARY_ARM, design, t) for t in MEASURED
+            }
         options = dict(held[row_id].key.options)
         assert options.pop(CLUSTER_SIZE, None) == CLUSTER_LIMITS.get(row_id), row_id
         assert options.pop(CLUSTER_COUNT, None) == CLUSTER_COUNTS.get(row_id), row_id
@@ -306,7 +592,7 @@ def test_the_cells() -> None:
     every = [cell for design in law.DESIGNS for cell in properties._design_cells(design)]
     declared = [f"{p}/{c}" for p, cells in study.PROPERTY_CELLS.items() for c in cells]
     assert sorted(every) == sorted(declared)
-    assert study.STUDY.publication_policy == "reporting"  # X151-F5 over-wide j2 cells
+    assert study.STUDY.publication_policy == "reporting"  # X315 over-wide design-I cells
     assert study.STUDY.bias_row_families == frozenset({study.BIAS})
 
 

@@ -54,7 +54,7 @@ The driver publishes both sides' records as `failures.csv` and the accounting as
 
 | rule | statement |
 | --- | --- |
-| bound | `StudyRecord.failure_bound` declares a bound `b` in [0, 0.05] per implementation. A cell may lose `floor(b * R)` replicates. An undeclared implementation has bound 0. Every registered study declares 0.01 for each implementation. The value governs the study's next run |
+| bound | `StudyRecord.failure_bound` declares a bound `b` in [0, 0.05] per implementation. A cell may lose `floor(b * R)` replicates. An undeclared implementation has bound 0. Every registered study declares 0.01 for each implementation, except the studies in `ZERO_BOUND_STUDIES` of `tests/unit/test_failure_accounting.py`, whose runs applied 0 and lost nothing. The value governs the study's next run |
 | bound 0 | One failure makes the cell red. Diagnose the red cell, fix a genuine defect, and re-run under a fresh declaration. Otherwise report it |
 | raising a bound | Declare a bound before the study runs under it. A study whose run has shown failures may not raise its bound. The driver refuses such a run before any fit (`failures.raised_after_failures`) |
 | manifest and claims | A run writes `configuration.failure_bound`. The fast tier fails a stated key that differs from the record, and committed failures without the key. The claims quote `margin:<side>_failure_bound` from the manifest, so a page quotes the bound only after a run applied it |
@@ -136,14 +136,14 @@ bytes it published before.
 
 | item | rule |
 | --- | --- |
-| declaration | Every property module declares `FAILURE_BOUND`. The value is 0.01 in every module. The range is 0 to 0.05 |
+| declaration | Every property module declares `FAILURE_BOUND`. The value is 0.01 in every module except `snmm_near_floor_properties.py` and `snmm_clustered_thin_properties.py`, whose runs applied 0. The range is 0 to 0.05 |
 | allowance | A cell may lose `floor(b * R)` replicates. The smallest committed cell (`R` = 400) allows 4. A contraction rung of 73,000 replicates allows 730 |
 | gate | A cell above its allowance reads `bound exceeded` before any clause runs. A cell inside it reads `within bound` or `worst case fails`, by its clauses |
 | declared before the run | The value governs a study's next property run. No committed property run lost a replicate, so the value rescues no committed result |
 | raising | Raise the bound only while no committed run of the study shows a property failure. The driver refuses a property run whose `FAILURE_BOUND` exceeds the bound of a committed run that recorded failures (`property_failures.raised_after_failures`) |
 | lowering | Lowering is allowed. It changes the `bound` and `allowed` columns, so the property phase reruns in the same change |
 | manifest | A property run writes `configuration.property_failure_bound`. A `--skip-properties` run copies the committed manifest's key, or its absence. The fast tier fails a manifest whose key differs from the module, and failure files without the key |
-| primary phase | Each implementation of each registered study declares 0.01 for its next run. No committed primary run lost a replicate, so the value moves no committed verdict. The primary bound has the same facts as the property bound (see the next table) |
+| primary phase | Each implementation of each registered study declares 0.01 for its next run, except the zero-bound studies named above. No committed primary run lost a replicate, so the value moves no committed verdict. The primary bound has the same facts as the property bound (see the next table) |
 
 The value 0.01 follows from these facts.
 
@@ -280,14 +280,14 @@ module's clause bindings are found on that subset. The two few-cluster floor mod
 replicates on six groups and four groups. Measured on one core, the whole differential of each
 takes 300 and 190 CPU-seconds.
 
-The job ran 5,892 cases in about 7,600 CPU-seconds when measured, about 35 minutes on four
-workers, so it does not run in the fast tier. Its timeout is 180 minutes, because later studies
-brought main to 91% of the earlier 105.
+The timed groups of the whole differential took about 81,000 CPU-seconds in December 2026, so it
+does not run in the fast tier. The job splits it into parts of about 40 minutes on separate runners.
 
-It runs on every pull request that touches
-`tests/studies/`, `tests/canonical/`, `src/cleverly/`, `pyproject.toml`, `uv.lock`, the workflow
-or `.github/actions/`. A failed `git diff` fails the job instead of skipping it. Make it a
-required check. It always reports, and it skips its steps on other pull requests.
+A pull request runs the subjects of the studies it changes, and a pull request that changes the
+differential itself runs every subject. The daily `full` run on `main` runs every subject
+([CI profiles](testing-strategy.md#ci-profiles-and-the-runner-budget)). To see what a branch would
+run, use `python -m tests.canonical.property_differential --scope <merge base>`. Make the job a
+required check. It always reports, and it fails when the selection fails.
 
 ### Choose the comparator before you write the runner
 

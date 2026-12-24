@@ -170,7 +170,10 @@ def _notes(data: Any, below: bool, limit_drawn: bool) -> list[str]:
         lines.append(BELOW_NULL_NOTE)
     lines.extend(note.text for note in data.summary().notes)
     if data.limit_descriptive and data.limit_reading is not None:
-        lines.append(str(data.limit_reading.sentence))
+        causes = data.limit_reading.causes
+        # A named cause is already a note of the summary. The nearest studied fit is not.
+        if causes is None or causes.configuration:
+            lines.append(str(data.limit_reading.sentence))
     if not limit_drawn:
         lines.append(LIMIT_AT_NULL_NOTE.format(level=_core.level_text(float(data.level))))
     return lines

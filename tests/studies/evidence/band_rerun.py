@@ -225,8 +225,9 @@ REGENERATED = {
         "fresh seeds, from a clean checkout of d54dd2e; the results were committed at 218292b",
     ),
     "canonical-multi-arm-tmle": (
-        "48b65a74d3d1ff1fed1462f187cd9fccb1260963",
-        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval, at the joint-control harness fix 48b65a7",
+        "4940e26bc9fcdb626c9f03544899c95fdf31a680",
+        "X151 rerun at release 0.2.12: regenerated in full on the smaller sparse-arm leverage "
+        "factor and the variance at a calibrated propensity (earlier: 48b65a7, X151 F1+F5)",
     ),
     "canonical-stratified-tmle": (
         "ded3efe56d2e78cc7a573c4c71e5e5b6b56a8e1d",
@@ -261,8 +262,9 @@ REGENERATED = {
         "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval",
     ),
     "stacked-mar-arm-indexed-cvtmle": (
-        "daf64b25564789555bce9b1fef1b4aead84dd2be",
-        "X151 F1+F5 regen: regenerated in full on the effective-cluster t reference and the sparse-arm SE correction, which move every interval",
+        "4940e26bc9fcdb626c9f03544899c95fdf31a680",
+        "X151 rerun at release 0.2.12: regenerated in full on the smaller sparse-arm leverage "
+        "factor and the variance at a calibrated propensity (earlier: daf64b2, X151 F1+F5)",
     ),
 }
 #: Each :data:`REGENERATED` study whose run used the plain driver form, and why its record

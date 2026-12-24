@@ -1,5 +1,12 @@
 # Riesz TMLE under weak overlap
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.929 to 1.000, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures `RieszTMLE` (`method="riesz_tmle"`) on the ATE as overlap weakens, with the
 analytic and the direct representer ([Riesz-representer TMLE](../riesz-tmle.md)). It gates two
 things: the shipped extreme-representer flag, `Tails.extreme`, fires under severe overlap and

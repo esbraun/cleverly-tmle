@@ -3,9 +3,14 @@
 Use these objects after estimation. `result.sensitivity` is a `SensitivityFacade`. Its methods vary
 assumptions that the data cannot check, such as no unmeasured confounding, and report how the
 estimate moves. `result.diagnostics` is a `DiagnosticsFacade`, whose methods check the fit itself.
-Each facade's `run_all()` runs the analyses that need no further arguments, and skips refits and
-moderate retargets unless you ask for them. Each facade's `capabilities` lists every analysis,
-whether the fit supports it, and why not.
+Each facade's `run_all()` runs the analyses that need no further arguments, and skips operations
+classified as refits or moderate retargets unless you ask for them. Each facade's `capabilities`
+lists every analysis, whether the fit supports it, and why not.
+
+`result.diagnostics.run_all()` can still run simulations to check inverse weights or fit
+augmentation models for a two-phase sample. On a point-treatment `TMLEResult`, the
+[redraw option](../user-guide/assessment.md#budget-for-the-model-checks) applies to
+`result.assess()` alone.
 
 The functions listed below take the result as their first argument. [Sensitivity
 analysis](../user-guide/sensitivity.md) and [Refutation](../user-guide/refutation.md)

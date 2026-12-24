@@ -1140,6 +1140,7 @@ def nuisance_diagnostics(result: TMLEResult) -> NuisanceDiagnostics:
 def _nuisance_diagnostics(
     result: TMLEResult,
     *,
+    preview: dict[str, Any] | None = None,
     weight_reading: bool = True,
     weight_seed: int | None = None,
     weight_draws: int | None = None,
@@ -1154,6 +1155,8 @@ def _nuisance_diagnostics(
     ----------
     result : TMLEResult
         A fitted result.
+    preview : dict or None
+        Collect the simulation plan without running the reading.
     weight_reading : bool
         ``False`` builds the members' label-free eligibility and groups, with no statistic, no
         draw and no seed resolved, which keeps the family size exact.
@@ -1383,6 +1386,7 @@ def _nuisance_diagnostics(
     return _with_weight_calibration(
         result,
         checked,
+        preview=preview,
         statistics=weight_reading,
         seed=weight_seed,
         draws=weight_draws,
@@ -1393,6 +1397,7 @@ def _with_weight_calibration(
     result: TMLEResult,
     report: NuisanceDiagnostics,
     *,
+    preview: dict[str, Any] | None,
     statistics: bool,
     seed: int | None,
     draws: int | None,
@@ -1412,6 +1417,7 @@ def _with_weight_calibration(
     reading = members(
         result,
         treatment_role=report.treatment_role,
+        preview=preview,
         slopes=len(report._calibration_tested),
         seed=seed,
         draws=draws,
@@ -1782,7 +1788,8 @@ def _recalibration(
 
     A weighted logistic regression of the label on one indicator per validation fold with positive
     weight and on :math:`\operatorname{logit} p`, with no other intercept.  The last coefficient is
-    the slope.  Rows with zero weight remain in the sandwich's row and cluster counts.
+    the slope.  Rows with zero weight remain in the sandwich's row count.  A cluster whose rows
+    all have zero weight leaves its cluster count, as in every clustered variance.
     Each fold is then a fixed prediction rule scored on rows it never saw, which is the setting
     of Cox (1958), and the folds share one slope.  One fold gives Cox's pooled recalibration.
 

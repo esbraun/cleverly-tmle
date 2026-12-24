@@ -223,6 +223,9 @@ def test_a_survival_outcome_at_mixed_nodes_is_the_cumulative_risk() -> None:
     """The scalar classifier path carries the event nodes unchanged."""
     labels = ("natural", "dose up", "flag gated", "random")
     result = fit(labels, "survival")
+    # Exercise the arm reader directly. Experimental support can skip it entirely.
+    for label in labels:
+        assert result._static_arm(label) is None
     assert deviation(result, labels, "survival") < EXACT
     assert (
         abs(law.mixed_truth("dose up", "survival", 1) - law.mixed_truth("natural", "survival", 1))
@@ -564,7 +567,9 @@ _DISPATCHING: dict[tuple[str, str], str] = {
     ("longitudinal/data.py", "LongitudinalData.observed_labels"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.policy_frame"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData._arm_blocks"): "mixed branch first",
-    ("longitudinal/data.py", "LongitudinalData.history_width"): "mixed branch first",
+    ("longitudinal/_node_widths.py", "WidthLog._level_arms"): "categorical nodes only",
+    ("longitudinal/_node_widths.py", "WidthLog._plan_cells"): "categorical policy nodes only",
+    ("longitudinal/data.py", "LongitudinalData.treatment_block_width"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.history_shape"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.encode_assignment"): "mixed branch first",
     ("longitudinal/estimator.py", "_observed_cumulative"): (
@@ -675,6 +680,10 @@ _DISPATCHING: dict[tuple[str, str], str] = {
 #: mixed node's entry.  The entry raises ``CapabilityError`` on any read, so a reader missed
 #: here fails closed; the list makes each one a reviewed decision (review LOW-6).
 _LEVEL_READERS: dict[tuple[str, str], str] = {
+    ("longitudinal/estimator.py", "LongitudinalResult._static_arm"): (
+        "requires a static Regimen before reading levels. A mixed node requires a JointPolicy "
+        "and rejects static regimens at fit time"
+    ),
     ("longitudinal/estimator.py", "_SequentialEstimator._warn_on_at_risk_positivity"): (
         "names a separable record's arm only when node_kind(1) == 'categorical'"
     ),
@@ -741,7 +750,6 @@ _LEVEL_READERS: dict[tuple[str, str], str] = {
     ("longitudinal/data.py", "LongitudinalData._declare_known"): "a mixed node is refused first",
     ("longitudinal/data.py", "LongitudinalData.encode_assignment"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData._arm_blocks"): "mixed branch first",
-    ("longitudinal/data.py", "LongitudinalData.history_width"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.history_shape"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.observed_labels"): "mixed branch first",
     ("longitudinal/data.py", "LongitudinalData.policy_frame"): "mixed branch first",
@@ -792,6 +800,8 @@ _LEVEL_READERS: dict[tuple[str, str], str] = {
     ),
     ("longitudinal/sequential.py", "_categorical_node"): "categorical node",
     ("longitudinal/sequential.py", "_check_policy_arm_support"): "categorical node guard",
+    ("longitudinal/_node_widths.py", "WidthLog._level_arms"): "categorical nodes only",
+    ("longitudinal/data.py", "LongitudinalData.treatment_block_width"): "mixed branch first",
     ("longitudinal/sequential.py", "_check_cell"): "categorical node guard",
     ("longitudinal/sequential.py", "_single_arm_predictions"): "categorical node guard",
     ("longitudinal/sequential.py", "_rule_hint"): "a rule at a mixed node is refused",

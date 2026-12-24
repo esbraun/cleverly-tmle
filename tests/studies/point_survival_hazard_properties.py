@@ -131,6 +131,10 @@ class AdditiveLogistic(BaseEstimator, ClassifierMixin):
     #: :func:`cleverly._support.learner_family` reads it as parametric.
     cleverly_learner_family = "parametric"
 
+    def cleverly_design_columns(self, columns: int) -> int:
+        """An indicator per arm, one for ``W1`` and three for the four levels of ``W2``."""
+        return columns + 2
+
     def fit(self, X: Any, y: Any, sample_weight: Any = None) -> AdditiveLogistic:
         self.model_ = make_pipeline(
             OneHotEncoder(drop="first", handle_unknown="ignore", sparse_output=False),

@@ -220,8 +220,13 @@ def _w1_rule() -> Rule:
 
 
 @cache
-def _reduction(cv_evaluation: bool) -> tuple[Any, Any]:
-    """The stub learned-rule contrast fit and the shipped regime contrast fit, on one draw."""
+def _reduction(cv_evaluation: bool, leveraged: bool = True) -> tuple[Any, Any]:
+    """The stub learned-rule contrast fit and the shipped regime contrast fit, on one draw.
+
+    A deterministic regime fit takes the arm leverage correction, and a learned-rule fit only
+    the sparse-arm label (X151-F5 0.2.12), so the regime fit's variances read its multiplier.
+    ``leveraged=False`` fits the regime contrast without it, for the checks that read the
+    variance through a derived quantity (the bound's limits)."""
     frame = support.law_frame(400, 0)
     common: dict[str, Any] = {
         "outcome_learner": SignStub(),
@@ -237,11 +242,16 @@ def _reduction(cv_evaluation: bool) -> tuple[Any, Any]:
         .fit(frame, **FIT)
         .single()
     )
-    regime = (
-        TMLE(interventions=[_w1_rule(), Static(1)], reference="always 1", **common)
-        .fit(frame, **FIT)
-        .single()
-    )
+    with pytest.MonkeyPatch.context() as patch:
+        if not leveraged:
+            patch.setattr(
+                TMLE, "_regime_leveraged", staticmethod(lambda estimates, *_: dict(estimates))
+            )
+        regime = (
+            TMLE(interventions=[_w1_rule(), Static(1)], reference="always 1", **common)
+            .fit(frame, **FIT)
+            .single()
+        )
     return learned, regime
 
 
@@ -273,7 +283,12 @@ class TestWc2Reduction:
         learned, regime = _reduction(cv_evaluation)
         a, b = learned.estimates[name], regime.estimates[REDUCTION[name]]
         assert a.psi == pytest.approx(b.psi, rel=1e-12, abs=1e-15)
-        assert a.variance == pytest.approx(b.variance, rel=1e-12)
+        # The regime fit's variance differs by its arm leverage multiplier alone; a contrast of
+        # regimes that share rows takes none.
+        assert a.leverage is None
+        multiplier = 1.0 if b.leverage is None else b.leverage.multiplier
+        assert a.variance * multiplier == pytest.approx(b.variance, rel=1e-12)
+        assert (b.leverage is None) == (name == CONTRAST)
         np.testing.assert_allclose(a.influence_curve, b.influence_curve, rtol=0, atol=1e-13)
 
 
@@ -287,7 +302,7 @@ class TestWc2Bound:
     }
 
     def test_the_known_regime_bound_equals_the_regime_bound_with_limits(self) -> None:
-        learned, regime = _reduction(True)
+        learned, regime = _reduction(True, leveraged=False)
         a = omitted_variable_bounds(learned, KNOWN, **self.STRENGTHS)
         b = omitted_variable_bounds(regime, REDUCTION[KNOWN], **self.STRENGTHS)
         for field in ("max_bias", "lower", "upper", "ci_lower", "ci_upper"):

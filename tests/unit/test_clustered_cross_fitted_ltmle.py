@@ -41,7 +41,6 @@ from cleverly._inference_status import (
     STATUS_RECORDS,
     UNMEASURED_ESTIMAND_STATUS,
 )
-from cleverly._support import Support
 from cleverly.datasets import make_longitudinal_competing
 from cleverly.exceptions import DataError
 from cleverly.inference import cluster as cluster_module
@@ -112,7 +111,8 @@ def cluster_variance(curve: Any, cluster: Any, centring: Any = None) -> float:
 
     :math:`\\frac{J-1}{J}\\sum_c ((S_c - s_c \\sum S)/(1 - s_c))^2 / n^2`, with :math:`s_c` the
     cluster's share of the centring mass (the subject weights of a weighted fit, one per row
-    otherwise). At equal shares it is :math:`J\\,\\widehat{\\mathrm{var}}(S_c)/n^2`.
+    otherwise). At equal shares it is :math:`J\\,\\widehat{\\mathrm{var}}(S_c)/n^2`. A cluster of
+    zero mass and a zero curve is not in the estimate, so ``J`` leaves it out.
     """
     curve = np.asarray(curve, dtype=float)
     codes = np.asarray(cluster)
@@ -120,7 +120,7 @@ def cluster_variance(curve: Any, cluster: Any, centring: Any = None) -> float:
     mass = np.ones(codes.size) if centring is None else np.asarray(centring, dtype=float)
     totals = np.bincount(codes, weights=mass)
     shares = totals / totals.sum()
-    j = sums.size
+    j = np.count_nonzero((totals > 0) | (np.bincount(codes, weights=np.abs(curve)) > 0))
     leveraged = (sums - shares * sums.sum()) / (1.0 - shares)
     return float((j - 1) / j * np.sum(leveraged**2) / curve.size**2)
 
@@ -803,7 +803,7 @@ class TestTheClusteredCrossFitBootstrapIsADiagnostic:
         result, seen = self.bootstrapped()
         summary = result.summary()
         assert "percentile 95% CI" in _bootstrap_table(summary).columns
-        assert "bootstrap_experimental" in summary.note_codes
+        assert "bootstrap_experimental" in summary.note_codes, "missing bootstrap_experimental"
         for estimate in result.estimates.values():
             assert estimate.bootstrap.support.label == "experimental"
             assert {"bootstrap_ci_lower", "bootstrap_ci_upper"} <= set(estimate.to_dict())
@@ -817,9 +817,14 @@ class TestTheClusteredCrossFitBootstrapIsADiagnostic:
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """Mutation: every bootstrap summary reads as supported, so the marker disappears."""
-        supported = Support(label="supported", reason="", evidence=(), row=None, limits=())
-        monkeypatch.setattr(results_module, "support_for", lambda *args, **kwargs: supported)
-        with pytest.raises(AssertionError):
+        finalize = results_module._finalize_bootstrap
+
+        def always_supported(*args: Any, **kwargs: Any) -> influence_module.BootstrapSummary:
+            summary = finalize(*args, **kwargs)
+            return replace(summary, support=replace(summary.support, label="supported"))
+
+        monkeypatch.setattr(results_module, "_finalize_bootstrap", always_supported)
+        with pytest.raises(AssertionError, match="missing bootstrap_experimental"):
             self.test_the_percentile_interval_is_experimental()
 
 

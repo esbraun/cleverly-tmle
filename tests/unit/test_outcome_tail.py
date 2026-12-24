@@ -72,9 +72,9 @@ def _workflow(frame: pd.DataFrame, seed: int) -> Any:
 @pytest.mark.parametrize(
     "cell,rep,expected",
     [
-        (0, 0, (0.255582, 0.246553, 0.264620)),
-        (1, 4, (-0.324767, -0.489481, -0.120827)),
-        (10, 0, (-0.748260, -0.756970, -0.739552)),
+        (0, 0, (0.255582, 0.246525, 0.264649)),
+        (1, 4, (-0.324766, -0.489546, -0.120431)),
+        (10, 0, (-0.748259, -0.756959, -0.739563)),
     ],
 )
 def test_interval_without_declared_bounds(
@@ -153,7 +153,7 @@ def test_binary_twins_share_a_conditional_interval(
             warnings.simplefilter("always")
             estimate = _binary_fit(frame, route, family)["ate"]
         assert (estimate.psi, *estimate.ci) == pytest.approx(
-            (-0.256960, -0.298686, -0.213830), abs=1e-6
+            (-0.256960, -0.298750, -0.213763), abs=1e-6
         )
         low, high = estimate.ci
         assert low < binary_truth < high < 0 < cost_truth
@@ -306,9 +306,9 @@ def test_qualified_results_survive_suppression_and_reporting() -> None:
         bounded = _direct(frame.assign(Y=np.tanh(frame.Y)), seed, bounds=(-1, 1), cross_fit=True)
         assert bounded["ate"].support.row == "T02.continuous"
         assert bounded["ate"].support.label == "supported"
-        _check_presentations(continuous, UNBOUNDED, "rare costs possible")
-        _check_presentations(binary, BINARY, "binary only, unseen costs possible")
-        _check_presentations(bounded, BOUNDED, "true bounds required")
+        _check_presentations(continuous, UNBOUNDED, "rare costs")
+        _check_presentations(binary, BINARY, "binary only")
+        _check_presentations(bounded, BOUNDED, "true bounds")
         report = continuous.assess(random_state=1)
         item = next(i for i in report.diagnostics.items if i.name == "nuisance_models")
         assert "experimental" in item.detail and UNBOUNDED in item.detail

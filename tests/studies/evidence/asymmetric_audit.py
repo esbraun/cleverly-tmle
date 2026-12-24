@@ -228,6 +228,7 @@ CURRENT: dict[str, str] = {
     "84741ebc)",
     "learned-rule-ovb-limits": "run under the shipped intervals (X11 (n2) declared run at "
     "80da1a41)",
+    "ovb-limit-default-level": "run under the shipped intervals (X321 declared run at 3c19a0c6)",
     "few-cluster-point-estimands": "run under the shipped intervals (X54 (l) S-l1 declared runs: "
     "the primary at fda49c30c reads each estimate's shipped interval; the property cells read "
     "the study's own reference intervals from the moments)",
@@ -237,6 +238,14 @@ CURRENT: dict[str, str] = {
     # or the reported ratio interval on the log scale) at 40 or more clusters.
     "clustered-in-sample-tmle": "run under the shipped intervals (X182-F8 declared run at "
     "0778311f)",
+    # X238: every positive row reads the fit's reported interval, and the driver stops on a draw
+    # whose interval is not its standard error times the shipped critical value.
+    "clustered-site-composition": "run under the shipped intervals (X238 declared run at c69b4202)",
+    "in-sample-design-width": "run under the shipped intervals (X237 declared run at d80d4309)",
+    "in-sample-design-width-events": "run under the shipped intervals (X237 declared run at "
+    "f264877c)",
+    "in-sample-design-width-longitudinal": "run under the shipped intervals (X237 declared run at "
+    "04bc4e2e)",
     # Regenerated in full at 0.2.9 with the sanity phase at 1,000 replications (Fix-7 part D).
     "refuter-calibration-longitudinal": "regenerated under the shipped intervals (Fix-7 part D)",
     "refuter-calibration-point": "regenerated under the shipped intervals (Fix-7 part D)",
@@ -258,6 +267,10 @@ CURRENT: dict[str, str] = {
     # split-adjusted variance on the fit's t reference, not the identity normal interval.
     "structural-nested-mean-repeated": "run under the shipped intervals (X165-F10b declared "
     "run at caaa4a2f)",
+    "dose-response-near-floor": "run under the shipped intervals (X290 declared run at 0a173895)",
+    "snmm-clustered-thin": "run under the shipped intervals (X318 declared run at b19edeba)",
+    "snmm-near-floor": "run under the shipped intervals (X231 declared run at 2ab5edb8)",
+    "composite-tmle-targets": "run under the shipped intervals (X239 declared run at e92cafce)",
 }
 
 #: Why a study holds no verdict the shipped intervals move, for each study whose screen row
@@ -282,6 +295,7 @@ BOUND_END_STUDIES = frozenset(
         "omitted-variable-bound-plugin-se",
         "marginal-bound-limit-coverage",
         "learned-rule-ovb-limits",
+        "ovb-limit-default-level",
     }
 )
 

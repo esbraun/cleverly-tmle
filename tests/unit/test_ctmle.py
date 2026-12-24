@@ -929,6 +929,9 @@ class TestOutcomeAdaptiveCrossFitting:
         )
 
 
+# CTMLE reads its curve at the mechanism it selects, never at a calibrated one, so the plain fit
+# it must equal reads the fitted mechanism too.
+@pytest.mark.usefixtures("without_propensity_calibration")
 class TestEquivalenceWithPlainTmle:
     @pytest.mark.parametrize("case", FULL_CANDIDATE_CASES, ids=lambda case: case.name)
     def test_a_single_full_candidate_reproduces_tmle_exactly(self, case: FullCandidateCase) -> None:
@@ -1136,6 +1139,8 @@ class TestTheFullCandidateRefit:
         plain = TMLE(**settings).fit(frame, outcome="Y", treatment="A").single()
         return collaborative, plain
 
+    # CTMLE does not calibrate, so the plain refit it must equal does not either.
+    @pytest.mark.usefixtures("without_propensity_calibration")
     def test_an_added_covariate_joins_the_one_candidate(self, pair: tuple[Any, Any]) -> None:
         collaborative, plain = pair
         noise = np.random.default_rng(0).normal(size=collaborative.data.n)

@@ -38,8 +38,8 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 
 from cleverly import _support
 from cleverly._inference_status import NO_T_REFERENCE_BANDS, STATUS_RECORDS, precedent_status
-from cleverly._summary._estimates import plain_support_reason
-from cleverly._support import Support, combine_support
+from cleverly._summary._estimates import additional_support_reason
+from cleverly._support import CLUSTER_POPULATION, Support, combine_support
 from cleverly.data.causal_data import CausalData
 from cleverly.datasets import make_binary_outcome, make_clustered, make_linear_ate
 from cleverly.estimators import DRTMLE, TMLE
@@ -81,7 +81,7 @@ def assert_repr_reads_the_golden(estimate: Any, golden_repr: str) -> None:
         low, high = (f"{reread[0]:.4f}", f"{reread[1]:.4f}")
     shown = re.match(
         rf"ParameterEstimate\({re.escape(name)}=(\S+), {re.escape(level)}% CI "
-        r"\[(\S+), (\S+)\], (?:experimental, )?(?:rare costs possible, )?n=",
+        r"\[(\S+), (\S+)\], (?:experimental, )?(?:rare costs, )?(?:see cluster note, )?n=",
         repr(estimate),
     )
     assert shown is not None, repr(estimate)
@@ -292,6 +292,7 @@ def assert_numbers_equal(actual: dict[str, Any], golden: dict[str, Any]) -> None
 
 
 @pytest.mark.usefixtures("without_arm_leverage")
+@pytest.mark.usefixtures("without_propensity_calibration")
 class TestAGoldenCopy:
     """The golden copies predate the arm leverage correction (X151-F5), which these fits omit."""
 
@@ -301,7 +302,10 @@ class TestAGoldenCopy:
         estimate = result["ate"]
         assert estimate.support.label == "experimental"
         assert estimate.support.row == "T01.continuous"
-        assert estimate.support.reason == UNBOUNDED
+        assert estimate.support.reason.startswith(
+            "The outcome model fits 5 columns to 200 effective rows (0.025 per row)"
+        )
+        assert estimate.support.reason.endswith(f" {UNBOUNDED}")
         assert_golden_summary(result, "canonical")
         summary = result.summary(detail="full")
         assert "support" in summary.table("estimates").columns
@@ -333,7 +337,11 @@ class TestAGoldenCopy:
         result = golden_fit("canonical")
         support = result["ate"].support
         assert (support.label, support.row) == ("experimental", None)
-        assert support.reason == f"No registered study covers this configuration. {UNBOUNDED}"
+        assert support.reason.startswith(
+            "No registered study covers this configuration. The outcome model fits 5 columns to "
+            "200 effective rows (0.025 per row)"
+        )
+        assert support.reason.endswith(f" {UNBOUNDED}")
         summary = result.summary()
         assert "support" in summary.table("estimates").columns
         assert "experimental" in summary.note_codes
@@ -425,8 +433,12 @@ class TestTheLabelAtEverySurface:
         full = point.summary(detail="full")
         assert full.note("experimental").text.count(UNBOUNDED) == 1
         settings = full.section("Settings").lines
-        assert all(UNBOUNDED not in line for line in settings)
-        reason = plain_support_reason(estimate.support.reason.replace(UNBOUNDED + " ", ""))
+        assert "cluster_population" in summary.note_codes
+        assert all(
+            text not in line for line in settings for text in (UNBOUNDED, CLUSTER_POPULATION)
+        )
+        reason = additional_support_reason(estimate.support.reason)
+        assert reason
         assert any(reason in line for line in settings)
         row = estimate.to_dict()
         assert row["support"] == "experimental"
@@ -769,7 +781,14 @@ class TestADerivedEstimate:
             .single()
         )
         ratio = result.ratio("ey1", "ey0")
-        assert ratio.support == result["ey1"].support
+        parent = result["ey1"].support
+        assert ratio.support.reason.count(BINARY) == parent.reason.count(BINARY) == 1
+        assert ratio.support.row == parent.row == "T01.binary"
+        assert ratio.support.limits == parent.limits
+        assert ratio.support.evidence == ("canonical-tmle",)
+        bootstrap = "full-refit-bootstrap-and-derived-contrasts"
+        assert bootstrap in parent.evidence
+        assert bootstrap not in ratio.support.evidence
         assert ratio.support.label == "supported"
 
     def test_a_ratio_of_an_experimental_fit_is_experimental(self) -> None:
@@ -842,11 +861,26 @@ class TestAContinuousDoseMSMLicensesTheInterval:
                 "The interval is calibrated at n = 8,000" in limit for limit in support.limits
             )
 
-    def test_the_binary_arm_twin_still_reads_supported(self) -> None:
+    # The in-sample binary fit's arms sit under the in-sample floor, so the MSM composition's
+    # sparse-arm label (X151-F5 0.2.12, I10) would mask the row this test reads.
+    @pytest.mark.usefixtures("without_sparse_arm_label")
+    def test_the_binary_arm_twin_reads_supported_with_the_arm_floors_lifted(self) -> None:
         result = self._fit("identity", dose=False)
         for name in result:
             assert result[name].support.label == "supported", name
             assert "Row T17 covers this configuration" in result[name].support.reason
+
+    def test_the_shipped_binary_arm_twin_takes_the_sparse_arm_label(self) -> None:
+        """The shipped fit of the twin above: its arms sit under the in-sample floor, so the MSM
+        composition reads ``sparse_arm_plugin`` with the uncorrected-arm reason (I10)."""
+        from cleverly._inference_status import SPARSE_ARM_STATUS
+        from cleverly.estimators._arm_leverage import UNCORRECTED_ARM_REASON
+
+        result = self._fit("identity", dose=False)
+        assert len(result) > 0
+        for name in result:
+            assert result[name].inference == SPARSE_ARM_STATUS, name
+            assert UNCORRECTED_ARM_REASON in result[name].support.reason, name
 
 
 def test_binary_submodel_alpha_changes_interval_and_support() -> None:

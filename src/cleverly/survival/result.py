@@ -21,11 +21,13 @@ from .._warnings import FitWarning
 from ..exceptions import CapabilityError, MethodConfigurationError
 from ..inference.delta import Transform
 from ..inference.influence import ParameterEstimate, Scale, make_estimate
+from ..inference.multiplier import band_columns, band_support_columns
 from ..inference.results import ratio_contrast, smooth_contrast
 from ..inference.sparse import influence_row
 from ..inference.switched import PredictableCovariance
 from ..provenance import Provenance
 from ..utils.frames import emit_frame
+from ..utils.text import distinct_texts
 
 #: The registered study that measures :class:`~cleverly.survival.ContinuousSurvivalTMLE`.
 CONTINUOUS_SURVIVAL_STUDY: Final[str] = "continuous-time-survival"
@@ -488,9 +490,10 @@ def continuous_survival_support(
         and variance_rel_sd is not None
         and not variance_rel_sd <= floor
     ):
+        read, limit = distinct_texts(variance_rel_sd, floor, spec=".3f")
         reasons.append(
             f"The influence curve of this estimate is sparse: the relative standard deviation of "
-            f"its variance is {variance_rel_sd:.3f}, above {floor:.3f}, the largest at which "
+            f"its variance is {read}, above {limit}, the largest at which "
             f"every primary row of the {VARIANCE_STUDY} study's cells passes, its reported "
             "heavy-weight cell included."
         )
@@ -1329,6 +1332,7 @@ class _TargetedRisks:
             outcome_family=derived.outcome_family,
             range_interval=derived.range_interval,
             curve_t_reference=derived.curve_t_reference,
+            skew_interval=derived.skew_interval,
             predictable_variance=covariance.quadratic(gradient),
         )
         return replace(rebuilt, transform=derived.transform)
@@ -1412,8 +1416,12 @@ class _TargetedRisks:
                         "ate_regimen", treated, reference, None if single else cause, time
                     )
                     rows.append(row(name, f"{treated} vs {reference}", cause, time, False))
-        columns = list(rows[0])
-        return emit_frame({key: [r[key] for r in rows] for key in columns}, backend=self.backend)
+        payload: dict[str, list[Any]] = {key: [r[key] for r in rows] for key in rows[0]}
+        if self.simultaneous is not None:
+            payload.update(
+                band_support_columns(self.simultaneous, payload["parameter"], "band_support")
+            )
+        return emit_frame(payload, backend=self.backend)
 
     def _contrast(
         self,
@@ -1576,9 +1584,34 @@ class _TargetedRisks:
         columns: list[str] = []
         for row in rows:
             columns.extend(key for key in row if key not in columns)
-        return emit_frame(
-            {key: [row.get(key) for row in rows] for key in columns}, backend=self.backend
-        )
+        payload: dict[str, list[Any]] = {key: [row.get(key) for row in rows] for key in columns}
+        payload.update(band_columns(self.simultaneous, list(self.estimates), "simultaneous"))
+        return emit_frame(payload, backend=self.backend)
+
+
+def _band_dict(band: Any) -> dict[str, Any]:
+    """A multiplier or bootstrap band as a record: its limits by estimate, and its label.
+
+    Parameters
+    ----------
+    band : SimultaneousBands or BootstrapBand
+        The band.
+
+    Returns
+    -------
+    dict of str to Any
+        ``critical_value``, ``n_replicates``, ``bands``, and the band's ``support``,
+        ``support_reason``, ``support_evidence`` and ``support_limits``.
+    """
+    return {
+        "critical_value": float(band.critical_value),
+        "n_replicates": int(band.n_replicates),
+        "bands": {name: [float(v) for v in limits] for name, limits in band.bands.items()},
+        "support": band.support.label,
+        "support_reason": band.support.reason,
+        "support_evidence": list(band.support.evidence),
+        "support_limits": list(band.support.limits),
+    }
 
 
 @dataclass(frozen=True)
@@ -1794,7 +1827,9 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
             key of the estimate the row reads), ``arm``, ``cause`` (with several causes),
             ``time``, ``psi``, ``std_err``, ``ci_lower``, ``ci_upper``, ``band_lower`` and
             ``band_upper`` (the simultaneous band, when the fit has one), ``scale``
-            (``"level"`` or ``"difference"``), ``view`` and ``support``.
+            (``"level"`` or ``"difference"``), ``view`` and ``support``. A fit with the band
+            also has ``band_support``, ``band_support_reason``, ``band_support_evidence`` and
+            ``band_support_limits``, the label of the band as a whole.
 
         Raises
         ------
@@ -2030,6 +2065,7 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
             covariance_rule=stored.covariance_rule,
             partition=stored.partition,
             curve_t_reference=stored.curve_t_reference,
+            skew_interval=stored.skew_interval,
             predictable_variance=None if record is None else record.predictable_variance,
         )
 
@@ -2179,7 +2215,8 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
             covariance under ``variance="switched"``, else ``None``; and ``bootstrap``, with
             ``n_bootstrap``, the status, the replicates requested and failed, each failure's
             reason and the studentized band, else ``None`` (each estimate's own mapping carries
-            its bootstrap interval).  A value that is not a
+            its bootstrap interval); and ``simultaneous``, the multiplier band's limits and
+            label, or ``None``.  A value that is not a
             finite number, such as the p-value of a range-logit estimate, reads ``None``, so
             the mapping passes ``json.dumps(..., allow_nan=False)``.
         """
@@ -2225,6 +2262,9 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
                 if self.predictable is None
                 else self.predictable.to_dict(),
                 "bootstrap": self._bootstrap_dict(),
+                "simultaneous": None
+                if self.simultaneous is None
+                else _band_dict(self.simultaneous),
             }
         )
 
@@ -2242,15 +2282,7 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
             else int(self.bootstrap.n_requested - self.bootstrap.n_failed),
             "failures": list(self.bootstrap_failures),
             "jump_bounded": int(self.bootstrap_jump_bounded),
-            "band": None
-            if band is None
-            else {
-                "critical_value": float(band.critical_value),
-                "n_replicates": int(band.n_replicates),
-                "bands": {name: [float(v) for v in limits] for name, limits in band.bands.items()},
-                "support": band.support.label,
-                "support_reason": band.support.reason,
-            },
+            "band": None if band is None else _band_dict(band),
         }
 
     def summary(self, *, detail: Literal["short", "full"] = "short") -> Any:
@@ -2321,6 +2353,9 @@ class ContinuousSurvivalResult(_TargetedRisks, Mapping[str, ParameterEstimate]):
         -------
         dataframe
             The estimates with their standard errors and intervals.
+            A fit with a simultaneous band adds ``simultaneous_lower``, ``simultaneous_upper``
+            and the label of the band as a whole (``simultaneous_support`` and its ``_reason``,
+            ``_evidence`` and ``_limits``), null on a row the band leaves out.
         """
         return self._frame()
 

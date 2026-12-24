@@ -48,6 +48,10 @@ class Cell:
         Whether node 1 holds a dose.
     jobs : int
         ``n_jobs``.
+    cluster : int
+        Rows per cluster; 0 for an unclustered fit.
+    giant : bool
+        Whether one cluster holds half of the rows.
     traced : bool
         Whether the run traces allocations.
     """
@@ -64,6 +68,8 @@ class Cell:
     keep_learners: bool = False
     dose: bool = False
     jobs: int = 1
+    cluster: int = 0
+    giant: bool = False
     traced: bool = True
 
 
@@ -107,6 +113,29 @@ for _name, _cell in [
     ),
 ]:
     CELLS[_name] = replace(_cell, name=_name)
+
+#: The clustered cells (X231): the leverage correction holds a matrix over all the blip
+#: coefficients for each cluster, so the cells vary the number of clusters, the coefficients and
+#: the size of the largest cluster.
+for _name, _changes, _sizes in (
+    ("c2", {"cluster": 2}, (20_000, 100_000, 300_000)),
+    ("c50", {"cluster": 50}, (20_000, 100_000)),
+    ("c2f30w40", {"cluster": 2, "features": 30, "width": 40}, (5_000, 20_000, 50_000)),
+    ("giant", {"cluster": 2, "giant": True}, (20_000, 100_000)),
+    ("giantf30w40", {"cluster": 2, "giant": True, "features": 30, "width": 40}, (20_000, 50_000)),
+):
+    for _n in _sizes:
+        CELLS[f"{_name}-n{_n}"] = replace(CENTRE, name=f"{_name}-n{_n}", n=_n, **_changes)
+
+#: Clustered cells whose draws keep what sizes their Student t references (X318), a term that
+#: grows with the draws and the regimens.
+for _name, _changes, _sizes in (
+    ("c2r3", {"cluster": 2, "repeats": 3}, (20_000, 100_000)),
+    ("c2g4", {"cluster": 2, "regimens": 4}, (20_000, 100_000)),
+    ("c2f30w40r3", {"cluster": 2, "features": 30, "width": 40, "repeats": 3}, (20_000,)),
+):
+    for _n in _sizes:
+        CELLS[f"{_name}-n{_n}"] = replace(CENTRE, name=f"{_name}-n{_n}", n=_n, **_changes)
 
 #: The worker cells (``--tree``): ``n_jobs`` 2 and 4 fold workers beside the centre, and four
 #: beside the widest history, run after X165 made the nuisance regressions honour ``n_jobs``.
@@ -181,6 +210,12 @@ def frame(cell: Cell, seed: int = 0) -> tuple[pd.DataFrame, dict[str, Any]]:
     }
     if cell.dose:
         keywords["continuous_treatment"] = ["a1"]
+    if cell.cluster:
+        labels = np.arange(n) // cell.cluster
+        if cell.giant:
+            labels[n // 2 :] = labels[-1]
+        columns["id"] = labels
+        keywords["id"] = "id"
     return pd.DataFrame(columns), keywords
 
 

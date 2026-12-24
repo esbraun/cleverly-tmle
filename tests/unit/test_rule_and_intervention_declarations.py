@@ -1143,19 +1143,28 @@ class TestASampleThresholdRuleMisstatesTheVariance:
         assert cross == pytest.approx(0.125 - 1.0 / (4 * 200**2), abs=1e-12)
 
     def test_the_reported_se_is_the_plugin_se_of_the_curve(self, sample_rule_fit: Any) -> None:
-        """``std_error`` is ``sqrt(Var_n(curve) / n)``, so the witness below is about it."""
-        reported = sample_rule_fit.estimates["ey_regime[thr]"].std_error
-        assert reported == pytest.approx(plugin_se(threshold_curve(sample_rule_fit)), rel=1e-12)
+        """``std_error`` is ``sqrt(m Var_n(curve) / n)``, the plug-in SE of the curve under the
+        regime's arm leverage factor ``m`` (X151-F5 0.2.12, I10), so the witness below is about
+        the plug-in part."""
+        estimate = sample_rule_fit.estimates["ey_regime[thr]"]
+        assert estimate.leverage is not None and estimate.leverage.multiplier > 1.0
+        plugin = estimate.std_error / np.sqrt(estimate.leverage.multiplier)
+        assert plugin == pytest.approx(plugin_se(threshold_curve(sample_rule_fit)), rel=1e-12)
         # The plan measured 0.0216636.
-        assert reported == pytest.approx(0.0216636, abs=1e-7)
+        assert plugin == pytest.approx(0.0216636, abs=1e-7)
 
     def test_witness_the_reported_se_understates_the_exact_se(self, sample_rule_fit: Any) -> None:
-        """The exact SE comes from the closed forms, not from the reported curve."""
-        reported = sample_rule_fit.estimates["ey_regime[thr]"].std_error
-        ratio = reported / plugin_se(exact_rule_curve(threshold_frame()))
+        """The exact SE comes from the closed forms, not from the reported curve. The plug-in
+        part reads the pinned ratio; the leverage factor (X151-F5 0.2.12, I10) widens the reported
+        SE by ``sqrt(m)``, about 0.25%, and it still understates."""
+        estimate = sample_rule_fit.estimates["ey_regime[thr]"]
+        assert estimate.leverage is not None
+        exact = plugin_se(exact_rule_curve(threshold_frame()))
+        ratio = estimate.std_error / np.sqrt(estimate.leverage.multiplier) / exact
         assert ratio == pytest.approx(RATIO_PIN, abs=1e-4)
         assert ratio == pytest.approx(EXACT_RATIO, abs=3e-5)
         assert ratio < THRESHOLD_UNDERSTATEMENT_BOUND
+        assert estimate.std_error / exact < THRESHOLD_UNDERSTATEMENT_BOUND
 
     def test_mutation_a_frozen_threshold_oracle_loses_the_witness(
         self, sample_rule_fit: Any

@@ -941,6 +941,7 @@ def stratum_mixture(
         covariance_rule="fold_evaluated",
         bounds=parts[0].bounds,
         outcome_family=parts[0].outcome_family,
+        skew_interval=all(part.skew_interval for part in parts),
         # The marginal curve is the probability-weighted sum of the stratum curves, so its
         # mean is the weighted sum of their residuals.
         rule_widened=any(part.rule_widened for part in parts),

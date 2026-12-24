@@ -363,7 +363,12 @@ class TestOtherLabels:
 
     def test_mediation_reads_a_bound_above_auto(self) -> None:
         auto = resolve_g_bounds("auto", N)[0]
-        common = {"functional": "interventional", "outcome": "binary", "n_folds": 10}
+        common = {
+            "functional": "interventional",
+            "confounder": True,
+            "outcome": "binary",
+            "n_folds": 10,
+        }
         assert mediation_support(**common, arms=2, bound=auto, n=N).label == "supported"
         assert mediation_support(**common, arms=2, bound=auto / 2, n=N).label == "supported"
         narrow = mediation_support(**common, arms=2, bound=0.1, n=N)
@@ -577,10 +582,10 @@ LONGITUDINAL_COLUMNS = {
 REGIMENS = {"always": 1, "never": 0}
 
 
-def _panel() -> pd.DataFrame:
+def _panel(n: int = 300) -> pd.DataFrame:
     from cleverly.datasets import make_longitudinal
 
-    frame, _ = make_longitudinal(n=300, seed=0, censoring=True)
+    frame, _ = make_longitudinal(n=n, seed=0, censoring=True)
     return frame
 
 
@@ -613,7 +618,8 @@ def _labels(result: Any) -> set[tuple[str, str | None, bool]]:
 class TestLongitudinalFits:
     @pytest.mark.parametrize("bounds", [(0.01, 1.0), 0.01])
     def test_the_default_cumulative_bound_reads_supported(self, bounds: Any) -> None:
-        result = _quiet(lambda: _ltmle(bounds).fit(_panel(), **LONGITUDINAL_COLUMNS))
+        # Enough rows follow each plan for the width of its outcome models.
+        result = _quiet(lambda: _ltmle(bounds).fit(_panel(4_000), **LONGITUDINAL_COLUMNS))
         assert _labels(result) == {("supported", "G01", False)}
 
     def test_a_narrow_cumulative_bound_reads_experimental(self) -> None:

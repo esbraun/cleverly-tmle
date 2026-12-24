@@ -63,7 +63,7 @@ def property_rows() -> pd.DataFrame:
 
 
 def _rows() -> list[VerdictEvidence]:
-    return [row for row in VERDICT_EVIDENCE if row.study[:1] == (record.STUDY_ID,)]
+    return [row for row in VERDICT_EVIDENCE if record.STUDY_ID in row.study_ids]
 
 
 # ---- the committed run -------------------------------------------------------------------------
@@ -294,10 +294,10 @@ def test_the_rows_cover_three_rules_on_three_scopes() -> None:
             ("binomial", 4_000, 4_000),
         )
     )
-    assert not any(row.study[:1] == ("reassignment-pilot",) for row in VERDICT_EVIDENCE)
+    assert not any("reassignment-pilot" in row.study_ids for row in VERDICT_EVIDENCE)
 
 
-@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.rule}/{row.study[1]}")
+@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.rule}/{row.cells[0]}")
 def test_each_row_narrows_the_registered_scope(row: VerdictEvidence) -> None:
     # The rows narrow the family's declared scope on size and covariates and nowhere else, and
     # cite exactly the declared cells whose size lies inside the row's range.
@@ -321,7 +321,7 @@ def test_each_row_narrows_the_registered_scope(row: VerdictEvidence) -> None:
     )
     if row.rule == "se_ratio_band":
         expected = (*expected, study.SE_RATIO_POWER_CELL)
-    assert set(row.study[1:]) == set(expected)
+    assert set(row.cells) == set(expected)
     assert not row.exact
 
 
@@ -329,7 +329,7 @@ def _covariates(cell: Any) -> float:
     return cell.configuration.covariates_per_row * cell.configuration.n
 
 
-@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.rule}/{row.study[1]}")
+@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.rule}/{row.cells[0]}")
 def test_no_row_admits_more_covariates_at_a_size_than_its_cells_ran(row: VerdictEvidence) -> None:
     # Review A3-3, P6: a row's covariate bound times a size is the covariate count it admits
     # there. At every size its own family's cells ran inside its range, that count stays within
@@ -340,7 +340,7 @@ def test_no_row_admits_more_covariates_at_a_size_than_its_cells_ran(row: Verdict
     family = next(iter(row.scope.outcome_families or ()))
     bound = row.scope.covariates_per_row_max or math.inf
     counts: dict[int, float] = {}
-    for cell_id in row.study[1:]:
+    for cell_id in row.cells:
         cell = cells[cell_id]
         if cell.configuration.outcome_family == family:
             n = cell.configuration.n
@@ -371,12 +371,12 @@ def test_every_cited_cell_size_is_covered_by_a_row_of_its_family() -> None:
                 ), (family, arm, rule)
 
 
-@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.rule}/{row.study[1]}")
+@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.rule}/{row.cells[0]}")
 def test_each_row_cites_cells_that_held_and_lies_inside_them(row: VerdictEvidence) -> None:
     cells = record.cells()
-    for cell in row.study[1:]:
+    for cell in row.cells:
         assert cells[cell].passed, cell
-    assert {cells[cell].kind for cell in row.study[1:]} == {"size", "power"}
+    assert {cells[cell].kind for cell in row.cells} == {"size", "power"}
     assert check_scope_containment(row, cells) == []
 
 
@@ -423,6 +423,9 @@ def test_a_real_fit_records_the_cell_configuration() -> None:
         "nodes",
         "targeting",
         "in_sample_adaptive",
+        "weighted",
+        "target",
+        "procedure",
         "n",
         "covariates_per_row",
         "min_event_count",
@@ -469,7 +472,7 @@ def test_a_primary_row_has_the_shared_schema() -> None:
     assert np.isnan(row["initial_estimate"])
 
 
-@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.rule}/{row.study[1]}")
+@pytest.mark.parametrize("row", _rows(), ids=lambda row: f"{row.rule}/{row.cells[0]}")
 def test_each_row_stops_at_the_sizes_its_family_ran(row: VerdictEvidence) -> None:
     # A valid pipeline's product bias can grow with n, so no row reaches past the largest n its
     # own family's cells read, nor below the smallest.
@@ -477,7 +480,7 @@ def test_each_row_stops_at_the_sizes_its_family_ran(row: VerdictEvidence) -> Non
     family = next(iter(row.scope.outcome_families or ()))
     sizes = [
         cells[cell].configuration.n
-        for cell in row.study[1:]
+        for cell in row.cells
         if cells[cell].configuration.outcome_family == family
     ]
     assert (row.scope.n_min, row.scope.n_max) == (min(sizes), max(sizes))

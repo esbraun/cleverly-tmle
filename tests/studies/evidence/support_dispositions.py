@@ -25,6 +25,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
 
+from cleverly._support_rows import MEASURED_LIMITS
 from tests.studies.evidence.red_cells import RedKey, RedRow
 
 __all__ = [
@@ -72,6 +73,9 @@ LIMIT_OWNERS = frozenset(
         "X8-drtmle-one-sided-bias",
         "X8-identity-small-stratum",
         "X8-drtmle-small-stratum",
+        # A tenth of the clusters respond to treatment, so a sample can hold few of them
+        # (Eric, 2026-12-22: keep the label, state the limit).
+        "X238-rare-clusters",
         "X16-plugin-variance",
         "X19-competing-calibration",
         "X45-finite-sample",
@@ -119,15 +123,33 @@ T_REFERENCE_SLUGS = frozenset(
 #: calibration cells read the normal one. ``learned-rule-compositions`` fits its ``clustered``
 #: law fold-evaluated, so its interval takes ``J - V`` (190 at 200 clusters in 10 folds) at any
 #: cluster count; ``longitudinal-sdr`` takes ``J - 2`` below 40 clusters, at 20 but not at 200.
+#: ``snmm-clustered-thin`` reads a t in every fit of its gated thin cells, and in most fits of three
+#: estimates of ``dense40`` (``references.csv``).
 T_REFERENCE_CELLS: Mapping[str, frozenset[str]] = {
     "learned-rule-compositions": frozenset(
         {"interval_calibration/clustered__declared", "interval_calibration/clustered_few__declared"}
     ),
     "longitudinal-sdr": frozenset({"clustered_calibration/clusters_20__known_ratio"}),
+    "snmm-clustered-thin": frozenset(
+        f"clustered_thin_calibration/{cell}__{estimate}__deciding"
+        for cell, estimates in {
+            "spread0": ("first", "modifier"),
+            "spread1": ("modifier", "contrast", "level_a"),
+            "sizes": ("first", "modifier"),
+            "packed": ("first", "modifier"),
+            "dense40": ("first", "second", "contrast"),
+        }.items()
+        for estimate in estimates
+    ),
 }
 #: The property families whose positive cell is the coverage of a Wald interval.
 _WALD_CALIBRATION_FAMILIES = frozenset(
-    {"interval_calibration", "clustered_calibration", "replicate_variance"}
+    {
+        "interval_calibration",
+        "clustered_calibration",
+        "replicate_variance",
+        "clustered_thin_calibration",
+    }
 )
 
 _POINT_FAMILIES = frozenset(
@@ -552,7 +574,7 @@ _TABLE: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...]
         "longitudinal-mtp",
         "property",
         "interval_calibration/categorical_mtp__correctly_specified",
-        "G10.continuous",
+        "G10.categorical",
         ("wald",),
         LIMIT,
         "mtp-longitudinal-limits: coverage 0.9283 to 0.9555, SE ratio 0.9432 to 1.0214, empirical efficiency ratio 1.0746 to 1.1643, reported efficiency ratio 1.0948 to 1.1006",
@@ -1405,60 +1427,11 @@ _X94_STACK: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], 
 )
 
 #: The X151 F1+F5 regeneration's positive red rows (2026-12-12). The owner chose on 2026-12-13 to
-#: ship the sparse-arm leverage correction as it is, own these cells as ``X151-F5`` and fix its
-#: over-width in 0.2.12: each interval over-covers, so each row keeps its label with the measured
-#: numbers as a stated limit.
+#: ship the sparse-arm leverage correction as it was and fix its over-width in 0.2.12. The 0.2.12
+#: reruns gave each cell that stays red its own owner. The stratified DR-TMLE leg was not rerun,
+#: because the smaller factor leaves it red (tests/canonical/recorded-before.md). Each interval over-covers, so each row keeps
+#: its label with the measured numbers as a stated limit.
 _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = (
-    (
-        "case-control-known-prevalence",
-        "property",
-        "interval_calibration/case_control_design_ii_j2_ate__gated",
-        "T-case-control.design-ii",
-        ("wald",),
-        LIMIT,
-        "X151-F5: design II's interval is conservative after the sparse-arm leverage correction: coverage 0.9508 to 0.9717, SE ratio 1.0087 to 1.0828 for the ATE, ey1 and the risk ratio, past the 1.07 bound",
-        "",
-    ),
-    (
-        "case-control-known-prevalence",
-        "property",
-        "interval_calibration/case_control_design_ii_j2_ey1__gated",
-        "T-case-control.design-ii",
-        ("wald",),
-        LIMIT,
-        "X151-F5: design II's interval is conservative after the sparse-arm leverage correction: coverage 0.9508 to 0.9717, SE ratio 1.0087 to 1.0828 for the ATE, ey1 and the risk ratio, past the 1.07 bound",
-        "",
-    ),
-    (
-        "case-control-known-prevalence",
-        "property",
-        "interval_calibration/case_control_design_ii_j2_rr__gated",
-        "T-case-control.design-ii",
-        ("wald",),
-        LIMIT,
-        "X151-F5: design II's interval is conservative after the sparse-arm leverage correction: coverage 0.9508 to 0.9717, SE ratio 1.0087 to 1.0828 for the ATE, ey1 and the risk ratio, past the 1.07 bound",
-        "",
-    ),
-    (
-        "stacked-mar-arm-indexed-cvtmle",
-        "property",
-        "interval_calibration/l3_ate_low__learned_nuisances",
-        "T26.three_arm",
-        ("wald",),
-        LIMIT,
-        "X151-F5: law L3's interval at its low contrasts is conservative after the sparse-arm leverage correction: coverage 0.9439 to 0.9709, SE ratio 0.9879 to 1.0737 for the ATE and the risk ratio, past the 1.07 bound",
-        "",
-    ),
-    (
-        "stacked-mar-arm-indexed-cvtmle",
-        "property",
-        "interval_calibration/l3_rr_low__learned_nuisances",
-        "T26.three_arm",
-        ("wald",),
-        LIMIT,
-        "X151-F5: law L3's interval at its low contrasts is conservative after the sparse-arm leverage correction: coverage 0.9439 to 0.9709, SE ratio 0.9879 to 1.0737 for the ATE and the risk ratio, past the 1.07 bound",
-        "",
-    ),
     (
         "clustered-unequal-cvtmle",
         "property",
@@ -1466,7 +1439,7 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "T10.fold_evaluated",
         ("wald_t",),
         LIMIT,
-        "X151-F5: the fold-evaluated t interval with a cluster covariate is conservative after the sparse-arm leverage correction: coverage 0.9593 to 0.9741, SE ratio 1.0486 to 1.1106",
+        "X313-few-cluster-width: the fold-evaluated t interval with a cluster covariate is conservative after the sparse-arm leverage correction: coverage 0.9541 to 0.9698, SE ratio 1.0184 to 1.0786",
         "",
     ),
     (
@@ -1476,21 +1449,142 @@ _X151_F5: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ..
         "D03",
         ("wald",),
         LIMIT,
-        "X151-F5: the paired calibration leg at stratum V=2 reads a calibration excess bound of 0.0618 against 0.0500 at resolution 0.0725, underpowered; the estimate difference is -0.0011 to 0.0015 within 0.0083 and the coverage difference bound 0",
+        "X8-drtmle-small-stratum: the paired calibration leg at stratum V=2 reads a calibration excess bound of 0.0618 against 0.0500 at resolution 0.0725, underpowered; the estimate difference is -0.0011 to 0.0015 within 0.0083 and the coverage difference bound 0",
         "",
     ),
-    # The X151 post-release rerun (2026-12-18): Eric accepted this gated cell as a named
-    # exception owned by X151-F5.
+    # The consolidated X151 rerun at 4940e26b (2026-12-22).
+    (
+        "canonical-multi-arm-tmle",
+        "truth",
+        "cleverly-multi-arm-tmle/multi_arm_binary/ate[medium vs high]",
+        "T08",
+        ("wald",),
+        LIMIT,
+        "X315-calibrated-variance: the interval of the medium against high contrasts and of the low against high risk ratio is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
+        "",
+    ),
+    (
+        "canonical-multi-arm-tmle",
+        "truth",
+        "cleverly-multi-arm-tmle/multi_arm_binary/or[medium vs high]",
+        "T08",
+        ("wald",),
+        LIMIT,
+        "X315-calibrated-variance: the interval of the medium against high contrasts and of the low against high risk ratio is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
+        "",
+    ),
+    (
+        "canonical-multi-arm-tmle",
+        "truth",
+        "cleverly-multi-arm-tmle/multi_arm_binary/rr[low vs high]",
+        "T08",
+        ("wald",),
+        LIMIT,
+        "X315-calibrated-variance: the interval of the medium against high contrasts and of the low against high risk ratio is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
+        "",
+    ),
+    (
+        "canonical-multi-arm-tmle",
+        "truth",
+        "cleverly-multi-arm-tmle/multi_arm_binary/rr[medium vs high]",
+        "T08",
+        ("wald",),
+        LIMIT,
+        "X315-calibrated-variance: the interval of the medium against high contrasts and of the low against high risk ratio is conservative with the variance read at the calibrated propensity: coverage 0.9662 to 0.9712, SE ratio 1.1190 to 1.1261, with 99% upper ends to 1.2031, past the 1.2 bound",
+        "",
+    ),
+    (
+        "case-control-known-prevalence",
+        "property",
+        "interval_calibration/case_control_design_i_j1_ey0__gated",
+        "T-case-control.design-i",
+        ("wald",),
+        LIMIT,
+        "X315-calibrated-variance: design I's interval is conservative for the mean under no treatment and the risk ratio, with the variance read at the calibrated propensity: coverage 0.9569 to 0.9614, SE ratio 1.0436 to 1.0647, with 99% upper ends to 1.0975, past the 1.07 bound",
+        "",
+    ),
+    (
+        "case-control-known-prevalence",
+        "property",
+        "interval_calibration/case_control_design_i_j1_rr__gated",
+        "T-case-control.design-i",
+        ("wald",),
+        LIMIT,
+        "X315-calibrated-variance: design I's interval is conservative for the mean under no treatment and the risk ratio, with the variance read at the calibrated propensity: coverage 0.9569 to 0.9614, SE ratio 1.0436 to 1.0647, with 99% upper ends to 1.0975, past the 1.07 bound",
+        "",
+    ),
+    (
+        "case-control-known-prevalence",
+        "property",
+        "interval_calibration/case_control_design_i_j3_ey0__gated",
+        "T-case-control.design-i",
+        ("wald",),
+        LIMIT,
+        "X315-calibrated-variance: design I's interval is conservative for the mean under no treatment and the risk ratio, with the variance read at the calibrated propensity: coverage 0.9569 to 0.9614, SE ratio 1.0436 to 1.0647, with 99% upper ends to 1.0975, past the 1.07 bound",
+        "",
+    ),
+    (
+        "two-phase-tmle",
+        "property",
+        "interval_calibration/augmented_booster_case_cohort__gated",
+        "T-two-phase-tmle.case-cohort.fitted",
+        ("wald",),
+        LIMIT,
+        "X315-calibrated-variance: the case-cohort ATE's interval on the fitted routes is conservative with the variance read at the calibrated propensity: coverage 0.9700 to 0.9725, SE ratio 1.0380 to 1.0394, with 99% upper ends to 1.0715, past the 1.07 bound",
+        "",
+    ),
+    (
+        "two-phase-tmle",
+        "property",
+        "interval_calibration/augmented_declared_case_cohort__gated",
+        "T-two-phase-tmle.case-cohort.declared",
+        ("wald",),
+        LIMIT,
+        "X315-calibrated-variance: the case-cohort ATE's interval on the declared route is conservative with the variance read at the calibrated propensity: coverage 0.9700, SE ratio 1.0391, with a 99% upper end of 1.0722, past the 1.07 bound",
+        "",
+    ),
+    (
+        "two-phase-tmle",
+        "property",
+        "interval_calibration/augmented_parametric_case_cohort__gated",
+        "T-two-phase-tmle.case-cohort.fitted",
+        ("wald",),
+        LIMIT,
+        "X315-calibrated-variance: the case-cohort ATE's interval on the fitted routes is conservative with the variance read at the calibrated propensity: coverage 0.9700 to 0.9725, SE ratio 1.0380 to 1.0394, with 99% upper ends to 1.0715, past the 1.07 bound",
+        "",
+    ),
     (
         "ctmle-oat-per-arm-parametric",
         "property",
-        "interval_calibration/kappa_cubic__ate__corrected",
+        "interval_calibration/kappa_cubic__ey0__corrected",
         "C11.binary",
         ("wald",),
         LIMIT,
-        "X151-F5: the ATE interval on the U-shaped law with the cubic basis is conservative after the sparse-arm leverage correction: coverage 0.9612, SE ratio 1.068 (99% interval 1.054 to 1.082), past the 1.07 bound",
+        "X313-held-factor: the arm-0 mean's interval on the U-shaped law with the cubic basis is conservative where the leverage factor is held at 3: coverage 0.9607, SE ratio 1.0715 (99% interval 1.0572 to 1.0862), past the 1.07 bound",
         "",
     ),
+)
+
+#: The cells of ``clustered-site-composition`` where a tenth of the clusters respond (X238): each
+#: is a stated limit of the row that covers its design (Eric, 2026-12-22).
+_X238: tuple[tuple[str, str, str, str, tuple[str, ...], Choice, str, str], ...] = tuple(
+    (
+        "clustered-site-composition",
+        "property",
+        f"few_cluster_reference/{cell}__reported_interval",
+        row,
+        ("wald_t",),
+        LIMIT,
+        MEASURED_LIMITS[row][0],
+        "",
+    )
+    for cell, row in (
+        ("in_sample-ate__rare_unequal__j26", "T11.in_sample"),
+        ("in_sample-ey1__rare_unequal__j26", "T11.in_sample"),
+        ("in_sample-ey1__rare_unequal__j52", "T11.in_sample"),
+        ("stacked-ate__rare_unequal__j26", "T11.stacked"),
+        ("stacked-ey1__rare_unequal__j26", "T11.stacked"),
+    )
 )
 
 #: The committed decisions, one per positive red row.
@@ -1505,6 +1599,7 @@ DISPOSITIONS: Mapping[RedKey, Disposition] = {
         *_X121,
         *_X94_STACK,
         *_X151_F5,
+        *_X238,
     )
 }
 
@@ -1570,8 +1665,11 @@ NO_SHORTFALL: Mapping[RedKey, str] = {
     },
 }
 
-#: The study that names the row where the red row's own study is exempt from the support rows.
-ROW_STUDY: Mapping[str, str] = {"learned-rule-cvtmle-boundary": "learned-rule-cvtmle"}
+#: The studies that name the rows where the red row's own study is exempt from the support rows.
+ROW_STUDY: Mapping[str, tuple[str, ...]] = {
+    "clustered-site-composition": ("clustered-few-cluster-tmle",),
+    "learned-rule-cvtmle-boundary": ("learned-rule-cvtmle",),
+}
 
 
 def kinds_of(positive: PositiveRow) -> tuple[str, ...]:

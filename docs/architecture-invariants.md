@@ -65,7 +65,9 @@ validates the estimators and their own parts.
 
 A learner read in the support code is allowed only in three forms. It may be a condition of the
 estimator's theorem: a Donsker class for an in-sample fit, read from the learner's class or a
-declared marker, or a parametric score that a stacked variance needs. It may mark a regime that no
+declared marker, with its dimension, read from the class, its fixed basis or a declared width, and
+compared with the rows and events of each regression that an estimate reads, or
+a parametric score that a stacked variance needs. It may mark a regime that no
 theorem covers, as the few-cluster tier does. Or it may read a part of the estimator itself, such
 as the binned density and its bins, the classifier ratio or a joint learner path, or an estimator
 that takes only fixed nuisances.
@@ -183,6 +185,11 @@ type, never by branching on pandas or polars.
 Per-arm arrays are keyed by treatment level. Use shared arm-mapping helpers and carry original arm
 labels into parameter names, tables, and errors. Do not parse user-visible names to recover arms;
 compose the known names forward and retain a structured index.
+
+An arm's code is its position among the sorted levels, and its label is what the user wrote. A label can
+be a number that is another arm's code. Convert with `CausalData.arm_code` and `arm_label`, and
+never accept either one for the other. `reference=` and the entries of a parameter key are labels.
+`data.treatment` and `config.reference_arm` are codes.
 
 The binary path is a bit-for-bit regression surface for generalized treatment support. A
 multi-arm change must leave binary results unchanged unless a documented compatibility change is
@@ -328,7 +335,17 @@ each stratum estimate. `stamp_inference` turns that record into `reference_df`, 
 only when the fit's status supplies inference. A fit at `"no_cluster_variance_plugin"` therefore
 keeps `reference_df=None` on every estimate, and no stratum count below 3 reaches
 `cluster_reference_df`. A fit at `"few_cluster_plugin"` shows its interval, so each estimate
-takes the degrees of freedom of its own rows.
+takes the degrees of freedom of its own rows. A clustered `StructuralNestedMean` fit passes a record
+of the clusters that decide each estimate, and the stamp takes the smaller degrees of freedom or
+withholds that estimate (`ClusterReference.deciding_df`).
+
+The stamp also sets the clustered variance on the estimate's own centring mass, the $c_i$ of its
+curve $\phi_i-c_i\hat\psi$ ([unequal cluster sizes](technical-reference/inference.md#unequal-cluster-sizes)).
+Code that computes a clustered variance, covariance or band after the stamp must read
+`ParameterEstimate.centring`, or `ParameterEstimate.cluster_terms` for a derived or fold-evaluated
+estimate. `tests/unit/test_cluster_centring.py` scans the package for calls of the functions in its
+`READERS` table, and of a variance operator, that pass neither. Its list of exceptions gives a reason
+for each. It does not see a variance written out by hand or a record rebuilt with `replace`.
 
 A derived estimate takes the smallest `reference_df` of its inputs at its own `make_estimate`
 call. Every interval, p-value and sensitivity limit reads the reference
@@ -585,11 +602,24 @@ refuses by name.
 
 `run_all` sorts each included capability row into one of three execution classes.
 
-A `summarize` row reads stored state and always runs. A `refit` row refits nuisances and runs only
+A `summarize` row uses stored state and runs by default. A `refit` row refits nuisances and runs only
 under `include_refits`. A `retarget` row retargets cached nuisances and runs under
 `include_retargets`, unless its own row declares `cost` as `cheap`. A cheap retarget runs by
 default, which is how an eligible TMLE, C-TMLE or DR-TMLE fit reports its derived E-value without refitting a
 nuisance model.
+
+Point `TMLEResult.assess(include_redraws=False)` makes one exception when it combines reports.
+It defers an available `diagnostics.nuisance_models` row in both validation and diagnostics.
+That summary can simulate indicators, bootstrap samples or fit two-phase augmentation models.
+Deferral covers the whole row even on analytic references, preserving the shared test family.
+It blocks a validation pass and leaves unavailable and inapplicable rows unchanged.
+
+The partial call bypasses both aggregate caches and the model operation itself, keeping the
+ordinary operation caches for other checks. A full call can reuse earlier full reports.
+Direct validation and `run_all` retain their defaults. Retargets remain independent, but
+the partial call rejects `include_refits=True` because learner checks can invoke calibration.
+The [work preview](technical-reference/validation-methods.md#inverse-weight-calibration)
+inspects cache membership without changing eviction order or resolving a seed.
 
 The two flags stay separate because the two costs are disjoint. Refutation and benchmarking refit
 nuisances. Point-treatment truncation curves usually retarget cached nuisances. Longitudinal
@@ -993,6 +1023,23 @@ MSM weights answer a different question; do not merge the two.
 Choose mechanism bounds from the clever covariate's algebra. Conditional-effect groups use
 propensity odds and need their corresponding bound regardless of arm count. A binary-only method
 must declare and validate that restriction rather than indexing two arms by accident.
+
+One calibrated variance propensity feeds both the influence curve and the arm counts of a point
+`TMLE` fit (`calibrate_propensity=True`, X151-F18), while targeting, and so the point estimate,
+keep the raw bounded propensity. Never feed the calibrated values to targeting, nor to a curve the
+estimate is built from (the first pass of a two-phase fit builds the sampling tilt, so it reads the
+raw propensity), and never read the curve and the counts at different propensities. Never calibrate
+the main term of a `DRTMLE` curve: its mechanism correction already repairs the propensity's level,
+and a second repair makes the standard error wrong, and often too short
+(`tests/unit/test_influence_gateaux_drtmle.py`).
+
+Under `g_bounds="auto"` the calibrated values are clipped neither before nor after calibration (only capped below one); a
+numeric bound clips both the raw fit, as before, and the calibrated values. The calibrated curve is
+shifted to the sample mean of the curve at the raw propensity (fold by fold on a fold-targeted
+fit), never centred to zero, because a fold-targeted fit's curve keeps its fold means.
+`tests/unit/test_propensity_calibration.py` holds these (U7, U9). The default moves recorded
+intervals on purpose. `tests/canonical/reruns-pending.md` and `tests/canonical/recorded-before.md`
+name the committed runs that predate it.
 
 Sensitivity analyses operate on one named parameter or contrast. Resolve its arms from structured
 parameter metadata, not string splitting, and preserve the distinction between assumptions shared

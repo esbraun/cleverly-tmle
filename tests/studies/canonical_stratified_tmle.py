@@ -224,8 +224,13 @@ def fit_cleverly(
     simultaneous: bool = False,
     outcome_learner: Any = None,
     treatment_learner: Any = None,
+    calibrate_propensity: bool = True,
 ) -> Any:
-    """The in-sample stratified fit, or a declared variant of it."""
+    """The in-sample stratified fit, or a declared variant of it.
+
+    ``calibrate_propensity=False`` reads the curve at the fitted mechanism (X151-F18), which an
+    exact check of the stratum curve against its analytic form needs.
+    """
     return (
         TMLE(
             outcome_learner=logistic() if outcome_learner is None else outcome_learner,
@@ -234,6 +239,7 @@ def fit_cleverly(
             estimands=tuple(estimands),
             simultaneous=simultaneous,
             g_bounds=G_BOUNDS,
+            calibrate_propensity=calibrate_propensity,
             max_iter=100,
             tol=1e-10,
             random_state=0,

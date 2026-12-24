@@ -174,10 +174,27 @@ same support condition, because the theory below does not depend on $d_c$ beyond
 
 | kind | when | Assumption 1 | interval |
 | --- | --- | --- | --- |
-| `sieve` | the default, or a user `Sieve` over a full `Tensor` of `Cosine` factors and joint-level `Indicators` with a schedule that grows without bound | dense, columns bounded uniformly in $p$ | shown; experimental for a user `Sieve`, which no study ran |
-| `sieve_unbounded` | the same full tensor of factors not uniformly bounded after scaling, such as `BSpline` | dense, but CNS Assumption 4 fails as $p$ grows | shown, experimental |
-| `saturated` | the full cell-indicator design of an all-categorical history with declared levels | holds exactly | shown, experimental |
-| `fixed` | any other fixed basis, a `Sieve` with an integer size, or a `Sieve` over `Additive`, `Interactions`, `UserBasis` or a partial `Tensor` | not established | withheld: `riesz_fixed_dictionary_plugin` |
+| `sieve` | the default dictionary | dense, columns bounded uniformly in $p$ | shown under the rate conditions |
+| `saturated` | a full cell-indicator basis with declared levels for an all-categorical history, supplied directly | holds exactly | shown, experimental |
+| `fixed` | every user `Sieve` and every other basis outside the two cases above | approximation not established | withheld under `riesz_fixed_dictionary_plugin` |
+
+For a declared `Sieve`, the fit uses `dictionary.at(n_train)` on the raw history values.
+Each stage counts its eligible outer training rows. A callable must return a deterministic
+nonnegative integer at every required count. Planning and fitting may call it repeatedly
+at the same count. A mapping uses the value at the largest key at or below the count and
+must have such a key for every count. Direct learning refuses `size="cv"`.
+
+Size zero selects a constant, even for a sieve of indicators. A positive size keeps indicators
+whole and caps each tensor factor at its own maximum. The size counts nonconstant cosine
+terms for `Cosine` and interior knots for `BSpline`. The default builds its basis afresh at
+each training size.
+
+For example, `{1: 3, 1024: 4}` and `lambda n: 3 if n < 1024 else 4` give the same columns.
+Cross two cosine factors with intercepts and four available modes each with the indicators
+of a binary variable. Including the cell column, the width rises from $1 + 2(1 + 3)^2 = 33$
+at 1,023 rows to $1 + 2(1 + 4)^2 = 51$ at 1,024. With both maxima set to three, the width
+stays at 33. Repeating an older fit can change the estimate if a callable previously expanded
+the factors past their maxima.
 
 **Nested stages.** Each stage learns its own factor $\alpha_t$ by the unconditional problem on
 $A_j$, to which CNS Theorems 1 and 2 apply; the engine forms the products. The rate of the
@@ -203,14 +220,43 @@ at any budget). The direct representer adds its phase:
 - the stage's history and member states, counted exactly: a policy fit holds the history with the
   dose twice and one copy per policy, and a regimen fit every node's covariate history.
 
-Each planned dictionary (each outer fold's and each node's) is priced with its own columns,
-training rows and cache decision, and the phase is the largest of them. The fitted coefficients
-come from resident-set measurements of 42 calibration fits
-(`tests/diagnostics/x141_riesz_memory/`, records in `records.jsonl`), with every term the code
-allocates in full held at a coefficient of at least 1. The phase's margin is 1.35: the point guard's
-margin, which also covers each calibration cell's peak with the coefficients fitted without that
-cell; the margined phase exceeds the measured peaks of at least 64 MiB by at most
-2.75 times, which the refusal states. `tuning="appendix"` keeps the evaluated rows between
+For an outer fold with $r$ training rows and $c$ continuous history columns, the solver holds
+$8rk$ bytes of sorted training values. All members and inner folds share these vectors. The
+default dictionary uses $k=c$ for the empirical CDFs. A declared basis reads raw values, so
+$k=0$ under theorem tuning. Under appendix tuning its start uses the first
+$k=\min(c,\ell-1)$ continuous columns in history order, where $\ell$ is the start width
+(D13) and the constant takes the first place.
+
+The guard prices each fold and node with its own columns, training rows, sorted values and cache
+decision. It takes the largest cost, including a candidate combining the maximum width, training
+size and sorted bytes. When any stage uses continuous columns the guard adds one hashing buffer
+of $8\min(n,4096)$ bytes for $n$ observed rows. It also adds $32(c+V)$ bytes of SHA-256 digests
+per stage with $c>0$ and $V$ outer folds, summed across draws and, for regimens, across plans
+and the nodes included at each fitted horizon.
+
+A policy's weighted sum over a truncated appendix start uses the same row stride as a slice
+of the full start matrix. For full width $w$ (constant, continuous terms and categorical
+indicators), the guard allows $8w\min(r,2b)$ bytes per policy when $1<\ell<w$, where $b$ is
+the solver's block size in rows. For $\ell=1<w$ all policies share this allocation. The
+previous block stays live while the next is built, and their rows are disjoint. The guard
+includes the largest such allowance in the candidate that combines maxima.
+
+Fitted dictionaries keep the observed history and training indices by reference. Their
+`knots` sequence supports indexing, slicing and iteration in continuous-column order.
+Each requested vector requires a fresh check of the observed column and fold indices against
+the saved digests and a sort of the training values. Changes to these inputs raise
+`ValueError` before reconstruction. The result retains no sorted copies, and the fit budget
+excludes arrays requested during later inspection.
+
+The fitted coefficients come from resident-set measurements of 42 calibration fits
+(`tests/diagnostics/x141_riesz_memory/`, records in `records.jsonl`). The calibration held each
+fully allocated term's coefficient at or above 1. The point guard's margin of 1.35 covered
+each calibration cell's peak with the coefficients fitted without that cell. On those records
+the margined prediction was at most 2.75 times the measured peak for peaks of at least 64 MiB.
+That factor in the refusal describes the original calibration. The guard adds the sorted values,
+hashing buffer and digests separately at their exact sizes before applying the margin.
+
+`tuning="appendix"` keeps the evaluated rows between
 its loading passes when they fit within a quarter of the budget, at most 2 GiB; the preview and
 the fit read the same threshold, and the cache changes no value. `max_memory_bytes=` sets the
 budget. An analytic representer runs the point or longitudinal model alone, checked against the
@@ -230,17 +276,31 @@ alternatives; the preview and the refusals say so.
 
 ## Remainder and the support condition
 
-Remark 2 of Balkus et al. gives $\psi^* - \psi_0 = P_n D(P_0) + (P_n - P_0)[D(P^*) - D(P_0)] + R$
-with, in storage order, $R = \sum_j E_0[(\omega_n[j] - \omega_0[j])(\tilde Q_{n,j} - Q^*_{n,j})]$.
+For a fit that solves the efficient influence function (EIF) equation,
+[Remark 2 of Balkus et al.](https://arxiv.org/pdf/2604.21721v2#page=13) gives
+$\psi^* - \psi_0 = P_n D(P_0) + (P_n - P_0)[D(P^*) - D(P_0)] + R$.
+In storage order, write $e_j = \tilde Q_{n,j} - Q^*_{n,j}$ for the true conditional mean
+of the fitted pseudo-outcome minus the targeted regression. Then
+$R = \sum_j E_0[(\omega_n[j] - \omega_0[j])e_j]$.
 
-On an **analytic** fit $\omega_n - \omega_0$ is a product of mechanism errors and
-$\tilde Q - Q^*$ a regression error: a product of two nuisance errors, never linear in one, so
-the intervals ship as for the shipped engines. On a **direct** fit, write $\bar\alpha_p$ for the
-projection of $\alpha_0$ on the dictionary's span. The part
-$A_n = \sum_j E_0[(\bar\omega_p[j] - \omega_0[j])(\tilde Q_{n,j} - Q^*_{n,j})]$ is linear in the
-regression error while $\bar\alpha_p \ne \alpha_0$. It vanishes exactly on a `saturated`
-dictionary, and is a product of two errors only when $\|\bar\alpha_p - \alpha_0\|$ falls with $p$,
-which needs a dense dictionary. A `fixed` dictionary therefore withholds the interval.
+On an **analytic** fit the cumulative weight error is the difference between two products
+of stage weights. Telescoping gives a sum in which each term contains one stage error
+multiplied by the remaining fitted or true factors.
+
+On a **direct** fit, let $\bar\alpha_{p,k}$ be the projection of stage $k$'s representer
+onto its dictionary span and $\bar\omega_p[j] = \prod_{k=j}^{J-1}\bar\alpha_{p,k}$.
+Splitting the cumulative weight error at $\bar\omega_p[j]$ gives the approximation term
+$A_n = \sum_j E_0[(\bar\omega_p[j] - \omega_0[j])e_j]$.
+Persistent approximation error can leave a term linear in regression error. Exact
+saturation at every stage makes $A_n$ zero.
+
+In the two-factor example, take independent uniform inputs on their declared domains
+and an independent binary variable. The fifth cosine of the first input is orthogonal to every tensor column
+and has positive squared norm. Weight and regression errors along that same direction can
+therefore give a nonzero product. A size rule can level off after any finite set of checks,
+and even an unbounded rule cannot expand the declared basis past its limits. A `fixed`
+dictionary at any stage leaves the approximation rate unverified, so the fit withholds
+ordinary inference.
 
 The interval of a direct fit rests on Remark 2 (i) to (iii), with each stage representer's rate
 from CNS Theorem 1 and the variance as in D10. CNS numbering is arXiv v5; the published numbering
@@ -260,14 +320,29 @@ is unchecked. Stage by stage, on the law of $A_j$:
 | 10 | $m(W, \gamma)$ square integrable and the outcome fit consistent at the intervention state | the outcome learner's condition, stated |
 | 11 | the outcome fit's rate | the outcome learner's condition, stated |
 
-Beyond this list the interval needs the approximation-rate product
-$\lVert\bar\alpha_p - \alpha_0\rVert \cdot \lVert\tilde Q_n - Q^*_n\rVert = o_P(n^{-1/2})$ at every
-stage, and Remark 2's stage product $\lVert\alpha_n - \alpha_0\rVert \cdot \lVert Q_n -
-Q_0\rVert = o_P(n^{-1/2})$, which needs both nuisances consistent. With an inconsistent
-regression the remainder is $O(\lVert\alpha_n - \alpha_0\rVert)$: the estimate stays consistent
-and its interval is not supported. The finite $c_1$ grid chosen by inner cross-validation and the
-column scaling are the steps the theorems do not state as printed; the
-[natural-extension verdicts](natural-extension-verdicts.md) record them in part (bd).
+For a fixed number of stages, Cauchy-Schwarz gives a sufficient condition for
+$R = o_P(n^{-1/2})$. At each stage $j$, in $L^2(P_0)$, it suffices that
+$\lVert\omega_n[j] - \omega_0[j]\rVert \cdot \lVert e_j\rVert = o_P(n^{-1/2})$.
+For a direct fit one can bound the two parts separately. The approximation part uses
+$\lVert\bar\omega_p[j] - \omega_0[j]\rVert \cdot \lVert e_j\rVert = o_P(n^{-1/2})$,
+and the estimation part uses
+$\lVert\omega_n[j] - \bar\omega_p[j]\rVert \cdot \lVert e_j\rVert = o_P(n^{-1/2})$.
+A small product need not imply that both factors tend to zero.
+
+Even with an inconsistent regression, if $\lVert e_j\rVert \le C$ at every stage then
+$\lvert R\rvert \le C \sum_j \lVert\omega_n[j] - \omega_0[j]\rVert$.
+Consistent cumulative weights then give $R = o_P(1)$. Consistency of the point estimate
+also requires the other terms of the expansion to vanish in probability.
+
+Remark 2 also assumes bounded representers and requires the empirical process term
+$(P_n - P_0)[D(P^*) - D(P_0)]$ to be $o_P(n^{-1/2})$. One sufficient route combines
+$L^2(P_0)$ consistency of the fitted EIF with cross-fitting or suitable Donsker
+conditions. The remainder bounds alone establish neither EIF consistency nor control
+of the empirical process term.
+
+The finite $c_1$ grid chosen by inner cross-validation and the column scaling go beyond
+the printed theorems. Part (bd) of the
+[natural-extension verdicts](natural-extension-verdicts.md) records both steps.
 
 ## Diagnostics, assessment and persistence
 
@@ -350,8 +425,13 @@ no cumulative mechanism and never takes that status.
 
 On point and regimen keys alike, the default tuning means `penalty="cv"`, `c2=0.1` and
 `inner_folds=5`, the settings every registered direct arm ran. A theorem tuning that changes
-any of them keys as `user`, and a user `Sieve` of kind `sieve` keys as `declared_sieve`. No row
-covers either, so such a fit reads experimental.
+any of them keys as `user`.
+
+The dictionary key `declared_sieve` records a callable or mapping
+schedule, including one on a partial tensor or spline. An integer size keys as `fixed`.
+Both forms of user `Sieve` have fitted kind `fixed`. No study row covers these declarations
+or the changed tuning, so they read experimental. The fitted kind determines whether the
+dictionary permits inference independently of that label.
 
 The unit evidence is in `tests/unit/test_riesz_exact.py` (exact laws, Gateaux derivatives and
 remainders with both errors nonzero), `test_riesz_parity.py` (analytic parity with the shipped

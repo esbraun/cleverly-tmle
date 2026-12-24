@@ -90,8 +90,23 @@ def _not_run(test: RefutationTest) -> bool:
     return not test.values and test.declaration is None
 
 
+def _purpose_key(test: RefutationTest) -> str:
+    """The purpose sentence of a test, by its name and by what it changed."""
+    if test.name == "placebo":
+        if _not_run(test):
+            return "placebo_not_run"
+        if test.perturbation == "band_position":
+            return "placebo_band_position"
+    if test.name == "random_common_cause":
+        if test.perturbation is None:
+            return "random_common_cause_unrecorded"
+        if test.perturbation == "baseline_and_visits":
+            return "random_common_cause_baseline_and_visits"
+    return test.name
+
+
 def _purpose(test: RefutationTest) -> str:
-    key = "placebo_not_run" if test.name == "placebo" and _not_run(test) else test.name
+    key = _purpose_key(test)
     template = vocabulary.REFUTATION_PURPOSES.get(key)
     if template is None:
         return f"cleverly runs the {_name(test)} test."
@@ -117,6 +132,10 @@ def _evidence(test: RefutationTest) -> str:
         return words["fail_only_withheld"].format(reason=reason)
     if test.passed is not None:
         return words[test.rung]
+    # An excluded band placebo records its reason in the conditions. Calling it
+    # studied here would imply that the study covered the excluded method.
+    if test.name == "placebo" and test.rung == "L0" and test.withheld in test.conditions:
+        return words["L0"]
     if test.withheld:
         return words["withheld"].format(reason=test.withheld)
     if test.rung in ("L2", "L3"):

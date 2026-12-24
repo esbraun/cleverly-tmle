@@ -249,14 +249,19 @@ little to predicting who got the offer. The bounds show that a missing
 confounder like it could shift the estimate by at most about 0.28, so it could not erase the
 effect; whether such a variable exists is a question about your data.
 
-The E-value row asks the same question as a
-risk ratio: how strongly a missing confounder would have to be tied to both the offer and the score
-to explain the effect away. Here it is about 3.5, after the package converts the score's effect to
-an approximate risk ratio ([E-value](../technical-reference/validation-methods.md#e-value)). If no
-plausible unrecorded factor is that strongly tied to both, the conclusion stands.
-[Sensitivity analysis](../user-guide/sensitivity.md) covers the other
-checks, and [plot results](../examples/plots.ipynb) draws the overlap, balance and sensitivity
-figures.
+The E-value row asks the same question as a risk ratio. If a missing confounder were tied equally
+strongly to the offer and the score, each tie would have to be about 3.5 to explain the effect away.
+The number is approximate, because the package first converts the score's effect to a risk ratio,
+about 2.05 here ([E-value](../technical-reference/validation-methods.md#e-value)).
+
+The ties can also be unequal: 3 with one and about 4.3 with the other would do as well. So judge
+the pair, not each tie alone. On this scale, a factor with both ties below 3.5, or with either tie
+below 2.05, could not explain the effect away. For any other pair, look at the curve that
+`result.sensitivity.evalue().plot()` draws. The interval gives way a little sooner: equal ties of
+about 3.34 each would be enough to make it reach zero.
+
+[Sensitivity analysis](../user-guide/sensitivity.md) covers the other checks, and [plot
+results](../examples/plots.ipynb) draws the overlap, balance and sensitivity figures.
 
 :::{dropdown} Details: what each check shows and what backs the interval
 | check | what it shows | what it does not show |
@@ -268,8 +273,8 @@ figures.
 | the [asymmetric interval study](../technical-reference/method-evidence/asymmetric-wald-intervals.md) | the skew-widened t interval keeps close to 95% coverage for subgroup estimates of skewed and symmetric continuous outcomes | coverage on this simulation |
 | the omitted-variable sensitivity analysis | the confounder strength that would move the estimate to zero | whether such a confounder exists |
 
-The bounds at the benchmark strengths are 1.237 to 1.788. The E-values are 3.52 for the estimate and
-3.34 for the interval's end nearest zero.
+The bounds at the benchmark strengths are 1.237 to 1.788. The equal-strength E-values are 3.52
+for the estimate and 3.34 for the interval's end nearest zero.
 :::
 
 ## What the result means
@@ -302,6 +307,10 @@ models. What else you need depends on the outcome.
 - A continuous outcome with no such range, like this page's score, has no cross-fitted route.
   For an in-sample fit, use simple models you can justify and check them with
   [the learner checks](../user-guide/methods-learners.md#choosing-and-checking-learners).
+  Give the outcome model at most one column for every 50 rows, counting the treatment, each
+  dummy variable and each product term. With more, the interval can be too narrow
+  ([in-sample width](../technical-reference/inference.md#width-of-an-in-sample-outcome-model)),
+  so choose fewer covariates before you look at the outcomes.
   Report the experimental label and check independent records for rare extremes.
 
 A yes/no outcome, such as a successful transition, looks like this:

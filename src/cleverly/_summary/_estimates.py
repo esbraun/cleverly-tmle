@@ -18,12 +18,22 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._inference_status import InferenceStatus
 
 from .._inference_status import (
+    ARM_COUNT_UNAVAILABLE_REASON,
     ESTIMAND_FLOOR_STATUSES,
     FEW_CLUSTER_THRESHOLD,
+    SPARSE_ARM_STATUS,
     is_labelled,
     status_record,
 )
-from .._support import UNDECLARED_BOUNDS, outcome_conditions
+from .._support import (
+    CLUSTER_POPULATION,
+    UNCLASSIFIED,
+    UNDECLARED_BOUNDS,
+    Support,
+    outcome_conditions,
+    support_conditions,
+)
+from ..inference.cluster import SampledClusters, absent_cluster_share
 from ..inference.influence import ParameterEstimate, spread_name
 from ..inference.replicate import replicate_reference_note
 from . import Cell, Note, SummaryTable, note, vocabulary
@@ -67,6 +77,13 @@ def _spread_label(status: str) -> str:
     return vocabulary.SPREAD_LABELS[spread_name("std_err", cast("InferenceStatus", status))]
 
 
+#: The first sentence of a record whose row measured other targets
+#: (:func:`~cleverly._support.qualify_target`), or had no calibration for a restricted mean.
+_UNMEASURED_TARGET = re.compile(
+    r"^Row \S+ (?:measured .*?, not this estimate\.|did not measure |has no calibration for this )"
+)
+
+
 def reason_kind(reason: str) -> str:
     """Which kind of gap a support reason names: a key of ``EXPERIMENTAL_REASONS``.
 
@@ -79,18 +96,25 @@ def reason_kind(reason: str) -> str:
     -------
     str
         ``"no_row"`` when no validation study covers the configuration, ``"family"`` when
-        the study covers other outcome types or interval kinds, ``"condition"`` otherwise.
+        the study covers other outcome types or interval kinds, ``"target"`` when it covers
+        the configuration but did not measure this estimate, ``"condition"`` otherwise.
     """
     if reason.startswith("No registered study"):
         return "no_row"
     if " licenses the " in reason or " licenses no " in reason:
         return "family"
+    if _UNMEASURED_TARGET.search(reason):
+        return "target"
     return "condition"
 
 
 #: A validation-row id (``T01.continuous``), a roadmap id (``F18``, ``RM42b``) or a support
 #: id (``G12``): library bookkeeping a reader of the analysis has no use for.
 _ID = re.compile(r"\b(?:[A-Z]{1,2}\d+[a-z]?(?:\.[A-Za-z_]+)*)\b")
+
+
+#: A quoted label, with a quote inside it escaped.
+_QUOTED = re.compile(r'"(?:[^"\\]|\\.)*"')
 
 
 #: A sentence that points at a roadmap item, and a roadmap id in parentheses.
@@ -128,11 +152,57 @@ def without_roadmap(text: str) -> str:
     return _ROADMAP_PART.sub(_later_work, text).strip()
 
 
-def additional_support_reason(reason: str) -> str:
-    """The detailed reason beyond the outcome conditions already in the estimates notes."""
-    for text in outcome_conditions(reason):
-        reason = reason.replace(text, "")
+def additional_support_reason(reason: str, noted: str | None = None) -> str:
+    """The detailed reason beyond the standing conditions the notes already print.
+
+    Parameters
+    ----------
+    reason : str
+        A ``support.reason``.
+    noted : str or None, default=None
+        The reason whose conditions the notes print, when it is another record's: an estimate's
+        for its bootstrap interval. ``None`` when the notes print every condition of ``reason``.
+
+    Returns
+    -------
+    str
+        The reason in plain words, without the conditions already printed.
+    """
+    for text in support_conditions(reason if noted is None else noted):
+        reason = reason.replace(f"{text} ", "").replace(text, "")
     return plain_support_reason(reason.strip())
+
+
+def plain_status_reason(estimate: ParameterEstimate) -> str:
+    """The plain sentences of an estimate's inference status.
+
+    They are the ``plain_reason`` of the status's record, except that a ``sparse_arm_plugin``
+    estimate says which case it is: its variance carries the leverage correction, it keeps a
+    jackknife or replicate-weight variance, its estimand has no derived correction, or its fit
+    has no count of the arm's rows.
+
+    Parameters
+    ----------
+    estimate : ParameterEstimate
+        An estimate whose status is labelled.
+
+    Returns
+    -------
+    str
+        The sentences.
+    """
+    if estimate.inference == SPARSE_ARM_STATUS:
+        if ARM_COUNT_UNAVAILABLE_REASON in estimate.support.reason:
+            return vocabulary.SPARSE_ARM_UNCOUNTED
+        if estimate.jackknife is not None or estimate.replicate is not None:
+            return vocabulary.SPARSE_ARM_OWN_VARIANCE
+        if estimate.leverage is not None:
+            if estimate.leverage.scales_variance:
+                return vocabulary.SPARSE_ARM_WIDENED
+            return vocabulary.SPARSE_ARM_OWN_VARIANCE
+        if estimate.support != UNCLASSIFIED:
+            return vocabulary.SPARSE_ARM_UNCORRECTED
+    return status_record(estimate.inference).plain_reason
 
 
 def plain_support_reason(reason: str) -> str:
@@ -153,8 +223,8 @@ def plain_support_reason(reason: str) -> str:
         if name in vocabulary.SUPPORT_QUALIFIERS:
             return vocabulary.SUPPORT_QUALIFIERS[name]
         # A longitudinal fit's other qualifiers name each treatment and censoring factor it
-        # declares known by role and node (``known_censoring@2``); the ids would mean nothing
-        # to a reader.
+        # declares known by role and node (``known_censoring@2``), or estimates beside declared
+        # ones (``estimated_censoring@1``); the ids would mean nothing to a reader.
         return vocabulary.SUPPORT_KNOWN_FACTORS
 
     def axis_words(axis: str) -> str:
@@ -192,19 +262,90 @@ def plain_support_reason(reason: str) -> str:
         axes = [axis_words(axis) for axis in match[1].split(", ")]
         return f"The nearest validated kind of fit differs in {', '.join(axes)}."
 
+    # The labels a user gave the arms are quoted, and may read like a row id (``"A1"``).
+    quoted: list[str] = []
+
+    def keep(match: re.Match[str]) -> str:
+        quoted.append(match[0])
+        return f"\x00{len(quoted) - 1}\x00"
+
+    reason = _QUOTED.sub(keep, reason)
     text = re.sub(
         r"Nearest row: \S+(?: \([^)]*\))?, differing on ([^.]*)\.", nearest, without_roadmap(reason)
     )
     text = text.replace("covers this configuration", "covers this kind of fit")
-    text = re.sub(r"\bRow \S+ licenses", "The validation study licenses", text)
+    text = re.sub(
+        r"\bRow \S+ (licenses|measured|did not measure|has no calibration)",
+        r"The validation study \1",
+        text,
+    )
+    # Drop the whole provenance sentence before stripping individual row ids.
+    text = re.sub(r"\bInput rows are [\w.-]+(?:, [\w.-]+)*\.", "", text)
     text = text.replace("registered study", "validation study")
     text = _ID.sub("", text)
     text = re.sub(r"\(\s*[,;]?\s*\)", "", text)
-    return re.sub(r"\s{2,}", " ", text).replace(" .", ".").strip()
+    text = re.sub(r"\s{2,}", " ", text).replace(" .", ".").strip()
+    return re.sub(r"\x00(\d+)\x00", lambda match: quoted[int(match[1])], text)
 
 
 #: The degrees of freedom a df cell prints in full; at this many and above it reads "250+".
 DF_SHOWN_BELOW: float = 250.0
+
+
+def _band_reason(reason: str) -> str:
+    """Collapse adjacent copies of a joint explanation without merging distinct members."""
+    text = plain_support_reason(reason)
+    # A period followed by a space ends a sentence, except inside a quoted label.
+    # Keep the punctuation so that a count of 38 never matches the start of 38.5.
+    sentences = []
+    start = 0
+    for match in re.finditer(rf"{_QUOTED.pattern}|\. ", text):
+        if match[0] == ". ":
+            sentences.append(text[start : match.end() - 1])
+            start = match.end()
+    sentences.append(text[start:])
+
+    # A member may repeat the band's reason before giving its own details. Only
+    # skip an exact copy of the immediately preceding sentence or group of sentences.
+    shown: list[str] = []
+    last: dict[str, int] = {}
+    index = 0
+    while index < len(sentences):
+        sentence = sentences[index]
+        if sentence in last:
+            previous = last[sentence]
+            size = len(shown) - previous
+            if shown[previous:] == sentences[index : index + size]:
+                index += size
+                continue
+        last[sentence] = len(shown)
+        shown.append(sentence)
+        index += 1
+    return " ".join(shown)
+
+
+def band_coverage_note(support: Support, count: int, level: str) -> str:
+    """Describe the joint coverage target and any gap in its evidence.
+
+    Parameters
+    ----------
+    support : Support
+        The joint record, independent of the marginal labels.
+    count : int
+        Number of rows in the returned band.
+    level : str
+        Nominal confidence level as a percentage.
+
+    Returns
+    -------
+    str
+        The opening text of the simultaneous bands note.
+    """
+    if support.label == vocabulary.EXPERIMENTAL:
+        return vocabulary.NOTE_TEXTS["experimental_joint_coverage"].format(
+            count=count, level=level, reason=_band_reason(support.reason)
+        )
+    return vocabulary.NOTE_TEXTS["simultaneous_bands"].format(count=count, level=level)
 
 
 def df_cell(estimate: ParameterEstimate) -> Cell:
@@ -213,7 +354,8 @@ def df_cell(estimate: ParameterEstimate) -> Cell:
     The t reference's degrees of freedom on a clustered estimate (capped by the leverage
     correction when the estimate carries one), the skew-widened or curve t's degrees of
     freedom to one decimal (``250+`` from 250 up) on an unclustered estimate of a continuous
-    outcome or under the leverage correction, and ``normal`` otherwise.
+    outcome, on one that declares ``skew_interval`` or under the leverage correction, and
+    ``normal`` otherwise.
 
     Parameters
     ----------
@@ -240,11 +382,60 @@ def df_cell(estimate: ParameterEstimate) -> Cell:
     return Cell(None, "normal")
 
 
+def cluster_population_note(estimates: Mapping[str, Any]) -> Note | None:
+    """The note on the population of clusters, for the rows whose interval carries the condition.
+
+    Parameters
+    ----------
+    estimates : mapping of str to ParameterEstimate
+        The rows, in report order.
+
+    Returns
+    -------
+    Note or None
+        One statement per count of sampled clusters, with the share of a kind of cluster that 1
+        in 20 such samples miss. Rows whose arms are not known print the condition without a
+        number. ``None`` when no row carries it.
+    """
+    groups: dict[SampledClusters | None, list[str]] = {}
+    for name, estimate in estimates.items():
+        if estimate.supplies_inference and CLUSTER_POPULATION in estimate.support.reason:
+            groups.setdefault(estimate.sampled_clusters, []).append(name)
+    if not groups:
+        return None
+    # The rows without a count come last, so the limit sentence follows the percentages.
+    unnumbered = groups.pop(None, None)
+    sentences = []
+    for sampled, names in groups.items():
+        assert sampled is not None
+        listed = vocabulary.EVERY_ROW if len(names) == len(estimates) > 3 else _names(names)
+        sentences.append(
+            vocabulary.NOTE_TEXTS["cluster_population"].format(
+                names=listed,
+                clusters=vocabulary.SAMPLED_CLUSTERS[sampled.group].format(count=sampled.count),
+                share=f"{100.0 * absent_cluster_share(sampled.count):.1f}%",
+                absent=vocabulary.ABSENT_SAMPLES,
+            )
+        )
+    if groups:
+        sentences.append(
+            vocabulary.NOTE_TEXTS["cluster_population_limit"].format(
+                **vocabulary.RARE_CLUSTER_READING
+            )
+        )
+    if unnumbered:
+        every = len(unnumbered) == len(estimates) > 3
+        listed = vocabulary.EVERY_ROW if every else _names(unnumbered)
+        sentences.append(f"{listed}: {CLUSTER_POPULATION}")
+    return note("cluster_population", " ".join(sentences))
+
+
 def estimates_table(
     estimates: Mapping[str, Any],
     *,
     level: float,
     without_split_spread: Mapping[str, float] | None = None,
+    skew_cause: str = "a skewed outcome",
 ) -> tuple[SummaryTable, list[Note]]:
     """The estimates table of a result and the notes its rows need.
 
@@ -259,6 +450,8 @@ def estimates_table(
         between splits (``TMLEResult.se_without_displacement``), printed in a column after
         the standard error.  Rows it does not name, and rows that supply no inference,
         print the missing mark there.
+    skew_cause : str, default="a skewed outcome"
+        What skews the estimates' influence curves, which the ``skew_widened`` note names.
 
     Returns
     -------
@@ -283,6 +476,8 @@ def estimates_table(
         if inferential[name]
         and (estimate.curve_t_reference or estimate.leverage is not None)
         and estimate.effective_df is not None
+        # Where the cluster or replicate df binds, the rows do not set the reference.
+        and (estimate.reference_df is None or estimate.effective_df < estimate.reference_df)
     ]
     items_by_name = dict(items)
     # The df column shows when a df is small enough to matter: a t reference, or a
@@ -417,22 +612,22 @@ def estimates_table(
     tail = qualifications.pop(UNDECLARED_BOUNDS, [])
     if experimental:
         sentences = []
-        shown: dict[str, list[str]] = {}
+        shown: dict[tuple[str, str], list[str]] = {}
         generic: list[str] = []
         for name in experimental:
             status = estimates[name].inference
             if is_labelled(status) and inferential[name]:
-                shown.setdefault(status, []).append(name)
+                shown.setdefault((status, plain_status_reason(estimates[name])), []).append(name)
             else:
                 generic.append(name)
-        for status, names in shown.items():
+        for (status, plain), names in shown.items():
             if status not in ESTIMAND_FLOOR_STATUSES:
                 counts = (
                     _cluster_counts(names, estimates) if status in _CLUSTER_COUNT_STATUSES else ""
                 )
-                sentences.append(f"{_names(names)}: {status_record(status).plain_reason}{counts}")
+                sentences.append(f"{_names(names)}: {plain}{counts}")
                 continue
-            # Each estimate's own floor and, when no study measured it, the reason (X54 (l)).
+            # Each estimate's own floor and, when no study sets it, the reason (X54 (l)).
             floors: dict[tuple[int | None, str | None], list[str]] = {}
             for name in names:
                 key = (estimates[name].estimand_floor, estimates[name].floor_reason)
@@ -441,7 +636,7 @@ def estimates_table(
                 detail = "" if floor is None else f" (floor {floor} clusters"
                 if detail:
                     detail += f"; {why})" if why else ")"
-                sentences.append(f"{_names(group)}: {status_record(status).plain_reason}{detail}")
+                sentences.append(f"{_names(group)}: {plain}{detail}")
         by_kind: dict[str, list[str]] = {}
         for name in generic:
             by_kind.setdefault(reason_kind(estimates[name].support.reason), []).append(name)
@@ -463,6 +658,9 @@ def estimates_table(
     if qualifications:
         text = " ".join(f"{_names(names)}: {body}" for body, names in qualifications.items())
         notes.append(note("outcome_assumption", text))
+    population = cluster_population_note(dict(items))
+    if population is not None:
+        notes.append(population)
     ratio = [
         name for name, estimate in items if estimate.scale == "ratio" and estimate.transform is None
     ]
@@ -494,7 +692,7 @@ def estimates_table(
             note(
                 "skew_widened",
                 vocabulary.NOTE_TEXTS[text].format(
-                    names=_names(skewed), df_floor=f"{DF_SHOWN_BELOW:.0f}"
+                    names=_names(skewed), df_floor=f"{DF_SHOWN_BELOW:.0f}", cause=skew_cause
                 ),
             )
         )

@@ -44,6 +44,7 @@ from cleverly.validation._interpretation import (
     CalibrationCell,
     CalibrationScope,
     FitConfiguration,
+    StudyCells,
     VerdictEvidence,
     censored_pit_configuration,
     check_scope_containment,
@@ -681,6 +682,8 @@ def _configuration(family: str, causes: int, share: float | None) -> FitConfigur
         causes=causes,
         variance=None,
         observed_share=share,
+        weighted=False,
+        target=None,
     )
 
 
@@ -733,6 +736,8 @@ def _scope(**change: Any) -> CalibrationScope:
         "event_share_range": None,
         "observed_share_range": (0.17, 0.48),
         "variances": {None},
+        "weighted": {False},
+        "targets": {None},
     }
     return CalibrationScope(**{**literal, **change})
 
@@ -745,7 +750,7 @@ def _row(rule: str, scope: CalibrationScope, cells: dict[str, Any]) -> VerdictEv
         "stand-in",
         scope,
         "stand-in",
-        study=("survival-calibration-continuous", *cells),
+        studies=(StudyCells("survival-calibration-continuous", tuple(cells)),),
     )
 
 

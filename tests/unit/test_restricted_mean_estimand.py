@@ -37,6 +37,8 @@ from tests import discrete_law_longitudinal as end_law
 from tests.studies import canonical_point_survival as point_study
 from tests.studies import survival_grid_law as grid_law
 
+pytestmark = pytest.mark.usefixtures("module_without_longitudinal_width")
+
 UNEVEN = (1.0, 2.5, 4.0, 7.0)
 UNEVEN_FIVE = (1.0, 2.5, 4.0, 7.0, 9.0)
 PLANS = {"one": 1, "zero": 0}
@@ -137,7 +139,7 @@ def _from_risks(result: Any, name: str) -> Any:
     """A stored restricted mean computed again from the risks, outside the stored lookup."""
     unstored = replace(result, restricted_index={})
     regimen, versus, cause, node, measure = result.restricted_index[name]
-    tau = unstored._restriction_time(node)
+    tau = node if unstored.data.time_grid is None else unstored._restriction_time(node)
     if measure == "rmst":
         return unstored.rmst(regimen, tau, versus=versus)
     return unstored.rmtl(regimen, tau, cause, versus=versus)
@@ -608,6 +610,354 @@ def g14_engine() -> Any:
     return _quiet(lambda: point_study.fit("survival", frame))
 
 
+@pytest.fixture(scope="module")
+def g14_pair() -> tuple[Any, Any]:
+    from tests.studies import point_survival_properties as survival
+
+    frame = survival.draw("survival_t5", 2000, 191214)
+    scenario, plans, *_ = survival.LABELS["survival_t5"]
+    plain = survival.fit_label("survival_t5", frame, simultaneous=True)
+    stored = LTMLE(
+        plans,
+        reference="arm0",
+        n_folds=1,
+        simultaneous=True,
+        max_iter=100,
+        tol=1e-10,
+        random_state=0,
+        restricted_horizons=(4, 5),
+        **survival.learners("both_correct"),
+    ).fit(scenario.container(frame))
+    return plain, stored
+
+
+def _check_difference(estimate: Any, row: str, tau: int, *, matches: bool = True) -> None:
+    support = estimate.support
+    if tau == 5 and matches:
+        assert support.label == "supported", support.reason
+        assert support.row == row
+    else:
+        assert support.label == "experimental"
+        assert support.row is None and not support.evidence
+        assert (
+            f"Row {row} has no calibration for this restricted mean difference at visit {tau}. "
+            "It measured the difference between the two static arms at visit 5 on the unit grid."
+        ) in support.reason
+
+
+def test_only_the_measured_horizon_gets_the_g14_license(g14_pair: Any) -> None:
+    from copy import deepcopy
+
+    result, stored = g14_pair
+    band = result.simultaneous
+    assert len(band.bands) == 15
+    assert set(band.bands) == set(result.estimates)
+    assert band.support.label == "supported" and band.support.row == "G14.survival"
+    for parent in result.estimates.values():
+        assert parent.support.label == "supported" and parent.support.row == "G14.survival"
+    snapshot = deepcopy((band, result.estimates))
+    for tau in (5, 4, 5, 6):
+        for arm, other in (("arm1", "arm0"), ("arm0", "arm1")):
+            for read in (result.rmst, result.rmtl):
+                _check_difference(read(arm, tau, versus=other, name="custom"), "G14.survival", tau)
+                level = read(arm, tau)
+                assert level.support.label == "experimental"
+                assert (
+                    "Row G14.survival licenses no restricted mean for this estimate."
+                    in level.support.reason
+                )
+    for fit in g14_pair:
+        parents = {k: v for k, v in fit.estimates.items() if k not in fit.restricted_index}
+        assert estimator_module._exact_replay_equal(snapshot, (fit.simultaneous, parents))
+    assert len(stored.restricted_index) == 12
+    for name, (_, versus, _, node, _) in stored.restricted_index.items():
+        estimate = stored.estimates[name]
+        computed = _from_risks(stored, name)
+        assert estimator_module._exact_replay_equal(estimate, computed)
+        if versus:
+            _check_difference(estimate, "G14.survival", node)
+        else:
+            assert estimate.support.label == "experimental"
+
+
+def test_fourth_risk_and_curve_enter_with_opposite_signs_on_reversal(g14_pair: Any) -> None:
+    result, _ = g14_pair
+    for arm, other in (("arm1", "arm0"), ("arm0", "arm1")):
+        left = [result[f"risk_regimen[{arm} @ t={k}]"] for k in range(1, 5)]
+        right = [result[f"risk_regimen[{other} @ t={k}]"] for k in range(1, 5)]
+        changes = [b.psi - a.psi for a, b in zip(left, right, strict=True)]
+        curves = [b.influence_curve - a.influence_curve for a, b in zip(left, right, strict=True)]
+        assert abs(changes[-1]) > 1e-6 and np.linalg.norm(curves[-1]) > 1e-6
+        for tau in (4, 5):
+            for read, sign in ((result.rmst, 1), (result.rmtl, -1)):
+                estimate = read(arm, tau, versus=other)
+                psi = sign * sum(changes[: tau - 1])
+                curve = sign * np.sum(curves[: tau - 1], axis=0)
+                se = np.std(curve, ddof=1) / np.sqrt(result.n)
+                assert estimate.psi == pytest.approx(psi, abs=1e-12)
+                np.testing.assert_allclose(estimate.influence_curve, curve, atol=1e-12, rtol=0)
+                assert estimate.std_error == pytest.approx(se)
+                assert estimate.ci == pytest.approx(
+                    (psi - 1.95996398454 * se, psi + 1.95996398454 * se)
+                )
+
+
+def test_a_mixed_replay_keeps_the_truncation_check(g14_pair: Any) -> None:
+    from cleverly._support import TRUNCATION_OPENING
+
+    _, result = g14_pair
+    draw = result.repeats[0]
+    fitted = estimator_module._refit_bound(result, draw, result.config.g_bounds)
+    off = estimator_module._refit_bound(result, draw, (0.1, 0.9))
+    for name, estimate in result.estimates.items():
+        assert fitted.estimates[name].support == estimate.support
+        support = off.estimates[name].support
+        assert support.label == "experimental"
+        if estimate.support.label == "supported":
+            assert TRUNCATION_OPENING in support.reason
+        else:
+            assert support == estimate.support
+
+
+@pytest.mark.parametrize("contrast", [True, False])
+def test_filtered_restricted_reports_keep_support_after_loading(
+    contrast: bool, tmp_path: Any
+) -> None:
+    estimand = RegimeContrast if contrast else RegimeMean
+    result = _g14(estimand(PLANS, reference="zero", horizons=(5,), restricted_horizons=(4, 5)))
+    path = tmp_path / "restricted.joblib"
+    result.save(path)
+    loaded = cleverly.load(path)
+    labels = ("one vs zero",) if contrast else ("zero", "one")
+    for fit in (result, loaded):
+        assert set(fit.estimates) == {
+            f"{head}_regimen[{label} @ t={node}]"
+            for label in labels
+            for head, node in (
+                ("ate" if contrast else "risk", 5),
+                ("rmst", 4),
+                ("rmst", 5),
+                ("rmtl", 4),
+                ("rmtl", 5),
+            )
+        }
+        for read, head in ((fit.rmst, "rmst"), (fit.rmtl, "rmtl")):
+            for tau in (4, 5):
+                for label in labels:
+                    name = f"{head}_regimen[{label} @ t={tau}]"
+                    estimate = fit.estimates[name]
+                    assert estimate.support == result.estimates[name].support
+                    arm, versus = ("one", "zero") if contrast else (label, None)
+                    assert read(arm, tau, versus=versus) is estimate
+                    assert read(arm, tau, versus=versus, name="alias").support == estimate.support
+                    if contrast:
+                        _check_difference(estimate, "G14.survival", tau)
+                    else:
+                        assert estimate.support.label == "experimental"
+                        assert (
+                            "Row G14.survival licenses no restricted mean for this estimate."
+                            in estimate.support.reason
+                        )
+
+
+@pytest.fixture(scope="module", params=[1, 5])
+def four_nodes(request: pytest.FixtureRequest) -> tuple[Any, str]:
+    from tests.studies import full_refit_bootstrap_properties as boot
+
+    label = "derived_survival" if request.param == 1 else "derived_crossfit"
+    group = boot.GROUPS[label][0]
+    frame = boot._sample(label, group, 0)
+    result = _quiet(lambda: boot._fit(label, group, 0, frame))
+    return result, "G11.nodes4" if request.param == 1 else "G12.nodes4"
+
+
+def test_only_static_opposite_arms_match_the_four_node_difference(four_nodes: Any) -> None:
+    result, row = four_nodes
+    for read in (result.rmst, result.rmtl):
+        for tau in (4, 5):
+            for arm, other in (("always", "never"), ("never", "always")):
+                _check_difference(read(arm, tau, versus=other), row, tau)
+                support = read(arm, tau).support
+                if arm == "always" and tau == 5:
+                    assert support.label == "supported" and support.row == row
+                else:
+                    assert support.label == "experimental"
+                    assert (
+                        f"Row {row} has no calibration for this restricted mean level at visit {tau}. "
+                        "It measured the level of static arm 1 at visit 5 on the unit grid."
+                    ) in support.reason
+    # Hold the eligible parent records fixed while changing the assignments under their names.
+    for values in ((1, 1, 1, 0), (0, 0, 0, 0)):
+        plans = tuple(
+            replace(p, values=values) if p.label == "always" else p for p in result.config.regimens
+        )
+        changed = replace(result, config=replace(result.config, regimens=plans))
+        _check_difference(changed.rmst("always", 5, versus="never"), row, 5, matches=False)
+        assert "no calibration" in changed.rmst("always", 5).support.reason
+
+
+def test_only_a_unit_grid_and_unit_weights_match(g14_engine: Any) -> None:
+    for grid in ((1.0, 2.0, 3.0, 4.5, 5.0), (1.0, 2.0, 3.0, 5.0, 6.0)):
+        changed = replace(g14_engine, data=replace(g14_engine.data, time_grid=grid))
+        _check_difference(changed.rmst("arm1", 5, versus="arm0"), "G14.survival", 5, matches=False)
+    shifted = g14_engine._restricted(("arm1", "arm0", None, 5, "rmst"), (1.0, 1.0, 1.5, 0.5), None)
+    _check_difference(shifted, "G14.survival", 5, matches=False)
+
+
+def test_rebuilding_uses_each_draw_and_its_saved_weights(g14_pair: Any) -> None:
+    _, result = g14_pair
+    draw = result.repeats[0]
+    name = "rmst_regimen[arm1 vs arm0 @ t=5]"
+    assert draw.estimates[name].support.label == "supported"
+    assert "no calibration" in draw.estimates["rmst_regimen[arm1 vs arm0 @ t=4]"].support.reason
+    constant, weights = result.restricted_weights[name]
+    shifted = {**weights, next(iter(weights)): -1.5}
+    changed = replace(result, restricted_weights={name: (constant, shifted)})
+    rebuilt = estimator_module._restricted_estimates(changed, draw.estimates)
+    _check_difference(rebuilt[name], "G14.survival", 5, matches=False)
+
+
+def test_repeated_restrictions_keep_their_parents_splitting_reason() -> None:
+    from tests.studies import full_refit_bootstrap_properties as boot
+
+    label = "derived_crossfit"
+    frame = boot._sample(label, boot.GROUPS[label][0], 0)
+    result = _quiet(
+        lambda: boot.fit_grid(
+            frame, n_folds=5, repeats=2, random_state=0, restricted_horizons=(4, 5)
+        )
+    )
+    assert result.n_repeats == 2
+    for fit in (result, *result.repeats):
+        risk = fit.estimates["risk_regimen[always @ t=1]"].support
+        assert risk.label == "experimental" and "differing on splitting" in risk.reason
+        for name in result.restricted_index:
+            assert fit.estimates[name].support == risk
+
+
+@pytest.mark.parametrize("mutation", ["cell", "horizon", "entry", "evidence"])
+def test_the_live_row_and_measurement_are_both_required(
+    mutation: str, monkeypatch: pytest.MonkeyPatch, g14_engine: Any
+) -> None:
+    from cleverly import _support, _support_rows
+
+    key = ("G14.survival", "wald", "difference")
+    table = dict(_support_rows.RESTRICTED_CALIBRATIONS)
+    cell = table.pop(key)
+    if mutation in ("cell", "evidence"):
+        rows = _support.registered_rows()
+        field = "cells" if mutation == "cell" else "evidence"
+        removed = cell.cell if mutation == "cell" else cell.evidence
+        changed = tuple(
+            replace(row, **{field: tuple(x for x in getattr(row, field) if x != removed)})
+            if row.id == key[0]
+            else row
+            for row in rows
+        )
+        monkeypatch.setattr(_support, "registered_rows", lambda: changed)
+    else:
+        if mutation == "horizon":
+            table[key] = replace(cell, horizon=4)
+        monkeypatch.setattr(_support_rows, "RESTRICTED_CALIBRATIONS", table)
+    support = g14_engine.rmst("arm1", 5, versus="arm0").support
+    assert support.label == "experimental"
+    assert "Row G14.survival has no calibration" in support.reason
+
+
+def test_each_calibration_names_its_declared_target(g14_pair: Any) -> None:
+    from cleverly import _support, _support_rows
+    from tests.studies import full_refit_bootstrap_properties as boot
+    from tests.studies import point_survival_properties as survival
+
+    table = _support_rows.RESTRICTED_CALIBRATIONS
+    rows = {row.id: row for row in _support.registered_rows()}
+    expected = {
+        ("G14.survival", "wald", "difference"): "rmst_5",
+        ("G11.nodes4", "wald", "level"): "rmst_survival",
+        ("G11.nodes4", "wald", "difference"): "rmst_contrast_survival",
+        ("G12.nodes4", "wald", "level"): "rmst_crossfit",
+        ("G12.nodes4", "wald", "difference"): "rmst_contrast_crossfit",
+        ("G11.nodes4", "percentile", "level"): "boot_rmst_survival",
+    }
+    assert {k: v.cell for k, v in table.items()} == expected
+    specs = {spec["label"]: spec for group in boot.GROUPS.values() for spec in group}
+    for (row, interval, statistic), cell in table.items():
+        assert cell.evidence in rows[row].evidence and cell.cell in rows[row].cells
+        assert cell.horizon == 5
+        assert cell.arms == ((1,) if statistic == "level" else (1, 0))
+        if row == "G14.survival":
+            assert cell.grid == (1, 2, 3, 4, 5)
+            assert cell.cell in survival.CALIBRATION_LABELS
+            assert (
+                survival.estimate_of(g14_pair[0], cell.cell).name
+                == "rmst_regimen[arm1 vs arm0 @ t=5]"
+            )
+        else:
+            assert cell.grid == (1, 2, 3, 4)
+            spec = specs[cell.cell]
+            assert spec["law"] == "survival" and spec["folds"] == (1 if row == "G11.nodes4" else 5)
+            assert spec["bootstrap"] == (200 if interval == "percentile" else 0)
+            assert boot.RMST_HORIZON == 5
+            truth = grid_law.rmst_truth("always", 5)
+            if statistic == "difference":
+                truth -= grid_law.rmst_truth("never", 5)
+            assert boot.TRUTHS[cell.cell] == pytest.approx(truth)
+
+
+def test_percentile_support_checks_the_measured_level_after_its_parents(four_nodes: Any) -> None:
+    from cleverly.inference.bootstrap import BootstrapResult
+    from cleverly.inference.results import attach_bootstrap
+    from tests.studies import full_refit_bootstrap_properties as boot
+    from tests.studies.support_cases import CASES, classification
+
+    result, row = four_nodes
+    found = classification(next(c for c in CASES if c.row == row))
+    assert found.row is not None and found.row.id == row
+    # Distinct, asymmetric series make swapped percentile endpoints observable.
+    draws = {
+        name: estimate.psi + i * np.linspace(0, 0.01, 200) ** 2
+        for i, (name, estimate) in enumerate(result.estimates.items(), 1)
+    }
+    raw = BootstrapResult(draws, 200, 0, "iid", {name: np.full(200, np.nan) for name in draws})
+    attached = attach_bootstrap(result, raw, classification=found)
+    engine = LTMLE(boot.GRID_REGIMENS, reference="never", restricted_horizons=(4, 5))
+    stored = engine._with_restricted(attached)
+    assert len(stored.restricted_index) == 12
+    for name, (arm, versus, _, tau, _) in stored.restricted_index.items():
+        estimate = stored.estimates[name]
+        computed = _from_risks(stored, name)
+        summary = estimate.bootstrap
+        assert estimator_module._exact_replay_equal(summary, computed.bootstrap)
+        assert summary.n_replicates == summary.n_requested == 200
+        assert summary.level == 0.95 and not summary.diagnostic
+        assert np.isfinite(summary.ci).all()
+        if versus:
+            _check_difference(estimate, row, tau)
+        if row == "G11.nodes4" and arm == "always" and tau == 5 and versus is None:
+            assert summary.support.label == "supported" and summary.support.row == row
+        else:
+            assert summary.support.label == "experimental"
+            if row == "G11.nodes4":
+                assert (
+                    "no calibration for this percentile restricted mean" in summary.support.reason
+                )
+            else:
+                assert "bootstrap" in summary.support.reason
+    low, high = stored.rmst("always", 5).bootstrap.ci
+    assert stored.rmtl("always", 5).bootstrap.ci == pytest.approx((5 - high, 5 - low))
+    if row == "G11.nodes4":
+        parent = "risk_regimen[always @ t=1]"
+        draws[parent][-1] = np.nan
+        incomplete = attach_bootstrap(result, raw, classification=found)
+        failed = incomplete.rmst("always", 5)
+        assert failed.support.label == "supported"
+        assert failed.bootstrap.support.label == "experimental"
+        assert (
+            f"{parent} has 199 usable refits out of 200 requested"
+            in failed.bootstrap.support.reason
+        )
+
+
 class TestSupport:
     def test_the_measured_difference_reads_supported(self, g14_contrast: Any) -> None:
         for name in ("rmst_regimen[arm1 vs arm0 @ t=5]", "rmtl_regimen[arm1 vs arm0 @ t=5]"):
@@ -641,21 +991,6 @@ class TestSupport:
         )
         monkeypatch.setattr(_support, "registered_rows", lambda: mutated)
         assert g14_engine.rmst("arm1", 5, versus="arm0").support.label == "experimental"
-
-    @pytest.mark.parametrize(("folds", "row"), [(1, "G11.nodes4"), (5, "G12.nodes4")])
-    def test_the_four_node_rows_license_level_and_difference(self, folds: int, row: str) -> None:
-        from tests.studies import full_refit_bootstrap_properties as boot
-
-        label = "derived_survival" if folds == 1 else "derived_crossfit"
-        group = boot.GROUPS[label][0]
-        frame = boot._sample(label, group, 0)
-        result = _quiet(lambda: boot._fit(label, group, 0, frame))
-        for estimate in (
-            result.rmst("always", 5),
-            result.rmst("always", 5, versus="never"),
-        ):
-            assert estimate.support.label == "supported", estimate.support.reason
-            assert estimate.support.row == row
 
     @pytest.mark.parametrize(
         "case",

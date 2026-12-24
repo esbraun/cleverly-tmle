@@ -14,8 +14,8 @@ row            coverage  bias, SD   SE ratio  refused
 =============  ========  =========  ========  =======
 raw nu2        0.8845    +1.441     1.079     0
 corrected nu2  0.9655    -0.078     1.258     0
-lower bound    0.9590    -0.069     1.019     0
-upper bound    0.9585    +0.030     1.021     0
+lower bound    0.9570    -0.069     1.014     0
+upper bound    0.9585    +0.030     1.017     0
 =============  ========  =========  ========  =======
 
 The correction removes the bias of the raw :math:`\nu^2`.  Its standard error is the influence
@@ -24,6 +24,8 @@ variance of the uncorrected curve, so the corrected :math:`\nu^2` interval is co
 """
 
 from __future__ import annotations
+
+import functools
 
 import pandas as pd
 import pytest
@@ -175,21 +177,21 @@ def test_the_corrected_nu2_se_ratio_at_each_n() -> None:
 
 
 def test_the_corrected_bound_rows_are_near_nominal_in_every_cell() -> None:
-    """The corrected lower and upper rows cover 0.947 to 0.961, with SE ratio 1.004 to 1.039.
+    """The corrected lower and upper rows cover 0.948 to 0.962, with SE ratio 1.008 to 1.036.
 
     This holds for all 12 cells of n, fitting and parameter.  The cross-fitted ATE at n = 1000
-    covers 0.9590 (lower) and 0.9585 (upper) with bias -0.069 and 0.030 SD.
+    covers 0.9570 (lower) and 0.9585 (upper) with bias -0.069 and 0.030 SD.
     """
     reading = _reading()
     bounds = reading.loc[reading["row"].isin(["lower", "upper"])]
     assert len(bounds) == 24
-    assert bounds["coverage"].min() == pytest.approx(0.947, abs=1e-12)
-    assert bounds["coverage"].max() == pytest.approx(0.961, abs=1e-12)
-    assert bounds["se_ratio"].min() == pytest.approx(1.00356, abs=1e-5)
-    assert bounds["se_ratio"].max() == pytest.approx(1.0391, abs=1e-5)
+    assert bounds["coverage"].min() == pytest.approx(0.948, abs=1e-12)
+    assert bounds["coverage"].max() == pytest.approx(0.962, abs=1e-12)
+    assert bounds["se_ratio"].min() == pytest.approx(1.00773, abs=1e-5)
+    assert bounds["se_ratio"].max() == pytest.approx(1.03617, abs=1e-5)
     lower = _cell(reading, 1_000, "crossfit", "ate", "lower")
     upper = _cell(reading, 1_000, "crossfit", "ate", "upper")
-    assert lower["coverage"] == pytest.approx(0.959, abs=1e-12)
+    assert lower["coverage"] == pytest.approx(0.957, abs=1e-12)
     assert upper["coverage"] == pytest.approx(0.9585, abs=1e-12)
     assert lower["bias_sd"] == pytest.approx(-0.0685793, abs=1e-5)
     assert upper["bias_sd"] == pytest.approx(0.0297833, abs=1e-5)
@@ -223,15 +225,21 @@ def test_the_refusals_are_counted_per_cell() -> None:
         assert cell["replicates"] == diagnostic.ARMS[n] - count
 
 
-@pytest.mark.parametrize("n", sorted(diagnostic.ARMS))
-def test_the_committed_rows_are_reproduced_by_a_refit(n: int) -> None:
-    """Replicate 0 at each n refits to the committed estimates, standard errors and refusals."""
+@functools.cache
+def _refitted(n: int) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Replicate 0 at ``n``: its refit and its committed rows."""
     rows = _rows()
     committed = rows.loc[(rows["n"] == n) & (rows["replicate"] == 0)]
     refit = pd.DataFrame(diagnostic.replicate_rows(n, 0))
     keys = ["fitting", "parameter"]
     committed = committed.set_index(keys).sort_index()
-    refit = refit.set_index(keys).sort_index()
+    return refit.set_index(keys).sort_index(), committed
+
+
+@pytest.mark.parametrize("n", sorted(diagnostic.ARMS))
+def test_the_committed_rows_are_reproduced_by_a_refit(n: int) -> None:
+    """Replicate 0 at each n refits to the committed estimates, errors and refusals."""
+    refit, committed = _refitted(n)
     columns = [f"{name}{suffix}" for name in diagnostic.ROWS for suffix in ("", "_se")]
     pd.testing.assert_frame_equal(
         refit[columns], committed[columns], check_exact=False, rtol=0, atol=1e-9

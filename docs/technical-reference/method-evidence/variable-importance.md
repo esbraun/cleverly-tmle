@@ -1,5 +1,12 @@
 # Exposure ranking with step-down max-T adjustment
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of 25 draws of both versions moves the standard
+errors by factors of 0.911 to 1.041, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the family-wise error rate (FWER) of the adjusted p-values that
 `rank_exposures(adjustment="max_t")` reports. The function fits one `TMLE` per candidate
 exposure, each adjusted for the other candidates, and adjusts the candidates' p-values jointly

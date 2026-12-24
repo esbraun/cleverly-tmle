@@ -215,16 +215,24 @@ of `form="cv"`, one whole selection (dictionary, screens and both lassos) per wo
 selection at a time with the inner fold paths of each problem of at least 1,000 columns in workers.
 The second route is the pooled form's, and the CV form's when the memory holds one selection at a
 time; the fit picks the route with the fewer predicted rounds. A path worker receives its
-assembled fold problem and solves it on one thread. The fit takes as many workers, up to `n_jobs`,
-as keep 1.5 times their predicted peak within the budget of the memory check above, counting every
-worker's peak, the copies sent to it and its own process memory (320 MiB). The refusal is still
-the serial one's, and the route taken is `AdaptiveTMLEFit.parallel`.
+assembled fold problem and solves it on one thread.
+
+The fit uses up to `n_jobs` workers while keeping 1.5 times the predicted peak within the
+memory budget. The prediction counts each worker's peak, the copies sent to it and its own
+process memory (320 MiB). Both parallel routes also count the arrays the parent keeps after
+fitting the nuisance models. These include the
+training and held-out indices, the predictions returned by each fit and the separate arrays
+that combine predictions across outer folds. The check excludes memory used to train the
+nuisance models.
+
+The serial refusal still checks the selection's own memory.
+`AdaptiveTMLEFit.parallel` records the route taken.
 
 At an integer `threads_per_fit` the result is bitwise the serial one; with `threads_per_fit=None`
 a worker keeps joblib's thread cap while the parent does not, so a screen's pivots can differ on a
 near-tie, while the fold paths, always on one thread, cannot. A selection or fold path that fails
 raises the first error in their order, with the warnings recorded up to it, as the serial fit
-does (`tests/unit/test_atmle_parallel.py`). The nuisance fits' own memory is not part of the check.
+does (`tests/unit/test_atmle_parallel.py`).
 Inside a process that is itself a joblib worker, joblib may run the nested pool on threads, which
 costs time but changes no result.
 

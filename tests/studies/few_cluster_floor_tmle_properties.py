@@ -38,7 +38,7 @@ the part (c) decision, and the design test folds both studies' into the declared
 from __future__ import annotations
 
 import functools
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from typing import Any, Final
 
 import pandas as pd
@@ -274,26 +274,30 @@ def floor_cells(
     return out
 
 
-def routes(summary: pd.DataFrame) -> dict[str, floor.Route]:
-    """Each floor family's declared route and red owners (plan 5.8, reviews B3 and M3)."""
+def routes(summary: pd.DataFrame, lost: Collection[str] = frozenset()) -> dict[str, floor.Route]:
+    """Each floor family's declared route and red owners (plan 5.8, reviews B3 and M3).
+
+    ``lost`` holds the cells whose failure accounting failed (:func:`floor.accounting_failures`).
+    """
     return {
-        family: floor.declared_route(family, floor_cells(summary, family), anchor=anchor)
+        family: floor.declared_route(family, floor_cells(summary, family), anchor=anchor, lost=lost)
         for family, anchor in study.ANCHORS.items()
     }
 
 
-def reported_route(summary: pd.DataFrame) -> floor.Route:
+def reported_route(summary: pd.DataFrame, lost: Collection[str] = frozenset()) -> floor.Route:
     """The d5 configurations' own floor reading, reported evidence (review M2)."""
     return floor.declared_route(
         study.D5_REPORTED,
         floor_cells(summary, study.D5_REPORTED),
         anchor=study.ANCHORS["tmle_stacked"],
+        lost=lost,
     )
 
 
-def family_floors(summary: pd.DataFrame) -> dict[str, int]:
+def family_floors(summary: pd.DataFrame, lost: Collection[str] = frozenset()) -> dict[str, int]:
     """Each floor family's floor under the 5.8 rule (both mechanism configurations, every law)."""
-    return {family: route.floor for family, route in routes(summary).items()}
+    return {family: route.floor for family, route in routes(summary, lost).items()}
 
 
 def pooled_starts(summary: pd.DataFrame) -> dict[tuple[str, str], int]:
@@ -407,9 +411,11 @@ def candidate_cells(
     return out
 
 
-def decisions(summary: pd.DataFrame, rows: pd.DataFrame) -> dict[str, floor.Decision]:
+def decisions(
+    summary: pd.DataFrame, rows: pd.DataFrame, lost: Collection[str] = frozenset()
+) -> dict[str, floor.Decision]:
     """The part (c) decision of every compared family (plan 5.7)."""
-    floors = family_floors(summary)
+    floors = family_floors(summary, lost)
     pooled = pooled_verdicts(summary)
     out = {}
     for family in sorted(study.CANDIDATE_FAMILIES):

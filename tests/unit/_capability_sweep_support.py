@@ -1983,8 +1983,11 @@ def fit_mediation_interventional() -> Any:
     )
 
 
-def fit_mediation_natural() -> Any:
-    """Natural mediation effects on the ratio scale, no confounder, fitted by the engine."""
+def fit_mediation_natural(*, functional: str = "natural", scale: str = "ratio") -> Any:
+    """Natural mediation effects on the ratio scale, no confounder, fitted by the engine.
+
+    ``functional="interventional"`` fits the interventional effects of the same draw.
+    """
     from cleverly.data.mediation_data import MediationData
     from cleverly.estimators import MediationTMLE
 
@@ -1997,7 +2000,7 @@ def fit_mediation_natural() -> Any:
         confounder=None,
     )
     return MediationTMLE(
-        functional="natural", scale="ratio", n_folds=10, random_state=0, **_mediation_learners()
+        functional=functional, scale=scale, n_folds=10, random_state=0, **_mediation_learners()
     ).fit(data)
 
 
@@ -2020,18 +2023,18 @@ def fit_mediation_three_arm() -> Any:
     )
 
 
-def fit_mediation_continuous_outcome() -> Any:
+def fit_mediation_continuous_outcome(*, confounder: bool = True) -> Any:
     """Interventional effects of a bounded continuous outcome, declared by ``q_bounds``."""
     from cleverly import CausalStudy, InterventionalMediation, MediatedTreatment
 
     study = CausalStudy(
-        _mediation_frame(continuous=True),
+        _mediation_frame(continuous=True, confounder=confounder),
         design=MediatedTreatment(
             outcome="Y",
             treatment="A",
             mediators=("M1", "M2"),
             adjustment=("W",),
-            intermediate_confounder="Z",
+            intermediate_confounder="Z" if confounder else None,
         ),
     )
     learners = {**_mediation_learners(), "outcome_learner": LinearRegression()}
@@ -2455,9 +2458,9 @@ def reconfigured_stratified() -> Any:
 # ----------------------------------------------------------------------- longitudinal
 
 
-def fit_ltmle() -> Any:
-    """The in-sample two-node regime fit of ``make_longitudinal(400, 12)``."""
-    frame, _ = make_longitudinal(n=400, seed=12)
+def fit_ltmle(n: int = 400) -> Any:
+    """The in-sample two-node regime fit of ``make_longitudinal(n, 12)``."""
+    frame, _ = make_longitudinal(n=n, seed=12)
     study = CausalStudy(
         frame,
         design=LongitudinalTreatment(

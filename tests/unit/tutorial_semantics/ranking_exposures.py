@@ -101,8 +101,9 @@ def _check_ranking(namespace: dict[str, Any]) -> None:
     assert bool(table["covers truth"].all())
     for name in NULLS:
         assert table.loc[name, "p_value_adjusted"] > 0.05
-    # The multiplicity witness: navigation's raw p-value is below 0.05 and its adjusted one not.
-    assert table.loc[NAVIGATION, "p_value"] < 0.05 < table.loc[NAVIGATION, "p_value_adjusted"]
+    # "just above 0.05, and adjusting for five tests takes it to 0.1512".
+    assert 0.05 < table.loc[NAVIGATION, "p_value"] < 0.06
+    assert table.loc[NAVIGATION, "p_value_adjusted"] > 2 * table.loc[NAVIGATION, "p_value"]
 
 
 def _check_chain(namespace: dict[str, Any]) -> None:
@@ -124,8 +125,8 @@ def _check_chain(namespace: dict[str, Any]) -> None:
     assert booking_set.split(", ") == [*namespace["covariates"], NAVIGATION]
     booking = abs(second.loc["followup_booked", "psi"] - table.loc["followup_booked", "psi"])
     assert booking < 0.001
-    # "it missed 0.0506 on 254" of the 400 swept draws.
-    assert _sweep_rate("default navigation interval excludes the total truth") == (254, 400)
+    # "it missed 0.0506 on 248" of the 400 swept draws.
+    assert _sweep_rate("default navigation interval excludes the total truth") == (248, 400)
     # Both single-draw relations are qualified "in this sample": they fail on many draws.
     assert _sweep_rate("second-fit navigation interval excludes the adjusted truth")[0] < 360
     assert _sweep_rate("all five default intervals cover their truth")[0] < 360

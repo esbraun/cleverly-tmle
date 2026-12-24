@@ -532,6 +532,25 @@ SCREEN_REASONS: dict[str, str] = {
 #: them as bounded means; it skips them instead, and a neutral row names the reason. A family
 #: whose rows publish no finite ``std_error`` needs no entry: the screen skips such rows already.
 NOT_INTERVALS: dict[tuple[str, str], str] = {
+    ("in-sample-design-width", "inside_limit"): (
+        "inside_limit rows repeat the ATE's estimate and std_error, but covered records whether "
+        "the label names no width, not an interval, so the screen skips them"
+    ),
+    ("in-sample-design-width", "label_supported"): (
+        "label_supported rows repeat the ATE's estimate and std_error, but covered records whether "
+        "the label reads supported, not an interval, so the screen skips them"
+    ),
+    ("in-sample-design-width", "names_width"): (
+        "names_width rows repeat the ATE's estimate and std_error, but covered records whether "
+        "the label names the width, not an interval, so the screen skips them"
+    ),
+    **{
+        ("in-sample-design-width-longitudinal", family): (
+            f"{family} rows repeat the effect's estimate and std_error, but covered records an "
+            "event of the label, not an interval, so the screen skips them"
+        )
+        for family in ("inside_limit", "label_supported", "names_width", "early_horizon")
+    },
     ("survival-calibration-continuous", "censored_pit"): (
         "censored_pit rows hold a p-value in estimate and a placeholder std_error of 1; covered "
         "and rejected record the test's rejection, not an interval, so the screen skips them"
@@ -928,21 +947,13 @@ def screen_row(
         if cells is None:
             committed_rows = read_rows(path)
         else:
-            # Each verdict reads its own group, so the groups that hold a moved cell decide.
-            held = _groups_holding(record, moved_cells)
-            committed_rows = read_cells(path, cells)
-            keys = pd.Series(
-                list(
-                    zip(
-                        committed_rows["property"].astype(str),
-                        committed_rows["cell"].astype(str),
-                        strict=True,
-                    )
-                ),
-                index=committed_rows.index,
-                dtype=object,
-            )
-            committed_rows = committed_rows.loc[keys.isin(held).to_numpy()]
+            # Each verdict reads its own group, so the groups that hold a moved cell decide. Their
+            # rows alone are read whole, and keep the labels the groups above were read under.
+            held = cells & _groups_holding(record, moved_cells)
+            keys = pd.MultiIndex.from_frame(committed_rows[["property", "cell"]])
+            labels = committed_rows.index[keys.isin(sorted(held))]
+            del committed_rows, keys
+            committed_rows = read_cells(path, held).set_axis(labels)
         shipped = committed_rows["covered"].to_numpy(copy=True)
         for index, covered in recomputed:
             shipped[committed_rows.index.get_indexer(index)] = covered

@@ -334,14 +334,14 @@ def test_the_registered_row_is_the_declared_row() -> None:
     additive shifts its study fitted (``STUDIED_POLICY_MAPS``, X156-F8) and the fold count
     its study ran (``MEASURED_FOLDS``, X310).
     """
-    from cleverly._support_rows import _POLICY_MAP_LIMITS, _with_shortfalls
+    from cleverly._support_rows import _SHIFT_PAIR_LIMITS, _with_shortfalls
 
     rows = {row.id: row for row in registered_rows()}
     (declared,) = with_measured_splits(_with_shortfalls((study.support_row(),)))
     assert rows["T-point-shift-learned-density"] == declared
     assert declared.limits[:-1] == (
         *study.support_row().limits,
-        _POLICY_MAP_LIMITS[frozenset({"shift"})],
+        _SHIFT_PAIR_LIMITS[declared.id],
     )
 
 

@@ -846,6 +846,10 @@ PER_ARM_PARAMETRIC_OPTIONS: Final[dict[str, tuple[Callable[[Any], bool], str]]] 
     ),
     "sampling_bounds": (_anything, "any value; read only by a two-phase fit, which CTMLE refuses"),
     "keep_learners": (_anything, "any value; keeping fitted learners changes no reported number"),
+    "calibrate_propensity": (
+        _anything,
+        "any value; CTMLE reads the curve at the mechanism it selects, not a calibrated one",
+    ),
     "repeats": (
         lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 1,
         "a positive integer repeats; each draw is a V-fold stack, and the fit reports their median",
@@ -2226,6 +2230,10 @@ default="greedy"
     a covariate the screen rejected never reaches the search that might have wanted it.
     """
 
+    #: The collaborative mechanism is selected, and no derivation calibrates it after the
+    #: fact (X151-F18): the curve keeps it raw.
+    _calibrates_variance = False
+
     _assessment_method = "collaborative_tmle"
     #: ``ratio=None`` resolves to the density route on this estimator, which has no
     #: classifier route of its own.
@@ -2375,6 +2383,8 @@ default="greedy"
         drop_undefined: bool = False,
         natural_course: Any = None,
         cell_rows: IntArray | None = None,
+        raw_submodel: Submodel | None = None,
+        align_folds: Sequence[IntArray] | None = None,
     ) -> dict[str, Any]:
         """Every estimand, with the stack-failure status on an estimate that reads a failed arm.
 
@@ -2401,6 +2411,8 @@ default="greedy"
                 reference,
                 index=index,
                 drop_undefined=drop_undefined,
+                raw_submodel=raw_submodel,
+                align_folds=align_folds,
                 natural_course=natural_course,
                 cell_rows=cell_rows,
             )
@@ -3114,7 +3126,12 @@ default="greedy"
         return nuisance, {"ctmle": selection}
 
     def _repeat_draws(
-        self, data: CausalData, estimands: tuple[str, ...]
+        self,
+        data: CausalData,
+        estimands: tuple[str, ...],
+        *,
+        force_treatment: bool = False,
+        warn_unweighted: bool = False,
     ) -> tuple[tuple[Folds, int], ...]:
         """Realize every outer draw, then check each one against the per-arm design.
 
@@ -3136,7 +3153,9 @@ default="greedy"
         tuple of tuple
             One ``(folds, seed)`` pair per draw.
         """
-        draws = super()._repeat_draws(data, estimands)
+        draws = super()._repeat_draws(
+            data, estimands, force_treatment=force_treatment, warn_unweighted=warn_unweighted
+        )
         if is_per_arm_oat(self) and (
             data.has_strata or data.has_missing_outcome or data.has_missing_treatment
         ):

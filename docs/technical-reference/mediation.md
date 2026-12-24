@@ -15,8 +15,9 @@ available to read, so the page does not say whether it differs.
 | claim | status |
 | --- | --- |
 | the blocks $\theta(1,1)$, $\theta(1,0)$ and $\theta(0,0)$ and the interventional effects `ide`, `iie` and `ite`, binary $Z$, two arms, cross-fitted | ships, `supported` for a binary or bounded continuous outcome |
+| the same blocks and effects without $Z$, two arms, cross-fitted | ships, `supported` for a binary outcome: the fit is the natural-effects computation, which law S0 calibrates. A bounded continuous outcome reads `experimental` |
 | the natural effects `nde`, `nie` and `nte`, no $Z$, two arms, cross-fitted | ships, `supported` for a binary outcome. A bounded continuous outcome reads `experimental` |
-| the interventional effects on the ratio scale (`ide_rr`, `iie_rr`, `ite_rr`) | ships for a binary outcome, with the interval on the log scale, `supported`: law S calibrates the three ratios |
+| the interventional effects on the ratio scale (`ide_rr`, `iie_rr`, `ite_rr`) | ships for a binary outcome, with the interval on the log scale, `supported` with a binary $Z$: law S calibrates the three ratios. Without $Z$ they read `experimental`, because law S0 has no ratio calibration row. The blocks of the same fit keep their label |
 | the natural effects on the ratio scale (`nde_rr`, `nie_rr`, `nte_rr`) | runs for a binary outcome and reads `experimental`: law S0 has no ratio calibration row. The blocks of the same fit keep their label |
 | three or more treatment levels, or an in-sample fit (`cross_fit=False`) | runs and reads `experimental` |
 | a natural effect with $Z$ declared | refused: not identified |
@@ -373,31 +374,37 @@ where the calibration slope flagged none
 ([the registered study](method-evidence/learner-assessment-families.md)). The support label
 reads no learner. A fit reads `supported` when it is cross-fitted on at least
 `MEDIATION_MEASURED_FOLDS` (10) realized folds, the count every study cell ran, has two treatment
-levels, and its functional and outcome type are among those `MEDIATION_MEASURED` lists, on a scale
-`MEDIATION_MEASURED_SCALES` lists for the functional:
+levels, and `MEDIATION_MEASURED` lists its functional, design and outcome type, with its scale:
 
-| functional | outcome | study |
-| --- | --- | --- |
-| interventional | binary | `mediation-static`, laws S and Sv |
-| interventional | bounded continuous | `mediation-static`, law S-cont, calibration cells only |
-| natural | binary | `mediation-static`, law S0, difference scale only |
-| incremental | binary | `mediation-incremental`, laws S and S0, difference scale only, every $\max(\delta, 1/\delta)$ at most `MEDIATION_MEASURED_TILT_RATIO` (2) |
+| functional | $Z$ | outcome | study |
+| --- | --- | --- | --- |
+| interventional | yes | binary | `mediation-static`, laws S and Sv, with the ratio scale on law S |
+| interventional | yes | bounded continuous | `mediation-static`, law S-cont, calibration cells only |
+| interventional | no | binary | `mediation-static`, law S0, difference scale only |
+| natural | no | binary | `mediation-static`, law S0, difference scale only |
+| incremental | yes or no | binary | `mediation-incremental`, laws S and S0, difference scale only, every $\max(\delta, 1/\delta)$ at most `MEDIATION_MEASURED_TILT_RATIO` (2) |
 
-The natural effects on the ratio scale read `experimental`, with a reason that names the missing
-ratio row; the blocks of that fit are measured and read `supported`. A quantity derived from the
-estimates reads `experimental` unless a study measures it: `result.ratio()` of two blocks keeps
-the label only where it equals a calibrated ratio (a binary outcome, on a functional whose ratios
-a study calibrates), and an odds ratio, a continuous-outcome ratio and
-any `result.contrast()`, such as the proportion mediated, read `experimental`, even one that
-equals a reported effect. The registered study
-validates the interval with correctly specified nuisances, so the label claims an interval that
-holds under the rate conditions of [Rate conditions](#rate-conditions) for the static effects and
-of [Robustness and rate conditions](#robustness-and-rate-conditions) for the incremental effects,
-which a user checks for their own learners. The studies ran `g_bounds="auto"`, so a lower bound
-above `"auto"` at the fit's sample size reads `experimental`: it truncates $g$ (for the
-incremental effects, $h$ and $r$) inside its range
-and leaves a first-order remainder the interval does not include. Any other
-configuration reads `experimental` with each reason.
+Without $Z$, the interventional and natural fits are one computation: they fit the same nuisances
+and report the same estimates, intervals and influence curves, and differ in the causal assumptions
+that give them meaning. So one study measures both, and their labels agree. Neither has a ratio
+calibration row, so their effects on the ratio scale read `experimental`, with a reason that names
+the missing row; the blocks of that fit are measured and read `supported`. Law S's ratios do not
+license them, because its fit has regressions, and an influence-curve term, for $Z$ that a fit
+without $Z$ drops.
+
+A quantity derived from the estimates reads `experimental` unless a study measures it:
+`result.ratio()` of two blocks keeps the label only where it equals a calibrated ratio (the
+interventional effects of a binary outcome with $Z$), and an odds ratio, a continuous-outcome ratio
+and any `result.contrast()`, such as the proportion mediated, read `experimental`, even one that
+equals a reported effect. `ratio_contrast` and `smooth_contrast` of `cleverly.inference.results`
+follow the same rule on these estimates. The registered study validates the interval with correctly
+specified nuisances, so the label claims an interval that holds under the rate conditions of [Rate
+conditions](#rate-conditions) for the static effects and of [Robustness and rate
+conditions](#robustness-and-rate-conditions) for the incremental effects, which a user checks for
+their own learners. The studies ran `g_bounds="auto"`, so a lower bound above `"auto"` at the fit's
+sample size reads `experimental`: it truncates $g$ (for the incremental effects, $h$ and $r$) inside
+its range and leaves a first-order remainder the interval does not include. Any other configuration
+reads `experimental` with each reason.
 
 ## Differences from `medoutcon` and `medshift`
 

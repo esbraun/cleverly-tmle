@@ -30,10 +30,13 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any
 
+import numpy as np
+
 from ..estimators import _memory as _shared
 from ..estimators._memory import HELPER_BYTES, WORKER_BYTES
 from ..exceptions import RefusalReason
 from ._memory_guard import LongitudinalMemoryError, _counted, _size, panel_bytes
+from ._structural_leverage import BLOCK_BYTES, cluster_bytes, row_bytes
 
 __all__ = [
     "BAND",
@@ -91,6 +94,10 @@ class StructuralCounts:
         The band's multiplier draws.
     jobs : int
         ``n_jobs``.
+    clusters : int, default=0
+        Clusters; 0 on an unclustered fit.
+    largest_cluster : int, default=1
+        Rows of the largest cluster; 1 on an unclustered fit.
     """
 
     n: int
@@ -108,6 +115,8 @@ class StructuralCounts:
     simultaneous: bool
     n_multiplier: int
     jobs: int = 1
+    clusters: int = 0
+    largest_cluster: int = 1
 
 
 def structural_counts(
@@ -148,6 +157,9 @@ def structural_counts(
         The counts.
     """
     sizes = [int(node.size) for node in nodes]
+    members = (
+        None if data.cluster is None else np.unique(np.asarray(data.cluster), return_counts=True)[1]
+    )
     return StructuralCounts(
         n=int(data.n),
         n_times=len(nodes),
@@ -164,7 +176,39 @@ def structural_counts(
         simultaneous=bool(simultaneous),
         n_multiplier=int(n_multiplier),
         jobs=int(jobs),
+        clusters=0 if members is None else int(members.size),
+        largest_cluster=1 if members is None else int(members.max()),
     )
+
+
+def root_bytes(counts: StructuralCounts) -> float:
+    """The per-unit matrices of the leverage correction that a draw holds at once.
+
+    One block of units (:data:`._structural_leverage.BLOCK_BYTES`), or all of them when they
+    take less, or the largest cluster when it takes more.
+    """
+    c = counts
+    if not c.clusters:
+        return float(min(BLOCK_BYTES, c.n * row_bytes(c.n_times, c.pairs)))
+    every = c.clusters * cluster_bytes(0, c.blips, c.n_times) + c.n * (
+        cluster_bytes(1, c.blips, c.n_times) - cluster_bytes(0, c.blips, c.n_times)
+    )
+    largest = cluster_bytes(c.largest_cluster, c.blips, c.n_times)
+    return float(min(max(BLOCK_BYTES, largest), every))
+
+
+def _kept_columns(counts: StructuralCounts) -> int:
+    """The ``n``-vectors one draw's record keeps.
+
+    The first-order and the corrected curve of each coefficient and of each contrast, the
+    corrected curves of the reference mean and of each level, and the class probabilities. A
+    clustered draw also keeps what sizes its Student t references: the residual design, the node
+    residuals, the weights, the cluster codes and the own term of the reference mean and of each
+    level.
+    """
+    c = counts
+    reference = c.blips + c.n_times + c.regimens + 3 if c.clusters else 0
+    return 2 * c.blips + c.codings + 3 * c.regimens + 1 + reference
 
 
 def draw_terms(counts: StructuralCounts) -> dict[str, float]:
@@ -174,8 +218,9 @@ def draw_terms(counts: StructuralCounts) -> dict[str, float]:
     nuisances and their residuals, one vector per node and per column of the treatment means
     and codings; ``blips`` the observed blip design, its scores and their curves; ``folds`` the
     per-fold state of a cross-fit; ``regimens`` each regimen's level curves and the feature rows
-    of the one being evaluated; ``kept`` the record each earlier draw keeps (its curves and
-    class probabilities).
+    of the one being evaluated; ``root`` one block of the leverage correction's per-unit
+    matrices (:func:`root_bytes`); ``kept`` the record each earlier draw keeps
+    (:func:`_kept_columns`).
     """
     c = counts
     vector = 8.0 * c.n
@@ -188,14 +233,16 @@ def draw_terms(counts: StructuralCounts) -> dict[str, float]:
         "blips": vector * c.blips,
         "folds": vector * c.folds,
         "regimens": vector * (c.regimens + c.features),
-        "kept": vector * (c.repeats - 1) * (c.blips + c.codings + c.regimens + 1),
+        "root": root_bytes(c),
+        "kept": vector * (c.repeats - 1) * _kept_columns(c),
     }
 
 
 def band_terms(counts: StructuralCounts) -> dict[str, float]:
     """The band phase's terms in bytes, before their constants.
 
-    ``band`` is the multiplier buffer (:func:`cleverly.estimators._memory.band_bytes`), 0 with
+    ``band`` is the multiplier buffer (:func:`cleverly.estimators._memory.band_bytes`) over the
+    rows, or the clusters of a clustered fit, 0 with
     the band off; ``curves`` the influence curves the band covers, one per regimen mean, contrast
     and blip coefficient; ``kept`` the record of every draw; the rest as :func:`draw_terms`.
     """
@@ -205,37 +252,38 @@ def band_terms(counts: StructuralCounts) -> dict[str, float]:
         "fixed": 1.0,
         "panel": float(c.panel),
         "rows": vector,
-        "band": _shared.band_bytes(c.n, c.n_multiplier) if c.simultaneous else 0.0,
+        "band": _shared.band_bytes(c.clusters or c.n, c.n_multiplier) if c.simultaneous else 0.0,
         "curves": vector * (2 * c.regimens + c.blips) if c.simultaneous else 0.0,
-        "kept": vector * c.repeats * (c.blips + c.codings + c.regimens + 1),
+        "kept": vector * c.repeats * _kept_columns(c),
     }
 
 
 #: The draw phase's constants, one per :func:`draw_terms` term, fitted by
 #: ``tests/diagnostics/x141_p3_memory/structural_fit.py`` on ``structural.jsonl``.
 DRAW: dict[str, float] = {
-    "fixed": 3469888.57,
-    "panel": 0.92,
+    "fixed": 2758233.93,
+    "panel": 1.47,
     "rows": 0.0,
-    "width": 6.23,
-    "stored": 0.14,
-    "blips": 3.79,
-    "folds": 0.65,
-    "regimens": 1.12,
-    "kept": 1.01,
+    "width": 4.0,
+    "stored": 1.43,
+    "blips": 1.74,
+    "folds": 0.0,
+    "regimens": 2.61,
+    "root": 0.31,
+    "kept": 0.98,
 }
 
 #: The band phase's constants, one per :func:`band_terms` term, fitted as :data:`DRAW` is.
 BAND: dict[str, float] = {
-    "fixed": 4394625.38,
-    "panel": 0.95,
-    "rows": 2.25,
-    "band": 0.82,
-    "curves": 2.11,
-    "kept": 1.44,
+    "fixed": 4494585.43,
+    "panel": 0.98,
+    "rows": 0.0,
+    "band": 0.83,
+    "curves": 1.21,
+    "kept": 1.43,
 }
 
-#: The bounds the constants were measured over (65 records: 42 traced, 12 resident-set, 11 with
+#: The bounds the constants were measured over (86 records: 59 traced, 16 resident-set, 11 with
 #: fold workers, from 5,000 to 300,000 units); a fit outside them is an extrapolation, which
 #: the refusal states.
 STRUCTURAL_RANGE: dict[str, tuple[int, int]] = {
@@ -254,16 +302,16 @@ STRUCTURAL_RANGE: dict[str, tuple[int, int]] = {
 #: baseline of every started process: the least multiple of 0.05 that covers every ``--tree``
 #: record's workers. A worker holds its fold's design, the copies its learner makes and its
 #: predictions.
-WORKER_SHARE = 7.3
+WORKER_SHARE = 6.75
 
 #: The margin over the larger phase: the least multiple of 0.05, at least the longitudinal
 #: guards' 1.35, that lifts every resident-set peak of the records to its prediction. The
-#: records' largest resident peak over its unmargined prediction is 1.16.
+#: records' largest resident peak over its unmargined prediction is 1.29.
 STRUCTURAL_MARGIN = 1.35
 
 #: How far the margined prediction may exceed a measured peak over the records (the largest
-#: reading, 1.69, rounded up to a quarter).
-STRUCTURAL_FACTOR = 1.75
+#: reading, 1.83, rounded up to a quarter).
+STRUCTURAL_FACTOR = 2.0
 
 
 @dataclass(frozen=True)

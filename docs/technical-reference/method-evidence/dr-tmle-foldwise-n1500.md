@@ -1,5 +1,11 @@
 # DR-TMLE fold-wise default on the binary complete-data law at 1,500 observations
 
+**Recorded before** X151's F5, the smaller sparse-arm leverage correction. A paired probe of two
+draws of both versions moves the standard errors by less than 0.1 percent, and no passing verdict
+turns red when the committed rows are rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the cross-fitted `DRTMLE` with `reduced_crossfit="foldwise"`, the shipped
 default, at n = 1,500 on the binary paper law. Two cells of
 [`canonical-drtmle`](canonical-dr-tmle.md), `double_robustness/outcome_correct` and

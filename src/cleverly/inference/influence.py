@@ -64,7 +64,11 @@ if TYPE_CHECKING:  # pragma: no cover - typing only
     from .._summary import Detail, Summary
 
 from .._inference_status import (
+    ARM_LEVERAGE_COUNT_FLOOR,
     CONSTANT_ARM_CELL_STATUS,
+    FEW_CLUSTER_THRESHOLD,
+    FEW_DECIDING_CLUSTERS_STATUS,
+    MINIMUM_T_REFERENCE_CLUSTERS,
     OUT_OF_RANGE_STATUS,
     PARAMETER_STATUSES,
     UNREPORTED_INTERVAL_STATUSES,
@@ -74,7 +78,7 @@ from .._inference_status import (
     status_record,
     supplies_inference,
 )
-from .._support import UNCLASSIFIED, Classification, Support, outcome_conditions, support_for
+from .._support import UNCLASSIFIED, Classification, Support, support_conditions, support_for
 from .._typing import BoolArray, FloatArray, IntArray
 from .._warnings import warn as _warn
 from ..data.replicates import ReplicateWeights
@@ -92,15 +96,22 @@ from ..msm import (
 from ..utils.bounds import OutcomeScaler, bound
 from .cluster import (
     FOLD_PARTITION_REFUSAL,
+    ClusterGroup,
+    ClusterTerms,
     EffectiveClusters,
     FoldPartition,
+    SampledClusters,
+    _df_value,
     cluster_inference_status,
     cluster_reference_df,
     effective_clusters,
     fold_evaluated_reference_df,
     fold_evaluated_variance,
     influence_variance,
+    rounded_clusters,
+    sampled_clusters,
     stacked_second_moment_variance,
+    terms_variance,
 )
 from .cluster_jackknife import JackknifeCovariance, JackknifeVariance
 from .delta import (
@@ -136,6 +147,7 @@ __all__ = [
     "IntervalReference",
     "OutcomeFamily",
     "ParameterEstimate",
+    "PropensityCalibration",
     "Scale",
     "WaldTest",
     "atc_estimate",
@@ -144,11 +156,13 @@ __all__ = [
     "bootstrap_is_diagnostic",
     "bootstrap_line",
     "bounded_status",
+    "carry_support",
     "constant_outcome_cells",
     "counterfactual_mean_parts",
     "counterfactual_means",
     "curve_acceleration",
     "effect_modification_coefficients",
+    "fewest_sampled_clusters",
     "has_t_reference",
     "interval_reference",
     "ipsi_means",
@@ -178,6 +192,10 @@ __all__ = [
 ]
 
 Scale = Literal["level", "difference", "ratio", "fraction"]
+
+#: What :meth:`ClusterReference.sampled` counts for one estimate: which clusters, and the arm
+#: indicators they hold rows of.
+ArmsRead = tuple[ClusterGroup, tuple[BoolArray, ...]]
 
 #: The outcome family a builder records on an estimate: a binary outcome or a continuous one.
 OutcomeFamily = Literal["binomial", "gaussian"]
@@ -546,8 +564,12 @@ def bootstrap_line(estimate: ParameterEstimate) -> str:
     label = bootstrap_column("bootstrap se", estimate.inference, bootstrap_is_diagnostic(estimate))
     spread = f"{label} {summary.std_error:.4g}  "
     interval = BOOTSTRAP_INTERVAL_LABELS[summary.interval]
+    from .._summary._estimates import plain_support_reason
+
+    marker = ""
+    if summary.support.label == "experimental":
+        marker = f" [experimental] {plain_support_reason(summary.support.reason)}"
     if label == "bootstrap se":
-        marker = " [experimental]" if summary.support.label == "experimental" else ""
         return f"{spread}{interval} CI [{low:.5g}, {high:.5g}]{marker}"
     # A bootstrap interval is a confidence interval, and this estimate reports none. The
     # same two numbers are printed as a range under the diagnostic framing, rather than
@@ -560,7 +582,7 @@ def bootstrap_line(estimate: ParameterEstimate) -> str:
         note = BOUNDARY_NODE_BOOTSTRAP_NOTE
     else:
         note = DIAGNOSTIC_BOOTSTRAP_NOTE
-    return f"{spread}{interval} range [{low:.5g}, {high:.5g}] ({note})"
+    return f"{spread}{interval} range [{low:.5g}, {high:.5g}]{marker} ({note})"
 
 
 @dataclass(frozen=True)
@@ -673,7 +695,8 @@ class ClusterReference:
 
     The variance is the delete-one-cluster jackknife of
     :func:`~cleverly.inference.influence_variance` on the estimate's centring mass: the
-    weights, or the mass in :attr:`centring_of`. The reference is
+    weights, or the mass in :attr:`centring_of`, on the rows the estimate reads
+    (:meth:`centring`). The reference is
     :func:`~cleverly.inference.cluster.cluster_reference_df` of the estimate's effective
     cluster counts (:func:`~cleverly.inference.cluster.effective_clusters`), read with its
     curve and the fit's :attr:`arms`.
@@ -684,6 +707,11 @@ class ClusterReference:
     :math:`J - V`, the pooled within-group count
     (:func:`~cleverly.inference.cluster.fold_evaluated_reference_df`), and the smaller
     :math:`\max(K_{df} - 2, 1)` below 40 effective clusters.
+
+    An estimate named in :attr:`deciding_df` can rest on a few of the fit's clusters whatever the
+    fit's count is. When :math:`d + 1`, the number of clusters that decide it, rounds below 40, it
+    takes the smaller of :math:`d` and the degrees of freedom above. Below 3 it is withheld
+    (:meth:`withheld_status`).
 
     Parameters
     ----------
@@ -705,11 +733,22 @@ class ClusterReference:
         arms.
     centring_of : mapping of str to ndarray, default={}
         The centring mass of each estimate whose curve is not centred on the weights, keyed
-        by estimate name: the treated weights of an ATT, the reference arm's of an ATC.
+        by estimate name: the treated weights of an ATT, the reference arm's of an ATC. Over
+        every row for a stratum estimate too: :meth:`centring` restricts it to the stratum.
     arms_of : mapping of str to tuple of ndarray of bool, default={}
         The arm indicators of each estimate whose arms are its own rather than the fit's
         :attr:`arms`, keyed by estimate name: the follow indicators at each node of the
         regimens a longitudinal estimate reads.
+    reads : mapping of str to tuple, default={}
+        The ``(group, arms)`` whose clusters :meth:`sampled` counts, keyed by estimate name.
+        Empty arms are an estimate with no arms by design. A name missing here has arms its
+        builder does not know, and reads no count. It is kept apart from :attr:`arms_of`, which
+        sets the degrees of freedom: this count only describes the interval (X238).
+    deciding_df : mapping of str to float, default={}
+        The :func:`~cleverly.inference.cluster.deciding_clusters_df` of each estimate that a few
+        of the fit's clusters can decide, keyed by estimate name. A clustered
+        :class:`~cleverly.longitudinal.StructuralNestedMean` fills it. A name missing here reads
+        the counts of the design and of its curve alone.
     """
 
     cluster: IntArray
@@ -722,6 +761,11 @@ class ClusterReference:
     centring_of: Mapping[str, FloatArray] = field(default_factory=lambda: MappingProxyType({}))
     arms_of: Mapping[str, tuple[BoolArray, ...]] = field(
         default_factory=lambda: MappingProxyType({})
+    )
+    reads: Mapping[str, ArmsRead] = field(default_factory=lambda: MappingProxyType({}))
+    deciding_df: Mapping[str, float] = field(default_factory=lambda: MappingProxyType({}))
+    _stratum_masses: dict[tuple[int | None, int], FloatArray] = field(
+        init=False, compare=False, repr=False, default_factory=dict
     )
 
     def with_fold_evaluated(self, names: Iterable[str], validation_folds: int) -> ClusterReference:
@@ -753,6 +797,10 @@ class ClusterReference:
     def centring(self, name: str) -> FloatArray | None:
         """The centring mass of the estimate called ``name``, ``None`` for one per row.
 
+        A stratum estimate's curve is ``phi - c psi`` with ``c`` zero outside its stratum, so
+        its mass is the marginal one times the stratum indicator. Estimates that share a mass
+        and a stratum share one read-only array.
+
         Parameters
         ----------
         name : str
@@ -761,10 +809,21 @@ class ClusterReference:
         Returns
         -------
         ndarray or None
-            :attr:`centring_of` for that name, else the weights.
+            :attr:`centring_of` for that name, else the weights, on the rows the estimate reads.
         """
         own = self.centring_of.get(name)
-        return self.weights if own is None else own
+        mass = self.weights if own is None else own
+        rows = self._rows(name)
+        if rows is None:
+            return mass
+        # The record holds every mass it reads, so an array's id names it while the record lives.
+        key = (None if mass is None else id(mass), self.stratum_of[name])
+        if key not in self._stratum_masses:
+            inside = np.asarray(rows, dtype=float)
+            product = inside if mass is None else np.asarray(mass, dtype=float) * inside
+            product.flags.writeable = False
+            self._stratum_masses[key] = product
+        return self._stratum_masses[key]
 
     def effective(self, name: str, curve: FloatArray | None = None) -> EffectiveClusters:
         """The effective cluster counts of the estimate called ``name``.
@@ -791,6 +850,29 @@ class ClusterReference:
             curve=curve,
             arms=self.arms_of.get(name, self.arms) or None,
         )
+
+    def sampled(self, name: str) -> SampledClusters | None:
+        """The clusters that could have shown a kind of cluster to the estimate called ``name``.
+
+        Parameters
+        ----------
+        name : str
+            The estimate name.
+
+        Returns
+        -------
+        SampledClusters or None
+            :func:`~cleverly.inference.cluster.sampled_clusters` over the rows and arms it
+            reads, or ``None`` when its arms are not known or one of them is empty.
+        """
+        read = self.reads.get(name)
+        if read is None:
+            return None
+        group, arms = read
+        sampled = sampled_clusters(
+            self.cluster, weights=self.weights, rows=self._rows(name), arms=arms, group=group
+        )
+        return sampled if sampled.count > 0 else None
 
     def variance(self, name: str, curve: FloatArray) -> float:
         """The cluster-robust variance of the estimate called ``name``.
@@ -834,20 +916,64 @@ class ClusterReference:
             :func:`~cleverly.inference.cluster.fold_evaluated_reference_df` for a
             fold-evaluated estimate, and
             :func:`~cleverly.inference.cluster.cluster_reference_df` otherwise, over the rows
-            the estimate reads.
+            the estimate reads. An estimate that few clusters decide takes the smaller of that
+            and its :attr:`deciding_df`.
+
+        Raises
+        ------
+        ValueError
+            When the estimate is withheld: fewer than
+            :data:`~cleverly._inference_status.MINIMUM_T_REFERENCE_CLUSTERS` clusters are read,
+            or decide it.
         """
         rows = self._rows(name)
         if effective is None:
             effective = self.effective(name, curve)
+        design: float | None
         if name in self.fold_evaluated:
-            return fold_evaluated_reference_df(
+            design = fold_evaluated_reference_df(
                 self.cluster, self.validation_folds, self.weights, rows=rows, effective=effective
             )
-        return cluster_reference_df(effective)
+        else:
+            design = cluster_reference_df(effective)
+        own = self.deciding_df.get(name, math.inf)
+        # A count that is not finite is not read: rounded_clusters gives it -1.
+        if not math.isfinite(own) or rounded_clusters(own + 1.0) >= FEW_CLUSTER_THRESHOLD:
+            return design
+        if self.withheld_status(name) is not None:
+            raise ValueError(
+                f"a Student t reference needs at least {MINIMUM_T_REFERENCE_CLUSTERS} clusters "
+                f"that decide the estimate; {own + 1.0:.1f} decide {name!r}. Only an estimate "
+                "whose status shows an interval reads the reference"
+            )
+        return _df_value(own if design is None else min(design, own))
+
+    def withheld_status(self, name: str) -> InferenceStatus | None:
+        """The status of an estimate that too few clusters decide.
+
+        Parameters
+        ----------
+        name : str
+            The estimate name.
+
+        Returns
+        -------
+        str or None
+            ``"few_deciding_clusters_plugin"`` when fewer than
+            :data:`~cleverly._inference_status.MINIMUM_T_REFERENCE_CLUSTERS` clusters decide
+            it, else ``None``.
+        """
+        own = self.deciding_df.get(name, math.inf)
+        return FEW_DECIDING_CLUSTERS_STATUS if own + 1.0 < MINIMUM_T_REFERENCE_CLUSTERS else None
 
 
-def _restamped_variance(estimate: ParameterEstimate, reference: ClusterReference) -> float | None:
+def _restamped_variance(
+    estimate: ParameterEstimate, reference: ClusterReference, name: str
+) -> float | None:
     """The cluster-robust variance a stamp gives an estimate whose centring is not one per row.
+
+    ``name`` is the reported estimate whose centring mass is read: a component of a difference
+    reads its parent's, because its own name is not one the report holds.
 
     ``None`` keeps the stored variance: an estimate whose variance is not the plain centred
     curve variance (a node, jackknife, replicate, policy or switched record, or another rule),
@@ -862,31 +988,28 @@ def _restamped_variance(estimate: ParameterEstimate, reference: ClusterReference
         or estimate.switched is not None
     ):
         return None
-    if reference.centring(estimate.name) is None:
+    if reference.centring(name) is None:
         return None
     curve = np.asarray(estimate.influence_curve, dtype=float).reshape(-1)
     if curve.size != np.asarray(reference.cluster).size:
         return None
-    return reference.variance(estimate.name, curve)
+    return reference.variance(name, curve)
 
 
 def _restamped_variances(
     estimate: ParameterEstimate, reference: ClusterReference
 ) -> dict[str, Any]:
     """The variance, centring and components changes :func:`_restamped_variance` gives."""
-    variance = _restamped_variance(estimate, reference)
+    variance = _restamped_variance(estimate, reference, estimate.name)
     if variance is None:
         return {}
-    changes: dict[str, Any] = {"variance": variance, "centring": reference.centring(estimate.name)}
+    centring = reference.centring(estimate.name)
+    changes: dict[str, Any] = {"variance": variance, "centring": centring}
     if estimate.components is not None:
         parts = []
         for part in estimate.components:
-            own = _restamped_variance(part, reference)
-            parts.append(
-                part
-                if own is None
-                else replace(part, variance=own, centring=reference.centring(part.name))
-            )
+            own = _restamped_variance(part, reference, estimate.name)
+            parts.append(part if own is None else replace(part, variance=own, centring=centring))
         changes["components"] = tuple(parts)
     return changes
 
@@ -909,11 +1032,12 @@ def restamp_cluster_reference(
     (``"no_cluster_variance_plugin"``, no reference). An ``"influence_curve"`` estimate whose
     own count rounds below its floor, or whose dominance condition fails, takes
     ``"few_cluster_plugin"``; any other status it carries already says more and stands
-    (:func:`~cleverly.inference.cluster.cluster_inference_status`). An estimate that still
-    shows an interval then takes the variance of :meth:`ClusterReference.variance` on its
-    centring mass (when that mass is not one per row) and the degrees of freedom of
-    :meth:`ClusterReference.reference_df` read with its curve. Every other estimate, and every
-    estimate when ``reference`` is ``None``, is returned as built.
+    (:func:`~cleverly.inference.cluster.cluster_inference_status`). An estimate that fewer than
+    three clusters decide is withheld too (:meth:`ClusterReference.withheld_status`). An
+    estimate that still shows an interval then takes the variance of
+    :meth:`ClusterReference.variance` on its centring mass (when that mass is not one per row) and
+    the degrees of freedom of :meth:`ClusterReference.reference_df` read with its curve. Every
+    other estimate, and every estimate when ``reference`` is ``None``, is returned as built.
 
     Parameters
     ----------
@@ -941,7 +1065,8 @@ def restamp_cluster_reference(
     if reference is None:
         return dict(estimates)
     out: dict[str, ParameterEstimate] = {}
-    for name, estimate in estimates.items():
+    for name, built in estimates.items():
+        estimate = replace(built, sampled_clusters=reference.sampled(name))
         if not supplies_inference(estimate.inference):
             out[name] = estimate
             continue
@@ -952,6 +1077,8 @@ def restamp_cluster_reference(
         status = _own_cluster_status(
             estimate.inference, effective, minimum if own_floor is None else own_floor
         )
+        if supplies_inference(status):
+            status = reference.withheld_status(name) or status
         changes: dict[str, Any] = {}
         if status != estimate.inference:
             changes["inference"] = status
@@ -1033,10 +1160,12 @@ def stamp_inference(
     stamped: dict[str, ParameterEstimate] = {}
     for name, estimate in estimates.items():
         own = status if isinstance(status, str) else status[name]
-        if not supplies_inference(own):
-            stamped[name] = replace(estimate, inference=own, reference_df=None)
-            continue
         changes: dict[str, Any] = {}
+        if reference is not None:
+            changes["sampled_clusters"] = reference.sampled(name)
+        if not supplies_inference(own):
+            stamped[name] = replace(estimate, inference=own, reference_df=None, **changes)
+            continue
         if is_labelled(own) and estimate.inference == "influence_curve":
             changes["inference"] = own
         if reference is not None:
@@ -1050,10 +1179,47 @@ def stamp_inference(
     return {
         name: replace(
             estimate,
-            support=support_for(classification, estimate.inference, estimate.reference_df),
+            support=support_for(
+                classification, estimate.inference, estimate.reference_df, estimand=name
+            ),
         )
         for name, estimate in stamped.items()
     }
+
+
+def carry_support(
+    copies: Mapping[str, ParameterEstimate], reported: Mapping[str, ParameterEstimate]
+) -> dict[str, ParameterEstimate]:
+    """``copies`` with none supported where the result's own estimate is experimental.
+
+    A result can label an estimate after its draws and side reports were stamped, as the
+    sparse-arm rule does. A copy that read supported then takes the support record of the
+    result's estimate. A copy that is experimental keeps its own reason.
+
+    Parameters
+    ----------
+    copies : mapping of str to ParameterEstimate
+        One draw, or another report of the same fit, keyed by estimand.
+    reported : mapping of str to ParameterEstimate
+        The estimates of the result, after the last step that labels them.
+
+    Returns
+    -------
+    dict of str to ParameterEstimate
+        ``copies`` in the same order. Only ``support`` changes: the numbers and the status
+        stay, because the interval of the copy is what it was. The levels in the
+        ``components`` of a contrast are left as they are.
+    """
+    found = dict(copies)
+    for name, estimate in copies.items():
+        own = reported.get(name)
+        if (
+            own is not None
+            and own.support.label == "experimental"
+            and estimate.support.label == "supported"
+        ):
+            found[name] = replace(estimate, support=own.support)
+    return found
 
 
 def has_t_reference(estimates: Mapping[str, ParameterEstimate]) -> bool:
@@ -1071,6 +1237,31 @@ def has_t_reference(estimates: Mapping[str, ParameterEstimate]) -> bool:
         prints a ``df`` column, and a fit skips its default simultaneous band.
     """
     return any(estimate.reference_df is not None for estimate in estimates.values())
+
+
+def fewest_sampled_clusters(estimates: Sequence[ParameterEstimate]) -> SampledClusters | None:
+    """The sampled-cluster count of an estimate derived from ``estimates``.
+
+    Parameters
+    ----------
+    estimates : sequence of ParameterEstimate
+        The inputs of the derived estimate.
+
+    Returns
+    -------
+    SampledClusters or None
+        The smallest :attr:`ParameterEstimate.sampled_clusters`, or ``None`` when an input has
+        none, since its arms are then not known. Inputs that each read one arm make a derived
+        estimate that reads the smallest of them.
+    """
+    counts = [estimate.sampled_clusters for estimate in estimates]
+    known = [count for count in counts if count is not None]
+    if not known or len(known) < len(counts):
+        return None
+    fewest = min(known, key=lambda item: item.count)
+    if fewest.group == "arm" and len(known) > 1:
+        return replace(fewest, group="smallest_arm")
+    return fewest
 
 
 def reference_label(estimate: ParameterEstimate) -> str:
@@ -1414,11 +1605,189 @@ def _range_logit_limits(
     return (float(scale.inverse(low)), float(scale.inverse(high)))
 
 
+@dataclass(frozen=True)
+class PropensityCalibration:
+    """How far the calibrated variance propensity moved an estimate's variance (X151-F18).
+
+    A point-treatment TMLE reads its influence curve at a calibrated propensity
+    (:mod:`cleverly.estimators._propensity_calibration`); its point estimate keeps the raw fit.
+    This records the comparison on the estimate. It is a diagnostic, not a label rule.
+
+    Parameters
+    ----------
+    shift : float
+        The plug-in variance at the calibrated propensity over the one at the raw, bounded fit.
+        Above one where the fitted propensity sat too high where the estimate reads it.
+    max_weight_ratio : float
+        The largest inverse weight of the calibrated propensity on a row of its own arm times
+        the mean family's auto bound: how far the largest weight passes the ceiling the auto
+        bound set on the raw fit.
+
+    Examples
+    --------
+    >>> from cleverly.inference.influence import PropensityCalibration
+    >>> PropensityCalibration(shift=1.21, max_weight_ratio=2.4).shift
+    1.21
+    """
+
+    shift: float
+    max_weight_ratio: float
+
+
 LEVERAGE_FACTOR_COUNT_MIN: float = 1.01
 """The smallest factor count the leverage multiplier divides by."""
 
 LEVERAGE_DF_MIN: float = 1.0
 """The smallest degrees of freedom the leverage cap takes."""
+
+
+def arm_leverage(
+    clever: FloatArray,
+    weights: FloatArray | None = None,
+    cluster: Any = None,
+    residual: FloatArray | None = None,
+) -> ArmLeverage:
+    r"""The leverage pieces of one arm's weighted one-parameter fluctuation.
+
+    For an arm with clever covariate :math:`h` and observation weights :math:`w` on its rows,
+    the fluctuation :math:`\hat\varepsilon = \sum w h e / \sum w h^2` gives row :math:`i`
+    the leverage mass :math:`\ell_i = w_i h_i^2 / S` and the variance share
+    :math:`q_i = w_i^2 h_i^2 / T`, with :math:`S = \sum w h^2` and :math:`T = \sum w^2 h^2`.
+    Then :math:`A = \sum \ell_i q_i`, :math:`B = \sum \ell_i^2` and the Satterthwaite count
+    of the weighted plug-in variance is :math:`c_S = 1 / \sum q_i^2`. With ``cluster`` each sum
+    runs over the clusters' totals of :math:`\ell` and :math:`q`. At unit weights
+    :math:`A = B = 1 / c_S`, and :math:`c_S` is :func:`arm_variance_share` of :math:`w h`
+    (X151-F5 0.2.12 plan, section 4.3).
+
+    Parameters
+    ----------
+    clever : ndarray
+        The arm's clever covariate :math:`h` on its rows, such as ``1 / g``.
+    weights : ndarray or None, default=None
+        The observation weights on those rows; ``None`` reads unit weights.
+    cluster : array-like or None, default=None
+        The cluster of each of those rows, or ``None``.
+    residual : ndarray or None, default=None
+        The targeted residuals :math:`\hat e` on those rows, from which the arm's residual part
+        :math:`R = \sum_g (\sum_{i \in g} w_i h_i \hat e_i)^2` of the influence-curve variance
+        is read (each row its own group without ``cluster``); ``None`` leaves it ``nan``.
+
+    Returns
+    -------
+    ArmLeverage
+        The pieces, with gradient 1 and no clustered term. An empty arm, or one whose weight is
+        0 everywhere, reads ``A = B = 0`` and an infinite count.
+
+    Examples
+    --------
+    >>> import numpy as np
+    >>> from cleverly.inference.influence import arm_leverage
+    >>> arm = arm_leverage(np.full(4, 2.0))
+    >>> arm.leverage, arm.leverage_square, arm.count
+    (0.25, 0.25, 4.0)
+    """
+    h = np.asarray(clever, dtype=float).reshape(-1)
+    w = np.ones_like(h) if weights is None else np.asarray(weights, dtype=float).reshape(-1)
+    s_sum = float(np.sum(w * h * h))
+    t_sum = float(np.sum(w * w * h * h))
+    if h.size == 0 or not (s_sum > 0.0 and t_sum > 0.0):
+        return ArmLeverage(0.0, 0.0, math.inf, math.nan)
+    mass = w * h * h / s_sum
+    share = w * w * h * h / t_sum
+    part = None if residual is None else w * h * np.asarray(residual, dtype=float).reshape(-1)
+    if cluster is not None:
+        _, groups = np.unique(np.asarray(cluster).reshape(-1), return_inverse=True)
+        mass = np.bincount(groups, weights=mass)
+        share = np.bincount(groups, weights=share)
+        if part is not None:
+            part = np.bincount(groups, weights=part)
+    fourth = float(np.sum(share * share))
+    return ArmLeverage(
+        leverage=float(np.sum(mass * share)),
+        leverage_square=float(np.sum(mass * mass)),
+        count=math.inf if fourth == 0.0 else 1.0 / fourth,
+        residual=math.nan if part is None else float(np.sum(part * part)),
+    )
+
+
+@dataclass(frozen=True)
+class ArmLeverage:
+    """The leverage pieces of one arm an inverse-propensity estimate reads (X151-F5 0.2.12).
+
+    :func:`arm_leverage` reads them off the arm's clever covariate and observation weights.
+    :meth:`factor` is the arm's variance factor; a contrast combines its arms' factors over
+    their residual shares (:attr:`LeverageCorrection.multiplier`).
+
+    Parameters
+    ----------
+    leverage : float
+        ``A``, the leverage mass weighted by the variance share, summed over rows or clusters.
+    leverage_square : float
+        ``B``, the summed squared leverage mass.
+    count : float
+        ``c_S``, the Satterthwaite count of the arm's weighted plug-in variance.
+    residual : float
+        ``R_a``, the arm's residual (leverage-shrunk) part of the influence-curve variance,
+        ``nan`` when unread.
+    gradient : float, default=1.0
+        ``gamma_a``, the delta-method gradient of the estimand in the arm's mean on its interval
+        scale: 1 or -1 for a difference, ``1 / mu`` for a log risk ratio, ``1 / (mu (1 - mu))``
+        for a log odds ratio.
+    cluster_term : float, default=0.0
+        The clustered arm term the factor adds over :attr:`count`
+        (:func:`cleverly.estimators._arm_leverage.cluster_arm_allowance`).
+    rows : float, default=nan
+        The arm's row count, :func:`arm_variance_share` of its weight on its rows.
+    key : str, default=""
+        The arm's identity within a fit, such as ``"arm:1"`` for arm 1's inverse-propensity
+        block, ``"flat:1"`` for its flat block in an ATT, ``"arm:1@s=0"`` for arm 1's block in
+        stratum ``s=0`` and ``"regime:always"`` for the followers of a regime: a contrast built
+        after the fit merges two inputs' arms only when they share it. Empty for an arm built
+        without one.
+
+    Attributes
+    ----------
+    concentrated : bool
+    """
+
+    leverage: float
+    leverage_square: float
+    count: float
+    residual: float
+    gradient: float = 1.0
+    cluster_term: float = 0.0
+    rows: float = math.nan
+    key: str = ""
+
+    @classmethod
+    def unit(cls, count: float, cluster_term: float = 0.0) -> ArmLeverage:
+        """The pieces of an arm of ``count`` equal unit weights: ``A = B = 1 / count``."""
+        inverse = 1.0 / max(count, LEVERAGE_FACTOR_COUNT_MIN)
+        return cls(inverse, inverse, count, math.nan, cluster_term=cluster_term, rows=count)
+
+    @property
+    def concentrated(self) -> bool:
+        """Whether ``1 - 2A + B < 1 / ARM_LEVERAGE_COUNT_FLOOR``, ``c < 2`` unweighted."""
+        return bool(
+            1.0 - 2.0 * self.leverage + self.leverage_square < 1.0 / ARM_LEVERAGE_COUNT_FLOOR
+        )
+
+    def factor(self, allowance: float) -> float:
+        """``(1 + (1 + b) B) / (1 - 2A + B) + term / c_S`` at the allowance ``b``.
+
+        A :attr:`concentrated` arm is held at the count floor: ``A = B = 1 / 2`` and the count
+        2, which gives ``3 + b`` plus the clustered term over 2.
+        """
+        leverage, square = self.leverage, self.leverage_square
+        count = max(self.count, LEVERAGE_FACTOR_COUNT_MIN)
+        if self.concentrated:
+            # The whole arm is held at c = 2, its clustered term included. A concentrated arm has
+            # c_S < 2 at any weights, as 1 - 2A + B = 1 - 1 / c_S + sum((l - q)^2), so its term
+            # over c_S would pass the held one.
+            leverage = square = 1.0 / ARM_LEVERAGE_COUNT_FLOOR
+            count = ARM_LEVERAGE_COUNT_FLOOR
+        base = (1.0 + (1.0 + allowance) * square) / (1.0 - 2.0 * leverage + square)
+        return base + self.cluster_term / count
 
 
 @dataclass(frozen=True)
@@ -1427,28 +1796,49 @@ class LeverageCorrection:
 
     An arm whose inverse-propensity weight sits on few rows has a plug-in influence-curve
     variance that is biased low, by about ``1 / count``, the summed squared leverage of the
-    fluctuation. The correction multiplies the variance by :attr:`multiplier`, the HC3 factor
-    ``1 + 2 / count`` widened by an allowance, and reads a Student t at :attr:`df`. The counts
-    are :func:`arm_variance_share` of the arm's weight; an estimand that reads several arms
-    takes the smallest.
+    fluctuation. The correction multiplies the variance by :attr:`multiplier` and reads a
+    Student t at :attr:`df`. The first-order factor is ``1 + (2 + allowance) / count``, the HC3
+    factor widened by an allowance, at the smallest :func:`arm_variance_share` over the arms the
+    estimand reads. With :attr:`exact` the factor is the derived one of each arm's weighted
+    fluctuation (:meth:`ArmLeverage.factor`), combined over a contrast's arms by their residual
+    shares, and the degrees of freedom are capped at the Satterthwaite count in the cap's scope
+    (X151-F5 0.2.12 plan, section 4.3).
 
     Parameters
     ----------
     factor_count : float
-        The count the multiplier reads: the row count on an unclustered fit and the
+        The count the first-order multiplier reads: the row count on an unclustered fit and the
         cluster-level count on a clustered one.
     label_count : float
         The row count, which the degrees of freedom and the label read.
     allowance : float
         What the multiplier adds to the HC3 coefficient 2, for the bias that remains after it.
+        With :attr:`exact` it is ``b`` alone, and the clustered term sits on each arm.
     scales_variance : bool, default=True
         Whether the variance takes the multiplier. ``False`` on a jackknife or a replicate
         variance, linearized or refit, which takes the degrees-of-freedom cap only.
+    exact : bool, default=False
+        Whether the multiplier is the derived factor (``True``) or the first-order one.
+    arms : tuple of ArmLeverage, default=()
+        Each arm's pieces, read by the derived factor. Empty reads one arm of
+        ``factor_count`` unit weights with :attr:`cluster_term`.
+    cluster_term : float, default=0.0
+        The clustered term of a derived record without :attr:`arms`.
+    cap_count : float or None, default=None
+        The Satterthwaite count the degrees of freedom are capped at, the smallest over the
+        arms, or ``None`` outside the cap's scope.
+    row_factor_count : float, default=nan
+        The row count of the factor's weights, which equals ``factor_count`` on an unclustered
+        fit.
+    total_variance : float, default=nan
+        The influence-curve variance before the correction.
 
     Attributes
     ----------
     multiplier : float
     df : float
+    concentrated : bool
+    shares : tuple of float
 
     Examples
     --------
@@ -1456,22 +1846,85 @@ class LeverageCorrection:
     >>> record = LeverageCorrection(factor_count=20.0, label_count=20.0, allowance=2.0)
     >>> record.multiplier, record.df
     (1.2, 19.0)
+    >>> exact = LeverageCorrection(factor_count=20.0, label_count=20.0, allowance=0.0, exact=True)
+    >>> round(exact.multiplier, 6)
+    1.105263
     """
 
     factor_count: float
     label_count: float
     allowance: float
     scales_variance: bool = True
+    exact: bool = False
+    arms: tuple[ArmLeverage, ...] = ()
+    cluster_term: float = 0.0
+    cap_count: float | None = None
+    row_factor_count: float = math.nan
+    total_variance: float = math.nan
+
+    def _arms(self) -> tuple[ArmLeverage, ...]:
+        """:attr:`arms`, or one arm of unit weights at ``factor_count``."""
+        return self.arms or (ArmLeverage.unit(self.factor_count, self.cluster_term),)
+
+    @property
+    def shares(self) -> tuple[float, ...]:
+        """Each arm's share ``gamma_a^2 R_a / sum gamma^2 R`` of the residual variance.
+
+        One arm takes the whole share. Where the residual parts are not all read, or sum to 0,
+        the arm with the largest factor takes it, which is the larger multiplier.
+        """
+        arms = self._arms()
+        if len(arms) > 1 and self.shares_read:
+            parts = np.array([arm.gradient**2 * arm.residual for arm in arms], dtype=float)
+            return tuple(float(part / np.sum(parts)) for part in parts)
+        largest = int(np.argmax([arm.factor(self.allowance) for arm in arms]))
+        return tuple(1.0 if index == largest else 0.0 for index in range(len(arms)))
+
+    @property
+    def shares_read(self) -> bool:
+        """Whether :attr:`shares` read the arms' residual parts: ``True`` on one arm, and on a
+        contrast whose parts are all read and sum above 0. ``False`` where the shares fell back
+        to the largest-factor arm."""
+        arms = self._arms()
+        if len(arms) <= 1:
+            return True
+        parts = np.array([arm.gradient**2 * arm.residual for arm in arms], dtype=float)
+        return bool(np.all(np.isfinite(parts)) and float(np.sum(parts)) > 0.0)
+
+    @property
+    def concentrated(self) -> bool:
+        """Whether an arm of a derived record is held at the count floor."""
+        return self.exact and any(arm.concentrated for arm in self._arms())
 
     @property
     def multiplier(self) -> float:
-        """``1 + (2 + allowance) / factor_count``, the count floored at 1.01."""
-        return 1.0 + (2.0 + self.allowance) / max(self.factor_count, LEVERAGE_FACTOR_COUNT_MIN)
+        """The variance factor.
+
+        First-order: ``1 + (2 + allowance) / factor_count``, the count floored at 1.01. With
+        :attr:`exact`: ``1 + sum_a s_a (m_a - 1)``, with ``m_a`` each arm's
+        :meth:`ArmLeverage.factor` and ``s_a`` its :attr:`shares`.
+        """
+        if not self.exact:
+            return 1.0 + (2.0 + self.allowance) / max(self.factor_count, LEVERAGE_FACTOR_COUNT_MIN)
+        arms = self._arms()
+        return 1.0 + sum(
+            share * (arm.factor(self.allowance) - 1.0)
+            for share, arm in zip(self.shares, arms, strict=True)
+        )
 
     @property
     def df(self) -> float:
-        """``label_count - 1``, floored at 1: the cap on the estimate's degrees of freedom."""
-        return max(self.label_count - 1.0, LEVERAGE_DF_MIN)
+        """The cap on the estimate's degrees of freedom, floored at 1.
+
+        ``label_count - 1``; with :attr:`cap_count`, the smaller of that and ``cap_count - 1``;
+        1 on a :attr:`concentrated` record.
+        """
+        if self.concentrated:
+            return LEVERAGE_DF_MIN
+        count = self.label_count
+        if self.exact and self.cap_count is not None:
+            count = min(count, self.cap_count)
+        return max(count - 1.0, LEVERAGE_DF_MIN)
 
 
 @dataclass(frozen=True)
@@ -1567,8 +2020,8 @@ class ParameterEstimate:
         it: ``"binomial"`` for a binary outcome and ``"gaussian"`` for a continuous one.
         ``None`` when the builder does not record it. A contrast keeps the family its inputs
         share. It decides :attr:`effective_df`, and on an unclustered estimate of a
-        ``"gaussian"`` outcome :attr:`ci` is the skew-widened t interval
-        (:func:`~cleverly.inference.skew_widened_ci`).
+        ``"gaussian"`` outcome, or one with :attr:`skew_interval`, :attr:`ci` is the
+        skew-widened t interval (:func:`~cleverly.inference.skew_widened_ci`).
     components : tuple of ParameterEstimate or None
         The two bounded means ``(minuend, subtrahend)`` of one fit that a bounded difference
         is the difference of, when its builder records them, and ``None`` otherwise. A
@@ -1630,8 +2083,13 @@ class ParameterEstimate:
         (:func:`~cleverly._inference_status.estimand_interval_floor`); ``None`` for a family's
         measured contrast, which reads the family floor, and outside every family.
     floor_reason : str or None
-        Why no study measured the estimate below 40 clusters, one of
+        Why no study sets a floor for the estimate below 40 clusters, one of
         :data:`~cleverly._inference_status.UNMEASURED_REASONS`; ``None`` for a measured estimate.
+    sampled_clusters : SampledClusters or None
+        The clusters that could have shown a kind of cluster to the estimate
+        (:func:`~cleverly.inference.cluster.sampled_clusters`), which the summary's note on the
+        population of clusters reads. No status, reference or interval reads it. ``None`` for an
+        unclustered or replicate fit, and when the estimate's arms are not known.
     curve_t_reference : bool
         Whether an unclustered estimate with no :attr:`reference_df` reads a Student t at
         ``max(small_sample_df, 5)`` on the scale it already uses (range-logit, identity, log
@@ -1641,6 +2099,12 @@ class ParameterEstimate:
         stored difference does. A continuous-time survival risk and difference declare it only
         while ``cleverly.survival.result.CURVE_T_RISKS`` is on; it is off, because the t did not
         ship.
+    skew_interval : bool
+        Whether an unclustered estimate takes the skew-widened t interval whatever its
+        :attr:`outcome_family`, as an estimate of a continuous outcome does. A dose-response
+        pair declares it. A clustered, transformed or ratio estimate, one with a
+        :attr:`reference_df` or a :attr:`curve_t_reference`, and one that takes the range-logit
+        or MOVER interval ignore it and keep their own rule.
     leverage : LeverageCorrection or None
         The small-sample leverage correction of an inverse-propensity arm estimate
         (:func:`apply_leverage`), or ``None``. With it :attr:`variance` already carries
@@ -1654,6 +2118,12 @@ class ParameterEstimate:
         difference's multiplier. A clustered estimate reads the t at
         ``min(reference_df, df)``, or at ``df`` without a :attr:`reference_df`, and
         :attr:`reference_df` itself keeps the cluster reference.
+    propensity_calibration : PropensityCalibration or None
+        On an estimate whose curve reads the calibrated variance propensity, how far that moved
+        its plug-in variance (:class:`PropensityCalibration`); ``None`` otherwise. A stratum
+        estimate records its own shift. A fit with ``repeats`` above 1 records the median shift
+        and the largest weight ratio of its draws, and a two-phase fit the shift of its second
+        pass's curve, before the phase-one augmentation.
     partition : FoldPartition or None
         The validation partition the ``"fold_evaluated"`` rule reads on a clustered fit or
         under the fold-centred form; ``None`` otherwise. One record is shared by a fit's
@@ -1661,7 +2131,15 @@ class ParameterEstimate:
     centring : ndarray or None
         On a clustered estimate, the ``(n,)`` centring mass its cluster-robust variance reads
         (:func:`~cleverly.inference.influence_variance`): the weights, or the treated weights
-        of an ATT. ``None`` reads one per row.
+        of an ATT, times the stratum indicator for a stratum estimate. ``None`` reads one per
+        row, unless :attr:`cluster_terms` is set.
+    cluster_terms : ClusterTerms or None
+        The per-cluster terms (:class:`~cleverly.inference.cluster.ClusterTerms`) of a clustered
+        estimate whose curve and one mass do not give them, on the scale of
+        :attr:`influence_curve`: one derived from estimates with different centring masses,
+        which combines its inputs' terms by the gradient, or a fold-evaluated one, whose terms
+        centre inside its validation folds. The variance, the joint covariance and a band read
+        them in place of the curve and :attr:`centring`. ``None`` on every other estimate.
     score_offset : float
         The sample mean the curve carries by construction rather than through an unsolved
         equation; :attr:`score` subtracts it. Zero except for a continuous dose's working-model
@@ -1780,10 +2258,14 @@ class ParameterEstimate:
     effective_clusters: float | None = None
     estimand_floor: int | None = None
     floor_reason: str | None = None
+    sampled_clusters: SampledClusters | None = None
     curve_t_reference: bool = False
+    skew_interval: bool = False
     leverage: LeverageCorrection | None = None
+    propensity_calibration: PropensityCalibration | None = None
     partition: FoldPartition | None = field(default=None, compare=False, repr=False)
     centring: FloatArray | None = field(default=None, compare=False, repr=False)
+    cluster_terms: ClusterTerms | None = field(default=None, compare=False, repr=False)
     score_offset: float = 0.0
     small_sample_df: float | None = field(init=False, compare=False, repr=False)
     acceleration: float | None = field(init=False, compare=False, repr=False)
@@ -1861,20 +2343,24 @@ class ParameterEstimate:
     def effective_df(self) -> float | None:
         """The degrees of freedom the small-sample reference rule assigns this estimate.
 
-        :attr:`reference_df` on a clustered estimate. On an unclustered one,
+        On a clustered estimate, and on any that carries a :attr:`reference_df`,
+        :attr:`reference_df` capped by :attr:`leverage`. On any other,
         ``max(small_sample_df, 5)`` when it declares :attr:`curve_t_reference` (its interval
-        and test then read that t) or when :attr:`outcome_family` is ``"gaussian"``, and
-        ``None``, the normal reference, otherwise: for a binary outcome and for an estimate
-        whose family is not recorded alike. The skew-widened interval of an unclustered
-        estimate of a continuous outcome reads it (:attr:`interval_scale` ``"skew_t"``).
+        and test then read that t), when :attr:`outcome_family` is ``"gaussian"``, or when it
+        declares :attr:`skew_interval` and takes that interval, and ``None``, the normal
+        reference, otherwise: for a binary outcome and for an estimate whose family is not
+        recorded alike. The skew-widened interval reads it (:attr:`interval_scale`
+        ``"skew_t"``).
         """
-        if self.n_clusters < self.n:
+        if self.n_clusters < self.n or self.reference_df is not None:
             return self._capped_reference()
         if self.curve_t_reference:
             return self._curve_df()
         if self._mover_arms() is not None and self.leverage is not None:
             return min(self._leverage_arm_df(arm) for arm in self._mover_arms() or ())
-        if self.outcome_family == "gaussian" and self.small_sample_df is not None:
+        if self.small_sample_df is not None and (
+            self.outcome_family == "gaussian" or (self.skew_interval and self._takes_skew())
+        ):
             if self.leverage is None:
                 return max(self.small_sample_df, 5.0)
             return max(min(self.small_sample_df, self.leverage.df), 5.0)
@@ -1932,7 +2418,8 @@ class ParameterEstimate:
         ``(0, 1)`` on the ``"level"`` scale) or an estimate under :attr:`range_interval`,
         ``"mover"`` for a bounded difference whose :attr:`components` the interval reads,
         ``"skew_t"`` for an unclustered estimate of a continuous outcome (:attr:`outcome_family`
-        ``"gaussian"``) on a scale other than a ratio, and ``"identity"`` otherwise.
+        ``"gaussian"``), or one that declares :attr:`skew_interval`, on a scale other than a
+        ratio, and ``"identity"`` otherwise.
         """
         if self.transform is not None:
             return self.transform.name
@@ -2003,31 +2490,43 @@ class ParameterEstimate:
             return None
         return minuend, subtrahend
 
+    def _takes_skew(self) -> bool:
+        """Whether the estimate takes the skew-widened interval, its df aside.
+
+        :attr:`effective_df` and :meth:`_skew_reference` both read it, so an estimate that
+        declares :attr:`skew_interval` has a df only where its interval uses one. It reads no df
+        itself: :meth:`_skew_reference` reads :attr:`effective_df`, which would recurse.
+        """
+        return (
+            (self.outcome_family == "gaussian" or self.skew_interval)
+            and self.transform is None
+            and not self.curve_t_reference
+            and self.scale != "ratio"
+            and self.n_clusters >= self.n
+            and self.reference_df is None
+            and self.acceleration is not None
+            and bool(np.isfinite(self.acceleration))
+            and self._range_scale() is None
+            and self._mover_arms() is None
+        )
+
     def _skew_reference(self) -> tuple[float, float] | None:
         """``(df, acceleration)`` of the skew-widened interval, or ``None`` when it does not apply.
 
-        An unclustered estimate of a continuous outcome with no transform, no t reference (nor
-        :attr:`curve_t_reference`) and a scale other than a ratio, whose :attr:`effective_df` and
+        An unclustered estimate of a continuous outcome, or one that declares
+        :attr:`skew_interval`, with no transform, no t reference (nor :attr:`curve_t_reference`)
+        and a scale other than a ratio, whose :attr:`effective_df` and
         :attr:`acceleration` are known. An estimate that also takes the range-logit scale keeps it,
         as :attr:`interval_scale` reads the range-logit scale first: no builder sets :attr:`bounds`
         on a continuous outcome, but a copy made with ``dataclasses.replace`` can, and its interval,
         test and scale then agree.
         """
-        if (
-            self.transform is not None
-            or self.curve_t_reference
-            or self._range_scale() is not None
-            or self.scale == "ratio"
-            or self.outcome_family != "gaussian"
-            or self.n_clusters < self.n
-            or self.reference_df is not None
-            or self.acceleration is None
-            or not np.isfinite(self.acceleration)
-        ):
+        if not self._takes_skew():
             return None
         df = self.effective_df
         if df is None:
             return None
+        assert self.acceleration is not None
         return float(df), float(self.acceleration)
 
     def _mover_interval(
@@ -2278,8 +2777,9 @@ class ParameterEstimate:
         status, which only a hand-built estimate can, keeps the identity interval.
 
         A bounded difference with usable :attr:`components` takes correlated MOVER on the two
-        means' logit-scale intervals, and an unclustered estimate of a continuous outcome
-        takes the skew-widened t at :attr:`effective_df` with :attr:`acceleration`
+        means' logit-scale intervals, and an unclustered estimate of a continuous outcome, or
+        one with :attr:`skew_interval`, takes the skew-widened t at :attr:`effective_df` with
+        :attr:`acceleration`
         (:attr:`interval_scale` ``"mover"`` and ``"skew_t"``). On either, ``widen`` adds the
         remaining score to each side's half-width.
 
@@ -2684,13 +3184,20 @@ class ParameterEstimate:
         ``bootstrap_std_err``, ``bootstrap_ci_lower`` and ``bootstrap_ci_upper``. The bootstrap
         columns take the same diagnostic names when :func:`bootstrap_is_diagnostic` is
         ``True``. A fit with a bootstrap adds ``bootstrap_support``, the label of the bootstrap
-        summary. A transformed estimate adds ``transform`` and ``transform_psi``, the estimate
+        summary. Percentile rows add ``bootstrap_support_reason``, ``bootstrap_n_requested``,
+        ``bootstrap_n_usable``, ``bootstrap_n_failed`` (refits that raised) and
+        ``bootstrap_level`` (a fraction). A transformed estimate adds
+        ``transform`` and ``transform_psi``, the estimate
         on the transform's scale. ``interval_scale`` names the scale the interval is formed on
         (:attr:`interval_scale`). An estimate with a Student t reference adds ``reference_df``,
         and its bootstrap columns take the diagnostic names. An estimate under the leverage
         correction (:attr:`leverage`) adds ``leverage_multiplier`` (1 on a refit route, which
         keeps its variance), ``leverage_df``, the cap on its degrees of freedom, and
-        ``arm_count``, the count of rows its sparsest arm's weight sits on. An estimate under a
+        ``arm_count``, the count of rows its sparsest arm's weight sits on. An estimate whose curve
+        reads the calibrated variance propensity (:attr:`propensity_calibration`) adds
+        ``propensity_calibration_shift``, its plug-in variance over the one at the raw fit, and
+        ``propensity_calibration_max_weight``, its largest weight over the auto bound's ceiling.
+        An estimate under a
         declared stopping rule adds ``rule_widened`` (``True``) and ``residual_margin``, so a
         consumer can tell that ``ci_lower`` and ``ci_upper`` include the margin. An estimate
         under the ``"switched"`` rule adds ``variance_source``, both standard errors
@@ -2718,7 +3225,7 @@ class ParameterEstimate:
         """
         row: dict[str, Any] = {"estimand": self.name, "psi": self.psi}
         row["support"] = self.support.label
-        if self.support.label == "experimental" or outcome_conditions(self.support.reason):
+        if self.support.label == "experimental" or support_conditions(self.support.reason):
             row["support_reason"] = self.support.reason
         if self.support.label == "experimental":
             row["support_evidence"] = ";".join(self.support.evidence)
@@ -2739,6 +3246,9 @@ class ParameterEstimate:
             )
             row["leverage_df"] = self.leverage.df
             row["arm_count"] = self.leverage.label_count
+        if self.propensity_calibration is not None:
+            row["propensity_calibration_shift"] = self.propensity_calibration.shift
+            row["propensity_calibration_max_weight"] = self.propensity_calibration.max_weight_ratio
         if self.policy is not None:
             row["variance_source"] = self.variance_source
             row["influence_curve_std_err"] = float(
@@ -2790,6 +3300,12 @@ class ParameterEstimate:
                 row[bootstrap_column(key, self.inference, diagnostic)] = value
             row["bootstrap_support"] = self.bootstrap.support.label
             row["bootstrap_interval"] = self.bootstrap.interval
+            if self.bootstrap.interval == "percentile":
+                row["bootstrap_support_reason"] = self.bootstrap.support.reason
+                row["bootstrap_n_requested"] = self.bootstrap.n_requested
+                row["bootstrap_n_usable"] = self.bootstrap.n_replicates
+                row["bootstrap_n_failed"] = self.bootstrap.n_failed_refits
+                row["bootstrap_level"] = self.bootstrap.level
             if self.bootstrap.interval == "bca":
                 row["bootstrap_z0"] = self.bootstrap.z0
                 row["bootstrap_acceleration"] = self.bootstrap.acceleration
@@ -2916,6 +3432,15 @@ class BootstrapSummary:
         nonfinite, or out-of-domain derived values.
     draws : ndarray
         The finite replicate estimates.
+    n_requested : int
+        Number of full refits requested.
+    n_failed_refits : int
+        Refits that raised. Subtract this and the usable count from the request
+        to count successful refits without a finite value for this target.
+    level : float
+        Confidence level of the two-sided limits, as a fraction.
+    _measured : tuple of int and float or None, default=None
+        Requested count and alpha for an otherwise eligible percentile interval.
     diagnostic : bool, default=False
         Whether the fit declares the bootstrap interval a diagnostic. ``True`` publishes
         the columns under their diagnostic names, through :func:`bootstrap_column`, at every
@@ -2934,8 +3459,9 @@ class BootstrapSummary:
         when ``below_floor`` is ``False``.
     support : Support, default=UNCLASSIFIED
         Whether a registered row measures the interval of the fit that produced it. A row
-        that lists the interval's kind (``bootstrap`` or ``bootstrap_bca``) makes it
-        ``supported``. Every other fit that publishes the interval makes it ``experimental``.
+        must list the interval's kind (``bootstrap`` or ``bootstrap_bca``). Two-sided
+        percentile support also requires a 95% interval and all 200 requested refits
+        to succeed and give finite estimates. One-sided limits are descriptive.
     interval : {"percentile", "bca"}, default="percentile"
         Which interval ``ci`` and the one-sided limits are: the ``np.quantile`` percentile
         limits, or the bias-corrected and accelerated limits of
@@ -2954,6 +3480,10 @@ class BootstrapSummary:
     n_replicates: int
     n_failed: int
     draws: FloatArray
+    n_requested: int
+    n_failed_refits: int
+    level: float
+    _measured: tuple[int, float] | None = None
     diagnostic: bool = False
     boundary_node: bool = False
     below_floor: bool = False
@@ -3002,17 +3532,29 @@ _SECOND_MOMENT_CLUSTER_REFUSAL = (
 )
 
 
-def shared_leverage(estimates: Sequence[ParameterEstimate]) -> LeverageCorrection | None:
+def shared_leverage(
+    estimates: Sequence[ParameterEstimate], gradient: Sequence[float] | None = None
+) -> LeverageCorrection | None:
     """The leverage correction of an estimate derived from ``estimates``, or ``None``.
 
     The smallest factor and label counts of the inputs that carry a correction, at their
-    allowance, as a fitted contrast reads the smallest count over the arms it involves.
+    allowance, as a fitted contrast reads the smallest count over the arms it involves. When
+    every input's record is derived (:attr:`LeverageCorrection.exact`) the result is derived
+    too, with the largest clustered term and the smallest cap. Given the derived estimate's
+    ``gradient`` in each input on that input's inference scale, and arm pieces on every input,
+    it reads the inputs' arms, each arm's gradient multiplied by its input's, and an arm two
+    inputs share once at the sum of its gradients: the residual-share combination of a fitted
+    contrast (X151-F5 0.2.12 plan, section 4.3), so ``ey1 - ey0`` built after the fit
+    takes the fitted ATE's factor. Without them it reads unit weights of the smallest count.
     ``None`` when no input carries one.
 
     Parameters
     ----------
     estimates : sequence of ParameterEstimate
         The inputs of the derived estimate.
+    gradient : sequence of float or None, default=None
+        The derived estimate's gradient in each input, on the input's inference scale, in
+        the order of ``estimates``.
 
     Returns
     -------
@@ -3022,11 +3564,48 @@ def shared_leverage(estimates: Sequence[ParameterEstimate]) -> LeverageCorrectio
     records = [estimate.leverage for estimate in estimates if estimate.leverage is not None]
     if not records:
         return None
+    exact = all(record.exact for record in records)
+    caps = [record.cap_count for record in records if record.cap_count is not None]
     return LeverageCorrection(
         factor_count=min(record.factor_count for record in records),
         label_count=min(record.label_count for record in records),
         allowance=max(record.allowance for record in records),
+        exact=exact,
+        arms=_contrast_arms(estimates, gradient) if exact else (),
+        cluster_term=max(
+            max([record.cluster_term, *(arm.cluster_term for arm in record.arms)])
+            for record in records
+        )
+        if exact
+        else 0.0,
+        cap_count=min(caps) if exact and caps else None,
     )
+
+
+def _contrast_arms(
+    estimates: Sequence[ParameterEstimate], gradient: Sequence[float] | None
+) -> tuple[ArmLeverage, ...]:
+    """The arms a derived contrast reads, or ``()`` where they are not all known.
+
+    Each input's arms at its gradient times the contrast's, an arm two inputs share once at
+    the sum. An arm the contrast's gradient leaves at 0 is dropped unless every one is.
+    """
+    if gradient is None or len(gradient) != len(estimates):
+        return ()
+    merged: dict[tuple[Any, ...], ArmLeverage] = {}
+    for index, (estimate, slope) in enumerate(zip(estimates, gradient, strict=True)):
+        record = estimate.leverage
+        if record is None or not record.arms or not math.isfinite(slope):
+            return ()
+        for position, arm in enumerate(record.arms):
+            # An arm merges with another input's only on the same identity; an
+            # arm without one is its own.
+            key = (arm.key,) if arm.key else ("", index, position)
+            known = merged.get(key)
+            weight = slope * arm.gradient + (0.0 if known is None else known.gradient)
+            merged[key] = replace(arm, gradient=weight)
+    arms = tuple(arm for arm in merged.values() if arm.gradient != 0.0)
+    return arms or tuple(merged.values())
 
 
 def with_leverage(
@@ -3270,7 +3849,8 @@ def interval_reference(
     interval rather than a normal ``psi +/- z * se`` rebuilt beside it. The rule is the
     estimate's: its :attr:`~ParameterEstimate.reference_df` (set over the target's rows and
     clusters), its scale or transform, the range-logit scale of a bounded mean, the
-    skew-widened t of an unclustered continuous outcome, and correlated MOVER for a bounded
+    skew-widened t of an unclustered continuous outcome or of an estimate that declares
+    ``skew_interval``, and correlated MOVER for a bounded
     difference.
 
     With no ``psi``, ``std_error`` or ``influence_curve`` the limits are the estimate's own
@@ -3319,7 +3899,7 @@ def interval_reference(
     Raises
     ------
     ValueError
-        When ``level`` lies outside ``(0, 1)`` (``[0.5, 1)`` one-sided), ``margin`` is
+        When ``level`` lies outside ``(0, 1)`` (``(0.5, 1)`` one-sided), ``margin`` is
         negative, ``influence_curve`` comes without ``std_error``, or ``components`` do not
         make the end point a MOVER difference.
 
@@ -3355,8 +3935,8 @@ def interval_reference(
             raise ValueError(f"level must lie in (0, 1); got {level!r}")
         alpha = 1.0 - level
     elif sided == "one":
-        if not 0.5 <= level < 1.0:
-            raise ValueError(f"a one-sided level must lie in [0.5, 1); got {level!r}")
+        if not 0.5 < level < 1.0:
+            raise ValueError(f"a one-sided level must lie in (0.5, 1); got {level!r}")
         alpha = 2.0 * (1.0 - level)
     else:
         raise ValueError(f"sided must be 'two' or 'one'; got {sided!r}")
@@ -3484,6 +4064,7 @@ def make_estimate(
     outcome_family: OutcomeFamily | None = None,
     range_interval: bool = False,
     curve_t_reference: bool = False,
+    skew_interval: bool = False,
     predictable_variance: float | None = None,
     policy: PolicyCovariance | None = None,
     gradient: FloatArray | None = None,
@@ -3496,6 +4077,7 @@ def make_estimate(
     refit: tuple[RefitCovariance, FloatArray, Sequence[int]] | None = None,
     partition: FoldPartition | None = None,
     centring: FloatArray | None = None,
+    cluster_terms: ClusterTerms | None = None,
     score_offset: float = 0.0,
 ) -> ParameterEstimate:
     """Assemble a :class:`ParameterEstimate`, computing its variance under its rule.
@@ -3565,6 +4147,9 @@ def make_estimate(
         Whether the interval and test read a Student t at ``max(small_sample_df, 5)``, the
         curve's moment degrees of freedom floored at 5
         (:attr:`ParameterEstimate.curve_t_reference`).
+    skew_interval : bool, default=False
+        Whether an unclustered estimate takes the skew-widened t interval whatever its
+        ``outcome_family`` (:attr:`ParameterEstimate.skew_interval`).
     predictable_variance : float or None, default=None
         The estimate's predictable variation on its inference scale, under the
         ``"switched"`` rule only, which refuses ``policy``, ``gradient``, ``node`` and
@@ -3613,6 +4198,11 @@ def make_estimate(
         ``(n,)`` centring mass of each row, which the clustered variance's leverage reads
         (:func:`~cleverly.inference.influence_variance`): the weights, the treated weights of
         an ATT. ``None`` reads one per row.
+    cluster_terms : ClusterTerms or None, default=None
+        The terms of a clustered estimate derived from estimates with different centring
+        masses, or from fold-evaluated ones (:attr:`ParameterEstimate.cluster_terms`). They
+        replace the curve's variance at one mass wherever it is read, so ``centring`` is not
+        given beside them.
     score_offset : float, default=0.0
         The curve's mean by construction (:attr:`ParameterEstimate.score_offset`).
 
@@ -3625,6 +4215,14 @@ def make_estimate(
         ``node``, its node record.
     """
     ic = np.asarray(influence_curve, dtype=float).reshape(-1)
+    if cluster_terms is not None and (cluster is None or centring is not None):
+        raise ValueError("cluster_terms= needs cluster= and replaces centring=")
+
+    def curve_variance() -> float:
+        if cluster_terms is not None:
+            return terms_variance(cluster_terms.variance, ic.size)
+        return influence_variance(ic, cluster, centring)
+
     record: PolicyVariance | None = None
     switched: SwitchedVariance | None = None
     supplement: NodeVariance | None = None
@@ -3659,7 +4257,7 @@ def make_estimate(
                 f"{len(jackknife.names)} estimates"
             )
         jackknife_record = JackknifeVariance(
-            jackknife, lam, influence_variance(ic, cluster, centring), tuple(jackknife_failed)
+            jackknife, lam, curve_variance(), tuple(jackknife_failed)
         )
     if covariance_rule == "switched" and predictable_variance is None:
         # A copy of a switched estimate that does not carry its predictable variation.
@@ -3699,7 +4297,7 @@ def make_estimate(
                 f"node_gradient has {weights.size} entries and the loadings have "
                 f"{len(node.levels)} levels"
             )
-        supplement = NodeVariance(node, weights, influence_variance(ic, cluster, centring))
+        supplement = NodeVariance(node, weights, curve_variance())
         variance = supplement.variance
     elif covariance_rule == "policy_weighted" or policy is not None or gradient is not None:
         record = _policy_record(ic, covariance_rule, cluster, policy, gradient)
@@ -3711,9 +4309,13 @@ def make_estimate(
     elif covariance_rule == "fold_evaluated":
         if cluster is not None and (partition is None or partition.cluster is None):
             raise ValueError(FOLD_PARTITION_REFUSAL)
-        variance = fold_evaluated_variance(ic, partition)
+        variance = (
+            fold_evaluated_variance(ic, partition)
+            if cluster_terms is None
+            else terms_variance(cluster_terms.variance, ic.size)
+        )
     elif covariance_rule == "centered":
-        variance = influence_variance(ic, cluster, centring)
+        variance = curve_variance()
     else:
         raise ValueError(
             "covariance_rule must be 'centered', 'second_moment', 'policy_weighted', "
@@ -3736,7 +4338,7 @@ def make_estimate(
             replicate_record = ReplicateVariance(
                 design=replicates,
                 route="linearized",
-                influence_variance=influence_variance(ic, cluster, centring),
+                influence_variance=curve_variance(),
                 df=df,
             )
             variance = replicate_variance(ic, replicates) + node_part
@@ -3751,7 +4353,7 @@ def make_estimate(
             replicate_record = ReplicateVariance(
                 design=replicates,
                 route="refit",
-                influence_variance=influence_variance(ic, cluster, centring),
+                influence_variance=curve_variance(),
                 df=float("nan") if reference_df is None else float(reference_df),
                 covariance=covariance,
                 gradient=lam,
@@ -3787,9 +4389,11 @@ def make_estimate(
         outcome_family=outcome_family,
         range_interval=range_interval,
         curve_t_reference=curve_t_reference,
+        skew_interval=skew_interval,
         switched=switched,
         partition=partition,
         centring=None if cluster is None or centring is None else np.asarray(centring, dtype=float),
+        cluster_terms=cluster_terms,
         score_offset=float(score_offset),
     )
 
@@ -3942,6 +4546,59 @@ def restamp_parameter_statuses(
     return out
 
 
+def same_centring(first: FloatArray | None, second: FloatArray | None) -> bool:
+    """Whether two centring masses hold the same values, ``None`` read as one per row.
+
+    Parameters
+    ----------
+    first : ndarray or None
+        ``(n,)`` a centring mass.
+    second : ndarray or None
+        ``(n,)`` a centring mass.
+
+    Returns
+    -------
+    bool
+        ``True`` when they agree at every row.
+    """
+    if first is second:
+        return True
+    if first is None or second is None:
+        held = first if second is None else second
+        return bool(np.all(np.asarray(held) == 1.0))
+    return bool(np.array_equal(first, second))
+
+
+def _central_mass(
+    central: Sequence[ParameterEstimate],
+) -> tuple[FloatArray | None, ClusterTerms | None]:
+    """The centring mass or the cluster terms of the central draws' mean curve.
+
+    The mass reads the design and not the split, so the draws share it. Terms are linear in
+    the curve, so the mean curve's are the draws' mean. Central draws that disagree, one of
+    them carrying a boundary-node record, say, keep one per row.
+    """
+    terms = [part.cluster_terms for part in central if part.cluster_terms is not None]
+    if terms:
+        if len(terms) < len(central):
+            return None, None
+        return None, ClusterTerms(
+            np.asarray(np.mean([item.variance for item in terms], axis=0), dtype=float),
+            np.asarray(np.mean([item.band for item in terms], axis=0), dtype=float),
+        )
+    first = central[0].centring
+    return (first if all(same_centring(first, part.centring) for part in central) else None), None
+
+
+def _central_draws(points: FloatArray) -> IntArray:
+    """The draw at the median point, or the two central draws of an even count."""
+    order = np.argsort(points, kind="stable")
+    middle = len(order) // 2
+    return np.asarray(
+        order[middle : middle + 1] if len(order) % 2 else order[middle - 1 : middle + 1]
+    )
+
+
 def median_estimates(
     per_repeat: Sequence[Mapping[str, ParameterEstimate]],
 ) -> dict[str, ParameterEstimate]:
@@ -3962,7 +4619,8 @@ def median_estimates(
     This rule includes within-draw uncertainty and between-draw displacement. For an odd
     repeat count, the reported marginal influence curve comes from the draw at the median
     point. For an even count, it is the mean of the two central draws' curves. The curve
-    supports marginal diagnostics. The adjusted variance, not the curve's empirical
+    supports marginal diagnostics, and it carries the draws' centring mass, which a band's
+    degrees of freedom and a joint covariance read. The adjusted variance, not the curve's empirical
     variance, supplies the interval.
 
     A draw whose estimate holds a parameter status passes it to the median
@@ -4066,9 +4724,7 @@ def median_estimates(
             median_point = float(np.median(points))
             psi = median_point
 
-        order = np.argsort(points, kind="stable")
-        middle = len(parts) // 2
-        central = order[middle : middle + 1] if len(parts) % 2 else order[middle - 1 : middle + 1]
+        central = _central_draws(points)
         influence_curve = np.mean(
             [np.asarray(parts[int(index)].influence_curve, dtype=float) for index in central],
             axis=0,
@@ -4076,6 +4732,7 @@ def median_estimates(
         # The curve is the central draws' average, so its mean by construction is too.
         score_offset = float(np.mean([parts[int(index)].score_offset for index in central]))
         variance = _median_adjusted_variance(points, [part.variance for part in parts])
+        centring, terms = _central_mass([parts[int(index)] for index in central])
         out[name] = ParameterEstimate(
             name=name,
             psi=psi,
@@ -4096,13 +4753,31 @@ def median_estimates(
             bounds=parts[0].bounds,
             outcome_family=parts[0].outcome_family,
             curve_t_reference=all(part.curve_t_reference for part in parts),
+            skew_interval=all(part.skew_interval for part in parts),
             rule_widened=any(part.rule_widened for part in parts),
             score_offset=score_offset,
             # Every draw shares one replicate design, so the median carries the record and
             # its contrasts, covariance and band read the replicate operator.
             replicate=parts[0].replicate,
+            centring=centring,
+            cluster_terms=terms,
+            propensity_calibration=_median_calibration(parts),
+            sampled_clusters=parts[0].sampled_clusters,
         )
     return out
+
+
+def _median_calibration(parts: Sequence[ParameterEstimate]) -> PropensityCalibration | None:
+    """The median shift and the largest weight ratio of the draws, ``None`` where one has none."""
+    records = [
+        part.propensity_calibration for part in parts if part.propensity_calibration is not None
+    ]
+    if len(records) != len(parts):
+        return None
+    return PropensityCalibration(
+        float(np.median([record.shift for record in records])),
+        max(record.max_weight_ratio for record in records),
+    )
 
 
 def _expect(submodel: Submodel, group: str) -> None:
@@ -5518,6 +6193,7 @@ def ratio_estimates(
     cluster: IntArray | None = None,
     alpha: float = 0.05,
     which: tuple[str, ...] = ("rr", "or"),
+    centring: FloatArray | None = None,
 ) -> dict[str, ParameterEstimate]:
     """Risk ratio and odds ratio, with inference on the log scale.
 
@@ -5525,7 +6201,9 @@ def ratio_estimates(
     in ``(0, 1)``; the caller is responsible for not asking otherwise. ``rule_widened``
     is ``True`` when either arm's curve comes from a fit under a declared stopping rule:
     the log-scale curve is the chain rule of the arm curves, so its mean is the log-scale
-    residual the interval adds.
+    residual the interval adds. ``centring`` is the ``(n,)`` centring mass both means share on a
+    clustered sample, the weights of a weighted one
+    (:func:`~cleverly.inference.influence_variance`); ``None`` reads one per row.
     """
     out: dict[str, ParameterEstimate] = {}
     if "rr" in which:
@@ -5540,6 +6218,7 @@ def ratio_estimates(
             alpha=alpha,
             log_psi=log_psi,
             rule_widened=rule_widened,
+            centring=centring,
         )
     if "or" in which:
         log_psi, ic = log_odds_ratio_influence(psi_one, ic_one, psi_zero, ic_zero)
@@ -5553,6 +6232,7 @@ def ratio_estimates(
             alpha=alpha,
             log_psi=log_psi,
             rule_widened=rule_widened,
+            centring=centring,
         )
     return out
 

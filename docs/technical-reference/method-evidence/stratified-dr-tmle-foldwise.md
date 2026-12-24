@@ -1,5 +1,11 @@
 # DR-TMLE with baseline strata and fold-wise reduced regressions
 
+**Recorded before** X151's F5, the smaller sparse-arm leverage correction. A paired probe of two
+draws of both versions moves the standard errors by factors of 0.995 to 1.001, and no passing
+verdict turns red when the committed rows are rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the cross-fitted `DRTMLE` with baseline strata and
 `reduced_crossfit="foldwise"`, the shipped default. The
 [stratified DR-TMLE study](stratified-dr-tmle.md) fits `reduced_crossfit="pooled"`, the

@@ -44,7 +44,7 @@ POWER_CELLS = {"survival": ("D1", "D4"), "censoring": ("D3", "D6")}
 
 
 def _rows() -> list[VerdictEvidence]:
-    return [row for row in VERDICT_EVIDENCE if row.study[:1] == (study.STUDY.slug,)]
+    return [row for row in VERDICT_EVIDENCE if study.STUDY.slug in row.study_ids]
 
 
 def _row(curve: str) -> VerdictEvidence:
@@ -84,6 +84,9 @@ def _configuration(cell: str, run: str, share: float) -> FitConfiguration:
         causes=2 if law.competing else 1,
         variance=None,
         observed_share=share,
+        # The study declares no weights, and a censored PIT names no treatment plan.
+        weighted=False,
+        target=None,
     )
 
 
@@ -122,8 +125,8 @@ def test_the_study_registers_one_row_per_curve() -> None:
 def test_each_row_names_its_size_and_power_cells(curve: str) -> None:
     row = _row(curve)
     expected = {f"{cell}/{curve}" for cell in (*SIZE_CELLS, *POWER_CELLS[curve])}
-    assert set(row.study[1:]) == expected
-    assert set(row.study[1:]) == set(_cells(curve))
+    assert set(row.cells) == expected
+    assert set(row.cells) == set(_cells(curve))
     # Each named cell is gated in the declaration with the role the row reads it in.
     for cell in SIZE_CELLS:
         assert study.CELLS[cell].role(curve) == study.SIZE
@@ -135,7 +138,7 @@ def test_each_row_names_its_size_and_power_cells(curve: str) -> None:
 def test_the_blind_spot_and_oracle_cells_stay_out_of_the_rows(curve: str) -> None:
     # D2 and D5 (the omitted interaction) are ungated readings, the O cells fit nothing and
     # M1 reads a broken test: none of them is a row's evidence.
-    named = {name.split("/")[0] for name in _row(curve).study[1:]}
+    named = {name.split("/")[0] for name in _row(curve).cells}
     assert not named & {"D2", "D5", "O1", "O2", "O3", "M1"}
     for cell in ("D2", "D5"):
         assert study.CELLS[cell].role(curve) == study.READING

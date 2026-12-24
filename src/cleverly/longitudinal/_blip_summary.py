@@ -21,11 +21,17 @@ from .._summary import (
     note,
     vocabulary,
 )
-from .._summary._estimates import estimates_table, plain_support_reason
+from .._summary._estimates import additional_support_reason, estimates_table
 from .._summary._learners import is_parametric, learner_name
 from ..estimators._point_summary import _bands, _decimals_of, _warning_notes
 from ..inference.cluster import clusters_text
-from ._summary import _covariates, _time_points, estimates_repr, population_facts
+from ._summary import (
+    _covariates,
+    _time_points,
+    estimates_repr,
+    in_sample_flexible_note,
+    population_facts,
+)
 
 if TYPE_CHECKING:
     from .blip import BlipProjectionResult
@@ -181,9 +187,7 @@ def _notes(result: BlipProjectionResult) -> list[Note]:
             for learner in _learners(result).values()
         )
         if flexible:
-            notes.append(
-                note("in_sample_flexible", vocabulary.NOTE_TEXTS["in_sample_flexible_longitudinal"])
-            )
+            notes.append(in_sample_flexible_note(result.estimator, result.data))
     if result.data.is_survival or result.data.is_competing:
         notes.append(note("blip_at_risk", vocabulary.NOTE_TEXTS["blip_at_risk"]))
     if result.data.is_weighted:
@@ -228,7 +232,7 @@ def _settings(result: BlipProjectionResult) -> SummarySection:
         )
     )
     for reason in reasons:
-        lines.append(f"Why the rows are experimental: {plain_support_reason(reason)}")
+        lines.append(f"Why the rows are experimental: {additional_support_reason(reason)}")
     return SummarySection(vocabulary.SECTION_SETTINGS, tuple(lines))
 
 

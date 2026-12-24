@@ -27,6 +27,7 @@ from cleverly._summary._estimates import (
     _ID,
     estimates_table,
     plain_support_reason,
+    reason_kind,
     without_roadmap,
 )
 from tests.unit.summary_fixtures import Case, collect
@@ -249,7 +250,8 @@ def test_a_summary_has_a_heading_a_table_and_fits_the_width(key: str, detail: st
 #: all-experimental blip projection table, whose coefficient names and negative interval bound
 #: cannot print narrower than 79, the exposure rankings fitted in sample by a tree (X129,
 #: B2), whose support column joins the df and adjusted p-value columns and cannot print narrower
-#: than 88, and the continuous-time survival fit with the candidate t reference on (X6 (a2), not
+#: than 88, the dose-response fits with experimental rows, whose bracketed pair names and df
+#: column join the support column and cannot print narrower than 81, and the continuous-time survival fit with the candidate t reference on (X6 (a2), not
 #: shipped), whose df column joins a negative difference interval and the support column and
 #: cannot print narrower than 83.
 WIDER_THAN_WIDTH: frozenset[tuple[str, str]] = frozenset(
@@ -265,6 +267,11 @@ WIDER_THAN_WIDTH: frozenset[tuple[str, str]] = frozenset(
                 "exposure ranking under bh",
                 "exposure ranking without fits",
             )
+            for detail in ("short", "full")
+        ),
+        *(
+            (f"dose_response:{case}", detail)
+            for case in ("direct", "study")
             for detail in ("short", "full")
         ),
         ("survival_continuous:curve_t", "short"),
@@ -604,6 +611,24 @@ def test_a_support_reason_loses_its_ids_and_names_its_axes() -> None:
         "differs in clustering or the number of clusters, strata or a known treatment "
         "mechanism."
     )
+
+
+def test_an_unmeasured_estimate_reads_as_one_and_loses_the_row_id() -> None:
+    """The three sentences for an estimate the row's study did not measure."""
+    reasons = {
+        "Row G14.survival measured only the difference between static arms 1 and 0 at visit 5, "
+        "not this estimate.": "The validation study measured only the difference between static "
+        "arms 1 and 0 at visit 5, not this estimate.",
+        "Row G12.nodes4 did not measure this estimate.": "The validation study did not measure "
+        "this estimate.",
+        "Row G14.survival has no calibration for this restricted mean difference.": "The "
+        "validation study has no calibration for this restricted mean difference.",
+    }
+    for reason, plain in reasons.items():
+        assert plain_support_reason(reason) == plain
+        assert reason_kind(reason) == "target"
+    assert reason_kind("Row G14.survival licenses no wald interval.") == "family"
+    assert reason_kind("Targeting did not solve the score equation.") == "condition"
 
 
 def test_a_longitudinal_qualifier_difference_is_named_in_words() -> None:

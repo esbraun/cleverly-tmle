@@ -91,6 +91,11 @@ Four things to read off it:
   arm curves, which is what makes an ATE-only diagnostic insufficient: arm-specific errors cancel
   in a difference.
 
+The curve reads the propensity of the fit. `calibrate_propensity=`, which makes a plain `TMLE` read
+its curve at a [calibrated propensity](../inference.md#calibrated-variance-propensity), has no
+effect here, because `D_Y` already repairs the propensity's level
+([why](../inference.md#why-dr-tmle-does-not-calibrate)).
+
 `tests/unit/test_theorem_drtmle.py::TestTheReportedVarianceIsTheorem1s` pins the last property.
 The interval built from the package's own corrections is the one Theorem 1's terms give. The
 uncentred `P_n{D}²` differs from the reported variance by exactly `(P_n D)²`, and the contrast
@@ -531,7 +536,7 @@ arms each row applies arm by arm.
 
 | case | conditioning term | reported interval | evidence |
 | --- | --- | --- | --- |
-| both nuisances consistent at the product rates, plus the reduced-regression and solve conditions | second order | valid (Theorem 1) | the registered both-correct cells of the [canonical](../method-evidence/canonical-dr-tmle.md), [stratified](../method-evidence/stratified-dr-tmle.md) and [multi-arm](../method-evidence/multi-arm-dr-tmle.md) studies |
+| both nuisances consistent at the product rates, plus the reduced-regression and solve conditions | second order | valid (Theorem 1) | the registered both-correct cells of the [canonical](../method-evidence/canonical-dr-tmle.md), [stratified](../method-evidence/stratified-dr-tmle.md) and [multi-arm](../method-evidence/multi-arm-dr-tmle.md) studies. |
 | `Q̄` wrong, `g` declared known | second order (its first-order part is zero). Equation (9) moves `g*` along `Q_r/g_0`, a function of `g_0` | valid. The ordinary TMLE interval is valid too | Theorem 1 at `g_n = g_0`, the registered [known-mechanism DR-TMLE study](../method-evidence/known-mechanism-dr-tmle.md) with a wrong outcome regression, and the declared-mechanism cells of the registered [one-inconsistent-nuisance study](../method-evidence/dr-tmle-one-inconsistent-nuisance.md) |
 | `Q̄` wrong, `g_n = φ_n(g_0)` with `φ_n` tending to the identity, or H1 | second order (its first-order part is zero) | valid under the remaining rates | the derivation. The Section 5.1 law of the paper is H1 (`tests/unit/test_drtmle_h1_symmetry.py`) |
 | `Q̄` wrong, `g` a correctly specified fixed-dimension parametric model fitted by maximum likelihood, in sample or cross-fitted | `O_P(n^(−1/2))`, linear in the score | **conservative**: asymptotically linear, with a reported variance too large by `c'I^(−1)c` | the derivation below, and the registered [one-inconsistent-nuisance study](../method-evidence/dr-tmle-one-inconsistent-nuisance.md): an ATE SE ratio of 1.161 in sample and 1.191 cross-fitted at n = 4,000, with coverage 0.975 and 0.982 |
@@ -777,3 +782,20 @@ n = 1,000 to 16,000. It gates every nuisance estimated, every mechanism declared
 model wrong, two robustness cells with one side wrong and an all-wrong control, and the risk
 difference's calibration. Its slow-nuisance and in-sample cells are descriptive. Those fits read
 supported from rows `G51`; every other composition reads experimental.
+
+`guard=()` runs hazard `LTMLE` and subtracts nothing. Its estimates, intervals and inference
+statuses are those of `LTMLE(survival_model="hazard")` at the same settings and the same
+`horizons=`. The defaults differ: `SurvivalDRTMLE` reports the visits at which both arms have an
+event, and `LTMLE` reports every visit. The support label follows the algorithm too:
+
+| guard | mechanisms | support evidence |
+| --- | --- | --- |
+| `("Q", "g")` | all estimated | `G51.estimated` |
+| `("Q", "g")` or `()` | treatment declared, and censoring declared at every visit where anyone is censored | `G51.declared`. The correction subtracts nothing, so both guards solve one score equation and differ only in the stopping rule. The study scored both |
+| `("Q", "g")` | treatment declared, censoring estimated at one visit or more | no row. The curve subtracts $D_R$ at the estimated visits, a mixture the study did not measure. Beside declared visits the key names each estimated one, `estimated_censoring@t` |
+| `()` | any factor estimated | the row hazard `LTMLE` reads |
+
+A row covers a fit only inside its own configuration and targets. Both `G51` rows need a panel with
+some censoring, so a corrected fit without any reads experimental.
+`tests/unit/test_survival_guard_support.py` compares the empty guard with hazard `LTMLE` and
+separates the two guards.

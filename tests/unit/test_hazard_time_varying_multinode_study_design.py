@@ -1362,7 +1362,18 @@ def _fit_key(fit_label: str, monkeypatch: pytest.MonkeyPatch) -> Any:
     return keys[-1], result
 
 
+#: The estimates a gated cell of the cross-fitted fit scored.  The in-sample studies scored every
+#: estimate of their fits, so a row absent here licenses them all.
+MEASURED = {
+    "G63.multinode.cross_fitted": {
+        "ate_regimen[always vs never @ t=3]",
+        "ate_regimen[policy vs never @ t=3]",
+    }
+}
+
+
 class TestTheSupportRows:
+    @pytest.mark.usefixtures("without_longitudinal_width")
     @pytest.mark.parametrize("row", study.support_rows(), ids=lambda row: row.id)
     def test_each_row_covers_its_fit_and_licenses_it(
         self, row: Any, monkeypatch: pytest.MonkeyPatch
@@ -1373,8 +1384,9 @@ class TestTheSupportRows:
         assert row.evidence == (study.STUDY.slug,)
         assert row.cells == study.G63_MULTINODE_CELLS[row.id]
         assert set(row.cells) <= {*study.CALIBRATION_LABELS, *study.JOINT_LABELS}
-        supports = {(e.support.label, e.support.row) for e in result.estimates.values()}
-        assert supports == {("supported", row.id)}
+        assert {e.support.row for e in result.estimates.values()} == {row.id}
+        supported = {n for n, e in result.estimates.items() if e.support.label == "supported"}
+        assert supported == MEASURED.get(row.id, set(result.estimates))
 
     def test_no_other_row_covers_these_fits(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """The ``later_covariates`` option keeps every fit off the baseline multi-node rows.

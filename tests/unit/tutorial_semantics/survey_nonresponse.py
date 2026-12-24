@@ -357,7 +357,7 @@ def check(namespace: dict[str, Any]) -> None:
     moved = curve[curve["gamma"] != 0.0]
     assert moved["std_err"].notna().all() and moved["ci_lower"].notna().all()
     assert "plugin_std_err" not in curve.columns
-    assert curve.descriptive == ("ate",)
+    assert curve.descriptive == tuple(("ate", gamma) for gamma in moved["gamma"])
     assert curve["psi"].is_monotonic_decreasing
     assert (curve["psi"] > 0.0).all()
     # The printed mean drop is the move of the estimate over the mean non-response probability,
@@ -404,32 +404,32 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
     assert "Where this fit differs, it has missing or censored data" in report
     # "The verdict column reads descriptive".
     assert set(refutation.to_frame()["verdict"]) == {"descriptive"}
-    # The placebo reading: "+0.0009203 ... spread 0.006121 ... t +0.6724 (p = 0.509) ... 0.9151".
+    # The placebo reading: "+0.0009203 ... spread 0.006121 ... t +0.6724 (p = 0.509) ... 0.9134".
     placebo = tests["placebo"]
     values = np.asarray(placebo.values)
     assert round(float(values.mean()), 7) == 0.0009203
     assert round(float(values.std(ddof=1)), 6) == 0.006121
     assert round(float(placebo.statistic), 4) == 0.6724
     assert round(float(placebo.statistic_pvalue), 3) == 0.509
-    # X151-F5: the placebo fits carry the arm leverage correction, so their standard errors read
-    # about 0.3% wider than before the correction (0.9123).
-    assert round(float(np.mean(placebo.standard_errors) / values.std(ddof=1)), 4) == 0.9151
+    # X151-F5 and F18: the placebo fits carry the arm leverage factor and the calibrated variance
+    # propensity, so this moves with the standard errors and not with the estimates.
+    assert round(float(np.mean(placebo.standard_errors) / values.std(ddof=1)), 4) == 0.9134
     # A placebo that kept the offers would return the original estimate, far from the null.
     assert abs(values.mean()) < 0.1 * original
-    # The subset reading: "0.0034151 against 0.003491 ... ratio 0.97828 (p = 0.98)".  X151-F5: the
+    # The subset reading: "0.0034151 against 0.0034905 ... ratio 0.97841 (p = 0.98)".  X151-F5: the
     # reference reads the fit's leverage-corrected standard error, so it is about 2% wider than the
     # 0.0034171 it was before the correction.
     subset = tests["subset"]
     scatter = float(np.std(subset.values, ddof=1))
     n = len(namespace["frame"])
     reference = float(fitted["ate"].std_error * np.sqrt((n / 2800 - 1) * n / (n - 1)))
-    assert round(scatter, 7) == 0.0034151 and round(reference, 7) == 0.003491
-    assert round(scatter / reference, 5) == 0.97828
+    assert round(scatter, 7) == 0.0034151 and round(reference, 7) == 0.0034905
+    assert round(scatter / reference, 5) == 0.97841
     assert round(float(subset.statistic_pvalue), 3) == 0.98
-    # The random-common-cause reading: "+0.0443 standard errors, spread 0.08719".
+    # The random-common-cause reading: "+0.04431 standard errors, spread 0.08721".
     shift = (np.asarray(tests["random_common_cause"].values) - original) / fitted["ate"].std_error
-    assert round(float(shift.mean()), 5) == 0.0443
-    assert round(float(shift.std(ddof=1)), 5) == 0.08719
+    assert round(float(shift.mean()), 5) == 0.04431
+    assert round(float(shift.std(ddof=1)), 5) == 0.08721
     assert 0.0 < abs(shift.mean()) < 1.0
 
     # The negative control the page skips: no recorded pre-offer score, and a control equal to an
@@ -495,8 +495,8 @@ def _check_evalue_and_bounds(namespace: dict[str, Any]) -> None:
     assert evalue.approximate and evalue.limit_descriptive
     assert round(evalue.risk_ratio, 3) == 1.706
     # X151-F5: the limit reads the leverage-corrected interval (1.644 to 1.771 before it).
-    assert tuple(round(x, 3) for x in evalue.risk_ratio_ci) == (1.641, 1.774)
-    assert (round(evalue.point, 4), round(evalue.limit, 4)) == (2.8039, 2.6659)
+    assert tuple(round(x, 3) for x in evalue.risk_ratio_ci) == (1.64, 1.774)
+    assert (round(evalue.point, 4), round(evalue.limit, 4)) == (2.8039, 2.6645)
     # The E-value is the closed form of VanderWeele and Ding at the risk ratio.
     rr = evalue.risk_ratio
     assert evalue.point == pytest.approx(rr + np.sqrt(rr * (rr - 1.0)))
@@ -505,14 +505,14 @@ def _check_evalue_and_bounds(namespace: dict[str, Any]) -> None:
     assumptions = " ".join(evalue.summary(detail="full").section("Assumptions").lines)
     assert "missing-at-random plug-in of the population sd(Y) = 0.2504" in assumptions
     rv = namespace["rv"]
-    assert (round(rv["rv"], 4), round(rv["rva"], 4)) == (0.3881, 0.3594)
+    assert (round(rv["rv"], 4), round(rv["rva"], 4)) == (0.3881, 0.3595)
     assert rv["limit_licensed"] is False
     assert "differs on outcome family 'gaussian'" in rv["limit_sentence"]
     # The benchmarks: the table of the reading, recomputed from the fit.
     expected = {
-        "discharge_risk": (1.0, 0.361, (-0.0759, 0.3716), (-0.0968, 0.3926)),
-        "age": (0.872, 0.032, (0.0974, 0.1982), (0.0877, 0.2081)),
-        "prior_utilization": (0.128, 0.0, (0.1478, 0.1478), (0.1388, 0.1568)),
+        "discharge_risk": (1.0, 0.361, (-0.0759, 0.3716), (-0.0967, 0.3925)),
+        "age": (0.872, 0.032, (0.0974, 0.1982), (0.0876, 0.2082)),
+        "prior_utilization": (0.128, 0.0, (0.1478, 0.1478), (0.1387, 0.1568)),
     }
     for covariate, (cf_y, cf_d, bound_limits, ci_limits) in expected.items():
         record = fitted.sensitivity.benchmark(covariates=(covariate,))

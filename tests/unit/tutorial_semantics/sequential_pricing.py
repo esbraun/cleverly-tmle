@@ -467,14 +467,13 @@ def _check_revenue_fit(namespace: dict[str, Any]) -> None:
     assert covers(up, revenue_truth["price_up"]) and covers(down, revenue_truth["price_down"])
     assert down.ci[0] < 0 < down.ci[1] and up.ci[1] < 0
     table = namespace["against_truth"](result, "ate_revenue")
-    assert table["covers"].all()
+    assert table["covers"].all() and table["support"].tolist() == ["experimental"] * 2
     for plan in PLANS:
         estimate = result[_key(plan)]
-        assert estimate.support.label == "supported"
-        assert (
-            estimate.support.reason
-            == f"Row G39.ltmle.tau3_revenue covers this configuration. {RATE_CONDITION_SENTENCE}"
-        )
+        # "Both contrasts are `experimental`: the study scored a plan's mean revenue, not a
+        # contrast."
+        assert estimate.support.label == "experimental"
+        assert estimate.support.row == "G39.ltmle.tau3_revenue"
     # The revenue outcome is the renewal times the month-3 price, in the declared support.
     frame = namespace["frame"]
     assert frame["revenue"].between(0.0, 10.0).all()
@@ -811,9 +810,9 @@ def check_refits(namespace: dict[str, Any]) -> None:
     # "From month 2 on, the donor is one of the 5 subscribers whose previous-month value is nearest"
     # and "The placebo prices therefore still depend on engagement through the band".
     note = summary.note("test_placebo").text
-    assert "The placebo dose keeps each unit's declared band" in note
+    assert "takes a donor's position in the band and is placed there in the band read on" in note
     assert "one of the 5 donors whose previous value is nearest" in note
-    assert "so the placebo dose depends on the covariates through the band" in note
+    assert "so the dose can still depend on the covariates through the band" in note
     placebo = report["placebo"]
     values = np.asarray(placebo.values)
     assert len(values) == 10
@@ -970,7 +969,8 @@ def _check_probe_logs() -> None:
     assert "coverage 191 of 200" in _line(sweep, "  renewal  price_down")
     assert "bias -0.0003 (MC SE 0.0005)" in _line(sweep, "  renewal  price_up")
     assert "bias +0.0003 (MC SE 0.0005)" in _line(sweep, "  renewal  price_down")
-    # Every fit of the sweep carries the label `supported`, and no fit raised another warning.
+    # The sweep recorded the label of its day, `supported` for every fit, before a row named the
+    # targets its study scored. No fit raised another warning.
     labels = [row for row in _lines(sweep) if "_label: supported on 200 of 200" in row]
     assert len(labels) == 7
     assert "renewal_warnings: other warnings []" in sweep
@@ -1128,8 +1128,8 @@ def _check_prose_phrases(namespace: dict[str, Any]) -> None:
     for plan, value in (("price_up", up_bias), ("price_down", down_bias)):
         assert abs(float(value)) < float(error["revenue", plan])
         assert float(spread[plan]) / abs(float(value)) > 30
-    # "this fit shows no bias that the draws can detect, though its outcome model is wrong"
-    assert "this fit shows no bias that the draws can detect" in revenue
+    # "this fit shows no detectable bias, though its outcome model is wrong"
+    assert "this fit shows no detectable bias" in revenue
     assert (
         f"contained the truth on {hits['revenue', 'price_up']} and "
         f"{hits['revenue', 'price_down']} of 200 draws"

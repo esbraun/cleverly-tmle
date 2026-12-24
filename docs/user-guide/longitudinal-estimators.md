@@ -41,8 +41,7 @@ network per fold ([the Deep LTMLE joint learner](../technical-reference/longitud
 It needs the optional extra `cleverly[torch]`. A fit with the network alone is marked
 experimental. A fit that blends the network with a chain of regressions,
 `joint_initial="stack"`, is supported on a survival panel of five time points, cross-fitted on five
-folds or more,
-with censoring, any static plan or known rule (the study measured always and never treat), and
+folds or more, with censoring, for the risks of always and never treating and their difference at times 3 to 5, and
 the Wald interval, with a slightly wide interval and a small bias stated as limits. The label does
 not read the network, the chain of regressions, the sample size or the data: the
 [validation study](../technical-reference/method-evidence/deep-ltmle-stack.md) measured one
@@ -252,19 +251,47 @@ mean model with the declared blip features. Every row of the summary and of `to_
 that label. A blip that depends on an undeclared earlier treatment or covariate makes the
 coefficients answer a different question.
 
-The evidence label is "comparator-backed", against EconML 0.17.0 `DynamicDML`. The
-[structural nested mean study](../technical-reference/method-evidence/structural-nested-mean.md)
-covers cross-fitted fits with `GLM` nuisances on binary, three-level and dose nodes. It also
-covers known weights and 200 or more equal clusters, as many as its clustered law drew. It used ten
-folds, and a second study measured fits with two binary nodes at five, so those need at least five
-folds and the other fits at least ten.
+The summary's `support` column reads `supported` when your fit matches a
+[support row](../technical-reference/structural-dynamic-effects.md#support-label).
+The rows need ten folds, or five for fits with two binary time points and no weights.
+Other fits, including fits in sample, read `experimental`. Check whether people with similar
+histories received different treatments in your data. You also choose and
+[validate the learners](../technical-reference/nuisance-learners.md#checks-of-one-fits-learners).
+The label cannot answer either question for you.
 
-A fit inside those rows reads `supported`. Any other fit, such as an in-sample fit, reads
-`experimental`. The summary prints a `support` column and the reason.
+A small group can decide an answer. Suppose almost everyone who was treated at the first visit was
+treated at the second, and 7 people were not. The effect of the first treatment then rests on
+those 7.
+
+The fit widens its standard errors for this, refuses when the least informed group holds
+less information than 5 comparable people, and warns below 10. The warning names the group and the
+estimates it decides, and `result.structural_diagnostics.limiting_cell` holds the same facts. Read
+an estimate that the warning names as the answer of a very small study
+([the leverage correction](../technical-reference/structural-dynamic-effects.md#the-leverage-correction)).
+
+If your data have clusters, such as patients of one clinic, the fit counts how many clusters hold
+the people who decide each estimate. It widens the interval when they are few. It reports no
+interval when the count is below 3, and three clinics can count as fewer when one holds most of
+those people. In a [study with 150 to 250
+clusters](../technical-reference/method-evidence/snmm-clustered-thin.md), 95% intervals that rested
+on about four to six of them contained the truth 95% of the time. With a strongly skewed outcome it
+was 93%. Where one cluster held about half of those people, the standard error was about 9% too
+small.
+
+Without clusters, 95% intervals for such an estimate contained the truth about 95% of the time in a
+[study of small groups](../technical-reference/method-evidence/snmm-near-floor.md), and 94% with
+unequal weights. Both studies used a continuous outcome. With a yes/no outcome, a smaller check
+found about 93%.
+
+The [structural nested mean study](../technical-reference/method-evidence/structural-nested-mean.md)
+includes binary treatments, treatments with three levels, doses, known weights and clustered
+data. It compared results directly with EconML 0.17.0 `DynamicDML` in five scenarios.
+Other scenarios and repeated splits have no paired comparison.
 
 A cross-fitted fit that draws one split needs at least five realized folds. A request of two to
 four folds, or one that the row count or the cluster count caps below five, raises
-`MethodConfigurationError`: one split with that few folds gives intervals that under-cover. Pass
+`MethodConfigurationError`. In a study with sparse groups, intervals from one two-fold split
+missed the truth too often. Pass
 `n_folds=5` or more, `repeats=11` or more, or `n_folds=1` to fit in sample
 ([refusals](../technical-reference/structural-dynamic-effects.md#refusals)).
 
@@ -293,13 +320,18 @@ repeated = StructuralNestedMean(
 print(repeated.repeat_spread())
 ```
 
-A fit with two folds and an odd number of at least 11 splits, on at least 500 rows, reads
-`supported` when it has two binary treatment nodes and static regimens, or a blip feature that reads
-a time-varying covariate. The [repeated two-fold
-study](../technical-reference/method-evidence/structural-nested-mean-repeated.md) measured every
-estimate of those fits with `GLM` models, and the intervals covered within the study's tolerance of
-the nominal 95%. With two folds each model is trained on half the rows, so a flexible learner needs
-more data to be accurate enough than at ten folds. An earlier study measured two folds with 11
+For a repeated fit to read `supported`, the fit must draw an odd number of at least 11
+two-fold splits on at least 500 independent, unweighted rows. The rest of the fit must
+also match a [support row](../technical-reference/structural-dynamic-effects.md#support-label).
+For example, a matching fit with 13 splits on 600 rows reads `supported` by theory.
+
+The [repeated two-fold study](../technical-reference/method-evidence/structural-nested-mean-repeated.md)
+used 11 splits and `GLM` models. It tested all five scenarios at 2,000 rows and three of them
+at 500 and 8,000 rows. At 2,000 rows the intervals covered within the study's tolerance of
+the nominal 95%. With two folds each model is trained on half the rows, so a flexible learner
+needs more data to be accurate enough than at ten folds.
+
+An earlier study measured two folds with 11
 splits at n = 500 and 2,000 on discrete-node laws. There the intervals covered about as often as ten
 folds with a GLM, and more often with a spline learner, so the spline intervals are conservative
 ([repeated splits](../technical-reference/structural-dynamic-effects.md#repeated-splits)).
@@ -308,13 +340,11 @@ Each split counts once. When two drawn splits put the same rows together, whatev
 numbers, the fit draws one of them again, so the 11 splits are 11 different partitions. With
 clustered data a split moves whole clusters, so few clusters allow few partitions: two folds
 need at least seven clusters, and a fit with fewer is refused with a message that gives the
-count. The support check also reads how the splits were made: whether the fit drew them or
-received them through `refit(frozen_folds=...)`, their fold count, how many there are, and the
-sample size. So a study can cover only splits the fit draws, in an odd number so that one split
-sits in the middle, at the fold count and sample sizes it measured. Any other repeated fit, such
-as 12 splits, three folds, splits passed as frozen folds, fewer than 500 rows, or a dose, weighted
-or clustered fit, reads `experimental`, and the reason names what differs
-([support label](../technical-reference/structural-dynamic-effects.md#support-label)).
+count.
+
+A repeated fit with 12 splits, three folds or splits supplied through
+`refit(frozen_folds=...)` reads `experimental`. The reason names what differs from the
+nearest [support row](../technical-reference/structural-dynamic-effects.md#support-label).
 
 When a fold's training rows cannot identify a blip, or a model fitted inside the estimate (such
 as a logistic regression at separation) fails on a fold's training rows, the fit draws that split
@@ -339,10 +369,23 @@ non-rejection does not confirm the model.
 | the fit | what it reports |
 | --- | --- |
 | `n_folds > 1` | the influence-curve intervals |
-| `n_folds=1` and every learner a `GLM` | the influence-curve intervals, valid when every `GLM` is correct |
+| `n_folds=1` and every learner a `GLM` | the influence-curve intervals, valid when every `GLM` is correct and stays [narrow for the rows on each plan](longitudinal-plans.md#count-the-rows-behind-each-plan) |
 | `n_folds=1` and another learner | the point estimate, with a diagnostic standard error |
 
-A feature whose rows never take some level of its node, as when a treatment once started is always continued, has no identified coefficient, and the fit [refuses it](../technical-reference/structural-dynamic-effects.md#refusals) before any learner. The fit also refuses a group of rows, one combination of the 0/1 features, where only a handful of rows take some treatment level. An interval resting on so few rows covers the truth far less often than it claims. A coefficient whose treatment the history nearly determines raises a `PositivityWarning`.
+Suppose you want a separate effect for each of two groups. If everyone in one group received
+treatment, you cannot compare treated and untreated people there. Calling the groups 1 and 2
+instead of 0 and 1 leaves the same gap. The fit [refuses both
+codings](../technical-reference/structural-dynamic-effects.md#refusals) before training any
+learner. It checks for missing comparisons in the full sample and in each training set.
+
+With three untreated people in that group, the comparison exists but falls below the minimum
+of five effective rows in the full sample. Weights and the balance between treatments affect
+how much information the rows provide. If the model adds effects across several features,
+other groups can sometimes supply the missing comparison.
+
+After fitting, a `PositivityWarning` flags a coefficient when the treatment model leaves
+little unexplained variation for that feature. This depends on the learner and checks one
+coefficient at a time. You can still lack a comparison within a group even without a warning.
 
 The estimator refuses a rule, a policy, censoring, survival and repeated outcomes. It refuses a
 static level, a contrast and `check_model` when a feature reads a time-varying covariate.
@@ -559,8 +602,8 @@ correction step.
 The [survival node-bounds study](../technical-reference/method-evidence/survival-node-bounds.md)
 fits node bounds and pooled censoring in repeated samples. The
 [ratio-trim study](../technical-reference/method-evidence/option-ratio-trim.md) checks the capped
-point estimate, but only when every outcome model is a `LinearRegression`, so a capped fit with
-another outcome learner prints `experimental`. The
+point estimate of the mean under always treating, and only when every outcome model is a
+`LinearRegression`. Any other capped estimate prints `experimental`. The
 [Markov-order study](../technical-reference/method-evidence/option-markov-order.md) checks the
 estimate and interval of a windowed `LTMLE` fit on four treatment nodes. Exact-law tests check
 both settings, and [Ratio trimming](../technical-reference/longitudinal-tmle.md#ratio-trimming),
@@ -617,7 +660,7 @@ fig = cleverly.plotting.repeats(repeated)
 
 | task | how |
 | --- | --- |
-| read one draw | `repeated.repeats[r]` holds its folds, seed, fits and estimates |
+| read one draw | `repeated.repeats[r]` holds its folds, seed, fits and estimates. An estimate that the report marks `experimental` is never marked `supported` in a draw |
 | see how much the split moves each estimate | `repeated.repeat_spread()`, the standard deviation of the draws |
 | contrast or ratio the levels | `contrast()` and `ratio()` run in every draw and report the median |
 | set it on a method | `CrossFitting(repeats=3)` |

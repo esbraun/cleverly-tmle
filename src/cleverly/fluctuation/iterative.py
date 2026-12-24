@@ -464,6 +464,10 @@ class Fluctuation:
         Under ``iterate="best"``, the index of the iterate the fit reports (``0`` is the
         initial fit, taken only when the walk took no step).  ``n_iter`` and ``trace`` describe
         the whole walk.  ``None`` under ``iterate="last"``.
+    variance_mechanism : object or None
+        The calibrated variance propensity this group's curve and arm counts read
+        (:class:`~cleverly.estimators._propensity_calibration.VarianceMechanism`), or ``None``
+        when they read the fitted mechanism.  Targeting never reads it.
 
     Attributes
     ----------
@@ -535,6 +539,12 @@ class Fluctuation:
     rule_ratio: float | None = None
     #: The index of the reported iterate under ``iterate="best"``; ``None`` under ``"last"``.
     best_iterate: int | None = None
+    #: The calibrated variance propensity this group's curve and arm counts read
+    #: (:class:`~cleverly.estimators._propensity_calibration.VarianceMechanism`, X151-F18), or
+    #: ``None`` when they read the fitted mechanism. Targeting never reads it. Carried here so
+    #: that a later reading of the curve, such as a sensitivity analysis at its null, reads the
+    #: same propensity the report did.
+    variance_mechanism: Any | None = None
 
     @property
     def score_norm(self) -> float:

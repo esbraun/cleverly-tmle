@@ -56,6 +56,7 @@ from typing import Any
 import numpy as np
 import pandas as pd
 
+from cleverly._inference_status import SPARSE_ARM_STATUS
 from cleverly.exceptions import DataError
 from cleverly.interventions import ModifiedPolicy, Piece
 from cleverly.longitudinal import LTMLE
@@ -368,8 +369,10 @@ CONFIGURATIONS: dict[str, tuple[bool, bool, bool]] = {
 }
 
 
-def learners(configuration: str = "both_correct") -> dict[str, Any]:
+def learners(configuration: str = "both_correct", arms: int = 1) -> dict[str, Any]:
     """The learners of one nuisance configuration (:data:`CONFIGURATIONS`).
+
+    ``arms`` is the number of columns that hold the treatment.
 
     The wrong outcome side is the hazard and the continuation without ``L``; the wrong mechanism
     is the censoring model without ``L_k``.  The treatment is baseline and reads no ``L``, so its
@@ -377,7 +380,7 @@ def learners(configuration: str = "both_correct") -> dict[str, Any]:
     """
     hazard, continuation, mechanism = CONFIGURATIONS[configuration]
     return {
-        "outcome_learner": law.hazard_learner(hazard),
+        "outcome_learner": law.hazard_learner(hazard, arms),
         "pseudo_learner": law.continuation_learner(continuation),
         "treatment_learner": law.Logistic(),
         "censoring_learner": law.censoring_learner(mechanism),
@@ -500,7 +503,10 @@ def refuse_held_cells(result: Any) -> None:
                 f"{name} reads a held cell and adds the boundary-node supplement, not the "
                 "influence curve alone (constant_node_plugin before X54 part (i))"
             )
-        if status != "influence_curve":
+        # The sparse-arm label (X151-F5) keeps the influence curve and its interval, so it is
+        # admitted. The registered draws checked, the multinode study's too, stay above its floor of
+        # 20 (the smallest reads 39).
+        if status not in ("influence_curve", SPARSE_ARM_STATUS):
             raise HeldCellError(
                 f"{name} reports the inference status {status!r}, not the influence curve"
             )
@@ -517,7 +523,7 @@ def _estimator(fit_label: str, configuration: str, simultaneous: bool) -> LTMLE:
         targeting=ALGORITHM,
         tol=TOL,
         random_state=0,
-        **learners(configuration),
+        **learners(configuration, arms=2 if law_name == "three_arm" else 1),
     )
 
 

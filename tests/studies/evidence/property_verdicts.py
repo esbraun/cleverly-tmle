@@ -7,8 +7,10 @@ family depends on another method family's study module to publish the same claim
 
 from __future__ import annotations
 
+import os
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from typing import Any, Literal, overload
 
@@ -25,6 +27,7 @@ from tests.studies.evidence.inference import (
     standardized_bias_verdict,
 )
 from tests.studies.evidence.properties import (
+    PairedSpreadRatio,
     PropertyCell,
     Rate,
     cell_groups,
@@ -920,8 +923,10 @@ def simultaneous_coverage_verdicts(
 
     The band must hold its exact joint-coverage interval inside the two-sided calibration
     coverage band, the rule every calibrated pointwise cell answers to.  The pointwise
-    control must establish joint coverage below the nominal rate, which is what shows the
-    band's wider critical value does work on these laws.  An identity-scale control (role
+    control must establish joint coverage below the nominal rate.  These separate rules
+    neither test a coverage difference nor isolate the effect of the critical value.
+
+    An identity-scale control (role
     ``scale_control``) is the identity band at the band's own critical value: the 99% lower
     bound of the band's paired coverage gain over it must reach
     :data:`~tests.studies.evidence.simultaneous.SCALE_GAIN_FLOOR`, which is what shows the
@@ -1235,6 +1240,10 @@ SE_CONTROL_SIDES: dict[str, Literal["below", "above"]] = {
     # tilted plug-in.  The tilted parameter's own influence curve is wider than the MAR one on
     # the declared law, so the MAR SE understates the plug-in's spread.
     "mar_variance_control": "below",
+    # X239 (composite-tmle-targets): the plug-in of the true outcome regression before targeting,
+    # read with the targeted fit's SE.  The plug-in varies only with the sample of the covariates,
+    # so the SE exceeds its spread.
+    "untargeted_control": "above",
 }
 
 #: The calibration controls whose deliberately invalid interval misses the truth while its
@@ -2579,6 +2588,35 @@ def few_cluster_pair(
     return str(positive.iloc[0]), str(control.iloc[0])
 
 
+#: The threads that draw a family's bootstrap intervals at once; one when unset. The
+#: ``verification`` CI job, which recomputes a study of thousands of cells in one process, sets
+#: it to the runner's cores. A fast-tier worker leaves it unset, since each core has a worker.
+VERDICT_THREADS_ENV = "CLEVERLY_VERDICT_THREADS"
+
+
+def verdict_threads() -> int:
+    """The threads :data:`VERDICT_THREADS_ENV` asks for, one when it is unset."""
+    threads = int(os.environ.get(VERDICT_THREADS_ENV) or 1)
+    if threads < 1:
+        raise ValueError(f"{VERDICT_THREADS_ENV}={threads} must be at least 1")
+    return threads
+
+
+def _each_interval(draw: Callable[[Any], Any], jobs: Iterable[Any]) -> list[Any]:
+    """``draw`` of every job, in order, on :data:`VERDICT_THREADS_ENV` threads.
+
+    Each job seeds its own generator from its cell, so its interval is the same bits on any
+    number of threads. NumPy draws, gathers and reduces outside the interpreter lock, so the
+    threads run at once and share the study's rows, which worker processes would each hold.
+    One thread takes the jobs one at a time, so a generator's frames are not held together.
+    """
+    threads = verdict_threads()
+    if threads == 1:
+        return [draw(job) for job in jobs]
+    with ThreadPoolExecutor(threads) as pool:
+        return list(pool.map(draw, jobs))
+
+
 def few_cluster_reference_verdicts(
     summary: pd.DataFrame,
     rows: pd.DataFrame,
@@ -2651,21 +2689,57 @@ def few_cluster_reference_verdicts(
             ]
         return shown_by_cell[cell]
 
-    for index in summary.index[family.to_numpy()]:
-        cell = str(summary.loc[index, "cell"])
-        if shown_only and len(cell_rows(cell)) < 2:
-            summary.loc[index, ["se_ratio_ci_lower", "se_ratio_ci_upper"]] = np.nan
-            continue
-        ratio = se_ratio_interval(
-            cell_rows(cell),
+    def cell_ratio(job: tuple[str, pd.DataFrame]) -> Interval:
+        cell, selected = job
+        return se_ratio_interval(
+            selected,
             replicates=margins.bootstrap_replicates,
             confidence_level=margins.confidence_level,
             seed=stream_seed(record, FEW_CLUSTER_FAMILY, cell),
             truth_varies=truth_varies,
         )
+
+    def paired_frames(cell: str) -> tuple[str, pd.DataFrame, pd.DataFrame]:
+        positive, _ = few_cluster_pair(summary, groups, cell)
+        control_rows, positive_rows = cell_rows(cell), cell_rows(positive)
+        if shown_only:
+            both = np.intersect1d(control_rows["replicate"], positive_rows["replicate"])
+            control_rows = control_rows.loc[control_rows["replicate"].isin(both)]
+            positive_rows = positive_rows.loc[positive_rows["replicate"].isin(both)]
+        return cell, control_rows, positive_rows
+
+    def paired_ratio(job: tuple[str, pd.DataFrame, pd.DataFrame]) -> PairedSpreadRatio | None:
+        cell, control_rows, positive_rows = job
+        if shown_only and len(control_rows) < 2:
+            return None
+        return paired_se_ratio_interval(
+            control_rows,
+            positive_rows,
+            replicates=margins.bootstrap_replicates,
+            confidence_level=margins.confidence_level,
+            seed=stream_seed(record, FEW_CLUSTER_FAMILY, cell),
+        )
+
+    readable: list[tuple[Any, str]] = []
+    for index in summary.index[family.to_numpy()]:
+        cell = str(summary.loc[index, "cell"])
+        if shown_only and len(cell_rows(cell)) < 2:
+            summary.loc[index, ["se_ratio_ci_lower", "se_ratio_ci_upper"]] = np.nan
+            continue
+        readable.append((index, cell))
+    ratios = _each_interval(cell_ratio, ((cell, cell_rows(cell)) for _, cell in readable))
+    for (index, _), ratio in zip(readable, ratios, strict=True):
         summary.loc[index, "se_ratio_ci_lower"] = ratio.low
         summary.loc[index, "se_ratio_ci_upper"] = ratio.high
     by_cell = {str(summary.loc[i, "cell"]): i for i in summary.index[family.to_numpy()]}
+    controls = [cell for cell, i in by_cell.items() if str(summary.loc[i, "role"]) == "control"]
+    paired_ratios = dict(
+        zip(
+            controls,
+            _each_interval(paired_ratio, (paired_frames(cell) for cell in controls)),
+            strict=True,
+        )
+    )
     for index in summary.index[family.to_numpy()]:
         cell = str(summary.loc[index, "cell"])
         role = str(summary.loc[index, "role"])
@@ -2676,22 +2750,11 @@ def few_cluster_reference_verdicts(
             )
         elif role == "control":
             positive, _ = few_cluster_pair(summary, groups, cell)
-            control_rows, positive_rows = cell_rows(cell), cell_rows(positive)
-            if shown_only:
-                both = np.intersect1d(control_rows["replicate"], positive_rows["replicate"])
-                control_rows = control_rows.loc[control_rows["replicate"].isin(both)]
-                positive_rows = positive_rows.loc[positive_rows["replicate"].isin(both)]
-                if len(both) < 2:
-                    summary.loc[index, "passed"] = False
-                    summary.loc[index, "property_passed"] = False
-                    continue
-            paired = paired_se_ratio_interval(
-                control_rows,
-                positive_rows,
-                replicates=margins.bootstrap_replicates,
-                confidence_level=margins.confidence_level,
-                seed=stream_seed(record, FEW_CLUSTER_FAMILY, cell),
-            )
+            paired = paired_ratios[cell]
+            if paired is None:  # fewer than two draws that both arms show
+                summary.loc[index, "passed"] = False
+                summary.loc[index, "property_passed"] = False
+                continue
             positive_high = float(summary.loc[by_cell[positive], "se_ratio_ci_upper"])
             summary.loc[index, "paired_se_ratio"] = paired.ratio
             summary.loc[index, "paired_se_ratio_ci_lower"] = paired.interval.low

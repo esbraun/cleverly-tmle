@@ -16,10 +16,11 @@ covariate (Fix-8 plan sections 2.4 and 5.4). It has no comparator.
 
 ## State of this directory
 
-Registered. The declared run is committed here and the record is in `registered()`. The
-support rows `T54.in_sample` and `T54.stacked` cover a declared `treatment_covariates=` fit
-that reads the ATE, the means, the risk ratio or the odds ratio, and the `treatment_adjustment=`
-condition is gone from `src/cleverly/estimators/_option_support.py`. The evidence page is
+Registered. The declared run is committed here and the record is in `registered()`. For binary
+outcomes under the declared restriction, `T54.in_sample` and `T54.stacked` support the ATE
+interval. Only `T54.in_sample` also supports the arm mean intervals. A request that includes
+a risk ratio or an odds ratio makes every estimate in the fit experimental. Post-fit ratios
+and contrasts are experimental too. The evidence page is
 `docs/technical-reference/method-evidence/option-treatment-adjustment.md`.
 
 ## Run

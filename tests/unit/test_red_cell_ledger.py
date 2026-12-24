@@ -99,9 +99,9 @@ def test_the_ledger_has_no_findings(rows: list[RedRow]) -> None:
     assert findings(rows, OWNERS, POLICIES, owner_ids(), ACCEPTED_BY_EXCEPTION) == []
 
 
-#: The owner Eric gave the over-wide reds of the X151 F5 regeneration (2026-12-13: ship as is,
-#: fix the leverage multiplier in 0.2.12).  Undercoverage is not part of that decision.
-OVER_WIDTH_OWNER = "X151-F5"
+#: The owners of the over-wide reds of the leverage correction (Eric, 2026-12-13: ship them as
+#: they are): the few-cluster rows, and the rest.  Undercoverage is not part of that decision.
+OVER_WIDTH_OWNERS = ("X313-few-cluster-width",)
 
 
 def _readings(measured: str, name: str) -> list[tuple[float, float]]:
@@ -109,15 +109,16 @@ def _readings(measured: str, name: str) -> list[tuple[float, float]]:
     return [(float(low), float(high or low)) for low, high in re.findall(pattern, measured)]
 
 
-def test_the_over_width_owner_holds_no_undercovering_row(rows: list[RedRow]) -> None:
-    """X151-F5 owns over-wide intervals and the controls they stop separating, nothing else.
+@pytest.mark.parametrize("owner", OVER_WIDTH_OWNERS)
+def test_the_over_width_owner_holds_no_undercovering_row(rows: list[RedRow], owner: str) -> None:
+    """An over-width owner holds over-wide intervals and the controls they stop separating, nothing else.
 
     Each non-control row it owns must reach nominal coverage within its interval (upper end at
     least 0.945) and an SE ratio whose upper end is at least 1, so the owner cannot absorb an
     undercovering cell.  Controls are exempt: their red reading is that the positive arm is now
     too wide for them to separate.
     """
-    owned = [row for row in rows if OWNERS.get(row.key) == OVER_WIDTH_OWNER]
+    owned = [row for row in rows if OWNERS.get(row.key) == owner]
     assert owned, "the owner holds no row; remove it and its roadmap line"
     short = [
         (row.key, row.measured)
@@ -144,16 +145,43 @@ OWNED_EXCEPTION_KEY = RedKey(
     "truth",
     "cleverly-drtmle-foldwise/stratified_both_correct/ey[1][V=2]",
 )
-#: An owned exception: X151-F5 holds the over-wide parametric C-TMLE cell (Eric, 2026-12-18).
-OWNED_PARAMETRIC_KEY = RedKey(
-    "ctmle-oat-per-arm-parametric",
-    "property",
-    "interval_calibration/kappa_cubic__ate__corrected",
-)
+#: The owned exceptions: over-wide rows of the two gated studies re-run at 4940e26b, each with the
+#: owner that closes it (Eric, 2026-12-22).
+OWNED_EXCEPTIONS = {
+    **{
+        RedKey(
+            "canonical-multi-arm-tmle",
+            "truth",
+            f"cleverly-multi-arm-tmle/multi_arm_binary/{estimand}",
+        ): "X315-calibrated-variance"
+        for estimand in (
+            "ate[medium vs high]",
+            "or[medium vs high]",
+            "rr[low vs high]",
+            "rr[medium vs high]",
+        )
+    },
+    RedKey(
+        "ctmle-oat-per-arm-parametric",
+        "property",
+        "interval_calibration/kappa_cubic__ey0__corrected",
+    ): "X313-held-factor",
+}
+#: The two-phase cells the re-run of 0.2.12 widened, granted a day after the rows above.
+TWO_PHASE_EXCEPTIONS = {
+    RedKey(
+        "two-phase-tmle",
+        "property",
+        f"interval_calibration/augmented_{route}_case_cohort__gated",
+    ): "X315-calibrated-variance"
+    for route in ("booster", "declared", "parametric")
+}
+OWNED_EXCEPTIONS |= TWO_PHASE_EXCEPTIONS
 #: Each exception and the dated written decision of the project owner that granted it.
 EXCEPTION_DECISIONS = {
     ACCEPTED_KEY: "2026-11-10",
-    OWNED_PARAMETRIC_KEY: "2026-12-18",
+    **dict.fromkeys(OWNED_EXCEPTIONS, "2026-12-22"),
+    **dict.fromkeys(TWO_PHASE_EXCEPTIONS, "2026-12-23"),
 }
 
 
@@ -167,11 +195,22 @@ def test_the_exceptions_admit_exactly_the_decided_rows() -> None:
 def test_the_selective_row_is_unowned_and_the_green_stratified_row_is_released() -> None:
     assert ACCEPTED_KEY not in OWNERS
     assert OWNED_EXCEPTION_KEY not in OWNERS
-    assert OWNERS[OWNED_PARAMETRIC_KEY] == "X151-F5"
+    assert {key: OWNERS.get(key) for key in OWNED_EXCEPTIONS} == OWNED_EXCEPTIONS
+
+
+def test_the_owned_exceptions_admit_only_over_wide_rows(rows: list[RedRow]) -> None:
+    """The decision covers intervals that are too wide, so an accepted row may not read short."""
+    accepted = [row for row in rows if row.key in OWNED_EXCEPTIONS]
+    assert len(accepted) == len(OWNED_EXCEPTIONS)
+    for row in accepted:
+        ratios = _readings(row.measured, "SE ratio")
+        coverage = _readings(row.measured, "coverage")
+        assert ratios and all(low > 1.0 for low, _ in ratios), row
+        assert coverage and all(high >= 0.95 for _, high in coverage), row
 
 
 def _exception_id(key: RedKey) -> str:
-    return key.slug if key.kind != "accounting" else f"{key.slug}/{key.key}"
+    return f"{key.slug}/{key.key}"
 
 
 @pytest.mark.parametrize("key", sorted(EXCEPTION_DECISIONS), ids=_exception_id)

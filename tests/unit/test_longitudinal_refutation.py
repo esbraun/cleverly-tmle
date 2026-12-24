@@ -10,7 +10,9 @@ the stored template, the frozen folds and seeds, the noise columns, and the refu
 
 from __future__ import annotations
 
+import warnings
 from collections import defaultdict
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 
@@ -19,6 +21,7 @@ import pandas as pd
 import pytest
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
+from cleverly import CausalStudy, LongitudinalTreatment, MSMProjection, RegimeMean
 from cleverly.datasets import make_longitudinal
 from cleverly.exceptions import CapabilityError, DataError
 from cleverly.interventions import Support
@@ -492,6 +495,88 @@ class TestAdapter:
     def test_the_facade_row_runs(self, fitted: Any) -> None:
         row = fitted.diagnostics._capability_for_arguments("refute", {"estimand": CONTRAST})
         assert row.available
+
+
+def _visit_frame(n: int = 600, seed: int = 48004) -> pd.DataFrame:
+    """Two visits with a covariate between them and a binary outcome."""
+    rng = np.random.default_rng(seed)
+    x = rng.uniform(-1.0, 1.0, n)
+    a = rng.binomial(1, 0.48 + 0.17 * x)
+    l2 = 0.45 * x + 0.35 * a + rng.uniform(-0.5, 0.5, n)
+    b = rng.binomial(1, 0.45 + 0.22 * l2)
+    y = rng.binomial(1, 0.23 + 0.1 * x + 0.16 * a + 0.08 * l2 + 0.11 * b)
+    return pd.DataFrame({"x": x, "a": a, "l": l2, "b": b, "y": y})
+
+
+class TestNoiseAddedAtEachVisit:
+    """X283: the report names the columns that ``noise_nodes`` added."""
+
+    ONE = "adds a column of pure noise to the adjustment set"
+    EVERY = "adds a column of pure noise at baseline and another at each visit"
+
+    @pytest.fixture(scope="class", params=["sdr", "msm"])
+    def reports(self, request: pytest.FixtureRequest) -> dict[bool, Any]:
+        plans = {"none": 0, "first": (1, 0), "both": 1}
+        treated = {"none": 0.0, "first": 1.0, "both": 2.0}
+
+        def duration(plan: Any, horizon: int, rows: Any) -> np.ndarray:
+            del horizon
+            return np.column_stack([np.ones(len(rows)), np.full(len(rows), treated[plan])])
+
+        known: Any = duration
+        line = MSM(design=known, terms=("intercept", "treated"), design_kind="known")
+        msm = request.param == "msm"
+        study = CausalStudy(
+            _visit_frame(),
+            design=LongitudinalTreatment(
+                treatment=("a", "b"), baseline=("x",), time_varying=((), ("l",)), outcome="y"
+            ),
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            result: Any = study.identify(
+                MSMProjection(line, regimens=plans) if msm else RegimeMean(plans)
+            ).estimate(
+                method="tmle" if msm else "sdr",
+                outcome_learner=LogisticRegression(C=0.45),
+                pseudo_learner=LinearRegression(),
+                treatment_learner=LogisticRegression(C=1.6),
+                n_folds=3,
+                n_jobs=1,
+                random_state=48004,
+            )
+            return {
+                nodes: refute(
+                    result,
+                    estimand="msm_regimen[treated]" if msm else "ey_regimen[both]",
+                    tests=("random_common_cause",),
+                    noise_nodes=nodes,
+                    n_replicates=2,
+                    random_state=48304,
+                )
+                for nodes in (False, True)
+            }
+
+    def test_each_setting_names_the_columns_it_added(self, reports: dict[bool, Any]) -> None:
+        for nodes, report in reports.items():
+            test = report["random_common_cause"]
+            assert test.perturbation == ("baseline_and_visits" if nodes else "baseline")
+            assert ("another at each visit" in test.detail) is nodes
+            assert ("at baseline and at each visit" in test.scope_sentence) is nodes
+            for detail in ("short", "full"):
+                text = " ".join(str(report.summary(detail=detail)).split())
+                assert (self.EVERY in text) is nodes
+                assert (self.ONE in text) is not nodes
+
+    def test_a_record_without_the_setting_says_that_it_is_unknown(
+        self, reports: dict[bool, Any]
+    ) -> None:
+        for report in reports.values():
+            unknown = replace(report["random_common_cause"], perturbation=None)
+            text = " ".join(str(replace(report, tests=(unknown,)).summary()).split())
+            assert "does not record whether each visit took a noise column too" in text
+            assert self.ONE not in text
+            assert self.EVERY not in text
 
 
 class TestWorkingModelReference:

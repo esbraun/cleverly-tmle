@@ -27,6 +27,4 @@ The `moved` column says which results the change moves. The `owner` column names
 
 | manifest | sha256 | section | moved | owner |
 | --- | --- | --- | --- | --- |
-| `two_phase_tmle` | `08766a88457cb9cf27ed2852f3dc633a2d87f44873e0c2baeb914665f710655b` | `two-phase-tmle.md#the-augmented-two-phase-tmle` | standard errors and interval coverage | fix 6 |
-| `ltmle_few_cluster` | `e98bea752ac6eb2a651ef5a7b328eaafdae147712cb017137033e2bb93f8ce50` | `clustered-few-cluster-tmle.md#clustered-tmle-intervals-on-a-t-reference-at-few-clusters` | clustered interval coverage and standard errors | fix 6 |
-| `adaptive_iptw_pairing` | `06fe89652042340f8c80cdba2246c6694f6aef12f80a4678c663244a22df613e` | `adaptive-iptw-pairing.md#adaptive-propensity-iptw-against-drtmle` | agreement with R on unscaled standard errors | fix 6 |
+| `few_cluster_point_estimands` | `69a613b358ce236080dcd5e3ac6b58ea74ed22984497a7e291e5a7aa91f0a07a` | `few-cluster-point-estimands.md#the-clustered-interval-floors-of-the-other-point-estimates` | clustered interval coverage and standard errors; its `stratum_*` cells also predate the stratum's own centring mass and cluster count, which raises their mean standard error by 1% to 4% where strata hold whole clusters | fix 6 |

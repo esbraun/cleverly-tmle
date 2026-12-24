@@ -199,7 +199,7 @@ class TestTheWindowDesign:
 class TestTheSupportRow:
     @pytest.mark.parametrize("name", ["lf1_order1", "lf1_order2"])
     def test_a_windowed_fit_reads_g57(self, name: str) -> None:
-        frame = law.draw("LF1", 400, 0)
+        frame = law.draw("LF1", 8_000, 0)
         for estimate in law.fit(frame, name).estimates.values():
             assert (estimate.support.label, estimate.support.row) == ("supported", "G57")
             assert any("order_necessity" in limit for limit in estimate.support.limits)

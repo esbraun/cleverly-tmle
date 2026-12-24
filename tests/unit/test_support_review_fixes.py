@@ -188,30 +188,32 @@ class TestTheDerivedKind:
             return estimator.fit(data).single()
 
     def test_a_ratio_of_arm_means_reads_the_rows_derived_kind(self) -> None:
-        """T01.binary covers P1 and P2, so a ratio or difference of two arm means is studied.
-
-        The ratio of ``ey1`` to ``ey0`` is the ``rr`` estimand that ``canonical-tmle`` measured,
-        and their difference is the ``ate``.
-        """
+        """T01.binary measured the registered RR and ATE. A callback has no target identity."""
         result = self.point_fit()
         assert result["ey1"].support.label == "supported"
         assert "derived" in ROWS["T01.binary"].kinds
         assert result.ratio("ey1", "ey0").support.label == "supported"
+        assert result["ate"].support.label == "supported"
         contrast = result.contrast(lambda p: p[0] - p[1], ("ey1", "ey0"))
-        assert contrast.support.label == "supported"
+        assert contrast.psi == pytest.approx(result["ate"].psi)
+        assert contrast.support.label == "experimental"
+        assert "custom function" in contrast.support.reason
 
     def test_a_row_without_the_kind_labels_a_derived_estimate_experimental(self) -> None:
         """The control: with the kind dropped from the row the same ratio reads experimental."""
         listed = ROWS["T01.binary"]
         support = Support("supported", "Row T01.binary covers this configuration.", row=listed.id)
-        assert combine_support([support, support], kind="derived").label == "supported"
+        assert (
+            combine_support([support, support], kind="derived", interval="wald").label
+            == "supported"
+        )
         rows = {**ROWS, listed.id: replace(listed, kinds=listed.kinds - {"derived"})}
         original = registered_rows
         import cleverly._support as module
 
         module.registered_rows = lambda: tuple(rows.values())  # type: ignore[assignment]
         try:
-            dropped = combine_support([support, support], kind="derived")
+            dropped = combine_support([support, support], kind="derived", interval="wald")
         finally:
             module.registered_rows = original  # type: ignore[assignment]
         assert dropped.label == "experimental"
@@ -228,7 +230,7 @@ class TestTheDerivedKind:
         for row_id in ("G01", "G02", "G11.nodes4", "G12.nodes4"):
             assert "derived" in ROWS[row_id].kinds
             support = Support("supported", "Covered.", row=row_id)
-            assert combine_support([support], kind="derived").label == "supported"
+            assert combine_support([support], kind="derived", interval="wald").label == "supported"
 
     def test_no_row_lists_a_kind_that_is_never_checked(self) -> None:
         listed = {kind for row in ROWS.values() for kind in row.kinds}

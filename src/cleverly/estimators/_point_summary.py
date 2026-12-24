@@ -18,6 +18,12 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from .._design_width import (
+    design_width_passage,
+    in_sample_advice,
+    states_unread_width,
+    states_wide_design,
+)
 from .._inference_status import (
     BOUNDARY_NODE_BAND_NOTE,
     DEFAULT_POINT_INTERVAL_CLUSTERS,
@@ -47,7 +53,12 @@ from .._summary import (
     share_text,
     vocabulary,
 )
-from .._summary._estimates import additional_support_reason, estimates_table, without_roadmap
+from .._summary._estimates import (
+    additional_support_reason,
+    band_coverage_note,
+    estimates_table,
+    without_roadmap,
+)
 from .._summary._learners import is_parametric, learner_name
 from ..data.treatment_covariates import treatment_mechanism_restriction
 from ..inference.cluster import (
@@ -99,6 +110,21 @@ def _learner_specs(result: TMLEResult) -> dict[str, Any] | None:
                 "intermediate": getattr(source, "intermediate_learner", None),
             }
     return None
+
+
+def _lacks_outcome_support(result: TMLEResult) -> bool:
+    """Whether the same fit would be refused under cross-fitting for want of ``q_bounds``.
+
+    :meth:`~cleverly.TMLE._outcome_scale_refusal` reads the declaration, and so does this.
+    ``result.config.q_bounds`` is the resolved scale instead: the padded observed range when
+    nothing was declared, and ``None`` when ``(0, 1)`` was.
+    """
+    if result.data.family == "binomial":
+        return False
+    source = result.estimator
+    if source is None:
+        source = getattr(getattr(result, "method", None), "targeting", None)
+    return getattr(source, "q_bounds", None) is None
 
 
 def base_summary_facts(result: TMLEResult) -> SummaryFacts:
@@ -186,8 +212,7 @@ def base_summary_facts(result: TMLEResult) -> SummaryFacts:
 
 
 def _arm_text(result: TMLEResult, code: Any) -> str:
-    if code is None:
-        return "?"
+    """The label of an arm *code*. A parameter key holds labels, which print as they are."""
     try:
         return str(result.data.arm_label(float(code)))
     except (TypeError, ValueError, KeyError, IndexError):
@@ -203,15 +228,18 @@ def _fill(template: str, result: TMLEResult, key: Any, target: str | None = None
     data = result.data
     value = getattr(key, "value", None)
     reference = getattr(key, "reference", None)
+    if key is None:
+        code = result.config.reference_arm
+        value = _arm_text(
+            result, _UNKEYED_ARM.get(target or "", 0.0 if float(code) == 1.0 else 1.0)
+        )
     if reference is None:
-        reference = result.config.reference_arm
-    if value is None and key is None:
-        value = _UNKEYED_ARM.get(target or "", 0.0 if float(reference) == 1.0 else 1.0)
+        reference = _arm_text(result, result.config.reference_arm)
     text = template.format(
         Y=data.outcome_name,
         A=data.treatment_name,
-        v=_arm_text(result, value),
-        r=_arm_text(result, reference),
+        v="?" if value is None else str(value),
+        r=str(reference),
     )
     stratum = getattr(key, "stratum", None)
     if stratum is not None and data.has_strata:
@@ -470,7 +498,13 @@ def _decimals_of(table: SummaryTable) -> int:
     return len(text.split(".")[1]) if "." in text else 0
 
 
-def _bands(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTable, Note] | None:
+def _bands(
+    result: TMLEResult,
+    decimals: int,
+    level: str,
+    *,
+    point_notes: Sequence[Note] | None = None,
+) -> tuple[SummaryTable, Note] | None:
     bands = result.simultaneous
     if bands is None or not bands.bands:
         return None
@@ -485,11 +519,29 @@ def _bands(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTable,
         for name, (low, high) in bands.bands.items()
     )
     table = SummaryTable(("", vocabulary.BAND), rows, title=f"Simultaneous {level} bands")
-    sentences = [
-        vocabulary.NOTE_TEXTS["simultaneous_bands"].format(count=len(bands.bands), level=level)
-    ]
-    if bands.support.label == vocabulary.EXPERIMENTAL:
-        sentences.append(vocabulary.NOTE_TEXTS["bands_experimental"])
+    if point_notes is not None:
+        support = bands.support
+        if support.label == vocabulary.EXPERIMENTAL and any(
+            item.code == "wide_design" for item in point_notes
+        ):
+            # The fit note gives the advice and full settings give the numbers.
+            # Remove only the exact member passage, keeping joint and other member gaps.
+            reason = support.reason
+            for name in bands.bands:
+                member = result.estimates[name]
+                if member.supplies_inference and (
+                    passage := design_width_passage(member.support.reason)
+                ):
+                    reason = reason.replace(passage, "")
+            support = replace(support, reason=reason.strip())
+        sentences = [band_coverage_note(support, len(bands.bands), level).rstrip()]
+    else:
+        # Longitudinal reports use this table too and keep their own coverage note.
+        sentences = [
+            vocabulary.NOTE_TEXTS["simultaneous_bands"].format(count=len(bands.bands), level=level)
+        ]
+        if bands.support.label == vocabulary.EXPERIMENTAL:
+            sentences.append(vocabulary.NOTE_TEXTS["bands_experimental"])
     outside = [name for name in result.estimates if name not in bands.bands]
     # An estimate with the boundary-node supplement has an interval, and the band leaves it
     # out for another reason (X54 part (i)).
@@ -526,7 +578,8 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
     rows: list[tuple[Cell, ...]] = []
     diagnostic: dict[str, list[str]] = {}
     floor = DEFAULT_POINT_INTERVAL_CLUSTERS
-    experimental: list[str] = []
+    experimental: dict[str, list[str]] = {}
+    counts: list[int] = []
     interval_name = ""
     for name, estimate in result.estimates.items():
         summary = estimate.bootstrap
@@ -540,8 +593,10 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
             if reason == "below_floor":
                 floor = summary.cluster_floor or floor
             diagnostic.setdefault(reason, []).append(name)
-        elif summary.support.label == vocabulary.EXPERIMENTAL:
-            experimental.append(name)
+        if summary.support.label == vocabulary.EXPERIMENTAL:
+            reason = additional_support_reason(summary.support.reason, estimate.support.reason)
+            experimental.setdefault(reason, []).append(name)
+        counts.append(summary.n_replicates)
         rows.append(
             (
                 Cell(name, name + (vocabulary.NO_INFERENCE_MARK if flagged else "")),
@@ -552,7 +607,7 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
                 ),
             )
         )
-    usable = bootstrap.n_requested - bootstrap.n_failed
+    columns: tuple[str, ...]
     every_diagnostic = sum(len(names) for names in diagnostic.values()) == len(rows)
     if every_diagnostic:
         # A table of diagnostics says so in its labels, and needs no row marks.
@@ -568,11 +623,15 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
             vocabulary.SPREAD_LABELS["bootstrap se"],
             f"{interval_name} {level} CI".strip(),
         )
-    table = SummaryTable(
-        columns,
-        tuple(rows),
-        title=f"Bootstrap ({bootstrap.resampling} resampling, {usable:,} usable replicates)",
-    )
+    title = f"Bootstrap ({bootstrap.resampling} resampling"
+    if len(set(counts)) == 1:
+        title += f", {counts[0]:,} usable replicates"
+    else:
+        columns = (*columns, vocabulary.USABLE_REPLICATES)
+        rows = [
+            (*row, Cell(count, count_text(count))) for row, count in zip(rows, counts, strict=True)
+        ]
+    table = SummaryTable(columns, tuple(rows), title=title + ")")
     notes: list[Note] = []
     if diagnostic:
         notes.append(
@@ -590,8 +649,11 @@ def _bootstrap(result: TMLEResult, decimals: int, level: str) -> tuple[SummaryTa
         notes.append(
             note(
                 "bootstrap_experimental",
-                vocabulary.NOTE_TEXTS["bootstrap_experimental"].format(
-                    names=", ".join(experimental)
+                " ".join(
+                    vocabulary.NOTE_TEXTS["bootstrap_experimental"].format(names=", ".join(names))
+                    + " "
+                    + reason
+                    for reason, names in experimental.items()
                 ),
             )
         )
@@ -779,8 +841,26 @@ def _fit_notes(
             learners.append(specs["missingness"])
         if data.intermediate is not None:
             learners.append(specs["intermediate"])
+        advice = in_sample_advice(needs_bounds=_lacks_outcome_support(result))
+        for text, states in (
+            ("wide_design", states_wide_design),
+            ("unread_design", states_unread_width),
+        ):
+            named = [
+                name
+                for name, estimate in result.estimates.items()
+                if estimate.supplies_inference and states(estimate.support.reason)
+            ]
+            if named:
+                words = vocabulary.NOTE_TEXTS[text].format(names=_listed(named), advice=advice)
+                notes.append(note("wide_design", words))
+                # The width's own advice covers the outcome model, the first learner, alone.
+                learners = learners[1:]
         if any(not is_parametric(learner) for learner in learners):
-            notes.append(note("in_sample_flexible", vocabulary.NOTE_TEXTS["in_sample_flexible"]))
+            text = vocabulary.NOTE_TEXTS["in_sample_flexible"]
+            if not iptw and _lacks_outcome_support(result):
+                text = f"{text} {vocabulary.NOTE_TEXTS['in_sample_flexible_bounds']}"
+            notes.append(note("in_sample_flexible", text))
     capped = _capped_note(result, clipping)
     if capped is not None:
         notes.append(capped)
@@ -1287,7 +1367,9 @@ def point_summary(result: TMLEResult, facts: SummaryFacts, detail: Detail) -> Su
     if key is not None:
         tables.append(key)
     decimals = _decimals_of(table)
-    bands = _bands(result, decimals, level)
+    # The spread column's label names a diagnostic when no row has an interval.
+    fit_notes = _fit_notes(result, facts, clipping, table.columns[2])
+    bands = _bands(result, decimals, level, point_notes=fit_notes)
     if bands is not None:
         tables.append(bands[0])
         notes.append(bands[1])
@@ -1296,8 +1378,7 @@ def point_summary(result: TMLEResult, facts: SummaryFacts, detail: Detail) -> Su
         if boot_table.rows:
             tables.append(boot_table)
             notes.extend(boot_notes)
-    # The spread column's label, which names a diagnostic when no row has an interval.
-    notes.extend(_fit_notes(result, facts, clipping, table.columns[2]))
+    notes.extend(fit_notes)
     sections: list[SummarySection] = []
     if detail == "full":
         sections.append(_assumptions(result))

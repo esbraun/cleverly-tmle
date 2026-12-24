@@ -229,7 +229,8 @@ MEASURED_FOLDS: Final[Mapping[str, int]] = MappingProxyType(
         # As G42.two_nodes: measured at 10 folds and at 5.
         "G42.covariate_feature": 5,
         "G42.weighted": 10,
-        "G42.clustered": 10,
+        # Law S2C ran 10 folds. The cells of snmm-clustered-thin carry both interval kinds at 5.
+        "G42.clustered": 5,
         "G42.repeated": 2,
         "G42.repeated_covariate_feature": 2,
         "G39.ltmle.tau3_cross_fitted": 5,

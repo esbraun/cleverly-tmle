@@ -31,7 +31,14 @@ from .._summary import (
     vocabulary,
 )
 from .._summary._cells import number_cell
-from .._support import BINARY_ASSUMPTION, BOUNDS_ASSUMPTION, UNDECLARED_BOUNDS, outcome_conditions
+from .._support import (
+    BINARY_ASSUMPTION,
+    BOUNDS_ASSUMPTION,
+    CLUSTER_POPULATION,
+    UNDECLARED_BOUNDS,
+    outcome_conditions,
+    support_conditions,
+)
 
 if TYPE_CHECKING:  # pragma: no cover - typing only
     from .bootstrap import BootstrapResult
@@ -111,13 +118,13 @@ def estimate_reference_text(estimate: ParameterEstimate) -> str:
         return f"t, {float(estimate.effective_df):.1f} df, skew-widened"
     if scale == "mover":
         return "MOVER (range-logit arms)"
-    if estimate.n_clusters < estimate.n:
+    if estimate.n_clusters < estimate.n or estimate.reference_df is not None:
         return reference_text(estimate._capped_reference())
     if (
         estimate.curve_t_reference or estimate.leverage is not None
     ) and estimate.effective_df is not None:
         return reference_text(estimate.effective_df)
-    return reference_text(estimate.reference_df)
+    return reference_text(None)
 
 
 def _scale_text(estimate: ParameterEstimate) -> str:
@@ -147,7 +154,13 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
     from .._summary._estimates import additional_support_reason, estimates_table
     from .influence import bootstrap_is_diagnostic
 
-    table, notes = estimates_table({estimate.name: estimate}, level=1.0 - estimate.alpha)
+    # A binary outcome takes the skew-widened t only when the estimate declares it, and its curve
+    # is then skewed by a large weight or an uncommon outcome as much as by an extreme one.
+    table, notes = estimates_table(
+        {estimate.name: estimate},
+        level=1.0 - estimate.alpha,
+        skew_cause=vocabulary.DOSE_SKEW_CAUSE if estimate.skew_interval else "a skewed outcome",
+    )
     header: list[tuple[str, str]] = [
         (vocabulary.ESTIMAND, estimate.name),
         (vocabulary.SCALE, _scale_text(estimate)),
@@ -156,6 +169,20 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
     ]
     if estimate.n_clusters != estimate.n:
         header.append((vocabulary.CLUSTERS, count_text(estimate.n_clusters)))
+    if (
+        estimate.bootstrap is not None
+        and estimate.bootstrap.support.label == vocabulary.EXPERIMENTAL
+    ):
+        notes.append(
+            note(
+                "bootstrap_experimental",
+                vocabulary.NOTE_TEXTS["bootstrap_experimental"].format(names=estimate.name)
+                + " "
+                + additional_support_reason(
+                    estimate.bootstrap.support.reason, estimate.support.reason
+                ),
+            )
+        )
     sections: list[SummarySection] = []
     if detail == "full":
         level = level_text(estimate.alpha)
@@ -196,10 +223,11 @@ def estimate_summary(estimate: ParameterEstimate, detail: Detail) -> Summary:
     )
 
 
-_OUTCOME_MARKS = {
-    BINARY_ASSUMPTION: "binary only, unseen costs possible",
-    BOUNDS_ASSUMPTION: "true bounds required",
-    UNDECLARED_BOUNDS: "rare costs possible",
+_CONDITION_MARKS = {
+    BINARY_ASSUMPTION: "binary only",
+    BOUNDS_ASSUMPTION: "true bounds",
+    UNDECLARED_BOUNDS: "rare costs",
+    CLUSTER_POPULATION: "see cluster note",
 }
 
 
@@ -234,9 +262,15 @@ def estimate_repr(estimate: ParameterEstimate) -> str:
     mark = (
         [("", vocabulary.EXPERIMENTAL)] if estimate.support.label == vocabulary.EXPERIMENTAL else []
     )
-    mark.extend(("", _OUTCOME_MARKS[text]) for text in outcome_conditions(estimate.support.reason))
-    # A long name drops the row count, then the interval, before it can cut the mark.
-    for kept in ([*facts, *mark, ("n", estimate.n)], [*facts, *mark], [facts[0], *mark]):
+    marks = [("", _CONDITION_MARKS[text]) for text in support_conditions(estimate.support.reason)]
+    # A long name drops the row count, then the marks of the standing conditions, then the
+    # interval. The experimental mark always stays: the summary states every condition.
+    for kept in (
+        [*facts, *mark, *marks, ("n", estimate.n)],
+        [*facts, *mark, *marks],
+        [*facts, *mark],
+        [facts[0], *mark],
+    ):
         text = short_repr("ParameterEstimate", kept)
         if not text.endswith("...)"):
             return text
@@ -510,11 +544,15 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
             ),
         ),
     )
-    requested = summary.n_replicates + summary.n_failed
+    from .._summary._estimates import additional_support_reason
+
+    requested = summary.n_requested
     header = [
         (vocabulary.INTERVAL, kind),
         (vocabulary.REPLICATES, count_text(requested)),
-        (vocabulary.FAILED, count_text(summary.n_failed)),
+        (vocabulary.USABLE_REPLICATES, count_text(summary.n_replicates)),
+        (vocabulary.FAILED, count_text(summary.n_failed_refits)),
+        (vocabulary.INTERVAL_LEVEL, f"{summary.level * 100:g}%"),
     ]
     if diagnostic:
         if summary.below_floor:
@@ -534,15 +572,19 @@ def bootstrap_summary_summary(summary: BootstrapSummary, detail: Detail) -> Summ
         ]
     else:
         notes = [note("bootstrap_describes", vocabulary.NOTE_TEXTS["bootstrap_describes_one"])]
-    if summary.n_failed:
-        notes.append(_failed_note(summary.n_failed, requested))
+    if summary.n_failed_refits:
+        notes.append(_failed_note(summary.n_failed_refits, requested))
     if conditions := outcome_conditions(summary.support.reason):
         notes.append(note("outcome_assumption", " ".join(conditions)))
+    if CLUSTER_POPULATION in summary.support.reason:
+        notes.append(note("cluster_population", CLUSTER_POPULATION))
     if summary.support.label == vocabulary.EXPERIMENTAL:
         notes.append(
             note(
                 "bootstrap_experimental",
-                vocabulary.NOTE_TEXTS["bootstrap_experimental"].format(names="this row"),
+                vocabulary.NOTE_TEXTS["bootstrap_experimental"].format(names="this row")
+                + " "
+                + additional_support_reason(summary.support.reason),
             )
         )
     sections: list[SummarySection] = []
@@ -582,6 +624,19 @@ def bootstrap_summary_repr(summary: BootstrapSummary) -> str:
     str
         For example ``BootstrapSummary(sd=0.046, percentile [1.42, 1.60], replicates=200)``.
     """
+    if summary.interval == "percentile" and summary.support.label == vocabulary.EXPERIMENTAL:
+        details = [
+            ("", f"experimental percentile {summary.level * 100:.16g}%"),
+            ("", f"{summary.n_replicates} usable of {summary.n_requested} requested"),
+        ]
+        if summary.diagnostic or summary.below_floor:
+            details.append(("", "diagnostic"))
+        if summary._measured is not None:
+            count, alpha = summary._measured
+            details.append(("", f"study {count} at {level_text(alpha)}"))
+        else:
+            details.append(("", "see summary()"))
+        return short_repr("BootstrapSummary", details)
     decimals = decimals_for([summary.std_error])
     low, high = summary.ci
     facts: list[tuple[str, Any]] = [
@@ -618,6 +673,8 @@ def bands_summary(bands: SimultaneousBands, detail: Detail) -> Summary:
     Summary
         The summary.
     """
+    from .._summary._estimates import band_coverage_note
+
     level = level_text(bands.alpha)
     widths = [
         (high - low) / (2.0 * bands.critical_value)
@@ -645,16 +702,14 @@ def bands_summary(bands: SimultaneousBands, detail: Detail) -> Summary:
     ]
     if t_reference:
         header.append((vocabulary.REFERENCE, vocabulary.BAND_REFERENCE_NAMES["t"]))
-    sentences = [
-        vocabulary.NOTE_TEXTS["simultaneous_bands"].format(count=len(bands.bands), level=level)
-    ]
+    sentences = [band_coverage_note(bands.support, len(bands.bands), level)]
     if t_reference:
         sentences.append(vocabulary.NOTE_TEXTS["bands_t_reference"])
-    if bands.support.label == vocabulary.EXPERIMENTAL:
-        sentences.append(vocabulary.NOTE_TEXTS["bands_experimental"])
     notes = [note("simultaneous_bands", " ".join(sentences))]
     if conditions := outcome_conditions(bands.support.reason):
         notes.append(note("outcome_assumption", " ".join(conditions)))
+    if CLUSTER_POPULATION in bands.support.reason:
+        notes.append(note("cluster_population", CLUSTER_POPULATION))
     sections: list[SummarySection] = []
     if detail == "full":
         lines = [

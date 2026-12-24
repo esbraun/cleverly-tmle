@@ -492,7 +492,9 @@ $P_n \frac{d}{dh} D^* = 0$ resolves each discrepancy.
 
 **The interval rests on the ordinary TMLE result.** C-TMLE0 selects nothing collaboratively, so
 the F18 boundary does not apply. The status is the TMLE status: `influence_curve`, or
-`few_cluster_plugin` as for `TMLE`.
+`few_cluster_plugin` as for `TMLE`. The curve reads the mechanism the sequence selected, and
+`calibrate_propensity=` has no effect on any C-TMLE fit ([calibrated variance
+propensity](inference.md#calibrated-variance-propensity)).
 
 | item | content |
 | --- | --- |
@@ -538,8 +540,27 @@ The Python lasso and learner sequences (C09) used 0.9995 for their point estimat
 Their R comparator and fixed replay used 0.995, which gives no support for a Python sequence
 fit at that bound.
 
+For binary treatment, only the ATE (second encoded arm minus first) can qualify under C10.
+The study checked it in sample, with cross-fitting, with missing outcomes, and with
+cross-fitting and cluster-robust variance.
+With three arms, only the second minus the first qualifies (1 vs 0 in the study).
+In the [property results](method-evidence/ctmle-derivative.md#theory-properties),
+`interval_calibration` for `multi_arm` checks coverage of this difference.
+The `multi_arm_treatment_correct` row checks bias and the standard error ratio for the same
+difference without testing coverage. The R comparison covers only binary scenarios.
+
+Adding arm risks, risk ratios or odds ratios to a report leaves the eligible difference's
+support unchanged. Those estimates and every other arm comparison remain `experimental`.
+Interval support requires the usual 95% pointwise interval after the
+[arm leverage correction](inference.md#arm-leverage-correction) on the main result or an
+equivalent `truncation_curve` point. Intervals from individual draws and direct `retarget`
+calls remain `experimental`. A low effective count in either arm (F44) can independently
+make the interval experimental, even for the measured difference.
+
+The recorded coverage predates changes to the standard errors and interval limits.
 All six truth tests pass. On `binary_declared_pair`, the Python interval covered the truth in
 743 of 800 fits. The stated limit on `C10.in_sample` preserves the earlier result of 741 of 800.
+
 The parity witness passes on `binary_declared_pair` and `binary_constant_q`. All 21 property cells pass,
 including the both-wrong control, the cluster-robust cell against its IID control, and three
 wrong-outcome cells. Three test modules hold the C-TMLE0 checks.
@@ -708,11 +729,12 @@ set `horizons=` before it.
 
 **Evidence.** Checks 1 to 10 are in `tests/unit/test_survival_ctmle.py`. The reporting study
 [collaborative TMLE of a risk curve](method-evidence/survival-ctmle.md) reads the points at the
-paper's laws with a correct outcome model, in sample and with two outer folds for the initial
-fit. Every gated bias passes, and at OR 15 the RMSE of the risk of arm 1 is 0.54 times that of
-hazard `LTMLE` with the full treatment model. The support rows G50 cover those fits, points only,
-with `hazard_pooling="pooled"`; another configuration reads experimental. The study declares no
-property cell, so the validation grid does not list it.
+paper's laws with a correct outcome model, in sample and with two outer folds for the initial fit.
+Every gated bias passes, and at OR 15 the RMSE of the risk of arm 1 is 0.54 times that of hazard
+`LTMLE` with the full treatment model. The support rows G50 cover the treated risk and the
+difference at visit 2 of those fits, points only, with `hazard_pooling="pooled"`; another
+configuration reads experimental. The study declares no property cell, so the validation grid does
+not list it.
 
 ## Validation issues special to this method
 
@@ -927,7 +949,7 @@ result cited in the audit fixes its data-adaptive complexity bound rather than r
 | [C-TMLE0 derivative covariate](method-evidence/ctmle-derivative.md) | `strategy="derivative"` on three binary scenarios, at a declared penalty pair, at the package's own penalty cross-validation, and with a constant outcome regression. Against R `ctmle` type 3, the constant regression gives `superior` and the other two comparisons give `equivalent`. All six truth tests and all 21 property cells pass |
 | [outcome-adaptive point-treatment C-TMLE](method-evidence/outcome-adaptive-point-treatment-c-tmle.md) | the shared design, comparator-backed against the archived `ctmle3`, including a pinned-versus-estimated design pair that measures the finite-sample cost of estimating the design |
 | [outcome-adaptive per-arm C-TMLE](method-evidence/outcome-adaptive-per-arm-c-tmle.md) | the per-arm design, comparator-backed against R `drtmle` 1.1.2 with `adapt_g = TRUE`, by a binary recode per arm, on two laws with an arm-specific outcome index and an instrument. Its declared revert cells are red, so every per-arm fit with a scikit-learn learner withholds its interval. [The applied revert](#the-applied-revert) gives the cells |
-| [outcome-adaptive per-arm C-TMLE (parametric)](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric.md) | the stacked interval of the in-sample per-arm fit with `ParametricOutcome` and `ParametricMechanism`. Python property evidence, no comparator. Calibration on six laws, two negative controls that read red, the sharp null and power |
+| [outcome-adaptive per-arm C-TMLE (parametric)](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric.md) | the stacked interval of the in-sample per-arm fit with `ParametricOutcome` and `ParametricMechanism`. Python property evidence, no comparator. Calibration on six laws, two negative controls that read red, the sharp null and power. |
 | [outcome-adaptive per-arm C-TMLE (parametric crossfit)](method-evidence/outcome-adaptive-per-arm-c-tmle-parametric-crossfit.md) | the stacked interval of the cross-fitted per-arm fit at five folds, at one draw and at the median of three draws. Python property evidence, no comparator. Calibration from $n = 500$ to $n = 8000$, two negative controls that read red, and the sharp null |
 | `tests/diagnostics/x17_generated_design/` | the generated-design term $c^\top \mathrm{IF}_\beta$ restores the standard-error ratio on the binary law |
 | `tests/unit/test_outcome_adaptive_per_arm.py` | an exact law on which the two designs differ, the curve of Theorem 1 row by row, in-sample and cross-fitted longhands to `1e-8`, the joint covariance, and fixed weights against duplicated rows. Its class `TestEachMutationFailsItsCheck` applies 13 mutations by `monkeypatch`, and each one fails its check |

@@ -1,5 +1,12 @@
 # Default simultaneous bands across shipped fit shapes
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.983 to 1.005, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study measures the default simultaneous band of 25 shipped fit shapes. `TMLE` and `LTMLE`
 default to `simultaneous=True`. A fit that reports two or more inferential estimates then
 publishes a max-t multiplier band over all of them. The
@@ -20,7 +27,7 @@ over these families. The zero-row equivalence artifact records the absence of a 
 | --- | --- |
 | band | the shipped default: 10,000 Mammen multiplier draws, seeded by the subject fit's `random_state`, over every estimate the fit reports. A probability is banded on its logit scale and a difference of two probabilities on its $\operatorname{atanh}$ scale ([the band scale](../inference.md#the-band-scale)). A ratio band is exponentiated from the log scale |
 | band cell | `<shape>__simultaneous_band`. Each replication is covered when every truth lies inside the band. The 99% exact interval of the joint coverage must lie inside $[0.92, 0.98]$ |
-| control cell | `<shape>__pointwise_joint_control`. The same fits, read with their pointwise 95% intervals jointly. The 99% upper endpoint of the joint coverage must lie below 0.95, which shows that the band's critical value does work |
+| control cell | `<shape>__pointwise_joint_control`. The same fits, read with their pointwise 95% intervals jointly. The 99% upper endpoint of the joint coverage must lie below 0.95 |
 | budget | 2,400 replications for each shape, and 4,000 for `longitudinal_msm`. `tests/unit/test_simultaneous_cell_design.py` computes the control's power from the family's correlation before any run, and requires at least 0.99 |
 | primary scenario | `default_fit`: `TMLE()` with two main-terms logistic learners and `random_state=0`, and every other argument at its default, on the binary law of the [ordinary point-treatment study](canonical-point-treatment-tmle.md). Ten-fold pooled cross-fitting, the default binary estimands, $n = 1000$, 1,000 replications |
 | Monte Carlo inference | exact 99% intervals around every coverage rate, and 99% intervals around every primary endpoint |
@@ -130,9 +137,12 @@ one. The band covers it twice. The truth of a duplicate is the truth of its twin
 
 ## Result
 
-Every primary test passed, and every pointwise control fell below 0.95, so each band's critical
-value does work. The bands of 23 of the 25 shapes kept their joint-coverage interval inside
-$[0.92, 0.98]$. The study publishes under the `reporting` policy, and two bands are red.
+Every primary test passed. Across all 25 shapes, the 99% upper endpoint for joint coverage of
+the pointwise intervals fell below 0.95. For 23 of the 25 shapes the band's 99% joint-coverage
+interval lay inside $[0.92, 0.98]$. These checks do not test a difference in coverage or isolate
+the effect of the critical value.
+
+Under the `reporting` policy two bands are red, `categorical_ltmle` and `cde_z0`.
 [`band-finite-sample`](../../roadmap.md#red-cell-owners) owns them in the
 [red-cell ledger](red-cells.md).
 

@@ -96,7 +96,7 @@ def _learners(gaussian: bool = False) -> dict[str, Any]:
 #: Method-field keywords of ``estimate`` -> the engine keyword each one becomes.
 _ENGINE_NAMES = {"n_multiplier": "n_replicates"}
 #: The fold and bin settings both routes share, so the method's 10-fold default is not compared.
-_BASE = {"n_folds": 2, "density_bins": 8, "random_state": 0}
+_BASE = {"n_folds": 5, "density_bins": 8, "random_state": 0}
 
 
 def _study(frame: pd.DataFrame, **design: Any) -> CausalStudy:
@@ -138,6 +138,8 @@ def _facts(result: Any) -> tuple[Any, ...]:
                 estimate.ci,
                 estimate.support.label,
                 estimate.support.reason,
+                estimate.support.limits,
+                estimate.effective_df,
             )
         )
     band = result.band
@@ -149,7 +151,10 @@ def _facts(result: Any) -> tuple[Any, ...]:
         band.n_replicates,
         band.support.label if band.support is not None else None,
         band.support.reason if band.support is not None else None,
+        band.support.limits if band.support is not None else None,
         result.pair_support,
+        result.few_rows_pairs,
+        result.band_shortfalls,
         result.nuisance_record.cross_fitted,
         int(result.nuisance_record.folds.max()) + 1,
         result.provenance.data_fingerprint,
@@ -570,6 +575,7 @@ _UNREAD_VALUES: dict[str, Any] = {
     "split_plan": SplitPlan.from_folds([random_partition(400, 2, seed=0)]),
     "algorithm": "one_step",
     "g_bounds": (0.05, 0.95),
+    "calibrate_propensity": False,
     "nuisance_bound": 0.05,
     "submodel_alpha": 0.99,
     "target_weights": True,

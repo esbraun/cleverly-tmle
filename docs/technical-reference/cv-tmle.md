@@ -72,6 +72,12 @@ is centered at its own plug-in, so its plug-in part sums to zero inside the fold
 of squares over $J_v$ cluster totals keeps only $(J_v-1)/J_v$ of that part's variance. The centered
 rule restores the share. Rows keep the uncentered rule, because there the loss is $1/n_v$.
 
+Clusters can hold unequal masses inside a fold when the fit has a learned rule, for an ATT or ATC with
+`conditional_form="known_score"`, and in the fold-evaluated report beside a `targeting_scheme="fold"`
+fit. Each fold term is then the leveraged variance on the estimate's own mass
+([covariance rules](inference.md#covariance-rules)). When one cluster holds all of an arm's mass in a
+fold, the ATT or ATC of that report has no variance, and it reads `nan`.
+
 The centered rule estimates one mean per fold, so its variance has $J-V$ degrees of freedom. A
 fold-evaluated estimate therefore takes a $t$ reference with $J-V$ degrees of freedom at every
 cluster count, 40 or more included ([few clusters](inference.md#few-clusters)). With $V$ fixed,
@@ -576,13 +582,12 @@ its variance ratio is at least 0.8649. Every cell passes from 4 training cluster
 under the study's conditions: equal cluster sizes, equal folds of 2 to 6 clusters at $V = 2$ and
 5, unpenalized logistic learners, and its two binary-outcome laws.
 
-At 2 training clusters, 5.5% of the `equal10` draws withhold their interval, which leaves
-all-draw coverage below 0.90, and the estimated propensity's covariate-law cell reads shown
-coverage 0.926, whose exact lower end sits below 0.92. At 2 clusters per validation fold the
-cells with 8 and 16 training clusters pass, so the limit is the training complement. With an
-estimated propensity on 2 to 8 training clusters, a few fits report very wide intervals: the
-variance ratio of the mean squared SE to the spread reads up to 15.7 while its 5%-trimmed form
-reads 0.94 to 2.2.
+At 2 training clusters the cells pass too, but a control fails there: with the variance cut by 36
+percent, the interval on the covariate law still covers 0.93, inside the band. So the study cannot
+show that a wrong variance would be seen at 2, and the floor stays at 4. Of the `equal10` draws, 5.5%
+withhold their interval there. The intervals are wide at few training clusters: the ratio of the mean
+squared SE to the variance of the estimates reads 1.7 to 2.6 at 2 training clusters, 1.3 to 1.5 at 4,
+and 1.06 to 1.11 at 24.
 
 `MINIMUM_FOLD_TRAINING_CLUSTERS` keys the floor by mechanism (4 estimated, 4 known), and a fit
 whose smallest training complement holds fewer positive-mass clusters takes
@@ -591,10 +596,13 @@ clusters, the count from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md) passes a fold-evaluated fit,
 and a fit below it keeps `"few_cluster_plugin"` even when every complement holds 4 or more. The arm
 means share that floor of 8
-([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)). No study measured the ATT
-or the ATC below 40 clusters, so from 8 to 39 they take `"unmeasured_estimand_plugin"`. The
-floor of 8 is the study's pre-X151 reading; its X151 regeneration reads 10 from over-wide
-intervals alone, which `X151-F5` owns.
+([`few-cluster-arm-means`](method-evidence/few-cluster-arm-means.md)).
+
+The ATT and the ATC share that floor of 8 too
+([`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md)). These floors are
+the pre-X151 readings. The 0.2.12 rerun of `few-cluster-floor-tmle` reads 8 for the ATE again. The
+X151 regeneration of `few-cluster-point-estimands` reads 15 for the ATT and the ATC, which
+`X313-few-cluster-width` owns.
 
 Below 40 clusters with positive weight mass, intervals use a Student $t$ reference. The table gives
 what each source recommends. $J$ is the cluster count, which Nugent et al. write as $N$.
@@ -614,16 +622,18 @@ $J-V$ at every count, or the stacked df when it is smaller. Below the fit's inte
 fold-evaluated, the counts from which
 [`few-cluster-floor-tmle`](method-evidence/few-cluster-floor-tmle.md),
 [`few-cluster-floor-stacked`](method-evidence/few-cluster-floor-stacked.md) and
-[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) pass each fit. The
-stacked floor holds for an estimated mechanism at `g_bounds="auto"` or at fixed bounds at least as
-wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10. These are the studies' pre-X151
+[`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) pass each fit.
+**Rerun pending** for the few-cluster floors.
+
+The stacked floor holds for an estimated mechanism at `g_bounds="auto"` or at fixed bounds at least
+as wide as `(0.01, 0.99)`; a narrower fixed bound keeps 10. These are the studies' pre-X151
 readings ([few clusters](inference.md#few-clusters)).
 
 Every other estimate takes the floor of its kind that
 [`few-cluster-point-estimands`](method-evidence/few-cluster-point-estimands.md) measures: the arm
 means 15 in sample and stacked and 8 fold-evaluated, the ATT 15 in sample and stacked, and up to
 40 for the learned-rule and incremental-propensity means. Below its floor an estimate takes
-`"few_cluster_estimand_plugin"`, and an estimate of a kind no study read takes
+`"few_cluster_estimand_plugin"`, and an estimate of a kind for which no study sets a floor takes
 `"unmeasured_estimand_plugin"` below 40. The floor studies use parametric nuisance learners;
 [`few-cluster-adaptive-learners`](method-evidence/few-cluster-adaptive-learners.md) measures
 stacked `TMLE` with the default learner library at 10, 20 and 40 clusters. A fold-evaluated fit
@@ -723,6 +733,15 @@ term.
 The `fold_evaluated` diagnostic of
 `result.cv_targeting` on a fold-targeted fit with `cv_evaluation=False` also keeps the equal
 average and takes $t_{J-V}$; that fit's headline is the pooled value.
+
+`result.cv_targeting` holds two estimators, and the evidence label belongs to the one that the
+result reports, which its `headline` field names. The estimates of the other report read
+`experimental` on every fit. The estimates of the named report have the points of the result. They
+and the draws in `result.repeats` lack the
+[arm leverage correction](inference.md#arm-leverage-correction), so their intervals can be narrower than
+the interval of the result. None of them reads `supported` where the result's estimate is
+experimental. `cv_targeting.to_frame()` shows both labels, and
+`tests/unit/test_fold_targeted_support.py` checks them.
 
 ### The Super Learner inner split
 
@@ -962,7 +981,7 @@ missing-outcome CV-TMLE can share a limit while differing in finite samples. Eac
 | [stacked point-treatment CV-TMLE](method-evidence/stacked-point-treatment-cv-tmle.md) | comparator-backed, paired against R `tmle3` CV-TMLE on **identical realized folds**, plus flexible-learner cross-fit versus in-sample controls |
 | [clustered point-treatment CV-TMLE](method-evidence/clustered-point-treatment-cv-tmle.md) | comparator-backed, paired against pinned R `lmtp` and `ife` on identical grouped folds, with cluster-calibration evidence and an IID variance control |
 | [fold-evaluated point-treatment CV-TMLE](method-evidence/fold-evaluated-point-treatment-cv-tmle.md) | no comparator pairs a pooled update with fold evaluation, so the study records a zero-row equivalence artifact and rests on accuracy against known truth and on the theory properties |
-| [fold-targeted point-treatment CV-TMLE](method-evidence/fold-targeted-point-treatment-cv-tmle.md) | comparator-backed, paired against Python `zEpid` on identical equal two-fold assignments, where `cleverly`'s equal $1/V$ aggregation equals zEpid's size weighting; all property cells pass, and the report discloses zEpid's `ddof=1` fold variance |
+| [fold-targeted point-treatment CV-TMLE](method-evidence/fold-targeted-point-treatment-cv-tmle.md) | comparator-backed, paired against Python `zEpid` on identical equal two-fold assignments, where `cleverly`'s equal $1/V$ aggregation equals zEpid's size weighting; all property cells pass, and the report discloses zEpid's `ddof=1` fold variance. It scored the ATE alone, at two folds, so the arm means of such a fit read `experimental` |
 | [repeated point-treatment CV-TMLE](method-evidence/repeated-cross-fitting.md) | exact-truth and repeated-sampling evidence for the median report |
 | [stacked missing-outcome natural-course CV-TMLE](method-evidence/stacked-missing-outcome-natural-course-cvtmle.md) | comparator-backed, paired against the R `tmle` 2.1.1 population-mean path with the same stitched out-of-fold nuisance predictions, plus flexible-learner cross-fit versus in-sample controls |
 | [stacked arm-indexed missing-outcome CV-TMLE](method-evidence/stacked-arm-indexed-missing-outcome-cvtmle.md) | two-arm and three-arm means and contrasts, binary and bounded continuous, comparator-backed and paired against R `tmle` 2.1.1 with the same stitched out-of-fold nuisance predictions, plus calibration, band, union-model, and overfitting cells |

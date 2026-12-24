@@ -12,6 +12,7 @@ bisecting developer needs to place one.
 from __future__ import annotations
 
 import contextlib
+import fnmatch
 import hashlib
 import io
 import json
@@ -30,6 +31,7 @@ import pyarrow.compute as pc
 import pyarrow.parquet as pq
 from pandas.api.types import union_categoricals
 
+from tests.studies.evidence.checkout import omitted, refuse_partial
 from tests.studies.evidence.registry import ROOT, StudyRecord
 
 UNKNOWN = "unknown"
@@ -134,8 +136,28 @@ def row_parts(path: Path) -> list[Path]:
 
 
 def row_file_exists(path: Path) -> bool:
-    """Whether the row file ``path`` is published, whole or in parts."""
-    return row_parts(path)[0].exists()
+    """Whether the row file ``path`` is published, whole or in parts.
+
+    A caller branches on the answer, so a lean checkout that leaves out rows of the same directory
+    raises ``RuntimeError`` rather than answer no.
+    """
+    if row_parts(path)[0].exists():
+        return True
+    refuse_partial(path.parent)
+    return False
+
+
+def row_file_committed(path: Path) -> bool:
+    """Whether the row file ``path`` is on disk or is one that a lean checkout leaves out.
+
+    For a list of studies, which must not shrink in a lean checkout. A study whose rows are left
+    out stays listed, and a read of them fails.
+    """
+    if row_parts(path)[0].exists():
+        return True
+    names = {name.rsplit("/", 1)[-1] for name in omitted(path.parent)}
+    parts = f"{path.stem}.part-*{path.suffix}"
+    return path.name in names or any(fnmatch.fnmatchcase(name, parts) for name in names)
 
 
 def remove_row_file(path: Path) -> None:
@@ -656,6 +678,7 @@ def write_manifest(
     A ``configuration`` key in :data:`RECORD_CONFIGURATION_KEYS` raises ``ValueError``: the
     record owns that key, and a second value would replace the record's value unseen.
     """
+    refuse_partial(record.artifacts)
     collisions = sorted(RECORD_CONFIGURATION_KEYS & set(configuration or {}))
     if collisions:
         raise ValueError(

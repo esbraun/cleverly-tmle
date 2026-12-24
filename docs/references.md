@@ -2572,6 +2572,23 @@ sizes only the cluster sum is the delta-method variance of the row mean
   censoring head; Section 6 states the limits (one cause, discrete time). The source fits without
   cross-fitting. `LTMLE(joint_learner=...)` implements the cross-fitted form.
 
+## In-sample fits with many covariates
+
+- Cattaneo, Jansson & Newey (2018), [*Inference in Linear Regression Models with Many Covariates and
+  Heteroscedasticity*](https://doi.org/10.1080/01621459.2017.1328360), *Journal of the American
+  Statistical Association* 113(523):1350–1361. Read first-hand in
+  [arXiv:1507.02493v2](https://arxiv.org/abs/1507.02493v2), whose numbering the citations use.
+  Theorem 1 keeps least squares normal when the covariate count is a fraction of $n$. Theorem 3 and
+  the text after it show that the uncorrected Eicker-White variance is biased downward unless that
+  fraction goes to zero. Table 1 gives the uncorrected interval's coverage. The
+  [in-sample width limit](technical-reference/inference.md#width-of-an-in-sample-outcome-model)
+  cites both. The paper treats linear regression, not a targeted estimator with a fitted mechanism.
+- Cattaneo, Jansson & Ma (2019), [*Two-Step Estimation and Inference with Possibly Many Included
+  Covariates*](https://doi.org/10.1093/restud/rdy053), *Review of Economic Studies*
+  86(3):1095–1122. Read first-hand in [arXiv:1807.10100](https://arxiv.org/abs/1807.10100).
+  Theorem 1 gives a two-step estimator with a $k$-covariate first step, $k=O(\sqrt n)$, a bias of
+  order $k/n$. That bias is first order once $k$ is of order $\sqrt n$.
+
 ## Simulation studies
 
 - Morris, White & Crowther (2019), [*Using simulation studies to evaluate statistical
@@ -2642,7 +2659,7 @@ sizes only the cluster sum is the delta-method variance of the row mean
 - Fay & Graubard (2001), [*Small-Sample Adjustments for Wald-Type Tests Using Sandwich
   Estimators*](https://doi.org/10.1111/j.0006-341X.2001.01198.x), DOI
   10.1111/j.0006-341X.2001.01198.x. Appendix A's moment degrees of freedom is the
-  `small_sample_df` that the skew-widened t of a continuous outcome reads
+  `small_sample_df` that the skew-widened t of a continuous outcome and of a dose-response pair reads
   ([small-sample scale](technical-reference/inference.md#small-sample-scale)), and Appendix B's
   realised-term degrees of freedom is the Kish
   count of `band_reference="t"` ([the t reference](technical-reference/inference.md#the-t-reference)).
@@ -2692,7 +2709,11 @@ predictions, so the rule is a design decision built from these parts.
   score, which holds exactly when the score is calibrated, and eq. (1) gives the chi-square
   calibration error. The [inverse-weight
   calibration](technical-reference/validation-methods.md#inverse-weight-calibration) tests that
-  definition on groups of the score and prints a coarsening of eq. (1).
+  definition on groups of the score and prints a coarsening of eq. (1). Eq. (4) shows that the
+  isotonic weights balance on every level set, the property the [calibrated variance
+  propensity](technical-reference/inference.md#calibrated-variance-propensity) of `TMLE` takes
+  from this paper. The paper weights with the calibrated values; `cleverly` reads
+  them in the variance alone, which none of its theorems covers.
 
 ## Doubly-robust inference (`DRTMLE`)
 

@@ -22,7 +22,7 @@ from scipy import stats
 from ._assessment_cache import AssessmentCache
 from ._cost_check import cost_checked_call
 from ._inference_status import FEW_CLUSTER_THRESHOLD, is_labelled, supplies_inference
-from ._support import Support
+from ._support import CLUSTER_POPULATION, Support, without_cluster_condition
 from ._warnings import muted
 from .data.causal_data import CausalData, _label_list
 from .estimators.base import TMLEResult, fit_effective_clusters
@@ -205,8 +205,10 @@ def exposure_ranking_support(
     >>> exposure_ranking_support(adjustment="bh", key=key, entries=[row]).label
     'experimental'
     """
+    # An adjusted p-value reads the same intervals, so it carries their standing condition.
+    cluster = [CLUSTER_POPULATION] if key.clustered else []
     if adjustment == "bh":
-        return Support("experimental", BH_REASON)
+        return Support("experimental", " ".join([BH_REASON, *cluster]))
     reasons: list[str] = []
     study = f"The `{EXPOSURE_RANKING_STUDY}` study"
     if key.engine != "TMLE":
@@ -261,7 +263,7 @@ def exposure_ranking_support(
             )
         )
     if reasons:
-        return Support("experimental", " ".join(reasons))
+        return Support("experimental", " ".join([*reasons, *cluster]))
     return Support(
         "supported",
         f"{study} measures the family-wise error rate of this configuration.",
@@ -1023,7 +1025,9 @@ def _exposure_ranking_summary(result: ExposureRankingResult, detail: Detail) -> 
         text = vocabulary.NOTE_TEXTS[code].format(count=count_text(len(entries)))
         support = result.adjustment_support
         if max_t and support.label == "experimental":
-            text = f"{text} {vocabulary.ADJUSTMENT_EXPERIMENTAL} {support.reason}"
+            # The estimates' own note states the condition on the clusters.
+            reason = without_cluster_condition(support.reason)
+            text = f"{text} {vocabulary.ADJUSTMENT_EXPERIMENTAL} {reason}"
         notes.append(note(code, text))
     notes.append(note("separate_fits", vocabulary.NOTE_TEXTS["separate_fits"]))
     cautious = kept.cautious
@@ -1370,11 +1374,12 @@ def _checked_candidates(
             treatment_kind="discrete",
         )
 
+    # A learner can read the position of a column, so the other candidates join in an order that
+    # does not depend on how the call listed them.
+    others = sorted(candidate_names, key=_canonical_key) if adjust_for_other_candidates else []
     clusters: tuple[float, int] | None = None
     for candidate in candidate_names:
-        chosen = [name for name in base_covariates if name != candidate]
-        if adjust_for_other_candidates:
-            chosen.extend(name for name in candidate_names if name != candidate)
+        chosen = [name for name in (*base_covariates, *others) if name != candidate]
         adjustment_set = tuple(dict.fromkeys(chosen))
         if not adjustment_set:
             raise DataError(
@@ -1499,8 +1504,8 @@ def rank_exposures(
     candidates : str or sequence of str
         Columns to fit as the treatment, one at a time. A single string names one column.
     covariates : str or sequence of str
-        Baseline adjustment columns, shared by every candidate. A single string names one
-        column.
+        Baseline adjustment columns, shared by every candidate and passed to the learners in
+        this order. A single string names one column.
     estimand : str
         Alias targeted for each candidate.
     estimator : TMLE or None
@@ -1509,7 +1514,10 @@ def rank_exposures(
         no p-value.
     adjust_for_other_candidates : bool
         Whether the other candidates join the baseline covariates. Set it false when
-        they are descendants, colliders, or otherwise should not be conditioned on.
+        they are descendants, colliders, or otherwise should not be conditioned on. They
+        follow ``covariates`` in the sorted order of their names, digit runs compared as
+        numbers, so the order of ``candidates`` does not move a fit when the learners are seeded
+        and the estimator has a ``random_state``.
     adjustment : {"max_t", "bh"}
         The multiplicity adjustment: the step-down max-T (family-wise error rate) or
         Benjamini--Hochberg (false discovery rate, experimental).
@@ -1519,8 +1527,8 @@ def rank_exposures(
         ``"max_t"``.
     multiplier_seed : int
         Non-negative seed of those draws, checked under either adjustment and read only
-        under ``"max_t"``. The draws follow the rows sorted by candidate and parameter, so
-        the order of ``candidates`` does not move the adjusted p-values.
+        under ``"max_t"``. The draws follow the rows sorted by candidate and parameter, not
+        the order of ``candidates``.
     delta : str or None
         Outcome-observation indicator column.
     weights : str or None
@@ -1553,7 +1561,7 @@ def rank_exposures(
     ExposureRankingResult
         One entry per candidate and target parameter, with its estimate and adjusted p-value,
         sorted by adjusted p-value: the clearest evidence of an effect comes first, not the
-        largest effect.
+        largest effect. Rows with equal adjusted p-values are sorted by their own p-value.
     """
     _check_protocol(protocol)
     # Every candidate's design is a choice of the same columns: with kept fits, the store
@@ -1650,6 +1658,10 @@ def rank_exposures(
         raw.extend((candidate, estimate.name, adjustment_set, estimate) for estimate in estimates)
         del result, estimates, fit_summary
 
+    # The correlation, the adjustment and the entries follow the sorted names, not the order in
+    # which the call listed the candidates. The sort is stable, so each candidate's parameters
+    # keep their order.
+    raw.sort(key=lambda item: _canonical_key(item[0]))
     estimates = [item[3] for item in raw]
     if any(estimate.influence_curve.shape != (n_rows,) for estimate in estimates):
         raise RuntimeError("every candidate's influence curve must have one value per row")
@@ -1676,7 +1688,9 @@ def rank_exposures(
         )
     else:
         adjusted = _bh_adjust(pvalues)
-    order = sorted(range(len(raw)), key=lambda index: float(adjusted[index]))
+    # Equal adjusted p-values are common under either adjustment; the row's own p-value then
+    # says which evidence is clearer.
+    order = sorted(range(len(raw)), key=lambda index: (float(adjusted[index]), pvalues[index]))
     entries = [ExposureRankingEntry(*raw[index], float(adjusted[index])) for index in order]
     if correlation is not None:
         correlation = correlation[np.ix_(order, order)].copy()
@@ -1787,7 +1801,8 @@ def rank_exposures_plan(
     estimator : TMLE or None
         Template estimator; ``None`` uses ``TMLE(estimands=estimand)``.
     adjust_for_other_candidates : bool
-        Whether the other candidates join each candidate's adjustment set.
+        Whether the other candidates join each candidate's adjustment set, in the sorted
+        order of their names.
     adjustment : {"max_t", "bh"}
         The multiplicity adjustment, checked as the run checks it.
     multiplier_draws : int

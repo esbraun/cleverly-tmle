@@ -1,5 +1,12 @@
 # TMLE on a declared known treatment mechanism
 
+**Recorded before** X151's F5 and F18, the smaller sparse-arm leverage correction and the
+calibrated variance propensity. A paired probe of one draw of both versions moves the standard
+errors by factors of 0.999 to 1.000, and no passing verdict turns red when the committed rows are
+rescaled by them, so the result stands.
+The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
+identifies the recorded run.
+
 This study validates point-treatment TMLE on data that declares its treatment mechanism with
 `treatment_probabilities=`. The fit divides by the design's $g_0$ and fits no treatment learner.
 The section
@@ -7,8 +14,10 @@ The section
 estimator, its curve and its exact-law evidence.
 
 The study pairs the fit with R `tmle` 2.1.1, which takes the same mechanism as `g1W`. Both sides
-read this package's initial outcome regression. The pairs therefore test the targeting step at a
-declared mechanism, not two outcome fits.
+read this package's initial outcome regression, so the pairs test the targeting step at a
+declared mechanism. You choose and
+[validate the outcome learner](../nuisance-learners.md#checks-of-one-fits-learners) on your data.
+Neither agreement with R nor a support label certifies that learner.
 
 ## What was compared
 
@@ -178,6 +187,7 @@ the committed results and checked at the precision printed.
 
 | limit | what it means for use |
 | --- | --- |
+| percentile coverage on `T31` | The study measured the percentile interval only for the ATE. Other targets retain experimental percentile intervals even when their analytic intervals are supported. |
 | parametric outcome regressions only | a flexible outcome learner has fast-tier evidence only |
 | the ATT and the ATC are paired at the correct outcome regression only | at a wrong outcome regression, R `tmle` runs a different construction. The property cells measure the ATT and the ATC against the truth there |
 | one binary and one three-arm law, each with a mechanism that depends on one stratum | a mechanism that depends on a continuous covariate has exact-law evidence only |

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+import io
 import re
 from collections.abc import Iterable
 from pathlib import Path
@@ -167,6 +168,20 @@ def test_the_omitted_variable_stride_reaches_every_scenario_parameter_bound_and_
     assert len(axes(cell for _, cell in ten)["kind"]) == 1
 
 
+def test_the_longitudinal_width_stride_reaches_every_family() -> None:
+    """Of the committed cells, all read green, the stride alone reaches each family."""
+    (study,) = [
+        record
+        for record in registry.registered()
+        if record.slug == "in-sample-design-width-longitudinal"
+    ]
+    published = pd.read_csv(study.artifact("properties.csv")).assign(
+        passed=True, property_passed=True
+    )
+    kept = verification.select(published, {}, verification.VERIFICATION_BUDGETS[study.slug])
+    assert {family for family, _ in kept} == set(published["property"])
+
+
 def _rows() -> pa.Table:
     return pa.table(
         {
@@ -211,13 +226,31 @@ def test_the_all_cells_switch_lifts_the_budget(monkeypatch: pytest.MonkeyPatch) 
     assert verification.budget_of(record) is None
 
 
-def test_a_pull_request_touching_a_budgeted_study_runs_the_job(
+@pytest.mark.parametrize(
+    ("path", "pull_request", "weekly"),
+    [
+        ("tests/canonical/few_cluster_arm_means/properties.csv", "true", "true"),
+        ("tests/studies/few_cluster_arm_means_properties.py", "true", "true"),
+        (".github/workflows/verification.yml", "true", "true"),
+        # Shared by every study: the weekly run on main recomputes after such a change.
+        ("tests/studies/evidence/property_verdicts.py", "false", "true"),
+        ("uv.lock", "false", "true"),
+        ("src/cleverly/inference/influence.py", "false", "true"),
+        ("docs/index.md", "false", "false"),
+        ("tests/canonical/few_cluster_arm_means_other/properties.csv", "false", "false"),
+    ],
+)
+def test_a_pull_request_recomputes_the_studies_it_changes(
+    path: str,
+    pull_request: str,
+    weekly: str,
     monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    monkeypatch.setattr(verification, "scope_paths", lambda: ("tests/studies/evidence/", "x.py"))
-    assert verification.touches_budgeted(["tests/studies/evidence/manifest.py"])
-    assert verification.touches_budgeted(["x.py"])
-    assert not verification.touches_budgeted(["x.pyc", "docs/index.md"])
+    for arguments, expected in (([], pull_request), (["--shared"], weekly)):
+        monkeypatch.setattr("sys.stdin", io.StringIO(f"README.md\n{path}\n"))
+        verification.main(arguments)
+        assert capsys.readouterr().out == f"run={expected}\n"
 
 
 def test_read_cells_reads_the_columns_it_is_given(tmp_path: Path) -> None:

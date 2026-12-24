@@ -17,15 +17,20 @@ from tests.studies import _learned_rule_optimal_compositions_law as law
 from tests.studies import learned_rule_optimal_compositions as study
 from tests.studies import learned_rule_optimal_compositions_properties as properties
 
-pytestmark = pytest.mark.xdist_group("learned_rule_optimal_compositions_harness")
+#: The 600-row draws leave an arm under the sparse-arm floors, which hides each row's own label. The
+#: study's fits hold 2,000 rows.
+pytestmark = [
+    pytest.mark.xdist_group("learned_rule_optimal_compositions_harness"),
+    pytest.mark.usefixtures("module_without_sparse_arm_label"),
+]
 
 base = law.base
 N = 600
 
 
 @cache
-def _measured(setting: str) -> law.Measured:
-    return law.measured(law.draw(setting, N, 7), setting, 11)
+def _measured(setting: str, n: int = N) -> law.Measured:
+    return law.measured(law.draw(setting, n, 7), setting, 11)
 
 
 @cache
@@ -90,8 +95,12 @@ class TestTheFits:
 
     @pytest.mark.parametrize("setting", law.SETTINGS)
     def test_every_fit_reads_its_registered_row(self, setting: str) -> None:
-        """The registered row ``T57.<setting>`` covers every estimate of the study's own fit."""
-        for result in _measured(setting).results.values():
+        """The registered row ``T57.<setting>`` covers every estimate of the study's own fit.
+
+        The in-sample row covers a rule on at least the 2,000 rows its study ran.
+        """
+        n = 2_000 if setting == "in_sample" else N
+        for result in _measured(setting, n).results.values():
             for estimate in result.estimates.values():
                 assert estimate.support.label == "supported", setting
                 assert estimate.support.row == f"T57.{setting}", setting

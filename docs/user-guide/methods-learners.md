@@ -358,7 +358,9 @@ groups. A method object makes the normalized configuration serializable and revi
 and the fits that use it.
 
 The groups also hold settings that only some estimators read. `Inference` takes
-`bootstrap_interval=`, `variance=` and `cluster_variance=`, and `Runtime` takes
+`bootstrap_interval=`, `variance=`, `cluster_variance=` and, for `TMLE`,
+`calibrate_propensity=` ([treatment groups with few effective
+rows](inference.md#treatment-groups-with-few-effective-rows)). `Runtime` takes
 `max_memory_bytes=`, the memory limit the fit checks before it fits anything. A fit with exact event
 times also reads `ModelSpec(hazard_library=..., censoring_library=...)`, the candidate models for
 each hazard, and `Targeting(norm=...)`, the size measure its update steps use. Each has a keyword
@@ -392,6 +394,36 @@ step that picks columns, such as `ColumnTransformer`, picks them by position; on
 by name is refused when you build the configuration. For the same reason, leave CatBoost's
 `cat_features` unset: your categories arrive already as 0/1 columns
 ([what a learner receives](../technical-reference/nuisance-learners.md#what-a-learner-must-provide)).
+
+For a binary treatment with unequal sampling weights, give TMLE a classifier whose `fit`
+names `sample_weight`. If you use a pipeline, the weights reach its final classifier even
+when you nest pipelines or ask the package to select covariates with `screen_treatment=True`.
+
+Scikit-learn's metadata routing lets each step ask for the extra arguments it needs. With
+routing on, tell the classifier to use weights and decide whether the scaler should use them
+too. For an `effect` with a binary outcome and treatment, this example selects covariates
+on each training fold, standardizes them without weights and fits a weighted classifier.
+
+```python
+from sklearn import config_context
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import Pipeline
+from sklearn.preprocessing import StandardScaler
+
+with config_context(enable_metadata_routing=True):
+    scale = StandardScaler().set_fit_request(sample_weight=False)
+    model = LogisticRegression().set_fit_request(sample_weight=True)
+    treatment = Pipeline([("scale", scale), ("classifier", Pipeline([("lr", model)]))])
+    result = effect.estimate(
+        outcome_learner=LogisticRegression(),
+        treatment_learner=treatment,
+        screen_treatment=True,
+        min_retain=1,
+    )
+```
+
+With routing off, omit both `set_fit_request` calls and the `config_context` block.
+The scaler still uses unweighted means and variances.
 
 When learners are omitted, cleverly constructs a task-appropriate `SuperLearner` over three
 concrete sklearn candidates: histogram gradient boosting, a random forest, and lasso (`LassoCV`
@@ -483,11 +515,8 @@ included; that page says which checks the package runs on them.
 
 ## Choosing and checking learners
 
-Three rules divide the work between you and the package. You bring the learners: any
-scikit-learn-compatible model fits any slot ([learner choices](#learner-choices)), and the default
-library is only a starting point. You own their validation: whether your learners fit your data
-well enough depends on your data, so no study the package ran can settle it. The package gives you
-the tools to check them, listed below.
+Choose [learners](#learner-choices) that can use your data and weights, then check how well
+they fit your data. The default library is a starting point.
 
 The package validates the method. Its simulation studies show that an estimator's interval covers
 the truth when the outcome and treatment models are good enough. So a `supported` label says the
@@ -511,6 +540,24 @@ family, which a forest or a boosted tree does not. With cross-fitting each row's
 from models that never saw it. With `cross_fit=False` and a flexible learner the estimate reads
 `experimental`, its interval is still shown, and the reason says to cross-fit; a cross-fitted
 continuous outcome then needs `q_bounds`.
+
+A linear or logistic regression is simple enough only while it is narrow. In a fit without
+cross-fitting, an outcome model with more than one column for every 50 rows also reads
+`experimental`, because its interval can be too narrow. A model of a yes-or-no outcome also needs at
+least 12.5 events for every column, or non-events if they are rarer: 200 events allow at most 16
+columns, even with many thousands of rows. When the outcome is almost settled for most people and
+uncertain for a few, cross-fit even inside both limits.
+
+Columns count the treatment, dummy variables, product terms and spline
+terms, also those a penalty shrinks to zero. Clusters and small treatment groups lower the number allowed
+([in-sample width](../technical-reference/inference.md#width-of-an-in-sample-outcome-model)).
+For a treatment decided more than once, both limits apply at each time point to the rows that still
+follow the plan and are still observed ([how to count them](longitudinal-plans.md#count-the-rows-behind-each-plan)).
+
+Past the limit, cross-fit, or choose fewer covariates before you look at the outcomes. A class of your own
+that builds its own terms should state how many: define `cleverly_design_columns(self, inputs)`,
+which returns the number of fitted columns for a given number of input columns. `cleverly` also asks it
+about the inputs without the treatment columns, so it must answer for smaller numbers too.
 
 Before you report, check your learners on your data with these tools:
 
@@ -544,14 +591,15 @@ pipelines whose behaviour was known
 ([the study](../technical-reference/method-evidence/learner-assessment-point.md)). It confirms
 that both compute what they claim, and it measured how often each one fires on each pipeline.
 
-The subsample ladder at 70% rejected the standard error on 44% and 45% of the data sets of two
-pipelines that work. It rejected on every data set of a pipeline that fits and scores its outcome
+The subsample ladder at 70% rejected the standard error on 42% and 32% of the data sets of two
+pipelines that work. It rejected on 199 of 200 data sets of a pipeline that fits and scores its outcome
 model (a random forest) on the same rows, where the refits spread about 1.8 times as widely as the
 standard error predicts. So a rejection alone does not show that a learner fails, while a
 rejection at both shares with a spread near 1.8 times the predicted one is a much stronger sign that
-the standard error is too small. The drift check found the move at half the training rows beyond 0.1 standard
-errors on 64% of the data sets of a nearest-neighbour learner that is still learning, and on 18%
-for a working pipeline. It found none for main-terms regressions that miss part of the true shape,
+the standard error is too small.
+
+The drift check found the move at half the training rows beyond 0.1 standard errors on 56% of the
+data sets of a nearest-neighbour learner that is still learning, and on 20% for a working pipeline. It found none for main-terms regressions that miss part of the true shape,
 because a learner that settles on the wrong answer does not drift.
 
 `result.diagnostics.learners()` reads your learners through their effect on the estimate. It
@@ -581,6 +629,12 @@ report = tmle.diagnostics.learners(checks=("calibration", "overfit_gap"), random
 gap = report["overfit_gap"].values
 plan = tmle.diagnostics.learners(plan_only=True)  # counts the refits of the default checks
 ```
+
+A refit can repeat a warning of the original fit, such as a policy that moves some rows past the
+largest observed dose. The call shows one warning for each distinct problem after the last check,
+with its count, and each check keeps every message in `refit_warnings`. If your warning filters
+turn such a warning into an error, it is raised only once the checks have finished, and the
+exception's `assessment` attribute holds the report.
 
 On a dose fit two more checks read the treatment model, and they run by default. The density
 check asks whether the fitted dose density is calibrated given the covariates: for each row it
@@ -868,24 +922,24 @@ Elsewhere it prints its readings and says no calibration covers the fit.
 
 `refute(tests=("reassignment",))` runs the same test directly, and `ReassignmentLaw` changes the
 treatment models it chooses from. In
-[that study](../technical-reference/method-evidence/learner-assessment-reassignment.md), the check failed none of the 80 to 120 samples
-of each working pipeline it was checked on, and failed a pipeline with a wrong outcome model in 27
-to 30 of 30 samples
+[that study](../technical-reference/method-evidence/learner-assessment-reassignment.md), the check
+failed none of the 80 to 120 samples of each working pipeline it was checked on, and failed a
+pipeline with a wrong outcome model in 27 to 30 of 30 samples
 ([refutation operations](../technical-reference/validation-methods.md#refutation-operations), "The reassignment plasmode").
 
 ## One network for every time point
 
-On data over time, `LTMLE` can replace its chain of per-time-point regressions with one
-transformer network per fold, the Deep LTMLE joint learner. The network reads each person's
-history in time order and predicts, at every time point, the treatment probability, the
-censoring probability and the expected outcome under each regimen. `cleverly` then corrects
-those predictions with its usual targeting step. It needs the optional extra
-(`pip install cleverly[torch]`). A fit with the network alone is marked experimental: in the
-package's simulation its standard error came out 8 to 16% too large on average, so its intervals
-were wider than needed and covered the truth 95.4 to 96.4% of the time
-([the Deep LTMLE joint learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)).
-The stacked fit described below is supported on a survival panel of five time points, cross-fitted
-on five folds or more.
+On data over time, `LTMLE` can replace its chain of per-time-point regressions with one transformer
+network per fold, the Deep LTMLE joint learner. The network reads each person's history in time
+order and predicts, at every time point, the treatment probability, the censoring probability and
+the expected outcome under each regimen. `cleverly` then corrects those predictions with its usual
+targeting step. It needs the optional extra (`pip install cleverly[torch]`). A fit with the network
+alone is marked experimental: in the package's simulation its standard error came out 8 to 16% too
+large on average, so its intervals were wider than needed and covered the truth 95.4 to 96.4% of the
+time ([the Deep LTMLE joint
+learner](../technical-reference/longitudinal-tmle.md#the-deep-ltmle-joint-learner)). The stacked fit
+described below is supported on a survival panel of five time points, cross-fitted on five folds or more, for always and
+never treating at times 3 to 5.
 
 Pass a `TDTransformer` as `joint_learner=`. Its keywords set the network's size and training,
 and the hooks take functions that build PyTorch objects. A function, not a built object, is
@@ -1178,7 +1232,9 @@ no fold's correction reads another fold's rows. `fold_evaluation=True` (keyword
 averaged over the folds, with a variance computed the same way. A learned-rule value can be
 scored this way too ([learned treatment rules](estimands.md)). Both are point-treatment settings. Under
 `fold_evaluation=True` the risk ratio, odds ratio and MSM coefficients are refused;
-[variations](../technical-reference/cv-tmle.md) gives the estimators and their refusals.
+[variations](../technical-reference/cv-tmle.md) gives the estimators and their refusals. With both
+settings together, the validation study measured the average treatment effect alone, so the average
+outcome under each treatment is marked `experimental`.
 
 ## Reuse an outer split
 
@@ -1260,17 +1316,27 @@ summarized. Each default runs the shipped step. The [settings reference](setting
 | `conditional_form="known_score"` | on a design that declares `treatment_probabilities=`, the ATT and ATC average every unit's effect weighted by its declared chance of the conditioning arm, which is the efficient form when those chances are known ([declare the design](data-design.md)) |
 
 `ModelSpec(outcome_by_arm=True)` fits one outcome regression for each treatment arm.
-`PointTreatment(treatment_adjustment=[...])` lets the treatment mechanism read a subset of the
-adjustment set. That declaration restricts the statistical model. A simulation study checked
-each of these two settings for the means, the ATE, the risk ratio and the odds ratio.
-For separate regressions by arm and for either stopping rule above, intervals for a continuous
-outcome without declared bounds still print `experimental`. The same setting with the ATT or the ATC prints
-`experimental`.
-`CollaborativeTMLEMethod(patience=p)` stops the scoring of the candidate path early, and a fit
-that sets it prints `experimental`.
-[Stopping rules, step bound and best iterate](../technical-reference/point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate)
-and [treatment-mechanism covariates](../technical-reference/point-treatment-tmle.md#treatment-mechanism-covariates)
-state the contracts.
+The [per-arm study](../technical-reference/method-evidence/option-outcome-by-arm.md#limitations)
+checked the average treatment effect (ATE) interval in sample and across folds.
+With separate regressions by arm or either
+[stopping rule](../technical-reference/point-treatment-tmle.md#stopping-rules-step-bound-and-best-iterate)
+above, intervals for a continuous outcome without declared bounds read `experimental`.
+The same label applies to the ATT and ATC with those options.
+
+`PointTreatment(treatment_adjustment=[...])` restricts the treatment model to a subset of
+the adjustment variables. This changes the [statistical model](../technical-reference/point-treatment-tmle.md#treatment-mechanism-covariates).
+The [study of this restriction](../technical-reference/method-evidence/option-treatment-adjustment.md#limitations)
+checked the ATE interval for binary outcomes in sample and across folds.
+
+With either option on its own, request `ate` alone or with the arm means. Both studies
+checked intervals for the arm means only for binary outcomes in sample. When you combine
+predictions across folds, the arm mean intervals read `experimental` even when the ATE
+interval is supported. Adding a risk or odds ratio makes every estimate in the request
+`experimental`, including the ATE. Ratios and contrasts calculated after fitting also
+read `experimental`.
+
+You [pick and check the learners](#choosing-and-checking-learners) for your data.
+Use `result.assess()` for diagnostics. A supported interval does not certify the learners.
 
 `CollaborativeTMLEMethod(patience=p)` stops the search over treatment models early, once `p`
 candidates after the best one so far fail to beat its cross-validated fit. With a search whose order is fixed in

@@ -42,5 +42,8 @@ test compares them.
 | contrast error, scalar nodes and no features | equal after the same factor |
 | contrast error, categorical nodes | the `cleverly` value matches the correct sandwich and a fixed-residual bootstrap |
 
+The covariances compared are the first-order ones, rebuilt from `result.psi_curve`. The standard
+errors that `cleverly` reports also carry a leverage correction, which EconML does not have.
+
 The generator writes both sandwiches and the bootstrap error for each contrast so that the
 orientation claim rests on numbers in the fixture.

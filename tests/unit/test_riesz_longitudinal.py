@@ -506,7 +506,7 @@ def test_a_changed_regimen_tuning_reads_experimental() -> None:
 def test_a_declared_regimen_sieve_keys_apart_from_the_default() -> None:
     """A user cosine-tensor ``Sieve`` keys as ``declared_sieve`` on a regimen fit (X155-F4).
 
-    The sieve over ``W1, W2`` is of kind ``sieve`` at the first node and ``fixed`` at the
+    The sieve over ``W1, W2`` used to read as ``sieve`` at the first node and ``fixed`` at the
     second, which adds ``L2``. Before the fix the key took the first kind in option order,
     ``sieve``, so the fit matched ``RZ05``, which ran only the default dictionary.
     """
@@ -562,22 +562,34 @@ def _nested_population(monkeypatch: pytest.MonkeyPatch) -> tuple[Any, Any, int]:
 
 
 def _saturated(
-    history: Any, moment_rows: Any, folds: Any, strategy: Any, stage: Any, label: str
+    history: Any,
+    moment_rows: Any,
+    folds: Any,
+    strategy: Any,
+    stage: Any,
+    label: str,
+    *,
+    metadata_only: bool = False,
 ) -> Any:
     """Each fold's saturated indicator dictionary over the node's covariate history."""
     parts = [Indicators(name, NESTED_LEVELS[name]) for name in history.names]
     basis = parts[0]
     for part in parts[1:]:
         basis = Tensor(basis, part)
-    dictionary = fit_dictionary(
-        basis,
-        history.observed,
-        moment_rows,
-        names=history.names,
-        declared_continuous=(False,) * len(history.names),
-        n_max=int(moment_rows.sum()),
+    trains = [np.isin(np.arange(len(moment_rows)), train) & moment_rows for train, _ in folds]
+    n_max = max(int(rows.sum()) for rows in trains)
+    return tuple(
+        fit_dictionary(
+            basis,
+            history.observed,
+            rows,
+            names=history.names,
+            declared_continuous=(False,) * len(history.names),
+            n_max=n_max,
+            metadata_only=metadata_only,
+        )
+        for rows in trains
     )
-    return (dictionary, dictionary)
 
 
 def _unpenalized(observed: Any, intervened: Any, weights: Any, units: Any, **_: Any) -> DirectFit:
@@ -1024,8 +1036,10 @@ def test_the_estimate_on_unequal_folds_is_the_row_mean_of_the_plug_in() -> None:
     assert abs(float(np.mean(fold_means)) - psi) > 1e3 * RIESZ_FLOOR
 
 
-def test_a_penalty_search_that_reaches_the_sweep_limit_warns_and_keeps_the_interval(
+@pytest.mark.parametrize("scheduled", [False, True])
+def test_a_penalty_search_warning_alone_does_not_withhold_inference(
     monkeypatch: pytest.MonkeyPatch,
+    scheduled: bool,
 ) -> None:
     """Review-4 m1: an inner-fold cap with a solved chosen penalty warns, as the point path does."""
     original = riesz_longitudinal.fit_streamed
@@ -1036,11 +1050,20 @@ def test_a_penalty_search_that_reaches_the_sweep_limit_warns_and_keeps_the_inter
     monkeypatch.setattr(riesz_longitudinal, "fit_streamed", searching)
     settings = {"n_folds": 2, "random_state": 5, "simultaneous": False} | PANEL_LEARNERS
     study = _panel_study(1500, 12)
-    with pytest.warns(ConvergenceWarning, match="penalty search of the direct representer"):
+    if scheduled:
+        basis = Cosine(["W1"], 3, domains={"W1": (-4.0, 4.0)})
+        settings["representer"] = DirectRiesz(dictionary=Sieve(basis, {1: 3}))
+    with pytest.warns(
+        ConvergenceWarning,
+        match="penalty search of the direct representer.*warning alone does not withhold inference",
+    ):
         result = study.identify(CONTRAST).estimate("riesz_tmle", **settings)
     for estimate in result.values():
-        assert estimate.inference == "influence_curve"
-        assert np.isfinite(estimate.std_error)
+        if scheduled:
+            assert estimate.inference == "riesz_fixed_dictionary_plugin"
+        else:
+            assert estimate.inference == "influence_curve"
+            assert np.isfinite(estimate.std_error)
 
 
 def test_the_planned_fits_count_each_node_s_direct_solves(monkeypatch: pytest.MonkeyPatch) -> None:

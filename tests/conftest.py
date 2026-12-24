@@ -123,6 +123,25 @@ def pytest_configure(config: pytest.Config) -> None:
     )
 
 
+def pytest_terminal_summary(terminalreporter: pytest.TerminalReporter) -> None:
+    """Say so when the checkout is lean: some evidence tests then read less than CI does."""
+    from tests.studies.evidence.checkout import omitted
+
+    try:
+        missing = omitted(ROOT / "tests" / "canonical")
+    except RuntimeError as error:
+        terminalreporter.write_line(str(error))
+        return
+    if missing:
+        terminalreporter.write_sep("=", "lean checkout", yellow=True)
+        terminalreporter.write_line(
+            f"{len(missing)} committed study files are not on disk, such as {missing[0]}. "
+            "A failure that comes from one is not a defect, and a pass of a test that reads "
+            "study artifacts is not a verdict. To bring one study back: "
+            "git sparse-checkout add 'tests/canonical/<study>/**'"
+        )
+
+
 class _GroupSuffix:
     """Give each ``xdist_group`` test the ``@group`` id that ``--dist loadgroup`` schedules by.
 
@@ -1214,6 +1233,29 @@ def module_without_sparse_arm_label() -> Iterator[None]:
         yield
 
 
+@pytest.fixture
+def without_longitudinal_width(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Every regression of a longitudinal fit counts as narrow enough for its rows.
+
+    For a test whose panel is small and whose subject is another part of the label.
+    ``test_design_width_longitudinal.py`` holds the width itself, and
+    ``test_design_width_studies.py`` checks it on the fits of every study at their own sizes.
+    """
+    from cleverly import _support
+
+    monkeypatch.setattr(_support, "open_regressions", lambda *_: ())
+
+
+@pytest.fixture(scope="module")
+def module_without_longitudinal_width() -> Iterator[None]:
+    """:func:`without_longitudinal_width` for a whole module, its module-scoped fits included."""
+    from cleverly import _support
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(_support, "open_regressions", lambda *_: ())
+        yield
+
+
 @pytest.fixture(scope="class")
 def class_without_sparse_arm_label() -> Iterator[None]:
     """:func:`without_sparse_arm_label` for one class, its class-scoped fits included."""
@@ -1241,6 +1283,21 @@ def without_arm_leverage(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         TMLE, "_leveraged", lambda self, estimates, *args, **kwargs: dict(estimates)
     )
+
+
+@pytest.fixture
+def without_propensity_calibration(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Fit without the calibrated variance propensity (X151-F18).
+
+    For a test that pins the curve at the fitted mechanism: a hand rebuild of the curve, a
+    parity with an engine that reads its own mechanism (``CTMLE``, ``RieszTMLE``, a regime or
+    the composite route), or numbers recorded before X151-F18. Unlike
+    ``calibrate_propensity=False`` it adds no support qualifier, so a supported fit stays
+    supported. ``tests/unit/test_propensity_calibration.py`` tests the calibration.
+    """
+    from cleverly.estimators.tmle import TMLE
+
+    monkeypatch.setattr(TMLE, "_calibrates_variance", False)
 
 
 @pytest.fixture(scope="module")

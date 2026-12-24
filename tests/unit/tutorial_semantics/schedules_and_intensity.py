@@ -82,8 +82,8 @@ def _assert_sweep_log() -> None:
         return match.group(0)
 
     expected = {
-        "medium and high doubled": ("SE/SD 1.03", "covered 377 of 400", "supported 400 of 400"),
-        "high doubled": ("SE/SD 0.99", "covered 378 of 400", "supported 400 of 400"),
+        "medium and high doubled": ("SE/SD 1.03", "covered 378 of 400", "supported 168 of 400"),
+        "high doubled": ("SE/SD 0.99", "covered 378 of 400", "supported 168 of 400"),
         "more navigator time": ("SE/SD 1.04", "covered 384 of 400"),
         "more pharmacist time": ("SE/SD 1.02", "covered 379 of 400"),
         "both": ("SE/SD 0.98", "covered 372 of 400"),
@@ -146,10 +146,19 @@ def _check_tilt_fit(namespace: dict[str, Any]) -> None:
         key = f"ate_ipsi[{name} vs current practice]"
         point = result[key]
         assert covers(point, truth[key]), key
-        assert point.support.label == "supported", key
-        assert point.support.row.startswith("T35"), point.support.row
-    summary = stored_output(NOTEBOOK, "estimate")
-    assert "cleverly marks them experimental" in summary
+        # "the weights behind each answer sit on few effective rows of one schedule".
+        assert (point.support.label, point.inference) == ("experimental", "sparse_arm_plugin"), key
+    summary = " ".join(stored_output(NOTEBOOK, "estimate").split())
+    assert "These experimental bands target 95% joint coverage across 2 rows." in summary
+    assert "The bands cover all" not in summary
+    assert "The validation study licenses no simultaneous band for this estimate." in summary
+    warning = (
+        "The inverse-propensity weights of an arm this estimate reads sit on few "
+        "effective rows, or mostly on one row or cluster, where no validation study "
+        "supports the interval."
+    )
+    assert summary.count(warning) == 1
+    assert "The arm leverage correction is not derived for this estimand" in summary
     assessment = namespace["tilt_assessment"]
     assert tuple(assessment.attention) == ()
     for name, row in assessment.report("support").items():
@@ -216,14 +225,14 @@ def _check_failure_mode(namespace: dict[str, Any]) -> None:
 
 
 def _check_levels(namespace: dict[str, Any]) -> None:
-    """The levels lesson: each level covers its truth and reads supported."""
-    for fit, known in (
-        (namespace["score_levels"], namespace["truth"]),
-        (namespace["success_levels"], namespace["dose_truth"]),
+    """The levels lesson: each level covers its truth, and only the success levels are supported."""
+    for fit, known, label in (
+        (namespace["score_levels"], namespace["truth"], "experimental"),
+        (namespace["success_levels"], namespace["dose_truth"], "supported"),
     ):
         for key, point in fit.estimates.items():
             assert covers(point, known[key]), key
-            assert point.support.label == "supported", key
+            assert point.support.label == label, key
     success = namespace["success_levels"]
     assert round(success["ey_policy[current practice]"].psi * 100) == 44
     assert round(success["ey_policy[both]"].psi * 100) == 52
@@ -236,7 +245,7 @@ def _check_grid_and_arms(namespace: dict[str, Any]) -> None:
         float(key.removeprefix("ate_ipsi[x").split(" vs ")[0]): point
         for key, point in grid.estimates.items()
     }
-    assert all(point.support.label == "supported" for point in effects.values())
+    assert all(point.inference == "sparse_arm_plugin" for point in effects.values())
     values = [effects[m].psi for m in sorted(effects)]
     assert values == sorted(values) and values[0] < 0.0 < values[1]
     # "each added unit of factor helps less: going from 1 to 2 adds as much as going from 2 to 4"
