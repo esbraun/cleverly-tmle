@@ -70,20 +70,53 @@ def predictions(row, report, key, n):
         observe(report, field, row[field], key)
 
 
+def group_bounds(law, row, role, arms):
+    """A group can span arms but belongs to exactly one region."""
+    cells = row["cells"]
+    if law == 22:
+        for cell in [row, *cells.values()]:
+            require(cell["groups"] == cell["n"], "one group per row")
+        return
+
+    groups = {14: 200, 17: 100, 21: 100}.get(law, 400)
+    require(row["n"] <= 20 * row["groups"] <= 20 * groups, "sample group capacity")
+    whole = role == "full" or law >= 15
+    if whole:
+        require(row["n"] == 20 * row["groups"], "whole groups")
+    for cell in cells.values():
+        require(
+            cell["n"] <= 20 * cell["groups"] and cell["groups"] <= row["groups"],
+            "cell group capacity",
+        )
+
+    # Each region's distinct count is bounded by its largest arm, the
+    # row capacity and the sum over arms. Row-wise folds can split groups.
+    lower = upper = 0
+    for region, limit in (("low", groups * 7 // 10), ("high", groups * 3 // 10)):
+        parts = [cells[f"{region}:{j}"] for j in arms]
+        total = sum(c["n"] for c in parts)
+        lo = max((total + 19) // 20, max(c["groups"] for c in parts))
+        hi = min(limit, sum(c["groups"] for c in parts))
+        if whole:
+            hi = min(hi, total // 20)
+        require(lo <= hi, "region group capacity")
+        lower += lo
+        upper += hi
+    require(lower <= row["groups"] <= upper, "sample region groups")
+
+
 def population(law, row, report, key, n, role):
     arms = range(3 if law in (17, 21) else 2)
     regions = ("all",) if law == 22 else ("all", "low", "high")
     cells = row["cells"]
     require(set(cells) == {f"{r}:{j}" for r in regions for j in arms}, "regions")
     require(row["n"] == n, "fold size")
-    if law == 15 or role == "full" or law >= 16:
-        require(row["groups"] == (n if law == 22 else n // 20), "groups")
     size(row, report, key, n, False)
-    if law != 22:
-        require(row["groups"] * 20 >= n, "group capacity")
+    group_bounds(law, row, role, arms)
     predictions(row, report, key, n)
-    for field in ("n", "events"):
-        require(sum(cells[f"all:{j}"][field] for j in arms) == row[field], field)
+    for field in ("n", "events", "groups"):
+        if field != "groups":
+            require(sum(cells[f"all:{j}"][field] for j in arms) == row[field], field)
         if law != 22:
             for j in arms:
                 require(

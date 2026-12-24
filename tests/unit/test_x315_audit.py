@@ -248,3 +248,43 @@ def test_source_drift(monkeypatch):
         archive.source_check(source)
     with pytest.raises(ValueError, match="environment drift"):
         archive.source_check({**source, "versions": {"new": "version"}})
+
+
+@pytest.mark.parametrize(
+    ("cell", "groups", "reason"),
+    [
+        (None, 401, "sample group capacity"),
+        ("low:1", 1, "cell group capacity"),
+        ("high:1", 121, "region group capacity"),
+        (None, 300, "sample region groups"),
+    ],
+)
+def test_row_fold_group_bounds(cell, groups, reason):
+    # 240 distinct low and 110 high groups, with some shared across arms.
+    row = {
+        "n": 800,
+        "groups": 350,
+        "cells": {
+            "low:0": {"n": 500, "groups": 230},
+            "low:1": {"n": 60, "groups": 55},
+            "high:0": {"n": 60, "groups": 40},
+            "high:1": {"n": 180, "groups": 110},
+            "all:0": {"n": 560, "groups": 270},
+            "all:1": {"n": 240, "groups": 165},
+        },
+    }
+    fits.group_bounds(11, row, "validation", range(2))
+    target = row if cell is None else row["cells"][cell]
+    target["groups"] = groups
+    with pytest.raises(ValueError, match=reason):
+        fits.group_bounds(11, row, "validation", range(2))
+
+
+def test_independent_group_identity():
+    row = {
+        "n": 1120,
+        "groups": 1120,
+        "cells": {"all:0": {"n": 560, "groups": 559}, "all:1": {"n": 560, "groups": 560}},
+    }
+    with pytest.raises(ValueError, match="one group per row"):
+        fits.group_bounds(22, row, "full", range(2))
