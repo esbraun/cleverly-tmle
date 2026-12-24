@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import replace
+from itertools import chain
 from typing import TYPE_CHECKING, Any, Literal, Protocol, TypeVar
 
 import numpy as np
@@ -154,6 +155,21 @@ def estimate_curves(estimates: Mapping[str, ParameterEstimate]) -> dict[str, Flo
     return {name: estimate.influence_curve for name, estimate in estimates.items()}
 
 
+def _missing_cluster_error(
+    estimates: Iterable[ParameterEstimate], cluster: Any
+) -> ValueError | None:
+    """A count identifies grouped rows but cannot recover their membership."""
+    if cluster is not None:
+        return None
+    for estimate in estimates:
+        if estimate.n_clusters < estimate.n:
+            return ValueError(
+                f"{estimate.name} records {estimate.n_clusters} clusters for {estimate.n} rows. "
+                "Pass cluster=result.data.cluster."
+            )
+    return None
+
+
 def covariance_rule(
     estimates: Mapping[str, ParameterEstimate],
     names: Sequence[str],
@@ -182,6 +198,8 @@ def covariance_rule(
     rule = rules.pop()
     if rule == "second_moment" and cluster is not None:
         raise ValueError(_SECOND_MOMENT_CLUSTER_REFUSAL)
+    if error := _missing_cluster_error((estimates[name] for name in names), cluster):
+        raise error
     return rule
 
 
@@ -202,6 +220,8 @@ def shared_partition(
     Pass ``cluster=result.data.cluster`` if a selected estimate records fewer
     clusters than rows.
     """
+    if error := _missing_cluster_error((estimates[name] for name in names), cluster):
+        raise error
     if rule != "fold_evaluated":
         return None
     if cluster is not None and any(
@@ -1180,6 +1200,8 @@ def transform_estimate(
             f"{estimate.name} carries its variance by cluster, so transform_estimate needs the "
             "cluster codes of its fit. Pass cluster=result.data.cluster."
         )
+    if error := _missing_cluster_error((estimate,), cluster):
+        raise error
     slope = _transform_slope(estimate.psi, transform)
     carried: dict[str, Any] = (
         {}
@@ -1331,10 +1353,14 @@ def median_derived(
     results: list[ParameterEstimate] = []
     for index, estimates in enumerate(per_draw, start=1):
         try:
+            if missing := _missing_cluster_error(estimates.values(), cluster):
+                raise missing
             if indexed is not None:
                 results.append(indexed(index - 1, estimates))
             elif function is not None:
                 results.append(function(estimates))
+            if missing := _missing_cluster_error((results[-1],), cluster):
+                raise missing
         except (ValueError, KeyError, TypeError, CapabilityError) as error:
             raise _named_draw(error, index, total) from error
     if transform is not None:
@@ -1402,6 +1428,10 @@ def median_covariance(
     """
     stamped = with_precedent_status(per_draw)
     chosen = select_estimates(stamped[0], names)
+    if error := _missing_cluster_error(
+        (draw[name] for draw in stamped for name in chosen), cluster
+    ):
+        raise error
     if len(chosen) == 1:
         parts = [draw[chosen[0]] for draw in stamped]
         points = np.asarray([part.inference_value for part in parts], dtype=float)
@@ -2060,15 +2090,28 @@ def derived_bootstrap(
         When the inputs carry BCa summaries and ``derived`` is ``None``, the inputs mix
         two intervals, or required cluster codes are missing.
     """
+    selected = (estimates[name] for name in names if name in estimates)
+    inputs = selected if derived is None else chain(selected, (derived,))
     if bootstrap is None or any(name not in bootstrap.draws for name in names):
+        if error := _missing_cluster_error(inputs, cluster):
+            raise error
         return None
     summaries = [estimates[name].bootstrap for name in names]
     if any(summary is None for summary in summaries):
+        if error := _missing_cluster_error(inputs, cluster):
+            raise error
         return None
     intervals = {summary.interval for summary in summaries if summary is not None}
     if len(intervals) != 1:
         raise ValueError(f"the inputs of a derived bootstrap mix intervals {sorted(intervals)}")
     interval = intervals.pop()
+    # Keep BCa's more specific error ahead of missing codes. Otherwise evaluate
+    # the callback before checking for a derived estimate, as usual.
+    missing_derived = "a BCa summary of a derived estimate needs the derived estimate"
+    if error := _missing_cluster_error(inputs, cluster):
+        if interval == "bca" and derived is None:
+            raise ValueError(missing_derived)
+        raise error
     matrix = np.column_stack([np.asarray(bootstrap.draws[name], dtype=float) for name in names])
     values = np.array(
         [float(function(row)) if np.all(np.isfinite(row)) else np.nan for row in matrix]
@@ -2081,7 +2124,7 @@ def derived_bootstrap(
     )
     if interval == "bca":
         if derived is None:
-            raise ValueError("a BCa summary of a derived estimate needs the derived estimate")
+            raise ValueError(missing_derived)
         summary = replicates.interval(
             "derived",
             alpha,
