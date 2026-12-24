@@ -296,7 +296,7 @@ def test_signed_fold_limits(
     if design == "weighted":
         # Each repeat reads the same 30 clusters with three fold means removed.
         assert result[name].reference_df == 27
-        assert len({tuple(np.sort(r.nuisance.folds[0][1])) for r in result.repeats}) == repeats
+        assert len({tuple(np.sort(draw.tests[0])) for draw in draws}) == repeats
     assert all(not d.widened for d in draws)
     zero = _bound(result, 0, name)
     assert (zero.ci_lower, zero.ci_upper) == pytest.approx(result[name].ci, abs=1e-12)
