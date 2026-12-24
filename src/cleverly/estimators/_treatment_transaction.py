@@ -3,7 +3,7 @@
 The loop owns its working companions. A checkpoint stores the tuple bindings
 of both mutable carriers and the immutable production records. Every solve and
 refit returns new arrays. A rejected transaction unwinds the loop, exposing
-only the preceding checkpoint and the rejected proposal as diagnostics.
+only summary diagnostics of the preceding checkpoint and rejected proposal.
 """
 
 from __future__ import annotations
@@ -15,13 +15,14 @@ from typing import TYPE_CHECKING
 import numpy as np
 
 from ..fluctuation._treatment_fit import TreatmentFailure
+from ..fluctuation.iterative import Fluctuation
+from ..fluctuation.mechanism import MechanismFluctuation
 from ._treatment_policy import population_mask, training_mask
 
 if TYPE_CHECKING:
     from .._typing import BoolArray, FloatArray
     from ..data import CausalData
-    from ..fluctuation.iterative import Fluctuation, InitialFit
-    from ..fluctuation.mechanism import MechanismFluctuation
+    from ..fluctuation.iterative import InitialFit
     from ..learners.crossfit import Folds
     from ._treatment_dispatch import TreatmentDispatch
     from ._treatment_policy import EntryAudit, TreatmentPolicy
@@ -69,6 +70,31 @@ class Transaction:
                 **detail,
             }
 
+    def _summary(self) -> dict[str, object]:
+        """Keep rows, model objects and the mutable carriers out of error payloads."""
+        safe = self.last_safe
+        result = {
+            key: safe[key]
+            for key in ("step", "vintage", "joint", "closing_step", "ill_conditioned")
+            if key in safe
+        }
+        trace = safe.get("trace")
+        if isinstance(trace, tuple):
+            result["rounds"] = len(trace)
+            result["last_trace"] = trace[-1] if trace else None
+        for key in ("fluctuation", "extra", "mechanism"):
+            fit = safe.get(key)
+            if isinstance(fit, (Fluctuation, MechanismFluctuation)):
+                result[key] = {
+                    "score": tuple(map(float, fit.score)),
+                    "scale": None
+                    if fit.score_scale is None
+                    else tuple(map(float, fit.score_scale)),
+                    "objective": fit.loglik,
+                    "iterations": fit.n_iter,
+                }
+        return result
+
     def rollback(self, failure: TreatmentFailure) -> None:
         detail = failure.detail
         detail.setdefault("component", "treatment" if self.equation == "(9)" else "outcome")
@@ -77,7 +103,7 @@ class Transaction:
         detail.update(
             policy=self.policy,
             entry_audit=self.entry,
-            last_safe=self.last_safe,
+            last_safe=self._summary(),
             committed=self.audit[: self._committed],
             rejected=self.audit[self._committed :],
             evaluation_failure=self.evaluation_failure,
@@ -94,6 +120,11 @@ class Transaction:
     ) -> None:
         if self.policy is None:
             return
+        # Keep the outer counters and prior trace when a closing step replaces
+        # the current records. Do not retain a chain of previous array states.
+        for key in ("trace", "rule_trace", "ill_conditioned"):
+            if key in self.last_safe:
+                state.setdefault(key, self.last_safe[key])
         self.last_safe = dict(
             step=self.step,
             outcome=outcome,
@@ -115,9 +146,9 @@ class Transaction:
                 fit.failure or "inner solve did not converge",
                 "solve",
                 converged=fit.converged,
-                score=fit.score,
-                scale=fit.score_scale,
-                proposal=fit.epsilon,
+                score=tuple(map(float, fit.score)),
+                scale=None if fit.score_scale is None else tuple(map(float, fit.score_scale)),
+                proposal=tuple(map(float, fit.epsilon)),
             )
         if not np.isfinite(fit.epsilon).all():
             raise TreatmentFailure("nonfinite targeting coefficient", "solve")
@@ -129,7 +160,9 @@ class Transaction:
         if not np.isfinite(fit.score).all() or (
             fit.score_scale is not None and not np.isfinite(fit.score_scale).all()
         ):
-            raise TreatmentFailure("nonfinite targeting score or scale", "score", score=fit.score)
+            raise TreatmentFailure(
+                "nonfinite targeting score or scale", "score", score=tuple(map(float, fit.score))
+            )
 
     def outcome(
         self, fit: Fluctuation, slabs: _Companion | None, companion: _Companion | None
