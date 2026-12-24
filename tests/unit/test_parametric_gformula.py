@@ -2652,6 +2652,51 @@ def test_the_class_derivative_is_the_dense_jacobian_product(present: tuple[int, 
     np.testing.assert_allclose(model.class_derivative(x, weights), dense, rtol=1e-10, atol=1e-9)
 
 
+def test_the_gaussian_draw_score_is_the_derivative_of_the_log_density() -> None:
+    """The coefficients and the variance, whose constant term centred path weights would hide."""
+    gf = importlib.import_module("cleverly.longitudinal.gformula")
+    rng = np.random.default_rng(3)
+    n = 400
+    x = rng.normal(size=(n, 2))
+    y = 0.4 + x @ np.array([0.7, -0.3]) + 1.3 * rng.normal(size=n)
+    learner = GLM(family="gaussian").fit(x, y)
+    sigma2 = float(np.mean((y - learner.predict(x)) ** 2))
+    model = gf.FittedModel(
+        key="covariate:2:L2",
+        label="the covariate model",
+        role="covariate",
+        response="normal",
+        prefix=2,
+        n_classes=0,
+        learner=learner,
+        present=(),
+        sigma2=sigma2,
+        rows=np.ones(n, dtype=bool),
+        weights=np.ones(n),
+        target=y,
+    )
+    drawn = learner.predict(x) + rng.normal(size=n)
+    weights = rng.uniform(0.5, 2.0, size=(n, 2))
+    design = learner.design(x)
+
+    def log_density(parameters: np.ndarray) -> np.ndarray:
+        mean, variance = design @ parameters[:-1], parameters[-1]
+        rows = -0.5 * np.log(variance) - (drawn - mean) ** 2 / (2.0 * variance)
+        return np.asarray(rows @ weights, dtype=float)
+
+    at = np.append(learner.coef_, sigma2)
+    step = 1e-5
+    numeric = np.column_stack(
+        [
+            (log_density(at + step * unit) - log_density(at - step * unit)) / (2.0 * step)
+            for unit in np.eye(at.size)
+        ]
+    )
+    np.testing.assert_allclose(
+        model.draw_derivative(x, drawn, weights), numeric, rtol=1e-6, atol=1e-5
+    )
+
+
 class TestCategoricalCovariate:
     def test_a_saturated_law_matches_the_nonparametric_g_formula(self) -> None:
         """A three-level covariate with a non-monotone effect: a numeric 0/1/2 column would fail."""

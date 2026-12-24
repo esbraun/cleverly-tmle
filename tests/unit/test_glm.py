@@ -393,6 +393,39 @@ def test_the_blocked_products_are_the_dense_products(family: str, n: int) -> Non
     assert outside.any() and not outside[weights > 0].any()
 
 
+def test_nearly_collinear_fits_converge_as_often_as_whole_design_newton() -> None:
+    """The rounding of the score and information products decides these fits.
+
+    A row-ordered design block stalled the step rule in 55 of the first 150 seeds, against 10 for
+    Newton on the whole active design, which is the reference here.
+    """
+
+    def whole_design(x: np.ndarray, y: np.ndarray) -> bool:
+        design = np.asfortranarray(np.column_stack([np.ones(len(x)), x]))
+        coef = np.zeros(design.shape[1])
+        for _ in range(100):
+            mu = glm_module._expit(design @ coef)
+            information = (design * (mu * (1.0 - mu))[:, None]).T @ design
+            move = np.linalg.solve(information, design.T @ (y - mu))
+            coef = coef + move
+            if np.max(np.abs(move)) <= GLM().tol * (1.0 + np.max(np.abs(coef))):
+                return True
+        return False
+
+    stalled = {"blocks": 0, "whole": 0}
+    for seed in range(150):
+        rng = np.random.default_rng(10**7 + seed)
+        x = rng.normal(size=(300, 4))
+        x[:, 3] = x[:, 0] + 1e-7 * rng.normal(size=300)
+        y = (rng.random(300) < glm_module._expit(x[:, 0])).astype(float)
+        stalled["whole"] += not whole_design(x, y)
+        try:
+            GLM(family="binomial").fit(x, y)
+        except DataError:
+            stalled["blocks"] += 1
+    assert stalled["blocks"] <= 2 * stalled["whole"] + 10, stalled
+
+
 def test_an_empty_design_predicts_an_empty_array() -> None:
     x, y, weights = _law()
     model = GLM().fit(x, y, weights)

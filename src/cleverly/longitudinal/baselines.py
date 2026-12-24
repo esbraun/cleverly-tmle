@@ -50,7 +50,7 @@ fixed-mechanism curve for IPW.
 
 from __future__ import annotations
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass, replace
 from functools import partial
 from typing import Any
@@ -301,9 +301,9 @@ def stacked_gcomp_curve(
         # pseudo-outcome does not move with any coefficient, and the chain ends here.
         if position + 1 == len(nodes) or not _fits_model(nodes[position + 1]):
             break
-        # The factor (1 - Y_t) is redundant: the later slope is zero off the rows at risk at
-        # t + 1, which excludes every row with an event at t.  It states the survival
-        # pseudo-outcome Z_t = Y_t + (1 - Y_t) Q_{t+1} rather than relying on that zero.
+        # The factor (1 - Y_t) is redundant: the score weights and the later slope are both zero
+        # off the rows at risk at t + 1, which excludes every row with an event at t.  It states
+        # the survival pseudo-outcome Z_t = Y_t + (1 - Y_t) Q_{t+1} rather than relying on that.
         factor = 1.0 - data.event_by(node.time) if data.is_survival else np.ones(n)
         later = nodes[position + 1]
         del design
@@ -355,8 +355,8 @@ def _carried_slope(
 
 def _prediction_designs(
     data: LongitudinalData, plan: Plan, node: _NodeRegression
-) -> list[tuple[FloatArray, BoolArray]]:
-    """Each design a node predicts at, with the rows that read it.
+) -> Iterator[tuple[FloatArray, BoolArray]]:
+    """Each design a node predicts at, with the rows that read it, one at a time.
 
     A label or rule node predicts at its design on the rows at risk.  A policy node predicts at
     each level, or each branch dose of a continuous node, on the rows that the policy sends
@@ -364,12 +364,11 @@ def _prediction_designs(
     """
     at_risk = np.asarray(node.at_risk, dtype=bool)
     if not plan.is_policy_node(node.time):
-        return [(outcome_design(data, plan, node.time), at_risk)]
+        yield outcome_design(data, plan, node.time), at_risk
+        return
     policy = plan.policy_at(node.time)
-    return [
-        (outcome_design(data, plan, node.time, arm=code), at_risk & (policy[:, code] > 0.0))
-        for code in range(policy.shape[1])
-    ]
+    for code in range(policy.shape[1]):
+        yield outcome_design(data, plan, node.time, arm=code), at_risk & (policy[:, code] > 0.0)
 
 
 def _refuse_aliased_extrapolation(
@@ -383,7 +382,7 @@ def _refuse_aliased_extrapolation(
     is not identified under the model.
     """
     model = node.model
-    if not isinstance(model, GLM):
+    if not isinstance(model, GLM) or np.all(model.active_):
         return
     leaving = np.zeros(data.n, dtype=bool)
     for design, rows in _prediction_designs(data, plan, node):

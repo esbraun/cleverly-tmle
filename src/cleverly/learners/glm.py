@@ -73,9 +73,9 @@ _BLOCK_ELEMENTS = 2**23
 def _block_rows(n_columns: int) -> int:
     """The rows of one design block, from the design's width alone.
 
-    A block has at least as many rows as columns, so that its QR reduces it, and is then no
-    larger than the ``P x P`` information. The size never reads the machine or a memory budget,
-    so a fit does not depend on them.
+    A block has at least as many rows as columns, so that its QR reduces it. Where the columns
+    set the rows, it is no larger than the ``P x P`` information. The size never reads the
+    machine or a memory budget, so a fit does not depend on them.
     """
     return max(n_columns, min(_BLOCK_ROWS, _BLOCK_ELEMENTS // n_columns))
 
@@ -191,7 +191,9 @@ class GLM(BaseEstimator):
         """
         matrix = _as_matrix(x)
         n, d = matrix.shape
-        out = np.empty((n, self._n_columns(d)))
+        # Column order: on nearly collinear columns Newton's products accumulate more rounding
+        # error over a row-ordered block, and more fits then fail to converge.
+        out = np.empty((n, self._n_columns(d)), order="F")
         out[:, 0] = 1.0
         out[:, 1 : d + 1] = matrix
         column = d + 1
@@ -705,11 +707,12 @@ class GLM(BaseEstimator):
 
 
 def _gram(design: FloatArray, factor: FloatArray) -> FloatArray:
-    """``design.T @ diag(factor) @ design``, by one symmetric product where ``factor >= 0``."""
-    if factor.size and factor.min() < 0.0:
-        return np.asarray((design * factor[:, None]).T @ design, dtype=float)
-    scaled = design * np.sqrt(factor)[:, None]
-    return np.asarray(scaled.T @ scaled, dtype=float)
+    """``design.T @ diag(factor) @ design``.
+
+    The one symmetric product of ``sqrt(factor) * design`` is about 15% faster per fit, but on
+    nearly collinear columns more binomial fits then fail to converge.
+    """
+    return np.asarray((design * factor[:, None]).T @ design, dtype=float)
 
 
 def _multinomial_information(
@@ -804,7 +807,10 @@ def _weighted_r(blocks: Iterable[tuple[FloatArray, FloatArray]], n_columns: int)
         if not rows.any():
             continue
         matrix = design[rows] * np.sqrt(weights[rows])[:, None]
-        running = np.linalg.qr(np.vstack([running, matrix]), mode="r")
+        if running.shape[0]:
+            matrix = np.vstack([running, matrix])
+        running = np.linalg.qr(matrix, mode="r")
+        del matrix
     return running
 
 
