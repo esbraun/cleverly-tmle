@@ -301,7 +301,14 @@ upper. The default grid holds the pairs $(l, 1 - l)$ for $l$ in 0.001, 0.005, 0.
 0.9 or 0.95 touches a grid pair, which the grid keeps when it moves no declared value. There the
 targeted tilt can cross the bound and the bounded solver runs. The interval there rests on the
 argument above, as a direct fit at that `g_bounds` does. The registered calibration cells
-measured only bounds that do not bind, where the bounded solver returns the unconstrained root.
+measured only bounds that do not bind.
+
+Even when no fitting row clips, the [mechanism solver](dr-tmle/targeting.md#how-the-mechanism-update-finds-a-root)
+checks a reported Newton success before accepting it. For a fitted update it checks the gradient
+divided by total weight. If Newton skipped a numerically zero design, it checks the sum of
+weighted score contributions divided by the full sample size. A failed check can trigger a new search even with
+inactive bounds. After the update, `AdaptiveIPTW` refits the reduced regression and checks
+the relative score again.
 
 The tests do not establish interval coverage, a preferred bound, positivity clearance, or external
 implementation parity under active truncation. The registered rows remain evidence for their
@@ -444,7 +451,7 @@ result on thirteen fits, two of them over repeated splits.
 | id | `drtmle` 1.1.2 | `AdaptiveIPTW` |
 | --- | --- | --- |
 | D1 | one fluctuation per arm, so $g^*_0 + g^*_1 \ne 1$ | the same at every arm count |
-| D2 | `tolg` floors an estimated $g$ and trims the offset. It does not clip a supplied $g$ | `g_bounds` clips both sides at every step. The per-key solver returns the unconstrained root bit for bit when no bound binds |
+| D2 | `tolg` floors an estimated $g$ and trims the offset. It does not clip a supplied $g$ | `g_bounds` clips both sides at every step. The per-key solver keeps the unconstrained update unchanged when no fitting row clips and the update passes its inner check |
 | D3 | stops at `max abs(P_n D_g) <= tolIC`, with `maxIter = 2` | the shipped relative score rule and `max_iter` |
 | D4 | `stats::cov(D) / n`, with denominator $n - 1$ | the shipped `make_estimate` convention. The standard error ratio is $\sqrt{n / (n - 1)}$ |
 | D5 | the `glm_Qr` branch keeps rows with `A == a & DeltaY == 1` | $\Delta_A \Delta 1\{A = a\}$. The two agree, because $A$ is missing where $\Delta_A = 0$ |
