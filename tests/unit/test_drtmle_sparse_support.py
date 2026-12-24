@@ -17,6 +17,7 @@ from cleverly._inference_status import (
     DRTMLE_UNAVAILABLE_REASON,
     SPARSE_ARM_STATUS,
 )
+from cleverly.data.causal_data import CausalData
 from cleverly.estimators import DRTMLE, drtmle
 from cleverly.estimators._arm_leverage import (
     ArmCount,
@@ -419,3 +420,37 @@ def test_old_warning_only_and_withheld_precedence():
     assert (
         _with_dr_support(estimates, data, 0.0, [(bad, flat)], True, None)["ey1"] is estimates["ey1"]
     )
+
+
+def test_dr_calibrates_flat_initial_scores_within_each_stratum(monkeypatch):
+    # Treated h is 20 in the first stratum and 2 in the second. Each is flat
+    # locally, but pooling the calibration would erase the marginal warning.
+    a = np.repeat([1, 0, 1, 0], [20, 380, 400, 400])
+    strata = np.repeat([0, 1], [400, 800])
+    data = CausalData.from_arrays(np.arange(len(a)), a, strata, strata=strata, strata_names=["S"])
+    engine = DRTMLE(guard=("Q",), g_bounds="auto", cross_fit=True)
+    bounds = drtmle.resolve_g_bounds("auto", data.n, for_att=False)
+    config = SimpleNamespace(parameter_axis="arm", g_bounds=bounds, cross_fit=True)
+    nuisance = SimpleNamespace(
+        propensity=Propensity(np.full((data.n, 2), 0.5), data.arm_codes),
+        riesz=None,
+        regimes=None,
+        policies=None,
+        incremental=None,
+        msm=None,
+        effect_modification=None,
+        treatment_observation=None,
+    )
+    names = ["ey1", "ey0"]
+    names += [stratum_alias(name, data.stratum_label(i)) for i in range(2) for name in names]
+    estimates = _estimates(names, data.n)
+    flat = dict.fromkeys(data.arm_codes, np.full(data.n, 2.0))
+    monkeypatch.setattr(drtmle.TMLE, "_leveraged", lambda *args: estimates)
+    monkeypatch.setattr(drtmle, "_dr_coefficients", lambda *args: flat)
+    result = engine._leveraged(estimates, data, config, [nuisance], None, None)
+    assert result["ey1"].inference == SPARSE_ARM_STATUS
+    reason = result["ey1"].support.reason
+    assert "calibrated inverse propensity, m=420" in reason
+    assert "effective count of 28.74" in reason
+    for name in names[1:]:
+        assert result[name] is estimates[name]
