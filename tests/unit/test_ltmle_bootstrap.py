@@ -537,12 +537,14 @@ class TestDerivedBootstrap:
         )
 
     def test_the_support_is_inherited(self, bootstrapped: Any) -> None:
+        from cleverly._support import without_width
+
         derived = bootstrapped.rmst("always", 3)
         parent = bootstrapped["risk_regimen[always @ t=1]"].bootstrap
         assert derived.bootstrap.diagnostic is False
         # The parent's reason is kept, and the derived kind adds its own when the row lacks it.
         assert derived.bootstrap.support.label == parent.support.label == "experimental"
-        assert parent.support.reason in derived.bootstrap.support.reason
+        assert without_width(parent.support).reason in derived.bootstrap.support.reason
         assert "licenses no derived estimate" in derived.bootstrap.support.reason
         assert "bootstrap_ci_lower" in derived.to_dict()
 
@@ -552,12 +554,13 @@ class TestDerivedBootstrap:
         without_targets(monkeypatch)
         from dataclasses import replace
 
-        from cleverly._support import Support
+        from cleverly._support import Support, without_width
 
         result = canonical_boot()
         names = list(result.estimates)[:2]
         derived = result.contrast(lambda p: p[0] - p[1], names)
-        assert derived.bootstrap.support.label == "supported"
+        # No study ran this width for a derived percentile interval, so it is read beneath it.
+        assert without_width(derived.bootstrap.support).label == "supported"
         # The control: one experimental parent makes the derived bootstrap experimental.
         experimental = Support("experimental", "No row.", ("X1",))
         mixed = dict(result.estimates)
@@ -565,9 +568,8 @@ class TestDerivedBootstrap:
             mixed[names[1]], bootstrap=replace(mixed[names[1]].bootstrap, support=experimental)
         )
         probe = replace(result, estimates=mixed)
-        assert probe.contrast(lambda p: p[0] - p[1], names).bootstrap.support.label == (
-            "experimental"
-        )
+        moved = probe.contrast(lambda p: p[0] - p[1], names).bootstrap.support
+        assert without_width(moved).label == "experimental"
 
     def test_a_fit_without_a_bootstrap_attaches_none(self, plain: Any) -> None:
         assert plain.rmst("always", 3).bootstrap is None

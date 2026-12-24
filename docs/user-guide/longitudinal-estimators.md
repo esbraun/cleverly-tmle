@@ -368,7 +368,7 @@ non-rejection does not confirm the model.
 | the fit | what it reports |
 | --- | --- |
 | `n_folds > 1` | the influence-curve intervals |
-| `n_folds=1` and every learner a `GLM` | the influence-curve intervals, valid when every `GLM` is correct |
+| `n_folds=1` and every learner a `GLM` | the influence-curve intervals, valid when every `GLM` is correct and stays [narrow for the rows on each plan](longitudinal-plans.md#count-the-rows-behind-each-plan) |
 | `n_folds=1` and another learner | the point estimate, with a diagnostic standard error |
 
 Suppose you want a separate effect for each of two groups. If everyone in one group received
