@@ -105,7 +105,7 @@ class Reassignment:
             "S6": verdict,
             "relation": ">=",
             "slack": verdict["below"] - MINIMUM,
-            "initial_pairs": 8,
+            "initial_pairs": 7,
             "declared_pair_seconds": 2 * study.task_seconds(("sample", ARM.name, 0)),
         }
 
