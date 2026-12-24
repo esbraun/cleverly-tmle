@@ -210,7 +210,7 @@ def test_the_study_route_labels_the_ratios_by_the_declared_design(confounder: bo
         ),
     )
     result = study.identify(InterventionalMediation(scale="ratio")).estimate(
-        **sweep._mediation_learners(), n_folds=2, random_state=0
+        **sweep._mediation_learners(), n_folds=10, random_state=0
     )
     expected = "supported" if confounder else "experimental"
     for name, estimate in result.estimates.items():

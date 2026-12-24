@@ -51,7 +51,8 @@ tmle_module = importlib.import_module("cleverly.estimators.tmle")
 pytestmark = pytest.mark.xdist_group("fold_targeted_support")
 
 FOLD = {"targeting_scheme": "fold", "cv_evaluation": True, "n_folds": 2}
-POOLED = {**FOLD, "targeting_scheme": "pooled"}
+# Row T03 covers ten folds alone, the count its study ran.
+POOLED = {**FOLD, "targeting_scheme": "pooled", "n_folds": 10}
 MEANS = ("ey[0]", "ey[1]")
 ONLY_DIFFERENCE = (
     'Row T04 measured only the difference between arms "{}" and "{}", not this estimate.'
@@ -129,10 +130,16 @@ def _patch_row(patch: pytest.MonkeyPatch, row_id: str, splitting: tuple[str, ...
         row.key.splitting == splitting and row.key.kind == "point" and row.key.families == ("P1",)
         for row in rows
     )
-    patched = tuple(
-        replace(row, key=replace(row.key, splitting=splitting)) if row.id == row_id else row
-        for row in rows
+    measured = _support.split_options(
+        2, repeats=3 if "repeated" in splitting else 1, fold_evaluated=True
     )
+
+    def patched_row(row: Any) -> Any:
+        kept = [item for item in row.key.options if item[0] != _support.EVALUATION_FOLDS]
+        options = tuple(sorted([*kept, *measured.items()]))
+        return replace(row, key=replace(row.key, splitting=splitting, options=options))
+
+    patched = tuple(patched_row(row) if row.id == row_id else row for row in rows)
     patch.setattr(_support, "registered_rows", lambda: patched)
 
 
@@ -156,7 +163,7 @@ class TestTheMeasuredDifference:
         assert _supported(result.estimates) == supported
         for name, estimate in result.estimates.items():
             support = estimate.support
-            assert support.row == "T04" and len(support.limits) == 2
+            assert support.row == "T04" and len(support.limits) == 3
             assert support.evidence == (("fold-targeted-cvtmle",) if name in supported else ())
             assert support.reason.startswith(
                 "Row T04 covers this configuration."
@@ -252,7 +259,7 @@ class TestTheMeasuredDifference:
 class TestTheReportTheResultDoesNotCarry:
     @pytest.mark.parametrize("scheme", ["fold", "pooled"])
     def test_the_pooled_report_takes_no_label_of_the_result(self, scheme: str) -> None:
-        # At n = 999 the two folds differ in size, so the two reports differ in value.
+        # At n = 999 the folds differ in size, so the two reports differ in value.
         result = _shared(scheme, n=999)
         detail = result.cv_targeting
         assert detail.headline == "fold_evaluated"
@@ -268,7 +275,8 @@ class TestTheReportTheResultDoesNotCarry:
             assert support.reason.startswith(POOLED_REASON) == supported
             # A condition on the outcome holds for either report, so it stays.
             assert "Binary inference applies only if" in support.reason
-        stacked = _fit(_frame(999), **{**FOLD, "targeting_scheme": scheme, "cv_evaluation": False})
+        declared = FOLD if scheme == "fold" else POOLED
+        stacked = _fit(_frame(999), **{**declared, "cv_evaluation": False})
         gap = abs(detail.pooled["ate"].psi - stacked["ate"].psi)
         # Fold targeting gives one update under either setting. Pooled targeting reweights the
         # folds under fold evaluation, so its pooled report is a third estimator.
@@ -278,7 +286,7 @@ class TestTheReportTheResultDoesNotCarry:
         from tests.unit import _learned_rule_support as rules
 
         result = (
-            rules.learned_tmle(repeats=2)
+            rules.learned_tmle(n_folds=10, repeats=5)
             .fit(rules.law_frame(400, 0), outcome="Y", treatment="A", covariates=rules.COVARIATES)
             .single()
         )
@@ -350,7 +358,7 @@ class TestTheReportTheResultDoesNotCarry:
 #: Each row whose copies once stayed supported: its settings and the seed of its sample.
 SPARSE_FITS: dict[str, tuple[dict[str, Any], int]] = {
     "T01.binary": ({"cross_fit": False}, 3),
-    "T02.binary": ({"n_folds": 5}, 3),
+    "T02.binary": ({"n_folds": 10}, 3),
     "T03.binary": (POOLED, 3),
     # The score check of this fit fails at seed 3, which hides the sparse arm.
     "T04": (FOLD, 1),

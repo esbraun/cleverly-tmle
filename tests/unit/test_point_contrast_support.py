@@ -38,7 +38,7 @@ def _fit(
 ) -> Any:
     settings = {
         "cross_fit": stacked,
-        "n_folds": 3,
+        "n_folds": 10,
         "simultaneous": stacked,
         "estimands": TARGETS,
         "n_jobs": 1,

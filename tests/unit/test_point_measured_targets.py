@@ -503,7 +503,7 @@ class TestOtherReports:
         )
 
     def test_the_reports_of_a_cross_validated_fit(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        options: dict[str, Any] = {"cross_fit": True, "n_folds": 5, "cv_evaluation": True}
+        options: dict[str, Any] = {"cross_fit": True, "n_folds": 10, "cv_evaluation": True}
         plain = _ordinary(**options)
         row = self._row(plain)
         _with_targets(monkeypatch, row, [ATE])
