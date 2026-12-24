@@ -51,7 +51,9 @@ class TreatmentDispatch:
             raise ValueError("treatment dispatch requires a resolved treatment policy")
         self.policy = reduced.treatment_policy
         self.arms = nuisance.arms
-        self.blocks = blocks
+        # Block labels and probabilities are tuples, but fitting codes
+        # are arrays used again in every production design and solve.
+        self.blocks = None if blocks is None else replace(blocks, strata=blocks.strata.copy())
         self.weights = weights.copy()
         self.audit: list[dict[str, object]] = []
         self.evaluation_failure: dict[str, object] | None = None
