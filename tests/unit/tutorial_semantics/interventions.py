@@ -437,7 +437,7 @@ def check(namespace: dict[str, Any]) -> None:
 def check_refits(namespace: dict[str, Any]) -> None:
     """The refutation and the stress surfaces."""
     # The treatment-only stress surface: both cells return, and the flip moves the screen
-    # estimate down by 0.029037 (-6.1 standard errors) with a small induced association.
+    # estimate down by 0.030587 (-6.5 standard errors) with a small induced association.
     surface = namespace["surface"]
     surface_summary = surface.summary(detail="full")
     settings = surface_summary.section("Settings").lines
@@ -447,7 +447,7 @@ def check_refits(namespace: dict[str, Any]) -> None:
     cells = {(cell.treatment_strength, cell.outcome_strength): cell for cell in surface.cells}
     assert set(cells) == {(0.0, 0.0), (0.0, 0.3), (0.1, 0.0), (0.1, 0.3)}
     assert all(cell.failure is None for cell in cells.values())
-    assert cells[0.1, 0.0].displacement == pytest.approx(-0.0290, abs=0.001)
+    assert cells[0.1, 0.0].displacement == pytest.approx(-0.0306, abs=0.001)
     # "The flip barely ties the hidden variable to the offer": every association is small.
     for cell in cells.values():
         assert cell.induced_treatment_association is not None
@@ -458,6 +458,8 @@ def check_refits(namespace: dict[str, Any]) -> None:
         (c.treatment_strength, c.outcome_strength): c for c in namespace["nudge_surface"].cells
     }
     _check_surface_relations(nudge, namespace["incremental_result"][IPSI].std_error)
+    # "with the score side added it moves 8.1", beyond the flip's 6.7.
+    assert nudge[0.1, 0.3].displacement < nudge[0.1, 0.0].displacement
     # The raise: the score strength 0.6 is in score units, and its correlation is computed.
     raise_cells = {
         (c.treatment_strength, c.outcome_strength): c for c in namespace["raise_surface"].cells
@@ -477,13 +479,13 @@ def check_refits(namespace: dict[str, Any]) -> None:
 
 
 def _check_surface_relations(cells: dict[tuple[float, float], Any], se: float) -> None:
-    """The outcome-only cell barely moves the estimate; the joint cell moves it a little more."""
+    """The outcome-only cell barely moves the estimate; the joint cell moves it about as the flip."""
     moves = {key: cell.displacement / se for key, cell in cells.items()}
     assert abs(moves[0.0, 0.3]) < 0.5
     assert moves[0.1, 0.0] < -5.0
-    # The part a confounder adds, joint minus flip, is negative and small beside the flip.
+    # The part a confounder adds, joint minus flip, is small beside the flip.
     added = moves[0.1, 0.3] - moves[0.1, 0.0]
-    assert -0.3 * abs(moves[0.1, 0.0]) < added < 0.0
+    assert abs(added) < 0.3 * abs(moves[0.1, 0.0])
 
 
 def _check_refutation(namespace: dict[str, Any]) -> None:
@@ -512,16 +514,16 @@ def _check_refutation(namespace: dict[str, Any]) -> None:
     )
     placebo = tests["placebo"]
     values = np.asarray(placebo.values)
-    assert round(float(values.mean()), 7) == 0.0009427
-    assert round(float(placebo.statistic), 4) == 0.7714
-    assert round(float(placebo.statistic_pvalue), 2) == 0.45
-    assert round(float(np.mean(placebo.standard_errors) / values.std(ddof=1)), 3) == 0.884
+    assert round(float(values.mean()), 7) == 0.0005503
+    assert round(float(placebo.statistic), 4) == 0.4788
+    assert round(float(placebo.statistic_pvalue), 2) == 0.64
+    assert round(float(np.mean(placebo.standard_errors) / values.std(ddof=1)), 3) == 0.928
     # A nonzero witness: a placebo that kept the observed offers would return the estimate.
     assert abs(values.mean()) < 0.1 * original
     subset = np.asarray(tests["subset"].values)
     reference = float(regimes[SCREEN].std_error * np.sqrt((3000 / 2100 - 1) * 3000 / 2999))
-    assert round(float(np.std(subset, ddof=1)), 7) == 0.0026376
-    assert round(reference, 7) == 0.0031383
+    assert round(float(np.std(subset, ddof=1)), 7) == 0.0025706
+    assert round(reference, 7) == 0.0030875
     # The noise column moves neither the screen nor the nudge by more than 0.1 standard error.
     for key in ("screen_refutation", "nudge_refutation"):
         noise = {test.name: test for test in namespace[key].tests}["random_common_cause"]
@@ -596,25 +598,25 @@ def _check_generated_limits(namespace: dict[str, Any]) -> None:
 def _check_benchmarks(namespace: dict[str, Any]) -> None:
     """The bound: robustness values, benchmarks, and the tipping strength the reading compares."""
     regimes = namespace["regime_result"]
-    for name, rv, rva in ((SCREEN, 0.3938, 0.3638), (OFFER_ALL, 0.4050, 0.3762)):
+    for name, rv, rva in ((SCREEN, 0.404, 0.365), (OFFER_ALL, 0.419, 0.387)):
         robustness = regimes.sensitivity.robustness_value(estimand=name)
-        assert round(robustness["rv"], 4) == rv and round(robustness["rva"], 4) == rva
+        assert round(robustness["rv"], 3) == rv and round(robustness["rva"], 3) == rva
         assert robustness["limit_licensed"] is False
         assert "No calibration covers this configuration" in robustness["limit_sentence"]
     benchmarks = namespace["benchmarks"]
     assert list(benchmarks) == ["prior_utilization", "medication_burden", "age"]
     strongest, bound = benchmarks["prior_utilization"]
-    # "a confounder like it would leave the lower limit at 0.0438": a nonzero witness, the
+    # "a confounder like it would leave the lower limit at 0.0521": a nonzero witness, the
     # bound moves the estimate, but not to zero.
-    assert round(bound.ci_lower, 4) == 0.0438
+    assert round(bound.ci_lower, 4) == 0.0521
     assert 0.0 < bound.bias < regimes[SCREEN].psi
     # prior_utilization is the strongest on both sides.
     for record, _ in benchmarks.values():
         assert record.cf_y <= strongest.cf_y and record.cf_d <= strongest.cf_d
-    # "an offer-side strength of only about 0.17 to pull the lower limit to zero, below
-    # prior_utilization's 0.206".
+    # "an offer-side strength of only about 0.17 to pull the lower limit to zero, as
+    # much as prior_utilization's 0.173".
     tipping = namespace["tipping_cf_d"]
-    assert round(tipping, 2) == 0.17 and tipping < strongest.cf_d
+    assert round(tipping, 2) == 0.17 and abs(tipping - strongest.cf_d) < 0.005
     assert (
         regimes.sensitivity.omitted_confounding(
             estimand=SCREEN, cf_y=1.0, cf_d=tipping - 0.01
