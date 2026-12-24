@@ -230,7 +230,13 @@ def extract(design: Design, result: LongitudinalResult) -> tuple[Observation, ..
         or key.weighting != ("fixed" if design.law == "survival" else "none")
     ):
         raise ValueError(f"{design.slug}: unexpected fit configuration")
+    # G17 scores only arm1, but the fitted problem must include all three arms.
+    fitted = {"survival": _WEIGHTED, "three_arm": _STATIC, "three_arm_s3": _S3}[design.law]
     targets = result._targets()
+    if {name: t for name, t in targets.items() if t.statistic == "level"} != {
+        v.name: Target("level", (v.descriptor,), v.visit, v.cause) for v in fitted
+    }:
+        raise ValueError(f"{design.slug}: unexpected target set for fitted plans")
     observations = []
     for level in design.levels:
         estimate = result[level.name]

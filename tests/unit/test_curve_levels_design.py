@@ -102,6 +102,8 @@ def test_stream_partition() -> None:
 def _report(d: study.Design) -> Any:
     plans, last = _EXPECTED[d.row, d.n]
     law, _, _, folds, targeting = _ROUTES[d.row]
+    if d.row == "G17.three_arm":
+        plans = _THREE
     result = MagicMock(n=d.n)
     result.config = SimpleNamespace(
         estimator="tmle",
@@ -149,6 +151,27 @@ def test_release_preserves_names_pairing_and_actual_endpoints(design: study.Desi
             source.std_error,
             *source.ci,
         )
+
+
+@pytest.mark.parametrize("change", ["missing", "extra", "substituted"])
+@pytest.mark.parametrize("design", study.WAVE_A, ids=lambda d: d.slug)
+def test_full_fitted_plan_contract(design: study.Design, change: str) -> None:
+    report = _report(design)
+    targets = report._targets()
+    # Includes the unscored arm0 and arm2 of G17, where checking only arm1 would pass.
+    for key, original in targets.copy().items():
+        if change == "missing":
+            del targets[key]
+        elif change == "extra":
+            targets["alias"] = original
+        else:
+            targets[key] = Target(
+                "level", ("0" if original.regimens != ("0",) else "1",), original.visit
+            )
+        with pytest.raises(ValueError, match="unexpected target set"):
+            study.extract(design, report)
+        targets.pop("alias", None)
+        targets[key] = original
 
 
 @pytest.mark.parametrize("visit", [1, 2, 3])
