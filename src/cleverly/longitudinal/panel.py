@@ -23,6 +23,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import date, timedelta
+from functools import cached_property
 from itertools import pairwise
 from typing import TYPE_CHECKING, Any
 
@@ -273,6 +274,11 @@ class _Panel:
     def n_times(self) -> int:
         return len(self.grid)
 
+    @cached_property
+    def order(self) -> np.ndarray:
+        """The rows sorted by unit, then by node: one sort for every unit-level column."""
+        return np.lexsort((self.node, self.unit_code))
+
     def unit(self, code: int) -> Any:
         return _label(self.unit_labels[code])
 
@@ -394,21 +400,26 @@ def _unit_level(
     unit-level column is measured before the first decision.
     """
     present = _present(values)
-    numeric = np.asarray(values).dtype.kind in "biufc"
-    out: np.ndarray = np.full(panel.n, np.nan) if numeric else np.full(panel.n, None, dtype=object)
+    recorded = panel.order[present[panel.order]]
+    codes = panel.unit_code[recorded]
+    # The first recorded row of each unit that has one.
+    first = np.flatnonzero(np.diff(codes, prepend=-1))
     seen = np.zeros(panel.n, dtype=bool)
+    seen[codes[first]] = True
     clash = np.zeros(panel.n, dtype=bool)
-    order = np.lexsort((panel.node, panel.unit_code))
-    for row in order:
-        if not present[row]:
-            continue
-        code = panel.unit_code[row]
-        value = values[row]
-        if not seen[code]:
-            out[code] = value
-            seen[code] = True
-        elif not clash[code] and not _same(out[code], value):
-            clash[code] = True
+    out: np.ndarray
+    if np.asarray(values).dtype.kind in "biuf":
+        out = np.full(panel.n, np.nan)
+        out[codes[first]] = values[recorded[first]]
+        clash[codes[out[codes] != values[recorded]]] = True
+    else:
+        # The equality of an object is its own, so each value is compared in turn.
+        out = np.full(panel.n, None, dtype=object)
+        for row, code in zip(recorded[first], codes[first], strict=True):
+            out[code] = values[row]
+        for row, code in zip(np.delete(recorded, first), np.delete(codes, first), strict=True):
+            if not clash[code] and not _same(out[code], values[row]):
+                clash[code] = True
     if np.any(clash):
         code = int(np.flatnonzero(clash)[0])
         reason = {
