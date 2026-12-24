@@ -7,14 +7,16 @@ import math
 import numpy as np
 
 from .._typing import FloatArray, IntArray
+from ._treatment_segment import TreatmentBox, carry_segment, freeze_box, solve_segment
 from ._treatment_step import (
     TreatmentBlock,
+    TreatmentResult,
     _increment,
     _tilt,
     check_probability,
     has_subnormal_weight,
 )
-from .mechanism import MechanismFluctuation, mechanism_score, solve_bounded_mechanism
+from .mechanism import MechanismFluctuation, mechanism_score
 
 _Bounds = tuple[float, float] | None
 _Detail = dict[str, object]
@@ -58,6 +60,31 @@ def _check_entry(p: FloatArray, bounds: _Bounds) -> None:
         raise ValueError("incoming treatment probability outside resolved bounds")
 
 
+def _interval(
+    p: FloatArray, bounds: _Bounds, box: TreatmentBox | None, binary: bool
+) -> TreatmentBox:
+    if box is None:
+        box = freeze_box(p, bounds, binary)
+    if box.entry.shape != p.shape:
+        raise ValueError("invalid treatment box shape")
+    box.check(p)
+    return box
+
+
+def _former(raw: FloatArray, change: FloatArray, bounds: _Bounds, detail: _Detail) -> FloatArray:
+    """The former clipping comparison precedes any envelope or fraction."""
+    endpoint = raw if bounds is None else np.clip(raw, *bounds)
+    clipped = raw != endpoint
+    maximum = float(np.max(np.abs(change[clipped]), initial=0.0))
+    detail.update(
+        max_increment=float(np.max(np.abs(change), initial=0.0)),
+        max_clipped_increment=maximum,
+        clipped=int(clipped.sum()),
+        former_increment_exceeded=maximum > math.log(3.0),
+    )
+    return endpoint
+
+
 def apply_treatment(
     propensity: FloatArray,
     covariate: FloatArray,
@@ -65,35 +92,68 @@ def apply_treatment(
     arms: tuple[float, ...],
     *,
     bounds: _Bounds,
+    fractions: FloatArray,
+    box: TreatmentBox | None = None,
+    strata: IntArray | None = None,
+    n_strata: int = 1,
+    diagnostics: list[_Detail] | None = None,
+    former: FloatArray | None = None,
 ) -> FloatArray:
-    """Tilt only the required carry rows, with their own blocked design and offset."""
+    """Apply the production fraction to each carry's own projected direction."""
     p, indicators = _layout(propensity, covariate, arms, bounds)
-    if epsilon.shape != (covariate.shape[1],):
-        raise TreatmentFailure("invalid carry coefficient shape", "carry")
-    coefficients = epsilon.reshape(len(indicators), -1)
+    n, k = p.shape
+    codes = np.zeros(n, dtype=np.int64) if strata is None else strata
+    if (
+        epsilon.shape != (covariate.shape[1],)
+        or n_strata < 1
+        or covariate.shape[1] % (k * n_strata)
+        or codes.shape != (n,)
+        or not np.all((codes >= 0) & (codes < n_strata))
+        or fractions.shape != (k * n_strata,)
+        or not np.all((fractions >= 0) & (fractions <= 1))
+    ):
+        raise TreatmentFailure("invalid treatment carry layout or fractions", "carry")
+    coefficients = epsilon.reshape(k, n_strata, -1)
+    width = coefficients.shape[2]
+    binary = propensity.ndim == 1
     for j, indicator in enumerate(indicators):
-        detail: _Detail = {"indicator": indicator}
-        try:
-            _check_entry(p[:, j], bounds)
-            change = _increment(covariate[:, j :: len(indicators)], coefficients[j])
-            raw = _tilt(p[:, j], change)
-            s = raw if bounds is None else np.clip(raw, *bounds)
-            clipped = raw != s
-            detail.update(
-                max_increment=float(np.max(np.abs(change), initial=0.0)),
-                max_clipped_increment=float(np.max(np.abs(change[clipped]), initial=0.0)),
-                clipped=int(clipped.sum()),
-            )
-            check_probability(s)
-            if np.any(np.abs(change[clipped]) > math.log(3.0)):
-                raise ValueError("clipped treatment logit increment exceeds log(3)")
-            p[:, j] = s
-        except (ValueError, ArithmeticError) as exc:
-            raise TreatmentFailure(str(exc), "carry", **detail) from exc
-    return p[:, 0] if propensity.ndim == 1 else p
+        for code in range(n_strata):
+            rows = codes == code
+            alpha = float(fractions[j * n_strata + code])
+            detail: _Detail = {
+                "indicator": indicator,
+                "stratum": None if strata is None else code,
+                "fraction": alpha,
+            }
+            if diagnostics is not None:
+                diagnostics.append(detail)
+            if not rows.any():
+                continue
+            try:
+                incoming = p[rows, j]
+                _check_entry(incoming, bounds)
+                local = None if box is None else (box[rows] if binary else box[rows, j])
+                interval = _interval(incoming, bounds, local, binary)
+                if alpha == 0:
+                    # Even finite production coefficients can overflow on a
+                    # carry. A zero step does not extrapolate them at all.
+                    change = np.zeros_like(incoming)
+                    previous = np.full_like(incoming, np.nan)
+                else:
+                    columns = slice(code * width, (code + 1) * width)
+                    change = _increment(covariate[:, j::k][rows, columns], coefficients[j, code])
+                    previous = _former(_tilt(incoming, change), change, bounds, detail)
+                if former is not None:
+                    former.reshape(n, k)[rows, j] = previous
+                prediction, audit = carry_segment(incoming, change, interval, alpha)
+                detail.update(audit)
+                p[rows, j] = prediction
+            except (ValueError, ArithmeticError) as exc:
+                raise TreatmentFailure(str(exc), "carry", **detail) from exc
+    return p[:, 0] if binary else p
 
 
-def _fit_block(
+def _propose(
     a: FloatArray,
     p: FloatArray,
     h: FloatArray,
@@ -101,51 +161,34 @@ def _fit_block(
     n: int,
     tol: float,
     bounds: _Bounds,
+    box: TreatmentBox | None,
+    binary: bool,
     detail: _Detail,
-) -> tuple[FloatArray, FloatArray, float, int]:
+) -> tuple[TreatmentBlock, TreatmentResult, TreatmentBox]:
     stage = "design"
     block = None
     try:
         _check_entry(p, bounds)
-        if not len(w):
-            detail.update(mass=0.0, rank=0, objective=0.0, updates=0, information=False)
-            return np.zeros(h.shape[1]), p, 0.0, 0
+        interval = _interval(p, bounds, box, binary)
         block = TreatmentBlock(a, p, h, w, n, tol)
         stage = "solve"
-        if bounds is None:
-            epsilon = block.solve_free()
-            updates = block.updates
-        else:
-            # Only design diagnostics belong to every trial. A failed return
-            # can retain an earlier proposal after a recovery candidate misses.
-            detail.update(block.diagnostics)
-            fit = solve_bounded_mechanism(
-                a, p, h, w, bounds=bounds, tol=tol, qualify=lambda e: block.qualifies(e, bounds)
-            )
-            detail.update(
-                solver_failure=fit.failure,
-                solver_updates=fit.n_iter,
-                solver_score=tuple(map(float, fit.score)),
-                proposal=tuple(map(float, fit.epsilon)),
-            )
-            if not fit.converged or fit.failure is not None:
-                raise ValueError(fit.failure or "bounded treatment solve failed")
-            if fit.loglik is None or not math.isfinite(fit.loglik):
-                raise ValueError("bounded treatment objective unavailable")
-            epsilon, updates = fit.epsilon, fit.n_iter
+        epsilon = block.solve_free()
         stage = "finish"
         detail["proposal"] = tuple(map(float, epsilon))
-        result = block.finish(epsilon, bounds)
-        detail.update(result.diagnostics)
+        free = block.finish(epsilon, None)
+        detail.update(free.diagnostics)
         detail.update(
-            epsilon=tuple(map(float, result.epsilon)), information=bool(block.design.rank)
+            free=free.diagnostics,
+            free_certified=True,
+            epsilon=tuple(map(float, free.epsilon)),
+            information=bool(block.design.rank),
         )
-        objective = result.diagnostics["objective"]
+        objective = free.diagnostics.get("objective")
         if not isinstance(objective, float) or not math.isfinite(objective):
             raise ValueError("treatment objective unavailable")
-        return result.epsilon, result.prediction, objective, updates
+        return block, free, interval
     except (ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
-        if block is not None and (bounds is None or stage == "finish"):
+        if block is not None:
             detail.update(block.diagnostics)
         raise TreatmentFailure(str(exc), stage, **detail) from exc
 
@@ -159,6 +202,8 @@ def solve_treatment(
     *,
     bounds: _Bounds,
     tol: float,
+    box: TreatmentBox | None = None,
+    former: FloatArray | None = None,
     strata: IntArray | None = None,
     n_strata: int = 1,
 ) -> tuple[MechanismFluctuation, tuple[_Detail, ...]]:
@@ -193,10 +238,21 @@ def solve_treatment(
     if not math.isfinite(threshold):
         raise TreatmentFailure("nonfinite treatment score tolerance", "design")
     active = weights > 0
+    binary = propensity.ndim == 1
+    fractions = np.zeros((k, n_strata))
+    if box is not None and box.entry.shape == propensity.shape:
+        box = box[active]
+    if box is not None and box.entry.shape != propensity[active].shape:
+        raise TreatmentFailure("invalid treatment box shape", "design")
+    if former is not None:
+        former[:] = propensity
     for j, indicator in enumerate(indicators):
-        a = response if propensity.ndim == 1 else (response == indicator).astype(float)
+        a = response if binary else (response == indicator).astype(float)
+        a = np.where(active, a, 0.0)
         h = covariate[:, j::k]
-        incoming = p[:, j].copy()
+        incoming = np.where(active, p[:, j], 0.0)
+        proposal = incoming.copy()
+        pending = []
         for code in range(n_strata):
             rows = active & (codes == code)
             columns = slice(code * width, (code + 1) * width)
@@ -205,24 +261,49 @@ def solve_treatment(
                 "stratum": None if strata is None else code,
                 "positive_rows": int(rows.sum()),
             }
-            e, s, objective, updates = _fit_block(
-                a[rows], incoming[rows], h[rows, columns], weights[rows], n, tol, bounds, detail
-            )
-            epsilon[j, columns], p[rows, j] = e, s
             diagnostics.append(detail)
-            objectives.append(objective)
-            iterations = max(iterations, updates)
-        # Preserve the original sample divisor and reduction order. Rows of
-        # zero mass cannot contribute even when their designs are placeholders.
+            if not rows.any():
+                detail.update(
+                    mass=0.0,
+                    rank=0,
+                    objective=0.0,
+                    updates=0,
+                    information=False,
+                    alpha=0.0,
+                    fraction=0.0,
+                    segment_reason="zero_mass",
+                    identity=True,
+                )
+                continue
+            selected = codes[active] == code
+            local = None if box is None else (box[selected] if binary else box[selected, j])
+            block, free, interval = _propose(
+                a[rows],
+                incoming[rows],
+                h[rows, columns],
+                weights[rows],
+                n,
+                tol,
+                bounds,
+                local,
+                binary,
+                detail,
+            )
+            epsilon[j, columns], proposal[rows] = free.epsilon, free.prediction
+            iterations = max(iterations, block.updates)
+            previous = _former(free.prediction, free.increment, bounds, detail)
+            if former is not None:
+                former.reshape(n, k)[rows, j] = previous
+            pending.append((code, rows, block, free, interval, detail))
+        # The local and assembled reductions can differ. Check the latter
+        # before projection, retaining the full divisor and masking placeholders.
         masked = np.where(active[:, None], h, 0.0)
         with np.errstate(over="ignore", invalid="ignore"):
             initial[j], _ = mechanism_score(a, incoming, masked, weights)
-            score[j], scale[j] = mechanism_score(a, p[:, j], masked, weights)
-        if not all(np.isfinite(x[j]).all() for x in (initial, score, scale)):
+            free_score, free_scale = mechanism_score(a, proposal, masked, weights)
+        if not all(np.isfinite(x).all() for x in (initial[j], free_score, free_scale)):
             raise TreatmentFailure("nonfinite treatment score", "score", indicator=indicator)
-        # Strided summation can differ from the local reduction even for an
-        # exact root. Check the actual reported means before consumption.
-        misses = np.flatnonzero(np.abs(score[j]) > threshold)
+        misses = np.flatnonzero(np.abs(free_score) > threshold)
         if misses.size:
             column = int(misses[0])
             raise TreatmentFailure(
@@ -231,20 +312,49 @@ def solve_treatment(
                 indicator=indicator,
                 stratum=None if strata is None else column // width,
                 column=column,
-                score=tuple(map(float, score[j])),
+                score=tuple(map(float, free_score)),
                 threshold=threshold,
+            )
+        for code, rows, block, free, interval, detail in pending:
+            try:
+                segment = solve_segment(block, free, interval)
+                if not math.isfinite(segment.objective):
+                    raise ValueError("treatment segment objective unavailable")
+                detail.update(segment.diagnostics)
+                detail.update(fraction=segment.alpha, segment_valid=True)
+                fractions[j, code], p[rows, j] = segment.alpha, segment.prediction
+                objectives.append(segment.objective)
+            except (ValueError, ArithmeticError) as exc:
+                raise TreatmentFailure(str(exc), "segment", **detail) from exc
+        with np.errstate(over="ignore", invalid="ignore"):
+            score[j], scale[j] = mechanism_score(a, np.where(active, p[:, j], 0.0), masked, weights)
+        if not all(np.isfinite(x[j]).all() for x in (score, scale)):
+            raise TreatmentFailure(
+                "nonfinite realized treatment score", "score", indicator=indicator
+            )
+        for code, detail in enumerate(diagnostics[-n_strata:]):
+            columns = slice(code * width, (code + 1) * width)
+            detail.update(
+                free_score=tuple(map(float, free_score[columns])),
+                score=tuple(map(float, score[j, columns])),
+                score_scale=tuple(map(float, scale[j, columns])),
+                score_passed=bool(np.all(np.abs(score[j, columns]) <= threshold)),
+                score_threshold=threshold,
             )
     try:
         loglik = math.fsum(objectives)
     except OverflowError as exc:
         raise TreatmentFailure("nonfinite treatment objective", "objective") from exc
     fit = MechanismFluctuation(
-        propensity=p[:, 0] if propensity.ndim == 1 else p,
+        propensity=p[:, 0] if binary else p,
         epsilon=epsilon.ravel(),
         score=score.ravel(),
         score_scale=scale.ravel(),
         score_initial=initial.ravel(),
         n_iter=iterations,
         loglik=loglik,
+        converged=bool(np.all(np.abs(score) <= threshold)),
+        segment_valid=True,
+        segment_fractions=fractions.ravel(),
     )
     return fit, tuple(diagnostics)

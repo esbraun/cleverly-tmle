@@ -224,6 +224,11 @@ class MechanismFluctuation:
     #: interior even though the Newton proposal clipped, so the endpoint
     #: alone cannot distinguish these checks.
     score_rule: Literal["gradient", "mean", "both"] = "gradient"
+    #: Complete Q treatment steps only. An accepted segment from a certified
+    #: free proposal need not solve the realized fixed-design score (converged).
+    segment_valid: bool | None = None
+    #: In indicator-major, then stratum order. Epsilon is the free coefficient.
+    segment_fractions: FloatArray | None = None
 
     @property
     def relative_score(self) -> float:
