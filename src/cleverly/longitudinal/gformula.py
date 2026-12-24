@@ -91,6 +91,7 @@ from ..learners._keeping import file_fit, in_sample, inside_learner, kept_as
 from ..learners.glm import GLM
 from ..learners.super_learner import SuperLearner
 from ..utils.bounds import OutcomeScaler
+from ._node_widths import Role, width_log
 from .baselines import _solve
 from .data import LongitudinalData
 from .regimen import DynamicRegimen, Plan, Regimen
@@ -1479,6 +1480,30 @@ class ModelBook:
         return self.table[:, : model.prefix]
 
 
+def _log_width(
+    model: FittedModel,
+    layout: Layout,
+    node: int,
+    plans: Sequence[Plan] | None = None,
+) -> None:
+    """Report a fitted model's width to the log in scope. A constant fits no column."""
+    log = width_log()
+    if log is None or model.learner is None:
+        return
+    classes = model.response in ("binary", "multi") or model.task == "classification"
+    log.model(
+        cast(Role, model.role),
+        node,
+        model.key,
+        learner=model.learner,
+        columns=model.prefix,
+        weights=model.weights,
+        target=model.target.astype(float) if classes else None,
+        blocks=tuple(at for at, stop in layout.treatment_stop.items() if stop <= model.prefix),
+        plans=plans,
+    )
+
+
 def fit_models(
     data: LongitudinalData,
     plans: Sequence[Plan],
@@ -1543,6 +1568,7 @@ def fit_models(
                 rows=rows,
                 n_classes=n_classes,
             )
+            _log_width(covariate[(node, variable.position)], layout, node)
     hazard: dict[int, FittedModel] = {}
     outcome: FittedModel | None = None
     if data.is_survival:
@@ -1566,6 +1592,7 @@ def fit_models(
                 rows=rows,
                 n_classes=n_causes + 1,
             )
+            _log_width(hazard[node], layout, node)
     else:
         rows = data.uncensored_through(data.n_times)
         scaled = scaler.scale(np.nan_to_num(data.outcome, nan=0.0))
@@ -1583,6 +1610,7 @@ def fit_models(
             task=task,
             outcome_family="binomial" if data.family == "binomial" else "gaussian",
         )
+        _log_width(outcome, layout, data.n_times)
     treatment: dict[int, FittedModel] = {}
     needs = natural_nodes(data, plans)
     known = declared_natural(data, plans)
@@ -1624,6 +1652,9 @@ def fit_models(
             n_classes=n_levels,
             stack=stacked,
         )
+        if stacked:
+            readers = [plan for plan in plans if natural_nodes(data, [plan]).get(node)]
+            _log_width(treatment[node], layout, node, readers)
     return ModelBook(
         data,
         variables,

@@ -129,6 +129,7 @@ from ..msm import _WEIGHTS_DECLARATION, MSM, check_projection_rank
 from ..provenance import Provenance, design_fingerprint, fingerprint_array
 from ..provenance import build as provenance_build
 from ..utils.bounds import OutcomeScaler, resolve_cumulative_g_bounds
+from ..utils.frames import columns_of
 from ..utils.memory import check_max_memory_bytes
 from . import _blip_memory, _memory_guard
 from ._blip_features import _Node, _parse_blip_features, _phi
@@ -2865,10 +2866,7 @@ class BlipProjectionResult:
             ``_evidence`` and ``_limits``), null on a row the band leaves out.
         """
         rows = [estimate.to_dict() for estimate in self.estimates.values()]
-        keys = list(dict.fromkeys(key for row in rows for key in row))
-        payload: dict[str, list[Any]] = {
-            key: [row.get(key, np.nan) for row in rows] for key in keys
-        }
+        payload = columns_of(rows)
         nodes, levels, features, causes, horizons = [], [], [], [], []
         for declared in self.config.nodes:
             for (cause, horizon), level in _blocks(declared):

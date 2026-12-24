@@ -58,6 +58,7 @@ composite-tmle-targets
 controlled-direct-effect-tmle
 deterministic-point-treatment-regimes
 in-sample-design-width
+in-sample-design-width-events
 known-mechanism-sample-weights
 known-score-att
 known-treatment-mechanism
@@ -249,6 +250,7 @@ cross-fitted-end-of-study-longitudinal-tmle
 cross-fitted-longitudinal-msm-projection
 cross-fitted-weighted-end-of-study-longitudinal-tmle
 cumulative-bound-rate
+in-sample-design-width-longitudinal
 known-node-mechanisms-ltmle
 long-horizon-categorical-longitudinal-tmle
 long-horizon-longitudinal-tmle

@@ -43,7 +43,7 @@ from tests.studies.support_cases import CASES, resolved_plans, study_fit
 
 # The shared fits run once per worker, so one worker takes the module.
 pytestmark = [
-    pytest.mark.usefixtures("module_without_sparse_arm_label"),
+    pytest.mark.usefixtures("module_without_sparse_arm_label", "module_without_longitudinal_width"),
     pytest.mark.xdist_group("measured_targets"),
 ]
 

@@ -44,6 +44,7 @@ from ..learners.crossfit import Folds, _fresh_seed
 from ..learners.super_learner import resolve_learner
 from ..provenance import Provenance, data_fingerprint, record
 from ..utils.bounds import resolve_g_bounds
+from ..utils.frames import columns_of
 from .atmle import (
     SOURCE_FLOOR,
     AdaptiveTMLEFit,
@@ -762,10 +763,7 @@ class AdaptiveTMLEResult(Mapping[str, ParameterEstimate]):
             The columns of a point-treatment report, plus ``population`` and ``form``.
         """
         rows = [estimate.to_dict() for estimate in self.estimates.values()]
-        keys = list(dict.fromkeys(key for row in rows for key in row))
-        payload: dict[str, list[Any]] = {
-            key: [row.get(key, np.nan) for row in rows] for key in keys
-        }
+        payload = columns_of(rows)
         payload["population"] = [self.fit.population for _ in rows]
         payload["form"] = [self.fit.form for _ in rows]
         return self.data.frame_like(payload)
