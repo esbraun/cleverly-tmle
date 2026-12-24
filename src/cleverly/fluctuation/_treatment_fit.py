@@ -7,7 +7,13 @@ import math
 import numpy as np
 
 from .._typing import FloatArray, IntArray
-from ._treatment_step import TreatmentBlock, _increment, _tilt, check_probability
+from ._treatment_step import (
+    TreatmentBlock,
+    _increment,
+    _tilt,
+    check_probability,
+    has_subnormal_weight,
+)
 from .mechanism import MechanismFluctuation, mechanism_score, solve_bounded_mechanism
 
 _Bounds = tuple[float, float] | None
@@ -174,6 +180,8 @@ def solve_treatment(
     diagnostics: list[_Detail] = []
     objectives: list[float] = []
     iterations = 0
+    if has_subnormal_weight(weights):
+        raise TreatmentFailure("subnormal treatment weight", "design")
     active = weights > 0
     for j, indicator in enumerate(indicators):
         a = response if propensity.ndim == 1 else (response == indicator).astype(float)

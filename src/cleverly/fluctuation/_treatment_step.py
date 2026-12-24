@@ -66,11 +66,32 @@ def _sum(values: FloatArray) -> float:
     return total
 
 
+def has_subnormal_weight(w: FloatArray) -> bool:
+    """Inspect stored bits before floating comparisons can drop a row."""
+    magnitude = np.asarray(w, dtype=float).view(np.uint64) << 1
+    return bool(np.any((magnitude > 0) & (magnitude < 1 << 53)))
+
+
+def _product(x: FloatArray, y: FloatArray) -> FloatArray:
+    """Refuse a subnormal product, including a nonzero term flushed to zero."""
+    with np.errstate(under="ignore"):
+        result = x * y
+    small = np.abs(result) < 2.0**-1022
+    if np.any(small):
+        nonzero = ((x.view(np.uint64) << 1) != 0) & ((y.view(np.uint64) << 1) != 0)
+        if np.any(small & nonzero):
+            raise ValueError("underflow in treatment likelihood product")
+    return result
+
+
 def _trial_objective(a: FloatArray, logits: FloatArray, w: FloatArray) -> float:
     """Evaluate the Bernoulli log likelihood even when expit rounds to one."""
     if not np.all(np.isfinite(logits)):
         raise ValueError("nonfinite treatment trial logit")
-    return -_sum(w * np.logaddexp(0.0, np.where(a == 1, -logits, logits)))
+    loss = np.logaddexp(0.0, np.where(a == 1, -logits, logits))
+    if np.any(loss < 2.0**-1022):
+        raise ValueError("underflow in treatment trial loss")
+    return -_sum(_product(w, loss))
 
 
 class TreatmentBlock:
@@ -80,6 +101,8 @@ class TreatmentBlock:
         self, a: FloatArray, p: FloatArray, h: FloatArray, w: FloatArray, n: int, tol: float
     ) -> None:
         self.a, self.p, self.h, self.w = (np.array(x, dtype=float, copy=True) for x in (a, p, h, w))
+        if has_subnormal_weight(self.w):
+            raise ValueError("subnormal treatment weight")
         if not (
             self.a.ndim == 1
             and self.p.shape == self.w.shape == self.a.shape
@@ -94,6 +117,12 @@ class TreatmentBlock:
             raise ValueError("invalid positive-weight treatment block")
         check_probability(self.p)
         self.mass = _sum(self.w)
+        # Keep the likelihood comparisons, including slack and differences,
+        # in common units. Scale up tiny blocks exactly before multiplication.
+        # Mixed scales can still lose individual terms, checked by _product.
+        self._shift = max(0, -math.frexp(self.mass)[1]) if self.mass < 2.0**-512 else 0
+        self._weights = np.ldexp(self.w, self._shift) if self._shift else self.w
+        self._mass = math.ldexp(self.mass, self._shift)
         self.threshold = tol * min(n, self.mass)
         if not math.isfinite(self.threshold):
             raise ValueError("nonfinite treatment score tolerance")
@@ -157,10 +186,10 @@ class TreatmentBlock:
         x = _log_odds(self.p)
         beta = np.zeros(self.design.rank)
         s = self.p
-        objective = _trial_objective(self.a, x, self.w)
+        objective = _trial_objective(self.a, x, self._weights)
         for update in range(1, 51):
-            information = u.T @ ((self.w * s * (1 - s))[:, None] * u)
-            score = u.T @ (self.w * (self.a - s))
+            information = u.T @ ((self._weights * s * (1 - s))[:, None] * u)
+            score = u.T @ (self._weights * (self.a - s))
             if not (np.all(np.isfinite(information)) and np.all(np.isfinite(score))):
                 raise ValueError("nonfinite treatment Newton system")
             step = np.linalg.solve(information, score)
@@ -172,10 +201,10 @@ class TreatmentBlock:
                     theta = vt.T @ (trial / singular)
                     epsilon = self.design.coefficient(theta)
                     change = _increment(self.h, epsilon)
-                    value = _trial_objective(self.a, x + change, self.w)
+                    value = _trial_objective(self.a, x + change, self._weights)
                 except (ValueError, ArithmeticError):
                     continue
-                if value - objective >= -_SLACK * max(self.mass, abs(objective), abs(value)):
+                if value - objective >= -_SLACK * max(self._mass, abs(objective), abs(value)):
                     beta, objective = trial, value
                     break
             else:
@@ -216,32 +245,35 @@ class TreatmentBlock:
         return TreatmentResult(mapped, s, change, self.diagnostics.copy())
 
     def _check_gain(self, s: FloatArray, change: FloatArray) -> None:
-        w, a = self.w, self.a
+        w, a = self._weights, self.a
         lp, lq = np.log(self.p), np.log1p(-self.p)
         ls, lt = np.log(s), np.log1p(-s)
-        initial = _sum(w * np.where(a == 1, lp, lq))
-        objective = _sum(w * np.where(a == 1, ls, lt))
+        initial = _sum(_product(w, np.where(a == 1, lp, lq)))
+        objective = _sum(_product(w, np.where(a == 1, ls, lt)))
         gain = objective - initial
-        kl = w * (s * (ls - lp) + (1 - s) * (lt - lq))
-        weighted = w * (a - s)
-        actual = weighted * ((ls - lt) - (lp - lq))
+        kl = _product(w, s * (ls - lp) + (1 - s) * (lt - lq))
+        weighted = _product(w, a - s)
+        actual = _product(weighted, (ls - lt) - (lp - lq))
         divergence, product = _sum(kl), _sum(actual)
         discrepancy = math.fsum((gain, -divergence, -product))
-        scale = max(self.mass, abs(initial), abs(objective))
+        scale = max(self._mass, abs(initial), abs(objective))
         slack = _SLACK * scale
         identity_slack = _SLACK * max(scale, _sum(np.abs(kl)), _sum(np.abs(actual)))
-        self.diagnostics.update(
-            initial_objective=initial,
-            objective=objective,
-            gain=gain,
-            kl=divergence,
-            actual_product=product,
-            linear_product=_sum(weighted * change),
-            discrepancy=discrepancy,
-            gain_slack=slack,
-            identity_slack=identity_slack,
-        )
+        statistics = {
+            "initial_objective": initial,
+            "objective": objective,
+            "gain": gain,
+            "kl": divergence,
+            "actual_product": product,
+            "linear_product": _sum(_product(weighted, change)),
+            "discrepancy": discrepancy,
+            "gain_slack": slack,
+            "identity_slack": identity_slack,
+        }
+        self.diagnostics.update({k: math.ldexp(v, -self._shift) for k, v in statistics.items()})
         if gain < -slack:
             raise ValueError("negative treatment likelihood gain")
         if abs(discrepancy) > identity_slack:
             raise ValueError("treatment likelihood identity discrepancy exceeds tolerance")
+        if abs(math.ldexp(objective, -self._shift)) < 2.0**-1022:
+            raise ValueError("underflow reporting treatment objective")

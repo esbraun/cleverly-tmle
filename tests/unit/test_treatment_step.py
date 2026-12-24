@@ -38,6 +38,40 @@ def _group_loss(p: float) -> float:
     return -math.log(p) - 199 * math.log1p(-p)
 
 
+@pytest.mark.parametrize("exponent", [0, -900, -1074])
+def test_descending_root_cannot_hide_in_tiny_likelihood_terms(exponent: int) -> None:
+    a = np.tile(np.arange(200) == 0, 2).astype(float)
+    p = np.repeat([0.02, 0.021], 200)
+    h = np.repeat([1.0, -0.75], 200)[:, None]
+    bounds = (0.02, 0.99)
+    e = np.array([-(_logit(0.025) - _logit(0.021)) / 0.75])
+    s = step.predict(p, h, e, bounds)
+    np.testing.assert_allclose(s, np.repeat([0.02, 0.025], 200), atol=1e-15, rtol=0)
+    np.testing.assert_allclose(h.T @ (a - s), 0, atol=1e-12)
+    assert _group_loss(0.021) - _group_loss(0.025) < -0.64
+    if exponent == -1074:
+        weights = np.ones(400, dtype=np.uint64).view(np.float64)
+        with pytest.raises(ValueError, match="subnormal treatment weight"):
+            step.TreatmentBlock(a, p, h, weights, 800, _TOL).finish(e, bounds)
+        return
+    weights = np.full(400, 2.0**exponent)
+    block = step.TreatmentBlock(a, p, h, weights, 800, _TOL)
+    assert block.qualifies(e, bounds)
+    with pytest.raises(ValueError, match="negative treatment likelihood gain"):
+        block.finish(e, bounds)
+    assert math.ldexp(block.diagnostics["gain"], -exponent) < -0.64
+
+
+def test_mixed_normal_weights_refuse_underflow_in_trial_and_endpoint() -> None:
+    w = np.array([2.0**-1022, 1.0])
+    a = np.array([0.0, 1.0])
+    with pytest.raises(ValueError, match="underflow in treatment likelihood product"):
+        step._trial_objective(a, np.array([-50.0, 0.0]), w)
+    block = step.TreatmentBlock(a, np.full(2, 0.5), np.zeros((2, 1)), w, 2, _TOL)
+    with pytest.raises(ValueError, match="underflow in treatment likelihood product"):
+        block.finish(np.zeros(1), None)
+
+
 @pytest.mark.parametrize("reverse", [False, True])
 @pytest.mark.parametrize("c", [0.00055, 0.1 / 19])
 def test_two_group_clipped_root_loses_likelihood_and_free_root_gains(

@@ -14,6 +14,22 @@ _BINARY = (3.0, 7.0)
 _TOL = 1e-10
 
 
+def test_subnormal_weight_refused_before_selection() -> None:
+    weights = np.ones(4)
+    weights.view(np.uint64)[0] = 1
+    with pytest.raises(treatment.TreatmentFailure, match="subnormal treatment weight") as error:
+        treatment.solve_treatment(
+            np.array([0.0, 1, 0, 1]),
+            np.full(4, 0.5),
+            np.zeros((4, 1)),
+            weights,
+            _BINARY,
+            bounds=None,
+            tol=_TOL,
+        )
+    assert error.value.detail["stage"] == "design"
+
+
 def test_armwise_terms_and_strata_preserve_solver_order_and_carry() -> None:
     arms = (9.0, 2.0, 5.0)
     counts = np.array([[2, 3, 5], [4, 2, 4], [1, 7, 2], [3, 4, 3]])
