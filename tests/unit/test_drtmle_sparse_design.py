@@ -152,6 +152,28 @@ def test_registered_denominator_drift_stops_replay(monkeypatch):
         metrics.summarize("D", [], phase="registered", bootstrap_seed=73)
 
 
+def test_pool_preserves_block_keys_reselects_and_audits_both_bypasses(monkeypatch):
+    seeds = []
+    monkeypatch.setattr(metrics, "_bootstrap", lambda p, s, mask, seed: seeds.append(seed) or {})
+    rows = []
+    for phase, n in (("extension", 6400), ("pilot", 400)):
+        for i in range(n):
+            row = _row(i)
+            row.update(phase=phase, check_bypass=i < 20)
+            row["diagnostics"]["bypass"] = i < 20
+            rows.append(row)
+    fresh = metrics.summarize("D", rows[:6400], phase="extension", bootstrap_seed=71)
+    assert fresh["bypasses"] == 20 and set(seeds) == {71}
+    seeds.clear()
+    pooled = metrics.summarize("D", rows, phase="pooled", bootstrap_seed=73)
+    assert pooled["bypasses"] == 40 and set(seeds) == {73}
+    assert pooled["ATE"]["groups"]["all"]["coverage"]["denominator"] == 6800
+    assert pooled["ATE"]["groups"]["all"]["original"]["bias"] == pytest.approx(0.01 * 6796 / 6800)
+    rows[-1] = rows[399]
+    with pytest.raises(ValueError, match="denominator"):
+        metrics.summarize("D", rows, phase="pooled", bootstrap_seed=73)
+
+
 def test_audit_refuses_hidden_failures_and_wrong_denominators(monkeypatch):
     def summarize(rows):
         return metrics.summarize("D", rows, phase="smoke", bootstrap_seed=73)
@@ -305,6 +327,22 @@ def test_at_target_and_plugin_use_each_pilot_dispersion_and_do_not_excuse_depart
     assert leg["tau"] == 1.6 and leg["ratio"] == 1.0 and leg["pilot_ratio"] == 0.83
     assert result["plugin"]["cells"][name]["legs"]["median"]["ratio"] == 0.83
     assert not result["at_target"]["meets_target"] and result["first_400_step"] > 4400
+    with pytest.raises(ValueError, match="denominator"):
+        sizing.power(pilots, extension=True)
+    for law in ("D", "W"):
+        row = pilots[law]
+        row.update(phase="extension", draws=6400, converged=metrics._rate(6400, 6400))
+        for target in metrics.TARGETS:
+            report = row[target]
+            report["incremental"] = metrics._rate(0, 6400)
+            for key in report["groups"]:
+                report["groups"][key] = _group(0 if key == "final_sparse" else 6400, 6400)
+    power = sizing.power(pilots, extension=True)
+    assert power["plugin"]["main_r"] == 4400
+    assert power["plugin"]["cells"][name]["legs"]["median"]["ratio"] == 1.0
+    pilots["W"].update(phase="pooled", draws=6800)
+    with pytest.raises(ValueError, match="denominator"):
+        sizing.power(pilots, extension=True)
 
 
 def test_truths_against_separate_integrals():

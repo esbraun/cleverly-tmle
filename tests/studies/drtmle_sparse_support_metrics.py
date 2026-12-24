@@ -30,6 +30,7 @@ REGISTERED = {
 TARGETS = ("EY1", "ATE")
 RULES = ("old", "calibrated", "floors", "final")
 BOOTSTRAPS = 10_000
+EXTENSION_DRAWS = 6400
 Record = dict[str, Any]
 
 
@@ -335,12 +336,19 @@ def summarize(setting: str, rows: list[Record], *, phase: str, bootstrap_seed: i
 
     n, registered = CELLS[setting]
     _require(registered == REGISTERED[setting], "registered denominator mismatch")
-    size = {"registered": registered, "pilot": 400, "smoke": 2}[phase]
+    sizes = {"registered": registered, "pilot": 400, "smoke": 2}
+    if phase in ("extension", "ext_smoke", "pooled"):
+        _require(setting in ("D", "W"), "wrong extension setting")
+        sizes.update(extension=EXTENSION_DRAWS, ext_smoke=2)
+    # Keep both blocks' draw numbers intact for the paired bypass audit.
+    phases = ("pilot", "extension") if phase == "pooled" else (phase,)
+    expected = [(p, i) for p in phases for i in range(sizes[p])]
+    size = len(expected)
     law = "S" if setting in ("S4000", "S16000") else setting
-    rows = sorted(rows, key=lambda row: row["draw"])
-    _require([row["draw"] for row in rows] == list(range(size)), "draw denominator")
+    rows = sorted(rows, key=lambda row: (row["phase"] == "extension", row["draw"]))
+    _require([(row["phase"], row["draw"]) for row in rows] == expected, "draw denominator")
     for row in rows:
-        _require((row["setting"], row["n"], row["phase"]) == (law, n, phase), "wrong cell")
+        _require((row["setting"], row["n"]) == (law, n), "wrong cell")
         validate_row(row)
     diagnostics = [row["diagnostics"] for row in rows]
     result: Record = {

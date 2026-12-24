@@ -15,7 +15,13 @@ from functools import cache
 import numpy as np
 from scipy.stats import beta, binom, norm, t
 
-from tests.studies.drtmle_sparse_support_metrics import BOOTSTRAPS, REGISTERED, TARGETS, Record
+from tests.studies.drtmle_sparse_support_metrics import (
+    BOOTSTRAPS,
+    EXTENSION_DRAWS,
+    REGISTERED,
+    TARGETS,
+    Record,
+)
 
 TAIL = 0.005
 Z = float(norm.isf(TAIL))
@@ -260,16 +266,19 @@ def _check_pilot_counts(row: Record) -> None:
             check(report["negative"]["coverage"], total)
 
 
-def power(summaries: dict[str, Record] | None = None) -> Record:
+def power(summaries: dict[str, Record] | None = None, *, extension: bool = False) -> Record:
     """Assess the proposed declaration, without changing any sample size or gate."""
+    if extension and (summaries is None or REGISTERED["D"] != 4400):
+        raise ValueError("extension requires pilot settings and R=4400")
     if summaries is not None:
         if summaries.keys() != REGISTERED.keys():
             raise ValueError("incomplete pilot settings")
         for name, row in summaries.items():
+            fresh = extension and name in ("D", "W")
             if (row["setting"], row["phase"], row["draws"], row["numerical_failures"]) != (
                 name,
-                "pilot",
-                400,
+                "extension" if fresh else "pilot",
+                EXTENSION_DRAWS if fresh else 400,
                 0,
             ):
                 raise ValueError("invalid pilot denominator or numerical failure")
