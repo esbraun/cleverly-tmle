@@ -465,6 +465,7 @@ from ._strata import (
     stratum_probabilities,
     unscale_block,
 )
+from ._treatment_failure import targeting_attempt
 from ._tuned_policies import (
     PointTunedPolicies,
     check_point_tunings,
@@ -4982,7 +4983,7 @@ class TMLE:
             draw_seeds = [seed for _, seed in draws]
             nuisances = []
             for index, (folds, seed) in enumerate(draws):
-                with keeping_draw(folds, self) as kept:
+                with targeting_attempt(index, seed), keeping_draw(folds, self) as kept:
                     handles.append(kept)
                     nuisance, draw_extra = self._nuisances(
                         data, folds, scaler, config, intermediate_value, seed=seed
@@ -5025,7 +5026,7 @@ class TMLE:
             )
             # The record is read before the median, so each draw keeps its own status. A
             # targeting step that refits a nuisance (a reduced regression) files into the draw.
-            with reopened(handles[index] if handles else None):
+            with targeting_attempt(index, seed), reopened(handles[index] if handles else None):
                 estimates, fluctuations, detail, draw_record = self._targeted_draw(data, retarget)
             if data.replicates is not None and self.replicate_variance == "linearized":
                 # Each split's estimates read the replicate variance, so the median over
@@ -9040,18 +9041,19 @@ class TMLE:
             g_bounds_conditional=g_bounds_conditional,
             nuisance_bound=nuisance_bound,
         )
-        estimates, fluctuations, _ = self._retarget_detailed(
-            data,
-            nuisance,
-            estimands=estimands,
-            intermediate_value=intermediate_value,
-            g_bounds=g_bounds,
-            g_bounds_conditional=g_bounds_conditional,
-            missingness=missingness,
-            nuisance_bound=nuisance_bound,
-            alpha_sig=alpha_sig,
-            classification=classification,
-        )
+        with targeting_attempt():
+            estimates, fluctuations, _ = self._retarget_detailed(
+                data,
+                nuisance,
+                estimands=estimands,
+                intermediate_value=intermediate_value,
+                g_bounds=g_bounds,
+                g_bounds_conditional=g_bounds_conditional,
+                missingness=missingness,
+                nuisance_bound=nuisance_bound,
+                alpha_sig=alpha_sig,
+                classification=classification,
+            )
         if data.replicates is not None:
             # Every retargeted point reads the linearized replicate variance of its curve; a
             # caller that needs the refit one is refused before it retargets.
@@ -11419,17 +11421,18 @@ class TMLE:
         fold_draws = [folds for folds, _ in draws]
         config = self._config(data, estimands, scaler, fold_draws[0])
         per_repeat = []
-        for folds, seed in draws:
-            nuisance, _ = self._nuisances(
-                data, folds, scaler, config, intermediate_value, seed=seed
-            )
-            # Not the public ``retarget``: a replicate never classifies, it carries its fit's label.
-            estimates, _, _ = self._retarget_detailed(
-                data,
-                nuisance,
-                estimands=estimands,
-                intermediate_value=intermediate_value,
-            )
+        for index, (folds, seed) in enumerate(draws):
+            with targeting_attempt(index, seed):
+                nuisance, _ = self._nuisances(
+                    data, folds, scaler, config, intermediate_value, seed=seed
+                )
+                # Each replicate carries its parent fit's classification.
+                estimates, _, _ = self._retarget_detailed(
+                    data,
+                    nuisance,
+                    estimands=estimands,
+                    intermediate_value=intermediate_value,
+                )
             per_repeat.append(estimates)
         combined = self._combine_repeats(per_repeat)
         # The plug-in standard error is the replicate's own curve at every status, which is
