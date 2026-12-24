@@ -11,7 +11,7 @@ from tests.diagnostics.x315_block_noise.mechanism_support import veto
 from tests.diagnostics.x315_block_noise.records import Record, finite, parity, require
 from tests.studies import sparse_arm_support as sparse
 
-from .controls import check_pair, check_versions
+from .controls import check_pair, check_versions, versions
 from .fits_guard import COMPONENTS, check_inventory
 from .fits_laws import TRUTHS
 from .seeds import TARGETS
@@ -187,7 +187,13 @@ def discrepancy(law: int, i: int, draw: Record) -> str | None:
 
 
 def failure(law: int, i: int, draw: Record) -> str | None:
-    draw = json.loads(json.dumps(draw, sort_keys=True, allow_nan=False))
+    # Canonical JSON sorts keys. Restore the declared order before resolving
+    # simultaneous errors, keeping nested field order identical on replay.
+    check_versions(law, i, draw)
+    draw = {
+        v: json.loads(json.dumps(draw[v], sort_keys=True, allow_nan=False))
+        for v in versions(law, i, False)
+    }
     for v, fit in draw.items():
         if fit["errors"]:
             return f"{v}: {fit['errors'][0]}"

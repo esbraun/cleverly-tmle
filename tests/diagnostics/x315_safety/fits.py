@@ -10,6 +10,7 @@ import numpy as np
 from cleverly._inference_status import ARM_LEVERAGE_COUNT_FLOOR
 from tests.studies import sparse_arm_support as s
 
+from .controls import versions
 from .fits_controls import b1, mutations
 from .fits_guard import (
     COMPONENTS,
@@ -53,19 +54,6 @@ def check_design(*, include_b1=True):
         "x313": hasattr(s, "label_exact"),
         "b1": b1() if include_b1 else None,
     }
-
-
-def versions(law, i, smoke):
-    names = ["guarded"]
-    if smoke or i < 20 or law >= 16:
-        names.append("20")
-    if law >= 21:
-        names.append("160")
-    if law == 11:
-        names.append("M1")
-    if law == 15:
-        names.append("uncal")
-    return tuple(names)
 
 
 def _one(sample, seed, version, stable, row):

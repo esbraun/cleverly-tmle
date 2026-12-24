@@ -382,3 +382,30 @@ def test_nonfinite_fit_recovery(monkeypatch, tmp_path, invalid):
     draw["20"]["diagnostic_for"] = "lost"
     with pytest.raises(ValueError, match="diagnostic reason"):
         records.discrepancy(11, 23, draw)
+
+
+def test_first_error_uses_fit_order_after_checkpoint(monkeypatch, tmp_path):
+    from tests.diagnostics.x315_safety import fits, run
+
+    calls = []
+    monkeypatch.setattr(fits, "sample", lambda *a: object())
+    monkeypatch.setattr(fits.np.random, "default_rng", lambda ss: None)
+
+    def fake(drawn, seed, version, stable, row):
+        calls.append(version)
+        if version != "20":
+            raise ValueError("failure in " + version)
+        row.update(_fit())
+
+    monkeypatch.setattr(fits, "_one", fake)
+    path = tmp_path / "key.json"
+    key = {"law": 11, "index": 21, "phase": 3, "seeds": {"data": [0], "fit": 777}}
+    run.worker((path, key))
+    assert calls == ["guarded", "M1", "20"]
+    result = run.checkpoint(path, key)
+    draw = result["draw"]
+    assert (
+        result["error"] == draw["20"]["diagnostic_for"] == "guarded: ValueError: failure in guarded"
+    )
+    assert draw["M1"]["errors"] == ["ValueError: failure in M1"]
+    assert records.discrepancy(11, 21, draw) == result["error"]

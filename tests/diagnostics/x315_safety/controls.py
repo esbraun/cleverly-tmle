@@ -118,6 +118,19 @@ def check_pair(base: Record, alternate: Record) -> None:
     parity(alternate["truth"], base["truth"], "changed truth")
 
 
+def versions(law, i, smoke):
+    names = ["guarded"]
+    if smoke or i < 20 or law >= 16:
+        names.append("20")
+    if law >= 21:
+        names.append("160")
+    if law == 11:
+        names.append("M1")
+    if law == 15:
+        names.append("uncal")
+    return tuple(names)
+
+
 def check_versions(law: int, i: int, draw: Record, *, failed: bool = False) -> None:
     expected = {"guarded"}
     if i < 20 or law >= 16 or failed:
