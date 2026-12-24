@@ -733,8 +733,8 @@ each requested horizon, and their difference. The hazard TMLE is fluctuated alon
 submodels, for the treatment mechanism $g_A$, the censoring hazard $g_R$ and the event hazard $h$,
 with the drift covariates of the source's eq. (9) added to the usual clever covariate. The loop
 stops when every fitted $\varepsilon$ is below $10^{-4} n^{-3/5}$, the source's rule, or after
-`max_iter` iterations (200 by default) with a `ConvergenceWarning`. The interval is Wald on the
-corrected influence curve $D - D_L - D_R - D_A$ of the source's Theorem 2.
+`max_iter` iterations (200 by default) with a `ConvergenceWarning`. The standard error uses
+the corrected influence curve $D - D_L - D_R - D_A$ of the source's Theorem 2.
 
 The auxiliary regressions are univariate: each regresses a residual or an indicator on one scalar
 index of the initial fits ($C_g(t) = \hat g_A \hat G(t)$, $C_h(k) = \hat S(\tau)/\hat S(k)$ or
@@ -747,28 +747,56 @@ The source's eq. (9) carries four sign and index defects, recorded in
 [the references](../../references.md). The implementation uses the corrected forms:
 $D_R = +\sum_k A J_k H_R(k)\{R_k - g_R(k)\}$; the $e_R$ sum in $H_L$ with the sign opposite to the
 $e_A$ term; the $e_A$ term's products on the index $C_h(0) = S(\tau)$; and $e_A$ regressed on
-$S(\tau)$. The drift identity of Theorem 1 then holds to second order in each branch: with the
-hazard wrong, $\beta - P_0(D_A + D_R)$ is second order when the estimated mechanism keeps the level
-sets of its index; with the mechanisms wrong, $\beta - P_0 D_L$ is second order when the estimated
-hazard keeps the level sets of its index. An error that breaks the level sets leaves a first-order
-term, as in the point-treatment construction above
-([the release claim](#the-release-claim)). The exact-law checks of
-`tests/unit/test_survival_drtmle.py` pin each branch and each correction.
+$S(\tau)$. The drift identity of Theorem 1 concerns the **unbounded** weights. With the
+hazard wrong, the first-order term in $\beta - P_0(D_A + D_R)$ can persist if the estimated
+mechanism splits level sets of its true index. With the mechanisms wrong the same issue arises
+for $\beta - P_0 D_L$ and the hazard index. The argument needs the corresponding residual to
+depend only on the true index (H1) or the consistent fit to preserve its level sets (H2), along
+with the rate, reduced regression, targeting and sampling conditions
+([the release claim](#the-release-claim)). Declaring some factors leaves these conditions on
+the estimated ones. The finite laws in `tests/unit/test_survival_drtmle.py` check the identities.
 
-Three choices depart from the source. A declared factor (a known treatment mechanism, declared
-censoring probabilities, or a node with no censoring) is never fluctuated, its residual
-regressions on the hazard side are set to their population value zero, and its score is left out
-of the curve. With every mechanism declared the remainder is exactly zero for any hazard model, so
-the interval is valid with the hazard model wrong. Every denominator is floored: the cumulative
-$g_A G$ and $q$ at `g_bounds[0]`, the products $B_k$ and $D_k$ at $10^{-8}$. A binding floor makes
-the drift covariate an approximation; `result.drift` counts the floored values.
+A declared treatment or censoring factor, including an absent censoring node, stays fixed.
+Its mechanism score drops out and its residual regression in $D_L$ is zero. When all factors
+are known, all three auxiliary scores vanish. The ordinary hazard score still uses a bounded
+denominator.
 
-| treatment | censoring | fluctuated | the curve subtracts | remainder with the hazard wrong |
+| treatment | censoring | fluctuated | the curve subtracts | with the hazard wrong and raw probabilities |
 | --- | --- | --- | --- | --- |
-| declared | declared or absent | $h$ | nothing (the $D_L$ block is zero) | exactly zero |
-| declared | estimated | $g_R$, $h$ | $D_L$, $D_R$ over the estimated nodes | linear in $\hat G - G_0$, removed by the drift term when the level sets are kept |
-| estimated | absent | $g_A$, $h$ | $D_L$, $D_A$ | linear in $\hat g_A - g_{A,0}$, removed likewise |
-| estimated | estimated | $g_A$, $g_R$, $h$ | $D_L$, $D_R$, $D_A$ | the point-treatment case table above |
+| declared | declared or absent | $h$ | nothing | the ordinary drift cancels exactly |
+| declared | estimated | $g_R$, $h$ | $D_L$, $D_R$ over the estimated nodes | check the retention index |
+| estimated | absent | $g_A$, $h$ | $D_L$, $D_A$ | check the treatment index |
+| estimated | estimated | $g_A$, $g_R$, $h$ | $D_L$, $D_R$, $D_A$ | check the joint treatment and retention index |
+
+For known mechanisms write $p_t=g_a G_t$ for the probability of assignment and retention
+through the event check at $t$ given baseline covariates, and $b_t$ for its value after
+`g_bounds`. Let $h^*$ be an interior candidate hazard with survival $S^*$ and let $h_0,S_0$
+denote the truth under that arm. For risk by $k$, telescoping the two survival products gives
+the plug-in error. Conditioning the ordinary risk score on baseline covariates multiplies each
+term by $-p_t/b_t$, since the probability of reaching the check in that arm is $S_0(t-1)p_t$.
+The sum of the plug-in error and the expected score is therefore
+
+$$
+E\sum_{t\le k} S_0(t-1)\frac{S^*(k)}{S^*(t)}
+(h^*_t-h_{0,t})\left(1-\frac{p_t}{b_t}\right).
+$$
+
+On the randomized study law L-S at $W=(4,4)$, $p_4=0.5/(1+\exp(1.5))^3\approx0.00304$.
+The study floor of 0.01 binds on a neighborhood with positive probability. Hazard error there
+can leave drift even with all mechanisms declared. This calculation does not determine the
+bias of the fitted hazard model.
+
+For estimated probabilities, the ordinary multiplier splits into
+$1-p_t/\hat p_t + p_t(1/\hat p_t-1/\hat b_t)$ where $\hat b_t$ bounds $\hat p_t$.
+The second term times hazard error can remain first order even with consistent fits.
+Bounding also changes the initial index $C_g$, the weights in $D_A$ and $D_R$ and the
+censoring residual regression in $D_L$. In $D_L$ the fit also clips $q$ between
+`g_bounds[0]` and its complement and floors the $B_k,D_k$ products at $10^{-8}$.
+The fitted probabilities themselves can hit the `alpha` bounds.
+
+Interval validity requires the extra remainder from these changes to be $o_p(n^{-1/2})$
+at the fitted limit with the relevant rates, or uniformly over the relevant fits.
+Neither the sample counts in `result.drift` nor measured coverage establishes this condition.
 
 An estimated treatment mechanism with declared censoring is refused. A declared retention column
 holds each unit's value at the arm it received, while $H_A$ divides by the retention under each
@@ -780,8 +808,9 @@ The registered study [drift-corrected survival TMLE](../method-evidence/survival
 measures the fit with ten folds and per-node logistic models on one two-covariate law at
 n = 1,000 to 16,000. It gates every nuisance estimated, every mechanism declared with the hazard
 model wrong, two robustness cells with one side wrong and an all-wrong control, and the risk
-difference's calibration. Its slow-nuisance and in-sample cells are descriptive. Those fits read
-supported from rows `G51`; every other composition reads experimental.
+difference's calibration. Its slow-nuisance and in-sample cells are descriptive. The `G51` support
+labels describe the measured arm risks and difference at visit five. They give no general
+interval guarantee when a model is wrong or bounds bind.
 
 `guard=()` runs hazard `LTMLE` and subtracts nothing. Its estimates, intervals and inference
 statuses are those of `LTMLE(survival_model="hazard")` at the same settings and the same

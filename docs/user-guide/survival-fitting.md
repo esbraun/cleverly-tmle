@@ -236,25 +236,25 @@ the model fits the search would make before anything is fitted, and prices the s
 CPU in its summary. A fit whose search would take more than an hour warns with a `CostWarning`
 before the search starts, whatever learners you pass. To shorten a run, name only the
 horizons you need in `horizons=`. `LTMLE` on the same design fits one treatment and censoring
-model and gives intervals, and `method=DRTMLEMethod()` gives doubly robust intervals; both cost
-only their learner fits.
+model and gives intervals. The drift correction below also avoids the selection search.
 
-## Keep the interval when one set of models is wrong
+## When a survival model is wrong
 
-The ordinary hazard fit gives a valid confidence interval when the event model and the treatment
-and censoring models are all close to the truth. `method=DRTMLEMethod()` adds a correction, from Díaz (2019), that
-keeps the interval valid when only one side is right: the event model, or the treatment and
-censoring models together. It fits a `TimeToEvent` design with a two-level treatment and one
-event type. The side that is wrong still has to keep the ordering of people by
-risk, or by chance of treatment, that its truth gives, and no fit can check that. When you know
-the treatment and dropout probabilities, as in a randomized trial, give them to `TimeToEvent`
-(`treatment_probabilities=` and `censoring_probabilities=`): the interval
-then holds for any event model, as long as no one's chance of treatment or of staying in the
-study is tiny.
+`method=DRTMLEMethod()` adds a correction from Díaz (2019) for a `TimeToEvent` design with a
+two-level treatment and one event type. If the event model is wrong, even accurate treatment
+and dropout models can leave enough bias to spoil the interval. For example, the correction
+can miss bias if a fitted probability separates people who truly have the same chance of
+receiving treatment and staying under observation. A similar problem arises when the event
+model is accurate and the treatment or dropout model is wrong.
+
+Give known probabilities to `TimeToEvent` with `treatment_probabilities=` and
+`censoring_probabilities=`. When both are known, the fit still limits the weight it gives
+people with a small combined chance of treatment and follow-up. If that limit changes the
+weights, errors in the event model can still affect the interval.
 
 A [simulation study](../technical-reference/method-evidence/survival-dr-tmle.md) with logistic
-models on one law with five check times measured this. With one side wrong the points stayed
-unbiased at 16,000 people, and with every model right the intervals covered 94% to 95% of the
+models on one law with five check times measured risk at the last check. With one side wrong
+the estimates showed little bias at 16,000 people, and with every model right the intervals covered 94% to 95% of the
 time at 1,000 to 16,000 people. The correction loop did not always settle: in about 11% of the fits at 1,000 people
 it stopped at its iteration cap with a warning, and those fits are part of the measured coverage.
 Fit flexible treatment and censoring models with cross-fitting, the default: fitted on all rows

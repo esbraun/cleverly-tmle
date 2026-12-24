@@ -23,9 +23,9 @@ plots cleaner: short titles, shared label keywords, and no note text drawn on th
 ### Survival
 
 - `SurvivalDRTMLE`, reached through `method=DRTMLEMethod()` on a `TimeToEvent` design, is the
-  drift-corrected hazard TMLE of a risk curve from Díaz (2019), Section 5. Its interval stays
-  valid when only one side is consistent: the event model, or the treatment and censoring models
-  together, provided the wrong side keeps the risk ordering its truth gives. It fits a two-level
+  drift-corrected hazard TMLE of a risk curve from Díaz (2019), Section 5. The [interval conditions](../technical-reference/dr-tmle/theorem.md#time-to-event-outcomes)
+  include restrictions on the errors of the consistent fits and the effect of bounding the
+  probabilities. It fits a two-level
   treatment with one event type. ([#618](https://github.com/esbraun/cleverly-tmle/pull/618))
 - `SurvivalDRTMLE` corrects four defects in eq. (9) of Díaz (2019), recorded in `references.md`.
   It refuses compositions outside the paper, including an estimated treatment model with declared

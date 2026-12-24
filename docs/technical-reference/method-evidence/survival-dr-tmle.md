@@ -35,13 +35,14 @@ $F_0(5) = 0.552638$, come from a Gauss-Hermite rule on the one index $-W_1 + 2 W
 reads. The efficient spreads come from a product rule over the exact efficient influence curve.
 `tests/unit/test_survival_dr_tmle_design.py` checks both against Monte Carlo on the law.
 
-The `known_*` scenarios witness the held-factor rule through the arm rows. With both mechanisms
-declared the remainder is exactly zero for any hazard model while the `g_bounds` floor does not
-bind, and the wrong hazard model puts an untargeted plug-in about 3.6 efficient standard errors
-off each arm's risk at n = 200,000. The risk-difference row of these scenarios is gated but is
-no witness: that error cancels between the randomized arms (+0.03 standard errors). With every
-mechanism declared the drift block is zero, so these fits equal the hazard `LTMLE` fit; the paired
-differences in `paired-difference.csv` are below $2 \times 10^{-6}$ pooled standard deviations.
+The `known_*` scenarios measure coverage with a wrong hazard model. The untargeted plug-in is
+about 3.6 efficient standard errors off each arm's risk at n = 200,000. That error nearly
+cancels in the risk difference (+0.03 standard errors). With all mechanisms declared the
+drift correction subtracts nothing and both fits target the same hazard score, with different
+stopping rules. The paired differences in `paired-difference.csv` are below
+$2 \times 10^{-6}$ pooled standard deviations. The 0.01 floor binds in the population, so
+[exact cancellation of the remainder](../dr-tmle/theorem.md#time-to-event-outcomes) does
+not follow from declaring the probabilities.
 
 ## Accuracy against known truth
 

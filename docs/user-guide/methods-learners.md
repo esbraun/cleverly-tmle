@@ -261,7 +261,7 @@ workflow.
 | --- | --- | --- | --- |
 | `TMLEMethod` | `"tmle"` | the default: longitudinal TMLE for treatments over time, and the risk-curve fits | [longitudinal TMLE](longitudinal-estimators.md#longitudinal-tmle-the-default), [risks at set check times](survival.md) |
 | `CollaborativeTMLEMethod` | `"collaborative_tmle"` | a risk curve with the treatment and censoring models built one covariate at a time | [collaborative TMLE of a risk curve](#collaborative-tmle-of-a-risk-curve) |
-| `DRTMLEMethod` | `"drtmle"` | a risk curve whose interval holds when the event model, or the treatment and censoring models, are wrong | [keep the interval when one set of models is wrong](survival-fitting.md#keep-the-interval-when-one-set-of-models-is-wrong) |
+| `DRTMLEMethod` | `"drtmle"` | a risk curve with a correction for errors in the event, treatment and censoring models | [when a survival model is wrong](survival-fitting.md#when-a-survival-model-is-wrong) |
 | `SDRMethod` | `"sdr"` | the sequentially doubly robust estimator over time | [sequentially doubly robust estimator](#sequentially-doubly-robust-estimator) |
 | `IPSIMethod` | `"ipsi"` | an incremental change in the odds of treatment over time | [incremental estimator](#incremental-estimator) |
 | `GComputationMethod` | `"gcomp"` | sequential g-computation over time, a reference estimator | [report the sequential baselines](longitudinal-estimators.md#report-the-sequential-baselines) |
