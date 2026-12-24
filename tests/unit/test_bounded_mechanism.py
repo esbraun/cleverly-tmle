@@ -7,7 +7,7 @@ r"""Equation (9) solved at the bounded mechanism the reported curve reads.
 identical on every row the bound leaves alone and different on every row it clips, and the
 gap between them was the centring defect: one clipped row of 600 left a reported curve uncentred at
 ``5.8e-04`` while the solver recorded ``1e-09``.
-The bounded solve clips this residual while keeping the incoming denominator fixed.
+The bounded solve clips the probability in this residual while keeping the incoming denominator fixed.
 
 Nothing here runs a fit.  The claim is about a solver and a pair of bounds, so it is checked
 against arithmetic on arrays -- the identity that closes the defect end to end is
@@ -35,6 +35,8 @@ import numpy as np
 import pytest
 from scipy.special import expit, logit
 
+from cleverly.estimators.iptw import _tilt_fold_slab
+from cleverly.estimators.targeting import _solve_missing_observation_mechanism
 from cleverly.fluctuation import mechanism as solver
 from cleverly.fluctuation.mechanism import (
     mechanism_score,
@@ -66,6 +68,15 @@ def setup(bounds: tuple[float, float]) -> tuple[np.ndarray, np.ndarray, np.ndarr
     return treatment, WRONG_G[cell], covariate, np.ones(law.N)
 
 
+@pytest.fixture
+def forbid_recovery(monkeypatch):
+    def unexpected(*args):
+        pytest.fail("recovery changed a legacy exit")
+
+    monkeypatch.setattr(solver, "recover_bounded_root", unexpected)
+
+
+@pytest.mark.usefixtures("forbid_recovery")
 class TestTheFastPathIsTheOldSolver:
     """Where the bound does not bind, this **is** :func:`solve_mechanism`, array for array.
 
@@ -238,6 +249,7 @@ def _bernoulli(y: np.ndarray, p: np.ndarray, w: np.ndarray) -> float:
 
 class TestMechanismEndpoint:
     @pytest.mark.parametrize("design", [np.empty((2, 0)), np.zeros((2, 1)), np.full((2, 1), 1e-11)])
+    @pytest.mark.usefixtures("forbid_recovery")
     def test_free_early_return_fills_only_the_missing_objective(self, design) -> None:
         args = np.array([0.0, 1.0]), np.full(2, 0.5), design, np.ones(2)
         plain = solve_mechanism(*args)
@@ -272,6 +284,7 @@ class TestMechanismEndpoint:
         assert fit.loglik == pytest.approx(5 * np.log(0.25))
         assert fit.converged and fit.hessian_condition is None and fit.epsilon_std_error is None
 
+    @pytest.mark.usefixtures("forbid_recovery")
     def test_observation_warm_root_uses_the_actual_upper_bound(self) -> None:
         # The third row is unobserved in this arm. Its raw tilt rounds to one.
         # The last row belongs to another arm and has zero solve weight.
@@ -478,3 +491,128 @@ class TestRecoverBoundedRoot:
         np.testing.assert_array_equal(fit.epsilon, epsilon)
         np.testing.assert_allclose(fit.propensity, [0.8, 0.2, 0.2, 2 / 3], atol=1e-13, rtol=0)
         assert fit.score[1] == pytest.approx(7.5e-14, abs=1e-24)
+
+    def test_duplicate_reversed_and_inactive_columns_ignore_zero_mass_outlier(self):
+        column = np.array([1e-9, 1e-9, 1e-8])
+        h = np.column_stack([column, column, -column, [0.0, 0.0, 1e-8]])
+        args = np.array([0.0, 1.0, 1.0]), np.full(3, 0.3), h, np.array([1.0, 1.0, 0.0])
+        fit = solve_bounded_mechanism(*args, bounds=LIMITS)
+        _check_root(fit, args)
+        np.testing.assert_allclose(fit.propensity, [0.5, 0.5, 0.8], atol=1e-10, rtol=0)
+        assert fit.epsilon[-1] == 0.0
+
+    def test_nearest_edge_of_a_flat_solution(self):
+        args = np.array([1.0, 0.0]), np.full(2, 0.5), np.full((2, 1), 1e-9), np.array([4.0, 1.0])
+        fit = solve_bounded_mechanism(*args, bounds=LIMITS)
+        _check_root(fit, args)
+        assert fit.epsilon[0] * 1e-9 == pytest.approx(logit(0.8), abs=1e-10)
+
+    def test_free_shortcut_can_require_a_clipped_solution(self):
+        args = np.array([1.0, 0.0]), np.array([0.8, 0.3]), np.array([[1e-9], [0.5e-9]]), np.ones(2)
+        carry = ((np.full(2, 0.99), np.zeros((2, 1))),)
+        fit = solve_bounded_mechanism(*args, bounds=LIMITS, carry=carry)
+        _check_root(fit, args)
+        np.testing.assert_allclose(fit.propensity, [0.8, 0.4], rtol=0, atol=1e-10)
+        np.testing.assert_array_equal(fit.carried[0], [0.8, 0.8])
+
+    @pytest.mark.parametrize("joint", [False, True])
+    def test_separated_targets_fail_at_the_free_shortcut(self, joint):
+        # The sum of both columns isolates the first row, which needs p = 0.
+        h = 1e-9 * (np.array([[1.0, 1.0], [1.0, -1.0]]) if joint else np.ones((2, 1)))
+        args = np.array([0.0, float(joint)]), np.full(2, 0.3), h, np.ones(2)
+        fit = solve_bounded_mechanism(*args, bounds=LIMITS)
+        assert not fit.converged and fit.failure == "max_iter_reached"
+        assert np.isnan(fit.hessian_condition)
+        assert np.max(abs(fit.score)) > 1e-12
+        np.testing.assert_array_equal(fit.epsilon, np.zeros(h.shape[1]))
+        assert fit.loglik == pytest.approx(_bernoulli(args[0], args[1], args[3]))
+
+    @pytest.mark.parametrize("trial, retained", [(np.nan, 0.0), (7000.0, 7000.0)])
+    @pytest.mark.parametrize("candidate", [None, np.array([np.inf]), np.array([1.0])])
+    def test_exhaustion_retains_last_valid_endpoint(self, trial, retained, candidate):
+        a, g, h, w = _plateau()
+        with (
+            patch.object(
+                solver.optimize, "root", return_value=SimpleNamespace(x=np.array([trial]))
+            ),
+            patch.object(solver, "recover_bounded_root", return_value=candidate) as recover,
+        ):
+            fit = solve_bounded_mechanism(a, g, h, w, bounds=LIMITS)
+        recover.assert_called_once()
+        assert not fit.converged and fit.failure == "bounds_pinned"
+        assert fit.epsilon[0] == retained
+        expected = np.clip(expit(logit(g) + h[:, 0] * retained), *LIMITS)
+        np.testing.assert_array_equal(fit.propensity, expected)
+        assert fit.score[0] == pytest.approx(np.mean(h[:, 0] * (a - expected)))
+        assert fit.loglik == pytest.approx(_bernoulli(a, expected, w))
+
+
+class TestRecoveryCallers:
+    def test_armwise_stride_and_concatenation(self):
+        a = np.array([0.0, 1.0, 0.0, 1.0])
+        g = np.tile([0.3, 0.7], (4, 1))
+        h = 1e-9 * np.repeat([[1.0, 2.0, 0.0, 0.0], [0.0, 0.0, 3.0, 4.0]], 2, axis=0)
+        fit = solve_armwise_bounded_mechanism(a, g, h, np.ones(4), (0.0, 1.0), bounds=LIMITS)
+        assert fit.converged and fit.failure is None
+        np.testing.assert_allclose(fit.propensity, 0.5, atol=1e-10, rtol=0)
+        expected = logit(0.7) * np.array([1.0, 1 / 3, -0.5, -0.25])
+        np.testing.assert_allclose(fit.epsilon * 1e-9, expected, atol=1e-10, rtol=0)
+        np.testing.assert_allclose(fit.score_scale, np.array([1.0, 3.0, 2.0, 4.0]) * 5e-10)
+        assert fit.loglik == pytest.approx(8 * log(0.5))
+
+    @pytest.mark.parametrize("reverse", [False, True])
+    def test_first_arm_failure_survives(self, reverse):
+        arms = (1.0, 0.0) if reverse else (0.0, 1.0)
+        h = np.tile([1e-9, 1.0], (2, 1))
+        fit = solve_armwise_bounded_mechanism(
+            np.zeros(2),
+            np.full((2, 2), 0.5),
+            h[:, ::-1] if reverse else h,
+            np.ones(2),
+            arms,
+            bounds=LIMITS,
+        )
+        assert not fit.converged
+        assert fit.failure == ("bounds_pinned" if reverse else "max_iter_reached")
+        assert fit.loglik == pytest.approx(2 * (log(0.5) + log(0.8)))
+
+    def test_observation_mask_includes_misses_and_excludes_other_arms(self):
+        data = SimpleNamespace(
+            treatment=np.array([0.0, 0.0, 1.0, 1.0]), observed=np.array([0.0, 1.0, 1.0, 0.0])
+        )
+        g = np.full((4, 2), 0.3)
+        nuisance = SimpleNamespace(
+            missingness=g,
+            bounded_propensity=lambda bounds: np.full_like(g, 0.5),
+            bounded_missingness=lambda lower: g,
+        )
+        reduced = SimpleNamespace(arms=(0.0, 1.0), e=0.5 * g * 1e-9)
+        fit = _solve_missing_observation_mechanism(
+            data,
+            nuisance,
+            reduced,
+            np.array([1.0, 3.0, 2.0, 3.0]),
+            bounds=LIMITS,
+            missingness_bound=0.2,
+            tol=1e-12,
+        )
+        assert fit.converged and fit.failure is None
+        np.testing.assert_allclose(fit.propensity, np.tile([0.75, 0.4], (4, 1)), atol=1e-10, rtol=0)
+        np.testing.assert_allclose(fit.score_scale, [1e-9, 1.25e-9])
+        assert fit.loglik == pytest.approx(log(0.25) + 3 * log(0.75) + 2 * log(0.4) + 3 * log(0.6))
+
+    def test_adaptive_iptw_replays_mapped_step_on_fold_designs(self):
+        fit = solve_bounded_mechanism(
+            np.array([0.0, 1.0]), np.full(2, 0.3), np.full((2, 1), 1e-9), np.ones(2), bounds=LIMITS
+        )
+        slab = _tilt_fold_slab(
+            np.array([[0.3, 0.6], [0.4, 0.3]]),
+            1e-9 * np.array([[[1.0], [3.0]], [[-0.5], [1.0]]]),
+            fit.epsilon,
+            bounds=LIMITS,
+            assignment=np.array([0, 1]),
+            production=fit.propensity,
+        )
+        np.testing.assert_allclose(
+            slab, [[0.5, 0.8], [expit(logit(0.4) + 0.5 * logit(0.3)), 0.5]], atol=1e-10, rtol=0
+        )
