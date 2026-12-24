@@ -317,3 +317,42 @@ def test_finite_corruption_cannot_reach_next_operation(monkeypatch, field, assem
     assert error.value.detail["component"] == "observation"
     if not assembled:
         assert error.value.detail["arm"] == 0.0
+
+
+@pytest.mark.parametrize("component", ["observation", "treatment"])
+def test_second_randomized_round_retains_all_five_vintages(monkeypatch, component):
+    calls = []
+    score = targeting._missing_treatment_score
+    solve = dispatch.solve_missing_step
+    seen = 0
+
+    def hold_outer_open(*args, **kwargs):
+        values, scale = score(*args, **kwargs)
+        return np.full_like(values, 0.125), scale
+
+    def reject_second(*args, **kwargs):
+        nonlocal seen
+        fit, details = solve(*args, **kwargs)
+        if kwargs["component"] == component and kwargs["indicator"] == 1.0:
+            seen += 1
+            if seen == 2:
+                assert fit.converged and not fit.score.any()
+                fit = replace(fit, converged=False)
+        return fit, details
+
+    monkeypatch.setattr(targeting, "_missing_treatment_score", hold_outer_open)
+    monkeypatch.setattr(dispatch, "solve_missing_step", reject_second)
+    with pytest.raises(TreatmentFailure) as error:
+        _fit("randomized_missing", "drtmle", calls)
+    detail = error.value.detail
+    assert calls == ["refit"]
+    assert detail["step"] == "outer:2" and detail["component"] == component
+    assert all(row["step"] == "outer:2" for row in detail["rejected"])
+    assert all(row["step"] != "outer:2" for row in detail["committed"])
+    safe = detail["last_safe"]
+    assert safe["step"] == "outer:1" and safe["rounds"] == 1
+    assert safe["vintage"] == dict.fromkeys(("gamma_a", "gamma_m", "r_a", "r_m", "e"), "outer:1")
+    assert safe["observation_fit"]["objective"] == pytest.approx(-16 * np.log(2))
+    assert safe["observation_fit"]["score"] == (0.0,) * 4
+    assert safe["observation_fit"]["scale"] == pytest.approx((0.25,) * 4)
+    assert safe["joint"] == safe["last_trace"][-1] == pytest.approx(-40 * np.log(2))

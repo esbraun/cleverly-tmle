@@ -143,3 +143,51 @@ def test_rejection_retains_the_same_committed_pair(monkeypatch, order, kind, bou
         assert safe[name]["objective"] == pytest.approx(price)
         design = endpoints[j][2]
         np.testing.assert_allclose(safe[name]["score"], design.T @ (y - q) / len(y), atol=1e-14)
+
+
+@pytest.mark.parametrize("order", ["drtmle", "benkeser"])
+@pytest.mark.parametrize("kind", ["univariate", "bivariate"])
+@pytest.mark.parametrize("population", ["training", "excluded", "evaluation"])
+def test_fixed_g_carry_isolation(monkeypatch, order, kind, population):
+    baseline = _fit(order, kind, evaluate=False)
+    solve = targeting.solve_submodel
+    count = 0
+
+    def poison(*args, **kwargs):
+        nonlocal count
+        fit = solve(*args, **kwargs)
+        count += 1
+        # Target (10) in the first round. Fold one trains on rows 0:16.
+        if count != (2 if order == "drtmle" else 3):
+            return fit
+        carried = list(fit.carried)
+        assert len(carried) == 4
+        index = 3 if population == "evaluation" else 1
+        item = carried[index]
+        arm = item.arms[1.0].copy()
+        arm[16 if population == "excluded" else 0] = np.nan
+        carried[index] = replace(item, arms={**item.arms, 1.0: arm})
+        return replace(fit, carried=tuple(carried))
+
+    monkeypatch.setattr(targeting, "solve_submodel", poison)
+    if population == "training":
+        with pytest.raises(TreatmentFailure) as error:
+            _fit(order, kind)
+        detail = error.value.detail
+        assert (detail["step"], detail["equation"], detail["fold"]) == ("outer:1", "(10)", 1)
+        assert detail["population"] == "training"
+        assert detail["last_safe"]["step"] == "prime"
+        assert count == (2 if order == "drtmle" else 3)
+        return
+    result = _fit(order, kind)
+    record = result.reduction
+    assert result.mechanism is None and record.trace == baseline.reduction.trace
+    np.testing.assert_array_equal(result.targeted.observed, baseline.targeted.observed)
+    for arm in (0.0, 1.0):
+        np.testing.assert_array_equal(result.targeted.arms[arm], baseline.targeted.arms[arm])
+    if population == "evaluation":
+        assert record.evaluation is None and not result.carried
+        issue = record.evaluation_failure
+        assert (issue["population"], issue["fold"], issue["equation"]) == ("evaluation", 1, "(10)")
+    else:
+        assert record.evaluation is not None and record.evaluation_failure is None
