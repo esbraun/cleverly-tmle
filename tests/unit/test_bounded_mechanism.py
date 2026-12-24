@@ -26,11 +26,16 @@ tighten it and there is no :math:`\epsilon` at all, which is
 
 from __future__ import annotations
 
+from dataclasses import replace
+from math import fsum, log
+
 import numpy as np
 import pytest
 
+from cleverly.fluctuation import mechanism as solver
 from cleverly.fluctuation.mechanism import (
     mechanism_score,
+    solve_armwise_bounded_mechanism,
     solve_bounded_mechanism,
     solve_mechanism,
 )
@@ -231,3 +236,157 @@ class TestNoRootIsNotReportedAsASolution:
 
         with pytest.raises(ValueError, match="0 < lo < hi < 1"):
             solve_bounded_mechanism(treatment, mechanism, covariate, weights, bounds=bounds)
+
+
+def _bernoulli(y: np.ndarray, p: np.ndarray, w: np.ndarray) -> float:
+    """Sum the contributions from actual rows, including misses near probability one."""
+    return fsum(
+        weight * log(prob if hit else 1 - prob) for hit, prob, weight in zip(y, p, w, strict=True)
+    )
+
+
+class TestMechanismEndpoint:
+    @pytest.mark.parametrize("design", [np.empty((2, 0)), np.zeros((2, 1)), np.full((2, 1), 1e-11)])
+    def test_free_early_return_fills_only_the_missing_objective(self, design) -> None:
+        args = np.array([0.0, 1.0]), np.full(2, 0.5), design, np.ones(2)
+        plain = solve_mechanism(*args)
+        fit = solve_bounded_mechanism(*args, bounds=BINDING)
+        assert np.isnan(plain.loglik)
+        assert fit.loglik == 2 * np.log(0.5)
+        np.testing.assert_array_equal(fit.epsilon, plain.epsilon)
+        np.testing.assert_array_equal(fit.score, plain.score)
+        np.testing.assert_array_equal(fit.propensity, plain.propensity)
+        assert np.isnan(fit.hessian_condition) and fit.epsilon_std_error is None
+
+    def test_only_the_carry_would_clip(self) -> None:
+        args = np.array([0.0, 1.0]), np.full(2, 0.4), np.ones((2, 1)), np.ones(2)
+        carry = (np.array([0.01, 0.98]),)
+        plain = solve_mechanism(*args, carry=carry)
+        fit = solve_bounded_mechanism(*args, carry=carry, bounds=BINDING)
+        assert fit.carried[0][0] < BINDING[0] and fit.carried[0][1] > BINDING[1]
+        np.testing.assert_array_equal(fit.carried[0], plain.carried[0])
+        assert fit.loglik == plain.loglik
+        assert fit.hessian_condition == plain.hessian_condition == 1
+        np.testing.assert_array_equal(fit.epsilon_std_error, plain.epsilon_std_error)
+
+    @pytest.mark.parametrize("columns", [0, 1])
+    def test_zero_design_clips_before_scoring(self, columns: int) -> None:
+        fit = solve_bounded_mechanism(
+            np.array([1.0, 0.0]),
+            np.array([0.02, 0.9]),
+            np.zeros((2, columns)),
+            np.array([2.0, 3.0]),
+            bounds=BINDING,
+        )
+        assert fit.loglik == pytest.approx(5 * np.log(0.25))
+        assert fit.converged and fit.hessian_condition is None and fit.epsilon_std_error is None
+
+    def test_observation_warm_root_uses_the_actual_upper_bound(self) -> None:
+        # The third row is unobserved in this arm. Its raw tilt rounds to one.
+        # The last row belongs to another arm and has zero solve weight.
+        delta = np.array([0.0, 1.0, 0.0, 1.0])
+        g = np.array([0.5, 0.5, 1.0, 0.1])
+        h = np.array([[1.0], [1.0], [100.0], [0.0]])
+        w = np.array([1.0, 3.0, 0.001, 0.0])
+        upper = np.nextafter(1.0, 0.0)
+        plain = solve_mechanism(delta, g, h, w)
+        fit = solve_bounded_mechanism(delta, g, h, w, bounds=(0.2, upper))
+        assert plain.propensity[2] == 1 and fit.propensity[2] == upper
+        assert plain.epsilon_std_error is not None and plain.hessian_condition == 1
+        assert fit.converged and fit.hessian_condition is None and fit.epsilon_std_error is None
+        np.testing.assert_array_equal(fit.epsilon, plain.epsilon)
+        assert fit.loglik == pytest.approx(_bernoulli(delta, fit.propensity, w), abs=1e-13)
+        assert abs(fit.loglik - plain.loglik) > 0.001
+
+    def test_bounded_root_lowers_the_likelihood_while_the_proposal_raises_it(self) -> None:
+        a = np.array([1.0, 0.0])
+        g = np.array([0.8, 0.3])
+        h = np.array([[0.5], [0.25]])
+        w = np.ones(2)
+        initial = _bernoulli(a, g, w)
+        plain = solve_mechanism(a, g, h, w)
+        fit = solve_bounded_mechanism(a, g, h, w, bounds=(0.2, 0.8), carry=(np.array([0.99, 0.3]),))
+        assert plain.loglik > initial
+        assert fit.converged and fit.failure is None
+        np.testing.assert_allclose(fit.propensity, [0.8, 0.4], atol=1e-12, rtol=0)
+        np.testing.assert_allclose(fit.carried[0], [0.8, 0.4], atol=1e-12, rtol=0)
+        assert fit.score_initial[0] == pytest.approx(0.025 / 2)
+        assert abs(fit.score[0]) <= 1e-12
+        assert fit.loglik - initial == pytest.approx(np.log(0.6 / 0.7), abs=1e-12)
+        assert fit.hessian_condition is None and fit.epsilon_std_error is None
+
+    def test_failed_hybrid_keeps_the_raw_initial_score_and_the_final_objective(self) -> None:
+        a, g, h, w = setup(PINNING)
+        raw = h.T @ (w * (a - g)) / len(a)
+        clipped = h.T @ (w * (a - np.clip(g, *PINNING))) / len(a)
+        assert not np.allclose(raw, clipped)
+        fit = solve_bounded_mechanism(a, g, h, w, bounds=PINNING, max_iter=50)
+        assert fit.failure == "bounds_pinned" and not fit.converged and fit.n_iter == 50
+        np.testing.assert_allclose(fit.score_initial, raw, atol=1e-14)
+        np.testing.assert_allclose(fit.score, h.T @ (w * (a - fit.propensity)) / len(a), atol=1e-14)
+        assert fit.loglik == pytest.approx(_bernoulli(a, fit.propensity, w), rel=1e-13)
+        assert fit.hessian_condition is None and fit.epsilon_std_error is None
+
+    @pytest.mark.parametrize("clipped", [False, True])
+    def test_armwise_sum_includes_the_zero_design_arm(self, clipped: bool) -> None:
+        arms = (2.0, 5.0, 7.0)
+        a = np.array([2.0, 7.0, 5.0, 2.0])
+        w = np.array([1.0, 3.0, 2.0, 0.0])
+        g = np.tile([0.4, 0.05 if clipped else 0.3, 0.3], (4, 1))
+        h = np.tile([1.0, 0.0, 1.0], (4, 1))
+        fit = solve_armwise_bounded_mechanism(a, g, h, w, arms, bounds=(0.1, 0.9))
+        assert fit.converged
+        assert not np.allclose(fit.propensity.sum(axis=1), 1.0)
+        assert fit.hessian_condition is None and fit.epsilon_std_error is None
+        expected = sum(_bernoulli(a == arm, fit.propensity[:, j], w) for j, arm in enumerate(arms))
+        assert fit.loglik == pytest.approx(expected, abs=1e-12)
+
+    def test_zero_mass_is_a_valid_objective(self) -> None:
+        a = np.array([0.0, 1.0])
+        g = np.array([0.4, 0.6])
+        h = np.ones(2)
+        w = np.zeros(2)
+        binary = solve_bounded_mechanism(a, g, h[:, None], w, bounds=BINDING)
+        armwise = solve_armwise_bounded_mechanism(
+            a, np.column_stack([1 - g, g]), np.column_stack([h, h]), w, (0.0, 1.0), bounds=BINDING
+        )
+        assert binary.loglik == armwise.loglik == 0.0
+
+    @pytest.mark.parametrize("bad", [None, np.nan, np.inf])
+    def test_invalid_objective_cannot_disappear_from_an_arm_sum(self, monkeypatch, bad) -> None:
+        a = np.array([0.0, 1.0])
+        g = np.full(2, 0.4)
+        h = np.ones((2, 1))
+        w = np.ones(2)
+        broken = replace(solve_mechanism(a, g, h, w), loglik=bad)
+        with monkeypatch.context() as patch:
+            patch.setattr(solver, "solve_mechanism", lambda *args, **kwargs: broken)
+            with pytest.raises(ValueError, match="log likelihood"):
+                solve_bounded_mechanism(a, g, h, w, bounds=BINDING)
+
+        def one_missing(response, *args, **kwargs):
+            if np.array_equal(response, a):
+                return broken
+            return solve_bounded_mechanism(response, *args, **kwargs)
+
+        monkeypatch.setattr(solver, "solve_bounded_mechanism", one_missing)
+        with pytest.raises(ValueError, match="log likelihood"):
+            solve_armwise_bounded_mechanism(
+                a,
+                np.column_stack([1 - g, g]),
+                np.column_stack([h, h]),
+                w,
+                (0.0, 1.0),
+                bounds=BINDING,
+            )
+
+    @pytest.mark.parametrize("invalid", [-1.0, np.nan, np.inf])
+    def test_invalid_weights_are_rejected_even_for_zero_design(self, invalid: float) -> None:
+        with pytest.raises(ValueError, match="weights"):
+            solve_bounded_mechanism(
+                np.array([0.0, 1.0]),
+                np.full(2, 0.5),
+                np.zeros((2, 1)),
+                np.array([invalid, 1.0]),
+                bounds=BINDING,
+            )
