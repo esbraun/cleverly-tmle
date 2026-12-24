@@ -7,8 +7,12 @@ and establish equivalence of D and Dprimary on the original reporting scale.
 
 from __future__ import annotations
 
+import argparse
+import hashlib
+import json
 import math
 from functools import cache
+from pathlib import Path
 
 import numpy as np
 from scipy.stats import beta, betabinom, binom, chi2, norm, t
@@ -495,3 +499,165 @@ def project(
         "activation": activation,
         "excludes_conditional_activation": limit is not None,
     }
+
+
+def _readings(pilots: Record, r: int, limit: str | None = None) -> Record:
+    results = {mode: project(pilots, r, mode, limit=limit) for mode in MODES}
+    for mode in (*BINDING, "historical"):
+        results[f"separate_{mode}"] = project(pilots, r, mode, separate=True, limit=limit)
+    return results
+
+
+def _compact(projection: Record) -> Record:
+    return {
+        k: projection[k]
+        for k in (
+            "passes",
+            "minimum_cell",
+            "calibration_lower",
+            "joint_lower",
+            "below_90",
+            "limiting_legs",
+        )
+    }
+
+
+def search(pilots: Record) -> Record:
+    """Return the first arithmetic candidate only. Diagnosis and review remain required."""
+    validate(pilots)
+    details = {"4400": _readings(pilots, 4400)}
+    candidate = None
+    steps = []
+    for r in range(400, 20_001, 400):
+        row = {mode: _compact(project(pilots, r, mode)) for mode in BINDING}
+        passes = all(row[mode]["passes"] for mode in BINDING)
+        steps.append({"r": r, "passes": passes, **row})
+        if passes:
+            candidate = r
+            break
+    for r in [20_000] if candidate is None else [candidate - 400, candidate]:
+        if str(r) not in details:
+            details[str(r)] = _readings(pilots, r)
+    result = {
+        "candidate": candidate,
+        "steps": steps,
+        "details": details,
+        "binding": BINDING,
+        "search_ceiling": 20_000,
+        "reviewed_shortfalls": [],
+        "plugin_below_90": {r: modes["plugin"]["below_90"] for r, modes in details.items()},
+        "conditioning": (
+            "Numerical reports, identity, rule agreement, correct provenance and positive "
+            "finite SEs and spreads given sufficient observations. All numerical exits retained."
+        ),
+        "dependence": (
+            "Union lower bounds over 47 legs and four subset resample charges. "
+            "Maximize conditional misses over admitted counts. No independence between verdicts."
+        ),
+        "interpretation": (
+            "A failed bound does not establish impossibility. No automatic fallback, expansion "
+            "or registration. Centered sensitivities retain measured pilot variances while "
+            "setting calibration log centers to zero."
+        ),
+    }
+    if candidate is None:
+        analytic = _readings(pilots, 20_000, "analytic")
+        grid = _readings(pilots, 20_000, "grid")
+        result["limits"] = {"analytic": analytic, "grid": grid}
+        result["quadrature_loss"] = {
+            mode: {
+                "calibration": item["calibration_lower"] - grid[mode]["calibration_lower"],
+                "joint": item["joint_lower"] - grid[mode]["joint_lower"],
+                "changes_pass": item["passes"] and not grid[mode]["passes"],
+            }
+            for mode, item in analytic.items()
+        }
+        result["limit_scope"] = (
+            "Detection-only extrapolation for S and SW. Eventual conditional activation "
+            "depends on eligible probability. These bounds cannot certify the whole study."
+        )
+    return result
+
+
+def report(summary: Record) -> Record:
+    """Read only the complete extension format, never the historical power projection."""
+    original, fresh = summary["original"], summary["fresh"]
+    if original.keys() != PROVISIONAL.keys() or fresh.keys() != {"D", "W"}:
+        raise ValueError("wrong development blocks")
+    if summary["pooled"].keys() != {"D", "W"}:
+        raise ValueError("missing descriptive pool")
+    for law in ("D", "W"):
+        for row, phase, n in (
+            (original[law], "pilot", 400),
+            (summary["pooled"][law], "pooled", 6800),
+        ):
+            if (row["setting"], row["phase"], row["draws"], row["numerical_failures"]) != (
+                law,
+                phase,
+                n,
+                0,
+            ):
+                raise ValueError("invalid descriptive evidence")
+    expected = {
+        f"{law}/{target}/{group}"
+        for law in ("D", "W")
+        for target in TARGETS
+        for group in ("all", "final_unlabelled")
+    }
+    if summary["diagnostics"].keys() != expected:
+        raise ValueError("incomplete extension diagnostics")
+    pilots = {**original, **fresh}
+    result = search(pilots)
+    result["inputs"] = {
+        "run": summary["run"],
+        "draws_sha256": summary["draws_sha256"],
+        "settings": {
+            name: {
+                key: row[key]
+                for key in (
+                    "phase",
+                    "draws",
+                    "bootstrap_seed",
+                    "numerical_failures",
+                    "converged",
+                    "exits",
+                    "warned",
+                    "warnings",
+                )
+            }
+            for name, row in pilots.items()
+        },
+        "excluded_from_D_W_sizing": ["selected 400", "descriptive 6800 pool"],
+        "eligibility": {
+            f"{law}/{target}": {
+                "superseded": pilots[law][target]["superseded"],
+                "labelled": pilots[law][target]["groups"]["final_sparse"]["share"],
+                "eligible": pilots[law][target]["groups"]["final_unlabelled"]["share"],
+            }
+            for law in ("D", "W", "S", "SW")
+            for target in TARGETS
+        },
+    }
+    result["extension_flags"] = {k: v["flags"] for k, v in summary["diagnostics"].items()}
+    return result
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--summary", type=Path, required=True)
+    parser.add_argument("--sha256", required=True, help="Verified raw summary file hash")
+    parser.add_argument("--output", type=Path, required=True)
+    args = parser.parse_args()
+    raw = args.summary.read_bytes()
+    digest = hashlib.sha256(raw).hexdigest()
+    if args.sha256 != digest:
+        parser.error("summary SHA-256 mismatch")
+    result = report(json.loads(raw))
+    result["summary_sha256"] = digest
+    encoded = json.dumps(result, sort_keys=True, allow_nan=False, indent=2)
+    with args.output.open("x", encoding="utf-8", newline="\n") as handle:
+        handle.write(encoded + "\n")
+
+
+if __name__ == "__main__":
+    main()
