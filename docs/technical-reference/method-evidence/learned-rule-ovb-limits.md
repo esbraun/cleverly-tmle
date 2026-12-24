@@ -11,8 +11,8 @@ Each row reads
 one end of one bound as an estimate of its per-draw target, with the standard error of that end's
 own curve, as [omitted-variable bound limit coverage](ovb-limit-coverage.md) does. Its interval is
 the one the package reports: both one-sided limits about the end at that standard error under the
-estimate's interval rule (range logit for a bounded mean, the skew-widened $t$ for S4's
-continuous outcome, identity for the S6 contrasts). A limit read on a scale other than the
+estimate's interval rule (in the recorded run, range logit at the end for a bounded mean, the
+skew-widened $t$ for S4's continuous outcome, identity for the S6 contrasts). A limit read on a scale other than the
 point scale is clamped at its point end $\psi \pm S\,\widehat{\max}$, which only moves a limit
 outward. The harness reads which limits moved from `SensitivityBounds.limit_clamped`, and
 each row publishes its clamp rate. The limit read this way must reproduce the reported one-sided
@@ -104,7 +104,7 @@ computation and stops the run.
 
 | family | rows | rule |
 | --- | --- | --- |
-| `interval_calibration` | each gated end, and its `inflated_se_control` (the SE times 1.5, with the reported interval rule at that SE) | a positive passes when the 99% bootstrap interval of its SE ratio lies in [0.93, 1.07], the 99% Clopper-Pearson interval of its coverage in [0.92, 0.98], and the 99% Student interval of its standardized bias in $\pm 0.25$ empirical SDs; the control passes when its SE-ratio interval lies above the band. Each positive also publishes its clamp rate and the one-sided coverage of its reported limit against the same target |
+| `interval_calibration` | each gated end, and its `inflated_se_control` (the SE times 1.5, with the interval rule of the recorded run at that SE) | a positive passes when the 99% bootstrap interval of its SE ratio lies in [0.93, 1.07], the 99% Clopper-Pearson interval of its coverage in [0.92, 0.98], and the 99% Student interval of its standardized bias in $\pm 0.25$ empirical SDs; the control passes when its SE-ratio interval lies above the band. Each positive also publishes its clamp rate and the one-sided coverage of its reported limit against the same target |
 | `rule_bound_necessity` | the 5 controls below, paired with their positive ends on 15 (end, parameter) pairs, at the necessity strengths | the positive's bias is equivalent, the control's is discriminated, and the least displacement over the 15 pairs is at least 0.25 positive-arm SDs |
 | `reporting_necessity` | `upper_scale` at S9 | diagnostic, its displacement published |
 | `exact_endpoint_coverage` | all 32 ends | diagnostic: the one-sided coverage of the exact endpoint $\theta_n \pm S\sigma_0\nu_n$ (and $\theta_s + S\sigma_0\nu_{\sup}$ on an optimal upper side) at level 0.975 |

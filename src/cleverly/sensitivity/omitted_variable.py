@@ -3634,7 +3634,9 @@ def omitted_variable_bounds(
     Returns
     -------
     SensitivityBounds
-        Adjusted bounds, their confidence limits, and the robustness values. Under
+        Adjusted bounds, their confidence limits, and the robustness values. The limits follow
+        the interval rule of the estimate. A bound of a binary mean can lie outside ``[0, 1]``,
+        and so can its limit, which joins the mean's own limit with one of the bias term. Under
         ``nu2_estimator="plugin"`` the bounds, ``max_bias`` and the point robustness value
         are reported, and the one-sided limits and the confidence-limit robustness value
         refuse when read, unless the mechanism is declared known or is a qualifying

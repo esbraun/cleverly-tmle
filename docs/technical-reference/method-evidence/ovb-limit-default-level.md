@@ -447,17 +447,18 @@ bias.
 | `S5_z1_upper` | 0.943 | 0.950 | 0.954 |
 | `S6_natural_lower` | 0.943 | 0.943 | 0.946 |
 
-- *The range-logit interval.* The limits of a mean of a binary outcome keep inside $[0, 1]$, so
-  above one half the upper limit sits closer to its center than a normal one. It takes 0.6 to 0.9
-  points from the four upper ends above. The contrasts of S6 read an identity interval and lose
-  nothing to it.
+- *The logit scale at the end.* The recorded run read the logit scale at the end of the bound of a
+  binary mean, which the bias term had moved, so above one half the upper limit sat closer to its
+  center than a normal one. That took 0.6 to 0.9 points from the four upper ends above. It was a
+  defect, and the shipped rule no longer does it. The contrasts of S6 read an identity interval and
+  lost nothing to it.
 - *Regret.* The upper end of S7 targets the value of the true optimal rule, and the estimated rule
   falls a little short of it. That biases the end by -0.075 SD at the measured strength and -0.094 SD
   at the default one, which takes 0.8 to 0.9 points.
 - *The standard error.* S6's contrast with the natural course has the lowest SE ratio of the
   gated property cells, 0.986.
 
-None of the three is a coding defect. All are finite-sample effects at $n = 2000$.
+The other two are finite-sample effects at $n = 2000$, not coding defects.
 
 **Inside the scope of the row.** The gates read every reported limit, and a row speaks only for the
 fits inside its scope. Among those fits the coverage of the gated 95% limits is between

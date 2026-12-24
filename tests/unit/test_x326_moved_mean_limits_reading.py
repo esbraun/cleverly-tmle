@@ -1,8 +1,8 @@
 """The reading that chose the limits of a moved binary mean (X326).
 
-``tests/diagnostics/x326_moved_mean_limits`` compared five rules on common to rare outcomes. Each
-test rebuilds a number that the inference page states, or refits a committed draw, so neither the
-page nor the shipped rule can drift from the reading.
+``tests/diagnostics/x326_moved_mean_limits`` compared five rules on common to rare outcomes. The
+tests read the lowest coverages off the committed reading, hold the table of the inference page to
+them, and refit two draws to check that the rule called ``joined`` is the one the package ships.
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ import pytest
 
 from cleverly.sensitivity import omitted_variable as ov
 from tests.diagnostics.x326_moved_mean_limits import run as diagnostic
+from tests.studies.evidence.registry import ROOT
 
 #: By sample size and draws, the lowest coverage of each rule in the order of ``RULES``.
 LOWEST = {
@@ -35,6 +36,15 @@ def _lowest(level: float = 0.95) -> pd.DataFrame:
 def test_the_lowest_coverages_are_those_the_page_states() -> None:
     lowest = _lowest()
     assert {key: tuple(row.round(3)) for key, row in lowest.iterrows()} == LOWEST
+
+
+def test_the_inference_page_states_them() -> None:
+    page = (ROOT / "docs" / "technical-reference" / "inference.md").read_text(encoding="utf-8")
+    reading = pd.read_csv(diagnostic.HERE / "reading.csv")
+    events = reading.groupby(["n", "draws"])["events"].min()
+    for key, lowest in LOWEST.items():
+        old, joined = lowest[0], lowest[-1]
+        assert f"| {key[0]:,} | {events[key]:.0f} | {joined:.3f} | {old:.3f} |" in page
 
 
 def test_the_shipped_rule_is_the_best_that_keeps_the_interval_at_zero_strength() -> None:

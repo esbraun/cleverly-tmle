@@ -195,6 +195,9 @@ r = \frac{\widehat{se}_\psi^2 + \widehat{se}_b^2 - \widehat{se}_{\rm end}^2}
          {2\, \widehat{se}_\psi\, \widehat{se}_b}.
 $$
 
+Where $z\, \widehat{se}_b / \hat b$ exceeds 1, the data hardly determine the bias term. There the exponential
+continues along its tangent, so $q$ stays below $e$ times $z\, \widehat{se}_b$.
+
 To first order the root is $z\, \widehat{se}_{\rm end}$, so the limit has the asymptotic coverage of the
 [published one](validation-methods.md#standard-error-of-the-omitted-variable-bound). With no bias term
 it is the estimate's own limit. It moves without a jump as the end passes 0 or 1, and it can lie

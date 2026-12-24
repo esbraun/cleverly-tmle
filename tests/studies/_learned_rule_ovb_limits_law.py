@@ -161,7 +161,8 @@ REFUSAL_BOUNDS = {
 REFUSAL_PROBE = {"S5": {"z0": (16, 300), "z1": (2, 300)}}
 
 #: The standard-error factor of the ``inflated_se_control`` arm, whose interval is the
-#: shipped rule's at the inflated standard error (:attr:`EndReading.inflated`).
+#: shipped rule's at the inflated standard error, or for a bounded mean its two distances
+#: multiplied by the factor (:attr:`EndReading.inflated`).
 INFLATED_SE_FACTOR = 1.5
 
 #: The two ends of each bound, with their sign.
@@ -917,7 +918,8 @@ class EndReading:
         under the estimate's interval rule, the end's own side clamped. Its own side is
         ``limit``.
     inflated : tuple of float
-        The same at :data:`INFLATED_SE_FACTOR` times ``std_error``, the end's own side clamped.
+        The same at :data:`INFLATED_SE_FACTOR` times ``std_error``, or for a bounded mean at
+        that multiple of both distances, the end's own side clamped.
     clamped : bool
         Whether the clamp at the point end moved the reported limit.
     """

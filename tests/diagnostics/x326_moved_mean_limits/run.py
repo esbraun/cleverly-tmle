@@ -141,7 +141,10 @@ def half_widths(result: Any, name: str, strength: float, side: int, level: float
     }
     # Both ends move outward when the bias term is larger, so both read its upper side.
     upper = reference * se_unit
-    for rule, q in (("mover", upper), ("joined", bias * math.expm1(upper / bias))):
+    # Past a relative error of 1 the exponential goes on along its tangent.
+    scaled = upper / bias
+    log_distance = bias * (math.expm1(scaled) if scaled <= 1.0 else math.e * scaled - 1.0)
+    for rule, q in (("mover", upper), ("joined", log_distance)):
         out[rule] = math.sqrt(max(0.0, d**2 + q**2 - 2 * r * d * q))
     return out
 

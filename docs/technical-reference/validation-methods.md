@@ -1364,8 +1364,9 @@ $R$ is the indicator of the rows the representer reads. On complete data $R$ is 
 fits. The two primitives are exposed as `elements()`.
 
 The bounds are formed on the identity scale for every target. Their confidence limits follow the
-interval rule of the estimate ([small-sample scale](inference.md#small-sample-scale)), so at zero
-strength they reduce to the reported interval. [Standard error of the omitted-variable
+interval rule of the estimate ([small-sample scale](inference.md#small-sample-scale)). At zero
+strength and the matching level they are therefore the reported interval, unless that interval is
+withheld or the fit is fold-evaluated without a learned rule, whose limits read the centered variance. [Standard error of the omitted-variable
 bound](#standard-error-of-the-omitted-variable-bound) gives the rule.
 
 The estimate of $\nu^2$ reads the fitted treatment mechanism, so it needs a consistent assignment
@@ -1504,7 +1505,7 @@ the draws as the table states. One draw reproduces the shipped bound exactly.
 | --- | --- |
 | each bound | the median of $\psi_r \mp S B_r$, with $S$ the confounding strength |
 | `max_bias` | the median of $B_r$ |
-| each one-sided limit | the median edge $\tilde t$ of the draws, extended by the estimate's interval rule at the standard error $\sqrt{\operatorname{median}_r\{\hat\sigma_r^2 + (t_r - \tilde t)^2\}}$ |
+| each one-sided limit | the median edge $\tilde t$ of the draws, extended by the estimate's interval rule at the standard error $\sqrt{\operatorname{median}_r\{\hat\sigma_r^2 + (t_r - \tilde t)^2\}}$. The rule of a binary mean also reads the standard errors of the estimate and of the bias term, each combined the same way |
 | `rv` | the strength at which the median bound reaches the null |
 | the confidence-limit robustness value | the strength at which the combined limit reaches the null |
 | each `contour` cell | the median bound at that cell |
