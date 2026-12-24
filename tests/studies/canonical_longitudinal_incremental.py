@@ -94,6 +94,7 @@ from tests.studies.evidence.parity import ParityCell, ParityDeclaration, Referen
 from tests.studies.evidence.registry import ROOT, Margins, StudyRecord
 from tests.studies.evidence.schema import REPLICATE_COLUMNS
 from tests.studies.evidence.seeds import draw_replicate, replicate_seed
+from tests.studies.fold_floor import few_folds_allowed
 
 PRIMARY_REPLICATES = 1_000
 #: The declared share of replicates one cell may lose to recordable fitting failures.
@@ -235,6 +236,7 @@ CONFIGURATION = {
 SAMPLE_COLUMNS = ("W", "A1", "L2", "A2", "L3", "A3", "Y")
 
 
+@few_folds_allowed()
 def fit(frame: pd.DataFrame, scenario: str, *, n_folds: int | None = None) -> Any:
     """The one fit of each primary scenario."""
     folds = FOLDS[scenario] if n_folds is None else n_folds

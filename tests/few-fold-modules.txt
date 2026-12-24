@@ -109,9 +109,11 @@ tests/unit/test_fold_evaluated_cluster_variance.py
 tests/unit/test_fold_evaluated_strata_exact.py
 tests/unit/test_fold_evaluated_strata_refusals.py
 tests/unit/test_fold_policy_rules.py
+tests/unit/test_fold_targeted_cvtmle_study.py
 tests/unit/test_fold_targeted_support.py
 tests/unit/test_fold_training_floor.py
 tests/unit/test_generated_outcome_refutation.py
+tests/unit/test_hazard_block_pin.py
 tests/unit/test_hazard_msm.py
 tests/unit/test_hazard_mtp.py
 tests/unit/test_hazard_multinode.py
