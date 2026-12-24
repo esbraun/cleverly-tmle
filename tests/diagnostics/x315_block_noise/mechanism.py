@@ -4,17 +4,19 @@ from __future__ import annotations
 
 from contextlib import contextmanager
 from dataclasses import dataclass, replace
+from importlib import import_module
 from itertools import permutations
 from unittest.mock import patch
 
 import numpy as np
 
 from cleverly.estimators import _propensity_calibration as calibration
-from cleverly.estimators import tmle
 
 from .mechanism_blocks import Blocks, difference, membership
 from .mechanism_blocks import selection as selection
 from .mechanism_support import audit, eligible, support, veto
+
+tmle = import_module("cleverly.estimators.tmle")
 
 
 @dataclass
