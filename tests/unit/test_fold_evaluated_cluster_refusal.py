@@ -1,11 +1,12 @@
-"""``cv_evaluation=True`` refuses clusters whose fold denominators are random.
+"""``cv_evaluation=True`` refuses clusters of unequal denominator mass.
 
 The fold-evaluated report averages the validation-fold estimates with equal weight. Each fold
 estimate divides by the mass of its clusters that the estimand reads: the total weight (the row
 count when unweighted) for the means and the ATE, the treated arm's mass for the ATT, and the
-reference arm's mass for the ATC. When that mass differs across clusters, each fold estimate
-carries a ratio bias and the equal average multiplies it by about the fold count
-(``test_fold_evaluated_ratio_bias.py`` rebuilds that from the law alone). The fit refuses before
+reference arm's mass for the ATC. The arm mass uses observed assignments under arm_mean
+and declared probabilities under known_score, each times the observation weights.
+Equal fold weights can amplify ratio bias when the mean or effect varies with this mass
+(``test_fold_evaluated_ratio_bias.py`` illustrates this on two laws). The fit refuses before
 any learner and redirects to the stacked report, which estimates the same parameter.
 
 Each branch of the mass has a nonzero witness: a frame where only that branch differs refuses,
@@ -39,44 +40,44 @@ tmle_module = importlib.import_module("cleverly.estimators.tmle")
 
 FIT = {"outcome": "Y", "treatment": "A", "covariates": ["W1", "W2"], "id": "cluster"}
 
-#: The redirect every refusal ends with (Eric's wording, 2026-11-12).
+#: The redirect common to every refusal.
 ALTERNATIVE = (
     "Use the default, cv_evaluation=False (CrossFitting(fold_evaluation=False) on a method). "
-    "It estimates the same effect from all folds at once, avoids this bias, and its interval "
-    "still accounts for the clustering."
+    "It estimates the same effect from all folds at once, avoids this amplification, and its "
+    "interval still accounts for the clustering."
 )
 SIZES = (
     "cv_evaluation=True cannot be used with these clusters: their sizes differ (from 10 to 20 "
-    "rows across 40 clusters). With clusters of different sizes, giving every fold the same "
-    "weight can bias the estimate, and the bias is largest when bigger clusters have different "
-    f"outcomes. {ALTERNATIVE}"
+    "rows across 40 clusters). "
+    "Equal fold weights can amplify ratio bias when the mean or effect varies "
+    f"with cluster size. {ALTERNATIVE}"
 )
 WEIGHT = (
     "cv_evaluation=True cannot be used with these clusters: their total weight differs (from 10 "
-    "to 30 across 40 clusters). With clusters of different total weight, giving every fold the "
-    "same weight can bias the estimate, and the bias is largest when heavier clusters have "
-    f"different outcomes. {ALTERNATIVE}"
+    "to 30 across 40 clusters). "
+    "Equal fold weights can amplify ratio bias when the mean or effect varies "
+    f"with total cluster weight. {ALTERNATIVE}"
 )
 TREATED = (
     "cv_evaluation=True cannot be used with these clusters for att: the number of treated rows "
-    "per cluster differs (from 3 to 7 across 40 clusters). With clusters that differ in their "
-    "number of treated rows, giving every fold the same weight can bias the estimate, and the "
-    "bias is largest when clusters with more treated rows have different outcomes. "
-    f'{ALTERNATIVE} Or leave out att: estimands=("ate", "ey1", "ey0") can use '
+    "per cluster differs (from 3 to 7 across 40 clusters). "
+    "Equal fold weights can amplify ratio bias when the mean or effect varies "
+    f"with the number of treated rows per cluster. {ALTERNATIVE} "
+    'Or leave out att: estimands=("ate", "ey1", "ey0") can use '
     "cv_evaluation=True with these clusters."
 )
 CONTROL = (
     "cv_evaluation=True cannot be used with these clusters for atc: the number of control rows "
-    "per cluster differs (from 5 to 9 across 40 clusters). With clusters that differ in their "
-    "number of control rows, giving every fold the same weight can bias the estimate, and the "
-    f"bias is largest when clusters with more control rows have different outcomes. {ALTERNATIVE}"
+    "per cluster differs (from 5 to 9 across 40 clusters). "
+    "Equal fold weights can amplify ratio bias when the mean or effect varies "
+    f"with the number of control rows per cluster. {ALTERNATIVE}"
 )
 ARM_TWO = (
     "cv_evaluation=True cannot be used with these clusters for att[c vs a]: the number of rows "
-    "in arm c per cluster differs (from 2 to 6 across 40 clusters). With clusters that differ in "
-    "their number of rows in arm c, giving every fold the same weight can bias the estimate, and "
-    "the bias is largest when clusters with more rows in arm c have different outcomes. "
-    f'{ALTERNATIVE} Or leave out att: estimands=("ate", "ey") can use cv_evaluation=True with '
+    "in arm c per cluster differs (from 2 to 6 across 40 clusters). "
+    "Equal fold weights can amplify ratio bias when the mean or effect varies "
+    f"with the number of rows in arm c per cluster. {ALTERNATIVE} "
+    'Or leave out att: estimands=("ate", "ey") can use cv_evaluation=True with '
     "these clusters."
 )
 
@@ -296,6 +297,197 @@ class TestDefaultAndAllRequests:
         assert {"att", "atc"} <= set(result.estimates)
 
 
+def declared(frame: pd.DataFrame, score: Any, targets: Any, **settings: Any) -> Any:
+    options = {"weights": "w", "mechanism_law": "target"} if "w" in frame else {}
+    fit_args = {**FIT, **options, "treatment_probabilities": score}
+    if settings.pop("unclustered", False):
+        del fit_args["id"]
+    settings.setdefault("conditional_form", "known_score")
+    return estimator(estimands=targets, n_folds=3, **settings).fit(frame, **fit_args).single()
+
+
+def check_declared_error(
+    error: CapabilityError, target: str, arm: str, span: str, *, weighted: bool = False
+) -> None:
+    noun = "weighted sum" if weighted else "sum"
+    assert error.refusal.reason is RefusalReason.API_REDIRECTION
+    assert error.refusal.alternative == ALTERNATIVE
+    assert str(error) == (
+        f"cv_evaluation=True cannot be used with these clusters for {target}: the {noun} of "
+        f"the declared {arm} per cluster differs ({span} across 30 clusters). "
+        "Equal fold weights can amplify ratio bias when the mean or effect varies "
+        f"with this sum. {ALTERNATIVE}"
+    )
+
+
+class TestDeclaredMass:
+    @pytest.mark.parametrize("name, arm", [("att", "treatment"), ("atc", "control")])
+    def test_equal_counts_unequal_scores(self, name: str, arm: str) -> None:
+        frame = law([[4, 4]] * 30)
+        j = frame["cluster"].to_numpy()
+        score = 0.25 + 0.5 * (j % 2)
+        mass = score if name == "att" else 1 - score
+        np.testing.assert_array_equal(np.unique(np.bincount(j, mass)), [2, 6])
+        with pytest.raises(CapabilityError) as raised:
+            declared(frame, score, (name,), **never_fit_learners())
+        assert NeverFit.calls == 0
+        check_declared_error(raised.value, name, f"{arm} probabilities", "from 2 to 6")
+        for kwargs in (
+            {"cv_evaluation": False},
+            {"conditional_form": "arm_mean"},
+            {"unclustered": True},
+        ):
+            assert np.isfinite(declared(frame, score, (name,), **kwargs)[name].psi)
+
+    def test_unequal_counts_equal_scores(self) -> None:
+        frame = law(alternate([5, 3], [3, 5], 30))
+        score = np.full(len(frame), 0.5)
+        result = declared(frame, score, ("att", "atc"))
+        assert {"att", "atc"} <= set(result.estimates)
+        with pytest.raises(CapabilityError, match="number of treated rows"):
+            declared(frame, score, ("att",), conditional_form="arm_mean")
+
+    def test_all_preserves_the_first_conditional_refusal(self) -> None:
+        frame = law([[4, 4]] * 30, continuous=True)
+        score = np.where(frame["cluster"] % 2, 0.31251, 0.31252)
+        with pytest.raises(CapabilityError) as raised:
+            declared(frame, score, "all", continuous=True, **never_fit_learners())
+        check_declared_error(
+            raised.value, "att", "treatment probabilities", "from 2.5001 to 2.5002"
+        )
+        assert NeverFit.calls == 0
+        frame["w"] = np.where(frame["cluster"] % 2, 1.0, 2.0)
+        with pytest.raises(CapabilityError, match="their total weight differs"):
+            declared(frame, score, "all", continuous=True, **never_fit_learners())
+
+    def test_weighted_fold_denominators_and_retarget(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        frame = law([[4, 4]] * 31)
+        j = frame["cluster"].to_numpy()
+        k = np.arange(len(frame)) % 2
+        score = 0.2 + 0.2 * (j % 2) + 0.4 * k
+        w = np.where(j == 30, 0.0, np.where(k == j % 2, 1.0, 3.0))
+        frame["w"] = w
+        seen = []
+        original = tmle_module.conditional_mass
+
+        def record(data: Any, arm: float, **kwargs: Any) -> Any:
+            mass = original(data, arm, **kwargs)
+            seen.append((arm, mass))
+            return mass
+
+        monkeypatch.setattr(tmle_module, "conditional_mass", record)
+        result = declared(frame, score, ("att", "atc"))
+        for name, arm, probability in (("att", 1, score), ("atc", 0, 1 - score)):
+            mass = w * probability
+            np.testing.assert_allclose(np.bincount(j, mass), [8] * 30 + [0])
+            targeted = result.fluctuations[name].targeted.arms
+            contrast = targeted[1.0] - targeted[0.0]
+            values = []
+            observed = next(m for a, m in seen if a == arm)
+            for _, test in result.nuisance.folds:
+                denominator = mass[test].sum()
+                assert observed[test].sum() * w.mean() == pytest.approx(denominator)
+                values.append(mass[test] @ contrast[test] / denominator)
+            assert result[name].psi == pytest.approx(np.mean(values), abs=1e-12)
+
+        changed = np.where(j == 30, 0.0, 1.0 + 2 * k)
+        np.testing.assert_allclose(np.bincount(j, changed * score), [8, 11.2] * 15 + [0])
+        reweighted = dataclasses.replace(result.data, weights=changed / changed.mean())
+        with pytest.raises(CapabilityError) as raised:
+            result.estimator.retarget(reweighted, result.nuisance, estimands=("att",))
+        check_declared_error(
+            raised.value, "att", "treatment probabilities", "from 8 to 11.2", weighted=True
+        )
+        frame["w"] = changed
+        with pytest.raises(CapabilityError) as raised:
+            declared(frame, score, ("atc",))
+        check_declared_error(
+            raised.value, "atc", "control probabilities", "from 4.8 to 8", weighted=True
+        )
+        assert np.isfinite(declared(frame, score, ("atc",), cv_evaluation=False)["atc"].psi)
+
+    def test_all_keeps_only_the_equal_reference_mass(self) -> None:
+        frame = law([[3, 3, 3]] * 30, continuous=True)
+        j = frame["cluster"].to_numpy()
+        a = np.where(j % 2, 0.2, 0.4)
+        b = np.full(len(j), 0.3)
+        c = 1 - a - b
+        table = {"a": a, "b": b, "c": c}
+        np.testing.assert_allclose(np.bincount(j, a), [3.6, 1.8] * 15)
+        np.testing.assert_allclose(np.bincount(j, b), 2.7)
+        with pytest.raises(CapabilityError) as raised:
+            declared(frame, table, ("att",), reference="b", continuous=True)
+        check_declared_error(
+            raised.value, "att[a vs b]", "probabilities of arm a", "from 1.8 to 3.6"
+        )
+        result = declared(frame, table, "all", reference="b", continuous=True)
+        assert {"atc[a vs b]", "atc[c vs b]"} <= set(result.estimates)
+        assert not any(key.startswith("att") for key in result.estimates)
+        swapped = {"a": b, "b": a, "c": c}
+        # The first non-reference arm now has constant mass. ATT must check the last too.
+        with pytest.raises(CapabilityError) as raised:
+            declared(frame, swapped, ("att",), reference="b", continuous=True)
+        check_declared_error(
+            raised.value, "att[c vs b]", "probabilities of arm c", "from 2.7 to 4.5"
+        )
+        with pytest.raises(CapabilityError) as raised:
+            declared(frame, swapped, ("atc",), reference="b", continuous=True)
+        check_declared_error(raised.value, "atc", "probabilities of arm b", "from 1.8 to 3.6")
+
+    def test_estimated_mechanism_still_refuses_first(self) -> None:
+        with pytest.raises(CapabilityError, match="this fit estimates the mechanism"):
+            fit(
+                law(UNEQUAL_TREATED),
+                estimands=("att",),
+                conditional_form="known_score",
+                **never_fit_learners(),
+            )
+        assert NeverFit.calls == 0
+
+    @pytest.mark.parametrize("mutation", ["indicator", "unweighted", "wrong_arm", "zero_total"])
+    def test_denominator_mutations(self, monkeypatch: pytest.MonkeyPatch, mutation: str) -> None:
+        frame = law(alternate([3, 5], [5, 3], 31))
+        j = frame["cluster"].to_numpy()
+        k = np.arange(len(frame)) % 2
+        score = 0.2 + 0.2 * (j % 2) + 0.4 * k
+        frame["w"] = np.where(j == 30, 0.0, np.where(k == j % 2, 1.0, 3.0))
+        reference = 0.0
+        if mutation == "wrong_arm":
+            frame = law([[3, 3, 3]] * 30)
+            a = np.where(frame["cluster"] % 2, 0.2, 0.4)
+            table = {"a": a, "b": np.full(len(a), 0.3), "c": 0.7 - a}
+            result = declared(frame, table, ("atc",), reference="b")
+            reference = 1.0
+        else:
+            result = declared(frame, score, ("atc",))
+
+        original = tmle_module.conditional_mass
+
+        def mutated(data: Any, arm: float, *, known_score: Any) -> Any:
+            if mutation == "indicator":
+                return original(data, arm)
+            if mutation == "unweighted":
+                return known_score[arm]
+            return original(data, 0.0, known_score=known_score)
+
+        if mutation == "zero_total":
+
+            def include_zero(cluster: Any, mass: Any, total: Any) -> Any:
+                return cluster_module.unequal_positive_cluster_mass(
+                    cluster, mass, np.ones_like(total)
+                )
+
+            monkeypatch.setattr(tmle_module, "unequal_positive_cluster_mass", include_zero)
+        else:
+            monkeypatch.setattr(tmle_module, "conditional_mass", mutated)
+        assert (
+            tmle_module.fold_evaluated_cluster_refusal(
+                result.data, result.estimator, ("atc",), reference
+            )
+            is not None
+        )
+
+
 class TestEveryRoute:
     def test_the_method_layer_refuses(self) -> None:
         study = CausalStudy(
@@ -333,7 +525,7 @@ class TestEveryRoute:
         assert estimates["ate"].psi == pytest.approx(result["ate"].psi, rel=1e-12)
 
     def test_a_learned_rule_fit_keeps_its_experimental_label(self) -> None:
-        """Every learned-rule target carries the ratio term at unequal sizes and is admitted
+        """At unequal sizes every learned-rule target can incur ratio bias and is admitted
         experimental, the known-regime value and the contrast as well as the learned value."""
         frame = learned.law_frame(600, 3)
         sizes = np.tile([10, 20], 20)
