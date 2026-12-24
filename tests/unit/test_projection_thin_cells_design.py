@@ -59,12 +59,24 @@ def test_the_cells_sizes_and_bands_are_the_declared_ones() -> None:
         "packed_ltmle": ("V", "d_V"),
         "packed_blip": ("V_1", "R_2"),
     }
-    assert all(cell.kept == 60_000 for cell in thin.values())
+    grown = {"rows_hazard": 160_000, "packed_ltmle": 200_000}
+    assert all(cell.kept == grown.get(name, 60_000) for name, cell in thin.items())
     dense = {name: cell for name, cell in study.CELLS.items() if cell.kind == "dense"}
     assert dense.pop("dense_joint").kept == 60_000 and len(dense) == 9
+    assert {name: cell.kept for name, cell in dense.items()} == {
+        "dense50_difference": 60_000,
+        "dense50_msm": 60_000,
+        "dense50_ltmle": 160_000,
+        "dense50_blip": 60_000,
+        "dense100_difference": 20_000,
+        "dense100_msm": 40_000,
+        "dense100_ltmle": 40_000,
+        "dense100_blip": 60_000,
+        "dense_hazard": 20_000,
+    }
     for cell in dense.values():
         # Every coefficient of a dense fit is read, its width too.
-        assert cell.kept == 20_000 and cell.gated == cell.widths == tuple(laws.truths(cell.law))
+        assert cell.gated == cell.widths == tuple(laws.truths(cell.law))
     reported = [cell for cell in study.CELLS.values() if cell.kind == "reported"]
     assert len(reported) == 17
     assert all(cell.kept == 10_000 and not cell.gated and not cell.joint for cell in reported)
@@ -134,6 +146,44 @@ def test_the_size_gives_the_gates_the_stated_power() -> None:
 
 
 # ---- the laws ------------------------------------------------------------------------------------
+
+
+#: The covering intervals among the 20,000 pilot fits of each gate that sets the size of its cell.
+PILOT = {
+    ("rows_hazard", "a_V"): 18_904,
+    ("packed_ltmle", "V"): 18_896,
+    ("dense50_difference", "X"): 18_856,
+    ("dense50_msm", "one"): 18_868,
+    ("dense50_ltmle", "d"): 18_822,
+    ("dense50_blip", "V_1"): 18_850,
+    ("dense100_msm", "one"): 18_902,
+    ("dense100_ltmle", "d"): 18_891,
+    ("dense100_blip", "one_1"): 18_860,
+}
+
+
+def _predicted_miss(name: str, covered: int, size: int) -> float:
+    """The chance that ``size`` new fits fail the coverage gate, under a flat prior and the pilot."""
+    counts = np.arange(size + 1)
+    low, high = study.coverage_band(study.CELLS[name])
+    lower = stats.beta.ppf(0.005, counts, size - counts + 1)
+    upper = stats.beta.ppf(0.995, counts + 1, size - counts)
+    passes = counts[(lower >= low) & (upper <= high)]
+    law = stats.betabinom(size, covered + 1, 20_000 - covered + 1)
+    return float(1.0 - (law.cdf(passes[-1]) - law.cdf(passes[0] - 1)))
+
+
+def test_the_pilot_sets_the_sizes_above_the_first_ones() -> None:
+    assert {name for name, _ in PILOT} == set(study.SIZED)
+    declared = [_predicted_miss(name, k, study.SIZED[name]) for (name, _), k in PILOT.items()]
+    first = [
+        _predicted_miss(
+            name, k, study.THIN_KEPT if study.CELLS[name].kind == "thin" else study.DENSE_KEPT
+        )
+        for (name, _), k in PILOT.items()
+    ]
+    assert sum(declared) < 0.07 and sum(first) > 0.7
+    assert all(now < before for now, before in zip(declared, first, strict=True))
 
 
 @pytest.mark.parametrize("name", list(study.CELLS))

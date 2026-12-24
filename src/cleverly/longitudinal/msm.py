@@ -97,7 +97,7 @@ import numpy as np
 
 from .._declarations import FunctionDeclaration, FunctionKind
 from .._summary import Detail, Summary, check_detail
-from .._typing import FloatArray, Learner
+from .._typing import BoolArray, FloatArray, Learner
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..fluctuation._score import StopContext
 from ..fluctuation.iterative import (
@@ -109,6 +109,7 @@ from ..fluctuation.submodel import Submodel
 from ..inference._projection_leverage import (
     Corrected,
     ScorePiece,
+    constant_cells,
     correct_working_model,
     pooled_covariance,
     working_model_piece,
@@ -153,11 +154,13 @@ __all__ = [
     "Cell",
     "MSMRegimenFit",
     "RegimenMSM",
+    "cell_outcomes",
     "cell_terms",
     "evaluate_regimen_msm",
     "fit_regimens_msm",
     "node_pieces",
     "project_sdr_cells",
+    "read_constant_cells",
     "refuse_evaluated_msm_functions",
 ]
 
@@ -859,6 +862,21 @@ def fit_regimens_msm(
     influence = _influence(
         data, model, steps, scaler, projection, projection.beta, _tuner_matrix(data, tuned)
     )
+    fits = tuple(
+        _cell_fit(
+            data,
+            model,
+            steps,
+            cause,
+            cumulative_unbounded,
+            cumulative,
+            numerators,
+            plan_of,
+            k,
+            tuned[k],
+        )
+        for k in range(model.n_cells)
+    )
     corrected = correct_working_model(
         [
             *node_pieces(data, model, steps, scaler),
@@ -867,6 +885,7 @@ def fit_regimens_msm(
         projection.jacobian,
         data,
         fixed=_tuner_curve(model, projection, scaler.unscale_influence(_tuner_matrix(data, tuned))),
+        unread=read_constant_cells(data, model, fits),
         cross_fitted=not folds.is_single,
     )
     return MSMRegimenFit(
@@ -876,21 +895,7 @@ def fit_regimens_msm(
         influence_curves=influence,
         corrected=corrected,
         projection=projection,
-        fits=tuple(
-            _cell_fit(
-                data,
-                model,
-                steps,
-                cause,
-                cumulative_unbounded,
-                cumulative,
-                numerators,
-                plan_of,
-                k,
-                tuned[k],
-            )
-            for k in range(model.n_cells)
-        ),
+        fits=fits,
         nodes=tuple(node_fits),
         fluctuation_design=model.fluctuation_design,
         fold_first=fold_first,
@@ -1232,6 +1237,64 @@ def node_pieces(
     return pieces
 
 
+def cell_outcomes(
+    data: LongitudinalData, fits: Sequence[RegimenFit]
+) -> tuple[BoolArray, FloatArray]:
+    """Which rows showed each cell its outcome, and that outcome.
+
+    A row shows it at the last node it reaches in the cell's score: the horizon, or on a survival
+    panel the node of its event.  A row that was censored or left the regimen first shows nothing.
+    A competing event shows that the cell's own cause did not happen.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The fitted container.
+    fits : sequence of RegimenFit
+        The fit of each cell, whose cause and horizon the outcome is read at.
+
+    Returns
+    -------
+    tuple of (ndarray, ndarray)
+        ``(n, C)`` booleans and the ``(n, C)`` outcomes, zero where not observed.
+    """
+    observed = np.zeros((data.n, len(fits)), dtype=bool)
+    values = np.zeros((data.n, len(fits)))
+    for k, fit in enumerate(fits):
+        for node in fit.scored_nodes:
+            ends = np.ones(data.n, dtype=bool)
+            if node.time < fit.horizon:
+                if not data.is_survival:
+                    continue
+                ends = data.event_by(node.time) > 0.0
+            observed[:, k] |= node.trained_on & (node.clever != 0.0) & ends
+        outcome = (
+            data.event_by(fit.horizon, fit.cause)
+            if data.is_survival
+            else np.asarray(data.outcome_at(fit.horizon), dtype=float)
+        )
+        values[observed[:, k], k] = outcome[observed[:, k]]
+    return observed, values
+
+
+def read_constant_cells(
+    data: LongitudinalData, model: RegimenMSM, fits: Sequence[RegimenFit]
+) -> tuple[tuple[FloatArray, FloatArray], ...]:
+    """:func:`~cleverly.inference._projection_leverage.constant_cells` of a working model.
+
+    Parameters
+    ----------
+    data : LongitudinalData
+        The fitted container.
+    model : RegimenMSM
+        The evaluated working model.
+    fits : sequence of RegimenFit
+        One fit per cell of ``model``, in cell order.
+    """
+    weights = model.weights * np.asarray(data.weights, dtype=float)[:, None]
+    return constant_cells(model.design, weights, *cell_outcomes(data, fits))
+
+
 def _cell_fit(
     data: LongitudinalData,
     model: RegimenMSM,
@@ -1385,6 +1448,7 @@ def project_sdr_cells(
         projection.jacobian,
         data,
         fixed=_tuner_curve(model, projection, tuner_terms),
+        unread=read_constant_cells(data, model, fits),
         cross_fitted=cross_fitted,
     )
     return MSMRegimenFit(

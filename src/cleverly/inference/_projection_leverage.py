@@ -67,11 +67,13 @@ __all__ = [
     "UnitVariances",
     "combination_df",
     "combine",
+    "constant_cells",
     "correct",
     "correct_working_model",
     "distinct_rows",
     "empty_cells",
     "first_order_curve",
+    "in_block",
     "pooled_covariance",
     "sparse_rows_note",
     "working_model_piece",
@@ -414,7 +416,8 @@ class DecidingDesign:
     unread : tuple of (ndarray, ndarray), default ()
         For each piece whose equations no row sets in some direction, the quadratic form of the
         part a combination reads there and the form of the whole.  :func:`empty_cells` adds the
-        cells of a projection that no row of an arm is in.
+        cells of a projection that no row of an arm is in, and :func:`constant_cells` the cells of
+        a longitudinal working model whose outcomes are all equal.
     cross_fitted : bool, default True
         Whether the outcome regression is out of fold, which sets the floor of the row count.
     """
@@ -775,13 +778,14 @@ def correct_working_model(
     data: Any,
     *,
     fixed: FloatArray | None = None,
+    unread: tuple[tuple[FloatArray, FloatArray], ...] = (),
     cross_fitted: bool,
 ) -> Corrected:
     """:func:`correct` on the rows, clusters and weights of a longitudinal container.
 
     Parameters
     ----------
-    pieces, jacobian, fixed, cross_fitted
+    pieces, jacobian, fixed, unread, cross_fitted
         As in :func:`correct`.
     data : LongitudinalData
         The fitted container.
@@ -793,6 +797,7 @@ def correct_working_model(
         cluster=data.cluster,
         centring=np.asarray(data.weights, dtype=float) if data.is_weighted else None,
         fixed=fixed,
+        unread=unread,
         cross_fitted=cross_fitted,
     )
 
@@ -1047,6 +1052,7 @@ def correct(
     cluster: IntArray | None = None,
     centring: FloatArray | None = None,
     fixed: FloatArray | None = None,
+    unread: tuple[tuple[FloatArray, FloatArray], ...] = (),
     cross_fitted: bool = True,
 ) -> Corrected:
     """The corrected influence curve of a coefficient vector, and its deciding units.
@@ -1066,6 +1072,8 @@ def correct(
         The centring mass the clustered variance reads, ``None`` for one a row.
     fixed : ndarray or None, default None
         An ``(n, p)`` curve that solves no equation and is added as it stands.
+    unread : tuple of (ndarray, ndarray), default ()
+        Entries of :attr:`DecidingDesign.unread` that the pieces cannot show.
     cross_fitted : bool, default True
         Whether the outcome regression is out of fold (:attr:`DecidingDesign.cross_fitted`).
 
@@ -1085,7 +1093,7 @@ def correct(
     # What no equation pulled keeps the clustered variance's own divisor.
     free = np.zeros((n, size))
     own_lost, taken_lost = np.zeros((size, size)), np.zeros((size, size))
-    unread: list[tuple[FloatArray, FloatArray]] = []
+    missed = list(unread)
     for piece in pieces:
         count, residuals, terms = _shape(piece)
         loading = inverse @ np.asarray(piece.loading, dtype=float)
@@ -1096,7 +1104,7 @@ def correct(
             for directions in missing:
                 if directions.shape[1]:
                     read = loading @ metric @ directions
-                    unread.append((read @ read.T, whole))
+                    missed.append((read @ read.T, whole))
         place = np.arange(count) if piece.rows is None else np.asarray(piece.rows)
         own_codes = None if codes is None else codes[place]
         # The unit of the correction is the part of a cluster inside one block.
@@ -1192,7 +1200,7 @@ def correct(
             np.add.at(sums, codes, kept)
             by_unit.add(np.arange(by_unit.count), sums[:, :, None] * sums[:, None, :])
     lost = tuple(form for form in (own_lost, taken_lost) if np.any(form))
-    return Corrected(curve, DecidingDesign(by_unit, by_row, lost, tuple(unread), cross_fitted))
+    return Corrected(curve, DecidingDesign(by_unit, by_row, lost, tuple(missed), cross_fitted))
 
 
 #: Rows per block of the pattern scan: a block's signature copy stays a few MiB.
@@ -1313,6 +1321,88 @@ def empty_cells(
         return ()
     read = inverse[:, empty]
     return ((read @ read.T, inverse @ inverse.T),)
+
+
+def constant_cells(
+    design: FloatArray, weights: FloatArray, observed: BoolArray, values: FloatArray
+) -> tuple[tuple[FloatArray, FloatArray], ...]:
+    r"""What a combination of a working model's coefficients reads from constant cells alone.
+
+    A cell is one regimen and horizon at one modifier pattern.  When every outcome observed in it
+    is the same, such as a cell with no event, its fitted mean runs to that value and its residuals
+    to 0.  The curve then holds no variance of the cell, and under a logit link a coefficient that
+    only such cells set has no finite solution.
+
+    With :math:`\Phi` the designs of every cell and :math:`N` a basis of the directions that no
+    other cell reads, a combination :math:`a` has the variance :math:`a^\top(\Phi^\top\Phi)^{-1}a`
+    at equal cell variances, and :math:`a^\top N(N^\top\Phi^\top\Phi N)^{-1}N^\top a` of it lies in
+    those directions.  On a saturated model, with one cell a term, that is the share of the constant
+    cells in :math:`\Phi^{-1}`.  A model with more patterns than terms pools them, as it does with
+    a continuous modifier, and is not checked.
+
+    Parameters
+    ----------
+    design : ndarray
+        The ``(n, C, p)`` designs of the regimen and horizon cells.
+    weights : ndarray
+        ``(n, C)`` projection weights, zero on every row that the fit gives no weight.
+    observed : ndarray
+        ``(n, C)`` booleans, the rows whose outcome the cell observed.
+    values : ndarray
+        The ``(n, C)`` outcomes, read where ``observed``.
+
+    Returns
+    -------
+    tuple of (ndarray, ndarray)
+        One entry of :attr:`DecidingDesign.unread`, or none when the other cells set every
+        coefficient.
+    """
+    rows = np.flatnonzero(np.any(weights > 0.0, axis=1))
+    found = distinct_rows(design, (weights > 0.0).astype(float), rows, limit=design.shape[2])
+    if found is None:
+        return ()
+    first, pattern = found
+    shape = (first.size, design.shape[1])
+    low, high = np.full(shape, np.inf), np.full(shape, -np.inf)
+    seen = observed[rows]
+    np.minimum.at(low, pattern, np.where(seen, values[rows], np.inf))
+    np.maximum.at(high, pattern, np.where(seen, values[rows], -np.inf))
+    read = weights[rows[first]] > 0.0
+    varies = high > low
+    if np.all(varies[read]):
+        return ()
+    cells = design[rows[first]]
+    everything = cells[read]
+    others = cells[read & varies]
+    # Unit columns, so that the rank does not depend on the units of a term.
+    scale = np.linalg.norm(everything, axis=0)
+    if np.any(scale == 0.0):
+        return ()
+    everything = everything / scale
+    _, singular, right = np.linalg.svd(others / scale, full_matrices=True)
+    rank = int(np.sum(singular > 1e-10 * np.sqrt(len(everything))))
+    null = right[rank:].T
+    if not null.shape[1]:
+        return ()
+    gram = everything.T @ everything
+    outer = 1.0 / np.outer(scale, scale)
+    part = null @ np.linalg.solve(null.T @ gram @ null, null.T)
+    return ((part * outer, np.linalg.inv(gram) * outer),)
+
+
+def in_block(
+    forms: Sequence[tuple[FloatArray, FloatArray]], block: int, blocks: int
+) -> tuple[tuple[FloatArray, FloatArray], ...]:
+    """Entries of one coefficient vector as entries of ``blocks`` stacked ones, at ``block``."""
+    place = np.zeros((blocks, blocks))
+    place[block, block] = 1.0
+    return tuple(
+        (
+            np.asarray(np.kron(place, part), dtype=float),
+            np.asarray(np.kron(place, whole), dtype=float),
+        )
+        for part, whole in forms
+    )
 
 
 def first_order_curve(

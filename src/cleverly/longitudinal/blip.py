@@ -98,7 +98,9 @@ from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..inference._projection_leverage import (
     Corrected,
     ScorePiece,
+    constant_cells,
     correct_working_model,
+    in_block,
     working_model_piece,
 )
 from ..inference.delta import Transform
@@ -151,7 +153,7 @@ from .estimator import (
     _reference_df,
     refuse_unsupported,
 )
-from .msm import cell_terms, node_pieces
+from .msm import cell_outcomes, cell_terms, node_pieces
 from .regimen import _same_label
 
 if TYPE_CHECKING:
@@ -593,20 +595,23 @@ class _SlotValues:
 
     ``raw`` is the targeted first-node value, ``residual`` the summed residual terms,
     ``untargeted`` the untargeted first-node value, and ``fold_first`` each fold's
-    ``(K, n_t, J)`` untargeted first-node value (``None`` in sample).
+    ``(K, n_t, J)`` untargeted first-node value (``None`` in sample).  ``observed`` marks the rows
+    that showed each level its outcome, and ``outcomes`` holds those outcomes.
     """
 
     raw: FloatArray
     residual: FloatArray
     untargeted: FloatArray
     fold_first: FloatArray | None
+    observed: BoolArray
+    outcomes: FloatArray
 
 
 def _slot_values(node: BlipNode, fit: LongitudinalResult) -> list[_SlotValues]:
     """Each slot's stage-A pieces, read from the working-model fit of its cause."""
     sub = fit.data
     by_cause = {msm_fit.cause: msm_fit for msm_fit in fit.msm_fits}
-    cache: dict[str | None, tuple[FloatArray, FloatArray, FloatArray]] = {}
+    cache: dict[str | None, tuple[FloatArray, FloatArray, FloatArray, BoolArray, FloatArray]] = {}
     out: list[_SlotValues] = []
     for cause, horizon in node.slots:
         msm_fit = by_cause[cause]
@@ -615,8 +620,8 @@ def _slot_values(node: BlipNode, fit: LongitudinalResult) -> list[_SlotValues]:
             untargeted = fit.scaler.unscale_levels(
                 np.column_stack([cell.steps[0].initial for cell in msm_fit.fits])
             )
-            cache[cause] = (raw, residual, untargeted)
-        raw, residual, untargeted = cache[cause]
+            cache[cause] = (raw, residual, untargeted, *cell_outcomes(sub, msm_fit.fits))
+        raw, residual, untargeted, observed, outcomes = cache[cause]
         wanted = None if horizon is None else horizon - node.time + 1
         cells = msm_fit.model.cells
         columns = [
@@ -633,6 +638,8 @@ def _slot_values(node: BlipNode, fit: LongitudinalResult) -> list[_SlotValues]:
                 residual=residual[:, columns],
                 untargeted=untargeted[:, columns],
                 fold_first=None if msm_fit.fold_first is None else msm_fit.fold_first[..., columns],
+                observed=observed[:, columns],
+                outcomes=outcomes[:, columns],
             )
         )
     return out
@@ -876,9 +883,34 @@ def _corrected(
                 np.asarray(np.kron(np.eye(count), gram), dtype=float),
                 data,
                 fixed=gone,
+                unread=_constant_levels(node, phi, observation * weight, [slots[k] for k in own]),
                 cross_fitted=cross_fitted,
             )
         )
+    return tuple(out)
+
+
+def _constant_levels(
+    node: BlipNode, phi: FloatArray, weight: FloatArray, slots: Sequence[_SlotValues]
+) -> tuple[tuple[FloatArray, FloatArray], ...]:
+    """What the coefficients of one cause's slots read from cells of constant outcomes.
+
+    A slot's coefficients are the level blocks of the working model that holds the features and
+    their products with each level, so :func:`constant_cells` reads that model, and the block of
+    the reference level is dropped.
+    """
+    p, levels = node.p, len(node.levels)
+    design = np.zeros((phi.shape[0], levels, p * levels))
+    design[:, :, :p] = phi[:, None, :]
+    for block, level in enumerate(node.contrasts):
+        design[:, _level_index(node, level), p * (block + 1) : p * (block + 2)] = phi
+    out: list[tuple[FloatArray, FloatArray]] = []
+    for k, slot in enumerate(slots):
+        found = constant_cells(
+            design, np.repeat(weight[:, None], levels, axis=1), slot.observed, slot.outcomes
+        )
+        kept = [(part[p:, p:], whole[p:, p:]) for part, whole in found]
+        out.extend(in_block(kept, k, len(slots)))
     return tuple(out)
 
 

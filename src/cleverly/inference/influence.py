@@ -6275,11 +6275,9 @@ def _corrected_coefficients(
         cluster=leverage.cluster,
         centring=leverage.centring,
         fixed=fixed,
+        unread=unread,
         cross_fitted=leverage.cross_fitted,
     )
-    design = corrected.design
-    if unread:
-        design = replace(design, unread=(*design.unread, *unread))
     added = corrected.curve.mean(axis=0) - first_order.mean(axis=0)
     unit = np.eye(beta.size)
     return {
@@ -6287,7 +6285,7 @@ def _corrected_coefficients(
             float(beta[j]),
             np.ascontiguousarray(corrected.curve[:, j]),
             float(offsets[j] + added[j]),
-            DecidingCombination(design, unit[j]),
+            DecidingCombination(corrected.design, unit[j]),
         )
         for j in range(beta.size)
     }

@@ -22,7 +22,7 @@ cell                  estimator                      units and thin rows        
 ``rows_difference``   difference                     rows, 30                            60,000
 ``rows_msm``          working model on A, V, A V     rows, 40                            60,000
 ``rows_ltmle``        ``LTMLE(msm=)``                rows, 60                            60,000
-``rows_hazard``       hazard ``LTMLE(msm=)``         rows, 60                            60,000
+``rows_hazard``       hazard ``LTMLE(msm=)``         rows, 60                            160,000
 ``rows_competing``    the same with two causes       rows, 60                            60,000
 ``rows_blip``         ``BlipProjection``             rows, 40 a feature                  60,000
 ``blip_censored``     the same, 15% censored         rows, 48 a feature                  60,000
@@ -31,15 +31,18 @@ cell                  estimator                      units and thin rows        
 ``packed_weighted``   difference, lognormal weights  200 of 10: eight clusters           60,000
 ``packed_ratio``      log-ratio, binary              200 of 10: six clusters             60,000
 ``packed_msm``        working model on A, V, A V     200 of 10: 44 in five clusters      60,000
-``packed_ltmle``      ``LTMLE(msm=)``                200 of 10: eight clusters           60,000
+``packed_ltmle``      ``LTMLE(msm=)``                200 of 10: eight clusters           200,000
 ``packed_blip``       ``BlipProjection``             200 of 10: 44 a feature             60,000
 ``dense_joint``       difference, six features       60 of 20: none                      60,000
-``dense50_*``         four families                  50 of 24: none                      20,000
+``dense50_ltmle``     ``LTMLE(msm=)``                50 of 24: none                      160,000
+``dense50_*``         the three other families       50 of 24: none                      60,000
 ``dense100_*``        four families                  100 of 8: none                      20,000
+                                                                                         to 60,000
 ``dense_hazard``      hazard ``LTMLE(msm=)``         rows: none                          20,000
 ====================  =============================  ==================================  =======
 
-44 rows in five clusters are 10, 10, 9, 8 and 7. The reported cells keep 10,000 fits and have no verdict:
+A sizing pilot of 20,000 fits a cell set the sizes above the first ones of 60,000 and 20,000
+(:data:`SIZED`). 44 rows in five clusters are 10, 10, 9, 8 and 7. The reported cells keep 10,000 fits and have no verdict:
 ``labelled_*`` (12 thin rows), ``in_sample_*`` (24, 40, 80 and 200 thin rows in 200 clusters),
 ``estimated_g_*`` (a ``GLM`` propensity), ``rows_ratio_*``, ``rows_sdr``, ``rows_logit`` and
 ``regimen_gap``, where a regimen can have no thin follower.
@@ -48,6 +51,8 @@ cell                  estimator                      units and thin rows        
 fit in sample, as the supported hazard rows do. A *kept fit* returns and shows every interval of its
 gated coefficients. Replicate ``r`` of a cell draws attempts ``0, 1, ...`` from its own stream until one
 is kept, so coverage is conditional on that event, and ``attempts.csv`` publishes what it leaves out.
+In 1 of 2,000 fits of ``rows_competing`` no treated thin row has an event of one cause. The library
+withholds the coefficient that reads that cell, so the attempt counts as ``withheld``.
 
 **Readings.** ``corrected`` is the shipped interval or p-value. ``first_order`` is the same estimate of
 the same fit on the curve without the correction and at the reference of the whole fit, which is what
@@ -132,6 +137,18 @@ FAMILY: Final[str] = "thin_projection_calibration"
 THIN_KEPT: Final[int] = 60_000
 DENSE_KEPT: Final[int] = 20_000
 REPORTED: Final[int] = 10_000
+#: The cells whose size the pilot set, so that the predicted misses of all gates sum below 0.10.
+SIZED: Final[Mapping[str, int]] = {
+    "rows_hazard": 160_000,
+    "packed_ltmle": 200_000,
+    "dense50_difference": 60_000,
+    "dense50_msm": 60_000,
+    "dense50_ltmle": 160_000,
+    "dense50_blip": 60_000,
+    "dense100_msm": 40_000,
+    "dense100_ltmle": 40_000,
+    "dense100_blip": 60_000,
+}
 
 #: 44 thin rows in five clusters of 10, and whole clusters.
 PACKED: Final[tuple[int, ...]] = (10, 10, 9, 8, 7)
@@ -281,7 +298,9 @@ def _cells() -> dict[str, Cell]:
         Cell(name, "reported", 40 + index, REPORTED, law, reported=read)
         for index, (name, law, read) in enumerate(reported)
     ]
-    return {cell.name: cell for cell in cells}
+    return {
+        cell.name: dataclasses.replace(cell, kept=SIZED.get(cell.name, cell.kept)) for cell in cells
+    }
 
 
 CELLS: Final[Mapping[str, Cell]] = _cells()

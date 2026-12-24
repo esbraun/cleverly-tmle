@@ -137,6 +137,7 @@ from ..inference._projection_leverage import (
     EventCovariance,
     ScorePiece,
     correct_working_model,
+    in_block,
     working_model_piece,
 )
 from ..interventions.policy import declares_fitted
@@ -145,7 +146,7 @@ from ..learners.crossfit import Folds
 from ..msm import ProjectionFit, link_for, solve_projection
 from ._fit_cache import frozen
 from .data import LongitudinalData, PlanRows
-from .msm import MSMRegimenFit, RegimenMSM
+from .msm import MSMRegimenFit, RegimenMSM, read_constant_cells
 from .pooled_hazards import refuse_pooled_designs, stacked_design
 from .ratio_trim import TrimmedWeights, trimmed_level_weights
 from .regimen import Plan, RegimenSpec, declares_data_dependent
@@ -5117,6 +5118,9 @@ def target_hazard_msm(
     weights = np.asarray(inputs.weights, dtype=float)
     out: list[MSMRegimenFit] = []
     projected = [combination.project(state, inputs, horizons, j) for j in range(len(causes))]
+    by_cause = [
+        tuple(fits[(cell.label, cause, cell.horizon)] for cell in model.cells) for cause in causes
+    ]
     corrected = correct_working_model(
         [
             combination.walk_piece(state, inputs, horizons),
@@ -5124,6 +5128,11 @@ def target_hazard_msm(
         ],
         block_diag(*(projection.jacobian for _, projection in projected)),
         data,
+        unread=tuple(
+            entry
+            for j, cells in enumerate(by_cause)
+            for entry in in_block(read_constant_cells(data, model, cells), j, len(causes))
+        ),
         cross_fitted=cross_fitted,
     )
     for j, cause in enumerate(causes):
@@ -5141,7 +5150,7 @@ def target_hazard_msm(
                 corrected=corrected,
                 corrected_from=j * model.n_terms,
                 projection=projection,
-                fits=tuple(fits[(cell.label, cause, cell.horizon)] for cell in model.cells),
+                fits=by_cause[j],
                 nodes=(),
                 fluctuation_design=model.fluctuation_design,
                 hazard=record,
