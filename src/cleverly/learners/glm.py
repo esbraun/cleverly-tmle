@@ -28,12 +28,17 @@ estimated step. A column that is a linear combination of earlier columns on the 
 is aliased, as R's ``glm`` aliases it: its coefficient is fixed at zero and it leaves the score.
 On the followers of a static regimen, for example, an earlier treatment column is constant and
 is aliased with the intercept.
+
+A fit, a prediction and the sums of the estimating equation read the design in row blocks, so
+none of them holds the ``(n, P)`` design. The two methods that return one row per observation,
+:meth:`GLM.score_contributions` and :meth:`GLM.mean_jacobian`, still build it.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Iterator
 from itertools import combinations
+from math import comb
 from typing import Literal
 
 import numpy as np
@@ -58,6 +63,41 @@ _SPAN_TOLERANCE = 1e-8
 #: A linear predictor beyond this magnitude puts a fitted probability within about 1e-13 of 0
 #: or 1, where the logistic MLE is at or near separation.
 _SEPARATION_ETA = 30.0
+
+#: The most rows of a design block, where the design is narrow enough for that many.
+_BLOCK_ROWS = 4096
+#: The most elements of a design block of at least as many rows as columns (64 MiB).
+_BLOCK_ELEMENTS = 2**23
+
+
+def _block_rows(n_columns: int) -> int:
+    """The rows of one design block, from the design's width alone.
+
+    A block has at least as many rows as columns, so that its QR reduces it, and is then no
+    larger than the ``P x P`` information. The size never reads the machine or a memory budget,
+    so a fit does not depend on them.
+    """
+    return max(n_columns, min(_BLOCK_ROWS, _BLOCK_ELEMENTS // n_columns))
+
+
+def _as_matrix(x: FloatArray) -> FloatArray:
+    """``x`` as an ``(n, d)`` float matrix, without a copy where it is one."""
+    matrix = np.asarray(x, dtype=float)
+    return matrix.reshape(-1, 1) if matrix.ndim == 1 else matrix
+
+
+def _as_weights(sample_weight: FloatArray | None, n: int) -> FloatArray:
+    if sample_weight is None:
+        return np.ones(n)
+    weights = np.asarray(sample_weight, dtype=float).reshape(-1)
+    _check_rows(weights, n, "sample_weight")
+    return weights
+
+
+def _check_rows(values: np.ndarray, n: int, name: str) -> None:
+    """Refuse an array of another length, whose extra rows a block sum would leave out."""
+    if values.shape[0] != n:
+        raise ValueError(f"GLM: {name} has {values.shape[0]} rows, and the design has {n}")
 
 
 def _expit(eta: FloatArray) -> FloatArray:
@@ -149,14 +189,36 @@ class GLM(BaseEstimator):
         numpy.ndarray
             The ``(n, P)`` design.
         """
-        matrix = np.asarray(x, dtype=float)
-        if matrix.ndim == 1:
-            matrix = matrix.reshape(-1, 1)
-        columns = [np.ones(matrix.shape[0]), *matrix.T]
+        matrix = _as_matrix(x)
+        n, d = matrix.shape
+        out = np.empty((n, self._n_columns(d)))
+        out[:, 0] = 1.0
+        out[:, 1 : d + 1] = matrix
+        column = d + 1
         for order in range(2, int(self.interactions) + 1):
-            for chosen in combinations(range(matrix.shape[1]), order):
-                columns.append(np.prod(matrix[:, list(chosen)], axis=1))
-        return np.column_stack(columns)
+            for chosen in combinations(range(d), order):
+                np.prod(matrix[:, list(chosen)], axis=1, out=out[:, column])
+                column += 1
+        return out
+
+    def _n_columns(self, n_covariates: int) -> int:
+        """The columns of :meth:`full_design` on ``n_covariates`` covariates."""
+        return 1 + sum(comb(n_covariates, order) for order in range(1, int(self.interactions) + 1))
+
+    def _blocks(self, x: FloatArray, *, full: bool = False) -> Iterator[tuple[slice, FloatArray]]:
+        """The active design (or the full one) in row blocks, each with its rows.
+
+        An ``x`` of no rows gives one empty block, so that a sum or a stack keeps its shape.
+        """
+        matrix = _as_matrix(x)
+        n = matrix.shape[0]
+        step = _block_rows(self._n_columns(matrix.shape[1]))
+        for start in range(0, max(n, 1), step):
+            rows = slice(start, min(start + step, n))
+            design = self.full_design(matrix[rows])
+            if not full and not np.all(self.active_):
+                design = design[:, self.active_]
+            yield rows, design
 
     def design(self, x: FloatArray) -> FloatArray:
         """The design of the active columns, the one the score and the information read.
@@ -202,35 +264,46 @@ class GLM(BaseEstimator):
         if int(self.interactions) < 1:
             raise ValueError(f"interactions must be at least 1; got {self.interactions}")
         target = np.asarray(y)
-        weights = (
-            np.ones(target.shape[0])
-            if sample_weight is None
-            else np.asarray(sample_weight, dtype=float).reshape(-1)
-        )
+        matrix = _as_matrix(x)
+        _check_rows(target, matrix.shape[0], "the target")
+        weights = _as_weights(sample_weight, matrix.shape[0])
         if not np.any(weights > 0):
             raise DataError("GLM: no row has positive weight, so the model has no fit rows")
-        _refuse_non_finite(np.asarray(x, dtype=float), "GLM")
+        _refuse_non_finite(matrix, "GLM")
         family = self._resolve_family(target)
         self.family_ = family
-        full = self.full_design(x)
-        self.active_ = _active_columns(full, weights)
-        design = full[:, self.active_]
-        self.alias_ = _alias_relation(full, self.active_, weights)
-        if family == "gaussian":
-            values = target.astype(float)
-            root = np.sqrt(weights)
-            coef, *_ = np.linalg.lstsq(design * root[:, None], values * root, rcond=None)
-            self.coef_ = np.asarray(coef, dtype=float)
+        gaussian = family == "gaussian"
+        n_columns = self._n_columns(matrix.shape[1])
+        response = target.astype(float) if gaussian else None
+        factor = _weighted_r(
+            (
+                (
+                    design if response is None else np.column_stack([design, response[rows]]),
+                    weights[rows],
+                )
+                for rows, design in self._blocks(matrix, full=True)
+            ),
+            n_columns + int(gaussian),
+        )
+        columns = factor[:, :n_columns]
+        self.active_ = _gram_schmidt_keep(columns)
+        self.alias_ = _least_squares(
+            columns[:, self.active_],
+            columns[:, ~self.active_],
+            n_rows=int(np.count_nonzero(weights > 0)),
+        )
+        if gaussian:
+            self.coef_ = _least_squares(
+                columns[:, self.active_], factor[:, n_columns], n_rows=target.shape[0]
+            )
             self.n_iter_ = 0
             return self
         if family == "binomial":
             values = self._binomial_target(target)
-            self.coef_, self.n_iter_ = self._newton_binomial(design, values, weights)
+            self.coef_, self.n_iter_ = self._newton_binomial(matrix, values, weights)
             return self
-        labels = np.unique(target)
-        self.classes_ = labels
-        indicator = (target.reshape(-1, 1) == labels.reshape(1, -1)).astype(float)
-        self.coef_, self.n_iter_ = self._newton_multinomial(design, indicator, weights)
+        self.classes_ = np.unique(target)
+        self.coef_, self.n_iter_ = self._newton_multinomial(matrix, target, weights)
         return self
 
     def _resolve_family(self, target: np.ndarray) -> str:
@@ -268,33 +341,55 @@ class GLM(BaseEstimator):
             raise DataError("GLM: a binomial target must lie in [0, 1]")
         return np.asarray(values, dtype=float)
 
-    def _newton_binomial(
-        self, design: FloatArray, y: FloatArray, weights: FloatArray
-    ) -> tuple[FloatArray, int]:
-        def score_and_information(coef: FloatArray) -> tuple[FloatArray, FloatArray]:
-            mu = _expit(design @ coef)
-            score = design.T @ (weights * (y - mu))
-            return score, (design * (weights * mu * (1.0 - mu))[:, None]).T @ design
+    def _fit_blocks(self, x: FloatArray) -> Callable[[], Iterable[tuple[slice, FloatArray]]]:
+        """The active design's blocks, once per Newton step.
 
-        coef, steps = self._newton(np.zeros(design.shape[1]), score_and_information, "binomial")
-        self._check_separation(design @ coef, weights)
+        A design of one block is built once and kept, which holds no more than the block.
+        """
+        if x.shape[0] <= _block_rows(self._n_columns(x.shape[1])):
+            held = list(self._blocks(x))
+            return lambda: held
+        return lambda: self._blocks(x)
+
+    def _newton_binomial(
+        self, x: FloatArray, y: FloatArray, weights: FloatArray
+    ) -> tuple[FloatArray, int]:
+        blocks = self._fit_blocks(x)
+        p = int(np.count_nonzero(self.active_))
+
+        def score_and_information(coef: FloatArray) -> tuple[FloatArray, FloatArray]:
+            score, information = np.zeros(p), np.zeros((p, p))
+            for rows, design in blocks():
+                mu = _expit(design @ coef)
+                score += design.T @ (weights[rows] * (y[rows] - mu))
+                information += _gram(design, weights[rows] * mu * (1.0 - mu))
+            return score, information
+
+        coef, steps = self._newton(np.zeros(p), score_and_information, "binomial")
+        for rows, design in blocks():
+            self._check_separation(design @ coef, weights[rows])
         return coef, steps
 
     def _newton_multinomial(
-        self, design: FloatArray, indicator: FloatArray, weights: FloatArray
+        self, x: FloatArray, target: np.ndarray, weights: FloatArray
     ) -> tuple[FloatArray, int]:
-        shape = (indicator.shape[1] - 1, design.shape[1])
+        blocks = self._fit_blocks(x)
+        shape = (self.classes_.size - 1, int(np.count_nonzero(self.active_)))
+        size = shape[0] * shape[1]
 
         def score_and_information(flat: FloatArray) -> tuple[FloatArray, FloatArray]:
-            probabilities = self._multinomial_probabilities(design, flat.reshape(shape))
-            score = self._multinomial_score(design, indicator, probabilities, weights)
-            return score, _multinomial_information(design, probabilities, weights)
+            score, information = np.zeros(shape), np.zeros((size, size))
+            for rows, design in blocks():
+                probabilities = _softmax(self._multinomial_logits(design, flat.reshape(shape)))
+                residual = self._multinomial_residual(target[rows], probabilities, weights[rows])
+                score += residual.T @ design
+                information += _multinomial_information(design, probabilities, weights[rows])
+            return score.reshape(-1), information
 
-        flat, steps = self._newton(
-            np.zeros(shape).reshape(-1), score_and_information, "multinomial"
-        )
+        flat, steps = self._newton(np.zeros(size), score_and_information, "multinomial")
         coef = flat.reshape(shape)
-        self._check_separation(self._multinomial_logits(design, coef), weights)
+        for rows, design in blocks():
+            self._check_separation(self._multinomial_logits(design, coef), weights[rows])
         return coef, steps
 
     def _newton(
@@ -328,15 +423,12 @@ class GLM(BaseEstimator):
     def _multinomial_logits(design: FloatArray, coef: FloatArray) -> FloatArray:
         return np.column_stack([np.zeros(design.shape[0]), design @ coef.T])
 
-    def _multinomial_probabilities(self, design: FloatArray, coef: FloatArray) -> FloatArray:
-        return _softmax(self._multinomial_logits(design, coef))
-
-    @staticmethod
-    def _multinomial_score(
-        design: FloatArray, indicator: FloatArray, probabilities: FloatArray, weights: FloatArray
+    def _multinomial_residual(
+        self, target: np.ndarray, probabilities: FloatArray, weights: FloatArray
     ) -> FloatArray:
-        residual = (indicator - probabilities)[:, 1:] * weights[:, None]
-        return np.asarray((residual.T @ design).reshape(-1), dtype=float)
+        """``(n, K - 1)`` weighted residuals of the labels after the reference."""
+        indicator = (target.reshape(-1, 1) == self.classes_.reshape(1, -1)).astype(float)
+        return np.asarray((indicator - probabilities)[:, 1:] * weights[:, None], dtype=float)
 
     @staticmethod
     def _check_separation(eta: FloatArray, weights: FloatArray) -> None:
@@ -362,10 +454,10 @@ class GLM(BaseEstimator):
         numpy.ndarray
             The linear predictor.
         """
-        design = self.design(x)
         if self.family_ == "multinomial":
-            return self._multinomial_logits(design, self.coef_)
-        return np.asarray(design @ self.coef_, dtype=float)
+            logits = self.design_dot(x, self.coef_.T)
+            return np.column_stack([np.zeros(logits.shape[0]), logits])
+        return self.design_dot(x, self.coef_)
 
     def predict(self, x: FloatArray) -> FloatArray:
         """The fitted mean: the probability of the last label for ``binomial``.
@@ -430,13 +522,58 @@ class GLM(BaseEstimator):
         BoolArray
             ``True`` on each row that leaves the span.
         """
-        full = self.full_design(x)
+        outside = np.zeros(_as_matrix(x).shape[0], dtype=bool)
         if np.all(self.active_):
-            return np.zeros(full.shape[0], dtype=bool)
-        aliased = full[:, ~self.active_]
-        residual = aliased - full[:, self.active_] @ self.alias_
-        scale = np.maximum(1.0, np.abs(aliased))
-        return np.asarray(np.any(np.abs(residual) > _SPAN_TOLERANCE * scale, axis=1))
+            return outside
+        for rows, full in self._blocks(x, full=True):
+            aliased = full[:, ~self.active_]
+            residual = aliased - full[:, self.active_] @ self.alias_
+            scale = np.maximum(1.0, np.abs(aliased))
+            outside[rows] = np.any(np.abs(residual) > _SPAN_TOLERANCE * scale, axis=1)
+        return outside
+
+    def design_dot(self, x: FloatArray, coefficients: FloatArray) -> FloatArray:
+        """The active design times ``coefficients``, without holding the design.
+
+        Parameters
+        ----------
+        x : numpy.ndarray
+            The ``(n, d)`` covariates.
+        coefficients : numpy.ndarray
+            ``(p,)``, or ``(p, k)`` for ``k`` products, over the active columns.
+
+        Returns
+        -------
+        numpy.ndarray
+            The ``(n,)`` or ``(n, k)`` product.
+        """
+        right = np.asarray(coefficients, dtype=float)
+        out = np.empty((_as_matrix(x).shape[0], *right.shape[1:]))
+        for rows, design in self._blocks(x):
+            out[rows] = design @ right
+        return out
+
+    def design_tdot(self, x: FloatArray, values: FloatArray) -> FloatArray:
+        """The transposed active design times ``values``, without holding the design.
+
+        Parameters
+        ----------
+        x : numpy.ndarray
+            The ``(n, d)`` covariates.
+        values : numpy.ndarray
+            ``(n,)``, or ``(n, k)`` for ``k`` products, over the rows.
+
+        Returns
+        -------
+        numpy.ndarray
+            The ``(p,)`` or ``(p, k)`` product.
+        """
+        right = np.asarray(values, dtype=float)
+        _check_rows(right, _as_matrix(x).shape[0], "values")
+        out = np.zeros((int(np.count_nonzero(self.active_)), *right.shape[1:]))
+        for rows, design in self._blocks(x):
+            out += design.T @ right[rows]
+        return out
 
     @property
     def n_parameters(self) -> int:
@@ -496,32 +633,47 @@ class GLM(BaseEstimator):
         numpy.ndarray
             The score rows. Their sum is zero on the fit rows, to the fit's tolerance.
         """
+        residual = self.score_residual(x, y, sample_weight)
         design = self.design(x)
-        target = np.asarray(y)
-        weights = (
-            np.ones(design.shape[0])
-            if sample_weight is None
-            else np.asarray(sample_weight, dtype=float).reshape(-1)
-        )
         if self.family_ == "multinomial":
-            indicator = (target.reshape(-1, 1) == self.classes_.reshape(1, -1)).astype(float)
-            probabilities = _softmax(self._multinomial_logits(design, self.coef_))
-            residual = (indicator - probabilities)[:, 1:] * weights[:, None]
             return np.asarray(
                 (residual[:, :, None] * design[:, None, :]).reshape(design.shape[0], -1),
                 dtype=float,
             )
-        if self.family_ == "binomial":
-            values = (
-                np.asarray(target == self.classes_[-1], dtype=float)
-                if hasattr(self, "classes_") and self.classes_.size == 2
-                else target.astype(float)
-            )
-            mu = _expit(design @ self.coef_)
+        return np.asarray(design * residual[:, None], dtype=float)
+
+    def score_residual(
+        self, x: FloatArray, y: FloatArray, sample_weight: FloatArray | None = None
+    ) -> FloatArray:
+        """Each row's factor of its score: the weight times the target less its fitted mean.
+
+        A row of :meth:`score_contributions` is this factor times the row's active design, so
+        :meth:`design_tdot` of it is the summed score.
+
+        Parameters
+        ----------
+        x : numpy.ndarray
+            The ``(n, d)`` covariates.
+        y : numpy.ndarray
+            The target, coded as at the fit.
+        sample_weight : numpy.ndarray or None
+            The weights; a row the fit did not read takes weight zero.
+
+        Returns
+        -------
+        numpy.ndarray
+            ``(n,)`` for ``binomial`` and ``gaussian``. ``(n, K - 1)`` for ``multinomial``, one
+            column per row of :attr:`coef_`.
+        """
+        target = np.asarray(y)
+        weights = _as_weights(sample_weight, target.shape[0])
+        if self.family_ == "multinomial":
+            return self._multinomial_residual(target, self.predict_proba(x), weights)
+        if self.family_ == "binomial" and hasattr(self, "classes_") and self.classes_.size == 2:
+            values = np.asarray(target == self.classes_[-1], dtype=float)
         else:
             values = target.astype(float)
-            mu = design @ self.coef_
-        return np.asarray(design * (weights * (values - mu))[:, None], dtype=float)
+        return np.asarray(weights * (values - self.predict(x)), dtype=float)
 
     def information(self, x: FloatArray, sample_weight: FloatArray | None = None) -> FloatArray:
         """The negative derivative of the summed score, ``(n_parameters, n_parameters)``.
@@ -538,19 +690,26 @@ class GLM(BaseEstimator):
         numpy.ndarray
             The information matrix (not divided by n).
         """
-        design = self.design(x)
-        weights = (
-            np.ones(design.shape[0])
-            if sample_weight is None
-            else np.asarray(sample_weight, dtype=float).reshape(-1)
-        )
-        if self.family_ == "gaussian":
-            return np.asarray((design * weights[:, None]).T @ design, dtype=float)
-        if self.family_ == "binomial":
-            mu = _expit(design @ self.coef_)
-            return np.asarray((design * (weights * mu * (1.0 - mu))[:, None]).T @ design)
-        probabilities = _softmax(self._multinomial_logits(design, self.coef_))
-        return _multinomial_information(design, probabilities, weights)
+        weights = _as_weights(sample_weight, _as_matrix(x).shape[0])
+        total = np.zeros((self.n_parameters, self.n_parameters))
+        for rows, design in self._blocks(x):
+            if self.family_ == "gaussian":
+                total += _gram(design, weights[rows])
+            elif self.family_ == "binomial":
+                mu = _expit(design @ self.coef_)
+                total += _gram(design, weights[rows] * mu * (1.0 - mu))
+            else:
+                probabilities = _softmax(self._multinomial_logits(design, self.coef_))
+                total += _multinomial_information(design, probabilities, weights[rows])
+        return total
+
+
+def _gram(design: FloatArray, factor: FloatArray) -> FloatArray:
+    """``design.T @ diag(factor) @ design``, by one symmetric product where ``factor >= 0``."""
+    if factor.size and factor.min() < 0.0:
+        return np.asarray((design * factor[:, None]).T @ design, dtype=float)
+    scaled = design * np.sqrt(factor)[:, None]
+    return np.asarray(scaled.T @ scaled, dtype=float)
 
 
 def _multinomial_information(
@@ -579,16 +738,15 @@ def _solve(info: FloatArray, score: FloatArray) -> FloatArray:
         ) from error
 
 
-def _alias_relation(design: FloatArray, active: BoolArray, weights: FloatArray) -> FloatArray:
-    """Each aliased column regressed on the active columns over the rows with positive weight."""
-    rows = weights > 0
-    root = np.sqrt(weights[rows])
-    relation, *_ = np.linalg.lstsq(
-        design[rows][:, active] * root[:, None],
-        design[rows][:, ~active] * root[:, None],
-        rcond=None,
-    )
-    return np.asarray(relation, dtype=float)
+def _least_squares(design: FloatArray, target: FloatArray, *, n_rows: int) -> FloatArray:
+    """Least squares on the ``R`` factor of a design of ``n_rows`` rows.
+
+    ``R`` has the singular values of the design and far fewer rows. NumPy's default rank rule
+    cuts at ``eps`` times the larger dimension, so the dimension is the design's, not ``R``'s.
+    """
+    cut = float(np.finfo(float).eps) * max(n_rows, design.shape[1])
+    solution, *_ = np.linalg.lstsq(design, target, rcond=cut)
+    return np.asarray(solution, dtype=float)
 
 
 def _refuse_non_finite(x: FloatArray, owner: str) -> None:
@@ -598,7 +756,10 @@ def _refuse_non_finite(x: FloatArray, owner: str) -> None:
     of the fit without a word.
     """
     matrix = x.reshape(-1, 1) if x.ndim == 1 else x
-    bad = ~np.isfinite(matrix).all(axis=0)
+    bad = np.zeros(matrix.shape[1], dtype=bool)
+    step = _block_rows(max(matrix.shape[1], 1))
+    for start in range(0, matrix.shape[0], step):
+        bad |= ~np.isfinite(matrix[start : start + step]).all(axis=0)
     if bad.any():
         columns = np.flatnonzero(bad).tolist()
         raise DataError(
@@ -632,6 +793,11 @@ def _active_columns_blocked(
     inner products; the decisions agree except within rounding of the ``1e-11`` relative
     residual.  Memory is one block and ``O(n_columns^2)``.
     """
+    return _gram_schmidt_keep(_weighted_r(blocks, n_columns))
+
+
+def _weighted_r(blocks: Iterable[tuple[FloatArray, FloatArray]], n_columns: int) -> FloatArray:
+    """The ``R`` factor of ``sqrt(weights) * design`` over the rows of positive weight."""
     running = np.zeros((0, n_columns))
     for design, weights in blocks:
         rows = weights > 0
@@ -639,7 +805,7 @@ def _active_columns_blocked(
             continue
         matrix = design[rows] * np.sqrt(weights[rows])[:, None]
         running = np.linalg.qr(np.vstack([running, matrix]), mode="r")
-    return _gram_schmidt_keep(running)
+    return running
 
 
 def _gram_schmidt_keep(matrix: FloatArray) -> BoolArray:
