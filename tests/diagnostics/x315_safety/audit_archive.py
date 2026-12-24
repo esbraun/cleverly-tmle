@@ -45,7 +45,8 @@ def source_check(original):
         require(
             status == "A"
             and module.parent.as_posix() == "tests/diagnostics/x315_safety"
-            and module.name.startswith(("audit", "qualify"))
+            and module.stem
+            in {"audit", "audit_archive", "audit_fits", "audit_tables", "qualify", "qualify_search"}
             and module.suffix == ".py",
             f"measured path changed: {change}",
         )

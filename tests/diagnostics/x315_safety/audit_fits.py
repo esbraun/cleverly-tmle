@@ -79,6 +79,8 @@ def population(law, row, report, key, n, role):
     if law == 15 or role == "full" or law >= 16:
         require(row["groups"] == (n if law == 22 else n // 20), "groups")
     size(row, report, key, n, False)
+    if law != 22:
+        require(row["groups"] * 20 >= n, "group capacity")
     predictions(row, report, key, n)
     for field in ("n", "events"):
         require(sum(cells[f"all:{j}"][field] for j in arms) == row[field], field)
@@ -145,7 +147,10 @@ def nuisance(law, version, fit, report, key):
             empty += population(law, sample, report.setdefault(name, {}), where, length, name)
         if k == 1:
             parity(train, test, "single fold")
-            parity(test, {field: nu[field] for field in test}, "full fold")
+            # The complete record counts empty cells across all three populations.
+            original = {field: nu[field] for field in test}
+            original["empty_cells"] = sum(cell["n"] == 0 for cell in nu["cells"].values())
+            parity(test, original, "full fold")
         else:
             for name, full in nu["cells"].items():
                 for field in ("n", "events"):
@@ -230,6 +235,7 @@ def target(version, row, report, key):
     require(row["two_part_mismatch"] is False and row["label_mismatch"] is False, "label mismatch")
     require(row["raw_inference"] is supplies_inference(row["raw_status"]), "raw status")
     count(report, "refusal/" + str(row["refusal"]))
+    count(report, "raw_status/" + str(row["raw_status"]))
     count(report, "status/" + str(row["status"]))
     count(report, "infinite_df", 0)
     for field in (
@@ -275,6 +281,14 @@ def inspect(reports, law, key, draw):
         nuisance(law, version, fit, report, key)
         if law == 16:
             guard16(fit, report.setdefault("ordering", {}), key)
+        if law <= 15:
+            expected = "calibration_off" if version == "M1" else "cross_fit"
+            require(
+                fit["branch"] == "20"
+                and fit["guard"]["reason"] == expected
+                and fit["eligible"] is False,
+                "cross-fit route",
+            )
         if version != "guarded":
             parity(fit["nuisance"], draw["guarded"]["nuisance"], "paired nuisance")
             if law > 15:

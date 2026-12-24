@@ -169,3 +169,82 @@ def test_stored_calibration_and_control():
     assert tables.bootstrap_control(summary) == summary
     with pytest.raises(ValueError, match="summary"):
         tables.bootstrap_control({**summary, "bootstrap_sd": 0.1})
+
+
+def test_single_fold_convergence_and_count_inventory():
+    diagnostics = {
+        "g_min": 0.0,
+        "g_max": 0.8,
+        "q_min": 0.2,
+        "q_max": 0.9,
+        "g_rmse": 0.1,
+        "q_rmse": 0.09,
+        "conditional_rmse": 0.1,
+        "bounded_rmse": 0.1,
+        "truncated_rows": 3,
+        "conditional_truncated_rows": 1,
+    }
+
+    def sample(n):
+        return {
+            **diagnostics,
+            "weight_min": 1.0,
+            "weight_max": 1.0,
+            "weight_ess": float(n),
+            "groups": n,
+            "n": n,
+            "events": n // 2,
+        }
+
+    record = {
+        **sample(1120),
+        "empty_cells": 0,
+        "cells": {
+            arm: {**sample(560), "carrier_errors": diagnostics} for arm in ("all:0", "all:1")
+        },
+    }
+    fold = {
+        "training": record,
+        "validation": record,
+        "g": {"features": 2, "iterations": [2000], "errors": []},
+        "q": {"features": 3, "iterations": [2], "errors": []},
+    }
+    fit = {
+        "calibrated_groups": ["atc", "att"],
+        "nuisance": {
+            **record,
+            "folds": [fold],
+            "arm_design_columns": 1,
+            "targeting": {"att": True, "atc": True},
+        },
+    }
+    report = {}
+    fits.nuisance(22, "guarded", fit, report, "key")
+    assert report["review"]["g_limit"] == ["key/fold-1"]
+    assert report["training"]["all:1"]["review"]["g_boundary"] == ["key/fold-1"]
+    fold["q"]["errors"] = ["warning"]
+    with pytest.raises(ValueError, match="learner diagnostics"):
+        fits.nuisance(22, "guarded", fit, {}, "key")
+    fold["q"]["errors"] = []
+    fold["training"] = {**record, "n": 1119}
+    with pytest.raises(ValueError, match="fold size"):
+        fits.nuisance(22, "guarded", fit, {}, "key")
+
+
+def test_source_drift(monkeypatch):
+    source = {
+        "versions": {},
+        "versions_sha256": digest({}),
+        "source_sha256": digest("tree"),
+        "commit": archive.PILOT,
+    }
+    monkeypatch.setattr(archive, "provenance", lambda: {**source, "commit": "reviewed"})
+
+    def changes(*args):
+        return "tree" if args[0] == "ls-tree" else "M\ttests/diagnostics/x315_safety/run.py"
+
+    monkeypatch.setattr(archive, "git", changes)
+    with pytest.raises(ValueError, match="measured path changed"):
+        archive.source_check(source)
+    with pytest.raises(ValueError, match="environment drift"):
+        archive.source_check({**source, "versions": {"new": "version"}})
