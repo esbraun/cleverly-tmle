@@ -32,6 +32,8 @@ from cleverly.longitudinal import StructuralNestedMean, StructuralNestedMeanResu
 from cleverly.longitudinal import structural as module
 from cleverly.validation import refute
 
+from .test_structural_support import _assert_zero_plan_is_the_reference
+
 INTERVAL = "cleverly-interval"
 FIRST, SECOND, MODIFIER = "blip[A1:1:intercept]", "blip[A2:1:intercept]", "blip[A2:1:A1]"
 ALWAYS, NEVER = "ey_regimen[always]", "ey_regimen[never]"
@@ -837,6 +839,7 @@ def test_a_thin_and_a_dense_estimate_of_equal_clusters_are_both_supported() -> N
         assert estimate.support.label == "supported"
         assert estimate.support.row == "G42.clustered"
         assert "snmm-clustered-thin" in estimate.support.evidence
+    _assert_zero_plan_is_the_reference(result, "never")
 
 
 @pytest.mark.parametrize(("thin", "seed"), [(7, 1), ((4, 4), 3)])
@@ -855,7 +858,7 @@ def test_cluster_restamping_distinguishes_measured_and_missed_regimens(
             assert estimate.inference == FEW_DECIDING_CLUSTERS_STATUS
             assert not estimate.supplies_inference
         assert estimate.support.label == "supported"
-    assert result[NEVER].support == result["ey_reference"].support
+    _assert_zero_plan_is_the_reference(result, "never")
     assert result[NEVER].support.label == "supported"
     for name in ("ey_regimen[early]", "ate_regimen[early vs never]"):
         assert result[name].support.label == "experimental"
@@ -867,8 +870,6 @@ def test_cluster_restamping_distinguishes_measured_and_missed_regimens(
 def test_the_all_zero_mean_is_the_reference_mean_when_few_clusters_decide_it(
     scattered: bool,
 ) -> None:
-    from tests.unit.test_structural_support import _assert_zero_plan_is_the_reference
-
     frame = _panel((14,) * 200)
     rng = np.random.default_rng(1)
     rare = rng.choice(len(frame), 28, replace=False) if scattered else np.arange(28)
