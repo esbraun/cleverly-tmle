@@ -215,7 +215,7 @@ def audit_records(rows: pd.DataFrame, setting: str, phase: str) -> list[dict]:
     return result
 
 
-def _checks(setting: str, target: str, part: pd.DataFrame, seed: int) -> dict[str, bool]:
+def _measure(setting: str, target: str, part: pd.DataFrame, seed: int) -> dict:
     """Read only the statistics used by gates, including on perturbed differential rows."""
     if _role(setting, target) == "diagnostic":
         return {}
@@ -265,7 +265,64 @@ def _checks(setting: str, target: str, part: pd.DataFrame, seed: int) -> dict[st
             inference["bias_ci"] = [bias - half, bias + half]
         groups["all"] = {"inference": inference}
     groups["final_unlabelled"]["share"] = metrics._rate(int(kept.sum()), len(full))
-    return metrics.gates(setting, target, report)
+    return report
+
+
+def _checks(setting: str, target: str, part: pd.DataFrame, seed: int) -> dict[str, bool]:
+    report = _measure(setting, target, part, seed)
+    return metrics.gates(setting, target, report) if report else {}
+
+
+def _inside_bands(group: dict) -> bool:
+    """Independently read every 99% calibration interval on its matched scale."""
+    inference = group["inference"]
+    if not inference["resolved"]:
+        return False
+    coverage = group["coverage"]["ci"]
+    ratios = inference["bootstrap"]
+    return (
+        min(coverage) >= 0.92
+        and max(coverage) <= 0.98
+        and all(
+            0.93 <= endpoint <= 1.07
+            for statistic in ("mean", "median")
+            for endpoint in ratios[statistic]["ci"]
+        )
+    )
+
+
+def _independent_checks(setting: str, target: str, report: dict) -> dict[str, bool]:
+    """Restate the declaration from measured endpoints, without consulting the verdicts."""
+    if setting in ("S4000", "S16000", "DA") or (setting, target) == ("L", "EY1"):
+        return {}
+    groups = report["groups"]
+    remaining = groups["final_unlabelled"]
+    if setting in ("S", "SW"):
+        checks = {"detection": groups["final_sparse"]["share"]["ci"][0] >= 0.99}
+        if setting == "S":
+            checks["incremental"] = report["incremental"]["ci"][0] >= 0.50
+        if remaining["share"]["count"] >= 3000:
+            checks["unlabelled_calibration"] = _inside_bands(remaining)
+        return checks
+    if setting in ("D", "W"):
+        return {
+            "yield": remaining["share"]["ci"][0] >= 0.99,
+            "all_calibration": _inside_bands(groups["all"]),
+            "unlabelled_calibration": _inside_bands(remaining),
+        }
+    if setting == "Dnegative":
+        negative = report["negative"]
+        inference = negative["inference"]
+        ready = inference["resolved"]
+        return {
+            "coverage_rejected": negative["coverage"]["ci"][1] < 0.92,
+            "mean_rejected": ready and inference["bootstrap"]["mean"]["ci"][1] < 0.93,
+            "median_rejected": ready and inference["bootstrap"]["median"]["ci"][1] < 0.93,
+        }
+    if (setting, target) == ("L", "ATE"):
+        interval = groups["all"]["inference"].get("bias_ci")
+        return {"bias_direction": interval is not None and interval[1] < -0.25}
+    raise ValueError(f"undeclared property gate {setting}/{target}")
 
 
 def readings_table(rows: pd.DataFrame) -> pd.DataFrame:
@@ -289,7 +346,11 @@ def readings_table(rows: pd.DataFrame) -> pd.DataFrame:
         if phase == "registered" and not missing:
             for target in metrics.TARGETS:
                 part = rows.loc[rows["cell"] == f"{setting}__{target}"].sort_values("replicate")
-                if report[target]["gates"] != _checks(setting, target, part, seeds[setting]):
+                expected = _independent_checks(setting, target, report[target])
+                if (
+                    report[target]["gates"] != expected
+                    or _checks(setting, target, part, seeds[setting]) != expected
+                ):
                     raise ValueError(f"property gates disagree with replay for {setting}/{target}")
         readings.append({"setting": setting, "phase": phase, "readings": _json(report)})
     return pd.DataFrame(readings)
@@ -336,8 +397,15 @@ def summarize_properties(rows: pd.DataFrame) -> pd.DataFrame:
     return property_verdicts.finish(summary, rates)
 
 
-def _read(ctx: Any, row: pd.Series) -> pf.Judged:
-    passed = bool(row["passed"])
+def _read(ctx: pf.Context, row: pd.Series) -> pf.Judged:
+    part = ctx.cell(study.FAMILY, row["cell"]).sort_values("replicate")
+    setting, target = row["cell"].split("__")
+    passed = not part["failed_replicates"].any()
+    if passed and part["phase"].iloc[0] != "smoke":
+        _, seeds = study.phase_jobs("registered")
+        endpoints = _measure(setting, target, part, seeds[setting])
+        checks = _independent_checks(setting, target, endpoints)
+        passed = bool(checks) and all(checks.values())
     return pf.Judged(0.0 if passed else -1.0, passed)
 
 
