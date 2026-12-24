@@ -203,3 +203,41 @@ def test_coverage_projection_keeps_both_adjacent_counts(fixed):
     assert cell["truth"]["shift_intervals"]["bias"] == {"low": 0, "high": 0}
     error = cell["paired"]["absolute_calibration_error"]
     assert error["before"] == error["head"] == error["reference"]
+
+
+def test_common_loss_retains_reference_and_projects_paired_fills(fixed, monkeypatch):
+    reader, pairs = fixed
+    frame = pd.DataFrame({"W": [0.1, 0.3]})
+    truth = {"ate": 0.0}
+    monkeypatch.setattr(canonical_tmle, "_draw", lambda key: (frame.copy(), truth))
+    monkeypatch.setattr(canonical_tmle, "draw_from_seed", lambda *args: (frame.copy(), truth))
+    monkeypatch.setattr(
+        canonical_tmle, "_replicate", lambda *args: (None, None, [{"estimate": math.nan}])
+    )
+    key = pairs[0].key
+    lost = reader.evaluate(key)
+    assert lost["reference_input"] and lost["failure"]["seed"] == str(key.payload["sample_seed"])
+    pairs[0] = Pair(key, lost, lost)
+    summary = reader.summarize(tuple(pairs))["binary"]
+    assert encode(summary)
+    assert summary["reference"] == "matched"
+    reading = summary["cells"]["ate"]["paired"]
+    assert reading["before"]["paired_replicates"] == 5
+    assert reading["reference_truth"]["replicates"] == 6
+    assert reading["status"] == "no projected failure"
+    assert len(reading["accounting"]["legs"]) == 5
+    assert all(
+        row["requested"] == 6 and row["subject_failed"] == 1 and row["reference_failed"] == 0
+        for row in summary["paired_accounting"]["before"]
+    )
+    p = pairs[1]
+    pairs[1] = replace(p, head=p.head | {"rows": [p.head["rows"][0] | {"std_error": 3.0}]})
+    changed = reader.summarize(tuple(pairs))["binary"]["cells"]["ate"]["paired"]
+    assert not changed["accounting"]["passed"]
+    assert changed["status"] == "projected failure"
+    monkeypatch.setattr(canonical_tmle, "draw_from_seed", lambda *args: (frame + 1, truth))
+    incompatible = reader.evaluate(key)
+    pairs[0] = Pair(key, incompatible, incompatible)
+    pending = reader.summarize(tuple(pairs))["binary"]
+    assert pending["reference"].startswith("pending")
+    assert "truth" in pending["cells"]["ate"]

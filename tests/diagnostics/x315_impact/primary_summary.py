@@ -48,9 +48,25 @@ def _side(record, draws, reference):
         accounting = failures.truth_accounting(rows, lost, record=record, n_jobs=1)
         perf = failures.correct_performance(perf, accounting)
         equiv = None
+        paired_accounting = []
+        shared_ratios = {}
         if reference is not None:
             equiv = comparison.equivalence(
                 rows, performance.summarize(rows), perf, record=record, n_jobs=1
+            )
+            correction = failures.paired_accounting(rows, lost, record=record, n_jobs=1)
+            equiv = failures.correct_paired(equiv, correction)
+            paired_accounting = correction.to_dict("records")
+            # The calibration excess compares ratios on the paired intersection.
+            shared = rows.loc[
+                rows.replicate.isin(
+                    rows.loc[rows.implementation == record.implementation, "replicate"]
+                )
+            ]
+            shared_ratios = (
+                performance.summarize(shared)
+                .set_index(["implementation", "estimand"])["se_ratio"]
+                .to_dict()
             )
             equiv = equiv.set_index("estimand").to_dict("index")
     return {
@@ -58,6 +74,8 @@ def _side(record, draws, reference):
         .set_index("estimand")
         .to_dict("index"),
         "paired": equiv,
+        "paired_accounting": paired_accounting,
+        "shared_ratios": shared_ratios,
         "reference": perf.loc[perf.implementation == record.reference]
         .set_index("estimand")
         .to_dict("index"),
@@ -167,6 +185,59 @@ def _worst(a, b, name, anchor):
     return {k: base[k] + (right[k] - left[k]) for k in left}
 
 
+def _paired_correction(reading, anchor, name, a, b):
+    """Project both sets of accounting slacks and replay the original route choice."""
+    if "decision" not in reading or not a["paired_accounting"]:
+        return
+
+    def rows(side):
+        return {
+            r["leg"]: r
+            for r in side["paired_accounting"]
+            if r["estimand"] == name and not r["leg"].endswith("failure bound")
+        }
+
+    left, right = rows(a), rows(b)
+    legs = anchor["decision"]["legs"]
+    base = {
+        "similarity": min(legs[k]["slack"] for k in ("paired_ci_lower", "paired_ci_upper")),
+        **{
+            k: legs[k]["slack"]
+            for k in ("rmse ratio", "coverage difference", "coverage superiority")
+        },
+    }
+    if anchor["row"]["se_comparable"]:
+        base["calibration excess"] = legs["calibration_excess_upper"]["slack"]
+    if left.keys() != base.keys() or right.keys() != base.keys():
+        raise ValueError("missing paired failure leg")
+    projected = []
+    for key, value in base.items():
+        complete, worst = (
+            value + (right[key][field] - left[key][field])
+            for field in ("complete_case", "worst_case")
+        )
+        if not math.isfinite(complete) or not math.isfinite(worst):
+            reading.pop("decision")
+            reading["status"] = "inconclusive: undefined paired failure correction"
+            return
+        passed = worst > 0 if key == "coverage superiority" else worst >= 0
+        projected.append(failures.Leg(key, complete, worst, "paired shift", passed))
+    # check() requires identical subject losses. All reference inputs survived.
+    # Hence both projected failure counts retain the historical zero.
+    gate = failures._paired_gate(0, 0, projected)
+    decision = reading["decision"]
+    decision["comparison_conclusion"], decision["passed"] = failures.accounted_conclusion(
+        decision["comparison_conclusion"],
+        equivalent=decision["paired_similarity"] and decision["subject_not_inferior"],
+        gate=gate,
+    )
+    reading["accounting"] = {
+        "reason": gate[1],
+        "passed": gate[0],
+        "legs": [asdict(x) for x in projected],
+    }
+
+
 def _translate(anchor, a, b, names, reader, uncertainty):
     row = gates.projected(anchor["row"], a, b, names)
     result = {
@@ -222,6 +293,7 @@ def _scenario(primary, scenario, pairs):
         _side(record, [getattr(p, side) for p in pairs], reference) for side in ("before", "head")
     )
     result["accounting"] = {"before": a["accounting"], "head": b["accounting"]}
+    result["paired_accounting"] = {"before": a["paired_accounting"], "head": b["paired_accounting"]}
     for name in names:
         anchor = primary.cells[f"{scenario}/{name}"]
         cell = result["cells"][name]
@@ -265,10 +337,11 @@ def _scenario(primary, scenario, pairs):
             paired["reference_truth"] = a["reference"][name]
             if comparable:
                 paired["absolute_calibration_error"] = {
-                    "before": abs(a["truth"][name]["se_ratio"] - 1),
-                    "head": abs(b["truth"][name]["se_ratio"] - 1),
-                    "reference": abs(a["reference"][name]["se_ratio"] - 1),
+                    "before": abs(a["shared_ratios"][study.implementation, name] - 1),
+                    "head": abs(b["shared_ratios"][study.implementation, name] - 1),
+                    "reference": abs(a["shared_ratios"][study.reference, name] - 1),
                 }
+            _paired_correction(paired, anchor["paired"], name, a, b)
             _status(paired)
     return result
 

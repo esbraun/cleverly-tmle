@@ -51,6 +51,12 @@ def _reference(record, manifest):
     ).sort_index()
 
 
+def _fingerprint(frame):
+    return hashlib.sha256(
+        pd.util.hash_pandas_object(frame, index=True).to_numpy().tobytes()
+    ).hexdigest()
+
+
 def _observe(result):
     return {
         str(name): {
@@ -144,9 +150,8 @@ class Primary:
         module = study.runner()
         original = (scenario, key.replicate, key.payload["n"])
         frame, truth = module._draw(original)
-        sample = hashlib.sha256(
-            pd.util.hash_pandas_object(frame, index=True).to_numpy().tobytes()
-        ).hexdigest()
+        sample = _fingerprint(frame)
+        expected_truth = dict(truth)
         support = {}
         fit = TMLE.fit
 
@@ -157,12 +162,22 @@ class Primary:
             support.update(_observe(fitted.single()))
             return fitted
 
+        def retain_reference(original, _drawn):
+            # Match fit_primary's fresh reference input on a lost subject fit.
+            # Independently replay the published seed without relying on the
+            # potentially mutated frame passed to the failed fit.
+            fresh = module.draw_from_seed(scenario, key.payload["n"], key.payload["sample_seed"])
+            if _fingerprint(fresh[0]) != sample or digest(fresh[1]) != digest(expected_truth):
+                return None
+            payload, _, _ = module._reference_input(original, fresh)
+            return _fingerprint(payload)
+
         # fit_primary raises on every-fit-failed even for a singleton. Use its
         # inner unit with the same validation, stamps and no ambient checkpoint.
         plan = replication._Plan(
             module._replicate,
             lambda _: (frame, truth),
-            None,
+            retain_reference if study.reference else None,
             replication._RowCheck(2 if study.reference else None),
             "primary",
             study.implementation,
@@ -173,9 +188,9 @@ class Primary:
         )
         with patch.object(TMLE, "fit", observe):
             value, failure = replication._fit(plan, task)
-        result = {"sample": sample, "truth": dict(truth), "support": support}
+        result = {"sample": sample, "truth": expected_truth, "support": support}
         if failure is not None:
-            return result | {"failure": failure}
+            return result | {"failure": failure, "reference_input": value}
         rows = value[2] if study.reference else value
         if (
             not support
@@ -222,13 +237,47 @@ class Primary:
             ):
                 raise ValueError("primary reported point changed")
 
+    def _failed_input_matches(self, pair):
+        scenario = pair.key.payload["scenario"]
+        index = pair.key.replicate
+        stamp = pair.before["failure"]
+        if (
+            not pair.before.get("reference_input")
+            or pair.before["reference_input"] != pair.head.get("reference_input")
+            or stamp.get("seed") != str(pair.key.payload["sample_seed"])
+            or stamp.get("implementation") != self.study.implementation
+            or stamp.get("scenarios") != scenario
+            or stamp.get("replicates") != str(index)
+        ):
+            return False
+        for name in self.study.scenarios[scenario]:
+            for impl in self.study.implementations:
+                key = (impl, scenario, index, name)
+                if key not in self.reference.index or not np.isclose(
+                    self.reference.loc[key, "truth"],
+                    pair.before["truth"][name],
+                    rtol=schema.TRUTH_TOLERANCE,
+                    atol=schema.TRUTH_TOLERANCE,
+                ):
+                    return False
+            if name in pair.before["support"] and not np.isclose(
+                pair.before["support"][name]["point"],
+                self.reference.loc[(self.study.implementation, scenario, index, name), "estimate"],
+                rtol=1e-7,
+                atol=1e-9,
+            ):
+                return False
+        return True
+
     def _compatible(self, pairs):
         """Match regenerated sample fingerprints to the Python arm of the paired parquet."""
         if self.reference is None:
             return False
         for pair in pairs:
             if "failure" in pair.before:
-                return False
+                if not self._failed_input_matches(pair):
+                    return False
+                continue
             for row in pair.before["rows"]:
                 key = tuple(row[k] for k in ("implementation", "scenario", "replicate", "estimand"))
                 old = self.reference.loc[key]
