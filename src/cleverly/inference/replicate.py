@@ -44,7 +44,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from typing import Any, Final, Literal, cast
+from typing import TYPE_CHECKING, Any, Final, Literal, cast
 
 import numpy as np
 
@@ -63,6 +63,9 @@ from .._inference_status import (
 from .._refusal import Refusal, RefusalReason
 from .._typing import BoolArray, FloatArray
 from ..data.replicates import ReplicateWeights, replicate_df
+
+if TYPE_CHECKING:
+    from ..estimators._treatment_failure import TargetingFailureRecord
 
 __all__ = [
     "BOOTSTRAP_REFUSAL",
@@ -691,6 +694,8 @@ class ReplicateVariance:
         ``(k,)`` the estimate's gradient over :attr:`covariance`'s estimates, under ``"refit"``.
     failed_replicates : tuple of int, default=()
         The replicate columns whose refit raised or withheld an estimate the gradient reads.
+    targeting_failures : tuple of tuple, default=()
+        Each rejected DR-TMLE targeting attempt, indexed by replicate column.
 
     Attributes
     ----------
@@ -705,6 +710,7 @@ class ReplicateVariance:
     covariance: RefitCovariance | None = None
     gradient: FloatArray | None = None
     failed_replicates: tuple[int, ...] = field(default=())
+    targeting_failures: tuple[tuple[int, TargetingFailureRecord], ...] = ()
 
     @property
     def refit_variance(self) -> float:
@@ -969,7 +975,7 @@ def refit_withheld(status: str) -> bool:
 
 def refit_estimates(
     estimates: Mapping[str, Any],
-    refits: Sequence[tuple[int, Mapping[str, Any] | None, str]],
+    refits: Sequence[tuple[int, Mapping[str, Any] | None, str | TargetingFailureRecord]],
     rw: ReplicateWeights,
     *,
     support_of: Callable[[str, str, Any], Any] | None = None,
@@ -1016,9 +1022,14 @@ def refit_estimates(
     full = np.array([float(linear[name].inference_value) for name in names])
     failed: dict[str, list[int]] = {name: [] for name in names}
     raised: list[tuple[int, str]] = []
+    unsafe: list[tuple[int, TargetingFailureRecord]] = []
     for row, (code, refit, what) in enumerate(refits):
         if refit is None:
-            raised.append((int(code), what))
+            if isinstance(what, str):
+                raised.append((int(code), what))
+            else:
+                unsafe.append((int(code), what))
+                raised.append((int(code), f"{what.message} {what.stage}: {what.reason}"))
             for name in names:
                 failed[name].append(int(code))
             continue
@@ -1042,10 +1053,12 @@ def refit_estimates(
     shared = RefitCovariance(
         names=names, matrix=matrix, values=values, full=full, failures=tuple(raised)
     )
+    failures = tuple(unsafe)
     out: dict[str, Any] = {}
     for name, item in linear.items():
         if name not in names:
-            out[name] = replace(item, replicate=replace(item.replicate, route="refit"))
+            record = replace(item.replicate, route="refit", targeting_failures=failures)
+            out[name] = replace(item, replicate=record)
             continue
         gradient = np.zeros(len(names))
         gradient[names.index(name)] = 1.0
@@ -1055,6 +1068,7 @@ def refit_estimates(
             covariance=shared,
             gradient=gradient,
             failed_replicates=tuple(failed[name]),
+            targeting_failures=failures,
         )
         out[name] = with_refit(item, record, support_of=support_of, floor=floor)
     return out
@@ -1090,6 +1104,10 @@ def with_refit(
     status: str | None = None
     if record.failed_replicates:
         status = REPLICATE_REFIT_STATUS
+        if record.targeting_failures:
+            status = precedent_status(
+                (estimate.inference, status, record.targeting_failures[0][1].code)
+            )
     elif floor is not None and record.df < floor:
         status = REPLICATE_REFIT_FLOOR_STATUS
     if status is not None:

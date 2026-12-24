@@ -465,7 +465,7 @@ from ._strata import (
     stratum_probabilities,
     unscale_block,
 )
-from ._treatment_failure import targeting_attempt
+from ._treatment_failure import TargetingFailureRecord, TargetingSafetyError, targeting_attempt
 from ._tuned_policies import (
     PointTunedPolicies,
     check_point_tunings,
@@ -5844,7 +5844,9 @@ class TMLE:
         refitter.simultaneous = False
         refitter.n_jobs = 1
 
-        def one(r: int) -> tuple[int, dict[str, ParameterEstimate] | None, str]:
+        def one(
+            r: int,
+        ) -> tuple[int, dict[str, ParameterEstimate] | None, str | TargetingFailureRecord]:
             try:
                 with _suppressed(), not_kept("replicate refit"):
                     result = refitter.refit(
@@ -5853,6 +5855,8 @@ class TMLE:
                         frozen_folds=(folds,),
                         frozen_seeds=(seed,),
                     )
+            except TargetingSafetyError as error:
+                return r, None, error.record
             except Exception as error:  # recorded on the estimate, never ignored
                 return r, None, f"{type(error).__name__}: {str(error)[:80]}"
             return r, dict(result.estimates), ""
@@ -5877,11 +5881,16 @@ class TMLE:
             }
         )
         if failed:
+            status = (
+                "drtmle_targeting_unsafe"
+                if any(isinstance(what, TargetingFailureRecord) for _, _, what in refits)
+                else "replicate_refit_plugin"
+            )
             _warn(
                 "replicate_variance='refit': the refit under replicate column(s) "
                 f"{[rw.columns[code] for code in failed]} raised or withheld an estimate, so the "
                 "estimates that read it withhold their interval (status "
-                "'replicate_refit_plugin'). result.estimates[name].replicate.failures says what "
+                f"'{status}'). result.estimates[name].replicate.failures says what "
                 "happened.",
                 DataWarning,
                 stacklevel=3,

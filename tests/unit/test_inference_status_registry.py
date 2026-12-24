@@ -59,6 +59,7 @@ PRECEDENCE = (
     "constant_node_plugin",
     "stack_failure_plugin",
     "jackknife_refit_plugin",
+    "drtmle_targeting_unsafe",
     "replicate_refit_plugin",
     "replicate_refit_floor_plugin",
     "concentrated_psu_plugin",
@@ -90,7 +91,8 @@ SHOWN = (
 WITHHELD = tuple(status for status in PRECEDENCE if status not in SHOWN)
 #: Statuses whose interval no roadmap item plans to reopen: the owner removed the
 #: non-TMLE baseline items on 2026-11-14, so the record's alternative is the route.
-NO_REOPEN_ROUTE = frozenset({"adaptive_baseline_plugin"})
+#: A rejected DR-TMLE update is a sample failure, with no roadmap item to reopen it.
+NO_REOPEN_ROUTE = frozenset({"adaptive_baseline_plugin", "drtmle_targeting_unsafe"})
 
 
 def _status_table() -> list[list[str]]:

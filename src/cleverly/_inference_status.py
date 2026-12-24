@@ -130,6 +130,7 @@ InferenceStatus = Literal[
     "constant_node_plugin",
     "stack_failure_plugin",
     "jackknife_refit_plugin",
+    "drtmle_targeting_unsafe",
     "replicate_refit_plugin",
     "replicate_refit_floor_plugin",
     "concentrated_psu_plugin",
@@ -1920,6 +1921,24 @@ STATUS_RECORDS: Mapping[str, StatusRecord] = MappingProxyType(
             ),
             code=RefusalReason.INFERENCE_GAP,
         ),
+        "drtmle_targeting_unsafe": StatusRecord(
+            plain_reason=(
+                "A required DR-TMLE update failed a targeting safety check. "
+                "The failure record identifies the equation and the rejected step."
+            ),
+            reason=(
+                "DR-TMLE reports no confidence interval, no p-value and no standard error "
+                "when a required refit fails a targeting safety check. The full-sample "
+                "point estimate stands. Its curve remains diagnostic under "
+                "plugin_std_error and plugin_interval."
+            ),
+            assessment_note="a required DR-TMLE targeting update failed a safety check",
+            bootstrap_note="a failed targeting update invalidates the dependent distribution",
+            diagnostic_noun="DR-TMLE targeting safety diagnostic",
+            reopened_by=None,
+            alternative=NO_ALTERNATIVE,
+            code=RefusalReason.INVALID_DECLARATION,
+        ),
         "replicate_refit_plugin": StatusRecord(
             plain_reason=(
                 "A refit under one of the replicate weight columns raised or withheld this "
@@ -2335,6 +2354,7 @@ PARAMETER_STATUSES: Final[frozenset[str]] = frozenset(
         FEW_DECIDING_CLUSTERS_STATUS,
         "stack_failure_plugin",
         "jackknife_refit_plugin",
+        "drtmle_targeting_unsafe",
         "replicate_refit_plugin",
         "replicate_refit_floor_plugin",
         "concentrated_psu_plugin",
