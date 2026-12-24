@@ -2190,7 +2190,8 @@ committed red-cell fits is 2.25. An effect curve reports both objects:
 A joint-coverage cell reads the default band of a fit and the pointwise intervals of the same fit.
 The band cell passes when its 99% joint-coverage interval lies inside $[0.92, 0.98]$. The control
 cell reads the pointwise intervals jointly and passes when its 99% upper endpoint is below 0.95.
-The control shows that the band's wider critical value does work.
+The rules overlap. For example, an interval from 0.924 to 0.937 satisfies both.
+These checks do not test a difference in coverage or isolate the effect of the critical value.
 `tests/unit/test_simultaneous_cell_design.py` checks before any run that each control can fail.
 
 Each study page gives the measured coverage. Every committed multiplier band cell of a fit measures
