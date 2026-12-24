@@ -261,6 +261,13 @@ treatment over time.
 [Few clusters](../technical-reference/inference.md#few-clusters) gives each floor and the
 estimators it covers.
 
+A `StructuralNestedMean` fit also counts the clusters behind each estimate. If only 6 of 250 clinics
+have patients who stopped treatment, the effect of stopping rests on those 6, and its interval uses
+a t distribution sized for them. The count gives less credit when one clinic holds most of those
+patients, so three uneven clinics can count as fewer than 3. Below 3, that estimate reports no
+interval, and the other estimates of the fit keep theirs ([how the clusters are
+counted](../technical-reference/structural-dynamic-effects.md#clusters)).
+
 For TMLE and `DRTMLE` (a TMLE variant whose interval aims to stay valid when one of the two models
 is wrong), these rules also apply to each reported subgroup (stratum). Below the floor, the fit's
 bootstrap is published as `bootstrap sd` and a percentile range, and its summary labels both as

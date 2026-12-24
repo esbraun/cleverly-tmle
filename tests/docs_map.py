@@ -682,6 +682,7 @@ AREAS: tuple[Area, ...] = (
             S + "validation/_readings.py",
             S + "validation/_level_placebo.py",
             S + "validation/_interpretation.py",
+            S + "validation/_fit_record.py",
             S + "validation/outcome_processes.py",
             S + "validation/_point_generated.py",
             S + "validation/_longitudinal_plasmode.py",

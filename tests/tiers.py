@@ -360,6 +360,7 @@ ONCE: frozenset[str] = frozenset(
         "simultaneous_cells",
         "small_sample_wald_design",
         "snmm_cell_floor_design",
+        "snmm_clustered_thin_design",
         "snmm_few_folds_design",
         "snmm_near_floor_design",
         "sparse_arm_support",
@@ -387,6 +388,9 @@ ONCE: frozenset[str] = frozenset(
         "underflow_rerun",
         "variable_importance_design",
         "vector_mtp_design",
+        "verdict_limits",
+        "verdict_setting_homes",
+        "verdict_settings",
         "verification_budget",
         "weighted_ltmle_crossfit_convention",
         "weighted_ltmle_method_study",
@@ -409,6 +413,7 @@ ONCE: frozenset[str] = frozenset(
 #: on every interpreter.
 EVERY_WITH_STUDY_IMPORTS: frozenset[str] = frozenset(
     {
+        "fit_record",
         "missingness_tilt_targeted",
         "sensitivity_summaries",
         "support_reason_text",

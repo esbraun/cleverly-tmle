@@ -41,8 +41,8 @@ from cleverly.longitudinal import (
 from cleverly.msm import MSM
 from cleverly.survival import diagnostics as survival_diagnostics
 from cleverly.validation import refute
+from cleverly.validation._fit_record import regimen_kinds
 from cleverly.validation._interpretation import (
-    _BAND_STUDY,
     PATH_PIT_INSTRUMENT,
     VERDICT_EVIDENCE,
     FitConfiguration,
@@ -51,7 +51,6 @@ from cleverly.validation._interpretation import (
     fit_configuration,
     path_calibration_configuration,
     plain_mismatches,
-    regimen_kinds,
     resolve,
 )
 from tests.studies import canonical_point_survival_hazard as hazard_study
@@ -299,12 +298,12 @@ PLACEBO: dict[str, tuple[Callable[[], Any], str, list[str]]] = {
     "dynamic": (
         lambda: survival(regimens=(RULE, NEVER)),
         "ate_regimen[plan vs never @ t=2]",
-        ["regimen kinds 'dynamic and static'"],
+        ["regimen kinds 'dynamic and static'", "declared target 'unnamed'"],
     ),
     "stochastic": (
         lambda: survival(regimens=(DRAWN, NEVER)),
         "ate_regimen[plan vs never @ t=2]",
-        ["regimen kinds 'static and stochastic'"],
+        ["regimen kinds 'static and stochastic'", "declared target 'unnamed'"],
     ),
     "isotonic": (
         lambda: survival(settings=(("isotonic", True),)),
@@ -357,7 +356,7 @@ PLACEBO: dict[str, tuple[Callable[[], Any], str, list[str]]] = {
             )
         ),
         END,
-        ["procedure 'hajek, declared bounds'"],
+        ["procedure 'hajek, propensity bounds (0.2, 1)'"],
     ),
     "fewer_derivative_draws": (
         lambda: gformula(10, n_derivative_draws=2),
@@ -385,7 +384,10 @@ PLACEBO: dict[str, tuple[Callable[[], Any], str, list[str]]] = {
     "larger_tilt": (
         lambda: ipsi(5.0),
         "ate_regimen[up vs natural course]",
-        ["regimen kinds 'incremental x1 and incremental x5'"],
+        [
+            "regimen kinds 'incremental x1 and incremental x5'",
+            "declared target 'incremental x1 and incremental x5'",
+        ],
     ),
     "horvitz_thompson": (
         lambda: end_of_study(
@@ -683,20 +685,27 @@ def test_repeated_splits_do_not_borrow_the_dose_panel_row() -> None:
     assert readings[1].sentence.endswith(f"This fit differs on {FIVE}.")
 
 
-def test_only_the_band_rows_escape_the_design_axes() -> None:
-    """Containment exempts the band study's rows and no other longitudinal row.
-
-    The dose-panel row names no weights and no regimen kinds, so a weighted fit, or another
-    regimen, still borrows its verdict until X322 restricts them. A held dose cannot: ``refute``
-    refuses a placebo on one whose support moves with the covariates.
-    """
-    unrestricted = {
-        row.study[0]
+def test_no_longitudinal_row_escapes_the_design_axes() -> None:
+    """Every longitudinal row that is not exact names its design, its weights and its plans."""
+    rows = [
+        row
         for row in VERDICT_EVIDENCE
-        if any(value is not None for value in row.scope.nodes or ()) and row.scope.decisions is None
+        if not row.exact and any(value is not None for value in row.scope.nodes or ())
+    ]
+    assert {row.study[0] for row in rows} == {
+        study.STUDY.slug,
+        evalue_study.STUDY.slug,
+        path_study.STUDY.slug,
+        band_study.STUDY.slug,
     }
-    assert unrestricted == {_BAND_STUDY}
+    for row in rows:
+        for field in ("decisions", "horizons", "survival_models", "regimens", "procedures"):
+            assert getattr(row.scope, field) is not None, (row.study[1], field)
+        assert row.scope.weighted == {False} and row.scope.targets is not None, row.study[1]
 
+
+def test_a_held_dose_has_no_placebo() -> None:
+    """``refute`` refuses a placebo on a dose whose support moves with the covariates."""
     frame = band_study.draw_law(band_study.CELLS["LJ1"].law, 2_000, 5)
     columns = {**band_study.PANEL_COLUMNS, "treatment": "A1"}
     held = [DynamicRegimen(plan.label, plan.plan[:1]) for plan in band_study.REGIMENS.values()]
@@ -728,11 +737,12 @@ OTHER: dict[str, tuple[str, Any]] = {
     "procedure": ("procedure", "another"),
     "targeting": ("targeting scheme", "one_step"),
     "weighted": ("weighted", True),
+    "target": ("declared target", "another"),
 }
 
 
 def _licensed_fits() -> list[tuple[VerdictEvidence, FitConfiguration]]:
-    """Each longitudinal row of the two studies, with the configuration of its measured fit."""
+    """Each longitudinal row of the three studies, with the configuration of its measured fit."""
     out = []
     for row in VERDICT_EVIDENCE:
         if row.study[:1] == (study.STUDY.slug,):
@@ -745,12 +755,16 @@ def _licensed_fits() -> list[tuple[VerdictEvidence, FitConfiguration]]:
             out.append((row, fit))
         elif row.study[:1] == (evalue_study.STUDY.slug,) and row.rule == "time_to_event":
             out.append((row, fit_configuration(time_to_event(), evalue_study.NUMERATOR)))
+        elif row.study[1:2] == ("refuter_size/LJ1__placebo",):
+            cell = band_study.CELLS["LJ1"]
+            fit = fit_configuration(dose_panel(1), cell.estimand)
+            out.append((row, replace(fit, replicates=20, placebo_draw=cell.placebo_draw)))
     return out
 
 
 def test_changing_one_axis_withdraws_the_licence_and_names_it() -> None:
     fits = _licensed_fits()
-    assert len(fits) == 14
+    assert len(fits) == 15
     for row, fit in fits:
         assert row.scope.mismatches(fit) == []
         for field, (axis, value) in OTHER.items():
@@ -763,11 +777,7 @@ def test_changing_one_axis_withdraws_the_licence_and_names_it() -> None:
 
 
 def test_an_unrelated_fit_is_compared_with_its_own_kind_of_study() -> None:
-    """A survival fit that differs on many axes is still nearest to the survival row.
-
-    The dose-panel row names fewer axes, so by the count of all mismatches alone it would come
-    first.
-    """
+    """A survival fit that differs on many axes is still nearest to the survival row."""
     frame, _ = make_point_survival(9_000, seed=11, n_times=3)
     frame["w"] = _weights(len(frame))
     data = LongitudinalData.from_time_to_event(
@@ -796,15 +806,32 @@ def test_an_unrelated_fit_is_compared_with_its_own_kind_of_study() -> None:
     assert not reading.licensed
     assert "outcome families ['survival']" in reading.sentence
     assert "a survival outcome, a discrete treatment, 2 time points" in reading.plain
-    own, panel = (
-        next(
-            len(row.scope.mismatches(fit))
-            for row in VERDICT_EVIDENCE
-            if row.study[1:2] == (f"refuter_size/{cell}__placebo",)
-        )
-        for cell in ("L1", "LJ1")
+
+
+def test_a_fit_is_compared_with_a_study_of_its_own_method() -> None:
+    """An in-sample structural nested fit differs from two rows on as many axes.
+
+    The count of the axes alone would name the earlier row, which studied sequential
+    G-computation.
+    """
+    estimator = structural(blip_features={1: ["W1"], 2: ["W1"]})
+    estimator.n_folds = 1
+    fit = replace(
+        fit_configuration(end_of_study(estimator), END), replicates=20, placebo_draw="markov"
     )
-    assert own > panel, "the count alone names the right row, so this is no witness"
+    rows = [row for row in VERDICT_EVIDENCE if (row.instrument, row.rule) == ("placebo", "t")]
+    other, own = (
+        next(row for row in rows if row.study[1:2] == (f"refuter_size/{cell}__placebo",))
+        for cell in ("B1", "SN1")
+    )
+    assert rows.index(other) < rows.index(own)
+    assert len(other.scope.mismatches(fit)) == len(own.scope.mismatches(fit)) == 2
+    assert all(len(row.scope.mismatches(fit)) >= 2 for row in rows)
+    reading = resolve("placebo", "t", fit)
+    assert not reading.licensed
+    assert reading.sentence.endswith(
+        "This fit differs on cross-fitting 'off' and procedure 'feature blips'."
+    )
 
 
 # ---- the records ----------------------------------------------------------------------------

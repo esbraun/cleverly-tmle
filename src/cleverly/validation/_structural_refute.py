@@ -264,11 +264,11 @@ def structural_configuration(result: Any, estimand: str) -> FitConfiguration:
         The scope axes as the fitted result records them.
     """
     from ..targets.base import parameter_stem
+    from ._fit_record import UNNAMED, declared_target, regimen_kinds
     from ._interpretation import (
         FitConfiguration,
         _cross_fitting_axis,
         learner_fingerprint,
-        regimen_kinds,
     )
 
     data = result.data
@@ -304,6 +304,11 @@ def structural_configuration(result: Any, estimand: str) -> FitConfiguration:
     intercepts = all(
         not feature.factors for node in result.config.nodes for feature in node.features
     )
+    regimens = None
+    if parameter_stem(estimand) in ("ey_regimen", "ate_regimen"):
+        # A blip coefficient or the reference mean names no regimen in brackets.
+        label = estimand.partition("[")[2][:-1]
+        regimens = regimen_kinds(result.static_regimens, label) or UNNAMED
     return FitConfiguration(
         method=type(estimator).__name__,
         estimand_kind=parameter_stem(estimand),
@@ -323,8 +328,8 @@ def structural_configuration(result: Any, estimand: str) -> FitConfiguration:
         decisions=int(data.n_decisions),
         # The class takes one end-of-study outcome.
         horizon=int(data.n_times),
-        # A blip coefficient or the reference mean names no regimen in brackets.
-        regimens=regimen_kinds(result.static_regimens, estimand.partition("[")[2][:-1]),
+        regimens=regimens,
+        target=declared_target(result, estimand),
         procedure="intercept blips" if intercepts else "feature blips",
         weighted=bool(data.is_weighted),
     )

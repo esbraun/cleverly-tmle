@@ -1,5 +1,13 @@
 # Structural nested mean model near the information floor
 
+**Recorded before** X318, the Student $t$ reference sized by the clusters that decide each estimate,
+listed in the [recorded-before
+ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md) that
+identifies the recorded run. The change moves only the two clustered cells, which state no verdict.
+Their coverage near 0.89 is that of the earlier normal reference. The [study of few deciding
+clusters](snmm-clustered-thin.md) measures the shipped interval. Every gated cell is unclustered, so
+the result stands.
+
 This study checks the 95% intervals of {class}`~cleverly.longitudinal.StructuralNestedMean` where a
 coefficient rests on a few rows. The first-order variance is too small there, because each row pulls
 the fit toward itself. The reported curves carry
@@ -187,17 +195,18 @@ correction cover 0.9319 to 0.9346, and each fails its coverage band as declared.
 
 Three readings carry no gate:
 
-- **Clusters.** The coefficients that rest on the thin cell cover 0.8930 to 0.8970. A fit with 200
-  clusters reads the normal reference, although about six clusters decide those coefficients. The
-  standard errors are the right size: their root-mean-square ratio to the spread is 0.992 to 0.998. Without
-  clusters the same coefficients read a $t$ on about five degrees of freedom.
-- **Weights.** They cover 0.9397 and 0.9413. On the gated root-mean-square scale their standard errors match the
-  spread (0.994 and 0.996), so the shortfall is not in the average variance. The variance estimate itself
-  varies more than without weights.
-- **Splines.** Coverage is 0.9417 or more in every spline band, but the mean-SE ratio falls to 0.8646. Five of
-  the twelve spline bands would fail the SE-ratio gate. The error of
-  the treatment probabilities is larger there than with the `GLM` on the same samples
-  (`treatment_rmse` in `attempts.csv`).
+- **Clusters.** The coefficients that rest on the thin cell cover 0.8930 to 0.8970. In this run a
+  fit with 200 clusters read the normal reference, although about six clusters decided those
+  coefficients. The standard errors are the right size: their root-mean-square ratio to the spread
+  is 0.992 to 0.998. Without clusters the same coefficients read a $t$ on about five degrees of
+  freedom.
+- **Weights.** They cover 0.9397 and 0.9413. On the gated root-mean-square scale their standard
+  errors match the spread (0.994 and 0.996), so the shortfall is not in the average variance. The
+  variance estimate itself varies more than without weights.
+- **Splines.** Coverage is 0.9417 or more in every spline band, but the mean-SE ratio falls to
+  0.8646. Five of the twelve spline bands would fail the SE-ratio gate. The error of the treatment
+  probabilities is larger there than with the `GLM` on the same samples (`treatment_rmse` in
+  `attempts.csv`).
 
 `rare1` kept 40% of its attempts. The rest were refused because a training fold separated the rare
 level, so its coverage describes the samples on which the default `GLM` returns. The cell floor refused
@@ -273,7 +282,7 @@ the committed results and checked at the precision printed.
 | limit | what it means for use |
 | --- | --- |
 | continuous outcomes | every law has a Gaussian outcome with constant variance. A binary outcome near the floor is not measured |
-| clusters | a coefficient that rests on a few clusters covers about 0.89 with 200 clusters. The interval is too short |
+| clusters | the clustered cells ran on the earlier reference, where a coefficient that rests on a few clusters covers about 0.89. The [study of few deciding clusters](snmm-clustered-thin.md) measures the shipped interval |
 | weights | with lognormal weights such a coefficient covers about 0.94, on the samples the floor lets through |
 | conditional on a fit that returns | samples with fewer than five rows' worth of information are refused, and many near the floor are refused by a learner |
 | learners | the treatment `GLM` of a gated cell is correct for its law. The outcome `GLM` is linear, which is only approximate on `r04b` and the six band laws. The spline cells are reported |

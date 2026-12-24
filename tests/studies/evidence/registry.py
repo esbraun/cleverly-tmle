@@ -935,6 +935,7 @@ def registered() -> tuple[StudyRecord, ...]:
     )
     from tests.studies.separable_effects import STUDY as SEPARABLE_EFFECTS
     from tests.studies.small_sample_wald import STUDY as SMALL_SAMPLE_WALD
+    from tests.studies.snmm_clustered_thin import STUDY as SNMM_CLUSTERED_THIN
     from tests.studies.snmm_near_floor import STUDY as SNMM_NEAR_FLOOR
     from tests.studies.stratified_drtmle_foldwise import STUDY as STRATIFIED_DRTMLE_FOLDWISE
     from tests.studies.structural_nested_mean_repeated import (
@@ -1143,6 +1144,7 @@ def registered() -> tuple[StudyRecord, ...]:
         SEQUENTIAL_BASELINES,
         STRUCTURAL_NESTED_MEAN,
         SNMM_NEAR_FLOOR,
+        SNMM_CLUSTERED_THIN,
         BLIP_PROJECTION,
         BLIP_PROJECTION_LADDER,
         PARAMETRIC_GFORMULA,

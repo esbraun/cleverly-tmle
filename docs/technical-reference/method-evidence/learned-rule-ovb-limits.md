@@ -343,9 +343,9 @@ monotone in the strength. The confidence-limit robustness value is read at its o
 $|\rho|\,\mathrm{RV}_a/\sqrt{1 - \mathrm{RV}_a}$, so it can print descriptive beside licensed
 limits.
 
-Three axes stay
+Two axes stay
 unkeyed, as in [omitted-variable bound limit coverage](ovb-limit-coverage.md): the law of the
-data, the split count of the split-mean row, and $n$ above 2,000, where the covariate cap admits
+data, and $n$ above 2,000, where the covariate cap admits
 more covariates. `tests/unit/test_learned_rule_ovb_limits_registry.py` checks each row against a
 declared fit of its cells, and a control for each keyed axis, fresh fits included, shows that a
 fit outside it prints descriptive.
@@ -426,10 +426,10 @@ from the committed results and checked at the precision printed.
 | limitation | what it means for use |
 | --- | --- |
 | There is no cross-implementation evidence | No maintained package computes this bound for a learned-rule value |
-| One law, size, strength and learner per cell | Each row needs the cell's learners, plug-in rule, fold count, unweighted rows and pooled targeting at $n \ge 2000$, and a bias multiplier at most the cells' 0.274; a fit outside any of these prints the descriptive sentence and names the covered configuration |
+| One law, size, strength and learner per cell | Each row needs the cell's learners, plug-in rule, fold count, unweighted rows and pooled targeting at $n \ge 2000$, and a bias multiplier at most the cells' 0.274. A declared `g_bounds=`, one-step targeting or targeting looser than the default is outside the rows too. A fit outside any of these prints the descriptive sentence and names the covered configuration |
 | The law, and $n$ above 2,000, are not keyed | As for the shipped `ovb_limit` rows, a fit on another law with the cell's settings reads licensed; above $n = 2{,}000$ the covariate cap admits more covariates than the cells had |
 | The scope names the measured parameters | Another comparator than `Static(0)` or the natural course, another stratum coding, or the optimal value with an estimated $g$ is outside the rows |
-| The split-mean row does not key the split count | The configuration records no split count, so the `learned_rule+split_mean` row covers any `repeats` though S3 measured five. The limit combines the splits as one draw at every count, the argument the estimate's own row T38 rests on, and the row's sentence says the count was not measured |
+| The split-mean row covers five splits only | S3 measured `repeats=5`, so a `learned_rule+split_mean` limit at another `repeats` prints the descriptive sentence |
 | The fold-norm scale is not told from the point scale | At these laws the gap $\bar\nu_n/\nu_n - 1$ is at most about 3%, so a limit on the point scale would also pass; the unit witnesses in `tests/unit/test_learned_rule_bound_limits.py` carry the scale choice |
 | Three arms, the optimal value with an estimated $g$ and the in-sample optimal value report only | S8 to S10 add no row: their estimates read experimental, and a limit cannot read better than its estimate |
 | S5 refuses about 5% of its limits at $z = 0$ | The refused fits keep their point bound; the licensed coverage is that of the fits that report limits |

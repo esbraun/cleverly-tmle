@@ -318,7 +318,7 @@ def _functionals(
             )
             for label in regimens
         }
-        for label, (value, curve) in levels.items():
+        for label, (value, curve, _) in levels.items():
             values[f"level[{label}]"] = value
             curves[f"level[{label}]"] = curve
             if label != reference:
@@ -800,7 +800,8 @@ def _cluster_standard_error(curve: np.ndarray, cluster: np.ndarray) -> float:
 
 
 def _clustered_fits() -> tuple[StructuralNestedMeanResult, StructuralNestedMeanResult]:
-    frame = _clustered()
+    # At 60 clusters every estimate rests on more than 40, so the fit keeps its normal band.
+    frame = _clustered(n_clusters=60)
     settings = {
         **GLMS,
         "n_folds": 1,
