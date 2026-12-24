@@ -174,7 +174,7 @@ def score_paired() -> Any:
 
 
 def score_two_clusters() -> Any:
-    """A comparison on two clusters: every row reports its point with no interval."""
+    """A comparison on two clusters, in sample: every row reports its point with no interval."""
     study = CausalStudy(
         _frame(),
         design=PointTreatment(outcome="Y", treatment="A", adjustment=("age", "W2"), cluster="site"),
@@ -190,6 +190,7 @@ def score_two_clusters() -> Any:
             score_kind="external",
             compare="other",
             compare_computed_from=["age"],
+            cross_fit=False,
             **_learners(),
         )
 

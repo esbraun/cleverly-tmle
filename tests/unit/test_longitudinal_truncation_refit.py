@@ -567,12 +567,13 @@ def test_a_replay_takes_the_sparse_history_label_of_its_own_bound(repeats) -> No
         assert len(curve) == 2 * len(fitted.estimates)
 
 
-@pytest.mark.parametrize("repeats", [1, 2])
+@pytest.mark.parametrize("repeats", [1, 3])
 def test_a_replayed_restricted_mean_drops_the_sparse_reason_of_the_fit(  # type: ignore[no-untyped-def]
     repeats, monkeypatch
 ) -> None:
     """A restricted mean of a draw starts its replay from the draw's own records too."""
-    # Three nodes, because a supported row covers the repeated cross-fitted survival fit there.
+    # Three nodes and five folds, because a supported row covers the repeated cross-fitted survival
+    # fit there.
     rng = np.random.default_rng(3)
     columns = {name: rng.normal(size=600) for name in ("W1", "W2")}
     alive = observed = np.ones(600, dtype=bool)
@@ -592,7 +593,11 @@ def test_a_replayed_restricted_mean_drops_the_sparse_reason_of_the_fit(  # type:
         "baseline": ("W1", "W2"),
         "censoring": ("C1", "C2", "C3"),
     }
-    settings = {**SETTINGS, "outcome_learner": LogisticRegression(max_iter=1000)}
+    settings = {
+        **SETTINGS,
+        "n_folds": 5,
+        "outcome_learner": LogisticRegression(max_iter=1000),
+    }
     code = STATUS_RECORDS[SPARSE_ARM_STATUS].reopened_by
     shown = STATUS_RECORDS[SPARSE_ARM_STATUS].shown_reason
 

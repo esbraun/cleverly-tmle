@@ -342,7 +342,7 @@ def planned_fits() -> Any:
     return ate_effect().planned_fits(
         outcome_learner=SuperLearner(library=library, n_folds=3),
         treatment_learner=LogisticRegression(),
-        n_folds=3,
+        n_folds=5,
         n_bootstrap=2,
         random_state=0,
         q_bounds=(-20.0, 20.0),

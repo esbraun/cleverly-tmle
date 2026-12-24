@@ -80,7 +80,7 @@ COLUMNS: dict[str, Any] = {
     "time_varying": [[], ["L2"]],
     "censoring": ["C1", "C2"],
 }
-N, FOLDS = 1000, 3
+N, FOLDS = 1000, 5
 
 
 def logistic() -> LogisticRegression:
@@ -317,7 +317,7 @@ def test_wb1_each_fold_is_evaluated_under_its_own_rule_pair(result: Longitudinal
 
 
 #: W-b1c: the first-node threshold of each fold's known pair, different in every fold.
-_THRESHOLDS = (0.0, 0.2, 0.4)
+_THRESHOLDS = (0.0, 0.1, 0.2, 0.3, 0.4)
 _ALPHA = 0.9995
 
 
@@ -406,7 +406,7 @@ def test_wb1c_fold_specific_rules_target_through_one_pooled_fluctuation(
         stitched[owner == k] = pair[owner == k]
     np.testing.assert_array_equal(fit_.assignment, stitched)
     # Premise: the pairs disagree on more than a tenth of the rows.
-    assert float(np.mean(pairs[0][:, 0] != pairs[2][:, 0])) > 0.1
+    assert float(np.mean(pairs[0][:, 0] != pairs[-1][:, 0])) > 0.1
 
     plan = learned_plan(LearnedRegimen(), data)
     initial = {time: np.full(data.n, np.nan) for time in (1, 2)}
@@ -724,7 +724,7 @@ def test_the_record_reports_weights_shares_and_gaps(result: LongitudinalResult) 
     assert abs(over_all - disagree_two) > 1e-3
     assert record.nodes[0].arms == ("0.0", "1.0") or record.nodes[0].arms == ("0", "1")
     text = record.describe()
-    assert "3 rule pairs" in text and "Node 1 (A1)" in text and "Node 2 (A2)" in text
+    assert f"{FOLDS} rule pairs" in text and "Node 1 (A1)" in text and "Node 2 (A2)" in text
     assert record.target.startswith("fold-size-weighted")
     assert " ".join(text.split()) in " ".join(str(result.summary(detail="full")).split())
 

@@ -52,7 +52,7 @@ def test_every_note_of_the_checks_fires() -> None:
 def test_the_overlap_reading_names_the_thinnest_time_point() -> None:
     summary = _check("overlap_means").summary()
     assert summary.reading == (
-        "Overlap is thinnest for never at time 2: 44.2 effective rows of 61 followed."
+        "Overlap is thinnest for never at time 2: 46.7 effective rows of 61 followed."
     )
     competing = _check("overlap_competing").summary().reading
     assert competing.startswith("Overlap is thinnest for never (cause relapse, horizon 2)")

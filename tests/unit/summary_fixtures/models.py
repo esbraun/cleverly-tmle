@@ -46,7 +46,7 @@ def _fit(estimator: Any, frame: Any) -> Any:
 def cross_fitted() -> NuisanceDiagnostics:
     """A cross-fitted fit of a binary outcome: two probability models, tested slopes."""
     fit = _fit(
-        TMLE(outcome_learner=_logistic(), treatment_learner=_logistic(), n_folds=3, random_state=0),
+        TMLE(outcome_learner=_logistic(), treatment_learner=_logistic(), n_folds=5, random_state=0),
         _binary(),
     )
     return fit.diagnostics.nuisance_models()
