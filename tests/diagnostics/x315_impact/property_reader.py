@@ -20,6 +20,7 @@ D = "double_robustness"
 LADDER = "root_n_and_efficiency"
 RATE = "root_n_rate"
 INDEX = ["property", "cell"]
+_COMPARE = {">": operator.gt, "<": operator.lt, ">=": operator.ge, "<=": operator.le}
 VALUES = (
     "targeting_displacement",
     "necessity_displacement",
@@ -72,11 +73,7 @@ def _boundaries(module, row):
                 "boundary": float(bound),
                 "value": value,
                 "slack": float(value - bound if op.startswith(">") else bound - value),
-                "passed": bool(
-                    {">": operator.gt, "<": operator.lt, ">=": operator.ge, "<=": operator.le}[op](
-                        value, bound
-                    )
-                ),
+                "passed": bool(_COMPARE[op](value, bound)),
                 "or_group": either,
             }
         )
@@ -276,6 +273,35 @@ def _switches(left, right, anchor, bound, level):
             ],
         }
     return out
+
+
+def _count_conflicts(decision, switches):
+    """Flag endpoint disagreements without substituting a count-based verdict.
+
+    Compare each registered inequality separately, including each arm of an OR.
+    Both extreme fills suffice for each monotone exact endpoint. A conflict on
+    one inequality need not change the combined decision.
+    """
+    conflicts = {}
+    for leg in decision["boundaries"]:
+        endpoint = leg["endpoint"]
+        statistic, _, side = endpoint.partition("_ci_")
+        if statistic not in ("coverage", "rejection") or side not in ("lower", "upper"):
+            continue
+        column = "covered" if statistic == "coverage" else "rejected"
+        cases = switches[column]["adjacent"]
+        if not cases:
+            conflicts[endpoint] = ["no feasible adjacent counts"]
+            continue
+        limit = "low" if side == "lower" else "high"
+        for i, case in enumerate(cases):
+            for view in ("shown", "filled_low", "filled_high"):
+                interval = case[view]["interval"]
+                if interval is None or (
+                    _COMPARE[leg["op"]](interval[limit], leg["boundary"]) != leg["passed"]
+                ):
+                    conflicts.setdefault(endpoint, []).append(f"{i}/{view}")
+    return conflicts
 
 
 class PropertyReader:
@@ -562,6 +588,12 @@ class PropertyReader:
             results[name] = item
         out["cells"] = results
         self._corrections(out, anchors)
+        out["review_count_conflicts"] = {}
+        for name, item in results.items():
+            if name in switches and item["decision"] is not None:
+                conflicts = _count_conflicts(item["decision"], switches[name])
+                if conflicts:
+                    out["review_count_conflicts"][name] = conflicts
         return out
 
     def _corrections(self, out, anchors):

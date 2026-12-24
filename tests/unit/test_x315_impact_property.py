@@ -171,3 +171,27 @@ def test_rate_ratio_translation(monkeypatch):
     assert name + "/passed" in result["projected_failures"]
     assert result["smooth_shift_intervals"][name]["se_ratio"]["low"] == pytest.approx(0.1802)
     assert result["smooth_shift_intervals"]["root_n_rate/reported_se"]["slope"]["high"] == 0.0
+
+
+def test_count_sensitivity_preserves_endpoint_decision():
+    from tests.diagnostics.x315_impact.property_reader import _count_conflicts
+
+    reader, frame = _null()
+    name = "type_i_error/sharp_null"
+    result = reader.summarize(frame, frame)
+    assert result["review_count_conflicts"] == {}
+    decision = result["cells"][name]["decision"]
+    switches = result["switches"][name]
+    case = switches["rejected"]["adjacent"][0]
+    bound = next(
+        leg["boundary"] for leg in decision["boundaries"] if leg["endpoint"] == "rejection_ci_upper"
+    )
+    case["filled_high"]["interval"]["high"] = bound
+    assert _count_conflicts(decision, switches) == {}
+    case["filled_high"]["interval"]["high"] = bound + 0.001
+    switches["covered"]["adjacent"] = []
+    assert _count_conflicts(decision, switches) == {
+        "rejection_ci_upper": ["0/filled_high"],
+        "coverage_ci_lower": ["no feasible adjacent counts"],
+    }
+    assert decision["passed"]
