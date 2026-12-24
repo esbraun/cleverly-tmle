@@ -17,6 +17,30 @@ from tests.studies import curve_levels_pilot as pilot
 from tests.studies.evidence import replication
 
 
+def _fits(d):
+    if d.row in ("G14.three_arm", "G17.three_arm"):
+        plans, last = ("arm0", "arm1", "arm2"), 3
+    elif d.row == "G31.three_arm":
+        plans, last = ("arm0", "rule", "policy"), 3
+    else:
+        plans, last = ("arm0", "arm1"), 5
+    return [
+        {
+            "plan": plan,
+            "visit": visit,
+            "converged": False,
+            "iterations": [4] if d.owner == "hazard" else [2] * visit,
+            "max_weight": 2.0,
+            "effective_n": 1.0,
+            "nodes": [
+                {"time": t, "scored": 2, "clipped": 1, "min_raw": 0.01} for t in range(1, visit + 1)
+            ],
+        }
+        for plan in plans
+        for visit in range(1, last + 1)
+    ]
+
+
 def _collect(d, i, *, fit_error=None, extract_error=None):
     def sample(design, n, seed):
         assert (design, n, seed) == (d, d.n, pilot.seed(d, "smoke", i))
@@ -51,7 +75,7 @@ def _collect(d, i, *, fit_error=None, extract_error=None):
             "fold_fingerprint": "folds",
             "data_fingerprint": "data",
             "status": "influence_curve",
-            "fits": [{"converged": False}],
+            "fits": _fits(d),
         },
     )
 
@@ -118,6 +142,43 @@ def test_failed_vector_keeps_warning_clock_and_original_error(stage):
     if stage == "extract":
         assert rows[1]["fit_warnings"] == [["Warning", "retained", 2]]
         assert rows[1]["diagnostics"]["fold_fingerprint"] == "folds"
+        rows[1]["diagnostics"] = None
+        with pytest.raises(ValueError, match="invalid fit diagnostics"):
+            pilot.check(d, "smoke", [0, 1], rows)
+    else:
+        rows[1]["error"]["stage"] = "sample"
+        with pytest.raises(ValueError, match="invalid failed draw"):
+            pilot.check(d, "smoke", [0, 1], rows)
+
+
+@pytest.mark.parametrize("design", [d for d in curves.WAVE_A if d.row == "G17.three_arm"])
+def test_all_g17_fits_and_nodes_required(design):
+    row = _collect(design, 0)
+    fits = row["diagnostics"]["fits"]
+    for index in range(len(fits)):
+        missing = fits.pop(index)
+        with pytest.raises(ValueError, match="plan diagnostics"):
+            pilot.check(design, "smoke", [0], [row])
+        fits.insert(index, missing)
+    nodes = fits[-1]["nodes"]
+    interior = nodes.pop(1)
+    with pytest.raises(ValueError, match="support diagnostics"):
+        pilot.check(design, "smoke", [0], [row])
+    nodes.insert(1, interior)
+    for key, bad in (("time", 3), ("scored", -1), ("clipped", 3), ("min_raw", np.nan)):
+        original = interior[key]
+        interior[key] = bad
+        with pytest.raises(ValueError, match="node diagnostics"):
+            pilot.check(design, "smoke", [0], [row])
+        interior[key] = original
+    nodes[-1].update(scored=0, clipped=0, min_raw=None)
+    fits[-1].update(max_weight=0, effective_n=0)
+    pilot.check(design, "smoke", [0], [row])
+    for key in ("max_weight", "effective_n"):
+        fits[-1][key] = np.inf
+        with pytest.raises(ValueError, match="support diagnostics"):
+            pilot.check(design, "smoke", [0], [row])
+        fits[-1][key] = 0
 
 
 def test_structural_errors_stop_collection():

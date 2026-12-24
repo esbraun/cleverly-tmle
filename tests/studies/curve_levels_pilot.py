@@ -233,6 +233,52 @@ def _fit(
     return _vectors(outcomes)
 
 
+def _check_diagnostics(design: curves.Design, diagnostics: Row | None) -> None:
+    if (
+        not diagnostics
+        or not diagnostics.get("fold_fingerprint")
+        or not diagnostics.get("data_fingerprint")
+        or diagnostics.get("status") != "influence_curve"
+    ):
+        raise ValueError("invalid fit diagnostics")
+    # G17 scores only arm1, but the owner fitted every static arm.
+    plans = {
+        "survival": ("arm0", "arm1"),
+        "three_arm": ("arm0", "arm1", "arm2"),
+        "three_arm_s3": ("arm0", "rule", "policy"),
+    }[design.law]
+    expected = {(plan, level.visit) for plan in plans for level in design.levels}
+    fits = diagnostics.get("fits", [])
+    if len(fits) != len(expected) or {(f["plan"], f["visit"]) for f in fits} != expected:
+        raise ValueError("incomplete fitted plan diagnostics")
+    for fit in fits:
+        visit = fit["visit"]
+        if (
+            type(visit) is not int
+            or type(fit["converged"]) is not bool
+            or len(fit["iterations"]) != (1 if design.owner == "hazard" else visit)
+            or any(type(k) is not int or k < 0 for k in fit["iterations"])
+            or not isfinite(fit["max_weight"])
+            or fit["max_weight"] < 0
+            or not isfinite(fit["effective_n"])
+            or fit["effective_n"] < 0
+            or len(fit["nodes"]) != visit
+        ):
+            raise ValueError("invalid targeting or support diagnostics")
+        for time_index, node in enumerate(fit["nodes"], 1):
+            scored, clipped, raw = node["scored"], node["clipped"], node["min_raw"]
+            if (
+                type(node["time"]) is not int
+                or node["time"] != time_index
+                or type(scored) is not int
+                or type(clipped) is not int
+                or not 0 <= clipped <= scored <= design.n
+                or (scored == 0 and raw is not None)
+                or (scored > 0 and (raw is None or not isfinite(raw) or not 0 <= raw <= 1))
+            ):
+                raise ValueError("invalid scored node diagnostics")
+
+
 def check(design: curves.Design, phase: str, indices: list[int], rows: list[Row]) -> None:
     """Verify a complete ordered join, including each unsuccessful vector."""
     if [row["replicate"] for row in rows] != indices:
@@ -250,26 +296,30 @@ def check(design: curves.Design, phase: str, indices: list[int], rows: list[Row]
             raise ValueError("invalid pilot clocks")
         if not isinstance(row["warnings"], list) or not isinstance(row["fit_warnings"], list):
             raise ValueError("missing warnings")
-        if row["error"] is not None:
+        error = row["error"]
+        if error is not None:
             failure = row["failure_record"]
             if (
                 row["levels"]
-                or not row["error"]["type"]
+                or not error["type"]
+                or error["stage"] not in ("fit", "extract")
+                or (error["stage"] == "extract" and error["type"] != "InvalidInterval")
+                or failure["class"] != replication.INVALID_RESULT
+                or failure["stage"] != replication.ROW_STAGE
                 or failure["seed"] != row["sample_seed"]
                 or failure["replicates"] != str(i)
                 or failure["scenarios"] != design.slug
             ):
                 raise ValueError("invalid failed draw")
+            if error["stage"] == "fit":
+                if row["diagnostics"] is not None or row["fit_warnings"]:
+                    raise ValueError("unexpected completed fit diagnostics")
+                continue
+        elif "failure_record" in row:
+            raise ValueError("unexpected failure record")
+        _check_diagnostics(design, row["diagnostics"])
+        if error is not None:
             continue
-        diagnostics = row["diagnostics"]
-        if (
-            "failure_record" in row
-            or not diagnostics["fold_fingerprint"]
-            or not diagnostics["data_fingerprint"]
-            or not diagnostics["fits"]
-            or diagnostics["status"] != "influence_curve"
-        ):
-            raise ValueError("invalid fit diagnostics")
         for level, value in zip(design.levels, row["levels"], strict=True):
             low, high = value["lower"], value["upper"]
             if (
