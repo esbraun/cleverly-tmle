@@ -125,10 +125,10 @@ def moved_mean_half_width(
 
     For a mean inside its range and an end whose variance does not vanish, both are
     :math:`z\, \widehat{se}_{\rm end}` to first order, the limit of Theorem 4 of Chernozhukov et al.
-    (2026). On several splits this needs errors that agree to first order (see Notes). With no bias term both are :math:`d`. On one split and with no
-    ``margin`` the limit moves outward with the level and with the strength. The distance of an
-    outer limit from the estimate is convex in the strength, so the robustness value of the limit
-    is one number.
+    (2026). On several splits this needs errors that agree to first order (see Notes). With no bias
+    term both are :math:`d`. On one split and with no ``margin`` the limit moves outward with the
+    level and with the strength. The distance of an outer limit from the estimate is convex in the
+    strength, so the robustness value of the limit is one number.
 
     Parameters
     ----------
@@ -162,8 +162,8 @@ def moved_mean_half_width(
     On several splits the standard errors come from the median rule, which obeys no triangle
     inequality, so the implied correlation can leave ``[-1, 1]``. A value that would shorten the
     limit past the ellipse's own range is cut there, and the limit is then longer than the
-    first-order one. In the other direction the end's error
-    exceeds the sum of the two parts', and the distance grows by that ratio.
+    first-order one. In the other direction the end's error exceeds the sum of the two parts', and
+    the distance grows by that ratio.
     """
 
     def distance(extra: float) -> tuple[float, float | None]:
@@ -174,10 +174,11 @@ def moved_mean_half_width(
     beyond = distance(margin)[0] - own if margin > 0.0 else 0.0
     if not bias > 0.0:
         return own + beyond
-    carried = own * end_std_error / std_error if std_error > 0.0 else 0.0
+    z = one_sided_quantile(level, df)
+    # No error in the mean leaves no multiple to carry, so the reference's own applies.
+    carried = own * end_std_error / std_error if std_error > 0.0 else z * end_std_error
     if not bias_std_error > 0.0:
         return max(own, carried) + beyond
-    z = one_sided_quantile(level, df)
     assert estimate.bounds is not None
     low, high = estimate.bounds
     width = high - low

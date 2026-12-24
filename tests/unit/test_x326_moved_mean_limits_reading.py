@@ -1,6 +1,6 @@
 """The reading that chose the limits of a moved binary mean (X326).
 
-``tests/diagnostics/x326_moved_mean_limits`` compared seven rules on common to rare outcomes and on
+``tests/diagnostics/x326_moved_mean_limits`` compared the rules on common to rare outcomes and on
 unequal arms. The tests read the lowest coverages off the committed reading, hold the table of the
 inference page to them, and refit draws to check that the diagnostic's rule is the shipped one.
 """
@@ -43,7 +43,20 @@ def test_the_inference_page_states_the_lowest_coverages() -> None:
         assert f"| {' | '.join(cells)} |" in page
 
 
-# The comparison of the rules follows the reading.
+def test_the_shipped_rule_covers_best_over_all_the_laws() -> None:
+    lowest = _lowest()
+    worst = lowest[list(diagnostic.RULES)].min()
+    assert worst.drop("shipped").max() < worst["shipped"]
+    # The old rule and the root both fail where the other arm has almost no outcome.
+    assert worst["logit_at_end"] < 0.65 and worst["root"] < 0.75
+
+
+def test_the_pages_state_where_the_limits_still_cover_too_little() -> None:
+    lowest = _lowest()
+    fewest = lowest[["events", "other_events"]].min(axis=1)
+    assert lowest.loc[fewest > 4.4, "shipped"].min() >= 0.91
+    few = lowest.loc[fewest < 2.0, "shipped"]
+    assert len(few) == 2 and few.between(0.865, 0.885).all()
 
 
 @pytest.mark.parametrize("at", [0, 3, 6])

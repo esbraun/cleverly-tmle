@@ -4,8 +4,10 @@
 committed run read them on the logit scale at the moved end of the bound; the shipped rule moves the
 estimate and the bias term each on its own scale
 ([small-sample scale](../inference.md#small-sample-scale)). A refit of 1,000 committed draws of each
-cell with such a limit moves its one-sided coverage by 0 to +0.010, and the 99% interval of every
-gated cell stays inside its band, so the result stands. The [recorded-before
+cell with such a limit (4,000 of S7) moves its one-sided coverage by 0 to +0.009, and the 99% interval of every
+gated cell stays inside its band, so the result stands. The [paired
+readings](https://github.com/esbraun/cleverly-tmle/blob/main/tests/diagnostics/x326_moved_mean_limits/paired-default-level-families.csv)
+give each cell with its gains, losses and gate. The [recorded-before
 ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 

@@ -164,8 +164,9 @@ the next section does.
 For the share of people with a yes-or-no outcome in one group, such as `ey1`, a strong confounder can
 push the range and its limits below 0 or above 1. Read that part as "anywhere up to the edge". When
 a group has only a handful of outcomes, these limits are rough: in
-[simulations](../technical-reference/inference.md#small-sample-scale) with about 6 per group, a 95%
-limit held in as few as 90% of samples.
+[simulations](../technical-reference/inference.md#small-sample-scale) with 4 or more in each
+group, a 95% limit held in at least 91% of samples. With only 1 or 2 in one group, it held in as few as
+87%, for either group.
 
 The robustness value needs no choice. It is the strength, equal on both sides, that would move the
 estimate to 0: here 0.51, or 0.48 for the 95% limit nearest 0 (`robustness_value()` returns it

@@ -40,6 +40,11 @@ shorter limit. No rule is exact when an arm has few outcomes.
 
 ``tests/unit/test_x326_moved_mean_limits_reading.py`` reads the committed file.
 
+The ``paired-*.csv`` files hold another reading. They refit committed draws of the two registered
+studies whose limits the shipped rule moves. Each row is one cell and one coverage column: ``N``
+committed draws with coverage ``old``, ``D`` refitted ones, the draws ``gained`` and ``lost``, and
+the coverage ``new`` with its 99% interval, read against ``gate``, the gate of the study.
+
     python -m tests.diagnostics.x326_moved_mean_limits.run --jobs 3 OUT.csv
 """
 

@@ -212,10 +212,34 @@ outside $[0, 1]$, as the bound can.
 
 The margin of a stopping rule is added to the half-width. [Repeated splits](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
 combine each part by the median rule. Where the errors
-imply a $\rho$ outside $[-1, 1]$, it is cut there. At $-1$ that makes the limit longer than the first-order one, and
-where the end's error exceeds the sum of the other two, the distance grows by that ratio.
+imply a $\rho$ outside $[-1, 1]$, it is cut there. Where the two parts offset each other, the cut makes the limit longer
+than the first-order one. Where the end's error exceeds the sum of the other two, the distance grows by that ratio.
 
-@@SIM@@
+Few outcomes make the limits less accurate. `tests/diagnostics/x326_moved_mean_limits` simulated the limits of
+the two arm means of seven laws at seven strengths, with in-sample logistic models that hold the law.
+Outcomes are counted as the rarer of the two values. Each coverage is the lowest over the strengths
+and both ends, so the two columns can take theirs from different cells:
+
+| $n$ | outcomes in this arm, on average | in the other arm | lowest coverage of a 95% limit | with the logit scale at the end |
+| ---: | ---: | ---: | ---: | ---: |
+| 2,000 | 418 | 375 | 0.941 | 0.917 |
+| 2,000 | 375 | 418 | 0.950 | 0.929 |
+| 5,000 | 98 | 4 | 0.927 | 0.590 |
+| 2,000 | 85 | 37 | 0.945 | 0.904 |
+| 1,000 | 83 | 38 | 0.943 | 0.634 |
+| 1,000 | 71 | 7 | 0.939 | 0.832 |
+| 1,000 | 38 | 83 | 0.942 | 0.865 |
+| 2,000 | 37 | 85 | 0.949 | 0.848 |
+| 1,000 | 14 | 6 | 0.914 | 0.901 |
+| 1,000 | 10 | 1 | 0.878 | 0.653 |
+| 1,000 | 7 | 71 | 0.948 | 0.890 |
+| 1,000 | 6 | 14 | 0.936 | 0.927 |
+| 5,000 | 5 | 98 | 0.944 | 0.902 |
+| 1,000 | 2 | 10 | 0.872 | 0.832 |
+
+With 4 outcomes or more in each arm, a 95% limit covers at least 91%. Where one arm has about 1, the limits
+of both means can cover near 87%, also in the arm with 10. An arm whose outcome is constant withholds its
+interval, and the table leaves those draws out.
 
 Every other estimate keeps its interval: a working-model coefficient of a binary outcome, a ratio
 or a transformed contrast (normal or $t$ reference on its own scale), an estimate whose outcome family is

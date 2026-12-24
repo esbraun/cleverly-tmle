@@ -350,6 +350,11 @@ class TestTheLimitsAreNested:
         weak, strong = 0.02224688, 0.02224689
         assert strong + half(strong, z) > weak + half(weak, z)
         assert half(strong, 1.644854) > half(strong, z)
+        for bias in (weak, strong):
+            assert half(bias, z) == pytest.approx(
+                by_hand(psi, bias, -0.9 * end, end, end, own=0.014, unit=0.4 * bias, level=LEVEL),
+                rel=1e-7,
+            )
 
     def test_a_higher_level_widens_every_limit(self) -> None:
         rng = np.random.default_rng(326)
