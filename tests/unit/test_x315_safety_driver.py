@@ -264,3 +264,30 @@ def test_failure_transitions_and_denominators():
         "True -> False": 1,
         "unavailable -> unavailable": 1,
     }
+
+
+@pytest.mark.parametrize("verify", [False, True])
+def test_forecast_rejects_rehashed_input_mutation(monkeypatch, tmp_path, verify):
+    from tests.diagnostics.x315_safety import forecast, run
+
+    pilot = tmp_path / "pilot"
+    pilot.mkdir()
+    manifest = {"settings": {"phase": 3}}
+    monkeypatch.setattr(run, "metadata", lambda phase: manifest)
+    monkeypatch.setattr(run, "LAWS", (16,))
+    monkeypatch.setattr(run, "inventory", lambda directory, m: {})
+    monkeypatch.setattr(
+        run, "summarize", lambda phase, law, draws: ({}, {"targets": {}, "seconds": 1.0})
+    )
+    monkeypatch.setattr(forecast, "forecast", lambda laws: {"cost": laws[16]["seconds"]})
+    run.publish(pilot / "manifest.json", manifest)
+    result = run.merge(pilot, manifest)
+    summary = pilot / "summary.json"
+    run.publish(summary, result)
+    run.project(tmp_path, False)
+    assert run.read(tmp_path / "forecast.json")["projection"] == {"cost": 1.0}
+    result["forecast_inputs"]["16"]["seconds"] = 2.0
+    summary.unlink()
+    run.publish(summary, result)
+    with pytest.raises(ValueError, match=r"summary\.json mismatch"):
+        run.project(tmp_path, verify)

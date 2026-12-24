@@ -289,21 +289,7 @@ def execute(output: Path, name: str, workers: int, verify: bool) -> Record:
 def project(output: Path, verify: bool) -> None:
     from .forecast import forecast
 
-    pilot = output / "pilot"
-    manifest = read(pilot / "manifest.json")
-    require(
-        manifest["source"] == provenance() and manifest["settings"]["phase"] == 3, "forecast source"
-    )
-    result = read(pilot / "summary.json")
-    require(
-        result["manifest_sha256"] == digest(manifest) and result["stops"] == [], "pilot integrity"
-    )
-    hashes = result["checkpoints"]
-    paths = inventory(pilot, manifest)
-    require({p.name for p in paths} == hashes.keys(), "forecast inventory")
-    for path, key in paths.items():
-        row = checkpoint(path, key)
-        require(row["error"] is None and digest(row) == hashes[path.name], path.name)
+    result = execute(output, "pilot", 1, True)
     laws = {int(k): v for k, v in result["forecast_inputs"].items()}
     report = canonical({"pilot_sha256": digest(result), "projection": forecast(laws)})
     save_or_verify(output / "forecast.json", report, verify)
