@@ -741,7 +741,7 @@ def point_contrast_gap(
 
 def _without_rate_sentence(reason: str) -> str:
     """``reason`` without the rate sentence :func:`support_for` closes a supported interval with."""
-    for sentence in (RATE_CONDITION_SENTENCE, STRUCTURAL_RATE_CONDITION_SENTENCE):
+    for sentence in _RATE_CONDITIONS:
         reason = reason.removesuffix(f" {sentence}")
     return reason
 
@@ -2005,6 +2005,8 @@ STRUCTURAL_RATE_CONDITION_SENTENCE: Final[str] = (
     "a Super Learner, of the first split only when the fit repeats, and is empty for a plain "
     "learner. Compare the learners on held-out rows yourself; no such check proves a rate."
 )
+
+_RATE_CONDITIONS: Final = (RATE_CONDITION_SENTENCE, STRUCTURAL_RATE_CONDITION_SENTENCE)
 
 #: The theory reason of an in-sample ``t``-tier fit with an adaptive nuisance learner.
 ADAPTIVE_IN_SAMPLE_REASON: Final[str] = (
@@ -5995,7 +5997,7 @@ def kept_conditions(record: Support) -> tuple[str, ...]:
     tuple of str
         The conditions to repeat when a check replaces the record's reason.
     """
-    rate = (RATE_CONDITION_SENTENCE,) if RATE_CONDITION_SENTENCE in record.reason else ()
+    rate = tuple(sentence for sentence in _RATE_CONDITIONS if sentence in record.reason)
     return (*support_conditions(record.reason), *rate)
 
 
@@ -6190,6 +6192,8 @@ def _regimen_text(regimen: Descriptor) -> str:
         return f"the plan ({', then '.join(nodes)})"
     if regimen.isdigit():
         return f"static arm {regimen}"
+    if regimen.startswith("dose="):
+        return f"dose {regimen.removeprefix('dose=')}"
     if regimen.startswith("x"):
         return f"the odds tilt {regimen}"
     if regimen.startswith("separable("):
