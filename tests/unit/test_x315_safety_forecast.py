@@ -1,0 +1,76 @@
+"""X315 rev 2 deterministic sizing checks, no pilot draws or forecast runs."""
+
+from math import exp, log, sqrt
+
+import numpy as np
+import pytest
+from scipy.stats import betabinom, binom, dirichlet_multinomial, multinomial, norm
+
+from tests.diagnostics.x315_safety import forecast_math as fm
+
+
+def test_feasibility_counterexamples():
+    for n, p in zip((2000, 3600, 6000, 16000), (0.40835, 0.31632, 0.25007, 0.15622), strict=True):
+        assert fm.mass(n, 0.5, 400.5)[0] == pytest.approx(p, abs=6e-6)
+    assert norm.cdf(0.08 / 0.045) ** 5 < 0.826
+    for m, expected in ((3600, 0.13699), (4800, 0.13683)):
+        d = np.arange(m + 1)
+        miss = np.maximum(0, d - (d + m // 200) // 2) / (d + 1)
+        assert fm.mass(m, 1, 121) @ miss == pytest.approx(expected, abs=6e-6)
+
+
+def test_conditional_benchmark_global_union():
+    """Independent of optimizer. P(at least one family failure) by summation."""
+    assert norm.cdf(0.08 * sqrt(398) / 0.90) ** 5 < 0.824
+    for r in (5200, 6000):
+        assert fm.mass(r, 398.5, 2.5)[: 19 * r // 20].sum() < 2.1e-7
+    assert binom.sf(9, 2000, 0.001) + norm.cdf(3.091 - 0.08 * sqrt(4940) / 0.9) < 0.0009
+    for prefix in (2000, 6000):
+        assert fm.mass(prefix, 400.5, 0.5)[: prefix // 2].sum() < 1e-10
+        assert (0.95 - 0.844) / (0.08 * sqrt(1 / 400 + 2 / prefix)) > 22
+    for p, max_tail in ((0.08, 0.00288), (0.05, 0.000401)):
+        assert exp(-3600 * (0.065 * log(0.065 / p) + 0.935 * log(0.935 / (1 - p)))) < max_tail
+    assert fm.mass(16000, 360.5, 40.5)[:3600].sum() < 1e-10
+    assert fm.mass(16000, 120.5, 280.5)[:3600].sum() < 0.00029509
+    assert exp(-3600 * 0.005**2 / (2 * (0.004 + 0.005 / 3))) < 0.00036
+    assert (5200 * 4 + 6000 + 8100) * 5.01e-7 < 0.0175
+    assert 1 - 0.0175 - 10 * (0.0009 + 0.000402 + 0.00000021) - 4e-9 > 0.969
+    assert (16000 * 2 + 4000) * 5.01e-7 < 0.0181
+    assert 0.969 - 0.0181 - 22 * 0.000402 - 4 * (0.000296 + 0.00036) - 7e-10 > 0.939
+
+
+@pytest.mark.parametrize("mixed", [False, True])
+@pytest.mark.parametrize("changed", [False, True])
+def test_pair_union_by_enumeration(mixed, changed):
+    # Artificial gate changes at 198,199,200 including simultaneous h and j.
+    j = np.r_[np.full(198, -1), 0, 1, 2, 2]
+    cells = np.array([15, 3, 1, 2]) + 0.5 * mixed
+    got = fm.paired(j, cells, mixed, changed)
+    for n in range(198, 202):
+        table = [
+            [n - x - y - z, x, y, z]
+            for x in range(3)
+            for y in range(3)
+            for z in range(3)
+            if max(x, y) + z <= j[n] and (not changed or x - y <= n // 200)
+        ]
+        ref = (
+            dirichlet_multinomial.pmf(table, cells, n)
+            if mixed
+            else multinomial.pmf(table, n, cells / cells.sum())
+        )
+        np.testing.assert_allclose(got[n], ref.sum(), rtol=1e-9)
+
+
+def test_single_gates():
+    j = fm.cutoffs(400)
+    assert j[0] == -1
+    assert fm.cover(j, 20.5, 380.5, True)[400] == pytest.approx(
+        betabinom.cdf(j[400], 400, 20.5, 380.5)
+    )
+    assert fm.cover(j, 20, 380, False)[400] == pytest.approx(0.3771, abs=0.0001)
+    assert fm.paired(j, [1, 0, 0, 0], False, True)[400] == 1
+    assert fm.paired(j, [1, 1, 0, 0], False, True)[200] == pytest.approx(
+        binom.cdf(1, 200, 0.5), abs=1e-55
+    )
+    assert fm.loss_pass(200, 0.005, 0.0)[-1] == pytest.approx(binom.cdf(1, 200, 0.005))
