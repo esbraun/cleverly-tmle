@@ -630,7 +630,7 @@ class ProjectionCurve:
         read = self.references(frame)
         t = self.reference_df is not None
         plain = combine_support(self.supports)
-        thin = plain if t else combine_support(self.supports, kind="wald_t")
+        thin = plain if t else combine_support(self.supports, kind="wald_t", interval="wald")
         sparse = experimental_for(thin, SPARSE_ROWS_REASON)
         reason = STATUS_RECORDS[FEW_DECIDING_UNITS_STATUS].reason
         withheld = experimental_for(plain, reason)
