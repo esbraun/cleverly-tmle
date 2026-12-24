@@ -239,7 +239,8 @@ def test_only_q_guard_tilts_the_declaration(monkeypatch, guard):
 @pytest.mark.parametrize("automatic", [True, False])
 def test_equal_pair_full_fit_round_trip(tmp_path, automatic):
     # An estimated .1 is below the automatic reference. Each W x A cell
-    # has mean .5, so the real fits have no reason to move either offset.
+    # has mean .5. Set qr exactly to zero, as even roundoff in a fitted
+    # residual regression can supply a nonzero treatment direction.
     a = np.tile([1] * 4 + [0] * 36, 2).astype(float)
     y = np.tile([0, 1], 40).astype(float)
     data = CausalData.from_arrays(y, a, np.repeat([0, 1], 40)[:, None])
@@ -252,6 +253,7 @@ def test_equal_pair_full_fit_round_trip(tmp_path, automatic):
         guard=("Q",),
         n_jobs=1,
         g_bounds=setting,
+        reduced_outcome_learner=DummyRegressor(strategy="constant", constant=0.0),
         outcome_learner=DummyRegressor(strategy="constant", constant=0.5),
     )
     result = DRTMLE(**settings).fit(data).single()
