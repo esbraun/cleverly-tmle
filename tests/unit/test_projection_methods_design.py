@@ -23,6 +23,7 @@ from scipy import stats
 from scipy.special import logit
 
 from tests.canonical.projection_methods import first_run as first_run_check
+from tests.conftest import _first_order_curves
 from tests.studies import point_reading, repeated_sizing
 from tests.studies import projection_methods as study
 from tests.studies import projection_methods_law as law
@@ -776,7 +777,8 @@ STATUSES = {
 @pytest.mark.parametrize("label", sorted(STATUSES))
 def test_each_group_fits_with_its_declared_status(label: str) -> None:
     group = study.GROUP_BY_LABEL[label]
-    frame, _ = study.draw_from_seed(label, 1_000, 3)
+    # The declared size. At 1,000 rows about 40 decide the slope, and some draws take a label.
+    frame, _ = study.draw_from_seed(label, 4_000, 3)
     result = study.fit(group, frame, 3)
     assert {e.inference for e in result.estimates.values()} == {STATUSES[label]}
     assert list(result.estimates) == [group.name(t) for t in group.terms]
@@ -791,13 +793,17 @@ def _known_fit() -> Any:
 
 def test_the_d_star_reading_adds_back_a_live_correction() -> None:
     """``D*`` alone differs from the reported curve by the mechanism correction, row by row."""
-    _, result = _known_fit()
+    frame, result = _known_fit()
     reported = np.column_stack(
         [np.asarray(result.estimates[f"cate_projection[{t}]"].influence_curve) for t in study.TERMS]
     )
     added = study.d_star_curves(result) - reported
     assert np.abs(added).max(axis=0).min() > 1e-3
-    np.testing.assert_allclose(study.d_star_curves(result).mean(axis=0), 0.0, atol=1e-6)
+    # The first-order curve solves its equations. The leverage factor of each row moves the mean
+    # by far less than a standard error.
+    with _first_order_curves():
+        first_order = study.fit(study.GROUP_BY_LABEL["dr_known_4k"], frame, 7)
+    np.testing.assert_allclose(study.d_star_curves(first_order).mean(axis=0), 0.0, atol=1e-6)
     ses = study.d_star_std_errors(result)
     assert np.all(ses > 0) and np.all(np.isfinite(ses))
 
