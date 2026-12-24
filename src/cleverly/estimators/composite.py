@@ -372,15 +372,18 @@ def composite_state(
     """
     if data.composite_view:
         raise ValueError("composite_state takes the prepared data, and this is already a view")
+    audit: tuple[dict[str, object], ...] = ()
     if guarded or nuisance.reduced is not None:
-        from ._dr_entry import check_primaries
+        from ._dr_entry import check_primaries, missing_entry_audit
 
         factors = nuisance if missingness is None else replace(nuisance, missingness=missingness)
         check_primaries(data, factors, g_bounds, nuisance_bound, route="composite", stage="entry")
+        audit = missing_entry_audit(factors, g_bounds, nuisance_bound, data.weights, factors=True)
     mechanism = composite_mechanism(nuisance, g_bounds, nuisance_bound, missingness=missingness)
     targeted = replace(
         nuisance,
         propensity=mechanism,
+        composite_factors=audit,
         missingness=None,
         treatment_observation=None,
     )

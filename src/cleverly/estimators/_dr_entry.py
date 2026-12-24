@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -219,3 +220,75 @@ def check_reductions(
             except TreatmentFailure as exc:
                 return exc.detail
     return None
+
+
+def missing_entry_audit(
+    nuisance: NuisanceEstimates,
+    bounds: tuple[float, float],
+    nuisance_bound: float,
+    weights: FloatArray,
+    *,
+    factors: bool = False,
+) -> tuple[dict[str, object], ...]:
+    """Keep the raw reduction indices distinct from their effective divisors."""
+    active = weights > 0
+    w = weights[active]
+    audit = list(nuisance.composite_factors)
+
+    def record(
+        component: str,
+        arm: float | None,
+        raw: FloatArray,
+        effective: FloatArray,
+        limits: tuple[float, float],
+    ) -> None:
+        x, y = raw[active], effective[active]
+        changed = x != y
+        audit.append(
+            {
+                "component": component,
+                "arm": arm,
+                "population": "production",
+                "raw_range": (float(x.min()), float(x.max())) if x.size else None,
+                "effective_range": (float(y.min()), float(y.max())) if y.size else None,
+                "changed": int(changed.sum()),
+                "changed_mass": math.fsum(w[changed]),
+                "limits": limits,
+                "lower_contacts": int((y == limits[0]).sum()),
+                "upper_contacts": int((y == limits[1]).sum()),
+            }
+        )
+
+    raw_g = nuisance.propensity.values
+    g = nuisance.bounded_propensity(bounds)
+    raw_m = nuisance.missingness
+    m = nuisance.bounded_missingness(nuisance_bound)
+    composite = not factors and m is None
+    for j, arm in enumerate(nuisance.arms):
+        lo, hi = bounds
+        if not composite and len(nuisance.arms) == 2 and j == 0:
+            lo, hi = 1.0 - hi, 1.0 - lo
+        record("composite" if composite else "treatment", arm, raw_g[:, j], g[:, j], (lo, hi))
+        if m is not None and raw_m is not None:
+            record("observation", arm, raw_m[:, j], m[:, j], (nuisance_bound, 1.0))
+            if not factors:
+                record(
+                    "joint_product",
+                    arm,
+                    raw_g[:, j] * raw_m[:, j],
+                    g[:, j] * m[:, j],
+                    (lo * nuisance_bound, hi),
+                )
+    recorded = nuisance.treatment_observation
+    if recorded is not None:
+        columns = recorded.reshape(len(weights), -1)
+        for j, x in enumerate(columns.T):
+            arm_code = None if columns.shape[1] == 1 else nuisance.arms[j]
+            record(
+                "treatment_observation",
+                arm_code,
+                x,
+                np.clip(x, nuisance_bound, 1.0),
+                (nuisance_bound, 1.0),
+            )
+    return tuple(audit)

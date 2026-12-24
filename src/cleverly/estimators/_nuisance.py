@@ -974,6 +974,8 @@ class NuisanceEstimates:
     #: The draw's fitted fold learners under ``keep_learners=True``
     #: (:class:`~cleverly.learners.kept.FittedLearners`); ``None`` when nothing was kept.
     fitted_learners: FittedLearners | None = None
+    #: Summaries carried only on a guarded composite view, before factors are replaced.
+    composite_factors: tuple[dict[str, object], ...] = ()
 
     def at_fold(self, fold: int) -> NuisanceEstimates:
         """The same nuisances with every mechanism replaced by entry ``fold`` of the slabs.
