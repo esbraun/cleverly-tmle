@@ -190,6 +190,7 @@ def test_solver_return_cannot_bypass_final_acceptance(monkeypatch, fault):
         fit = base(*args, **kwargs)
         assert fit.converged and fit.failure is None
         if fault == "failure":
+            assert not kwargs["qualify"](np.zeros(1))
             return replace(fit, failure="bounds_pinned")
         if fault == "nonconvergence":
             return replace(fit, converged=False)
@@ -204,6 +205,11 @@ def test_solver_return_cannot_bypass_final_acceptance(monkeypatch, fault):
         _solve(_events(0.375), np.full(32, 0.5), np.full((32, 1), 2.0**-60))
     assert error.value.detail["indicator"] == 2
     assert len(calls) == 1
+    if fault == "failure":
+        detail = error.value.detail
+        assert detail["proposal"][0] == pytest.approx(2 * math.log(0.6))
+        assert detail["reason"] == "bounds_pinned"
+        assert {"gradient", "max_correction", "min_margin", "method"}.isdisjoint(detail)
     if fault == "uncertified":
         assert error.value.detail["max_correction"] >= 0.125
 

@@ -142,16 +142,19 @@ class TreatmentBlock:
 
     def _miss(self, s: FloatArray) -> str | None:
         self.diagnostics = self._base.copy()
+        return self._check(s, self.diagnostics)
+
+    def _check(self, s: FloatArray, checks: dict[str, object]) -> str | None:
         with np.errstate(over="ignore", invalid="ignore"):
             gradient = ((self.w * (self.a - s))[:, None] * self.h).sum(axis=0)
-        self.diagnostics.update(gradient=tuple(map(float, gradient)), updates=self.updates)
+        checks.update(gradient=tuple(map(float, gradient)), updates=self.updates)
         if not np.all(np.isfinite(gradient)):
             return "nonfinite treatment gradient"
         if np.any(np.abs(gradient) > self.threshold):
             return "treatment gradient exceeds tolerance"
         cert = self.certificate
         passed = cert.check(s)
-        self.diagnostics.update(
+        checks.update(
             method=cert.method, max_correction=cert.max_correction, min_margin=cert.min_margin
         )
         if not passed:
@@ -160,10 +163,9 @@ class TreatmentBlock:
 
     def qualifies(self, epsilon: FloatArray, bounds: _Bounds) -> bool:
         """Test a solver proposal without applying any consumer veto."""
-        self.diagnostics = self._base.copy()
         try:
             mapped = self.design.project(epsilon)
-            return self._miss(predict(self.p, self.h, mapped, bounds)) is None
+            return self._check(predict(self.p, self.h, mapped, bounds), {}) is None
         except (ValueError, ArithmeticError):
             return False
 

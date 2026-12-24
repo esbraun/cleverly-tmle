@@ -116,6 +116,9 @@ def _fit_block(
             epsilon = block.solve_free()
             updates = block.updates
         else:
+            # Only design diagnostics belong to every trial. A failed return
+            # can retain an earlier proposal after a recovery candidate misses.
+            detail.update(block.diagnostics)
             fit = solve_bounded_mechanism(
                 a, p, h, w, bounds=bounds, tol=tol, qualify=lambda e: block.qualifies(e, bounds)
             )
@@ -142,7 +145,7 @@ def _fit_block(
             raise ValueError("treatment objective unavailable")
         return result.epsilon, result.prediction, objective, updates
     except (ValueError, ArithmeticError, np.linalg.LinAlgError) as exc:
-        if block is not None:
+        if block is not None and (bounds is None or stage == "finish"):
             detail.update(block.diagnostics)
         raise TreatmentFailure(str(exc), stage, **detail) from exc
 

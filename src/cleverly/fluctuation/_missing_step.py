@@ -147,9 +147,9 @@ def _block(
     )
     cert = TreatmentCertificate(x, design.c, z, v, n, tol)
 
-    def solved(s: FloatArray) -> bool:
+    def solved(s: FloatArray, checks: _Detail) -> bool:
         gradient = ((v * (z - s))[:, None] * x).sum(axis=0)
-        detail.update(
+        checks.update(
             gradient=tuple(map(float, gradient)),
             method="unchecked",
             max_correction=None,
@@ -158,7 +158,7 @@ def _block(
         if not np.all(np.isfinite(gradient) & (np.abs(gradient) <= threshold)):
             return False
         passed = cert.check(s)
-        detail.update(
+        checks.update(
             method=cert.method, max_correction=cert.max_correction, min_margin=cert.min_margin
         )
         return passed
@@ -166,7 +166,8 @@ def _block(
     def qualify(theta: FloatArray) -> bool:
         try:
             epsilon = design.coefficient(theta)
-            return solved(_tilt(o, x, epsilon, bounds)[2])
+            # Recovery can test a different coefficient than the one returned.
+            return solved(_tilt(o, x, epsilon, bounds)[2], {})
         except (ValueError, ArithmeticError):
             return False
 
@@ -205,7 +206,7 @@ def _block(
     if not np.all(np.isfinite(1.0 / s)):
         raise ValueError("nonfinite mechanism reciprocal")
     if mass:
-        if not solved(s[active]):
+        if not solved(s[active], detail):
             raise ValueError("mapped mechanism gradient, correction or strict margin uncertified")
         objective = _gain(z, p[active], s[active], change[active], v, mass, detail)
     else:

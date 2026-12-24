@@ -164,6 +164,7 @@ def test_no_consumption_or_reselection_after_bounded_return(monkeypatch, failure
         calls.append(1)
         e = np.zeros(1)
         assert not qualify(e)
+        assert qualify(np.array([math.log(14 / 9) * 2**45]))
         return MechanismFluctuation(p, e, e, e, e, failure=failure, converged=True, loglik=-10.0)
 
     monkeypatch.setattr(treatment, "solve_bounded_mechanism", failed)
@@ -182,6 +183,12 @@ def test_no_consumption_or_reselection_after_bounded_return(monkeypatch, failure
     assert detail["stage"] == ("solve" if failure else "finish")
     assert detail["solver_failure"] == failure
     assert detail["proposal"] == (0.0,)
+    assert detail["rank"] == 1
+    if failure:
+        assert detail["reason"] == failure
+        assert {"gradient", "max_correction", "min_margin", "method"}.isdisjoint(detail)
+    else:
+        assert detail["max_correction"] == pytest.approx(0.1)
 
 
 @pytest.mark.parametrize("c", [0.00055, 0.1 / 19])
