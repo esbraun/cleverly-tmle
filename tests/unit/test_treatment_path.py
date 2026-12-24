@@ -97,3 +97,65 @@ def test_binary_lower_and_nonfinite_inverse_veto():
     with pytest.raises(TreatmentFailure, match="nonfinite_path_statistic") as exc:
         path.check(np.array([0.25]))
     assert exc.value.detail["arm"] == 3
+
+
+def test_subnormal_stratum_keeps_both_directions_and_inverse():
+    m = 2.0**-1074
+    p = np.array([0.5, 3 / 16])
+    path = TreatmentPath(
+        p,
+        np.array([1.0, 4 * m]),
+        _ARMS,
+        _REFERENCE,
+        strata=np.array([0, 1]),
+        n_strata=2,
+        treatment=np.array([-1.0, 3.0]),
+    )
+    with pytest.raises(TreatmentFailure) as exc:
+        path.check(np.array([0.5, 13 / 16]))
+    rows = {
+        r["arm"]: r for r in exc.value.detail["groups"] if r["stratum"] == 1 and r["group"] == "all"
+    }
+    assert rows[3]["failure"] == "treatment_ratio_high"
+    assert rows[3]["R"] == 13 / 3
+    assert rows[3]["K"] == 16 / 13
+    assert rows[-1]["failure"] == "treatment_ratio_low"
+    assert rows[-1]["R"] == 3 / 13
+    single = TreatmentPath(p[1:], np.array([m]), _ARMS, _REFERENCE, treatment=np.array([3.0]))
+    result = single.check(p[1:])[8]
+    assert result["R"] == 1 and result["K"] == 16 / 3
+
+
+def test_rounded_threefold_sum_cannot_hide_excess():
+    path = TreatmentPath(np.array([0.125, 0.125]), np.array([1.0, 2.0**-60]), _ARMS, _REFERENCE)
+    assert path.check(np.array([0.375, 0.375]))[8]["R"] == 3
+    with pytest.raises(TreatmentFailure, match="treatment_ratio_high") as exc:
+        path.check(np.array([0.375, 0.5]))
+    assert exc.value.detail["groups"][8]["R"] == 3
+
+
+@pytest.mark.parametrize("unit", [1.0, 2.0**-1014])
+def test_mass_crossing_beyond_rounded_half(unit):
+    p = np.array([0.125, 0.25, 0.375])
+    weights = np.array([unit, unit, unit * 2.0**-60])
+    records = TreatmentPath(p, weights, _ARMS, _REFERENCE).check(p)
+    upper = next(r for r in records if r["group"] == "q50" and r["arm"] == 3)
+    assert upper["n"] == 2 and upper["cutoff"] == 0.25
+
+
+def test_absent_fitted_stratum_and_unavailable_reference():
+    p = np.array([0.125])
+    path = TreatmentPath(p, np.ones(1), _ARMS, None, strata=np.array([0]), n_strata=2)
+    records = path.check(p)
+    assert len(records) == 48
+    missing = [r for r in records if r["stratum"] == 1]
+    assert len(missing) == 16
+    for r in records:
+        assert r["lower_contacts"] is r["upper_contacts"] is None
+        if r["stratum"] == 1 or r["group"] == "reference_lower":
+            assert r["n"] == r["mass"] == 0
+            assert not r["evaluable"] and r["R"] is r["K"] is None
+        else:
+            assert r["evaluable"] and r["R"] == 1
+    with pytest.raises(TreatmentFailure, match="treatment_ratio_high"):
+        path.check(np.array([0.5]))
