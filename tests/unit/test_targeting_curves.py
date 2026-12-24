@@ -35,16 +35,18 @@ from sklearn.linear_model import LinearRegression, LogisticRegression
 from cleverly import CausalStudy, ConditionalContrast, PointTreatment
 from cleverly import _pooled_targeting as pt
 from cleverly import targeting_curves as tc
+from cleverly._support import Support
 from cleverly.bases import Linear, Modifiers
 from cleverly.data import CausalData
 from cleverly.estimators import TMLE
 from cleverly.exceptions import CapabilityError, DataError, RefusalReason
-from cleverly.inference.bootstrap import studentized_critical_value
+from cleverly.inference.multiplier import SimultaneousBands, band_columns
 from cleverly.study import (
     SCORE_IN_SAMPLE_REFUSAL,
     SCORE_INPUTS_REFUSAL,
     SCORE_KIND_REFUSAL,
 )
+from cleverly.utils.frames import as_frame, available_backends
 from tests.discrete_law_longitudinal import CellMeans
 from tests.discrete_law_oat import SaturatedCategorical
 from tests.unit.summary_fixtures import targeting as fixtures
@@ -629,20 +631,23 @@ def _paired_curve() -> Any:
         )
 
 
-def test_the_band_is_the_sup_t_band_of_the_stored_draws() -> None:
+@pytest.mark.parametrize("name", ["S", "R"])
+def test_the_band_is_the_sup_t_band_of_the_stored_draws(name: str) -> None:
     curve = _paired_curve()
-    draws = tc.half_sample_draws(curve.evaluation, n_half_samples=200, random_state=3)["S"]
+    draws = tc.half_sample_draws(curve.evaluation, n_half_samples=200, random_state=3)[name]
     below = [q for q in curve.grid if q < 1.0]
-    rows = curve.rows("toc")
+    rows = curve.rows("toc", name)
     matrix = np.column_stack([draws[("toc", q)] for q in below])
     se = np.std(matrix, axis=0, ddof=1)
     estimates = np.array([row["estimate"] for row in rows[:-1]])
-    critical, _ = studentized_critical_value(
-        estimates, matrix, np.broadcast_to(se, matrix.shape), curve.alpha
-    )
-    assert curve.critical_value == pytest.approx(critical, rel=1e-12)
+    maxima = np.max(np.abs(matrix - estimates) / se, axis=1)
+    critical = sorted(maxima)[math.ceil((len(maxima) + 1) * (1 - curve.alpha)) - 1]
+    if name == curve.score:
+        assert curve.critical_value == pytest.approx(critical, rel=1e-12)
     for row, spread in zip(rows[:-1], se, strict=True):
         assert row["std_error"] == pytest.approx(spread, rel=1e-12)
+        assert row["band_lower"] == pytest.approx(row["estimate"] - critical * spread, rel=1e-12)
+        assert row["band_upper"] == pytest.approx(row["estimate"] + critical * spread, rel=1e-12)
         assert row["band_lower"] <= row["lower"] and row["upper"] <= row["band_upper"]
     assert math.isnan(rows[-1]["band_lower"]) and math.isnan(rows[-1]["std_error"])
     assert rows[-1]["estimate"] == pytest.approx(0.0, abs=EXACT_FLOOR)
@@ -1462,3 +1467,50 @@ def test_band_support_nulls_follow_withholding(changes: dict[str, Any]) -> None:
         assert all(
             (columns[field][i] is None) == (not math.isfinite(low)) for field in _BAND_FIELDS
         )
+@pytest.mark.parametrize("constant_primary", [False, True])
+def test_band_support_serialization(
+    monkeypatch: pytest.MonkeyPatch, constant_primary: bool
+) -> None:
+    from dataclasses import replace
+
+    curve = fixtures.band_curve(monkeypatch, constant_primary=constant_primary)
+    columns = curve.estimates
+    assert tuple(columns)[-4:] == _BAND_FIELDS
+    if not constant_primary:
+        expected = Support(
+            "supported",
+            "The targeting-curves study checked joint coverage of the nominal 95% band over "
+            "the nine fractions from 10% through 90% for the primary external score "
+            "in a two-score fit.",
+            evidence=("targeting-curves",),
+            limits=(
+                "Cell H used two external scores, a continuous outcome and an estimated treatment "
+                "mechanism on 2,000 complete, independent, unweighted rows with binary treatment "
+                "and cross-fitted nuisances.",
+                "Joint coverage concerns only the nine grid points from 10% through 90%.",
+            ),
+        )
+        reference = SimultaneousBands(
+            2.0, {"member": (-1.0, 1.0)}, 0.05, 2000, "normal", support=expected
+        )
+        serialized = band_columns(reference, ["member"] * 9 + ["anchor"], "band")
+        for field in _BAND_FIELDS:
+            assert [row[field] for row in curve.rows("toc")] == serialized[field]
+    for i, low in enumerate(columns["band_lower"]):
+        member = (
+            columns["quantity"][i] == "toc"
+            and columns["q"][i] < 1
+            and (
+                columns["score"][i] == "age"
+                or (not constant_primary and columns["score"][i] == "risk")
+            )
+        )
+        assert math.isfinite(low) == member
+        assert all((columns[field][i] is not None) == member for field in _BAND_FIELDS)
+    for backend in available_backends():
+        frame = as_frame(replace(curve, backend=backend).to_frame())
+        for field in _BAND_FIELDS:
+            assert frame[field].is_null().to_list() == [x is None for x in columns[field]]
+            assert frame[field].drop_nulls().to_list() == [
+                x for x in columns[field] if x is not None
+            ]
