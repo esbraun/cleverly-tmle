@@ -570,8 +570,9 @@ class TestFewClusterReasons:
         result = point_fit("tmle_fold_evaluated_known", 25, estimands=("ate", "ey0", "ey1"))
         derived = result.contrast(lambda p: float(p[0] - p[1]), ["ey1", "ey0"])
         assert derived.inference == "unmeasured_estimand_plugin"
-        # The fold cap gives 20 here, below J - 2 = 23.
-        assert self._reference(derived) == derived.reference_df == 20
+        # The fold cap gives 20 here, below J - 2 = 23, and the clusters of the arms give less.
+        assert derived.reference_df == 20 and derived.leverage is not None
+        assert self._reference(derived) == derived.leverage.df < 20
         self._check_interval(derived, 25)
 
     def test_a_leverage_cap_moves_the_named_df(self) -> None:
@@ -587,15 +588,14 @@ class TestFewClusterReasons:
             fitted = TMLE(**{**settings, "estimands": ("ey",)}).fit(
                 frame, outcome="y", treatment="a", covariates=["x"], id="g"
             )
-        capped = 0
         for estimate in fitted.single().estimates.values():
             assert estimate.inference == "unmeasured_estimand_plugin"
             assert self.DF in estimate.support.reason
             assert estimate.reference_df == 33 and estimate.leverage is not None
-            capped += estimate.leverage.df < 33
+            # Each arm holds a quarter of the rows, so its clusters carry fewer than 33 degrees of
+            # freedom.
+            assert estimate.leverage.df < 33
             self._check_interval(estimate, 35)
-        # Both sides occur: the leverage df is the smaller one for some of the four means.
-        assert 0 < capped < 4
 
     def test_one_row_per_cluster(self) -> None:
         rng = np.random.default_rng(4)
