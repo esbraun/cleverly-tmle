@@ -7,8 +7,11 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import warnings
+from dataclasses import asdict
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 import numpy as np
 import pandas as pd
@@ -252,3 +255,205 @@ def _catalog(frame: pd.DataFrame, widths: Any, side: str) -> tuple[list[Record],
             ratios.extend(_ratio(item, own[item.visit - 1], side) for item in items)
     _require(len(widths.widths.ratios) == len(ratios), "orphan ratios")
     return nodes, ratios
+
+
+def _support(s: Any) -> Record:
+    return {"label": s.label, "reason": s.reason, "evidence": s.evidence, "row": s.row}
+
+
+def _numbers(e: Any) -> Record:
+    return {
+        "name": e.name,
+        "psi": float(e.psi),
+        "ic": _array(e.influence_curve),
+        "inference": e.inference,
+        "se": float(e.plugin_std_error),
+        "interval": list(map(float, e.plugin_interval)),
+        "alpha": e.alpha,
+    }
+
+
+def _view(widths: Any, before: Any, after: Any, ratios: list[Record], target: Any) -> Record:
+    from cleverly._design_width import open_regressions
+    from cleverly._support import with_width, without_width
+    from cleverly._support_rows import STUDIED_DESIGNS
+    from cleverly.longitudinal.estimator import _shown_kind
+
+    name = before.name
+    k = target.visit
+    plans = [int(arm) for arm in target.regimens]
+    fits = widths.contributors[name]
+    _require(
+        target.cause == 0
+        and [(f.regimen.label, f.cause, f.horizon) for f in fits]
+        == [(f"arm{p}", None, k) for p in plans],
+        "target contributors",
+    )
+    reads = [i for p in plans for i, r in enumerate(ratios) if r["plan"] == p and r["horizon"] == k]
+    wide = widths.ratios(name)
+    kind, interval = _shown_kind(before)
+    pending = open_regressions(wide, kind, interval)
+    past = [i for i in reads if ratios[i]["past"]]
+    decisions = {}
+    for i, item in zip(past, wide, strict=True):
+        r = ratios[i]
+        _require(
+            (
+                item.plan,
+                item.cause,
+                item.visit,
+                item.horizon,
+                item.shared,
+                item.role,
+                item.unit,
+                item.columns,
+                item.units,
+                item.limit,
+                item.lower_bound,
+                item.unread,
+                item.row,
+            )
+            == (
+                f"arm{r['plan']}",
+                None,
+                r["visit"],
+                k,
+                False,
+                "outcome",
+                r["unit"],
+                r["columns"],
+                r["units"],
+                0.02,
+                False,
+                None,
+                ROW,
+            ),
+            "overlay identity",
+        )
+        answered = [
+            asdict(pair) for pair in STUDIED_DESIGNS[ROW] if pair.answers(item, kind, interval)
+        ]
+        _require((item in pending) == (interval != "point" and not answered), "open set")
+        decisions[str(i)] = {"open": item in pending, "answers": answered}
+    expected = with_width(before.support, wide, kind, interval)
+    _require(
+        expected == after.support
+        and expected.width == after.support.width
+        and without_width(after.support) == before.support
+        and _numbers(before) == _numbers(after),
+        "width overlay",
+    )
+    if pending:
+        _require(after.support.label == "experimental", "open label")
+    return {
+        "target": asdict(target),
+        "plans": plans,
+        "reads": reads,
+        "kind": kind,
+        "interval": interval,
+        "decisions": decisions,
+        "before": _support(before.support),
+        "after": _support(after.support),
+        "numbers": _numbers(after),
+    }
+
+
+def _views(call: tuple[Any, ...], targets: Record, ratios: list[Record], final: Any) -> Record:
+    widths, before, after = call
+    _require(before.keys() == after.keys() == targets.keys() == final.keys(), "estimate roster")
+    views = {}
+    for name, e in before.items():
+        new = after[name]
+        view = _view(widths, e, new, ratios, targets[name])
+        _require(
+            new.support == final[name].support and _numbers(new) == _numbers(final[name]),
+            "report drift",
+        )
+        components = []
+        for old, part in zip(e.components or (), new.components or (), strict=True):
+            components.append(_view(widths, old, part, ratios, targets[part.name]))
+        _require(
+            [x["plans"][0] for x in components]
+            == (view["plans"] if len(view["plans"]) > 1 else []),
+            "components",
+        )
+        views[name] = {**view, "components": components}
+    return views
+
+
+def _capture(owner: Any, i: int, side: str) -> Record:
+    from cleverly.longitudinal import estimator
+
+    frame = owner._draw((tuple(_payload(i)),))
+    _require(len(frame) == N, "draw size")
+    input_hash = _digest(_json(frame.columns.tolist()) + frame.to_numpy(dtype="<f8").tobytes())
+    label = estimator._FitWidths.label
+    calls = []
+
+    def observe(widths: Any, estimates: Any) -> Any:
+        out = label(widths, estimates)
+        calls.append((widths, estimates, out))
+        return out
+
+    with (
+        warnings.catch_warnings(record=True) as raised,
+        patch.object(estimator._FitWidths, "label", observe),
+    ):
+        warnings.simplefilter("always")
+        result = owner.fit_label(
+            LABEL, frame, configuration="both_correct", simultaneous=False, n_folds=1
+        )
+    config = result.config
+    _require(
+        (
+            config.estimator,
+            config.reference,
+            config.n_folds,
+            config.targeting,
+            config.survival_model,
+            config.horizons,
+            config.isotonic,
+            config.node_bounds,
+            config.repeats,
+        )
+        == ("tmle", "arm0", 1, "iterative", "iterated_mean", (1, 2, 3), False, (), 1),
+        "owner fit",
+    )
+    report, repeat = calls  # No bootstrap, no projected or unprojected companion.
+    _require(report[0] is repeat[0], "repeat identity")
+    targets = result._targets()
+    _require(
+        len(targets) == 15
+        and asdict(targets[TARGET])
+        == {"statistic": "difference", "regimens": ("2", "0"), "visit": 3, "cause": 0},
+        "scored target",
+    )
+    nodes, ratios = _catalog(frame, report[0], side)
+    views = {
+        "report": _views(report, targets, ratios, result.estimates),
+        "repeat": _views(repeat, targets, ratios, result.repeats[0].estimates),
+        "unprojected": None,
+    }
+    estimate = owner.estimate_of(result, LABEL)
+    row = owner.replicate_row(
+        property_name=FAMILY,
+        cell=CELL,
+        role="positive",
+        replicate=i,
+        n=N,
+        requested=R,
+        truth=float(owner.TRUTHS[LABEL][TARGET]),
+        estimate=estimate,
+        alpha=owner.STUDY.margins.alpha,
+    )
+    return {
+        "row": row,
+        "input": input_hash,
+        "loss": None,
+        "key": config.support_key.axes(),
+        "nodes": nodes,
+        "catalog": ratios,
+        "views": views,
+        "warnings": [[w.category.__name__, str(w.message)] for w in raised],
+        "fit_warnings": [[w.category, w.message, w.count] for w in result.fit_warnings],
+    }
