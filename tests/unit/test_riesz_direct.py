@@ -1727,10 +1727,12 @@ def test_a_solve_at_its_sweep_limit_warns_and_withholds(monkeypatch: pytest.Monk
     assert not all(fit.converged for m in result.stacks[0][0].direct.members for fit in m.fits)
 
 
-def test_a_penalty_search_solve_at_its_limit_warns_and_keeps_the_interval(
+@pytest.mark.parametrize("scheduled", [False, True])
+def test_a_penalty_search_warning_alone_does_not_withhold_inference(
     monkeypatch: pytest.MonkeyPatch,
+    scheduled: bool,
 ) -> None:
-    """Review 2, m2: only the chosen outer solve gives ``rho``, so only it withholds.
+    """Review 2, m2: only the chosen outer solve determines whether the score is solved.
 
     ``fit_members`` runs each member's path per inner fold, then its outer path. Capping the inner
     paths' solves at one sweep leaves every outer solve exact.
@@ -1765,13 +1767,20 @@ def test_a_penalty_search_solve_at_its_limit_warns_and_keeps_the_interval(
     with pytest.warns(ConvergenceWarning) as caught:
         result = study.identify(ATE()).estimate(
             method="riesz_tmle",
+            representer=DirectRiesz(dictionary=Sieve(_tensor(3, 3), _step) if scheduled else None),
             outcome_learner=LogisticRegression(max_iter=1000),
             random_state=0,
             n_folds=5,
         )
-    assert result.estimates["ate"].inference != "riesz_score_unsolved"
+    estimate = result.estimates["ate"]
+    if scheduled:
+        assert estimate.inference == FIXED
+    else:
+        assert estimate.supplies_inference
     texts = [str(w.message) for w in caught if issubclass(w.category, ConvergenceWarning)]
-    assert any("penalty search" in t and "interval stands" in t for t in texts)
+    assert any(
+        "penalty search" in t and "warning alone does not withhold inference" in t for t in texts
+    )
     assert not any("withheld" in t for t in texts)
     fits = [fit for m in result.stacks[0][0].direct.members for fit in m.fits]
     assert all(fit.converged for fit in fits)

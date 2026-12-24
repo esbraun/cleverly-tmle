@@ -355,8 +355,8 @@ def _fit_stage(
             f"the penalty search of the direct representer of {stage.text(label)} reached "
             f"{MAX_SWEEPS:,} coordinate-descent sweeps on an inner fold of outer fold(s) "
             f"{searching}, so a held-out loss of the search reads an unfinished solve. "
-            "The chosen penalty's representer is solved on the whole fold, and the "
-            "interval stands.",
+            "The chosen penalty's representer is solved on the whole fold. "
+            "This warning alone does not withhold inference.",
             ConvergenceWarning,
             stacklevel=2,
         )
