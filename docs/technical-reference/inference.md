@@ -171,10 +171,75 @@ $r$ can be large when the covariates strongly predict the outcome.
 A sensitivity bound forms its limits about its own end point with its own standard error, under
 the rule of the estimate it bounds. `cleverly.inference.interval_reference` reads that rule at a
 given point, standard error, influence curve and level, and returns the two limits, their
-half-widths and the reference (normal, or t with its degrees of freedom). The omitted-variable
-limits and the marginal sensitivity limits read it, so at no confounding the omitted-variable
-limits are the estimate's `ci`. The helper gives no limits for a withheld interval. A bound of
+half-widths and the reference (normal, or t with its degrees of freedom). At no
+confounding, on one split, the omitted-variable limits at `level` $1-\alpha/2$ are the estimate's `ci`. The helper gives no limits for a withheld interval. A bound of
 such an estimate keeps identity-scale plug-in limits as a diagnostic, which its accessors refuse.
+
+The two bounds of an unclustered bounded mean read the logit scale at different points:
+
+- **Marginal sensitivity bound.** Its end is itself a mean in $[0, 1]$, so its standard error shrinks
+  near 0 and 1 as that of a mean does. The limit reads the logit scale at the end.
+- **Omitted-variable bound.** Its end is $\hat\psi \pm \hat b$, the mean moved by a bias term
+  $\hat b = S\hat\sigma\hat\nu$. The sampling error of that end does not shrink near 0 or 1, and the end can lie past them.
+  So the logit scale is read at $\hat\psi$ alone, and the bias term moves on the log scale.
+
+Let $z$ be the one-sided quantile of the estimate's reference. Move $\operatorname{logit}\hat\psi$ by $x$ and
+$\log\hat b$ by $y$ standard errors, over the ellipse
+$x^2 - 2\rho xy + y^2 \le z^2(1-\rho^2)$ with $|x| \le z$, where $\rho$ is the correlation of the two estimates:
+
+$$
+\rho = \pm\frac{\widehat{se}_{\rm end}^2 - \widehat{se}_\psi^2 - \widehat{se}_b^2}
+              {2\, \widehat{se}_\psi\, \widehat{se}_b}.
+$$
+
+The half-width of the limit is the farthest that the end $\hat\psi \pm \hat b$ moves outward over the ellipse,
+with two safeguards:
+
+- **Offsets.** One part can move inward and offset the other. On a skewed scale the inward side can be the
+  longer one, so an offset is at most the part's shorter side.
+- **Floor.** The half-width is at least $d\,\widehat{se}_{\rm end}/\widehat{se}_\psi$, with $d$ the distance from
+  $\hat\psi$ to its own limit on that side.
+
+Where $z\, \widehat{se}_b / \hat b$ exceeds 1, the data hardly determine the bias term. There the exponential of
+its log scale continues along its tangent, so an outlying $\widehat{se}_b$ cannot blow up the limit.
+
+For a mean inside its range and an end whose variance does not vanish, both distances are
+$z\, \widehat{se}_{\rm end}$ to first order. So the limit has the asymptotic coverage of the
+[published one](validation-methods.md#standard-error-of-the-omitted-variable-bound). With no bias term
+it is the estimate's own limit. On one split without a stopping rule, a higher level or a stronger
+confounder always moves it outward. It moves without a jump as the end passes 0 or 1, and it can lie
+outside $[0, 1]$, as the bound can.
+
+The margin of a stopping rule is added to the half-width. [Repeated splits](validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
+combine each part by the median rule. Where the errors
+imply a $\rho$ outside $[-1, 1]$, it is cut there. Where the two parts offset each other, the cut makes the limit longer
+than the first-order one. Where the end's error exceeds the sum of the other two, the distance grows by that ratio.
+
+Few outcomes make the limits less accurate. `tests/diagnostics/x326_moved_mean_limits` simulated the limits of
+the two arm means of seven laws at seven strengths, with in-sample logistic models that hold the law.
+Outcomes are counted as the rarer of the two values. Each coverage is the lowest over the strengths
+and both ends, so the two columns can take theirs from different cells:
+
+| $n$ | outcomes in this arm, on average | in the other arm | lowest coverage of a 95% limit | with the logit scale at the end |
+| ---: | ---: | ---: | ---: | ---: |
+| 2,000 | 418 | 375 | 0.941 | 0.917 |
+| 2,000 | 375 | 418 | 0.950 | 0.929 |
+| 5,000 | 98 | 4 | 0.927 | 0.590 |
+| 2,000 | 85 | 37 | 0.945 | 0.904 |
+| 1,000 | 83 | 38 | 0.943 | 0.634 |
+| 1,000 | 71 | 7 | 0.939 | 0.832 |
+| 1,000 | 38 | 83 | 0.942 | 0.865 |
+| 2,000 | 37 | 85 | 0.949 | 0.848 |
+| 1,000 | 14 | 6 | 0.914 | 0.901 |
+| 1,000 | 10 | 1 | 0.878 | 0.653 |
+| 1,000 | 7 | 71 | 0.948 | 0.890 |
+| 1,000 | 6 | 14 | 0.936 | 0.927 |
+| 5,000 | 5 | 98 | 0.944 | 0.902 |
+| 1,000 | 2 | 10 | 0.872 | 0.832 |
+
+With 4 outcomes or more in each arm, a 95% limit covers at least 91%. Where one arm has about 1, the limits
+of both means can cover near 87%, also in the arm with 10. An arm whose outcome is constant withholds its
+interval, and the table leaves those draws out.
 
 Every other estimate keeps its interval: a working-model coefficient of a binary outcome, a ratio
 or a transformed contrast (normal or $t$ reference on its own scale), an estimate whose outcome family is
