@@ -83,6 +83,7 @@ from ..fluctuation.submodel import (
     FittingForm,
     Submodel,
     TargetGroup,
+    fitting_form,
     restrict,
     stratify,
     stratify_columns,
@@ -144,15 +145,8 @@ ONE_STEP_FOLDWISE_REFUSAL = Refusal(
     ),
 )
 
-#: A round that leaves the mechanism score above this share of the previous round's has
-#: reached the fixed point of the alternation; further rounds move nothing.
-#:
-#: Deliberately close to one.  The alternation converges *linearly*, at a rate set by how
-#: strongly the two nuisances are coupled, and that rate is not always fast: measured here
-#: at 0.15 per round on a well-conditioned fit and 0.52 on one whose tilts are collinear
-#: enough to make the mechanism solve ill-conditioned. A threshold that treated 0.52 as a
-#: stall would stop a loop that was halving its score every round and had another twelve
-#: rounds of progress in it -- which it did, and which the score check caught.
+#: The reduction loop compares the worst score to this share of the best so far.
+#: Slow score progress alone does not imply a fixed point.
 _STALL_FACTOR = 0.95
 
 #: A relative mechanism score above this is genuinely unsolved and is reported as a
@@ -1363,13 +1357,12 @@ class ReductionFluctuation:
         exception and is the **first** round's: a "before" taken from the exiting round
         would be zero for the same reason and would say nothing about what was solved.
     trace:
-        One ``(outer, outcome score, reduced score, mechanism score, joint loglik)`` row per
-        round.  The joint value is what makes the loop terminate rather than merely settle:
-        equation (9) is a weighted logistic MLE of ``A`` given ``W`` and equations (8) and
-        (10) are the outcome quasi-likelihood, separate factors of the likelihood of
-        ``(A, Y) | W``, so each step maximises its own factor with the other held fixed.
-        Refitting the reductions between rounds does not break that -- it changes the
-        *direction* of the next submodel, not the value at the point it passes through.
+        One ``(outer, outcome score, reduced score, mechanism score, objective)`` row per
+        round and a final closing row when applicable. The progress diagnostic adds the
+        last outcome solve's weighted quasi-log-likelihood (linear fits use minus half
+        the weighted residual sum of squares) to the fitted mechanism terms. Each term
+        uses its own fitting rows and weights. The missing-outcome loop includes both
+        treatment and observation mechanisms and has no closing pass.
     """
 
     reduced: ReducedSet | MissingOutcomeReducedSet
@@ -1382,7 +1375,7 @@ class ReductionFluctuation:
     names: tuple[str, ...] = ()
     trace: tuple[tuple[int, float, float, float, float], ...] = field(default_factory=tuple)
     #: How many rounds of the alternation ran -- the rounds that **refitted**.  The trace
-    #: carries one further row for the closing pass, which refits nothing, so this is what
+    #: carries one further row when there is a closing pass, which refits nothing. This is what
     #: "did the loop terminate on its own" means and what the outer cap is compared against.
     rounds: int = 0
     #: The cap :attr:`rounds` was compared against.  On the record because the sentence
@@ -1880,6 +1873,49 @@ def _reduced_mechanism_score(
     return armwise_mechanism_score(response, propensity, covariate, weights, arms)
 
 
+def _reduction_objective(*terms: float | None) -> float:
+    """Add the required endpoint terms, accepting zero and rejecting incomplete sums."""
+    total = 0.0
+    for term in terms:
+        if term is None or not np.isfinite(term):
+            raise ValueError("missing or nonfinite reduction objective component")
+        total += float(term)
+    if not np.isfinite(total):
+        raise ValueError("nonfinite reduction objective")
+    return total
+
+
+def _solve_reduction_outcome(
+    scaled: FloatArray,
+    initial: InitialFit,
+    submodel: Submodel,
+    weights: FloatArray,
+    observed: BoolArray,
+    spec: TargetingSpec,
+    *,
+    warn: bool,
+    carry: Sequence[CarryItem] = (),
+    stop: StopContext | None = None,
+) -> Fluctuation:
+    """Evaluate the returned iterate before refits or score restatement change the design."""
+    fit = solve_submodel(
+        scaled, initial, submodel, weights, observed, spec, warn=warn, carry=carry, stop=stop
+    )
+    # Linear least squares respects a submodel's fitting form but skips weighted_form.
+    linear = fit.method == "linear"
+    _, fit_weights = fitting_form(
+        submodel, weights, target_weights=spec.target_weights and not linear
+    )
+    mask = np.asarray(observed, dtype=bool)
+    y = np.asarray(scaled, dtype=float)[mask]
+    q = np.asarray(fit.targeted.observed, dtype=float)[mask]
+    w = np.asarray(fit_weights, dtype=float)[mask]
+    if not all(np.all(np.isfinite(v)) for v in (y, q, w)) or np.any(w < 0):
+        raise ValueError("invalid reduction outcome response, predictions or fitting weights")
+    objective = -0.5 * float(np.sum(w * (y - q) ** 2)) if linear else quasi_loglik(y, q, w)
+    return replace(fit, loglik=_reduction_objective(objective))
+
+
 def solve_with_reduction(
     data: CausalData,
     nuisance: NuisanceEstimates,
@@ -1938,43 +1974,21 @@ def solve_with_reduction(
     it shares all three, because the question is the route and a comparison in which two
     things differ answers nothing.
 
-    Three things about that shape are decisions rather than transcription.
+    **Each outcome step continues from the preceding endpoint.** The progress
+    diagnostic uses the last outcome update in the round and adds the current
+    mechanism term when guard Q is active. Clipping retains pinned rows in the
+    score even where their fitted probabilities cannot move. Fitting weights can
+    change, and armwise binary factors need not define a single categorical law.
+    The diagnostic can decrease. The outer cap guarantees termination.
 
-    **The outcome fluctuation continues from** :math:`\bar Q^*` **rather than restarting from**
-    :math:`\bar Q^0`, which is :func:`solve_with_mechanism`'s choice and not
-    :func:`solve_with_projection`'s.  The argument is the one
-    :mod:`cleverly.fluctuation.mechanism` writes out and it carries over: equation (9) is a
-    weighted logistic MLE of :math:`A \mid W` and equations (8) and (10) are the outcome
-    quasi-likelihood, separate factors of the likelihood of :math:`(A, Y) \mid W`, so each
-    step maximises its own factor with the others held fixed and the joint value never
-    decreases.  Restarting would break the monotonicity and with it the reason this
-    terminates.
-
-    **What that argument buys is termination, and it is not a convergence proof.**  It is
-    the open convergence question, and the distinction is easy to lose because the two
-    conclusions sound alike.  A bounded monotone sequence converges **in value** -- that is
-    why this loop stops, and it is the whole of what the ascent gives.  It says nothing about
-    the *iterates* approaching a common zero of the three score equations, and under a
-    direction that changes every round it cannot: the reductions are refitted mid-loop, which
-    leaves the current joint value where it is (they enter as the submodels' directions, not
-    as values of the objective, so monotonicity survives the refit) and makes the next step's
-    direction a different one.  A fixed point of an ascent whose search directions move need
-    not be a stationary point of anything.
-
-    So this is an **estimating-equation iteration with empirical convergence diagnostics**,
-    and the diagnostics are what say whether a given fit got there: the three scores at the
-    state the loop leaves, :attr:`ReductionFluctuation.exit_reason` for how it ended, and
-    :func:`~cleverly.validation.score_check` on the fit that comes out.  Not the argument
-    above.
-
-    **A stall is an ordinary exit and not a numerical disappointment.**  ``"stall"`` means the
-    objective would not climb and the worst relative score would not improve, which on a
-    problem whose covariate nearly vanishes is where the iteration is *supposed* to stop; what
-    decides whether such a fit is reportable is its scores, which is a separate question and
-    a separate reader (``score_check``). Under the former relative-score exit criterion, a stall
-    was also the *usual* exit -- 86 of 96 swept fits -- and reading that as failure is
-    what the sentence above is written against.  It no longer is the usual exit, for the
-    reason below, but the wording would have been wrong either way.
+    **A stall describes progress.** Tolerance takes precedence. After round one
+    the loop stalls if the increase over the preceding objective is at most
+    ``spec.tol * (1 + abs(current objective))`` and the worst score exceeds
+    95 percent of its previous best, using each equation's declared ruler.
+    Closing adds a separate trace row and leaves the outer exit unchanged.
+    Judge convergence from the scores at the returned state and check the fit
+    with :func:`~cleverly.validation.score_check`. The missing-outcome loop
+    tests tolerance and has a cap without a stall test or closing pass.
 
     **Equations (8) and (10) are solved one after the other rather than as one wider
     submodel**, which is ``drtmle``'s ``Qsteps = 2`` -- backfitting, "found to be more
@@ -2170,7 +2184,7 @@ def solve_with_reduction(
         return _replace_families(base, {name: getattr(fresh, name) for name in families})
 
     submodel = build_submodel(data, current, group, bounds=bounds, nuisance_bound=nuisance_bound)
-    fluctuation = solve_submodel(
+    fluctuation = _solve_reduction_outcome(
         scaled,
         nuisance.outcome,
         _blocked(blocks, submodel),
@@ -2206,6 +2220,7 @@ def solve_with_reduction(
     # ends on ``extra``'s. One variable rather than the two orders each reading a different
     # field, since the tail below and the closing pass both need "the current Qbar".
     targeted_q = fluctuation.targeted
+    last_outcome = fluctuation
 
     for outer in range(1, max_outer + 1):
         if order == "benkeser":
@@ -2218,7 +2233,7 @@ def solve_with_reduction(
             submodel = build_submodel(
                 data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
             )
-            fluctuation = solve_submodel(  # step 2: equation (8), along H_1(g^k)
+            fluctuation = _solve_reduction_outcome(  # step 2: equation (8), along H_1(g^k)
                 scaled,
                 targeted_q,
                 _blocked(blocks, submodel),
@@ -2241,7 +2256,7 @@ def solve_with_reduction(
                 extra_submodel = reduced_outcome_submodel(
                     data.treatment, reduced, bounds=bounds, propensity=targeted_g
                 )
-                extra = solve_submodel(  # step 4: equation (10), along H_2
+                extra = _solve_reduction_outcome(  # step 4: equation (10), along H_2
                     scaled,
                     targeted_q,
                     _blocked(blocks, extra_submodel),
@@ -2309,7 +2324,7 @@ def solve_with_reduction(
                 extra_submodel = reduced_outcome_submodel(
                     data.treatment, reduced, bounds=bounds, propensity=targeted_g
                 )
-                extra = solve_submodel(
+                extra = _solve_reduction_outcome(
                     scaled,
                     targeted_q,
                     _blocked(blocks, extra_submodel),
@@ -2331,7 +2346,7 @@ def solve_with_reduction(
             submodel = build_submodel(
                 data, current, group, bounds=bounds, nuisance_bound=nuisance_bound
             )
-            fluctuation = solve_submodel(
+            fluctuation = _solve_reduction_outcome(
                 scaled,
                 targeted_q if extra is None else extra.targeted,
                 _blocked(blocks, submodel),
@@ -2414,8 +2429,13 @@ def solve_with_reduction(
             mechanism_relative = mechanism.relative_score
             mechanism_absolute = float(np.max(np.abs(settled_g))) if settled_g.size else 0.0
 
-        joint = float(fluctuation.loglik) + float(
-            0.0 if mechanism is None else (mechanism.loglik or 0.0)
+        # The score restatement can use a later design than either outcome solve.
+        last_outcome = fluctuation
+        if order == "benkeser" and "g" in guard:
+            assert extra is not None
+            last_outcome = extra
+        joint = _reduction_objective(
+            last_outcome.loglik, 0.0 if mechanism is None else mechanism.loglik
         )
         if spec.stopping != "relative":
             assert fluctuation.rule_ratio is not None and solver_ratio is not None
@@ -2452,15 +2472,7 @@ def solve_with_reduction(
         ):
             exit_reason = "tolerance"
             break
-        # The stall rule watches the *objective as well as* the score, which is where this
-        # loop parts company with `solve_with_mechanism`. There the mechanism score falls by
-        # a roughly constant factor every round; here three coupled equations make it
-        # non-monotone for the first few -- measured on a 600-row `glm` fit, the mechanism
-        # score went 2.8e-2, 2.9e-2, 1.7e-2, 1.8e-2 before descending cleanly to 7e-9, while
-        # the joint likelihood rose at every one of those rounds. A score-only rule stopped
-        # that fit at round 2 with two equations open and reported the interval anyway. So
-        # stall only when *neither* has moved: the objective is what the coordinate ascent
-        # is climbing, and the score is what the exit is about.
+        # Compare adjacent endpoint objectives and the best previous score.
         climbing = previous_joint is None or joint > previous_joint + spec.tol * (1.0 + abs(joint))
         improving = previous is None or worst <= _STALL_FACTOR * previous
         if not climbing and not improving:
@@ -2476,7 +2488,7 @@ def solve_with_reduction(
         # starts from `fluctuation.targeted`, so hand it the former. Guarded on the order
         # rather than done unconditionally because under the other the two are one object
         # and the default path is a regression surface.
-        fluctuation = replace(fluctuation, targeted=targeted_q)
+        fluctuation = replace(fluctuation, targeted=targeted_q, loglik=last_outcome.loglik)
     closing = _close_at_frozen_reductions(
         data,
         nuisance,
@@ -2671,7 +2683,7 @@ def _solve_missing_outcome_reduction(
             missingness_bound=nuisance_bound,
         )
         joint_outcome = _stacked(_blocked(blocks, standard), _blocked(blocks, extra))
-        outcome_fit = solve_submodel(
+        outcome_fit = _solve_reduction_outcome(
             scaled,
             targeted_q,
             joint_outcome,
@@ -2763,11 +2775,6 @@ def _solve_missing_outcome_reduction(
                 float(np.max(np.abs(observation_score))),
             ),
         )
-        outcome_loglik = quasi_loglik(
-            np.asarray(scaled, dtype=float)[mask],
-            np.asarray(targeted_q.observed, dtype=float)[mask],
-            np.asarray(weights, dtype=float)[mask],
-        )
         if spec.stopping == "relative":
             worst = max(value[0] for value in scores)
         else:
@@ -2790,8 +2797,9 @@ def _solve_missing_outcome_reduction(
             worst = max(
                 _outcome_ruler(spec, scores[0][0], restated_ratio), scores[2][0], scores[3][0]
             )
-        joint_loglik = outcome_loglik + float(treatment_fit.loglik or 0.0)
-        joint_loglik += float(observation_fit.loglik)
+        joint_loglik = _reduction_objective(
+            outcome_fit.loglik, treatment_fit.loglik, observation_fit.loglik
+        )
         trace.append(
             (
                 outer,
@@ -3108,7 +3116,7 @@ def _solve_missing_observation_mechanism(
         ),
         converged=all(fit.converged for fit in fits),
         failure=next((fit.failure for fit in fits if fit.failure is not None), None),
-        loglik=float(sum(float(fit.loglik or 0.0) for fit in fits)),
+        loglik=_reduction_objective(*(fit.loglik for fit in fits)),
     )
 
 
@@ -3405,7 +3413,7 @@ def _close_at_frozen_reductions(
 
     if "g" not in guard:
         steps += 1
-        fluctuation = solve_submodel(
+        fluctuation = _solve_reduction_outcome(
             scaled,
             fluctuation.targeted,
             _blocked(blocks, submodel),
@@ -3430,8 +3438,9 @@ def _close_at_frozen_reductions(
             mechanism_score=0.0 if mechanism is None else mechanism.relative_score,
             reduced_absolute=0.0,
             mechanism_absolute=0.0 if mechanism is None else mechanism_absolute,
-            joint=float(fluctuation.loglik)
-            + float(0.0 if mechanism is None else (mechanism.loglik or 0.0)),
+            joint=_reduction_objective(
+                fluctuation.loglik, 0.0 if mechanism is None else mechanism.loglik
+            ),
             steps=steps,
             capped=capped,
             solver_ratio=fluctuation.rule_ratio,
@@ -3450,7 +3459,7 @@ def _close_at_frozen_reductions(
     steps += 1
     outcome_blocks = _blocked(blocks, submodel)
     extra_blocks = _blocked(blocks, extra_submodel)
-    joint = solve_submodel(
+    joint = _solve_reduction_outcome(
         scaled,
         fluctuation.targeted,
         _stacked(outcome_blocks, extra_blocks),
@@ -3509,8 +3518,7 @@ def _close_at_frozen_reductions(
         mechanism_score=0.0 if mechanism is None else mechanism.relative_score,
         reduced_absolute=float(np.max(np.abs(settled_q))) if settled_q.size else 0.0,
         mechanism_absolute=0.0 if mechanism is None else mechanism_absolute,
-        joint=float(fluctuation.loglik)
-        + float(0.0 if mechanism is None else (mechanism.loglik or 0.0)),
+        joint=_reduction_objective(joint.loglik, 0.0 if mechanism is None else mechanism.loglik),
         steps=steps,
         capped=capped,
         solver_ratio=joint.rule_ratio,
