@@ -28,6 +28,7 @@ from tests.studies.evidence import descriptions, property_verdicts
 from tests.studies.evidence.checkout import refuse_partial
 from tests.studies.evidence.claims import citation, load
 from tests.studies.evidence.comparison import DESCRIPTIVE_CONCLUSION
+from tests.studies.evidence.inference import clopper_pearson
 from tests.studies.evidence.manifest import write_lines
 from tests.studies.evidence.registry import StudyRecord, registered
 
@@ -406,6 +407,31 @@ _ISOTONIC_SHARE_PREFIXES = (
 )
 
 
+#: The families of ``ovb-limit-default-level``: one limit read at four levels.
+_LEVEL_FAMILIES = frozenset(
+    {"default_level_coverage", "upper_level_coverage", "level_control", "wide_level_control"}
+)
+
+
+def _level_measured(row: Any) -> str:
+    """The one-sided coverage of a limit, with the share and coverage of the draws in scope.
+
+    The default family alone publishes the refusal rate and the in-scope share. The interval of
+    the in-scope coverage is the exact 99% interval over the draws of that share.
+    """
+    measured = f"one-sided coverage {_interval(row.coverage_ci_lower, row.coverage_ci_upper)}"
+    share = getattr(row, "in_scope_share", None)
+    if share is None or pd.isna(share):
+        return measured
+    draws = round(float(share) * float(row.in_scope_share_draws))
+    covered = round(float(row.in_scope_coverage) * draws)
+    inside = clopper_pearson(covered, draws, confidence_level=0.99)
+    return (
+        f"{measured}, in scope on {render(float(share))} of draws and "
+        f"{_interval(inside.low, inside.high)} there, refused {render(float(row.refusal_rate))}"
+    )
+
+
 def _isotonic_measured(row: Any) -> str:
     """An ``isotonic-binding`` row: a share, a stalled-fit count, or a level's interval.
 
@@ -598,6 +624,8 @@ def measured(row: Any) -> str:
         if family == "fold_norm_gap":
             measured += f", gap {render(float(row.mean_fold_norm_gap))}"
         return measured
+    if family in _LEVEL_FAMILIES:
+        return _level_measured(row)
     if family in {"root_n_rate", "instrument_slow_outcome_rate"}:
         return f"slope {_interval(row.slope_ci_lower, row.slope_ci_upper)}"
     if family in _ISOTONIC_FAMILIES and pd.isna(getattr(row, "exceeds_share", None)):
