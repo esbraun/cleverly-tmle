@@ -195,3 +195,17 @@ def test_count_sensitivity_preserves_endpoint_decision():
         "coverage_ci_lower": ["no feasible adjacent counts"],
     }
     assert decision["passed"]
+
+
+def test_property_manifest_guards():
+    from dataclasses import replace
+
+    reader, _ = _null()
+    original = reader.record
+    reader.record = replace(original, resampling_seed=234567)
+    with pytest.raises(ValueError, match="configuration changed"):
+        reader.anchors()
+    reader.record = original
+    reader.table_hash = "stale"
+    with pytest.raises(ValueError, match="hash mismatch"):
+        reader.anchors()

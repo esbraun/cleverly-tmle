@@ -1,6 +1,7 @@
 """Registered ordinary and option property readers for the X315 impact ledger."""
 
 import hashlib
+import io
 import itertools
 import json
 import math
@@ -321,7 +322,9 @@ class PropertyReader:
         families = {f for f, _ in self.cells}
         if LADDER in families:
             families.add(RATE)
-        frame = pd.read_csv(self.record.artifact("properties.csv"), float_precision="round_trip")
+        raw = self.record.artifact("properties.csv").read_bytes()
+        self.table_hash = hashlib.sha256(raw).hexdigest()
+        frame = pd.read_csv(io.BytesIO(raw), float_precision="round_trip")
         families.update(
             set(frame.property)
             & {"weight_necessity", "targeting_necessity", "learner_weight_necessity"}
@@ -337,7 +340,10 @@ class PropertyReader:
 
     def anchors(self):
         raw = self.record.artifact("manifest.json").read_bytes()
-        config = json.loads(raw)["configuration"]
+        manifest = json.loads(raw)
+        if self.table_hash != manifest["sha256"]["properties.csv"]:
+            raise ValueError("registered properties.csv hash mismatch")
+        config = manifest["configuration"]
         m = self.margins
         checks = {
             "bootstrap_replicates": m.bootstrap_replicates,
@@ -352,6 +358,7 @@ class PropertyReader:
         }
         if (
             config["seed"] != self.record.seed
+            or config.get("resampling_seed") != self.record.resampling_seed
             or config["property_failure_bound"] != self.bound
             or any(config["margins"][key] != value for key, value in checks.items())
         ):

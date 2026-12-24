@@ -275,6 +275,15 @@ class Ordinary:
         self.streams = list(_streams(module, self.batch))
         self.keys = {(k.route, k.replicate): k for stream in self.streams for k in stream}
 
+    def preflight(self):
+        """Run the registered deterministic witness inside the VM CPU budget."""
+        if self.batch is None:
+            return {}
+        self.module.run_double_robustness_preflight(
+            self.batch.cells, self.module._estimator, g_bounds=self.module.G_BOUNDS
+        )
+        return {"treatment_correct_preflight": "passed"}
+
     def anchors(self):
         return {
             "primary": self.primary.anchors(),

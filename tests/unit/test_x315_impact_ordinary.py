@@ -245,3 +245,18 @@ def test_calibration_control_inputs_and_loss_accounting(monkeypatch, registratio
     counts = summary["transitions"][cell]
     assert counts["lost_gain"] == 1 and counts["lost_drop"] == counts["overlap"] == 0
     assert summary["exact_99"][cell]["lost_drop"]["high"] > 0
+
+
+def test_registered_preflight(monkeypatch):
+    from unittest.mock import Mock
+
+    adapter = ordinary.build("tmle3")
+    check = Mock()
+    monkeypatch.setattr(adapter.module, "run_double_robustness_preflight", check)
+    assert adapter.preflight() == {"treatment_correct_preflight": "passed"}
+    check.assert_called_once_with(
+        adapter.batch.cells, adapter.module._estimator, g_bounds=adapter.module.G_BOUNDS
+    )
+    check.side_effect = RuntimeError("missing witness")
+    with pytest.raises(RuntimeError, match="missing witness"):
+        adapter.preflight()
