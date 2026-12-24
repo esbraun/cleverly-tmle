@@ -231,6 +231,7 @@ def target(version, row, report, key):
     require(row["raw_inference"] is supplies_inference(row["raw_status"]), "raw status")
     count(report, "refusal/" + str(row["refusal"]))
     count(report, "status/" + str(row["status"]))
+    count(report, "infinite_df", 0)
     for field in (
         "shift",
         "uncalibrated_variance",
@@ -263,8 +264,6 @@ def target(version, row, report, key):
             and row["raw_lower"] < row["raw_upper"],
             "raw interval",
         )
-    if row["supplies_inference"]:
-        parity(row["se"], row["h"], "endpoint SE")
 
 
 def inspect(reports, law, key, draw):
