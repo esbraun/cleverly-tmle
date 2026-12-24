@@ -409,3 +409,39 @@ def test_first_error_uses_fit_order_after_checkpoint(monkeypatch, tmp_path):
     )
     assert draw["M1"]["errors"] == ["ValueError: failure in M1"]
     assert records.discrepancy(11, 21, draw) == result["error"]
+
+
+def test_reduced_fit_collision_audit(monkeypatch):
+    # Synthetic stream space only. The first retry would steal the second
+    # key, another repeats a reservation, and the third key repeats the second.
+    monkeypatch.setattr(seeds, "ROOT", 8)
+    monkeypatch.setattr(seeds, "LAWS", (11,))
+    monkeypatch.setattr(seeds, "DRAWS", {1: 1, 3: 4})
+    monkeypatch.setattr(seeds, "_external", lambda: ({"study": {71}}, set()))
+    monkeypatch.setattr(seeds, "_state", repr)
+
+    def fake(key):
+        root, phase, law, j, purpose, *retry = key
+        assert root == 8 and law == 11 and purpose == 2
+        if phase == 1:
+            return 70
+        return {1: [71, 72, 70, 73], 2: [72], 3: [72, 73, 74], 4: [75]}[j][retry[0] if retry else 0]
+
+    monkeypatch.setattr(seeds, "_reduce", fake)
+    assignments, audit = seeds._schedule.__wrapped__(3)
+    assert list(assignments) == [(11, i) for i in range(4)]
+    assert [r["fit"] for r in assignments.values()] == [73, 72, 74, 75]
+    assert [r["fit_attempt"] for r in assignments.values()] == [3, 0, 2, 0]
+    assert [r["reason"] for r in assignments[11, 0]["rejected"]] == [
+        "reserved",
+        "protected",
+        "reserved",
+    ]
+    assert assignments[11, 0]["fit_words"] == [8, 3, 11, 1, 2, 3]
+    assert assignments[11, 1]["fit_words"] == assignments[11, 1]["original_fit_words"]
+    assert audit["unique_states"] == audit["unique_keys"]
+    assert audit["unique_fits"] == 5 and len(audit["repairs"]) == 2
+    assert seeds._schedule.__wrapped__(3) == (assignments, audit)
+    monkeypatch.setattr(seeds, "_external", lambda: ({"study": {71}}, {"73"}))
+    with pytest.raises(ValueError, match="duplicate stream"):
+        seeds._schedule.__wrapped__(3)
