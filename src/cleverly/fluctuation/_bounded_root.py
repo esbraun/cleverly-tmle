@@ -8,7 +8,7 @@ nearly equal values of the primitive or use the endpoint likelihood as a loss.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from functools import partial
 from math import fsum
 
@@ -129,6 +129,67 @@ def _line(
     return sign * (lo if left < -right else hi)
 
 
+def _plateau_probes(
+    response: FloatArray,
+    predictor: FloatArray,
+    slope: FloatArray,
+    mass: FloatArray,
+    bounds: tuple[float, float],
+    step: float,
+) -> Iterator[float]:
+    """Find plateaus a tight directional search may have passed or undershot."""
+    if step == 0:
+        return
+    sign = 1.0 if step > 0 else -1.0
+    moving = slope != 0
+    b = sign * slope[moving]
+    t = predictor[moving]
+    lower, upper = bounds
+    first = (logit(lower) - t) / b
+    second = (logit(upper) - t) / b
+    # The gaps in the union of free intervals are exactly the plateaus.
+    # Sorting starts and tracking the furthest end also handles nested intervals.
+    starts = np.minimum(first, second)
+    order = np.argsort(starts)
+    ends = np.maximum.accumulate(np.maximum(first, second)[order])
+    following = np.append(starts[order[1:]], np.inf)
+    gaps = (ends > 0) & (ends < following)
+    if not np.any(gaps):
+        return
+    edges, exits = ends[gaps], following[gaps]
+    wb = mass[moving] * b
+    a = response[moving]
+    before = wb * (a - np.where(b > 0, lower, upper))
+    after = wb * (a - np.where(b > 0, upper, lower))
+    noise = 8 * _EPS * fsum(abs(wb))
+
+    def pinned_score(edge: float) -> float:
+        return fsum(np.where(starts <= edge, after, before))
+
+    # These scores decrease monotonically. Locate the roundoff band without
+    # evaluating all rows at every gap, including knots skipped by _line.
+    left, right = 0, len(edges)
+    while left < right:
+        mid = (left + right) // 2
+        if pinned_score(edges[mid]) > noise:
+            left = mid + 1
+        else:
+            right = mid
+    checked_step = False
+    for edge, end in zip(edges[left:], exits[left:], strict=True):
+        if pinned_score(edge) < -noise:
+            break
+        # A small negative rounding error can put the tight crossing just
+        # before a plateau. Keep the closer step if it already solves the fit.
+        if edge > abs(step) and not checked_step:
+            yield step
+            checked_step = True
+        yield sign * float(edge)
+        for inner in (np.nextafter(edge, end), edge * (1 + 16 * _EPS), edge + (end - edge) / 2):
+            if edge < inner < end:
+                yield sign * float(inner)
+
+
 def _update(inverse: FloatArray, step: FloatArray, change: FloatArray) -> FloatArray:
     """Apply inverse BFGS when curvature reliably preserves positive definiteness."""
     curvature = step @ change
@@ -159,9 +220,10 @@ def _solve(
     t = offset
     p = np.clip(expit(t), *bounds)
     score = x.T @ (mass * (a - p))
+    plateau_root = False
 
     def advance(direction: FloatArray) -> bool:
-        nonlocal theta, t, p, score
+        nonlocal theta, t, p, score, plateau_root
         magnitude = np.max(abs(direction))
         if not np.isfinite(magnitude) or magnitude == 0:
             return False
@@ -170,6 +232,12 @@ def _solve(
         if not np.isfinite(slope).all():
             return False
         step = _line(a, t, slope, mass, bounds, target)
+        for probe in _plateau_probes(a, t, slope, mass, bounds, step):
+            candidate = theta + probe * direction
+            if verified(candidate):
+                theta = candidate
+                plateau_root = True
+                return True
         proposal = theta + step * direction
         if not np.isfinite(proposal).all() or np.array_equal(proposal, theta):
             return False
@@ -183,6 +251,8 @@ def _solve(
 
     def solved() -> bool:
         nonlocal theta
+        if plateau_root:
+            return True
         # The refinement target can be below roundoff in scaled units.
         # Test the actual mapped equation before taking another step.
         if not np.all(abs(score) <= tol):
