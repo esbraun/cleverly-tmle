@@ -268,7 +268,7 @@ class TestWhatItReports:
         assert reduction.ill_conditioned == 0
 
     def test_the_joint_likelihood_never_decreases(self, fit) -> None:
-        """Coordinate ascent on one likelihood is why this terminates rather than settles."""
+        """Pin ascent on this fixture. A bounded mechanism update can decrease the objective."""
         joint = [row[4] for row in fit.repeats[0].fluctuations["mean"].reduction.trace]
         assert all(later >= earlier - 1e-9 for earlier, later in pairwise(joint))
 

@@ -12,7 +12,7 @@ refit is the exact conditional expectation given the design value and nothing is
 approximate.  Two consequences shape every test below.
 
 * At **deliberately wrong** nuisances all three equations are non-trivial, so this is where
-  convergence, the joint likelihood and the refit can be checked at all.
+  convergence, the endpoint objectives and the refit can be checked at all.
 * At the **truth** the reductions are identically zero row by row, both extra coefficients
   are zero, and the alternation must reproduce a plain ``TMLE`` array for array.  That is
   the degeneracy every ``test_influence_gateaux*`` module would be reduced to, pinned here
@@ -27,6 +27,7 @@ from itertools import pairwise
 import numpy as np
 import pytest
 
+from cleverly.estimators import targeting
 from cleverly.estimators._nuisance import NuisanceEstimates, Propensity
 from cleverly.estimators.reduced import ReducedFamily, ReducedSet, fit_reduced
 from cleverly.estimators.targeting import (
@@ -196,12 +197,6 @@ class TestHowTheLoopExited:
     cannot stand in for the other and why the claim "such a fit runs to the outer cap" had
     nothing to be checked against before this was recorded.
 
-    **A stall gets no test.**  It needs a draw on which neither the joint likelihood climbs
-    nor the worst score improves by a factor of ``_STALL_FACTOR``, and no pair on this law
-    produces one -- the exact-law refit is saturated, so the loop either descends cleanly or
-    runs out of rounds.  A test that manufactured a stall by other means would pin the
-    manufacture rather than the behaviour, so the exit is left checked only for membership,
-    where an estimator fit meets it.
     """
 
     def test_a_pair_that_settles_exits_on_the_tolerance(self) -> None:
@@ -274,27 +269,108 @@ class TestHowTheLoopExited:
         assert settled.mechanism.relative_score <= SPEC.tol
 
 
-class TestTheJointLikelihoodNeverDecreases:
-    r"""Why this terminates rather than merely settling.
+def _bernoulli(y, p, weights):
+    return weights @ (y * np.log(p) + (1 - y) * np.log1p(-p))
 
-    Equation (9) is a weighted logistic MLE of :math:`A \mid W`; equations (8) and (10) are
-    the outcome quasi-likelihood.  Those are separate factors of the likelihood of
-    :math:`(A, Y) \mid W`, so each step maximises its own factor with the others held fixed
-    and the joint value cannot go down -- the argument
-    :mod:`cleverly.fluctuation.mechanism` writes out for the two-equation loop, carried
-    over.  **Refitting the reductions between rounds does not break it**: a refit changes
-    the direction of the next submodel, not the value at the point it passes through.
 
-    This is also the instrument that pins *continuing* rather than restarting from
-    :math:`\bar Q^0`, which is where this loop parts company with
-    :func:`~cleverly.estimators.targeting.solve_with_projection`.  Both outcome steps were
-    mutated to restart and the trace fell -- ``-1459.70`` to ``-1478.36`` between the first
-    two rounds -- while the point estimates stayed put to eight figures.  So the estimate is
-    not the thing that shows it and no assertion about ``psi`` would have caught it; the
-    likelihood is, and the mechanism equation went unsolved besides.
-    """
+class TestRoundObjectives:
+    """The trace reads the final solve of each round and the closing solve once."""
 
-    def test_the_trace_is_monotone(self) -> None:
+    @pytest.mark.parametrize("order", ["drtmle", "benkeser"])
+    @pytest.mark.parametrize("guard", [BOTH, ("g",), ("Q",)])
+    @pytest.mark.parametrize("kind", ["logistic", "linear"])
+    def test_each_endpoint(self, monkeypatch, order, guard, kind):
+        data = causal_data()
+        initial = replace(nuisances(WRONG_G, WRONG_Q), reduced=fitted(WRONG_G, WRONG_Q))
+        # With guard g the closing design has overlapping columns, which weighted
+        # logistic targeting refuses. Linear fits always use the original weights.
+        spec = TargetingSpec(fluctuation=kind, target_weights="g" not in guard, max_iter=2)
+        weights = np.linspace(0.25, 2, data.n)
+        mask = np.arange(data.n) % 7 != 0
+        scaled = 0.1 + 0.8 * data.outcome
+        outcomes = []
+        mechanisms = []
+        outcome_solve = targeting._solve_reduction_outcome
+        mechanism_solve = targeting._solve_reduced_mechanism
+
+        def outcome(y, offset, design, w, observed, *args, **kwargs):
+            fit = outcome_solve(y, offset, design, w, observed, *args, **kwargs)
+            q = fit.targeted.observed[mask]
+            if kind == "linear":
+                value = -0.5 * (weights[mask] @ (scaled[mask] - q) ** 2)
+            else:
+                mass = weights[mask]
+                if spec.target_weights:
+                    mass = mass * np.abs(design.observed[mask]).sum(axis=1)
+                value = _bernoulli(scaled[mask], q, mass)
+            assert fit.loglik == pytest.approx(value, rel=1e-12)
+            outcomes.append((fit.targeted.observed, value))
+            return fit
+
+        def mechanism(*args, **kwargs):
+            fit = mechanism_solve(*args, **kwargs)
+            value = _bernoulli(np.asarray(data.treatment, dtype=float), fit.propensity, weights)
+            mechanisms.append(value)
+            return fit
+
+        monkeypatch.setattr(targeting, "_solve_reduction_outcome", outcome)
+        monkeypatch.setattr(targeting, "_solve_reduced_mechanism", mechanism)
+        _, fit = solve_with_reduction(
+            data,
+            initial,
+            "mean",
+            spec,
+            reduction=ReductionSpec(refit=refit_closure(data), guard=guard, order=order),
+            bounds=INERT_BOUNDS,
+            nuisance_bound=NUISANCE_BOUND,
+            scaled=scaled,
+            weights=weights,
+            observed=mask,
+            max_outer=3,
+            warn=False,
+        )
+        # Skip the initial solve, then count either one or two outcome moves per
+        # round. Closing can take several mechanism steps before its one outcome move.
+        rounds = fit.reduction.rounds
+        width = 2 if "g" in guard else 1
+        assert len(outcomes) == rounds * width + 2
+        assert len(fit.reduction.trace) == rounds + 1
+        for i, row in enumerate(fit.reduction.trace):
+            index = (i + 1) * width if i < rounds else -1
+            expected = outcomes[index][1]
+            if "Q" in guard:
+                expected += mechanisms[i if i < rounds else -1]
+            assert row[4] == pytest.approx(expected, rel=1e-12)
+        np.testing.assert_array_equal(fit.targeted.observed, outcomes[-1][0])
+        assert fit.loglik == pytest.approx(outcomes[-1][1], rel=1e-12)
+        if "Q" in guard:
+            assert fit.mechanism.loglik == pytest.approx(mechanisms[-1], rel=1e-12)
+
+    def test_shrinkage_changes_the_newton_objective(self):
+        data = causal_data()
+        initial = nuisances(WRONG_G, WRONG_Q)
+        design = build_submodel(
+            data, initial, "mean", bounds=INERT_BOUNDS, nuisance_bound=NUISANCE_BOUND
+        )
+        y = np.full(data.n, 0.9)
+        args = (
+            y,
+            initial.outcome,
+            design,
+            data.weights,
+            data.observed,
+            TargetingSpec(alpha=0.55, max_iter=1),
+        )
+        raw = solve_submodel(*args, warn=False)
+        fit = targeting._solve_reduction_outcome(*args, warn=False)
+        np.testing.assert_array_equal(fit.targeted.observed, raw.targeted.observed)
+        assert np.all(fit.targeted.observed == 0.55)
+        expected = _bernoulli(y, fit.targeted.observed, data.weights)
+        assert abs(raw.loglik - expected) > 1
+        assert fit.loglik == pytest.approx(expected, rel=1e-12)
+
+    def test_the_trace_is_monotone_on_the_interior_law(self) -> None:
+        """Restarting each round at the original Q drops the second value on this law."""
         reduction = alternate(WRONG_G, WRONG_Q).reduction
         joint = [row[4] for row in reduction.trace]
 
