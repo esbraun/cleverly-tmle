@@ -31,6 +31,8 @@ from cleverly.estimators import TMLE
 from cleverly.inference import make_estimate
 from cleverly.inference.cluster import influence_variance
 from cleverly.sensitivity._limits import bound_limits, moved_mean_half_width
+from tests.unit import test_omitted_variable_fold_limits as fold_fits
+from tests.unit import test_rule_widened_interval as widened_fits
 
 LEVEL = 0.95
 ROWS = 400
@@ -408,11 +410,64 @@ class TestTheShippedLimits:
             for result in (*fits.values(), ruled, repeated):
                 assert_zero_strength(result, name)
 
-    def test_the_witnesses_have_a_leverage_factor_and_a_margin(
-        self, fits: dict[float, Any], ruled: Any
-    ) -> None:
+    def test_the_witnesses_have_a_leverage_factor(self, fits: dict[float, Any]) -> None:
         assert all(fit["ey1"].leverage.multiplier > 1.0 for fit in fits.values())
-        assert ruled["ey1"].rule_widened
+
+    @pytest.mark.parametrize("fold_evaluated", [False, True])
+    def test_the_limits_keep_the_margin_of_a_stopping_rule(
+        self, fold_evaluated: bool, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A stopping rule leaves a residual here, and the limits lose ``ci`` without it."""
+        if fold_evaluated:
+            result = fold_fits._fit("ey1", design="unequal", stopping=True)
+        else:
+            result = widened_fits.ruled()
+        assert result["ey1"].interval_scale == "range_logit"
+        assert (result["ey1"].covariance_rule == "fold_evaluated") is fold_evaluated
+        assert result["ey1"].residual_margin > 1e-3
+        assert_zero_strength(result, "ey1")
+
+        def dropped(estimate: Any, **options: Any) -> float:
+            return moved_mean_half_width(estimate, **{**options, "margin": 0.0})
+
+        monkeypatch.setattr(ov, "moved_mean_half_width", dropped)
+        with pytest.raises(AssertionError):
+            assert_zero_strength(result, "ey1")
+
+    def test_a_fold_evaluated_mean_takes_one_variance_rule_for_every_error(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Each error is the uncentred one of its own curve, the rule of the estimate (X325)."""
+        result = fold_fits._fit("ey1", design="unequal")
+        estimate = result["ey1"]
+        assert estimate.covariance_rule == "fold_evaluated"
+        seen: dict[float, dict[str, Any]] = {}
+
+        def record(target: Any, **options: Any) -> float:
+            seen[options["end"]] = options
+            return moved_mean_half_width(target, **options)
+
+        monkeypatch.setattr(ov, "moved_mean_half_width", record)
+        strength = 0.4
+        _limits(result, "ey1", strength)
+        own = np.asarray(estimate.influence_curve)
+        unit = strength * np.asarray(ov.sensitivity_elements(result, "ey1").psi_max_bias)
+        leverage = estimate.leverage
+        scaled = leverage is not None and leverage.scales_variance
+        factor = math.sqrt(leverage.multiplier) if scaled else 1.0
+        assert set(seen) == {-1.0, 1.0}
+        for end, options in seen.items():
+            curves = {
+                "std_error": own,
+                "bias_std_error": end * unit,
+                "end_std_error": own + end * unit,
+            }
+            for name, curve in curves.items():
+                expected = factor * float(np.linalg.norm(curve)) / len(own)
+                assert options[name] == pytest.approx(expected, rel=1e-12), (end, name)
+                # The centred rule of a stacked fit gives another number.
+                centred = factor * math.sqrt(influence_variance(curve, None))
+                assert abs(centred / expected - 1.0) > 1e-3
 
     def test_dropping_the_leverage_factor_of_one_error_fails(
         self, fits: dict[float, Any], monkeypatch: pytest.MonkeyPatch

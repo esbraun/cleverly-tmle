@@ -16,10 +16,10 @@ from tests.studies.evidence.registry import ROOT
 
 #: By sample size and draws, the lowest coverage of each rule in the order of ``RULES``.
 LOWEST = {
-    (1000, 3680): (0.900, 0.878, 0.855, 0.896, 0.905),
+    (1000, 3680): (0.901, 0.878, 0.855, 0.896, 0.905),
     (1000, 3840): (0.917, 0.927, 0.921, 0.934, 0.939),
     (2000, 2800): (0.848, 0.935, 0.922, 0.940, 0.943),
-    (2000, 3160): (0.917, 0.940, 0.942, 0.942, 0.942),
+    (2000, 3160): (0.917, 0.940, 0.941, 0.941, 0.942),
 }
 
 
@@ -28,6 +28,9 @@ def _lowest(level: float = 0.95) -> pd.DataFrame:
     rows = pd.read_csv(diagnostic.HERE / "reading.csv")
     assert set(rows.groupby(["n", "draws"]).size()) == {20}
     columns = [f"{rule}_{level}" for rule in diagnostic.RULES]
+    # The file keeps four digits, so read the count of draws first and round once.
+    draws = rows["draws"].to_numpy()[:, None]
+    rows[columns] = (rows[columns] * draws).round() / draws
     out = rows.groupby(["n", "draws"])[columns].min()
     out.columns = list(diagnostic.RULES)
     return out

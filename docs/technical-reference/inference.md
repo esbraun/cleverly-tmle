@@ -175,7 +175,7 @@ half-widths and the reference (normal, or t with its degrees of freedom). At no 
 omitted-variable limits are the estimate's `ci`. The helper gives no limits for a withheld interval. A bound of
 such an estimate keeps identity-scale plug-in limits as a diagnostic, which its accessors refuse.
 
-The two bounds of a bounded mean read the logit scale at different points:
+The two bounds of an unclustered bounded mean read the logit scale at different points:
 
 - **Marginal sensitivity bound.** Its end is itself a mean in $[0, 1]$, so its standard error shrinks
   near 0 and 1 as that of a mean does. The limit reads the logit scale at the end.
@@ -212,7 +212,7 @@ coverage of a 95% limit was:
 | 2,000 | 375 | 0.942 | 0.917 |
 | 2,000 | 37 | 0.943 | 0.848 |
 | 1,000 | 38 | 0.939 | 0.917 |
-| 1,000 | 6 | 0.905 | 0.900 |
+| 1,000 | 6 | 0.905 | 0.901 |
 
 With about 6 outcomes in an arm a 95% limit can therefore cover near 90%.
 

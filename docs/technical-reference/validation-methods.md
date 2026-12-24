@@ -1507,7 +1507,7 @@ reports a mean over splits and uses one bound for that mean.
 | --- | --- |
 | each bound | the median of $\psi_r \mp S B_r$, with $S$ the confounding strength |
 | `max_bias` | the median of $B_r$ |
-| each available one-sided limit | the median edge $\tilde t$ of the draws, extended by the estimate's interval rule at the standard error $\sqrt{\operatorname{median}_r\{\hat\sigma_r^2 + (t_r - \tilde t)^2\}}$. The rule of a binary mean also reads the standard errors of the estimate and of the bias term, each combined the same way |
+| each available one-sided limit | the median edge $\tilde t$ of the draws, extended by the estimate's interval rule at the standard error $\sqrt{\operatorname{median}_r\{\hat\sigma_r^2 + (t_r - \tilde t)^2\}}$. The rule of an unclustered binary mean also reads the standard errors of the estimate and of the bias term, each combined the same way |
 | `rv` | the strength at which the median bound reaches the null |
 | the confidence-limit robustness value, where available | the strength at which the combined limit reaches the null |
 | each `contour` cell | the median bound at that cell |
@@ -2199,14 +2199,15 @@ omitted-variable bound for those two targets.
 
 Stacked and in-sample fits retain their centred variance or replicate variance.
 One draw, including a learned split mean, supplies $D$ to `cleverly.inference.interval_reference`
-for the curve-dependent degrees of freedom and skew. The reference applies the estimate's
+for the curve-dependent degrees of freedom and skew, except for an unclustered binary mean,
+which reads the reference of the estimate's own curve. The reference applies the estimate's
 interval rule to the bound and its standard error, including the cluster $t$, skew-widened
-$t$ or the bounded difference's side-specific MOVER multiples where applicable. At zero strength on one draw the two available limits at
-level $1-\alpha/2$ recover the estimate's `ci`. The median rule in
+$t$ or the bounded difference's side-specific MOVER multiples where applicable. At zero strength
+on one draw the two available limits at level $1-\alpha/2$ recover the estimate's `ci`. The median rule in
 *The bound after repeated cross-fitting* combines repeated draws separately.
 
-The end of the bound of a binary mean is no longer a mean. So its limit joins the mean's own
-logit-scale limit with a log-scale limit of the bias term
+The end of the bound of a binary mean is no longer a mean. So the limit of an unclustered one joins
+the mean's own logit-scale limit with a log-scale limit of the bias term
 ([small-sample scale](inference.md#small-sample-scale)). The standard errors of the estimate, of
 the bias term and of the end all come from the variance above.
 `tests/unit/test_moved_mean_limits.py` checks the limit against the rule written apart, with a
