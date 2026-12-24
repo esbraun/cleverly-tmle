@@ -352,6 +352,7 @@ def recover_bounded_root(
     tol: float,
     *,
     require_gradient: bool = False,
+    qualify: Callable[[FloatArray], bool] | None = None,
 ) -> FloatArray | None:
     """Return a verified coefficient in original units, or None on a miss."""
     positive = weights > 0
@@ -430,4 +431,8 @@ def recover_bounded_root(
             epsilon[columns] = theta / scale[columns]
             pending[columns] = False
 
-        return epsilon if verified(epsilon, np.ones_like(active)) else None
+        # The extra test may couple columns across disconnected supports.
+        # Only the assembled coefficient is a candidate for that test.
+        if not verified(epsilon, np.ones_like(active)):
+            return None
+    return epsilon if qualify is None or qualify(epsilon) else None

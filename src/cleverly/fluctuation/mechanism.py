@@ -657,6 +657,7 @@ def solve_bounded_mechanism(
     max_iter: int = 50,
     tol: float = 1e-12,
     carry: Sequence[MechanismCarry] = (),
+    qualify: Callable[[FloatArray], bool] | None = None,
 ) -> MechanismFluctuation:
     r"""Tilt ``propensity`` until the score **at the truncated mechanism** is zero.
 
@@ -719,6 +720,11 @@ def solve_bounded_mechanism(
         reads.  Passing a different pair here would put the residual and the denominator at two
         mechanisms again, which is the defect rather than a variant of it.
 
+    qualify : callable, optional
+        Additional convergence test for positive-mass fits. Receives the proposed
+        coefficient in original units. A miss continues the existing search.
+        Only the production equation may enter this test.
+
     Notes
     -----
     Not used by ``ipsi``, which calls :func:`solve_mechanism` through
@@ -764,10 +770,8 @@ def solve_bounded_mechanism(
         _finite_mechanism_loglik(plain.loglik)
         if not plain.converged or not np.any(w):
             return plain
-        if shortcut:
-            if not np.any(np.abs(plain.score) > tol):
-                return plain
-        elif gradient_solved(raw):
+        solved_plain = not np.any(np.abs(plain.score) > tol) if shortcut else gradient_solved(raw)
+        if solved_plain and (qualify is None or (plain.failure is None and qualify(plain.epsilon))):
             return plain
         # A singular Hessian can leave a failure marker alongside a small
         # step. Keep the diagnosis and endpoint without claiming convergence.
@@ -809,6 +813,8 @@ def solve_bounded_mechanism(
             if not np.isfinite(loglik):
                 return None
         converged = bool(np.all(np.abs(score) <= tol))
+        if converged and qualify is not None and not qualify(epsilon):
+            converged = False
         failure: TargetingFailure | None = None
         if not converged:
             pinned = float(np.mean((tilt <= lower) | (tilt >= upper)))
@@ -845,7 +851,11 @@ def solve_bounded_mechanism(
     if not fit.converged:
         # Recovery checks the scaled equations before returning coefficients.
         # Verify the original score and any Newton criterion at the mapped fit.
-        if require_gradient:
+        if qualify is not None:
+            candidate = recover_bounded_root(
+                a, offset, h, w, bounds, tol, require_gradient=require_gradient, qualify=qualify
+            )
+        elif require_gradient:
             candidate = recover_bounded_root(a, offset, h, w, bounds, tol, require_gradient=True)
         else:
             candidate = recover_bounded_root(a, offset, h, w, bounds, tol)
