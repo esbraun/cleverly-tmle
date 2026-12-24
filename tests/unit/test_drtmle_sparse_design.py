@@ -427,3 +427,95 @@ def test_w_main_only_falsifier_at_the_population_limits():
 
     assert ratio(False) == pytest.approx(0.591, abs=0.001)
     assert ratio(True) == pytest.approx(0.629, abs=0.001)
+
+
+def test_exit_strata_preserve_singletons_and_cross_final_flags():
+    from tests.studies.drtmle_sparse_support_confirmation import _exit_strata
+
+    rows = [_row(0), _row(1), _row(2)]
+    for i, row in enumerate(rows):
+        row["diagnostics"].update(
+            exit_reason="cap" if i < 2 else "stall",
+            scores={"mean": [-0.024, 0.01], "reduction": [0, 0], "mechanism": [0, 0]},
+        )
+    rows[0]["diagnostics"]["warnings"] = ["slow"]
+    rows[0]["ATE"]["lower"] = 0.001
+    failed, closed, stall = _exit_strata(rows)
+    assert [s["draws"] for s in (failed, closed, stall)] == [1, 1, 1]
+    assert not failed["converged"] and closed["converged"] and stall["exit_reason"] == "stall"
+    assert failed["warnings"] == {"slow": 1}
+    assert failed["scores"]["mean"] == [0.024] * 5
+    assert failed["ATE"]["score_over_se_quantiles"]["mean"] == [2.0] * 5
+    assert failed["ATE"]["coverage"] == metrics._rate(0, 1)
+    assert failed["ATE"]["sd"] is None
+    rows[0]["diagnostics"]["scores"]["mean"][0] = np.inf
+    with pytest.raises(ValueError, match="scores"):
+        _exit_strata(rows)
+
+
+def test_extension_diagnostic_distinguishes_direction_exclusion_and_resolution():
+    from tests.studies.drtmle_sparse_support_confirmation import _diagnostic
+
+    old, new = _group(400, 400), _group(6400, 6400)
+    old["inference"]["mean"] = 1.03
+    new["inference"]["mean"] = 1.02
+    new["inference"]["bootstrap"]["mean"]["ci"] = [1.01, 1.05]
+    new["coverage"] = metrics._rate(5600, 6400)
+    result = _diagnostic(old, new, 0.89, {"yield": False})
+    assert result["legs"]["mean"]["fresh_exclusion_in_original_direction"]
+    assert not result["legs"]["median"]["fresh_exclusion_in_original_direction"]
+    assert set(result["flags"]) == {
+        "inadequate_yield",
+        "plugin_below_90",
+        "mean_excludes_reference",
+        "coverage_excludes_reference",
+    }
+    unresolved = {
+        "share": metrics._rate(0, 6400),
+        "coverage": metrics._rate(0, 0),
+        "inference": {"resolved": False},
+    }
+    flags = _diagnostic(old, unresolved, 0.90, {"yield": False})["flags"]
+    assert "plugin_below_90" not in flags and "fewer_than_3000" in flags
+    assert all(f"{leg}_unresolved" in flags for leg in ("mean", "median", "coverage"))
+
+
+def test_extension_uses_only_fresh_overlap_for_power(monkeypatch):
+    from tests.studies import drtmle_sparse_support_confirmation as confirmation
+
+    prior = {k: {"bootstrap_seed": i} for i, k in enumerate(CELLS, start=1)}
+    old = {k: [_row(0)] for k in CELLS}
+    new = {k: [_row(1)] for k in ("D", "W")}
+    boot = {"D": 11, "W": 12, "pool_D": 13, "pool_W": 14}
+    cells = {}
+    for law in new:
+        for target in metrics.TARGETS:
+            groups = {k: _group() for k in ("all", "final_unlabelled")}
+            prior[law][target] = {"groups": groups}
+            for key in groups:
+                cells[f"{law}/{target}/{key}"] = {"pass_lower": 0.90}
+
+    def summarize(k, rows, *, phase, bootstrap_seed):
+        pooled = phase == "pooled"
+        assert rows == (old[k] + new[k] if pooled else new[k])
+        assert bootstrap_seed == boot["pool_" + k if pooled else k]
+        return {**prior[k], "phase": phase, "bootstrap_seed": bootstrap_seed}
+
+    def power(summaries, *, extension):
+        assert extension and summaries.keys() == prior.keys()
+        for k, report in summaries.items():
+            if k in new:
+                assert report["phase"] == "extension"
+            else:
+                assert report is prior[k]
+        return {"plugin": {"cells": cells}}
+
+    monkeypatch.setattr(confirmation, "summarize", summarize)
+    monkeypatch.setattr(confirmation, "power", power)
+    monkeypatch.setattr(confirmation, "_exit_strata", len)
+    report = confirmation.extension_report(old, {"summaries": prior}, new, boot)
+    assert report["original"] is prior and report["diagnostics"].keys() == cells.keys()
+    assert report["exit_strata"]["pooled"] == {"D": 2, "W": 2}
+    boot["pool_D"] = boot["D"]
+    with pytest.raises(ValueError, match="bootstrap"):
+        confirmation.extension_report(old, {"summaries": prior}, new, boot)
