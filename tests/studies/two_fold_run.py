@@ -292,7 +292,7 @@ def draw(args: argparse.Namespace) -> None:
             min(start + chunk_draws(name), stop),
             folds,
             args.round,
-        )  # fmt: skip
+        )
         for name, first, stop, folds in cells
         for start in range(first, stop, chunk_draws(name))
     ]
