@@ -7,7 +7,7 @@ r"""Equation (9) solved at the bounded mechanism the reported curve reads.
 identical on every row the bound leaves alone and different on every row it clips, and the
 gap between them was the centring defect: one clipped row of 600 left a reported curve uncentred at
 ``5.8e-04`` while the solver recorded ``1e-09``.
-:func:`~cleverly.fluctuation.mechanism.solve_bounded_mechanism` solves the second.
+The bounded solve clips this residual while keeping the incoming denominator fixed.
 
 Nothing here runs a fit.  The claim is about a solver and a pair of bounds, so it is checked
 against arithmetic on arrays -- the identity that closes the defect end to end is
@@ -20,7 +20,7 @@ assumed.**  The nuisances are wrong on purpose, because :math:`Q_r` vanishes row
 the truth and a zero covariate makes every solver agree.  The bound must *bind*, because
 where it does not there is nothing here to test -- that is the whole content of
 :class:`TestTheFastPathIsTheOldSolver`.  And a binding bound must still admit a **root**:
-tighten it and there is no :math:`\epsilon` at all, which is
+tighten it and this solver can miss tolerance, which is
 :class:`TestNoRootIsNotReportedAsASolution` rather than a fixture to avoid.
 """
 
@@ -28,9 +28,12 @@ from __future__ import annotations
 
 from dataclasses import replace
 from math import fsum, log
+from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import pytest
+from scipy.special import expit, logit
 
 from cleverly.fluctuation import mechanism as solver
 from cleverly.fluctuation.mechanism import (
@@ -45,11 +48,11 @@ from tests.unit.test_reduced_submodel import INERT, realised, reduced_at
 from tests.unit.test_remainder_drtmle import WRONG_G, WRONG_Q
 
 #: Binds on a fifth of the rows and still admits a root.  Both halves are measured below --
-#: at ``(0.28, 0.72)`` the equation has no solution at all, and the gap between the two is
+#: at ``(0.28, 0.72)`` the endpoint misses the score tolerance, and the gap between the two is
 #: narrow, which is why this constant is not "some tight bound".
 BINDING = (0.25, 0.75)
 
-#: No root: every row pins, so the derivative is zero everywhere and no epsilon moves the
+#: This endpoint pins rows and misses the tolerance on the bounded
 #: score.  The state :class:`TestNoRootIsNotReportedAsASolution` exists for.
 PINNING = (0.45, 0.55)
 
@@ -198,13 +201,7 @@ class TestTheReturnedMechanismIsWhatTheCurveReads:
 
 
 class TestNoRootIsNotReportedAsASolution:
-    """The acceptance criterion the validation plan states in those words.
-
-    A bounded equation need not have a solution: pin every row and the clip is flat
-    everywhere, so no :math:`\\epsilon` moves the score at all.  Returning the last iterate
-    with ``converged=True`` is the one outcome this must not have, because the reported
-    interval would then rest on an equation nothing solved.
-    """
+    """Pinning describes an unsolved endpoint. A distant root can still exist."""
 
     def test_it_says_the_rows_are_pinned(self) -> None:
         treatment, mechanism, covariate, weights = setup(PINNING)
@@ -214,13 +211,7 @@ class TestNoRootIsNotReportedAsASolution:
         assert bounded.failure == "bounds_pinned"
         assert np.max(np.abs(bounded.score)) > 1e-3
 
-    def test_a_bound_that_binds_without_a_root_is_not_the_same_state(self) -> None:
-        """``(0.28, 0.72)`` leaves a *small* score and still has no root, which is the trap.
-
-        A threshold on the score alone would call this converged at a looser tolerance and
-        report an interval; what says otherwise is that the equation has no solution, and
-        the endpoint -- half the rows pinned -- is what names it.
-        """
+    def test_small_residual_still_fails_above_tolerance(self) -> None:
         treatment, mechanism, covariate, weights = setup((0.28, 0.72))
         bounded = solve_bounded_mechanism(
             treatment, mechanism, covariate, weights, bounds=(0.28, 0.72)
@@ -390,3 +381,100 @@ class TestMechanismEndpoint:
                 np.array([invalid, 1.0]),
                 bounds=BINDING,
             )
+
+
+LIMITS = (0.2, 0.8)
+
+
+def _plateau():
+    return np.array([1.0, 0.0]), np.array([0.995, 0.01]), np.array([[0.001], [0.0005]]), np.ones(2)
+
+
+def _joint():
+    a, g, h, w = _plateau()
+    blocks = np.kron(np.eye(2), h)
+    mixed = blocks @ np.array([[1.0, 2.0], [1.0, -1.0]])
+    mixed[:, 1] *= 1e-9
+    return np.r_[a, 1 - a], np.r_[g, 1 - g], mixed, np.r_[w, 3 * w]
+
+
+def _check_root(fit, args):
+    a, g, h, w = args
+    assert fit.converged and fit.failure is None
+    assert fit.epsilon_std_error is None and fit.hessian_condition is None
+    p = np.clip(expit(logit(g) + h @ fit.epsilon), *LIMITS)
+    np.testing.assert_allclose(fit.propensity, p, rtol=0, atol=1e-14)
+    for j, column in enumerate(h.T):
+        score = np.mean(w * column * (a - p))
+        assert abs(score) <= 1e-12
+        assert fit.score[j] == pytest.approx(score, abs=1e-17)
+        assert fit.score_initial[j] == pytest.approx(np.mean(w * column * (a - g)), abs=1e-17)
+        assert fit.score_scale[j] == pytest.approx(np.mean(w * abs(column)), rel=1e-13)
+    assert fit.loglik == pytest.approx(_bernoulli(a, p, w), abs=1e-12)
+
+
+class TestRecoverBoundedRoot:
+    @pytest.mark.parametrize("tiny", [False, True])
+    def test_recovery_maps_epsilon_back_to_the_original_design_and_carry(self, tiny):
+        if tiny:
+            args = np.array([0.0, 1.0]), np.full(2, 0.3), np.full((2, 1), 1e-9), np.ones(2)
+            epsilon = -logit(0.3) / 1e-9
+            expected = [0.5, 0.5]
+            assert solve_mechanism(*args).score[0] == pytest.approx(2e-10, abs=1e-22)
+        else:
+            args = _plateau()
+            epsilon = (logit(0.4) - logit(0.01)) / 0.0005
+            expected = [0.8, 0.4]
+            a, g, h, w = args
+            for step in (-100.0, 0.0, 100.0):
+                pinned = np.clip(expit(logit(g) + step * h[:, 0]), *LIMITS)
+                assert np.mean(w * h[:, 0] * (a - pinned)) == pytest.approx(0.00005)
+        base = np.array([0.99, 0.4])
+        own = np.array([[1.0], [-0.3]]) / epsilon
+        fit = solve_bounded_mechanism(*args, bounds=LIMITS, tol=1e-12, carry=((base, own),))
+        _check_root(fit, args)
+        assert fit.n_iter == 50
+        assert fit.epsilon[0] == pytest.approx(epsilon, rel=1e-8)
+        np.testing.assert_allclose(fit.propensity, expected, atol=1e-8, rtol=0)
+        moved = expit(logit(base) + own[:, 0] * epsilon)
+        np.testing.assert_allclose(
+            fit.carried[0], moved if tiny else np.clip(moved, *LIMITS), atol=1e-9
+        )
+
+    @pytest.mark.parametrize("joint", [False, True])
+    def test_unchanged_hybrid_plateau_requires_recovery(self, joint):
+        args = _joint() if joint else _plateau()
+        trial = SimpleNamespace(x=np.zeros(args[2].shape[1]), success=True)
+        with (
+            patch.object(solver.optimize, "root", return_value=trial) as hybrid,
+            patch.object(
+                solver, "recover_bounded_root", wraps=solver.recover_bounded_root
+            ) as recover,
+        ):
+            fit = solve_bounded_mechanism(*args, bounds=LIMITS)
+        hybrid.assert_called_once()
+        recover.assert_called_once()
+        _check_root(fit, args)
+        expected = [0.8, 0.4, 0.2, 0.6] if joint else [0.8, 0.4]
+        np.testing.assert_allclose(fit.propensity, expected, atol=1e-8, rtol=0)
+
+    def test_joint_hybrid_residual_in_original_units(self):
+        args = _joint()
+        _check_root(solve_bounded_mechanism(*args, bounds=LIMITS), args)
+
+    def test_accepted_hybrid_is_preserved_even_with_a_weak_second_equation(self):
+        args = _joint()
+        # Leave block one pinned. Only block two moves, to (.2, 2/3).
+        shift = (logit(2 / 3) - logit(0.99)) / 0.0005
+        epsilon = np.array([2 * shift / 3, -shift / (3e-9)])
+        trial = SimpleNamespace(x=epsilon.copy(), success=False)
+        with (
+            patch.object(solver.optimize, "root", return_value=trial),
+            patch.object(solver, "recover_bounded_root") as recover,
+        ):
+            fit = solve_bounded_mechanism(*args, bounds=LIMITS)
+        recover.assert_not_called()
+        _check_root(fit, args)
+        np.testing.assert_array_equal(fit.epsilon, epsilon)
+        np.testing.assert_allclose(fit.propensity, [0.8, 0.2, 0.2, 2 / 3], atol=1e-13, rtol=0)
+        assert fit.score[1] == pytest.approx(7.5e-14, abs=1e-24)
