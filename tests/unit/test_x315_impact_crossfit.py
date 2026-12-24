@@ -61,6 +61,7 @@ def example(monkeypatch):
 
     monkeypatch.setattr(cv.prop, "bootstrap_index_blocks", indices)
     probe = cv.build("zepid_cvtmle")
+    probe.configure({"registered_counts": {"10": 180, "11": 190, "00": 10, "01": 20}})
     return probe, tuple(_pair(probe, i) for i in range(12))
 
 
@@ -84,6 +85,8 @@ def test_lost_control_keeps_denominator_and_fill(example):
     assert out["head"]["filled"]["gain_lower"] == pytest.approx(11 / 12)
     assert out["head"]["accounting"]
     assert out["head_counts"]["overlap"] == 11
+    assert {x["overlap"] for x in out["joint_counts"]["adjacent"]} == {366, 367}
+    assert all(sum(x["table"].values()) == 400 for x in out["joint_counts"]["adjacent"])
     assert [x["count"] for x in out["loss_cases"]] == [33, 34]
     assert out["status"] == "projected failure"
 

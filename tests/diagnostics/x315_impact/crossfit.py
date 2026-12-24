@@ -14,6 +14,7 @@ from cleverly._inference_status import supplies_inference
 from tests.studies.evidence import properties as prop
 from tests.studies.evidence import property_failures as pf
 from tests.studies.evidence import property_verdicts as pv
+from tests.studies.evidence.manifest import read_rows
 from tests.studies.evidence.seeds import stream_seed
 
 from .interface import Key
@@ -134,6 +135,11 @@ class Probe:
             or self.record.truth_varies_by_replicate
         ):
             raise ValueError("changed overfit reader")
+        if (
+            hashlib.sha256(self.record.artifact("properties.csv").read_bytes()).hexdigest()
+            != json.loads(raw)["sha256"]["properties.csv"]
+        ):
+            raise ValueError("unregistered properties table")
         frame = pd.read_csv(self.record.artifact("properties.csv"), float_precision="round_trip")
         rows = frame.loc[frame.property == FAMILY]
         if (
@@ -165,6 +171,76 @@ class Probe:
             "losses": dict.fromkeys(self.protocol, 0),
             "allowed": pf.allowed(self.module.FAILURE_BOUND, 400),
             "coverage_hits": {r.cell: round(r.coverage * 400) for r in rows.itertuples()},
+        }
+
+    def preflight(self):
+        """Recover the unrounded joint frequencies from the original property rows."""
+        path = self.record.artifact("property-replicates.parquet")
+        manifest = json.loads(self.record.artifact("manifest.json").read_bytes())
+        digest = hashlib.sha256(path.read_bytes()).hexdigest()
+        if digest != manifest["sha256"][path.name]:
+            raise ValueError("unregistered crossfit property replicates")
+        rows = read_rows(path)
+        frame = rows.loc[rows.property == FAMILY]
+        anchor = self.anchors()
+        coverage = frame.pivot(index="replicate", columns="cell", values="covered")
+        if (
+            set(coverage.columns) != set(self.protocol)
+            or list(coverage.index) != list(range(400))
+            or not coverage.isin([0, 1]).all().all()
+            or coverage.sum().to_dict() != anchor["coverage_hits"]
+        ):
+            raise ValueError("unpaired or inconsistent registered coverage")
+        original = self._reading(frame, None)
+        if original["complete_decisions"] != anchor["decisions"]:
+            raise ValueError("replicate reader disagrees with committed decision")
+        counts = Counter(
+            f"{int(a)}{int(b)}"
+            for a, b in zip(coverage[self.positive], coverage[CONTROL], strict=True)
+        )
+        return {"sha256": digest, "registered_counts": dict(counts), "replay": original}
+
+    def configure(self, preflight):
+        self.registered = Counter(preflight["registered_counts"])
+
+    def _joint(self, sides, loss_cases):
+        # Cells XY are positive / control hits (1), misses (0) or losses (x).
+        # Positive marginal totals are fixed even when the control loses a draw.
+        from .wald_reader import adjacent
+
+        def status(record):
+            return "x" if "failure" in record else str(int(record["covered"]))
+
+        before, head = [
+            Counter(status(row[self.positive]) + status(row[CONTROL]) for row in side)
+            for side in sides
+        ]
+        cases = []
+        for table in adjacent(self.registered, before, head):
+            if any(
+                sum(table[p + c] for c in "01x")
+                != self.registered[p + "0"] + self.registered[p + "1"]
+                for p in "01x"
+            ):
+                continue
+            lost = table["1x"] + table["0x"]
+            if lost not in {case["count"] for case in loss_cases}:
+                continue
+            overlap = 400 - lost
+            cases.append(
+                {
+                    "table": dict(table),
+                    "overlap": overlap,
+                    "win": _exact(table["10"], overlap) if overlap else None,
+                    "loss": _exact(table["01"], overlap) if overlap else None,
+                    "filled_gain": (table["10"] - table["01"] - table["0x"]) / 400,
+                }
+            )
+        return {
+            "before": dict(before),
+            "head": dict(head),
+            "adjacent": cases,
+            "sensitivity": "feasible" if cases else "inconclusive",
         }
 
     def key(self, i):
@@ -350,6 +426,7 @@ class Probe:
         if not n:
             return {**out, "status": "inconclusive"}
         out["loss_cases"] = _loss_cases(counts, n, anchor)
+        out["joint_counts"] = self._joint(sides, out["loss_cases"])
         if min(x["overlap"] for x in counts) < 2:
             return {**out, "status": "inconclusive", "reason": "insufficient paired survivors"}
         (a, ra), (b, rb) = [self._frame(side) for side in sides]
