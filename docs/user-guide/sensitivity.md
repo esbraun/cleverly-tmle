@@ -184,7 +184,7 @@ splits, a declared stopping rule leaves you with the range and the estimate's
 robustness value. The fit widens its interval for the correction left unfinished in
 the middle split or pair. A different split can move to the middle as the assumed
 strength changes, and it may need a wider margin. In this case
-[the bound omits the limits](../technical-reference/validation-methods.md#the-bound-after-repeated-cross-fitting)
+[the bound omits the limits](../technical-reference/validation-methods.md#omitted-variable-bounds-robustness-value-benchmark-and-contours)
 even at zero strength.
 
 :::{dropdown} Details
