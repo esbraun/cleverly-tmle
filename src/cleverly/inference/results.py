@@ -1038,6 +1038,16 @@ def smooth_contrast(
     status, reference_df, decided, support = _decided(
         inputs, [float(slope) for slope in slopes], status, support
     )
+    # What a curve's mean holds by construction maps as the curve does, so the derived score is
+    # still what the fits left unsolved.
+    offset = sum(
+        float(slope) * _reported_slope(item) * item.score_offset
+        for slope, item in zip(slopes, inputs, strict=True)
+    )
+    if log_psi is not None:
+        offset /= value
+    if transform is not None:
+        offset *= _transform_slope(value, transform)
     if reference_of is not None and supplies_inference(status):
         withheld, reference_df = reference_of([float(slope) for slope in slopes], curve)
         status = withheld or status
@@ -1066,7 +1076,13 @@ def smooth_contrast(
         rule_widened=any(estimates[key].rule_widened for key in chosen),
     )
     estimate = with_leverage(
-        replace(estimate, **floors, **decided, sampled_clusters=fewest_sampled_clusters(inputs)),
+        replace(
+            estimate,
+            **floors,
+            **decided,
+            sampled_clusters=fewest_sampled_clusters(inputs),
+            score_offset=offset,
+        ),
         shared_leverage(
             inputs,
             [
@@ -1278,6 +1294,7 @@ def transform_estimate(
     return replace(
         with_leverage(mapped, estimate.leverage),
         transform=transform,
+        score_offset=slope * estimate.score_offset,
         # The slope is one constant, so the variance ratio is the source estimate's.
         propensity_calibration=estimate.propensity_calibration,
         sampled_clusters=estimate.sampled_clusters,
@@ -1940,7 +1957,12 @@ def ratio_contrast(
     )
     return with_leverage(
         replace(
-            estimate, **floors, **decided, sampled_clusters=fewest_sampled_clusters([top, bottom])
+            estimate,
+            **floors,
+            **decided,
+            score_offset=slopes[0] * _reported_slope(top) * top.score_offset
+            + slopes[1] * _reported_slope(bottom) * bottom.score_offset,
+            sampled_clusters=fewest_sampled_clusters([top, bottom]),
         ),
         shared_leverage(
             [top, bottom],

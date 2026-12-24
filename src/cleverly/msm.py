@@ -2475,8 +2475,8 @@ def working_model_means(result: Any, *, alpha: float | None = None) -> WorkingMo
     coefficients from their influence curves (summed within clusters on a clustered fit,
     with the t reference of a few-cluster fit), and both limits are mapped through the
     inverse link. A level that few rows or clusters decide reads a t on their number, whatever
-    the coefficients read. On an unclustered fit of a continuous outcome, whose coefficients read the
-    skew-widened t, the linear predictor reads it too, from its own influence curve
+    the coefficients read. On an unclustered fit of a continuous outcome, whose coefficients
+    read the skew-widened t, the linear predictor reads it too, from its own influence curve
     :math:`\varphi(a)^\top \mathrm{IC}`. Nothing is refitted.
 
     Parameters
