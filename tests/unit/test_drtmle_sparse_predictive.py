@@ -71,7 +71,18 @@ def test_worst_conditional_coverage_is_one_sum_at_one_admitted_denominator(fixed
     assert (leg["miss"], leg["left"], leg["right"]) == pytest.approx(
         (miss, left, right), rel=2e-8, abs=0
     )
-    assert miss < max(row[4] for row in rows) + max(row[5] for row in rows)
+    # Force a witness for maximizing the tails separately. With the same
+    # accepted failure counts at adjacent n, the two tails move oppositely.
+    for prev, cur in zip(rows[:-1], rows[1:], strict=True):
+        if cur[2] == prev[2] + 1 and cur[3] == prev[3] + 1:
+            witness = pred.count_miss(
+                prev[1], cur[1], "coverage", 6061, 6380, rate=0.95 if fixed else None
+            )
+            assert witness["miss"] == pytest.approx(max(prev[0], cur[0]), rel=2e-8, abs=0)
+            assert witness["miss"] < cur[4] + prev[5]
+            break
+    else:
+        pytest.fail("No adjacent denominators with unchanged failure cutoffs")
 
 
 @pytest.mark.parametrize("x", [(0.0, 0.0), (0.028, -0.017)])
@@ -276,3 +287,153 @@ def test_primary_uses_original_points_and_delivered_coverage_in_the_correct_stre
         assert (legs["bias"]["delta"], legs["bias"]["pilot_n"]) == (bias, p)
         assert (legs["coverage"]["x"], legs["coverage"]["pilot_n"]) == (round(0.95 * p), p)
         assert cells["D/EY1/all"]["legs"]["mean"]["b"] == 0
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        "phase",
+        "bypasses",
+        "numerical_failures",
+        "superseded",
+        "coverage",
+        "valid",
+        "tau",
+        "resolved",
+        "sd",
+    ],
+)
+def test_invalid_pilot_leg_blocks_sizing(bad):
+    pilots = _pilots()
+    row = pilots["D"]
+    target = row["EY1"]
+    group = target["groups"]["final_unlabelled"]
+    scale = group["inference"]
+    if bad in ("phase", "bypasses", "numerical_failures"):
+        row[bad] = {"phase": "pooled", "bypasses": 19, "numerical_failures": 1}[bad]
+    elif bad == "superseded":
+        target[bad] = _rate(1, 6400)
+    elif bad == "coverage":
+        group[bad] = _rate(380, 400)
+    elif bad == "valid":
+        scale["bootstrap"][bad] = 9999
+    elif bad == "tau":
+        scale["bootstrap"]["median"][bad] = math.nan
+    elif bad == "resolved":
+        scale[bad] = False
+    else:
+        scale[bad] = 0.0
+    with pytest.raises(ValueError):
+        pred.validate(pilots)
+
+
+def _inventory():
+    expected = {"L/ATE": {"bias"}}
+    calibration = set()
+    for target in ("EY1", "ATE"):
+        expected[f"S/{target}"] = {"detection", "incremental"}
+        expected[f"SW/{target}"] = {"detection"}
+        expected[f"Dprimary/{target}"] = {"coverage", "mean", "bias"}
+        expected[f"Dnegative/{target}"] = {"coverage", "mean", "median"}
+        for law in ("D", "W"):
+            key = f"{law}/{target}"
+            expected[f"{key}/yield"] = {"yield"}
+            for group in ("all", "final_unlabelled"):
+                name = f"{key}/{group}"
+                calibration.add(name)
+                expected[name] = {"coverage", "mean", "median"}
+                if group != "all":
+                    expected[name].add("resample")
+    return expected, calibration
+
+
+def test_each_statistical_leg_and_resample_charge_enters_each_applicable_bound_once(monkeypatch):
+    # At the design yield the resampling bound underflows. Make all charges
+    # measurable, including the four coincident subset charges and rare controls.
+    assert pred.resample_miss(40, 12) == pytest.approx(10000 * binom.cdf(1, 40, 0.30))
+    assert pred.resample_miss(40, 1) == 1
+
+    def resample(r, k):
+        assert (r, k) == (4400, 4373)
+        return 0.002
+
+    monkeypatch.setattr(pred, "resample_miss", resample)
+
+    def charged(fn):
+        def leg(*args, **kwargs):
+            return {**fn(*args, **kwargs), "miss": 0.001}
+
+        return leg
+
+    for f in ("count_miss", "ratio_miss", "bias_miss"):
+        monkeypatch.setattr(pred, f, charged(getattr(pred, f)))
+    result = pred.project(_pilots(), 4400, "target")
+    expected, calibration = _inventory()
+    assert result["cells"].keys() == expected.keys()
+    assert len(expected) == 21 and len(calibration) == 8
+    for key, names in expected.items():
+        cell = result["cells"][key]
+        assert cell["legs"].keys() == names
+        misses = [0.002 if name == "resample" else 0.001 for name in names]
+        assert cell["pass_lower"] == pytest.approx(1 - sum(misses), abs=1e-14)
+    assert result["calibration_lower"] == pytest.approx(1 - 24 * 0.001 - 4 * 0.002, abs=1e-14)
+    assert result["joint_lower"] == pytest.approx(1 - 47 * 0.001 - 4 * 0.002, abs=1e-14)
+    assert result["passes"]
+    cells = result["cells"]
+    # An omitted primary bias would have no effect in the centered fixed case.
+    # Here even one omitted charge must be rejected by the inventory guard.
+    del cells["Dprimary/EY1"]["legs"]["bias"]
+    with pytest.raises(ValueError):
+        pred._aggregate(cells, sorted(calibration))
+
+
+def test_search_keeps_every_smaller_candidate_and_requires_all_three_predictions():
+    pilots = _pilots()
+    result = pred.search(pilots)
+    r = result["candidate"]
+    assert r is not None and 4400 <= r <= 20000
+    steps = result["steps"]
+    assert [s["r"] for s in steps if s["r"] <= r] == list(range(400, r + 1, 400))
+    passing = []
+    for step in steps:
+        ok = True
+        for mode in ("pooled", "unpooled", "target"):
+            p = step[mode]
+            meets = (
+                p["minimum_cell"] >= 0.90
+                and p["calibration_lower"] >= 0.95
+                and p["joint_lower"] >= 0.90
+            )
+            assert p["passes"] == meets
+            ok &= meets
+        assert step["passes"] == ok
+        if ok:
+            passing.append(step["r"])
+    assert min(passing) == r
+    assert min(step["r"] for step in steps if step["target"]["passes"]) == 4400
+    # Neither the historical new-arm penalty nor plug-in success may bind.
+    assert pred.project(pilots, 4400, "plugin")["passes"]
+    assert not pred.project(pilots, 4400, "unpooled")["passes"]
+    assert not pred.project(pilots, r, "historical")["passes"]
+    for size in (r - 400, r):
+        assert all(
+            pred.project(pilots, size, m)["passes"] for m in ("pooled", "unpooled", "target")
+        ) == (size == r)
+
+
+def test_limits_keep_fixed_controls_and_distinguish_unknown_activation():
+    pilots = _pilots()
+    finite = pred.project(pilots, 4400, "pooled")
+    for entry in finite["activation"].values():
+        assert entry["max_nonlabels_on_pass"] == 27
+        assert entry["additional_miss_bound"] == 0
+    for limit in ("analytic", "grid"):
+        reading = pred.project(pilots, 20000, "pooled", limit=limit)
+        assert reading["excludes_conditional_activation"]
+        assert all("unknown" in row["eventual"] for row in reading["activation"].values())
+        for cell in ("Dprimary/EY1", "Dprimary/ATE", "Dnegative/EY1", "Dnegative/ATE", "L/ATE"):
+            assert reading["cells"][cell] == finite["cells"][cell]
+    # Outside the reviewed ladder, nonlabels can trigger the extra gate even
+    # on detection success. Use a hypothetical K that admits just one count.
+    assert pred._activation(6000, 3000, 200, 400, 0.50) == pytest.approx(binom.pmf(3000, 6000, 0.5))
+    assert pred._activation(6000, 3001, 200, 400, 0.50) == 0
