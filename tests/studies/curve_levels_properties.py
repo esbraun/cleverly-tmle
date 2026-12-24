@@ -34,6 +34,23 @@ _SORT = ["property", "cell", "replicate"]
 _COLUMNS = (*REPLICATE_COLUMNS, "lower", "upper")
 
 
+def _row_error(rows: pd.DataFrame) -> str | None:
+    """The property harness records this message as invalid_result at row check."""
+    if "invalid_reason" not in rows:
+        return None
+    return str(rows["invalid_reason"].iloc[0])
+
+
+def _diagnosis(record: dict[str, Any]) -> tuple[str, str]:
+    pair = (str(record.get("class")), str(record.get("stage")))
+    if pair not in (
+        (replication.INVALID_RESULT, replication.ROW_STAGE),
+        (replication.FITTING_FAILURE, replication.FIT_STAGE),
+    ):
+        raise ValueError("unexpected arm-risk failure class or stage")
+    return pair
+
+
 def _positive_side(family: str, cell: str) -> int:
     return 1
 
@@ -163,6 +180,21 @@ class CurveProperties:
             for o in observations
         ]
 
+    def _invalid_rows(self, family: str, reason: str) -> list[dict[str, Any]]:
+        """Name every lost positive for validation without inventing any estimates."""
+        return [
+            {"property": family, "cell": base.split("/")[1], "invalid_reason": reason}
+            for base in self.DERIVED_CELLS
+            if base.startswith(f"{family}/")
+        ]
+
+    def _calibration_rows(self, i: int, report: Any) -> list[dict[str, Any]]:
+        try:
+            observations = curves.extract(self.design, report)
+        except curves.InvalidInterval as error:
+            return self._invalid_rows(CALIBRATION, str(error))
+        return self._positive(i, observations, CALIBRATION)
+
     def fit_calibration(self, *, n_jobs: int, shard: tuple[int, int] | None = None) -> pd.DataFrame:
         """One fit per global ID. Shards retain the whole run's requested count."""
         design = self.design
@@ -172,7 +204,7 @@ class CurveProperties:
             return curves.sample_seed(design, "interval_calibration", i)
 
         def fit(i: int, frame: pd.DataFrame) -> list[dict[str, Any]]:
-            return self._positive(i, curves.extract(design, curves.fit(design, frame)), CALIBRATION)
+            return self._calibration_rows(i, curves.fit(design, frame))
 
         return replication.fit_property_rows(
             [i for i in range(self.replicates) if replication.in_shard(i, shard)],
@@ -186,6 +218,7 @@ class CurveProperties:
             replicate_of=int,
             seed_of=seed,
             derived=self.DERIVED_CELLS,
+            extra=_row_error,
             draw=lambda i: curves.draw_from_seed(design, design.n, seed(i)),
         )
 
@@ -227,26 +260,31 @@ class CurveProperties:
             .sort_values(_SORT, ignore_index=True)
         )
 
+    def _primary_loss(self, item: dict[str, Any]) -> pd.DataFrame:
+        """Route previously judged failures through the corresponding harness branch."""
+        if _diagnosis(item)[0] == replication.INVALID_RESULT:
+            return pd.DataFrame(self._invalid_rows(BIAS, item["message"]))
+        raise replication._Recorded(
+            ReplicationFailure(
+                int(item["replicates"]),
+                int(item["seed"]),
+                item["class"],
+                item["message"],
+                item["call"],
+            )
+        )
+
     def _replay(self, primary: replication.PhaseResult) -> pd.DataFrame:
         """Carry a lost primary fit through the harness's already-recorded failure path."""
         rows = self._primary_rows(primary)
         if primary.failures is None or primary.failures.empty:
             return rows
-        lost = {}
-        for item in primary.failures.to_dict("records"):
-            i = int(item["replicates"])
-            lost[i] = ReplicationFailure(
-                i,
-                curves.sample_seed(self.design, "primary", i),
-                item["class"],
-                item["message"],
-                item["call"],
-            )
+        lost = {int(item["replicates"]): item for item in primary.failures.to_dict("records")}
         kept = {int(i): group for i, group in rows.groupby("replicate")}
 
         def replay(i: int, draw: _PrimaryDraw) -> pd.DataFrame:
             if i in lost:
-                raise replication._Recorded(lost[i])
+                return self._primary_loss(lost[i])
             return kept[i]
 
         names = self._names(BIAS)
@@ -265,6 +303,7 @@ class CurveProperties:
             seed_of=seed,
             checkpoint=None,
             derived=self.DERIVED_CELLS,
+            extra=_row_error,
             draw=lambda i: _PrimaryDraw(self.design, seed(i)),
         )
         return rows
@@ -312,9 +351,10 @@ class CurveProperties:
         self, primary: replication.PhaseResult, records: pd.DataFrame | None
     ) -> None:
         """Check whole fits before the shared reconciliation expands them into cells."""
-        primary_ids = (
-            set() if primary.failures is None else set(primary.failures["replicates"].astype(int))
-        )
+        primary_losses = {
+            int(item["replicates"]): _diagnosis(item)
+            for item in ([] if primary.failures is None else primary.failures.to_dict("records"))
+        }
         names = {family: sorted(self._names(family)) for family in (BIAS, CALIBRATION)}
         seen: dict[str, set[int]] = {BIAS: set(), CALIBRATION: set()}
         if records is not None and not records.empty:
@@ -322,22 +362,25 @@ class CurveProperties:
                 raise ValueError("incomplete arm-risk failure ledger")
             if records["group_id"].duplicated().any():
                 raise ValueError("duplicate arm-risk failure group")
-            for record in records.itertuples(index=False):
-                cells = sorted(str(record.scenarios).split(";"))
+            for record in records.to_dict("records"):
+                cells = sorted(str(record["scenarios"]).split(";"))
                 family = BIAS if cells == names[BIAS] else CALIBRATION
                 if cells != names[family]:
                     raise ValueError("failure must name exactly one full arm-risk vector")
-                raw = str(record.replicates)
+                raw = str(record["replicates"])
                 if not raw.isdecimal() or raw != str(int(raw)) or int(raw) in seen[family]:
                     raise ValueError("expected one distinct global ID per failure")
                 i = int(raw)
+                diagnosis = _diagnosis(record)
+                if family == BIAS and primary_losses.get(i) != diagnosis:
+                    raise ValueError("bias loss differs from primary ID or diagnosis")
                 seen[family].add(i)
                 seed = curves.sample_seed(
                     self.design, "primary" if family == BIAS else "interval_calibration", i
                 )
-                if not isinstance(record.seed, str) or record.seed != str(seed):
+                if not isinstance(record["seed"], str) or record["seed"] != str(seed):
                     raise ValueError("property failure seed differs from its paired draw")
-        if seen[BIAS] != primary_ids:
+        if seen[BIAS] != set(primary_losses):
             raise ValueError("bias losses differ from primary losses")
 
     def validate_artifact(

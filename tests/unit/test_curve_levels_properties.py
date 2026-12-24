@@ -83,7 +83,8 @@ def _primary() -> replication.PhaseResult:
                 "replicates": "2",
                 "scenarios": DESIGN.scenario,
                 "group_id": "primary",
-                "class": "fitting_failure",
+                "class": "invalid_result",
+                "stage": "row check",
                 "call": "isolated",
                 "message": "lost",
                 "seed": str(curves.sample_seed(DESIGN, "primary", 2)),
@@ -110,9 +111,17 @@ def _calibration_reports(module: properties.CurveProperties) -> pd.DataFrame:
             vector = curves.extract(DESIGN, report)
         except curves.InvalidInterval as error:
             assert recordable(error)
+            invalid = pd.DataFrame(module._calibration_rows(i, report))
+            assert properties._row_error(invalid) == str(error)
+            assert set(invalid.cell) == {
+                f"{v.plan}_t{v.visit}__correctly_specified" for v in DESIGN.levels
+            }
             lost.append(i)
         else:
-            kept.extend(module._positive(i, vector, properties.CALIBRATION))
+            valid = module._calibration_rows(i, report)
+            assert valid == module._positive(i, vector, properties.CALIBRATION)
+            assert properties._row_error(pd.DataFrame(valid)) is None
+            kept.extend(valid)
     assert lost == [1]
     return pd.DataFrame(kept)
 
@@ -131,6 +140,8 @@ def test_paired_primary_and_calibration_ledgers_reject_corruption() -> None:
                 "group_id": family,
                 "scenarios": ";".join(module._names(family)),
                 "replicates": lost,
+                "class": "invalid_result",
+                "stage": "row check",
                 "seed": str(
                     curves.sample_seed(
                         DESIGN,
@@ -172,7 +183,15 @@ def test_paired_primary_and_calibration_ledgers_reject_corruption() -> None:
         )
         assert not np.allclose(arm("noise_control").estimate, calibrated.estimate)
     module.validate_artifact(rows.iloc[::-1], primary, records)
+    wrong = records.copy()
+    wrong.loc[0, ["class", "stage"]] = ["fitting_failure", "cleverly fit"]
+    with pytest.raises(ValueError, match="diagnosis"):
+        module.validate_artifact(rows, primary, wrong)
     for index in records.index:
+        changed = records.copy()
+        changed.at[index, "stage"] = "cleverly fit"
+        with pytest.raises(ValueError, match="class or stage"):
+            module.validate_artifact(rows, primary, changed)
         for seed in (None, "0", int(records.at[index, "seed"])):
             changed = records.astype({"seed": object})
             changed.at[index, "seed"] = seed
@@ -203,3 +222,20 @@ def test_paired_primary_and_calibration_ledgers_reject_corruption() -> None:
         module.validate_artifact(rows, replace(primary, rows=primary.rows.iloc[1:]), records)
     with pytest.raises(ValueError):
         module.validate_artifact(rows, replace(primary, failures=None), records)
+
+
+def test_primary_diagnosis_and_fatal_structural_mismatch() -> None:
+    module = properties.CurveProperties(DESIGN, replicates=6)
+    failures = _primary().failures
+    assert failures is not None
+    item = failures.to_dict("records")[0]
+    invalid = module._primary_loss(item)
+    assert properties._row_error(invalid) == "lost"
+    assert set(invalid.cell) == {f"{v.plan}_t{v.visit}__primary" for v in DESIGN.levels}
+    with pytest.raises(replication._Recorded, match="fitting_failure: lost"):
+        module._primary_loss({**item, "class": "fitting_failure", "stage": "cleverly fit"})
+    report = _report(DESIGN)
+    report[DESIGN.levels[1].name].std_error = 0
+    report[DESIGN.levels[-1].name].alpha = 0.10
+    with pytest.raises(ValueError, match="unexpected target or inference"):
+        module._calibration_rows(1, report)
