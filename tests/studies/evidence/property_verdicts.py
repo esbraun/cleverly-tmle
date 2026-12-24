@@ -923,8 +923,10 @@ def simultaneous_coverage_verdicts(
 
     The band must hold its exact joint-coverage interval inside the two-sided calibration
     coverage band, the rule every calibrated pointwise cell answers to.  The pointwise
-    control must establish joint coverage below the nominal rate, which is what shows the
-    band's wider critical value does work on these laws.  An identity-scale control (role
+    control must establish joint coverage below the nominal rate.  These separate rules
+    neither test a coverage difference nor isolate the effect of the critical value.
+
+    An identity-scale control (role
     ``scale_control``) is the identity band at the band's own critical value: the 99% lower
     bound of the band's paired coverage gain over it must reach
     :data:`~tests.studies.evidence.simultaneous.SCALE_GAIN_FLOOR`, which is what shows the

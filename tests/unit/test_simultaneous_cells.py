@@ -129,6 +129,8 @@ def test_a_band_over_another_family_is_refused() -> None:
     ("role", "low", "high", "passed"),
     [
         ("positive", 0.93, 0.96, True),
+        ("positive", 0.92, 0.98, True),
+        ("control", 0.90, 0.95, False),
         ("positive", 0.91, 0.94, False),
         ("positive", 0.96, 0.985, False),
         ("control", 0.80, 0.949, True),
@@ -149,6 +151,31 @@ def test_the_joint_verdict_reads_each_role_against_its_own_rule(
     )
     simultaneous_coverage_verdicts(summary, margins=Margins())
     assert bool(summary.loc[0, "passed"]) is passed
+
+
+@pytest.mark.parametrize(
+    ("band", "pointwise", "calibrated"),
+    [
+        ((0.92389435, 0.93734089), (0.92389435, 0.93734089), True),
+        ((0.923, 0.932), (0.934, 0.944), True),
+        ((0.71098950, 0.73462163), (0.92389435, 0.93734089), False),
+    ],
+)
+def test_joint_coverage_rules_do_not_require_a_gain(
+    band: tuple[float, float], pointwise: tuple[float, float], calibrated: bool
+) -> None:
+    """Equal, reversed and swapped survival intervals exercise the two marginal rules."""
+    summary = pd.DataFrame(
+        {
+            "property": "simultaneous_coverage",
+            "role": ["positive", "control"],
+            "coverage_ci_lower": [band[0], pointwise[0]],
+            "coverage_ci_upper": [band[1], pointwise[1]],
+            "passed": [None, None],
+        }
+    )
+    simultaneous_coverage_verdicts(summary, margins=Margins())
+    assert summary["passed"].tolist() == [calibrated, True]
 
 
 def test_the_cross_fitted_competing_study_fits_no_band() -> None:
