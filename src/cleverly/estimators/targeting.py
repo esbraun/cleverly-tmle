@@ -1813,6 +1813,7 @@ class _Companion:
 
 def _outcome_items(
     tx: Transaction,
+    spec: TargetingSpec,
     carrier: _Companion | None,
     group: TargetGroup,
     bounds: tuple[float, float],
@@ -1866,7 +1867,13 @@ def _outcome_items(
                 ),
             )
             ((fit, design),) = _Companion._pairs(items(local))
-            along = design if design.fitting is None else design.fitting.submodel
+            # Explicit carry pairs bypass the solver's default fitting columns.
+            # The coefficient is shared, but each fold supplies its own design.
+            along, _ = fitting_form(
+                design,
+                carrier.data.weights,
+                target_weights=spec.target_weights and spec.fluctuation != "linear",
+            )
             if not all(
                 np.isfinite(x[rows]).all()
                 for x in (fit.observed, *fit.arms.values(), along.observed, *along.arms.values())
@@ -2314,8 +2321,8 @@ def _iterate_reduction(
     tx.begin("prime", "(8)")
 
     def outcome_carry() -> tuple[CarryItem, ...]:
-        return _outcome_items(tx, slabs, group, bounds, nuisance_bound) + _outcome_items(
-            tx, companion, group, bounds, nuisance_bound
+        return _outcome_items(tx, spec, slabs, group, bounds, nuisance_bound) + _outcome_items(
+            tx, spec, companion, group, bounds, nuisance_bound
         )
 
     def mechanism_carry() -> tuple[MechanismCarry, ...]:
@@ -3712,7 +3719,7 @@ def _close_at_frozen_reductions(
             observed,
             spec,
             warn=False,
-            carry=_outcome_items(tx, companion, group, bounds, nuisance_bound),
+            carry=_outcome_items(tx, spec, companion, group, bounds, nuisance_bound),
             stop=stop,
             transaction=tx,
         )
@@ -3780,7 +3787,7 @@ def _close_at_frozen_reductions(
         # Four columns here too: the companion is fluctuated along the same stack, so its
         # endpoint is the same map of its own initial fit rather than an approximation of
         # one taken from the two-column submodel this function returns.
-        carry=_outcome_items(tx, companion, group, bounds, nuisance_bound),
+        carry=_outcome_items(tx, spec, companion, group, bounds, nuisance_bound),
         stop=stop,
         transaction=tx,
     )

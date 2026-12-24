@@ -10,6 +10,7 @@ import pytest
 
 from cleverly.data import CausalData
 from cleverly.estimators import _treatment_dispatch as dispatch
+from cleverly.estimators import reduced as reductions
 from cleverly.estimators import targeting
 from cleverly.estimators._nuisance import (
     CompanionEstimates,
@@ -29,14 +30,15 @@ BOUNDS = (0.01, 0.99)
 ORDERS = ("drtmle", "benkeser")
 
 
-def _alternate(order, *, evaluation=False, poison=None, refits=None):
+def _alternate(order, *, evaluation=False, poison=None, refits=None, weighted=None, residuals=None):
     # Each fold has the full W x A x Y table. Both outcome scores are exactly
     # zero at .5. The only nonzero treatment column is constant and takes
     # .375 to .5, so the closing equation is already solved.
     w = np.repeat([0, 1, 0, 1], 4)
     frame = pd.DataFrame({"W": w, "A": [0, 0, 1, 1] * 4, "Y": [0, 1] * 8})
     data = CausalData.from_frame(frame, treatment="A", outcome="Y", covariates=["W"])
-    policy = TreatmentPolicy("complete", ("Q", "g"), "auto", "free", None, BOUNDS, BOUNDS, data.n)
+    guard = ("Q", "g") if weighted is None else ("Q",)
+    policy = TreatmentPolicy("complete", guard, "auto", "free", None, BOUNDS, BOUNDS, data.n)
     folds = Folds(np.repeat([0, 1], 8), 2)
     q = InitialFit(np.full(16, 0.5), {a: np.full(16, 0.5) for a in ARMS})
     g = Propensity(np.tile([0.625, 0.375], (16, 1)), ARMS)
@@ -59,7 +61,11 @@ def _alternate(order, *, evaluation=False, poison=None, refits=None):
             qr[8, 1] = 100.0
         return reduced, replace(reduced, qr=qr)
 
-    inner = InnerDesigns((q, q), (g, g), copies("training"))
+    slab_g = g
+    if weighted is not None:
+        q = q.map_arms(lambda x: x / 2)
+        slab_g = Propensity(np.tile([0.75, 0.25], (16, 1)), ARMS)
+    inner = InnerDesigns((q, q), (slab_g, slab_g), copies("training"))
     companion = None
     if evaluation:
         companion = CompanionEstimates(data, (q, q), (g, g), (8, 8), copies("evaluation"))
@@ -70,6 +76,21 @@ def _alternate(order, *, evaluation=False, poison=None, refits=None):
     def refit(current, families):
         if refits is not None:
             refits.append((families, current.companion is not None))
+        if residuals is not None:
+            assert families == ("qr",)
+            for k in range(2):
+                own = (np.arange(16) // 8 != k) & (data.treatment == 1)
+                _, residual = reductions._roles(
+                    current,
+                    1.0,
+                    scaled=data.outcome,
+                    indicator=data.treatment,
+                    g_bounds=None,
+                    reduction="univariate",
+                    inner=current.inner,
+                    fold=k,
+                )["qr"]
+                residuals.append(residual[own])
         at_eval = () if current.companion is None else current.companion.reduced
         return reduced, at_eval, current.inner.reduced
 
@@ -77,8 +98,10 @@ def _alternate(order, *, evaluation=False, poison=None, refits=None):
         data,
         nuisance,
         "mean",
-        targeting.TargetingSpec(),
-        reduction=targeting.ReductionSpec(refit=refit, order=order),
+        targeting.TargetingSpec(
+            target_weights=weighted is not None, fluctuation=weighted or "logistic"
+        ),
+        reduction=targeting.ReductionSpec(refit=refit, order=order, guard=guard),
         bounds=BOUNDS,
         nuisance_bound=1e-8,
         scaled=data.outcome,
@@ -256,3 +279,16 @@ def test_ordinary_stall_and_closing_cap_survive_successful_inner_solves(monkeypa
     assert record.closing_capped and record.closing == 2
     assert not record.converged and record.failure == "max_iter_reached"
     assert record.treatment_audit[-1]["step"] == "final"
+
+
+@pytest.mark.parametrize("order", ORDERS)
+@pytest.mark.parametrize("weighted", ["logistic", "linear"])
+def test_weighted_prime_reaches_qr_training_residuals(order, weighted):
+    residuals = []
+    _alternate(order, weighted=weighted, residuals=residuals)
+    assert len(residuals) == 2
+    # Both logits move from the same shrunk .25 to .5 along +1. Linear
+    # carries instead multiply the production increment by H_slab/H_fit.
+    expected = 0.5 if weighted == "logistic" else 0.25 + 0.25 * 0.375 / 0.25
+    for residual in residuals:
+        np.testing.assert_allclose(residual, np.array([0, 1, 0, 1]) - expected, atol=1e-10)
