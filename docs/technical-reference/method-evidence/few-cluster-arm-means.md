@@ -5037,7 +5037,9 @@ from the committed results and checked at the precision printed.
 
 - **Two arm means per family.** The floors hold for `ey1` and `ey0`, and for the always-treat and
   never-treat means of in-sample `LTMLE` on one node without censoring. The ATT, the ATC, the
-  `rr` and `or` ratios, other regimens, curves and other designs keep the default floor.
+  `rr` and `or` ratios, other regimens, curves and other designs read the floors of
+  [`few-cluster-point-estimands`](few-cluster-point-estimands.md) and
+  [`few-cluster-longitudinal-designs`](few-cluster-longitudinal-designs.md).
 - **Parametric learners.** Every nuisance is a main-terms GLM or the law's own mechanism.
   [`few-cluster-adaptive-learners`](few-cluster-adaptive-learners.md) measures the default
   learner library from 10 clusters.

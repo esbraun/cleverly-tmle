@@ -94,6 +94,22 @@ def test_the_package_tables_are_the_recorded_floors() -> None:
         assert status.LONGITUDINAL_ESTIMAND_FLOORS[key] >= before
 
 
+#: The transfer keys raised above their shipped entry whose reds were diagnosed and show no
+#: defect. A raised key outside this list is a defect suspect.
+DIAGNOSED_TRANSFER_RAISES: frozenset[tuple[str, str, str]] = frozenset()
+
+
+def test_every_raised_transfer_entry_was_diagnosed() -> None:
+    """A red at or above a shipped entry raises it only once its cause is known."""
+    recorded = _floors()
+    raised = {
+        key
+        for key, before in record.SHIPPED_BEFORE.items()
+        if recorded[(key[0], law.DESIGNS_BY_NAME[key[1]].package, key[2])] > before
+    }
+    assert raised == DIAGNOSED_TRANSFER_RAISES
+
+
 def test_the_magnitude_bounds_are_the_pilots() -> None:
     """Each rule and stochastic key's follow-share bound and each policy key's shift bound are the
     ones the pilot declared, and no such key ships a floor without its bound."""

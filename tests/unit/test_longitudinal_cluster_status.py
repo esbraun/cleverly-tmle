@@ -529,14 +529,19 @@ class TestTheFloorHoldsForTheMeasuredContrast:
             warnings.simplefilter("ignore")
             result = FITS[kind](IN_SAMPLE_FLOOR)
         design = panel_design(result.data)
-        assert design is not None and design != IN_SAMPLE_LTMLE_DESIGN
-        entries = {
-            floor
-            for (family, at, _), floor in LONGITUDINAL_ESTIMAND_FLOORS.items()
-            if family == "ltmle_in_sample" and at == design
-        }
-        assert set(result.estimand_floors.values()) <= entries
+        assert design is not None
+        assert design.outcome == {"survival": "survival", "competing risks": "competing"}[kind]
+        assert set(result.estimand_floors) == set(result.estimates)
+        for name, floor in result.estimand_floors.items():
+            read = "contrast" if " vs " in name else "arm_mean"
+            key = ("ltmle_in_sample", design, f"{read}_always_never")
+            assert floor == LONGITUDINAL_ESTIMAND_FLOORS[key], name
+            low = result.data.n_clusters < floor
+            assert result[name].inference == (
+                FEW_CLUSTER_ESTIMAND_STATUS if low else "influence_curve"
+            )
         assert result.estimand_floor_reasons == {}
+        assert {e.support.label for e in result.estimates.values()} == {"experimental"}
 
     def test_a_coefficient_reads_forty(self) -> None:
         with warnings.catch_warnings():

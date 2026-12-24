@@ -56,9 +56,11 @@ from cleverly.longitudinal._estimand_kinds import (
     policy_magnitude,
     regimen_kind,
 )
+from tests.studies import clustered_panel_laws as law
 from tests.studies import few_cluster_floor
 from tests.studies import few_cluster_floor_ltmle as xl
 from tests.studies import few_cluster_floor_tmle as source
+from tests.studies import few_cluster_longitudinal_designs as designs
 from tests.studies.clustered_crossfit_ltmle import ID, NODES
 from tests.studies.evidence.properties import within_cluster_df
 
@@ -475,6 +477,14 @@ class TestTheFitScope:
             "outside the measured magnitudes",
         )
 
+    def test_a_policy_key_without_a_bound_is_outside(self) -> None:
+        """A floor whose shift bound is missing covers no shift size."""
+        scope = FloorScope(self.FAMILY, self.DOSE, "classifier")
+        assert scope.read("policy_mean", None, self.doses(), self.shift("s", 0.0, 0.0)) == (
+            None,
+            "outside the measured magnitudes",
+        )
+
     def test_a_curve_of_another_recursion_has_no_study(self) -> None:
         other = FloorScope(self.FAMILY, self.CURVE, measured_curve=False)
         assert other.read("arm_mean_static", None, None) == (None, "no floor study")
@@ -508,6 +518,121 @@ class TestTheFitScope:
         assert levels
         want = FEW_CLUSTER_THRESHOLD if option else 7
         assert {result.estimand_floors[name] for name in levels} == {want}
+
+
+#: One floor per kind, each its own, so the floor an estimate reads names its kind.
+KIND_FLOORS = {
+    "arm_mean_always_never": 21,
+    "contrast_always_never": 22,
+    "arm_mean_static": 23,
+    "contrast_static": 24,
+    "rule_mean": 25,
+    "rule_contrast": 26,
+    "policy_mean": 27,
+    "policy_contrast": 28,
+}
+
+
+class TestAFitReadsItsOwnScope:
+    """The fit passes its design, its policy route and both regimens of a contrast to the floor.
+    Each fit is the in-sample one of ``few-cluster-longitudinal-designs`` on its own law."""
+
+    FAMILY = "ltmle_in_sample"
+    KEPT = ("never", "always", "first", "rule")
+    OUTSIDE = "outside the measured magnitudes"
+
+    def fit(self, name: str, *, eliminate: tuple[str, ...] = (), **overrides: Any) -> Any:
+        design = law.DESIGNS_BY_NAME[name]
+        nodes: dict[str, Any] = law.columns(design)
+        outcome = nodes.pop("outcome")
+        exclude: tuple[str, ...] = ()
+        if design.continuous:
+            nodes["continuous_treatment"] = list(nodes["treatment"])
+        else:
+            exclude = tuple(r.name for r in law.regimens(design) if r.name not in self.KEPT)
+        if eliminate:
+            nodes["eliminate"] = eliminate
+        estimator = designs.subject(
+            design, 12, self.FAMILY, "estimated", exclude=exclude, **overrides
+        )
+        with warnings.catch_warnings():
+            warnings.simplefilter("ignore")
+            return estimator.fit(
+                law.draw(design, 12, "equal40", 3), outcome=outcome, id=law.ID, **nodes
+            )
+
+    def ship(self, monkeypatch: pytest.MonkeyPatch, name: str) -> None:
+        key = (self.FAMILY, law.DESIGNS_BY_NAME[name].package)
+        ship_longitudinal(monkeypatch, {(*key, kind): floor for kind, floor in KIND_FLOORS.items()})
+        ship_shift(
+            monkeypatch, {(*key, kind): 0.478 for kind in ("policy_mean", "policy_contrast")}
+        )
+        ship_follow(monkeypatch, {(*key, kind): 0.0 for kind in ("rule_mean", "rule_contrast")})
+
+    def test_a_competing_risks_panel_reads_its_own_entries(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        self.ship(monkeypatch, "k2_l2_none_competing")
+        result = self.fit("k2_l2_none_competing")
+        design = panel_design(result.data)
+        assert design == PanelDesign(2, 2, "none", "competing")
+        kinds = {
+            "always": "arm_mean_always_never",
+            "never": "arm_mean_always_never",
+            "first": "arm_mean_static",
+            "rule": "rule_mean",
+            "always vs never": "contrast_always_never",
+            "first vs never": "contrast_static",
+            "rule vs never": "rule_contrast",
+        }
+        read: dict[str, set[int]] = {}
+        for name, entry in result.estimand_floors.items():
+            label = name.split("[", 1)[1].split(",", 1)[0]
+            read.setdefault(label, set()).add(entry)
+        assert read == {label: {KIND_FLOORS[kind]} for label, kind in kinds.items()}
+
+    @pytest.mark.parametrize("name", ["k2_l2_none_competing", "k2_l2_censored_competing"])
+    def test_a_prevented_cause_has_no_measured_design(self, name: str) -> None:
+        """``eliminate=`` recodes a cause's events as censoring, so the panel would otherwise read
+        as a measured survival panel, whose weights hold no factor for the prevented cause."""
+        result = self.fit(name, eliminate=("death",))
+        assert result.data.is_survival and result.data.has_censoring
+        assert panel_design(result.data) is None
+        assert set(result.estimand_floors.values()) == {FEW_CLUSTER_THRESHOLD}
+        assert set(result.estimand_floor_reasons.values()) == {"outside the measured designs"}
+
+    def test_a_shift_reads_its_size_and_its_route(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        """The contrast's size is its shifted plan's, whichever side holds the natural course."""
+        name = "k1_lc_none_end"
+        self.ship(monkeypatch, name)
+        plans = {
+            "natural": DynamicRegimen("natural", (Shift(0.0, cap=None),)),
+            "small": DynamicRegimen("small", (Shift(0.2, cap=None),)),
+            "large": DynamicRegimen("large", (Shift(1.5, cap=None),)),
+        }
+        subject = designs.subject
+
+        def shifted(*args: Any, **options: Any) -> Any:
+            estimator = subject(*args, **options)
+            estimator.regimens = dict(plans)
+            return estimator
+
+        monkeypatch.setattr(designs, "subject", shifted)
+        inside = self.fit(name)
+        assert inside.estimand_floors == {
+            "ey_regimen[natural]": 27,
+            "ey_regimen[small]": 27,
+            "ey_regimen[large]": FEW_CLUSTER_THRESHOLD,
+            "ate_regimen[small vs natural]": 28,
+            "ate_regimen[large vs natural]": FEW_CLUSTER_THRESHOLD,
+        }
+        assert inside.estimand_floor_reasons == {
+            "ey_regimen[large]": self.OUTSIDE,
+            "ate_regimen[large vs natural]": self.OUTSIDE,
+        }
+        density = self.fit(name, ratio="density")
+        assert set(density.estimand_floors.values()) == {FEW_CLUSTER_THRESHOLD}
+        assert set(density.estimand_floor_reasons.values()) == {self.OUTSIDE}
 
 
 # ------------------------------------------------------------- test 2, no fallback
@@ -597,6 +722,7 @@ class StubPanel:
     is_competing: bool = False
     treatment_held: bool = False
     is_repeated: bool = False
+    eliminated: tuple[str, ...] = ()
     n_times: int = field(init=False)
 
     def __post_init__(self) -> None:

@@ -33,7 +33,7 @@ import pytest
 
 import cleverly.longitudinal.estimator as estimator_module
 from cleverly import CausalStudy, LongitudinalTreatment, RegimeContrast
-from cleverly._inference_status import LONGITUDINAL_ESTIMAND_FLOORS, panel_design
+from cleverly._inference_status import LONGITUDINAL_ESTIMAND_FLOORS
 from cleverly._summary import vocabulary
 from cleverly._support import UNCLASSIFIED, combine_support, registered_rows
 from cleverly.assessment import ASSESSMENT_CAPABILITIES, SENSITIVITY_ROUTES
@@ -51,6 +51,7 @@ from cleverly.inference.results import (
 )
 from cleverly.learners.crossfit import CrossFitPlan, check_integrity, random_partition
 from cleverly.longitudinal import IPSI, LTMLE, SDR, LongitudinalData, LongitudinalResult
+from cleverly.longitudinal._estimand_kinds import panel_design
 from cleverly.provenance import fold_fingerprint
 from cleverly.study import LongPanel
 from tests.conftest import ConstantProbability

@@ -1777,7 +1777,8 @@ reason `"outside the measured designs"`.
 
 On a curve design, one entry covers every horizon and cause of its kind. The study fitted one
 iterated-mean recursion per horizon, so an estimate of a curve reads 40 when
-`survival_model="hazard"` or `isotonic=True`.
+`survival_model="hazard"` or `isotonic=True`. A fit with `eliminate=` also reads 40: it weights rows
+for the prevented causes, which no study cell did.
 
 A rule or stochastic plan also needs a follow share of at least its bound in
 `MEASURED_FOLLOW_SHARES`. The follow share is the average over rows, weighted by the row weights,
@@ -1792,8 +1793,13 @@ over rows, so it does not bound a rule by the static plans it tends to.
 
 A policy kind needs the classifier ratio route (`LTMLE.ratio_route`) and a largest
 $|\delta_k|/\mathrm{sd}(A_k)$ over the nodes of at most its bound in `MEASURED_SHIFT_BOUNDS`, 0.478.
+The study shifted every node by 0.5 or by -0.5, with no cap. A plan inside the bound with unlike
+shifts or a fixed cap reads the same entry, and one with a cap tuned on the data reads 40.
 An estimate outside a bound or on another route reads 40 with the reason
 `"outside the measured magnitudes"`.
+
+The entries are measured on the default interval from the influence curve. A fit with
+`cluster_variance="jackknife"` reads the same entries, and its support label stays `experimental`.
 
 Working-model coefficients of `LTMLE` read 40.
 [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) holds the

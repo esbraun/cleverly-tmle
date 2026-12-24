@@ -10266,8 +10266,8 @@ EXEMPT_STUDIES: Final[Mapping[str, str]] = {
         "which the t-tier rows read. Its red rows, held by X54-estimand-floor and "
         "X54-cluster-floor, are cells below their key's floor and IID controls on a law that "
         "cannot show the cluster effect. No support row was declared before the run, so the study "
-        "licenses none. An estimate that a t-tier row covers reads that row's label from its own "
-        "entry up, where it read experimental below 40 clusters before."
+        "licenses none. An estimate that a t-tier row covers reads that row's label from the "
+        "larger of its own entry and the fewest clusters the row's studies measured."
     ),
     "few-cluster-arm-means-cross-fitted-ltmle": (
         "It measures the clustered intervals of the always-treat and never-treat means of "

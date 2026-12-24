@@ -53,7 +53,9 @@ def panel_design(data: Any) -> PanelDesign | None:
     value observes exactly :math:`\\{0, \\dots, L-1\\}`. A node observed at one value is a
     constant node, which the fit already labels, and sets no level. ``levels`` is
     ``"continuous"`` for one uncensored continuous node or two censored ones. ``censoring`` is
-    ``"censored"`` when the panel holds a realized censoring event (``has_censoring``).
+    ``"censored"`` when the panel holds a realized censoring event (``has_censoring``). A fit with
+    ``eliminate=`` has no design: its panel holds the prevented causes' events as censoring, and its
+    weights carry a factor for them that no floor study fitted.
 
     Parameters
     ----------
@@ -66,7 +68,7 @@ def panel_design(data: Any) -> PanelDesign | None:
         A member of :data:`~cleverly._inference_status.MEASURED_DESIGNS`, or ``None``.
     """
     nodes = int(data.n_times)
-    if nodes > 3 or data.treatment_held or data.is_repeated:
+    if nodes > 3 or data.treatment_held or data.is_repeated or data.eliminated:
         return None
     censoring: Literal["none", "censored"] = "censored" if data.has_censoring else "none"
     outcome: Literal["end", "survival", "competing"] = (
@@ -124,7 +126,8 @@ class FloorScope:
         """The kind and reason of an estimate of ``regimens`` on this fit.
 
         A policy kind keeps its name only on the measured ratio route and within its key's shift
-        bound (:data:`~cleverly._inference_status.MEASURED_SHIFT_BOUNDS`).
+        bound (:data:`~cleverly._inference_status.MEASURED_SHIFT_BOUNDS`). A policy key without a
+        bound is outside the measured magnitudes.
 
         Parameters
         ----------
@@ -150,7 +153,7 @@ class FloorScope:
             if self.policy_route != KIND_RANGES["policy_route"]:
                 return None, OUTSIDE
             bound = _inference_status.MEASURED_SHIFT_BOUNDS.get((self.family, self.design, kind))
-            if bound is not None and not policy_magnitude(regimens, data) <= bound:
+            if bound is None or not policy_magnitude(regimens, data) <= bound:
                 return None, OUTSIDE
         return kind, reason
 
