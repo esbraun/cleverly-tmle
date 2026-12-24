@@ -1317,3 +1317,22 @@ def test_the_summary_states_the_question_and_its_notes() -> None:
     assert any(line.startswith("AUTOC of S - R: ") for line in comparison)
     assert full.section("P-values against 0").lines
     assert repr(curve).startswith("TargetingCurve('S'")
+
+
+@pytest.mark.parametrize("options", [{}, {"n_half_samples": 50}, {"constant_primary": True}])
+def test_band_support_summary_reports_the_primary_only(
+    monkeypatch: pytest.MonkeyPatch, options: dict[str, Any]
+) -> None:
+    curve = fixtures.band_curve(monkeypatch, **options)
+    for detail in ("short", "full"):
+        report = curve.summary(detail=detail)
+        if options.get("constant_primary"):
+            assert "targeting_band" not in report.note_codes
+            assert curve.rows("toc", "age")[0]["band_support"] == "experimental"
+            continue
+        text = report.note("targeting_band").text
+        member = curve.rows("toc")[0]
+        assert f"The band for risk is {member['band_support']}." in text
+        assert member["band_support_reason"] in text
+        assert f"critical value {curve.critical_value:.3g}" in text
+        assert "0.950 joint coverage over the 9 grid points" in text

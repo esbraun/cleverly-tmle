@@ -5303,7 +5303,8 @@ TARGETING_NOTE_TEXTS: Final[Mapping[str, str]] = MappingProxyType(
             "other {n_eval}. The result describes that refit, not the curve fitted on every row."
         ),
         "targeting_band": (
-            "The band holds jointly at {level} over the {points} grid points below the whole "
+            "The band for {score} is {support}. {reason} "
+            "The band targets {level} joint coverage over the {points} grid points below the whole "
             "population, with critical value {critical}. It says nothing between grid points."
         ),
         "targeting_withheld": (
