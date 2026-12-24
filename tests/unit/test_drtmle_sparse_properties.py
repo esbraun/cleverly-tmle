@@ -11,9 +11,8 @@ from scipy.special import logit
 from tests.studies import drtmle_sparse_support as study
 from tests.studies import drtmle_sparse_support_metrics as metrics
 from tests.studies import drtmle_sparse_support_properties as props
-from tests.studies.evidence import manifest
+from tests.studies.evidence import manifest, replication
 from tests.studies.evidence import property_failures as pf
-from tests.studies.evidence import replication
 from tests.unit.test_drtmle_sparse_design import _row
 
 
