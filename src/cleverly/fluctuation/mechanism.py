@@ -676,12 +676,16 @@ def solve_bounded_mechanism(
     or refitting reductions. Solving this inner equation alone cannot establish that the
     final influence curve is centered.
 
-    When no fitting row clips, the unconstrained solve stands unless Newton skipped
-    a numerically small design whose actual score exceeds tolerance. When fitting rows
-    clip, we check the bounded score at the warm start and then, if needed, at a hybrid
-    solver proposal. Recovery starts from zero if both miss or the small-design shortcut
-    failed its check. Every recovery candidate must pass the original weighted score
-    test with the full sample divisor.
+    When no fitting row clips, we retain explicit Newton failures and verify each
+    success. A numerically small design that Newton skipped uses the full-sample score.
+    Other free successes must satisfy Newton's gradient tolerance per unit weight,
+    since a small coefficient step can still move the linear predictor substantially.
+
+    When fitting rows clip, we check the bounded score at the warm start and then,
+    if needed, at a hybrid solver proposal. Recovery starts from zero if both miss
+    or a free success failed verification. Every recovery candidate must pass the
+    scaled equations and the original weighted score test with the full sample divisor.
+    Recovery after a small Newton step must also satisfy the gradient tolerance.
 
     The reported objective uses the guarded log likelihood on the free path and the
     Bernoulli log likelihood of the returned probabilities on the clipped path. It can
@@ -743,17 +747,35 @@ def solve_bounded_mechanism(
     raw = np.asarray(plain.propensity, dtype=float)
     if not np.all((raw >= 0.0) & (raw <= 1.0)):
         raise ValueError("the mechanism proposal must contain finite probabilities")
+
+    def gradient_solved(prediction: FloatArray) -> bool:
+        # Match _newton_logistic, including its reduction order and weight divisor.
+        gradient = h.T @ (w * (a - prediction))
+        return bool(np.max(np.abs(gradient)) / w.sum() <= tol)
+
     clipped = bool(np.any((raw < lower) | (raw > upper)))
+    require_gradient = False
     if not clipped:
         # Match the early exits before _newton_logistic evaluates its objective.
-        # Only its numerical-zero shortcut can skip an unsolved free score.
         missing = plain.loglik is None or np.isnan(plain.loglik)
         shortcut = missing and (h.size == 0 or np.allclose(h, 0.0))
         if missing and (shortcut or not np.any(w)):
             plain = replace(plain, loglik=quasi_loglik(a, raw, w))
         _finite_mechanism_loglik(plain.loglik)
-        if not (shortcut and plain.converged and np.any(np.abs(plain.score) > tol)):
+        if not plain.converged or not np.any(w):
             return plain
+        if shortcut:
+            if not np.any(np.abs(plain.score) > tol):
+                return plain
+        elif gradient_solved(raw):
+            return plain
+        # A singular Hessian can leave a failure marker alongside a small
+        # step. Keep the diagnosis and endpoint without claiming convergence.
+        if plain.failure is not None:
+            return replace(plain, converged=False)
+        # A small Newton step must pass the gradient test even if its
+        # replacement contacts a bound. Skipped designs use the full-sample score.
+        require_gradient = not shortcut
 
     offset = logit(np.clip(g, _LOGIT_GUARD, 1.0 - _LOGIT_GUARD))
     everywhere = np.ones(a.size, dtype=bool)
@@ -821,10 +843,19 @@ def solve_bounded_mechanism(
         bounded = False
 
     if not fit.converged:
-        candidate = recover_bounded_root(a, offset, h, w, bounds, tol)
+        # Recovery checks the scaled equations before returning coefficients.
+        # Verify the original score and any Newton criterion at the mapped fit.
+        if require_gradient:
+            candidate = recover_bounded_root(a, offset, h, w, bounds, tol, require_gradient=True)
+        else:
+            candidate = recover_bounded_root(a, offset, h, w, bounds, tol)
         if candidate is not None:
             recovered = endpoint(candidate)
-            if recovered is not None and recovered[0].converged:
+            if (
+                recovered is not None
+                and recovered[0].converged
+                and (not require_gradient or gradient_solved(recovered[0].propensity))
+            ):
                 fit, bounded = recovered
 
     # Carries follow the selected fitting endpoint and never choose the branch.
