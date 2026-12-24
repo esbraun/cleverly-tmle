@@ -322,9 +322,19 @@ adjusted to match the share of people treated. The estimate does not change.
 The adjustment can also make an interval narrower. With many irrelevant covariates and a small
 sample, the unadjusted standard error can be far too long. In one simulation of that kind (600 rows,
 28 irrelevant covariates), the adjusted standard error was 5% to 7% too short, and 95% intervals
-held the truth 92% to 93% of the time. DR-TMLE does not make the adjustment, because its own
-correction terms already do that work.
-`calibrate_propensity=False` switches the adjustment off, and the fit then reads `experimental`.
+held the truth 92% to 93% of the time. For ordinary TMLE, `calibrate_propensity=False` switches
+the adjustment off and the fit then reads `experimental`.
+
+DR-TMLE keeps the fitted treatment probabilities because its corrections depend on them.
+Changing those probabilities can make the interval too short. Even above the effective-row
+floor, a few people can carry much of a treatment group's weight or have an unusually large
+influence through the difference between their observed and predicted outcomes.
+
+On [eligible DR-TMLE fits](../technical-reference/dr-tmle/supported-estimands.md), an extra
+check warns about that concentration. The interval stays the same and carries the
+`experimental` label. The check stays on with `calibrate_propensity=False`. If the model
+cannot distinguish people who rarely get the treatment, the check can miss the problem.
+Treat intervals in that setting as experimental even without a warning.
 
 The widening and its floors were chosen on development simulations. A separate simulation study then
 checked them, and **its verdict is a fail**. The study's rule for when an estimate is labelled was

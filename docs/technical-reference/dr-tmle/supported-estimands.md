@@ -12,6 +12,16 @@ reduced regressions and the two extra equations are fitted once per arm, and equ
 independently fluctuates each one-vs-rest mechanism margin with response `1(A = a)`, offset
 `logit(g_a)`, covariate `Qr_a / g_a`, one scalar per arm.
 
+The [extra arm support check](../inference.md#dr-tmle-arm-support) applies to complete data
+with an estimated ordinary treatment mechanism, equal positive weights, independent rows and
+a nonempty `guard`. It checks each arm in a mean or contrast, including ratios, for the whole
+sample and each reported stratum. It covers both reductions and update orders, fits in sample,
+pooled and fold-wise reduced cross-fitting, and repeated splits. Retargeting repeats the check.
+
+Declared or separately tilted mechanisms, varying weights, clusters, replicate designs,
+missing data and projections keep their existing rules. The additional warning changes no
+refusal and cannot restore an interval that another rule withholds.
+
 The targeted margins are **not renormalised**, and the reason is that what this estimator
 owes is a set of solved score equations rather than a likelihood: projecting the `K` tilted
 margins back onto the simplex would move every one of them off the root just found. They

@@ -91,10 +91,21 @@ Four things to read off it:
   arm curves, which is what makes an ATE-only diagnostic insufficient: arm-specific errors cancel
   in a difference.
 
-The curve reads the propensity of the fit. `calibrate_propensity=`, which makes a plain `TMLE` read
-its curve at a [calibrated propensity](../inference.md#calibrated-variance-propensity), has no
-effect here, because `D_Y` already repairs the propensity's level
-([why](../inference.md#why-dr-tmle-does-not-calibrate)).
+The curve keeps the fitted propensity. `calibrate_propensity` changes neither the curve nor
+the [separate arm support check](../inference.md#dr-tmle-arm-support). Even recomputing the
+reduced regressions after replacing the propensity can change the variance.
+
+For example, take three equally likely cells with treated Bernoulli means
+$q=(0.4,0.4,0.7)$, treatment probabilities $p=(0.2,0.5,0.25)$ and fitted limits
+$g=(1/6,1/3,3/4)$. With the `"g"` guard, $1/g-1/p=(1,1,-8/3)$ is constant within
+levels of $q$, meeting [H1](#the-conditioning-terms-are-linear-in-one-error).
+The corrected treated residual has coefficients $(5,2,4)$.
+
+[Calibration](../inference.md#calibrated-variance-propensity) pools the last two cells,
+giving $s=(1/5,11/36,11/16)$. Recomputing the univariate correction subtracts
+$E[1/s-1/p\mid A=1,q]$ from $1/s$. The coefficients become $(45/11,26/11,4)$,
+reducing the variance by $(7-743/121)\,0.24/3$ at the same point estimate.
+`tests/unit/test_influence_gateaux_drtmle.py` checks the calculation with exact cell counts.
 
 `tests/unit/test_theorem_drtmle.py::TestTheReportedVarianceIsTheorem1s` pins the last property.
 The interval built from the package's own corrections is the one Theorem 1's terms give. The

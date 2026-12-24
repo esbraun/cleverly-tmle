@@ -25,6 +25,11 @@ not enough: [the conditioning terms](theorem.md#the-conditioning-terms-are-linea
 [solved scores do not establish nuisance consistency](diagnostics.md#solved-scores-do-not-establish-nuisance-consistency),
 which is the single most important page in this section.
 
+You choose and validate the nuisance fits. Use [the diagnostics](diagnostics.md) to inspect
+held-out prediction errors and [inverse-weight calibration](../validation-methods.md#inverse-weight-calibration).
+A [sparse arm warning](../inference.md#dr-tmle-arm-support) marks an experimental interval
+without widening it. Clearing the check establishes neither overlap nor the rate conditions.
+
 The interval is valid when both nuisances are consistent at the product rates, under DR-TMLE's own reduced-regression
 and solve conditions. With one nuisance inconsistent, the two extra equations remove the part of
 the first-order remainder that is a function of the consistent nuisance. The rest can stay first

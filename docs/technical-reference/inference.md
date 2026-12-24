@@ -395,7 +395,9 @@ declared calls. In the measured laws a parsimonious, correctly
 specified propensity learner, or an unpenalized one, restored coverage on its own; that is a hint,
 not a guarantee for another law.
 
-The registered `sparse-arm-support` study measures the interval as it ships, and its tests hold
+Guarded DR-TMLE also checks [arm support](#dr-tmle-arm-support) above these floors.
+
+The registered `sparse-arm-support` study measures ordinary TMLE intervals, and its tests hold
 the recorded constants to the library's. Its revision F18 reruns every cell on fresh seeds under
 the calibrated variance and the constants above. It declares 194,000 replicates over 51 cells.
 
@@ -772,31 +774,67 @@ covariates at n = 8,000, and none at a sample this small.
 
 ### Why DR-TMLE does not calibrate
 
-The influence curve of [DR-TMLE](dr-tmle/theorem.md#the-objects) subtracts a mechanism correction
-with weight $\hat g_{r,2}/\hat g_{r,1}$. Where $\hat g$ varies with $\bar Q$ alone,
-$1/\hat g - g_{r,2}/g_{r,1} = 1/g_{r,1}$, so that correction already repairs the level of a wrong
-propensity. A calibrated main term would repair it a second time. With a wrong propensity and a
-right outcome model on an exact law, the standard deviation of the curve equals that of the
-efficient influence function at the fitted propensity. At the calibrated one it is 1.010 of it for
-the treated mean, 0.884 for the control mean and 0.956 for the ATE. An unregistered simulation of
-another law with a wrong propensity, at n = 2,000 with a five-level covariate, covers the treated
-mean 0.945 at the fitted propensity and 0.914 at the calibrated one.
-`tests/unit/test_influence_gateaux_drtmle.py` holds the identity at the library default.
+A calibrated DR-TMLE interval is unavailable. Replacing the propensity can change the influence
+curve of the fitted estimate even with a correct outcome model. The
+[DR-TMLE curve](dr-tmle/theorem.md#the-objects) already subtracts a correction with coefficient
+$\hat g_{r,2}/\hat g_{r,1}$ under the `"g"` guard. When $g$ varies with $\bar Q$ alone, the
+population reductions give $1/g-g_{r,2}/g_{r,1}=1/g_{r,1}$. Replacing just the first denominator
+can correct the same error twice.
 
-This holds for every guard: `DRTMLE(guard=())`, which solves the plain TMLE's equations, does not
-calibrate either, and equals `TMLE` with `calibrate_propensity=False`. `DRTMLE` keeps the arm
-leverage factor, the floors and the labels, all read at its own propensity.
-So the shortfall that the calibration answers in `TMLE` still occurs in a `DRTMLE` fit with few
-treated rows in a large low-propensity region.
+On a finite law with a correct outcome model and a wrong propensity, that substitution gives
+standard deviations of 1.010, 0.884 and 0.956 times the efficient influence function's for the
+treated mean, control mean and ATE. The fitted curve and a curve with both terms recalculated
+at the calibrated propensity each give 1 for all three targets on that law. On another law,
+recalculating both terms [changes the variance](dr-tmle/theorem.md#the-objects).
+`tests/unit/test_influence_gateaux_drtmle.py` checks both laws before leverage correction.
 
-An unregistered diagnostic refitted the 800 draws of
-the study's `DRTMLE` cell at the shipped setting. The interval covered 0.944 for the treated mean and
-0.929 for the ATE (99% binomial interval 0.902 to 0.950), and the median standard error was 0.85 and
-0.84 of the spread of the estimates. At its own propensity the arm's count is high, so the
-`sparse_arm_plugin` label marked only 1 of the 800 fits. A `DRTMLE` interval on such data can
-therefore run short without a label. Roadmap item
-[F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) holds the
-open work.
+An unregistered simulation with a wrong propensity and a five-level covariate at n = 2,000
+gave treated-mean coverage of 0.945 at the fitted propensity and 0.914 with calibration.
+`DRTMLE` keeps the fitted propensity for every guard. With `guard=()` it equals `TMLE` with
+`calibrate_propensity=False`.
+
+### DR-TMLE arm support
+
+An interval can still run short when a large region has few treated rows. Before the
+additional check, an unregistered diagnostic refitted the 800 draws of the
+`sparse-arm-support` study's DR-TMLE cell using the fitted propensity for inference.
+Coverage was 0.944 for the treated mean and 0.929 for the ATE (99% binomial interval
+0.902 to 0.950 for the ATE). The median standard errors were 0.85 and 0.84 times the
+respective empirical standard deviations. Only one fit carried `sparse_arm_plugin`.
+The registered cell used a different variance. Neither experiment measures the frequency
+or accuracy of the additional warning.
+
+For [eligible arm estimates](dr-tmle/supported-estimands.md), the check examines two vectors
+on the $m$ observed rows of each contributing arm, separately for every split draw.
+
+- The final coefficient of the outcome residual is $k=1/\hat g-\hat g_{r,2}/\hat g_{r,1}$
+  with the `"g"` guard and $1/\hat g$ otherwise. It uses the bounded final mechanism and
+  reduced treatment probability. A zero residual can still have a large coefficient.
+- The inverse weight $h=1/g^v$ uses the **initial** fitted arm scores and the
+  [level-set calculation](#calibrated-variance-propensity) with a separate minimum of 20
+  arm observations per block, subject to the available arm size. Calibration runs inside
+  each baseline stratum. The marginal check uses all rows of the arm after that step.
+
+For each vector $x$ separately, set
+$\pi_i=x_i^2/\sum_j x_j^2$, $c=1/\sum_i\pi_i^2$ and
+$T=\sqrt{\max(0,1/c-1/m)}$. To interpret $T$, multiply each entry by $\exp(tZ_i)$
+for independent mean-zero, unit-variance perturbations. At zero the derivative of the
+log norm relative to a flat vector under the same perturbations is
+$\sum_i(\pi_i-1/m)Z_i$. Its root mean square is $T$.
+
+Any draw with $c<20$ under cross-fitting, $c<160$ in sample or $T>0.07$ triggers the
+warning. Flat magnitudes give $T=0$. With 36 treated rows at probability 0.0065 and
+2,160 at 0.9, the true inverse weights give $c$ about 36 and $T$ about 0.16, enough to
+trigger the warning above the cross-fitted floor. An empty arm, an all-zero vector,
+nonfinite values or missing inputs also trigger a warning with the reason.
+
+The 0.07 cutoff is a sensitivity benchmark. It gives no bound on standard error or
+coverage error. A correct fit can concentrate weight on a few rows, and a wrong propensity
+that fails to rank the rare region separately can hide it from calibration. Treat intervals
+in such sparse regions as experimental even without a warning. The check preserves the
+point, leverage counts and correction, curve, standard error and interval. It remains active
+with `calibrate_propensity=False`. `tests/unit/test_drtmle_sparse_support.py` checks the
+decision and numerical invariance.
 
 ### Settings and evidence
 
@@ -943,7 +981,7 @@ status. A shown status returns the plug-in interval and the estimate carries the
 | `"unmeasured_estimand_plugin"` | an estimate of a measured fit family for which no study sets an interval floor below 40 clusters, on a fit that reads at least the family's floor but fewer than 40 positive-mass clusters: its kind has no entry, its magnitude, follow share or panel lies outside the measured ones, or it was derived after the fit. A study at one cluster count sets no floor. The estimate records the reason in `estimand_floor_reasons`. [Clusters](#clusters) gives the rule | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) |
 | `"few_cluster_estimand_plugin"` | an estimate other than the measured contrast of a measured fit family, on a fit that reads at least the family's floor but fewer than the estimate's own floor: the entry of its kind in `POINT_ESTIMAND_FLOORS` or `LONGITUDINAL_ESTIMAND_FLOORS`. A parameter status: the measured contrast of the same fit keeps the ordinary status. [Clusters](#clusters) gives the reason | shown: return the plug-in values on the Student t reference of [Clusters](#clusters), with at most $\max(K_{df}-2,1)$ degrees of freedom, under the experimental label | `std. error` | [X54](../roadmap.md#x54-small-sample-evidence-for-clustered-intervals-and-boundary-nodes) |
 | `"low_dose_support_plugin"` | a `DoseResponseTMLE` pair whose clever covariate has a node Kish effective size below the declaration's `support_floor` (default 60). The pair stays in the simultaneous band. [Support](dose-response.md#support) gives the reason | shown: return the influence-curve values under the experimental label | `std. error` | [X95](../roadmap.md#x95-dose-response-intervals-below-the-support-floor) |
-| `"sparse_arm_plugin"` | an estimate of an unclustered or clustered cross-fitted `TMLE` arm mean or contrast whose arm-variance count $c_{\mathrm{lab}}$, the Kish count of the squared inverse-propensity weights of an arm it reads, is below `ARM_SUPPORT_FLOOR` (20), or below `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting. The estimate keeps the leverage-corrected interval of [Arm leverage correction](#arm-leverage-correction). An estimate at or above the floor takes the label too when one row or cluster holds more than half an arm's variance share. An estimate that is not an arm mean or contrast takes the label below its fit's floor, and a longitudinal estimate below 20, both without a correction. A fit without an arm propensity takes it with no count. The estimate stays in the simultaneous band, which then takes the label too | shown: return the reported values, leverage-corrected where the correction applies, under the experimental label | `std. error` | [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
+| `"sparse_arm_plugin"` | an estimate of an unclustered or clustered cross-fitted `TMLE` arm mean or contrast whose arm-variance count $c_{\mathrm{lab}}$, the Kish count of the squared inverse-propensity weights of an arm it reads, is below `ARM_SUPPORT_FLOOR` (20), or below `ARM_SUPPORT_FLOOR_IN_SAMPLE` (160) for a fit without cross-fitting. The estimate keeps the leverage-corrected interval of [Arm leverage correction](#arm-leverage-correction). An estimate at or above the floor takes the label too when one row or cluster holds more than half an arm's variance share. An estimate that is not an arm mean or contrast takes the label below its fit's floor, and a longitudinal estimate below 20, both without a correction. A fit without an arm propensity takes it with no count. An eligible guarded DR-TMLE estimate also takes it for concentrated corrected residual coefficients or calibrated weights, or an unavailable [arm support check](#dr-tmle-arm-support). The estimate stays in the simultaneous band, which then takes the label too | shown: return the reported values, leverage-corrected where the correction applies, under the experimental label | `std. error` | [F44](../roadmap.md#f44-inverse-propensity-arm-intervals-below-the-support-floor) |
 | `"constant_node_plugin"` | a longitudinal parameter whose recursion read a node regression as a constant 0 or 1, such as a horizon at a grid node with no event among the regimen's followers at risk, on a fit outside the reach of the boundary-node supplement (SDR, IPSI, the IPW and g-formula baselines, repeated fold draws, `variance="policy_weighted"` and the other kinds [A node with no event](longitudinal-tmle.md#a-node-with-no-event) lists), and every contrast or restricted mean that reads it. An `LTMLE` iterated-mean or hazard fit, or a `SurvivalDRTMLE(guard=())` fit, inside the reach keeps its status and adds the node variance instead. The simultaneous band leaves it out. The other parameters of the fit keep their status | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F31](../roadmap.md#f31-inference-at-a-boundary-node-estimate) |
 | `"stack_failure_plugin"` | an estimate of an admitted per-arm `CTMLE` fit whose arm stack failed on the sample. The arm mean of a sound arm keeps its status. The fit emits a `DataWarning` that names the arm and the failed condition. [Parametric per-arm intervals](collaborative-tmle.md#parametric-per-arm-intervals) gives the three conditions | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [X58](../roadmap.md#x58-per-arm-outcome-adaptive-c-tmle-intervals-with-a-parametric-outcome) |
 | `"jackknife_refit_plugin"` | an estimate of a fit with `cluster_variance="jackknife"` whose leave-one-cluster-out refit raised or withheld that estimate's interval on at least one cluster. The fit emits a `DataWarning` that names each cluster and what happened, and the estimate's jackknife record lists them. The other estimates keep their status. [Cluster jackknife](#cluster-jackknife) gives the construction | raise `CapabilityError` with the reason of the status | `plug-in SE (diagnostic)` | [F28](../roadmap.md#f28-finite-sample-limits-of-clustered-intervals) |
@@ -991,7 +1029,8 @@ estimate that reads a failed arm stack. The builder of a bounded mean stamps
 `"constant_arm_cell_plugin"` or `"out_of_range_plugin"` ([Small-sample scale](#small-sample-scale)).
 A `TMLE` report stamps `"sparse_arm_plugin"` on an arm estimate below the arm support floor
 ([Arm leverage correction](#arm-leverage-correction)).
-The other estimates keep the fit status, so read each
+A [DR-TMLE arm support warning](#dr-tmle-arm-support) can give the same status above the floor.
+Stronger statuses still take precedence. Read each
 estimate's `supplies_inference` before its `std_error`, `ci` or `pvalue`. The result's
 `inference_status` stays the fit status unless every estimate carries the parameter status.
 
