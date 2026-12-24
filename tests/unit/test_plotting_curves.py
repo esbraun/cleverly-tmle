@@ -1391,7 +1391,7 @@ class TestWorkingModelMeans:
         fitted = working_model_means(fit)
         intercept = fit.estimates["msm[(intercept)]"]
         assert intercept.reference_df is not None
-        assert fitted.reference_df == minimum_reference_df(list(fit.estimates.values()))
+        assert set(fitted.reference_df) == {minimum_reference_df(list(fit.estimates.values()))}
         # At level 0 the identity model's mean is the intercept, so the limits are its CI.
         np.testing.assert_allclose([fitted.lower[0], fitted.upper[0]], intercept.ci, rtol=1e-12)
         # Mutation control: the normal quantile gives narrower limits, which the check rejects.

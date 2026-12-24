@@ -128,6 +128,7 @@ import scipy.linalg
 from scipy.special import expit
 
 from ._declarations import FunctionDeclaration, FunctionKind
+from ._support import Support
 from ._typing import FloatArray, IntArray
 from .data.causal_data import CausalData
 from .exceptions import (
@@ -2404,19 +2405,22 @@ class WorkingModelMeans:
         from :math:`\varphi(a)^\top\hat\beta \pm z\sqrt{\varphi(a)^\top\hat\Sigma\varphi(a)}`
         and mapped through the inverse link. Under a declared stopping rule the half-width
         adds :math:`\lvert\varphi(a)^\top s\rvert`, with :math:`s` the coefficients' scores.
-        ``None`` when the fit withholds inference.
+        ``nan`` at a level that too few rows or clusters decide, and ``None`` when no level has
+        an interval.
     upper : ndarray or None
-        The upper limit of that interval, ``None`` when the fit withholds inference.
+        The upper limit of that interval, missing where ``lower`` is.
     link_std_error : ndarray
         :math:`\sqrt{\varphi(a)^\top\hat\Sigma\varphi(a)}`, the standard error of the linear
         predictor.
     alpha : float
         The interval holds at ``1 - alpha``.
-    reference_df : float or None
-        Degrees of freedom of the t reference, the smallest over the coefficients (a
-        clustered fit with few clusters), or ``None`` for the normal reference.
-    inference : str
-        The inference status of the coefficients.
+    reference_df : tuple of (float or None)
+        Degrees of freedom of the t reference at each level, from the fit's count of clusters
+        and from the rows or clusters that decide that level. ``None`` where neither applies.
+    inference : tuple of str
+        The inference status at each level.
+    support : tuple of Support
+        The support record at each level.
     """
 
     levels: tuple[Any, ...]
@@ -2427,8 +2431,9 @@ class WorkingModelMeans:
     upper: FloatArray | None
     link_std_error: FloatArray
     alpha: float
-    reference_df: float | None
-    inference: str
+    reference_df: tuple[float | None, ...]
+    inference: tuple[str, ...]
+    support: tuple[Support, ...]
 
     def to_frame(self, backend: str | None = None) -> Any:
         """One row per level: the fitted mean and its pointwise interval.
@@ -2442,7 +2447,7 @@ class WorkingModelMeans:
         -------
         dataframe
             The columns ``level``, ``estimate``, ``ci_lower`` and ``ci_upper``; the interval
-            columns hold NaN when the fit withholds inference.
+            columns hold NaN at a level without an interval.
         """
         from .utils.frames import frame_from_dict
 
@@ -2469,7 +2474,8 @@ def working_model_means(result: Any, *, alpha: float | None = None) -> WorkingMo
     :math:`\varphi(a)^\top\hat\Sigma\varphi(a)`, with :math:`\hat\Sigma` the covariance of the
     coefficients from their influence curves (summed within clusters on a clustered fit,
     with the t reference of a few-cluster fit), and both limits are mapped through the
-    inverse link. On an unclustered fit of a continuous outcome, whose coefficients read the
+    inverse link. A level that few rows or clusters decide reads a t on their number, whatever
+    the coefficients read. On an unclustered fit of a continuous outcome, whose coefficients read the
     skew-widened t, the linear predictor reads it too, from its own influence curve
     :math:`\varphi(a)^\top \mathrm{IC}`. Nothing is refitted.
 
@@ -2522,8 +2528,6 @@ def working_model_means(result: Any, *, alpha: float | None = None) -> WorkingMo
     >>> fitted.levels, fitted.estimate.shape
     ((0.0, 1.0, 2.0), (3,))
     """
-    from .inference.delta import reference_quantile, skew_widened_ci
-    from .inference.influence import curve_acceleration, minimum_reference_df, satterthwaite_df
     from .targets import parameter_name
 
     msm = getattr(getattr(result, "nuisance", None), "msm", None)
@@ -2553,111 +2557,36 @@ def working_model_means(result: Any, *, alpha: float | None = None) -> WorkingMo
             ),
         )
     names = [parameter_name("msm", arm=term) for term in msm.terms]
-    estimates = [result.estimates[name] for name in names]
-    if int(getattr(result, "_median_draws", 1)) > 1:
-        return _repeated_working_model_means(result, msm, names, estimates, design[0], alpha)
-    beta = np.array([float(estimate.psi) for estimate in estimates])
-    covariance = np.asarray(result.covariance(names), dtype=float)
-    phi = design[0]
     link = link_for(str(msm.link))
-    linear = phi @ beta
-    link_se = np.sqrt(np.einsum("jp,pq,jq->j", phi, covariance, phi))
-    level = float(estimates[0].alpha) if alpha is None else float(alpha)
-    df = minimum_reference_df(estimates)
-    lower = upper = None
-    if all(estimate.supplies_inference for estimate in estimates):
-        z = reference_quantile(level, df)
-        # Under a declared stopping rule the linear predictor phi' beta leaves the score
-        # phi' s, with s the coefficients' scores; each interval adds its absolute value on
-        # the link scale, as every coefficient's own interval does.
-        margin = np.zeros_like(linear)
-        if any(estimate.rule_widened for estimate in estimates):
-            margin = np.abs(phi @ np.array([estimate.score for estimate in estimates]))
-        low_link = linear - (z * link_se + margin)
-        high_link = linear + (z * link_se + margin)
-        if all(estimate.interval_scale == "skew_t" for estimate in estimates):
-            # Coefficients of an unclustered continuous outcome read the skew-widened t, so
-            # each level's linear predictor reads it too, from its own influence curve
-            # phi' IC over its non-zero terms.
-            curves = np.column_stack(
-                [np.asarray(estimate.influence_curve, dtype=float) for estimate in estimates]
-            )
-            centered = estimates[0].covariance_rule == "centered"
-            for j in range(phi.shape[0]):
-                curve = curves @ phi[j]
-                rows = curve != 0.0
-                if not rows.any():
-                    continue
-                low_link[j], high_link[j] = skew_widened_ci(
-                    float(linear[j]),
-                    float(link_se[j]),
-                    level,
-                    df=max(satterthwaite_df(curve, rows=rows, centered=centered), 5.0),
-                    acceleration=curve_acceleration(curve, rows=rows, centered=centered),
-                    margin=float(margin[j]),
-                )
-        lower = np.asarray(link.inverse(low_link), dtype=float)
-        upper = np.asarray(link.inverse(high_link), dtype=float)
-    return WorkingModelMeans(
-        levels=tuple(result.data.arm_label(code) for code in msm.arms),
-        terms=tuple(msm.terms),
-        link=str(msm.link),
-        estimate=np.asarray(link.inverse(linear), dtype=float),
-        lower=lower,
-        upper=upper,
-        link_std_error=np.asarray(link_se, dtype=float),
-        alpha=level,
-        reference_df=df,
-        inference=str(estimates[0].inference),
-    )
-
-
-def _repeated_working_model_means(
-    result: Any,
-    msm: Any,
-    names: Sequence[str],
-    estimates: Sequence[Any],
-    phi: FloatArray,
-    alpha: float | None,
-) -> WorkingModelMeans:
-    r""":func:`working_model_means` of a fit that reports the median of several draws.
-
-    Each level's linear predictor :math:`\varphi(a)^\top\beta` is computed in every draw
-    from that draw's coefficients and combined by the median rule on the link scale
-    (Chernozhukov et al. 2018, equation 3.13), through :meth:`TMLEResult.contrast
-    <cleverly.estimators.TMLEResult.contrast>`. Its interval is that estimate's own, and the
-    limits are mapped through the inverse link.
-    """
-    link = link_for(str(msm.link))
-    level = float(estimates[0].alpha) if alpha is None else float(alpha)
-    predictors = []
-    for row in np.asarray(phi, dtype=float):
-        estimate = result.contrast(
-            lambda beta, row=row: float(row @ np.asarray(beta, dtype=float)),
-            list(names),
-            gradient=lambda beta, row=row: row,
+    level = float(result.estimates[names[0]].alpha) if alpha is None else float(alpha)
+    # Each level's linear predictor is a contrast of the coefficients: it has its own deciding
+    # rows, and on a fit with several draws the median rule on the link scale (Chernozhukov et
+    # al. 2018, equation 3.13).
+    predictors = [
+        replace(
+            result.contrast(
+                lambda beta, row=row: float(row @ np.asarray(beta, dtype=float)),
+                names,
+                gradient=lambda beta, row=row: row,
+            ),
+            alpha=level,
         )
-        predictors.append(replace(estimate, alpha=level))
-    linear = np.array([estimate.psi for estimate in predictors])
-    lower = upper = None
-    if all(estimate.supplies_inference for estimate in predictors):
-        low_link = np.array([estimate.ci[0] for estimate in predictors])
-        high_link = np.array([estimate.ci[1] for estimate in predictors])
-        lower = np.asarray(link.inverse(low_link), dtype=float)
-        upper = np.asarray(link.inverse(high_link), dtype=float)
-    df = min(
-        (estimate.reference_df for estimate in predictors if estimate.reference_df is not None),
-        default=None,
+        for row in design[0]
+    ]
+    limits = np.array(
+        [item.ci if item.supplies_inference else (np.nan, np.nan) for item in predictors]
     )
+    shown = any(item.supplies_inference for item in predictors)
     return WorkingModelMeans(
         levels=tuple(result.data.arm_label(code) for code in msm.arms),
         terms=tuple(msm.terms),
         link=str(msm.link),
-        estimate=np.asarray(link.inverse(linear), dtype=float),
-        lower=lower,
-        upper=upper,
-        link_std_error=np.array([estimate.plugin_std_error for estimate in predictors]),
+        estimate=np.asarray(link.inverse(np.array([item.psi for item in predictors])), dtype=float),
+        lower=np.asarray(link.inverse(limits[:, 0]), dtype=float) if shown else None,
+        upper=np.asarray(link.inverse(limits[:, 1]), dtype=float) if shown else None,
+        link_std_error=np.array([item.plugin_std_error for item in predictors]),
         alpha=level,
-        reference_df=df,
-        inference=str(predictors[0].inference),
+        reference_df=tuple(item.stamped_df for item in predictors),
+        inference=tuple(str(item.inference) for item in predictors),
+        support=tuple(item.support for item in predictors),
     )

@@ -563,19 +563,12 @@ def test_the_working_model_means_read_the_skew_widened_t(msm_fit: Any) -> None:
     "edit",
     [
         (
-            "acceleration=curve_acceleration(curve, rows=rows, centered=centered),",
-            "acceleration=0.0,",
+            "            ),\n            alpha=level,",
+            "            ),\n            outcome_family=None,",
         ),
-        (
-            "acceleration=curve_acceleration(curve, rows=rows, centered=centered),",
-            "acceleration=-curve_acceleration(curve, rows=rows, centered=centered),",
-        ),
-        (
-            'if all(estimate.interval_scale == "skew_t" for estimate in estimates):',
-            "if False:",
-        ),
+        ("gradient=lambda beta, row=row: row,", "gradient=lambda beta, row=row: -row,"),
     ],
-    ids=["no-widening", "sign", "gate"],
+    ids=["no-widening", "sign"],
 )
 def test_a_broken_model_mean_widening_is_caught(
     msm_fit: Any, monkeypatch: pytest.MonkeyPatch, edit: tuple[str, str]

@@ -1158,7 +1158,12 @@ class TestWidenedConsumers:
             msm_module,
             msm_module,
             "working_model_means",
-            [("if any(estimate.rule_widened for estimate in estimates):", "if False:")],
+            [
+                (
+                    "            ),\n            alpha=level,",
+                    "            ),\n            alpha=level,\n            rule_widened=False,",
+                )
+            ],
         )
         with pytest.raises(AssertionError):
             assert_fitted_means_widened(ruled_msm())
