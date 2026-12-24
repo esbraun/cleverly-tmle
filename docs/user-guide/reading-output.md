@@ -356,8 +356,9 @@ close cases.
 For [structural nested mean models](../technical-reference/structural-dynamic-effects.md#support-label),
 the study must have checked each requested plan mean or difference for it to read `supported`.
 For example, with three yes/no decisions, the gain from always treating versus never treating
-can read `supported` while both means read `experimental`. For the individual effect coefficients
-and the reference mean (`ey_reference`), the label still describes the fit setup alone.
+can read `supported` while the mean under always treating reads `experimental`. For the
+individual effect coefficients and the reference mean (`ey_reference`, the mean under never
+treating), the label still describes the fit setup alone.
 
 Read `estimate.support.reason` for the alternatives the study checked or look up
 [what each study measured](../technical-reference/longitudinal-tmle.md#which-estimates-a-support-row-covers).

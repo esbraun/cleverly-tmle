@@ -2342,7 +2342,7 @@ node.
 | each level and each difference, and those of the policy again with `variance="policy_weighted"` | `G10.continuous`, `G24.mtp.in_sample`, `G39.ltmle.tau2`, `G39.sdr.tau2`, `G39.ltmle.tau5`, `G39.sdr.tau5` |
 | some levels and some differences | `G08.cross_fitted`, `G28`, `G29.g1`, `G29.g2_g5`, `G29.g4`, `G33.cross_fitted`, `RZ04`, `RZ05` |
 | selected static means and differences from the all-zero plan | `G42.two_nodes`, `G42.repeated`, `G42.categorical`, `G42.dose`, `G42.weighted`, `G42.clustered` |
-| two differences from the all-zero plan and no static means | `G42.three_nodes` |
+| the mean under the all-zero plan and two differences from it | `G42.three_nodes` |
 | one difference only | `G14.end_of_study`, `G24.mtp.cross_fitted`, `G24.policy.cross_fitted`, `G25`, `G26`, `G33.in_sample`, `G33.two_nodes`, `G34.weighted`, `G35.classifier`, `G36.density`, `G55.scaled_var.end_of_study`, `G55.sample_size.end_of_study`, `G64`, `G67.linearized_in_sample_jkn`, `G67.refit_in_sample_brr`, `G67.refit_in_sample_jkn` |
 | levels only, of the tilt, the policy, the tuned policy or the learned rule | `G33.known`, `G34.clustered`, `G39.ltmle.tau3_cross_fitted`, `G39.sdr.tau3_cross_fitted`, `G39.ltmle.tau3_cross_fitted_censored`, `G39.sdr.tau3_cross_fitted_censored`, `G39.ltmle.tau3_revenue`, `G40`, `G41`, `G47`, `G47.three_node` |
 | the level of always, as a point only | `G05.in_sample`, `G56` |
