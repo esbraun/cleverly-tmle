@@ -228,6 +228,7 @@ CURRENT: dict[str, str] = {
     "84741ebc)",
     "learned-rule-ovb-limits": "run under the shipped intervals (X11 (n2) declared run at "
     "80da1a41)",
+    "ovb-limit-default-level": "run under the shipped intervals (X321 declared run at 3c19a0c6)",
     "few-cluster-point-estimands": "run under the shipped intervals (X54 (l) S-l1 declared runs: "
     "the primary at fda49c30c reads each estimate's shipped interval; the property cells read "
     "the study's own reference intervals from the moments)",
@@ -294,6 +295,7 @@ BOUND_END_STUDIES = frozenset(
         "omitted-variable-bound-plugin-se",
         "marginal-bound-limit-coverage",
         "learned-rule-ovb-limits",
+        "ovb-limit-default-level",
     }
 )
 

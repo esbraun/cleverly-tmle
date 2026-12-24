@@ -111,8 +111,8 @@ def test_every_row_names_only_passing_primary_cells() -> None:
     passed = _performance()
     assert _rows()
     for row in _rows():
-        assert row.study[0] == study.STUDY.slug and row.rung == "L2" and not row.exact
-        primary = [cell for cell in row.study[1:] if cell.startswith("primary/")]
+        assert row.study_ids[0] == study.STUDY.slug and row.rung == "L2" and not row.exact
+        primary = [cell for cell in row.cells if cell.startswith("primary/")]
         assert primary, row.rule
         for cell in primary:
             _, scenario, estimand = cell.split("/", 2)
@@ -338,7 +338,7 @@ def test_the_width_of_an_in_sample_outcome_model_withdraws_every_gamma(width: st
 
 def test_dropping_the_width_is_seen(monkeypatch: pytest.MonkeyPatch) -> None:
     """Mutation control: without the width, the label's rule alone licenses the measured gammas."""
-    monkeypatch.setattr(interpretation, "_tilt_width", lambda support: None)
+    monkeypatch.setattr(interpretation, "width_fault", lambda support: None)
     gammas = (*BETWEEN, *study.GAMMAS)
     assert _descriptive_gammas(_width_fit("wide"), gammas) == set(BETWEEN)
 
@@ -497,7 +497,7 @@ def test_each_row_holds_the_tilts_and_the_level_the_study_measured() -> None:
         assert row.scope.tilts == frozenset(study.GAMMAS), row.rule
         assert row.scope.levels is not None
         assert list(row.scope.levels) == pytest.approx([level], abs=1e-12)
-        cells = [cell.split("/", 2)[1:] for cell in row.study[1:] if cell.startswith("primary/")]
+        cells = [cell.split("/", 2)[1:] for cell in row.cells if cell.startswith("primary/")]
         targets = {(scenario, estimand.split("[")[0]) for scenario, estimand in cells}
         for scenario, target in targets:
             for gamma in study.GAMMAS:
@@ -505,11 +505,17 @@ def test_each_row_holds_the_tilts_and_the_level_the_study_measured() -> None:
                 assert [scenario, name] in cells and passed[(scenario, name)], (row.rule, name)
 
 
-def test_no_other_instrument_restricts_a_tilt_or_a_level() -> None:
+def test_only_the_instruments_with_a_confidence_level_restrict_one() -> None:
+    """A tilt belongs to this instrument, a level to it and to the three kinds of limit."""
+    limits = {"msm_bound_limit", "ovb_limit", "evalue_limit"}
     others = [row for row in VERDICT_EVIDENCE if row.instrument != TILT_INTERVAL_INSTRUMENT]
-    assert others
+    assert limits < {row.instrument for row in others}
     for row in others:
-        assert row.scope.tilts is None and row.scope.levels is None, (row.instrument, row.rule)
+        assert row.scope.tilts is None, (row.instrument, row.rule)
+        assert (row.scope.levels is not None) == (row.instrument in limits), (
+            row.instrument,
+            row.rule,
+        )
 
 
 # ----------------------------------------------------------------- why the interior interpolates
