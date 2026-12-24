@@ -46,7 +46,14 @@ from .._inference_status import (
     precedent_status,
     supplies_inference,
 )
-from .._support import UNCLASSIFIED, Classification, Support, support_conditions, support_for
+from .._support import (
+    UNCLASSIFIED,
+    Classification,
+    Support,
+    experimental_for,
+    support_conditions,
+    support_for,
+)
 from .._typing import BoolArray, FloatArray
 from ..data.causal_data import CausalData
 from ..fluctuation.iterative import InitialFit
@@ -76,6 +83,7 @@ __all__ = [
     "estimand_floor",
     "is_weighted",
     "label_sparse_arms",
+    "label_sparse_rows",
     "regime_counts",
     "sparse_arm_floor",
     "uncorrected_arm_note",
@@ -1157,6 +1165,41 @@ def label_sparse_arms(
             counted=not math.isnan(count),
             shown=rows if arm is None else None,
         )
+    return out
+
+
+def label_sparse_rows(
+    estimates: Mapping[str, ParameterEstimate], classification: Classification | None = None
+) -> dict[str, ParameterEstimate]:
+    """Label the projection coefficients of a report that few rows decide.
+
+    The rule for a fit that reports no arm count: :func:`label_sparse_arms` without one.
+
+    Parameters
+    ----------
+    estimates : mapping of str to ParameterEstimate
+        The report.
+    classification : Classification or None, default None
+        The fit's classification.  Without one a labelled estimate keeps the support it carries,
+        made experimental.
+
+    Returns
+    -------
+    dict of str to ParameterEstimate
+        The report, labelled where the rows are under the floor.
+    """
+    out = dict(estimates)
+    for name, estimate in estimates.items():
+        rows = sparse_rows_note(estimate.deciding)
+        status = precedent_status([estimate.inference, SPARSE_ARM_STATUS])
+        if rows is None or not supplies_inference(status):
+            continue
+        support = (
+            experimental_for(estimate.support, rows)
+            if classification is None
+            else _sparse_support(estimate, status, classification, None, shown=rows)
+        )
+        out[name] = replace(estimate, inference=status, support=support)
     return out
 
 

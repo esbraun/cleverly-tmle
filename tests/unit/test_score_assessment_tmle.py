@@ -158,6 +158,7 @@ def law_dtilde_terms(scale: str) -> tuple[np.ndarray, np.ndarray]:
 
 
 class TestTheThreeCellLaw:
+    @pytest.mark.usefixtures("first_order_projection")
     @pytest.mark.parametrize("scale", ["difference", "log_ratio"])
     def test_t1_the_paired_point_is_the_functional_and_its_curve_the_derivative(
         self, scale: str
@@ -240,6 +241,7 @@ class TestTheThreeCellLaw:
         assert np.max(np.abs(term)) > 0.1
         assert np.max(np.abs((reported + term) - expected)) > 0.1
 
+    @pytest.mark.usefixtures("first_order_projection")
     @pytest.mark.parametrize("scale", ["difference", "log_ratio"])
     def test_t10_missing_outcomes_enter_the_paired_curve_through_the_response_mechanism(
         self, scale: str
@@ -749,6 +751,7 @@ class TestTheSixCellWitnessLaw:
         # One round on the full span, then one on each reduced span (one per score).
         assert "after 3 rounds" in str(caught.value)
 
+    @pytest.mark.usefixtures("first_order_projection")
     @pytest.mark.parametrize("scale", ["difference", "log_ratio"])
     @_quiet
     def test_t11_integer_weights_equal_the_duplicated_frame(self, scale: str) -> None:
@@ -893,8 +896,15 @@ def test_t12_clustered_rows_sum_the_curve_and_take_the_few_cluster_reference(
     clusters: int, status: str, df: int | None
 ) -> None:
     assessment, site = _clustered(clusters)
+    design = df
     for _, _, estimate in assessment.rows():
+        df = design
         assert estimate.inference == status
+        if df is not None and estimate.deciding:
+            # A calibration coefficient reads the clusters that decide it.
+            assert estimate.design_df == df
+            assert estimate.reference_df == min(df, estimate.deciding[0].deciding_df)
+            df = estimate.reference_df
         assert estimate.reference_df == df
         curve = np.asarray(estimate.influence_curve)
         n = curve.size
@@ -1242,6 +1252,8 @@ def test_t20_a_fitted_clustered_assessment_counts_its_clusters(
     # Isolate the threshold from the cell's own count (800, X182-F14): a fit of 400 rows
     # cannot reach it. test_x182_f14_a_fit_reads_its_cluster_count covers that rule.
     monkeypatch.setattr(ec, "SCORE_CLUSTER_COUNT", 40)
+    # A 40-cluster fit leaves fewer that decide its slope, which has a code of its own.
+    monkeypatch.setattr(ec, "deciding_reference", lambda parts: (None, None))
     assessment, _ = _clustered(clusters, cross_fit=True)
     assert assessment.status == status, assessment.status_reason
     # Witness: in sample at 40 clusters two measured compositions stack, and a stack stays
@@ -1507,6 +1519,8 @@ def test_x182_f18_a_fit_reads_its_cluster_sizes(monkeypatch: pytest.MonkeyPatch)
     # Isolate the sizes from the cell's own count (800, X182-F14): a fit of 400 rows cannot
     # reach it. test_x182_f14_a_fit_reads_its_cluster_count covers that rule.
     monkeypatch.setattr(ec, "SCORE_CLUSTER_COUNT", 40)
+    # A 40-cluster fit leaves fewer that decide its slope, which has a code of its own.
+    monkeypatch.setattr(ec, "deciding_reference", lambda parts: (None, None))
     equal, _ = _clustered(40, cross_fit=True)
     assert equal.status == "supported"
     unequal, _ = _clustered(40, cross_fit=True, dominant=30)
@@ -1580,6 +1594,8 @@ def test_x182_f14_the_count_is_a_lower_bound(clusters: int, codes: tuple[str, ..
 def test_x182_f14_a_fit_reads_its_cluster_count(monkeypatch: pytest.MonkeyPatch) -> None:
     # 40 equal cross-fitted clusters of 10 read experimental with the count reason alone. The
     # mutation that lowers the cell's count to 40 lifts the row, so the label is the count's.
+    # A 40-cluster fit leaves fewer that decide its slope, which has a code of its own.
+    monkeypatch.setattr(ec, "deciding_reference", lambda parts: (None, None))
     few, _ = _clustered(40, cross_fit=True)
     assert few.status == "experimental"
     assert _COUNT_REASON in few.status_reason
@@ -1588,6 +1604,18 @@ def test_x182_f14_a_fit_reads_its_cluster_count(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(ec, "SCORE_CLUSTER_COUNT", 40)
     mutated, _ = _clustered(40, cross_fit=True)
     assert mutated.status == "supported"
+
+
+def test_a_calibration_slope_that_few_clusters_decide_is_experimental() -> None:
+    """The slope's own t is a reason of its own, and the risk difference does not carry it."""
+    assessment, _ = _clustered(40, cross_fit=True)
+    slope = assessment.estimates["calibration[S]"]
+    assert slope.design_df is None and slope.reference_df is not None
+    reason = ec.SCORE_REASONS["few_deciding"]
+    assert ec._sentence(reason) in slope.support.reason
+    assert reason in assessment.status_reason
+    risk = assessment.estimates["risk_difference"]
+    assert risk.reference_df is None and ec._sentence(reason) not in risk.support.reason
 
 
 def test_x182_f14_the_count_is_the_cell_draw() -> None:

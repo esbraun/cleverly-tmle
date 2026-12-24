@@ -93,6 +93,7 @@ from .._typing import BoolArray, CumulativeGBounds, FloatArray, Learner
 from .._warnings import FitWarning, records_fit
 from .._warnings import suppressed as _suppressed
 from .._warnings import warn as _warn
+from ..estimators._arm_leverage import label_sparse_rows
 from ..exceptions import CapabilityError, DataError, Refusal, RefusalReason
 from ..inference._projection_leverage import (
     Corrected,
@@ -1770,12 +1771,13 @@ class BlipProjection:
         # The status is the strictest of the node fits', each at its own floor on its
         # sub-panel, so the restamp adds no floor of its own: it withholds a coefficient below
         # three effective clusters and labels one whose dominance condition fails.
-        return restamp_cluster_reference(
+        estimates = restamp_cluster_reference(
             estimates,
             _cluster_reference(data),
             lambda own, own_df: support_for(classification, own, own_df),
             minimum=MINIMUM_T_REFERENCE_CLUSTERS,
         )
+        return label_sparse_rows(estimates, classification)
 
     def _bands(
         self,

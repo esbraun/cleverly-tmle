@@ -38,6 +38,7 @@ from ._inference_status import (
     REPLICATE_DF_FLOOR,
     SPARSE_ROWS_REASON,
     STATUS_RECORDS,
+    supplies_inference,
 )
 from ._pooled_targeting import PooledFit, arm_span_basis, solve_pooled, span_basis
 from ._support import (
@@ -54,12 +55,21 @@ from ._support import (
 from ._typing import BoolArray, FloatArray, IntArray
 from .bases import Modifiers
 from .data.known_mechanism import divides_by_declaration
+from .estimators._arm_leverage import label_sparse_rows
 from .estimators.base import treatment_arms
 from .estimators.targeting import _STALL_FACTOR, _UNSOLVED, DEFAULT_MAX_OUTER
 from .exceptions import CapabilityError, DataError, RefusalReason, refuse_inference
 from .fluctuation._score import StopContext, rule_ratio_at
 from .inference._joint_reference import JointPValue, joint_p_value
-from .inference._projection_leverage import UNESTIMABLE_SHARE, DecidingCombination
+from .inference._projection_leverage import (
+    UNESTIMABLE_SHARE,
+    Corrected,
+    DecidingCombination,
+    PointLeverage,
+    ScorePiece,
+    correct,
+    pooled_covariance,
+)
 from .inference.cluster import (
     cluster_inference_status,
     cluster_reference_df,
@@ -71,6 +81,7 @@ from .inference.delta import reference_quantile
 from .inference.influence import (
     ClusterReference,
     ParameterEstimate,
+    deciding_reference,
     family_of,
     make_estimate,
     restamp_cluster_reference,
@@ -1472,6 +1483,10 @@ SCORE_REASONS: Final[Mapping[str, str]] = {
         f"fewer than {FEW_CLUSTER_THRESHOLD} clusters, where the interval takes a t(J-2) "
         "reference that no score-assessment study measures"
     ),
+    "few_deciding": (
+        f"a t reference, because fewer than {FEW_CLUSTER_THRESHOLD} rows or clusters decide the "
+        "coefficient, which no study of the score assessment measures"
+    ),
     "missing": (
         "missing outcomes: the fluctuation divides by the response mechanism, with no study "
         "in this configuration"
@@ -1554,6 +1569,7 @@ def score_assessment_codes(
     replicate: bool = False,
     truncated: bool = False,
     unequal_clusters: bool = False,
+    few_deciding: bool = False,
 ) -> tuple[tuple[str, ...], tuple[str, ...]]:
     """The reason codes of a score assessment's single-score rows and of its paired row.
 
@@ -1593,6 +1609,9 @@ def score_assessment_codes(
         ``"clusters"`` code already keeps the row experimental. Likewise ``clusters`` below
         :data:`SCORE_CLUSTER_COUNT`, the clusters that cell drew, adds the code
         ``"cluster_count"`` (X182-F14).
+    few_deciding : bool, default False
+        Whether the row is a calibration coefficient with a t reference because few rows or
+        clusters decide it.  It adds the code ``"few_deciding"``, which no study lifts.
 
     Returns
     -------
@@ -1629,6 +1648,7 @@ def score_assessment_codes(
                 and (key, "clusters") in SCORE_COMPOSITIONS_MEASURED,
                 "cluster_count",
             ),
+            (few_deciding, "few_deciding"),
             (missing, "missing"),
             (arms > 2, "multi_arm"),
             (not cross_fitted, "not_cross_fitted"),
@@ -1661,6 +1681,7 @@ def score_assessment_support(
     replicate: bool = False,
     truncated: bool = False,
     unequal_clusters: bool = False,
+    few_deciding: bool = False,
 ) -> tuple[Support, Support]:
     """The support of a score assessment's single-score rows and of its paired row.
 
@@ -1707,6 +1728,9 @@ def score_assessment_support(
     unequal_clusters : bool, default False
         Whether the clusters are more unequal in size, by rows or by weight, than
         :data:`SCORE_CLUSTER_LIMIT`, which no study measures.
+    few_deciding : bool, default False
+        Whether few enough rows or clusters decide the row's coefficient that it reads a t,
+        which no study measures.
 
     Returns
     -------
@@ -1742,6 +1766,7 @@ def score_assessment_support(
         replicate=replicate,
         truncated=truncated,
         unequal_clusters=unequal_clusters,
+        few_deciding=few_deciding,
     )
     key = (scale, outcome, "known" if known_mechanism else "estimated")
     departures = (
@@ -2356,6 +2381,9 @@ def score_assessment(
     def mean(values: FloatArray) -> float:
         return float(np.mean(w * values))
 
+    inference, reference_df = _cluster_inference(data.cluster, raw)
+    corrects = supplies_inference(inference) and data.replicates is None
+    records: list[Corrected | None] = []
     # Each score's (name, point, curve) triples; then the paired row's.
     blocks: list[list[tuple[str, float, FloatArray]]] = []
     risks: list[tuple[float, FloatArray]] = []
@@ -2374,6 +2402,13 @@ def score_assessment(
             ).T
             risks.append((risk, augmented))
             blocks.append(_score_block(name, risk + ate**2, curve, beta, calibration))
+            records.append(
+                _corrected_calibration(
+                    fit, data, pooled, phi, phi, -phi, w, tau - phi @ beta, np.ones(n), gram, 1.0
+                )
+                if corrects
+                else None
+            )
     else:
         c = float(np.log(mean(q_t) / mean(q_r)))
 
@@ -2398,6 +2433,15 @@ def score_assessment(
             calibration = -np.linalg.solve(jacobian, contribution.T).T
             risks.append((risk, augmented))
             blocks.append(_score_block(name, risk - risk_c, curve, beta, calibration))
+            at_t, at_r = phi * (e - 1.0)[:, None], phi * e[:, None]
+            slope = total * e * (1.0 - e)
+            records.append(
+                _corrected_calibration(
+                    fit, data, pooled, phi, at_t, at_r, w, total * e - q_t, slope, jacobian, -1.0
+                )
+                if corrects
+                else None
+            )
     paired: tuple[str, float, FloatArray] | None = None
     if len(names) == 2:
         (risk_1, augmented_1), (risk_2, augmented_2) = risks
@@ -2434,7 +2478,6 @@ def score_assessment(
     }
     single_codes, paired_codes = score_assessment_codes(**configuration)
     single_support, paired_support = score_assessment_support(**configuration)
-    inference, reference_df = _cluster_inference(data.cluster, raw)
     # The score's effect reads a pair of arms, which only a two-arm fit leaves in no doubt.
     observed = np.asarray(data.observed, dtype=bool)
     two_arms = len(tuple(fit.nuisance.arms)) == 2
@@ -2461,10 +2504,18 @@ def score_assessment(
         block: list[tuple[str, float, FloatArray]],
         extra: tuple[str, float, FloatArray] | None,
         codes: tuple[str, ...],
+        record: Corrected | None,
     ) -> ScoreAssessment:
         estimates = {
             label: estimate(label, psi, curve, single_support) for label, psi, curve in block
         }
+        if record is not None:
+            for column, (label, psi, curve) in enumerate(block[1:]):
+                own = np.ascontiguousarray(record.curve[:, column])
+                estimates[label] = replace(
+                    estimate(label, psi, own, single_support),
+                    **record.coefficient(column, curve),
+                )
         if extra is not None:
             estimates[extra[0]] = estimate(*extra, paired_support)
         if data.cluster is not None and data.replicates is None:
@@ -2484,6 +2535,23 @@ def score_assessment(
                 else item
                 for label, item in estimates.items()
             }
+        elif record is not None:
+            estimates = restamp_cluster_reference(estimates, None)
+        if record is not None:
+            few = [
+                label
+                for label, item in estimates.items()
+                if item.deciding and deciding_reference(item.deciding) != (None, None)
+            ]
+            if few:
+                named = {*codes, *score_assessment_codes(**configuration, few_deciding=True)[0]}
+                codes = tuple(code for code in SCORE_REASONS if code in named)
+                thin, _ = score_assessment_support(**configuration, few_deciding=True)
+                if data.cluster is not None:
+                    thin = with_cluster_condition(thin)
+                for label in few:
+                    estimates[label] = replace(estimates[label], support=thin)
+            estimates = label_sparse_rows(estimates)
         if data.replicates is not None:
             # A replicate design replaces the clustered variance of every centred curve.
             estimates = replicate_estimates(estimates, data.replicates)
@@ -2504,11 +2572,77 @@ def score_assessment(
             backend=data.backend,
         )
 
-    compared = None if len(names) == 1 else built(names[1], blocks[1], None, single_codes)
+    compared = (
+        None if len(names) == 1 else built(names[1], blocks[1], None, single_codes, records[1])
+    )
     primary = built(
-        names[0], blocks[0], paired, paired_codes if paired is not None else single_codes
+        names[0],
+        blocks[0],
+        paired,
+        paired_codes if paired is not None else single_codes,
+        records[0],
     )
     return replace(primary, compare=None if compared is None else names[1], compared=compared)
+
+
+def _corrected_calibration(
+    fit: Any,
+    data: Any,
+    pooled: PooledFit,
+    phi: FloatArray,
+    at_t: FloatArray,
+    at_r: FloatArray,
+    weights: FloatArray,
+    residual: FloatArray,
+    slope: FloatArray,
+    jacobian: FloatArray,
+    sign: float,
+) -> Corrected:
+    """The leverage-corrected curves of one score's two calibration coefficients.
+
+    The coefficients' equations read the numerators ``at_t`` and ``at_r``, which are a map of the
+    ones the fluctuation solved.  ``phi`` is the design ``(1, s)``.  ``residual`` and ``slope`` are
+    the projection's residual and its derivative, and ``sign`` is the sign of the curve's bracket.
+    """
+    spec = fit.config.targeting_spec
+    lower, span = float(fit.nuisance.scaler.lower), float(fit.nuisance.scaler.range)
+    basis_t, basis_r = pooled.numerators_t, pooled.numerators_r
+    metric = basis_t.T @ basis_t + basis_r.T @ basis_r
+    loading = np.linalg.solve(metric, basis_t.T @ at_t + basis_r.T @ at_r).T
+    received = pooled.weight_t > 0.0
+    fitted = np.where(received, pooled.q_t, pooled.q_r)
+    leverage = PointLeverage(
+        binary=data.family == "binomial",
+        linear=spec.fluctuation == "linear",
+        target_weights=spec.target_weights,
+    )
+    pieces = [
+        leverage.fluctuation(
+            basis_t * pooled.weight_t[:, None] + basis_r * pooled.weight_r[:, None],
+            weights,
+            (fitted - lower) / span,
+            np.where(np.asarray(data.observed, dtype=bool), pooled.y - fitted, 0.0),
+            np.asarray(data.observed, dtype=bool),
+            loading=sign * loading,
+            metric=metric / weights.size,
+        ),
+        ScorePiece(
+            phi[:, None, :],
+            weights[:, None],
+            slope[:, None],
+            residual[:, None],
+            pooled_covariance(residual[:, None], (weights > 0.0).astype(float)[:, None], weights),
+            sign * np.eye(2),
+        ),
+    ]
+    return correct(
+        pieces,
+        jacobian,
+        weights.size,
+        cluster=data.cluster,
+        centring=data.weights if data.is_weighted else None,
+        cross_fitted=bool(getattr(fit.config, "cross_fit", True)),
+    )
 
 
 def _score_block(

@@ -1317,6 +1317,7 @@ def exact_grid_law_module() -> Any:
 _CORRECTED_MODULES = (
     "cleverly.inference.influence",
     "cleverly.inference._projection_leverage",
+    "cleverly.effect_curves",
 )
 
 

@@ -84,12 +84,14 @@ def test_the_key_follows_the_declaration() -> None:
 def test_every_coefficient_is_experimental_with_its_label(result: BlipProjectionResult) -> None:
     for estimate in result.values():
         assert estimate.support.label == "experimental"
-        assert estimate.inference == "influence_curve"
+        # Few of the 300 rows carry the weight of a coefficient: under 24 it has the label too.
+        thin = estimate.deciding[0].row_count < 24.0
+        assert estimate.inference == ("sparse_arm_plugin" if thin else "influence_curve")
         # Only a row of the blip estimator is named as near, never a row of another engine.
         assert "Nearest row: G66." in estimate.support.reason
     assert result.label.startswith("the weighted least-squares projection of each node's blip")
     assert result.inference_status == "influence_curve"
-    # Few of the 300 rows carry the weight of a coefficient, so it reads a t and has no band.
+    # A coefficient that few rows decide reads a t, so the fit has no band.
     assert has_t_reference(result.estimates)
     assert result.simultaneous is None
 
