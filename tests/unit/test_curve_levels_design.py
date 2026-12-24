@@ -83,10 +83,20 @@ def test_one_owner_fit_per_vector(design: study.Design) -> None:
 def test_stream_partition() -> None:
     stages: tuple[study.Stage, ...] = ("primary", "pilot", "interval_calibration", "diagnostic")
     assert set(stages) == set(study._OFFSETS)
-    roots = [d.seed + study._OFFSETS[s] for d in study.WAVE_A for s in stages]
+    roots = [study.stage_root(d, s) for d in study.WAVE_A for s in stages]
+    assert 3160503 not in roots
     assert len(set(roots)) == len(roots) and min(roots) > 0
     seeds = set()
     for d in study.WAVE_A:
+        expected = [d.seed + i for i in range(4)]
+        if (d.row, d.n) == ("G17.three_arm", 2000):
+            expected[2] = 3160511
+        assert [study.stage_root(d, s) for s in stages] == expected
+        for i in (*range(6), 4799):
+            words = np.random.SeedSequence(expected[2], spawn_key=(0, i)).generate_state(4)
+            assert study.sample_seed(d, "interval_calibration", i) == sum(
+                int(word) << (32 * j) for j, word in enumerate(words)
+            )
         for i in (0, 1, 399, 1599, 4799):
             primary = np.random.SeedSequence(d.seed, spawn_key=(0, i))
             assert study.sample_seed(d, "primary", i) == int(primary.generate_state(1)[0])

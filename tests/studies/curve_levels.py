@@ -174,11 +174,18 @@ Stage = Literal["primary", "pilot", "interval_calibration", "diagnostic"]
 _OFFSETS = {"primary": 0, "pilot": 1, "interval_calibration": 2, "diagnostic": 3}
 
 
+def stage_root(design: Design, stage: Stage) -> int:
+    """Exclude the entire exposed G17 calibration stream, including undrawn IDs."""
+    if (design.row, design.n, stage) == ("G17.three_arm", 2000, "interval_calibration"):
+        return design.seed + 10
+    return design.seed + _OFFSETS[stage]
+
+
 def sample_seed(design: Design, stage: Stage, replicate: int) -> int:
     """Use the registry's primary convention (one scenario), with disjoint stage roots."""
     if not 0 <= replicate < 2**32:
         raise ValueError("replicate must fit one unsigned word")
-    sequence = np.random.SeedSequence(design.seed + _OFFSETS[stage], spawn_key=(0, replicate))
+    sequence = np.random.SeedSequence(stage_root(design, stage), spawn_key=(0, replicate))
     # Registry primaries are uint32. Preserve all four words elsewhere.
     words = sequence.generate_state(1 if stage == "primary" else 4)
     return sum(int(word) << (32 * i) for i, word in enumerate(words))

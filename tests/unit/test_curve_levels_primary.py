@@ -20,7 +20,7 @@ def test_primary_roster_and_streams() -> None:
     assert len(primary.PRIMARY_RECORDS) == 8
     assert sum(r.cells for r in primary.PRIMARY_RECORDS.values()) == 63
     seeds: set[int] = set()
-    roots = {d.seed + offset for d in curves.WAVE_A for offset in curves._OFFSETS.values()}
+    roots = {curves.stage_root(d, stage) for d in curves.WAVE_A for stage in curves._OFFSETS}
     for i, d in enumerate(curves.WAVE_A, 1):
         record = primary.PRIMARY_RECORDS[d.slug]
         assert record.seed == 3160001 + i * 100
