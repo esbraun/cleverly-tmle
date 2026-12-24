@@ -60,7 +60,8 @@ does not describe the shipped interval.  Round 2 is declared after that refit wa
 ``tmle:cs`` and ``tmle:ad``, and the controls on them, on seeds of its own, with every fit, gate,
 margin, level and outcome line as above.  One size differs, and was set before any draw of the round:
 the last look of ``tmle:ad`` is 40,000 draws (:data:`LAST_LOOK_TWO`), because the refit puts its
-five-fold ``excess`` near 0.024, where 20,000 draws leave too little chance of a verdict.  It is read alone, whatever the first round read, and
+five-fold ``excess`` near 0.024 with a standard error of 0.008, and 20,000 draws would often leave a
+value above that undetermined.  It is read alone, whatever the first round read, and
 no reading pools the two.  The first round's outcomes stay published as they were declared.  Round 2
 has no conditional stage and no reported cell: the repeated fit of ``TMLE`` keeps its first reading.
 
