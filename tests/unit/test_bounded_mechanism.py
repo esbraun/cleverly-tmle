@@ -624,6 +624,61 @@ class TestRecoverBoundedRoot:
         scaled = (h / h.max()).T @ ((w / w.sum()) * (a - p))
         assert abs(scaled[0]) <= 1e-12
 
+    @pytest.mark.parametrize("route", ["direct", "hybrid_miss"])
+    @pytest.mark.parametrize("sign", [1.0, -1.0])
+    @pytest.mark.parametrize("zero", [False, True])
+    def test_normalization_can_reverse_or_erase_the_initial_direction(self, route, sign, zero):
+        a = np.array([0.0, 1.0, 1.0, 0.0])
+        g = np.array([0.9, 0.9, 0.01, 0.001])
+        light_h, light_w = (5.0, 2.0**-4) if zero else (1.0, 2.0**-6)
+        h = sign * np.array([[3.0], [5.0], [light_h], [light_h]]) * 2.0**-29
+        w = np.array([5 * 2.0**47, 3 * 2.0**47, light_w, light_w])
+        bounds = (0.25, 0.5)
+        residual = a - np.clip(g, *bounds)
+        assert sign * np.mean(w * h[:, 0] * residual) == (20 if zero else 1) * 2.0**-38
+        # The heavy pair contributes -2**-55 after normalization for positive H.
+        # With unit light slopes and masses 2**-54 the light pair cancels it.
+        relative = w / w.max()
+        mass = relative / relative.sum()
+        x = h[:, 0] / abs(h).max()
+        initial = fsum((mass * x) * residual)
+        if zero:
+            assert initial == 0
+        else:
+            assert sign * initial < 0
+
+        edge = -logit(g[-1]) / h[-1, 0]
+        if route == "direct":
+            epsilon = _bounded_root.recover_bounded_root(a, logit(g), h, w, bounds, 1e-12)
+            assert epsilon is not None
+        else:
+            base = np.full(4, 0.25)
+            own = np.full_like(h, h[-1, 0] / 16)
+            trial = SimpleNamespace(x=np.zeros(1))
+            with (
+                patch.object(solver.optimize, "root", return_value=trial) as hybrid,
+                patch.object(
+                    solver, "recover_bounded_root", wraps=solver.recover_bounded_root
+                ) as recover,
+            ):
+                fit = solve_bounded_mechanism(
+                    a, g, h, w, bounds=bounds, tol=1e-12, carry=((base, own),)
+                )
+            hybrid.assert_called_once()
+            recover.assert_called_once()
+            assert fit.converged and fit.failure is None
+            np.testing.assert_array_equal(fit.score, [0.0])
+            np.testing.assert_array_equal(fit.propensity, np.full(4, 0.5))
+            expected = expit(logit(base) + own[:, 0] * edge)
+            np.testing.assert_allclose(fit.carried[0], expected, atol=1e-14, rtol=0)
+            epsilon = fit.epsilon
+
+        assert epsilon[0] == pytest.approx(edge, rel=5e-14)
+        p = np.clip(expit(logit(g) + h @ epsilon), *bounds)
+        np.testing.assert_array_equal(p, np.full(4, 0.5))
+        assert np.mean(w * h[:, 0] * (a - p)) == 0
+        assert abs(x @ (mass * (a - p))) <= 1e-12
+
     def test_joint_separation_even_though_each_axis_has_a_root(self, monkeypatch):
         a = np.array([0.0, 1.0])
         g = np.full(2, 0.3)
