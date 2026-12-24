@@ -95,13 +95,14 @@ def endpoints(reader, cell, phases):
             )
     if reader is asym and cell in (OWNER, POOL):
         b, c = all_rows["wins"], all_rows["losses"]
+        observed = b + c
         if cell == OWNER:
             c += all_rows["lost"]
         else:
             b, c = c, b
         add(
             "gain_lower",
-            reader.gain_lower(b, c) if b + c else math.nan,
+            reader.gain_lower(b, c) if observed else math.nan,
             ">" if cell == OWNER else "<=",
             0.5,
         )
@@ -122,6 +123,8 @@ def clause(value, op, limit):
 
 def verdict(cell, readings):
     flags = [c["passed"] for c in readings.values()]
+    if False in flags:
+        return cell == SWAP
     if None in flags:
         return None
     return not all(flags) if cell == SWAP else all(flags)
@@ -129,7 +132,8 @@ def verdict(cell, readings):
 
 def falsifiers(reader, readings):
     def failed(cell, key):
-        return not readings[cell][key]["passed"]
+        passed = readings[cell][key]["passed"]
+        return None if passed is None else not passed
 
     if reader is asym:
         return {
@@ -211,6 +215,11 @@ def project(reader, cell, registered, before, head):
             for a, b, u, v in zip(x, y, before, head, strict=True)
         ],
         "count_sensitivity": cases,
-        "review": decision is None or not cases or any(c["passed"] != decision for c in cases),
+        "review": not cases
+        or any(
+            item["passed"] is None
+            or any(case["limits"][key]["passed"] != item["passed"] for case in cases)
+            for key, item in translated.items()
+        ),
         "nonlinear_uncertainty": "unresolved",
     }

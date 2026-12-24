@@ -344,18 +344,25 @@ class Wald:
             ]
             results[cell] = project(self.reader, cell, registered, *vectors)
         translated = {k: v["translated"] for k, v in results.items()}
-        unresolved = any(v["passed"] is None for v in results.values())
+        unresolved = any(
+            clause["passed"] is None
+            for k, limits in translated.items()
+            if k not in (POOL, SWAP)
+            for name, clause in limits.items()
+            if name != "gain_lower"
+        )
+        conflicts = [k for k, v in results.items() if v["review"]]
+        failures = [k for k, v in results.items() if self.decisions[k] and v["passed"] is False]
         return {
             **report,
             "attempts_per_phase": completed,
             "fitted_pairs": len(pairs),
             "support_transitions": dict(support),
             "cells": results,
-            "projected_failures": [
-                k for k, v in results.items() if self.decisions[k] and v["passed"] is False
-            ],
+            "projected_failures": failures,
+            "review": conflicts,
             "falsifiers": None if unresolved else falsifiers(self.reader, translated),
-            "inconclusive": True,
+            "inconclusive": not failures or bool(conflicts),
             "shortfall_per_phase": self.width - completed,
         }
 

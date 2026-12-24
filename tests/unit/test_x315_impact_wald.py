@@ -86,7 +86,8 @@ def test_zero_discordance_unresolved_and_adjacent_counts_preserve_phase():
     anchor = Counter({"hit+": 1900, "hit-": 100})
     phase = ["hit+"] * 200
     result = project(asym, OWNER, [anchor, anchor], [phase, phase], [phase, phase])
-    assert result["passed"] is None and result["review"]
+    assert result["translated"]["gain_lower"]["value"] is None and result["review"]
+    assert endpoints(asym, OWNER, [Counter({"lost": 1})])["gain_lower"]["value"] is None
     assert result["phases"][0]["switches"]["hits_up"]["interval"][1] > 0
     json.dumps(result, allow_nan=False)
     cases = adjacent(anchor, Counter({"hit+": 240}), Counter({"hit+": 239, "below-": 1}))
