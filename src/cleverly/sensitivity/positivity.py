@@ -62,6 +62,7 @@ from ..data.weighting import (
     weighted_load_ratio,
 )
 from ..estimators._nuisance import KnownPropensity
+from ..estimators._treatment_policy import evaluation_bound_refusal
 from ..estimators.composite import composite_state
 from ..estimators.direct_effect import targeted_rows
 from ..estimators.targeting import build_submodel
@@ -1751,15 +1752,14 @@ def truncation_curve(
         admitted_pairs = {
             pair
             for pair in (pair_for(lower) for lower in canned)
-            if not known or _moved_known_count(result, pair) == 0
+            if not known or _known_bound_refusal(result, pair) is None
         }
         grid = sorted({*admitted_pairs, *pairs.values()})
     else:
         grid = _explicit_grid(bounds, pair_for, mechanism=mechanism)
         for pair in grid if known else ():
-            count = _moved_known_count(result, pair)
-            if count and declared is not None:
-                refusal = moved_known_values_refusal(count, pair, declared.values)
+            refusal = _known_bound_refusal(result, pair)
+            if refusal is not None:
                 raise CapabilityError.from_refusal(
                     replace(
                         refusal,
@@ -1938,18 +1938,22 @@ def _explicit_grid(
     return sorted(pairs)
 
 
-def _moved_known_count(result: TMLEResult, pair: tuple[float, float]) -> int:
-    """How many units a ``g(W)`` bound pair moves on a declared known mechanism.
-
-    The mechanism is built from the declaration exactly as the fit's own check builds it,
-    and the rule is :meth:`Propensity.truncate
-    <cleverly.estimators._nuisance.Propensity.truncate>`, the one that check reads.
-    """
+def _known_bound_refusal(result: TMLEResult, pair: tuple[float, float]) -> Refusal | None:
+    """A numeric trial must respect the declarations on both populations."""
     known = result.data.known_treatment
-    if known is None:  # pragma: no cover - the caller asks on a declared mechanism only
-        return 0
+    if known is None:
+        return None
     mechanism = KnownPropensity(np.asarray(known.values, dtype=float), result.data.arm_codes)
-    return int(np.count_nonzero(mechanism.truncate(pair).units))
+    count = int(np.count_nonzero(mechanism.truncate(pair).units))
+    if count:
+        return moved_known_values_refusal(count, pair, known.values)
+    for repeat in result.repeats:
+        companion = repeat.nuisance.companion
+        if companion is not None and getattr(repeat.nuisance.reduced, "treatment_policy", None):
+            refusal = evaluation_bound_refusal(companion.data, pair)
+            if refusal is not None:
+                return refusal
+    return None
 
 
 def _select(estimands: Any, reported_targets: dict[str, str]) -> tuple[str, ...]:

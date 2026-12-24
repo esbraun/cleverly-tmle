@@ -9,6 +9,8 @@ from typing import TYPE_CHECKING, Literal
 import numpy as np
 
 from .._typing import BoolArray, FloatArray, GBounds
+from ..data.known_mechanism import moved_known_values_refusal
+from ..exceptions import CapabilityError, Refusal
 from ..fluctuation._treatment_fit import TreatmentFailure
 from ..utils.bounds import resolve_g_bounds
 
@@ -238,6 +240,21 @@ def _prepare(
     return replace(propensity, values=values)
 
 
+def evaluation_bound_refusal(data: CausalData, pair: _Bounds | None) -> Refusal | None:
+    """Check the companion's own declared law before any projection or learned tilt."""
+    from ._nuisance import KnownPropensity
+
+    known = data.known_treatment
+    if pair is None or known is None:
+        return None
+    declared = KnownPropensity(np.asarray(known.values, dtype=float), data.arm_codes)
+    count = int(np.count_nonzero(declared.truncate(pair).units))
+    if not count:
+        return None
+    refusal = moved_known_values_refusal(count, pair, known.values)
+    return replace(refusal, condition="On the evaluation rows, " + refusal.condition)
+
+
 def treatment_entry(
     data: CausalData, nuisance: NuisanceEstimates, policy: TreatmentPolicy
 ) -> TreatmentEntry:
@@ -266,6 +283,10 @@ def treatment_entry(
     companion = nuisance.companion
     if companion is not None:
         evaluation = companion.data
+        if data.known_treatment is not None:
+            refusal = evaluation_bound_refusal(evaluation, policy.treatment_bounds)
+            if refusal is not None:
+                raise CapabilityError.from_refusal(refusal)
         active = population_mask(evaluation)
         try:
             predictions = tuple(

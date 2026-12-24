@@ -191,6 +191,7 @@ from ._strata import refuse_untrainable_leave_two_out, refuse_untrainable_stratu
 from ._treatment_policy import (
     EntryAudit,
     TreatmentPolicy,
+    evaluation_bound_refusal,
     resolve_treatment_policy,
     treatment_entry,
 )
@@ -1123,6 +1124,10 @@ class DRTMLE(TMLE):
             data, config, setting=self.g_bounds, route=route, guard=self.guard
         )
         evaluation = self._companion(data)
+        if policy is not None and evaluation is not None and data.known_treatment is not None:
+            refusal = evaluation_bound_refusal(evaluation, policy.treatment_bounds)
+            if refusal is not None:
+                raise CapabilityError.from_refusal(refusal)
         with isolated_evaluation(evaluation if policy is not None else None, "primary") as batch:
             base = self._fit_nuisances(
                 data,

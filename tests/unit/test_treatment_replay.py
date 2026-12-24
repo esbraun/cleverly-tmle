@@ -81,3 +81,29 @@ def test_direct_retarget_preserves_declaration_check(balanced):
     fit = balanced.estimator.fit(declared).single()
     with pytest.raises(CapabilityError, match="outside the truncation bounds"):
         fit.estimator.retarget(fit.data, fit.nuisance, estimands=("ate",), g_bounds=(0.1, 0.45))
+
+
+def test_evaluation_declaration_precedes_numeric_projection(balanced):
+    data = balanced.data
+    production = data.with_known_mechanism(np.full(data.n, 0.5))
+    evaluation = data.with_known_mechanism(np.full(data.n, 0.03))
+    settings = linear_drtmle(
+        estimands=("ate",), cross_fit=False, guard=("Q",), n_jobs=1, evaluation=evaluation
+    )
+    bad = (0.1, 0.9)
+    with pytest.raises(CapabilityError, match="evaluation rows"):
+        DRTMLE(**settings, g_bounds=bad).fit(production)
+    fit = DRTMLE(**settings).fit(production).single()
+    with pytest.raises(CapabilityError, match="evaluation rows"):
+        fit.estimator.retarget(fit.data, fit.nuisance, estimands=("ate",), g_bounds=bad)
+    with pytest.raises(CapabilityError, match="evaluation rows"):
+        truncation_curve(fit, bounds=[bad])
+    grid = truncation_curve(fit)
+    assert set(grid.bound[~grid.is_fitted_bound]) == {0.001, 0.005, 0.01, 0.025}
+    assert grid.is_fitted_bound.sum() == 1
+    for pair in (None, (0.01, 0.99)):
+        _, draw = fit.estimator.retarget(fit.data, fit.nuisance, estimands=("ate",), g_bounds=pair)
+        record = draw["mean"].reduction
+        assert record.evaluation is not None
+        assert record.treatment_policy.treatment_bounds == pair
+        assert all(entry.projected == 0 for entry in record.entry_audit)
