@@ -3842,8 +3842,8 @@ def _bound_std_error(
     """Apply the draw's variance rule to the estimate curve plus the signed bias curve.
 
     Both curves represent full-sample means. For each partition undo the fold
-    scaling on the sum, retaining the estimate's order of operations even for
-    independent rows. Clusters keep the target's denominator shares within each
+    scaling on the combined curve and sum second moments by fold, including
+    for independent rows. Clusters keep the target's denominator shares within each
     fold at every strength. A learned rule's mean over splits has no single
     partition, so it uses the uncentred squares of the mean curve.
     A known regime takes the same rule as its standalone estimate. Stacked and in-sample
