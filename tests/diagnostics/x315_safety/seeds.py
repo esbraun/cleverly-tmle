@@ -10,6 +10,7 @@ from tests.diagnostics.x315_block_noise import seeds as prior
 from tests.diagnostics.x315_block_noise.records import require
 from tests.diagnostics.x315_block_noise.run import digest
 from tests.studies import cluster_mass_concentration as cmc
+from tests.studies import clustered_longitudinal_laws as longitudinal
 from tests.studies import sparse_arm_support as sparse
 
 ROOT = 315202612
@@ -105,6 +106,10 @@ def _external() -> tuple[dict[str, set[int]], set[bytes]]:
                 value = int(law_seed.generate_state(1)[0])
                 reserved["ltmle"].add(value)
                 states.add(_state(value))
+                # CMC takes sizes from data, but derives both the cluster
+                # latent and outcome generators from the reduced law seed.
+                for index in (longitudinal.LATENT_STREAM, longitudinal.OUTCOME_STREAM):
+                    states.add(_fingerprint(longitudinal.child_stream(value, index)))
             else:
                 reserved["cluster"].add(int(fit_seed.generate_state(1)[0]))
     return reserved, states

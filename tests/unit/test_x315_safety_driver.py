@@ -477,3 +477,32 @@ def test_original_smoke_tree_and_manifest(monkeypatch):
         with pytest.raises(ValueError, match="non-seed"):
             run.smoke_source(source)
         changes.pop()
+
+
+@pytest.mark.parametrize("collision", ["LATENT_STREAM", "OUTCOME_STREAM"])
+def test_cmc_child_state_collision(monkeypatch, collision):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr(seeds, "ROOT", 8)
+    monkeypatch.setattr(seeds, "LAWS", (11,))
+    monkeypatch.setattr(seeds, "DRAWS", {1: 1, 3: 1})
+    monkeypatch.setattr(seeds.prior, "DRAWS", {})
+    monkeypatch.setattr(seeds.sparse, "CELLS", ())
+    cell = SimpleNamespace(name="fixture", estimands=(), kind="ltmle", R=1)
+    monkeypatch.setattr(seeds.cmc, "CELLS", (cell,))
+    law_seed = SimpleNamespace(generate_state=lambda n: [222])
+    monkeypatch.setattr(seeds.cmc, "replicate_seeds", lambda name, i: ("fixture", law_seed, None))
+    monkeypatch.setattr(seeds, "_state", repr)
+    monkeypatch.setattr(seeds, "_fingerprint", repr)
+    monkeypatch.setattr(seeds, "_reduce", lambda key: 200 + key[1])
+    indices = []
+
+    def fake_child(value, index):
+        assert value == 222
+        indices.append(index)
+        return [8, 3, 11, 1, 1] if index == getattr(seeds.longitudinal, collision) else "other"
+
+    monkeypatch.setattr(seeds.longitudinal, "child_stream", fake_child)
+    with pytest.raises(ValueError, match="duplicate stream"):
+        seeds._schedule.__wrapped__(3)
+    assert indices == [seeds.longitudinal.LATENT_STREAM, seeds.longitudinal.OUTCOME_STREAM]
