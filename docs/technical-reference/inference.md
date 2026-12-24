@@ -1445,15 +1445,19 @@ floor of 8 for the ATE, that happens only when weights leave almost every positi
 one validation fold. The whole-fit floor still labels a fit below 8 effective clusters, so the
 passing training cells below 8 clusters keep `"few_cluster_plugin"`.
 
-`cv_evaluation=True` refuses a clustered fit, before any learner, when the clusters differ in the
-denominator mass of a requested estimand: the total weight (the row count when unweighted) for
-the means and the ATE, the treated mass for `att` and the control mass for `atc`. Each fold point
-is then a ratio of cluster sums with a random denominator, and the equal $1/V$ average carries
-about $V$ times the ratio bias of the stacked point. The $t$ reference corrects the variance, not
-that bias. The refusal has code `api_redirection` and names the stacked report, which estimates
-the same parameter. A learned-rule fit is exempt, because its target is defined by the $1/V$
-average. [CV-TMLE](cv-tmle.md#clusters-of-unequal-mass) gives the trigger, the measured bias and
-the reason the stacked point is the only fold aggregation without it.
+Before fitting any learner, `cv_evaluation=True` checks that clusters with positive total
+weight have equal denominator mass for the requested target. Means and the ATE use total
+weight, which is the row count without weights. The ATT uses each non-reference arm in turn
+and the ATC uses the reference arm. The default sums the weights of rows in that arm.
+`conditional_form="known_score"` sums the declared probabilities of that arm over all rows
+in the cluster, multiplying each by its observation weight.
+
+With unequal masses, each fold point is a ratio of cluster sums with a random denominator.
+The equal $1/V$ average carries about $V$ times the ratio bias of the stacked point, which
+a $t$ reference cannot correct. The `api_redirection` refusal names the stacked report for
+the same parameter. A learned-rule fit is exempt because its target requires the $1/V$
+average. [CV-TMLE](cv-tmle.md#clusters-of-unequal-mass) gives the trigger, the handling
+of `estimands="all"` and the measured bias.
 
 Wang et al. (2024), Remark 3, caution against complex nuisance learners at about 20 clusters.
 Below 40 clusters the label covers no data-adaptive outcome or treatment learner: every fit on the

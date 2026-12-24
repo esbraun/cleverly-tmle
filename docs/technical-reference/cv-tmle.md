@@ -656,30 +656,36 @@ $\hat\psi_v = A_v/M_v$ with $A_v=\sum_j A_{vj}$ and $M_v=\sum_j M_{vj}$.
 | requested estimand | denominator mass $M_j$ of cluster $j$ |
 | --- | --- |
 | the arm means, `ate`, `ey_obs`, `par`, `paf`, and the regime, `ipsi`, policy and `rr_tilt` levels and contrasts | the total weight $\sum_i w_{ij}$, the row count when unweighted |
-| `att`, and `att[a]` on more than two arms | the mass of each non-reference arm, $\sum_i w_{ij}1\{A_{ij}=a\}$ |
-| `atc` | the reference arm's mass |
+| `att` | $\sum_i w_{ij} h_{ij}(a)$ for each non-reference arm $a$, checked separately |
+| `atc` | $\sum_i w_{ij} h_{ij}(a)$ for the reference arm $a$ |
 
-The trigger reads $M_j$ over the clusters with positive total weight, the clusters $J$ counts, and
-a cluster with no row in the arm counts with mass 0. It refuses when the range exceeds
-`WEIGHT_MASS_RTOL` ($10^{-9}$) times the largest mass
-(`unequal_positive_cluster_mass` in `cleverly.inference.cluster`). Row counts do not enter on a
-weighted fit, so equal weight mass from unequal row counts passes. A cluster-randomized trial of
-equal sizes has treated masses $\{0, m\}$, so its `att` refuses.
+With `conditional_form="arm_mean"` (the default), $h_{ij}(a)=1\{A_{ij}=a\}$ even when
+the treatment probabilities are known. With `conditional_form="known_score"`,
+$h_{ij}(a)=g_0(a\mid W_{ij})$, the declared probability of arm $a$ for that row.
+For example, in a cluster-randomized trial with $m$ rows per cluster and equal assignment
+probabilities of $1/2$, the observed treated masses are 0 and $m$ without weights.
+The default `att` fails the check. The declared treatment probabilities sum to $m/2$
+in every cluster, so the known-score `att` passes this check.
 
-The message names the first requested estimand in report order whose mass differs, and the
-range and the cluster count it read, in plain words. A weighted range is printed on the scale of
-the weights as supplied, not the stored mean-one weights. The message says that equal fold
-weights "can bias the estimate", because the bias needs outcomes related to the mass (below). The refusal has code `api_redirection`, and its alternative reads "Use the
-default, cv_evaluation=False (CrossFitting(fold_evaluation=False) on a method). It estimates the
-same effect from all folds at once, avoids this bias, and its interval still accounts for the
-clustering." When only `att` or `atc` triggers and the total masses are equal, the message adds
-an explicit request that can keep `cv_evaluation=True`, naming every arm estimand whose mass
-differs ("Or leave out att and atc: ..."): `estimands=("ate", "ey1", "ey0")` on two
-arms, `estimands=("ate", "ey")` on more.
-`estimands="all"` drops such an `att` or `atc` instead of refusing, as it drops the other
-estimands a fit cannot report. A sweep that changes the weights or the estimands meets the same
-refusal. `tests/unit/test_fold_evaluated_cluster_refusal.py` pins the messages and holds a
-witness, an equal-mass twin and a mutation control for each branch of the mass.
+The check includes every cluster with positive total weight, even one with zero mass
+for the requested arm. It refuses when the range of $M_j$ exceeds `WEIGHT_MASS_RTOL`
+($10^{-9}$) times the largest mass (`unequal_positive_cluster_mass` in
+`cleverly.inference.cluster`). Equal sums can pass with different row counts.
+The message names the first failing target in report order, the quantity that differs,
+its range on the supplied weight scale and the number of clusters.
+
+The `api_redirection` refusal recommends `cv_evaluation=False`
+(`CrossFitting(fold_evaluation=False)` on a method). This stacked report pools the folds
+for the same target and accounts for clustering in its interval. With the default arm
+form and equal total masses, the message also suggests leaving out the offending targets.
+Dropping both `att` and `atc` would leave `"known_score"` without a target, so that form
+offers only the stacked report.
+
+`estimands="all"` drops each failing conditional target and checks the remaining request.
+If those checks pass but neither conditional target remains under `"known_score"`, the fit
+raises the first conditional mass refusal. A sweep that changes weights or estimands
+faces the same check. `tests/unit/test_fold_evaluated_cluster_refusal.py` checks both
+forms and the alternatives.
 
 The partition is fixed before any outcome is read, so $M_v$ is random exactly when the $M_j$
 differ. A second-order expansion of the ratio then gives
