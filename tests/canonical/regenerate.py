@@ -1210,7 +1210,7 @@ def _python_phase(study: ModuleType, arguments: argparse.Namespace, scratch: Pat
             RUN_NOTES.append(f"resumed from {scratch}, reused the Python phase")
             failures_file = paths["python-failures.csv"]
             return _Phase(
-                rows=pd.read_csv(paths["python-rows.csv.gz"]),
+                rows=pd.read_csv(paths["python-rows.csv.gz"], float_precision="round_trip"),
                 cached=True,
                 paths=paths,
                 subject_failures=(

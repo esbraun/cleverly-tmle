@@ -1,12 +1,16 @@
 """X314 primary adapter checks using synthetic reports, without estimator fits."""
 
+import argparse
 import json
+import math
 
 import pandas as pd
 import pytest
 
+from tests.canonical import regenerate
 from tests.studies import drtmle_sparse_support as study
 from tests.studies import drtmle_sparse_support_laws as laws
+from tests.studies.evidence.replication import PhaseResult
 from tests.studies.evidence.seeds import replicate_seed
 from tests.unit.test_drtmle_sparse_design import _row
 
@@ -78,3 +82,28 @@ def test_audit_replays_each_pair_in_draw_order_and_refuses_moved_rows():
     rows.loc[0, "audit"] = json.dumps(wrong)
     with pytest.raises(ValueError, match="metadata"):
         study.extra_artifacts(rows)
+
+
+def test_primary_phase_cache_round_trips_the_exact_report(tmp_path, monkeypatch):
+    jobs = study._primary_jobs(2)
+    records = []
+    for job in jobs:
+        audit = _audit(job)
+        for report in (audit["EY1"], audit["EY1"]["before"]):
+            report["lower"] = 0.31234567890123456
+        records.extend(study.primary_rows(job, audit))
+    args = argparse.Namespace(refresh_python=False, n=8000, replicates=2, jobs=1)
+    monkeypatch.setattr(regenerate, "RUN_NOTES", [])
+    monkeypatch.setattr(study, "draw_and_fit", lambda **kw: PhaseResult(rows=pd.DataFrame(records)))
+    fresh = regenerate._python_phase(study, args, tmp_path)
+    monkeypatch.setattr(study, "draw_and_fit", lambda **kw: pytest.fail("refitted cached phase"))
+    resumed = regenerate._python_phase(study, args, tmp_path)
+    assert not fresh.cached and resumed.cached
+    pd.testing.assert_frame_equal(fresh.rows, resumed.rows, check_exact=True)
+    original = study.extra_artifacts(fresh.rows)
+    replay = study.extra_artifacts(resumed.rows)
+    for name in study.STUDY.extra_artifacts:
+        pd.testing.assert_frame_equal(original[name], replay[name], check_exact=True)
+    resumed.rows.loc[0, "ci_lower"] = math.nextafter(resumed.rows.loc[0, "ci_lower"], 0.0)
+    with pytest.raises(AssertionError):
+        study.extra_artifacts(resumed.rows)
