@@ -1,0 +1,313 @@
+{
+  "schema_version": 2,
+  "study": "clustered arm interval at few effective clusters",
+  "slug": "clustered-arm-reference",
+  "generated_with": {
+    "subject": {
+      "implementation": "cleverly-clustered-arm-reference",
+      "cleverly_version": "0.2.12",
+      "cleverly_commit": "4a5c1f63a4aabea97d8f1599dbe0de030819101a",
+      "cleverly_worktree_clean": true,
+      "python": "3.13.14",
+      "numpy": "2.5.4",
+      "scipy": "1.18.1",
+      "pandas": "3.1.1",
+      "scikit_learn": "1.9.1",
+      "joblib": "1.6.0",
+      "dependency_lock_sha256": "c1227e79523fea90cb7774f9137988d476041c6c4f3bb8fd41f8b600d98fdc7e"
+    },
+    "reference": null
+  },
+  "configuration": {
+    "replicates": 2000,
+    "n": 2000,
+    "scenario_n": {
+      "site": 2000,
+      "siteu": 2000,
+      "site24": 720,
+      "within14": 420,
+      "insample14": 420,
+      "fold15": 450,
+      "thin": 1800,
+      "weights": 1200
+    },
+    "seed": 2026122461,
+    "resampling_seed": 2026122462,
+    "publication_policy": "gated",
+    "failure_bound": {
+      "cleverly-clustered-arm-reference": 0.0
+    },
+    "scenarios": {
+      "site": [
+        "ate",
+        "att",
+        "ey1",
+        "ey0"
+      ],
+      "siteu": [
+        "ate",
+        "att",
+        "ey1",
+        "ey0"
+      ],
+      "site24": [
+        "ate",
+        "att",
+        "ey1",
+        "ey0"
+      ],
+      "within14": [
+        "ate",
+        "att",
+        "ey1",
+        "ey0"
+      ],
+      "insample14": [
+        "ate",
+        "att",
+        "ey1",
+        "ey0"
+      ],
+      "fold15": [
+        "ate",
+        "ey1",
+        "ey0"
+      ],
+      "thin": [
+        "ate",
+        "att",
+        "ey1",
+        "ey0"
+      ],
+      "weights": [
+        "ate",
+        "att",
+        "ey1",
+        "ey0"
+      ]
+    },
+    "fit": "TMLE, id=, n_folds=5, one split, binomial outcome, simultaneous=False; drtmle14 is a DRTMLE with declared treatment probabilities",
+    "learners": "GLM outcome and treatment",
+    "rows": "the mean rows of a sample: siteu, within14 and insample14 draw their cluster sizes",
+    "kept_fit": "the first attempt of the replicate's stream that returns with every interval; a lost attempt is a miss in the lower coverage gate",
+    "cells": {
+      "site": {
+        "clusters": 80,
+        "n": 2000,
+        "kept": 80000
+      },
+      "siteu": {
+        "clusters": 80,
+        "n": 2000,
+        "kept": 80000
+      },
+      "site24": {
+        "clusters": 24,
+        "n": 720,
+        "kept": 80000
+      },
+      "within14": {
+        "clusters": 14,
+        "n": 420,
+        "kept": 40000
+      },
+      "insample14": {
+        "clusters": 14,
+        "n": 420,
+        "kept": 40000
+      },
+      "fold15": {
+        "clusters": 15,
+        "n": 450,
+        "kept": 40000
+      },
+      "thin": {
+        "clusters": 150,
+        "n": 1800,
+        "kept": 40000
+      },
+      "weights": {
+        "clusters": 60,
+        "n": 1200,
+        "kept": 40000
+      },
+      "drtmle14": {
+        "clusters": 14,
+        "n": 420,
+        "kept": 4000
+      }
+    },
+    "controls": {
+      "former": {
+        "site": [
+          "ate",
+          "att",
+          "ey1",
+          "ey0"
+        ],
+        "siteu": [
+          "ate",
+          "att",
+          "ey1",
+          "ey0"
+        ],
+        "site24": [
+          "ate",
+          "att",
+          "ey1",
+          "ey0"
+        ]
+      },
+      "plain": {
+        "site": [
+          "ate",
+          "att",
+          "ey1",
+          "ey0"
+        ],
+        "siteu": [
+          "ate",
+          "att",
+          "ey1",
+          "ey0"
+        ]
+      },
+      "reference": {
+        "site": [
+          "att"
+        ],
+        "siteu": [
+          "att",
+          "ey1"
+        ]
+      },
+      "matched": {
+        "siteu": [
+          "att"
+        ]
+      },
+      "arms": {
+        "site": [
+          "ate"
+        ],
+        "siteu": [
+          "ate",
+          "att"
+        ],
+        "site24": [
+          "ate",
+          "att"
+        ]
+      },
+      "half": {
+        "siteu": [
+          "ate"
+        ],
+        "site24": [
+          "ate"
+        ]
+      }
+    },
+    "reported": {
+      "plain": {
+        "site24": [
+          "ate",
+          "att",
+          "ey1",
+          "ey0"
+        ]
+      },
+      "arms": {
+        "site": [
+          "att"
+        ]
+      },
+      "whole": {
+        "site24": [
+          "ey1",
+          "ey0"
+        ]
+      }
+    },
+    "coverage": [
+      0.935,
+      0.98
+    ],
+    "count_bins": {
+      "below": [
+        0.0,
+        2.0
+      ],
+      "above": [
+        2.0,
+        3.0
+      ],
+      "jump": [
+        [
+          1.7,
+          2.0
+        ],
+        [
+          2.0,
+          2.3
+        ]
+      ]
+    },
+    "count_floor": 2.0,
+    "row_floors": {
+      "arm": 20.0,
+      "att": 24.0,
+      "in_sample": 160.0
+    },
+    "se_ratio_band": [
+      0.93,
+      1.07
+    ],
+    "jump_limit": 1.3,
+    "lost_limit": 0.015,
+    "property_failure_bound": 0.0,
+    "margins": {
+      "confidence_level": 0.99,
+      "alpha": 0.05,
+      "bootstrap_replicates": 10000,
+      "standardized_bias_margin": 0.25,
+      "coverage_floor": 0.9,
+      "over_coverage_ceiling": 0.99,
+      "se_ratio_sanity_band": [
+        0.8,
+        1.2
+      ],
+      "calibration_se_ratio_band": [
+        0.93,
+        1.07
+      ],
+      "calibration_coverage_band": [
+        0.92,
+        0.98
+      ],
+      "type_i_margin": 0.05,
+      "paired_difference_margin_sd": 0.15,
+      "rmse_ratio_noninferiority_margin": 1.1,
+      "coverage_difference_noninferiority_margin": -0.025,
+      "calibration_excess_noninferiority_margin": 0.05
+    }
+  },
+  "study_module_sha256": {
+    "tests/studies/clustered_arm_reference.py": "a55280452013ed18f11f9b36fb55856a6d8d60dd50e3ff17bf3aac0c81df5318",
+    "tests/studies/clustered_arm_reference_properties.py": "f758454b152b8f2c2abc701b5171c4a409236f3fe7d2adb5e6a073f5e22352ce"
+  },
+  "reference_sha256": {},
+  "sha256": {
+    "replicates.parquet": "cdc7b6096032f0bafb39b0b2936f3576e641009d713c0f9a094427d927d6bd97",
+    "summary.csv": "a92d9219077da3b75fb9de6b485e8a9ecff4503c3ca2112aaaf16bbe8c59f11b",
+    "equivalence.csv": "83f6885a4d7bb9e66a23224359c25e1fdb63f33c048c5d65f359c00deaed5b67",
+    "performance-tests.csv": "90cc542640f53d80881f9a230f7b223a90f882922e36ed4f30652d75583ba241",
+    "property-replicates.part-001.parquet": "b497f5e22df7e5739fb2c1ea0ba2d224f2835ceb7eca0c06b17dee38034624d3",
+    "property-replicates.part-002.parquet": "08d94739e1bc9b90d24ae78fbc69dfdf6a5dca1f84d5c050e7730fd447f78e1c",
+    "properties.csv": "4e9c03eee997ea1091e516eea0dd1496dd289931aa9878c07d2bf86506093875",
+    "gates.csv": "d423cef0110af609254691a892be2231e07c30257f06fa2f8c5885806847f1e7",
+    "attempts.csv": "ccbdea730d0f45af3e1bfbcab20d92985273b2c3febc986f65a967da4ad86358",
+    "counts.csv": "eca013620a0c58669b4094644b20c8ea877f054f85750b55799f453dfd1e56eb",
+    "references.csv": "18d84796f6be11d0752cec03d46886e7dbd1552fb9099c59e7a45d95b061d638"
+  }
+}
