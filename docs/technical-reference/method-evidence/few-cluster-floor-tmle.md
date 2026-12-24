@@ -1648,8 +1648,7 @@ against the stacked (A) on the same configurations, the five-covariate one inclu
 was under redeclaration. The departure withheld a construction and widened no claim.
 
 The first run of `few-cluster-floor-stacked` decided the stacked jackknife: admissible from 10
-clusters, so it ships as an option from there. Its rerun at release 0.2.12 keeps the option,
-although the jackknife falls short of a default interval that covers above nominal.
+clusters, so it ships as an option from there. Its latest rerun reads the same.
 
 The `LTMLE` jackknife departs from the declaration too. The declared rule would have listed an
 admissible (C) in a support row from its admissible count to 39 clusters. No support row lists

@@ -800,10 +800,11 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
         "few_cluster_reference/stacked_d5_estimated__unequal_informative__j5__t_reference",
         "few_cluster_reference/stacked_d5_estimated_fixed_bounds__unequal_informative__j4__t_reference",
         "few_cluster_reference/stacked_d5_estimated_fixed_bounds__unequal_informative__j5__t_reference",
-        "few_cluster_reference/stacked_estimated__equal10__j4__iid_t_control",
+        "few_cluster_reference/stacked_estimated__equal10__j4__t_reference",
         "few_cluster_reference/stacked_estimated__unequal_informative__j4__t_reference",
+        "few_cluster_reference/stacked_estimated_fixed_bounds__equal10__j4__t_reference",
         "few_cluster_reference/stacked_estimated_fixed_bounds__unequal_informative__j4__t_reference",
-        "few_cluster_reference/stacked_known__equal10__j4__iid_t_control",
+        "few_cluster_reference/stacked_known__equal10__j4__t_reference",
     )
     + _keys(
         "few-cluster-floor-cross-fitted-ltmle",
@@ -1365,48 +1366,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
     # The exact leverage factor, read on clusters, widens a few-cluster interval.  The 0.2.12
     # factor lowers the count of these rows without closing them; X313 carries the width.
     "X313-few-cluster-width": (
-        *_keys(
-            "few-cluster-floor-stacked",
-            "property",
-            "few_cluster_candidate/stacked_estimated__unequal_informative__j10__cluster_jackknife",
-            "few_cluster_candidate/stacked_estimated__unequal_informative__j10__reference_for_cluster_jackknife",
-            "few_cluster_candidate/stacked_known__unequal_informative__j10__cluster_jackknife",
-            "few_cluster_candidate/stacked_known__unequal_informative__j10__reference_for_cluster_jackknife",
-            "few_cluster_candidate_pooled/stacked_d5_estimated__cluster_jackknife",
-            "few_cluster_candidate_pooled/stacked_d5_known__cluster_jackknife",
-            "few_cluster_candidate_pooled/stacked_estimated__cluster_jackknife",
-            "few_cluster_candidate_pooled/stacked_known__cluster_jackknife",
-            "few_cluster_reference/stacked_d5_estimated__unequal_informative__j5__iid_t_control",
-            "few_cluster_reference/stacked_d5_estimated__unequal_informative__j6__iid_t_control",
-            "few_cluster_reference/stacked_d5_estimated__unequal_informative__j7__iid_t_control",
-            "few_cluster_reference/stacked_d5_estimated__unequal_informative__j8__iid_t_control",
-            "few_cluster_reference/stacked_d5_estimated__unequal_informative__j9__iid_t_control",
-            "few_cluster_reference/stacked_d5_known__unequal_informative__j4__iid_t_control",
-            "few_cluster_reference/stacked_d5_known__unequal_informative__j5__iid_t_control",
-            "few_cluster_reference/stacked_d5_known__unequal_informative__j6__iid_t_control",
-            "few_cluster_reference/stacked_d5_known__unequal_informative__j7__iid_t_control",
-            "few_cluster_reference/stacked_d5_known__unequal_informative__j8__iid_t_control",
-            "few_cluster_reference/stacked_estimated__equal10__j5__iid_t_control",
-            "few_cluster_reference/stacked_estimated__equal10__j6__iid_t_control",
-            "few_cluster_reference/stacked_estimated__unequal_informative__j4__iid_t_control",
-            "few_cluster_reference/stacked_estimated__unequal_informative__j5__iid_t_control",
-            "few_cluster_reference/stacked_estimated__unequal_informative__j6__iid_t_control",
-            "few_cluster_reference/stacked_estimated__unequal_informative__j7__iid_t_control",
-            "few_cluster_reference/stacked_estimated__unequal_informative__j8__iid_t_control",
-            "few_cluster_reference/stacked_estimated__unequal_informative__j9__iid_t_control",
-            "few_cluster_reference/stacked_known__equal10__j5__iid_t_control",
-            "few_cluster_reference/stacked_known__equal10__j6__iid_t_control",
-            "few_cluster_reference/stacked_known__unequal_informative__j4__iid_t_control",
-            "few_cluster_reference/stacked_known__unequal_informative__j5__iid_t_control",
-            "few_cluster_reference/stacked_known__unequal_informative__j6__iid_t_control",
-            "few_cluster_reference/stacked_known__unequal_informative__j7__iid_t_control",
-            "few_cluster_reference/stacked_known__unequal_informative__j8__iid_t_control",
-        ),
-        *_keys(
-            "few-cluster-floor-stacked",
-            "truth",
-            "cleverly/floor_stacked_d5_estimated_unequal_informative_j10/ate",
-        ),
         # The reds of the 0.2.12 rerun of ``few-cluster-floor-tmle`` at or above their
         # family's shipped floor: IID controls of over-wide positives (``over_width_owners`` in
         # ``test_few_cluster_floor_design``, which pins that the floors stay as shipped).

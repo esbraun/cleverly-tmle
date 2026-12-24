@@ -173,10 +173,9 @@ JACKKNIFE_FAMILY_REFUSALS: Final[Mapping[str, tuple[str, str]]] = MappingProxyTy
 )
 
 #: The fewest positive-mass clusters from which a stacked cross-fitted ``TMLE`` takes
-#: ``cluster_variance="jackknife"``: the first run of ``few-cluster-floor-stacked`` found the
-#: jackknife admissible from 10 clusters on every stacked configuration, its five-covariate one
-#: included (X54 part (j)), and it measures no count below. In the rerun at 0.2.12 the jackknife
-#: covers 0.939 to 0.957 there and falls short of a default interval that covers above nominal.
+#: ``cluster_variance="jackknife"``: ``few-cluster-floor-stacked`` finds the jackknife
+#: admissible from 10 clusters on every stacked configuration, its five-covariate one
+#: included (X54 part (j)), and it measures no count below.
 STACKED_JACKKNIFE_CLUSTERS: Final[int] = 10
 
 #: The refusal of a stacked ``TMLE`` jackknife below :data:`STACKED_JACKKNIFE_CLUSTERS`.

@@ -315,8 +315,7 @@ FLOOR_FAMILY_NAMES: Final[Mapping[str, str]] = MappingProxyType(
 #: ATE first passes at 9 clusters (shipped at 6), and cross-fitted DR-TMLE with a declared
 #: mechanism at 9 (shipped at 8). Those are the pre-X151 records' readings (``fda49c30``, and
 #: ``few-cluster-floor-tmle``'s run at ``a28732b7``). The 0.2.12 rerun of the latter reads each of
-#: its floors again except 10 for declared-mechanism DR-TMLE, the rerun of
-#: ``few-cluster-floor-stacked`` reads 10 for stacked TMLE, and the X151 regeneration of the
+#: its floors again except 10 for declared-mechanism DR-TMLE, and the X151 regeneration of the
 #: former reads higher ones, all from over-wide intervals alone, which X313-few-cluster-width
 #: owns; these floors are kept. A floor certifies the contrast alone; every
 #: other estimate of the fit reads its own kind's floor (:data:`POINT_ESTIMAND_FLOORS`,

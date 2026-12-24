@@ -2386,9 +2386,8 @@ def committed_redeclared_owners():
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        "X313-few-cluster-width: the regenerated S-j record's route reads a stacked ATE floor of 10 against "
-        "the shipped 9, and the arm-mean record's reads 6 for in-sample LTMLE against 12; the "
-        "package keeps its floors, and the moved stacked cells are owned by X313-few-cluster-width"
+        "the arm-mean record's route reads 6 for in-sample LTMLE against the shipped 12, and the "
+        "package keeps its floor"
     ),
 )
 def test_the_redeclared_runs_reproduce_the_shipped_floors_and_owners():
@@ -2420,6 +2419,26 @@ def test_the_redeclared_runs_reproduce_the_shipped_floors_and_owners():
     assert claimed == {
         (slug, name): owner for slug, rows in owners.items() for name, (owner, _) in rows.items()
     }
+
+
+def test_the_stacked_rerun_reads_below_the_shipped_floor_and_holds_every_red():
+    """The stacked part of the strict xfail above holds: the rerun under the clustered arm rule
+    reads a floor of 6, the shipped 9 is the point-estimand study's, and the below-floor owner
+    holds exactly the red cells, all at 4 and 5 clusters."""
+    slug = "few-cluster-floor-stacked"
+    owners, floors = committed_redeclared_owners()
+    assert floors[slug] == {"tmle_stacked": 6}
+    assert CLUSTER_INTERVAL_FLOORS["tmle_stacked"] == _after_point_estimands(
+        "tmle_stacked", "ate", 6
+    )
+    reds = set(_summary_of(_STUDY_OF[slug]).query("not passed")["cell"])
+    assert {name.split("/", 1)[-1] for name in owners[slug]} == reds
+    assert {floor.parse(name)[2] for name in reds} == {4, 5}
+    assert {owner for owner, _ in owners[slug].values()} == {floor.RED_OWNER}
+    claimed = {
+        key.key for owner, keys in red_cells.CLAIMS.items() for key in keys if key.slug == slug
+    }
+    assert claimed == set(owners[slug])
 
 
 #: The arm-mean routes that read lower than the shipped floor, as ``(read, shipped)``. Part (l)
