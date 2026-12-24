@@ -3644,6 +3644,200 @@ def test_survival_joint_coverage_pairing_and_scales() -> None:
             _survival_pair_counts(band, corrupt, 2)
 
 
+_COVERAGE_LIMIT = (
+    "These checks do not test a difference in coverage or isolate the effect of the critical value."
+)
+
+
+def _coverage_passage(page: str, heading: str, subject: str, *claims: str) -> None:
+    """Read one paragraph or one table row, including text after the required claims."""
+    sections = re.split(r"(?m)^#+ (.+)$", page)
+    (section,) = [
+        body for title, body in zip(sections[1::2], sections[2::2], strict=True) if title == heading
+    ]
+    blocks = [" ".join(block.split()) for block in re.split(r"\n\s*\n|\n(?=\|)", section)]
+    matches = [block for block in blocks if subject in block]
+    assert len(matches) == 1, (heading, subject, matches)
+    passage = matches[0]
+    for claim in claims:
+        assert claim in passage, (claim, passage)
+    assert not re.search(
+        r"critical value (?:does work|works|restores|improves|increases)|"
+        r"(?:wider|widening|band|cutoff)[^.]*\brestores? (?:the )?nominal|"
+        r"(?:shows?|proves?|demonstrates?|establishes?|confirms?)[^.]*"
+        r"(?:improv|gain|higher (?:joint )?coverage|increases? (?:joint )?coverage)|"
+        r"(?:band|cutoff) (?:improves|increases) (?:joint )?coverage",
+        passage,
+        re.IGNORECASE,
+    ), f"unsupported coverage claim: {passage}"
+
+
+def test_joint_coverage_documentation_distinguishes_the_two_rules() -> None:
+    root = ROOT / "docs/technical-reference"
+    inference = (root / "inference.md").read_text(encoding="utf-8")
+    evidence = root / "method-evidence"
+    default = (evidence / "default-simultaneous-bands.md").read_text(encoding="utf-8")
+    stacked = (evidence / "stacked-arm-indexed-missing-outcome-cvtmle.md").read_text(
+        encoding="utf-8"
+    )
+    survival = (evidence / "ordinary-survival-curve-longitudinal-tmle.md").read_text(
+        encoding="utf-8"
+    )
+    theory = "Theory properties"
+    _coverage_passage(
+        inference,
+        "Evidence for the default band",
+        "A joint-coverage cell",
+        "99% joint-coverage interval lies inside $[0.92, 0.98]$",
+        "99% upper endpoint is below 0.95",
+        _COVERAGE_LIMIT,
+    )
+
+    _coverage_passage(
+        default, "What was tested", "| band cell |", "99% exact interval", "[0.92, 0.98]"
+    )
+    _coverage_passage(
+        default,
+        "What was tested",
+        "| control cell |",
+        "pointwise 95% intervals",
+        "99% upper endpoint of the joint coverage must lie below 0.95",
+    )
+    _coverage_passage(
+        default,
+        "Result",
+        "Across all 25 shapes",
+        "99% upper endpoint",
+        "pointwise intervals fell below 0.95",
+        "23 of the 25 shapes",
+        "interval lay inside $[0.92, 0.98]$",
+        _COVERAGE_LIMIT,
+    )
+    _coverage_passage(
+        default,
+        "Result",
+        "two bands are red",
+        "reporting",
+        "categorical_ltmle",
+        "cde_z0",
+        "band-finite-sample",
+    )
+    for shape, observed, oracle in (
+        ("categorical_ltmle", "0.9333", "0.9337 at 2.689"),
+        ("cde_z0", "0.9267", "0.9308 at 2.331"),
+    ):
+        _coverage_passage(default, "Result", f"| `{shape}` |", observed, oracle)
+        _coverage_passage(default, theory, f"{shape}__simultaneous_band", "**fail**")
+
+    _coverage_passage(
+        stacked, theory, "Gaussian design calculation", "pointwise control", "less than 90%"
+    )
+    _coverage_passage(
+        stacked,
+        theory,
+        "On all four laws",
+        "99% upper endpoint",
+        "pointwise intervals fell below 0.95",
+        "interval lay inside $[0.92, 0.98]$",
+        "allows coverage below nominal",
+        _COVERAGE_LIMIT,
+    )
+    for law in range(1, 5):
+        _coverage_passage(
+            stacked,
+            theory,
+            f"l{law}__pointwise_joint_control",
+            "| control |",
+            "below the nominal rate",
+            "| pass |",
+        )
+        _coverage_passage(
+            stacked,
+            theory,
+            f"l{law}__simultaneous_band",
+            "| positive |",
+            "inside the calibration coverage band",
+            "| pass |",
+        )
+    _coverage_passage(
+        stacked, theory, "A separate check", "limiting max-t quantile", "quantile accuracy"
+    )
+    _coverage_passage(stacked, theory, "| target | the limiting max-t", "0.94910")
+    _coverage_passage(stacked, theory, "| mean committed critical value |", "within `0.005`")
+    _coverage_passage(stacked, theory, "| mutation: a Šidák", "Bonferroni", "at least `0.08`")
+
+    _coverage_passage(
+        survival,
+        theory,
+        "10,000 Mammen",
+        "logit",
+        "atanh",
+        "dedicated batch",
+        "eight distinct parameters",
+    )
+    _coverage_passage(
+        survival, theory, "former band", "Rademacher", "0.9214", "reuses the same fits"
+    )
+    _coverage_passage(
+        survival,
+        theory,
+        "both procedures covered",
+        "6,940 fits",
+        "default band alone on 1,996",
+        "pointwise intervals alone on 0",
+        "neither on 664",
+        "8,936/9,600 (0.93083)",
+        "6,940/9,600 (0.72292)",
+        "0.20792 is descriptive",
+        "do not imply nesting",
+    )
+    _coverage_passage(
+        survival,
+        theory,
+        "1.92 percentage points below nominal",
+        "[0.92389, 0.93734] lies inside the calibration range [0.92, 0.98]",
+        "upper endpoint fell below 0.95",
+        "[0.71099, 0.73462] ended below 0.95",
+        _COVERAGE_LIMIT,
+        "own scales",
+        "differed on all 9,600 pairs",
+    )
+    for cell, interval in (
+        (_SURVIVAL_BAND, "0.9239 to 0.9373"),
+        (_SURVIVAL_CONTROL, "0.7110 to 0.7346"),
+    ):
+        _coverage_passage(survival, theory, cell, interval, "| pass |")
+    for cell, field, published in (
+        (_SURVIVAL_BAND, "coverage", "0.9308"),
+        (_SURVIVAL_BAND, "coverage_ci_lower", "0.9239"),
+        (_SURVIVAL_BAND, "coverage_ci_upper", "0.9373"),
+        (_SURVIVAL_CONTROL, "coverage", "0.7229"),
+    ):
+        _coverage_passage(survival, "Measured values", f"{cell}]:{field}`", published)
+    _coverage_passage(
+        survival, "Limitations", "band over all ten parameters", "below the nominal 0.95"
+    )
+
+    for page, heading, subject, claim in (
+        (default, "Result", "Across all 25 shapes", "Each band's critical\nvalue does work."),
+        (
+            stacked,
+            theory,
+            "On all four laws",
+            "The band's wider critical value restores\nthe nominal joint rate.",
+        ),
+        (
+            inference,
+            "Evidence for the default band",
+            "A joint-coverage cell",
+            "The checks prove improvement.",
+        ),
+    ):
+        mutated = page.replace(subject, f"{claim}\n{subject}")
+        with pytest.raises(AssertionError, match="unsupported coverage claim"):
+            _coverage_passage(mutated, heading, subject, _COVERAGE_LIMIT)
+
+
 class TestNegativeControls:
     """Corrupt one implementation and leave the other implementation's verdict unchanged."""
 
