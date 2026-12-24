@@ -1231,6 +1231,10 @@ class DRTMLE(TMLE):
                 else primary_failure or reduced.evaluation_failure
             )
             reduced = replace(reduced, entry_audit=audit, evaluation_failure=failure)
+            if failure is not None:
+                # Keep the diagnostic on the reduction, but never attach empty or
+                # partially evaluated reductions to a replayable companion.
+                base = replace(base, companion=None)
         if base.inner is not None:
             base = replace(base, inner=replace(base.inner, reduced=at_slabs))
         if base.companion is not None:
