@@ -34,6 +34,7 @@ from tests.studies import canonical_point_survival_hazard as survival_study
 from tests.studies import evalue_limit_coverage as evalue_study
 from tests.studies import ovb_limit_coverage as ovb_study
 from tests.studies.evidence import descriptions
+from tests.unit import _verdict_record_support as record
 
 STUDIES = {study.STUDY.slug: study for study in (ovb_study, evalue_study)}
 
@@ -52,6 +53,7 @@ E4_DESIGN: dict[str, Any] = {
     "regimens": "static",
     "procedure": "hazards by node",
     "targeting": survival_study.ALGORITHM,
+    "target": "one static plan",
 }
 #: Each of those axes, and the weights, with the scope field that restricts it.
 E4_AXES = {
@@ -62,6 +64,7 @@ E4_AXES = {
     "procedure": "procedures",
     "targeting": "targeting_schemes",
     "weighted": "weighted",
+    "target": "targets",
 }
 
 
@@ -85,7 +88,13 @@ def _configurations(slug: str) -> dict[str, FitConfiguration]:
             clusters=None,
             arms=int(row.arms),
             nodes=None if row.nodes == "" else int(float(row.nodes)),
-            **(E4_DESIGN if row.scenario == "E4" else {}),
+            **{
+                **record.new_axes(
+                    record.recorded(slug, str(row.scenario), str(row.parameter)),
+                    weighted=str(row.weighted) == "True",
+                ),
+                **(E4_DESIGN if row.scenario == "E4" else {}),
+            },
         )
     return configurations
 

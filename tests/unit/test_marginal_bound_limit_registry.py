@@ -30,6 +30,7 @@ from cleverly.validation._interpretation import (
 )
 from tests.studies import marginal_bound_coverage as study
 from tests.studies.evidence import descriptions
+from tests.unit import _verdict_record_support as record
 
 
 def _rows() -> list[VerdictEvidence]:
@@ -57,6 +58,10 @@ def _configurations() -> dict[str, FitConfiguration]:
             arms=int(row.arms),
             # The cells read each end at the study's declared Gamma (cells.csv records none).
             strength=study.GAMMA,
+            **record.new_axes(
+                record.recorded(study.STUDY.slug, str(row.scenario)),
+                weighted=str(row.weighted) == "True",
+            ),
         )
     return configurations
 
