@@ -2008,8 +2008,8 @@ regime.
 
 A cluster effect on the outcome makes a main-terms outcome learner misspecified for the row-level
 regression, which averages over the effect. The interval then rests on condition C4 through a
-correct treatment model. When cluster sizes depend on the outcome, the fold-evaluated point carries
-the ratio bias of [clusters of unequal mass](cv-tmle.md#clusters-of-unequal-mass). For an
+correct treatment model. When rule value varies with cluster size, equal fold weights can
+amplify [ratio bias](cv-tmle.md#clusters-of-unequal-mass). For an
 unweighted fit the bias vanishes at equal sizes. A weighted fold mean is a ratio of weighted sums
 at any sizes. The learned-rule value is exempt from the refusal that bias triggers elsewhere,
 because its target is defined by the $1/V$ average, and the stacked report is a different
@@ -2411,11 +2411,10 @@ $\tilde\psi^{s}_{0n}$.
 | `strata=` with `id=` | refused, row 7 of the table below, as under fold evaluation |
 | the omitted-variable bound | runs, with its limits. Its combined representer averages the fold rules with the weights $W_v/W$, and the limits' curve carries the estimated fold weights |
 
-The stacked report motivates its own use with clusters. When cluster sizes depend on the outcome,
-the fold-evaluated point carries a ratio bias of order $V/J$, and the stacked point a smaller one:
-at 200 clusters in 5 folds the [unequal-size study](method-evidence/clustered-unequal-cv-tmle.md)
-measured 0.13 and 0.02 empirical SDs for the arm-indexed fit it read before `cv_evaluation=True`
-refused such clusters ([clusters of unequal mass](cv-tmle.md#clusters-of-unequal-mass)).
+The stacked report avoids the potential amplification of ratio bias by equal fold weights.
+At 200 clusters in 5 folds, the [unequal-size study](method-evidence/clustered-unequal-cv-tmle.md)
+measured bias of 0.13 empirical SDs for the fold-evaluated arm contrast and 0.02 for the
+stacked contrast before `cv_evaluation=True` refused such clusters ([clusters of unequal mass](cv-tmle.md#clusters-of-unequal-mass)).
 
 The registered [stacked study](method-evidence/learned-rule-stacked.md) calibrates the stacked
 learned-rule interval at nominal n = 2,000 with ten folds and the RM30 logistic learners, in

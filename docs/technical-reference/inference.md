@@ -876,10 +876,10 @@ the cluster form reads.
 
 Inside each validation fold, a clustered estimate reads its own centring mass on the fold's rows
 ([unequal cluster sizes](#unequal-cluster-sizes)). Its stored variance, `covariance()` and a contrast
-share the per-cluster terms this gives. Three kinds of estimate can meet unequal masses there: a
-learned rule's, which the refusal of unequal masses exempts; an ATT or ATC with
-`conditional_form="known_score"`, whose mass that refusal does not read; and those of the
-fold-evaluated report beside a `targeting_scheme="fold"` fit, which is computed at any cluster sizes.
+share the per-cluster terms this gives. The [cluster mass check](cv-tmle.md#clusters-of-unequal-mass)
+covers both conditional forms, including the declared probabilities under `"known_score"`.
+Unequal masses can still occur for a learned rule or in the fold-evaluated diagnostic
+of a stacked fit with `targeting_scheme="fold"`.
 `tests/unit/test_cluster_centring.py` checks each against a jackknife inside each fold.
 
 The skew-widened t of an unclustered fold-evaluated estimate reads its
@@ -1452,9 +1452,12 @@ and the ATC uses the reference arm. The default sums the weights of rows in that
 `conditional_form="known_score"` sums the declared probabilities of that arm over all rows
 in the cluster, multiplying each by its observation weight.
 
-With unequal masses, each fold point is a ratio of cluster sums with a random denominator.
-The equal $1/V$ average carries about $V$ times the ratio bias of the stacked point, which
-a $t$ reference cannot correct. The `api_redirection` refusal names the stacked report for
+Unequal masses can give a fold ratio a random denominator. For iid clusters in random
+folds of about $J/V$ clusters each, the equal average can amplify a nonzero leading
+ratio bias by about $V$ relative to pooling. The pooled ratio can itself have bias of
+order $1/J$. A $t$ reference cannot correct point bias.
+
+The `api_redirection` refusal names the stacked report for
 the same parameter. A learned-rule fit is exempt because its target requires the $1/V$
 average. [CV-TMLE](cv-tmle.md#clusters-of-unequal-mass) gives the trigger, the handling
 of `estimands="all"` and the measured bias.
