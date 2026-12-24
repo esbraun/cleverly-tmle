@@ -61,7 +61,7 @@ exactly zero -- that cell says nothing about the targeting step and everything a
 reduced mechanisms.  Between them the comparison pins the plug-in and the curve
 *together*, which is the pairing an uncentred curve is a failure of.
 
-**Four things this module cannot see**, each recorded rather than left for someone to
+**Four things the derivative comparison cannot see**, each recorded rather than left for someone to
 assume otherwise, and the first two measured by running the mutation and watching it
 *pass*.  They are one degeneracy wearing four hats: a cell is blind to every mutation of a
 term it sets to zero.
@@ -105,6 +105,7 @@ import numpy as np
 import pytest
 
 from cleverly.estimators import DRTMLE
+from cleverly.estimators._propensity_calibration import _calibrated_arm
 from tests import discrete_law as law
 from tests.conftest import OracleOutcome, OracleTreatment
 from tests.discrete_law_longitudinal import CellMeans
@@ -331,8 +332,8 @@ def longhand_curve(cell: str, name: str, *, sign: float = -1.0, swap: bool = Fal
 # ------------------------------------------------------------------------- the fixtures
 
 
-def _fit(cell: str) -> Any:
-    """A real ``DRTMLE`` on the discrete law, one nuisance oracle and one wrong on purpose.
+def _fit(g_hat: np.ndarray, q_hat: np.ndarray, guard: tuple[str, ...]) -> Any:
+    """A real ``DRTMLE`` on the discrete law, with the supplied nuisance limits.
 
     ``cross_fit=False`` for :mod:`tests.unit.test_influence_gateaux`'s reason -- neither
     learner learns from the data, so out-of-fold prediction would add fold bookkeeping to
@@ -341,7 +342,6 @@ def _fit(cell: str) -> Any:
     realises the law exactly *is* the conditional expectation
     :func:`_saturated_reductions` writes out.
     """
-    g_hat, q_hat, guard = CELLS[cell]
     dgp = Misspecified(g_hat, q_hat)
     estimator = DRTMLE(
         outcome_learner=OracleOutcome(dgp),
@@ -362,7 +362,7 @@ def _fit(cell: str) -> Any:
 @pytest.fixture(scope="module")
 def fits() -> dict[str, Any]:
     """One fit per cell, shared: each class below reads a different part of the same two."""
-    return {cell: _fit(cell) for cell in CELLS}
+    return {cell: _fit(*CELLS[cell]) for cell in CELLS}
 
 
 # --------------------------------------------------------------------------- the claims
@@ -557,3 +557,141 @@ class TestTheControlsBite:
         for sign in (-1.0, +1.0):
             curve = longhand_curve(cell, name, sign=sign)[law.first_row_of()]
             np.testing.assert_allclose(curve, law.eif(name), atol=1e-12, rtol=0)
+
+
+# -------------------------------------------------------- shared calibration at fixed Q
+
+
+def _population_reductions(
+    own: np.ndarray, y: np.ndarray, q: np.ndarray, g: np.ndarray
+) -> tuple[np.ndarray, np.ndarray]:
+    """Compute r and b by conditioning on the actual index levels, including ties."""
+    r = np.empty_like(g)
+    b = np.empty_like(q)
+    for level in np.unique(g):
+        group = g == level
+        r[group] = (y - q)[group & own].mean()
+    for level in np.unique(q):
+        group = q == level
+        b[group] = (own[group] / g[group] - 1).sum() / own[group].sum()
+    return r, b
+
+
+def _calibration(g: np.ndarray, own: np.ndarray) -> np.ndarray:
+    return _calibrated_arm(g, g, own.astype(float), np.ones_like(g), 20, None, INERT)
+
+
+@pytest.mark.parametrize("cell", sorted(CELLS))
+def test_shared_calibration_on_the_saturated_law(fits: dict[str, Any], cell: str) -> None:
+    """Compare both curves before leverage, integrating over all 1,000 rows."""
+    fit = fits[cell]
+    assert fit.score_verdict.passed
+    assert max(abs(row.score) for row in fit.score_verdict.rows) < 1e-12
+    w, a, y = _realised()
+    g_hat, q_hat, guard = CELLS[cell]
+    targeted = _targeted(q_hat, g_hat)
+    shared = {}
+    main_only = {}
+    for arm in ARMS:
+        name = f"ey{arm}"
+        own = a == arm
+        q = targeted[w, arm]
+        g = g_hat[w] if arm else 1 - g_hat[w]
+        s = _calibration(g, own)
+        # With wrong g all three cells pool in either ordering. With correct
+        # g each level already balances, including the smallest arm cell.
+        expected = g * (own / g).mean() if cell == "q_right" else g
+        np.testing.assert_allclose(s, expected, atol=1e-12, rtol=0)
+        r, b = _population_reductions(own, y, q, s)
+        main = own / s * (y - q)
+        d_g = r * (own / s - 1)
+        d_q = own * b * (y - q)
+        live = d_g if "Q" in guard else d_q
+        assert np.max(np.abs(live)) > 0.1
+        np.testing.assert_allclose([main.mean(), live.mean()], 0, atol=1e-12, rtol=0)
+        shared[name] = q - q.mean() + main - live
+        main_only[name] = longhand_curve(cell, name) + own * (y - q) * (1 / s - 1 / g)
+
+    shared["ate"] = shared["ey1"] - shared["ey0"]
+    main_only["ate"] = main_only["ey1"] - main_only["ey0"]
+    wrong_ratios = {"ey1": 1.01001806204778, "ey0": 0.88419733997931, "ate": 0.95606894704131}
+    for name in ESTIMANDS:
+        truth = np.repeat(law.eif(name), law.cell_counts().ravel())
+        assert fit.estimates[name].psi == pytest.approx(law.TRUTH[name], abs=1e-12)
+        for curve in (shared[name], fit.influence_curves[name]):
+            np.testing.assert_allclose(curve, truth, atol=1e-12, rtol=0)
+            assert np.std(curve) / np.std(truth) == pytest.approx(1, abs=1e-12)
+        if cell == "q_right":
+            assert np.std(main_only[name]) / np.std(truth) == pytest.approx(
+                wrong_ratios[name], abs=1e-12
+            )
+
+
+def test_shared_calibration_changes_variance_even_under_h1() -> None:
+    """The inverse-weight error is constant within q levels only before calibration."""
+    w = np.repeat(np.arange(3), 400)
+    row = np.arange(w.size) % 400
+    own = row < np.array([80, 200, 100])[w]
+    y = (row < np.array([32, 80, 70])[w]).astype(float)
+    q = np.array([0.4, 0.4, 0.7])[w]
+    g = np.array([1 / 6, 1 / 3, 3 / 4])[w]
+    s = _calibration(g, own)
+    np.testing.assert_allclose(s, np.array([0.2, 11 / 36, 11 / 16])[w], atol=1e-12, rtol=0)
+    r, b = _population_reductions(own, y, q, g)
+    r_s, b_s = _population_reductions(own, y, q, s)
+    np.testing.assert_allclose([r, r_s], 0, atol=1e-12, rtol=0)
+    np.testing.assert_allclose(b, np.array([1, 1, -8 / 3])[w], atol=1e-12, rtol=0)
+    k, k_s = 1 / g - b, 1 / s - b_s
+    np.testing.assert_allclose(k, np.array([5, 2, 4])[w], atol=1e-12, rtol=0)
+    np.testing.assert_allclose(k_s, np.array([45 / 11, 26 / 11, 4])[w], atol=1e-12, rtol=0)
+    raw = q - q.mean() + own * k * (y - q)
+    shared = q - q.mean() + own * k_s * (y - q)
+    assert raw.var() - shared.var() == pytest.approx((7 - 743 / 121) * 0.24 / 3, abs=1e-12)
+
+
+def test_both_corrections_on_an_off_truth_fit() -> None:
+    """The delivered curve subtracts both fitted terms at the final iterate."""
+    fit = _fit(WRONG_G, WRONG_Q, ("Q", "g"))
+    assert fit.score_verdict.passed
+    _, a, y = _realised()
+    final = fit.fluctuations["mean"]
+    reduced = final.reduction.reduced
+    for arm in ARMS:
+        own = a == arm
+        g = final.mechanism.propensity
+        if arm == 0:
+            g = 1 - g
+        q = final.targeted.arms[arm]
+        main = q - q.mean() + own / g * (y - q)
+        d_g = reduced.qr[:, arm] * (own / g - 1)
+        d_q = own * (y - q) * reduced.gr2[:, arm] / reduced.gr1[:, arm]
+        reported = fit.influence_curves[f"ey{arm}"]
+        np.testing.assert_allclose(reported, main - d_g - d_q, atol=1e-12, rtol=0)
+        for wrong in (main - d_g, main - d_q, main + d_g + d_q):
+            assert np.max(np.abs(reported - wrong)) > 1e-2
+
+
+def test_shared_substitution_reconditions_both_live_terms() -> None:
+    """A general replacement s can change the residual partition as well as b."""
+    w, a, y = _realised()
+    own = a == 1
+    q = np.array([0.4, 0.4, 0.9])[w]
+    g = WRONG_G[w]
+    s = np.array([0.3, 0.5, 0.5])[w]
+    r, b = _population_reductions(own, y, q, g)
+    r_s, b_s = _population_reductions(own, y, q, s)
+    residual = own * (y - q)
+    raw = residual * (1 / g - b) - r * (own / g - 1)
+    shared = residual * (1 / s - b_s) - r_s * (own / s - 1)
+
+    # Condition the inverse-weight change directly. The first q level has
+    # 200 and 180 treated rows. The second level identifies W exactly.
+    d = 1 / s - 1 / g
+    pooled = (200 * (1 / 0.3 - 1 / 0.55) + 180 * (1 / 0.5 - 1 / 0.35)) / 380
+    change = residual * np.where(w == 2, 0, d - pooled)
+    assert np.max(np.abs(change)) > 0.1
+    assert np.max(np.abs((r_s - r) * (own / s - 1))) > 0.1
+    # At the pooled s level the two residual means are 0.1 and -0.1.
+    pooled_r = (180 - 50) * 0.1 / 230
+    expected = change - np.where(w == 0, 0.3, pooled_r) * (own / s - 1) + r * (own / g - 1)
+    np.testing.assert_allclose(shared - raw, expected, atol=1e-12, rtol=0)
