@@ -2011,7 +2011,9 @@ brute-force search over the simplex:
 #### Omitted-variable limits and their coverage evidence
 
 The evidence registry assesses available one-sided limits with the instrument `ovb_limit`.
-The rule is the features of the fit, joined with `+`, for example `response+stratum`.
+The rule is the features of the fit, joined with `+`, for example `response+stratum`. A bound with
+no feature, such as that of a complete-data ATE, reads the rule `plain` or `plugin`, by its estimator
+of $\nu^2$.
 [Omitted-variable bound limit coverage](method-evidence/ovb-limit-coverage.md) registers one L2 row
 for each single-feature rule in the table below. Each row covers only the configuration that the
 study measured. A second study, [omitted-variable bound limits at the default
@@ -2072,8 +2074,32 @@ covers `repeats=5` only. The law of the data and $n$ above 2,000 are not keyed;
 its cells, with a control for each keyed axis.
 A joined rule, such as `response+stratum`, has no row.
 
-**The level.** Every `ovb_limit` row covers one-sided 95% limits, the default, and one-sided 97.5%
-limits. Limits at another level read descriptive, and the summary names the measured levels.
+**A bound with no feature.** [Omitted-variable bound limits of a plain
+fit](method-evidence/ovb-limit-plain.md) registers three L2 rows for `plain`, the doubly robust
+estimator of $\nu^2$. [The plug-in bound's own
+study](method-evidence/omitted-variable-bound-plugin-standard-error.md) gives one for `plugin`.
+
+| rule | outcome | fit | estimands | $n$ at least | $p^2/n$ at most | largest multiplier |
+| --- | --- | --- | --- | --- | --- | --- |
+| `plain` | continuous | 5 or 10 folds | `ate`, `att`, `atc`, `ey1`, `ey0` | 2,000 | 0.05 | 0.274 |
+| `plain` | binary, at least 275 events | 5 or 10 folds | the same | 2,000 | 0.05 | 0.274 |
+| `plain` | binary, at least 275 events | in sample | the same | 2,000 | 0.05 | 0.707 |
+| `plugin` | continuous | 5 folds | `ate`, `att`, `atc` | 1,000 | 0.016, and $p/n$ at most 0.004 | 0.707 |
+
+Every row covers `TMLE` with an estimated mechanism, two arms, unweighted and unclustered rows, no
+missing outcome, `targeting_scheme="pooled"` and the default settings. Here $p$ counts the
+adjustment columns. The bias of a cross-fitted end toward the estimate is of order $p/\sqrt{n}$
+standard errors, so a cap on $p/n$ alone would let it grow with $n$. At $n \ge 2{,}000$ the cap of
+0.05 implies $p/n \le 0.005$. The event floor is the smallest count of events, or of non-events, in either arm. An
+in-sample fit of a continuous outcome has no row, because its limits cover too little in moderate
+samples. At zero strength the limits are the estimate's own interval, so a limit whose estimate is
+not `supported` stays unlicensed under these rows too.
+`tests/unit/test_ovb_limit_plain_registry.py` and `tests/unit/test_ovb_limit_plugin_registry.py`
+check each row against fits of its cells, with a control for each keyed axis.
+
+**The level.** Every `ovb_limit` row but `plugin` covers one-sided 95% limits, the default, and
+one-sided 97.5% limits. The plug-in study read each end plus and minus 1.96 standard errors, so its
+row covers 97.5% alone. Limits at another level read descriptive, and the summary names the measured levels.
 Coverage at one level does not settle it at another, because a skewed or biased estimate can cover
 at 97.5% and miss at 95%.
 
@@ -2091,7 +2117,8 @@ training residuals are too small, and the limits of the bound read them as the e
 interval does. A cross-fitted fit has no such limit.
 
 Where a row covers the rest of the fit, a descriptive reading names each cause that holds: the
-level, the strength, the width, or an experimental estimate under a learned rule. Where none does,
+level, the strength, the width, or an experimental estimate under a learned rule or a bound with no
+feature. Where none does,
 it describes the nearest studied fit of the same rule, if there is one, and names the width if that
 holds too. `Resolution.causes` holds them, and the summary, the combined report and
 `limit_sentence` print them. `tests/unit/test_sensitivity_limit_causes.py`
@@ -2100,16 +2127,16 @@ checks each cause alone and beside the others, with a control for each.
 `SensitivityBounds.limit_reading` holds the
 resolution, and `SensitivityBounds.limit_descriptive` is true for a descriptive limit. `to_dict()`
 adds `features`, `limit_rung`, `limit_licensed`, and `limit_sentence`. `robustness_value()` adds
-`limit_licensed` and `limit_sentence`. A bound with no feature, such as that of a complete-data ATE,
-has no row. Its limits read the width alone: they are descriptive past the width limit, and
-otherwise carry no reading, of their level or of anything else, so `limit_reading` is `None`.
+`limit_licensed` and `limit_sentence`. `limit_reading` is `None` only where the bound withholds its
+limits.
 
 `nu2_estimator=` accepts `"auto"`, `"doubly_robust"`, and `"plugin"`. `"auto"` resolves to
 `"doubly_robust"`. A value outside those three raises `ValueError` before the table above refuses a
 fit. `benchmark()` checks two things before it, as the order below states. A
 `"doubly_robust"` estimate that is not positive raises `CapabilityError` and names the estimator.
 The package returns no plug-in value in its place, because the plug-in squares the same fitted
-representer. The plug-in estimator reports no confidence limits. The
+representer. The plug-in estimator reports confidence limits only where the mechanism meets
+[its learner rule](#plug-in-limits-and-the-learner-rule). The
 [standard error of the omitted-variable bound](#standard-error-of-the-omitted-variable-bound) gives the reason.
 
 For the ATT and the ATC, the doubly robust score weights the contrast by $1\{A = c\} / P(A = c)$.
