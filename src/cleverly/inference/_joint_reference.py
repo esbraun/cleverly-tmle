@@ -196,7 +196,10 @@ def _whitened(
     white = (vectors[:, kept] / root).T / scale
     back = coefficients @ (scale[:, None] * vectors[:, kept] * root)
     spread = np.sqrt(np.sum(back**2, axis=1))
-    if not np.all(spread > 0.0):
+    # Against the variance the term would have if its coefficients were uncorrelated: a term
+    # whose variance cancels leaves rounding error.
+    apart = np.sqrt(np.sum((coefficients * scale) ** 2, axis=1))
+    if not np.all(spread > np.sqrt(_SINGULAR) * apart):
         raise np.linalg.LinAlgError("a tested term has no working variance")
     back = back / spread[:, None]
     shared = back @ back.T

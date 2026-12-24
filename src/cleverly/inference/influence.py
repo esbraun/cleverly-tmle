@@ -1052,8 +1052,13 @@ def deciding_reference(
 
 
 def _with_deciding_rows(estimate: ParameterEstimate) -> ParameterEstimate:
-    """An unclustered estimate with the status and df that the rows deciding it give."""
+    """An unclustered estimate with the status and df that the rows deciding it give.
+
+    A clustered one, which holds its rule in ``reference_df`` already, is returned as it is.
+    """
     if not estimate.deciding or not supplies_inference(estimate.inference):
+        return estimate
+    if estimate.n_clusters < estimate.n or estimate.reference_df is not None:
         return estimate
     withheld, df = deciding_reference(estimate.deciding)
     if withheld is not None:
@@ -1065,6 +1070,17 @@ def _with_deciding_rows(estimate: ParameterEstimate) -> ParameterEstimate:
             deciding_df=None,
         )
     return estimate if df == estimate.deciding_df else replace(estimate, deciding_df=df)
+
+
+def status_before(estimate: ParameterEstimate, stamp: InferenceStatus) -> InferenceStatus | None:
+    """The :attr:`ParameterEstimate.design_status` of ``estimate`` once it takes ``stamp``.
+
+    A draw takes the status of the draws that too few units decide, and a contrast that more
+    units decide still reads the status the draw had itself.
+    """
+    if stamp != FEW_DECIDING_UNITS_STATUS:
+        return estimate.design_status
+    return estimate.design_status or estimate.inference
 
 
 class DerivedDeciding(NamedTuple):
@@ -4754,9 +4770,7 @@ def with_precedent_status(
                 report[name] = replace(
                     estimate,
                     inference=stamp,
-                    design_status=estimate.inference
-                    if stamp == FEW_DECIDING_UNITS_STATUS
-                    else estimate.design_status,
+                    design_status=status_before(estimate, stamp),
                     reference_df=estimate.reference_df if supplies_inference(stamp) else None,
                     deciding_df=estimate.deciding_df if supplies_inference(stamp) else None,
                     support=support,
@@ -4820,7 +4834,12 @@ def restamp_parameter_statuses(
         support = _record_of([report[name] for report in out], status)
         for report in out:
             if report[name].inference != status:
-                report[name] = replace(report[name], inference=status, support=support)
+                report[name] = replace(
+                    report[name],
+                    inference=status,
+                    design_status=status_before(report[name], status),
+                    support=support,
+                )
     return [_one_reference_kind(report, out, shared) for report in out]
 
 
@@ -6352,7 +6371,8 @@ def effect_modification_coefficients(
         :mod:`cleverly.inference._projection_leverage`; the ``corrections`` stay as they are.
     treatment : ndarray or None
         ``(n,)`` treatment codes.  Given with ``leverage``, a coefficient of a saturated basis
-        that reads a cell with no row of a contrasted arm has no interval.
+        that reads a cell in which no row of a contrasted arm informs the fluctuation has no
+        interval.
 
     Returns
     -------
@@ -6445,10 +6465,12 @@ def effect_modification_coefficients(
         fixed = np.linalg.solve(fit.jacobian, (-w[:, None] * reduced).T).T
     unread: tuple[tuple[FloatArray, FloatArray], ...] = ()
     if treatment is not None:
-        informs = w > 0.0
+        # A row with no covariate, such as one at another level of an intermediate, solves nothing.
+        informs = (w > 0.0) & np.any(submodel.observed != 0.0, axis=1)
         if observed is not None:
             informs = informs & np.asarray(observed, dtype=bool)
-        unread = empty_cells(phi, w > 0.0, np.where(informs, treatment, np.nan), model.pair)
+        received = np.where(informs, treatment, np.nan)
+        unread = empty_cells(phi, w > 0.0, received, model.pair, block=leverage.block)
     return _corrected_coefficients(
         beta, influence, np.zeros(model.n_terms), pieces, fit.jacobian, leverage, fixed, unread
     )

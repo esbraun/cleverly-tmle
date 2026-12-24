@@ -17,11 +17,18 @@ from scipy import stats
 from sklearn.linear_model import LinearRegression, LogisticRegression
 
 import cleverly
-from cleverly import CausalStudy, ConditionalContrast, PointTreatment
+from cleverly import (
+    CausalStudy,
+    ConditionalContrast,
+    ControlledDirectEffect,
+    PointTreatment,
+)
 from cleverly.bases import Linear, Modifiers
 from cleverly.estimators import TMLE
+from cleverly.estimators._arm_leverage import label_sparse_arms
 from cleverly.exceptions import CapabilityError, RefusalReason
 from cleverly.inference._projection_leverage import empty_cells
+from cleverly.inference.influence import restamp_parameter_statuses, with_precedent_status
 from cleverly.inference.multiplier import simultaneous_bands
 from cleverly.msm import MSM, working_model_means
 
@@ -277,6 +284,114 @@ def test_an_empty_cell_of_a_saturated_projection_withholds_what_reads_it(
         result.heterogeneity_test()
 
 
+def test_a_cell_that_one_stratum_leaves_empty_withholds_the_marginal_coefficient() -> None:
+    """Each stratum solves its own equations, and the marginal slope averages the two."""
+    frame = draw(tuple(range(60)))
+    frame["S"] = (np.arange(ROWS) % 4 < 2).astype(float)
+    study = CausalStudy(
+        frame.assign(A=np.where((frame["V"] == 1.0) & (frame["S"] == 1.0), 1, frame["A"])),
+        design=PointTreatment(
+            outcome="Y", treatment="A", adjustment=("W", "X", "V", "S"), strata=("S",)
+        ),
+    )
+    contrast = ConditionalContrast(Modifiers(["V"]), model=Linear(["V"]))
+    result = study.identify(contrast).estimate(
+        outcome_learner=LinearRegression(),
+        treatment_learner=LogisticRegression(),
+        n_folds=2,
+        random_state=0,
+        q_bounds=(-12.0, 14.0),
+    )
+    shown = {name for name, item in result.estimates.items() if item.supplies_inference}
+    assert set(result.estimates) - shown == {V, f"{V}[S=1.0]"}
+
+
+def test_a_direct_effect_reads_the_arms_at_its_own_level() -> None:
+    """Both arms hold the feature, but at ``Z = 1`` the treated alone do."""
+    frame = draw(tuple(range(120)))
+    frame["Z"] = np.arange(ROWS) % 4 // 2.0
+    frame.loc[(frame["V"] == 1.0) & (frame["A"] == 0), "Z"] = 0.0
+    study = CausalStudy(
+        frame,
+        design=PointTreatment(outcome="Y", treatment="A", adjustment=("W", "V"), intermediate="Z"),
+    )
+    contrast = ConditionalContrast(Modifiers(["V"]), model=Linear(["V"]))
+    for level in (0.0, 1.0):
+        effect = study.identify(ControlledDirectEffect(intermediate=level, contrast=contrast))
+        result = effect.estimate(
+            outcome_learner=LinearRegression(),
+            treatment_learner=LogisticRegression(),
+            intermediate_learner=LogisticRegression(),
+            n_folds=2,
+            random_state=0,
+            q_bounds=(-12.0, 14.0),
+        )
+        assert result.estimates[V].supplies_inference is (level == 0.0)
+        assert result.estimates[ONE].supplies_inference
+
+
+@pytest.mark.parametrize("held", ["one draw", "two draws"])
+def test_a_contrast_stays_when_some_draws_alone_withhold_its_inputs(held: str) -> None:
+    """The draws of a repeated fit can disagree on whether three units decide a coefficient."""
+    frame = draw((8, 9, 10, 11))
+    frame["U"] = 1.0 - 2.0 * frame["V"]
+    result = fit(frame, ("U", "X"), repeats=3)
+    slope = "cate_projection[U]"
+    assert all(item.supplies_inference for item in result.estimates.values())
+    dense = result.contrast(lambda t: t[0] + t[1], [ONE, slope])
+    few = {"one draw": (1,), "two draws": (0, 2)}[held]
+    repeats = tuple(
+        replace(
+            repeat,
+            estimates={
+                name: replace(
+                    item,
+                    inference="few_deciding_units_plugin",
+                    design_status=item.inference,
+                    deciding_df=None,
+                )
+                if index in few and name != X
+                else item
+                for name, item in repeat.estimates.items()
+            },
+        )
+        for index, repeat in enumerate(result.repeats)
+    )
+    stamped = {
+        name: replace(
+            item, inference="few_deciding_units_plugin", design_status="influence_curve",
+            deciding_df=None,
+        )
+        if name != X
+        else item
+        for name, item in result.estimates.items()
+    }  # fmt: skip
+    mixed_draws = replace(result, estimates=stamped, repeats=repeats)
+    again = mixed_draws.contrast(lambda t: t[0] + t[1], [ONE, slope])
+    assert again.supplies_inference and again.ci == dense.ci
+    (one, *_), (other, *_) = (
+        restamp([repeat.estimates for repeat in repeats])
+        for restamp in (with_precedent_status, restamp_parameter_statuses)
+    )
+    assert {name: one[name].design_status for name in (ONE, slope)} == {
+        name: other[name].design_status for name in (ONE, slope)
+    }
+    assert "few_deciding_units_plugin" not in {item.design_status for item in one.values()}
+
+
+@pytest.mark.parametrize("arm", [30.0, 300.0])
+def test_a_contrast_of_withheld_coefficients_reads_the_arm_label_of_the_fit(arm: float) -> None:
+    frame = draw((9,))
+    frame["U"] = 1.0 - 2.0 * frame["V"]
+    result = fit(frame, ("U", "X"))
+    names = [ONE, "cate_projection[U]"]
+    labelled = label_sparse_arms(result.estimates, result.estimates, arm, 160.0, None, what="rows")
+    assert all(not labelled[name].supplies_inference for name in names)
+    dense = replace(result, estimates=labelled).contrast(lambda t: t[0] + t[1], names)
+    assert dense.inference == labelled[X].inference
+    assert dense.inference == ("sparse_arm_plugin" if arm < 160.0 else "influence_curve")
+
+
 def test_the_empty_cell_check_needs_a_saturated_basis() -> None:
     basis = np.array([[1.0, 0.0], [1.0, 1.0], [1.0, 0.0], [1.0, 1.0]])
     positive, pair = np.ones(4, dtype=bool), (0.0, 1.0)
@@ -289,6 +404,15 @@ def test_the_empty_cell_check_needs_a_saturated_basis() -> None:
     # A row of a third arm does not fill a cell, and a row of weight 0 defines none.
     assert empty_cells(basis, positive, np.array([0.0, 2.0, 1.0, 1.0]), pair)
     assert empty_cells(basis, np.array([True, False, True, False]), full, pair) == ()
+    # Every cell has a row, and the second block leaves the arm 0 of the second level empty.
+    twice, arms = np.vstack([basis, basis]), np.r_[full, 0.0, 1.0, 1.0, 1.0]
+    every, block = np.ones(8, dtype=bool), np.repeat([0, 1], 4)
+    assert empty_cells(twice, every, arms, pair) == ()
+    ((part, _),) = empty_cells(twice, every, arms, pair, block=block)
+    assert part == pytest.approx(np.diag([0.0, 1.0]))
+    # A block without a row of a level leaves nothing of it empty.
+    assert empty_cells(twice[:7], every[:7], np.r_[full, 0.0, 9.0, 1.0], pair,
+                       block=np.r_[0, 0, 0, 0, 1, 0, 1]) == ()  # fmt: skip
     trend = np.column_stack([np.ones(3), np.arange(3.0)])
     assert empty_cells(trend, np.ones(3, dtype=bool), np.zeros(3), pair) == ()
 

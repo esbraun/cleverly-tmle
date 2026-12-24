@@ -82,6 +82,7 @@ from .influence import (
     same_centring,
     shared_leverage,
     spread_name,
+    status_before,
     supplies_inference,
     with_components,
     with_leverage,
@@ -1358,6 +1359,7 @@ def as_reported(draw: ParameterEstimate, reported: ParameterEstimate) -> Paramet
     return replace(
         draw,
         inference=reported.inference,
+        design_status=status_before(draw, reported.inference),
         reference_df=draw.reference_df if supplies_inference(reported.inference) else None,
         deciding_df=draw.deciding_df if supplies_inference(reported.inference) else None,
         support=reported.support,

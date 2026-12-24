@@ -700,7 +700,9 @@ each arm, so a direction that only the empty cell informs has no row, and the es
 are withheld. A projection of a
 contrast pools the two arms in one equation. Its empty cells are found on a saturated basis, which
 has one term for each pattern of the modifiers, and the coefficients, contrasts and curve points that
-read one are withheld under the same status.
+read one are withheld under the same status. A cell counts only the rows that inform the fluctuation:
+those with an outcome, and at its own level of the intermediate for a controlled direct effect. A fit
+that solves its equations in each stratum or fold looks for empty cells in each of them.
 
 `estimate.reference_df` holds the degrees of freedom of a clustered estimate and
 `estimate.deciding_df` those of an unclustered one that few rows decide. `estimate.stamped_df`
@@ -736,6 +738,10 @@ fit, which keep their own floors. A status of the whole design, such as a count 
   less than its level, and the count can be large, so no label warns of it. In a simulation with 60
   such rows, all treated, on a saturated basis before the check, the standard error was 0.069 against a
   spread of 0.173. Read the arm counts among the rows that hold the feature.
+- A cell with one to about five rows of an arm is not empty, and its interval can cover far below its
+  level on any basis. In simulations with 60 rows that held the feature and an estimated propensity,
+  the interval covered 0.60 with one control among them, 0.80 with two and 0.86 with five. Those
+  estimates carried the label. With a declared propensity the count can be large and no label warns.
 - Correlated residuals within a cluster leave the working covariance. The reported variance stays
   robust to them, but the count can be too high.
 - The interval of a log-ratio coefficient on few rows runs wide, before and after the correction,

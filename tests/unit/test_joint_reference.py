@@ -23,6 +23,7 @@ from cleverly.inference._projection_leverage import (
     DecidingDesign,
     PooledCovariance,
     ScorePiece,
+    UnitVariances,
     correct,
 )
 
@@ -327,6 +328,25 @@ def test_the_bound_is_the_empirical_bernstein_one() -> None:
     averages[0] = 1.0
     assert module._upper_bound(averages) == pytest.approx(0.0208303, abs=1e-6)
     assert module._upper_bound(np.ones(5)) == 1.0
+
+
+@pytest.mark.parametrize("seed", range(10))
+def test_a_tested_term_without_variance_is_refused(seed: int) -> None:
+    """Its variance is rounding error once it is read through the eigenvectors of the rest."""
+    rng = np.random.default_rng(seed)
+    factors = rng.normal(size=(60, 1, 5))
+    factors[:, :, 2] = 0.0
+    twin = rng.normal(size=(60, 1, 5)) * np.array([1.0, 1e-9, 1e7, 1.0, 1.0])
+    twin[:, :, 3] = twin[:, :, 1]
+    for held, tested in ((factors, np.eye(5)[1:4]), (twin, np.array([[0, 1.0, 0, -1.0, 0]]))):
+        units = UnitVariances(60, 5, 1)
+        units.add_factors(np.arange(60), held, units.next_piece(1))
+        with pytest.raises(np.linalg.LinAlgError):
+            joint_p_value(8.0, DecidingDesign(units, units), tested)
+    # The dead term does not stop a test of the others.
+    units = UnitVariances(60, 5, 1)
+    units.add_factors(np.arange(60), factors, units.next_piece(1))
+    assert 0.0 < joint_p_value(8.0, DecidingDesign(units, units), np.eye(5)[[0, 1]]).value < 0.1
 
 
 def test_a_singular_working_variance_is_refused(thin_design: Design) -> None:

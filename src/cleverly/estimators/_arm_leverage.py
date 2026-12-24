@@ -1151,10 +1151,17 @@ def label_sparse_arms(
     """
     out = dict(estimates)
     for name in names:
-        if name not in out or not supplies_inference(out[name].inference):
+        if name not in out:
             continue
         parts = out[name].deciding
         arm = uncorrected_arm_note(count, floor, what, corrected=bool(parts))
+        if not supplies_inference(out[name].inference):
+            before = out[name].design_status
+            if before is not None and arm is not None:
+                # A contrast that more units decide reads the arms of the fit too.
+                before = precedent_status([before, SPARSE_ARM_STATUS])
+                out[name] = replace(out[name], design_status=before)
+            continue
         rows = sparse_rows_note(parts)
         if arm is None and rows is None:
             continue

@@ -1248,7 +1248,12 @@ def distinct_rows(
 
 
 def empty_cells(
-    basis: FloatArray, positive: BoolArray, received: FloatArray, pair: tuple[float, float]
+    basis: FloatArray,
+    positive: BoolArray,
+    received: FloatArray,
+    pair: tuple[float, float],
+    *,
+    block: IntArray | None = None,
 ) -> tuple[tuple[FloatArray, FloatArray], ...]:
     r"""What a combination of a saturated projection's coefficients reads from an empty cell.
 
@@ -1256,7 +1261,9 @@ def empty_cells(
     coefficients are :math:`\Phi^{-1}` times one contrast a pattern.  The fluctuation pools the
     two arms of a pattern in one equation.  Without a row of one arm it moves that arm's
     predictions there by the other arm's residuals, and the curve holds no residual that shows
-    how far off they are.  A basis with fewer terms than patterns pools them and is not checked.
+    how far off they are.  A fluctuation that solves its equations in blocks, such as strata,
+    does so in each block, so a cell that is empty in one of them is unread.  A basis with fewer
+    terms than patterns pools them and is not checked.
 
     Parameters
     ----------
@@ -1265,9 +1272,11 @@ def empty_cells(
     positive : ndarray
         ``(n,)`` booleans, the rows of positive weight, which define the patterns.
     received : ndarray
-        ``(n,)`` treatment codes, ``nan`` on a row that shows no outcome.
+        ``(n,)`` treatment codes, ``nan`` on a row that does not inform the fluctuation.
     pair : tuple of float
         The codes of the two contrasted arms.
+    block : ndarray or None, default None
+        The ``(n,)`` codes of the blocks of rows that solved their own equations.
 
     Returns
     -------
@@ -1279,8 +1288,17 @@ def empty_cells(
     if found is None or found[0].size != basis.shape[1]:
         return ()
     first, pattern = found
-    seen = [np.bincount(pattern[received[rows] == arm], minlength=first.size) > 0 for arm in pair]
-    empty = ~np.logical_and(*seen)
+    blocks = np.zeros(rows.size, dtype=np.int64) if block is None else np.asarray(block)[rows]
+    shape = (int(blocks.max()) + 1, first.size)
+    held, *seen = (
+        np.bincount(
+            np.ravel_multi_index((blocks[chosen], pattern[chosen]), shape),
+            minlength=shape[0] * shape[1],
+        ).reshape(shape)
+        > 0
+        for chosen in (np.ones(rows.size, dtype=bool), *(received[rows] == arm for arm in pair))
+    )
+    empty = np.any(held & ~np.logical_and(*seen), axis=0)
     if not empty.any():
         return ()
     try:
