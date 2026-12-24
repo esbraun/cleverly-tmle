@@ -8,6 +8,7 @@ from .._assessment_cache import _cached
 from .._refusal import NO_ALTERNATIVE, Refusal, RefusalReason
 from .._warnings import suppressed
 from ..estimators.direct_effect import declares_intermediate
+from ..estimators.tmle import _replay_bounds
 from ..exceptions import CapabilityError, OutcomeTailWarning
 from ..inference.influence import ParameterEstimate, median_estimates
 from ..targets.base import arm_alias, stratum_alias
@@ -55,7 +56,7 @@ def _derived_risk_ratio(
                 result.data,
                 repeat.nuisance,
                 estimands=("rr",),
-                g_bounds=result.config.g_bounds,
+                g_bounds=_replay_bounds(repeat.nuisance, result.config),
                 g_bounds_conditional=result.config.g_bounds_conditional,
                 nuisance_bound=result.config.missingness_bound,
                 alpha_sig=result.config.alpha_sig,

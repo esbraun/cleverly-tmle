@@ -168,6 +168,7 @@ from ..estimators.ctmle import (
 from ..estimators.direct_effect import declares_intermediate, targeted_rows
 from ..estimators.iptw import OPERATION_REFUSALS
 from ..estimators.targeting import build_submodel
+from ..estimators.tmle import _replay_bounds, _treatment_inputs
 from ..exceptions import CapabilityError, DataError, OutcomeTailWarning, refuse_inference
 from ..inference.cluster import cross_validated_variance
 from ..inference.cluster_jackknife import jackknife_fit
@@ -1533,7 +1534,7 @@ def _bound_draws(
             repeat.nuisance,
             estimands=(target,),
             intermediate_value=result.intermediate_value,
-            g_bounds=result.config.g_bounds,
+            g_bounds=_replay_bounds(repeat.nuisance, result.config),
             g_bounds_conditional=result.config.g_bounds_conditional,
             nuisance_bound=result.config.missingness_bound,
             alpha_sig=result.config.alpha_sig,
@@ -1897,8 +1898,9 @@ def _bound_inputs(
     :func:`~cleverly.sensitivity.positivity._group_submodel` reads it.  Every other fit
     reads its own data and the group's bounds.
     """
-    bounds = g_bounds_for(group, result.config.g_bounds, result.config.g_bounds_conditional)
-    data, nuisance = result.data, repeat.nuisance
+    nuisance, config = _treatment_inputs(repeat.nuisance, result.config, repeat.fluctuations)
+    bounds = g_bounds_for(group, config.g_bounds, config.g_bounds_conditional)
+    data = result.data
     if result.extra.get("missing_data") == "composite":
         state = composite_state(
             data, nuisance, g_bounds=bounds, nuisance_bound=result.config.missingness_bound

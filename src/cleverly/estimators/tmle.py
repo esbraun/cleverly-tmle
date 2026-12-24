@@ -504,6 +504,7 @@ from .targeting import (
     ProjectionFluctuation,
     ReductionSpec,
     TargetingSpec,
+    _retargeted_mechanism,
     build_submodel,
     needs_projection,
     needs_reduction,
@@ -613,6 +614,33 @@ def _reads_observed_law_only(data: CausalData, estimands: tuple[str, ...]) -> bo
 #: The targeting groups whose influence curve reads the calibrated variance propensity (X151-F18):
 #: the arm means with their contrasts and attributable measures, and the ATT and ATC.
 _CALIBRATED_GROUPS = frozenset({"mean", "att", "atc"})
+
+
+def _replay_bounds(nuisance: NuisanceEstimates, config: TMLEConfig) -> tuple[float, float] | None:
+    """A fitted treatment policy owns its rule. Only a sweep supplies an override."""
+    if getattr(nuisance.reduced, "treatment_policy", None) is not None:
+        return None
+    return config.g_bounds
+
+
+def _treatment_inputs(
+    nuisance: NuisanceEstimates,
+    config: TMLEConfig,
+    draw: Mapping[str, Fluctuation] | None,
+) -> tuple[NuisanceEstimates, TMLEConfig]:
+    """Read the closing mechanism for DR arm weights, preserving the raw fit for replay."""
+    if draw is None:
+        return nuisance, config
+    fit = draw.get("mean") or draw.get("effect_modification")
+    reduction = getattr(fit, "reduction", None)
+    if getattr(reduction, "treatment_policy", None) is None:
+        return nuisance, config
+    if fit is None or fit.mechanism is None:
+        raise ValueError("the guarded treatment fit has no final mechanism")
+    working = _retargeted_mechanism(nuisance, fit.mechanism.propensity, reduction.reduced.arms)
+    # Already projected through the carrier when constrained. In particular,
+    # the automatic gr1 pair must never clip the free treatment mechanism.
+    return working, replace(config, g_bounds=(0.0, 1.0))
 
 
 def _stored_variance(fluctuations: Mapping[str, Fluctuation]) -> VarianceMechanism | None:
@@ -5020,7 +5048,7 @@ class TMLE:
                 nuisance,
                 estimands=estimands,
                 intermediate_value=intermediate_value,
-                g_bounds=config.g_bounds,
+                g_bounds=_replay_bounds(nuisance, config),
                 g_bounds_conditional=config.g_bounds_conditional,
                 classification=classification,
             )
@@ -5265,9 +5293,8 @@ class TMLE:
 
         See :meth:`_with_leverage`. ``fluctuations`` holds each draw's fluctuations, one per
         target group; the counts then read the variance propensity the curves read
-        (:func:`_stored_variance`), so a fit whose curve reads the raw one, such as a DR-TMLE,
-        counts the raw one. Without them the counts
-        calibrate the fitted mechanism at ``config``'s bounds.
+        (:func:`_stored_variance`). A guarded DR-TMLE counts its closing mechanism.
+        Without fluctuations the counts calibrate the fitted mechanism at the fit bounds.
         """
         first = nuisances[0]
         if data.treatment_kind != "discrete":
@@ -5284,6 +5311,17 @@ class TMLE:
             else _stored_variance(draw)
             for nuisance, draw in zip(nuisances, draws, strict=True)
         ]
+        if getattr(first.reduced, "treatment_policy", None) is not None:
+            # Both arm leverage and the projection label use the same final
+            # treatment inputs. Each draw is already on its working scale.
+            if fluctuations is None:
+                raise ValueError("guarded treatment counts require the targeting records")
+            inputs = [
+                _treatment_inputs(nuisance, config, draw)
+                for nuisance, draw in zip(nuisances, fluctuations, strict=True)
+            ]
+            nuisances = [working for working, _ in inputs]
+            first, config = inputs[0]
         composed = (
             self.learned_rule is not None
             or intermediate_value is not None
@@ -9360,7 +9398,13 @@ class TMLE:
                 # regression -- so this returns two values, as the projection does and
                 # unlike the mechanism alternation.
                 submodel, fluctuation, targeting_submodel = self._solve_reduction(
-                    data, nuisance, group, bounds, nuisance_bound, stop=stop
+                    data,
+                    nuisance,
+                    group,
+                    bounds,
+                    nuisance_bound,
+                    stop=stop,
+                    treatment_override=g_bounds,
                 )
             elif needs_projection(nuisance, group):
                 # A log-ratio conditional contrast has a clever covariate that reads its
@@ -10441,6 +10485,8 @@ class TMLE:
         bounds: tuple[float, float],
         nuisance_bound: float | None,
         stop: StopContext | None = None,
+        *,
+        treatment_override: tuple[float, float] | None = None,
     ) -> tuple[Submodel, Fluctuation, Submodel]:
         """Alternate the outcome, the mechanism and the reduced regressions.
 
@@ -10462,6 +10508,17 @@ class TMLE:
                 f"regressions against the targeted pair, which a {type(self).__name__} has "
                 "no learners for. Retarget with the DRTMLE that fitted them, or drop "
                 "`reduced` to report a plain TMLE under a plain TMLE's name."
+            )
+        # The refit closure retains the fitted gr1 rule. An explicit held
+        # treatment pair is constrained even if equal to the auto reference.
+        if reduction.treatment_policy is not None and treatment_override is not None:
+            policy = reduction.treatment_policy
+            pair = resolve_g_bounds(treatment_override, policy.n)
+            reduction = replace(
+                reduction,
+                treatment_policy=replace(
+                    policy, setting=pair, rule="constrained", treatment_bounds=pair
+                ),
             )
         blocks = stratum_blocks(data, nuisance)
         submodel, fluctuation = solve_with_reduction(

@@ -1584,7 +1584,7 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
         once to the report, using the stored variance mechanisms of every split.
         """
         from ._arm_leverage import arm_counts, with_arm_leverage
-        from .tmle import _stored_variance, _targeted_outcome
+        from .tmle import _stored_variance, _targeted_outcome, _treatment_inputs
 
         data = self.data
         config = self.config
@@ -1637,14 +1637,17 @@ class TMLEResult(Mapping[str, ParameterEstimate]):
             return combined[name]
         counts = [
             arm_counts(
-                draw.nuisance,
+                working,
                 data,
-                config,
+                working_config,
                 config.reference_arm,
                 variance=_stored_variance(draw.fluctuations),
                 targeted=_targeted_outcome(draw.fluctuations),
             )
             for draw in self.repeats
+            for working, working_config in (
+                _treatment_inputs(draw.nuisance, config, draw.fluctuations),
+            )
         ]
         corrected = with_arm_leverage(
             combined, counts, cross_fit=config.cross_fit, classification=None
