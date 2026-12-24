@@ -192,8 +192,7 @@ shortfall sits at counts under 1.3, where one cluster holds nearly the whole ref
 
 The ATE and the arm means pass on the same fits. Each of these ATT fits is `experimental`, and its
 reason says that one row or cluster holds most of the arm. The status itself is
-`few_cluster_estimand_plugin`, which comes first. [`X313-one-cluster-arm`](../../roadmap.md#red-cell-owners) owns the cell, which
-the project owner accepted as a named exception on 2026-12-24.
+`few_cluster_estimand_plugin`, which comes first. [`X313-one-cluster-arm`](../../roadmap.md#red-cell-owners) owns the cell.
 
 `siteu`, with 80 clusters, has the same shortfall. At counts under 1.3 its ATT covers 0.924 (0.917 to
 0.930) on 11,360 fits. Its gate passes, because the gate reads all the counts under 2 together.
