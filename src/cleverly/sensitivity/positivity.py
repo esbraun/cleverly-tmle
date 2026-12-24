@@ -1951,7 +1951,7 @@ def _known_bound_refusal(result: TMLEResult, pair: tuple[float, float]) -> Refus
         return moved_known_values_refusal(count, pair, known.values)
     for repeat in result.repeats:
         companion = repeat.nuisance.companion
-        if companion is not None and getattr(repeat.nuisance.reduced, "treatment_policy", None):
+        if companion is not None and repeat.nuisance.reduced is not None:
             refusal = evaluation_bound_refusal(companion.data, pair)
             if refusal is not None:
                 return refusal

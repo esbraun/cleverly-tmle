@@ -9286,6 +9286,29 @@ class TMLE:
         conditional_bounds = g_bounds_conditional or resolve_g_bounds(
             self.g_bounds, self._bounds_n(data), for_att=True
         )
+        # A held reduction can be replayed under another treatment pair. Check
+        # declarations before computing any projected inputs, including the
+        # companion's own declaration. A free complete-Q fit has no active pair.
+        if nuisance.reduced is not None and data.known_treatment is not None:
+            from ._treatment_policy import evaluation_bound_refusal
+
+            policy = getattr(nuisance.reduced, "treatment_policy", None)
+            active_pair = (
+                mean_bounds if policy is None or g_bounds is not None else policy.treatment_bounds
+            )
+            if active_pair is not None:
+                declared = KnownPropensity(data.known_treatment.values, data.arm_codes)
+                moved = declared.truncate(active_pair).units
+                if np.any(moved):
+                    raise CapabilityError.from_refusal(
+                        moved_known_values_refusal(
+                            int(np.count_nonzero(moved)), active_pair, declared.values
+                        )
+                    )
+                if nuisance.companion is not None:
+                    refusal = evaluation_bound_refusal(nuisance.companion.data, active_pair)
+                    if refusal is not None:
+                        raise CapabilityError.from_refusal(refusal)
         # The propensity the influence curve and the arm counts read (X151-F18). Targeting keeps
         # the raw, bounded fit, so no point estimate moves. Built before the composite route
         # replaces the data, which it skips: that route's mechanism carries the observation
@@ -10546,16 +10569,6 @@ class TMLE:
         if reduction.treatment_policy is not None and treatment_override is not None:
             policy = reduction.treatment_policy
             pair = resolve_g_bounds(treatment_override, policy.n)
-            # Direct retargets must respect the same declaration check as
-            # full fits and grids, before projecting the cached probabilities.
-            if isinstance(nuisance.propensity, KnownPropensity):
-                moved = nuisance.propensity.truncate(pair).units
-                if np.any(moved):
-                    raise CapabilityError.from_refusal(
-                        moved_known_values_refusal(
-                            int(np.count_nonzero(moved)), pair, nuisance.propensity.values
-                        )
-                    )
             reduction = replace(
                 reduction,
                 treatment_policy=replace(

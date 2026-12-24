@@ -179,3 +179,41 @@ def test_later_retarget_refusal_has_trial_and_repeat(balanced, monkeypatch, rout
         assert record.detail["trial_automatic"] is (route == "free")
     else:
         assert "trial_pair" not in record.detail
+
+
+@pytest.mark.parametrize("missing", [False, True])
+def test_declared_fixed_and_missing_production_replay(missing):
+    from tests.unit.test_dr_safety_public import _fit, _frame
+
+    counts = (16, 16) if missing else (32, 32)
+    frame = _frame((32, 32), counts, (0.5, 0.5))
+    fit = _fit(frame, declared=True, guard=("Q", "g") if missing else ("g",))
+    kwargs = {"estimands": ("ey0", "ey1")}
+    bad = (0.1, 0.45)
+    with pytest.raises(CapabilityError, match="outside the truncation bounds"):
+        fit.estimator.retarget(fit.data, fit.nuisance, g_bounds=bad, **kwargs)
+    with pytest.raises(CapabilityError, match="outside the truncation bounds"):
+        truncation_curve(fit, bounds=[bad])
+    fit.estimator.retarget(fit.data, fit.nuisance, g_bounds=(0.1, 0.9), **kwargs)
+
+
+def test_fixed_g_companion_declaration_on_replay_and_grid(balanced):
+    data = balanced.data
+    production = data.with_known_mechanism(np.full(data.n, 0.5))
+    evaluation = data.with_known_mechanism(np.full(data.n, 0.03))
+    settings = linear_drtmle(
+        estimands=("ate",), cross_fit=False, guard=("g",), n_jobs=1, evaluation=evaluation
+    )
+    bad = (0.1, 0.9)
+    with pytest.raises(CapabilityError, match="evaluation rows"):
+        DRTMLE(**settings, g_bounds=bad).fit(production)
+    fit = DRTMLE(**settings, g_bounds=(0.01, 0.99)).fit(production).single()
+    with pytest.raises(CapabilityError, match="evaluation rows"):
+        fit.estimator.retarget(fit.data, fit.nuisance, estimands=("ate",), g_bounds=bad)
+    with pytest.raises(CapabilityError, match="evaluation rows"):
+        truncation_curve(fit, bounds=[bad])
+    assert set(truncation_curve(fit).bound) == {0.001, 0.005, 0.01, 0.025}
+    _, draws = fit.estimator.retarget(
+        fit.data, fit.nuisance, estimands=("ate",), g_bounds=(0.02, 0.98)
+    )
+    assert draws["mean"].reduction.evaluation is not None
