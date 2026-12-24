@@ -1,0 +1,263 @@
+"""One primary summary per side, with the original readers and aligned resamples."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import asdict, replace
+from fractions import Fraction
+from unittest.mock import patch
+
+import numpy as np
+import pandas as pd
+
+from tests.studies.evidence import comparison, failures, inference, performance
+from tests.studies.evidence.seeds import stream_seed
+
+from . import primary_gates as gates
+
+
+def _side(record, draws, reference):
+    rows = pd.DataFrame([row for draw in draws for row in draw.get("rows", [])])
+    lost = pd.DataFrame([draw["failure"] for draw in draws if "failure" in draw])
+    if reference is not None:
+        rows = pd.concat([rows, reference], ignore_index=True)
+    failures.reconcile(rows, lost, record=record)
+    # Capture the actual registered bootstrap arrays. Nothing extra is drawn.
+    samples = {}
+
+    def capture(*args, **kw):
+        seed = kw["seed"]
+        if seed in samples:
+            raise ValueError("duplicate primary bootstrap stream")
+        samples[seed] = inference.bootstrap(*args, **kw)
+        return samples[seed]
+
+    with (
+        patch.object(performance, "bootstrap", capture),
+        patch.object(comparison, "bootstrap", capture),
+    ):
+        perf = performance.independent_performance_tests(rows, record=record, n_jobs=1)
+        accounting = failures.truth_accounting(rows, lost, record=record, n_jobs=1)
+        perf = failures.correct_performance(perf, accounting)
+        equiv = None
+        if reference is not None:
+            equiv = comparison.equivalence(
+                rows, performance.summarize(rows), perf, record=record, n_jobs=1
+            )
+            equiv = equiv.set_index("estimand").to_dict("index")
+    return {
+        "truth": perf.loc[perf.implementation == record.implementation]
+        .set_index("estimand")
+        .to_dict("index"),
+        "paired": equiv,
+        "accounting": accounting.to_dict("records"),
+        "samples": samples,
+    }
+
+
+def _uncertainty(a, b, seed, level):
+    left, right = a["samples"][seed], b["samples"][seed]
+    result = {}
+    for stat in left:
+        shift = right[stat] - left[stat]
+        result[stat] = (
+            asdict(inference.percentile_interval(shift, confidence_level=level))
+            if np.isfinite(shift).all()
+            else None
+        )
+    return result
+
+
+def _switch(a, b, level):
+    n = len(a)
+
+    def rate(k):
+        return {
+            "count": k,
+            "exact": asdict(inference.clopper_pearson(k, n, confidence_level=level)),
+        }
+
+    return {
+        "before": sum(a),
+        "head": sum(b),
+        "overlap": sum(x and y for x, y in zip(a, b, strict=True)),
+        "up": rate(sum(y and not x for x, y in zip(a, b, strict=True))),
+        "down": rate(sum(x and not y for x, y in zip(a, b, strict=True))),
+    }
+
+
+def _states(draw, name):
+    row = next((r for r in draw.get("rows", []) if r["estimand"] == name), None)
+    status = draw["support"].get(name)
+    if status is None and name.endswith(("_lower", "_upper")):
+        status = draw["support"].get(name.rsplit("_", 1)[0])
+    if row is not None and status is None:
+        raise ValueError(f"no support reading for {name}")
+    return {
+        "lost": row is None,
+        "hit": row is not None and bool(row["covered"]),
+        "miss": row is not None and not row["covered"],
+        "shown": bool(status and status["shown"]),
+        "withheld": bool(status and not status["shown"]),
+        "supported": bool(status and status["label"] == "supported"),
+        "experimental": bool(status and status["label"] == "experimental"),
+    }
+
+
+def _counts(pairs, name, anchor, level):
+    left, right = ([_states(getattr(p, side), name) for p in pairs] for side in ("before", "head"))
+    switches = {k: _switch([x[k] for x in left], [x[k] for x in right], level) for k in left[0]}
+    original = anchor["replicates"]
+    # check() requires the same failed keys. Historical losses were zero.
+    # Coverage in this schema includes plugin intervals even when withheld.
+    hits = switches["hit"]
+    translated = round(original * anchor["coverage"]) + Fraction(
+        original * (hits["head"] - hits["before"]), len(pairs)
+    )
+    adjacent = []
+    for k in sorted({math.floor(translated), math.ceil(translated)}):
+        if 0 <= k <= original:
+            interval = inference.clopper_pearson(k, original, confidence_level=level)
+            adjacent.append(
+                {
+                    "hit": k,
+                    "miss": original - k,
+                    "lost": 0,
+                    "exact": asdict(interval),
+                    "coverage_valid": interval.low >= anchor["coverage_floor"],
+                }
+            )
+    return {
+        "attempted": len(pairs),
+        "filled": len(pairs),
+        "switches": switches,
+        "full_hits": float(translated),
+        "adjacent": adjacent,
+    }
+
+
+def _worst(a, b, name, anchor):
+    """Zero historical losses make each historical worst-case slack its ordinary slack."""
+
+    def slacks(side):
+        return {
+            r["leg"]: r["worst_case"]
+            for r in side["accounting"]
+            if r["estimand"] == name and r["leg"] != "failure bound"
+        }
+
+    left, right = slacks(a), slacks(b)
+    legs = anchor["decision"]["legs"]
+    base = {
+        "bias": min(legs[k]["slack"] for k in ("bias_ci_lower", "bias_ci_upper")),
+        "coverage": legs["coverage"]["slack"],
+        "se ratio": min(legs[k]["slack"] for k in ("se_ratio_ci_lower", "se_ratio_ci_upper")),
+    }
+    return {k: base[k] + (right[k] - left[k]) for k in left}
+
+
+def _translate(anchor, a, b, names, reader, uncertainty):
+    row = gates.projected(anchor["row"], a, b, names)
+    result = {
+        "before": a,
+        "head": b,
+        "shift_intervals": uncertainty,
+        "translated": {k: row[k] for k in names},
+        "nonlinear_uncertainty": "unresolved",
+    }
+    if not all(math.isfinite(row[k]) for k in names):
+        return result | {"status": "inconclusive: undefined endpoint"}
+    decision = reader(row)
+    return result | {"decision": decision, "registered_pass": anchor["decision"]["passed"]}
+
+
+def _status(reading):
+    if "decision" not in reading:
+        return
+    if not reading["registered_pass"]:
+        reading["status"] = "preserve registered red"
+    elif not reading["decision"]["passed"]:
+        reading["status"] = "projected failure"
+    else:
+        reading["status"] = "no projected failure"
+
+
+def _scenario(primary, scenario, pairs):
+    study = primary.study
+    level = study.margins.confidence_level
+    record = replace(study, replicates=len(pairs))
+    reference = None
+    status = "no comparator"
+    if study.reference:
+        status = "pending: missing inputs or incompatible historical sample"
+        if primary._compatible(pairs):
+            historical = primary.reference.loc[(study.reference, scenario)].reset_index()
+            reference = historical.loc[historical.replicate < len(pairs)].assign(
+                implementation=study.reference, scenario=scenario
+            )
+            status = "matched"
+    result = {"reference": status, "cells": {}}
+    names = study.scenarios[scenario]
+    for name in names:
+        anchor = primary.cells[f"{scenario}/{name}"]
+        result["cells"][name] = _counts(pairs, name, anchor["truth"]["row"], level)
+    lost = sum("failure" in p.before for p in pairs)
+    if len(pairs) - lost < 2:
+        return result | {"status": "inconclusive: fewer than two successful draws"}
+    a, b = (
+        _side(record, [getattr(p, side) for p in pairs], reference) for side in ("before", "head")
+    )
+    result["accounting"] = {"before": a["accounting"], "head": b["accounting"]}
+    for name in names:
+        anchor = primary.cells[f"{scenario}/{name}"]
+        cell = result["cells"][name]
+        perf_seed = stream_seed(record, "performance", study.implementation, scenario, name)
+        truth = cell["truth"] = _translate(
+            anchor["truth"],
+            a["truth"][name],
+            b["truth"][name],
+            gates.TRUTH,
+            lambda r: gates.truth(r, study.margins.over_coverage_ceiling),
+            _uncertainty(a, b, perf_seed, level),
+        )
+        if "decision" not in truth:
+            continue
+        worst = _worst(a, b, name, anchor["truth"])
+        truth["worst_case_slacks"] = worst
+        truth["failure_bound"] = gates.failure_leg(study, study.implementation, scenario, 0)
+        if not all(math.isfinite(x) for x in worst.values()):
+            truth.pop("decision")
+            truth["status"] = "inconclusive: undefined failure correction"
+            continue
+        truth["decision"]["passed"] &= all(x >= 0 for x in worst.values())
+        _status(truth)
+        cell["review_count_conflict"] = not cell["adjacent"] or any(
+            x["coverage_valid"] != truth["decision"]["coverage_valid"] for x in cell["adjacent"]
+        )
+        if reference is not None:
+            seed = stream_seed(record, "equivalence", scenario, name)
+            comparable = study.se_comparable(scenario, name)
+            stats = _uncertainty(a, b, seed, level)
+            if not comparable:
+                stats.pop("calibration_excess")
+            paired = cell["paired"] = _translate(
+                anchor["paired"],
+                a["paired"][name],
+                b["paired"][name],
+                gates.PAIRED + (gates.CALIBRATION if comparable else ()),
+                lambda r, valid=truth["decision"]["passed"]: gates.paired(r, valid),
+                stats,
+            )
+            _status(paired)
+    return result
+
+
+def summarize(primary, pairs):
+    width = len(primary.scenarios)
+    if not pairs or len(pairs) % width:
+        raise ValueError("incomplete primary rounds")
+    for i, pair in enumerate(pairs):
+        if pair.key != primary.key(primary.scenarios[i % width], i // width):
+            raise ValueError("misordered primary pairs")
+        primary.check(pair)
+    return {s: _scenario(primary, s, pairs[j::width]) for j, s in enumerate(primary.scenarios)}
