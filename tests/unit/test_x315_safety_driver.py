@@ -162,6 +162,7 @@ def test_reaggregation_and_missing_keys(monkeypatch, tmp_path):
     monkeypatch.setattr(run, "metadata", lambda phase: manifest)
     monkeypatch.setattr(run, "seeds", lambda phase, law, i: {"data": [law, i]})
     monkeypatch.setattr(run, "LAWS", (11,))
+    monkeypatch.setitem(run.DRAWS, 1, 18)
     directory = tmp_path / "smoke"
     directory.mkdir()
     run.publish(directory / "manifest.json", manifest)
@@ -200,7 +201,13 @@ def test_reaggregation_and_missing_keys(monkeypatch, tmp_path):
                         cover=False,
                     )
         run.publish(path, {"key": key, "draw": draw, "error": None, "core_seconds": 0.1})
-    result = run.execute(tmp_path, "smoke", 1, False)
+    result = run.merge(directory, manifest)
+    run.publish(directory / "summary.json", result)
+    with pytest.raises(ValueError, match="read-only"):
+        run.execute(tmp_path, "smoke", 1, False)
+    with pytest.raises(ValueError, match="pinned smoke summary"):
+        run.execute(tmp_path, "smoke", 1, True)
+    monkeypatch.setattr(run, "SMOKE_SUMMARY", run.digest(result))
     assert result == run.execute(tmp_path, "smoke", 1, True)
     assert result["laws"]["11"]["targets"]["ate"]["control"]["width_ratio"] == pytest.approx(0.8)
     extra = directory / "foreign"
@@ -210,7 +217,7 @@ def test_reaggregation_and_missing_keys(monkeypatch, tmp_path):
     extra.unlink()
     next(iter(paths)).unlink()
     with pytest.raises(ValueError, match="missing checkpoint"):
-        run.execute(tmp_path, "smoke", 1, False)
+        run.execute(tmp_path, "smoke", 1, True)
 
 
 def test_serialized_veto_and_relabeling():
@@ -445,3 +452,28 @@ def test_reduced_fit_collision_audit(monkeypatch):
     monkeypatch.setattr(seeds, "_external", lambda: ({"study": {71}}, {"73"}))
     with pytest.raises(ValueError, match="duplicate stream"):
         seeds._schedule.__wrapped__(3)
+
+
+def test_original_smoke_tree_and_manifest(monkeypatch):
+    from tests.diagnostics.x315_safety import run
+
+    source = {"commit": "new", "source_sha256": "newhash", "threads": {"OMP": "1"}}
+    monkeypatch.setattr(run, "SMOKE_SOURCE", run.digest("tree"))
+    monkeypatch.setattr(run, "provenance", lambda: source)
+    monkeypatch.setattr(run, "check_design", lambda: {"fixture": True})
+    changes = list(run.REPAIR_PATHS)
+    monkeypatch.setattr(
+        run, "git", lambda cmd, *args: "tree" if cmd == "ls-tree" else "\n".join(changes)
+    )
+    assert run.smoke_source(source)["commit"] == run.SMOKE_COMMIT
+    with pytest.raises(ValueError, match="pinned smoke manifest"):
+        run.metadata(1)
+    for path in (
+        "src/cleverly/production.py",
+        "tests/studies/law.py",
+        "tests/diagnostics/x315_safety/fits.py",
+    ):
+        changes.append(path)
+        with pytest.raises(ValueError, match="non-seed"):
+            run.smoke_source(source)
+        changes.pop()

@@ -1,6 +1,6 @@
 """Sizing only. Resume an interrupted VM run with the identical command.
 
-Run --phase smoke, then pilot, then forecast on the reviewed checkout.
+Verify the original smoke, then run pilot and forecast on the reviewed checkout.
 Use --verify-only to reaggregate without ever replacing a checkpoint.
 """
 
@@ -25,21 +25,29 @@ from .fits import check_design, run_draw, versions
 from .records import canonical, discrepancy, validate
 from .seeds import DRAWS, LAWS, PHASES, ROOT, TARGETS, check_schedule, seeds, words
 
+SMOKE_COMMIT = "c7f6f61e36b4d2d9c449886d215934e609553409"
+SMOKE_SOURCE = "c047b5edc783b86a8b0eb8b5d69dbedec58887ccacb732a19278de90950cd45c"
+SMOKE_MANIFEST = "8e6230893ffc4608a07e27fe09fb31ca1422537167b1d6ea58d9f9df022149ab"
+SMOKE_SUMMARY = "4df6224e9ab81abfd14c9c8ae5d53fa18eeebbf9abefeca8bf125dfc82d8e087"
+ROOT_DIR = Path(__file__).resolve().parents[3]
+SOURCE_PATHS = (
+    "src/cleverly",
+    "tests/studies",
+    "tests/diagnostics/x315_block_noise",
+    "tests/diagnostics/x315_safety",
+)
+REPAIR_PATHS = {"tests/diagnostics/x315_safety/run.py", "tests/diagnostics/x315_safety/seeds.py"}
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=ROOT_DIR, text=True).strip()
+
 
 def provenance() -> Record:
     import cleverly
 
-    root = Path(__file__).resolve().parents[3]
-
-    def git(*args):
-        return subprocess.check_output(["git", *args], cwd=root, text=True).strip()
-
-    paths = (
-        "src/cleverly",
-        "tests/studies",
-        "tests/diagnostics/x315_block_noise",
-        "tests/diagnostics/x315_safety",
-    )
+    paths = SOURCE_PATHS
+    root = ROOT_DIR
     require(
         not git("status", "--porcelain", "--untracked-files=all", "--", *paths), "dirty sources"
     )
@@ -79,7 +87,23 @@ def provenance() -> Record:
     }
 
 
+def smoke_source(source: Record) -> Record:
+    """Compare the exact original source tree. Only seed routing may differ."""
+    require(
+        digest(git("ls-tree", "-r", SMOKE_COMMIT, "--", *SOURCE_PATHS)) == SMOKE_SOURCE,
+        "original source hash",
+    )
+    changed = git(
+        "diff", "--no-renames", "--name-only", SMOKE_COMMIT, source["commit"], "--", *SOURCE_PATHS
+    )
+    require(set(changed.splitlines()) <= REPAIR_PATHS, "non-seed smoke source change")
+    return {**source, "commit": SMOKE_COMMIT, "source_sha256": SMOKE_SOURCE}
+
+
 def metadata(phase: int) -> Record:
+    source = provenance()
+    if phase == 1:
+        source = smoke_source(source)
     check_mutations()
     settings = canonical(
         {
@@ -99,7 +123,13 @@ def metadata(phase: int) -> Record:
             "design": check_design(),
         }
     )
-    return {"source": provenance(), "settings": settings, "settings_sha256": digest(settings)}
+    if phase == 3:
+        settings["fit_schedule"] = check_schedule(phase)
+        settings["smoke_summary_sha256"] = SMOKE_SUMMARY
+    manifest = {"source": source, "settings": settings, "settings_sha256": digest(settings)}
+    if phase == 1:
+        require(digest(manifest) == SMOKE_MANIFEST, "pinned smoke manifest")
+    return manifest
 
 
 def inventory(directory: Path, manifest: Record) -> dict[Path, Record]:
@@ -257,6 +287,7 @@ def save_or_verify(path: Path, payload: Record, verify: bool) -> None:
 def execute(output: Path, name: str, workers: int, verify: bool) -> Record:
     directory = output / name
     phase = PHASES[name]
+    require(phase != 1 or verify, "original smoke is read-only")
     if not verify:
         directory.mkdir(parents=True, exist_ok=True)
     stamp = directory / "manifest.json"
@@ -279,6 +310,11 @@ def execute(output: Path, name: str, workers: int, verify: bool) -> Record:
             for item in pool.map(worker, jobs):
                 print(item, flush=True)
     result = merge(directory, manifest)
+    if phase == 1:
+        require(
+            len(result["checkpoints"]) == 18 and digest(result) == SMOKE_SUMMARY,
+            "pinned smoke summary",
+        )
     save_or_verify(summary, result, verify)
     require(not result["stops"], str(result["stops"]))
     return result
@@ -301,6 +337,8 @@ def main() -> None:
     parser.add_argument("--verify-only", action="store_true")
     args = parser.parse_args()
     require(args.workers > 0, "workers")
+    if args.phase == "smoke":
+        require(args.verify_only, "original smoke is read-only")
     if args.phase == "forecast":
         project(args.output, args.verify_only)
     else:
