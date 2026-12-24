@@ -1,5 +1,6 @@
 """Ordinary point TMLE comparisons, including complete paired property draws."""
 
+import hashlib
 from collections import Counter, defaultdict
 from dataclasses import asdict
 from importlib import import_module
@@ -81,6 +82,11 @@ def _streams(module, batch):
                 raise ValueError("paired property stream split")
             keys.append(Key(f"property/{name}", j, {"fits": fits, "fit_seed": 0}))
         yield keys
+
+
+def _fingerprint(frame):
+    values = pd.util.hash_pandas_object(frame, index=True).to_numpy()
+    return hashlib.sha256(values.tobytes()).hexdigest()
 
 
 def _fit(module, key, drawn, fit, cells, *, batch=None):
@@ -171,6 +177,7 @@ def _canonical(module, batch, key):
     outcome["fits"] = [
         dict(asdict(r), shown=bool(supplies_inference(r.inference))) for r in records
     ]
+    outcome["sample"] = _fingerprint(drawn[0])
     return [outcome]
 
 
@@ -180,6 +187,7 @@ def _weighted(module, key):
     outcomes = []
     original = module.fit_cleverly
     estimates = []
+    sample = _fingerprint(frame)
 
     def capture(*args, **kwargs):
         result = original(*args, **kwargs)
@@ -197,6 +205,10 @@ def _weighted(module, key):
                 module._cells_of,
             )
         outcome["fits"] = [_estimate(e) for e in estimates]
+        outcome["sample"] = sample
+        expected = 2 if payload[0] in ("learner_weight_necessity", "weight_necessity") else 1
+        if not outcome["failure"] and len(estimates) != expected:
+            raise ValueError("missing property fit")
         outcomes.append(outcome)
     return outcomes
 
@@ -218,7 +230,7 @@ def _estimate(e):
 
 
 def _check(a, b):
-    if a["cell"] != b["cell"]:
+    if a["cell"] != b["cell"] or a["sample"] != b["sample"]:
         raise ValueError("unpaired property fits")
     for left, right in zip_longest(a["fits"], b["fits"], fillvalue={}):
         if (right.get("support") == "supported" and left.get("support") != "supported") or (
@@ -240,6 +252,20 @@ def _check(a, b):
             if k not in ("std_error", "covered", "rejected")
         ):
             raise ValueError("point, control or design changed")
+
+
+def _state(fit):
+    if not fit:
+        return "absent"
+    return fit["support"] + ("/shown" if fit["shown"] else "/withheld")
+
+
+def _limits(counts):
+    return {
+        key: asdict(prop.clopper_pearson(counts[key], counts["attempted"], confidence_level=0.99))
+        for key in counts
+        if key.endswith(("_gain", "_drop"))
+    }
 
 
 class Ordinary:
@@ -299,15 +325,19 @@ class Ordinary:
                 for index, (left, right) in enumerate(
                     zip_longest(a["fits"], b["fits"], fillvalue={})
                 ):
-
-                    def state(fit):
-                        return fit.get("support", "absent") + (
-                            "/shown" if fit.get("shown") else "/withheld" if fit else ""
-                        )
-
-                    counts[f"fit/{index}/{state(left)}->{state(right)}"] += 1
+                    prefix = f"fit/{index}/"
+                    counts[f"{prefix}{_state(left)}->{_state(right)}"] += 1
+                    for name, attr, value in (
+                        ("supported", "support", "supported"),
+                        ("shown", "shown", True),
+                    ):
+                        a_has = left.get(attr) == value
+                        b_has = right.get(attr) == value
+                        counts[prefix + name + "_gain"] += int(b_has and not a_has)
+                        counts[prefix + name + "_drop"] += int(a_has and not b_has)
         return {
             "primary": self.primary.summarize(primary),
             "properties": self.reader.summarize(*(pd.DataFrame(rows) for rows in frames)),
             "transitions": dict(transitions),
+            "exact_99": {cell: _limits(counts) for cell, counts in transitions.items()},
         }
