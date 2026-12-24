@@ -192,6 +192,35 @@ class TestTheSampleRealisesTheLaw:
 # ---------------------------------------------------------------------------- E1
 
 
+def _check_oracle_trace(result: Any, guard: tuple[str, ...]) -> None:
+    """The exact fit stays at the oracle through the round and closing solve."""
+    data = result.data
+    fit = result.repeats[0].fluctuations["mean"]
+    recorded = data.treatment_recorded & data.observed
+    assert np.any(data.treatment_recorded & ~data.observed)
+    assert np.any(~data.treatment_recorded & data.observed)
+    y = result.nuisance.scaler.scale(data.outcome)[recorded]
+    q = fit.targeted.observed[recorded]
+    expected = data.weights[recorded] @ (y * np.log(q) + (1 - y) * np.log1p(-q))
+    assert fit.loglik == pytest.approx(expected, rel=1e-12)
+    if "Q" in guard:
+        # Every incomplete row contributes a negative response to every arm.
+        indicators = np.column_stack([_composite_indicator(data, a) for a in data.arm_codes])
+        g = fit.mechanism.propensity
+        assert g.shape == indicators.shape
+        assert np.any(g.sum(axis=1) < 1)
+        mechanism = data.weights @ np.log(np.where(indicators, g, 1 - g)).sum(axis=1)
+        assert fit.mechanism.loglik == pytest.approx(mechanism, rel=1e-12)
+        expected += mechanism
+    else:
+        assert fit.mechanism is None
+    record = fit.reduction
+    assert record.exit_reason == "tolerance"
+    assert len(record.trace) == record.rounds + 1
+    for row in record.trace:
+        assert row[-1] == pytest.approx(expected, rel=1e-12)
+
+
 @pytest.mark.parametrize("key", LAWS)
 @pytest.mark.parametrize("guard", (None, *GUARDS))
 @pytest.mark.parametrize("weighted", (False, True))
@@ -210,6 +239,7 @@ def test_e1_the_oracle_fit_is_exact(key: str, guard: Any, weighted: bool) -> Non
             )
             np.testing.assert_allclose(per_cell, law.eif(name), atol=1e-12, rtol=0)
     if guard:
+        _check_oracle_trace(result, guard)
         parts = _parts(result)
         for arm in result.data.arm_codes:
             assert float(np.max(np.abs(parts.d_g[arm]))) < 1e-12
