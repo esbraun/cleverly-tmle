@@ -132,6 +132,8 @@ def test_fixed_g_refit_checks_only_required_predictions_and_keeps_training_prior
             route="complete_g",
             guard=("g",),
             stage="refit",
+            bounds=(0.1, 0.9),
+            nuisance_bound=0.1,
         )
 
     slabs[0].gr1[0, 0] = 2.0
@@ -160,6 +162,8 @@ def test_randomized_refit_rejects_nonfinite_signed_prediction():
             route="randomized_missing",
             guard=("Q", "g"),
             stage="refit",
+            bounds=(0.1, 0.9),
+            nuisance_bound=0.1,
         )
     assert err.value.detail["family"] == "r_m" and err.value.detail["row"] == 1
 

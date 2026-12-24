@@ -1754,11 +1754,13 @@ class DRTMLE(TMLE):
             families=families,
         )
 
-        if treatment_policy is not None and failure is not None:
+        if failure is not None:
             production, diagnostics, _, slabs = fitted
             assert isinstance(production, ReducedSet)
             return replace(production, evaluation_failure=failure), diagnostics, (), slabs
-        if treatment_policy is None:
+        # Targeting validates every refit under its active design bounds. Here the
+        # ordinary signed targets retain the original pair, even in a sweep.
+        if treatment_policy is None and stage == "entry":
             production, diagnostics, evaluated, slabs = fitted
             issue = check_reductions(
                 data,
@@ -1768,12 +1770,16 @@ class DRTMLE(TMLE):
                 slabs,
                 route=route,
                 guard=self.guard,
+                bounds=g_bounds,
+                nuisance_bound=self.nuisance_bound
+                if missingness_bound is None
+                else missingness_bound,
                 stage=stage,
             )
-            if failure is not None or issue is not None:
+            if issue is not None:
                 assert isinstance(production, ReducedSet)
                 return (
-                    replace(production, evaluation_failure=failure or issue),
+                    replace(production, evaluation_failure=issue),
                     diagnostics,
                     (),
                     slabs,
