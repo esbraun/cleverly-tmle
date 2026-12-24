@@ -21,9 +21,11 @@ The notes also say whether the estimate or its band is
 has no coverage claim. For point TMLE arm estimates, check the notes for
 [assumptions about possible outcomes](../user-guide/inference.md#when-rare-outcomes-are-missing)
 even when the interval is supported. With clusters, the notes also say that the interval describes
-[a population of clusters](../user-guide/inference.md#kinds-of-clusters-the-sample-can-miss). The figure does not mark an experimental result, so read the notes, or
-the result's `summary()`, before you publish a figure. Each function's documentation says what
-its notes cover.
+[a population of clusters](../user-guide/inference.md#kinds-of-clusters-the-sample-can-miss).
+
+Before you publish a figure, read `cleverly.plotting.notes(fig)`. When a targeting plot draws
+brackets for the TOC band, the notes give the band label and reason for the selected score.
+The band note in `TargetingCurve.summary()` describes only the primary score.
 
 Every plot takes the same formatting keywords. `title=` and `subtitle=` replace the short default
 title and the subtitle under it, which names the estimate and its headline number; `False`
