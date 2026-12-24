@@ -330,11 +330,19 @@ def _pair_inputs(
     """Rank and rescale on the two-arm population, in input order."""
     pair = (columns == carrier) | (columns == other)
 
-    def share(matrix: FloatArray) -> FloatArray:
-        own = matrix[pair, carrier]
-        return own / (own + matrix[pair, other])
+    bounded = shape[pair, carrier]
+    share = bounded / (bounded + shape[pair, other])
+    own = raw[pair, carrier]
+    total = own + raw[pair, other]
+    score = np.divide(own, total, out=share.copy(), where=total > 0.0)
+    return pair, score, share, (columns[pair] == carrier).astype(float)
 
-    return pair, share(raw), share(shape), (columns[pair] == carrier).astype(float)
+
+def _pair_ranks_defined(raw: FloatArray, columns: IntArray) -> bool:
+    """An on-pair 0/0 requires zero on the observed arm and at least one other arm."""
+    zero = raw[np.arange(len(columns)), columns] == 0.0
+    # Even rows with zero weight participate in score ties.
+    return not zero.any() or not (np.count_nonzero(raw[zero] == 0.0, axis=1) > 1).any()
 
 
 def pair_odds(
@@ -359,7 +367,9 @@ def pair_odds(
     the carrying arm's rows to the other arm's weight mass. For an ATT of ``a`` against ``r`` the
     carrier is ``r``; for the ATC it is ``a``. With two arms on the simplex the share is the
     carrier's own propensity, so this is that arm's calibration. A numeric bound truncates the
-    calibrated share at it.
+    calibrated share at it. If both raw probabilities vanish on a pair row, rank it by
+    its bounded share (one half for equal lower clips). Every defined raw rank, including
+    zero, is retained.
 
     Parameters
     ----------
@@ -653,6 +663,7 @@ def variance_mechanism(
         its own rows (:func:`_calibrated_arm`).
     guard : bool, default=False
         On an eligible in-sample fit, consider raising the row minimum from 20 to 160.
+        Every on-pair raw share must be defined, even at zero weight.
         All marginal and pair levels must pass the local frequency screen and all reference
         choices must preserve the sparse-arm and concentration flags.
 
@@ -669,6 +680,7 @@ def variance_mechanism(
         and cluster is None
         and strata is None
         and np.all(np.bincount(columns[w > 0.0], minlength=k) >= _POOL_MIN)
+        and _pair_ranks_defined(raw, columns)
     ):
         return _guarded_mechanism(
             raw,

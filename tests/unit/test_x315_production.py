@@ -114,6 +114,70 @@ def test_nonreference_pair_alone_vetoes():
         np.testing.assert_array_equal(kept.mean, x.version(20).mean)
 
 
+@pytest.mark.parametrize("weight", [0.0, 1.0])
+def test_undefined_on_pair_rank_vetoes_every_reference(weight, monkeypatch):
+    x = _inputs([[0.3, 0.36, 0.34], [0.36, 0.3, 0.34]], [[90, 110, 100], [110, 90, 100]])
+    bounds = (0.25, 0.75)
+    x = replace(
+        x, options={"mean_bounds": bounds, "conditional_bounds": bounds, "auto_bound": 0.01}
+    )
+    with np.errstate(all="raise"):
+        for observed in (0, 1):
+            raw = x.raw.copy()
+            weights = x.weights.copy()
+            row = np.flatnonzero(x.columns == observed)[0]
+            weights[row] = weight
+            raw[row] = [1, 0, 0]
+            shape = raw.clip(*bounds)
+            current = replace(x, raw=raw, mean=shape, conditional=shape, weights=weights)
+            for ref in range(3):
+                case = replace(current, reference=ref)
+                baseline, pooled = case.version(20), case.version(160)
+                assert not np.array_equal(baseline.mean, pooled.mean)
+                actual = replace(case, options={**case.options, "guard": True}).version(20)
+                # The only undefined pair is 1/2. A row of arm 0 is outside it.
+                expected = pooled if observed == 0 else baseline
+                np.testing.assert_array_equal(actual.mean, expected.mean)
+                np.testing.assert_array_equal(actual.conditional, expected.conditional)
+                assert np.isfinite(actual.conditional).all()
+                assert (actual.conditional > 0).all()
+        # No other guard forces this fallback.
+        monkeypatch.setattr(cal, "_pair_ranks_defined", lambda raw, columns: True)
+        bypass = replace(current, options={**current.options, "guard": True}).version(20)
+        np.testing.assert_array_equal(bypass.mean, current.version(160).mean)
+        with pytest.raises(ValueError, match="defined raw pair ranks"):
+            current.pair(1, 2, 20, x.raw, x.raw)
+
+
+@pytest.mark.parametrize("clustered", [False, True])
+@pytest.mark.parametrize("bounds", [None, (0.3, 0.7)])
+def test_undefined_pair_baseline_ties_only_the_undefined_row(clustered, bounds):
+    # A small fit. The three true carrier fractions are 1/4, 1/2 and 3/4.
+    # The middle group includes a carrier whose raw pair share is undefined.
+    x = _inputs(
+        [[0.6, 0, 0.4], [0.4, 0.3, 0.3], [0.2, 0.6, 0.2]], [[0, 25, 75], [0, 50, 50], [0, 75, 25]]
+    )
+    raw = x.raw.copy()
+    raw[100] = [1, 0, 0]
+    shape = raw.clip(0.2, 0.8)
+    cluster = np.arange(300) if clustered else None
+    with np.errstate(all="raise"):
+        for a, b in ((1, 2), (2, 1)):
+            _, rank, _, _ = cal._pair_inputs(raw, shape, a, b, x.columns)
+            expected = np.repeat([0, 0.5, 0.75], 100)
+            rates = np.repeat([0.25, 0.5, 0.75], 100)
+            if a == 2:
+                expected, rates = 1 - expected, 1 - rates
+            np.testing.assert_allclose(rank, expected, atol=1e-15)
+            assert rank[100] == rank[101] == 0.5
+            if bounds is not None:
+                rates = rates.clip(*bounds)
+            odds = cal.pair_odds(
+                raw, shape, a, b, x.columns, x.weights, 20, cluster=cluster, bounds=bounds
+            )
+            np.testing.assert_allclose(odds, np.where(x.columns == a, 1 / rates - 1, 0))
+
+
 def _reader(a, kind, ratio, *, n=200, arms=2):
     """Change just the first carrier's final weight, never the flat block."""
     values = np.full((arms * n, arms), 0.5)

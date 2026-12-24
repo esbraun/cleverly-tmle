@@ -79,6 +79,10 @@ class Inputs:
                 vals[w > 0] = pair[:, a] / (pair[:, a] + pair[:, b])
             return vals
 
+        # This development decomposition presupposes defined raw pair scores.
+        # Undefined fitted shares have a separate fixed baseline oracle in the unit tests.
+        if np.any(self.raw[rows, a] + self.raw[rows, b] == 0):
+            raise ValueError("development diagnostic requires defined raw pair ranks")
         score = share(self.raw)
         _, ids = calibration.calibrate(score, y, w, k)
         return (
