@@ -982,6 +982,7 @@ def attempt_table(rows: pd.DataFrame) -> pd.DataFrame:
 #: the shared truth gates (bias, a 0.90 coverage floor), as every study does.
 PRIMARY_CELLS: Final[tuple[str, ...]] = tuple(name for name, cell in CELLS.items() if cell.gated)
 PRIMARY_REPLICATES: Final[int] = 2_000
+PRIMARY_N: Final[int] = CELLS["site"].n
 GATES_FILE: Final[str] = "gates.csv"
 ATTEMPTS_FILE: Final[str] = "attempts.csv"
 COUNTS_FILE: Final[str] = "counts.csv"
@@ -998,7 +999,7 @@ STUDY = StudyRecord(
     anchor="clustered-arm-interval-at-few-effective-clusters",
     scenarios=SCENARIOS,
     replicates=PRIMARY_REPLICATES,
-    n=CELLS["site"].n,
+    n=PRIMARY_N,
     scenario_n={name: CELLS[name].n for name in PRIMARY_CELLS},
     seed=SEED,
     resampling_seed=RESAMPLING_SEED,
@@ -1114,8 +1115,8 @@ def _primary_fit(key: tuple[str, int, int], drawn: Any) -> list[dict[str, Any]]:
 
 def draw_and_fit(*, replicates: int, n: int, n_jobs: int = STUDY_JOBS) -> replication.PhaseResult:
     """Fit every declared primary replication, one checkpoint per key, at each scenario's size."""
-    if n != STUDY.n:
-        raise ValueError(f"the study is declared at n = {STUDY.n}, not {n}")
+    if n != PRIMARY_N:
+        raise ValueError(f"the study is declared at n = {PRIMARY_N}, not {n}")
     outcomes = replication.fit_primary(
         [(name, index, STUDY.n_of(name)) for name in SCENARIOS for index in range(replicates)],
         _primary_fit,
