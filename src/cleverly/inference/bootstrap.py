@@ -170,9 +170,9 @@ class BootstrapResult:
         Refits that raised, including targeting failures. Weak overlap can leave a resample
         with an empty treatment arm in some stratum, and a cross-fitted replicate is
         also refused by the fold preflight when its own draw leaves an arm or an
-        outcome class out of a training complement. Either way the interval below is
-        *conditional* on the replicates that ran, and this count is how far it is from
-        the one that was asked for.
+        outcome class out of a training complement. With ordinary failures only, the
+        interval is conditional on the replicates that ran. A targeting safety failure
+        withholds the entire distribution.
     resampling : str
         Whether rows or clusters were resampled.
     std_errors : dict of str to ndarray, default={}
@@ -808,9 +808,9 @@ def run_bootstrap(
         Validated study data to resample.
     refit : callable
         Maps a resampled container of the same type to a mapping of estimand name to
-        ``(estimate, standard error)`` (:data:`RefitFn`).  Replicates that raise are
-        dropped and counted rather than aborting the run: with weak overlap a resample
-        can easily end up with an empty treatment arm in some stratum.
+        ``(estimate, standard error)`` (:data:`RefitFn`).  Ordinary failed refits are
+        dropped and counted. A DR-TMLE targeting safety failure withholds the entire
+        bootstrap distribution and is recorded in ``targeting_failures``.
     n_replicates : int
         How many replicates to draw.
     resampling : {"auto", "iid", "cluster"}
@@ -870,7 +870,8 @@ def run_index_bootstrap(
         Validated study data. Its clusters, if any, are refused: this draw is by row.
     refit : callable
         Maps a ``(n,)`` row index, repeats kept, to a mapping of estimand name to
-        ``(estimate, standard error)``. Replicates that raise are dropped and counted.
+        ``(estimate, standard error)``. Ordinary failed refits are dropped and counted.
+        A DR-TMLE targeting safety failure withholds the entire distribution.
     n_replicates : int
         How many replicates to draw.
     random_state : int or None
