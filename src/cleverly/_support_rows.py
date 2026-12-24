@@ -7349,8 +7349,9 @@ def _structural_rows() -> list[SupportRow]:
     with_five_fold = ("structural-nested-mean", _STRUCTURAL_REPEATED)
     model = (
         "The intervals are valid under the linear structural nested mean model with the "
-        "declared blip features. The study laws satisfy that model. A G42 match describes "
-        "the fit configuration. Check treatment overlap in your sample and validate your "
+        "declared blip features. The study laws satisfy that model. A G42 match covers "
+        "the blips and reference mean. Regimen means and differences each need their own study "
+        "check. Check treatment overlap in your sample and validate your "
         "learners separately. Even a fit without a positivity warning can lack overlap.",
     )
     limits = (
@@ -7372,7 +7373,7 @@ def _structural_rows() -> list[SupportRow]:
         "splits under-covered on thin cells.",
     )
     five_fold = (
-        "Every estimate was measured with one split of ten folds and of five folds at "
+        "Study estimates were measured with one split of ten folds and of five folds at "
         "n = 2,000, on the same draws (structural-nested-mean-repeated).",
     )
 
@@ -7381,7 +7382,7 @@ def _structural_rows() -> list[SupportRow]:
         return (
             *model,
             "Measured at two folds with 11 splits on i.i.d. unweighted data with GLM nuisances "
-            "on laws where they are correct (structural-nested-mean-repeated): every estimate "
+            "on laws where they are correct (structural-nested-mean-repeated): each study estimate "
             f"at n = 2,000, and every estimate of {ladder} at 500, 2,000 and 8,000. Other n, "
             "n above 8,000 included, and odd split counts above 11 are a stated transfer by "
             "theory.",
@@ -7412,7 +7413,7 @@ def _structural_rows() -> list[SupportRow]:
         treatment: tuple[str, ...] = _TWO,
         weighting: str = "none",
         dependence: str = "iid",
-        regimens: bool = True,
+        targets: tuple[MeasuredTarget, ...] | None,
         covariate_features: bool = False,
         extra: tuple[str, ...] = (),
         evidence: tuple[str, ...] = study,
@@ -7432,7 +7433,7 @@ def _structural_rows() -> list[SupportRow]:
             kind="longitudinal",
             engine=("snmm",),
             family=frozenset(
-                ("end_of_study", "blips", *(("regimens", "static") if regimens else ()))
+                ("end_of_study", "blips", *(("regimens", "static") if targets else ()))
             ),
             outcome=CONTINUOUS,
             missing=("complete",),
@@ -7451,8 +7452,18 @@ def _structural_rows() -> list[SupportRow]:
             tuple(cells),
             None,
             (*(repeated(ladder) if is_repeated else (*limits, *single)), *extra),
+            targets=targets,
         )
 
+    two = (2, 2)
+    always = (*_levels("1", visits=two), *_differences("1", reference="0", visits=two))
+    binary = (
+        *always,
+        *_levels(("1", "0"), ("0", "1"), visits=two),
+        *_differences(("1", "0"), reference="0", visits=two),
+    )
+    mid = ("dose=0.5", "dose=0.25")
+    high = ("dose=1.0", "dose=-0.5")
     covariate_feature = (
         "A feature that reads a time-varying covariate reports the blips and the "
         "reference mean only. A static level or contrast is refused.",
@@ -7464,16 +7475,38 @@ def _structural_rows() -> list[SupportRow]:
                 *_structural_cells("s2", "h", "p", "m"),
                 *_structural_five_fold_cells("s2", "h", "p", "m"),
             ],
+            targets=binary,
             extra=five_fold,
             evidence=with_five_fold,
         ),
-        row("G42.three_nodes", _structural_cells("s3"), treatment=("2", "2", "2")),
-        row("G42.categorical", _structural_cells("k"), treatment=("3", "3")),
-        row("G42.dose", _structural_cells("c"), treatment=("continuous", "continuous")),
+        row(
+            "G42.three_nodes",
+            _structural_cells("s3"),
+            treatment=("2", "2", "2"),
+            targets=_differences("1", ("1", "0", "1"), reference="0", visits=(3, 3)),
+        ),
+        row(
+            "G42.categorical",
+            _structural_cells("k"),
+            treatment=("3", "3"),
+            targets=(
+                *_levels(("1", "2"), visits=two),
+                *_differences(("1", "2"), ("2", "1"), reference="0", visits=two),
+            ),
+        ),
+        row(
+            "G42.dose",
+            _structural_cells("c"),
+            treatment=("continuous", "continuous"),
+            targets=(
+                *_levels(mid, visits=two),
+                *_differences(mid, high, reference="dose=0.0", visits=two),
+            ),
+        ),
         row(
             "G42.covariate_feature",
             [*_structural_cells("l"), *_structural_five_fold_cells("l")],
-            regimens=False,
+            targets=None,
             covariate_features=True,
             extra=(*covariate_feature, *five_fold),
             evidence=with_five_fold,
@@ -7481,6 +7514,7 @@ def _structural_rows() -> list[SupportRow]:
         row(
             "G42.weighted",
             _structural_cells("s2w"),
+            targets=always,
             weighting="fixed",
             extra=(
                 "With lognormal weights, two estimates that rest on about six rows covered 0.940 "
@@ -7490,6 +7524,7 @@ def _structural_rows() -> list[SupportRow]:
         row(
             "G42.clustered",
             [*_structural_cells("s2c"), *_STRUCTURAL_THIN_CELLS],
+            targets=always,
             dependence="clustered",
             extra=(
                 "An estimate that fewer than 40 clusters decide reads a Student t. In three laws "
@@ -7512,12 +7547,13 @@ def _structural_rows() -> list[SupportRow]:
             "G42.repeated",
             _structural_repeated_cells("s2", "h", "p", "m"),
             evidence=(_STRUCTURAL_REPEATED,),
+            targets=binary,
             is_repeated=True,
         ),
         row(
             "G42.repeated_covariate_feature",
             _structural_repeated_cells("l"),
-            regimens=False,
+            targets=None,
             covariate_features=True,
             extra=covariate_feature,
             evidence=(_STRUCTURAL_REPEATED,),
@@ -10021,7 +10057,7 @@ def _with_targets(rows: Iterable[SupportRow]) -> tuple[SupportRow, ...]:
     return tuple(
         replace(
             row,
-            targets=measured.get(row.id),
+            targets=measured.get(row.id, row.targets),
             measured_bands=bands.get(row.id, ()),
             limits=(*row.limits, *((STUDIED_PLANS[row.id],) if row.id in STUDIED_PLANS else ())),
         )

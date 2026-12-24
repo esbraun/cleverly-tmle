@@ -6030,6 +6030,8 @@ def _regimen_text(regimen: Descriptor) -> str:
         return f"the plan ({', then '.join(nodes)})"
     if regimen.isdigit():
         return f"static arm {regimen}"
+    if regimen.startswith("dose="):
+        return f"dose {regimen.removeprefix('dose=')}"
     if regimen.startswith("x"):
         return f"the odds tilt {regimen}"
     if regimen.startswith("separable("):

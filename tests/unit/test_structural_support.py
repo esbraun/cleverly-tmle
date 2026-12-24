@@ -6,7 +6,7 @@ estimate and the Wald interval. Each class below names a component that can vani
 witness that fails when it does.
 
 * ``TestTheStudyRowsCoverTheFit`` pins that a cross-fitted ``GLM`` fit of two binary nodes reads
-  ``supported`` on ``G42.two_nodes``, that its band stays ``experimental``, and that the fit
+  a separate label for each target on ``G42.two_nodes``, that its band stays ``experimental``, and that the fit
   reads ``experimental`` once the ``G42`` rows are removed.
 * ``TestAnUncoveredFitReadsExperimental`` pins the label, the reason and the nearest row of an
   in-sample fit, which no row covers, at every surface a reader meets: the estimate, the frame,
@@ -84,17 +84,36 @@ def uncovered() -> Any:
     return fit(n_folds=1)
 
 
+def _assert_labels(result: Any, row: str, missed: set[str]) -> None:
+    """Check the final report and every split of a covered configuration."""
+    assert missed < set(result.estimates)
+    for estimates in [result.estimates, *(part.estimates for part in result.repeats)]:
+        for name, estimate in estimates.items():
+            record = estimate.support
+            assert record.row == row, name
+            if name in missed:
+                assert record.label == "experimental" and record.evidence == (), name
+                assert record.reason.startswith(f"Row {row} measured only "), name
+                assert record.row_record is not None
+                assert record.row_record == estimates["ey_reference"].support
+            else:
+                assert record.label == "supported", name
+                assert record.row_record is None
+
+
 class TestTheStudyRowsCoverTheFit:
-    def test_every_estimate_is_supported_on_the_two_node_row(self, result: Any) -> None:
-        assert result.estimates
+    def test_the_zero_regimen_needs_its_own_check(self, result: Any) -> None:
+        _assert_labels(result, "G42.two_nodes", {"ey_regimen[never]"})
+        assert result["ey_regimen[never]"].psi == result["ey_reference"].psi
         for name, estimate in result.estimates.items():
-            assert estimate.support.label == "supported", name
-            assert estimate.support.row == "G42.two_nodes", name
-            assert estimate.support.evidence == (
+            assert _support.before_target_check(estimate.support).evidence == (
                 "structural-nested-mean",
                 "structural-nested-mean-repeated",
             ), name
-        assert set(result.to_frame()["support"]) == {"supported"}
+        assert list(result.to_frame()["support"]) == [
+            estimate.support.label for estimate in result.estimates.values()
+        ]
+        assert "ey_regimen[never]" in result.summary().note("experimental").text
 
     def test_the_band_is_experimental_because_the_row_licenses_no_band(self, result: Any) -> None:
         assert result.simultaneous is not None
@@ -118,7 +137,9 @@ class TestTheStudyRowsCoverTheFit:
         of the study found biased; the label does not single the learner out.
         """
         booster = HistGradientBoostingRegressor(max_iter=10)
-        estimate = fit(regression_learner=booster)["ey_regimen[always]"]
+        result = fit(regression_learner=booster)
+        _assert_labels(result, "G42.two_nodes", {"ey_regimen[never]"})
+        estimate = result["ey_regimen[always]"]
         assert estimate.support.label == "supported"
         assert estimate.support.row == "G42.two_nodes"
         assert any("rate condition" in limit for limit in estimate.support.limits)
@@ -446,9 +467,9 @@ class TestARepeatedFitKeysItsSplits:
     @pytest.mark.parametrize("repeats", [11, 13])
     def test_odd_counts_from_eleven_read_supported_on_the_repeated_row(self, repeats: int) -> None:
         result = repeated(repeats=repeats)
-        for name, estimate in result.estimates.items():
-            assert estimate.support.label == "supported", name
-            assert estimate.support.row == REPEATED_ROW, name
+        _assert_labels(result, REPEATED_ROW, {"ey_regimen[never]"})
+        derived = result.contrast(lambda x: x[0] - x[1], ["ey_regimen[always]", "ey_reference"])
+        assert derived.support.label == "experimental"
 
     def test_an_even_count_reads_experimental(self) -> None:
         reason = _reason(repeated(repeats=12))
@@ -542,8 +563,9 @@ class TestARepeatedFitKeysItsSplits:
         assert copies.n_repeats == 11
         assert copies.config.support_key.splitting == ("cross_fitted",)
         assert copies.config.support_key == single.config.support_key
+        _assert_labels(copies, "G42.two_nodes", {"ey_regimen[never]"})
         for name, estimate in single.estimates.items():
-            assert copies[name].support.label == "supported", name
+            assert copies[name].support == estimate.support, name
             assert copies[name].support.row == "G42.two_nodes", name
             assert copies[name].psi == estimate.psi, name
             assert copies[name].std_error == estimate.std_error, name

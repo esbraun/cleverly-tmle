@@ -55,8 +55,10 @@ from .._summary import Detail, Summary, check_detail
 from .._support import (
     UNCLASSIFIED,
     Classification,
+    Descriptor,
     Support,
     SupportKey,
+    Target,
     band_shape,
     band_support,
     classify_structural_fit,
@@ -170,6 +172,7 @@ from .estimator import (
     _effective,
     _reference_df,
     refuse_unsupported,
+    with_target_check,
 )
 from .regimen import DynamicRegimen, Regimen, _same_label, resolve_regimens
 
@@ -1078,6 +1081,34 @@ class _StaticRegimen:
     label: str
     values: tuple[object, ...]
     codes: tuple[float, ...]
+
+
+def _regimen_targets(
+    data: LongitudinalData,
+    regimens: Sequence[_StaticRegimen],
+    reference: _StaticRegimen | None,
+) -> dict[str, Target]:
+    """Identify static targets by resolved codes, keeping each dose and the actual reference."""
+    plans: dict[str, Descriptor] = {}
+    for regimen in regimens:
+        path = tuple(
+            f"dose={code or 0.0!r}" if _is_dose(data, time) else str(int(code))
+            for time, code in enumerate(regimen.codes, 1)
+        )
+        plans[regimen.label] = path[0] if len(set(path)) == 1 else path
+    targets = {}
+    for label, plan in plans.items():
+        targets[f"ey_regimen[{label}]"] = Target("level", (plan,), data.n_times)
+        if reference is not None and label != reference.label:
+            name = f"ate_regimen[{label} vs {reference.label}]"
+            targets[name] = Target("difference", (plan, plans[reference.label]), data.n_times)
+    return targets
+
+
+def _check_regimens(estimates: dict[str, ParameterEstimate], targets: Mapping[str, Target]) -> None:
+    """Check only static estimates. Blips and the reference mean keep the configuration label."""
+    for name, target in targets.items():
+        estimates[name] = with_target_check(estimates[name], target)
 
 
 def _code_of(data: LongitudinalData, regimen: Regimen, time: int) -> float:
@@ -2061,6 +2092,7 @@ class StructuralNestedMean:
             self._memory_counts(prepared, nodes, regimens, len(draws), draws[0][0].n_folds),
         )
         limiting = _limiting_rows(prepared, nodes)
+        targets = _regimen_targets(prepared, regimens, reference)
         parts: list[StructuralRepeat] = []
         statuses: list[InferenceStatus] = []
         kinds: dict[str, str] = {}
@@ -2090,6 +2122,8 @@ class StructuralNestedMean:
                     fold_redraws += extra
                     learner_redraws += 1
             part, kinds, status = fitted
+            # Cluster restamping has now set or withheld each interval.
+            _check_regimens(part.estimates, targets)
             parts.append(replace(part, fold_redraws=fold_redraws, learner_redraws=learner_redraws))
             statuses.append(status)
         repeated = len(parts) > 1
@@ -2097,6 +2131,7 @@ class StructuralNestedMean:
         _warn_weak_identification(nodes, diagnostics.identification_ratio, self.positivity_margin)
         # One draw passes through both unchanged, so ``repeats=1`` is the one-split fit.
         estimates = median_estimates(with_precedent_status([part.estimates for part in parts]))
+        _check_regimens(estimates, targets)
         status = precedent_status(statuses)
         _warn_thin_cell(
             diagnostics.limiting_cell,
