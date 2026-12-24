@@ -26,6 +26,7 @@ from cleverly.datasets import make_longitudinal
 from cleverly.exceptions import CapabilityError
 from tests.studies import two_fold as study
 from tests.studies import two_fold_laws as laws
+from tests.studies import two_fold_package as package
 from tests.studies import two_fold_run as run
 from tests.studies import two_fold_sizing as sizing
 
@@ -652,6 +653,27 @@ def test_round_two_draws_tmle_alone_on_its_own_seeds(
         assert not set(first["psi"]) & set(other["psi"])
 
 
+@pytest.mark.parametrize("number", [1, 2])
+def test_the_draw_command_writes_the_round_it_was_given(
+    number: int, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The rows, the run key and the default come from the command itself."""
+    monkeypatch.setattr(run, "refusals", lambda *args: [])
+    monkeypatch.setattr(run, "thread_refusals", list)
+    monkeypatch.setattr(run.floor_run, "_tree_state", lambda: "")
+    monkeypatch.setattr(run, "outside", lambda path, name: Path(path))
+    monkeypatch.setitem(study.LOOKS, "tmle:cs", (2, 4))
+    chosen = [] if number == 1 else ["--round", "2"]
+    run.main(["draw", *chosen, "--cells", "tmle:cs", "--output", str(tmp_path), "--jobs", "1"])
+    key = json.loads((tmp_path / "run.json").read_text())["key"]
+    assert (key["round"], run.round_of(key)) == (number, number)
+    (chunk,) = (tmp_path / "chunks").iterdir()
+    rows = [r for d in range(2) for r in run.draw_rows("gated", "tmle:cs", d, (10, 5, 2), number)]
+    pd.testing.assert_frame_equal(
+        pd.read_parquet(chunk).drop(columns="seconds"), pd.DataFrame(rows).drop(columns="seconds")
+    )
+
+
 @pytest.mark.usefixtures("quick")
 def test_a_reading_of_round_two_from_files(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     """Its controls are those on its own cells, and no reading holds both rounds."""
@@ -681,6 +703,7 @@ def test_a_reading_of_round_two_from_files(tmp_path: Any, monkeypatch: pytest.Mo
     gated = write("gated", cells, round=2)
     found = read(control, gated)
     assert found["round"] == 2
+    assert package.contradictions(found) == []
     assert (found["controls_missing"], found["instrument_holds"]) == ([], True)
     assert {name: line["two_folds"] for name, line in found["outcomes"].items()} == {
         "tmle": "no_k_defect"

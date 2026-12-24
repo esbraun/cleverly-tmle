@@ -1,6 +1,6 @@
 r"""Does one two-fold split report intervals that cover at n = 500?  (X310, plan rev 8, section 5.2)
 
-**Status: run and read, except for** ``BlipProjection``.  ``TMLE``, ``LTMLE``, ``SDR``, ``IPSI`` and ``BlipProjection`` accept
+**Status: run and read, except for** ``BlipProjection`` **and round 2.**  ``TMLE``, ``LTMLE``, ``SDR``, ``IPSI`` and ``BlipProjection`` accept
 one cross-fitted split of two folds.  Each nuisance then trains on 250 of 500 rows, and the
 influence-curve standard error cannot see how far the estimate moves from split to split.  This
 study fits two, five and ten folds on the same draws and reads what the smaller fold counts cost.
