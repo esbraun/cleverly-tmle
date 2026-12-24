@@ -58,12 +58,15 @@ def _alternate(order, *, evaluation=False, poison=None, refits=None, weighted=No
         # Fold 1 trains on the first eight rows. Magnify one design only
         # there (or on an excluded row) without changing its incoming g.
         qr = reduced.qr.copy()
+        # H = qr/.375 stays finite, while H times the production
+        # coefficient 3 log(5/3) overflows only on an active carry.
+        invalid = 0.3 * np.finfo(float).max
         if poison == population:
-            qr[0, 1] = np.nan
+            qr[0, 1] = invalid
         if poison == "overshoot" and population == "training":
             qr[0, 1] = 100.0
         if population == "training" and poison == "excluded":
-            qr[8, 1] = np.nan
+            qr[8, 1] = invalid
         return reduced, replace(reduced, qr=qr)
 
     slab_g = g
@@ -238,6 +241,7 @@ def test_required_carry_aborts_but_optional_carry_disables_only_evaluation(order
         _alternate(order, evaluation=True, poison="training")
     detail = raised.value.detail
     assert (detail["population"], detail["fold"], detail["stage"]) == ("training", 1, "carry")
+    assert detail["reason"] == "nonfinite treatment logit increment"
     assert detail["last_safe"]["step"] == "prime"
     assert [row["population"] for row in detail["rejected"]] == [
         "production",
