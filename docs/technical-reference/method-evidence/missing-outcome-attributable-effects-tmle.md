@@ -4,6 +4,9 @@
 calibrated variance propensity. A paired probe of 20 draws of both versions moves the standard
 errors by factors of 0.527 to 1.370, and no passing verdict turns red when the committed rows are
 rescaled by them, so the result stands.
+It also predates X313, the new
+arm interval of a clustered estimate. A paired probe of 200 draws moves the mean standard error of a
+clustered cell by factors of 0.987 to 1, and the forecast turns no interval verdict red, so the result stands.
 The [recorded-before ledger](https://github.com/esbraun/cleverly-tmle/blob/main/tests/canonical/recorded-before.md)
 identifies the recorded run.
 
