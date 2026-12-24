@@ -215,7 +215,7 @@ def test_each_cells_estimate_reads_the_label_its_role_needs(
         study.check_support(scenario, measured)
 
 
-@pytest.mark.parametrize(("scenario", "replicate"), [("S5", 1), ("S4", S4_FEW_TREATED)])
+@pytest.mark.parametrize(("scenario", "replicate"), [("S5", 1), ("S4", 1010)])
 def test_a_draw_whose_rule_treats_few_rows_passes_the_support_check(
     scenario: str, replicate: int
 ) -> None:

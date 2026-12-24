@@ -377,8 +377,9 @@ therefore licenses limits where the package reports them, at that refusal rate.
 
 ### Draws whose rule sends few rows to one arm
 
-These readings were made after the run, by refitting its 4,000 S5 draws. They state no verdict. At
-$z = 1$ the learned rule sometimes treats few rows. In the tenth of draws with the fewest treated
+These readings were made after the run, by refitting its 4,000 S5 draws. They state no verdict.
+
+At $z = 1$ the learned rule sometimes treats few rows. In the tenth of draws with the fewest treated
 followers at that level (at most 59), the 95% interval of the value itself covers 0.90, and in the 80
 draws whose smaller arm count is below 20 it covers 0.85 (99% interval 0.72 to 0.94). Over all 4,000
 draws it covers 0.953. The standard error is not short there: its ratio to the empirical SD is 1.02 on
