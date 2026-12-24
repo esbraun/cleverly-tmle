@@ -166,8 +166,8 @@ The test fails on four states.
 | [`X313-fitted-propensity-floor`](../../roadmap.md#red-cell-owners) | 1 | the centred fold cluster variance at few clusters per fold |
 | [`X315-calibrated-variance`](../../roadmap.md#red-cell-owners) | 12 | ordinary multi-arm point-treatment TMLE, omitted-variable bound plug-in standard error, The augmented two-phase TMLE, The case-control TMLE with a known prevalence |
 | [`X313-held-factor`](../../roadmap.md#red-cell-owners) | 1 | outcome-adaptive per-arm C-TMLE with a parametric outcome |
-| [`X313-few-cluster-width`](../../roadmap.md#red-cell-owners) | 105 | clustered TMLE intervals on a t reference at few clusters, the clustered interval floor of point TMLE and in-sample LTMLE, the clustered interval floor of stacked cross-fitted TMLE, the clustered interval floors of the other point estimates |
-| total | 726 | 52 studies |
+| [`X313-few-cluster-width`](../../roadmap.md#red-cell-owners) | 104 | the clustered interval floor of point TMLE and in-sample LTMLE, the clustered interval floor of stacked cross-fitted TMLE, the clustered interval floors of the other point estimates |
+| total | 725 | 51 studies |
 <!-- /generated -->
 
 ## The red rows
@@ -194,7 +194,6 @@ same text as the "measured" column of its study page.
 | [DR-TMLE with baseline strata](stratified-dr-tmle.md) | property | `double_robustness/v1_ate__treatment_correct` | positive | its own rule | bias 0.0123 to 0.0214, margin 0.0124, SE ratio 0.9504 | [`X8-drtmle-one-sided-bias`](../../roadmap.md#red-cell-owners) |
 | [DR-TMLE with baseline strata](stratified-dr-tmle.md) | property | `double_robustness/v2_ate__treatment_correct` | positive | its own rule | bias 0.0179 to 0.0286, margin 0.0147, SE ratio 1.0977 | [`X8-drtmle-one-sided-bias`](../../roadmap.md#red-cell-owners) |
 | [DR-TMLE with baseline strata](stratified-dr-tmle.md) | property | `interval_calibration/v2_ate__correctly_specified` | positive | its own rule | coverage 0.9372 to 0.9626, SE ratio 0.9592 to 1.0438, empirical efficiency ratio 1.0348 to 1.1237, reported efficiency ratio 1.0626 to 1.0999 | [`X8-drtmle-small-stratum`](../../roadmap.md#red-cell-owners) |
-| [clustered TMLE intervals on a t reference at few clusters](clustered-few-cluster-tmle.md) | property | `few_cluster_reference/drtmle_crossfit__equal10__j10__iid_t_control` | control | its own rule | paired IID/cluster SE ratio 0.6699 to 0.6831, paired positive SE-ratio upper endpoint 1.2525 | [`X313-few-cluster-width`](../../roadmap.md#red-cell-owners) |
 | [clustered TMLE when few sites respond to treatment](clustered-site-composition.md) | property | `few_cluster_reference/in_sample-ate__rare_unequal__j26__reported_interval` | positive | its own rule | bias -0.000096 to 0.0024, coverage 0.8897 to 0.9054, SE ratio 0.9401 to 0.9776 | [`X238-rare-clusters`](../../roadmap.md#red-cell-owners) |
 | [clustered TMLE when few sites respond to treatment](clustered-site-composition.md) | property | `few_cluster_reference/in_sample-ey1__rare_unequal__j26__reported_interval` | positive | its own rule | bias -0.000174 to 0.0022, coverage 0.8669 to 0.8840, SE ratio 0.9210 to 0.9583 | [`X238-rare-clusters`](../../roadmap.md#red-cell-owners) |
 | [clustered TMLE when few sites respond to treatment](clustered-site-composition.md) | property | `few_cluster_reference/in_sample-ey1__rare_unequal__j52__reported_interval` | positive | its own rule | bias -0.000402 to 0.0012, coverage 0.8988 to 0.9139, SE ratio 0.9627 to 1.0014 | [`X238-rare-clusters`](../../roadmap.md#red-cell-owners) |
@@ -916,6 +915,7 @@ row. A move to `gated` is a separate registry decision.
 | study | verdicts it publishes | red rows |
 | --- | --- | --- |
 | [clustered point-treatment CV-TMLE at unequal cluster sizes](clustered-unequal-cv-tmle.md) | 19 | 0 |
+| [clustered TMLE intervals on a t reference at few clusters](clustered-few-cluster-tmle.md) | 59 | 0 |
 | [clustered in-sample TMLE on the normal reference at 40 to 100 clusters](clustered-in-sample-tmle.md) | 93 | 0 |
 | [clustered cross-fitted end-of-study longitudinal TMLE](clustered-cross-fitted-longitudinal-tmle.md) | 25 | 0 |
 | [cross-fitted clustered longitudinal TMLE on a t reference at few clusters](few-cluster-cross-fitted-longitudinal-tmle.md) | 13 | 0 |

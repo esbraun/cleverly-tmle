@@ -1362,12 +1362,6 @@ CLAIMS: dict[str, tuple[RedKey, ...]] = {
     # The exact leverage factor, read on clusters, widens a few-cluster interval.  The 0.2.12
     # factor lowers the count of these rows without closing them; X313 carries the width.
     "X313-few-cluster-width": (
-        # The IID control separates, and fails on the over-wide paired interval alone.
-        *_keys(
-            "clustered-few-cluster-tmle",
-            "property",
-            "few_cluster_reference/drtmle_crossfit__equal10__j10__iid_t_control",
-        ),
         *_keys(
             "few-cluster-floor-stacked",
             "property",
