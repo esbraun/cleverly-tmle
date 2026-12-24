@@ -801,8 +801,8 @@ each draw, reference, and witness.
 The cell SN1 of the
 [longitudinal refutation study](method-evidence/refuter-calibration-longitudinal.md) calibrates
 the placebo and negative-control rules on the regimen contrast; its subset row was withdrawn. Its scope is
-intercept-only blips, five folds of one split, two treatment decisions, no censoring, unweighted
-rows, and $n \ge 1000$. The cell ran GLM nuisances; another learner is covered under the product-rate condition, which no cell measured.
+intercept-only blips, five folds of one split, two static plans that differ at both decisions, no
+censoring, unweighted rows, and $n \ge 1000$. The cell ran GLM nuisances; another learner is covered under the product-rate condition, which no cell measured.
 Outside that scope, every test prints its numbers with `passed=None`.
 
 The interval of this estimator has no linear-remainder exposure. Every nuisance regresses an

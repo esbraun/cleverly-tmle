@@ -252,6 +252,7 @@ from the committed results and checked at the precision printed.
 | The row publishes under the reporting policy, not gated | The fast tier recomputes each verdict and does not fail on a red one |
 | There is no cross-implementation evidence | No maintained package computes these readings |
 | Two laws, point binary treatments and the ATE | A verdict reaches only the ATE of a cross-fitted `TMLE` fit inside the registered scope; every other fit gets readings. The law for a dose, an observation process and a cluster is not built |
+| Unweighted rows and the default settings | A weighted fit, a declared `g_bounds=`, one-step targeting or targeting looser than the default gets readings only |
 | The sizes the arms ran | A continuous outcome is covered from 1,000 to 4,000 rows and a binary one at 4,000, with no more covariates at a size than the arms of that size ran. A valid pipeline's product of nuisance errors can grow with $n$, so the false-alarm rate at a larger $n$ is unmeasured |
 | Binary detection at $n = 1000$ was not measured | A binary fit at $n = 1000$ gets readings only, although none of P-qg's 120 samples there gave a false alarm |
 | No reading states a pass | A sample with no confident fail is not evidence that the pipeline is valid |

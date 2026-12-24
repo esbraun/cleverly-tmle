@@ -741,7 +741,8 @@ def _tilt_evidence(result: TMLEResult, target: _TiltTarget, *, directed: bool) -
         features.append("cv_evaluation" if config.cv_evaluation else "cross_fit")
     if len(result.repeats) > 1:
         features.append("repeats")
-    if data.weights_name is not None:
+    # Constant weights fit the unweighted estimator.
+    if data.is_weighted:
         features.append("weighted")
     if data.declares_estimated_weights:
         features.append("estimated_weights")
